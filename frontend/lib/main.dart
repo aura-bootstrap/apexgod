@@ -9,6 +9,7 @@ import 'engine_client.dart';
 import 'models.dart';
 import 'pages/config_page.dart';
 import 'pages/run_page.dart';
+import 'settings.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -19,11 +20,32 @@ Future<void> main() async {
     TitleBarStyle.hidden,
     windowButtonVisibility: false,
   );
-  runApp(const FengshenApp());
+  final mode = await UiSettings.loadThemeMode();
+  runApp(FengshenApp(initialMode: mode));
 }
 
-class FengshenApp extends StatelessWidget {
-  const FengshenApp({super.key});
+class FengshenApp extends StatefulWidget {
+  final ThemeMode initialMode;
+  const FengshenApp({super.key, required this.initialMode});
+
+  @override
+  State<FengshenApp> createState() => _FengshenAppState();
+}
+
+class _FengshenAppState extends State<FengshenApp> {
+  late ThemeMode _mode = widget.initialMode;
+
+  void _cycleTheme() {
+    // 浅色 → 深色 → 跟随系统 → 浅色
+    setState(() {
+      _mode = switch (_mode) {
+        ThemeMode.light => ThemeMode.dark,
+        ThemeMode.dark => ThemeMode.system,
+        _ => ThemeMode.light,
+      };
+    });
+    UiSettings.saveThemeMode(_mode);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,14 +54,16 @@ class FengshenApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       darkTheme: buildAppDarkTheme(),
-      themeMode: ThemeMode.system,
-      home: const Root(),
+      themeMode: _mode,
+      home: Root(themeMode: _mode, onCycleTheme: _cycleTheme),
     );
   }
 }
 
 class Root extends StatefulWidget {
-  const Root({super.key});
+  final ThemeMode themeMode;
+  final VoidCallback onCycleTheme;
+  const Root({super.key, required this.themeMode, required this.onCycleTheme});
 
   @override
   State<Root> createState() => _RootState();
@@ -127,6 +151,8 @@ class _RootState extends State<Root> {
           state: state,
           currentNav: nav,
           onNav: (id) => setState(() => nav = id),
+          themeMode: widget.themeMode,
+          onCycleTheme: widget.onCycleTheme,
           child: page,
         );
       },

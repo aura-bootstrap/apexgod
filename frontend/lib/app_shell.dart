@@ -28,14 +28,17 @@ class AppShell extends StatelessWidget {
   final String currentNav;
   final ValueChanged<String> onNav;
   final Widget child;
+  final ThemeMode themeMode;
+  final VoidCallback onCycleTheme;
   const AppShell({super.key, required this.state, required this.currentNav,
-      required this.onNav, required this.child});
+      required this.onNav, required this.child,
+      required this.themeMode, required this.onCycleTheme});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Column(children: [
-        _TitleBar(state: state),
+        _TitleBar(state: state, themeMode: themeMode, onCycleTheme: onCycleTheme),
         Expanded(
           child: Row(children: [
             _Sidebar(state: state, current: currentNav, onNav: onNav),
@@ -48,15 +51,23 @@ class AppShell extends StatelessWidget {
   }
 }
 
-/// 自定义标题栏:融合主题色,品牌 + 授权徽标 + 窗口按钮,可拖拽/双击最大化。
+/// 自定义标题栏:融合主题色,品牌 + 授权徽标 + 主题切换 + 窗口按钮,可拖拽/双击最大化。
 class _TitleBar extends StatelessWidget {
   final AppState state;
-  const _TitleBar({required this.state});
+  final ThemeMode themeMode;
+  final VoidCallback onCycleTheme;
+  const _TitleBar({required this.state, required this.themeMode,
+      required this.onCycleTheme});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final lic = state.license;
+    final (themeIcon, themeTip) = switch (themeMode) {
+      ThemeMode.light => (Icons.light_mode_outlined, '浅色(点击切换)'),
+      ThemeMode.dark => (Icons.dark_mode_outlined, '深色(点击切换)'),
+      _ => (Icons.brightness_auto_outlined, '跟随系统(点击切换)'),
+    };
     return Container(
       height: 44,
       decoration: BoxDecoration(
@@ -113,7 +124,9 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
         ),
-        _WinBtn(icon: Icons.remove, onTap: () => windowManager.minimize()),
+        _WinBtn(icon: themeIcon, tooltip: themeTip, onTap: onCycleTheme),
+        _WinBtn(icon: Icons.remove, tooltip: '最小化',
+            onTap: () => windowManager.minimize()),
         _WinBtn(
             icon: Icons.crop_square,
             onTap: () async {
@@ -134,7 +147,9 @@ class _WinBtn extends StatefulWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool danger;
-  const _WinBtn({required this.icon, required this.onTap, this.danger = false});
+  final String? tooltip;
+  const _WinBtn({required this.icon, required this.onTap, this.danger = false,
+      this.tooltip});
 
   @override
   State<_WinBtn> createState() => _WinBtnState();
@@ -147,21 +162,24 @@ class _WinBtnState extends State<_WinBtn> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final dangerHover = widget.danger && _hover;
+    final btn = Container(
+      width: 46,
+      height: 44,
+      color: dangerHover
+          ? const Color(0xFFE81123)
+          : (_hover ? t.primarySoft : Colors.transparent),
+      child: Icon(widget.icon,
+          size: 16,
+          color: dangerHover ? Colors.white : t.dim),
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Container(
-          width: 46,
-          height: 44,
-          color: dangerHover
-              ? const Color(0xFFE81123)
-              : (_hover ? t.primarySoft : Colors.transparent),
-          child: Icon(widget.icon,
-              size: 16,
-              color: dangerHover ? Colors.white : t.dim),
-        ),
+        child: widget.tooltip != null
+            ? Tooltip(message: widget.tooltip!, child: btn)
+            : btn,
       ),
     );
   }
