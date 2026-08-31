@@ -53,17 +53,21 @@ func Episodes(srcDir, pattern string) ([]Episode, error) {
 }
 
 // Durations 探测每集时长（缓存命中跳过；失败跳过并由 onWarn 记录）。
-func Durations(ctx context.Context, r *ffmpeg.Runner, eps []Episode, cachePath string, onWarn func(msg string)) (map[int]float64, error) {
+// onPct 逐集上报进度 0~1（含缓存命中），可为 nil。
+func Durations(ctx context.Context, r *ffmpeg.Runner, eps []Episode, cachePath string, onWarn func(msg string), onPct func(pct float64)) (map[int]float64, error) {
 	cache, err := store.LoadJSON(cachePath, map[string]float64{})
 	if err != nil {
 		cache = map[string]float64{}
 	}
 	durs := map[int]float64{}
 	changed := false
-	for _, ep := range eps {
+	for i, ep := range eps {
 		key := strconv.Itoa(ep.Num)
 		if v, ok := cache[key]; ok && v > 0 {
 			durs[ep.Num] = v
+			if onPct != nil {
+				onPct(float64(i+1) / float64(len(eps)))
+			}
 			continue
 		}
 		d, err := r.ProbeDuration(ctx, ep.Path)
@@ -71,11 +75,17 @@ func Durations(ctx context.Context, r *ffmpeg.Runner, eps []Episode, cachePath s
 			if onWarn != nil {
 				onWarn(fmt.Sprintf("第%d集时长探测失败，已跳过", ep.Num))
 			}
+			if onPct != nil {
+				onPct(float64(i+1) / float64(len(eps)))
+			}
 			continue
 		}
 		durs[ep.Num] = d
 		cache[key] = d
 		changed = true
+		if onPct != nil {
+			onPct(float64(i+1) / float64(len(eps)))
+		}
 	}
 	if changed {
 		if err := store.SaveJSON(cachePath, cache); err != nil {

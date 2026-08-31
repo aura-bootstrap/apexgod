@@ -1,0 +1,269 @@
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../engine_client.dart';
+import '../models.dart';
+import '../responsive.dart';
+import '../theme.dart';
+import '../widgets/param_field.dart';
+
+/// 通用配置页:页头(标题/副标题/保存/重置)+ 分组卡片 + 响应式字段网格。
+class ConfigPageView extends StatefulWidget {
+  final AppState state;
+  final ConfigPage page;
+  const ConfigPageView({super.key, required this.state, required this.page});
+
+  @override
+  State<ConfigPageView> createState() => _ConfigPageViewState();
+}
+
+class _ConfigPageViewState extends State<ConfigPageView> {
+  bool _busy = false;
+  String _scanResult = '';
+  bool _downloading = false;
+
+  AppState get st => widget.state;
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await st.saveConfig();
+      _toast('配置已保存');
+    } on ConfigValidationException catch (e) {
+      _toast('校验失败:${e.issues.map((i) => '${i.field} ${i.msg}').join(';')}',
+          error: true);
+    } on ApiException catch (e) {
+      _toast('保存失败: ${e.message}', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reload() async {
+    await st.reloadConfig();
+    _toast('已重新加载');
+  }
+
+  Future<void> _scan() async {
+    setState(() => _scanResult = '扫描中…');
+    try {
+      final j = await st.scan();
+      final count = j['count'] as int? ?? 0;
+      setState(() => _scanResult = count == 0
+          ? '未匹配到剧集文件'
+          : '匹配到 $count 集(第${j['first']}集 ~ 第${j['last']}集)');
+    } on ApiException catch (e) {
+      setState(() => _scanResult = e.message);
+    }
+  }
+
+  Future<void> _browseSrcDir() async {
+    final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
+    if (dir != null) st.editConfig('src_dir', dir);
+  }
+
+  Future<void> _downloadFFmpeg(int build, String name) async {
+    setState(() => _downloading = true);
+    try {
+      await st.downloadFFmpeg(build);
+      _toast('开始下载 $name,进度见运行日志');
+    } on ApiException catch (e) {
+      _toast('下载失败: ${e.message}', error: true);
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? AppTokens.danger : null,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.page;
+    return CenteredContent(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.title,
+                    style: const TextStyle(
+                        fontSize: 21, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(p.subtitle,
+                    style: const TextStyle(fontSize: 12.5, color: AppTokens.dim)),
+              ]),
+            ),
+            OutlinedButton(onPressed: _busy ? null : _reload, child: const Text('重置')),
+            const SizedBox(width: 10),
+            FilledButton(
+              onPressed: _busy ? null : _save,
+              child: const Text('保存配置'),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          if (p.navId == 'project') ...[
+            _ProjectExtras(scanResult: _scanResult, onScan: _scan),
+            const SizedBox(height: 16),
+          ],
+          if (p.navId == 'encode') ...[
+            _FFmpegExtras(
+              state: st,
+              downloading: _downloading,
+              onDownload: _downloadFFmpeg,
+            ),
+            const SizedBox(height: 16),
+          ],
+          for (final g in p.groups) ...[
+            _GroupCard(group: g, state: st, onBrowse: _browseSrcDir),
+            const SizedBox(height: 16),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupCard extends StatelessWidget {
+  final FieldGroup group;
+  final AppState state;
+  final VoidCallback onBrowse;
+  const _GroupCard({required this.group, required this.state, required this.onBrowse});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 15, 20, 13),
+          child: Row(children: [
+            Text(group.title,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 10),
+            Text(group.caption,
+                style: const TextStyle(fontSize: 11.5, color: AppTokens.faint)),
+          ]),
+        ),
+        const Divider(indent: 0),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: LayoutBuilder(builder: (context, c) {
+            final cols = Responsive.fieldColumns(c.maxWidth);
+            final gap = 36.0;
+            final w = (c.maxWidth - gap * (cols - 1)) / cols;
+            return Wrap(
+              spacing: gap,
+              runSpacing: 20,
+              children: [
+                for (final def in group.fields)
+                  SizedBox(
+                    width: w,
+                    child: buildFieldControl(
+                      def: def,
+                      value: getPath(state.config, def.key),
+                      onChanged: state.editConfig,
+                      onBrowse: def.kind == FieldKind.path ? onBrowse : null,
+                    ),
+                  ),
+              ],
+            );
+          }),
+        ),
+      ]),
+    );
+  }
+}
+
+/// 项目页扩展:扫描剧集。
+class _ProjectExtras extends StatelessWidget {
+  final String scanResult;
+  final VoidCallback onScan;
+  const _ProjectExtras({required this.scanResult, required this.onScan});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          OutlinedButton.icon(
+            onPressed: onScan,
+            icon: const Icon(Icons.search, size: 16),
+            label: const Text('扫描剧集'),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(scanResult,
+                style: const TextStyle(fontSize: 12.5, color: AppTokens.dim),
+                overflow: TextOverflow.ellipsis),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// 编码与环境页扩展:ffmpeg 状态徽标 + 两档下载。
+class _FFmpegExtras extends StatelessWidget {
+  final AppState state;
+  final bool downloading;
+  final void Function(int build, String name) onDownload;
+  const _FFmpegExtras({required this.state, required this.downloading,
+      required this.onDownload});
+
+  // 与 config.FFmpegBuilds 保持一致
+  static const builds = [
+    ('n8.0(驱动≥580,推荐)', 0),
+    ('9.x(驱动≥610)', 1),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = state.ffmpegReady;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: ok ? AppTokens.successSoft : AppTokens.dangerSoft,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(ok ? Icons.check_circle : Icons.error_outline,
+                  size: 13, color: ok ? AppTokens.success : AppTokens.danger),
+              const SizedBox(width: 5),
+              Text(ok ? 'ffmpeg 就绪' : 'ffmpeg 未就绪',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: ok ? AppTokens.success : AppTokens.danger)),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(state.ffmpegInfo,
+                style: const TextStyle(fontSize: 11.5, color: AppTokens.faint),
+                overflow: TextOverflow.ellipsis),
+          ),
+          for (final (name, idx) in builds) ...[
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: downloading ? null : () => onDownload(idx, name),
+              icon: const Icon(Icons.download, size: 15),
+              label: Text('下载 $name'),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}

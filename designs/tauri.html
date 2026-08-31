@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>方案 A · Tauri 风格 — 峰神引擎·切片生成器</title>
+<style>
+:root{
+  --bg-board:#E3E7EE;
+  --win-bg:#F5F6F8;
+  --surface:#FFFFFF;
+  --border:#E3E6EC;
+  --ink:#161C28;
+  --ink-2:#55607200;
+  --dim:#5B6472;
+  --faint:#8A93A3;
+  --primary:#3B5BFD;
+  --primary-ink:#2E49D6;
+  --primary-soft:#EDF1FF;
+  --success:#1E9E62;
+  --success-soft:#E4F6EC;
+  --warn:#C98A0B;
+  --console:#101623;
+  --radius:12px;
+  --shadow-win:0 24px 64px rgba(20,28,48,.18),0 2px 8px rgba(20,28,48,.08);
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Segoe UI","Microsoft YaHei",sans-serif;}
+body{background:var(--bg-board);padding:44px 56px 64px;color:var(--ink);}
+.board-head{max-width:1360px;margin:0 auto 26px;display:flex;align-items:baseline;gap:18px;}
+.board-head .tag{background:#161C28;color:#fff;font-size:13px;font-weight:600;padding:5px 14px;border-radius:999px;letter-spacing:.05em;}
+.board-head h1{font-size:24px;font-weight:700;letter-spacing:.01em;}
+.board-head p{color:var(--dim);font-size:14px;margin-left:auto;}
+.shot{max-width:1360px;margin:0 auto 54px;}
+.shot-cap{font-size:13px;color:var(--dim);margin:0 4px 10px;display:flex;gap:10px;align-items:center;}
+.shot-cap b{color:var(--ink);font-weight:600;}
+.shot-cap::after{content:"";flex:1;height:1px;background:#C9CFDA;}
+/* ============ 窗口框架 ============ */
+.win{background:var(--win-bg);border-radius:var(--radius);box-shadow:var(--shadow-win);overflow:hidden;border:1px solid #D3D8E0;}
+.titlebar{height:42px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;}
+.tb-logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#16A34A,#0D7A38);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;}
+.tb-name{font-size:13px;font-weight:600;}
+.tb-sep{width:1px;height:16px;background:var(--border);}
+.tb-sub{font-size:12px;color:var(--faint);}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:14px;}
+.tb-lic{font-size:11px;color:var(--primary-ink);background:var(--primary-soft);border:1px solid #D5DFFF;padding:3px 10px;border-radius:999px;font-weight:600;}
+.tb-btns{display:flex;gap:2px;}
+.tb-btns span{width:38px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--dim);border-radius:6px;}
+.tb-btns svg{width:11px;height:11px;}
+/* ============ 主体布局 ============ */
+.body{display:flex;height:828px;}
+.win.settings .body{height:980px;}
+.win.run .body{height:700px;}
+/* 侧边栏 */
+.side{width:236px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:18px 12px 14px;}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 10px 16px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+.brand .mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#16A34A,#0D7A38);color:#fff;font-size:19px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(22,163,74,.3);}
+.brand .t1{font-size:15px;font-weight:700;letter-spacing:.02em;}
+.brand .t2{font-size:11px;color:var(--faint);margin-top:1px;}
+.nav-cap{font-size:11px;color:var(--faint);font-weight:600;letter-spacing:.12em;padding:0 12px;margin:6px 0 6px;}
+.nav{display:flex;flex-direction:column;gap:2px;}
+.nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:8px;font-size:13.5px;color:var(--dim);text-decoration:none;font-weight:500;}
+.nav a svg{width:17px;height:17px;flex:none;}
+.nav a.on{background:var(--primary-soft);color:var(--primary-ink);font-weight:600;}
+.nav a.on svg{stroke:var(--primary-ink);}
+.side-foot{margin-top:auto;background:linear-gradient(160deg,#F2F5FF,#EAF7F0);border:1px solid #DEE5F5;border-radius:10px;padding:12px 14px;}
+.side-foot .l1{font-size:12px;font-weight:700;}
+.side-foot .l2{font-size:11px;color:var(--dim);margin-top:3px;}
+.side-foot .bar{height:4px;background:#DCE3F2;border-radius:99px;margin-top:9px;overflow:hidden;}
+.side-foot .bar i{display:block;width:60%;height:100%;background:linear-gradient(90deg,var(--primary),#16A34A);border-radius:99px;}
+.side-foot .l3{font-size:10.5px;color:var(--faint);margin-top:6px;}
+/* 内容区 */
+.main{flex:1;overflow:hidden;display:flex;flex-direction:column;}
+.page{padding:24px 28px 0;flex:1;}
+.page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:18px;}
+.page-head h2{font-size:21px;font-weight:700;}
+.page-head .sub{font-size:12.5px;color:var(--dim);margin-top:4px;}
+.page-acts{margin-left:auto;display:flex;gap:10px;align-items:center;}
+.btn{border:none;cursor:pointer;font-size:13px;font-weight:600;border-radius:8px;padding:9px 18px;display:inline-flex;align-items:center;gap:8px;}
+.btn-pri{background:var(--primary);color:#fff;box-shadow:0 2px 6px rgba(59,91,253,.35);}
+.btn-ghost{background:var(--surface);color:var(--dim);border:1px solid var(--border);}
+.btn-danger{background:#FBEAEA;color:#C03535;border:1px solid #F2C9C9;}
+/* 卡片 */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-card);margin-bottom:16px;}
+.card-h{padding:15px 20px 13px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;}
+.card-h .ic{width:26px;height:26px;border-radius:7px;background:var(--primary-soft);display:flex;align-items:center;justify-content:center;}
+.card-h .ic svg{width:14px;height:14px;stroke:var(--primary-ink);}
+.card-h h3{font-size:14px;font-weight:700;}
+.card-h .cap{font-size:11.5px;color:var(--faint);margin-left:2px;}
+.card-h .meta{margin-left:auto;font-size:11.5px;color:var(--faint);}
+.card-b{padding:18px 20px 20px;display:grid;grid-template-columns:1fr 1fr;column-gap:36px;row-gap:20px;}
+.f{display:flex;flex-direction:column;gap:9px;}
+.f-head{display:flex;align-items:baseline;}
+.f-name{font-size:13px;font-weight:600;}
+.f-val{margin-left:auto;font-size:13px;font-weight:700;color:var(--primary-ink);font-variant-numeric:tabular-nums;}
+.f-hint{font-size:11px;color:var(--faint);}
+/* 滑杆 */
+.sl{position:relative;height:22px;display:flex;align-items:center;}
+.sl .track{position:absolute;left:0;right:0;height:4px;background:#E6E9F0;border-radius:99px;}
+.sl .fill{position:absolute;height:4px;background:var(--primary);border-radius:99px;}
+.sl .th{position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;border:2.5px solid var(--primary);box-shadow:0 1px 4px rgba(20,28,48,.25);transform:translateX(-50%);}
+.sl.dual .fill{background:var(--primary);}
+/* 选项片 */
+.chips{display:flex;gap:8px;flex-wrap:wrap;}
+.chip{font-size:12.5px;font-weight:600;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--dim);font-variant-numeric:tabular-nums;}
+.chip.on{background:var(--primary-soft);border-color:#C3CFFB;color:var(--primary-ink);}
+/* 输入 */
+.inp{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:9px 13px;font-size:13px;color:var(--ink);display:flex;align-items:center;gap:8px;}
+.inp svg{width:14px;height:14px;stroke:var(--faint);margin-left:auto;}
+.inp .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* 状态栏 */
+.statusbar{height:34px;border-top:1px solid var(--border);background:var(--surface);display:flex;align-items:center;padding:0 20px;gap:18px;font-size:11.5px;color:var(--dim);}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block;margin-right:6px;box-shadow:0 0 0 3px var(--success-soft);}
+.statusbar .right{margin-left:auto;color:var(--faint);display:flex;gap:16px;}
+/* ===== 运行页专属 ===== */
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px;}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:15px 18px;box-shadow:var(--shadow-card);}
+.stat .k{font-size:11.5px;color:var(--faint);font-weight:600;letter-spacing:.04em;}
+.stat .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;}
+.stat .v small{font-size:13px;color:var(--faint);font-weight:600;}
+.stat .v.ok{color:var(--success);}
+.prog-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;box-shadow:var(--shadow-card);}
+.prog-head{display:flex;align-items:baseline;margin-bottom:12px;}
+.prog-head h3{font-size:14px;font-weight:700;}
+.prog-head .stage{margin-left:12px;font-size:12px;color:var(--primary-ink);background:var(--primary-soft);padding:3px 10px;border-radius:999px;font-weight:600;}
+.prog-head .pct{margin-left:auto;font-size:22px;font-weight:700;color:var(--primary-ink);font-variant-numeric:tabular-nums;}
+.bigbar{height:12px;background:#EAEDF3;border-radius:99px;overflow:hidden;}
+.bigbar i{display:block;height:100%;width:56.7%;background:linear-gradient(90deg,#3B5BFD,#6C8BFF);border-radius:99px;}
+.prog-foot{display:flex;font-size:11.5px;color:var(--faint);margin-top:10px;}
+.prog-foot .r{margin-left:auto;}
+.tasks{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px;}
+.task{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow-card);}
+.task .r1{display:flex;align-items:center;gap:8px;}
+.task .name{font-size:13px;font-weight:700;}
+.st{margin-left:auto;font-size:11px;font-weight:700;padding:2.5px 9px;border-radius:999px;}
+.st-done{background:var(--success-soft);color:var(--success);}
+.st-run{background:var(--primary-soft);color:var(--primary-ink);}
+.st-wait{background:#F1F3F7;color:var(--faint);}
+.task .bar{height:6px;background:#EAEDF3;border-radius:99px;margin:11px 0 8px;overflow:hidden;}
+.task .bar i{display:block;height:100%;border-radius:99px;background:var(--primary);}
+.task.done .bar i{background:var(--success);}
+.task .sub2{font-size:11px;color:var(--faint);display:flex;}
+.task .sub2 .p{margin-left:auto;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums;}
+.console{background:var(--console);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-card);}
+.console-h{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid rgba(255,255,255,.08);}
+.console-h .c{width:9px;height:9px;border-radius:50%;}
+.console-h span.t{color:#9AA6BC;font-size:12px;font-weight:600;margin-left:6px;}
+.console-h span.r{margin-left:auto;color:#5C6A85;font-size:11px;}
+.console-b{padding:14px 18px;font-family:"Cascadia Code","Consolas",monospace;font-size:12px;line-height:1.85;color:#C6D0E2;}
+.console-b .ts{color:#5C6A85;}
+.console-b .stage{color:#7EA4FF;font-weight:700;}
+.console-b .ok{color:#4ADE80;}
+.console-b .dimline{color:#8B98B2;}
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <span class="tag">方案 A</span>
+  <h1>Tauri 风格 —— 现代轻量 SaaS 控制台</h1>
+  <p>浅色企业控制台 · 卡片式布局 · 克制的品牌蓝 · 适合"开箱即售"的商用气质</p>
+</div>
+
+<!-- ================= 屏 1:设置 ================= -->
+<div class="shot">
+<div class="shot-cap"><b>屏 1</b> 参数配置 · 去重参数</div>
+<div class="win settings">
+  <div class="titlebar">
+    <div class="tb-logo">峰</div>
+    <span class="tb-name">峰神引擎 · 切片生成器</span>
+    <span class="tb-sep"></span>
+    <span class="tb-sub">短剧去重批量生成工作台</span>
+    <div class="tb-right">
+      <span class="tb-lic">商业授权 · 专业版</span>
+      <div class="tb-btns">
+        <span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.4"/></svg></span>
+      </div>
+    </div>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="brand">
+        <div class="mark">峰</div>
+        <div><div class="t1">峰神引擎</div><div class="t2">切片生成器 v2.1.0</div></div>
+      </div>
+      <div class="nav-cap">工作区</div>
+      <nav class="nav">
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>项目</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>拼接与重叠</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8.5 20 20M8.5 15.5 20 4"/></svg>裁剪</a>
+        <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg>去重参数</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-.8 2-1.8 0-1-.7-1.6-.7-2.6 0-1.2 1-2.2 2.4-2.2H18a3.6 3.6 0 0 0 3.6-3.6C21.3 6.4 17.2 3 12 3z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16.5" cy="10.5" r="1.2"/></svg>颜色与文案</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>编码与环境</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="#8A93A3"/></svg>运行</a>
+      </nav>
+      <div class="side-foot">
+        <div class="l1">授权席位</div>
+        <div class="l2">已激活 3 / 5 台设备</div>
+        <div class="bar"><i></i></div>
+        <div class="l3">许可证 2027-08 到期 · 管理</div>
+      </div>
+    </div>
+    <div class="main">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h2>去重参数</h2>
+            <div class="sub">28 维深度去重 · 每个版本在以下区间内随机取值,参数哈希 + 内容哈希全局查重</div>
+          </div>
+          <div class="page-acts">
+            <button class="btn btn-ghost">重置</button>
+            <button class="btn btn-pri">保存配置</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg></div>
+            <h3>画面微调</h3><span class="cap">像素 / 缩放 / 帧率 / 色彩</span>
+            <span class="meta">8 项已启用</span>
+          </div>
+          <div class="card-b">
+            <div class="f"><div class="f-head"><span class="f-name">像素偏移</span><span class="f-val">1 ~ 2 px</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:25%;width:17%"></div><div class="th" style="left:25%"></div><div class="th" style="left:42%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">缩放抖动 ±</span><span class="f-val">0.002</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:20%"></div><div class="th" style="left:20%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">帧率选项</span><span class="f-hint" style="margin-left:auto">每个版本随机抽选</span></div>
+              <div class="chips"><span class="chip on">23.976</span><span class="chip on">24</span><span class="chip on">25</span><span class="chip on">29.97</span><span class="chip on">30</span></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色彩抖动 ±(饱和/对比/亮度/伽马)</span><span class="f-val">0.02</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:28%"></div><div class="th" style="left:28%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色调幅度 ± / 启用概率</span><span class="f-val">1.5 · 70%</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:70%"></div><div class="th" style="left:70%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色温 温度 / 混合 / 概率</span><span class="f-val">3000~8000K · 40%</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:20%;width:45%"></div><div class="th" style="left:20%"></div><div class="th" style="left:65%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">噪点启用概率</span><span class="f-val">40%</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:40%"></div><div class="th" style="left:40%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">旋转幅度 ± / 启用概率</span><span class="f-val">0.3° · 70%</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:52%"></div><div class="th" style="left:52%"></div></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 20h16M6 16l4-10 4 6 2-3 2 7"/></svg></div>
+            <h3>色带与字幕</h3><span class="cap">顶部文字 · 滚动字幕 · 色带</span>
+          </div>
+          <div class="card-b">
+            <div class="f"><div class="f-head"><span class="f-name">色带透明度</span><span class="f-val">0.30 ~ 0.50</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:30%;width:20%"></div><div class="th" style="left:30%"></div><div class="th" style="left:50%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色带高度</span><span class="f-val">20 ~ 35 px</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:28%;width:22%"></div><div class="th" style="left:28%"></div><div class="th" style="left:50%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">顶部字号 / 滚动字号</span><span class="f-val">18~24 · 20~26</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:35%;width:30%"></div><div class="th" style="left:35%"></div><div class="th" style="left:65%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">滚动速度</span><span class="f-val">100 ~ 180 px/s</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:33%;width:27%"></div><div class="th" style="left:33%"></div><div class="th" style="left:60%"></div></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></div>
+            <h3>音频与编码</h3><span class="cap">微变速 · 增益 · CRF</span>
+          </div>
+          <div class="card-b">
+            <div class="f"><div class="f-head"><span class="f-name">音频微变速 ±</span><span class="f-val">0.001</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:15%"></div><div class="th" style="left:15%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">低/高音增益</span><span class="f-val">-2 ~ +3 dB</span></div>
+              <div class="sl dual"><div class="track"></div><div class="fill" style="left:30%;width:42%"></div><div class="th" style="left:30%"></div><div class="th" style="left:72%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">CRF 选项</span><span class="f-hint" style="margin-left:auto">数值越小画质越高</span></div>
+              <div class="chips"><span class="chip on">27</span><span class="chip on">28</span><span class="chip">29</span><span class="chip">30</span></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">编码器</span></div>
+              <div class="inp"><span class="v">h264_nvenc(NVIDIA 硬编)</span><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span><span class="dot"></span>ffmpeg 8.0 就绪</span>
+        <span>配置已保存 14:32:07</span>
+        <div class="right"><span>工作目录 W:\...\workspace</span><span>UTF-8</span><span>v2.1.0</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ================= 屏 2:运行 ================= -->
+<div class="shot">
+<div class="shot-cap"><b>屏 2</b> 运行 · 批量出片工作台</div>
+<div class="win run">
+  <div class="titlebar">
+    <div class="tb-logo">峰</div>
+    <span class="tb-name">峰神引擎 · 切片生成器</span>
+    <span class="tb-sep"></span>
+    <span class="tb-sub">传奇捕蟹王:从被岳父赶下船开始</span>
+    <div class="tb-right">
+      <span class="tb-lic">商业授权 · 专业版</span>
+      <div class="tb-btns">
+        <span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></span>
+        <span><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.4"/></svg></span>
+      </div>
+    </div>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="brand">
+        <div class="mark">峰</div>
+        <div><div class="t1">峰神引擎</div><div class="t2">切片生成器 v2.1.0</div></div>
+      </div>
+      <div class="nav-cap">工作区</div>
+      <nav class="nav">
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>项目</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>拼接与重叠</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8.5 20 20M8.5 15.5 20 4"/></svg>裁剪</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg>去重参数</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-.8 2-1.8 0-1-.7-1.6-.7-2.6 0-1.2 1-2.2 2.4-2.2H18a3.6 3.6 0 0 0 3.6-3.6C21.3 6.4 17.2 3 12 3z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16.5" cy="10.5" r="1.2"/></svg>颜色与文案</a>
+        <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="#8A93A3" stroke-width="2" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>编码与环境</a>
+        <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="#3B5BFD" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="#3B5BFD"/></svg>运行</a>
+      </nav>
+      <div class="side-foot">
+        <div class="l1">授权席位</div>
+        <div class="l2">已激活 3 / 5 台设备</div>
+        <div class="bar"><i></i></div>
+        <div class="l3">许可证 2027-08 到期 · 管理</div>
+      </div>
+    </div>
+    <div class="main">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h2>运行</h2>
+            <div class="sub">并行 3 任务 · 目标 30 版本 · 断点续跑已开启</div>
+          </div>
+          <div class="page-acts">
+            <button class="btn btn-danger">■ 停止</button>
+            <button class="btn btn-pri">▶ 开始生成</button>
+          </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat"><div class="k">已出片</div><div class="v ok">17<small> / 30</small></div></div>
+          <div class="stat"><div class="k">失败</div><div class="v">0</div></div>
+          <div class="stat"><div class="k">平均单版本耗时</div><div class="v">3:12<small> min</small></div></div>
+          <div class="stat"><div class="k">预计剩余</div><div class="v">41<small> min</small></div></div>
+        </div>
+
+        <div class="prog-wrap">
+          <div class="prog-head">
+            <h3>总进度</h3>
+            <span class="stage">当前阶段:批量去重出片</span>
+            <span class="pct">56.7%</span>
+          </div>
+          <div class="bigbar"><i></i></div>
+          <div class="prog-foot"><span>母带 01:38:24 · 2.41 GB · 96 集已拼接</span><span class="r">出片 17 / 30</span></div>
+        </div>
+
+        <div class="tasks">
+          <div class="task done">
+            <div class="r1"><span class="name">版本 17</span><span class="st st-done">✓ 完成</span></div>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="sub2"><span>捕蟹王-g7-017.mp4 · 21.4 MB</span><span class="p">100%</span></div>
+          </div>
+          <div class="task">
+            <div class="r1"><span class="name">版本 18</span><span class="st st-run">编码中</span></div>
+            <div class="bar"><i style="width:63%"></i></div>
+            <div class="sub2"><span>h264_nvenc · p6 · 4000k</span><span class="p">63%</span></div>
+          </div>
+          <div class="task">
+            <div class="r1"><span class="name">版本 19</span><span class="st st-run">合成中</span></div>
+            <div class="bar"><i style="width:28%"></i></div>
+            <div class="sub2"><span>叠加色带 / 字幕</span><span class="p">28%</span></div>
+          </div>
+        </div>
+
+        <div class="console">
+          <div class="console-h">
+            <span class="c" style="background:#FF5F57"></span><span class="c" style="background:#FEBC2E"></span><span class="c" style="background:#28C840"></span>
+            <span class="t">运行日志</span><span class="r">自动滚动 · 最近 500 行</span>
+          </div>
+          <div class="console-b">
+            <div><span class="ts">[14:32:07]</span> <span class="stage">== 扫描素材 ==</span></div>
+            <div><span class="ts">[14:32:09]</span> <span class="dimline">匹配到 96 集(第1集 ~ 第96集)</span></div>
+            <div><span class="ts">[14:35:41]</span> <span class="stage">== 拼接母带 ==</span> <span class="dimline">相邻重叠段已对齐 95 处</span></div>
+            <div><span class="ts">[14:41:02]</span> <span class="ok">母带完成:01:38:24 · 2.41 GB</span></div>
+            <div><span class="ts">[14:41:03]</span> <span class="stage">== 批量去重出片(目标 30,并行 3)==</span></div>
+            <div><span class="ts">[15:06:22]</span> <span class="ok">版本 17: 完成 捕蟹王-g7-017.mp4 (21.4 MB)</span></div>
+            <div><span class="ts">[15:06:23]</span> <span class="dimline">版本 19: 开始(prefix=k2,crf=28,fps=25)</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span><span class="dot"></span>运行中 · 3 协程</span>
+        <span>GPU NVIDIA · nvenc 占用 41%</span>
+        <div class="right"><span>输出 output\</span><span>断点续跑</span><span>v2.1.0</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+</body>
+</html>

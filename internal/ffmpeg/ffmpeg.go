@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -41,7 +40,7 @@ func (r *Runner) Exist() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, r.FFprobe, "-version").CombinedOutput()
+	out, err := HiddenCommand(ctx, r.FFprobe, "-version").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ffprobe 自检失败: %v", err)
 	}
@@ -83,7 +82,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 	if ef != nil {
 		defer ef.Close()
 	}
-	cmd := exec.CommandContext(ctx, r.FFmpeg, args...)
+	cmd := HiddenCommand(ctx, r.FFmpeg, args...)
 	cmd.Stdout = io.Discard
 	if ef != nil {
 		cmd.Stderr = ef
@@ -100,7 +99,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 
 // ProbeDuration 读取媒体时长（秒）。
 func (r *Runner) ProbeDuration(ctx context.Context, file string) (float64, error) {
-	out, err := exec.CommandContext(ctx, r.FFprobe,
+	out, err := HiddenCommand(ctx, r.FFprobe,
 		"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file).Output()
 	if err != nil {
 		return 0, err
@@ -114,7 +113,7 @@ func (r *Runner) ProbeDuration(ctx context.Context, file string) (float64, error
 
 // ProbeVideoStream 读取首个视频流的宽高与帧率。
 func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, fps string, err error) {
-	out, err := exec.CommandContext(ctx, r.FFprobe,
+	out, err := HiddenCommand(ctx, r.FFprobe,
 		"-v", "error", "-select_streams", "v:0",
 		"-show_entries", "stream=width,height,r_frame_rate", "-of", "json", file).Output()
 	if err != nil {
@@ -148,7 +147,7 @@ func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec fl
 	if ef != nil {
 		defer ef.Close()
 	}
-	cmd := exec.CommandContext(ctx, r.FFmpeg, full...)
+	cmd := HiddenCommand(ctx, r.FFmpeg, full...)
 	if ef != nil {
 		cmd.Stderr = ef
 	}

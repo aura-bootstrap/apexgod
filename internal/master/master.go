@@ -17,12 +17,16 @@ func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 
 // Build 构建母带：分段（裁重叠、统一重编码）→ concat 重编码合成。
 // 分段/母带已存在且有效则复用。返回母带路径。
-func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps map[string]float64, enc config.EncodeCfg, workDir string, onLog func(msg string)) (string, error) {
+// onPct 上报整体进度 0~1（分段数 + concat 共 len(plan)+1 步），可为 nil。
+func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps map[string]float64, enc config.EncodeCfg, workDir string, onLog func(msg string), onPct func(pct float64)) (string, error) {
 	segDir := filepath.Join(workDir, "segments")
 	masterPath := filepath.Join(workDir, "master.mp4")
 	if d, err := r.ProbeDuration(ctx, masterPath); err == nil && d > 0 {
 		if onLog != nil {
 			onLog("母带已存在，复用")
+		}
+		if onPct != nil {
+			onPct(1)
 		}
 		return masterPath, nil
 	}
@@ -39,19 +43,34 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 	if onLog != nil {
 		onLog(fmt.Sprintf("母带统一参数: %dx%d @ %s", w, h, fps))
 	}
+	steps := float64(len(plan) + 1) // 分段数 + 最后 concat
+	done := 0
+	report := func(stepPct float64) {
+		if onPct != nil {
+			onPct((float64(done) + stepPct) / steps)
+		}
+	}
 	var segs []string
+	var totalDur float64
 	for i, ep := range plan {
 		seg := filepath.Join(segDir, fmt.Sprintf("seg_%03d.mp4", ep.Num))
 		segs = append(segs, seg)
+		trim := 0.0
+		if i > 0 {
+			trim = overlaps[strconv.Itoa(plan[i-1].Num)+">"+strconv.Itoa(ep.Num)]
+		}
+		segDur := ep.Dur - trim
+		if segDur < 0 {
+			segDur = 0
+		}
+		totalDur += segDur
 		if d, err := r.ProbeDuration(ctx, seg); err == nil && d > 0 {
 			if onLog != nil {
 				onLog(fmt.Sprintf("分段 第%d集 已存在，跳过", ep.Num))
 			}
+			done++
+			report(0)
 			continue
-		}
-		trim := 0.0
-		if i > 0 {
-			trim = overlaps[strconv.Itoa(plan[i-1].Num)+">"+strconv.Itoa(ep.Num)]
 		}
 		args := []string{"-y"}
 		if trim > 0 {
@@ -65,9 +84,11 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			"-c:a", "aac", "-b:a", enc.AudioBitrate,
 			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 			"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
-		if err := r.Run(ctx, args, filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num))); err != nil {
+		if err := r.RunWithProgress(ctx, args, segDur, report, filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num))); err != nil {
 			return "", fmt.Errorf("分段 第%d集 失败: %v", ep.Num, err)
 		}
+		done++
+		report(0)
 		if onLog != nil {
 			onLog(fmt.Sprintf("分段 第%d集 完成 (裁头%.1fs) 第%d/%d集", ep.Num, trim, i+1, len(plan)))
 		}
@@ -89,9 +110,11 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		"-c:a", "aac", "-b:a", enc.AudioBitrate,
 		"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 		ffpath(masterPath)}
-	if err := r.Run(ctx, args, filepath.Join(segDir, "concat.log")); err != nil {
+	if err := r.RunWithProgress(ctx, args, totalDur, report, filepath.Join(segDir, "concat.log")); err != nil {
 		return "", fmt.Errorf("母带拼接失败: %v", err)
 	}
+	done++
+	report(0)
 	if onLog != nil {
 		onLog("母带拼接完成，校验中")
 	}

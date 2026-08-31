@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>方案 B · Electron 风格 — 峰神引擎·切片生成器</title>
+<style>
+:root{
+  --bg-board:#101216;
+  --win:#0D1117;
+  --titlebar:#161B22;
+  --side:#161B22;
+  --side-hi:#1D2530;
+  --card:#161D26;
+  --card-2:#1B2431;
+  --border:#262F3B;
+  --border-2:#303B49;
+  --ink:#E4EAF2;
+  --dim:#93A0B4;
+  --faint:#5E6B80;
+  --blue:#58A6FF;
+  --blue-deep:#1F6FEB;
+  --teal:#2DD4BF;
+  --green:#3FB950;
+  --green-soft:rgba(63,185,80,.14);
+  --amber:#D29922;
+  --red:#F47067;
+  --mono:"Cascadia Code","JetBrains Mono","Consolas",monospace;
+  --shadow-win:0 30px 80px rgba(0,0,0,.6),0 4px 16px rgba(0,0,0,.4);
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Segoe UI","Microsoft YaHei",sans-serif;}
+body{background:var(--bg-board);padding:44px 56px 64px;color:var(--ink);}
+.board-head{max-width:1360px;margin:0 auto 26px;display:flex;align-items:baseline;gap:18px;}
+.board-head .tag{background:var(--blue-deep);color:#fff;font-size:13px;font-weight:600;padding:5px 14px;border-radius:999px;letter-spacing:.05em;}
+.board-head h1{font-size:24px;font-weight:700;}
+.board-head p{color:var(--dim);font-size:14px;margin-left:auto;}
+.shot{max-width:1360px;margin:0 auto 54px;}
+.shot-cap{font-size:13px;color:var(--dim);margin:0 4px 10px;display:flex;gap:10px;align-items:center;}
+.shot-cap b{color:var(--ink);font-weight:600;}
+.shot-cap::after{content:"";flex:1;height:1px;background:#2A3140;}
+/* ============ 窗口 ============ */
+.win{background:var(--win);border-radius:10px;box-shadow:var(--shadow-win);overflow:hidden;border:1px solid #2A3140;}
+.titlebar{height:38px;background:var(--titlebar);display:flex;align-items:center;padding:0 6px 0 14px;gap:12px;-webkit-app-region:drag;}
+.tb-logo{width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,#16A34A,#0D7A38);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;}
+.tb-name{font-size:12.5px;font-weight:600;color:var(--dim);}
+.tb-name b{color:var(--ink);font-weight:600;}
+.menubar{display:flex;gap:2px;margin-left:8px;}
+.menubar span{font-size:12px;color:var(--dim);padding:4px 9px;border-radius:5px;}
+.tb-center{position:absolute;left:50%;transform:translateX(-50%);font-size:12px;color:var(--faint);font-family:var(--mono);}
+.tb-wrap{position:relative;}
+.tb-right{margin-left:auto;display:flex;align-items:center;}
+.tb-btns{display:flex;}
+.tb-btns span{width:46px;height:38px;display:flex;align-items:center;justify-content:center;color:var(--dim);}
+.tb-btns svg{width:10px;height:10px;}
+/* ============ 主体 ============ */
+.body{display:flex;height:826px;}
+.win.settings .body{height:960px;}
+.win.run .body{height:660px;}
+/* 活动栏 */
+.rail{width:52px;background:#11161D;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:4px;}
+.rail a{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:8px;position:relative;}
+.rail a svg{width:21px;height:21px;stroke:var(--faint);}
+.rail a.on{background:var(--side-hi);}
+.rail a.on svg{stroke:var(--blue);}
+.rail a.on::before{content:"";position:absolute;left:-4px;top:10px;bottom:10px;width:2.5px;background:var(--blue);border-radius:2px;}
+.rail .sp{margin-top:auto;}
+/* 侧边栏 */
+.side{width:210px;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;}
+.side-h{padding:14px 16px 10px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--faint);display:flex;align-items:center;}
+.side-h span:last-child{margin-left:auto;font-family:var(--mono);letter-spacing:0;}
+.nav{display:flex;flex-direction:column;padding:2px 8px;gap:1px;}
+.nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;font-size:13px;color:var(--dim);text-decoration:none;}
+.nav a .k{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--faint);background:#0D1117;border:1px solid var(--border);border-radius:4px;padding:1px 5px;}
+.nav a.on{background:rgba(88,166,255,.12);color:var(--ink);}
+.nav a.on::before{content:"";width:2px;height:16px;background:var(--blue);border-radius:2px;margin-left:-10px;margin-right:8px;}
+.side-foot{margin-top:auto;border-top:1px solid var(--border);padding:12px 16px;font-size:11.5px;color:var(--faint);}
+.side-foot .row{display:flex;justify-content:space-between;margin-top:6px;font-family:var(--mono);}
+.side-foot .row b{color:var(--teal);font-weight:600;}
+/* 内容 */
+.main{flex:1;display:flex;flex-direction:column;min-width:0;}
+.tabs{height:38px;background:var(--titlebar);display:flex;align-items:flex-end;border-bottom:1px solid var(--border);}
+.tab{display:flex;align-items:center;gap:8px;padding:0 16px;height:38px;font-size:12.5px;color:var(--dim);border-right:1px solid var(--border);background:#131820;}
+.tab.on{background:var(--win);color:var(--ink);border-top:2px solid var(--blue);height:39px;margin-bottom:-1px;}
+.tab .x{color:var(--faint);font-size:11px;margin-left:4px;}
+.crumb{height:30px;display:flex;align-items:center;padding:0 20px;gap:8px;font-size:11.5px;color:var(--faint);border-bottom:1px solid var(--border);font-family:var(--mono);}
+.crumb b{color:var(--dim);font-weight:500;}
+.page{flex:1;padding:20px 24px;overflow:hidden;}
+.page-head{display:flex;align-items:baseline;gap:14px;margin-bottom:16px;}
+.page-head h2{font-size:19px;font-weight:600;}
+.page-head .sub{font-size:12px;color:var(--faint);font-family:var(--mono);}
+.page-acts{margin-left:auto;display:flex;gap:10px;}
+.btn{border:none;cursor:pointer;font-size:12.5px;font-weight:600;border-radius:6px;padding:8px 16px;display:inline-flex;align-items:center;gap:7px;}
+.btn-pri{background:var(--blue-deep);color:#fff;}
+.btn-ghost{background:transparent;color:var(--dim);border:1px solid var(--border-2);}
+.btn-danger{background:rgba(244,112,103,.12);color:var(--red);border:1px solid rgba(244,112,103,.35);}
+/* 面板网格 */
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;margin-bottom:14px;}
+.panel-h{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--border);}
+.panel-h .sq{width:8px;height:8px;background:var(--blue);border-radius:2px;}
+.panel-h h3{font-size:12.5px;font-weight:700;letter-spacing:.04em;}
+.panel-h .mono{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);}
+.panel-b{padding:16px;display:grid;grid-template-columns:1fr 1fr;column-gap:32px;row-gap:18px;}
+.f{display:flex;flex-direction:column;gap:8px;}
+.f-head{display:flex;align-items:baseline;font-size:12.5px;}
+.f-name{color:var(--dim);font-weight:500;}
+.f-val{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--teal);font-weight:600;}
+/* 滑杆(深色) */
+.sl{position:relative;height:20px;display:flex;align-items:center;}
+.sl .track{position:absolute;left:0;right:0;height:3px;background:#2A3342;border-radius:99px;}
+.sl .fill{position:absolute;height:3px;background:var(--blue);border-radius:99px;}
+.sl .th{position:absolute;width:13px;height:13px;border-radius:50%;background:#0D1117;border:2px solid var(--blue);transform:translateX(-50%);box-shadow:0 0 0 3px rgba(88,166,255,.15);}
+.chips{display:flex;gap:7px;flex-wrap:wrap;}
+.chip{font-family:var(--mono);font-size:11.5px;padding:4px 11px;border-radius:5px;border:1px solid var(--border-2);color:var(--dim);background:#131820;}
+.chip.on{border-color:rgba(88,166,255,.5);color:var(--blue);background:rgba(88,166,255,.08);}
+.inp{background:#0D1117;border:1px solid var(--border-2);border-radius:6px;padding:8px 12px;font-size:12.5px;font-family:var(--mono);color:var(--ink);display:flex;align-items:center;gap:8px;}
+.inp .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.inp svg{width:13px;height:13px;stroke:var(--faint);margin-left:auto;}
+/* 状态栏(IDE 底栏) */
+.statusbar{height:26px;background:var(--blue-deep);display:flex;align-items:center;padding:0 14px;gap:18px;font-size:11px;color:#EAF2FF;}
+.statusbar .item{display:flex;align-items:center;gap:6px;}
+.statusbar svg{width:11px;height:11px;stroke:#EAF2FF;}
+.statusbar .right{margin-left:auto;display:flex;gap:18px;}
+/* ===== 运行页 ===== */
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:13px 16px;}
+.stat .k{font-size:10.5px;color:var(--faint);letter-spacing:.1em;font-weight:700;}
+.stat .v{font-family:var(--mono);font-size:23px;font-weight:600;margin-top:5px;color:var(--ink);}
+.stat .v small{font-size:12px;color:var(--faint);}
+.stat .v.ok{color:var(--green);}
+.stat .v.cy{color:var(--teal);}
+.prog-wrap{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:16px 18px;margin-bottom:14px;}
+.prog-head{display:flex;align-items:baseline;margin-bottom:11px;}
+.prog-head h3{font-size:13px;font-weight:700;}
+.prog-head .stage{margin-left:12px;font-family:var(--mono);font-size:11px;color:var(--teal);background:rgba(45,212,191,.1);border:1px solid rgba(45,212,191,.25);padding:2.5px 9px;border-radius:4px;}
+.prog-head .pct{margin-left:auto;font-family:var(--mono);font-size:20px;font-weight:600;color:var(--blue);}
+.bigbar{height:9px;background:#0D1117;border:1px solid var(--border-2);border-radius:99px;overflow:hidden;}
+.bigbar i{display:block;height:100%;width:56.7%;background:linear-gradient(90deg,var(--blue-deep),var(--blue));border-radius:99px;box-shadow:0 0 12px rgba(88,166,255,.5);}
+.prog-foot{display:flex;font-size:11px;color:var(--faint);margin-top:9px;font-family:var(--mono);}
+.prog-foot .r{margin-left:auto;}
+.tasks{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px;}
+.task{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 14px;}
+.task .r1{display:flex;align-items:center;gap:8px;}
+.task .name{font-size:12.5px;font-weight:600;}
+.st{margin-left:auto;font-family:var(--mono);font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:4px;}
+.st-done{background:var(--green-soft);color:var(--green);}
+.st-run{background:rgba(88,166,255,.12);color:var(--blue);}
+.st-wait{background:#131820;color:var(--faint);border:1px solid var(--border);}
+.task .bar{height:5px;background:#0D1117;border-radius:99px;margin:10px 0 7px;overflow:hidden;}
+.task .bar i{display:block;height:100%;background:var(--blue);border-radius:99px;}
+.task.done .bar i{background:var(--green);}
+.task .sub2{font-family:var(--mono);font-size:10.5px;color:var(--faint);display:flex;}
+.task .sub2 .p{margin-left:auto;color:var(--dim);font-weight:600;}
+.console{background:#0A0E14;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+.console-h{display:flex;align-items:center;padding:8px 14px;border-bottom:1px solid var(--border);gap:8px;}
+.console-h .t{font-size:11.5px;font-weight:700;color:var(--dim);letter-spacing:.06em;}
+.console-h .r{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--faint);}
+.console-b{padding:12px 16px;font-family:var(--mono);font-size:11.5px;line-height:1.85;color:#A9B8CC;}
+.console-b .ts{color:var(--faint);}
+.console-b .stage{color:var(--teal);font-weight:700;}
+.console-b .ok{color:var(--green);}
+.console-b .cursor{display:inline-block;width:7px;height:13px;background:var(--blue);vertical-align:-2px;animation:blink 1.1s steps(1) infinite;}
+@keyframes blink{50%{opacity:0}}
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <span class="tag">方案 B</span>
+  <h1>Electron 风格 —— 深色专业工作台</h1>
+  <p>IDE 式暗色界面 · 等宽字体数据 · 开发者/批产团队气质 · 信息密度高</p>
+</div>
+
+<!-- ================= 屏 1:设置 ================= -->
+<div class="shot">
+<div class="shot-cap"><b>屏 1</b> 参数配置 · 去重参数</div>
+<div class="win settings">
+  <div class="titlebar tb-wrap">
+    <div class="tb-logo">峰</div>
+    <span class="tb-name"><b>峰神引擎</b> · 切片生成器</span>
+    <div class="menubar"><span>文件(F)</span><span>编辑(E)</span><span>任务(T)</span><span>视图(V)</span><span>帮助(H)</span></div>
+    <span class="tb-center">dedup — fengshen-slicer</span>
+    <div class="tb-right"><div class="tb-btns">
+      <span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.3"/></svg></span>
+    </div></div>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8.5 20 20M8.5 15.5 20 4"/></svg></a>
+      <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-.8 2-1.8 0-1-.7-1.6-.7-2.6 0-1.2 1-2.2 2.4-2.2H18a3.6 3.6 0 0 0 3.6-3.6C21.3 6.4 17.2 3 12 3z"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg></a>
+      <a class="sp" href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg></a>
+    </div>
+    <div class="side">
+      <div class="side-h"><span>参 数</span><span>7</span></div>
+      <nav class="nav">
+        <a href="#">项目<span class="k">1</span></a>
+        <a href="#">拼接与重叠<span class="k">2</span></a>
+        <a href="#">裁剪<span class="k">3</span></a>
+        <a href="#" class="on">去重参数<span class="k">4</span></a>
+        <a href="#">颜色与文案<span class="k">5</span></a>
+        <a href="#">编码与环境<span class="k">6</span></a>
+        <a href="#">运行<span class="k">7</span></a>
+      </nav>
+      <div class="side-foot">
+        <div>LICENSE</div>
+        <div class="row"><span>seats</span><b>3/5</b></div>
+        <div class="row"><span>expires</span><b>2027-08</b></div>
+      </div>
+    </div>
+    <div class="main">
+      <div class="tabs">
+        <div class="tab">项目 <span class="x">×</span></div>
+        <div class="tab on">去重参数 <span class="x">×</span></div>
+        <div class="tab">运行 <span class="x">×</span></div>
+      </div>
+      <div class="crumb">config.json <b>›</b> params <b>›</b> <span style="color:var(--blue)">去重参数</span></div>
+      <div class="page">
+        <div class="page-head">
+          <h2>去重参数</h2>
+          <span class="sub">// 28 维随机化 · 参数哈希+内容哈希全局查重</span>
+          <div class="page-acts">
+            <button class="btn btn-ghost">重置</button>
+            <button class="btn btn-pri">保存(Ctrl+S)</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-h"><span class="sq"></span><h3>画面微调</h3><span class="mono">pixel / scale / fps / color</span></div>
+          <div class="panel-b">
+            <div class="f"><div class="f-head"><span class="f-name">像素偏移 pixel_shift</span><span class="f-val">1 ~ 2 px</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:25%;width:17%"></div><div class="th" style="left:25%"></div><div class="th" style="left:42%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">缩放抖动 scale_jitter</span><span class="f-val">±0.002</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:20%"></div><div class="th" style="left:20%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">帧率选项 fps_choices</span></div>
+              <div class="chips"><span class="chip on">23.976</span><span class="chip on">24</span><span class="chip on">25</span><span class="chip on">29.97</span><span class="chip on">30</span></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色彩抖动 eq_jitter</span><span class="f-val">±0.02</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:28%"></div><div class="th" style="left:28%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色调 hue_max × hue_prob</span><span class="f-val">±1.5 × 0.70</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:70%"></div><div class="th" style="left:70%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色温 ct_temperature / mix</span><span class="f-val">3000~8000K</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:20%;width:45%"></div><div class="th" style="left:20%"></div><div class="th" style="left:65%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">噪点概率 noise_prob</span><span class="f-val">0.40</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:40%"></div><div class="th" style="left:40%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">旋转 rotate_max × prob</span><span class="f-val">±0.3° × 0.70</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:52%"></div><div class="th" style="left:52%"></div></div></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-h"><span class="sq" style="background:var(--teal)"></span><h3>色带与字幕</h3><span class="mono">bar / top / scroll</span></div>
+          <div class="panel-b">
+            <div class="f"><div class="f-head"><span class="f-name">色带透明度 bar_alpha</span><span class="f-val">0.30 ~ 0.50</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:30%;width:20%"></div><div class="th" style="left:30%"></div><div class="th" style="left:50%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">色带高度 bar_height</span><span class="f-val">20 ~ 35 px</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:28%;width:22%"></div><div class="th" style="left:28%"></div><div class="th" style="left:50%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">字号 top / scroll</span><span class="f-val">18~24 · 20~26</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:35%;width:30%"></div><div class="th" style="left:35%"></div><div class="th" style="left:65%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">滚动速度 scroll_speed</span><span class="f-val">100 ~ 180 px/s</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:33%;width:27%"></div><div class="th" style="left:33%"></div><div class="th" style="left:60%"></div></div></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-h"><span class="sq" style="background:var(--amber)"></span><h3>音频与编码</h3><span class="mono">atempo / gain / crf</span></div>
+          <div class="panel-b">
+            <div class="f"><div class="f-head"><span class="f-name">音频微变速 atempo_jitter</span><span class="f-val">±0.001</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="width:15%"></div><div class="th" style="left:15%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">低/高音增益 audio_gain</span><span class="f-val">-2 ~ +3 dB</span></div>
+              <div class="sl"><div class="track"></div><div class="fill" style="left:30%;width:42%"></div><div class="th" style="left:30%"></div><div class="th" style="left:72%"></div></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">CRF 选项 crf_choices</span></div>
+              <div class="chips"><span class="chip on">27</span><span class="chip on">28</span><span class="chip">29</span><span class="chip">30</span></div></div>
+            <div class="f"><div class="f-head"><span class="f-name">编码器 encode.codec</span></div>
+              <div class="inp"><span class="v">h264_nvenc</span><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span class="item"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>ffmpeg 8.0 就绪</span>
+        <span class="item">GPU nvenc</span>
+        <span class="item">已保存 14:32:07</span>
+        <div class="right"><span>workers: 3</span><span>target: 30</span><span>LF · UTF-8</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ================= 屏 2:运行 ================= -->
+<div class="shot">
+<div class="shot-cap"><b>屏 2</b> 运行 · 批量出片监控</div>
+<div class="win run">
+  <div class="titlebar tb-wrap">
+    <div class="tb-logo">峰</div>
+    <span class="tb-name"><b>峰神引擎</b> · 切片生成器</span>
+    <div class="menubar"><span>文件(F)</span><span>编辑(E)</span><span>任务(T)</span><span>视图(V)</span><span>帮助(H)</span></div>
+    <span class="tb-center">run — fengshen-slicer ● running</span>
+    <div class="tb-right"><div class="tb-btns">
+      <span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.3"/></svg></span>
+    </div></div>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8.5 20 20M8.5 15.5 20 4"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-.8 2-1.8 0-1-.7-1.6-.7-2.6 0-1.2 1-2.2 2.4-2.2H18a3.6 3.6 0 0 0 3.6-3.6C21.3 6.4 17.2 3 12 3z"/></svg></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></a>
+      <a href="#" class="on"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg></a>
+      <a class="sp" href="#"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg></a>
+    </div>
+    <div class="side">
+      <div class="side-h"><span>参 数</span><span>7</span></div>
+      <nav class="nav">
+        <a href="#">项目<span class="k">1</span></a>
+        <a href="#">拼接与重叠<span class="k">2</span></a>
+        <a href="#">裁剪<span class="k">3</span></a>
+        <a href="#">去重参数<span class="k">4</span></a>
+        <a href="#">颜色与文案<span class="k">5</span></a>
+        <a href="#">编码与环境<span class="k">6</span></a>
+        <a href="#" class="on">运行<span class="k">7</span></a>
+      </nav>
+      <div class="side-foot">
+        <div>LICENSE</div>
+        <div class="row"><span>seats</span><b>3/5</b></div>
+        <div class="row"><span>expires</span><b>2027-08</b></div>
+      </div>
+    </div>
+    <div class="main">
+      <div class="tabs">
+        <div class="tab">项目 <span class="x">×</span></div>
+        <div class="tab">去重参数 <span class="x">×</span></div>
+        <div class="tab on">运行 <span class="x">×</span></div>
+      </div>
+      <div class="crumb">engine <b>›</b> run <b>›</b> <span style="color:var(--blue)">batch ×30 · workers=3</span></div>
+      <div class="page">
+        <div class="page-head">
+          <h2>运行</h2>
+          <span class="sub">// 断点续跑开启 · 单条超时 1800s</span>
+          <div class="page-acts">
+            <button class="btn btn-danger">■ 停止(Ctrl+.)</button>
+            <button class="btn btn-pri">▶ 开始生成(F5)</button>
+          </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat"><div class="k">DONE 已出片</div><div class="v ok">17<small>/30</small></div></div>
+          <div class="stat"><div class="k">FAILED 失败</div><div class="v">0</div></div>
+          <div class="stat"><div class="k">AVG 平均耗时</div><div class="v cy">3:12</div></div>
+          <div class="stat"><div class="k">ETA 预计剩余</div><div class="v">41<small>min</small></div></div>
+        </div>
+
+        <div class="prog-wrap">
+          <div class="prog-head">
+            <h3>总进度</h3>
+            <span class="stage">batch_dedup · 批量去重出片</span>
+            <span class="pct">56.7%</span>
+          </div>
+          <div class="bigbar"><i></i></div>
+          <div class="prog-foot"><span>master: 01:38:24 / 2.41GB / 96eps</span><span class="r">17/30 versions</span></div>
+        </div>
+
+        <div class="tasks">
+          <div class="task done">
+            <div class="r1"><span class="name">版本 17</span><span class="st st-done">done ✓</span></div>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="sub2"><span>捕蟹王-g7-017.mp4 · 21.4MB</span><span class="p">100%</span></div>
+          </div>
+          <div class="task">
+            <div class="r1"><span class="name">版本 18</span><span class="st st-run">encode</span></div>
+            <div class="bar"><i style="width:63%"></i></div>
+            <div class="sub2"><span>h264_nvenc · p6 · 4000k</span><span class="p">63%</span></div>
+          </div>
+          <div class="task">
+            <div class="r1"><span class="name">版本 19</span><span class="st st-run">overlay</span></div>
+            <div class="bar"><i style="width:28%"></i></div>
+            <div class="sub2"><span>bar+top+scroll 叠加</span><span class="p">28%</span></div>
+          </div>
+        </div>
+
+        <div class="console">
+          <div class="console-h"><span class="t">终端 · engine</span><span class="r">tail -n 500 · auto-scroll</span></div>
+          <div class="console-b">
+            <div><span class="ts">[14:32:07]</span> <span class="stage">== 扫描素材 ==</span></div>
+            <div><span class="ts">[14:32:09]</span> 匹配到 96 集(第1集 ~ 第96集)</div>
+            <div><span class="ts">[14:35:41]</span> <span class="stage">== 拼接母带 ==</span> 相邻重叠段已对齐 95 处</div>
+            <div><span class="ts">[14:41:02]</span> <span class="ok">✓ 母带完成: 01:38:24 · 2.41 GB</span></div>
+            <div><span class="ts">[14:41:03]</span> <span class="stage">== 批量去重出片(目标 30,并行 3)==</span></div>
+            <div><span class="ts">[15:06:22]</span> <span class="ok">✓ 版本 17 完成 捕蟹王-g7-017.mp4 (21.4 MB)</span></div>
+            <div><span class="ts">[15:06:23]</span> 版本 19 开始 prefix=k2 crf=28 fps=25 <span class="cursor"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span class="item">● 运行中 · 3 workers</span>
+        <span class="item">GPU 41%</span>
+        <span class="item">RAM 6.2GB</span>
+        <div class="right"><span>output\</span><span>resume: on</span><span>v2.1.0</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+</body>
+</html>

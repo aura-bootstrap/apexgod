@@ -1,0 +1,165 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+
+/// EngineClient 拉起并驱动 Go 引擎(-serve 模式)。
+class EngineClient {
+  Process? _proc;
+  late String baseUrl;
+  final http.Client _http = http.Client();
+
+  bool get running => _proc != null;
+
+  /// 启动引擎(隐藏窗口),从 stdout 首行读取 PORT=n 完成握手。
+  Future<void> start(String engineExe) async {
+    if (_proc != null) return;
+    // 引擎以 windowsgui 子系统构建(见 build.ps1),本身无控制台窗口;
+    // dart:io 在 Windows 上没有 windowHidden 参数,无需也不能再传。
+    _proc = await Process.start(
+      engineExe,
+      ['-serve', '-port', '0'],
+      mode: ProcessStartMode.normal,
+      workingDirectory: File(engineExe).parent.absolute.path,
+    );
+    final completer = Completer<void>();
+    // stdout 首行: PORT=xxxxx;其余忽略(引擎只输出这一行)
+    _proc!.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+      if (line.startsWith('PORT=') && !completer.isCompleted) {
+        baseUrl = 'http://127.0.0.1:${line.substring(5)}';
+        completer.complete();
+      }
+    });
+    _proc!.stderr.drain<void>();
+    unawaited(_proc!.exitCode.then((_) => _proc = null));
+    await completer.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => throw StateError('引擎启动超时(5s 未输出 PORT)'),
+    );
+  }
+
+  Future<void> dispose() async {
+    _proc?.kill();
+    _proc = null;
+    _http.close();
+  }
+
+  Uri _u(String path) => Uri.parse('$baseUrl$path');
+
+  Future<Map<String, dynamic>> getConfig() async =>
+      decodeJsonObject(await _get('/api/config'));
+
+  /// 保存配置;校验失败抛 ConfigValidationException(含字段错误列表)。
+  Future<void> putConfig(Map<String, dynamic> cfg) async {
+    final resp = await _http.put(_u('/api/config'),
+        headers: {'Content-Type': 'application/json'}, body: jsonEncode(cfg));
+    if (resp.statusCode == 422) {
+      final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
+      final errs = (j['errors'] as List? ?? [])
+          .map((e) => FieldIssue(e['field'] as String, e['msg'] as String))
+          .toList();
+      throw ConfigValidationException(errs);
+    }
+    if (resp.statusCode != 200) {
+      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
+    }
+  }
+
+  Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
+
+  Future<void> run() async => _postJson('/api/run');
+
+  Future<void> stop() async => _postJson('/api/stop');
+
+  Future<Map<String, dynamic>> runState() async =>
+      decodeJsonObject(await _get('/api/run/state'));
+
+  Future<Map<String, dynamic>> ffmpegStatus() async =>
+      decodeJsonObject(await _get('/api/ffmpeg/status'));
+
+  Future<Map<String, dynamic>> ffmpegDownload(int build) async =>
+      _postJson('/api/ffmpeg/download', {'build': build});
+
+  Future<LicenseStatus> license() async =>
+      LicenseStatus.fromJson(decodeJsonObject(await _get('/api/license')));
+
+  Future<String> _get(String path) async {
+    final resp = await _http.get(_u(path));
+    if (resp.statusCode != 200) {
+      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
+    }
+    return utf8.decode(resp.bodyBytes);
+  }
+
+  Future<Map<String, dynamic>> _postJson(String path,
+      [Map<String, dynamic>? body]) async {
+    final resp = await _http.post(_u(path),
+        headers: {'Content-Type': 'application/json'},
+        body: body == null ? '{}' : jsonEncode(body));
+    if (resp.statusCode >= 400) {
+      final text = utf8.decode(resp.bodyBytes);
+      String msg = text;
+      try {
+        msg = decodeJsonObject(text)['error'] as String? ?? text;
+      } catch (_) {}
+      throw ApiException(resp.statusCode, msg);
+    }
+    return decodeJsonObject(utf8.decode(resp.bodyBytes));
+  }
+
+  /// 订阅 SSE 事件流;断线由调用方决定重连。
+  Stream<EngineEvent> events() async* {
+    final req = http.Request('GET', _u('/events'));
+    final resp = await _http.send(req);
+    if (resp.statusCode != 200) {
+      throw ApiException(resp.statusCode, 'SSE 连接失败');
+    }
+    final buf = StringBuffer();
+    await for (final chunk in resp.stream.transform(utf8.decoder)) {
+      buf.write(chunk);
+      var text = buf.toString();
+      int idx;
+      while ((idx = text.indexOf('\n\n')) >= 0) {
+        final frame = text.substring(0, idx);
+        text = text.substring(idx + 2);
+        for (final line in frame.split('\n')) {
+          if (line.startsWith('data: ')) {
+            try {
+              yield EngineEvent.fromJson(
+                  jsonDecode(line.substring(6)) as Map<String, dynamic>);
+            } catch (_) {/* 跳过坏帧 */}
+          }
+        }
+      }
+      buf
+        ..clear()
+        ..write(text);
+    }
+  }
+}
+
+class FieldIssue {
+  final String field, msg;
+  const FieldIssue(this.field, this.msg);
+}
+
+class ConfigValidationException implements Exception {
+  final List<FieldIssue> issues;
+  const ConfigValidationException(this.issues);
+  @override
+  String toString() => issues.map((e) => '${e.field}: ${e.msg}').join('\n');
+}
+
+class ApiException implements Exception {
+  final int status;
+  final String message;
+  const ApiException(this.status, this.message);
+  @override
+  String toString() => 'HTTP $status: $message';
+}

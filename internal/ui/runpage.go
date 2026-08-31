@@ -142,6 +142,11 @@ func (a *App) consumeEvents(events chan engine.Event, total int) {
 			case engine.EvStage:
 				a.appendLog("== " + e.Msg + " ==")
 				a.totalLbl.SetText(e.Msg)
+				a.totalBar.SetValue(0)
+			case engine.EvStageProgress:
+				// 出片前各阶段（探测/重叠/母带）的进度落在总进度条上；
+				// 出片阶段该事件不再发出，进度条由 EvTaskDone 按完成数推进
+				a.totalBar.SetValue(e.Pct)
 			case engine.EvTaskStart:
 				bar := widget.NewProgressBar()
 				a.taskBars[e.TaskID] = bar

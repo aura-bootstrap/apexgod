@@ -27,6 +27,7 @@ const (
 	EvTaskDone               // 某版本完成（成功/失败见 Msg）
 	EvAllDone                // 全部完成
 	EvError                  // 致命错误
+	EvStageProgress          // 阶段内进度 0~1（探测/重叠/母带/下载）
 )
 
 type Event struct {
@@ -51,6 +52,17 @@ func logEv(events chan<- Event, format string, args ...any) {
 	emit(events, Event{Type: EvLog, Msg: fmt.Sprintf(format, args...)})
 }
 
+// stageProgress 上报阶段内进度（0~1）。
+func stageProgress(events chan<- Event, pct float64) {
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 1 {
+		pct = 1
+	}
+	emit(events, Event{Type: EvStageProgress, Pct: pct})
+}
+
 // Run 全流程编排：扫描→时长→计划→重叠→母带→协程池出片。
 // ctx 取消时停止领新任务并终止进行中的 ffmpeg。
 func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, events chan<- Event) error {
@@ -69,7 +81,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir stri
 
 	emit(events, Event{Type: EvStage, Msg: "探测时长"})
 	durs, err := scan.Durations(ctx, r, eps, filepath.Join(workDir, "durations.json"),
-		func(msg string) { logEv(events, "%s", msg) })
+		func(msg string) { logEv(events, "%s", msg) },
+		func(pct float64) { stageProgress(events, pct) })
 	if err != nil {
 		emit(events, Event{Type: EvError, Msg: "时长探测失败: " + err.Error()})
 		return err
@@ -95,7 +108,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir stri
 	}
 	overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
 		filepath.Join(workDir, "overlap_cache.json"),
-		func(msg string) { logEv(events, "%s", msg) })
+		func(msg string) { logEv(events, "%s", msg) },
+		func(pct float64) { stageProgress(events, pct) })
 	if err != nil {
 		emit(events, Event{Type: EvError, Msg: "重叠检测失败: " + err.Error()})
 		return err
@@ -103,7 +117,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir stri
 
 	emit(events, Event{Type: EvStage, Msg: "母带构建"})
 	masterPath, err := master.Build(ctx, r, plan, overlaps, cfg.Encode, workDir,
-		func(msg string) { logEv(events, "%s", msg) })
+		func(msg string) { logEv(events, "%s", msg) },
+		func(pct float64) { stageProgress(events, pct) })
 	if err != nil {
 		emit(events, Event{Type: EvError, Msg: err.Error()})
 		return err

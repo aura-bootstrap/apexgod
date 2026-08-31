@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"math/bits"
-	"os/exec"
 	"strconv"
 
 	"fengshen-slicer/internal/ffmpeg"
@@ -74,7 +73,7 @@ func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, sp
 		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", opts.SampleFPS, opts.HashSize, opts.HashSize),
 		"-f", "rawvideo", "-",
 	}
-	cmd := exec.CommandContext(ctx, r.FFmpeg, args...)
+	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -90,18 +89,26 @@ func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, sp
 }
 
 // DetectOverlaps 对相邻剧集逐对检测重叠秒数，结果缓存（key "prev>next"）。
-func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, opts Opts, cachePath string, onLog func(msg string)) (map[string]float64, error) {
+// onPct 逐对上报进度 0~1（含缓存命中），可为 nil。
+func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, opts Opts, cachePath string, onLog func(msg string), onPct func(pct float64)) (map[string]float64, error) {
 	cache, err := store.LoadJSON(cachePath, map[string]float64{})
 	if err != nil {
 		cache = map[string]float64{}
 	}
 	overlaps := map[string]float64{}
 	win := float64(opts.Window)
+	pairs := len(plan) - 1
+	report := func(i int) {
+		if onPct != nil && pairs > 0 {
+			onPct(float64(i) / float64(pairs))
+		}
+	}
 	for i := 1; i < len(plan); i++ {
 		prev, next := plan[i-1], plan[i]
 		key := strconv.Itoa(prev.Num) + ">" + strconv.Itoa(next.Num)
 		if v, ok := cache[key]; ok {
 			overlaps[key] = v
+			report(i)
 			continue
 		}
 		spanP := win
@@ -132,6 +139,7 @@ func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, 
 		if onLog != nil {
 			onLog(fmt.Sprintf("重叠检测 第%d集→第%d集: %.1fs", prev.Num, next.Num, secs))
 		}
+		report(i)
 	}
 	return overlaps, nil
 }
