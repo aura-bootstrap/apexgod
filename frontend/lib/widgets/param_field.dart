@@ -81,17 +81,27 @@ class TextFieldWidget extends StatefulWidget {
 class _TextFieldWidgetState extends State<TextFieldWidget> {
   late final TextEditingController _c;
 
+  String _asText(Object? v) =>
+      v is List ? v.join(widget.multiline ? '\n' : ',') : (v?.toString() ?? '');
+
   @override
   void initState() {
     super.initState();
-    final v = widget.value;
-    String text;
-    if (v is List) {
-      text = v.join(widget.multiline ? '\n' : ',');
-    } else {
-      text = v?.toString() ?? '';
+    _c = TextEditingController(text: _asText(widget.value));
+  }
+
+  @override
+  void didUpdateWidget(TextFieldWidget old) {
+    super.didUpdateWidget(old);
+    // 外部改值(如"浏览"按钮选了新目录)时同步进输入框;
+    // 用户自己输入时 onChanged 已把 state 改成同值,不会回冲
+    final text = _asText(widget.value);
+    if (_c.text != text) {
+      _c.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
     }
-    _c = TextEditingController(text: text);
   }
 
   @override

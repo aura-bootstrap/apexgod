@@ -253,7 +253,7 @@ class _FFmpegExtras extends StatelessWidget {
                 Icon(ok ? Icons.check_circle : Icons.error_outline,
                     size: 13, color: ok ? t.success : t.danger),
                 const SizedBox(width: 5),
-                Text(ok ? 'ffmpeg 就绪' : 'ffmpeg 未就绪',
+                Text(ok ? 'ffmpeg 内置就绪' : 'ffmpeg 未就绪',
                     style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
