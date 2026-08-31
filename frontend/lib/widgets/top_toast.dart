@@ -59,9 +59,13 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
       left: 0,
       right: 0,
       child: IgnorePointer(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: SlideTransition(
+        // Overlay 里包一层透明 Material: 否则 Text 拿不到 Material 兜底样式,
+        // 会带黄色下划线(用户看到的"黄线")
+        child: Material(
+          color: Colors.transparent,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SlideTransition(
             position: _slide,
             child: FadeTransition(
               opacity: _c,
@@ -96,6 +100,7 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
           ),
         ),
       ),
+    ),
     );
   }
 }

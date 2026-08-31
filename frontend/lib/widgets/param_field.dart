@@ -25,10 +25,20 @@ class FieldShell extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(
-          child: Text(def.label,
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600, color: t.ink),
-              overflow: TextOverflow.ellipsis),
+          // 单位紧跟标题文字,灰色括号括起来
+          child: RichText(
+            overflow: TextOverflow.ellipsis,
+            text: TextSpan(children: [
+              TextSpan(
+                  text: def.label,
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
+              if (def.unit != null)
+                TextSpan(
+                    text: '（${def.unit}）',
+                    style: TextStyle(fontSize: 12, color: t.faint)),
+            ]),
+          ),
         ),
         if (trailing != null) trailing!,
       ]),
@@ -406,7 +416,6 @@ Widget buildFieldControl({
     case FieldKind.slider:
       return FieldShell(
         def: def,
-        trailing: def.unit != null ? ValueBadge(def.unit!) : null,
         child: SliderNumberField(
           def: def,
           value: asDouble(value) ?? 0,
@@ -416,7 +425,6 @@ Widget buildFieldControl({
     case FieldKind.range:
       return FieldShell(
         def: def,
-        trailing: def.unit != null ? ValueBadge(def.unit!) : null,
         child: RangeField(
           def: def,
           value: value,
