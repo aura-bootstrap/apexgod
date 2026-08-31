@@ -1,0 +1,323 @@
+package ffmpeg
+
+import (
+	"archive/zip"
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Runner 封装 ffmpeg/ffprobe 调用。
+type Runner struct {
+	FFmpeg  string
+	FFprobe string
+}
+
+// NewRunner 解析路径：优先 binDir（exe 旁 bin/），兜底给定目录。
+func NewRunner(binDir string) *Runner {
+	return &Runner{
+		FFmpeg:  filepath.Join(binDir, "ffmpeg.exe"),
+		FFprobe: filepath.Join(binDir, "ffprobe.exe"),
+	}
+}
+
+// Exist 自检：ffprobe -version 能跑通。
+func (r *Runner) Exist() error {
+	if _, err := os.Stat(r.FFmpeg); err != nil {
+		return fmt.Errorf("ffmpeg 不存在: %s", r.FFmpeg)
+	}
+	if _, err := os.Stat(r.FFprobe); err != nil {
+		return fmt.Errorf("ffprobe 不存在: %s", r.FFprobe)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, r.FFprobe, "-version").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffprobe 自检失败: %v", err)
+	}
+	if !strings.Contains(string(out), "ffprobe version") {
+		return fmt.Errorf("ffprobe 输出异常: %.80s", out)
+	}
+	return nil
+}
+
+// tail 读取文件末尾最多 n 字节。
+func tail(path string, n int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() == 0 {
+		return ""
+	}
+	off := st.Size() - n
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, st.Size()-off)
+	f.ReadAt(buf, off)
+	return string(buf)
+}
+
+// Run 执行 ffmpeg。stderr 写 stderrFile（防管道缓冲死锁），失败 error 附 stderr 尾 3KB。
+func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) error {
+	if stderrFile != "" {
+		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
+	}
+	ef, err := os.Create(stderrFile)
+	if err != nil && stderrFile != "" {
+		return err
+	}
+	if ef != nil {
+		defer ef.Close()
+	}
+	cmd := exec.CommandContext(ctx, r.FFmpeg, args...)
+	cmd.Stdout = io.Discard
+	if ef != nil {
+		cmd.Stderr = ef
+	}
+	if err := cmd.Run(); err != nil {
+		detail := ""
+		if stderrFile != "" {
+			detail = tail(stderrFile, 3000)
+		}
+		return fmt.Errorf("ffmpeg 失败: %v\n%s", err, detail)
+	}
+	return nil
+}
+
+// ProbeDuration 读取媒体时长（秒）。
+func (r *Runner) ProbeDuration(ctx context.Context, file string) (float64, error) {
+	out, err := exec.CommandContext(ctx, r.FFprobe,
+		"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file).Output()
+	if err != nil {
+		return 0, err
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "" {
+		return 0, fmt.Errorf("时长为空")
+	}
+	return strconv.ParseFloat(v, 64)
+}
+
+// ProbeVideoStream 读取首个视频流的宽高与帧率。
+func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, fps string, err error) {
+	out, err := exec.CommandContext(ctx, r.FFprobe,
+		"-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=width,height,r_frame_rate", "-of", "json", file).Output()
+	if err != nil {
+		return 0, 0, "", err
+	}
+	var res struct {
+		Streams []struct {
+			Width      int    `json:"width"`
+			Height     int    `json:"height"`
+			RFrameRate string `json:"r_frame_rate"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return 0, 0, "", err
+	}
+	if len(res.Streams) == 0 {
+		return 0, 0, "", fmt.Errorf("无视频流")
+	}
+	s := res.Streams[0]
+	return s.Width, s.Height, s.RFrameRate, nil
+}
+
+// RunWithProgress 执行 ffmpeg 并按 out_time 回调进度（-progress pipe:1）。
+// totalSec 为目标总时长；cb 收到 0~1 的估算百分比。
+func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string) error {
+	full := append([]string{"-progress", "pipe:1", "-nostats"}, args...)
+	if stderrFile != "" {
+		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
+	}
+	ef, _ := os.Create(stderrFile)
+	if ef != nil {
+		defer ef.Close()
+	}
+	cmd := exec.CommandContext(ctx, r.FFmpeg, full...)
+	if ef != nil {
+		cmd.Stderr = ef
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64*1024), 64*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "out_time_us=") {
+			us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
+			if err == nil && totalSec > 0 && cb != nil {
+				pct := us / 1e6 / totalSec
+				if pct > 1 {
+					pct = 1
+				}
+				cb(pct)
+			}
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		detail := ""
+		if stderrFile != "" {
+			detail = tail(stderrFile, 3000)
+		}
+		return fmt.Errorf("ffmpeg 失败: %v\n%s", err, detail)
+	}
+	if cb != nil {
+		cb(1)
+	}
+	return nil
+}
+
+// ParseProgressLine 解析 -progress 行（抽出来便于测试）。
+// 返回 (秒, ok)。
+func ParseProgressLine(line string) (float64, bool) {
+	if !strings.HasPrefix(line, "out_time_us=") {
+		return 0, false
+	}
+	us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
+	if err != nil {
+		return 0, false
+	}
+	return us / 1e6, true
+}
+
+// Downloader 带代理的下载器。
+type Downloader struct {
+	Proxy string // 例: http://127.0.0.1:7897；空=直连
+}
+
+func (d *Downloader) client() *http.Client {
+	tr := &http.Transport{}
+	if d.Proxy != "" {
+		if u, err := url.Parse(d.Proxy); err == nil {
+			tr.Proxy = http.ProxyURL(u)
+		}
+	}
+	return &http.Client{Transport: tr, Timeout: 30 * time.Minute}
+}
+
+// Download 下载 URL 到 destPath（重试 3 次，cb 收百分比，总长未知时 cb 收 -1×已下载MB）。
+func (d *Downloader) Download(ctx context.Context, urlStr, destPath string, cb func(pct float64)) error {
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err := d.downloadOnce(ctx, urlStr, destPath, cb); err != nil {
+			lastErr = err
+			time.Sleep(time.Duration(attempt) * 2 * time.Second)
+			continue
+		}
+		return nil
+	}
+	return fmt.Errorf("下载失败（3 次重试后）: %v", lastErr)
+}
+
+func (d *Downloader) downloadOnce(ctx context.Context, urlStr, destPath string, cb func(pct float64)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := d.client().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	f, err := os.Create(destPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	total := resp.ContentLength
+	var got int64
+	buf := make([]byte, 256*1024)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			got += int64(n)
+			if cb != nil && total > 0 {
+				cb(float64(got) / float64(total))
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExtractFFmpeg 从 zip 中仅提取 ffmpeg.exe/ffprobe.exe 到 destDir，拒绝 ZipSlip。
+func ExtractFFmpeg(zipPath, destDir string) error {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	destAbs, err := filepath.Abs(destDir)
+	if err != nil {
+		return err
+	}
+	found := map[string]bool{}
+	for _, f := range zr.File {
+		base := filepath.Base(f.Name)
+		if base != "ffmpeg.exe" && base != "ffprobe.exe" {
+			continue
+		}
+		dst := filepath.Join(destAbs, base)
+		// ZipSlip 防护：目标必须位于 destDir 内
+		if !strings.HasPrefix(dst, destAbs+string(os.PathSeparator)) && dst != destAbs {
+			return fmt.Errorf("拒绝 ZipSlip 路径: %s", f.Name)
+		}
+		if err := os.MkdirAll(destAbs, 0o755); err != nil {
+			return err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		w, err := os.Create(dst)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, err = io.Copy(w, rc)
+		w.Close()
+		rc.Close()
+		if err != nil {
+			return err
+		}
+		found[base] = true
+	}
+	if !found["ffmpeg.exe"] || !found["ffprobe.exe"] {
+		return fmt.Errorf("zip 中未找到 ffmpeg.exe/ffprobe.exe")
+	}
+	return nil
+}

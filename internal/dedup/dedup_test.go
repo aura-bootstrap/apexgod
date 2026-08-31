@@ -1,0 +1,186 @@
+package dedup
+
+import (
+	"math/rand"
+	"sync"
+	"testing"
+
+	"fengshen-slicer/internal/config"
+)
+
+func TestGenParamsFullMode(t *testing.T) {
+	cfg := config.Default()
+	cfg.Clip.Mode = "full"
+	rng := rand.New(rand.NewSource(42))
+	p := GenParams(rng, cfg, 981.4)
+	if p.HeadCut < 0 || p.HeadCut > 1.5 {
+		t.Fatalf("head_cut %v out of [0,1.5]", p.HeadCut)
+	}
+	want := int(981.4 - p.HeadCut)
+	if p.TargetDuration != want {
+		t.Fatalf("target %d, want %d", p.TargetDuration, want)
+	}
+	// 滚动颜色池 = 顶部6色 + 色带颜色
+	ok := p.ScrollFontColor == p.BarColor
+	for _, c := range cfg.Colors.TopFont {
+		if p.ScrollFontColor == c {
+			ok = true
+		}
+	}
+	if !ok {
+		t.Fatalf("scroll color %q not in pool", p.ScrollFontColor)
+	}
+}
+
+func TestGenParamsWindowMode(t *testing.T) {
+	cfg := config.Default()
+	cfg.Clip.Mode = "window"
+	rng := rand.New(rand.NewSource(7))
+	p := GenParams(rng, cfg, 3900)
+	if p.HeadCut < 0 || p.HeadCut > 3900-600 {
+		t.Fatalf("head_cut %v out of range", p.HeadCut)
+	}
+	if p.TargetDuration < 600 || p.TargetDuration > 900 {
+		t.Fatalf("target %d out of [600,900]", p.TargetDuration)
+	}
+	if float64(p.TargetDuration) > 3900-p.HeadCut {
+		t.Fatal("target exceeds remaining")
+	}
+}
+
+func TestGenParamsBounds(t *testing.T) {
+	cfg := config.Default()
+	// 极端：概率全 1
+	cfg.Params.HueProb = 1
+	cfg.Params.ColorTempProb = 1
+	cfg.Params.NoiseProb = 1
+	cfg.Params.RotateProb = 1
+	rng := rand.New(rand.NewSource(1))
+	for i := 0; i < 100; i++ {
+		p := GenParams(rng, cfg, 1000)
+		if !p.ColorTemp || !p.Noise {
+			t.Fatal("prob=1 should always enable")
+		}
+		if p.Hue < -1.5 || p.Hue > 1.5 {
+			t.Fatalf("hue %v out of range", p.Hue)
+		}
+		if p.Rotate < -0.3 || p.Rotate > 0.3 {
+			t.Fatalf("rotate %v out of range", p.Rotate)
+		}
+		if p.CtTemperature < 3000 || p.CtTemperature > 8000 {
+			t.Fatalf("ct temp %d out of range", p.CtTemperature)
+		}
+		if p.BarAlpha < 0.30 || p.BarAlpha > 0.50 {
+			t.Fatalf("bar alpha %v out of range", p.BarAlpha)
+		}
+	}
+}
+
+func TestPHashUniqueness(t *testing.T) {
+	cfg := config.Default()
+	rng := rand.New(rand.NewSource(99))
+	seen := map[string]bool{}
+	for i := 0; i < 10000; i++ {
+		p := GenParams(rng, cfg, 981.4)
+		h := PHash(p)
+		if seen[h] {
+			t.Fatalf("duplicate phash at i=%d", i)
+		}
+		seen[h] = true
+	}
+}
+
+func TestCHash(t *testing.T) {
+	a := CHash(1.23, 980)
+	b := CHash(1.23, 980)
+	c := CHash(1.24, 980)
+	if a != b {
+		t.Fatal("same input should give same hash")
+	}
+	if a == c {
+		t.Fatal("different head_cut should give different hash")
+	}
+}
+
+func TestStoreReserveConcurrent(t *testing.T) {
+	cfg := config.Default()
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers, perWorker = 8, 125
+	var wg sync.WaitGroup
+	errs := make(chan error, workers*perWorker)
+	results := make(chan *Params, workers*perWorker)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(base int) {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				v := base*perWorker + i + 1
+				p, err := s.Reserve(v, 981.4, cfg)
+				if err != nil {
+					errs <- err
+					return
+				}
+				results <- p
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errs)
+	close(results)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	seenP, seenC := map[string]bool{}, map[string]bool{}
+	n := 0
+	for p := range results {
+		ph, ch := PHash(p), CHash(p.HeadCut, p.TargetDuration)
+		if seenP[ph] || seenC[ch] {
+			t.Fatal("duplicate reserved hash")
+		}
+		seenP[ph] = true
+		seenC[ch] = true
+		n++
+	}
+	if n != workers*perWorker {
+		t.Fatalf("reserved %d, want %d", n, workers*perWorker)
+	}
+}
+
+func TestStorePendingAndResume(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	s, _ := OpenStore(dir)
+	if p := s.Pending(5); len(p) != 5 {
+		t.Fatalf("initial pending = %v", p)
+	}
+	p1, err := s.Reserve(1, 981.4, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkDone(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkSkipped(2); err != nil {
+		t.Fatal(err)
+	}
+	_ = p1
+	// 模拟重启
+	s2, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pend := s2.Pending(5)
+	if len(pend) != 3 || pend[0] != 3 || pend[1] != 4 || pend[2] != 5 {
+		t.Fatalf("resume pending = %v", pend)
+	}
+	if !s2.IsDone(1) {
+		t.Fatal("v1 should be done after reload")
+	}
+	// 已存在的哈希值不应被再次预约（1 号版本的哈希已在库中）
+	if _, err := s2.Reserve(1, 981.4, cfg); err != nil {
+		t.Fatal(err) // 允许覆盖自己的 key，但新哈希不得与他人冲突（由内部保证）
+	}
+}

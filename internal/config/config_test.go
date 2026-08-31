@@ -1,0 +1,121 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestDefaultRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	a := Default()
+	if err := a.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("round trip mismatch:\n%+v\n%+v", a, b)
+	}
+}
+
+func TestLoadCorruptFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte("{oops"), 0o644)
+	cfg, err := Load(p)
+	if err == nil {
+		t.Fatal("expected error for corrupt json")
+	}
+	if cfg == nil || cfg.Project == "" {
+		t.Fatal("should fall back to default config")
+	}
+}
+
+func TestLoadMissingFieldsGetDefaults(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte(`{"project":"测试项目","concat":{"target_length":1200}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Project != "测试项目" {
+		t.Fatalf("project = %q", cfg.Project)
+	}
+	if cfg.Concat.TargetLength != 1200 {
+		t.Fatalf("target_length = %v", cfg.Concat.TargetLength)
+	}
+	if cfg.Clip.Mode != "full" || cfg.Encode.Codec != "h264_nvenc" {
+		t.Fatal("missing fields should keep defaults")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	ok := Default()
+	if errs := ok.Validate(); len(errs) != 0 {
+		t.Fatalf("default config should be valid: %v", errs)
+	}
+	bad := Default()
+	bad.EpisodeRegex = `^第\d+集\.mp4$` // 无捕获组
+	if errs := bad.Validate(); len(errs) == 0 {
+		t.Fatal("regex without capture group should fail")
+	}
+	bad2 := Default()
+	bad2.EpisodeRegex = `([`
+	if errs := bad2.Validate(); len(errs) == 0 {
+		t.Fatal("uncompilable regex should fail")
+	}
+	bad3 := Default()
+	bad3.Concat.TargetLength = 500 // >0 且 < target_max 900
+	if errs := bad3.Validate(); len(errs) == 0 {
+		t.Fatal("target_length < target_max should fail")
+	}
+	bad3.Concat.TargetLength = 0 // 0 合法（拼全剧）
+	if errs := bad3.Validate(); len(errs) != 0 {
+		t.Fatalf("target_length=0 should be valid: %v", errs)
+	}
+	bad4 := Default()
+	bad4.Params.BarAlpha = RangeF{0.6, 0.3}
+	if errs := bad4.Validate(); len(errs) == 0 {
+		t.Fatal("min>max should fail")
+	}
+	bad5 := Default()
+	bad5.Clip.Mode = "bogus"
+	if errs := bad5.Validate(); len(errs) == 0 {
+		t.Fatal("bad clip mode should fail")
+	}
+}
+
+func TestRenderOutName(t *testing.T) {
+	cases := []struct {
+		tmpl   string
+		prefix string
+		seq    int
+		want   string
+	}{
+		{"捕蟹王-{prefix}{seq:03d}.mp4", "xx", 7, "捕蟹王-xx007.mp4"},
+		{"{prefix}-{seq}.mp4", "yy", 42, "yy-42.mp4"},
+		{"plain.mp4", "zz", 1, "plain.mp4"},
+		{"v{seq:02d}-{prefix}-{seq:04d}", "ab", 3, "v03-ab-0003"},
+	}
+	for _, c := range cases {
+		got, err := RenderOutName(c.tmpl, c.prefix, c.seq)
+		if err != nil {
+			t.Fatalf("%s: %v", c.tmpl, err)
+		}
+		if got != c.want {
+			t.Fatalf("%s => %q, want %q", c.tmpl, got, c.want)
+		}
+	}
+	if _, err := RenderOutName("{unknown}", "x", 1); err == nil {
+		t.Fatal("unknown placeholder should error")
+	}
+	if _, err := RenderOutName("{seq:0xd}", "x", 1); err == nil {
+		t.Fatal("bad width should error")
+	}
+}

@@ -1,0 +1,271 @@
+package dedup
+
+import (
+	"crypto/md5"
+	"fmt"
+	"math/rand"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/store"
+)
+
+// Params 28 维去重参数。
+type Params struct {
+	PixelShift      int
+	ScaleFactor     float64
+	FPS             string
+	Saturation      float64
+	Contrast        float64
+	Brightness      float64
+	Gamma           float64
+	Hue             float64
+	ColorTemp       bool
+	CtTemperature   int
+	CtMix           float64
+	Noise           bool
+	Rotate          float64
+	BarColor        string
+	BarAlpha        float64
+	BarHeight       int
+	TopText         string
+	TopFontSize     int
+	TopFontColor    string
+	ScrollText      string
+	ScrollFontSize  int
+	ScrollFontColor string
+	ScrollSpeed     int
+	Atempo          float64
+	BassGain        float64
+	TrebleGain      float64
+	CRF             int
+	HeadCut         float64
+	TargetDuration  int
+}
+
+func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
+func rf(rng *rand.Rand, r config.RangeF) float64 {
+	return r.Min + rng.Float64()*(r.Max-r.Min)
+}
+
+// GenParams 按配置随机生成 28 维参数。裁剪按 clip.mode 分支。
+func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
+	c := cfg
+	p := &Params{}
+	pc := c.Params
+	p.PixelShift = ri(rng, pc.PixelShift)
+	p.ScaleFactor = 1.0 + (rng.Float64()*2-1)*pc.ScaleJitter
+	p.ScaleFactor = round(p.ScaleFactor, 6)
+	p.FPS = pc.FPSChoices[rng.Intn(len(pc.FPSChoices))]
+	p.Saturation = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
+	p.Contrast = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
+	p.Brightness = round((rng.Float64()*2-1)*pc.EqJitter, 4)
+	p.Gamma = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
+	if rng.Float64() < pc.HueProb {
+		p.Hue = round((rng.Float64()*2-1)*pc.HueMax, 3)
+	}
+	p.ColorTemp = rng.Float64() < pc.ColorTempProb
+	if p.ColorTemp {
+		p.CtTemperature = ri(rng, pc.CtTemperature)
+		p.CtMix = round(rf(rng, pc.CtMix), 2)
+	}
+	p.Noise = rng.Float64() < pc.NoiseProb
+	if rng.Float64() < pc.RotateProb {
+		p.Rotate = round((rng.Float64()*2-1)*pc.RotateMax, 3)
+	}
+	p.BarColor = c.Colors.Bar[rng.Intn(len(c.Colors.Bar))]
+	p.BarAlpha = round(rf(rng, pc.BarAlpha), 2)
+	p.BarHeight = ri(rng, pc.BarHeight)
+	p.TopFontSize = ri(rng, pc.TopFontSize)
+	p.TopFontColor = c.Colors.TopFont[rng.Intn(len(c.Colors.TopFont))]
+	p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+	p.ScrollFontSize = ri(rng, pc.ScrollFontSize)
+	// 滚动文字颜色 = 顶部6色 + 当前色带颜色 共7选1
+	pool := append(append([]string{}, c.Colors.TopFont...), p.BarColor)
+	p.ScrollFontColor = pool[rng.Intn(len(pool))]
+	p.ScrollSpeed = ri(rng, pc.ScrollSpeed)
+	p.ScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+	p.Atempo = round(1.0+(rng.Float64()*2-1)*pc.AtempoJitter, 6)
+	p.BassGain = round(rf(rng, pc.AudioGain), 1)
+	p.TrebleGain = round(rf(rng, pc.AudioGain), 1)
+	p.CRF = pc.CRFChoices[rng.Intn(len(pc.CRFChoices))]
+
+	if c.Clip.Mode == "window" && masterDur > float64(c.Clip.TargetMax) {
+		maxS := masterDur - float64(c.Clip.TargetMin)
+		p.HeadCut = round(rng.Float64()*maxS, 2)
+		upper := c.Clip.TargetMax
+		if rest := int(masterDur - p.HeadCut); rest < upper {
+			upper = rest
+		}
+		p.TargetDuration = c.Clip.TargetMin
+		if upper > c.Clip.TargetMin {
+			p.TargetDuration += rng.Intn(upper - c.Clip.TargetMin + 1)
+		}
+	} else {
+		// full 模式：保留近全长，片头随机裁 0~min(head_trim_max, dur×5%)
+		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
+		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
+		trim := c.Clip.HeadTrimMax
+		if m := masterDur * 0.05; m < trim {
+			trim = m
+		}
+		if trim < 0 {
+			trim = 0
+		}
+		p.HeadCut = round(rng.Float64()*trim, 3)
+		p.TargetDuration = int(masterDur - p.HeadCut)
+		if p.TargetDuration < 1 {
+			p.TargetDuration = 1
+		}
+	}
+	return p
+}
+
+func round(v float64, digits int) float64 {
+	p := 1.0
+	for i := 0; i < digits; i++ {
+		p *= 10
+	}
+	return float64(int(v*p+0.5)) / p
+}
+
+// PHash 参数哈希：28 键固定顺序拼接取 md5。
+func PHash(p *Params) string {
+	parts := []string{
+		strconv.Itoa(p.PixelShift), strconv.FormatFloat(p.ScaleFactor, 'f', -1, 64),
+		p.FPS,
+		strconv.FormatFloat(p.Saturation, 'f', -1, 64), strconv.FormatFloat(p.Contrast, 'f', -1, 64),
+		strconv.FormatFloat(p.Brightness, 'f', -1, 64), strconv.FormatFloat(p.Gamma, 'f', -1, 64),
+		strconv.FormatFloat(p.Hue, 'f', -1, 64), strconv.FormatBool(p.ColorTemp),
+		strconv.Itoa(p.CtTemperature), strconv.FormatFloat(p.CtMix, 'f', -1, 64),
+		strconv.FormatBool(p.Noise), strconv.FormatFloat(p.Rotate, 'f', -1, 64),
+		strconv.FormatFloat(p.BassGain, 'f', -1, 64), strconv.FormatFloat(p.TrebleGain, 'f', -1, 64),
+		strconv.FormatFloat(p.Atempo, 'f', -1, 64),
+		p.BarColor, strconv.FormatFloat(p.BarAlpha, 'f', -1, 64), strconv.Itoa(p.BarHeight),
+		strconv.Itoa(p.CRF),
+		p.TopText, strconv.Itoa(p.TopFontSize), p.TopFontColor,
+		strconv.Itoa(p.ScrollFontSize), p.ScrollFontColor,
+		strconv.Itoa(p.ScrollSpeed), p.ScrollText,
+		strconv.FormatFloat(p.HeadCut, 'f', -1, 64), strconv.Itoa(p.TargetDuration),
+	}
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
+}
+
+// CHash 内容哈希：裁剪起点+时长（head_cut 3 位小数）。
+func CHash(headCut float64, targetDur int) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(fmt.Sprintf("%.3f_%d", headCut, targetDur))))
+}
+
+// Store 去重库（进程内并发安全 + JSON 原子落盘）。
+type Store struct {
+	mu      sync.Mutex
+	dir     string
+	params  map[string]string // 版本号 → phash
+	content map[string]string // 版本号 → chash
+	done    map[string]struct{}
+	skipped map[string]struct{}
+}
+
+func OpenStore(dir string) (*Store, error) {
+	s := &Store{dir: dir}
+	var err error
+	if s.params, err = store.LoadJSON(filepath.Join(dir, "params_db.json"), map[string]string{}); err != nil {
+		s.params = map[string]string{}
+	}
+	if s.content, err = store.LoadJSON(filepath.Join(dir, "content_db.json"), map[string]string{}); err != nil {
+		s.content = map[string]string{}
+	}
+	if s.done, err = store.LoadTokenSet(filepath.Join(dir, "done.txt")); err != nil {
+		return nil, err
+	}
+	if s.skipped, err = store.LoadTokenSet(filepath.Join(dir, "skipped.txt")); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Reserve 锁内查重预约：100 次内找到不冲突的参数并落盘。
+func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base := time.Now().UnixMilli() % 1000000000
+	key := strconv.Itoa(v)
+	existingP := map[string]struct{}{}
+	for _, h := range s.params {
+		existingP[h] = struct{}{}
+	}
+	existingC := map[string]struct{}{}
+	for _, h := range s.content {
+		existingC[h] = struct{}{}
+	}
+	for retry := 0; retry < 100; retry++ {
+		seed := base + int64(v)*12345 + int64(retry)*7919
+		rng := rand.New(rand.NewSource(seed))
+		p := GenParams(rng, cfg, masterDur)
+		ph, ch := PHash(p), CHash(p.HeadCut, p.TargetDuration)
+		if _, dup := existingP[ph]; dup {
+			continue
+		}
+		if _, dup := existingC[ch]; dup {
+			continue
+		}
+		s.params[key] = ph
+		s.content[key] = ch
+		existingP[ph] = struct{}{}
+		existingC[ch] = struct{}{}
+		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
+			return nil, err
+		}
+		if err := store.SaveJSON(filepath.Join(s.dir, "content_db.json"), s.content); err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
+	return nil, fmt.Errorf("版本 %d: 100 次冲突", v)
+}
+
+// Pending 未完成的版本号列表。
+func (s *Store) Pending(count int) []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []int
+	for v := 1; v <= count; v++ {
+		k := strconv.Itoa(v)
+		if _, ok := s.done[k]; ok {
+			continue
+		}
+		if _, ok := s.skipped[k]; ok {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (s *Store) MarkDone(v int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := strconv.Itoa(v)
+	s.done[k] = struct{}{}
+	return store.AppendToken(filepath.Join(s.dir, "done.txt"), k)
+}
+
+func (s *Store) MarkSkipped(v int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := strconv.Itoa(v)
+	s.skipped[k] = struct{}{}
+	return store.AppendToken(filepath.Join(s.dir, "skipped.txt"), k)
+}
+
+// IsDone 查询某版本是否已完成（供 UI 展示）。
+func (s *Store) IsDone(v int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.done[strconv.Itoa(v)]
+	return ok
+}

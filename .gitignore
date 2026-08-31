@@ -1,0 +1,17 @@
+# 构建产物与运行时
+*.exe
+bin/
+workspace/
+output/
+app.lock
+config.json
+
+# 测试/临时
+_frames/
+_*.png
+_*.out
+_probe*
+
+# 系统
+Thumbs.db
+Desktop.ini
