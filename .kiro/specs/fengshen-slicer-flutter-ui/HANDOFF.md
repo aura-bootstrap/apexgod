@@ -4,30 +4,26 @@
 
 ## 当前状态
 
-- 任务 1-6 全部完成并验证;任务 7 仅剩 **7.3 release 打包完整跑一遍** 未做
-- 合成素材端到端已跑通:2 片出片成功、SSE 事件齐全、运行期零控制台窗口
+- **全部完成（含 7.3）**。release\ 已一键构建并验收：UI 双击启动自动拉起引擎、引擎/子进程零窗口、真素材（捕蟹王 52 集）回归出片成功（980s、484MB、色带+文字正常）
 - `go test ./...`(全绿)、`flutter analyze`(零问题)、`flutter test`(7 项全过)
+- 本机（RTX 4060 Ti）验收补充：真素材回归用默认 h264_nvenc 正常；产物音频尾部比视频短 ~0.9s 是 AAC 帧粒度既有现象（工作流文档已注明），非本次回归引入
+
+## 本机环境差异（相对旧机）
+
+- Go：系统级 go1.25.5（GOTOOLCHAIN 钉住），不在 `W:\tools\goroot`；build.ps1 的 PATH 前置不存在会自动落到系统 Go，无需改
+- Flutter SDK：`C:\flutter`（不在 `W:\tools\flutter`），跑 build.ps1 前 `PATH` 前置 `C:\flutter\bin` 即可
+- 开发者模式：已开（HKLM AppModelUnlock\AllowDevelopmentWithoutDevLicense=1，经 UAC 提权写入）
+- 工作副本在 `W:\localhost\fengshen-slicer`（非约定的 `W:\github.com\aura-bootstrap\video_slicer`，origin 已配好可直接 push）
+- ffmpeg：本机驱动 596.49 只能用 n8.0 构建（9.x/8.1 要驱动≥610）；release\bin\ 已放好
 
 ## 新机器环境搭建(一次性)
 
 1. **Go**:解压到 `W:\tools\goroot`(或任意位置,加 PATH)。仓库约定见 [[repo-url-to-local-path]]:克隆到 `W:\github.com\aura-bootstrap\video_slicer`
 2. **Flutter SDK**:stable zip 解压到 `W:\tools\flutter`,`W:\tools\flutter\bin` 加 PATH
 3. **VS 生成工具 2022**:VCTools 工作负载(MSVC v143 + Windows SDK)。`flutter doctor` 里 Visual Studio 项打勾即可
-4. **开发者模式**:必须开(设置 → 系统 → 开发者选项 → 开发人员模式),否则 `flutter build windows` 报"Building with plugins requires symlink support"。无管理员时可弹 UAC 提权写注册表 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense=1`(脚本参考旧机 `W:\tools\enable-devmode-elevated.ps1`)
+4. **开发者模式**:必须开(设置 → 系统 → 开发者选项 → 开发人员模式),否则 `flutter build windows` 报"Building with plugins requires symlink support"。无管理员时可弹 UAC 提权写注册表 `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\AllowDevelopmentWithoutDevLicense=1`
 5. **w64devkit**(可选):旧 Fyne UI(`cmd/fengshen-slicer`)是 CGO 的,编译/跑全量 `go test` 需要 gcc;纯引擎 `cmd/fengshen-engine` 不需要
 6. **网络**:下载大文件走本机代理([[network-proxy-fallback]])
-
-## 剩余步骤(换机后)
-
-```powershell
-cd W:\github.com\aura-bootstrap\video_slicer
-# 7.3 一键发布(引擎 windowsgui + flutter release + 组装 release\)
-powershell -ExecutionPolicy Bypass -File build.ps1
-# 验收:双击 release\fengshen-slicer-ui.exe,跑一遍出片,确认无弹窗
-```
-
-- 真实素材回归:`W:\localhost\video_workflow` 在旧机上已不存在,素材就位后把项目页"素材目录"指向真实目录跑一次
-- 本机无 N 卡时把编码页 codec 改为 `libx264`(nvenc 报 Cannot load cuMemAllocAsync)
 
 ## 关键设计决策(为什么这么写)
 

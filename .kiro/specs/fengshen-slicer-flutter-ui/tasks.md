@@ -45,9 +45,9 @@
   - [x] 6.4 SSE 事件驱动全页刷新，500ms 内可见；停止按钮接 POST /api/stop
   - _Requirements: 4.2, 4.4, 4.5, 2.5, 6.1, 6.2, 6.3, 6.4, 6.5_
 
-- [ ] 7. 端到端验证 + 打包
+- [x] 7. 端到端验证 + 打包
   - [x] 7.1 合成素材端到端出片（versions=2)：出片 2 个文件；SSE 事件齐全（stage×5/stage_progress×15/task_start×2/task_progress×4/task_done×2/all_done)；运行期间 ffmpeg/ffprobe 无任何可见窗口（MainWindowHandle 检查）；注：本机无 N 卡需 codec=libx264；真实素材目录 W:\localhost 当前不存在，真素材回归待素材就位
   - [x] 7.2 1280×860 窗口 + 最大化（1936×1048）截图：限宽居中、侧边栏固定、授权卡左下、状态栏贯通，无溢出（W:\tools\flutter_ui_debug.png / flutter_ui_max.png / ui_before_nav.png)
-  - [ ] 7.3 `build.ps1` 一键发布：go build 引擎 + flutter build windows + 拷贝单目录包（脚本已写，待完整跑一遍 release)
+  - [x] 7.3 `build.ps1` 一键发布：go build 引擎 + flutter build windows + 拷贝单目录包（2026-08-31 已完整跑通 release\；UI 双击启动自动拉起引擎、引擎 MainWindowHandle=0 无窗、真素材回归出片成功）
   - [x] 7.4 `go test ./...`(CGO, w64devkit）全绿 + `flutter analyze` 零问题 + `flutter test` 7 项全过
   - _Requirements: 1.5, 2.4, 2.5, 2.7, 3.4, 8.2, 8.4_
