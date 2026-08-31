@@ -11,6 +11,11 @@ import '../widgets/scan_dialog.dart';
 import '../widgets/top_toast.dart';
 
 /// 通用配置页:页头(标题/副标题/保存/重置)+ 分组卡片 + 响应式字段网格。
+
+/// 判断输出目录是否处于"自动生成"形态(空 或 以 \切片 结尾)。
+/// 只有自动形态才允许被重选素材目录时覆盖;用户自定义路径一律保留。
+bool isAutoOutDir(String? v) => v == null || v.isEmpty || v.endsWith('\\切片');
+
 class ConfigPageView extends StatefulWidget {
   final AppState state;
   final ConfigPage page;
@@ -56,8 +61,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
     if (dir == null) return;
     st.editConfig('src_dir', dir);
-    // 选定输入目录后,自动生成输出目录全路径 <素材目录>\切片
-    st.editConfig('out_dir', '$dir\\切片');
+    // 选定输入目录后,自动生成输出目录全路径 <素材目录>\切片;
+    // 但绝不覆盖用户自定义的输出目录
+    if (isAutoOutDir(getPath(st.config, 'out_dir')?.toString())) {
+      st.editConfig('out_dir', '$dir\\切片');
+    }
     // 选完目录自动弹出智能扫描选择子界面
     await _smartScanChooser(dir);
   }

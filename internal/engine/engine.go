@@ -67,6 +67,7 @@ func stageProgress(events chan<- Event, pct float64) {
 // ctx 取消时停止领新任务并终止进行中的 ffmpeg。
 func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, events chan<- Event) error {
 	logEv(events, "项目=%s 并行=%d 目标=%d", cfg.Project, cfg.Workers, cfg.VersionsPerProcess)
+	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	emit(events, Event{Type: EvStage, Msg: "扫描剧集"})
 	eps, err := scan.Episodes(cfg.SrcDir, cfg.EpisodeRegex)
 	if err != nil {
