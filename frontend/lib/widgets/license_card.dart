@@ -39,7 +39,7 @@ class LicenseCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: t.warn, // 实心跳色,不再隐身
+                color: t.faint, // 中性灰底
                 borderRadius: BorderRadius.circular(99),
               ),
               child: const Text('未激活',

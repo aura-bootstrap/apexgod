@@ -80,23 +80,9 @@ class _TitleBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(children: [
-                Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [t.brandA, t.brandB],
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text('峰',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700)),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.asset('assets/logo.png', width: 20, height: 20),
                 ),
                 const SizedBox(width: 9),
                 Text('峰神引擎 · 切片生成器',
@@ -206,29 +192,9 @@ class _Sidebar extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
           child: Row(children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [t.brandA, t.brandB],
-                ),
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                      color: t.brandA.withValues(alpha: .3),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4)),
-                ],
-              ),
-              alignment: Alignment.center,
-              child: const Text('峰',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset('assets/logo.png', width: 36, height: 36),
             ),
             const SizedBox(width: 11),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
