@@ -5,6 +5,7 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 任务卡网格 + 深色日志控制台。
 class RunPage extends StatefulWidget {
@@ -42,10 +43,7 @@ class _RunPageState extends State<RunPage> {
 
   void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? context.tokens.danger : null,
-    ));
+    TopToast.show(context, msg, error: error);
   }
 
   void _scrollLogToEnd() {

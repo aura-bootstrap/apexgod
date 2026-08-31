@@ -7,6 +7,7 @@ import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
+import '../widgets/top_toast.dart';
 
 /// 通用配置页:页头(标题/副标题/保存/重置)+ 分组卡片 + 响应式字段网格。
 class ConfigPageView extends StatefulWidget {
@@ -77,10 +78,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 
   void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? context.tokens.danger : null,
-    ));
+    TopToast.show(context, msg, error: error);
   }
 
   @override

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'widgets/slider_thumb.dart';
+
 /// 非颜色常量(不随明暗变化)。
 abstract final class AppConst {
   static const radiusCard = 12.0;
@@ -170,11 +172,11 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       trackHeight: 4,
       activeTrackColor: t.primary,
       inactiveTrackColor: isDark ? const Color(0xFF2A3446) : const Color(0xFFC2C9D6),
-      thumbColor: t.primary, // 白色圆球在浅底上隐形,改主色
       overlayColor: t.primary.withValues(alpha: .08),
-      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+      // 白芯+主色描边环:浅色底上清晰、不笨重
+      thumbShape: RingThumbShape(fill: t.surface, ring: t.primary),
+      rangeThumbShape: RingRangeThumbShape(fill: t.surface, ring: t.primary),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-      rangeThumbShape: const RoundRangeSliderThumbShape(enabledThumbRadius: 8),
     ),
     dividerTheme: DividerThemeData(color: t.border, thickness: 1, space: 1),
     snackBarTheme: SnackBarThemeData(
