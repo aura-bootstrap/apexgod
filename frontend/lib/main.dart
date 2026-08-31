@@ -24,28 +24,9 @@ Future<void> main() async {
   runApp(FengshenApp(initialMode: mode));
 }
 
-class FengshenApp extends StatefulWidget {
+class FengshenApp extends StatelessWidget {
   final ThemeMode initialMode;
   const FengshenApp({super.key, required this.initialMode});
-
-  @override
-  State<FengshenApp> createState() => _FengshenAppState();
-}
-
-class _FengshenAppState extends State<FengshenApp> {
-  late ThemeMode _mode = widget.initialMode;
-
-  void _cycleTheme() {
-    // 浅色 → 深色 → 跟随系统 → 浅色
-    setState(() {
-      _mode = switch (_mode) {
-        ThemeMode.light => ThemeMode.dark,
-        ThemeMode.dark => ThemeMode.system,
-        _ => ThemeMode.light,
-      };
-    });
-    UiSettings.saveThemeMode(_mode);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +34,8 @@ class _FengshenAppState extends State<FengshenApp> {
       title: '峰神引擎 · 切片生成器',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      darkTheme: buildAppDarkTheme(),
-      themeMode: _mode,
-      home: Root(themeMode: _mode, onCycleTheme: _cycleTheme),
+      themeMode: ThemeMode.light, // 永久浅色(用户指定;暗色 token 保留备用)
+      home: Root(themeMode: initialMode, onCycleTheme: () {}),
     );
   }
 }

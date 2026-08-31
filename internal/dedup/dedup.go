@@ -32,6 +32,7 @@ type Params struct {
 	BarColor        string
 	BarAlpha        float64
 	BarHeight       int
+	BarWidth        int // 色带宽度占画面百分比(100=全宽)
 	TopText         string
 	TopFontSize     int
 	TopFontColor    string
@@ -80,6 +81,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.BarColor = c.Colors.Bar[rng.Intn(len(c.Colors.Bar))]
 	p.BarAlpha = round(rf(rng, pc.BarAlpha), 2)
 	p.BarHeight = ri(rng, pc.BarHeight)
+	p.BarWidth = ri(rng, pc.BarWidth)
 	p.TopFontSize = ri(rng, pc.TopFontSize)
 	p.TopFontColor = c.Colors.TopFont[rng.Intn(len(c.Colors.TopFont))]
 	p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
@@ -146,6 +148,7 @@ func PHash(p *Params) string {
 		strconv.FormatFloat(p.BassGain, 'f', -1, 64), strconv.FormatFloat(p.TrebleGain, 'f', -1, 64),
 		strconv.FormatFloat(p.Atempo, 'f', -1, 64),
 		p.BarColor, strconv.FormatFloat(p.BarAlpha, 'f', -1, 64), strconv.Itoa(p.BarHeight),
+		strconv.Itoa(p.BarWidth),
 		strconv.Itoa(p.CRF),
 		p.TopText, strconv.Itoa(p.TopFontSize), p.TopFontColor,
 		strconv.Itoa(p.ScrollFontSize), p.ScrollFontColor,

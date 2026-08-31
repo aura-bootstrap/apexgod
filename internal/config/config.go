@@ -76,6 +76,7 @@ type ParamsCfg struct {
 	RotateProb     float64  `json:"rotate_prob"`
 	BarAlpha       RangeF   `json:"bar_alpha"`
 	BarHeight      RangeF   `json:"bar_height"`
+	BarWidth       RangeF   `json:"bar_width"` // 色带宽度占画面百分比
 	TopFontSize    RangeF   `json:"top_font_size"`
 	ScrollFontSize RangeF   `json:"scroll_font_size"`
 	ScrollSpeed    RangeF   `json:"scroll_speed"`
@@ -144,6 +145,7 @@ func Default() *Config {
 			RotateProb:     0.7,
 			BarAlpha:       RangeF{0.30, 0.50},
 			BarHeight:      RangeF{20, 35},
+			BarWidth:       RangeF{100, 100},
 			TopFontSize:    RangeF{18, 24},
 			ScrollFontSize: RangeF{20, 26},
 			ScrollSpeed:    RangeF{100, 180},
@@ -281,6 +283,10 @@ func (c *Config) Validate() []FieldError {
 	checkRange("params.ct_mix", c.Params.CtMix)
 	checkRange("params.bar_alpha", c.Params.BarAlpha)
 	checkRange("params.bar_height", c.Params.BarHeight)
+	checkRange("params.bar_width", c.Params.BarWidth)
+	if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
+		add("params.bar_width", "色带宽度须在 10~100% 之间")
+	}
 	checkRange("params.top_font_size", c.Params.TopFontSize)
 	checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
 	checkRange("params.scroll_speed", c.Params.ScrollSpeed)

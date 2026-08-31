@@ -138,6 +138,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
+	mux.HandleFunc("POST /api/scan/smart", s.handleSmartScan)
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
 	mux.HandleFunc("GET /api/run/state", s.handleRunState)
@@ -204,6 +205,33 @@ func (s *server) handleScan(w http.ResponseWriter, r *http.Request) {
 		resp["last"] = eps[len(eps)-1].Num
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSmartScan 智能扫描:识别目录下所有视频的自增命名分组。
+func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dir string `json:"dir"`
+	}
+	json.NewDecoder(r.Body).Decode(&body)
+	dir := body.Dir
+	if dir == "" {
+		cfg, err := s.loadConfig()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "配置读取失败: "+err.Error())
+			return
+		}
+		dir = cfg.SrcDir
+	}
+	if dir == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "素材目录为空")
+		return
+	}
+	cands, err := scan.SmartScan(dir)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "智能扫描失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"candidates": cands})
 }
 
 func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
@@ -335,6 +363,10 @@ func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
 		proxy = cfg.Env.Proxy
 	}
 	b := config.FFmpegBuilds[req.Build]
+	// 界面配置的自定义下载地址优先于内置构建
+	if cfg != nil && cfg.Env.FFmpegURL != "" {
+		b.URL = cfg.Env.FFmpegURL
+	}
 
 	s.mu.Lock()
 	if s.running {

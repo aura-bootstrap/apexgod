@@ -13,7 +13,7 @@ func baseParams() *dedup.Params {
 		PixelShift: 2, ScaleFactor: 1.0015, FPS: "25",
 		Saturation: 1.01, Contrast: 1.0, Brightness: 0.0, Gamma: 1.02,
 		Hue: 0.0, ColorTemp: false, Noise: false, Rotate: 0.0,
-		BarColor: "0x00FF00", BarAlpha: 0.40, BarHeight: 28,
+		BarColor: "0x00FF00", BarAlpha: 0.40, BarHeight: 28, BarWidth: 100,
 		TopText: "[爆] 高能名场面", TopFontSize: 22, TopFontColor: "white",
 		ScrollText: "细节控狂喜", ScrollFontSize: 24, ScrollFontColor: "0xFFFFAA",
 		ScrollSpeed: 150, Atempo: 1.0, BassGain: 0.0, TrebleGain: 0.0,
@@ -32,10 +32,10 @@ func TestBuildVideoChainMinimal(t *testing.T) {
 		strings.Contains(got, "noise") || strings.Contains(got, "rotate") {
 		t.Fatalf("conditional filters should be absent: %s", got)
 	}
-	if !strings.Contains(got, "drawbox=x=0:y=0:w=iw:h=28:color=0x00FF00@0.40:t=fill") {
+	if !strings.Contains(got, "drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill") {
 		t.Fatalf("top bar missing: %s", got)
 	}
-	if !strings.Contains(got, "drawbox=x=0:y=ih-28:w=iw:h=28:color=0x00FF00@0.40:t=fill") {
+	if !strings.Contains(got, "drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill") {
 		t.Fatalf("bottom bar missing: %s", got)
 	}
 	if !strings.Contains(got, "fps=25") || !strings.Contains(got, "crop=iw-2:ih-2:2:2") {

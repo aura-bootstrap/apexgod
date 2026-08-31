@@ -51,7 +51,7 @@ class AppShell extends StatelessWidget {
   }
 }
 
-/// 自定义标题栏:融合主题色,品牌 + 授权徽标 + 主题切换 + 窗口按钮,可拖拽/双击最大化。
+/// 自定义标题栏:融合主题色,品牌 + 授权徽标 + 窗口按钮,可拖拽/双击最大化。
 class _TitleBar extends StatelessWidget {
   final AppState state;
   final ThemeMode themeMode;
@@ -63,11 +63,6 @@ class _TitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final lic = state.license;
-    final (themeIcon, themeTip) = switch (themeMode) {
-      ThemeMode.light => (Icons.light_mode_outlined, '浅色(点击切换)'),
-      ThemeMode.dark => (Icons.dark_mode_outlined, '深色(点击切换)'),
-      _ => (Icons.brightness_auto_outlined, '跟随系统(点击切换)'),
-    };
     return Container(
       height: 44,
       decoration: BoxDecoration(
@@ -110,7 +105,6 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
         ),
-        _WinBtn(icon: themeIcon, tooltip: themeTip, onTap: onCycleTheme),
         _WinBtn(icon: Icons.remove, tooltip: '最小化',
             onTap: () => windowManager.minimize()),
         _WinBtn(

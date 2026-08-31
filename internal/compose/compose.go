@@ -53,9 +53,12 @@ func BuildVideoChain(p *dedup.Params) string {
 	if math.Abs(p.Rotate) > 0.01 {
 		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
 	}
-	// 色带：上下各一条 drawbox 半透明填充
-	vf = append(vf, fmt.Sprintf("drawbox=x=0:y=0:w=iw:h=%d:color=%s@%.2f:t=fill", p.BarHeight, p.BarColor, p.BarAlpha))
-	vf = append(vf, fmt.Sprintf("drawbox=x=0:y=ih-%d:w=iw:h=%d:color=%s@%.2f:t=fill", p.BarHeight, p.BarHeight, p.BarColor, p.BarAlpha))
+	// 色带：上下各一条 drawbox 半透明填充；宽度=画面宽 × bar_width%
+	bw := trimFloat(float64(p.BarWidth)/100, 2)
+	barx := fmt.Sprintf("(iw-iw*%s)/2", bw)
+	barw := fmt.Sprintf("iw*%s", bw)
+	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill", barx, barw, p.BarHeight, p.BarColor, p.BarAlpha))
+	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill", barx, p.BarHeight, barw, p.BarHeight, p.BarColor, p.BarAlpha))
 	return strings.Join(vf, ",")
 }
 

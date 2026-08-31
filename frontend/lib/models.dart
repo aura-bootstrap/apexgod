@@ -132,6 +132,8 @@ final configPages = <ConfigPage>[
           sliderMin: 0, sliderMax: 1),
       FieldDef('params.bar_height', '色带高度', FieldKind.range,
           sliderMin: 10, sliderMax: 50, unit: 'px'),
+      FieldDef('params.bar_width', '色带宽度', FieldKind.range,
+          sliderMin: 50, sliderMax: 100, unit: '%'),
       FieldDef('params.top_font_size', '顶部字号', FieldKind.range,
           sliderMin: 12, sliderMax: 36),
       FieldDef('params.scroll_font_size', '滚动字号', FieldKind.range,
@@ -186,6 +188,34 @@ const runFields = [
   FieldDef('workers', '并行任务数', FieldKind.integer),
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
+
+/// 智能扫描识别出的一部连续剧候选。
+class ScanCandidate {
+  final String name;
+  final String regex;
+  final int count;
+  final int first;
+  final int last;
+  final int sizeBytes;
+  final List<String> samples;
+  const ScanCandidate(this.name, this.regex, this.count, this.first, this.last,
+      this.sizeBytes, this.samples);
+
+  factory ScanCandidate.fromJson(Map<String, dynamic> j) => ScanCandidate(
+        j['name'] as String? ?? '未命名剧集',
+        j['regex'] as String? ?? '',
+        (j['count'] as num?)?.toInt() ?? 0,
+        (j['first'] as num?)?.toInt() ?? 0,
+        (j['last'] as num?)?.toInt() ?? 0,
+        (j['size_bytes'] as num?)?.toInt() ?? 0,
+        (j['samples'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      );
+
+  String get sizeLabel {
+    final gb = sizeBytes / 1024 / 1024 / 1024;
+    return gb >= 1 ? '${gb.toStringAsFixed(1)} GB' : '${(sizeBytes / 1024 / 1024).round()} MB';
+  }
+}
 
 /// 引擎事件(SSE)。
 class EngineEvent {

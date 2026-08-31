@@ -7,6 +7,7 @@ import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
+import '../widgets/scan_dialog.dart';
 import '../widgets/top_toast.dart';
 
 /// 通用配置页:页头(标题/副标题/保存/重置)+ 分组卡片 + 响应式字段网格。
@@ -47,21 +48,27 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 
   Future<void> _scan() async {
-    setState(() => _scanResult = '扫描中…');
-    try {
-      final j = await st.scan();
-      final count = j['count'] as int? ?? 0;
-      setState(() => _scanResult = count == 0
-          ? '未匹配到剧集文件'
-          : '匹配到 $count 集(第${j['first']}集 ~ 第${j['last']}集)');
-    } on ApiException catch (e) {
-      setState(() => _scanResult = e.message);
-    }
+    // 扫描剧集 = 智能扫描当前素材目录并弹选择子界面
+    await _smartScanChooser(getPath(st.config, 'src_dir')?.toString() ?? '');
   }
 
   Future<void> _browseSrcDir() async {
     final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
-    if (dir != null) st.editConfig('src_dir', dir);
+    if (dir == null) return;
+    st.editConfig('src_dir', dir);
+    // 选完目录自动弹出智能扫描选择子界面
+    await _smartScanChooser(dir);
+  }
+
+  /// 智能扫描并弹选择子界面;确认后写入 episode_regex 与项目名。
+  Future<void> _smartScanChooser(String dir) async {
+    if (dir.isEmpty) return;
+    final picked = await showScanChooser(context, st, dir);
+    if (picked == null) return;
+    st.editConfig('episode_regex', picked.regex);
+    st.editConfig('project', picked.name);
+    setState(() =>
+        _scanResult = '已选「${picked.name}」共 ${picked.count} 集（第${picked.first}~${picked.last} 集）');
   }
 
   Future<void> _downloadFFmpeg(int build, String name) async {
@@ -202,7 +209,7 @@ class _ProjectExtras extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onScan,
             icon: const Icon(Icons.search, size: 16),
-            label: const Text('扫描剧集'),
+            label: const Text('智能扫描选剧'),
           ),
           const SizedBox(width: 14),
           Expanded(

@@ -73,6 +73,10 @@ class EngineClient {
 
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
 
+  /// 智能扫描:识别目录下所有视频的自增命名分组。
+  Future<Map<String, dynamic>> smartScan(String dir) async =>
+      _postJson('/api/scan/smart', {'dir': dir});
+
   Future<void> run() async => _postJson('/api/run');
 
   Future<void> stop() async => _postJson('/api/stop');

@@ -52,6 +52,7 @@ func fieldDefs() []FieldDef {
 		{"去重参数", "params.rotate_prob", "旋转启用概率", "float", nil},
 		{"去重参数", "params.bar_alpha", "色带透明度", "range", nil},
 		{"去重参数", "params.bar_height", "色带高度(px)", "range", nil},
+		{"去重参数", "params.bar_width", "色带宽度(%)", "range", nil},
 		{"去重参数", "params.top_font_size", "顶部字号", "range", nil},
 		{"去重参数", "params.scroll_font_size", "滚动字号", "range", nil},
 		{"去重参数", "params.scroll_speed", "滚动速度(px/s)", "range", nil},
