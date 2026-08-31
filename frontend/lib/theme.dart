@@ -48,7 +48,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     faint: Color(0xFF66717F), // 白底对比度 ≈4.8:1(原 8A93A3 仅 3.3:1,不达标)
     primary: Color(0xFF3B5BFD),
     primaryInk: Color(0xFF2E49D6),
-    primarySoft: Color(0xFFEDF1FF),
+    primarySoft: Color(0xFFDEE6FF), // 选中底色加深(原 EDF1FF 对比太弱)
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
     warn: Color(0xFFC98A0B),

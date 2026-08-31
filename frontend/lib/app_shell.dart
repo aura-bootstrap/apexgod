@@ -279,6 +279,10 @@ class _NavTile extends StatelessWidget {
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
+            // 选中态加左侧主色指示条,对比度不再弱
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
           ),
           child: Row(children: [
             Icon(item.icon,

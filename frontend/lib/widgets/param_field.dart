@@ -22,11 +22,10 @@ class FieldShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final label = def.unit != null ? '${def.label}（${def.unit}）' : def.label;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(
-          child: Text(label,
+          child: Text(def.label,
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600, color: t.ink),
               overflow: TextOverflow.ellipsis),
@@ -50,7 +49,9 @@ class ValueBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(text,
       style: TextStyle(
-          fontSize: 13, fontWeight: FontWeight.w700, color: context.tokens.primaryInk));
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: context.tokens.faint));
 }
 
 // ---- 文本 / 数字 ----
@@ -405,7 +406,7 @@ Widget buildFieldControl({
     case FieldKind.slider:
       return FieldShell(
         def: def,
-        trailing: ValueBadge(_fmtNum(asDouble(value) ?? 0)),
+        trailing: def.unit != null ? ValueBadge(def.unit!) : null,
         child: SliderNumberField(
           def: def,
           value: asDouble(value) ?? 0,
@@ -413,12 +414,9 @@ Widget buildFieldControl({
         ),
       );
     case FieldKind.range:
-      final v = value;
       return FieldShell(
         def: def,
-        trailing: v is Map
-            ? ValueBadge('${_fmtNum(asDouble(v['min']) ?? 0)} ~ ${_fmtNum(asDouble(v['max']) ?? 0)}')
-            : null,
+        trailing: def.unit != null ? ValueBadge(def.unit!) : null,
         child: RangeField(
           def: def,
           value: value,

@@ -26,8 +26,7 @@ class LicenseCard extends StatelessWidget {
               ? const [Color(0xFF1A2438), Color(0xFF14291F)]
               : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)],
         ),
-        border: Border.all(
-            color: isDark ? const Color(0xFF2A3654) : const Color(0xFFDEE5F5)),
+        border: Border.all(color: t.primary.withValues(alpha: .55), width: 1.4),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -40,12 +39,14 @@ class LicenseCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: t.warn.withValues(alpha: .12),
+                color: t.warn, // 实心跳色,不再隐身
                 borderRadius: BorderRadius.circular(99),
               ),
-              child: Text('未激活',
+              child: const Text('未激活',
                   style: TextStyle(
-                      fontSize: 10, fontWeight: FontWeight.w700, color: t.warn)),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white)),
             ),
         ]),
         const SizedBox(height: 4),
