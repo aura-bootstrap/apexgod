@@ -29,6 +29,17 @@ go test ./...
 go test -race ./...
 ```
 
+## 安装包（Windows installer）
+
+```powershell
+# 一键:构建 release\ + 编译安装包(需 Inno Setup 6, ISCC 在 PATH 或 W:\localhost\tools\InnoSetup6)
+powershell -ExecutionPolicy Bypass -File installer\make.ps1
+# 产物: installer\output\峰神引擎-切片生成器-Setup-<版本>.exe
+```
+
+安装包为中文向导（欢迎→目录→快捷方式→完成），免管理员装到用户目录（`%LOCALAPPDATA%\Programs\FengshenSlicer`），
+含桌面/开始菜单快捷方式与卸载器。脚本：`installer\setup.iss`。
+
 ## 工作流
 
 完整流程与参数说明见 `C:\Users\User\Documents\Claude\.kiro\specs\fengshen-slicer\`（requirements.md / design.md / tasks.md）。
