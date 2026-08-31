@@ -18,10 +18,12 @@ Set-Location $root
 
 Write-Host '== 3/3 组装发布目录 ==' -ForegroundColor Cyan
 Copy-Item -Recurse -Force frontend\build\windows\x64\runner\Release\* release\
-# Flutter 产物主 exe 名与工程名一致,统一改名
-$flutterExe = Get-ChildItem release\*.exe | Where-Object Name -ne 'fengshen-engine.exe' | Select-Object -First 1
-if ($flutterExe -and $flutterExe.Name -ne 'fengshen-slicer-ui.exe') {
-    Rename-Item $flutterExe.FullName 'fengshen-slicer-ui.exe'
+# Flutter 产物主 exe 名与工程名一致(fengshen_ui.exe),统一改名;
+# 先删旧的 fengshen-slicer-ui.exe,避免重名残留导致选错文件
+$flutterExe = 'release\fengshen_ui.exe'
+if (Test-Path $flutterExe) {
+    Remove-Item -Force release\fengshen-slicer-ui.exe -ErrorAction SilentlyContinue
+    Rename-Item $flutterExe 'fengshen-slicer-ui.exe'
 }
 New-Item -ItemType Directory -Force release\bin | Out-Null
 

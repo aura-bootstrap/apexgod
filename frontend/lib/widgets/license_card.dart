@@ -10,43 +10,48 @@ class LicenseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final lic = state.license;
     final isTrial = lic.plan == 'trial';
     final ratio =
         lic.seats > 0 ? (lic.used / lic.seats).clamp(0.0, 1.0) : 0.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFF2F5FF), Color(0xFFEAF7F0)],
+          colors: isDark
+              ? const [Color(0xFF1A2438), Color(0xFF14291F)]
+              : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)],
         ),
-        border: Border.all(color: const Color(0xFFDEE5F5)),
+        border: Border.all(
+            color: isDark ? const Color(0xFF2A3654) : const Color(0xFFDEE5F5)),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Text(lic.planLabel,
-              style: const TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
           const Spacer(),
           if (isTrial)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: AppTokens.warn.withValues(alpha: .12),
+                color: t.warn.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(99),
               ),
-              child: const Text('未激活',
+              child: Text('未激活',
                   style: TextStyle(
-                      fontSize: 10, fontWeight: FontWeight.w700, color: AppTokens.warn)),
+                      fontSize: 10, fontWeight: FontWeight.w700, color: t.warn)),
             ),
         ]),
         const SizedBox(height: 4),
         Text(
           isTrial ? '授权席位待激活' : '已激活 ${lic.used} / ${lic.seats} 台设备',
-          style: const TextStyle(fontSize: 11, color: AppTokens.dim),
+          style: TextStyle(fontSize: 11, color: t.dim),
         ),
         const SizedBox(height: 9),
         ClipRRect(
@@ -54,8 +59,7 @@ class LicenseCard extends StatelessWidget {
           child: LinearProgressIndicator(
             value: ratio,
             minHeight: 4,
-            backgroundColor: const Color(0xFFDCE3F2),
-            valueColor: const AlwaysStoppedAnimation(AppTokens.primary),
+            valueColor: AlwaysStoppedAnimation(t.primary),
           ),
         ),
         const SizedBox(height: 7),
@@ -68,9 +72,9 @@ class LicenseCard extends StatelessWidget {
           },
           child: Text(
             isTrial ? '立即激活 ›' : '许可证 ${lic.expires} 到期 · 管理 ›',
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 10.5,
-                color: AppTokens.primaryInk,
+                color: t.primaryInk,
                 fontWeight: FontWeight.w600),
           ),
         ),

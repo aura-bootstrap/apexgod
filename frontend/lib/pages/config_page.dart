@@ -79,13 +79,14 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? AppTokens.danger : null,
+      backgroundColor: error ? context.tokens.danger : null,
     ));
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.page;
+    final t = context.tokens;
     return CenteredContent(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
@@ -94,11 +95,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.title,
-                    style: const TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w700)),
+                    style: TextStyle(
+                        fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
                 Text(p.subtitle,
-                    style: const TextStyle(fontSize: 12.5, color: AppTokens.dim)),
+                    style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
             OutlinedButton(onPressed: _busy ? null : _reload, child: const Text('重置')),
@@ -139,16 +140,22 @@ class _GroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return Card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 15, 20, 13),
           child: Row(children: [
             Text(group.title,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(width: 10),
-            Text(group.caption,
-                style: const TextStyle(fontSize: 11.5, color: AppTokens.faint)),
+            // Flexible + ellipsis:窄窗口下卡头说明文字不再顶出右侧(溢出修复)
+            Flexible(
+              child: Text(group.caption,
+                  style: TextStyle(fontSize: 12, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ),
           ]),
         ),
         const Divider(indent: 0),
@@ -189,6 +196,7 @@ class _ProjectExtras extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -201,7 +209,7 @@ class _ProjectExtras extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(scanResult,
-                style: const TextStyle(fontSize: 12.5, color: AppTokens.dim),
+                style: TextStyle(fontSize: 12.5, color: t.dim),
                 overflow: TextOverflow.ellipsis),
           ),
         ]),
@@ -226,43 +234,48 @@ class _FFmpegExtras extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final ok = state.ffmpegReady;
+    // Wrap:窄窗口下下载按钮换行,不再横向溢出
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: ok ? AppTokens.successSoft : AppTokens.dangerSoft,
-              borderRadius: BorderRadius.circular(99),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: ok ? t.successSoft : t.dangerSoft,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(ok ? Icons.check_circle : Icons.error_outline,
+                    size: 13, color: ok ? t.success : t.danger),
+                const SizedBox(width: 5),
+                Text(ok ? 'ffmpeg 就绪' : 'ffmpeg 未就绪',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: ok ? t.success : t.danger)),
+              ]),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(ok ? Icons.check_circle : Icons.error_outline,
-                  size: 13, color: ok ? AppTokens.success : AppTokens.danger),
-              const SizedBox(width: 5),
-              Text(ok ? 'ffmpeg 就绪' : 'ffmpeg 未就绪',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: ok ? AppTokens.success : AppTokens.danger)),
-            ]),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(state.ffmpegInfo,
-                style: const TextStyle(fontSize: 11.5, color: AppTokens.faint),
-                overflow: TextOverflow.ellipsis),
-          ),
-          for (final (name, idx) in builds) ...[
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: downloading ? null : () => onDownload(idx, name),
-              icon: const Icon(Icons.download, size: 15),
-              label: Text('下载 $name'),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 120, maxWidth: 400),
+              child: Text(state.ffmpegInfo,
+                  style: TextStyle(fontSize: 11.5, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
             ),
+            for (final (name, idx) in builds)
+              OutlinedButton.icon(
+                onPressed: downloading ? null : () => onDownload(idx, name),
+                icon: const Icon(Icons.download, size: 15),
+                label: Text('下载 $name'),
+              ),
           ],
-        ]),
+        ),
       ),
     );
   }

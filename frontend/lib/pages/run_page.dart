@@ -44,7 +44,7 @@ class _RunPageState extends State<RunPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? AppTokens.danger : null,
+      backgroundColor: error ? context.tokens.danger : null,
     ));
   }
 
@@ -85,16 +85,18 @@ class _RunPageState extends State<RunPage> {
   }
 
   Widget _header(BuildContext context) {
+    final t = context.tokens;
     final canRun = st.ffmpegReady && !st.running;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('运行',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+          Text('运行',
+              style: TextStyle(
+                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(height: 4),
           Text(
             '并行 ${getPath(st.config, 'workers') ?? '-'} 任务 · 目标 ${getPath(st.config, 'versions_per_process') ?? '-'} 版本 · 断点续跑已开启',
-            style: const TextStyle(fontSize: 12.5, color: AppTokens.dim),
+            style: TextStyle(fontSize: 12.5, color: t.dim),
           ),
         ]),
       ),
@@ -107,7 +109,7 @@ class _RunPageState extends State<RunPage> {
                 text: '${getPath(st.config, def.key) ?? ''}'),
             textAlign: TextAlign.center,
             enabled: !st.running,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: t.ink),
             decoration: InputDecoration(labelText: def.label),
             onChanged: (s) => st.editConfig(def.key, int.tryParse(s) ?? s),
           ),
@@ -118,7 +120,7 @@ class _RunPageState extends State<RunPage> {
         onPressed: st.running ? _stop : null,
         icon: const Icon(Icons.stop, size: 16),
         label: const Text('停止'),
-        style: OutlinedButton.styleFrom(foregroundColor: AppTokens.danger),
+        style: OutlinedButton.styleFrom(foregroundColor: t.danger),
       ),
       const SizedBox(width: 10),
       FilledButton.icon(
@@ -154,100 +156,105 @@ class _RunPageState extends State<RunPage> {
 
   Widget _stat(double w, String k, String v, String suffix,
       {bool highlight = false}) {
-    return SizedBox(
-      width: w,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(k,
-                style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTokens.faint)),
-            const SizedBox(height: 4),
-            RichText(
-              text: TextSpan(children: [
-                TextSpan(
-                  text: v,
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return SizedBox(
+        width: w,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(k,
                   style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      color: highlight ? AppTokens.success : AppTokens.ink),
-                ),
-                TextSpan(
-                  text: suffix,
-                  style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: AppTokens.faint),
-                ),
-              ]),
-            ),
-          ]),
+                      color: t.faint)),
+              const SizedBox(height: 4),
+              RichText(
+                text: TextSpan(children: [
+                  TextSpan(
+                    text: v,
+                    style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        color: highlight ? t.success : t.ink),
+                  ),
+                  TextSpan(
+                    text: suffix,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: t.faint),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   Widget _totalCard(double pct) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Text('总进度',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 12),
-            if (st.stage.isNotEmpty)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTokens.primarySoft,
-                  borderRadius: BorderRadius.circular(99),
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('总进度',
+                  style: TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+              const SizedBox(width: 12),
+              if (st.stage.isNotEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: t.primarySoft,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text('当前阶段:${st.stage}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: t.primaryInk)),
                 ),
-                child: Text('当前阶段:${st.stage}',
-                    style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTokens.primaryInk)),
+              const Spacer(),
+              Text('${(pct * 100).toStringAsFixed(1)}%',
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: t.primaryInk)),
+            ]),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: pct,
+                minHeight: 12,
+                valueColor: AlwaysStoppedAnimation(t.primary),
               ),
-            const Spacer(),
-            Text('${(pct * 100).toStringAsFixed(1)}%',
-                style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppTokens.primaryInk)),
-          ]),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: pct,
-              minHeight: 12,
-              backgroundColor: const Color(0xFFEAEDF3),
-              valueColor: const AlwaysStoppedAnimation(AppTokens.primary),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Text(
-                st.running
-                    ? '运行中'
-                    : (st.doneCount > 0 ? '上次出片 ${st.doneCount} 个' : '未开始'),
-                style:
-                    const TextStyle(fontSize: 11.5, color: AppTokens.faint)),
-            const Spacer(),
-            Text(
-                st.targetTotal > 0
-                    ? '出片 ${st.doneCount} / ${st.targetTotal}'
-                    : '',
-                style: const TextStyle(fontSize: 11.5, color: AppTokens.faint)),
+            const SizedBox(height: 10),
+            Row(children: [
+              Text(
+                  st.running
+                      ? '运行中'
+                      : (st.doneCount > 0 ? '上次出片 ${st.doneCount} 个' : '未开始'),
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+              const Spacer(),
+              Text(
+                  st.targetTotal > 0
+                      ? '出片 ${st.doneCount} / ${st.targetTotal}'
+                      : '',
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ]),
           ]),
-        ]),
-      ),
-    );
+        ),
+      );
+    });
   }
 
   Widget _taskGrid() {
@@ -262,137 +269,141 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
-  Widget _taskCard(TaskState t) {
-    final (label, color, bg) = switch (t.status) {
-      'done' => ('✓ 完成', AppTokens.success, AppTokens.successSoft),
-      'failed' => ('失败', AppTokens.danger, AppTokens.dangerSoft),
-      _ => ('进行中', AppTokens.primaryInk, AppTokens.primarySoft),
-    };
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('版本 ${t.id}',
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                  color: bg, borderRadius: BorderRadius.circular(99)),
-              child: Text(label,
+  Widget _taskCard(TaskState t2) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      final (label, color, bg) = switch (t2.status) {
+        'done' => ('✓ 完成', t.success, t.successSoft),
+        'failed' => ('失败', t.danger, t.dangerSoft),
+        _ => ('进行中', t.primaryInk, t.primarySoft),
+      };
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('版本 ${t2.id}',
                   style: TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+                      fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                    color: bg, borderRadius: BorderRadius.circular(99)),
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+              ),
+            ]),
+            const SizedBox(height: 11),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: t2.pct,
+                minHeight: 6,
+                valueColor: AlwaysStoppedAnimation(
+                    t2.status == 'done' ? t.success : t.primary),
+              ),
             ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: Text(t2.msg,
+                    style: TextStyle(fontSize: 11, color: t.faint),
+                    overflow: TextOverflow.ellipsis),
+              ),
+              Text('${(t2.pct * 100).round()}%',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: t.dim)),
+            ]),
           ]),
-          const SizedBox(height: 11),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: t.pct,
-              minHeight: 6,
-              backgroundColor: const Color(0xFFEAEDF3),
-              valueColor: AlwaysStoppedAnimation(
-                  t.status == 'done' ? AppTokens.success : AppTokens.primary),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: Text(t.msg,
-                  style:
-                      const TextStyle(fontSize: 11, color: AppTokens.faint),
-                  overflow: TextOverflow.ellipsis),
-            ),
-            Text('${(t.pct * 100).round()}%',
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppTokens.dim)),
-          ]),
-        ]),
-      ),
-    );
+        ),
+      );
+    });
   }
 
   Widget _logConsole() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTokens.consoleBg,
-        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          decoration: const BoxDecoration(
-            border:
-                Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Container(
+        decoration: BoxDecoration(
+          color: t.consoleBg,
+          borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            decoration: const BoxDecoration(
+              border:
+                  Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
+            ),
+            child: Row(children: [
+              _dot(const Color(0xFFFF5F57)),
+              _dot(const Color(0xFFFEBC2E)),
+              _dot(const Color(0xFF28C840)),
+              const SizedBox(width: 8),
+              const Text('运行日志',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF9AA6BC))),
+              const Spacer(),
+              Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
+                  style:
+                      const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+            ]),
           ),
-          child: Row(children: [
-            _dot(const Color(0xFFFF5F57)),
-            _dot(const Color(0xFFFEBC2E)),
-            _dot(const Color(0xFF28C840)),
-            const SizedBox(width: 8),
-            const Text('运行日志',
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF9AA6BC))),
-            const Spacer(),
-            Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
-                style:
-                    const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
-          ]),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 180, maxHeight: 320),
-          child: st.logs.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('点击「开始生成」后此处实时输出引擎日志',
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 180, maxHeight: 320),
+            child: st.logs.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('点击「开始生成」后此处实时输出引擎日志',
+                          style: TextStyle(
+                              fontSize: 12, color: Color(0xFF5C6A85))),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _logScroll,
+                    shrinkWrap: true,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    itemCount: st.logs.length,
+                    itemBuilder: (context, i) {
+                      final l = st.logs[i];
+                      final color = switch (l.kind) {
+                        LogKind.stage => const Color(0xFF7EA4FF),
+                        LogKind.ok => const Color(0xFF4ADE80),
+                        LogKind.err => const Color(0xFFF87171),
+                        LogKind.plain => const Color(0xFFC6D0E2),
+                      };
+                      return Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                              text: '[${l.ts}] ',
+                              style: const TextStyle(color: Color(0xFF5C6A85))),
+                          TextSpan(text: l.text),
+                        ]),
                         style: TextStyle(
-                            fontSize: 12, color: Color(0xFF5C6A85))),
+                            fontFamily: AppConst.fontMono,
+                            fontSize: 12,
+                            height: 1.85,
+                            color: color,
+                            fontWeight: l.kind == LogKind.stage
+                                ? FontWeight.w700
+                                : FontWeight.w400),
+                      );
+                    },
                   ),
-                )
-              : ListView.builder(
-                  controller: _logScroll,
-                  shrinkWrap: true,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  itemCount: st.logs.length,
-                  itemBuilder: (context, i) {
-                    final l = st.logs[i];
-                    final color = switch (l.kind) {
-                      LogKind.stage => const Color(0xFF7EA4FF),
-                      LogKind.ok => const Color(0xFF4ADE80),
-                      LogKind.err => const Color(0xFFF87171),
-                      LogKind.plain => const Color(0xFFC6D0E2),
-                    };
-                    return Text.rich(
-                      TextSpan(children: [
-                        TextSpan(
-                            text: '[${l.ts}] ',
-                            style: const TextStyle(color: Color(0xFF5C6A85))),
-                        TextSpan(text: l.text),
-                      ]),
-                      style: TextStyle(
-                          fontFamily: AppTokens.fontMono,
-                          fontSize: 12,
-                          height: 1.85,
-                          color: color,
-                          fontWeight: l.kind == LogKind.stage
-                              ? FontWeight.w700
-                              : FontWeight.w400),
-                    );
-                  },
-                ),
-        ),
-      ]),
-    );
+          ),
+        ]),
+      );
+    });
   }
 
   Widget _dot(Color c) => Container(

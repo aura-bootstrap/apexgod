@@ -5,6 +5,7 @@ import '../models.dart';
 import '../theme.dart';
 
 /// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
+/// 颜色一律经 context.tokens 取(明暗主题自适应)。
 
 String _fmtNum(double v) {
   if (v == v.roundToDouble() && v.abs() >= 1) return v.toStringAsFixed(0);
@@ -20,12 +21,13 @@ class FieldShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(
           child: Text(def.label,
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600, color: AppTokens.ink),
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w600, color: t.ink),
               overflow: TextOverflow.ellipsis),
         ),
         if (trailing != null) trailing!,
@@ -35,7 +37,7 @@ class FieldShell extends StatelessWidget {
       if (def.hint != null) ...[
         const SizedBox(height: 6),
         Text(def.hint!,
-            style: const TextStyle(fontSize: 11, color: AppTokens.faint)),
+            style: TextStyle(fontSize: 12, color: t.faint)),
       ],
     ]);
   }
@@ -46,8 +48,8 @@ class ValueBadge extends StatelessWidget {
   const ValueBadge(this.text, {super.key});
   @override
   Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(
-          fontSize: 13, fontWeight: FontWeight.w700, color: AppTokens.primaryInk));
+      style: TextStyle(
+          fontSize: 13, fontWeight: FontWeight.w700, color: context.tokens.primaryInk));
 }
 
 // ---- 文本 / 数字 ----
@@ -91,7 +93,7 @@ class _TextFieldWidgetState extends State<TextFieldWidget> {
     return TextField(
       controller: _c,
       maxLines: widget.multiline ? 7 : 1,
-      style: const TextStyle(fontSize: 13, color: AppTokens.ink),
+      style: TextStyle(fontSize: 13, color: context.tokens.ink),
       decoration: const InputDecoration(),
       onChanged: widget.onChanged,
     );
@@ -141,6 +143,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   @override
   Widget build(BuildContext context) {
     final d = widget.def;
+    final t = context.tokens;
     return Row(children: [
       Expanded(
         child: Slider(
@@ -163,14 +166,14 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
         child: TextField(
           controller: _c,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-              fontSize: 13, fontWeight: FontWeight.w700, color: AppTokens.primaryInk),
+          style: TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
           inputFormatters: [
             FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
           ],
           decoration: InputDecoration(
             suffixText: d.unit,
-            suffixStyle: const TextStyle(fontSize: 11, color: AppTokens.faint),
+            suffixStyle: TextStyle(fontSize: 11, color: t.faint),
           ),
           onChanged: (s) {
             final v = double.tryParse(s);
@@ -185,7 +188,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   }
 }
 
-// ---- 范围 min~max 双输入 ----
+// ---- 范围 min~max:双滑杆 + 两端数值输入联动 ----
 
 class RangeField extends StatefulWidget {
   final FieldDef def;
@@ -199,20 +202,23 @@ class RangeField extends StatefulWidget {
 }
 
 class _RangeFieldState extends State<RangeField> {
+  late double _lo, _hi;
   late final TextEditingController _min, _max;
-  String? _error;
+
+  FieldDef get d => widget.def;
 
   @override
   void initState() {
     super.initState();
     final v = widget.value;
-    double lo = 0, hi = 0;
+    _lo = d.sliderMin;
+    _hi = d.sliderMax;
     if (v is Map) {
-      lo = asDouble(v['min']) ?? 0;
-      hi = asDouble(v['max']) ?? 0;
+      _lo = (asDouble(v['min']) ?? d.sliderMin).clamp(d.sliderMin, d.sliderMax);
+      _hi = (asDouble(v['max']) ?? d.sliderMax).clamp(d.sliderMin, d.sliderMax);
     }
-    _min = TextEditingController(text: _fmtNum(lo));
-    _max = TextEditingController(text: _fmtNum(hi));
+    _min = TextEditingController(text: _fmtNum(_lo));
+    _max = TextEditingController(text: _fmtNum(_hi));
   }
 
   @override
@@ -222,51 +228,63 @@ class _RangeFieldState extends State<RangeField> {
     super.dispose();
   }
 
-  void _emit() {
+  void _emit() => widget.onChanged(_lo, _hi);
+
+  void _fromSlider(RangeValues v) {
+    setState(() {
+      _lo = v.start;
+      _hi = v.end;
+      _min.text = _fmtNum(_lo);
+      _max.text = _fmtNum(_hi);
+    });
+    _emit();
+  }
+
+  void _fromText() {
     final lo = double.tryParse(_min.text);
     final hi = double.tryParse(_max.text);
+    if (lo == null || hi == null) return;
     setState(() {
-      _error = (lo != null && hi != null && lo > hi) ? 'min 不能大于 max' : null;
+      _lo = lo.clamp(d.sliderMin, d.sliderMax);
+      _hi = hi.clamp(d.sliderMin, d.sliderMax);
+      if (_lo > _hi) _hi = _lo; // min 不能大于 max
     });
-    if (lo != null && hi != null) widget.onChanged(lo, hi);
+    _emit();
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget box(TextEditingController c, String ph) => Expanded(
+    final t = context.tokens;
+    Widget box(TextEditingController c) => SizedBox(
+          width: 76,
           child: TextField(
             controller: c,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: AppTokens.ink),
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
             ],
-            decoration: InputDecoration(hintText: ph,
-                errorText: null),
-            onChanged: (_) => _emit(),
+            decoration: const InputDecoration(),
+            onChanged: (_) => _fromText(),
           ),
         );
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        box(_min, 'min'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Text('~',
-              style: const TextStyle(color: AppTokens.faint, fontSize: 14)),
+    return Row(children: [
+      box(_min),
+      Expanded(
+        child: RangeSlider(
+          values: RangeValues(_lo, _hi),
+          min: d.sliderMin,
+          max: d.sliderMax,
+          onChanged: _fromSlider,
         ),
-        box(_max, 'max'),
-        if (widget.def.unit != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Text(widget.def.unit!,
-                style: const TextStyle(fontSize: 12, color: AppTokens.faint)),
-          ),
-      ]),
-      if (_error != null)
+      ),
+      box(_max),
+      if (d.unit != null)
         Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(_error!,
-              style: const TextStyle(fontSize: 11, color: AppTokens.danger)),
+          padding: const EdgeInsets.only(left: 6),
+          child: Text(d.unit!,
+              style: TextStyle(fontSize: 12, color: t.faint)),
         ),
     ]);
   }
@@ -306,23 +324,27 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
-      borderRadius: BorderRadius.circular(AppTokens.radiusCtrl),
+      borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: on ? AppTokens.primarySoft : AppTokens.surface,
-          borderRadius: BorderRadius.circular(AppTokens.radiusCtrl),
+          color: on ? t.primarySoft : t.surface,
+          borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
           border: Border.all(
-              color: on ? const Color(0xFFC3CFFB) : AppTokens.border),
+              color: on
+                  ? (isDark ? t.primary : const Color(0xFFC3CFFB))
+                  : t.border),
         ),
         child: Text(label,
             style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: on ? AppTokens.primaryInk : AppTokens.dim)),
+                color: on ? t.primaryInk : t.dim)),
       ),
     );
   }
@@ -342,7 +364,7 @@ class DropdownField extends StatelessWidget {
     return DropdownButtonFormField<String>(
       initialValue: def.options.contains(value) ? value : null,
       decoration: const InputDecoration(),
-      style: const TextStyle(fontSize: 13, color: AppTokens.ink),
+      style: TextStyle(fontSize: 13, color: context.tokens.ink),
       items: [
         for (final o in def.options)
           DropdownMenuItem(value: o, child: Text(o)),
@@ -362,7 +384,7 @@ class PathField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onBrowse;
   const PathField({super.key, required this.def, required this.value,
-      required this.onChanged, required this.onBrowse});
+      required this.onBrowse, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {

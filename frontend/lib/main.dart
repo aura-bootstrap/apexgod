@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app_shell.dart';
 import 'app_state.dart';
@@ -10,7 +11,14 @@ import 'pages/config_page.dart';
 import 'pages/run_page.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await windowManager.ensureInitialized();
+  // 隐藏原生标题栏(主题融合由 AppShell 的自定义标题栏接管)
+  await windowManager.setTitleBarStyle(
+    TitleBarStyle.hidden,
+    windowButtonVisibility: false,
+  );
   runApp(const FengshenApp());
 }
 
@@ -23,6 +31,8 @@ class FengshenApp extends StatelessWidget {
       title: '峰神引擎 · 切片生成器',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      darkTheme: buildAppDarkTheme(),
+      themeMode: ThemeMode.system,
       home: const Root(),
     );
   }
@@ -75,6 +85,7 @@ class _RootState extends State<Root> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     if (booting) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
@@ -84,16 +95,17 @@ class _RootState extends State<Root> {
       return Scaffold(
         body: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.error_outline, size: 44, color: AppTokens.danger),
+            Icon(Icons.error_outline, size: 44, color: t.danger),
             const SizedBox(height: 14),
-            const Text('引擎启动失败',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text('引擎启动失败',
+                style: TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 60),
               child: Text(bootError!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12.5, color: AppTokens.dim)),
+                  style: TextStyle(fontSize: 12.5, color: t.dim)),
             ),
             const SizedBox(height: 18),
             FilledButton(onPressed: _boot, child: const Text('重试')),
