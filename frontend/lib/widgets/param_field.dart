@@ -22,10 +22,11 @@ class FieldShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final label = def.unit != null ? '${def.label}（${def.unit}）' : def.label;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(
-          child: Text(def.label,
+          child: Text(label,
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600, color: t.ink),
               overflow: TextOverflow.ellipsis),
@@ -171,10 +172,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           inputFormatters: [
             FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
           ],
-          decoration: InputDecoration(
-            suffixText: d.unit,
-            suffixStyle: TextStyle(fontSize: 11, color: t.faint),
-          ),
+          decoration: const InputDecoration(),
           onChanged: (s) {
             final v = double.tryParse(s);
             if (v != null) {
@@ -280,12 +278,6 @@ class _RangeFieldState extends State<RangeField> {
         ),
       ),
       box(_max),
-      if (d.unit != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(d.unit!,
-              style: TextStyle(fontSize: 12, color: t.faint)),
-        ),
     ]);
   }
 }
@@ -425,7 +417,7 @@ Widget buildFieldControl({
       return FieldShell(
         def: def,
         trailing: v is Map
-            ? ValueBadge('${_fmtNum(asDouble(v['min']) ?? 0)} ~ ${_fmtNum(asDouble(v['max']) ?? 0)}${def.unit != null ? ' ${def.unit}' : ''}')
+            ? ValueBadge('${_fmtNum(asDouble(v['min']) ?? 0)} ~ ${_fmtNum(asDouble(v['max']) ?? 0)}')
             : null,
         child: RangeField(
           def: def,
