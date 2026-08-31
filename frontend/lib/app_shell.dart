@@ -268,13 +268,13 @@ class _NavTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // 不用 AnimatedContainer:切换时新旧两项同时渐变会双双闪动
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,

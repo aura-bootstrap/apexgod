@@ -40,7 +40,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   static const light = AppTokens(
     bg: Color(0xFFF0F2F5),
     surface: Color(0xFFFFFFFF),
-    border: Color(0xFFC3CAD6), // 白底对比度 ≈1.6:1(原 E3E6EC 仅 1.15:1,看不清)
+    border: Color(0xFFB4BDCC), // 白底对比度 ≈1.9:1(第二档加深)
     ink: Color(0xFF161C28),
     dim: Color(0xFF5B6472),
     faint: Color(0xFF66717F), // 白底对比度 ≈4.8:1(原 8A93A3 仅 3.3:1,不达标)
@@ -169,9 +169,12 @@ ThemeData _build(AppTokens t, Brightness brightness) {
     sliderTheme: SliderThemeData(
       trackHeight: 4,
       activeTrackColor: t.primary,
-      inactiveTrackColor: isDark ? const Color(0xFF2A3446) : const Color(0xFFD0D7E2),
-      thumbColor: isDark ? t.primary : Colors.white,
+      inactiveTrackColor: isDark ? const Color(0xFF2A3446) : const Color(0xFFC2C9D6),
+      thumbColor: t.primary, // 白色圆球在浅底上隐形,改主色
       overlayColor: t.primary.withValues(alpha: .08),
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+      rangeThumbShape: const RoundRangeSliderThumbShape(enabledThumbRadius: 8),
     ),
     dividerTheme: DividerThemeData(color: t.border, thickness: 1, space: 1),
     snackBarTheme: SnackBarThemeData(
@@ -181,7 +184,7 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFD8DEE8),
+      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFC9D0DD),
     ),
   );
 }
