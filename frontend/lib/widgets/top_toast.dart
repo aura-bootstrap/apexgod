@@ -88,8 +88,7 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
                   ),
                   const SizedBox(width: 9),
                   Flexible(
-                    child: Text(widget.msg,
-                        style: TextStyle(fontSize: 12.5, color: t.ink)),
+                    child: _ToastText(msg: widget.msg, ink: t.ink),
                   ),
                 ]),
               ),
@@ -97,6 +96,31 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 提示文字:含换行/分号分隔的多条内容时按行展开(多排文字框)。
+class _ToastText extends StatelessWidget {
+  final String msg;
+  final Color ink;
+  const _ToastText({required this.msg, required this.ink});
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = msg
+        .split(RegExp(r'[\n；;]'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final style = TextStyle(fontSize: 12.5, color: ink, height: 1.6);
+    if (rows.length <= 1) {
+      return Text(msg, style: style);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final r in rows) Text(r, style: style)],
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../theme.dart';
+import 'top_toast.dart';
 
 /// 侧边栏左下角授权卡片(需求 7:桩阶段只展示,激活交互留 TODO)。
 class LicenseCard extends StatelessWidget {
@@ -67,9 +68,7 @@ class LicenseCard extends StatelessWidget {
         InkWell(
           onTap: () {
             // TODO(授权实现方): 打开激活对话框(输入激活码 / 导入离线激活文件)
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('授权激活功能即将上线')),
-            );
+            TopToast.show(context, '授权激活功能即将上线');
           },
           child: Text(
             isTrial ? '立即激活 ›' : '许可证 ${lic.expires} 到期 · 管理 ›',
