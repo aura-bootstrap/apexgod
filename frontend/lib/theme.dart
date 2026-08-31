@@ -38,9 +38,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   /// 浅色(方案 A:现代轻量 SaaS 控制台)。
   static const light = AppTokens(
-    bg: Color(0xFFF5F6F8),
+    bg: Color(0xFFF0F2F5),
     surface: Color(0xFFFFFFFF),
-    border: Color(0xFFE3E6EC),
+    border: Color(0xFFC3CAD6), // 白底对比度 ≈1.6:1(原 E3E6EC 仅 1.15:1,看不清)
     ink: Color(0xFF161C28),
     dim: Color(0xFF5B6472),
     faint: Color(0xFF66717F), // 白底对比度 ≈4.8:1(原 8A93A3 仅 3.3:1,不达标)
@@ -169,7 +169,7 @@ ThemeData _build(AppTokens t, Brightness brightness) {
     sliderTheme: SliderThemeData(
       trackHeight: 4,
       activeTrackColor: t.primary,
-      inactiveTrackColor: isDark ? const Color(0xFF2A3446) : const Color(0xFFE6E9F0),
+      inactiveTrackColor: isDark ? const Color(0xFF2A3446) : const Color(0xFFD0D7E2),
       thumbColor: isDark ? t.primary : Colors.white,
       overlayColor: t.primary.withValues(alpha: .08),
     ),
@@ -181,7 +181,7 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFEAEDF3),
+      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFD8DEE8),
     ),
   );
 }
