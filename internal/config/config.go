@@ -115,7 +115,7 @@ func Default() *Config {
 	return &Config{
 		Project:            "传奇捕蟹王：从被岳父赶下船开始",
 		SrcDir:             `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`,
-		OutDir:             "output",
+		OutDir:             "", // 空=未选素材目录;选目录后由界面自动生成 <素材目录>\切片
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{prefix}{seq:03d}.mp4",
 		VersionsPerProcess: 30,
@@ -258,9 +258,7 @@ func (c *Config) Validate() []FieldError {
 	if strings.TrimSpace(c.SrcDir) == "" {
 		add("src_dir", "素材目录不能为空")
 	}
-	if strings.TrimSpace(c.OutDir) == "" {
-		add("out_dir", "输出目录不能为空")
-	}
+	// out_dir 允许为空(选定素材目录后自动生成;生成时才硬性要求,见 compose.Version)
 	if !strings.Contains(c.OutName, "{seq") {
 		add("out_name", "输出命名模板应包含 {seq} 占位符")
 	}

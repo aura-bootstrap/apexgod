@@ -76,7 +76,7 @@ final configPages = <ConfigPage>[
       FieldDef('src_dir', '素材目录', FieldKind.path),
       FieldDef('episode_regex', '剧集匹配正则', FieldKind.text,
           hint: '需包含一个捕获组提取集数,如 ^第(\\d+)集\\.mp4\$'),
-      FieldDef('out_dir', '输出目录', FieldKind.text, hint: '相对 exe 或绝对路径'),
+      FieldDef('out_dir', '输出目录', FieldKind.path, hint: '选定素材目录后自动生成「<素材目录>\\切片」,可改'),
       FieldDef('out_name', '输出命名模板', FieldKind.text,
           hint: '支持 {prefix} {seq:03d} 占位'),
     ]),

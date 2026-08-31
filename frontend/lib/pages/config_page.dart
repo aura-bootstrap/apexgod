@@ -56,8 +56,15 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
     if (dir == null) return;
     st.editConfig('src_dir', dir);
+    // 选定输入目录后,自动生成输出目录全路径 <素材目录>\切片
+    st.editConfig('out_dir', '$dir\\切片');
     // 选完目录自动弹出智能扫描选择子界面
     await _smartScanChooser(dir);
+  }
+
+  Future<void> _browseOutDir() async {
+    final dir = await getDirectoryPath(confirmButtonText: '选择输出目录');
+    if (dir != null) st.editConfig('out_dir', dir);
   }
 
   /// 智能扫描并弹选择子界面;确认后写入 episode_regex 与项目名。
@@ -128,7 +135,12 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             const SizedBox(height: 16),
           ],
           for (final g in p.groups) ...[
-            _GroupCard(group: g, state: st, onBrowse: _browseSrcDir),
+            _GroupCard(
+              group: g,
+              state: st,
+              onBrowse: (key) =>
+                  key == 'out_dir' ? _browseOutDir() : _browseSrcDir(),
+            ),
             const SizedBox(height: 16),
           ],
         ],
@@ -140,7 +152,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final AppState state;
-  final VoidCallback onBrowse;
+  final void Function(String key) onBrowse;
   const _GroupCard({required this.group, required this.state, required this.onBrowse});
 
   @override
@@ -181,7 +193,9 @@ class _GroupCard extends StatelessWidget {
                       def: def,
                       value: getPath(state.config, def.key),
                       onChanged: state.editConfig,
-                      onBrowse: def.kind == FieldKind.path ? onBrowse : null,
+                      onBrowse: def.kind == FieldKind.path
+                          ? () => onBrowse(def.key)
+                          : null,
                     ),
                   ),
               ],

@@ -148,10 +148,12 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", err
 	}
 	outDir := cfg.OutDir
+	if outDir == "" {
+		return "", fmt.Errorf("未设置输出目录,请先在项目页选择素材目录")
+	}
 	if !filepath.IsAbs(outDir) {
-		if abs, err := filepath.Abs(outDir); err == nil {
-			outDir = abs
-		}
+		// 相对路径以素材目录为根(用户规则:输出目录默认在输入目录下)
+		outDir = filepath.Join(cfg.SrcDir, outDir)
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
