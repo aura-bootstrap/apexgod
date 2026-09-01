@@ -85,6 +85,9 @@ func fieldDefs() []FieldDef {
 }
 
 // leafKeys 用反射收集 Config 全部叶子字段的 json 路径（测试用：校验表单覆盖完整）。
+// episode_files 是手动指定模式的选择结果(系统管理,不是表单编辑项),跳过。
+var leafSkip = map[string]bool{"episode_files": true}
+
 func leafKeys() []string {
 	var keys []string
 	var walk func(prefix string, t reflect.Type)
@@ -102,7 +105,7 @@ func leafKeys() []string {
 			ft := f.Type
 			if ft.Kind() == reflect.Struct && ft.Name() != "RangeF" { // RangeF 视为叶子（min~max 编辑）
 				walk(key, ft)
-			} else {
+			} else if !leafSkip[key] {
 				keys = append(keys, key)
 			}
 		}

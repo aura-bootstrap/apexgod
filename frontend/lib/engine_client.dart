@@ -81,6 +81,12 @@ class EngineClient {
   Future<Map<String, dynamic>> previewScan(String dir, String regex) async =>
       _postJson('/api/scan/preview', {'dir': dir, 'regex': regex});
 
+  /// 列出目录下全部视频文件(手动指定模式的文件选择器用)。
+  Future<List<Map<String, dynamic>>> scanFiles(String dir) async {
+    final j = await _postJson('/api/scan/files', {'dir': dir});
+    return (j['files'] as List? ?? []).cast<Map<String, dynamic>>();
+  }
+
   // ---- 批次 ----
 
   /// 批次列表(最新在前)。

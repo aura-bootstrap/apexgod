@@ -69,10 +69,23 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir stri
 	logEv(events, "项目=%s 并行=%d 目标=%d", cfg.Project, cfg.Workers, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	emit(events, Event{Type: EvStage, Msg: "扫描剧集"})
-	eps, err := scan.Episodes(cfg.SrcDir, cfg.EpisodeRegex)
-	if err != nil {
-		emit(events, Event{Type: EvError, Msg: "扫描失败: " + err.Error()})
-		return err
+	// 手动指定模式:显式剧集文件列表优先;空则走正则识别
+	var eps []scan.Episode
+	if len(cfg.EpisodeFiles) > 0 {
+		var skipped []string
+		eps, skipped = scan.EpisodesFromFiles(cfg.EpisodeFiles)
+		for _, s := range skipped {
+			logEv(events, "跳过: %s", s)
+		}
+		logEv(events, "手动指定 %d 集", len(eps))
+	} else {
+		var err error
+		eps, err = scan.Episodes(cfg.SrcDir, cfg.EpisodeRegex)
+		if err != nil {
+			emit(events, Event{Type: EvError, Msg: "扫描失败: " + err.Error()})
+			return err
+		}
+		logEv(events, "正则识别 %d 集", len(eps))
 	}
 	if len(eps) == 0 {
 		err := fmt.Errorf("在 %s 里没找到匹配 %q 的剧集文件", cfg.SrcDir, cfg.EpisodeRegex)

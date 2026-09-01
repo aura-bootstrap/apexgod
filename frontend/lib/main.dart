@@ -9,6 +9,7 @@ import 'engine_client.dart';
 import 'models.dart';
 import 'pages/batch_page.dart';
 import 'pages/config_page.dart';
+import 'pages/project_page.dart';
 import 'pages/run_page.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -124,6 +125,7 @@ class _RootState extends State<Root> {
         final page = switch (nav) {
           'run' => RunPage(state: state),
           'batch' => BatchPage(state: state),
+          'project' => ProjectPage(state: state),
           _ => ConfigPageView(
               key: ValueKey(nav),
               state: state,

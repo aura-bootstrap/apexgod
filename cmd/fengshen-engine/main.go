@@ -148,6 +148,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
+	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
 	mux.HandleFunc("POST /api/scan/smart", s.handleSmartScan)
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
@@ -250,8 +251,34 @@ func (s *server) handleScanPreview(w http.ResponseWriter, r *http.Request) {
 	if len(eps) > 0 {
 		resp["first"] = eps[0].Num
 		resp["last"] = eps[len(eps)-1].Num
+		var names []string
+		for _, ep := range eps {
+			names = append(names, filepath.Base(ep.Path))
+		}
+		resp["names"] = names
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleScanFiles 列出目录下全部视频文件(手动指定模式的文件选择器用)。
+func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dir string `json:"dir"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求解析失败")
+		return
+	}
+	if req.Dir == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "素材目录为空")
+		return
+	}
+	files, err := scan.ListVideoFiles(req.Dir)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
 func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
 	var body struct {

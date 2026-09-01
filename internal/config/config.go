@@ -15,6 +15,7 @@ type Config struct {
 	SrcDir             string `json:"src_dir"`
 	OutDir             string `json:"out_dir"`
 	EpisodeRegex       string `json:"episode_regex"`
+	EpisodeFiles       []string `json:"episode_files"` // 手动指定模式的显式剧集文件列表(空=正则模式)
 	OutName            string `json:"out_name"`
 	VersionsPerProcess int    `json:"versions_per_process"` // 运行页"生成目标数"
 	Workers            int    `json:"workers"`              // 并行任务数
