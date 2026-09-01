@@ -13,7 +13,7 @@ void main() {
     return s;
   }
 
-  testWidgets('项目页:双入口与空态', (t) async {
+  testWidgets('项目页:空态不展示详细信息,创建项目弹二选一', (t) async {
     t.view.physicalSize = const Size(1280, 860);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -24,9 +24,21 @@ void main() {
     ));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    expect(find.text('自动识别'), findsWidgets); // 按钮(此处+徽标)
-    expect(find.text('手动指定'), findsWidgets);
-    expect(find.text('尚未选择剧集——点上方入口开始'), findsOneWidget);
+    // 未创建:只有占位卡片,详细信息一律不出现
+    expect(find.text('尚未创建项目'), findsOneWidget);
+    expect(find.text('创建项目'), findsOneWidget);
+    expect(find.text('项目信息'), findsNothing);
+    expect(find.text('已选剧集'), findsNothing);
+    expect(find.text('切片目录'), findsNothing);
+    // 点「创建项目」弹出二选一
+    await t.tap(find.text('创建项目'));
+    await t.pumpAndSettle();
+    expect(find.text('自动识别'), findsOneWidget);
+    expect(find.text('手动指定'), findsOneWidget);
+    // 关掉对话框回到空态(点遮罩)
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.text('尚未创建项目'), findsOneWidget);
   });
 
   testWidgets('项目页:手动指定模式剧集默认收起,展开后显示列表', (t) async {

@@ -29,6 +29,10 @@ class _ProjectPageState extends State<ProjectPage> {
   bool get _manualMode =>
       (getPath(st.config, 'episode_files') as List?)?.isNotEmpty ?? false;
 
+  /// 项目是否已创建:创建流程必经写入素材目录,以此判定。
+  bool get _hasProject =>
+      (getPath(st.config, 'src_dir')?.toString().trim().isNotEmpty) ?? false;
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +96,49 @@ class _ProjectPageState extends State<ProjectPage> {
     TopToast.show(context, '已重新加载');
   }
 
+  /// 「创建项目」入口:弹窗二选一(自动识别/手动指定),
+  /// 选定剧集后覆盖当前项目信息。
+  Future<void> _createProject() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        final t = ctx.tokens;
+        return AlertDialog(
+          title: const Text('创建项目'),
+          contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          content: SizedBox(
+            width: 460,
+            child: Row(children: [
+              Expanded(
+                child: _modeBtn(t,
+                    icon: Icons.auto_awesome,
+                    title: '自动识别',
+                    desc: '选目录,智能识别剧集',
+                    on: false,
+                    onTap: () => Navigator.pop(ctx, 'auto')),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _modeBtn(t,
+                    icon: Icons.checklist,
+                    title: '手动指定',
+                    desc: '选目录,多选剧集文件',
+                    on: false,
+                    onTap: () => Navigator.pop(ctx, 'manual')),
+              ),
+            ]),
+          ),
+        );
+      },
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'auto') {
+      await _autoIdentify();
+    } else {
+      await _manualSpecify();
+    }
+  }
+
   // ---- 自动识别入口 ----
   Future<void> _autoIdentify() async {
     final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
@@ -106,6 +153,7 @@ class _ProjectPageState extends State<ProjectPage> {
     if (isAutoOutDir(getPath(st.config, 'out_dir')?.toString())) {
       st.editConfig('out_dir', '$dir\\切片');
     }
+    _episodesExpanded = false;
     TopToast.show(context, '已识别「${picked.name}」共 ${picked.count} 集');
   }
 
@@ -122,6 +170,7 @@ class _ProjectPageState extends State<ProjectPage> {
     if (isAutoOutDir(getPath(st.config, 'out_dir')?.toString())) {
       st.editConfig('out_dir', '$dir\\切片');
     }
+    _episodesExpanded = false;
     TopToast.show(context, '已指定 ${files.length} 个剧集文件');
   }
 
@@ -147,23 +196,57 @@ class _ProjectPageState extends State<ProjectPage> {
                   style: TextStyle(
                       fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
               const SizedBox(height: 4),
-              Text('自动识别或手动指定,二选一创建项目',
+              Text(
+                  _hasProject
+                      ? '再次点「创建项目」将覆盖当前项目信息'
+                      : '自动识别或手动指定,二选一创建项目',
                   style: TextStyle(fontSize: 12.5, color: t.dim)),
             ]),
           ),
           OutlinedButton(
               onPressed: _busy ? null : _reload, child: const Text('重置')),
           const SizedBox(width: 10),
-          FilledButton(
+          OutlinedButton(
               onPressed: _busy ? null : _save, child: const Text('保存配置')),
+          const SizedBox(width: 10),
+          FilledButton.icon(
+              onPressed: _busy ? null : _createProject,
+              icon: const Icon(Icons.add, size: 17),
+              label: const Text('创建项目')),
         ]),
         const SizedBox(height: 18),
-        _modeCard(t, manual),
-        const SizedBox(height: 16),
-        _episodesCard(t, episodes, manual),
-        const SizedBox(height: 16),
-        _outputCard(t),
+        // 未创建项目时不提前展示详细信息
+        if (!_hasProject)
+          _emptyCard(t)
+        else ...[
+          _projectCard(t),
+          const SizedBox(height: 16),
+          _episodesCard(t, episodes, manual),
+          const SizedBox(height: 16),
+          _outputCard(t),
+        ],
       ],
+    );
+  }
+
+  /// 未创建项目时的占位卡片。
+  Widget _emptyCard(AppTokens t) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 56),
+        child: Center(
+          child: Column(children: [
+            Icon(Icons.video_library_outlined, size: 40, color: t.faint),
+            const SizedBox(height: 14),
+            Text('尚未创建项目',
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 6),
+            Text('点右上角「创建项目」,自动识别或手动指定剧集',
+                style: TextStyle(fontSize: 12.5, color: t.faint)),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -219,32 +302,12 @@ class _ProjectPageState extends State<ProjectPage> {
     ]);
   }
 
-  Widget _modeCard(AppTokens t, bool manual) {
+  Widget _projectCard(AppTokens t) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _cardHeader(t, '创建方式'),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(
-              child: _modeBtn(t,
-                  icon: Icons.auto_awesome,
-                  title: '自动识别',
-                  desc: '选目录,智能识别剧集',
-                  on: !manual,
-                  onTap: _autoIdentify),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _modeBtn(t,
-                  icon: Icons.checklist,
-                  title: '手动指定',
-                  desc: '选目录,多选剧集文件',
-                  on: manual,
-                  onTap: _manualSpecify),
-            ),
-          ]),
+          _cardHeader(t, '项目信息'),
           const SizedBox(height: 16),
           _labeledField(t, '项目名',
               value: getPath(st.config, 'project')?.toString() ?? '',
