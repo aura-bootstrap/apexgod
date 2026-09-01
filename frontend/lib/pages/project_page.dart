@@ -222,14 +222,14 @@ class _ProjectPageState extends State<ProjectPage> {
             ),
           ]),
           const SizedBox(height: 16),
+          _labeledField(t, '项目名',
+              value: getPath(st.config, 'project')?.toString() ?? '',
+              onChanged: (s) => st.editConfig('project', s)),
+          const SizedBox(height: 12),
           _labeledField(t, '素材目录',
               value: getPath(st.config, 'src_dir')?.toString() ?? '',
               onChanged: (s) => st.editConfig('src_dir', s),
               onBrowse: () => _browseDir('src_dir')),
-          const SizedBox(height: 12),
-          _labeledField(t, '项目名',
-              value: getPath(st.config, 'project')?.toString() ?? '',
-              onChanged: (s) => st.editConfig('project', s)),
         ]),
       ),
     );
@@ -342,29 +342,31 @@ class _ProjectPageState extends State<ProjectPage> {
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 300),
-              child: ListView.builder(
+              // 双列网格,横向放 2 列
+              child: GridView.builder(
                 shrinkWrap: true,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisExtent: 26,
+                ),
                 itemCount: episodes.length,
                 itemBuilder: (c, i) {
                   final ep = episodes[i];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(children: [
-                      SizedBox(
-                        width: 56,
-                        child: Text('第${ep.num}集',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: t.primaryInk)),
-                      ),
-                      Expanded(
-                        child: Text(ep.name,
-                            style: TextStyle(fontSize: 12, color: t.ink),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                    ]),
-                  );
+                  return Row(children: [
+                    SizedBox(
+                      width: 56,
+                      child: Text('第${ep.num}集',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: t.primaryInk)),
+                    ),
+                    Expanded(
+                      child: Text(ep.name,
+                          style: TextStyle(fontSize: 12, color: t.ink),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                  ]);
                 },
               ),
             ),
