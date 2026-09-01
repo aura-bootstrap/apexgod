@@ -140,6 +140,11 @@ final configPages = <ConfigPage>[
       FieldDef('params.crf_choices', 'CRF 选项', FieldKind.chips,
           options: ['26', '27', '28', '29', '30'], hint: '数值越小画质越高'),
     ]),
+    FieldGroup('容器时长改写', '只改声明时长(mvhd/tkhd/mdhd),不动画面与文件内容', [
+      FieldDef('params.declared_duration', '随机声明时长', FieldKind.range,
+          sliderMin: 0, sliderMax: 14400, unit: '秒',
+          hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
+    ]),
   ]),
   ConfigPage('texts', '颜色与文案', '色带/文字颜色库与文案库,每行一条', [
     FieldGroup('颜色库', '支持英文色名或 0xRRGGBB', [

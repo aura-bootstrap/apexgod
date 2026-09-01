@@ -13,6 +13,7 @@ import (
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/mediadur"
 	"fengshen-slicer/internal/textimg"
 )
 
@@ -203,8 +204,21 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		os.Remove(outPath)
 		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Encode.MinSizeMB)
 	}
+	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
+	// 失败则版本计失败但保留产物(文件本身完好,仅未伪装时长)
+	durNote := ""
+	if d := cfg.Params.DeclaredDuration; d.Min > 0 {
+		sec, err := mediadur.ChooseSeconds(int64(d.Min), int64(d.Max))
+		if err != nil {
+			return "", fmt.Errorf("声明时长区间无效: %v", err)
+		}
+		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
+			return "", fmt.Errorf("声明时长改写失败: %v", err)
+		}
+		durNote = fmt.Sprintf(" 声明时长%ds", sec)
+	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("%s done (%.1fMB)", name, sizeMB))
+		onLog(fmt.Sprintf("%s done (%.1fMB)%s", name, sizeMB, durNote))
 	}
 	return outPath, nil
 }

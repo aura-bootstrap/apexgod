@@ -59,6 +59,7 @@ func fieldDefs() []FieldDef {
 		{"去重参数", "params.atempo_jitter", "音频微变速±", "float", nil},
 		{"去重参数", "params.audio_gain", "低/高音增益(dB)", "range", nil},
 		{"去重参数", "params.crf_choices", "CRF 选项(逗号分隔)", "string", nil},
+		{"去重参数", "params.declared_duration", "随机声明时长(秒,下限≤0关闭)", "range", nil},
 
 		{"颜色与文案", "colors.bar", "色带颜色库(每行一个)", "multiline", nil},
 		{"颜色与文案", "colors.top_font", "顶部文字颜色库(每行一个)", "multiline", nil},

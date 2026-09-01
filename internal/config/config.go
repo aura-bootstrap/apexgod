@@ -84,6 +84,9 @@ type ParamsCfg struct {
 	AtempoJitter   float64  `json:"atempo_jitter"`
 	AudioGain      RangeF   `json:"audio_gain"`
 	CRFChoices     []int    `json:"crf_choices"`
+	// DeclaredDuration 容器声明时长改写(秒):Min<=0 关闭;
+	// 开启后每个版本在 [Min,Max] 内独立随机,改写 mvhd/tkhd/mdhd(不动内容)。
+	DeclaredDuration RangeF `json:"declared_duration"`
 }
 
 type ColorsCfg struct {
@@ -153,6 +156,8 @@ func Default() *Config {
 			AtempoJitter:   0.001,
 			AudioGain:      RangeF{-2, 3},
 			CRFChoices:     []int{27, 28},
+			// 默认关闭(下限 0);开启后如 60~180,每版本独立随机
+			DeclaredDuration: RangeF{0, 0},
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
@@ -290,6 +295,12 @@ func (c *Config) Validate() []FieldError {
 	checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
 	checkRange("params.scroll_speed", c.Params.ScrollSpeed)
 	checkRange("params.audio_gain", c.Params.AudioGain)
+	checkRange("params.declared_duration", c.Params.DeclaredDuration)
+	// 声明时长开启(下限>0)时,上限不能超过 32 位字段可表达范围
+	// (按常见 timescale 90000 估算约 13 小时;更大的值运行时按文件校验并报错)
+	if d := c.Params.DeclaredDuration; d.Min > 0 && d.Max > 47000 {
+		add("params.declared_duration", "声明时长上限过大(约 47000 秒以上无法写入 32 位时长字段)")
+	}
 	prob := func(name string, v float64) {
 		if v < 0 || v > 1 {
 			add(name, "概率须在 0~1 之间")

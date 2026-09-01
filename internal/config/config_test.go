@@ -89,6 +89,20 @@ func TestValidate(t *testing.T) {
 	if errs := bad5.Validate(); len(errs) == 0 {
 		t.Fatal("bad clip mode should fail")
 	}
+	// 声明时长:默认 {0,0}=关闭合法;开启后 min>max 报错;上限过大报错
+	d := Default()
+	d.Params.DeclaredDuration = RangeF{60, 180}
+	if errs := d.Validate(); len(errs) != 0 {
+		t.Fatalf("declared_duration 60~180 should be valid: %v", errs)
+	}
+	d.Params.DeclaredDuration = RangeF{180, 60}
+	if errs := d.Validate(); len(errs) == 0 {
+		t.Fatal("declared_duration min>max should fail")
+	}
+	d.Params.DeclaredDuration = RangeF{60, 99999}
+	if errs := d.Validate(); len(errs) == 0 {
+		t.Fatal("declared_duration 上限过大 should fail")
+	}
 }
 
 func TestRenderOutName(t *testing.T) {
