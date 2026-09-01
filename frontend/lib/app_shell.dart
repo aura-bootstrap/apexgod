@@ -12,15 +12,20 @@ class NavItem {
   const NavItem(this.id, this.label, this.icon);
 }
 
-const navItems = [
+/// 工作区:项目/批次查询/运行(第一个 + 倒数两个)。
+const navWorkspace = [
   NavItem('project', '项目', Icons.folder_outlined),
+  NavItem('batch', '批次查询', Icons.layers_outlined),
+  NavItem('run', '运行', Icons.play_circle_outline),
+];
+
+/// 配置:其余参数页。
+const navConfig = [
   NavItem('concat', '拼接与重叠', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码与环境', Icons.memory),
-  NavItem('batch', '批次查询', Icons.layers_outlined),
-  NavItem('run', '运行', Icons.play_circle_outline),
 ];
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
@@ -202,20 +207,34 @@ class _Sidebar extends StatelessWidget {
           ]),
         ),
         const Divider(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-          child: Text('工作区',
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                  color: t.faint)),
-        ),
-        for (final item in navItems)
+        _SectionLabel('工作区'),
+        for (final item in navWorkspace)
+          _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
+        const SizedBox(height: 10),
+        _SectionLabel('配置'),
+        for (final item in navConfig)
           _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
         const Spacer(),
         LicenseCard(state: state),
       ]),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      child: Text(text,
+          style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.2,
+              color: context.tokens.faint)),
     );
   }
 }
