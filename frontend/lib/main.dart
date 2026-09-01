@@ -7,6 +7,7 @@ import 'app_shell.dart';
 import 'app_state.dart';
 import 'engine_client.dart';
 import 'models.dart';
+import 'pages/batch_page.dart';
 import 'pages/config_page.dart';
 import 'pages/run_page.dart';
 import 'settings.dart';
@@ -120,13 +121,15 @@ class _RootState extends State<Root> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
-        final page = nav == 'run'
-            ? RunPage(state: state)
-            : ConfigPageView(
-                key: ValueKey(nav),
-                state: state,
-                page: configPages.firstWhere((p) => p.navId == nav),
-              );
+        final page = switch (nav) {
+          'run' => RunPage(state: state),
+          'batch' => BatchPage(state: state),
+          _ => ConfigPageView(
+              key: ValueKey(nav),
+              state: state,
+              page: configPages.firstWhere((p) => p.navId == nav),
+            ),
+        };
         return AppShell(
           state: state,
           currentNav: nav,

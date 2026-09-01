@@ -77,6 +77,41 @@ class EngineClient {
   Future<Map<String, dynamic>> smartScan(String dir) async =>
       _postJson('/api/scan/smart', {'dir': dir});
 
+  // ---- 批次 ----
+
+  /// 批次列表(最新在前)。
+  Future<List<BatchInfo>> batches() async {
+    final j = decodeJsonObject(await _get('/api/batches'));
+    return (j['batches'] as List? ?? [])
+        .map((e) => BatchInfo.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 当前项目最近批次(无则 null)。
+  Future<BatchInfo?> latestBatch() async {
+    final j = decodeJsonObject(await _get('/api/batches/latest'));
+    final b = j['batch'];
+    if (b == null) return null;
+    return BatchInfo.fromJson(b as Map<String, dynamic>);
+  }
+
+  /// 建批(new)或续跑(resume,可指定 batch_id)。
+  Future<int> startBatch({String mode = 'new', int? batchId}) async {
+    final body = <String, dynamic>{'mode': mode};
+    if (batchId != null) body['batch_id'] = batchId;
+    final j = await _postJson('/api/batches', body);
+    return (j['batch_id'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> stopBatch(int id) async => _postJson('/api/batches/$id/stop');
+
+  Future<void> deleteBatch(int id) async {
+    final resp = await _http.delete(_u('/api/batches/$id'));
+    if (resp.statusCode != 200) {
+      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
+    }
+  }
+
   Future<void> run() async => _postJson('/api/run');
 
   Future<void> stop() async => _postJson('/api/stop');

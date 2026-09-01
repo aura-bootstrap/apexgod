@@ -33,7 +33,7 @@ void main() {
     expect(getPath(state.config, 'out_dir'), r'D:\出片');
   });
 
-  test('isAutoOutDir 判定:空或\切片结尾算自动形态', () {
+  test(r'isAutoOutDir 判定:空或\切片结尾算自动形态', () {
     expect(isAutoOutDir(null), isTrue);
     expect(isAutoOutDir(''), isTrue);
     expect(isAutoOutDir(r'W:\素材\切片'), isTrue);

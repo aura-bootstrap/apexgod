@@ -189,6 +189,51 @@ const runFields = [
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 
+/// 批次(一次生成:参数快照+项目+输出目录的绑定)。
+class BatchInfo {
+  final int id;
+  final String projectName;
+  final String outDir;
+  final String status; // created|running|done|failed|stopped
+  final int target, done, failed;
+  final int createdAt, startedAt, finishedAt;
+  final String workdir;
+  const BatchInfo(this.id, this.projectName, this.outDir, this.status,
+      this.target, this.done, this.failed,
+      this.createdAt, this.startedAt, this.finishedAt, this.workdir);
+
+  factory BatchInfo.fromJson(Map<String, dynamic> j) => BatchInfo(
+        (j['id'] as num?)?.toInt() ?? 0,
+        j['project_name'] as String? ?? '',
+        j['out_dir'] as String? ?? '',
+        j['status'] as String? ?? 'created',
+        (j['target'] as num?)?.toInt() ?? 0,
+        (j['done'] as num?)?.toInt() ?? 0,
+        (j['failed'] as num?)?.toInt() ?? 0,
+        (j['created_at'] as num?)?.toInt() ?? 0,
+        (j['started_at'] as num?)?.toInt() ?? 0,
+        (j['finished_at'] as num?)?.toInt() ?? 0,
+        j['workdir'] as String? ?? '',
+      );
+
+  double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
+
+  String get statusLabel => switch (status) {
+        'running' => '运行中',
+        'done' => '已完成',
+        'failed' => '失败',
+        'stopped' => '已停止',
+        _ => '待启动',
+      };
+
+  String get createdLabel {
+    if (createdAt == 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.month}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+}
+
 /// 智能扫描识别出的一部连续剧候选。
 class ScanCandidate {
   final String name;

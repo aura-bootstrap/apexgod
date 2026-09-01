@@ -22,6 +22,7 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/license"
 	"fengshen-slicer/internal/scan"
+	"fengshen-slicer/internal/store"
 )
 
 func main() {
@@ -112,15 +113,23 @@ type server struct {
 	stage   string
 	done    int
 	total   int
+	stopped bool
+
+	// 批次体系
+	batchDB        *store.BatchDB
+	batchMode      bool // false=降级无批次模式
+	currentBatchID int64
 }
 
 func newServer(exeDir, cfgPath string) *server {
 	binDir := filepath.Join(exeDir, "bin")
-	return &server{
+	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
 		runner: ffmpeg.NewRunner(binDir),
 		hub:    newEventHub(),
 	}
+	s.initBatchDB()
+	return s
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -142,6 +151,12 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
 	mux.HandleFunc("GET /api/run/state", s.handleRunState)
+	mux.HandleFunc("POST /api/batches", s.handleBatchStart)
+	mux.HandleFunc("GET /api/batches", s.handleBatchesList)
+	mux.HandleFunc("GET /api/batches/latest", s.handleBatchLatest)
+	mux.HandleFunc("GET /api/batches/{id}", s.handleBatchDetail)
+	mux.HandleFunc("POST /api/batches/{id}/stop", s.handleBatchStop)
+	mux.HandleFunc("DELETE /api/batches/{id}", s.handleBatchDelete)
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
 	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
@@ -235,6 +250,21 @@ func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
+	// 批次模式:旧 /api/run 等价于 mode=new 建立批次
+	if s.batchMode {
+		bt, err := s.createBatch()
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if err := s.startBatchRun(bt); err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"status": "started", "batch_id": bt.ID})
+		return
+	}
+	// 降级模式:保持老行为(直接写 workspace)
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
@@ -311,9 +341,25 @@ func (s *server) consume(events chan engine.Event, total int) {
 		case engine.EvTaskDone:
 			done++
 			s.done = done
+			if s.batchMode && s.currentBatchID > 0 {
+				if ev.Msg == "成功" {
+					s.batchDB.AddCounts(s.currentBatchID, 1, 0)
+				} else {
+					s.batchDB.AddCounts(s.currentBatchID, 0, 1)
+				}
+			}
 		case engine.EvError, engine.EvAllDone:
 			s.running = false
 			s.cancel = nil
+			if s.batchMode && s.currentBatchID > 0 {
+				status := store.BatchDone
+				if ev.Type == engine.EvError {
+					status = store.BatchFailed
+				} else if s.stopped {
+					status = store.BatchStopped
+				}
+				s.batchDB.SetStatus(s.currentBatchID, status)
+			}
 		}
 		s.mu.Unlock()
 		if ev.Type == engine.EvAllDone || ev.Type == engine.EvError {
@@ -338,6 +384,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": s.running, "done": s.done, "total": s.total, "stage": s.stage,
+		"batch_id": s.currentBatchID,
 	})
 }
 

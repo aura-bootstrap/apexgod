@@ -58,8 +58,21 @@ class AppState extends ChangeNotifier {
     config = await client.getConfig();
     await Future.wait([refreshLicense(), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
+    refreshBatches();
     notifyListeners();
     _connectEvents();
+  }
+
+  // ---- 批次 ----
+
+  List<BatchInfo> batches = [];
+
+  /// 拉取批次列表(批次功能不可用时返回空并降级静默)。
+  Future<void> refreshBatches() async {
+    try {
+      batches = await client.batches();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> refreshLicense() async {
@@ -116,6 +129,21 @@ class AppState extends ChangeNotifier {
     stagePct = 0;
     await client.run();
     running = true;
+    notifyListeners();
+  }
+
+  /// 当前运行批次 id(0=非批次模式)。
+  int currentBatchId = 0;
+
+  /// 建批(new)或续跑(resume)并进入运行监听。
+  Future<void> startBatch({String mode = 'new', int? batchId}) async {
+    tasks.clear();
+    doneCount = 0;
+    failCount = 0;
+    stagePct = 0;
+    currentBatchId = await client.startBatch(mode: mode, batchId: batchId);
+    running = true;
+    refreshBatches();
     notifyListeners();
   }
 
@@ -178,9 +206,11 @@ class AppState extends ChangeNotifier {
       case 'error':
         running = false;
         _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
+        refreshBatches();
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);
+        refreshBatches();
     }
     notifyListeners();
   }

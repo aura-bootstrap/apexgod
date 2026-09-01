@@ -19,6 +19,7 @@ const navItems = [
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码与环境', Icons.memory),
+  NavItem('batch', '批次查询', Icons.layers_outlined),
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 

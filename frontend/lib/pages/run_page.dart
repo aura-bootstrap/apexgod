@@ -5,6 +5,7 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/batch_start_dialog.dart';
 import '../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 任务卡网格 + 深色日志控制台。
@@ -24,7 +25,17 @@ class _RunPageState extends State<RunPage> {
   Future<void> _start() async {
     try {
       await st.saveConfig();
-      await st.startRun();
+      // 当前项目有历史批次 → 弹「新建/续跑」对话框;无则直接新建
+      String mode = 'new';
+      int? batchId;
+      final latest = await st.client.latestBatch();
+      if (latest != null && mounted) {
+        final choice = await showBatchStartDialog(context, st, latest);
+        if (choice == null) return;
+        mode = choice;
+        if (choice == 'resume') batchId = latest.id;
+      }
+      await st.startBatch(mode: mode, batchId: batchId);
     } on ConfigValidationException catch (e) {
       _toast('校验失败:${e.issues.map((i) => '${i.field} ${i.msg}').join(';')}',
           error: true);
