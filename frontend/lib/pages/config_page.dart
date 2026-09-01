@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
@@ -16,6 +18,13 @@ import '../widgets/top_toast.dart';
 /// 只有自动形态才允许被重选素材目录时覆盖;用户自定义路径一律保留。
 bool isAutoOutDir(String? v) => v == null || v.isEmpty || v.endsWith('\\切片');
 
+/// 取目录 basename(正反斜杠/尾斜杠均可);根目录等取不到时返回 null。
+String? basenameOf(String dir) {
+  final parts = dir.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).toList();
+  if (parts.isEmpty) return null;
+  return parts.last;
+}
+
 class ConfigPageView extends StatefulWidget {
   final AppState state;
   final ConfigPage page;
@@ -29,8 +38,59 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   bool _busy = false;
   String _scanResult = '';
   bool _downloading = false;
+  Timer? _previewTimer;
+  int _previewSeq = 0;
+  String _lastRegex = '', _lastDir = '';
 
   AppState get st => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRegex = getPath(st.config, 'episode_regex')?.toString() ?? '';
+    _lastDir = getPath(st.config, 'src_dir')?.toString() ?? '';
+    st.addListener(_onConfigChanged);
+  }
+
+  @override
+  void dispose() {
+    _previewTimer?.cancel();
+    st.removeListener(_onConfigChanged);
+    super.dispose();
+  }
+
+  /// 手动改 episode_regex/src_dir 后,停手 600ms 触发匹配预览。
+  void _onConfigChanged() {
+    final regex = getPath(st.config, 'episode_regex')?.toString() ?? '';
+    final dir = getPath(st.config, 'src_dir')?.toString() ?? '';
+    if (regex == _lastRegex && dir == _lastDir) return;
+    _lastRegex = regex;
+    _lastDir = dir;
+    _previewTimer?.cancel();
+    _previewTimer = Timer(const Duration(milliseconds: 600), _preview);
+  }
+
+  Future<void> _preview() async {
+    final dir = _lastDir.trim(), regex = _lastRegex.trim();
+    if (dir.isEmpty || regex.isEmpty) {
+      if (mounted) setState(() => _scanResult = '');
+      return;
+    }
+    final seq = ++_previewSeq;
+    try {
+      final j = await st.client.previewScan(dir, regex);
+      if (!mounted || seq != _previewSeq) return; // 旧响应丢弃,防乱序
+      final count = (j['count'] as num?)?.toInt() ?? 0;
+      setState(() {
+        _scanResult = count == 0
+            ? '无匹配文件'
+            : '匹配到 $count 集（第${j['first']}集 ~ 第${j['last']}集）';
+      });
+    } on ApiException catch (e) {
+      if (!mounted || seq != _previewSeq) return;
+      setState(() => _scanResult = e.message);
+    } catch (_) {}
+  }
 
   Future<void> _save() async {
     setState(() => _busy = true);
@@ -61,6 +121,9 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
     if (dir == null) return;
     st.editConfig('src_dir', dir);
+    // 目录名即项目名(取不到 basename 时保持原值)
+    final base = basenameOf(dir);
+    if (base != null) st.editConfig('project', base);
     // 选定输入目录后,自动生成输出目录全路径 <素材目录>\切片;
     // 但绝不覆盖用户自定义的输出目录
     if (isAutoOutDir(getPath(st.config, 'out_dir')?.toString())) {
@@ -75,13 +138,12 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     if (dir != null) st.editConfig('out_dir', dir);
   }
 
-  /// 智能扫描并弹选择子界面;确认后写入 episode_regex 与项目名。
+  /// 智能扫描并弹选择子界面;确认后只回填 episode_regex(不覆盖目录名项目名)。
   Future<void> _smartScanChooser(String dir) async {
     if (dir.isEmpty) return;
     final picked = await showScanChooser(context, st, dir);
     if (picked == null) return;
     st.editConfig('episode_regex', picked.regex);
-    st.editConfig('project', picked.name);
     setState(() =>
         _scanResult = '已选「${picked.name}」共 ${picked.count} 集（第${picked.first}~${picked.last} 集）');
   }

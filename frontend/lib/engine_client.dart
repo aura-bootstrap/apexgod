@@ -77,6 +77,10 @@ class EngineClient {
   Future<Map<String, dynamic>> smartScan(String dir) async =>
       _postJson('/api/scan/smart', {'dir': dir});
 
+  /// 按传入 dir+regex 预览匹配数(即时反馈用,不依赖已保存配置)。
+  Future<Map<String, dynamic>> previewScan(String dir, String regex) async =>
+      _postJson('/api/scan/preview', {'dir': dir, 'regex': regex});
+
   // ---- 批次 ----
 
   /// 批次列表(最新在前)。

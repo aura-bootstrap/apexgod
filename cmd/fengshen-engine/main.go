@@ -147,6 +147,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
+	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
 	mux.HandleFunc("POST /api/scan/smart", s.handleSmartScan)
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
@@ -222,7 +223,36 @@ func (s *server) handleScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleSmartScan 智能扫描:识别目录下所有视频的自增命名分组。
+// handleScanPreview 按传入的 dir+regex 预览匹配数(不读磁盘配置,供即时反馈)。
+func (s *server) handleScanPreview(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dir   string `json:"dir"`
+		Regex string `json:"regex"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求解析失败")
+		return
+	}
+	if req.Dir == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "素材目录为空")
+		return
+	}
+	if _, err := os.Stat(req.Dir); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "素材目录不存在: "+req.Dir)
+		return
+	}
+	eps, err := scan.Episodes(req.Dir, req.Regex)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	resp := map[string]any{"count": len(eps)}
+	if len(eps) > 0 {
+		resp["first"] = eps[0].Num
+		resp["last"] = eps[len(eps)-1].Num
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
 func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Dir string `json:"dir"`
