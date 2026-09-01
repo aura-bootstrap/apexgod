@@ -227,14 +227,29 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    // 强调:主色指示条 + 加粗墨色 + 延伸分隔线
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-      child: Text(text,
-          style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.2,
-              color: context.tokens.faint)),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+      child: Row(children: [
+        Container(
+          width: 3,
+          height: 13,
+          decoration: BoxDecoration(
+            color: t.primary,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 7),
+        Text(text,
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.5,
+                color: t.ink)),
+        const SizedBox(width: 10),
+        Expanded(child: Container(height: 1, color: t.border)),
+      ]),
     );
   }
 }
