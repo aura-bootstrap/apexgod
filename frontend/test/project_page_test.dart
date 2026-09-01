@@ -29,7 +29,7 @@ void main() {
     expect(find.text('尚未选择剧集——点上方入口开始'), findsOneWidget);
   });
 
-  testWidgets('项目页:手动指定模式显示剧集列表', (t) async {
+  testWidgets('项目页:手动指定模式剧集默认收起,展开后显示列表', (t) async {
     t.view.physicalSize = const Size(1280, 860);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -46,8 +46,20 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('手动指定'), findsWidgets); // 按钮+徽标
     expect(find.text('共 2 集'), findsOneWidget);
+    // 默认收起:只有摘要行,网格文件名不可见
+    expect(find.text('第1集 ~ 第2集 · 点击展开'), findsOneWidget);
+    expect(find.text('第1集.mp4'), findsNothing);
+    expect(find.text('第2集.mp4'), findsNothing);
+    // 点展开按钮后网格出现
+    await t.tap(find.byTooltip('展开'));
+    await t.pumpAndSettle();
     expect(find.text('第1集.mp4'), findsOneWidget);
     expect(find.text('第2集.mp4'), findsOneWidget);
+    // 再点收起恢复摘要
+    await t.tap(find.byTooltip('收起'));
+    await t.pumpAndSettle();
+    expect(find.text('第1集.mp4'), findsNothing);
+    expect(find.text('第1集 ~ 第2集 · 点击展开'), findsOneWidget);
   });
 
   testWidgets('项目页 @731px 无溢出', (t) async {

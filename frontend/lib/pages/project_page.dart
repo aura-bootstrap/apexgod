@@ -24,6 +24,7 @@ class _ProjectPageState extends State<ProjectPage> {
   AppState get st => widget.state;
   List<String> _autoNames = []; // 自动识别模式下预览出的剧集名
   bool _busy = false;
+  bool _episodesExpanded = false; // 已选剧集默认收起
 
   bool get _manualMode =>
       (getPath(st.config, 'episode_files') as List?)?.isNotEmpty ?? false;
@@ -193,15 +194,38 @@ class _ProjectPageState extends State<ProjectPage> {
     ];
   }
 
+  /// 卡片头:主色指示条 + 加粗标题(可带紧邻徽标/右侧尾部件),
+  /// 下方细分隔线与内容区隔开。
+  Widget _cardHeader(AppTokens t, String title,
+      {Widget? beside, List<Widget> trailing = const []}) {
+    return Column(children: [
+      Row(children: [
+        Container(
+          width: 4,
+          height: 15,
+          decoration: BoxDecoration(
+              color: t.primary, borderRadius: BorderRadius.circular(2)),
+        ),
+        const SizedBox(width: 8),
+        Text(title,
+            style: TextStyle(
+                fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+        if (beside != null) ...[const SizedBox(width: 10), beside],
+        const Spacer(),
+        ...trailing,
+      ]),
+      const SizedBox(height: 12),
+      const Divider(height: 1),
+    ]);
+  }
+
   Widget _modeCard(AppTokens t, bool manual) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('创建方式',
-              style: TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(height: 14),
+          _cardHeader(t, '创建方式'),
+          const SizedBox(height: 16),
           Row(children: [
             Expanded(
               child: _modeBtn(t,
@@ -308,28 +332,41 @@ class _ProjectPageState extends State<ProjectPage> {
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('已选剧集',
-                style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                  color: t.primarySoft, borderRadius: BorderRadius.circular(99)),
-              child: Text(manual ? '手动指定' : '自动识别',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: t.primaryInk)),
-            ),
-            const Spacer(),
-            Text('共 ${episodes.length} 集',
-                style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: t.dim)),
-          ]),
+          _cardHeader(t, '已选剧集',
+              beside: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                    color: t.primarySoft,
+                    borderRadius: BorderRadius.circular(99)),
+                child: Text(manual ? '手动指定' : '自动识别',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk)),
+              ),
+              trailing: [
+                Text('共 ${episodes.length} 集',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.dim)),
+                if (episodes.isNotEmpty) ...[
+                  const SizedBox(width: 2),
+                  IconButton(
+                    onPressed: () =>
+                        setState(() => _episodesExpanded = !_episodesExpanded),
+                    icon: Icon(
+                        _episodesExpanded
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 20,
+                        color: t.dim),
+                    tooltip: _episodesExpanded ? '收起' : '展开',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ]),
           const SizedBox(height: 12),
           if (episodes.isEmpty)
             Padding(
@@ -339,10 +376,26 @@ class _ProjectPageState extends State<ProjectPage> {
                     style: TextStyle(fontSize: 12.5, color: t.faint)),
               ),
             )
+          else if (!_episodesExpanded)
+            // 默认收起:一行摘要,点击展开
+            InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => setState(() => _episodesExpanded = true),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        '第${episodes.first.num}集 ~ 第${episodes.last.num}集 · 点击展开',
+                        style: TextStyle(fontSize: 12.5, color: t.faint)),
+                  ),
+                ]),
+              ),
+            )
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 300),
-              // 双列网格,横向放 2 列
+              // 三列网格,横向放 3 列
               child: GridView.builder(
                 shrinkWrap: true,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -380,9 +433,7 @@ class _ProjectPageState extends State<ProjectPage> {
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('输出',
-              style: TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+          _cardHeader(t, '输出'),
           const SizedBox(height: 14),
           _labeledField(t, '切片目录',
               value: getPath(st.config, 'out_dir')?.toString() ?? '',
