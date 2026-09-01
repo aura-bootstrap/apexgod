@@ -346,7 +346,7 @@ class _ProjectPageState extends State<ProjectPage> {
               child: GridView.builder(
                 shrinkWrap: true,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
+                  crossAxisCount: 3,
                   mainAxisExtent: 26,
                 ),
                 itemCount: episodes.length,
