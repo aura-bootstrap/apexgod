@@ -1,5 +1,6 @@
 # click sidebar nav then screenshot; coords are physical pixels (process is DPI aware)
-param([double]$rx, [double]$ry, [string]$out)
+# optional -wheel: mouse-wheel deltas to scroll after click (negative = down, 120 per notch)
+param([double]$rx, [double]$ry, [string]$out, [int]$wheel = 0)
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -26,6 +27,15 @@ Start-Sleep -Milliseconds 150
 [ClickWin]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)  # LEFTDOWN
 [ClickWin]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)  # LEFTUP
 Start-Sleep -Milliseconds 900
+if ($wheel -ne 0) {
+  # move cursor into content area (window center) so the wheel hits the scroll view
+  $cx = [int](($r.Left + $r.Right) / 2); $cy = [int](($r.Top + $r.Bottom) / 2)
+  [ClickWin]::SetCursorPos($cx, $cy) | Out-Null
+  Start-Sleep -Milliseconds 150
+  $delta = [uint32]((4294967296 + $wheel) -band 0xFFFFFFFF)  # negative delta -> two's complement
+  [ClickWin]::mouse_event(0x0800, 0, 0, $delta, [IntPtr]::Zero)  # WHEEL
+  Start-Sleep -Milliseconds 700
+}
 [ClickWin]::GetWindowRect($h, [ref]$r) | Out-Null
 $w = $r.Right - $r.Left; $ht = $r.Bottom - $r.Top
 $bmp = New-Object System.Drawing.Bitmap $w, $ht

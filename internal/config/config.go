@@ -156,8 +156,9 @@ func Default() *Config {
 			AtempoJitter:   0.001,
 			AudioGain:      RangeF{-2, 3},
 			CRFChoices:     []int{27, 28},
-			// 默认关闭(下限 0);开启后如 60~180,每版本独立随机
-			DeclaredDuration: RangeF{0, 0},
+			// 默认开启,上下限取自窜天猴时长工具原值:3小时0分0秒 ~ 3小时30分0秒
+			// (下限拖到 ≤0 即关闭)
+			DeclaredDuration: RangeF{10800, 12600},
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
