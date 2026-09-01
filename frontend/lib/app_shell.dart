@@ -12,10 +12,9 @@ class NavItem {
   const NavItem(this.id, this.label, this.icon);
 }
 
-/// 工作区:项目/批次查询/运行(第一个 + 倒数两个)。
+/// 工作区:任务/运行。
 const navWorkspace = [
-  NavItem('project', '项目', Icons.folder_outlined),
-  NavItem('batch', '批次查询', Icons.layers_outlined),
+  NavItem('tasks', '任务', Icons.task_alt),
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 

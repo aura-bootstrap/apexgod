@@ -1,0 +1,124 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:fengshen_ui/app_state.dart';
+import 'package:fengshen_ui/engine_client.dart';
+import 'package:fengshen_ui/models.dart';
+import 'package:fengshen_ui/pages/tasks_page.dart';
+import 'package:fengshen_ui/theme.dart';
+
+TaskInfo demoTask({
+  int id = 1,
+  String name = '捕蟹王',
+  String status = 'done',
+  int done = 5,
+  int target = 30,
+  bool manual = false,
+}) =>
+    TaskInfo(
+      id,
+      name,
+      r'W:\src',
+      manual ? '' : r'^第(\d+)集\.mp4$',
+      manual ? [r'W:\src\第1集.mp4'] : const [],
+      r'W:\src\切片',
+      '捕蟹王-{prefix}{seq:03d}.mp4',
+      status,
+      target,
+      done,
+      1,
+      1756700000,
+      0,
+      0,
+      r'W:\ws\tasks\1',
+    );
+
+void main() {
+  AppState makeState() => AppState(EngineClient());
+
+  Future<void> pump(WidgetTester t, AppState state, {Size size = const Size(1280, 860)}) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: TasksPage(state: state)),
+    ));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('任务页:空态 + 创建任务弹出四步向导', (t) async {
+    final state = makeState();
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('还没有任务'), findsOneWidget);
+    expect(find.text('创建任务'), findsOneWidget);
+    await t.tap(find.text('创建任务'));
+    await t.pumpAndSettle();
+    // 向导第一步:选取目录
+    expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
+    expect(find.text('素材目录'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(find.text('还没有任务'), findsOneWidget);
+  });
+
+  testWidgets('任务页:卡片渲染三种状态 + 模式徽标,窄窗不溢出', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 3, status: 'running', done: 2),
+      demoTask(id: 2, status: 'done', done: 30),
+      demoTask(id: 1, status: 'failed', done: 8, manual: true),
+    ];
+    await pump(t, state, size: const Size(731, 860));
+    expect(t.takeException(), isNull);
+    expect(find.text('运行中'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
+    expect(find.text('自动识别'), findsNWidgets(2));
+    expect(find.text('手动指定'), findsOneWidget);
+    expect(find.text('续跑'), findsNWidgets(3)); // done>0 的三个任务都是续跑
+  });
+
+  testWidgets('任务页:点击卡片经 onOpenTask 传出任务 id', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 7), demoTask(id: 5)];
+    int? opened;
+    state.onOpenTask = (id) => opened = id;
+    await pump(t, state);
+    await t.tap(find.text('#7 捕蟹王'));
+    await t.pumpAndSettle();
+    expect(opened, 7);
+    expect(state.selectedTaskId, 7);
+  });
+
+  testWidgets('任务页:删除需二次确认(取消则不删)', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 1)];
+    await pump(t, state);
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    expect(find.text('删除任务 #1「捕蟹王」及其工作区?此操作不可恢复。'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(state.taskList.length, 1); // 未删除
+  });
+
+  testWidgets('任务页:引擎忙时运行按钮禁用', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 1, status: 'done', done: 30)];
+    state.running = true;
+    state.runningTaskId = 1;
+    await pump(t, state);
+    // find.byType 按 runtimeType 精确匹配,OutlinedButton.icon 是私有子类,须用谓词
+    final btn = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('续跑'),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
+    expect(btn.onPressed, isNull);
+    // 运行中的任务禁止删除
+    final del = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('删除'),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
+    expect(del.onPressed, isNull);
+  });
+}

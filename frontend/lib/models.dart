@@ -68,19 +68,10 @@ class ConfigPage {
   const ConfigPage(this.navId, this.title, this.subtitle, this.groups);
 }
 
-/// 与 internal/ui/fields.go 声明完全一致(41 个字段),按设计稿分组。
+/// 与 internal/ui/fields.go 声明完全一致,按设计稿分组。
+/// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)
+/// 不由配置页编辑,改由任务向导按任务录入(见 widgets/task_wizard_dialog.dart)。
 final configPages = <ConfigPage>[
-  ConfigPage('project', '项目', '素材来源与输出命名', [
-    FieldGroup('基本信息', '项目名称与素材目录', [
-      FieldDef('project', '项目名', FieldKind.text),
-      FieldDef('src_dir', '素材目录', FieldKind.path),
-      FieldDef('episode_regex', '剧集匹配正则', FieldKind.text,
-          hint: '需包含一个捕获组提取集数,如 ^第(\\d+)集\\.mp4\$'),
-      FieldDef('out_dir', '输出目录', FieldKind.path, hint: '选定素材目录后自动生成「<素材目录>\\切片」,可改'),
-      FieldDef('out_name', '输出命名模板', FieldKind.text,
-          hint: '支持 {prefix} {seq:03d} 占位'),
-    ]),
-  ]),
   ConfigPage('concat', '拼接与重叠', '母带拼接与相邻集重复段检测', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('concat.target_length', '拼接目标长度(秒)', FieldKind.decimal,
@@ -184,28 +175,38 @@ final configPages = <ConfigPage>[
 ];
 
 /// 运行页两个字段(归运行页顶部,不在配置页里)。
+/// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
 const runFields = [
   FieldDef('workers', '并行任务数', FieldKind.integer),
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 
-/// 批次(一次生成:参数快照+项目+输出目录的绑定)。
-class BatchInfo {
+/// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
+class TaskInfo {
   final int id;
-  final String projectName;
+  final String name;
+  final String srcDir;
+  final String episodeRegex;
+  final List<String> episodeFiles; // 非空=手动指定模式
   final String outDir;
+  final String outName;
   final String status; // created|running|done|failed|stopped
   final int target, done, failed;
   final int createdAt, startedAt, finishedAt;
   final String workdir;
-  const BatchInfo(this.id, this.projectName, this.outDir, this.status,
+  const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
+      this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir);
 
-  factory BatchInfo.fromJson(Map<String, dynamic> j) => BatchInfo(
+  factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
-        j['project_name'] as String? ?? '',
+        j['name'] as String? ?? '',
+        j['src_dir'] as String? ?? '',
+        j['episode_regex'] as String? ?? '',
+        _parseFiles(j['episode_files']),
         j['out_dir'] as String? ?? '',
+        j['out_name'] as String? ?? '',
         j['status'] as String? ?? 'created',
         (j['target'] as num?)?.toInt() ?? 0,
         (j['done'] as num?)?.toInt() ?? 0,
@@ -215,6 +216,23 @@ class BatchInfo {
         (j['finished_at'] as num?)?.toInt() ?? 0,
         j['workdir'] as String? ?? '',
       );
+
+  /// episode_files 在库里是 JSON 数组字符串,容错解析。
+  static List<String> _parseFiles(Object? v) {
+    if (v is List) return v.map((e) => e.toString()).toList();
+    if (v is String && v.isNotEmpty) {
+      try {
+        final d = jsonDecode(v);
+        if (d is List) return d.map((e) => e.toString()).toList();
+      } catch (_) {}
+    }
+    return const [];
+  }
+
+  /// 手动指定模式 = 显式文件列表非空。
+  bool get manual => episodeFiles.isNotEmpty;
+
+  String get modeLabel => manual ? '手动指定' : '自动识别';
 
   double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
 

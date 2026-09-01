@@ -7,10 +7,9 @@ import 'app_shell.dart';
 import 'app_state.dart';
 import 'engine_client.dart';
 import 'models.dart';
-import 'pages/batch_page.dart';
 import 'pages/config_page.dart';
-import 'pages/project_page.dart';
 import 'pages/run_page.dart';
+import 'pages/tasks_page.dart';
 import 'settings.dart';
 import 'theme.dart';
 
@@ -54,7 +53,7 @@ class Root extends StatefulWidget {
 class _RootState extends State<Root> {
   late final EngineClient client;
   late final AppState state;
-  String nav = 'project';
+  String nav = 'tasks';
   String? bootError;
   bool booting = true;
 
@@ -63,6 +62,8 @@ class _RootState extends State<Root> {
     super.initState();
     client = EngineClient();
     state = AppState(client);
+    // 任务页点卡片/立即运行 → 跳到运行页看详情
+    state.onOpenTask = (_) => setState(() => nav = 'run');
     _boot();
   }
 
@@ -124,8 +125,7 @@ class _RootState extends State<Root> {
       builder: (context, _) {
         final page = switch (nav) {
           'run' => RunPage(state: state),
-          'batch' => BatchPage(state: state),
-          'project' => ProjectPage(state: state),
+          'tasks' => TasksPage(state: state),
           _ => ConfigPageView(
               key: ValueKey(nav),
               state: state,

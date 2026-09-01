@@ -5,10 +5,10 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
-import '../widgets/batch_start_dialog.dart';
 import '../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 任务卡网格 + 深色日志控制台。
+/// 开始/停止作用于「任务页选中的任务」(state.selectedTaskId)。
 class RunPage extends StatefulWidget {
   final AppState state;
   const RunPage({super.key, required this.state});
@@ -23,22 +23,13 @@ class _RunPageState extends State<RunPage> {
   AppState get st => widget.state;
 
   Future<void> _start() async {
+    final id = st.selectedTaskId;
+    if (id <= 0) {
+      _toast('请先在「任务」页创建或点击一个任务', error: true);
+      return;
+    }
     try {
-      await st.saveConfig();
-      // 当前项目有历史批次 → 弹「新建/续跑」对话框;无则直接新建
-      String mode = 'new';
-      int? batchId;
-      final latest = await st.client.latestBatch();
-      if (latest != null && mounted) {
-        final choice = await showBatchStartDialog(context, st, latest);
-        if (choice == null) return;
-        mode = choice;
-        if (choice == 'resume') batchId = latest.id;
-      }
-      await st.startBatch(mode: mode, batchId: batchId);
-    } on ConfigValidationException catch (e) {
-      _toast('校验失败:${e.issues.map((i) => '${i.field} ${i.msg}').join(';')}',
-          error: true);
+      await st.runTask(id);
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -95,7 +86,8 @@ class _RunPageState extends State<RunPage> {
 
   Widget _header(BuildContext context) {
     final t = context.tokens;
-    final canRun = st.ffmpegReady && !st.running;
+    final tk = st.selectedTask;
+    final canRun = st.ffmpegReady && !st.running && tk != null;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -104,12 +96,15 @@ class _RunPageState extends State<RunPage> {
                   fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(height: 4),
           Text(
-            '并行 ${getPath(st.config, 'workers') ?? '-'} 任务 · 目标 ${getPath(st.config, 'versions_per_process') ?? '-'} 版本 · 断点续跑已开启',
+            tk == null
+                ? '尚未选择任务——到「任务」页创建或点击一个任务'
+                : '任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
             style: TextStyle(fontSize: 12.5, color: t.dim),
+            overflow: TextOverflow.ellipsis,
           ),
         ]),
       ),
-      // 运行参数快速编辑
+      // 运行参数快速编辑(全局默认值,影响之后新建的任务)
       for (final def in runFields) ...[
         SizedBox(
           width: 104,
@@ -135,7 +130,9 @@ class _RunPageState extends State<RunPage> {
       FilledButton.icon(
         onPressed: canRun ? _start : null,
         icon: const Icon(Icons.play_arrow, size: 17),
-        label: Text(st.running ? '运行中' : '开始生成'),
+        label: Text(st.running
+            ? '运行中'
+            : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成')),
       ),
     ]);
   }

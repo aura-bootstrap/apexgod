@@ -87,42 +87,62 @@ class EngineClient {
     return (j['files'] as List? ?? []).cast<Map<String, dynamic>>();
   }
 
-  // ---- 批次 ----
+  // ---- 任务 ----
 
-  /// 批次列表(最新在前)。
-  Future<List<BatchInfo>> batches() async {
-    final j = decodeJsonObject(await _get('/api/batches'));
-    return (j['batches'] as List? ?? [])
-        .map((e) => BatchInfo.fromJson(e as Map<String, dynamic>))
+  /// 任务列表(最新在前)。
+  Future<List<TaskInfo>> tasks() async {
+    final j = decodeJsonObject(await _get('/api/tasks'));
+    return (j['tasks'] as List? ?? [])
+        .map((e) => TaskInfo.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
-  /// 当前项目最近批次(无则 null)。
-  Future<BatchInfo?> latestBatch() async {
-    final j = decodeJsonObject(await _get('/api/batches/latest'));
-    final b = j['batch'];
+  /// 最近运行过的任务(无则 null)。
+  Future<TaskInfo?> latestTask() async {
+    final j = decodeJsonObject(await _get('/api/tasks/latest'));
+    final b = j['task'];
     if (b == null) return null;
-    return BatchInfo.fromJson(b as Map<String, dynamic>);
+    return TaskInfo.fromJson(b as Map<String, dynamic>);
   }
 
-  /// 建批(new)或续跑(resume,可指定 batch_id)。
-  Future<int> startBatch({String mode = 'new', int? batchId}) async {
-    final body = <String, dynamic>{'mode': mode};
-    if (batchId != null) body['batch_id'] = batchId;
-    final j = await _postJson('/api/batches', body);
-    return (j['batch_id'] as num?)?.toInt() ?? 0;
+  /// 任务详情。
+  Future<TaskInfo> taskDetail(int id) async =>
+      TaskInfo.fromJson(decodeJsonObject(await _get('/api/tasks/$id')));
+
+  /// 创建任务(参数快照在引擎侧取全局配置);run_now=true 时创建即运行。
+  /// 返回创建出的任务。
+  Future<TaskInfo> createTask({
+    String name = '',
+    required String srcDir,
+    String episodeRegex = '',
+    List<String> episodeFiles = const [],
+    String outDir = '',
+    String outName = '',
+    bool runNow = false,
+  }) async {
+    final j = await _postJson('/api/tasks', {
+      'name': name,
+      'src_dir': srcDir,
+      'episode_regex': episodeRegex,
+      'episode_files': episodeFiles,
+      'out_dir': outDir,
+      'out_name': outName,
+      'run_now': runNow,
+    });
+    return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }
 
-  Future<void> stopBatch(int id) async => _postJson('/api/batches/$id/stop');
+  /// 运行任务(断点续跑;已完成版本不重做)。
+  Future<void> runTask(int id) async => _postJson('/api/tasks/$id/run');
 
-  Future<void> deleteBatch(int id) async {
-    final resp = await _http.delete(_u('/api/batches/$id'));
+  Future<void> stopTask(int id) async => _postJson('/api/tasks/$id/stop');
+
+  Future<void> deleteTask(int id) async {
+    final resp = await _http.delete(_u('/api/tasks/$id'));
     if (resp.statusCode != 200) {
       throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
     }
   }
-
-  Future<void> run() async => _postJson('/api/run');
 
   Future<void> stop() async => _postJson('/api/stop');
 

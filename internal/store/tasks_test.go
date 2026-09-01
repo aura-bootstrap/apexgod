@@ -1,0 +1,162 @@
+package store
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func openTestDB(t *testing.T) *TaskDB {
+	t.Helper()
+	db, err := OpenTaskDB(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestOpenTaskDBIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tasks.db")
+	db1, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db1.Close()
+	// 二次打开不报错(幂等建表)
+	db2, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	db2.Close()
+}
+
+func TestTaskCRUD(t *testing.T) {
+	db := openTestDB(t)
+
+	params := map[string]any{"clip": map[string]any{"mode": "full"}, "workers": 3}
+	pj, _ := json.Marshal(params)
+	files, _ := json.Marshal([]string{`W:\src\第1集.mp4`, `W:\src\第2集.mp4`})
+	id, err := db.CreateTask(&Task{
+		Name: "捕蟹王", SrcDir: `W:\src`, EpisodeFiles: string(files),
+		OutDir: `W:\src\切片`, OutName: "捕蟹王-{prefix}{seq:03d}.mp4",
+		ParamsJSON: string(pj), Target: 30, WorkDir: `W:\ws\tasks\0`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != 1 {
+		t.Fatalf("task id = %d", id)
+	}
+
+	tk, err := db.GetTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != TaskCreated || tk.Target != 30 || tk.Name != "捕蟹王" {
+		t.Fatalf("got %+v", tk)
+	}
+	// 快照 JSON 与剧集文件列表往返
+	var back map[string]any
+	if err := json.Unmarshal([]byte(tk.ParamsJSON), &back); err != nil {
+		t.Fatal(err)
+	}
+	if back["workers"].(float64) != 3 {
+		t.Fatalf("snapshot roundtrip: %v", back)
+	}
+	var filesBack []string
+	if err := json.Unmarshal([]byte(tk.EpisodeFiles), &filesBack); err != nil || len(filesBack) != 2 {
+		t.Fatalf("episode_files roundtrip: %v %v", filesBack, err)
+	}
+
+	if err := db.SetStatus(id, TaskRunning); err != nil {
+		t.Fatal(err)
+	}
+	tk, _ = db.GetTask(id)
+	if tk.Status != TaskRunning || tk.StartedAt == 0 {
+		t.Fatalf("running: %+v", tk)
+	}
+	if err := db.AddCounts(id, 5, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddCounts(id, 3, 0); err != nil {
+		t.Fatal(err)
+	}
+	tk, _ = db.GetTask(id)
+	if tk.Done != 8 || tk.Failed != 1 {
+		t.Fatalf("counts: %+v", tk)
+	}
+	if err := db.SetStatus(id, TaskDone); err != nil {
+		t.Fatal(err)
+	}
+	tk, _ = db.GetTask(id)
+	if tk.Status != TaskDone || tk.FinishedAt == 0 {
+		t.Fatalf("done: %+v", tk)
+	}
+
+	// LatestTask = started_at 最大的运行过的任务
+	latest, err := db.LatestTask()
+	if err != nil || latest == nil || latest.ID != id {
+		t.Fatalf("latest: %+v %v", latest, err)
+	}
+
+	// 再建一个从未运行的任务,LatestTask 仍指向跑过的
+	id2, _ := db.CreateTask(&Task{Name: "未跑", Target: 10})
+	if id2 != 2 {
+		t.Fatalf("second task id = %d", id2)
+	}
+	latest, _ = db.LatestTask()
+	if latest == nil || latest.ID != id {
+		t.Fatalf("latest should skip never-run: %+v", latest)
+	}
+	list, err := db.ListTasks(0)
+	if err != nil || len(list) != 2 || list[0].ID != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	limited, _ := db.ListTasks(1)
+	if len(limited) != 1 || limited[0].ID != 2 {
+		t.Fatalf("limit: %+v", limited)
+	}
+
+	if err := db.DeleteTask(id2); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = db.ListTasks(0)
+	if len(list) != 1 {
+		t.Fatalf("after delete: %+v", list)
+	}
+}
+
+func TestLatestTaskEmpty(t *testing.T) {
+	db := openTestDB(t)
+	none, err := db.LatestTask()
+	if err != nil || none != nil {
+		t.Fatalf("empty latest should be nil: %v %v", none, err)
+	}
+	// 只有从未运行的任务时也是 nil
+	db.CreateTask(&Task{Name: "x"})
+	none, err = db.LatestTask()
+	if err != nil || none != nil {
+		t.Fatalf("no-run latest should be nil: %v %v", none, err)
+	}
+	// 运行过即出现(started_at 与查询同秒时靠 id 倒序兜底)
+	db.SetStatus(1, TaskRunning)
+	time.Sleep(0) // 无需等待,秒级时间戳同秒由 id DESC 兜住
+	tk, err := db.LatestTask()
+	if err != nil || tk == nil || tk.ID != 1 {
+		t.Fatalf("latest after run: %+v %v", tk, err)
+	}
+}
+
+func TestOpenTaskDBBadPath(t *testing.T) {
+	// 父路径是普通文件时建目录必败(引擎据此降级,不崩)
+	f := filepath.Join(t.TempDir(), "afile")
+	os.WriteFile(f, []byte("x"), 0o644)
+	_, err := OpenTaskDB(filepath.Join(f, "tasks.db"))
+	if err == nil {
+		t.Fatal("file-as-dir should error")
+	}
+}

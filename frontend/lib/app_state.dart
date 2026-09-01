@@ -58,21 +58,107 @@ class AppState extends ChangeNotifier {
     config = await client.getConfig();
     await Future.wait([refreshLicense(), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
-    refreshBatches();
+    refreshTasks();
     notifyListeners();
     _connectEvents();
   }
 
-  // ---- 批次 ----
+  // ---- 任务 ----
 
-  List<BatchInfo> batches = [];
+  /// 任务列表(最新在前)。
+  List<TaskInfo> taskList = [];
 
-  /// 拉取批次列表(批次功能不可用时返回空并降级静默)。
-  Future<void> refreshBatches() async {
+  /// 运行页当前查看的任务 id(0=未选择)。
+  int selectedTaskId = 0;
+
+  /// 引擎正在运行的任务 id(来自 /api/run/state,0=空闲)。
+  int runningTaskId = 0;
+
+  /// 点任务卡片后的跳转回调(由 Root 注入:切到运行页)。
+  void Function(int id)? onOpenTask;
+
+  /// 拉取任务列表(任务功能不可用时返回空并降级静默)。
+  Future<void> refreshTasks() async {
     try {
-      batches = await client.batches();
+      taskList = await client.tasks();
+      // 选中任务被删后回落
+      if (selectedTaskId > 0 &&
+          !taskList.any((t) => t.id == selectedTaskId)) {
+        selectedTaskId = 0;
+      }
       notifyListeners();
     } catch (_) {}
+  }
+
+  /// 当前选中的任务(不在列表中为 null)。
+  TaskInfo? get selectedTask {
+    for (final t in taskList) {
+      if (t.id == selectedTaskId) return t;
+    }
+    return null;
+  }
+
+  /// 选中任务并跳转运行页(任务卡片点击)。
+  void openTask(int id) {
+    selectedTaskId = id;
+    notifyListeners();
+    onOpenTask?.call(id);
+  }
+
+  /// 创建任务;runNow=true 时创建即运行并选中。
+  Future<TaskInfo> createTask({
+    String name = '',
+    required String srcDir,
+    String episodeRegex = '',
+    List<String> episodeFiles = const [],
+    String outDir = '',
+    String outName = '',
+    bool runNow = false,
+  }) async {
+    final tk = await client.createTask(
+      name: name,
+      srcDir: srcDir,
+      episodeRegex: episodeRegex,
+      episodeFiles: episodeFiles,
+      outDir: outDir,
+      outName: outName,
+      runNow: runNow,
+    );
+    if (runNow) _resetRunView(taskId: tk.id, target: tk.target);
+    await refreshTasks();
+    selectedTaskId = tk.id;
+    notifyListeners();
+    return tk;
+  }
+
+  /// 运行(续跑)选中/指定任务。
+  Future<void> runTask(int id) async {
+    await client.runTask(id);
+    var target = 0;
+    for (final t in taskList) {
+      if (t.id == id) target = t.target;
+    }
+    _resetRunView(taskId: id, target: target);
+    await refreshTasks();
+    notifyListeners();
+  }
+
+  /// 清版本卡/计数并绑定运行中的任务 id;target 来自任务快照(秒级展示 0/N)。
+  void _resetRunView({required int taskId, int target = 0}) {
+    tasks.clear();
+    doneCount = 0;
+    failCount = 0;
+    stagePct = 0;
+    targetTotal = target;
+    running = true;
+    runningTaskId = taskId;
+    selectedTaskId = taskId;
+  }
+
+  Future<void> deleteTask(int id) async {
+    await client.deleteTask(id);
+    if (selectedTaskId == id) selectedTaskId = 0;
+    await refreshTasks();
   }
 
   Future<void> refreshLicense() async {
@@ -99,6 +185,11 @@ class AppState extends ChangeNotifier {
       doneCount = (j['done'] as num?)?.toInt() ?? 0;
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
+      runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
+      // 引擎在跑而界面未选中时,跟随运行中的任务
+      if (running && runningTaskId > 0 && selectedTaskId == 0) {
+        selectedTaskId = runningTaskId;
+      }
     } catch (_) {}
   }
 
@@ -121,31 +212,6 @@ class AppState extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> scan() => client.scan();
-
-  Future<void> startRun() async {
-    tasks.clear();
-    doneCount = 0;
-    failCount = 0;
-    stagePct = 0;
-    await client.run();
-    running = true;
-    notifyListeners();
-  }
-
-  /// 当前运行批次 id(0=非批次模式)。
-  int currentBatchId = 0;
-
-  /// 建批(new)或续跑(resume)并进入运行监听。
-  Future<void> startBatch({String mode = 'new', int? batchId}) async {
-    tasks.clear();
-    doneCount = 0;
-    failCount = 0;
-    stagePct = 0;
-    currentBatchId = await client.startBatch(mode: mode, batchId: batchId);
-    running = true;
-    refreshBatches();
-    notifyListeners();
-  }
 
   Future<void> stopRun() async {
     await client.stop();
@@ -206,11 +272,11 @@ class AppState extends ChangeNotifier {
       case 'error':
         running = false;
         _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
-        refreshBatches();
+        refreshTasks();
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);
-        refreshBatches();
+        refreshTasks();
     }
     notifyListeners();
   }

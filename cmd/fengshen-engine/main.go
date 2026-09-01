@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -115,10 +114,10 @@ type server struct {
 	total   int
 	stopped bool
 
-	// 批次体系
-	batchDB        *store.BatchDB
-	batchMode      bool // false=降级无批次模式
-	currentBatchID int64
+	// 任务体系
+	taskDB        *store.TaskDB
+	taskMode      bool // false=降级无任务模式
+	currentTaskID int64
 }
 
 func newServer(exeDir, cfgPath string) *server {
@@ -128,7 +127,7 @@ func newServer(exeDir, cfgPath string) *server {
 		runner: ffmpeg.NewRunner(binDir),
 		hub:    newEventHub(),
 	}
-	s.initBatchDB()
+	s.initTaskDB()
 	return s
 }
 
@@ -153,12 +152,13 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
 	mux.HandleFunc("GET /api/run/state", s.handleRunState)
-	mux.HandleFunc("POST /api/batches", s.handleBatchStart)
-	mux.HandleFunc("GET /api/batches", s.handleBatchesList)
-	mux.HandleFunc("GET /api/batches/latest", s.handleBatchLatest)
-	mux.HandleFunc("GET /api/batches/{id}", s.handleBatchDetail)
-	mux.HandleFunc("POST /api/batches/{id}/stop", s.handleBatchStop)
-	mux.HandleFunc("DELETE /api/batches/{id}", s.handleBatchDelete)
+	mux.HandleFunc("POST /api/tasks", s.handleTaskCreate)
+	mux.HandleFunc("GET /api/tasks", s.handleTasksList)
+	mux.HandleFunc("GET /api/tasks/latest", s.handleTaskLatest)
+	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskDetail)
+	mux.HandleFunc("POST /api/tasks/{id}/run", s.handleTaskRun)
+	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleTaskStop)
+	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
 	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
@@ -307,84 +307,9 @@ func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
-	// 批次模式:旧 /api/run 等价于 mode=new 建立批次
-	if s.batchMode {
-		bt, err := s.createBatch()
-		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		if err := s.startBatchRun(bt); err != nil {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"status": "started", "batch_id": bt.ID})
-		return
-	}
-	// 降级模式:保持老行为(直接写 workspace)
-	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		writeErr(w, http.StatusConflict, "已有任务在运行")
-		return
-	}
-	s.running = true
-	s.done = 0
-	s.mu.Unlock()
-
-	if err := s.runner.Exist(); err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
-		writeErr(w, http.StatusPreconditionFailed, "ffmpeg 未就绪: "+err.Error())
-		return
-	}
-	cfg, err := s.loadConfig()
-	if err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
-		writeErr(w, http.StatusInternalServerError, "配置读取失败: "+err.Error())
-		return
-	}
-	if errs := cfg.Validate(); len(errs) > 0 {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
-		var msgs []string
-		for _, e := range errs {
-			msgs = append(msgs, e.Error())
-		}
-		writeErr(w, http.StatusUnprocessableEntity, "配置校验失败: "+strings.Join(msgs, ";"))
-		return
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	s.mu.Lock()
-	s.cancel = cancel
-	s.total = cfg.VersionsPerProcess
-	s.mu.Unlock()
-
-	events := make(chan engine.Event, 256)
-	go s.consume(events, cfg.VersionsPerProcess)
-	go func() {
-		workDir := s.workDir(cfg)
-		if err := engine.Run(ctx, cfg, s.runner, workDir, events); err != nil {
-			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
-		}
-	}()
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "started"})
-}
-
-func (s *server) workDir(cfg *config.Config) string {
-	root := cfg.Env.TempRoot
-	if root == "" {
-		root = "workspace"
-	}
-	if len(root) > 1 && (root[1] == ':' || strings.HasPrefix(root, `\\`)) {
-		return root
-	}
-	return filepath.Join(s.exeDir, root)
+	// 旧版直跑端点已废弃:运行以任务为单位(POST /api/tasks + /api/tasks/{id}/run)
+	writeErr(w, http.StatusGone, "已废弃:请创建任务后运行(POST /api/tasks, run_now=true)")
+	return
 }
 
 func (s *server) consume(events chan engine.Event, total int) {
@@ -398,24 +323,24 @@ func (s *server) consume(events chan engine.Event, total int) {
 		case engine.EvTaskDone:
 			done++
 			s.done = done
-			if s.batchMode && s.currentBatchID > 0 {
+			if s.taskMode && s.currentTaskID > 0 {
 				if ev.Msg == "成功" {
-					s.batchDB.AddCounts(s.currentBatchID, 1, 0)
+					s.taskDB.AddCounts(s.currentTaskID, 1, 0)
 				} else {
-					s.batchDB.AddCounts(s.currentBatchID, 0, 1)
+					s.taskDB.AddCounts(s.currentTaskID, 0, 1)
 				}
 			}
 		case engine.EvError, engine.EvAllDone:
 			s.running = false
 			s.cancel = nil
-			if s.batchMode && s.currentBatchID > 0 {
-				status := store.BatchDone
+			if s.taskMode && s.currentTaskID > 0 {
+				status := store.TaskDone
 				if ev.Type == engine.EvError {
-					status = store.BatchFailed
+					status = store.TaskFailed
 				} else if s.stopped {
-					status = store.BatchStopped
+					status = store.TaskStopped
 				}
-				s.batchDB.SetStatus(s.currentBatchID, status)
+				s.taskDB.SetStatus(s.currentTaskID, status)
 			}
 		}
 		s.mu.Unlock()
@@ -441,7 +366,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": s.running, "done": s.done, "total": s.total, "stage": s.stage,
-		"batch_id": s.currentBatchID,
+		"task_id": s.currentTaskID,
 	})
 }
 

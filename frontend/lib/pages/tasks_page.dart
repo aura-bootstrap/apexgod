@@ -1,0 +1,276 @@
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../engine_client.dart';
+import '../models.dart';
+import '../responsive.dart';
+import '../theme.dart';
+import '../widgets/task_wizard_dialog.dart';
+import '../widgets/top_toast.dart';
+
+/// 任务管理页:任务列表(参照原批次页卡片)+ 四步向导创建。
+/// 点击任务卡片自动跳转运行页查看详情。
+class TasksPage extends StatefulWidget {
+  final AppState state;
+  const TasksPage({super.key, required this.state});
+
+  @override
+  State<TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends State<TasksPage> {
+  bool _busy = false;
+
+  AppState get st => widget.state;
+
+  Future<void> _create() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final r = await showTaskWizard(context, st);
+      if (r == null || !mounted) return;
+      try {
+        final tk = await st.createTask(
+          name: r.name,
+          srcDir: r.srcDir,
+          episodeRegex: r.episodeRegex,
+          episodeFiles: r.episodeFiles,
+          outDir: r.outDir,
+          outName: r.outName,
+          runNow: r.runNow,
+        );
+        if (!mounted) return;
+        TopToast.show(context,
+            r.runNow ? '任务 #${tk.id} 已创建并开始运行' : '任务 #${tk.id} 已创建');
+        if (r.runNow) st.openTask(tk.id); // 立即运行 → 跳运行页看详情
+      } on ApiException catch (e) {
+        // 创建成功但立即运行失败(如 ffmpeg 未就绪)也会走到这:
+        // 引擎侧建行在前,刷新列表把任务呈现出来
+        await st.refreshTasks();
+        if (!mounted) return;
+        TopToast.show(context, e.message, error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _run(TaskInfo tk) async {
+    try {
+      await st.runTask(tk.id);
+      if (!mounted) return;
+      TopToast.show(context, '任务 #${tk.id} 已开始运行');
+      st.openTask(tk.id); // 跳运行页看详情
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _delete(TaskInfo tk) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('删除任务'),
+        content: Text('删除任务 #${tk.id}「${tk.name}」及其工作区?此操作不可恢复。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.of(c).pop(true),
+              child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await st.deleteTask(tk.id);
+      _toast('任务 #${tk.id} 已删除');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    if (!mounted) return;
+    TopToast.show(context, msg, error: error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final tasks = st.taskList;
+    return CenteredContent(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        children: [
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text('任务',
+                    style: TextStyle(
+                        fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
+                const SizedBox(height: 4),
+                Text('创建任务后可随时运行(断点续跑);点击任务卡片跳转运行页查看详情',
+                    style: TextStyle(fontSize: 12.5, color: t.dim)),
+              ]),
+            ),
+            OutlinedButton.icon(
+              onPressed: st.refreshTasks,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('刷新'),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: _busy ? null : _create,
+              icon: const Icon(Icons.add, size: 17),
+              label: const Text('创建任务'),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          if (tasks.isEmpty)
+            _emptyCard(t)
+          else
+            for (final tk in tasks) ...[
+              _TaskCard(
+                task: tk,
+                selected: st.selectedTaskId == tk.id,
+                running: st.running && st.runningTaskId == tk.id,
+                anyRunning: st.running,
+                onOpen: () => st.openTask(tk.id),
+                onRun: () => _run(tk),
+                onDelete: () => _delete(tk),
+              ),
+              const SizedBox(height: 14),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyCard(AppTokens t) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 56),
+        child: Center(
+          child: Column(children: [
+            Icon(Icons.task_alt, size: 40, color: t.faint),
+            const SizedBox(height: 14),
+            Text('还没有任务',
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 6),
+            Text('点右上角「创建任务」,四步向导完成项目配置',
+                style: TextStyle(fontSize: 12.5, color: t.faint)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskCard extends StatelessWidget {
+  final TaskInfo task;
+  final bool selected;
+  final bool running; // 本任务正在运行
+  final bool anyRunning; // 引擎忙(任意任务在跑)
+  final VoidCallback onOpen, onRun, onDelete;
+  const _TaskCard({required this.task, required this.selected,
+      required this.running, required this.anyRunning,
+      required this.onOpen, required this.onRun, required this.onDelete});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final tk = task;
+    final (label, color, bg) = switch (tk.status) {
+      'running' => ('运行中', t.primary, t.primarySoft),
+      'done' => ('已完成', t.success, t.successSoft),
+      'failed' => ('失败', t.danger, t.dangerSoft),
+      'stopped' => ('已停止', t.warn, t.primarySoft),
+      _ => ('待启动', t.dim, t.bg),
+    };
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        // 选中任务(运行页正在看的)描主色边
+        side: BorderSide(
+            color: selected ? t.primary : Colors.transparent,
+            width: selected ? 1.5 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Row(children: [
+              Flexible(
+                child: Text('#${tk.id} ${tk.name}',
+                    style: TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
+                    overflow: TextOverflow.ellipsis),
+              ),
+              const SizedBox(width: 10),
+              _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
+              const SizedBox(width: 6),
+              _badge(label, color, bg),
+              const Spacer(),
+              Text('创建于 ${tk.createdLabel}',
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ]),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(value: tk.progress, minHeight: 8),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Text('出片 ${tk.done}/${tk.target}'
+                  '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
+                  style: TextStyle(fontSize: 12, color: t.dim)),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: anyRunning ? null : onRun,
+                icon: const Icon(Icons.play_arrow, size: 16),
+                label: Text(tk.done > 0 ? '续跑' : '运行'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: running ? null : onDelete,
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('删除'),
+                style: OutlinedButton.styleFrom(foregroundColor: t.danger),
+              ),
+            ]),
+            if (tk.srcDir.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('素材: ${tk.srcDir}',
+                  style: TextStyle(fontSize: 11, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ],
+            if (tk.outDir.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text('输出: ${tk.outDir}',
+                  style: TextStyle(fontSize: 11, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String text, Color fg, Color bg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      child: Text(text,
+          style:
+              TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+    );
+  }
+}

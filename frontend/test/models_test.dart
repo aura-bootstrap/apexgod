@@ -29,12 +29,32 @@ void main() {
     expect(const LicenseStatus('pro', 5, 3, '2027-08').planLabel, '专业版');
   });
 
-  test('字段定义覆盖:六个配置页 53 个字段 + 运行页 2 个 = Go Config 55 个叶子键', () {
+  test('字段定义覆盖:五个配置页 48 个字段 + 运行页 2 个 = 50(Go Config 共 55 叶,项目 5 字段由任务向导接管)', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
+    expect(total, 48);
     expect(runFields.length, 2);
     expect(configPages.map((p) => p.navId),
-        ['project', 'concat', 'clip', 'dedup', 'texts', 'encode']);
+        ['concat', 'clip', 'dedup', 'texts', 'encode']);
+  });
+
+  test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
+    final tk = TaskInfo.fromJson({
+      'id': 3, 'name': '捕蟹王', 'src_dir': r'W:\s',
+      'episode_regex': '', 'episode_files': r'["W:\\s\\第1集.mp4"]',
+      'out_dir': r'W:\s\切片', 'out_name': 'a-{seq}.mp4',
+      'status': 'running', 'target': 30, 'done': 12, 'failed': 1,
+      'created_at': 1756700000, 'workdir': r'W:\ws\tasks\3',
+    });
+    expect(tk.id, 3);
+    expect(tk.manual, isTrue);
+    expect(tk.modeLabel, '手动指定');
+    expect(tk.episodeFiles, [r'W:\s\第1集.mp4']);
+    expect(tk.progress, closeTo(0.4, 0.001));
+    expect(tk.statusLabel, '运行中');
+    // 空/坏 episode_files → 自动识别模式
+    expect(TaskInfo.fromJson(const {}).manual, isFalse);
+    expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
+        '自动识别');
   });
 }
