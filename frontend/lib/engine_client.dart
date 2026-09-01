@@ -133,8 +133,13 @@ class EngineClient {
   }
 
   /// 运行任务(断点续跑;已完成版本不重做)。
-  Future<void> runTask(int id) async => _postJson('/api/tasks/$id/run');
+  /// 引擎空闲→'started';忙→入队 'queued'(一轮结束自动调度)。
+  Future<String> runTask(int id) async {
+    final j = await _postJson('/api/tasks/$id/run');
+    return j['status'] as String? ?? 'started';
+  }
 
+  /// 手动暂停:运行中→停止(队列继续);排队中→移出队列。
   Future<void> stopTask(int id) async => _postJson('/api/tasks/$id/stop');
 
   Future<void> deleteTask(int id) async {
@@ -151,9 +156,6 @@ class EngineClient {
 
   Future<Map<String, dynamic>> ffmpegStatus() async =>
       decodeJsonObject(await _get('/api/ffmpeg/status'));
-
-  Future<Map<String, dynamic>> ffmpegDownload(int build) async =>
-      _postJson('/api/ffmpeg/download', {'build': build});
 
   Future<LicenseStatus> license() async =>
       LicenseStatus.fromJson(decodeJsonObject(await _get('/api/license')));

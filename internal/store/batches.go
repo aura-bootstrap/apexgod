@@ -13,10 +13,11 @@ import (
 // 任务状态枚举。
 const (
 	TaskCreated = "created"
+	TaskQueued  = "queued" // 已入队,等待引擎空闲自动调度
 	TaskRunning = "running"
 	TaskDone    = "done"
 	TaskFailed  = "failed"
-	TaskStopped = "stopped"
+	TaskStopped = "stopped" // 手动暂停/停止:不随队列自动运行
 )
 
 // Task 一个切片任务:项目信息(目录/剧集/命名) + 参数快照 + 运行状态。
@@ -156,6 +157,46 @@ func (b *TaskDB) ListTasks(limit int) ([]Task, error) {
 		out = append(out, *tk)
 	}
 	return out, rows.Err()
+}
+
+// NextQueued 取队列中最先入队的任务(id 升序,即先入队先跑);空队列返回 (nil, nil)。
+func (b *TaskDB) NextQueued() (*Task, error) {
+	tk, err := scanTask(b.db.QueryRow(
+		`SELECT `+taskCols+` FROM tasks WHERE status=? ORDER BY id ASC LIMIT 1`, TaskQueued))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return tk, err
+}
+
+// ListQueued 全部排队任务(id 升序)。
+func (b *TaskDB) ListQueued() ([]Task, error) {
+	rows, err := b.db.Query(
+		`SELECT `+taskCols+` FROM tasks WHERE status=? ORDER BY id ASC`, TaskQueued)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		tk, err := scanTask(rows)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, *tk)
+	}
+	return out, rows.Err()
+}
+
+// ResetStale 启动时把遗留的 running/queued 重置为 stopped
+// (引擎重启即流水线清空,不自动恢复运行;返回重置行数)。
+func (b *TaskDB) ResetStale() (int64, error) {
+	res, err := b.db.Exec(`UPDATE tasks SET status=? WHERE status IN (?,?)`,
+		TaskStopped, TaskRunning, TaskQueued)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // SetStatus 更新状态(done/failed/stopped 时写 finished_at,running 时写 started_at)。

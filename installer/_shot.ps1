@@ -1,4 +1,6 @@
 # screenshot: must set DPI awareness first, or 4K scaling captures only top-left corner
+# usage: _shot.ps1 -out W:/Tmp/x.png
+param([string]$out = "W:/Tmp/shot.png")
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -31,7 +33,6 @@ $w = $r.Right - $r.Left; $ht = $r.Bottom - $r.Top
 $bmp = New-Object System.Drawing.Bitmap $w, $ht
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
-$out = $args[0]
 $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 $size = "${w}x${ht}"

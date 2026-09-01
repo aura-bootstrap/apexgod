@@ -10,6 +10,8 @@ import '../widgets/top_toast.dart';
 
 /// 任务管理页:任务列表(参照原批次页卡片)+ 四步向导创建。
 /// 点击任务卡片自动跳转运行页查看详情。
+/// 队列:同时只运行一个任务;引擎忙时点运行=入队,一轮结束自动逐个运行;
+/// 停止/暂停(运行中或排队中)的任务不随队列自动运行。
 class TasksPage extends StatefulWidget {
   final AppState state;
   const TasksPage({super.key, required this.state});
@@ -40,8 +42,13 @@ class _TasksPageState extends State<TasksPage> {
           runNow: r.runNow,
         );
         if (!mounted) return;
-        TopToast.show(context,
-            r.runNow ? '任务 #${tk.id} 已创建并开始运行' : '任务 #${tk.id} 已创建');
+        TopToast.show(
+            context,
+            !r.runNow
+                ? '任务 #${tk.id} 已创建'
+                : tk.status == 'queued'
+                    ? '任务 #${tk.id} 已创建并加入队列(引擎忙)'
+                    : '任务 #${tk.id} 已创建并开始运行');
         if (r.runNow) st.openTask(tk.id); // 立即运行 → 跳运行页看详情
       } on ApiException catch (e) {
         // 创建成功但立即运行失败(如 ffmpeg 未就绪)也会走到这:
@@ -57,10 +64,26 @@ class _TasksPageState extends State<TasksPage> {
 
   Future<void> _run(TaskInfo tk) async {
     try {
-      await st.runTask(tk.id);
+      final status = await st.runTask(tk.id);
       if (!mounted) return;
-      TopToast.show(context, '任务 #${tk.id} 已开始运行');
+      TopToast.show(
+          context,
+          status == 'queued'
+              ? '任务 #${tk.id} 已加入队列(前面任务完成后自动开跑)'
+              : '任务 #${tk.id} 已开始运行');
       st.openTask(tk.id); // 跳运行页看详情
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _stop(TaskInfo tk) async {
+    try {
+      await st.stopTask(tk.id);
+      if (!mounted) return;
+      _toast(tk.status == 'queued'
+          ? '任务 #${tk.id} 已暂停(移出队列)'
+          : '任务 #${tk.id} 停止中,队列将继续运行下一个');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -112,7 +135,7 @@ class _TasksPageState extends State<TasksPage> {
                     style: TextStyle(
                         fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
-                Text('创建任务后可随时运行(断点续跑);点击任务卡片跳转运行页查看详情',
+                Text('创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
@@ -137,9 +160,9 @@ class _TasksPageState extends State<TasksPage> {
                 task: tk,
                 selected: st.selectedTaskId == tk.id,
                 running: st.running && st.runningTaskId == tk.id,
-                anyRunning: st.running,
                 onOpen: () => st.openTask(tk.id),
                 onRun: () => _run(tk),
+                onStop: () => _stop(tk),
                 onDelete: () => _delete(tk),
               ),
               const SizedBox(height: 14),
@@ -174,17 +197,18 @@ class _TaskCard extends StatelessWidget {
   final TaskInfo task;
   final bool selected;
   final bool running; // 本任务正在运行
-  final bool anyRunning; // 引擎忙(任意任务在跑)
-  final VoidCallback onOpen, onRun, onDelete;
+  final VoidCallback onOpen, onRun, onStop, onDelete;
   const _TaskCard({required this.task, required this.selected,
-      required this.running, required this.anyRunning,
-      required this.onOpen, required this.onRun, required this.onDelete});
+      required this.running, required this.onOpen, required this.onRun,
+      required this.onStop, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final tk = task;
+    final queued = tk.status == 'queued';
     final (label, color, bg) = switch (tk.status) {
+      'queued' => ('排队中', t.primaryInk, t.primarySoft),
       'running' => ('运行中', t.primary, t.primarySoft),
       'done' => ('已完成', t.success, t.successSoft),
       'failed' => ('失败', t.danger, t.dangerSoft),
@@ -232,11 +256,20 @@ class _TaskCard extends StatelessWidget {
                   '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),
-              OutlinedButton.icon(
-                onPressed: anyRunning ? null : onRun,
-                icon: const Icon(Icons.play_arrow, size: 16),
-                label: Text(tk.done > 0 ? '续跑' : '运行'),
-              ),
+              // 运行中/排队中 → 停止(暂停);其余 → 运行(引擎忙则自动入队)
+              if (running || queued)
+                OutlinedButton.icon(
+                  onPressed: onStop,
+                  icon: const Icon(Icons.pause, size: 16),
+                  label: Text(queued ? '暂停' : '停止'),
+                  style: OutlinedButton.styleFrom(foregroundColor: t.warn),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: onRun,
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: Text(tk.done > 0 ? '续跑' : '运行'),
+                ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: running ? null : onDelete,

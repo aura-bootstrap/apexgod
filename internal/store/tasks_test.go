@@ -160,3 +160,52 @@ func TestOpenTaskDBBadPath(t *testing.T) {
 		t.Fatal("file-as-dir should error")
 	}
 }
+
+// 队列:NextQueued 先入队先出;ResetStale 把 running/queued 重置为 stopped。
+func TestTaskQueue(t *testing.T) {
+	db := openTestDB(t)
+	for range 3 {
+		if _, err := db.CreateTask(&Task{Name: "t", Target: 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 空队列
+	if tk, err := db.NextQueued(); err != nil || tk != nil {
+		t.Fatalf("empty queue should be nil: %v %v", tk, err)
+	}
+	db.SetStatus(2, TaskQueued)
+	db.SetStatus(3, TaskQueued)
+	db.SetStatus(1, TaskRunning)
+	// FIFO:先入队(小 id)先出,不受 running 干扰
+	tk, err := db.NextQueued()
+	if err != nil || tk == nil || tk.ID != 2 {
+		t.Fatalf("next queued should be #2: %+v %v", tk, err)
+	}
+	l, err := db.ListQueued()
+	if err != nil || len(l) != 2 || l[0].ID != 2 || l[1].ID != 3 {
+		t.Fatalf("list queued: %+v %v", l, err)
+	}
+	// 出队(手动暂停)→ 下一个顶上
+	db.SetStatus(2, TaskStopped)
+	tk, _ = db.NextQueued()
+	if tk == nil || tk.ID != 3 {
+		t.Fatalf("after dequeue next should be #3: %+v", tk)
+	}
+	// 启动重置:running/queued → stopped,done 不受影响
+	db.SetStatus(1, TaskDone)
+	db.SetStatus(3, TaskQueued)
+	db.SetStatus(2, TaskRunning)
+	n, err := db.ResetStale()
+	if err != nil || n != 2 {
+		t.Fatalf("reset stale n=%d err=%v", n, err)
+	}
+	for id, want := range map[int64]string{1: TaskDone, 2: TaskStopped, 3: TaskStopped} {
+		tk, _ := db.GetTask(id)
+		if tk.Status != want {
+			t.Fatalf("task %d status=%s want %s", id, tk.Status, want)
+		}
+	}
+	if tk, _ := db.NextQueued(); tk != nil {
+		t.Fatalf("queue should be empty after reset: %+v", tk)
+	}
+}

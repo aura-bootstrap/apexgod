@@ -3,10 +3,13 @@ package main
 // 任务体系:创建/运行(续跑)/查询/删除 + 状态机与计数落库。
 // 任务 = 项目信息(目录/剧集/命名) + 参数快照 + 运行状态;
 // 引擎单例,同一时刻只运行一个任务,运行即断点续跑。
+// 队列:运行请求在引擎忙时入队(status=queued),一轮结束后自动调度下一个;
+// 手动停止(暂停)的任务出队为 stopped,不随队列自动运行。
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -32,6 +35,10 @@ func (s *server) initTaskDB() {
 	if err != nil {
 		fmt.Println("任务库打开失败(降级为无任务模式):", err)
 		return
+	}
+	// 引擎重启即流水线清空:遗留的运行中/排队任务一律重置为已停止(不自动恢复)
+	if n, err := db.ResetStale(); err == nil && n > 0 {
+		fmt.Printf("已重置 %d 个中断/排队任务为已停止\n", n)
 	}
 	s.taskDB = db
 	s.taskMode = true
@@ -118,14 +125,24 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 
 	if req.RunNow {
 		if err := s.startTaskRun(tk); err != nil {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
+			if errors.Is(err, errEngineBusy) {
+				// 引擎忙 → 入队,队列会按序自动调度
+				s.taskDB.SetStatus(tk.ID, store.TaskQueued)
+				tk.Status = store.TaskQueued
+				s.hub.publish(engine.Event{Type: engine.EvQueue})
+			} else {
+				writeErr(w, http.StatusConflict, err.Error())
+				return
+			}
+		} else {
+			tk.Status = store.TaskRunning
 		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"task": tk})
 }
 
 // handleTaskRun POST /api/tasks/{id}/run — 运行=断点续跑(已完成版本不重做)。
+// 引擎忙时不报错,改为入队(status=queued),一轮结束后自动逐个运行。
 func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 	if !s.taskMode {
 		writeErr(w, http.StatusServiceUnavailable, "任务功能不可用")
@@ -137,8 +154,16 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	if tk.Status == store.TaskRunning {
+	s.mu.Lock()
+	runningThis := s.running && s.currentTaskID == id
+	s.mu.Unlock()
+	if tk.Status == store.TaskRunning || runningThis {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("任务 %d 正在运行", tk.ID))
+		return
+	}
+	if tk.Status == store.TaskQueued {
+		// 幂等:已在队列中,重复点运行不报错
+		writeJSON(w, http.StatusAccepted, map[string]any{"task_id": tk.ID, "status": "queued"})
 		return
 	}
 	if _, err := os.Stat(tk.WorkDir); err != nil {
@@ -147,6 +172,14 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startTaskRun(tk); err != nil {
+		if errors.Is(err, errEngineBusy) {
+			s.taskDB.SetStatus(tk.ID, store.TaskQueued)
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("任务 #%d「%s」已加入队列", tk.ID, tk.Name)})
+			s.hub.publish(engine.Event{Type: engine.EvQueue})
+			writeJSON(w, http.StatusAccepted, map[string]any{"task_id": tk.ID, "status": "queued"})
+			return
+		}
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -172,7 +205,11 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	return cfg, nil
 }
 
+// errEngineBusy 引擎已被其它任务占用(调用方据此入队而非报错)。
+var errEngineBusy = errors.New("已有任务在运行")
+
 // startTaskRun 启动任务运行(共享启动器;引擎单例,同时只跑一个)。
+// 忙时返回 errEngineBusy。
 func (s *server) startTaskRun(tk *store.Task) error {
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
@@ -184,7 +221,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
-		return fmt.Errorf("已有任务在运行")
+		return errEngineBusy
 	}
 	s.running = true
 	s.done = 0
@@ -213,6 +250,35 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		}
 	}()
 	return nil
+}
+
+// startNextQueued 一轮结束后自动调度:取最先入队的任务开跑;
+// 启动失败的任务标记失败并继续取下一个,直到队列清空。
+// 手动暂停(stopped)的任务不在队列中,不会被自动运行。
+func (s *server) startNextQueued() {
+	if !s.taskMode {
+		return
+	}
+	for {
+		tk, err := s.taskDB.NextQueued()
+		if err != nil || tk == nil {
+			return
+		}
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: fmt.Sprintf("队列调度:任务 #%d「%s」开始运行", tk.ID, tk.Name)})
+		if err := s.startTaskRun(tk); err != nil {
+			if errors.Is(err, errEngineBusy) {
+				return // 手动运行抢先占用引擎:保持排队,等下一轮结束再调度
+			}
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("任务 #%d「%s」启动失败(跳过): %v", tk.ID, tk.Name, err)})
+			s.taskDB.SetStatus(tk.ID, store.TaskFailed)
+			s.hub.publish(engine.Event{Type: engine.EvQueue}) // 出队(转失败)
+			continue
+		}
+		s.hub.publish(engine.Event{Type: engine.EvQueue}) // 出队(转运行)
+		return
+	}
 }
 
 func (s *server) handleTasksList(w http.ResponseWriter, r *http.Request) {
@@ -256,6 +322,8 @@ func (s *server) handleTaskLatest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"task": tk})
 }
 
+// handleTaskStop POST /api/tasks/{id}/stop — 手动暂停:
+// 排队中 → 移出队列(不自动运行);运行中 → 取消(队列继续调度下一个)。
 func (s *server) handleTaskStop(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	s.mu.Lock()
@@ -265,8 +333,17 @@ func (s *server) handleTaskStop(w http.ResponseWriter, r *http.Request) {
 		s.stopped = true
 	}
 	s.mu.Unlock()
-	if !running {
-		writeErr(w, http.StatusConflict, "该任务未在运行")
+	if !running && s.taskMode {
+		// 非运行中:若在队列则出队(手动暂停)
+		if tk, err := s.taskDB.GetTask(id); err == nil && tk.Status == store.TaskQueued {
+			s.taskDB.SetStatus(id, store.TaskStopped)
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("任务 #%d「%s」已暂停(移出队列)", tk.ID, tk.Name)})
+			s.hub.publish(engine.Event{Type: engine.EvQueue})
+			writeJSON(w, http.StatusOK, map[string]string{"status": "dequeued"})
+			return
+		}
+		writeErr(w, http.StatusConflict, "该任务未在运行也未排队")
 		return
 	}
 	if cancel != nil {

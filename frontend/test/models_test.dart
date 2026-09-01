@@ -29,10 +29,10 @@ void main() {
     expect(const LicenseStatus('pro', 5, 3, '2027-08').planLabel, '专业版');
   });
 
-  test('字段定义覆盖:五个配置页 49 个字段 + 运行页 2 个 = 51(Go Config 共 56 叶,项目 5 字段由任务向导接管)', () {
+  test('字段定义覆盖:五个配置页 45 个字段 + 运行页 2 个 = 47(Go Config 共 52 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 49);
+    expect(total, 45);
     expect(runFields.length, 2);
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'dedup', 'texts', 'encode']);

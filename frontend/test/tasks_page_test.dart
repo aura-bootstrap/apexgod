@@ -104,21 +104,34 @@ void main() {
     expect(state.taskList.length, 1); // 未删除
   });
 
-  testWidgets('任务页:引擎忙时运行按钮禁用', (t) async {
+  testWidgets('任务页:运行中的任务出停止键且禁止删除;其它任务忙时也可运行(入队)', (t) async {
     final state = makeState();
-    state.taskList = [demoTask(id: 1, status: 'done', done: 30)];
+    state.taskList = [
+      demoTask(id: 1, status: 'running', done: 3),
+      demoTask(id: 2, status: 'done', done: 30),
+      demoTask(id: 3, status: 'queued', done: 0),
+    ];
     state.running = true;
     state.runningTaskId = 1;
     await pump(t, state);
-    // find.byType 按 runtimeType 精确匹配,OutlinedButton.icon 是私有子类,须用谓词
-    final btn = t.widget<OutlinedButton>(find.ancestor(
-        of: find.text('续跑'),
-        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
-    expect(btn.onPressed, isNull);
-    // 运行中的任务禁止删除
-    final del = t.widget<OutlinedButton>(find.ancestor(
-        of: find.text('删除'),
-        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
-    expect(del.onPressed, isNull);
+    // find.byType 按 runtimeType 精确匹配,OutlinedButton.icon 是私有子类,须用谓词;
+    // 多张卡片有同名按钮(删除),先定位卡片再找其内部按钮;停止/暂停/续跑各唯一
+    OutlinedButton btnOf(Finder label) =>
+        t.widget<OutlinedButton>(find.ancestor(
+            of: label,
+            matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
+    Finder inCard(int id, String what) => find.descendant(
+        of: find.ancestor(
+            of: find.text('#$id 捕蟹王'),
+            matching: find.byWidgetPredicate((w) => w is Card)),
+        matching: find.text(what));
+    // 运行中 → 停止键可用,删除禁用
+    expect(btnOf(find.text('停止')).onPressed, isNotNull);
+    expect(btnOf(inCard(1, '删除')).onPressed, isNull);
+    // 排队中 → 暂停键可用(移出队列),排队徽标在
+    expect(find.text('排队中'), findsOneWidget);
+    expect(btnOf(find.text('暂停')).onPressed, isNotNull);
+    // 其它任务:引擎忙也可点续跑(入队,不再禁用)
+    expect(btnOf(find.text('续跑')).onPressed, isNotNull);
   });
 }

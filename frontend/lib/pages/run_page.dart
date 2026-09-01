@@ -8,7 +8,8 @@ import '../theme.dart';
 import '../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 任务卡网格 + 深色日志控制台。
-/// 开始/停止作用于「任务页选中的任务」(state.selectedTaskId)。
+/// 头部指明当前运行的任务(含队列数);空闲时「开始生成」作用于选中的任务,
+/// 引擎忙时在任务页点运行=入队,一轮结束自动逐个运行。
 class RunPage extends StatefulWidget {
   final AppState state;
   const RunPage({super.key, required this.state});
@@ -29,7 +30,8 @@ class _RunPageState extends State<RunPage> {
       return;
     }
     try {
-      await st.runTask(id);
+      final status = await st.runTask(id);
+      if (status == 'queued') _toast('引擎忙,任务 #$id 已加入队列');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -87,7 +89,35 @@ class _RunPageState extends State<RunPage> {
   Widget _header(BuildContext context) {
     final t = context.tokens;
     final tk = st.selectedTask;
+    final rt = st.runningTask;
     final canRun = st.ffmpegReady && !st.running && tk != null;
+    // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
+    final Widget subtitle;
+    if (st.running) {
+      final name = rt != null ? '#${rt.id}「${rt.name}」' : '#${st.runningTaskId}';
+      final queue =
+          st.queuedCount > 0 ? ' · 队列中还有 ${st.queuedCount} 个任务' : '';
+      subtitle = Row(children: [
+        Icon(Icons.play_circle_filled, size: 14, color: t.primary),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            '正在运行:$name · 目标 ${rt?.target ?? st.targetTotal} 版本$queue',
+            style: TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w600, color: t.primaryInk),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ]);
+    } else {
+      subtitle = Text(
+        tk == null
+            ? '尚未选择任务——到「任务」页创建或点击一个任务'
+            : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
+        style: TextStyle(fontSize: 12.5, color: t.dim),
+        overflow: TextOverflow.ellipsis,
+      );
+    }
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -95,13 +125,7 @@ class _RunPageState extends State<RunPage> {
               style: TextStyle(
                   fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(height: 4),
-          Text(
-            tk == null
-                ? '尚未选择任务——到「任务」页创建或点击一个任务'
-                : '任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
-            style: TextStyle(fontSize: 12.5, color: t.dim),
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle,
         ]),
       ),
       // 运行参数快速编辑(全局默认值,影响之后新建的任务)
@@ -121,9 +145,9 @@ class _RunPageState extends State<RunPage> {
         const SizedBox(width: 10),
       ],
       OutlinedButton.icon(
-        onPressed: st.running ? _stop : null,
+        onPressed: (st.running || st.queuedCount > 0) ? _stop : null,
         icon: const Icon(Icons.stop, size: 16),
-        label: const Text('停止'),
+        label: Text(st.queuedCount > 0 ? '停止全部' : '停止'),
         style: OutlinedButton.styleFrom(foregroundColor: t.danger),
       ),
       const SizedBox(width: 10),

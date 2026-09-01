@@ -68,7 +68,7 @@ class ConfigPage {
   const ConfigPage(this.navId, this.title, this.subtitle, this.groups);
 }
 
-/// 与 internal/ui/fields.go 声明完全一致,按设计稿分组。
+/// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)
 /// 不由配置页编辑,改由任务向导按任务录入(见 widgets/task_wizard_dialog.dart)。
 final configPages = <ConfigPage>[
@@ -156,7 +156,7 @@ final configPages = <ConfigPage>[
       FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),
-  ConfigPage('encode', '编码与环境', '编码参数、字体、代理与 ffmpeg 运行时', [
+  ConfigPage('encode', '编码', '编码参数与产物体积要求(ffmpeg 已内置)', [
     FieldGroup('编码', 'NVIDIA 硬编或 x264 软编', [
       FieldDef('encode.codec', '视频编码器', FieldKind.dropdown,
           options: ['h264_nvenc', 'libx264']),
@@ -168,13 +168,6 @@ final configPages = <ConfigPage>[
       FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
       FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
       FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
-    ]),
-    FieldGroup('环境', '字体 / 代理 / 工作目录', [
-      FieldDef('env.font', '中文字体路径', FieldKind.text),
-      FieldDef('env.proxy', '下载代理', FieldKind.text, hint: '留空直连'),
-      FieldDef('env.ffmpeg_url', 'ffmpeg 下载地址', FieldKind.text),
-      FieldDef('env.temp_root', '工作目录', FieldKind.text,
-          hint: '相对 exe 或绝对路径'),
     ]),
   ]),
 ];
@@ -195,7 +188,7 @@ class TaskInfo {
   final List<String> episodeFiles; // 非空=手动指定模式
   final String outDir;
   final String outName;
-  final String status; // created|running|done|failed|stopped
+  final String status; // created|queued|running|done|failed|stopped
   final int target, done, failed;
   final int createdAt, startedAt, finishedAt;
   final String workdir;
@@ -242,6 +235,7 @@ class TaskInfo {
   double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
 
   String get statusLabel => switch (status) {
+        'queued' => '排队中',
         'running' => '运行中',
         'done' => '已完成',
         'failed' => '失败',

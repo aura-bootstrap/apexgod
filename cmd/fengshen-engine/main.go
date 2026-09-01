@@ -345,28 +345,46 @@ func (s *server) consume(events chan engine.Event, total int) {
 		}
 		s.mu.Unlock()
 		if ev.Type == engine.EvAllDone || ev.Type == engine.EvError {
+			s.startNextQueued() // 队列自动调度:逐个运行直到全部完成
 			return
 		}
 	}
 }
 
+// handleStop POST /api/stop — 全局停止:取消当前运行 + 清空队列(排队任务全部暂停)。
 func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cancel := s.cancel
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
-		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "停止中(不再领取新任务,终止进行中的编码)"})
+		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "停止中(不再领取新版本,终止进行中的编码)"})
+	}
+	if s.taskMode {
+		if queued, err := s.taskDB.ListQueued(); err == nil && len(queued) > 0 {
+			for _, tk := range queued {
+				s.taskDB.SetStatus(tk.ID, store.TaskStopped)
+			}
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("队列已清空:%d 个排队任务暂停", len(queued))})
+			s.hub.publish(engine.Event{Type: engine.EvQueue})
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
 }
 
 func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
+	queued := 0
+	if s.taskMode {
+		if l, err := s.taskDB.ListQueued(); err == nil {
+			queued = len(l)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": s.running, "done": s.done, "total": s.total, "stage": s.stage,
-		"task_id": s.currentTaskID,
+		"task_id": s.currentTaskID, "queued": queued,
 	})
 }
 
@@ -466,6 +484,7 @@ var eventTypeNames = map[engine.EventType]string{
 	engine.EvLog: "log", engine.EvStage: "stage", engine.EvStageProgress: "stage_progress",
 	engine.EvTaskStart: "task_start", engine.EvTaskProgress: "task_progress",
 	engine.EvTaskDone: "task_done", engine.EvAllDone: "all_done", engine.EvError: "error",
+	engine.EvQueue: "queue",
 }
 
 func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {

@@ -98,6 +98,14 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// 引擎正在运行的任务(不在列表中为 null)。
+  TaskInfo? get runningTask {
+    for (final t in taskList) {
+      if (t.id == runningTaskId) return t;
+    }
+    return null;
+  }
+
   /// 选中任务并跳转运行页(任务卡片点击)。
   void openTask(int id) {
     selectedTaskId = id;
@@ -105,7 +113,12 @@ class AppState extends ChangeNotifier {
     onOpenTask?.call(id);
   }
 
-  /// 创建任务;runNow=true 时创建即运行并选中。
+  /// 队列中等待自动调度的任务数(由任务列表 queued 状态派生;
+  /// 任何入队/出队/调度都伴随 refreshTasks,无需依赖 run/state 的刷新时机)
+  int get queuedCount => taskList.where((t) => t.status == 'queued').length;
+
+  /// 创建任务;runNow=true 时创建即运行(引擎忙则自动入队)并选中。
+  /// 返回创建出的任务(status 为 running/queued/created)。
   Future<TaskInfo> createTask({
     String name = '',
     required String srcDir,
@@ -124,22 +137,41 @@ class AppState extends ChangeNotifier {
       outName: outName,
       runNow: runNow,
     );
-    if (runNow) _resetRunView(taskId: tk.id, target: tk.target);
+    if (runNow && tk.status == 'running') {
+      _resetRunView(taskId: tk.id, target: tk.target);
+    } else if (tk.status == 'queued') {
+      refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
+    }
     await refreshTasks();
     selectedTaskId = tk.id;
     notifyListeners();
     return tk;
   }
 
-  /// 运行(续跑)选中/指定任务。
-  Future<void> runTask(int id) async {
-    await client.runTask(id);
+  /// 运行(续跑)任务;引擎忙时由引擎入队,一轮结束自动调度。
+  /// 返回 'started' | 'queued'。
+  Future<String> runTask(int id) async {
+    final status = await client.runTask(id);
     var target = 0;
     for (final t in taskList) {
       if (t.id == id) target = t.target;
     }
-    _resetRunView(taskId: id, target: target);
+    if (status == 'started') {
+      _resetRunView(taskId: id, target: target);
+    } else {
+      // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
+      selectedTaskId = id;
+      refreshRunState(); // 同步队列计数(头部「队列中还有 N 个」)
+    }
     await refreshTasks();
+    notifyListeners();
+    return status;
+  }
+
+  /// 手动暂停任务:运行中 → 停止(队列继续);排队中 → 移出队列。
+  Future<void> stopTask(int id) async {
+    await client.stopTask(id);
+    await Future.wait([refreshTasks(), refreshRunState()]);
     notifyListeners();
   }
 
@@ -186,9 +218,14 @@ class AppState extends ChangeNotifier {
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
-      // 引擎在跑而界面未选中时,跟随运行中的任务
-      if (running && runningTaskId > 0 && selectedTaskId == 0) {
-        selectedTaskId = runningTaskId;
+      // 引擎在跑而界面未选中/正看着别的任务时,跟随运行中的任务
+      // (队列自动推进时运行页随之切到新任务)
+      if (running && runningTaskId > 0 && selectedTaskId != runningTaskId) {
+        var target = 0;
+        for (final t in taskList) {
+          if (t.id == runningTaskId) target = t.target;
+        }
+        _resetRunView(taskId: runningTaskId, target: target);
       }
     } catch (_) {}
   }
@@ -213,12 +250,11 @@ class AppState extends ChangeNotifier {
 
   Future<Map<String, dynamic>> scan() => client.scan();
 
+  /// 全局停止:取消当前运行 + 清空队列(排队任务全部暂停)。
   Future<void> stopRun() async {
     await client.stop();
-  }
-
-  Future<void> downloadFFmpeg(int build) async {
-    await client.ffmpegDownload(build);
+    await Future.wait([refreshTasks(), refreshRunState()]);
+    notifyListeners();
   }
 
   // ---- SSE 事件 ----
@@ -247,6 +283,10 @@ class AppState extends ChangeNotifier {
         stage = ev.msg;
         stagePct = 0;
         _appendLog(ev.ts, '== ${ev.msg} ==', LogKind.stage);
+        // 阶段切换是运行开始的最早信号:运行若非本端发起
+        // (外部 API 调用/引擎重启后遗留),补对运行状态与任务跟随
+        // (先拉任务列表,runningTask 才能解析出名字/目标)
+        if (!running) refreshTasks().then((_) => refreshRunState());
       case 'stage_progress':
         stagePct = ev.pct;
       case 'task_start':
@@ -269,16 +309,26 @@ class AppState extends ChangeNotifier {
         }
         _appendLog(ev.ts, '版本 ${ev.taskId}: ${ev.msg}',
             ev.msg == '成功' ? LogKind.ok : LogKind.err);
+      case 'queue':
+        // 队列变化(任何端的入队/出队/调度):刷新任务列表,queuedCount 随之更新
+        refreshTasks();
       case 'error':
         running = false;
         _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
-        refreshTasks();
+        _afterRunEnd();
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);
-        refreshTasks();
+        _afterRunEnd();
     }
     notifyListeners();
+  }
+
+  /// 一轮结束:刷新任务列表;稍后再对一次运行状态——
+  /// 队列非空时引擎会立即自动开跑下一个,运行页跟随切换。
+  void _afterRunEnd() {
+    refreshTasks().then((_) => Future.delayed(
+        const Duration(milliseconds: 300), refreshRunState));
   }
 
   void _appendLog(String ts, String text, LogKind kind) {

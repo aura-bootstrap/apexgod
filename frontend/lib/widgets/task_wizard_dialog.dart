@@ -408,7 +408,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '切片命名', _outName.text.trim()),
       _summaryRow(t, '生成目标数', '$target 版本(取当前全局配置快照)'),
       const Spacer(),
-      Text('「立即开始运行」将创建任务并马上开跑;「仅创建」加入任务列表稍后再跑。',
+      Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),
     ]);
   }

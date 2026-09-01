@@ -24,7 +24,7 @@ const navConfig = [
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
-  NavItem('encode', '编码与环境', Icons.memory),
+  NavItem('encode', '编码', Icons.memory),
 ];
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
@@ -200,7 +200,7 @@ class _Sidebar extends StatelessWidget {
               Text('峰神引擎',
                   style: TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-              Text('切片生成器 v2.1.0',
+              Text('切片生成器 v2.2.0',
                   style: TextStyle(fontSize: 11, color: t.faint)),
             ]),
           ]),
@@ -333,7 +333,7 @@ class _StatusBar extends StatelessWidget {
                   color: t.primaryInk,
                   fontWeight: FontWeight.w600)),
         const SizedBox(width: 16),
-        Text('v2.1.0',
+        Text('v2.2.0',
             style: TextStyle(fontSize: 11.5, color: t.faint)),
       ]),
     );

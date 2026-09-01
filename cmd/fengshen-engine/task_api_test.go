@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/store"
 )
 
 // 任务 API(创建/列表/详情/最近/删除 + 参数校验),不涉及真跑(需 ffmpeg)。
@@ -19,7 +20,7 @@ func TestTaskAPI(t *testing.T) {
 	os.MkdirAll(src, 0o755)
 	// 旧批次库启动即清(先放好再初始化,一次 init 同时验证)
 	os.WriteFile(filepath.Join(root, "batches.db"), []byte("x"), 0o644)
-	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json")}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
 	s.initTaskDB()
 	if !s.taskMode {
 		t.Fatal("taskMode should be on")
@@ -131,5 +132,154 @@ func TestTaskAPI(t *testing.T) {
 	rec = post("/api/tasks/"+strconv.Itoa(2)+"/run", "")
 	if rec.Code == 200 {
 		t.Fatal("run without ffmpeg should not 200")
+	}
+}
+
+// 队列语义:引擎忙时 run → 202 queued;重复 run 幂等;stop 出队;全局 stop 清队列。
+func TestTaskQueueAPI(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	os.MkdirAll(src, 0o755)
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	if !s.taskMode {
+		t.Fatal("taskMode should be on")
+	}
+	t.Cleanup(func() { s.taskDB.Close() })
+	// 引擎启动时会重置遗留 running/queued(此处无遗留,验证不炸即可)
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		s.routes().ServeHTTP(rec, req)
+		return rec
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	body := `{"name":"捕蟹王","src_dir":` + jsonq(src) +
+		`,"episode_regex":"^第(\\d+)集\\.mp4$","out_name":"捕蟹王-{prefix}{seq:03d}.mp4"}`
+	for range 2 {
+		if rec := post("/api/tasks", body); rec.Code != 201 {
+			t.Fatalf("create code=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// 模拟引擎忙(占有运行位,不真跑)
+	s.mu.Lock()
+	s.running = true
+	s.currentTaskID = 99
+	s.mu.Unlock()
+
+	// 忙时 run → 入队(不触碰 ffmpeg)
+	rec := post("/api/tasks/1/run", "")
+	if rec.Code != 202 {
+		t.Fatalf("run while busy code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp["status"] != "queued" {
+		t.Fatalf("status=%v", resp)
+	}
+	// 重复 run 幂等仍 queued
+	if rec := post("/api/tasks/1/run", ""); rec.Code != 202 {
+		t.Fatalf("re-run queued should 202, got %d", rec.Code)
+	}
+	// 忙时 run_now 创建 → 建行成功且状态 queued
+	rec = post("/api/tasks", `{"name":"排队剧","src_dir":`+jsonq(src)+
+		`,"episode_regex":"^第(\\d+)集\\.mp4$","run_now":true}`)
+	if rec.Code != 201 {
+		t.Fatalf("create run_now while busy code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp["task"].(map[string]any)["status"] != "queued" {
+		t.Fatalf("run_now busy status=%v", resp["task"])
+	}
+	// run/state 带队列数(1号+3号在排,2号未排)
+	rec = get("/api/run/state")
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp["queued"].(float64) != 2 || resp["running"] != true {
+		t.Fatalf("run state=%v", resp)
+	}
+
+	// 手动暂停排队任务 → 出队
+	if rec := post("/api/tasks/1/stop", ""); rec.Code != 200 {
+		t.Fatalf("stop queued code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	tk, _ := s.taskDB.GetTask(1)
+	if tk.Status != "stopped" {
+		t.Fatalf("dequeued status=%s", tk.Status)
+	}
+	// 已暂停任务不在队列
+	if nxt, _ := s.taskDB.NextQueued(); nxt == nil || nxt.ID != 3 {
+		t.Fatalf("next queued should be #3: %+v", nxt)
+	}
+
+	// 全局 stop:清队列(3号 paused)
+	if rec := post("/api/stop", ""); rec.Code != 200 {
+		t.Fatalf("global stop code=%d", rec.Code)
+	}
+	if l, _ := s.taskDB.ListQueued(); len(l) != 0 {
+		t.Fatalf("queue should be cleared: %+v", l)
+	}
+	tk, _ = s.taskDB.GetTask(3)
+	if tk.Status != "stopped" {
+		t.Fatalf("cleared queued status=%s", tk.Status)
+	}
+	s.mu.Lock()
+	s.running = false
+	s.currentTaskID = 0
+	s.mu.Unlock()
+}
+
+// 调度器:一轮结束自动取下一个排队任务;引擎被抢先占用则保持排队;
+// 启动失败(如无 ffmpeg)标记失败并继续取,直到队列清空。
+func TestStartNextQueued(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	os.MkdirAll(src, 0o755)
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+	s.runner = ffmpeg.NewRunner(filepath.Join(root, "bin")) // 无 ffmpeg → 启动必败
+
+	mk := func() int64 {
+		id, err := s.taskDB.CreateTask(&store.Task{
+			Name: "t", SrcDir: src, EpisodeRegex: `^第(\d+)集\.mp4$`,
+			OutName: "a-{seq}.mp4", Target: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	id1, id2 := mk(), mk()
+	s.taskDB.SetStatus(id1, store.TaskQueued)
+	s.taskDB.SetStatus(id2, store.TaskQueued)
+
+	// 引擎忙:保持排队,不调度
+	s.mu.Lock()
+	s.running = true
+	s.mu.Unlock()
+	s.startNextQueued()
+	if l, _ := s.taskDB.ListQueued(); len(l) != 2 {
+		t.Fatalf("busy should keep queue: %+v", l)
+	}
+
+	// 引擎空闲:两个排队任务启动失败(无 ffmpeg)→ 都标记失败,队列清空
+	s.mu.Lock()
+	s.running = false
+	s.mu.Unlock()
+	s.startNextQueued()
+	for _, id := range []int64{id1, id2} {
+		tk, _ := s.taskDB.GetTask(id)
+		if tk.Status != store.TaskFailed {
+			t.Fatalf("task %d status=%s want failed", id, tk.Status)
+		}
+	}
+	if l, _ := s.taskDB.ListQueued(); len(l) != 0 {
+		t.Fatalf("queue should drain: %+v", l)
 	}
 }

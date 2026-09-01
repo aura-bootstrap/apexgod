@@ -21,7 +21,6 @@ class ConfigPageView extends StatefulWidget {
 
 class _ConfigPageViewState extends State<ConfigPageView> {
   bool _busy = false;
-  bool _downloading = false;
 
   AppState get st => widget.state;
 
@@ -43,18 +42,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Future<void> _reload() async {
     await st.reloadConfig();
     _toast('已重新加载');
-  }
-
-  Future<void> _downloadFFmpeg(int build, String name) async {
-    setState(() => _downloading = true);
-    try {
-      await st.downloadFFmpeg(build);
-      _toast('开始下载 $name,进度见运行日志');
-    } on ApiException catch (e) {
-      _toast('下载失败: ${e.message}', error: true);
-    } finally {
-      if (mounted) setState(() => _downloading = false);
-    }
   }
 
   void _toast(String msg, {bool error = false}) {
@@ -90,11 +77,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
           ]),
           const SizedBox(height: 18),
           if (p.navId == 'encode') ...[
-            _FFmpegExtras(
-              state: st,
-              downloading: _downloading,
-              onDownload: _downloadFFmpeg,
-            ),
+            _FFmpegStatus(state: st),
             const SizedBox(height: 16),
           ],
           for (final g in p.groups) ...[
@@ -161,64 +144,44 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
-/// 编码与环境页扩展:ffmpeg 状态徽标 + 两档下载。
-class _FFmpegExtras extends StatelessWidget {
+/// 编码页扩展:ffmpeg 内置状态徽标(ffmpeg 随安装包内置,无下载入口)。
+class _FFmpegStatus extends StatelessWidget {
   final AppState state;
-  final bool downloading;
-  final void Function(int build, String name) onDownload;
-  const _FFmpegExtras({required this.state, required this.downloading,
-      required this.onDownload});
-
-  // 与 config.FFmpegBuilds 保持一致
-  static const builds = [
-    ('n8.0(驱动≥580,推荐)', 0),
-    ('9.x(驱动≥610)', 1),
-  ];
+  const _FFmpegStatus({required this.state});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ok = state.ffmpegReady;
-    // Wrap:窄窗口下下载按钮换行,不再横向溢出
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: ok ? t.successSoft : t.dangerSoft,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(ok ? Icons.check_circle : Icons.error_outline,
-                    size: 13, color: ok ? t.success : t.danger),
-                const SizedBox(width: 5),
-                Text(ok ? 'ffmpeg 内置就绪' : 'ffmpeg 未就绪',
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: ok ? t.success : t.danger)),
-              ]),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: ok ? t.successSoft : t.dangerSoft,
+              borderRadius: BorderRadius.circular(99),
             ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 120, maxWidth: 400),
-              child: Text(state.ffmpegInfo,
-                  style: TextStyle(fontSize: 11.5, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ),
-            for (final (name, idx) in builds)
-              OutlinedButton.icon(
-                onPressed: downloading ? null : () => onDownload(idx, name),
-                icon: const Icon(Icons.download, size: 15),
-                label: Text('下载 $name'),
-              ),
-          ],
-        ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(ok ? Icons.check_circle : Icons.error_outline,
+                  size: 13, color: ok ? t.success : t.danger),
+              const SizedBox(width: 5),
+              Text(ok ? 'ffmpeg 内置就绪' : 'ffmpeg 未就绪',
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: ok ? t.success : t.danger)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                ok ? state.ffmpegInfo : '${state.ffmpegInfo}(请重新安装或检查 bin 目录)',
+                style: TextStyle(fontSize: 11.5, color: t.faint),
+                overflow: TextOverflow.ellipsis),
+          ),
+        ]),
       ),
     );
   }
