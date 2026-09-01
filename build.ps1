@@ -7,8 +7,11 @@ Set-Location $root
 $env:PATH = "W:\tools\goroot\bin;W:\tools\flutter\bin;$env:PATH"
 
 Write-Host '== 1/3 构建 Go 引擎 ==' -ForegroundColor Cyan
-go build -trimpath -ldflags='-s -w -H=windowsgui' -o release\fengshen-engine.exe .\cmd\fengshen-engine
+# Go 模块在 backend\ 下(仓库四目录:backend/frontend/installer/designs),须进模块目录构建
+Set-Location backend
+go build -trimpath -ldflags='-s -w -H=windowsgui' -o "$root\release\fengshen-engine.exe" .\cmd\fengshen-engine
 if ($LASTEXITCODE -ne 0) { throw 'go build 失败' }
+Set-Location $root
 
 Write-Host '== 2/3 构建 Flutter 壳 ==' -ForegroundColor Cyan
 Set-Location frontend

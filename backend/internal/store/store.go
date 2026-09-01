@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // LoadJSON 读取 JSON 文件到 v；文件不存在或损坏时返回 defaultVal（不写回）。
@@ -34,7 +35,19 @@ func SaveJSON(path string, v any) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return renameRetry(tmp, path)
+}
+
+// renameRetry rename 失败时退避重试:Windows 上杀软/索引器会短暂占用
+// 新写的临时文件,撞 Access denied 属瞬时错误,稍等即释放。
+func renameRetry(old, newPath string) error {
+	var err error
+	for i := 0; ; i++ {
+		if err = os.Rename(old, newPath); err == nil || i >= 9 {
+			return err
+		}
+		time.Sleep(time.Duration(10*(i+1)) * time.Millisecond)
+	}
 }
 
 // LoadTokenSet 读取每行一个 token 的文本文件为集合。
