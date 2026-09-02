@@ -176,16 +176,17 @@ class _TasksPageState extends State<TasksPage> {
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
-            OutlinedButton.icon(
-              onPressed: st.refreshTasks,
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('刷新'),
-            ),
-            const SizedBox(width: 10),
+            // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             FilledButton.icon(
               onPressed: _busy ? null : _create,
-              icon: const Icon(Icons.add, size: 17),
+              icon: const Icon(Icons.add, size: 18),
               label: const Text('创建任务'),
+              style: FilledButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(99)),
+              ),
             ),
           ]),
           const SizedBox(height: 18),
