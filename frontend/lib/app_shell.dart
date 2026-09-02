@@ -13,7 +13,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.4.0';
+const kAppVersion = '2.5.0';
 
 /// 工作区:任务/运行。
 const navWorkspace = [
