@@ -41,7 +41,8 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		return "", fmt.Errorf("读取首集视频参数失败: %v", err)
 	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("母带统一参数: %dx%d @ %s", w, h, fps))
+		// 去敏:分辨率/帧率等参数不进运行日志(仅作进度展示)
+		onLog("母带参数已统一,开始分段转码")
 	}
 	steps := float64(len(plan) + 1) // 分段数 + 最后 concat
 	done := 0

@@ -22,6 +22,7 @@ class RunPage extends StatefulWidget {
 class _RunPageState extends State<RunPage> {
   final _logScroll = ScrollController();
   final _gridScroll = ScrollController(); // 版本卡独立滚动窗
+  int _lastVersionCount = 0; // 版本数变化追踪:新版本出现自动滚到底
 
   AppState get st => widget.state;
 
@@ -79,9 +80,24 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
+  /// 新版本卡出现(版本数变多)时,版本窗自动滚到底部,让最新版本入视野;
+  /// 版本数减少(新一轮开始清空)只同步计数不滚动
+  void _scrollGridOnNewVersion() {
+    final n = st.tasks.length;
+    final grew = n > _lastVersionCount;
+    _lastVersionCount = n;
+    if (!grew) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_gridScroll.hasClients) {
+        _gridScroll.jumpTo(_gridScroll.position.maxScrollExtent);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     _scrollLogToEnd();
+    _scrollGridOnNewVersion();
     final pct = st.totalProgress;
     return CenteredContent(
       child: Column(children: [
@@ -459,7 +475,8 @@ class _RunPageState extends State<RunPage> {
             ]),
           ),
           ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 180, maxHeight: 320),
+            // 高度收窄:配合上方版本窗 300px,常见分辨率下整页不再外滚
+            constraints: const BoxConstraints(minHeight: 150, maxHeight: 210),
             child: st.logs.isEmpty
                 ? const Padding(
                     padding: EdgeInsets.all(18),

@@ -187,12 +187,8 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	build := func(codec, preset string) []string {
 		return buildArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText)
 	}
-	if onLog != nil {
-		onLog(fmt.Sprintf("crop %.2fs~%.2fs(%ds) fps=%s crf=%d noise=%v text=%v",
-			p.HeadCut, p.HeadCut+float64(p.TargetDuration), p.TargetDuration, p.FPS, p.CRF, p.Noise, hasText))
-		onLog(fmt.Sprintf("top '%s' %dpt; scroll '%s' spd=%d; bar %s@%.2f h=%d",
-			p.TopText, p.TopFontSize, p.ScrollText, p.ScrollSpeed, p.BarColor, p.BarAlpha, p.BarHeight))
-	}
+	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
+	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推
 	timeout := cfg.Encode.Timeout
 	if timeout <= 0 {
 		timeout = 1800
@@ -216,8 +212,8 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Encode.MinSizeMB)
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
-	// 失败则版本计失败但保留产物(文件本身完好,仅未伪装时长)
-	durNote := ""
+	// 失败则版本计失败但保留产物(文件本身完好,仅未伪装时长);
+	// 具体秒数不进日志(去敏,声明时长属配置参数)
 	if d := cfg.Params.DeclaredDuration; d.Min > 0 {
 		sec, err := mediadur.ChooseSeconds(int64(d.Min), int64(d.Max))
 		if err != nil {
@@ -226,10 +222,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
 			return "", fmt.Errorf("声明时长改写失败: %v", err)
 		}
-		durNote = fmt.Sprintf(" 声明时长%ds", sec)
 	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("%s done (%.1fMB)%s", name, sizeMB, durNote))
+		onLog(fmt.Sprintf("%s done (%.1fMB)", name, sizeMB))
 	}
 	return outPath, nil
 }
