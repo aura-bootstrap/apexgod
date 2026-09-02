@@ -248,7 +248,7 @@ class TaskInfo {
         'running' => '运行中',
         'done' => '已完成',
         'failed' => '失败',
-        'stopped' => '已停止',
+        'stopped' => '已暂停',
         _ => '待启动',
       };
 

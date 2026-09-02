@@ -393,7 +393,7 @@ func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
-		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "停止中(不再领取新版本,终止进行中的编码)"})
+		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "暂停中(不再领取新版本,终止进行中的编码;断点保留,可随时续跑)"})
 	}
 	if s.taskMode {
 		if queued, err := s.taskDB.ListQueued(); err == nil && len(queued) > 0 {

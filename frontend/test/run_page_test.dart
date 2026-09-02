@@ -23,7 +23,7 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('运行页头部:运行中指明任务名并带队列数,停止键可用', (t) async {
+  testWidgets('运行页头部:运行中指明任务名并带队列数,暂停键可用', (t) async {
     final state = makeState();
     state.taskList = [
       demoTask(id: 1, status: 'running'),
@@ -40,10 +40,10 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('正在运行:#1「捕蟹王」 · 目标 30 版本 · 队列中还有 2 个任务'),
         findsOneWidget);
-    // 队列非空时停止键文案为「停止全部」(OutlinedButton),可用;
+    // 队列非空时暂停键文案为「暂停全部」(OutlinedButton),可用;
     // 开始生成键禁用(运行中)
     final stop = t.widget<OutlinedButton>(find.ancestor(
-        of: find.text('停止全部'),
+        of: find.text('暂停全部'),
         matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
     expect(stop.onPressed, isNotNull);
     final start = t.widget<FilledButton>(find.ancestor(

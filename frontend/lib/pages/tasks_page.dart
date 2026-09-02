@@ -118,7 +118,7 @@ class _TasksPageState extends State<TasksPage> {
       if (!mounted) return;
       _toast(tk.status == 'queued'
           ? '任务 #${tk.id} 已暂停(移出队列)'
-          : '任务 #${tk.id} 停止中,队列将继续运行下一个');
+          : '任务 #${tk.id} 已暂停,队列将继续运行下一个');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -273,7 +273,7 @@ class _TaskCard extends StatelessWidget {
       'running' => ('运行中', t.primary, t.primarySoft),
       'done' => ('已完成', t.success, t.successSoft),
       'failed' => ('失败', t.danger, t.dangerSoft),
-      'stopped' => ('已停止', t.warn, t.primarySoft),
+      'stopped' => ('已暂停', t.warn, t.primarySoft),
       _ => ('待启动', t.dim, t.bg),
     };
     return Card(
@@ -323,7 +323,7 @@ class _TaskCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onStop,
                   icon: const Icon(Icons.pause, size: 16),
-                  label: Text(queued ? '暂停' : '停止'),
+                  label: const Text('暂停'),
                   style: OutlinedButton.styleFrom(foregroundColor: t.warn),
                 ),
                 const SizedBox(width: 8),

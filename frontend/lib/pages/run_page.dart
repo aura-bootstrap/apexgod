@@ -170,24 +170,33 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读展示(全局默认值,创建任务时快照进任务;执行界面不可修改)
-      for (final def in runFields) ...[
-        SizedBox(
-          width: 104,
-          child: Column(children: [
-            Text(def.label, style: TextStyle(fontSize: 11, color: t.faint)),
-            const SizedBox(height: 3),
-            Text('${getPath(st.config, def.key) ?? '—'}',
-                style: TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-          ]),
+      // 运行参数只读胶囊(全局默认值,创建任务时快照进任务;执行界面不可修改)
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(99),
         ),
-        const SizedBox(width: 10),
-      ],
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < runFields.length; i++) ...[
+            if (i > 0)
+              Container(
+                  width: 1,
+                  height: 26,
+                  margin: const EdgeInsets.symmetric(horizontal: 14),
+                  color: t.border),
+            _miniStat(runFields[i].label,
+                '${getPath(st.config, runFields[i].key) ?? '—'}'),
+          ],
+        ]),
+      ),
+      const SizedBox(width: 12),
       OutlinedButton.icon(
         onPressed: (st.running || st.queuedCount > 0) ? _stop : null,
-        icon: const Icon(Icons.stop, size: 16),
-        label: Text(st.queuedCount > 0 ? '停止全部' : '停止'),
+        icon: const Icon(Icons.pause, size: 16),
+        // 手动停止=暂停:断点保留,可随时续跑,不存在绝对的中途停止
+        label: Text(st.queuedCount > 0 ? '暂停全部' : '暂停'),
         style: OutlinedButton.styleFrom(foregroundColor: t.danger),
       ),
       const SizedBox(width: 10),
@@ -201,6 +210,22 @@ class _RunPageState extends State<RunPage> {
                 : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成'))),
       ),
     ]);
+  }
+
+  /// 头部参数胶囊内的迷你指标:小标签 + 粗体值
+  Widget _miniStat(String label, String value) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(label,
+            style: TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w600, color: t.faint)),
+        const SizedBox(height: 1),
+        Text(value,
+            style: TextStyle(
+                fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+      ]);
+    });
   }
 
   Widget _statRow() {
