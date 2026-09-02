@@ -173,46 +173,66 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊(全局默认值,创建任务时快照进任务;执行界面不可修改)
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        decoration: BoxDecoration(
-          color: t.surface,
-          border: Border.all(color: t.border),
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < runFields.length; i++) ...[
-            if (i > 0)
-              Container(
-                  width: 1,
-                  height: 26,
-                  margin: const EdgeInsets.symmetric(horizontal: 14),
-                  color: t.border),
-            _miniStat(runFields[i].label,
-                '${getPath(st.config, runFields[i].key) ?? '—'}'),
-          ],
-        ]),
-      ),
+      // 运行参数只读胶囊:有任务(运行中 rt / 已选 tk)时显示该任务的快照值
+      // (创建时固化,改全局默认不影响已建任务),无任务才回落全局默认
+      Builder(builder: (context) {
+        final showTk = st.running ? rt : tk;
+        final vals = [
+          showTk != null && showTk.workers > 0
+              ? '${showTk.workers}'
+              : '${getPath(st.config, runFields[0].key) ?? '—'}',
+          showTk != null && showTk.target > 0
+              ? '${showTk.target}'
+              : '${getPath(st.config, runFields[1].key) ?? '—'}',
+        ];
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+          decoration: BoxDecoration(
+            color: t.surface,
+            border: Border.all(color: t.border),
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < runFields.length; i++) ...[
+              if (i > 0)
+                Container(
+                    width: 1,
+                    height: 26,
+                    margin: const EdgeInsets.symmetric(horizontal: 14),
+                    color: t.border),
+              _miniStat(runFields[i].label, vals[i]),
+            ],
+          ]),
+        );
+      }),
       const SizedBox(width: 12),
       // 主按钮=开始生成/暂停同一颗的两种状态:
       // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
       // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
-      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)
-      FilledButton.icon(
-        onPressed: busy ? _stop : (canRun ? _start : null),
-        icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
-        label: Text(busy
-            ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-            : (tk != null && tk.status == 'done'
-                ? '已完成'
-                : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                    ? '续跑任务'
-                    : '开始生成'))),
-        style: busy
-            ? FilledButton.styleFrom(
-                backgroundColor: t.danger, foregroundColor: Colors.white)
-            : null,
+      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
+      // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
+      // 切换 开始/暂停/已完成 状态时大小位置不变
+      SizedBox(
+        width: 132,
+        height: 40,
+        child: FilledButton.icon(
+          onPressed: busy ? _stop : (canRun ? _start : null),
+          icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
+          label: Text(busy
+              ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
+              : (tk != null && tk.status == 'done'
+                  ? '已完成'
+                  : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                      ? '续跑任务'
+                      : '开始生成'))),
+          style: FilledButton.styleFrom(
+            backgroundColor: busy ? t.danger : null,
+            foregroundColor: busy ? Colors.white : null,
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppConst.radiusCard)),
+          ),
+        ),
       ),
     ]);
   }

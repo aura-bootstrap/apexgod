@@ -135,6 +135,15 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	if err == nil {
 		return nil
 	}
+	if ctx.Err() != nil {
+		// 手动暂停掐断的进程失败不是编码器故障:
+		// 不毒化 codecCap、不回退软编,原样上抛让上层按中断处理;
+		// 半成品同样清掉,防续跑复用残片
+		if outPath != "" {
+			os.Remove(outPath)
+		}
+		return err
+	}
 	if !IsHardwareCodec(useCodec) {
 		return err // 已是软编:失败原样上抛(输入损坏等),不做无谓重试
 	}

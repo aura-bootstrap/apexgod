@@ -148,6 +148,38 @@ func TestRunEncodeCPUCodecNoProbeNoRetry(t *testing.T) {
 	}
 }
 
+func TestRunEncodeCancelNotCodecFault(t *testing.T) {
+	// 手动暂停掐断的进程失败不是编码器故障:
+	// 不毒化 codecCap(后续仍走硬编)、不回退软编、半成品仍清掉
+	e := newFake(t, map[string]bool{"probe": true}) // 硬编真跑失败
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // 已取消:模拟暂停中掐断
+	err := e.r.RunEncode(ctx, "h264_nvenc", "p6", e.build, 10, nil,
+		filepath.Join(t.TempDir(), "e.log"), e.out,
+		func(m string) { e.logs = append(e.logs, m) })
+	if err == nil {
+		t.Fatal("中断应上抛错误")
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != "h264_nvenc" {
+		t.Fatalf("取消路径不应回退软编,calls=%v", e.calls)
+	}
+	if anyLog(e.logs, "回退") {
+		t.Fatalf("取消路径不应打回退日志,logs=%v", e.logs)
+	}
+	if _, serr := os.Stat(e.out); !os.IsNotExist(serr) {
+		t.Fatal("中断的半成品也须删除(防续跑复用残片)")
+	}
+	// codec 未被毒化:下一次(新 ctx)仍先走硬编
+	e.calls = nil
+	e2err := e.run(t, "h264_nvenc")
+	if e2err == nil || len(e.calls) == 0 || e.calls[0].codec != "h264_nvenc" {
+		t.Fatalf("暂停不应毒化硬编,calls=%v err=%v", e.calls, e2err)
+	}
+	if e.probeCnt != 1 {
+		t.Fatalf("探针应只跑一次(缓存),probeCnt=%d", e.probeCnt)
+	}
+}
+
 func TestRunEncodeFailurePoisonsCodecCache(t *testing.T) {
 	// 真跑失败过一次后,同进程后续调用直接软编(不再各赔一次失败)
 	e := newFake(t, map[string]bool{"probe": true, "h264_nvenc": false, CPUCodec: true})

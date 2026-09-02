@@ -201,10 +201,12 @@ class TaskInfo {
   final int target, done, failed;
   final int createdAt, startedAt, finishedAt;
   final String workdir;
+  final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
-      this.createdAt, this.startedAt, this.finishedAt, this.workdir);
+      this.createdAt, this.startedAt, this.finishedAt, this.workdir,
+      [this.workers = 0]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -222,7 +224,19 @@ class TaskInfo {
         (j['started_at'] as num?)?.toInt() ?? 0,
         (j['finished_at'] as num?)?.toInt() ?? 0,
         j['workdir'] as String? ?? '',
+        _parseWorkers(j['params_json']),
       );
+
+  /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
+  static int _parseWorkers(Object? v) {
+    if (v is String && v.isNotEmpty) {
+      try {
+        final d = jsonDecode(v);
+        if (d is Map) return (d['workers'] as num?)?.toInt() ?? 0;
+      } catch (_) {}
+    }
+    return 0;
+  }
 
   /// episode_files 在库里是 JSON 数组字符串,容错解析。
   static List<String> _parseFiles(Object? v) {
