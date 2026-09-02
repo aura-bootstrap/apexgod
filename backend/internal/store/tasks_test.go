@@ -236,3 +236,68 @@ func TestKV(t *testing.T) {
 		t.Fatalf("after other key got %q", v)
 	}
 }
+
+// 窗口化分页:滚动加载的四个原语(Before/After/HasBefore/HasAfter/Count)。
+func TestTaskWindowPagination(t *testing.T) {
+	db := openTestDB(t)
+	for i := 0; i < 150; i++ {
+		if _, err := db.CreateTask(&Task{Name: "t"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := db.CountTasks(); n != 150 {
+		t.Fatalf("count=%d", n)
+	}
+
+	// 最新一窗:无 beforeID 取头部,id 倒序
+	head, err := db.ListTasksBefore(0, 100)
+	if err != nil || len(head) != 100 {
+		t.Fatalf("head len=%d err=%v", len(head), err)
+	}
+	if head[0].ID != 150 || head[99].ID != 51 {
+		t.Fatalf("head range %d..%d", head[0].ID, head[99].ID)
+	}
+	if ok, _ := db.HasTasksBefore(51); !ok {
+		t.Fatal("51 之前应有更旧任务")
+	}
+	if ok, _ := db.HasTasksAfter(150); ok {
+		t.Fatal("150 之后不应有更新任务")
+	}
+
+	// 向下翻:id < 51,倒序,步长 50
+	older, err := db.ListTasksBefore(51, 50)
+	if err != nil || len(older) != 50 {
+		t.Fatalf("older len=%d err=%v", len(older), err)
+	}
+	if older[0].ID != 50 || older[49].ID != 1 {
+		t.Fatalf("older range %d..%d", older[0].ID, older[49].ID)
+	}
+	// 到底:id < 1 为空
+	end, err := db.ListTasksBefore(1, 50)
+	if err != nil || len(end) != 0 {
+		t.Fatalf("end len=%d", len(end))
+	}
+	if ok, _ := db.HasTasksBefore(1); ok {
+		t.Fatal("1 之前不应有任务")
+	}
+
+	// 向上翻:id > 100 取最近的 50 条,返回按 id 倒序(151 不存在,顶部即 150)
+	newer, err := db.ListTasksAfter(100, 50)
+	if err != nil || len(newer) != 50 {
+		t.Fatalf("newer len=%d err=%v", len(newer), err)
+	}
+	if newer[0].ID != 150 || newer[49].ID != 101 {
+		t.Fatalf("newer range %d..%d", newer[0].ID, newer[49].ID)
+	}
+	// 超过步长的向上翻:只取紧挨窗口顶的 20 条(101..120),返回倒序 120..101
+	part, err := db.ListTasksAfter(100, 20)
+	if err != nil || len(part) != 20 {
+		t.Fatalf("part len=%d", len(part))
+	}
+	if part[0].ID != 120 || part[19].ID != 101 {
+		t.Fatalf("part range %d..%d(应取紧挨窗口顶的 20 条)", part[0].ID, part[19].ID)
+	}
+	if ok, _ := db.HasTasksAfter(120); !ok {
+		t.Fatal("120 之后应还有更新任务")
+	}
+}

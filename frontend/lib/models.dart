@@ -179,6 +179,15 @@ const runFields = [
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 
+/// GET /api/tasks 的一页窗口(滚动加载用):tasks 为 id 倒序的一窗,
+/// hasNewer/hasOlder 报告窗口上下方向是否还有任务,total 为库内总数。
+class TaskWindow {
+  final List<TaskInfo> tasks;
+  final int total;
+  final bool hasNewer, hasOlder;
+  const TaskWindow(this.tasks, this.total, this.hasNewer, this.hasOlder);
+}
+
 /// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
 class TaskInfo {
   final int id;

@@ -8,7 +8,7 @@ import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/top_toast.dart';
 
-/// 运行监控页:统计卡 + 总进度 + 任务卡网格 + 深色日志控制台。
+/// 运行监控页:统计卡 + 总进度 + 版本卡滚动窗(固定高度,内部滚动,不挤压日志区) + 深色日志控制台。
 /// 头部指明当前运行的任务(含队列数);空闲时「开始生成」作用于选中的任务,
 /// 引擎忙时在任务页点运行=入队,一轮结束自动逐个运行。
 class RunPage extends StatefulWidget {
@@ -21,8 +21,16 @@ class RunPage extends StatefulWidget {
 
 class _RunPageState extends State<RunPage> {
   final _logScroll = ScrollController();
+  final _gridScroll = ScrollController(); // 版本卡独立滚动窗
 
   AppState get st => widget.state;
+
+  @override
+  void dispose() {
+    _logScroll.dispose();
+    _gridScroll.dispose();
+    super.dispose();
+  }
 
   Future<void> _start() async {
     final id = st.selectedTaskId;
@@ -308,12 +316,49 @@ class _RunPageState extends State<RunPage> {
   Widget _taskGrid() {
     final tasks = st.tasks.values.toList()
       ..sort((a, b) => a.id.compareTo(b.id));
-    return LayoutBuilder(builder: (context, c) {
-      final cols = Responsive.taskColumns(c.maxWidth);
-      final w = (c.maxWidth - 14 * (cols - 1)) / cols;
-      return Wrap(spacing: 14, runSpacing: 14, children: [
-        for (final t in tasks) SizedBox(width: w, child: _taskCard(t)),
-      ]);
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      // 版本卡独立的滚动窗:固定高度 + 内部滚动,
+      // 版本再多也不会把下方日志控制台一直往下挤
+      return Container(
+        height: 300,
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        ),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(children: [
+              Text('版本进度',
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
+              const SizedBox(width: 10),
+              Text('${tasks.length} 个版本 · 窗内滚动',
+                  style: TextStyle(fontSize: 11, color: t.faint)),
+            ]),
+          ),
+          Expanded(
+            child: Scrollbar(
+              controller: _gridScroll,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _gridScroll,
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: LayoutBuilder(builder: (context, c) {
+                  final cols = Responsive.taskColumns(c.maxWidth);
+                  final w = (c.maxWidth - 14 * (cols - 1)) / cols;
+                  return Wrap(spacing: 14, runSpacing: 14, children: [
+                    for (final t2 in tasks)
+                      SizedBox(width: w, child: _taskCard(t2)),
+                  ]);
+                }),
+              ),
+            ),
+          ),
+        ]),
+      );
     });
   }
 

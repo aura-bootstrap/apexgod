@@ -163,7 +163,14 @@ class _RootState extends State<Root> {
         return AppShell(
           state: state,
           currentNav: nav,
-          onNav: (id) => setState(() => nav = id),
+          // 切页兜底同步:任务/运行页进度除 SSE 实时刷新外,切入时再对一次账
+          onNav: (id) {
+            setState(() => nav = id);
+            if (id == 'tasks' || id == 'run') {
+              state.refreshTasks();
+              state.refreshRunState();
+            }
+          },
           themeMode: widget.themeMode,
           onCycleTheme: widget.onCycleTheme,
           child: page,

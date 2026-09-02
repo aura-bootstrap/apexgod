@@ -73,8 +73,16 @@ class AppState extends ChangeNotifier {
 
   // ---- 任务 ----
 
-  /// 任务列表(最新在前)。
+  /// 任务列表滑动窗口(id 倒序):滚动动态从 SQLite 加载,内存恒 ≤ [taskWindowSize] 条,
+  /// 不管往下滚(载入更旧)还是往上滚(载入更新),超出即从另一端裁掉。
   List<TaskInfo> taskList = [];
+  static const taskWindowSize = 100;
+  static const _taskPageStep = 50; // 触边一次加载的条数
+
+  /// 库内任务总数 + 窗口上下方向是否还有任务(边缘指示器用)。
+  int taskTotal = 0;
+  bool hasNewerTasks = false, hasOlderTasks = false;
+  bool _loadingOlder = false, _loadingNewer = false;
 
   /// 运行页当前查看的任务 id(0=未选择)。
   int selectedTaskId = 0;
@@ -82,48 +90,128 @@ class AppState extends ChangeNotifier {
   /// 引擎正在运行的任务 id(来自 /api/run/state,0=空闲)。
   int runningTaskId = 0;
 
+  /// 窗口外的选中/运行中任务快照(窗口滑动裁掉后,运行页头部仍能显示名字/目标)。
+  TaskInfo? _selectedTaskCache, _runningTaskCache;
+
   /// 点任务卡片后的跳转回调(由 Root 注入:切到运行页)。
   void Function(int id)? onOpenTask;
 
-  /// 拉取任务列表(任务功能不可用时返回空并降级静默)。
-  Future<void> refreshTasks() async {
+  /// 拉取任务窗口。toLatest=true 锚定最新(创建任务后);
+  /// 否则锚定当前窗口顶 id 原位刷新(滚动位置不动,新任务由 hasNewerTasks 指示)。
+  Future<void> refreshTasks({bool toLatest = false}) async {
     try {
-      taskList = await client.tasks();
+      final w = await client.tasks(
+          beforeId: (toLatest || taskList.isEmpty) ? 0 : taskList.first.id + 1,
+          limit: taskWindowSize);
+      taskList = w.tasks;
+      taskTotal = w.total;
+      hasNewerTasks = w.hasNewer;
+      hasOlderTasks = w.hasOlder;
       // 选中任务被删后回落
       if (selectedTaskId > 0 &&
-          !taskList.any((t) => t.id == selectedTaskId)) {
+          !taskList.any((t) => t.id == selectedTaskId) &&
+          _selectedTaskCache?.id != selectedTaskId) {
         selectedTaskId = 0;
       }
+      _fillCachesFromWindow();
       notifyListeners();
     } catch (_) {}
   }
 
-  /// 当前选中的任务(不在列表中为 null)。
+  /// 往下滚:载入更旧的一页追加到尾部;超出窗口从顶端(更新的)裁掉。
+  Future<void> loadOlderTasks() async {
+    if (_loadingOlder || !hasOlderTasks || taskList.isEmpty) return;
+    _loadingOlder = true;
+    try {
+      final w = await client.tasks(
+          beforeId: taskList.last.id, limit: _taskPageStep);
+      taskTotal = w.total;
+      hasOlderTasks = w.hasOlder;
+      if (w.tasks.isNotEmpty) {
+        taskList = [...taskList, ...w.tasks];
+        if (taskList.length > taskWindowSize) {
+          // 顶端被裁 → 上方一定有更新任务
+          taskList = taskList.sublist(taskList.length - taskWindowSize);
+          hasNewerTasks = true;
+        }
+      }
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// 往上滚:载入更新的一页前插;超出窗口从尾部(更旧的)裁掉。
+  Future<void> loadNewerTasks() async {
+    if (_loadingNewer || !hasNewerTasks || taskList.isEmpty) return;
+    _loadingNewer = true;
+    try {
+      final w = await client.tasks(
+          afterId: taskList.first.id, limit: _taskPageStep);
+      taskTotal = w.total;
+      hasNewerTasks = w.hasNewer;
+      if (w.tasks.isNotEmpty) {
+        taskList = [...w.tasks, ...taskList];
+        if (taskList.length > taskWindowSize) {
+          taskList = taskList.sublist(0, taskWindowSize);
+          hasOlderTasks = true;
+        }
+      }
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _loadingNewer = false;
+    }
+  }
+
+  void _fillCachesFromWindow() {
+    for (final t in taskList) {
+      if (t.id == selectedTaskId) _selectedTaskCache = t;
+      if (t.id == runningTaskId) _runningTaskCache = t;
+    }
+  }
+
+  /// 当前选中的任务(窗口内直取;被窗口裁掉时用快照)。
   TaskInfo? get selectedTask {
     for (final t in taskList) {
       if (t.id == selectedTaskId) return t;
     }
-    return null;
+    return _selectedTaskCache?.id == selectedTaskId ? _selectedTaskCache : null;
   }
 
-  /// 引擎正在运行的任务(不在列表中为 null)。
+  /// 引擎正在运行的任务(窗口内直取;被窗口裁掉时用快照)。
   TaskInfo? get runningTask {
     for (final t in taskList) {
       if (t.id == runningTaskId) return t;
     }
-    return null;
+    return _runningTaskCache?.id == runningTaskId ? _runningTaskCache : null;
   }
 
   /// 选中任务并跳转运行页(任务卡片点击)。
   void openTask(int id) {
     selectedTaskId = id;
+    var found = false;
+    for (final t in taskList) {
+      if (t.id == id) {
+        _selectedTaskCache = t;
+        found = true;
+      }
+    }
+    if (!found) {
+      // 窗口外(理论上卡片点击必在窗口内;防御):拉详情补快照
+      client.taskDetail(id).then((t) {
+        _selectedTaskCache = t;
+        notifyListeners();
+      }).catchError((_) {});
+    }
     notifyListeners();
     onOpenTask?.call(id);
   }
 
-  /// 队列中等待自动调度的任务数(由任务列表 queued 状态派生;
-  /// 任何入队/出队/调度都伴随 refreshTasks,无需依赖 run/state 的刷新时机)
-  int get queuedCount => taskList.where((t) => t.status == 'queued').length;
+  /// 队列中等待自动调度的任务数(来自 /api/run/state 的 queued 字段——
+  /// 排队任务可能落在滚动窗口外,不能从 taskList 派生;EvQueue 事件伴随 refreshRunState 刷新)。
+  int queuedCount = 0;
 
   /// 创建任务;runNow=true 时创建即运行(引擎忙则自动入队)并选中。
   /// target>0 时覆盖生成目标数快照(0=沿用全局配置)。
@@ -151,8 +239,9 @@ class AppState extends ChangeNotifier {
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
     }
-    await refreshTasks();
+    await refreshTasks(toLatest: true); // 新任务必在最新窗口顶部
     selectedTaskId = tk.id;
+    _selectedTaskCache = tk;
     notifyListeners();
     return tk;
   }
@@ -162,14 +251,30 @@ class AppState extends ChangeNotifier {
   Future<String> runTask(int id) async {
     final status = await client.runTask(id);
     var target = 0;
+    TaskInfo? hit;
     for (final t in taskList) {
-      if (t.id == id) target = t.target;
+      if (t.id == id) {
+        target = t.target;
+        hit = t;
+      }
     }
     if (status == 'started') {
       _resetRunView(taskId: id, target: target);
+      _runningTaskCache = hit;
+      if (hit == null) {
+        // 窗口外启动(理论罕见):拉详情补目标数与快照
+        client.taskDetail(id).then((t) {
+          if (runningTaskId == id) {
+            targetTotal = t.target;
+            _runningTaskCache = t;
+            notifyListeners();
+          }
+        }).catchError((_) {});
+      }
     } else {
       // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
       selectedTaskId = id;
+      _selectedTaskCache = hit ?? _selectedTaskCache;
       refreshRunState(); // 同步队列计数(头部「队列中还有 N 个」)
     }
     await refreshTasks();
@@ -198,7 +303,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteTask(int id) async {
     await client.deleteTask(id);
-    if (selectedTaskId == id) selectedTaskId = 0;
+    if (selectedTaskId == id) {
+      selectedTaskId = 0;
+      _selectedTaskCache = null;
+    }
     await refreshTasks();
   }
 
@@ -239,6 +347,7 @@ class AppState extends ChangeNotifier {
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
+      queuedCount = (j['queued'] as num?)?.toInt() ?? 0;
       // 引擎在跑而界面未选中/正看着别的任务时,跟随运行中的任务
       // (队列自动推进时运行页随之切到新任务)
       if (running && runningTaskId > 0 && selectedTaskId != runningTaskId) {
@@ -247,6 +356,17 @@ class AppState extends ChangeNotifier {
           if (t.id == runningTaskId) target = t.target;
         }
         _resetRunView(taskId: runningTaskId, target: target);
+      }
+      // 运行中任务的窗口外快照(名字/目标供运行页头部显示)
+      if (runningTaskId > 0 &&
+          !taskList.any((t) => t.id == runningTaskId) &&
+          _runningTaskCache?.id != runningTaskId) {
+        client.taskDetail(runningTaskId).then((t) {
+          if (runningTaskId == t.id) {
+            _runningTaskCache = t;
+            notifyListeners();
+          }
+        }).catchError((_) {});
       }
     } catch (_) {}
   }
@@ -330,9 +450,14 @@ class AppState extends ChangeNotifier {
         }
         _appendLog(ev.ts, '版本 ${ev.taskId}: ${ev.msg}',
             ev.msg == '成功' ? LogKind.ok : LogKind.err);
+        // 版本完成计数已落库:刷新任务窗口,任务页卡片进度条实时跟随
+        // (引擎 SSE 广播先于 AddCounts 执行,稍延迟避开读写竞态)
+        Future.delayed(const Duration(milliseconds: 150), refreshTasks);
       case 'queue':
-        // 队列变化(任何端的入队/出队/调度):刷新任务列表,queuedCount 随之更新
+        // 队列变化(任何端的入队/出队/调度):刷新任务窗口与队列计数
+        // (queuedCount 来自 run/state,不随 taskList 窗口滑动失真)
         refreshTasks();
+        refreshRunState();
       case 'ffmpeg':
         // ffmpeg 状态机迁移(检查/安装进度/就绪/失败):刷新状态条与向导门禁
         refreshFFmpeg();

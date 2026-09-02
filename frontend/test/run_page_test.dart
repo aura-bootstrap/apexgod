@@ -30,7 +30,8 @@ void main() {
       demoTask(id: 2, status: 'queued'),
       demoTask(id: 3, status: 'queued'),
     ];
-    // queuedCount 由 taskList 派生:两个 queued → 2
+    // queuedCount 是 run/state 字段(排队任务可能在滚动窗口外,不从 taskList 派生)
+    state.queuedCount = 2;
     state.running = true;
     state.runningTaskId = 1;
     state.selectedTaskId = 1;

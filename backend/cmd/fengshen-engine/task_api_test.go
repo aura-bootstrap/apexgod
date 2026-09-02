@@ -338,3 +338,70 @@ func TestStartNextQueued(t *testing.T) {
 		t.Fatalf("queue should drain: %+v", l)
 	}
 }
+
+// 任务列表窗口分页:无参取最新 100;before_id/after_id 双向翻窗;
+// total/has_newer/has_older 恒带(前端滚动窗口与边缘指示器的数据源)。
+func TestTasksWindowAPI(t *testing.T) {
+	root := t.TempDir()
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	if !s.taskMode {
+		t.Fatal("taskMode should be on")
+	}
+	t.Cleanup(func() { s.taskDB.Close() })
+	for i := 0; i < 150; i++ {
+		if _, err := s.taskDB.CreateTask(&store.Task{Name: "t"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(path string) map[string]any {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 {
+			t.Fatalf("%s code=%d", path, rec.Code)
+		}
+		var j map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &j)
+		return j
+	}
+	ids := func(j map[string]any) []int64 {
+		var out []int64
+		for _, e := range j["tasks"].([]any) {
+			out = append(out, int64(e.(map[string]any)["id"].(float64)))
+		}
+		return out
+	}
+
+	// 无参:最新 100 条(150..51),total=150,上有顶(无更新)下有旧
+	j := get("/api/tasks")
+	if j["total"].(float64) != 150 {
+		t.Fatalf("total=%v", j["total"])
+	}
+	if j["has_newer"].(bool) || !j["has_older"].(bool) {
+		t.Fatalf("flags newer=%v older=%v", j["has_newer"], j["has_older"])
+	}
+	got := ids(j)
+	if len(got) != 100 || got[0] != 150 || got[99] != 51 {
+		t.Fatalf("head window %v..%v len=%d", got[0], got[len(got)-1], len(got))
+	}
+
+	// before_id=51:更旧一页(50..1),两个方向标记都应有/无正确
+	j = get("/api/tasks?before_id=51&limit=50")
+	got = ids(j)
+	if len(got) != 50 || got[0] != 50 || got[49] != 1 {
+		t.Fatalf("older window %v..%v", got[0], got[len(got)-1])
+	}
+	if !j["has_newer"].(bool) || j["has_older"].(bool) {
+		t.Fatalf("flags newer=%v older=%v", j["has_newer"], j["has_older"])
+	}
+
+	// after_id=100:紧挨窗口顶的更新一页,倒序(150..101)
+	j = get("/api/tasks?after_id=100&limit=50")
+	got = ids(j)
+	if len(got) != 50 || got[0] != 150 || got[49] != 101 {
+		t.Fatalf("newer window %v..%v", got[0], got[len(got)-1])
+	}
+	if j["has_newer"].(bool) || !j["has_older"].(bool) {
+		t.Fatalf("flags newer=%v older=%v", j["has_newer"], j["has_older"])
+	}
+}

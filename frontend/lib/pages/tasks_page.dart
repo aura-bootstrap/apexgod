@@ -12,6 +12,8 @@ import '../widgets/top_toast.dart';
 /// 点击任务卡片自动跳转运行页查看详情。
 /// 队列:同时只运行一个任务;引擎忙时点运行=入队,一轮结束自动逐个运行;
 /// 停止/暂停(运行中或排队中)的任务不随队列自动运行。
+/// 列表是滑动窗口:滚动动态从 SQLite 加载,内存恒 ≤100 条,
+/// 滚到底/顶自动加载更旧/更新的一页,超出即从另一端裁掉。
 class TasksPage extends StatefulWidget {
   final AppState state;
   const TasksPage({super.key, required this.state});
@@ -22,8 +24,41 @@ class TasksPage extends StatefulWidget {
 
 class _TasksPageState extends State<TasksPage> {
   bool _busy = false;
+  final _scroll = ScrollController();
 
   AppState get st => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScrollEdge);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// 触边加载:接近底部载入更旧的一页,回到顶部且有更新任务时载入更新的一页。
+  void _onScrollEdge() {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    if (p.maxScrollExtent <= 0) {
+      // 内容不足一屏:补拉到满窗为止(hasOlderTasks 耗尽后自停)
+      st.loadOlderTasks();
+      return;
+    }
+    if (p.pixels >= p.maxScrollExtent - 160) st.loadOlderTasks();
+    if (p.pixels <= 60) {
+      st.loadNewerTasks().then((_) {
+        // 前插后内容整体上移:回顶让新载入的更新任务进入视野
+        if (_scroll.hasClients && _scroll.position.pixels > 0) {
+          _scroll.jumpTo(0);
+        }
+      });
+    }
+  }
 
   Future<void> _create() async {
     if (_busy) return;
@@ -125,6 +160,7 @@ class _TasksPageState extends State<TasksPage> {
     final tasks = st.taskList;
     return CenteredContent(
       child: ListView(
+        controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
         children: [
           Row(children: [
@@ -135,7 +171,8 @@ class _TasksPageState extends State<TasksPage> {
                     style: TextStyle(
                         fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
-                Text('创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页',
+                Text('创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
+                    '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
@@ -154,7 +191,10 @@ class _TasksPageState extends State<TasksPage> {
           const SizedBox(height: 18),
           if (tasks.isEmpty)
             _emptyCard(t)
-          else
+          else ...[
+            // 窗口上缘:还有更新的任务(滚动到顶自动加载)
+            if (st.hasNewerTasks)
+              _edgeHint(t, '上方还有更新的任务,滚动到顶自动加载'),
             for (final tk in tasks) ...[
               _TaskCard(
                 task: tk,
@@ -167,7 +207,28 @@ class _TasksPageState extends State<TasksPage> {
               ),
               const SizedBox(height: 14),
             ],
+            // 窗口下缘:还有更旧的任务(滚动到底自动加载);否则提示已加载全部
+            if (st.hasOlderTasks)
+              _edgeHint(t, '下拉加载更早的任务(内存窗口 ${AppState.taskWindowSize} 条,旧端自动裁出)')
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Center(
+                  child: Text('共 ${st.taskTotal} 个任务,更早的已全部加载',
+                      style: TextStyle(fontSize: 11.5, color: t.faint)),
+                ),
+              ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _edgeHint(AppTokens t, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(
+        child: Text(text, style: TextStyle(fontSize: 11.5, color: t.faint)),
       ),
     );
   }

@@ -196,6 +196,75 @@ func (b *TaskDB) NextQueued() (*Task, error) {
 	return tk, err
 }
 
+// ---- 窗口化分页(任务页滚动加载:内存窗口 ≤100,上下滚动按需从库拉取)----
+
+// CountTasks 任务总数。
+func (b *TaskDB) CountTasks() (int, error) {
+	var n int
+	err := b.db.QueryRow(`SELECT COUNT(*) FROM tasks`).Scan(&n)
+	return n, err
+}
+
+// ListTasksBefore 向下翻(更旧):id < beforeID 的任务,id 倒序,至多 limit 条。
+// beforeID<=0 时从最新开始(等价列表头)。
+func (b *TaskDB) ListTasksBefore(beforeID int64, limit int) ([]Task, error) {
+	q := `SELECT ` + taskCols + ` FROM tasks`
+	args := []any{}
+	if beforeID > 0 {
+		q += ` WHERE id < ?`
+		args = append(args, beforeID)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	return b.queryTasks(q, args...)
+}
+
+// ListTasksAfter 向上翻(更新):id > afterID 的任务,按 id 倒序返回,至多 limit 条。
+// (库内按 id 升序取最近的 limit 条,再倒序,保证返回的是"紧挨窗口顶的更新任务")
+func (b *TaskDB) ListTasksAfter(afterID int64, limit int) ([]Task, error) {
+	rows, err := b.queryTasks(
+		`SELECT `+taskCols+` FROM tasks WHERE id > ? ORDER BY id ASC LIMIT ?`, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	return rows, nil
+}
+
+// HasTasksBefore/HasTasksAfter 报告窗口外对应方向是否还有任务(边缘指示器用)。
+func (b *TaskDB) HasTasksBefore(id int64) (bool, error) {
+	return b.existsWhere(`id < ?`, id)
+}
+
+func (b *TaskDB) HasTasksAfter(id int64) (bool, error) {
+	return b.existsWhere(`id > ?`, id)
+}
+
+func (b *TaskDB) existsWhere(where string, arg int64) (bool, error) {
+	var n int
+	err := b.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE `+where, arg).Scan(&n)
+	return n > 0, err
+}
+
+func (b *TaskDB) queryTasks(q string, args ...any) ([]Task, error) {
+	rows, err := b.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		tk, err := scanTask(rows)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, *tk)
+	}
+	return out, rows.Err()
+}
+
 // ListQueued 全部排队任务(id 升序)。
 func (b *TaskDB) ListQueued() ([]Task, error) {
 	rows, err := b.db.Query(

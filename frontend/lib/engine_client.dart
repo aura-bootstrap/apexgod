@@ -90,12 +90,22 @@ class EngineClient {
 
   // ---- 任务 ----
 
-  /// 任务列表(最新在前)。
-  Future<List<TaskInfo>> tasks() async {
-    final j = decodeJsonObject(await _get('/api/tasks'));
-    return (j['tasks'] as List? ?? [])
-        .map((e) => TaskInfo.fromJson(e as Map<String, dynamic>))
-        .toList();
+  /// 任务列表窗口页(滚动加载:默认取最新 100 条;
+  /// beforeId=往下翻更旧(取 id 小于 beforeId 的),afterId=往上翻更新(取 id 大于 afterId 的))。
+  Future<TaskWindow> tasks({int beforeId = 0, int afterId = 0, int limit = 100}) async {
+    final params = <String, String>{'limit': '$limit'};
+    if (beforeId > 0) params['before_id'] = '$beforeId';
+    if (afterId > 0) params['after_id'] = '$afterId';
+    final j = decodeJsonObject(
+        await _get(Uri(path: '/api/tasks', queryParameters: params).toString()));
+    return TaskWindow(
+      (j['tasks'] as List? ?? [])
+          .map((e) => TaskInfo.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      (j['total'] as num?)?.toInt() ?? 0,
+      j['has_newer'] as bool? ?? false,
+      j['has_older'] as bool? ?? false,
+    );
   }
 
   /// 最近运行过的任务(无则 null)。

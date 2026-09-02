@@ -314,17 +314,53 @@ func (s *server) startNextQueued() {
 	}
 }
 
+// handleTasksList GET /api/tasks — 窗口化分页(任务页滚动加载,内存窗口 ≤100):
+//   无参        → 最新 limit 条(默认 100,上限 200)
+//   before_id=N → id<N 的更旧任务(往下滚),id 倒序
+//   after_id=N  → id>N 的更新任务(往上滚),id 倒序
+// 响应恒带 total/has_newer/has_older(边缘指示器与窗口滑动判定用)。
 func (s *server) handleTasksList(w http.ResponseWriter, r *http.Request) {
 	if !s.taskMode {
 		writeJSON(w, http.StatusOK, map[string]any{"tasks": []any{}, "degraded": true})
 		return
 	}
-	list, err := s.taskDB.ListTasks(200)
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	beforeID, _ := strconv.ParseInt(q.Get("before_id"), 10, 64)
+	afterID, _ := strconv.ParseInt(q.Get("after_id"), 10, 64)
+
+	var list []store.Task
+	var err error
+	switch {
+	case afterID > 0:
+		list, err = s.taskDB.ListTasksAfter(afterID, limit)
+	default:
+		list, err = s.taskDB.ListTasksBefore(beforeID, limit)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": list})
+	total, err := s.taskDB.CountTasks()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var hasNewer, hasOlder bool
+	if len(list) > 0 {
+		hasNewer, _ = s.taskDB.HasTasksAfter(list[0].ID)
+		hasOlder, _ = s.taskDB.HasTasksBefore(list[len(list)-1].ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tasks": list, "total": total,
+		"has_newer": hasNewer, "has_older": hasOlder,
+	})
 }
 
 func (s *server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
