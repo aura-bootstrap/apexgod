@@ -12,6 +12,7 @@ import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'widgets/ffmpeg_help_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +58,9 @@ class _RootState extends State<Root> {
   String? bootError;
   bool booting = true;
   String bootStep = '';
+  // ffmpeg 引导框:仅在相位「进入 failed」时弹一次;框开着不重复弹
+  String _lastFFPhase = '';
+  bool _ffHelpOpen = false;
 
   @override
   void initState() {
@@ -65,7 +69,21 @@ class _RootState extends State<Root> {
     state = AppState(client);
     // 任务页点卡片/立即运行 → 跳到运行页看详情
     state.onOpenTask = (_) => setState(() => nav = 'run');
+    state.addListener(_onFFmpegPhase);
     _boot();
+  }
+
+  /// ffmpeg 状态机进入 failed(自动安装最终不成功)→ 屏幕中央弹引导框。
+  /// 框内「已安装」重新检查后仍未就绪:框不消失(由框自身监听维持);
+  /// 用户关掉框后从状态条徽标再重试,再次 failed 会重新弹。
+  void _onFFmpegPhase() {
+    final ph = state.ffmpegPhase;
+    final enteredFailed = ph == 'failed' && _lastFFPhase != 'failed';
+    _lastFFPhase = ph;
+    if (!enteredFailed || _ffHelpOpen || !mounted) return;
+    _ffHelpOpen = true;
+    showFFmpegHelpDialog(context, state)
+        .whenComplete(() => _ffHelpOpen = false);
   }
 
   Future<void> _boot() async {
@@ -89,6 +107,7 @@ class _RootState extends State<Root> {
 
   @override
   void dispose() {
+    state.removeListener(_onFFmpegPhase);
     client.dispose();
     super.dispose();
   }
