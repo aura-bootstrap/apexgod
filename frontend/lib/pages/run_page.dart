@@ -92,7 +92,8 @@ class _RunPageState extends State<RunPage> {
     final rt = st.runningTask;
     // ffmpeg 未就绪不禁用按钮:允许点击,引擎回 409「ffmpeg 未就绪」,
     // 由 ApiException → TopToast 顶部错误提示(与任务页续跑同一通路)
-    final canRun = !st.running && tk != null;
+    // 已完成的任务不再提供续跑入口(与任务页卡片一致)
+    final canRun = !st.running && tk != null && tk.status != 'done';
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
     final Widget subtitle;
     if (st.running) {
@@ -115,7 +116,9 @@ class _RunPageState extends State<RunPage> {
       subtitle = Text(
         tk == null
             ? '尚未选择任务——到「任务」页创建或点击一个任务'
-            : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
+            : tk.status == 'done'
+                ? '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 已完成'
+                : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
         style: TextStyle(fontSize: 12.5, color: t.dim),
         overflow: TextOverflow.ellipsis,
       );
@@ -130,19 +133,17 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数快速编辑(全局默认值,影响之后新建的任务)
+      // 运行参数只读展示(全局默认值,创建任务时快照进任务;执行界面不可修改)
       for (final def in runFields) ...[
         SizedBox(
           width: 104,
-          child: TextField(
-            controller: TextEditingController(
-                text: '${getPath(st.config, def.key) ?? ''}'),
-            textAlign: TextAlign.center,
-            enabled: !st.running,
-            style: TextStyle(fontSize: 13, color: t.ink),
-            decoration: InputDecoration(labelText: def.label),
-            onChanged: (s) => st.editConfig(def.key, int.tryParse(s) ?? s),
-          ),
+          child: Column(children: [
+            Text(def.label, style: TextStyle(fontSize: 11, color: t.faint)),
+            const SizedBox(height: 3),
+            Text('${getPath(st.config, def.key) ?? '—'}',
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+          ]),
         ),
         const SizedBox(width: 10),
       ],
@@ -158,7 +159,9 @@ class _RunPageState extends State<RunPage> {
         icon: const Icon(Icons.play_arrow, size: 17),
         label: Text(st.running
             ? '运行中'
-            : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成')),
+            : (tk != null && tk.status == 'done'
+                ? '已完成'
+                : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成'))),
       ),
     ]);
   }

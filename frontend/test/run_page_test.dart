@@ -50,15 +50,40 @@ void main() {
     expect(start.onPressed, isNull);
   });
 
-  testWidgets('运行页头部:空闲时显示已选任务,无队列后缀', (t) async {
+  testWidgets('运行页头部:空闲时已选已完成任务,主键变「已完成」禁用且并发/总数只读', (t) async {
     final state = makeState();
     state.taskList = [demoTask(id: 5)];
     state.selectedTaskId = 5;
     state.ffmpegReady = true;
+    state.config = {'workers': 4, 'versions_per_process': 30};
     await pump(t, state);
-    expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 断点续跑已开启'),
+    expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 已完成'),
         findsOneWidget);
     expect(find.textContaining('队列中'), findsNothing);
+    // 并发/任务总数只读展示:标签在、值在,无任何可编辑输入框
+    expect(find.text('并行任务数'), findsOneWidget);
+    expect(find.text('生成目标数'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    // 已完成任务:主操作键显示「已完成」且禁用(不再提供续跑入口)
+    final start = t.widget<FilledButton>(find.ancestor(
+        of: find.text('已完成'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(start.onPressed, isNull);
+  });
+
+  testWidgets('运行页头部:空闲时已选未完成任务,「续跑任务」可点', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 6, status: 'stopped', done: 5)];
+    state.selectedTaskId = 6;
+    state.ffmpegReady = true;
+    await pump(t, state);
+    expect(find.text('已选任务 #6「捕蟹王」 · 目标 30 版本 · 断点续跑已开启'),
+        findsOneWidget);
+    final start = t.widget<FilledButton>(find.ancestor(
+        of: find.text('续跑任务'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(start.onPressed, isNotNull);
   });
 
   testWidgets('运行页头部:未选任务时引导去任务页', (t) async {

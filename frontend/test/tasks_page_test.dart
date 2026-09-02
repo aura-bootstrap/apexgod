@@ -77,7 +77,9 @@ void main() {
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('自动识别'), findsNWidgets(2));
     expect(find.text('手动指定'), findsOneWidget);
-    expect(find.text('续跑'), findsNWidgets(3)); // done>0 的三个任务都是续跑
+    // 已完成任务不再提供运行入口:仅 running/failed 两张卡有续跑
+    expect(find.text('续跑'), findsNWidgets(2));
+    expect(find.text('运行'), findsNothing);
   });
 
   testWidgets('任务页:点击卡片经 onOpenTask 传出任务 id', (t) async {
@@ -108,7 +110,7 @@ void main() {
     final state = makeState();
     state.taskList = [
       demoTask(id: 1, status: 'running', done: 3),
-      demoTask(id: 2, status: 'done', done: 30),
+      demoTask(id: 2, status: 'stopped', done: 30),
       demoTask(id: 3, status: 'queued', done: 0),
     ];
     state.running = true;

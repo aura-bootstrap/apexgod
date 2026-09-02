@@ -256,21 +256,24 @@ class _TaskCard extends StatelessWidget {
                   '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),
-              // 运行中/排队中 → 停止(暂停);其余 → 运行(引擎忙则自动入队)
-              if (running || queued)
+              // 运行中/排队中 → 停止(暂停);已完成 → 不再提供运行入口;
+              // 其余 → 运行/续跑(引擎忙则自动入队)
+              if (running || queued) ...[
                 OutlinedButton.icon(
                   onPressed: onStop,
                   icon: const Icon(Icons.pause, size: 16),
                   label: Text(queued ? '暂停' : '停止'),
                   style: OutlinedButton.styleFrom(foregroundColor: t.warn),
-                )
-              else
+                ),
+                const SizedBox(width: 8),
+              ] else if (tk.status != 'done') ...[
                 OutlinedButton.icon(
                   onPressed: onRun,
                   icon: const Icon(Icons.play_arrow, size: 16),
                   label: Text(tk.done > 0 ? '续跑' : '运行'),
                 ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: running ? null : onDelete,
                 icon: const Icon(Icons.delete_outline, size: 16),
