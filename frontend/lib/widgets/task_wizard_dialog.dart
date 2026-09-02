@@ -15,6 +15,14 @@ String? basenameOf(String dir) {
   return parts.last;
 }
 
+/// 与引擎 config.SanitizeFilePart 一致:剔除 Windows 文件名非法字符
+/// (\/:*?"<>| 及控制字符),并修剪首尾的空格与点。摘要页命名预览用。
+String sanitizeFilePart(String s) {
+  var t = s.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '');
+  t = t.replaceFirst(RegExp(r'^[ .]+'), '').replaceFirst(RegExp(r'[ .]+$'), '');
+  return t;
+}
+
 /// 向导收集的创建任务参数。
 class TaskWizardResult {
   final String name;
@@ -22,7 +30,6 @@ class TaskWizardResult {
   final String episodeRegex; // 自动识别模式
   final List<String> episodeFiles; // 手动指定模式
   final String outDir;
-  final String outName;
   final int target; // 总切片数(>0)
   final bool runNow;
   const TaskWizardResult({
@@ -31,14 +38,14 @@ class TaskWizardResult {
     this.episodeRegex = '',
     this.episodeFiles = const [],
     required this.outDir,
-    required this.outName,
     required this.target,
     required this.runNow,
   });
 }
 
 /// 创建任务四步向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
-/// ③ 填写项目名/切片目录/切片命名 ④ 确认并选择是否立即运行。
+/// ③ 填写项目名/切片目录/总切片数(切片文件名=项目名+序号后缀,引擎派生)
+/// ④ 确认并选择是否立即运行。
 /// 取消返回 null。
 Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state) {
   return showDialog<TaskWizardResult>(
@@ -62,7 +69,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _dir = TextEditingController();
   final _name = TextEditingController();
   final _outDir = TextEditingController();
-  final _outName = TextEditingController();
   final _target = TextEditingController();
 
   // 第二步选择结果(二选一)
@@ -81,7 +87,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _dir.dispose();
     _name.dispose();
     _outDir.dispose();
-    _outName.dispose();
     _target.dispose();
     super.dispose();
   }
@@ -92,8 +97,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         2 =>
           _name.text.trim().isNotEmpty &&
               _outDir.text.trim().isNotEmpty &&
-              // 与 Go config.Validate 一致:{seq 前缀即可({seq:03d} 也算)
-              _outName.text.contains('{seq') &&
               _targetNum >= 1,
         _ => false,
       };
@@ -125,7 +128,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _prefilledForDir = dir;
     _name.text = basenameOf(dir) ?? '';
     _outDir.text = '$dir\\切片';
-    _outName.text = getPath(st.config, 'out_name')?.toString() ?? '';
   }
 
   Future<void> _pickAuto() async {
@@ -157,7 +159,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       episodeRegex: _picked?.regex ?? '',
       episodeFiles: _pickedFiles ?? const [],
       outDir: _outDir.text.trim(),
-      outName: _outName.text.trim(),
       target: _targetNum,
       runNow: runNow,
     ));
@@ -370,10 +371,11 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   // ---- ③ 填写信息 ----
   Widget _stepInfo(AppTokens t) {
     final nameOk = _name.text.trim().isNotEmpty;
-    final seqOk = _outName.text.contains('{seq');
     final targetOk = _targetNum >= 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _field(t, _name, '项目名字', error: nameOk ? null : '项目名不能为空'),
+      _field(t, _name, '项目名字',
+          hint: '切片文件将命名为 项目名-001.mp4 形式',
+          error: nameOk ? null : '项目名不能为空'),
       const SizedBox(height: 14),
       Row(children: [
         Expanded(child: _field(t, _outDir, '切片目录')),
@@ -387,10 +389,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           label: const Text('浏览'),
         ),
       ]),
-      const SizedBox(height: 14),
-      _field(t, _outName, '切片命名模板',
-          hint: '支持 {seq} {seq:03d} 占位',
-          error: seqOk ? null : '命名模板需包含 {seq} 占位'),
       const SizedBox(height: 14),
       _field(t, _target, '总切片数',
           hint: '默认 30',
@@ -428,7 +426,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '素材目录', _dir.text.trim()),
       _summaryRow(t, '剧集', episodes),
       _summaryRow(t, '切片目录', _outDir.text.trim()),
-      _summaryRow(t, '切片命名', _outName.text.trim()),
+      _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-001.mp4'),
       _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
       const Spacer(),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',

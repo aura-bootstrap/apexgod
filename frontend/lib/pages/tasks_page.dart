@@ -38,7 +38,6 @@ class _TasksPageState extends State<TasksPage> {
           episodeRegex: r.episodeRegex,
           episodeFiles: r.episodeFiles,
           outDir: r.outDir,
-          outName: r.outName,
           target: r.target,
           runNow: r.runNow,
         );

@@ -69,8 +69,8 @@ class ConfigPage {
 }
 
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
-/// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)
-/// 不由配置页编辑,改由任务向导按任务录入(见 widgets/task_wizard_dialog.dart)。
+/// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
+/// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{seq:03d}.mp4)。
 final configPages = <ConfigPage>[
   ConfigPage('concat', '拼接与重叠', '母带拼接与相邻集重复段检测', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [

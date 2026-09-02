@@ -136,3 +136,19 @@ func TestRenderOutName(t *testing.T) {
 		t.Fatal("bad width should error")
 	}
 }
+
+func TestOutNameFromProject(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"捕蟹王", "捕蟹王-{seq:03d}.mp4"},
+		{"第1季：终章", "第1季：终章-{seq:03d}.mp4"}, // 全角冒号是合法文件名字符,保留
+		{`a/b\c:d*e?f"g<h>i|j`, "abcdefghij-{seq:03d}.mp4"}, // 半角非法字符剔除
+		{"  spaced  ", "spaced-{seq:03d}.mp4"},               // 首尾空格修剪
+		{"..", "切片-{seq:03d}.mp4"},                          // 修剪后为空 -> 兜底
+		{"", "切片-{seq:03d}.mp4"},                            // 空项目名兜底
+	}
+	for _, c := range cases {
+		if got := OutNameFromProject(c.in); got != c.want {
+			t.Fatalf("OutNameFromProject(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

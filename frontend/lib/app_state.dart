@@ -126,7 +126,6 @@ class AppState extends ChangeNotifier {
     String episodeRegex = '',
     List<String> episodeFiles = const [],
     String outDir = '',
-    String outName = '',
     int target = 0,
     bool runNow = false,
   }) async {
@@ -136,7 +135,6 @@ class AppState extends ChangeNotifier {
       episodeRegex: episodeRegex,
       episodeFiles: episodeFiles,
       outDir: outDir,
-      outName: outName,
       target: target,
       runNow: runNow,
     );

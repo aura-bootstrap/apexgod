@@ -66,6 +66,10 @@ func TestTaskAPI(t *testing.T) {
 	if tk["target"].(float64) != 30 { // 默认配置 versions_per_process=30
 		t.Fatalf("target=%v", tk["target"])
 	}
+	// 显式传 out_name:尊重模板(API 兼容)
+	if tk["out_name"] != "捕蟹王-{prefix}{seq:03d}.mp4" {
+		t.Fatalf("explicit out_name=%v", tk["out_name"])
+	}
 	// target 显式覆盖快照目标数
 	rec = post("/api/tasks", `{"name":"指定目标","src_dir":`+jsonq(src)+
 		`,"episode_regex":"^第(\\d+)集\\.mp4$","target":7}`)
@@ -79,6 +83,10 @@ func TestTaskAPI(t *testing.T) {
 	}
 	if !strings.Contains(tkT["params_json"].(string), `"versions_per_process":7`) {
 		t.Fatalf("snapshot should carry target 7: %v", tkT["params_json"])
+	}
+	// 未传 out_name:从项目名派生「项目名-{seq:03d}.mp4」
+	if tkT["out_name"] != "指定目标-{seq:03d}.mp4" {
+		t.Fatalf("derived out_name=%v", tkT["out_name"])
 	}
 	// 清掉,避免影响后续列表计数
 	delReq := httptest.NewRequest("DELETE", "/api/tasks/2", nil)
@@ -105,6 +113,10 @@ func TestTaskAPI(t *testing.T) {
 	// name 为空时取目录 basename
 	if tk2["name"] != "素材" {
 		t.Fatalf("name fallback=%v", tk2["name"])
+	}
+	// 未传 out_name 且 name 兜底 basename 后,从项目名派生命名模板
+	if tk2["out_name"] != "素材-{seq:03d}.mp4" {
+		t.Fatalf("derived out_name=%v", tk2["out_name"])
 	}
 
 	// 列表(id 倒序)

@@ -78,7 +78,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		cfg = config.Default()
 	}
-	// 任务字段覆盖快照;空值不覆盖(手动模式无正则、未填命名时沿用配置里的有效值)
+	// 任务字段覆盖快照;空值不覆盖(手动模式无正则时沿用配置里的有效值)
 	cfg.Project = req.Name
 	cfg.SrcDir = req.SrcDir
 	if strings.TrimSpace(req.EpisodeRegex) != "" {
@@ -98,6 +98,10 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(cfg.Project) == "" {
 		cfg.Project = filepath.Base(req.SrcDir)
+	}
+	// 输出命名:显式传模板则尊重(API 兼容);未传则从项目名派生「项目名-{seq:03d}.mp4」
+	if strings.TrimSpace(req.OutName) == "" {
+		cfg.OutName = config.OutNameFromProject(cfg.Project)
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))

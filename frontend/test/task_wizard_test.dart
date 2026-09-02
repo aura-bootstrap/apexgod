@@ -39,9 +39,18 @@ void main() {
     expect(basenameOf(''), isNull);
   });
 
+  test('sanitizeFilePart 与引擎净化一致', () {
+    expect(sanitizeFilePart('捕蟹王'), '捕蟹王');
+    expect(sanitizeFilePart('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij');
+    expect(sanitizeFilePart('  spaced  '), 'spaced');
+    expect(sanitizeFilePart('..'), '');
+    // 全角冒号(U+FF1A)是合法文件名字符,保留(转义书写防传输归一化)
+    expect(sanitizeFilePart('第1季\u{FF1A}终章'), '第1季\u{FF1A}终章');
+  });
+
   AppState makeState() {
     final s = AppState(_FakeClient());
-    s.config = {'out_name': '剧-{prefix}{seq:03d}.mp4', 'versions_per_process': 30};
+    s.config = {'versions_per_process': 30};
     return s;
   }
 
@@ -111,20 +120,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('已识别「捕蟹王」共 52 集'), findsOneWidget);
 
-    // 第三步:默认值预填(basename / <dir>\切片 / 全局 out_name)
+    // 第三步:默认值预填(basename / <dir>\切片;命名不再手填,引擎按项目名派生)
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     expect(find.textContaining('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
     expect(find.widgetWithText(TextField, '素材'), findsOneWidget);
     expect(find.widgetWithText(TextField, r'W:\素材\切片'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '剧-{prefix}{seq:03d}.mp4'),
-        findsOneWidget);
 
-    // 第四步:摘要 + 仅创建
+    // 第四步:摘要(切片命名预览 = 项目名-001.mp4) + 仅创建
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
+    expect(find.text('素材-001.mp4'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box, hasLength(1));
@@ -135,7 +143,6 @@ void main() {
     expect(r.episodeRegex, r'^第(\d+)集\.mp4$');
     expect(r.episodeFiles, isEmpty);
     expect(r.outDir, r'W:\素材\切片');
-    expect(r.outName, '剧-{prefix}{seq:03d}.mp4');
   });
 
   testWidgets('向导:手动选取嵌套对话框 → 立即运行返回 runNow=true', (t) async {
@@ -159,30 +166,31 @@ void main() {
 
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    // 命名模板去 {seq} → 错误提示 + 下一步禁用
-    // (按位置取第三个字段:项目名/切片目录/命名模板;按内容取的 finder 改完文本就失效)
-    final nameField = find.byType(TextField).at(2);
-    expect(t.widget<TextField>(nameField).controller!.text,
-        '剧-{prefix}{seq:03d}.mp4');
-    await t.enterText(nameField, '无占位.mp4');
+    // 项目名清空 → 错误提示 + 下一步禁用
+    // (按位置取第一个字段:项目名/切片目录/总切片数;按内容取的 finder 改完文本就失效)
+    final nameField = find.byType(TextField).at(0);
+    expect(t.widget<TextField>(nameField).controller!.text, '素材');
+    await t.enterText(nameField, '');
     await t.pumpAndSettle();
-    expect(find.text('命名模板需包含 {seq} 占位'), findsOneWidget);
+    expect(find.text('项目名不能为空'), findsOneWidget);
     FilledButton next = t.widget(find.ancestor(
         of: find.text('下一步'), matching: find.byType(FilledButton)));
     expect(next.onPressed, isNull);
-    await t.enterText(nameField, '片-{seq}.mp4');
+    await t.enterText(nameField, '捕蟹王二季');
     await t.pumpAndSettle();
 
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    // 摘要:切片命名预览跟随项目名(含引擎同款净化,仅预览用)
+    expect(find.text('捕蟹王二季-001.mp4'), findsOneWidget);
     await t.tap(find.text('立即开始运行'));
     await t.pumpAndSettle();
     expect(box, hasLength(1));
     final r = box.single!;
     expect(r.runNow, isTrue);
+    expect(r.name, '捕蟹王二季');
     expect(r.episodeFiles, [r'W:\素材\第1集.mp4', r'W:\素材\第2集.mp4']);
     expect(r.episodeRegex, isEmpty);
-    expect(r.outName, '片-{seq}.mp4');
   });
 
   testWidgets('向导:第三步总切片数(预填30/可改/门禁)', (t) async {
@@ -203,8 +211,8 @@ void main() {
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
 
-    // 预填全局配置 versions_per_process(出厂 30);字段按位置:0名/1目录/2命名/3总数
-    final targetField = find.byType(TextField).at(3);
+    // 预填全局配置 versions_per_process(出厂 30);字段按位置:0名/1目录/2总数
+    final targetField = find.byType(TextField).at(2);
     expect(t.widget<TextField>(targetField).controller!.text, '30');
 
     // 非法值:错误提示 + 下一步禁用
@@ -216,7 +224,7 @@ void main() {
     expect(next.onPressed, isNull);
 
     // 改为 5 → 第四步摘要显示所填值,结果带 target=5
-    await t.enterText(find.byType(TextField).at(3), '5');
+    await t.enterText(find.byType(TextField).at(2), '5');
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();

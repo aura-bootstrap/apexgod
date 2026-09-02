@@ -338,6 +338,32 @@ func (c *Config) Validate() []FieldError {
 	return errs
 }
 
+// OutNameFromProject 从项目名派生输出命名模板:"<项目名>-{seq:03d}.mp4".
+// 项目名先按 Windows 文件名规则净化(见 SanitizeFilePart);净化后为空时兜底 "切片".
+func OutNameFromProject(project string) string {
+	base := SanitizeFilePart(project)
+	if base == "" {
+		base = "切片"
+	}
+	return base + "-{seq:03d}.mp4"
+}
+
+// SanitizeFilePart 剔除 Windows 文件名非法字符(\/:*?"<>| 及控制字符),
+// 并修剪首尾的空格与点(Windows 不允许文件名以此结尾).
+func SanitizeFilePart(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 {
+			return -1
+		}
+		switch r {
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|':
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Trim(s, " .")
+}
+
 // RenderOutName 渲染输出命名模板：{prefix}、{seq}、{seq:03d}（宽度补零）。
 func RenderOutName(tmpl, prefix string, seq int) (string, error) {
 	out := tmpl
