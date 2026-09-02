@@ -177,16 +177,12 @@ class _TasksPageState extends State<TasksPage> {
               ]),
             ),
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
-            // 唯一主操作:弧角胖长方体(与卡片同族圆角,非全圆 pill)
+            // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
             FilledButton.icon(
               onPressed: _busy ? null : _create,
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('创建任务',
-                  style:
-                      TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+              icon: const Icon(Icons.add, size: 17),
+              label: const Text('创建任务'),
               style: FilledButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
                 shape: RoundedRectangleBorder(
                     borderRadius:
                         BorderRadius.circular(AppConst.radiusCard)),
