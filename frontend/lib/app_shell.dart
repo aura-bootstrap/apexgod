@@ -12,6 +12,9 @@ class NavItem {
   const NavItem(this.id, this.label, this.icon);
 }
 
+/// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
+const kAppVersion = '2.3.0';
+
 /// 工作区:任务/运行。
 const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
@@ -200,7 +203,7 @@ class _Sidebar extends StatelessWidget {
               Text('峰神引擎',
                   style: TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-              Text('切片生成器 v2.2.0',
+              Text('切片生成器 v$kAppVersion',
                   style: TextStyle(fontSize: 11, color: t.faint)),
             ]),
           ]),
@@ -333,7 +336,7 @@ class _StatusBar extends StatelessWidget {
                   color: t.primaryInk,
                   fontWeight: FontWeight.w600)),
         const SizedBox(width: 16),
-        Text('v2.2.0',
+        Text('v$kAppVersion',
             style: TextStyle(fontSize: 11.5, color: t.faint)),
       ]),
     );
