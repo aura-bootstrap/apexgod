@@ -26,7 +26,7 @@ class EngineClient {
       workingDirectory: File(engineExe).parent.absolute.path,
     );
     final completer = Completer<void>();
-    // stdout 首行: PORT=xxxxx;其余忽略(引擎只输出这一行)
+    // 逐行扫描 PORT= 前缀(引擎自检日志可能先于 PORT 输出)
     _proc!.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
@@ -38,9 +38,10 @@ class EngineClient {
     });
     _proc!.stderr.drain<void>();
     unawaited(_proc!.exitCode.then((_) => _proc = null));
+    // 首跑遇杀软扫描全新引擎 exe 可能耗数秒,留足余量
     await completer.future.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () => throw StateError('引擎启动超时(5s 未输出 PORT)'),
+      const Duration(seconds: 15),
+      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT)'),
     );
   }
 
@@ -118,6 +119,7 @@ class EngineClient {
     List<String> episodeFiles = const [],
     String outDir = '',
     String outName = '',
+    int target = 0,
     bool runNow = false,
   }) async {
     final j = await _postJson('/api/tasks', {
@@ -127,6 +129,7 @@ class EngineClient {
       'episode_files': episodeFiles,
       'out_dir': outDir,
       'out_name': outName,
+      'target': target,
       'run_now': runNow,
     });
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);

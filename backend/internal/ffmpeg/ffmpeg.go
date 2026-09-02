@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +22,10 @@ import (
 type Runner struct {
 	FFmpeg  string
 	FFprobe string
+	Source  string // 自检通过的来源:"内置" | "系统 PATH"(未自检为空)
+	binDir  string // 内置对所在目录(exe 旁 bin\),重检时始终先查内置
+
+	mu sync.Mutex // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
 }
 
 // NewRunner 解析路径：优先 binDir（exe 旁 bin/），兜底给定目录。
@@ -27,27 +33,71 @@ func NewRunner(binDir string) *Runner {
 	return &Runner{
 		FFmpeg:  filepath.Join(binDir, "ffmpeg.exe"),
 		FFprobe: filepath.Join(binDir, "ffprobe.exe"),
+		binDir:  binDir,
 	}
 }
 
-// Exist 自检：ffprobe -version 能跑通。
+// Exist 自检:ffmpeg 与 ffprobe 成对执行 --version 检查(二者须同套,故成对):
+// 内置对(exe 旁 bin\)失败则整对回退系统 PATH;都不可用返回组合错误。
+// 成功时 Runner 路径固定为通过检查的那一套,Source 记录来源;可重复调用(重检)。
 func (r *Runner) Exist() error {
-	if _, err := os.Stat(r.FFmpeg); err != nil {
-		return fmt.Errorf("ffmpeg 不存在: %s", r.FFmpeg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	builtinFF := filepath.Join(r.binDir, "ffmpeg.exe")
+	builtinFP := filepath.Join(r.binDir, "ffprobe.exe")
+	if err := checkPair(builtinFF, builtinFP); err == nil {
+		r.FFmpeg, r.FFprobe, r.Source = builtinFF, builtinFP, "内置"
+		return nil
+	} else if sysFF, sysFP, sysErr := systemPair(); sysErr == nil {
+		r.FFmpeg, r.FFprobe, r.Source = sysFF, sysFP, "系统 PATH"
+		return nil
+	} else {
+		r.Source = ""
+		return fmt.Errorf("ffmpeg/ffprobe 不可用: 内置检查失败(%v); 系统 PATH 未找到或不可用(%v)", err, sysErr)
 	}
-	if _, err := os.Stat(r.FFprobe); err != nil {
-		return fmt.Errorf("ffprobe 不存在: %s", r.FFprobe)
+}
+
+// checkPair 成对执行 --version 自检(15s 超时)。
+func checkPair(ff, fp string) error {
+	if err := checkVersion(ff, "ffmpeg"); err != nil {
+		return err
+	}
+	return checkVersion(fp, "ffprobe")
+}
+
+func checkVersion(path, want string) error {
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("%s 不存在: %s", want, path)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := HiddenCommand(ctx, r.FFprobe, "-version").CombinedOutput()
+	out, err := HiddenCommand(ctx, path, "--version").CombinedOutput()
+	// 判定以版本横幅为准,不看退出码:现钉的 n8.0 快照构建(gcc15.2/pthreads)
+	// 其 --version 退出码是垃圾值(实测 8 / 0xabafb008 随 spawn 上下文漂移),
+	// 但真实转码退出码正常;反之进程起不来/被拦截/闪崩时拿不到横幅,仍判失败。
+	if strings.Contains(string(out), want+" version") {
+		return nil
+	}
 	if err != nil {
-		return fmt.Errorf("ffprobe 自检失败: %v", err)
+		return fmt.Errorf("%s 自检失败: %v", want, err)
 	}
-	if !strings.Contains(string(out), "ffprobe version") {
-		return fmt.Errorf("ffprobe 输出异常: %.80s", out)
+	return fmt.Errorf("%s 输出异常: %.80s", want, out)
+}
+
+// systemPair 在系统 PATH 中查找 ffmpeg/ffprobe。
+func systemPair() (string, string, error) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return "", "", fmt.Errorf("PATH 中未找到 ffmpeg")
 	}
-	return nil
+	fp, err := exec.LookPath("ffprobe")
+	if err != nil {
+		return "", "", fmt.Errorf("PATH 中未找到 ffprobe")
+	}
+	if err := checkPair(ff, fp); err != nil {
+		return "", "", err
+	}
+	return ff, fp, nil
 }
 
 // tail 读取文件末尾最多 n 字节。

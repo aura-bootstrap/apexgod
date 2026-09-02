@@ -5,8 +5,62 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestExistMissing(t *testing.T) {
+	// 内置目录不存在 + PATH 清空:两头都不可用,错误须同时说明两侧
+	t.Setenv("PATH", "")
+	r := NewRunner(filepath.Join(t.TempDir(), "bin"))
+	err := r.Exist()
+	if err == nil {
+		t.Fatal("empty bin and PATH should fail")
+	}
+	if !strings.Contains(err.Error(), "内置") || !strings.Contains(err.Error(), "PATH") {
+		t.Fatalf("error should cover both sides: %v", err)
+	}
+	if r.Source != "" {
+		t.Fatalf("Source should be empty on failure, got %q", r.Source)
+	}
+}
+
+func TestExistBuiltinBroken(t *testing.T) {
+	// 内置对是坏文件(不可执行的文本)→ 内置检查失败;PATH 清空 → 整体失败
+	t.Setenv("PATH", "")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ffmpeg.exe"), []byte("not an exe"), 0o644)
+	os.WriteFile(filepath.Join(dir, "ffprobe.exe"), []byte("not an exe"), 0o644)
+	r := NewRunner(dir)
+	if err := r.Exist(); err == nil {
+		t.Fatal("broken builtin pair should fail")
+	}
+}
+
+func TestExistGarbageExitCode(t *testing.T) {
+	// 回归:现钉 n8.0 快照构建(gcc15.2/pthreads)的 --version 退出码是垃圾值
+	// (实测 8 / 0xabafb008 随 spawn 上下文漂移),但横幅正常、转码退出码正常。
+	// 自检判定以版本横幅为准,这类构建必须判可用。
+	if runtime.GOOS == "windows" {
+		t.Skip("shell 假二进制仅类 Unix 可执行;Windows 主机跳过(真机在发布验收覆盖)")
+	}
+	dir := t.TempDir()
+	for _, n := range []string{"ffmpeg", "ffprobe"} {
+		fake := "#!/bin/sh\necho \"" + n + " version n8.0-test\"\nexit 9\n"
+		p := filepath.Join(dir, n+".exe")
+		if err := os.WriteFile(p, []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewRunner(dir)
+	if err := r.Exist(); err != nil {
+		t.Fatalf("garbage exit code with valid banner should pass: %v", err)
+	}
+	if r.Source != "内置" {
+		t.Fatalf("Source=%q want 内置", r.Source)
+	}
+}
 
 func TestParseProgressLine(t *testing.T) {
 	if s, ok := ParseProgressLine("out_time_us=1500000"); !ok || s != 1.5 {

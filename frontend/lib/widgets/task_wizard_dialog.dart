@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../models.dart';
@@ -22,6 +23,7 @@ class TaskWizardResult {
   final List<String> episodeFiles; // 手动指定模式
   final String outDir;
   final String outName;
+  final int target; // 总切片数(>0)
   final bool runNow;
   const TaskWizardResult({
     required this.name,
@@ -30,6 +32,7 @@ class TaskWizardResult {
     this.episodeFiles = const [],
     required this.outDir,
     required this.outName,
+    required this.target,
     required this.runNow,
   });
 }
@@ -60,6 +63,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _name = TextEditingController();
   final _outDir = TextEditingController();
   final _outName = TextEditingController();
+  final _target = TextEditingController();
 
   // 第二步选择结果(二选一)
   ScanCandidate? _picked;
@@ -69,12 +73,16 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   AppState get st => widget.state;
 
+  /// 已填的总切片数(解析失败为 0)。
+  int get _targetNum => int.tryParse(_target.text.trim()) ?? 0;
+
   @override
   void dispose() {
     _dir.dispose();
     _name.dispose();
     _outDir.dispose();
     _outName.dispose();
+    _target.dispose();
     super.dispose();
   }
 
@@ -85,7 +93,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           _name.text.trim().isNotEmpty &&
               _outDir.text.trim().isNotEmpty &&
               // 与 Go config.Validate 一致:{seq 前缀即可({seq:03d} 也算)
-              _outName.text.contains('{seq'),
+              _outName.text.contains('{seq') &&
+              _targetNum >= 1,
         _ => false,
       };
 
@@ -104,8 +113,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     setState(() => _step++);
   }
 
-  /// 进入第三步时按目录预填默认值(目录未变则保留用户手改)。
+  /// 进入第三步时按目录预填默认值(目录未变则保留用户手改);
+  /// 总切片数与目录无关,仅在未填时预填一次(默认取全局配置,出厂 30)。
   void _prefillStep3() {
+    if (_target.text.isEmpty) {
+      _target.text =
+          (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
+    }
     final dir = _dir.text.trim();
     if (dir == _prefilledForDir) return;
     _prefilledForDir = dir;
@@ -144,6 +158,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       episodeFiles: _pickedFiles ?? const [],
       outDir: _outDir.text.trim(),
       outName: _outName.text.trim(),
+      target: _targetNum,
       runNow: runNow,
     ));
   }
@@ -356,6 +371,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   Widget _stepInfo(AppTokens t) {
     final nameOk = _name.text.trim().isNotEmpty;
     final seqOk = _outName.text.contains('{seq');
+    final targetOk = _targetNum >= 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _field(t, _name, '项目名字', error: nameOk ? null : '项目名不能为空'),
       const SizedBox(height: 14),
@@ -373,15 +389,23 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       ]),
       const SizedBox(height: 14),
       _field(t, _outName, '切片命名模板',
-          hint: '支持 {prefix} {seq:03d} 占位',
+          hint: '支持 {seq} {seq:03d} 占位',
           error: seqOk ? null : '命名模板需包含 {seq} 占位'),
+      const SizedBox(height: 14),
+      _field(t, _target, '总切片数',
+          hint: '默认 30',
+          digitsOnly: true,
+          error: targetOk ? null : '总切片数至少为 1'),
     ]);
   }
 
   Widget _field(AppTokens t, TextEditingController c, String label,
-      {String? hint, String? error}) {
+      {String? hint, String? error, bool digitsOnly = false}) {
     return TextField(
       controller: c,
+      keyboardType: digitsOnly ? TextInputType.number : null,
+      inputFormatters:
+          digitsOnly ? [FilteringTextInputFormatter.digitsOnly] : null,
       style: TextStyle(fontSize: 13, color: t.ink),
       decoration: InputDecoration(
         labelText: label,
@@ -397,7 +421,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     final episodes = _picked != null
         ? '自动识别 · ${_picked!.name} 共 ${_picked!.count} 集'
         : '手动选取 · ${_pickedFiles!.length} 个文件';
-    final target = getPath(st.config, 'versions_per_process') ?? '-';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('确认任务信息,选择创建方式:', style: TextStyle(fontSize: 12.5, color: t.dim)),
       const SizedBox(height: 14),
@@ -406,7 +429,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '剧集', episodes),
       _summaryRow(t, '切片目录', _outDir.text.trim()),
       _summaryRow(t, '切片命名', _outName.text.trim()),
-      _summaryRow(t, '生成目标数', '$target 版本(取当前全局配置快照)'),
+      _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
       const Spacer(),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),

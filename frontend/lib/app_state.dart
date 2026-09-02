@@ -118,6 +118,7 @@ class AppState extends ChangeNotifier {
   int get queuedCount => taskList.where((t) => t.status == 'queued').length;
 
   /// 创建任务;runNow=true 时创建即运行(引擎忙则自动入队)并选中。
+  /// target>0 时覆盖生成目标数快照(0=沿用全局配置)。
   /// 返回创建出的任务(status 为 running/queued/created)。
   Future<TaskInfo> createTask({
     String name = '',
@@ -126,6 +127,7 @@ class AppState extends ChangeNotifier {
     List<String> episodeFiles = const [],
     String outDir = '',
     String outName = '',
+    int target = 0,
     bool runNow = false,
   }) async {
     final tk = await client.createTask(
@@ -135,6 +137,7 @@ class AppState extends ChangeNotifier {
       episodeFiles: episodeFiles,
       outDir: outDir,
       outName: outName,
+      target: target,
       runNow: runNow,
     );
     if (runNow && tk.status == 'running') {
@@ -202,7 +205,12 @@ class AppState extends ChangeNotifier {
     try {
       final j = await client.ffmpegStatus();
       ffmpegReady = j['ready'] as bool? ?? false;
-      ffmpegInfo = ffmpegReady ? 'ffmpeg 就绪' : (j['error'] as String? ?? '未就绪');
+      if (ffmpegReady) {
+        final source = j['source'] as String? ?? '';
+        ffmpegInfo = source.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($source)';
+      } else {
+        ffmpegInfo = j['error'] as String? ?? '未就绪';
+      }
     } catch (_) {
       ffmpegReady = false;
       ffmpegInfo = '状态未知';

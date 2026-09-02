@@ -39,6 +39,7 @@ class _TasksPageState extends State<TasksPage> {
           episodeFiles: r.episodeFiles,
           outDir: r.outDir,
           outName: r.outName,
+          target: r.target,
           runNow: r.runNow,
         );
         if (!mounted) return;

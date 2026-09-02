@@ -44,8 +44,8 @@ func (s *server) initTaskDB() {
 	s.taskMode = true
 }
 
-// handleTaskCreate POST /api/tasks {name,src_dir,episode_regex,episode_files[],out_dir,out_name,run_now}
-// 用当前全局配置做参数快照,任务字段覆盖快照对应项。
+// handleTaskCreate POST /api/tasks {name,src_dir,episode_regex,episode_files[],out_dir,out_name,target,run_now}
+// 用当前全局配置做参数快照,任务字段覆盖快照对应项(target>0 时覆盖生成目标数)。
 func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.taskMode {
 		writeErr(w, http.StatusServiceUnavailable, "任务功能不可用(任务库打开失败)")
@@ -58,6 +58,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		EpisodeFiles []string `json:"episode_files"`
 		OutDir       string   `json:"out_dir"`
 		OutName      string   `json:"out_name"`
+		Target       int      `json:"target"`
 		RunNow       bool     `json:"run_now"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -91,6 +92,9 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		cfg.OutDir = req.OutDir
 	} else {
 		cfg.OutDir = filepath.Join(req.SrcDir, "切片")
+	}
+	if req.Target > 0 {
+		cfg.VersionsPerProcess = req.Target
 	}
 	if strings.TrimSpace(cfg.Project) == "" {
 		cfg.Project = filepath.Base(req.SrcDir)

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"fengshen-slicer/internal/config"
 )
 
 func TestScanPreviewHandler(t *testing.T) {
@@ -65,4 +68,32 @@ func TestScanPreviewHandler(t *testing.T) {
 func jsonq(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func TestMigrateOutNamePrefix(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg := config.Default()
+	cfg.OutName = "捕蟹王-{prefix}{seq:03d}.mp4"
+	if err := cfg.Save(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	migrateOutNamePrefix(cfgPath)
+	got, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.OutName, "{prefix}") {
+		t.Fatalf("prefix should be stripped, got %q", got.OutName)
+	}
+	if got.OutName != "捕蟹王-{seq:03d}.mp4" {
+		t.Fatalf("migrated template=%q", got.OutName)
+	}
+	// 不含 {prefix} 时不改文件
+	before, _ := os.ReadFile(cfgPath)
+	migrateOutNamePrefix(cfgPath)
+	after, _ := os.ReadFile(cfgPath)
+	if !bytes.Equal(before, after) {
+		t.Fatal("no-prefix config should be untouched")
+	}
 }

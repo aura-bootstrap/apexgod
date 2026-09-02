@@ -66,6 +66,27 @@ func TestTaskAPI(t *testing.T) {
 	if tk["target"].(float64) != 30 { // 默认配置 versions_per_process=30
 		t.Fatalf("target=%v", tk["target"])
 	}
+	// target 显式覆盖快照目标数
+	rec = post("/api/tasks", `{"name":"指定目标","src_dir":`+jsonq(src)+
+		`,"episode_regex":"^第(\\d+)集\\.mp4$","target":7}`)
+	if rec.Code != 201 {
+		t.Fatalf("create with target code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	tkT := created["task"].(map[string]any)
+	if tkT["target"].(float64) != 7 {
+		t.Fatalf("target override=%v", tkT["target"])
+	}
+	if !strings.Contains(tkT["params_json"].(string), `"versions_per_process":7`) {
+		t.Fatalf("snapshot should carry target 7: %v", tkT["params_json"])
+	}
+	// 清掉,避免影响后续列表计数
+	delReq := httptest.NewRequest("DELETE", "/api/tasks/2", nil)
+	delRec := httptest.NewRecorder()
+	s.routes().ServeHTTP(delRec, delReq)
+	if delRec.Code != 200 {
+		t.Fatalf("delete override task code=%d", delRec.Code)
+	}
 	wd := tk["workdir"].(string)
 	if _, err := os.Stat(wd); err != nil {
 		t.Fatalf("workdir should exist: %v", err)

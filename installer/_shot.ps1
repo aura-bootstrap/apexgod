@@ -1,6 +1,6 @@
 # screenshot: must set DPI awareness first, or 4K scaling captures only top-left corner
-# usage: _shot.ps1 -out W:/Tmp/x.png
-param([string]$out = "W:/Tmp/shot.png")
+# usage: _shot.ps1 -out W:/Tmp/x.png [-proc fengshen-slicer-ui]
+param([string]$out = "W:/Tmp/shot.png", [string]$proc = "fengshen-slicer-ui")
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -17,7 +17,7 @@ public class DpiWin {
 }
 "@
 [DpiWin]::SetProcessDPIAware() | Out-Null
-$procs = Get-Process fengshen-slicer-ui -ErrorAction SilentlyContinue
+$procs = Get-Process $proc -ErrorAction SilentlyContinue
 if (-not $procs) { Write-Error "process not found"; exit 1 }
 $h = $procs[0].MainWindowHandle
 [DpiWin]::ShowWindow($h, 9) | Out-Null   # SW_RESTORE

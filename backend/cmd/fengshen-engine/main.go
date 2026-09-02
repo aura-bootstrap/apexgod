@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,12 +54,23 @@ func main() {
 	defer unlock()
 
 	srv := newServer(exeDir, cfgPath)
+	// 命名模板迁移:{prefix} 是协程调试标记(xx/yy/zz),新产出不再携带;
+	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
+	migrateOutNamePrefix(cfgPath)
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
 		os.Exit(1)
 	}
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
+
+	// 启动自检(内置对 → 系统 PATH 回退):放 PORT 握手之后——内置 ffmpeg 175MB,
+	// 首跑遇杀软扫描可耗数秒,不能卡握手;失败不阻塞,界面拉 /api/ffmpeg/status 给引导
+	if err := srv.runner.Exist(); err != nil {
+		fmt.Println("ffmpeg/ffprobe 自检未通过:", err)
+	} else {
+		fmt.Println("ffmpeg/ffprobe 自检通过,来源:", srv.runner.Source)
+	}
 
 	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin
 	go func() {
@@ -69,7 +81,22 @@ func main() {
 	http.Serve(ln, srv.routes())
 }
 
+// migrateOutNamePrefix 命名模板迁移:剥除 out_name 里的 {prefix} 占位并落盘。
+// {prefix} 是协程调试标记(xx/yy/zz),新产出文件名不再携带;
+// 渲染层 RenderOutName 保留 {prefix} 支持,旧任务快照续跑不受影响。
+func migrateOutNamePrefix(cfgPath string) {
+	cfg, err := config.Load(cfgPath)
+	if err != nil || cfg == nil || !strings.Contains(cfg.OutName, "{prefix}") {
+		return
+	}
+	cfg.OutName = strings.ReplaceAll(cfg.OutName, "{prefix}", "")
+	if err := cfg.Save(cfgPath); err == nil {
+		fmt.Println("命名模板已迁移:剥除 {prefix} 占位,产出文件名不再带 xx/yy/zz 前缀:", cfg.OutName)
+	}
+}
+
 func runHeadless(exeDir, cfgPath string, target int) {
+	migrateOutNamePrefix(cfgPath)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		fmt.Println("配置读取失败(使用默认配置):", err)
@@ -393,7 +420,10 @@ func (s *server) handleFFStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ready": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ready": true, "bin": s.binDir})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ready": true, "bin": s.binDir, "source": s.runner.Source,
+		"ffmpeg": s.runner.FFmpeg, "ffprobe": s.runner.FFprobe,
+	})
 }
 
 func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {

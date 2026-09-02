@@ -121,7 +121,7 @@ func Default() *Config {
 		SrcDir:             `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`,
 		OutDir:             "", // 空=未选素材目录;选目录后由界面自动生成 <素材目录>\切片
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
-		OutName:            "捕蟹王-{prefix}{seq:03d}.mp4",
+		OutName:            "捕蟹王-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
 		Concat: ConcatCfg{

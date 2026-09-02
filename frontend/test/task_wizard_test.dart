@@ -185,6 +185,47 @@ void main() {
     expect(r.outName, '片-{seq}.mp4');
   });
 
+  testWidgets('向导:第三步总切片数(预填30/可改/门禁)', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    // 预填全局配置 versions_per_process(出厂 30);字段按位置:0名/1目录/2命名/3总数
+    final targetField = find.byType(TextField).at(3);
+    expect(t.widget<TextField>(targetField).controller!.text, '30');
+
+    // 非法值:错误提示 + 下一步禁用
+    await t.enterText(targetField, '0');
+    await t.pumpAndSettle();
+    expect(find.text('总切片数至少为 1'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    // 改为 5 → 第四步摘要显示所填值,结果带 target=5
+    await t.enterText(find.byType(TextField).at(3), '5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('5 版本'), findsOneWidget);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box.single!.target, 5);
+  });
+
   testWidgets('向导:取消返回 null', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
