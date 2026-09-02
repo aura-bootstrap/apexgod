@@ -84,8 +84,8 @@ func TestTaskAPI(t *testing.T) {
 	if !strings.Contains(tkT["params_json"].(string), `"versions_per_process":7`) {
 		t.Fatalf("snapshot should carry target 7: %v", tkT["params_json"])
 	}
-	// 未传 out_name:从项目名派生「项目名-{seq:03d}.mp4」
-	if tkT["out_name"] != "指定目标-{seq:03d}.mp4" {
+	// 未传 out_name:从项目名派生「项目名-{task}-{seq:03d}.mp4」({task}=批次号=任务 ID)
+	if tkT["out_name"] != "指定目标-{task}-{seq:03d}.mp4" {
 		t.Fatalf("derived out_name=%v", tkT["out_name"])
 	}
 	// 清掉,避免影响后续列表计数
@@ -115,7 +115,7 @@ func TestTaskAPI(t *testing.T) {
 		t.Fatalf("name fallback=%v", tk2["name"])
 	}
 	// 未传 out_name 且 name 兜底 basename 后,从项目名派生命名模板
-	if tk2["out_name"] != "素材-{seq:03d}.mp4" {
+	if tk2["out_name"] != "素材-{task}-{seq:03d}.mp4" {
 		t.Fatalf("derived out_name=%v", tk2["out_name"])
 	}
 

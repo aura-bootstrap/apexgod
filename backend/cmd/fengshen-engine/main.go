@@ -115,7 +115,7 @@ func runHeadless(exeDir, cfgPath string, target int) {
 			fmt.Printf("[%s] %s\n", ev.Ts.Format("15:04:05"), ev.Msg)
 		}
 	}()
-	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), events); err != nil {
+	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", events); err != nil {
 		fmt.Println("运行失败:", err)
 		os.Exit(1)
 	}

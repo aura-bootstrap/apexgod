@@ -99,7 +99,8 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(cfg.Project) == "" {
 		cfg.Project = filepath.Base(req.SrcDir)
 	}
-	// 输出命名:显式传模板则尊重(API 兼容);未传则从项目名派生「项目名-{seq:03d}.mp4」
+	// 输出命名:显式传模板则尊重(API 兼容);未传则从项目名派生「项目名-{task}-{seq:03d}.mp4」
+	// ({task}=批次号=任务 ID,运行时由引擎注入,见 engine.Run)
 	if strings.TrimSpace(req.OutName) == "" {
 		cfg.OutName = config.OutNameFromProject(cfg.Project)
 	}
@@ -271,7 +272,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	events := make(chan engine.Event, 256)
 	go s.consume(events, tk.Target)
 	go func() {
-		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, events); err != nil {
+		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), events); err != nil {
 			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
 		}
 	}()

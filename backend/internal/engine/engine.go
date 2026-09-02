@@ -67,7 +67,8 @@ func stageProgress(events chan<- Event, pct float64) {
 
 // Run 全流程编排：扫描→时长→计划→重叠→母带→协程池出片。
 // ctx 取消时停止领新任务并终止进行中的 ffmpeg。
-func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, events chan<- Event) error {
+// batch=批次号(任务 ID),注入输出命名模板 {task} 占位;headless 传 "0"。
+func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, events chan<- Event) error {
 	logEv(events, "项目=%s 并行=%d 目标=%d", cfg.Project, cfg.Workers, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	emit(events, Event{Type: EvStage, Msg: "扫描剧集"})
@@ -201,7 +202,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir stri
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
 					continue
 				}
-				_, err = compose.Version(ctx, r, p, v, prefix, cfg, masterPath, workDir,
+				_, err = compose.Version(ctx, r, p, v, prefix, batch, cfg, masterPath, workDir,
 					func(msg string) { logEv(events, "[%d] %s", v, msg) },
 					func(pct float64) {
 						emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})

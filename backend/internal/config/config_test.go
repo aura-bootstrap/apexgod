@@ -112,16 +112,22 @@ func TestRenderOutName(t *testing.T) {
 	cases := []struct {
 		tmpl   string
 		prefix string
+		task   string
 		seq    int
 		want   string
 	}{
-		{"捕蟹王-{prefix}{seq:03d}.mp4", "xx", 7, "捕蟹王-xx007.mp4"},
-		{"{prefix}-{seq}.mp4", "yy", 42, "yy-42.mp4"},
-		{"plain.mp4", "zz", 1, "plain.mp4"},
-		{"v{seq:02d}-{prefix}-{seq:04d}", "ab", 3, "v03-ab-0003"},
+		{"捕蟹王-{prefix}{seq:03d}.mp4", "xx", "7", 7, "捕蟹王-xx007.mp4"},
+		{"{prefix}-{seq}.mp4", "yy", "7", 42, "yy-42.mp4"},
+		{"plain.mp4", "zz", "7", 1, "plain.mp4"},
+		{"v{seq:02d}-{prefix}-{seq:04d}", "ab", "7", 3, "v03-ab-0003"},
+		// {task}=批次号(任务 ID):默认模板形态 <项目名>-{task}-{seq:03d}.mp4
+		{"捕蟹王-{task}-{seq:03d}.mp4", "", "36", 1, "捕蟹王-36-001.mp4"},
+		{"{task}-{seq}.mp4", "", "125", 9, "125-9.mp4"},
+		{"a{task}b{task}c", "", "3", 1, "a3b3c"}, // 多处 {task} 全部替换
+		{"捕蟹王-{seq:03d}.mp4", "", "", 5, "捕蟹王-005.mp4"}, // 旧模板无 {task} 不受影响
 	}
 	for _, c := range cases {
-		got, err := RenderOutName(c.tmpl, c.prefix, c.seq)
+		got, err := RenderOutName(c.tmpl, c.prefix, c.task, c.seq)
 		if err != nil {
 			t.Fatalf("%s: %v", c.tmpl, err)
 		}
@@ -129,22 +135,22 @@ func TestRenderOutName(t *testing.T) {
 			t.Fatalf("%s => %q, want %q", c.tmpl, got, c.want)
 		}
 	}
-	if _, err := RenderOutName("{unknown}", "x", 1); err == nil {
+	if _, err := RenderOutName("{unknown}", "x", "1", 1); err == nil {
 		t.Fatal("unknown placeholder should error")
 	}
-	if _, err := RenderOutName("{seq:0xd}", "x", 1); err == nil {
+	if _, err := RenderOutName("{seq:0xd}", "x", "1", 1); err == nil {
 		t.Fatal("bad width should error")
 	}
 }
 
 func TestOutNameFromProject(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"捕蟹王", "捕蟹王-{seq:03d}.mp4"},
-		{"第1季：终章", "第1季：终章-{seq:03d}.mp4"}, // 全角冒号是合法文件名字符,保留
-		{`a/b\c:d*e?f"g<h>i|j`, "abcdefghij-{seq:03d}.mp4"}, // 半角非法字符剔除
-		{"  spaced  ", "spaced-{seq:03d}.mp4"},               // 首尾空格修剪
-		{"..", "切片-{seq:03d}.mp4"},                          // 修剪后为空 -> 兜底
-		{"", "切片-{seq:03d}.mp4"},                            // 空项目名兜底
+		{"捕蟹王", "捕蟹王-{task}-{seq:03d}.mp4"},
+		{"第1季：终章", "第1季：终章-{task}-{seq:03d}.mp4"}, // 全角冒号是合法文件名字符,保留
+		{`a/b\c:d*e?f"g<h>i|j`, "abcdefghij-{task}-{seq:03d}.mp4"}, // 半角非法字符剔除
+		{"  spaced  ", "spaced-{task}-{seq:03d}.mp4"},               // 首尾空格修剪
+		{"..", "切片-{task}-{seq:03d}.mp4"},                          // 修剪后为空 -> 兜底
+		{"", "切片-{task}-{seq:03d}.mp4"},                            // 空项目名兜底
 	}
 	for _, c := range cases {
 		if got := OutNameFromProject(c.in); got != c.want {

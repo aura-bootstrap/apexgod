@@ -121,7 +121,7 @@ func Default() *Config {
 		SrcDir:             `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`,
 		OutDir:             "", // 空=未选素材目录;选目录后由界面自动生成 <素材目录>\切片
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
-		OutName:            "捕蟹王-{seq:03d}.mp4",
+		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
 		Concat: ConcatCfg{
@@ -338,14 +338,15 @@ func (c *Config) Validate() []FieldError {
 	return errs
 }
 
-// OutNameFromProject 从项目名派生输出命名模板:"<项目名>-{seq:03d}.mp4".
+// OutNameFromProject 从项目名派生输出命名模板:"<项目名>-{task}-{seq:03d}.mp4".
+// {task}=批次号(任务 ID),渲染时由引擎按运行任务注入(见 RenderOutName);
 // 项目名先按 Windows 文件名规则净化(见 SanitizeFilePart);净化后为空时兜底 "切片".
 func OutNameFromProject(project string) string {
 	base := SanitizeFilePart(project)
 	if base == "" {
 		base = "切片"
 	}
-	return base + "-{seq:03d}.mp4"
+	return base + "-{task}-{seq:03d}.mp4"
 }
 
 // SanitizeFilePart 剔除 Windows 文件名非法字符(\/:*?"<>| 及控制字符),
@@ -364,10 +365,13 @@ func SanitizeFilePart(s string) string {
 	return strings.Trim(s, " .")
 }
 
-// RenderOutName 渲染输出命名模板：{prefix}、{seq}、{seq:03d}（宽度补零）。
-func RenderOutName(tmpl, prefix string, seq int) (string, error) {
+// RenderOutName 渲染输出命名模板:{prefix}、{task}、{seq}、{seq:03d}(宽度补零)。
+// task=批次号(任务 ID);headless 无任务概念,调用方传 "0"。
+// 旧模板不含 {task} 不受影响;{prefix} 为协程调试标记,新模板已不携带,此处仅留兼容。
+func RenderOutName(tmpl, prefix, task string, seq int) (string, error) {
 	out := tmpl
 	out = strings.ReplaceAll(out, "{prefix}", prefix)
+	out = strings.ReplaceAll(out, "{task}", task)
 	// 处理 {seq} 与 {seq:0Nd}
 	for {
 		i := strings.Index(out, "{seq")

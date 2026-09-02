@@ -111,7 +111,7 @@ class EngineClient {
       TaskInfo.fromJson(decodeJsonObject(await _get('/api/tasks/$id')));
 
   /// 创建任务(参数快照在引擎侧取全局配置);run_now=true 时创建即运行。
-  /// 切片命名由引擎从项目名派生(项目名-{seq:03d}.mp4),前端不传模板。
+  /// 切片命名由引擎从项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID),前端不传模板。
   /// 返回创建出的任务。
   Future<TaskInfo> createTask({
     String name = '',

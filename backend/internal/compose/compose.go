@@ -148,8 +148,9 @@ func trimFloat(v float64, digits int) string {
 }
 
 // Version 生成一个版本成片。返回输出路径。
-func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onProgress func(pct float64)) (string, error) {
-	name, err := config.RenderOutName(cfg.OutName, prefix, seq)
+// batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
+func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onProgress func(pct float64)) (string, error) {
+	name, err := config.RenderOutName(cfg.OutName, prefix, batch, seq)
 	if err != nil {
 		return "", err
 	}
