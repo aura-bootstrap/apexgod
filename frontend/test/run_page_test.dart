@@ -40,16 +40,14 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('正在运行:#1「捕蟹王」 · 目标 30 版本 · 队列中还有 2 个任务'),
         findsOneWidget);
-    // 队列非空时暂停键文案为「暂停全部」(OutlinedButton),可用;
-    // 开始生成键禁用(运行中)
-    final stop = t.widget<OutlinedButton>(find.ancestor(
+    // 主按钮是开始生成/暂停同一颗的两种状态:忙时(运行中或队列非空)
+    // 变红色「暂停全部」(FilledButton)且可用,不再有独立的开始生成键
+    final stop = t.widget<FilledButton>(find.ancestor(
         of: find.text('暂停全部'),
-        matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
-    expect(stop.onPressed, isNotNull);
-    final start = t.widget<FilledButton>(find.ancestor(
-        of: find.text('运行中'),
         matching: find.byWidgetPredicate((w) => w is FilledButton)));
-    expect(start.onPressed, isNull);
+    expect(stop.onPressed, isNotNull);
+    expect(find.text('开始生成'), findsNothing);
+    expect(find.byType(OutlinedButton), findsNothing);
   });
 
   testWidgets('运行页头部:空闲时已选已完成任务,主键变「已完成」禁用且并发/总数只读', (t) async {

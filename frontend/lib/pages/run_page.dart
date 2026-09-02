@@ -131,6 +131,8 @@ class _RunPageState extends State<RunPage> {
     // 由 ApiException → TopToast 顶部错误提示(与任务页续跑同一通路)
     // 已完成的任务不再提供续跑入口(与任务页卡片一致)
     final canRun = !st.running && tk != null && tk.status != 'done';
+    // 忙=运行中或队列非空:主按钮切到暂停态(停止即暂停,断点保留可续跑)
+    final busy = st.running || st.queuedCount > 0;
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
     final Widget subtitle;
     if (st.running) {
@@ -160,7 +162,8 @@ class _RunPageState extends State<RunPage> {
         overflow: TextOverflow.ellipsis,
       );
     }
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    // 右侧组与标题块纵向居中对齐
+    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('运行',
@@ -192,22 +195,22 @@ class _RunPageState extends State<RunPage> {
         ]),
       ),
       const SizedBox(width: 12),
-      OutlinedButton.icon(
-        onPressed: (st.running || st.queuedCount > 0) ? _stop : null,
-        icon: const Icon(Icons.pause, size: 16),
-        // 手动停止=暂停:断点保留,可随时续跑,不存在绝对的中途停止
-        label: Text(st.queuedCount > 0 ? '暂停全部' : '暂停'),
-        style: OutlinedButton.styleFrom(foregroundColor: t.danger),
-      ),
-      const SizedBox(width: 10),
+      // 主按钮=开始生成/暂停同一颗的两种状态:
+      // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
+      // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
+      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)
       FilledButton.icon(
-        onPressed: canRun ? _start : null,
-        icon: const Icon(Icons.play_arrow, size: 17),
-        label: Text(st.running
-            ? '运行中'
+        onPressed: busy ? _stop : (canRun ? _start : null),
+        icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
+        label: Text(busy
+            ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
             : (tk != null && tk.status == 'done'
                 ? '已完成'
                 : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成'))),
+        style: busy
+            ? FilledButton.styleFrom(
+                backgroundColor: t.danger, foregroundColor: Colors.white)
+            : null,
       ),
     ]);
   }
