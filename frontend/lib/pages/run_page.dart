@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../engine_client.dart';
@@ -48,6 +49,18 @@ class _RunPageState extends State<RunPage> {
   void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
     TopToast.show(context, msg, error: error);
+  }
+
+  /// 一键复制控制台全部日志(纯文本,每行「[时间] 内容」,适合直接发给客服/开发)
+  Future<void> _copyLogs() async {
+    final logs = st.logs;
+    if (logs.isEmpty) {
+      _toast('暂无日志可复制');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(
+        text: logs.map((l) => '[${l.ts}] ${l.text}').join('\n')));
+    _toast('已复制 ${logs.length} 行日志');
   }
 
   void _scrollLogToEnd() {
@@ -389,6 +402,15 @@ class _RunPageState extends State<RunPage> {
               Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
                   style:
                       const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+              IconButton(
+                onPressed: _copyLogs,
+                icon: const Icon(Icons.copy_all, size: 14),
+                color: const Color(0xFF9AA6BC),
+                tooltip: '复制全部日志',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              ),
             ]),
           ),
           ConstrainedBox(

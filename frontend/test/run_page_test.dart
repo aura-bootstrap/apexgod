@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_ui/app_state.dart';
@@ -90,5 +91,28 @@ void main() {
     final state = makeState();
     await pump(t, state);
     expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
+  });
+
+  testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
+    final state = makeState();
+    state.logs.add(const LogLine('12:49:16', '==== 开始运行 ====', LogKind.stage));
+    state.logs.add(const LogLine('12:49:20', '版本 1: 成功', LogKind.ok));
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await pump(t, state);
+    await t.tap(find.byTooltip('复制全部日志'));
+    await t.pump();
+    expect(clip, '[12:49:16] ==== 开始运行 ====\n[12:49:20] 版本 1: 成功');
+    expect(find.text('已复制 2 行日志'), findsOneWidget);
+    // 排空 TopToast 的 2.4s 自动消失定时器,否则测试收尾报 pending timer
+    await t.pump(const Duration(seconds: 3));
   });
 }
