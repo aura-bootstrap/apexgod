@@ -72,19 +72,23 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			report(0)
 			continue
 		}
-		args := []string{"-y"}
-		if trim > 0 {
-			args = append(args, "-ss", strconv.FormatFloat(trim, 'f', 2, 64))
+		build := func(codec, preset string) []string {
+			args := []string{"-y"}
+			if trim > 0 {
+				args = append(args, "-ss", strconv.FormatFloat(trim, 'f', 2, 64))
+			}
+			return append(args,
+				"-i", ffpath(ep.Path),
+				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps),
+				"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
+				"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
+				"-c:a", "aac", "-b:a", enc.AudioBitrate,
+				"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
+				"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
 		}
-		args = append(args,
-			"-i", ffpath(ep.Path),
-			"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps),
-			"-c:v", enc.Codec, "-preset", enc.Preset, "-b:v", enc.Bitrate,
-			"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
-			"-c:a", "aac", "-b:a", enc.AudioBitrate,
-			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
-			"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
-		if err := r.RunWithProgress(ctx, args, segDur, report, filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num))); err != nil {
+		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片)
+		if err := r.RunEncode(ctx, enc.Codec, enc.Preset, build, segDur, report,
+			filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num)), seg, onLog); err != nil {
 			return "", fmt.Errorf("分段 第%d集 失败: %v", ep.Num, err)
 		}
 		done++
@@ -104,13 +108,17 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		return "", err
 	}
 	// 拼接必须重编码重建时间轴（-c copy 会在接缝产生时间戳跳变，实测坑）
-	args := []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath),
-		"-c:v", enc.Codec, "-preset", enc.Preset, "-b:v", enc.Bitrate,
-		"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-b:a", enc.AudioBitrate,
-		"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
-		ffpath(masterPath)}
-	if err := r.RunWithProgress(ctx, args, totalDur, report, filepath.Join(segDir, "concat.log")); err != nil {
+	build := func(codec, preset string) []string {
+		return []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath),
+			"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
+			"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-b:a", enc.AudioBitrate,
+			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
+			ffpath(masterPath)}
+	}
+	// 硬编失败自动回退软编(半成品 master 一并清理,防复用)
+	if err := r.RunEncode(ctx, enc.Codec, enc.Preset, build, totalDur, report,
+		filepath.Join(segDir, "concat.log"), masterPath, onLog); err != nil {
 		return "", fmt.Errorf("母带拼接失败: %v", err)
 	}
 	done++

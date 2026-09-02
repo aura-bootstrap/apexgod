@@ -100,6 +100,11 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string,
 
 // BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
 func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+}
+
+// buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
+func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
 	vfStr := BuildVideoChain(p)
 	fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
 	args := []string{"-y",
@@ -124,7 +129,7 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG,
 	}
 	enc := cfg.Encode
 	args = append(args,
-		"-c:v", enc.Codec, "-preset", enc.Preset, "-b:v", enc.Bitrate,
+		"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
 		"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
 		"-crf", strconv.Itoa(p.CRF), "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-b:a", enc.AudioBitrate, "-movflags", "+faststart",
@@ -177,7 +182,10 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		hasText = false
 	}
 
-	args := BuildArgs(p, cfg, masterPath, outPath, topPNG, scrollPNG, hasText)
+	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
+	build := func(codec, preset string) []string {
+		return buildArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+	}
 	if onLog != nil {
 		onLog(fmt.Sprintf("crop %.2fs~%.2fs(%ds) fps=%s crf=%d noise=%v text=%v",
 			p.HeadCut, p.HeadCut+float64(p.TargetDuration), p.TargetDuration, p.FPS, p.CRF, p.Noise, hasText))
@@ -191,7 +199,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	tctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
-	if err := r.RunWithProgress(tctx, args, float64(p.TargetDuration), onProgress, stderrFile); err != nil {
+	// 硬编两级保底(探测+失败回退软编)在 RunEncode 内;失败仍清产物(双保险)
+	if err := r.RunEncode(tctx, cfg.Encode.Codec, cfg.Encode.Preset, build,
+		float64(p.TargetDuration), onProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)
 		return "", err
 	}

@@ -1,0 +1,130 @@
+package ffmpeg
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// 硬编两级保底(用户拍板 2026-09-02;ffmpeg 原生不做"按性能自动选 CPU/GPU",
+// 选了不存在的硬编直接报错退出,智能选择只能是调用方做):
+//
+//	① 探测:硬编首次使用前先跑一次 0.2s lavfi 真实编码探针——--version 只走
+//	  打印路径不碰编码器初始化,探不出 nvenc 在无 N 卡机器上的不可用;
+//	② 回退:探测通过 ≠ 实际转码一定能用(驱动中途报错/显存不足/格式不受硬编
+//	  支持都在真跑时才炸),真跑失败时清半成品、换 CPU 软编再跑一次。
+//	  两次机会保底;软编自己也失败(如输入损坏)则错误原样上抛,不误报成功。
+
+// CPUCodec/CPUPreset 兜底软编码器与档位(x264 不认 nvenc 的 p6 档位,须一并换)。
+const (
+	CPUCodec  = "libx264"
+	CPUPreset = "veryfast"
+)
+
+// IsHardwareCodec 报告编码器是否厂商硬编(Windows 目标平台:nvenc/qsv/amf)。
+// 只有硬编才有回退意义;纯软编(libx264 等)失败不重试。
+func IsHardwareCodec(codec string) bool {
+	for _, suf := range []string{"_nvenc", "_qsv", "_amf"} {
+		if strings.HasSuffix(codec, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+// CodecUsable 实测编码器在本机的可用性,结果按编码器名缓存(每引擎进程一探)。
+func (r *Runner) CodecUsable(ctx context.Context, codec string) bool {
+	r.mu.Lock()
+	if r.codecCap == nil {
+		r.codecCap = map[string]bool{}
+	}
+	ok, hit := r.codecCap[codec]
+	r.mu.Unlock()
+	if hit {
+		return ok
+	}
+	ok = r.probeCodec(ctx, codec)
+	r.mu.Lock()
+	r.codecCap[codec] = ok
+	r.mu.Unlock()
+	return ok
+}
+
+// probeCodec 探针:lavfi 纯黑源真编码 0.2s 到临时文件,退出码正常且产物非空=可用。
+// 尺寸用 256x256 而非极小尺寸:nvenc 有最小帧尺寸限制,64x64 在有 N 卡的机器上
+// 也会报 "Frame Dimension less than the minimum supported value" 误判不可用(实测)。
+// 失败时 ffmpeg 可能留下 0 字节空壳产物,故须再验尺寸。
+func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
+	if r.probeFn != nil {
+		return r.probeFn(ctx, codec)
+	}
+	tmp := filepath.Join(os.TempDir(), "fengshen_probe_"+codec+".mp4")
+	defer os.Remove(tmp)
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err := HiddenCommand(tctx, r.FFmpeg,
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=size=256x256:duration=0.2:rate=10",
+		"-c:v", codec, "-pix_fmt", "yuv420p", tmp).Run()
+	if err != nil {
+		return false
+	}
+	st, serr := os.Stat(tmp)
+	return serr == nil && st.Size() > 0
+}
+
+// RunEncode 执行一次编码(带硬编→软编两级保底)。build(codec, preset) 组装完整参数。
+// 流程:硬编先探测(不可用则直接走软编,不浪费一次失败)→ 真跑失败且用的是硬编 →
+// 删半成品(防下轮断点复用残片;防残片被当成功)→ 换 CPU 软编重跑 → 软编也失败则上抛。
+// 两次尝试的 stderr 分别在 stderrFile 与 stderrFile+".cpu"。
+// 真跑失败过一次后,该硬编在本进程内标记不可用(codecCap 置否),后续调用直接软编。
+// outPath 为产物路径(失败清理用,可空);回退发生与否经 onLog 告知(可空)。
+func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
+	build func(codec, preset string) []string, totalSec float64, cb func(pct float64),
+	stderrFile, outPath string, onLog func(msg string)) error {
+
+	run := r.runFn
+	if run == nil {
+		run = r.RunWithProgress
+	}
+	useCodec, usePreset := codec, preset
+	if IsHardwareCodec(codec) && !r.CodecUsable(ctx, codec) {
+		if onLog != nil {
+			onLog(fmt.Sprintf("编码器 %s 不可用(探测或此前转码失败),改用 %s 软编", codec, CPUCodec))
+		}
+		useCodec, usePreset = CPUCodec, CPUPreset
+	}
+	err := run(ctx, build(useCodec, usePreset), totalSec, cb, stderrFile)
+	if err == nil {
+		return nil
+	}
+	if !IsHardwareCodec(useCodec) {
+		return err // 已是软编:失败原样上抛(输入损坏等),不做无谓重试
+	}
+	// 真跑失败过一次:本进程内不再尝试该硬编,后续分段/版本直接软编
+	r.mu.Lock()
+	if r.codecCap == nil {
+		r.codecCap = map[string]bool{}
+	}
+	r.codecCap[useCodec] = false
+	r.mu.Unlock()
+	if onLog != nil {
+		onLog(fmt.Sprintf("硬编 %s 转码失败,清理半成品后回退 %s 重跑(后续直接用软编)", useCodec, CPUCodec))
+	}
+	if outPath != "" {
+		os.Remove(outPath)
+	}
+	if err2 := run(ctx, build(CPUCodec, CPUPreset), totalSec, cb, stderrFile+".cpu"); err2 != nil {
+		if outPath != "" {
+			os.Remove(outPath)
+		}
+		return fmt.Errorf("硬编 %s 失败,回退 %s 仍失败: %v", useCodec, CPUCodec, err2)
+	}
+	if onLog != nil {
+		onLog(fmt.Sprintf("回退 %s 软编完成", CPUCodec))
+	}
+	return nil
+}
