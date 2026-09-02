@@ -127,7 +127,12 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       style: FilledButton.styleFrom(
         backgroundColor: t.primary,
         foregroundColor: isDark ? const Color(0xFF101528) : Colors.white,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        // 显式钉字体族:按钮 textStyle 若缺 fontFamily,合并链上会丢掉
+        // textTheme 的族设置回退 Roboto(中文 tofu;golden 离屏渲染实锤)
+        textStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            fontFamily: AppConst.fontFamily),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
@@ -137,7 +142,10 @@ ThemeData _build(AppTokens t, Brightness brightness) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: t.dim,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            fontFamily: AppConst.fontFamily),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         side: BorderSide(color: t.border),
         shape: RoundedRectangleBorder(
