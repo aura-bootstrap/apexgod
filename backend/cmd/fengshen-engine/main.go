@@ -64,13 +64,10 @@ func main() {
 	}
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
 
-	// 启动自检(内置对 → 系统 PATH 回退):放 PORT 握手之后——内置 ffmpeg 175MB,
-	// 首跑遇杀软扫描可耗数秒,不能卡握手;失败不阻塞,界面拉 /api/ffmpeg/status 给引导
-	if err := srv.runner.Exist(); err != nil {
-		fmt.Println("ffmpeg/ffprobe 自检未通过:", err)
-	} else {
-		fmt.Println("ffmpeg/ffprobe 自检通过,来源:", srv.runner.Source)
-	}
+	// ffmpeg 就绪流水线(内置 → 系统 PATH → 后台静默安装):放 PORT 握手之后异步推进,
+	// 不阻塞 UI 启动;状态机进度由 /api/ffmpeg/status + SSE「ffmpeg」事件呈现,
+	// 连接/安装结果记忆在 tasks.db 的 kv 表
+	go srv.ffPipeline(0)
 
 	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin
 	go func() {
@@ -141,6 +138,12 @@ type server struct {
 	total   int
 	stopped bool
 
+	// ffmpeg 就绪状态机(见 ffmpeg_state.go):启动后后台静默推进,不阻塞 UI
+	ffMu    sync.Mutex
+	ffPhase string // checking | downloading | ready | failed
+	ffErr   string
+	ffPct   float64
+
 	// 任务体系
 	taskDB        *store.TaskDB
 	taskMode      bool // false=降级无任务模式
@@ -153,6 +156,8 @@ func newServer(exeDir, cfgPath string) *server {
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
 		runner: ffmpeg.NewRunner(binDir),
 		hub:    newEventHub(),
+		// 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
+		ffPhase: ffChecking,
 	}
 	s.initTaskDB()
 	return s
@@ -188,6 +193,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
 	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
+	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
 	mux.HandleFunc("GET /events", s.hub.handleSSE)
 	return mux
@@ -415,66 +421,6 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *server) handleFFStatus(w http.ResponseWriter, r *http.Request) {
-	if err := s.runner.Exist(); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ready": false, "error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ready": true, "bin": s.binDir, "source": s.runner.Source,
-		"ffmpeg": s.runner.FFmpeg, "ffprobe": s.runner.FFprobe,
-	})
-}
-
-func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Build int `json:"build"`
-	}
-	json.NewDecoder(r.Body).Decode(&req)
-	if req.Build < 0 || req.Build >= len(config.FFmpegBuilds) {
-		req.Build = 0
-	}
-	cfg, _ := s.loadConfig()
-	proxy := ""
-	if cfg != nil {
-		proxy = cfg.Env.Proxy
-	}
-	b := config.FFmpegBuilds[req.Build]
-	// 界面配置的自定义下载地址优先于内置构建
-	if cfg != nil && cfg.Env.FFmpegURL != "" {
-		b.URL = cfg.Env.FFmpegURL
-	}
-
-	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		writeErr(w, http.StatusConflict, "任务运行中,暂不能下载")
-		return
-	}
-	s.mu.Unlock()
-
-	go func() {
-		s.hub.publish(engine.Event{Type: engine.EvStage, Msg: "下载 ffmpeg " + b.Name})
-		tmpZip := filepath.Join(s.binDir, "ffmpeg-download.zip")
-		dl := &ffmpeg.Downloader{Proxy: proxy}
-		err := dl.Download(context.Background(), b.URL, tmpZip, func(pct float64) {
-			s.hub.publish(engine.Event{Type: engine.EvStageProgress, Pct: pct})
-		})
-		if err == nil {
-			defer os.Remove(tmpZip)
-			if err = ffmpeg.ExtractFFmpeg(tmpZip, s.binDir); err == nil {
-				err = s.runner.Exist()
-			}
-		}
-		if err != nil {
-			s.hub.publish(engine.Event{Type: engine.EvError, Msg: "ffmpeg 下载失败: " + err.Error()})
-			return
-		}
-		s.hub.publish(engine.Event{Type: engine.EvAllDone, Msg: "ffmpeg 下载完成,自检通过"})
-	}()
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading", "name": b.Name})
-}
-
 func (s *server) handleLicense(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, license.Load(s.exeDir))
 }
@@ -514,7 +460,7 @@ var eventTypeNames = map[engine.EventType]string{
 	engine.EvLog: "log", engine.EvStage: "stage", engine.EvStageProgress: "stage_progress",
 	engine.EvTaskStart: "task_start", engine.EvTaskProgress: "task_progress",
 	engine.EvTaskDone: "task_done", engine.EvAllDone: "all_done", engine.EvError: "error",
-	engine.EvQueue: "queue",
+	engine.EvQueue: "queue", engine.EvFfmpeg: "ffmpeg",
 }
 
 func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {

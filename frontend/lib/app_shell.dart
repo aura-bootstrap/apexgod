@@ -319,10 +319,22 @@ class _StatusBar extends StatelessWidget {
         Text(st.engineConnected ? '引擎已连接' : '连接中断,重连中…',
             style: TextStyle(fontSize: 11.5, color: t.dim)),
         const SizedBox(width: 18),
-        _Dot(ok: st.ffmpegReady),
-        Text(st.ffmpegInfo,
-            style: TextStyle(fontSize: 11.5, color: t.dim),
-            overflow: TextOverflow.ellipsis),
+        // ffmpeg 就绪状态机:检查/安装=黄点静默推进;就绪=绿点;
+        // 失败=红点可点击重试(重新走 内置→系统→静默安装 流水线)
+        _Dot(ok: st.ffmpegReady,
+            warn: st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading'),
+        st.ffmpegPhase == 'failed'
+            ? InkWell(
+                onTap: () => st.client.ffmpegRecheck().catchError((_) {}),
+                child: Tooltip(
+                  message: 'ffmpeg 未就绪,点击重新检查/安装',
+                  child: Text(st.ffmpegInfo,
+                      style: TextStyle(fontSize: 11.5, color: t.danger)),
+                ),
+              )
+            : Text(st.ffmpegInfo,
+                style: TextStyle(fontSize: 11.5, color: t.dim),
+                overflow: TextOverflow.ellipsis),
         if (st.dirty) ...[
           const SizedBox(width: 18),
           Text('● 配置已修改(未保存)',
@@ -345,7 +357,8 @@ class _StatusBar extends StatelessWidget {
 
 class _Dot extends StatelessWidget {
   final bool ok;
-  const _Dot({required this.ok});
+  final bool warn; // 中间态(检查/安装中):黄点
+  const _Dot({required this.ok, this.warn = false});
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -354,7 +367,9 @@ class _Dot extends StatelessWidget {
       margin: const EdgeInsets.only(right: 6),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: ok ? context.tokens.success : context.tokens.danger,
+        color: ok
+            ? context.tokens.success
+            : (warn ? context.tokens.warn : context.tokens.danger),
       ),
     );
   }

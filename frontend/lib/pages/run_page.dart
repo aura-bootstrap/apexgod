@@ -90,7 +90,9 @@ class _RunPageState extends State<RunPage> {
     final t = context.tokens;
     final tk = st.selectedTask;
     final rt = st.runningTask;
-    final canRun = st.ffmpegReady && !st.running && tk != null;
+    // ffmpeg 未就绪不禁用按钮:允许点击,引擎回 409「ffmpeg 未就绪」,
+    // 由 ApiException → TopToast 顶部错误提示(与任务页续跑同一通路)
+    final canRun = !st.running && tk != null;
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
     final Widget subtitle;
     if (st.running) {

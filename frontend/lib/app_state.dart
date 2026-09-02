@@ -36,8 +36,13 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> config = {};
   bool dirty = false;
   LicenseStatus license = LicenseStatus.trial;
+  // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
   bool ffmpegReady = false;
-  String ffmpegInfo = '检测中…';
+  String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
+  double ffmpegPct = 0; // downloading 进度 0~1
+  String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
+  String ffmpegError = ''; // failed 时的错误细节
+  String ffmpegInfo = 'ffmpeg 检查中…';
   bool engineConnected = false;
 
   // 运行状态
@@ -202,16 +207,21 @@ class AppState extends ChangeNotifier {
   Future<void> refreshFFmpeg() async {
     try {
       final j = await client.ffmpegStatus();
-      ffmpegReady = j['ready'] as bool? ?? false;
-      if (ffmpegReady) {
-        final source = j['source'] as String? ?? '';
-        ffmpegInfo = source.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($source)';
-      } else {
-        ffmpegInfo = j['error'] as String? ?? '未就绪';
-      }
+      ffmpegPhase = j['phase'] as String? ??
+          ((j['ready'] as bool? ?? false) ? 'ready' : 'failed');
+      ffmpegReady = j['ready'] as bool? ?? ffmpegPhase == 'ready';
+      ffmpegPct = (j['pct'] as num?)?.toDouble() ?? 0;
+      ffmpegSource = j['source'] as String? ?? '';
+      ffmpegError = j['error'] as String? ?? '';
+      ffmpegInfo = switch (ffmpegPhase) {
+        'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
+        'checking' => 'ffmpeg 检查中…',
+        'downloading' => 'ffmpeg 安装中 ${(ffmpegPct * 100).round()}%',
+        _ => 'ffmpeg 未就绪',
+      };
     } catch (_) {
       ffmpegReady = false;
-      ffmpegInfo = '状态未知';
+      ffmpegInfo = 'ffmpeg 状态未知';
     }
     notifyListeners();
   }
@@ -318,6 +328,9 @@ class AppState extends ChangeNotifier {
       case 'queue':
         // 队列变化(任何端的入队/出队/调度):刷新任务列表,queuedCount 随之更新
         refreshTasks();
+      case 'ffmpeg':
+        // ffmpeg 状态机迁移(检查/安装进度/就绪/失败):刷新状态条与向导门禁
+        refreshFFmpeg();
       case 'error':
         running = false;
         _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);

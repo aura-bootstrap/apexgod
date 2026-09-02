@@ -159,6 +159,9 @@ class EngineClient {
   Future<Map<String, dynamic>> ffmpegStatus() async =>
       decodeJsonObject(await _get('/api/ffmpeg/status'));
 
+  /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
+  Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
+
   Future<LicenseStatus> license() async =>
       LicenseStatus.fromJson(decodeJsonObject(await _get('/api/license')));
 

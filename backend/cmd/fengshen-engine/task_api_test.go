@@ -268,7 +268,8 @@ func TestTaskQueueAPI(t *testing.T) {
 }
 
 // 调度器:一轮结束自动取下一个排队任务;引擎被抢先占用则保持排队;
-// 启动失败(如无 ffmpeg)标记失败并继续取,直到队列清空。
+// ffmpeg 未就绪保持排队(等就绪事件再调度,不标失败);
+// 真启动失败(如快照损坏)标记失败并继续取,直到队列清空。
 func TestStartNextQueued(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
@@ -276,7 +277,8 @@ func TestStartNextQueued(t *testing.T) {
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
 	s.initTaskDB()
 	t.Cleanup(func() { s.taskDB.Close() })
-	s.runner = ffmpeg.NewRunner(filepath.Join(root, "bin")) // 无 ffmpeg → 启动必败
+	s.runner = ffmpeg.NewRunner(filepath.Join(root, "bin"))
+	// 手工构造的 server 无 ffmpeg 状态机(ffPhase 零值):闸门按未就绪处理
 
 	mk := func() int64 {
 		id, err := s.taskDB.CreateTask(&store.Task{
@@ -301,16 +303,36 @@ func TestStartNextQueued(t *testing.T) {
 		t.Fatalf("busy should keep queue: %+v", l)
 	}
 
-	// 引擎空闲:两个排队任务启动失败(无 ffmpeg)→ 都标记失败,队列清空
+	// 引擎空闲但 ffmpeg 未就绪(ffPhase 零值):保持排队等待就绪,不标失败
 	s.mu.Lock()
 	s.running = false
 	s.mu.Unlock()
 	s.startNextQueued()
+	if l, _ := s.taskDB.ListQueued(); len(l) != 2 {
+		t.Fatalf("ffmpeg-not-ready should keep queue: %+v", l)
+	}
 	for _, id := range []int64{id1, id2} {
-		tk, _ := s.taskDB.GetTask(id)
-		if tk.Status != store.TaskFailed {
-			t.Fatalf("task %d status=%s want failed", id, tk.Status)
+		if tk, _ := s.taskDB.GetTask(id); tk.Status != store.TaskQueued {
+			t.Fatalf("task %d status=%s want queued", id, tk.Status)
 		}
+	}
+
+	// ffmpeg 就绪但任务快照损坏:真启动失败 → 标失败并继续取,队列清空
+	s.ffPhase = ffReady
+	bad1, err := s.taskDB.CreateTask(&store.Task{
+		Name: "bad", SrcDir: src, EpisodeRegex: `x`, OutName: "a-{seq}.mp4",
+		Target: 1, ParamsJSON: "{bad",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 好任务移出队列,只留坏快照任务验证 failed 跳过
+	s.taskDB.SetStatus(id1, store.TaskStopped)
+	s.taskDB.SetStatus(id2, store.TaskStopped)
+	s.taskDB.SetStatus(bad1, store.TaskQueued)
+	s.startNextQueued()
+	if tk, _ := s.taskDB.GetTask(bad1); tk.Status != store.TaskFailed {
+		t.Fatalf("bad snapshot task status=%s want failed", tk.Status)
 	}
 	if l, _ := s.taskDB.ListQueued(); len(l) != 0 {
 		t.Fatalf("queue should drain: %+v", l)

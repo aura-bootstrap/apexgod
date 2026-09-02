@@ -51,6 +51,11 @@ void main() {
   AppState makeState() {
     final s = AppState(_FakeClient());
     s.config = {'versions_per_process': 30};
+    // 默认 ffmpeg 就绪:第四步完成按钮可点(未就绪门禁用例单独构造)
+    s.ffmpegReady = true;
+    s.ffmpegPhase = 'ready';
+    s.ffmpegSource = '内置';
+    s.ffmpegInfo = 'ffmpeg 就绪(内置)';
     return s;
   }
 
@@ -244,5 +249,58 @@ void main() {
     await t.pumpAndSettle();
     expect(box, hasLength(1));
     expect(box.single, isNull);
+  });
+
+  testWidgets('向导:第四步 ffmpeg 未就绪阻塞创建,就绪后解禁', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final st = makeState();
+    // ffmpeg 仍在后台静默安装:两个完成按钮都禁用,状态行可见
+    st.ffmpegReady = false;
+    st.ffmpegPhase = 'downloading';
+    st.ffmpegPct = 0.42;
+    st.ffmpegInfo = 'ffmpeg 安装中 42%';
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, st, box)();
+
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('第 4 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('ffmpeg 安装中 42%'), findsOneWidget);
+    expect(find.textContaining('就绪前不能创建任务'), findsOneWidget);
+    OutlinedButton create = t.widget(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNull);
+    final FilledButton run = t.widget(find.ancestor(
+        of: find.text('立即开始运行'), matching: find.byType(FilledButton)));
+    expect(run.onPressed, isNull);
+
+    // ffmpeg 就绪(模拟状态机迁移 → AppState 刷新):按钮解禁,状态行变绿
+    st.ffmpegReady = true;
+    st.ffmpegPhase = 'ready';
+    st.ffmpegSource = '内置';
+    st.ffmpegInfo = 'ffmpeg 就绪(内置)';
+    st.notifyListeners();
+    await t.pumpAndSettle();
+    expect(find.textContaining('可以创建任务'), findsOneWidget);
+    create = t.widget(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNotNull);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, hasLength(1));
+    expect(box.single!.runNow, isFalse);
   });
 }

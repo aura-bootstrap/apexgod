@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS tasks(
 PRAGMA user_version = 1;
 `
 
+// kvSchema 通用键值表(ffmpeg 连接记忆等引擎级小状态;幂等建表,不动 user_version)。
+const kvSchema = `
+CREATE TABLE IF NOT EXISTS kv(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+`
+
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -77,14 +85,33 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite 单写者
-	if _, err := db.Exec(taskSchemaV1); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("建表失败: %v", err)
+	for _, schema := range []string{taskSchemaV1, kvSchema} {
+		if _, err := db.Exec(schema); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("建表失败: %v", err)
+		}
 	}
 	return &TaskDB{db: db}, nil
 }
 
 func (b *TaskDB) Close() error { return b.db.Close() }
+
+// SetKV 写入/覆盖一个键值(引擎级小状态落库,如 ffmpeg 连接记忆)。
+func (b *TaskDB) SetKV(key, value string) error {
+	_, err := b.db.Exec(`INSERT INTO kv(key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
+
+// GetKV 读取键值;键不存在返回 ("", nil)。
+func (b *TaskDB) GetKV(key string) (string, error) {
+	var v string
+	err := b.db.QueryRow(`SELECT value FROM kv WHERE key=?`, key).Scan(&v)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return v, err
+}
 
 // CreateTask 写入任务(含快照),返回自增 id。
 func (b *TaskDB) CreateTask(tk *Task) (int64, error) {

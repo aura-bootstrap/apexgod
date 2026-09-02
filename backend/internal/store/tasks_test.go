@@ -209,3 +209,30 @@ func TestTaskQueue(t *testing.T) {
 		t.Fatalf("queue should be empty after reset: %+v", tk)
 	}
 }
+
+// kv 键值表:写入/覆盖/读取/缺键(ffmpeg 连接记忆等引擎级小状态用)。
+func TestKV(t *testing.T) {
+	db := openTestDB(t)
+	// 缺键返回空串无错
+	if v, err := db.GetKV("nope"); err != nil || v != "" {
+		t.Fatalf("missing key: v=%q err=%v", v, err)
+	}
+	if err := db.SetKV("ffmpeg_state", `{"phase":"ready"}`); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := db.GetKV("ffmpeg_state"); v != `{"phase":"ready"}` {
+		t.Fatalf("got %q", v)
+	}
+	// 覆盖同键
+	if err := db.SetKV("ffmpeg_state", `{"phase":"failed","error":"x"}`); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := db.GetKV("ffmpeg_state"); v != `{"phase":"failed","error":"x"}` {
+		t.Fatalf("overwrite got %q", v)
+	}
+	// 多键互不干扰
+	db.SetKV("other", "1")
+	if v, _ := db.GetKV("ffmpeg_state"); v != `{"phase":"failed","error":"x"}` {
+		t.Fatalf("after other key got %q", v)
+	}
+}

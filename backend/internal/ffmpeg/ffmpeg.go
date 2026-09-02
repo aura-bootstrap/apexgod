@@ -57,6 +57,13 @@ func (r *Runner) Exist() error {
 	}
 }
 
+// Snapshot 并发安全地读取当前连接快照(路径对 + 来源;未就绪时 Source 为空)。
+func (r *Runner) Snapshot() (ffmpegPath, ffprobePath, source string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.FFmpeg, r.FFprobe, r.Source
+}
+
 // checkPair 成对执行 --version 自检(15s 超时)。
 func checkPair(ff, fp string) error {
 	if err := checkVersion(ff, "ffmpeg"); err != nil {
@@ -270,7 +277,9 @@ func (d *Downloader) Download(ctx context.Context, urlStr, destPath string, cb f
 	for attempt := 1; attempt <= 3; attempt++ {
 		if err := d.downloadOnce(ctx, urlStr, destPath, cb); err != nil {
 			lastErr = err
-			time.Sleep(time.Duration(attempt) * 2 * time.Second)
+			if attempt < 3 { // 末次失败后不再空等:没有第 4 次尝试,sleep 纯属延迟报错
+				time.Sleep(time.Duration(attempt) * 2 * time.Second)
+			}
 			continue
 		}
 		return nil

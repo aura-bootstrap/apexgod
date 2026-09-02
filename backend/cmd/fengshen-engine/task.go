@@ -216,8 +216,11 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 // errEngineBusy 引擎已被其它任务占用(调用方据此入队而非报错)。
 var errEngineBusy = errors.New("已有任务在运行")
 
+// errFFmpegNotReady ffmpeg 未就绪(状态机未 ready;自动调度据此保持排队等待就绪事件)。
+var errFFmpegNotReady = errors.New("ffmpeg 未就绪")
+
 // startTaskRun 启动任务运行(共享启动器;引擎单例,同时只跑一个)。
-// 忙时返回 errEngineBusy。
+// 忙时返回 errEngineBusy;ffmpeg 状态机未就绪返回包装 errFFmpegNotReady 的错误。
 func (s *server) startTaskRun(tk *store.Task) error {
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
@@ -238,11 +241,26 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	s.currentTaskID = tk.ID
 	s.mu.Unlock()
 
-	if err := s.runner.Exist(); err != nil {
+	// ffmpeg 闸门读状态机(不再现场自检):ready 时 runner 路径对已在流水线就绪点验过;
+	// 检查/安装中直接拒绝,避免与正在进行的下载解压竞争 bin 目录
+	s.ffMu.Lock()
+	phase, ffErr, pct := s.ffPhase, s.ffErr, s.ffPct
+	s.ffMu.Unlock()
+	if phase != ffReady {
 		s.mu.Lock()
 		s.running = false
 		s.mu.Unlock()
-		return fmt.Errorf("ffmpeg 未就绪: %v", err)
+		switch phase {
+		case ffChecking:
+			return fmt.Errorf("%w: 正在检查运行环境", errFFmpegNotReady)
+		case ffDownloading:
+			return fmt.Errorf("%w: 后台静默安装中(%d%%)", errFFmpegNotReady, int(pct*100))
+		default:
+			if ffErr != "" {
+				return fmt.Errorf("%w: %s", errFFmpegNotReady, ffErr)
+			}
+			return errFFmpegNotReady
+		}
 	}
 	s.taskDB.SetStatus(tk.ID, store.TaskRunning)
 
@@ -277,6 +295,12 @@ func (s *server) startNextQueued() {
 		if err := s.startTaskRun(tk); err != nil {
 			if errors.Is(err, errEngineBusy) {
 				return // 手动运行抢先占用引擎:保持排队,等下一轮结束再调度
+			}
+			if errors.Is(err, errFFmpegNotReady) {
+				// ffmpeg 未就绪:保持排队(不标失败),就绪事件到来时 ffReadyNow 会重新调度
+				s.hub.publish(engine.Event{Type: engine.EvLog,
+					Msg: fmt.Sprintf("任务 #%d「%s」等待 ffmpeg 就绪后自动运行", tk.ID, tk.Name)})
+				return
 			}
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("任务 #%d「%s」启动失败(跳过): %v", tk.ID, tk.Name, err)})

@@ -29,6 +29,7 @@ const (
 	EvError                  // 致命错误
 	EvStageProgress          // 阶段内进度 0~1（探测/重叠/母带/下载）
 	EvQueue                  // 任务队列变化（入队/出队/调度），客户端应刷新任务列表
+	EvFfmpeg                 // ffmpeg 就绪状态机变化（检查/安装/就绪/失败），客户端应刷新 /api/ffmpeg/status
 )
 
 type Event struct {

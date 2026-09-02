@@ -166,6 +166,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // 监听全局状态:ffmpeg 状态机迁移时第四步的状态行与完成按钮门禁随之刷新
+    return AnimatedBuilder(
+      animation: st,
+      builder: (context, _) => _buildDialog(context),
+    );
+  }
+
+  Widget _buildDialog(BuildContext context) {
     final t = context.tokens;
     return AlertDialog(
       backgroundColor: t.surface,
@@ -229,13 +237,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               child: const Text('下一步'),
             )
           else ...[
+            // ffmpeg 未就绪时阻塞创建(状态行见第四步摘要;就绪后自动解禁)
             OutlinedButton(
-              onPressed: () => _finish(false),
+              onPressed: st.ffmpegReady ? () => _finish(false) : null,
               child: const Text('暂不运行,仅创建'),
             ),
             const SizedBox(width: 10),
             FilledButton.icon(
-              onPressed: () => _finish(true),
+              onPressed: st.ffmpegReady ? () => _finish(true) : null,
               icon: const Icon(Icons.play_arrow, size: 17),
               label: const Text('立即开始运行'),
             ),
@@ -428,6 +437,42 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '切片目录', _outDir.text.trim()),
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-001.mp4'),
       _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
+      const SizedBox(height: 10),
+      // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 76,
+          child: Text('ffmpeg',
+              style: TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
+        ),
+        Expanded(
+          child: Row(children: [
+            Icon(
+              st.ffmpegReady
+                  ? Icons.check_circle
+                  : (st.ffmpegPhase == 'failed'
+                      ? Icons.error_outline
+                      : Icons.hourglass_top),
+              size: 14,
+              color: st.ffmpegReady
+                  ? t.success
+                  : (st.ffmpegPhase == 'failed' ? t.danger : t.warn),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                st.ffmpegReady
+                    ? 'ffmpeg 已就绪(${st.ffmpegSource}),可以创建任务'
+                    : '${st.ffmpegInfo},就绪前不能创建任务',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    color: st.ffmpegReady ? t.success : t.danger),
+              ),
+            ),
+          ]),
+        ),
+      ]),
       const Spacer(),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),
