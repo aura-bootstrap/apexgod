@@ -132,12 +132,12 @@ void main() {
     expect(find.widgetWithText(TextField, '素材'), findsOneWidget);
     expect(find.widgetWithText(TextField, r'W:\素材\切片'), findsOneWidget);
 
-    // 第四步:摘要(切片命名预览 = 项目名-001.mp4) + 仅创建
+    // 第四步:摘要(切片命名预览 = 项目名-批次号-001.mp4) + 仅创建
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
-    expect(find.text('素材-001.mp4'), findsOneWidget);
+    expect(find.text('素材-批次号-001.mp4'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box, hasLength(1));
@@ -187,7 +187,7 @@ void main() {
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     // 摘要:切片命名预览跟随项目名(含引擎同款净化,仅预览用)
-    expect(find.text('捕蟹王二季-001.mp4'), findsOneWidget);
+    expect(find.text('捕蟹王二季-批次号-001.mp4'), findsOneWidget);
     await t.tap(find.text('立即开始运行'));
     await t.pumpAndSettle();
     expect(box, hasLength(1));

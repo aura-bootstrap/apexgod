@@ -44,7 +44,7 @@ class TaskWizardResult {
 }
 
 /// 创建任务四步向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
-/// ③ 填写项目名/切片目录/总切片数(切片文件名=项目名+序号后缀,引擎派生)
+/// ③ 填写项目名/切片目录/总切片数(切片文件名=项目名-批次号+序号,引擎派生,仅 mp4)
 /// ④ 确认并选择是否立即运行。
 /// 取消返回 null。
 Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state) {
@@ -257,7 +257,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   // ---- ① 选取目录 ----
   Widget _stepDir(AppTokens t) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择素材所在的目录,引擎将从中读取剧集视频。',
+      Text('选择素材所在的目录,引擎将从中读取剧集视频(支持 mp4 / mkv / mov / ts 四种格式,母带创建时统一转码为 mp4)。',
           style: TextStyle(fontSize: 12.5, color: t.dim)),
       const SizedBox(height: 18),
       Row(children: [
@@ -383,7 +383,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     final targetOk = _targetNum >= 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _field(t, _name, '项目名字',
-          hint: '切片文件将命名为 项目名-001.mp4 形式',
+          hint: '切片命名为 项目名-批次号-001.mp4 形式,输出仅支持 mp4 格式',
           error: nameOk ? null : '项目名不能为空'),
       const SizedBox(height: 14),
       Row(children: [
@@ -435,7 +435,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '素材目录', _dir.text.trim()),
       _summaryRow(t, '剧集', episodes),
       _summaryRow(t, '切片目录', _outDir.text.trim()),
-      _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-001.mp4'),
+      _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
       _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
       const SizedBox(height: 10),
       // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
