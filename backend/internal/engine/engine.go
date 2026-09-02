@@ -208,9 +208,17 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 						emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
 					})
 				if err != nil {
-					logEv(events, "版本 %d 失败: %v", v, err)
-					st.MarkSkipped(v)
-					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
+					if ctx.Err() != nil {
+						// 手动暂停掐断的在制版本不是失败也不跳过:
+						// 不 MarkSkipped(否则 Pending 永久跳过它,续跑永远拿不到),
+						// 不计失败数,版本留在待跑集合,续跑时从头重跑
+						logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
+						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "中断"})
+					} else {
+						logEv(events, "版本 %d 失败: %v", v, err)
+						st.MarkSkipped(v)
+						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
+					}
 				} else {
 					st.MarkDone(v)
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功"})

@@ -332,7 +332,8 @@ class _TaskCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onRun,
                   icon: const Icon(Icons.play_arrow, size: 16),
-                  label: Text(tk.done > 0 ? '续跑' : '运行'),
+                  label: Text(
+                      tk.done > 0 || tk.status == 'stopped' ? '续跑' : '运行'),
                 ),
                 const SizedBox(width: 8),
               ],

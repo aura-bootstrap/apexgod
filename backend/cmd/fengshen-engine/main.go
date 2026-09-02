@@ -350,12 +350,25 @@ func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
 func (s *server) consume(events chan engine.Event, total int) {
 	done := 0
 	for ev := range events {
+		// 手动暂停:引擎以 ctx 取消收尾返回 error,这不是失败——
+		// 转成正常结束事件(日志不弹错误,状态落 stopped 可续跑)
+		s.mu.Lock()
+		stopped := s.stopped
+		s.mu.Unlock()
+		if ev.Type == engine.EvError && stopped {
+			ev = engine.Event{Type: engine.EvAllDone, Msg: "已暂停(断点保留,可随时续跑)", Ts: ev.Ts}
+		}
 		s.hub.publish(ev)
 		s.mu.Lock()
 		switch ev.Type {
 		case engine.EvStage:
 			s.stage = ev.Msg
 		case engine.EvTaskDone:
+			if ev.Msg == "中断" {
+				// 暂停掐断的在制版本:既不算成功也不算失败,
+				// 进度计数不动,续跑时该版本重跑
+				break
+			}
 			done++
 			s.done = done
 			if s.taskMode && s.currentTaskID > 0 {
@@ -369,11 +382,12 @@ func (s *server) consume(events chan engine.Event, total int) {
 			s.running = false
 			s.cancel = nil
 			if s.taskMode && s.currentTaskID > 0 {
+				// 手动暂停(含全局停止)优先于错误:暂停不是失败
 				status := store.TaskDone
-				if ev.Type == engine.EvError {
-					status = store.TaskFailed
-				} else if s.stopped {
+				if s.stopped {
 					status = store.TaskStopped
+				} else if ev.Type == engine.EvError {
+					status = store.TaskFailed
 				}
 				s.taskDB.SetStatus(s.currentTaskID, status)
 			}
@@ -390,6 +404,10 @@ func (s *server) consume(events chan engine.Event, total int) {
 func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cancel := s.cancel
+	if cancel != nil {
+		// 标记手动暂停:consume 收到 ctx 取消的 EvError 时落 stopped 而非 failed
+		s.stopped = true
+	}
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()

@@ -437,19 +437,24 @@ class AppState extends ChangeNotifier {
       case 'task_done':
         final t = tasks[ev.taskId];
         if (t != null) {
-          t.pct = 1;
           t.msg = ev.msg;
           t.finishedAt = DateTime.now();
-          final failed = ev.msg != '成功';
-          t.status = failed ? 'failed' : 'done';
+          // 中断=暂停掐断的在制版本:不算成功也不算失败,
+          // 进度保留在断点处,版本卡显示「已暂停」,续跑重跑
+          final interrupted = ev.msg == '中断';
+          final failed = !interrupted && ev.msg != '成功';
+          if (!interrupted) t.pct = 1;
+          t.status = interrupted ? 'stopped' : (failed ? 'failed' : 'done');
           if (failed) {
             failCount++;
-          } else {
+          } else if (!interrupted) {
             doneCount++;
           }
         }
         _appendLog(ev.ts, '版本 ${ev.taskId}: ${ev.msg}',
-            ev.msg == '成功' ? LogKind.ok : LogKind.err);
+            ev.msg == '成功'
+                ? LogKind.ok
+                : (ev.msg == '中断' ? LogKind.plain : LogKind.err));
         // 版本完成计数已落库:刷新任务窗口,任务页卡片进度条实时跟随
         // (引擎 SSE 广播先于 AddCounts 执行,稍延迟避开读写竞态)
         Future.delayed(const Duration(milliseconds: 150), refreshTasks);

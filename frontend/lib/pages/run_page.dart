@@ -206,7 +206,9 @@ class _RunPageState extends State<RunPage> {
             ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
             : (tk != null && tk.status == 'done'
                 ? '已完成'
-                : (tk != null && tk.done > 0 ? '续跑任务' : '开始生成'))),
+                : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                    ? '续跑任务'
+                    : '开始生成'))),
         style: busy
             ? FilledButton.styleFrom(
                 backgroundColor: t.danger, foregroundColor: Colors.white)
@@ -412,6 +414,7 @@ class _RunPageState extends State<RunPage> {
       final (label, color, bg) = switch (t2.status) {
         'done' => ('✓ 完成', t.success, t.successSoft),
         'failed' => ('失败', t.danger, t.dangerSoft),
+        'stopped' => ('已暂停', t.warn, t.primarySoft),
         _ => ('进行中', t.primaryInk, t.primarySoft),
       };
       return Card(

@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
 )
@@ -403,5 +405,85 @@ func TestTasksWindowAPI(t *testing.T) {
 	}
 	if j["has_newer"].(bool) || !j["has_older"].(bool) {
 		t.Fatalf("flags newer=%v older=%v", j["has_newer"], j["has_older"])
+	}
+}
+
+// 手动暂停不是失败:运行中点暂停(引擎以 ctx 取消的 EvError 收尾)任务落 stopped,
+// 日志收到的是「已暂停」而非错误;只有非暂停的真错误才落 failed。
+func TestConsumePauseNotFailed(t *testing.T) {
+	root := t.TempDir()
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+	id, err := s.taskDB.CreateTask(&store.Task{Name: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runOnce := func(stopped bool) {
+		s.mu.Lock()
+		s.running = true
+		s.currentTaskID = id
+		s.stopped = stopped
+		s.mu.Unlock()
+		ev := make(chan engine.Event, 1)
+		go s.consume(ev, 1)
+		ev <- engine.Event{Type: engine.EvError, Msg: "context canceled"}
+		// consume 处理 EvError 后 return;轮询状态落定(带超时)
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			tk, _ := s.taskDB.GetTask(id)
+			if tk.Status != store.TaskRunning {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("status stuck at running (stopped=%v)", stopped)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	// 暂停路径:EvError + stopped 标志 → stopped
+	s.taskDB.SetStatus(id, store.TaskRunning)
+	runOnce(true)
+	if tk, _ := s.taskDB.GetTask(id); tk.Status != store.TaskStopped {
+		t.Fatalf("pause should land stopped, got %s", tk.Status)
+	}
+	// 真错误路径:无 stopped 标志 → failed
+	s.taskDB.SetStatus(id, store.TaskRunning)
+	runOnce(false)
+	if tk, _ := s.taskDB.GetTask(id); tk.Status != store.TaskFailed {
+		t.Fatalf("real error should land failed, got %s", tk.Status)
+	}
+
+	// 暂停掐断的在制版本(引擎发 EvTaskDone「中断」)不计成功/失败,
+	// 进度计数不动——续跑重跑该版本,暂停任务不应留下「失败 N」痕迹
+	s.taskDB.SetStatus(id, store.TaskRunning)
+	if err := s.taskDB.AddCounts(id, 1, 0); err != nil { // 已有 1 片成功
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.running = true
+	s.currentTaskID = id
+	s.stopped = true
+	s.mu.Unlock()
+	ev := make(chan engine.Event, 4)
+	go s.consume(ev, 3)
+	ev <- engine.Event{Type: engine.EvTaskDone, TaskID: 2, Msg: "中断"}
+	ev <- engine.Event{Type: engine.EvTaskDone, TaskID: 3, Msg: "中断"}
+	ev <- engine.Event{Type: engine.EvError, Msg: "context canceled"}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		tk, _ := s.taskDB.GetTask(id)
+		if tk.Status == store.TaskStopped {
+			if tk.Done != 1 || tk.Failed != 0 {
+				t.Fatalf("interrupted versions miscounted: done=%d failed=%d", tk.Done, tk.Failed)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("status stuck at running (interrupted pause)")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
