@@ -159,6 +159,8 @@ func newServer(exeDir, cfgPath string) *server {
 		// 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
 		ffPhase: ffChecking,
 	}
+	// 硬编真跑失败致模式切换(gpu→cpu)时广播状态刷新,UI 徽章跟随
+	s.runner.OnModeChange = func(string) { s.hub.publish(engine.Event{Type: engine.EvFfmpeg}) }
 	s.initTaskDB()
 	return s
 }

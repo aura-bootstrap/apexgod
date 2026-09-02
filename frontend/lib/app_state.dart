@@ -43,6 +43,9 @@ class AppState extends ChangeNotifier {
   String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
   String ffmpegError = ''; // failed 时的错误细节
   String ffmpegInfo = 'ffmpeg 检查中…';
+  // 编码模式(启动检查时探针判定并记录;''=未判定 gpu=硬编可用 cpu=软编)
+  String encodeMode = '';
+  String encodeCodec = ''; // 配置的源编码器(encodeMode=cpu 时已被回退为 libx264)
   bool engineConnected = false;
 
   // 运行状态
@@ -213,6 +216,8 @@ class AppState extends ChangeNotifier {
       ffmpegPct = (j['pct'] as num?)?.toDouble() ?? 0;
       ffmpegSource = j['source'] as String? ?? '';
       ffmpegError = j['error'] as String? ?? '';
+      encodeMode = j['encode_mode'] as String? ?? '';
+      encodeCodec = j['encode_codec'] as String? ?? '';
       ffmpegInfo = switch (ffmpegPhase) {
         'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
         'checking' => 'ffmpeg 检查中…',

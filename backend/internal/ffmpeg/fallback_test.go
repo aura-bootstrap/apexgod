@@ -165,3 +165,56 @@ func TestRunEncodeFailurePoisonsCodecCache(t *testing.T) {
 		t.Fatalf("探针应只跑一次(缓存),probeCnt=%d", e.probeCnt)
 	}
 }
+
+func TestResolveEncodeRecordsMode(t *testing.T) {
+	// 启动检查时判定并记录模式:探针可用 → GPU 模式原样返回;幂等不重复探
+	e := newFake(t, map[string]bool{"probe": true})
+	if got := e.r.EncodeMode("h264_nvenc"); got != "" {
+		t.Fatalf("判定前 EncodeMode=%q want 空", got)
+	}
+	c, p, fb := e.r.ResolveEncode(context.Background(), "h264_nvenc", "p6")
+	if fb || c != "h264_nvenc" || p != "p6" {
+		t.Fatalf("ResolveEncode=(%s,%s,%v) want (h264_nvenc,p6,false)", c, p, fb)
+	}
+	if got := e.r.EncodeMode("h264_nvenc"); got != "gpu" {
+		t.Fatalf("判定后 EncodeMode=%q want gpu", got)
+	}
+	e.r.ResolveEncode(context.Background(), "h264_nvenc", "p6")
+	if e.probeCnt != 1 {
+		t.Fatalf("重复判定应读缓存,probeCnt=%d want 1", e.probeCnt)
+	}
+}
+
+func TestResolveEncodeProbeFailRecordsCPU(t *testing.T) {
+	// 探测不可用 → 记录 CPU 模式并落软编
+	e := newFake(t, map[string]bool{"probe": false})
+	c, p, fb := e.r.ResolveEncode(context.Background(), "hevc_amf", "p6")
+	if !fb || c != CPUCodec || p != CPUPreset {
+		t.Fatalf("ResolveEncode=(%s,%s,%v) want (%s,%s,true)", c, p, fb, CPUCodec, CPUPreset)
+	}
+	if got := e.r.EncodeMode("hevc_amf"); got != "cpu" {
+		t.Fatalf("EncodeMode=%q want cpu", got)
+	}
+}
+
+func TestEncodeModeSoftCodecAndModeSwitch(t *testing.T) {
+	// 软编源直接 cpu 模式(不探测);硬编真跑失败后模式切换 gpu→cpu 并触发回调
+	e := newFake(t, map[string]bool{"probe": true, "h264_nvenc": false, CPUCodec: true})
+	var switched []string
+	e.r.OnModeChange = func(codec string) { switched = append(switched, codec) }
+	if got := e.r.EncodeMode(CPUCodec); got != "cpu" {
+		t.Fatalf("软编 EncodeMode=%q want cpu", got)
+	}
+	if got := e.r.EncodeMode("h264_nvenc"); got != "" {
+		t.Fatalf("未判定 EncodeMode=%q want 空", got)
+	}
+	if err := e.run(t, "h264_nvenc"); err != nil { // 探测过但真跑失败 → 回退成功
+		t.Fatal(err)
+	}
+	if got := e.r.EncodeMode("h264_nvenc"); got != "cpu" {
+		t.Fatalf("真跑失败后 EncodeMode=%q want cpu(模式已切换)", got)
+	}
+	if len(switched) != 1 || switched[0] != "h264_nvenc" {
+		t.Fatalf("OnModeChange 应以硬编名回调一次,got=%v", switched)
+	}
+}

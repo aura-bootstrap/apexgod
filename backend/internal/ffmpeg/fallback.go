@@ -12,11 +12,13 @@ import (
 // 硬编两级保底(用户拍板 2026-09-02;ffmpeg 原生不做"按性能自动选 CPU/GPU",
 // 选了不存在的硬编直接报错退出,智能选择只能是调用方做):
 //
-//	① 探测:硬编首次使用前先跑一次 0.2s lavfi 真实编码探针——--version 只走
+//	① 探测:启动检查(--version 自检)通过后用一次简单图像编码试跑
+//	  (0.2s lavfi 探针)判定 GPU/CPU 并记录使用模式——--version 只走
 //	  打印路径不碰编码器初始化,探不出 nvenc 在无 N 卡机器上的不可用;
-//	② 回退:探测通过 ≠ 实际转码一定能用(驱动中途报错/显存不足/格式不受硬编
-//	  支持都在真跑时才炸),真跑失败时清半成品、换 CPU 软编再跑一次。
-//	  两次机会保底;软编自己也失败(如输入损坏)则错误原样上抛,不误报成功。
+//	  之后所有转码统一按记录的模式走(RunEncode);
+//	② 切换:模式内真跑失败(驱动中途报错/显存不足/格式不受硬编支持都在
+//	  真跑时才炸)则清半成品、切换 CPU 软编再跑一次,该硬编模式随即置否,
+//	  后续直接用软编。软编自己也失败(如输入损坏)则错误原样上抛,不误报成功。
 
 // CPUCodec/CPUPreset 兜底软编码器与档位(x264 不认 nvenc 的 p6 档位,须一并换)。
 const (
@@ -76,11 +78,46 @@ func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 	return serr == nil && st.Size() > 0
 }
 
+// ResolveEncode 判定编码模式:源编码器是硬编时,探测不可用(或此前真跑失败被置否)
+// 则落 CPU 软编;软编原样返回。判定结果按源编码器名缓存(codecCap),
+// 同进程后续调用直读缓存——启动检查(--version 自检)通过后由引擎显式调一次
+// 完成「判定+记录使用模式」,之后所有转码经 RunEncode 统一走此模式。
+// 返回 (实际编码器, 实际档位, 是否回落到 CPU)。
+func (r *Runner) ResolveEncode(ctx context.Context, codec, preset string) (string, string, bool) {
+	if !IsHardwareCodec(codec) {
+		return codec, preset, false
+	}
+	if r.CodecUsable(ctx, codec) {
+		return codec, preset, false
+	}
+	return CPUCodec, CPUPreset, true
+}
+
+// EncodeMode 报告源编码器当前已记录的使用模式:
+// "gpu"=硬编判定可用;"cpu"=落软编(硬编探测失败/真跑失败置否,或源编码器本就是软编);
+// ""=尚未判定(启动探针未跑完)。供 /api/ffmpeg/status 展示。
+func (r *Runner) EncodeMode(codec string) string {
+	if !IsHardwareCodec(codec) {
+		return "cpu"
+	}
+	r.mu.Lock()
+	ok, hit := r.codecCap[codec]
+	r.mu.Unlock()
+	if !hit {
+		return ""
+	}
+	if ok {
+		return "gpu"
+	}
+	return "cpu"
+}
+
 // RunEncode 执行一次编码(带硬编→软编两级保底)。build(codec, preset) 组装完整参数。
-// 流程:硬编先探测(不可用则直接走软编,不浪费一次失败)→ 真跑失败且用的是硬编 →
-// 删半成品(防下轮断点复用残片;防残片被当成功)→ 换 CPU 软编重跑 → 软编也失败则上抛。
+// 流程:按 ResolveEncode 记录的编码模式选编码器(启动检查时已判定;未判定的路径
+// 如 headless 在此惰性兜底)→ 真跑失败且用的是硬编 → 删半成品(防下轮断点复用
+// 残片;防残片被当成功)→ 切换 CPU 软编重跑 → 软编也失败则上抛。
 // 两次尝试的 stderr 分别在 stderrFile 与 stderrFile+".cpu"。
-// 真跑失败过一次后,该硬编在本进程内标记不可用(codecCap 置否),后续调用直接软编。
+// 真跑失败过一次后,该硬编模式切换为 CPU(codecCap 置否),后续调用直接用软编。
 // outPath 为产物路径(失败清理用,可空);回退发生与否经 onLog 告知(可空)。
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	build func(codec, preset string) []string, totalSec float64, cb func(pct float64),
@@ -90,12 +127,9 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	if run == nil {
 		run = r.RunWithProgress
 	}
-	useCodec, usePreset := codec, preset
-	if IsHardwareCodec(codec) && !r.CodecUsable(ctx, codec) {
-		if onLog != nil {
-			onLog(fmt.Sprintf("编码器 %s 不可用(探测或此前转码失败),改用 %s 软编", codec, CPUCodec))
-		}
-		useCodec, usePreset = CPUCodec, CPUPreset
+	useCodec, usePreset, fellBack := r.ResolveEncode(ctx, codec, preset)
+	if fellBack && onLog != nil {
+		onLog(fmt.Sprintf("编码器 %s 不可用(探测或此前转码失败),改用 %s 软编", codec, CPUCodec))
 	}
 	err := run(ctx, build(useCodec, usePreset), totalSec, cb, stderrFile)
 	if err == nil {
@@ -111,6 +145,9 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	}
 	r.codecCap[useCodec] = false
 	r.mu.Unlock()
+	if r.OnModeChange != nil {
+		r.OnModeChange(useCodec)
+	}
 	if onLog != nil {
 		onLog(fmt.Sprintf("硬编 %s 转码失败,清理半成品后回退 %s 重跑(后续直接用软编)", useCodec, CPUCodec))
 	}

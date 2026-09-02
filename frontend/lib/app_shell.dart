@@ -335,6 +335,29 @@ class _StatusBar extends StatelessWidget {
             : Text(st.ffmpegInfo,
                 style: TextStyle(fontSize: 11.5, color: t.dim),
                 overflow: TextOverflow.ellipsis),
+        // 编码模式徽章(启动检查时探针判定并记录;模式内失败引擎自动切换 CPU)
+        if (st.ffmpegReady && st.encodeMode.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Tooltip(
+            message: st.encodeMode == 'gpu'
+                ? '编码模式: GPU 硬编(${st.encodeCodec}),启动检查判定'
+                : '编码模式: CPU 软编(libx264),启动检查判定${st.encodeCodec.isEmpty || st.encodeCodec == 'libx264' ? '' : ';硬编 ${st.encodeCodec} 不可用已回退'}',
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: st.encodeMode == 'gpu' ? t.primarySoft : t.surface,
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(
+                    color: st.encodeMode == 'gpu' ? t.primaryInk : t.border),
+              ),
+              child: Text(st.encodeMode == 'gpu' ? 'GPU' : 'CPU',
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: st.encodeMode == 'gpu' ? t.primaryInk : t.dim)),
+            ),
+          ),
+        ],
         if (st.dirty) ...[
           const SizedBox(width: 18),
           Text('● 配置已修改(未保存)',

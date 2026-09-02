@@ -79,9 +79,64 @@ func (s *server) ffSet(phase, errStr string) {
 }
 
 // ffReadyNow 置就绪并唤醒排队任务(ffmpeg 就绪前入队的任务此刻自动开跑)。
+// 就绪后随即判定编码模式(GPU/CPU,见 resolveEncodeMode),判定完再唤醒,
+// 让首批任务直接按记录的模式走,不必各自再赔一次探测。
 func (s *server) ffReadyNow() {
 	s.ffSet(ffReady, "")
+	s.resolveEncodeMode()
 	s.startNextQueued()
+}
+
+// resolveEncodeMode 编码模式判定(启动检查的一部分,--version 自检通过后调用):
+// 配置的编码器是硬编时,用一次简单图像编码试跑(lavfi 探针)判定本机 GPU 可用性,
+// 结果记录进 Runner(codecCap 缓存)与 kv 记忆;后续转码统一按此模式,
+// 模式内真跑失败再由 RunEncode 切换(见 internal/ffmpeg/fallback.go)。
+// 源编码器本就是软编时直接记录 CPU 模式,不跑探针。
+// 判定完成补发一次 EvFfmpeg:ffSet(ready) 的广播发生在判定前,UI 拿到的是
+// 未判定快照,不补广播状态条的模式徽章会一直空着(实测时序坑)。
+func (s *server) resolveEncodeMode() {
+	cfg, err := s.loadConfig()
+	if err != nil || cfg == nil {
+		return
+	}
+	defer s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
+	codec, preset := cfg.Encode.Codec, cfg.Encode.Preset
+	if !ffmpeg.IsHardwareCodec(codec) {
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)", codec)})
+		s.rememberEncodeMode(codec)
+		return
+	}
+	if _, _, fellBack := s.runner.ResolveEncode(context.Background(), codec, preset); fellBack {
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)——硬编 %s 探测不可用", ffmpeg.CPUCodec, codec)})
+	} else {
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: fmt.Sprintf("编码模式判定: GPU 硬编(%s)", codec)})
+	}
+	s.rememberEncodeMode(codec)
+}
+
+// rememberEncodeMode 把已判定的编码模式合入 kv 记忆(客服排查可见上次模式)。
+func (s *server) rememberEncodeMode(codec string) {
+	if !s.taskMode {
+		return
+	}
+	v, err := s.taskDB.GetKV("ffmpeg_state")
+	if err != nil || v == "" {
+		return
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(v), &m) != nil {
+		return
+	}
+	m["encode_mode"] = s.runner.EncodeMode(codec)
+	m["encode_codec"] = codec
+	if b, err := json.Marshal(m); err == nil {
+		if err := s.taskDB.SetKV("ffmpeg_state", string(b)); err != nil {
+			fmt.Println("编码模式记忆落库失败:", err)
+		}
+	}
 }
 
 // ffPipeline 完整就绪流水线(启动自检与手动重试共用):
@@ -160,6 +215,11 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["source"] = src
 		resp["ffmpeg"] = ff
 		resp["ffprobe"] = fp
+		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
+		if cfg, err := s.loadConfig(); err == nil && cfg != nil {
+			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encode.Codec)
+			resp["encode_codec"] = cfg.Encode.Codec
+		}
 	}
 	if errStr != "" {
 		resp["error"] = errStr
