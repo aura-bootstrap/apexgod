@@ -20,4 +20,4 @@ Desktop.ini
 release/
 
 # golden 测试失败产物
-src/user_client/frontend/test/failures/
+**/test/failures/
