@@ -146,7 +146,7 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('容器时长改写', '只改声明时长(mvhd/tkhd/mdhd),不动画面与文件内容', [
       FieldDef('params.declared_duration', '随机声明时长', FieldKind.range,
-          sliderMin: 0, sliderMax: 14400, unit: '秒',
+          sliderMin: 0, sliderMax: 25200, unit: '秒',
           hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
     ]),
   ], serverManaged: true),

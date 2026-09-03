@@ -86,7 +86,7 @@ func DefaultCoreProfile() *CoreProfile {
 			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
 			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
 		},
-		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 900, HeadTrimMax: 1.5},
+		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5},
 		Params: ParamsCfg{
 			PixelShift:     RangeF{1, 2},
 			ScaleJitter:    0.002,
@@ -109,9 +109,8 @@ func DefaultCoreProfile() *CoreProfile {
 			AtempoJitter:   0.001,
 			AudioGain:      RangeF{-2, 3},
 			CRFChoices:     []int{27, 28},
-			// 默认开启,上下限取自窜天猴时长工具原值:3小时0分0秒 ~ 3小时30分0秒
-			// (下限拖到 ≤0 即关闭)
-			DeclaredDuration: RangeF{10800, 12600},
+			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
+			DeclaredDuration: RangeF{10800, 25200},
 		},
 	}
 }

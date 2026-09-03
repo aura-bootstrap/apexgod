@@ -212,14 +212,16 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Encode.MinSizeMB)
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
-	// 失败则版本计失败但保留产物(文件本身完好,仅未伪装时长);
+	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;
 	// 具体秒数不进日志(去敏,声明时长属配置参数)
 	if d := cfg.Params.DeclaredDuration; d.Min > 0 {
 		sec, err := mediadur.ChooseSeconds(int64(d.Min), int64(d.Max))
 		if err != nil {
+			os.Remove(outPath)
 			return "", fmt.Errorf("声明时长区间无效: %v", err)
 		}
 		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
+			os.Remove(outPath)
 			return "", fmt.Errorf("声明时长改写失败: %v", err)
 		}
 	}

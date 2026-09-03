@@ -75,7 +75,7 @@ func TestValidate(t *testing.T) {
 		t.Fatal("uncompilable regex should fail")
 	}
 	bad3 := full()
-	bad3.Concat.TargetLength = 500 // >0 且 < target_max 900
+	bad3.Concat.TargetLength = 500 // >0 且 < target_max 720
 	if errs := bad3.Validate(); len(errs) == 0 {
 		t.Fatal("target_length < target_max should fail")
 	}
@@ -93,10 +93,10 @@ func TestValidate(t *testing.T) {
 	if errs := bad5.Validate(); len(errs) == 0 {
 		t.Fatal("bad clip mode should fail")
 	}
-	// 声明时长:默认 10800~12600(对齐窜天猴 3小时0分~3小时30分);min>max 报错;上限过大报错
+	// 声明时长:默认 10800~25200(伪装 3~7 小时);min>max 报错;上限过大报错
 	d := full()
-	if d.Params.DeclaredDuration != (RangeF{10800, 12600}) {
-		t.Fatalf("declared_duration 默认应为 10800~12600: %v", d.Params.DeclaredDuration)
+	if d.Params.DeclaredDuration != (RangeF{10800, 25200}) {
+		t.Fatalf("declared_duration 默认应为 10800~25200: %v", d.Params.DeclaredDuration)
 	}
 	d.Params.DeclaredDuration = RangeF{60, 180}
 	if errs := d.Validate(); len(errs) != 0 {
