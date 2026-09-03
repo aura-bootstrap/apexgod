@@ -1,6 +1,6 @@
-; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)
-; 构建: 先跑 build.ps1 产出 release\, 再 ISCC installer\setup.iss
-; 产物: installer\output\峰神引擎-切片生成器-Setup-2.3.0.exe
+; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)—— 用户版(卡密授权,核心参数服务端下发)
+; 构建: 先组装 release\user_client\, 再跑本目录 make.ps1
+; 产物: installer\user_client\output\峰神引擎-切片生成器-Setup-2.9.0.exe
 
 #define MyAppName "峰神引擎-切片生成器"
 #define MyAppVersion "2.9.0"
@@ -18,25 +18,25 @@ DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=installer\output
+OutputDir=installer\user_client\output
 OutputBaseFilename=峰神引擎-切片生成器-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=src\user_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; 源目录:发布包 release\user\(相对本脚本所在 installer\ 目录)
-SourceDir=..
+; 源目录:发布包 release\user_client\(相对本脚本所在 installer\user_client\ 目录上溯两级到仓根)
+SourceDir=..\..
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "installer\ChineseSimplified.isl"
+Name: "chinesesimplified"; MessagesFile: "installer\user_client\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
 ; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)
-Source: "release\user\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+Source: "release\user_client\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log"
 
 [Icons]

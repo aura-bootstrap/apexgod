@@ -1,7 +1,7 @@
-# Compile the Inno installer from release\user\ (build the release folder first).
+# Compile the Inno installer for internal_client from release\internal_client\ (assemble the release folder first).
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location (Split-Path -Parent $root)   # repo root
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\internal_client
+Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
 
 $iscc = 'W:\localhost\tools\InnoSetup6\ISCC.exe'
 if (-not (Test-Path $iscc)) {
