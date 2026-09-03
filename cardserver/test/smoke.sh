@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# cardserver 线上冒烟(tasks 6.4):对真 Function URL 跑
+#   activate → verify-task → ban(verify 拒)→ unban(verify 通)→ 审计链。
+# 用法:CARDKEY_URL=https://xxx.lambda-url.on.aws/ ADMIN_TOKEN=xxx ./test/smoke.sh
+# ⚠️ 会在项目 fengshen 下真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BASE=${CARDKEY_URL:?须设 CARDKEY_URL(Function URL)}
+BASE=${BASE%/}
+TOK=${ADMIN_TOKEN:?须设 ADMIN_TOKEN}
+
+jget() { python -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+fail() { echo "!! $*" >&2; exit 1; }
+assert() {
+  local r="$1" want="$2" got
+  if [ "$want" = OK ]; then
+    got=$(echo "$r" | jget "d['ok']")
+    [ "$got" = "True" ] || fail "期望 ok=true,实际: $r"
+  else
+    got=$(echo "$r" | jget "d.get('code','')")
+    [ "$got" = "$want" ] || fail "期望 code=$want,实际: $r"
+  fi
+  echo "   ok($want)"
+}
+
+TS=$(date +%s); N=0
+nonce() { N=$((N+1)); echo "online-smoke-$N-$RANDOM-$(date +%s%N)"; }
+
+echo "== 生成(batch=online-smoke)"
+r=$(curl -s -X POST -H "Authorization: Bearer $TOK" "$BASE/admin/cards/generate" \
+  -d '{"project":"fengshen","count":1,"batch":"online-smoke","valid_days":1,"note":"线上冒烟,可封"}')
+assert "$r" OK
+KEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
+echo "   卡密 $KEY"
+
+env_json() { echo "{\"project\":\"fengshen\",\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
+
+echo "== 激活 → verify → verify-task"
+MH="online-smoke-host"
+r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
+PKEY=$(echo "$r" | jget "d['param_key']")
+r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
+N1=$(nonce)
+r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$N1\"}}")
+if echo "$r" | jget "d.get('code','')" 2>/dev/null | grep -q NO_PARAMS; then
+  echo "   参数库未配置(NO_PARAMS)——跳过解包核对,先 PUT /admin/params"
+else
+  assert "$r" OK
+  VER=$(echo "$r" | jget "d['param_version']")
+  echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N1" "$VER" \
+    | python -c "import sys,json; d=json.load(sys.stdin); assert 'concat' in d and 'params' in d, d; print('   解包 ok,段齐全')"
+fi
+
+echo "== 封 → verify 拒 → 解封 → verify 通"
+r=$(curl -s -X POST -H "Authorization: Bearer $TOK" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen","reason":"线上冒烟"}')
+assert "$r" OK
+r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" CARD_BANNED
+r=$(curl -s -X POST -H "Authorization: Bearer $TOK" "$BASE/admin/cards/$KEY/unban" -d '{"project":"fengshen","reason":"冒烟恢复"}')
+assert "$r" OK
+r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
+
+echo "== 审计链"
+r=$(curl -s -H "Authorization: Bearer $TOK" "$BASE/admin/audit?project=fengshen&card_key=$KEY")
+assert "$r" OK
+for a in activate ban unban; do echo "$r" | grep -q "$a" || fail "审计缺 $a: $r"; done
+
+echo; echo "== 线上冒烟全部通过($BASE)"

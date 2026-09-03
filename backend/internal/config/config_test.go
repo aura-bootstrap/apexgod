@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -47,30 +48,33 @@ func TestLoadMissingFieldsGetDefaults(t *testing.T) {
 	if cfg.Project != "测试项目" {
 		t.Fatalf("project = %q", cfg.Project)
 	}
-	if cfg.Concat.TargetLength != 1200 {
-		t.Fatalf("target_length = %v", cfg.Concat.TargetLength)
+	// 文件里残留的 concat 段一律剥除归零(秘方不读本地产物)
+	if cfg.Concat.TargetLength != 0 {
+		t.Fatalf("target_length 应被剥除归零,实际 %v", cfg.Concat.TargetLength)
 	}
-	if cfg.Clip.Mode != "full" || cfg.Encode.Codec != "h264_nvenc" {
-		t.Fatal("missing fields should keep defaults")
+	if cfg.Clip.Mode != "" || cfg.Encode.Codec != "h264_nvenc" {
+		t.Fatal("秘方组应归零,其余缺字段补默认")
 	}
 }
 
 func TestValidate(t *testing.T) {
-	ok := Default()
+	// full() = 本地默认 + 参考配方核心组(模拟 verify-task 下发后 MergeCore 的完整配置)
+	full := func() *Config { return MergeCore(Default(), DefaultCoreProfile()) }
+	ok := full()
 	if errs := ok.Validate(); len(errs) != 0 {
 		t.Fatalf("default config should be valid: %v", errs)
 	}
-	bad := Default()
+	bad := full()
 	bad.EpisodeRegex = `^第\d+集\.mp4$` // 无捕获组
 	if errs := bad.Validate(); len(errs) == 0 {
 		t.Fatal("regex without capture group should fail")
 	}
-	bad2 := Default()
+	bad2 := full()
 	bad2.EpisodeRegex = `([`
 	if errs := bad2.Validate(); len(errs) == 0 {
 		t.Fatal("uncompilable regex should fail")
 	}
-	bad3 := Default()
+	bad3 := full()
 	bad3.Concat.TargetLength = 500 // >0 且 < target_max 900
 	if errs := bad3.Validate(); len(errs) == 0 {
 		t.Fatal("target_length < target_max should fail")
@@ -79,18 +83,18 @@ func TestValidate(t *testing.T) {
 	if errs := bad3.Validate(); len(errs) != 0 {
 		t.Fatalf("target_length=0 should be valid: %v", errs)
 	}
-	bad4 := Default()
+	bad4 := full()
 	bad4.Params.BarAlpha = RangeF{0.6, 0.3}
 	if errs := bad4.Validate(); len(errs) == 0 {
 		t.Fatal("min>max should fail")
 	}
-	bad5 := Default()
+	bad5 := full()
 	bad5.Clip.Mode = "bogus"
 	if errs := bad5.Validate(); len(errs) == 0 {
 		t.Fatal("bad clip mode should fail")
 	}
 	// 声明时长:默认 10800~12600(对齐窜天猴 3小时0分~3小时30分);min>max 报错;上限过大报错
-	d := Default()
+	d := full()
 	if d.Params.DeclaredDuration != (RangeF{10800, 12600}) {
 		t.Fatalf("declared_duration 默认应为 10800~12600: %v", d.Params.DeclaredDuration)
 	}
@@ -105,6 +109,18 @@ func TestValidate(t *testing.T) {
 	d.Params.DeclaredDuration = RangeF{60, 99999}
 	if errs := d.Validate(); len(errs) == 0 {
 		t.Fatal("declared_duration 上限过大 should fail")
+	}
+	// 三组秘方全零(未 verify-task 的本地配置)时跳过秘方校验:非秘方字段仍照常校验
+	bare := Default()
+	if !bare.CoreEmpty() {
+		t.Fatal("Default() 三组秘方应为零值")
+	}
+	if errs := bare.Validate(); len(errs) != 0 {
+		t.Fatalf("空核默认配置应通过校验(秘方组跳过): %v", errs)
+	}
+	bare.SrcDir = ""
+	if errs := bare.Validate(); len(errs) == 0 {
+		t.Fatal("空核时 src_dir 为空仍应报错")
 	}
 }
 
@@ -123,7 +139,7 @@ func TestRenderOutName(t *testing.T) {
 		// {task}=批次号(任务 ID):默认模板形态 <项目名>-{task}-{seq:03d}.mp4
 		{"捕蟹王-{task}-{seq:03d}.mp4", "", "36", 1, "捕蟹王-36-001.mp4"},
 		{"{task}-{seq}.mp4", "", "125", 9, "125-9.mp4"},
-		{"a{task}b{task}c", "", "3", 1, "a3b3c"}, // 多处 {task} 全部替换
+		{"a{task}b{task}c", "", "3", 1, "a3b3c"},        // 多处 {task} 全部替换
 		{"捕蟹王-{seq:03d}.mp4", "", "", 5, "捕蟹王-005.mp4"}, // 旧模板无 {task} 不受影响
 	}
 	for _, c := range cases {
@@ -146,9 +162,9 @@ func TestRenderOutName(t *testing.T) {
 func TestOutNameFromProject(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"捕蟹王", "捕蟹王-{task}-{seq:03d}.mp4"},
-		{"第1季：终章", "第1季：终章-{task}-{seq:03d}.mp4"}, // 全角冒号是合法文件名字符,保留
+		{"第1季：终章", "第1季：终章-{task}-{seq:03d}.mp4"},                  // 全角冒号是合法文件名字符,保留
 		{`a/b\c:d*e?f"g<h>i|j`, "abcdefghij-{task}-{seq:03d}.mp4"}, // 半角非法字符剔除
-		{"  spaced  ", "spaced-{task}-{seq:03d}.mp4"},               // 首尾空格修剪
+		{"  spaced  ", "spaced-{task}-{seq:03d}.mp4"},              // 首尾空格修剪
 		{"..", "切片-{task}-{seq:03d}.mp4"},                          // 修剪后为空 -> 兜底
 		{"", "切片-{task}-{seq:03d}.mp4"},                            // 空项目名兜底
 	}
@@ -156,5 +172,75 @@ func TestOutNameFromProject(t *testing.T) {
 		if got := OutNameFromProject(c.in); got != c.want {
 			t.Fatalf("OutNameFromProject(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+// 任务 7.5:MergeCore 覆盖优先级 —— core 三组整体替换 local,其余字段原样保留
+func TestMergeCorePriority(t *testing.T) {
+	local := Default()
+	local.Project = "本地项目"
+	local.Workers = 7
+	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
+	local.Concat.TargetLength = 12345
+	core := DefaultCoreProfile()
+	core.Concat.TargetLength = 1500
+	m := MergeCore(local, core)
+	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
+		t.Fatalf("core 未覆盖: %+v", m.Concat)
+	}
+	if m.Project != "本地项目" || m.Workers != 7 || m.Encode.Codec != "h264_nvenc" {
+		t.Fatal("非秘方字段应原样保留")
+	}
+	// 不改动入参(值拷贝)
+	if local.Concat.TargetLength != 12345 {
+		t.Fatal("MergeCore 不应改动 local 入参")
+	}
+}
+
+// 任务 7.5:Default() 无秘方(反射断言三组全零),DefaultCoreProfile() 非零
+func TestDefaultHasNoCore(t *testing.T) {
+	if !Default().CoreEmpty() {
+		t.Fatal("Default() 三组秘方必须全零")
+	}
+	if reflect.ValueOf(*DefaultCoreProfile()).IsZero() {
+		t.Fatal("DefaultCoreProfile() 不应全零")
+	}
+}
+
+// 任务 7.5:StripCoreSections 启动迁移 —— 剥除残留段并落盘,二次运行幂等(无改动)
+func TestStripCoreSections(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte(`{"project":"x","concat":{"target_length":1200},"params":{"hue_max":9},"encode":{"codec":"h264_nvenc"}}`), 0o644)
+	changed, err := StripCoreSections(p)
+	if err != nil || !changed {
+		t.Fatalf("首次应改动: changed=%v err=%v", changed, err)
+	}
+	raw, _ := os.ReadFile(p)
+	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+		if strings.Contains(string(raw), k) {
+			t.Fatalf("落盘后仍含 %s: %s", k, raw)
+		}
+	}
+	cfg, err := Load(p)
+	if err != nil || cfg.Project != "x" || cfg.Encode.Codec != "h264_nvenc" {
+		t.Fatalf("迁移后配置应可读且非秘方字段保留: %+v err=%v", cfg, err)
+	}
+	changed, err = StripCoreSections(p)
+	if err != nil || changed {
+		t.Fatalf("二次运行应幂等: changed=%v err=%v", changed, err)
+	}
+	// 无残留段的文件:不改动
+	p2 := filepath.Join(dir, "clean.json")
+	os.WriteFile(p2, []byte(`{"project":"y"}`), 0o644)
+	changed, err = StripCoreSections(p2)
+	if err != nil || changed {
+		t.Fatalf("干净文件不应改动: changed=%v err=%v", changed, err)
+	}
+	// 损坏 JSON:报错不崩溃不改动
+	p3 := filepath.Join(dir, "bad.json")
+	os.WriteFile(p3, []byte("{oops"), 0o644)
+	if _, err = StripCoreSections(p3); err == nil {
+		t.Fatal("损坏 JSON 应报错")
 	}
 }

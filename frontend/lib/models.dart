@@ -65,14 +65,18 @@ class ConfigPage {
   final String title;
   final String subtitle;
   final List<FieldGroup> groups;
-  const ConfigPage(this.navId, this.title, this.subtitle, this.groups);
+  // serverManaged=true:核心参数组(concat/clip/params),由卡密服务端按任务下发,
+  // 配置页改只读说明页(不落盘、不可编辑)。
+  final bool serverManaged;
+  const ConfigPage(this.navId, this.title, this.subtitle, this.groups,
+      {this.serverManaged = false});
 }
 
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '拼接与重叠', '母带拼接与相邻集重复段检测', [
+  ConfigPage('concat', '拼接与重叠', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('concat.target_length', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
@@ -84,8 +88,8 @@ final configPages = <ConfigPage>[
       FieldDef('concat.hash_size', '哈希图尺寸', FieldKind.integer),
       FieldDef('concat.hamming_max', '汉明距离阈值', FieldKind.integer),
     ]),
-  ]),
-  ConfigPage('clip', '裁剪', '成片截取窗口', [
+  ], serverManaged: true),
+  ConfigPage('clip', '裁剪', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('裁剪', '全长或窗口模式', [
       FieldDef('clip.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window'], hint: 'full=全长 / window=窗口'),
@@ -93,8 +97,8 @@ final configPages = <ConfigPage>[
       FieldDef('clip.target_max', '窗口模式截取上限(秒)', FieldKind.integer),
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
     ]),
-  ]),
-  ConfigPage('dedup', '去重参数', '28 维深度去重 · 参数哈希 + 内容哈希全局查重', [
+  ], serverManaged: true),
+  ConfigPage('dedup', '去重参数', '核心参数由服务器按任务下发(只读)· 28 维深度去重', [
     FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
       FieldDef('params.pixel_shift', '像素偏移', FieldKind.range,
           sliderMin: 0, sliderMax: 4, unit: 'px'),
@@ -145,7 +149,7 @@ final configPages = <ConfigPage>[
           sliderMin: 0, sliderMax: 14400, unit: '秒',
           hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
     ]),
-  ]),
+  ], serverManaged: true),
   ConfigPage('texts', '颜色与文案', '色带/文字颜色库与文案库,每行一条', [
     FieldGroup('颜色库', '支持英文色名或 0xRRGGBB', [
       FieldDef('colors.bar', '色带颜色库(每行一个)', FieldKind.multiline),
@@ -302,46 +306,24 @@ class ScanCandidate {
   }
 }
 
-/// 引擎事件(SSE)。
+/// 引擎事件(SSE)。level: debug/info/warn/error(仅 log/error 事件携带)。
 class EngineEvent {
   final String type;
+  final String level;
   final int taskId;
   final double pct;
   final String msg;
   final String ts;
-  EngineEvent(this.type, this.taskId, this.pct, this.msg, this.ts);
+  EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts);
 
   factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
         j['type'] as String? ?? 'log',
+        j['level'] as String? ?? '',
         (j['taskId'] as num?)?.toInt() ?? 0,
         (j['pct'] as num?)?.toDouble() ?? 0,
         j['msg'] as String? ?? '',
         j['ts'] as String? ?? '',
       );
-}
-
-/// 授权状态(internal/license 桩)。
-class LicenseStatus {
-  final String plan;
-  final int seats;
-  final int used;
-  final String expires;
-  const LicenseStatus(this.plan, this.seats, this.used, this.expires);
-
-  static const trial = LicenseStatus('trial', 0, 0, '');
-
-  factory LicenseStatus.fromJson(Map<String, dynamic> j) => LicenseStatus(
-        j['plan'] as String? ?? 'trial',
-        (j['seats'] as num?)?.toInt() ?? 0,
-        (j['used'] as num?)?.toInt() ?? 0,
-        j['expires'] as String? ?? '',
-      );
-
-  String get planLabel => switch (plan) {
-        'pro' => '专业版',
-        'enterprise' => '企业版',
-        _ => '试用版',
-      };
 }
 
 Map<String, dynamic> decodeJsonObject(String body) =>

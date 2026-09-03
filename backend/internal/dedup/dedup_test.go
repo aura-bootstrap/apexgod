@@ -9,7 +9,7 @@ import (
 )
 
 func TestGenParamsFullMode(t *testing.T) {
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4)
@@ -33,7 +33,7 @@ func TestGenParamsFullMode(t *testing.T) {
 }
 
 func TestGenParamsWindowMode(t *testing.T) {
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Mode = "window"
 	rng := rand.New(rand.NewSource(7))
 	p := GenParams(rng, cfg, 3900)
@@ -49,7 +49,7 @@ func TestGenParamsWindowMode(t *testing.T) {
 }
 
 func TestGenParamsBounds(t *testing.T) {
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	// 极端：概率全 1
 	cfg.Params.HueProb = 1
 	cfg.Params.ColorTempProb = 1
@@ -77,7 +77,7 @@ func TestGenParamsBounds(t *testing.T) {
 }
 
 func TestPHashUniqueness(t *testing.T) {
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	rng := rand.New(rand.NewSource(99))
 	seen := map[string]bool{}
 	for i := 0; i < 10000; i++ {
@@ -103,7 +103,7 @@ func TestCHash(t *testing.T) {
 }
 
 func TestStoreReserveConcurrent(t *testing.T) {
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestStoreReserveConcurrent(t *testing.T) {
 
 func TestStorePendingAndResume(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	s, _ := OpenStore(dir)
 	if p := s.Pending(5); len(p) != 5 {
 		t.Fatalf("initial pending = %v", p)

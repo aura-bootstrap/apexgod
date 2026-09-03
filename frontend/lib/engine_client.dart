@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'cardkey.dart';
 import 'models.dart';
 
 /// EngineClient 拉起并驱动 Go 引擎(-serve 模式)。
@@ -131,6 +132,7 @@ class EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    bool? band, // 是否带色带;null=引擎按缺省 true 处理
   }) async {
     final j = await _postJson('/api/tasks', {
       'name': name,
@@ -140,6 +142,7 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
+      if (band != null) 'band': band,
     });
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }
@@ -172,8 +175,20 @@ class EngineClient {
   /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
   Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
 
-  Future<LicenseStatus> license() async =>
-      LicenseStatus.fromJson(decodeJsonObject(await _get('/api/license')));
+  // ---- 卡密授权 ----
+
+  /// 当前授权状态(卡密/机器码出参已脱敏)。
+  Future<CardkeyStatus> cardkeyStatus() async =>
+      CardkeyStatus.fromJson(decodeJsonObject(await _get('/api/cardkey/status')));
+
+  /// 激活卡密;失败抛 ApiException(message 已是中文自救提示)。
+  Future<CardkeyStatus> cardkeyActivate(String cardKey) async =>
+      CardkeyStatus.fromJson(
+          await _postJson('/api/cardkey/activate', {'card_key': cardKey}));
+
+  /// 清除本地激活(不换绑;换绑须管理端解绑)。
+  Future<CardkeyStatus> cardkeyDeactivate() async =>
+      CardkeyStatus.fromJson(await _postJson('/api/cardkey/deactivate'));
 
   Future<String> _get(String path) async {
     final resp = await _http.get(_u(path));

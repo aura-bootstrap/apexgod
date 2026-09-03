@@ -1,0 +1,69 @@
+/// 卡密授权状态模型 + 错误码→中文自救提示映射(与 Go 侧 internal/cardkey 同表)。
+///
+/// 本地 API(引擎 -serve 提供):
+///   GET  /api/cardkey/status     → CardkeyStatus(卡密前4后4、机器码前8,无明文)
+///   POST /api/cardkey/activate   {card_key} → 409 时 error 已是中文提示
+///   POST /api/cardkey/deactivate → 清除本地激活(换绑须管理端解绑)
+library;
+
+/// 授权状态(出参已脱敏,cardKey/machineHash 不可用于再请求)。
+class CardkeyStatus {
+  final bool activated;
+  final String cardKey; // ABCD-****-****-NPQR
+  final String machineHash; // 前8+…
+  final int activatedAt, expiresAt; // 秒级 epoch(0=未知)
+  final int paramVersion;
+  const CardkeyStatus(this.activated, this.cardKey, this.machineHash,
+      this.activatedAt, this.expiresAt, this.paramVersion);
+
+  static const inactive = CardkeyStatus(false, '', '', 0, 0, 0);
+
+  factory CardkeyStatus.fromJson(Map<String, dynamic> j) => CardkeyStatus(
+        j['activated'] as bool? ?? false,
+        j['card_key'] as String? ?? '',
+        j['machine_hash'] as String? ?? '',
+        (j['activated_at'] as num?)?.toInt() ?? 0,
+        (j['expires_at'] as num?)?.toInt() ?? 0,
+        (j['param_version'] as num?)?.toInt() ?? 0,
+      );
+
+  /// 到期日 yyyy-MM-dd(0 → 空串)。
+  String get expiresLabel {
+    if (expiresAt <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)}';
+  }
+
+  /// 剩余天数(负数=已过期;expiresAt=0 → null)。
+  int? get daysLeft {
+    if (expiresAt <= 0) return null;
+    return (expiresAt * 1000 - DateTime.now().millisecondsSinceEpoch) ~/
+        86400000;
+  }
+}
+
+/// 错误码 → 中文自救提示(与 Go 侧 codeHints 同表;服务端 409 的 error
+/// 已经是映射后的中文,此表用于离线/旧引擎回退与按码判定)。
+const cardkeyHints = <String, String>{
+  'CARD_NOT_FOUND': '卡密不存在,请核对后重新输入',
+  'CARD_BANNED': '该卡密已被封禁,请联系发行方',
+  'CARD_BOUND_OTHER': '该卡密已绑定其他电脑,请联系发行方解绑或换卡',
+  'CARD_EXPIRED': '卡密已到期,请续期或购买新卡',
+  'REPLAY': '请求被拒绝(防重放),请重试',
+  'TS_SKEW': '本机时间与服务器偏差过大,请校准系统时间后重试',
+  'RATE_LIMITED': '操作过于频繁,请稍后再试',
+  'TASK_INFO_INVALID': '任务参数非法(客户端版本过旧),请升级软件',
+  'PROJECT_UNKNOWN': '项目未注册(客户端版本过旧),请升级软件',
+  'UNAUTHORIZED': '未授权访问',
+  'SERVER_BUSY': '服务繁忙,请稍后再试',
+  'NO_PARAMS': '参数库未配置,请联系发行方',
+  'BAD_REQUEST': '请求非法(客户端版本过旧),请升级软件',
+};
+
+/// 从错误文本里识别已知错误码前缀("CODE: message" 形态),命中返回中文提示;
+/// 未命中原样返回(引擎 409 的 error 通常已是中文)。
+String cardkeyHint(String raw) {
+  final code = raw.split(':').first.trim();
+  return cardkeyHints[code] ?? raw;
+}

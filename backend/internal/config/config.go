@@ -1,7 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,14 +14,14 @@ import (
 
 // Config 峰神引擎-切片生成器全部界面配置参数（对应 工作流.txt 参数部分）。
 type Config struct {
-	Project            string `json:"project"`
-	SrcDir             string `json:"src_dir"`
-	OutDir             string `json:"out_dir"`
-	EpisodeRegex       string `json:"episode_regex"`
+	Project            string   `json:"project"`
+	SrcDir             string   `json:"src_dir"`
+	OutDir             string   `json:"out_dir"`
+	EpisodeRegex       string   `json:"episode_regex"`
 	EpisodeFiles       []string `json:"episode_files"` // 手动指定模式的显式剧集文件列表(空=正则模式)
-	OutName            string `json:"out_name"`
-	VersionsPerProcess int    `json:"versions_per_process"` // 运行页"生成目标数"
-	Workers            int    `json:"workers"`              // 并行任务数
+	OutName            string   `json:"out_name"`
+	VersionsPerProcess int      `json:"versions_per_process"` // 运行页"生成目标数"
+	Workers            int      `json:"workers"`              // 并行任务数
 
 	Concat ConcatCfg `json:"concat"`
 	Clip   ClipCfg   `json:"clip"`
@@ -27,6 +30,126 @@ type Config struct {
 	Colors ColorsCfg `json:"colors"`
 	Texts  TextsCfg  `json:"texts"`
 	Env    EnvCfg    `json:"env"`
+}
+
+// CoreProfile 卡密服务端下发的三组秘方(concat/clip/params)。
+// 不落盘、不进 config.json/任务快照;仅 verify-task 后在内存里经 MergeCore 合并。
+type CoreProfile struct {
+	Concat ConcatCfg `json:"concat"`
+	Clip   ClipCfg   `json:"clip"`
+	Params ParamsCfg `json:"params"`
+}
+
+// IsZero 三组秘方是否全零(反射;Zeroize 后断言/门禁判空用)。
+func (c *CoreProfile) IsZero() bool {
+	return reflect.ValueOf(*c).IsZero()
+}
+
+// ZeroizeCore 尽力清零内存中的三组秘方(任务结束后调用)。
+// 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
+func (c *Config) ZeroizeCore() {
+	for i := range c.Params.FPSChoices {
+		c.Params.FPSChoices[i] = ""
+	}
+	for i := range c.Params.CRFChoices {
+		c.Params.CRFChoices[i] = 0
+	}
+	c.Concat = ConcatCfg{}
+	c.Clip = ClipCfg{}
+	c.Params = ParamsCfg{}
+}
+
+// MergeCore 本地配置 + 服务端核心组 → 完整运行配置(内存合并,core 覆盖 local 同名字段)。
+// local 的三组字段(理应为零值)被 core 整体替换,其余字段原样保留。
+func MergeCore(local *Config, core *CoreProfile) *Config {
+	out := *local
+	out.Concat = core.Concat
+	out.Clip = core.Clip
+	out.Params = core.Params
+	return &out
+}
+
+// CoreEmpty 三组秘方是否全零(未 verify-task 的本地配置)。
+// 用反射判零,避免给含切片的 ParamsCfg 手写逐字段比较。
+func (c *Config) CoreEmpty() bool {
+	return reflect.ValueOf(c.Concat).IsZero() &&
+		reflect.ValueOf(c.Clip).IsZero() &&
+		reflect.ValueOf(c.Params).IsZero()
+}
+
+// DefaultCoreProfile 参考配方(与出厂参数库内容一致)。
+// 用途:① 管理端首配播种(PUT /admin/params 的初始 payload);
+// ② 测试构造完整配置。正常用户路径不经这里——秘方来自 verify-task 下发。
+func DefaultCoreProfile() *CoreProfile {
+	return &CoreProfile{
+		Concat: ConcatCfg{
+			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
+			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
+		},
+		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 900, HeadTrimMax: 1.5},
+		Params: ParamsCfg{
+			PixelShift:     RangeF{1, 2},
+			ScaleJitter:    0.002,
+			FPSChoices:     []string{"23.976", "24", "25", "29.97", "30"},
+			EqJitter:       0.02,
+			HueMax:         1.5,
+			HueProb:        0.7,
+			ColorTempProb:  0.4,
+			CtTemperature:  RangeF{3000, 8000},
+			CtMix:          RangeF{0.3, 0.7},
+			NoiseProb:      0.4,
+			RotateMax:      0.3,
+			RotateProb:     0.7,
+			BarAlpha:       RangeF{0.30, 0.50},
+			BarHeight:      RangeF{20, 35},
+			BarWidth:       RangeF{100, 100},
+			TopFontSize:    RangeF{18, 24},
+			ScrollFontSize: RangeF{20, 26},
+			ScrollSpeed:    RangeF{100, 180},
+			AtempoJitter:   0.001,
+			AudioGain:      RangeF{-2, 3},
+			CRFChoices:     []int{27, 28},
+			// 默认开启,上下限取自窜天猴时长工具原值:3小时0分0秒 ~ 3小时30分0秒
+			// (下限拖到 ≤0 即关闭)
+			DeclaredDuration: RangeF{10800, 12600},
+		},
+	}
+}
+
+// StripCoreJSON 剥除配置 JSON 顶层的 concat/clip/params 三段(任务快照/迁移共用)。
+func StripCoreJSON(b []byte) ([]byte, error) {
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	changed := false
+	for _, k := range []string{"concat", "clip", "params"} {
+		if _, ok := m[k]; ok {
+			delete(m, k)
+			changed = true
+		}
+	}
+	if !changed {
+		return b, nil
+	}
+	return json.Marshal(m)
+}
+
+// StripCoreSections 启动迁移:剥除 config.json 残留的 concat/clip/params 段并落盘
+// (仿 migrateOutNamePrefix;返回是否真有改动)。秘方只来自服务端下发,本地文件不存。
+func StripCoreSections(path string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	out, err := StripCoreJSON(raw)
+	if err != nil {
+		return false, err
+	}
+	if string(out) == string(raw) {
+		return false, nil
+	}
+	return true, os.WriteFile(path, out, 0o644)
 }
 
 type ConcatCfg struct {
@@ -124,41 +247,12 @@ func Default() *Config {
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
-		Concat: ConcatCfg{
-			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
-			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
-		},
-		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 900, HeadTrimMax: 1.5},
+		// Concat/Clip/Params 三组秘方此处为零值:只由卡密服务端 verify-task 下发,
+		// 运行时经 MergeCore 内存合并(参考配方见 DefaultCoreProfile,测试/首配播种用)。
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
 			Timeout: 1800, MinSizeMB: 5,
-		},
-		Params: ParamsCfg{
-			PixelShift:     RangeF{1, 2},
-			ScaleJitter:    0.002,
-			FPSChoices:     []string{"23.976", "24", "25", "29.97", "30"},
-			EqJitter:       0.02,
-			HueMax:         1.5,
-			HueProb:        0.7,
-			ColorTempProb:  0.4,
-			CtTemperature:  RangeF{3000, 8000},
-			CtMix:          RangeF{0.3, 0.7},
-			NoiseProb:      0.4,
-			RotateMax:      0.3,
-			RotateProb:     0.7,
-			BarAlpha:       RangeF{0.30, 0.50},
-			BarHeight:      RangeF{20, 35},
-			BarWidth:       RangeF{100, 100},
-			TopFontSize:    RangeF{18, 24},
-			ScrollFontSize: RangeF{20, 26},
-			ScrollSpeed:    RangeF{100, 180},
-			AtempoJitter:   0.001,
-			AudioGain:      RangeF{-2, 3},
-			CRFChoices:     []int{27, 28},
-			// 默认开启,上下限取自窜天猴时长工具原值:3小时0分0秒 ~ 3小时30分0秒
-			// (下限拖到 ≤0 即关闭)
-			DeclaredDuration: RangeF{10800, 12600},
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
@@ -190,25 +284,26 @@ func Default() *Config {
 	}
 }
 
-// Load 读取配置；文件不存在/损坏时回退 Default（损坏不覆盖原文件）。
+// Load 读取配置；文件不存在/损坏时回退 Default 并报错(损坏不覆盖原文件,不崩溃)。
+// 文件里残留的 concat/clip/params 段一律忽略(秘方不读本地产物;启动迁移负责剥除落盘)。
 func Load(path string) (*Config, error) {
 	cfg := Default()
-	if _, err := store.LoadJSON(path, map[string]any{}); err != nil {
-		return cfg, err
-	}
-	data := map[string]any{}
-	data, err := store.LoadJSON(path, data)
+	data, err := store.LoadJSON(path, map[string]any{})
 	if err != nil {
-		return cfg, err
+		return cfg, fmt.Errorf("配置 %s 解析失败: %v", path, err)
 	}
 	if len(data) == 0 {
 		return cfg, nil
 	}
-	// 经 map 中转做“缺字段补默认”
+	// 经 map 中转做"缺字段补默认"
 	merged, err := mergeJSON(cfg, data)
 	if err != nil {
-		return cfg, err
+		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
 	}
+	// 三组秘方不读本地产物:剥除归零(等 verify-task 下发后 MergeCore)
+	merged.Concat = ConcatCfg{}
+	merged.Clip = ClipCfg{}
+	merged.Params = ParamsCfg{}
 	return merged, nil
 }
 
@@ -275,7 +370,10 @@ func (c *Config) Validate() []FieldError {
 	if c.VersionsPerProcess < 1 {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
-	if c.Concat.TargetLength > 0 && c.Concat.TargetLength < float64(c.Clip.TargetMax) {
+	// 三组秘方为零值(未 verify-task)时跳过其校验:激活下发后经 MergeCore 才会带值,
+	// 运行入口(任务运行/续跑)会对合并后的完整配置再校验。
+	coreEmpty := c.CoreEmpty()
+	if !coreEmpty && c.Concat.TargetLength > 0 && c.Concat.TargetLength < float64(c.Clip.TargetMax) {
 		add("concat.target_length", "拼接目标长度>0 时不得小于裁剪上限 target_max")
 	}
 	checkRange := func(name string, r RangeF) {
@@ -283,40 +381,48 @@ func (c *Config) Validate() []FieldError {
 			add(name, "区间 min 不得大于 max")
 		}
 	}
-	checkRange("params.pixel_shift", c.Params.PixelShift)
-	checkRange("params.ct_temperature", c.Params.CtTemperature)
-	checkRange("params.ct_mix", c.Params.CtMix)
-	checkRange("params.bar_alpha", c.Params.BarAlpha)
-	checkRange("params.bar_height", c.Params.BarHeight)
-	checkRange("params.bar_width", c.Params.BarWidth)
-	if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
-		add("params.bar_width", "色带宽度须在 10~100% 之间")
-	}
-	checkRange("params.top_font_size", c.Params.TopFontSize)
-	checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
-	checkRange("params.scroll_speed", c.Params.ScrollSpeed)
-	checkRange("params.audio_gain", c.Params.AudioGain)
-	checkRange("params.declared_duration", c.Params.DeclaredDuration)
-	// 声明时长开启(下限>0)时,上限不能超过 32 位字段可表达范围
-	// (按常见 timescale 90000 估算约 13 小时;更大的值运行时按文件校验并报错)
-	if d := c.Params.DeclaredDuration; d.Min > 0 && d.Max > 47000 {
-		add("params.declared_duration", "声明时长上限过大(约 47000 秒以上无法写入 32 位时长字段)")
-	}
-	prob := func(name string, v float64) {
-		if v < 0 || v > 1 {
-			add(name, "概率须在 0~1 之间")
+	if !coreEmpty {
+		checkRange("params.pixel_shift", c.Params.PixelShift)
+		checkRange("params.ct_temperature", c.Params.CtTemperature)
+		checkRange("params.ct_mix", c.Params.CtMix)
+		checkRange("params.bar_alpha", c.Params.BarAlpha)
+		checkRange("params.bar_height", c.Params.BarHeight)
+		checkRange("params.bar_width", c.Params.BarWidth)
+		if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
+			add("params.bar_width", "色带宽度须在 10~100% 之间")
 		}
-	}
-	prob("params.hue_prob", c.Params.HueProb)
-	prob("params.color_temp_prob", c.Params.ColorTempProb)
-	prob("params.noise_prob", c.Params.NoiseProb)
-	prob("params.rotate_prob", c.Params.RotateProb)
-	if len(c.Params.FPSChoices) == 0 {
-		add("params.fps_choices", "帧率选项不能为空")
-	}
-	if len(c.Params.CRFChoices) == 0 {
-		add("params.crf_choices", "CRF 选项不能为空")
-	}
+		checkRange("params.top_font_size", c.Params.TopFontSize)
+		checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
+		checkRange("params.scroll_speed", c.Params.ScrollSpeed)
+		checkRange("params.audio_gain", c.Params.AudioGain)
+		checkRange("params.declared_duration", c.Params.DeclaredDuration)
+		// 声明时长开启(下限>0)时,上限不能超过 32 位字段可表达范围
+		// (按常见 timescale 90000 估算约 13 小时;更大的值运行时按文件校验并报错)
+		if d := c.Params.DeclaredDuration; d.Min > 0 && d.Max > 47000 {
+			add("params.declared_duration", "声明时长上限过大(约 47000 秒以上无法写入 32 位时长字段)")
+		}
+		prob := func(name string, v float64) {
+			if v < 0 || v > 1 {
+				add(name, "概率须在 0~1 之间")
+			}
+		}
+		prob("params.hue_prob", c.Params.HueProb)
+		prob("params.color_temp_prob", c.Params.ColorTempProb)
+		prob("params.noise_prob", c.Params.NoiseProb)
+		prob("params.rotate_prob", c.Params.RotateProb)
+		if len(c.Params.FPSChoices) == 0 {
+			add("params.fps_choices", "帧率选项不能为空")
+		}
+		if len(c.Params.CRFChoices) == 0 {
+			add("params.crf_choices", "CRF 选项不能为空")
+		}
+		if c.Clip.Mode != "full" && c.Clip.Mode != "window" {
+			add("clip.mode", "裁剪模式只能是 full 或 window")
+		}
+		if c.Clip.TargetMin > c.Clip.TargetMax {
+			add("clip.target_min", "裁剪下限不得大于上限")
+		}
+	} // end if !coreEmpty(三组秘方校验)
 	if len(c.Colors.Bar) == 0 {
 		add("colors.bar", "色带颜色库不能为空")
 	}
@@ -328,12 +434,6 @@ func (c *Config) Validate() []FieldError {
 	}
 	if len(c.Texts.Scroll) == 0 {
 		add("texts.scroll", "滚动文案库不能为空")
-	}
-	if c.Clip.Mode != "full" && c.Clip.Mode != "window" {
-		add("clip.mode", "裁剪模式只能是 full 或 window")
-	}
-	if c.Clip.TargetMin > c.Clip.TargetMax {
-		add("clip.target_min", "裁剪下限不得大于上限")
 	}
 	return errs
 }

@@ -75,6 +75,7 @@ class _TasksPageState extends State<TasksPage> {
           outDir: r.outDir,
           target: r.target,
           runNow: r.runNow,
+          band: r.band,
         );
         if (!mounted) return;
         TopToast.show(
@@ -178,14 +179,18 @@ class _TasksPageState extends State<TasksPage> {
             ),
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
-            FilledButton.icon(
-              onPressed: _busy ? null : _create,
-              icon: const Icon(Icons.add, size: 17),
-              label: const Text('创建任务'),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.circular(AppConst.radiusCard)),
+            // 未激活卡密时禁用(授权闸门:引擎也会 409,前端先拦)
+            Tooltip(
+              message: st.cardkey.activated ? '' : '未激活卡密,请先在左侧授权卡片激活',
+              child: FilledButton.icon(
+                onPressed: (_busy || !st.cardkey.activated) ? null : _create,
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('创建任务'),
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppConst.radiusCard)),
+                ),
               ),
             ),
           ]),

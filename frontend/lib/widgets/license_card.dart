@@ -2,20 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../theme.dart';
+import 'activate_dialog.dart';
 import 'top_toast.dart';
 
-/// 侧边栏左下角授权卡片(需求 7:桩阶段只展示,激活交互留 TODO)。
+/// 侧边栏左下角授权卡片(卡密版):
+/// 未激活=「立即激活」引导;已激活=到期日 + 脱敏卡密 + 机器码前8。
 class LicenseCard extends StatelessWidget {
   final AppState state;
   const LicenseCard({super.key, required this.state});
 
+  Future<void> _activate(BuildContext context) async {
+    final ok = await showActivateDialog(context, state);
+    if (ok == true && context.mounted) {
+      TopToast.show(context, '激活成功,核心参数将由服务器按任务下发');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final lic = state.license;
-    final isTrial = lic.plan == 'trial';
-    final ratio =
-        lic.seats > 0 ? (lic.used / lic.seats).clamp(0.0, 1.0) : 0.0;
+    final ck = state.cardkey;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -32,46 +38,39 @@ class LicenseCard extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(lic.planLabel,
+          Text(ck.activated ? '商业授权' : '未激活',
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
           const Spacer(),
-          if (isTrial)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: t.faint, // 中性灰底
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: const Text('未激活',
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: ck.activated ? t.success : t.faint,
+              borderRadius: BorderRadius.circular(99),
             ),
+            child: Text(ck.activated ? '已激活' : '未激活',
+                style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+          ),
         ]),
         const SizedBox(height: 4),
-        Text(
-          isTrial ? '授权席位待激活' : '已激活 ${lic.used} / ${lic.seats} 台设备',
-          style: TextStyle(fontSize: 11, color: t.dim),
-        ),
+        if (ck.activated) ...[
+          Text('卡密 ${ck.cardKey}',
+              style: TextStyle(fontSize: 11, color: t.dim)),
+          const SizedBox(height: 2),
+          Text('机器码 ${ck.machineHash}'
+              '${ck.expiresLabel.isEmpty ? '' : ' · ${ck.expiresLabel} 到期'}',
+              style: TextStyle(fontSize: 11, color: t.dim)),
+        ] else
+          Text('激活卡密后才能创建与运行任务',
+              style: TextStyle(fontSize: 11, color: t.dim)),
         const SizedBox(height: 9),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(99),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: 4,
-            valueColor: AlwaysStoppedAnimation(t.primary),
-          ),
-        ),
-        const SizedBox(height: 7),
         InkWell(
-          onTap: () {
-            // TODO(授权实现方): 打开激活对话框(输入激活码 / 导入离线激活文件)
-            TopToast.show(context, '授权激活功能即将上线');
-          },
+          onTap: () => _activate(context),
           child: Text(
-            isTrial ? '立即激活 ›' : '许可证 ${lic.expires} 到期 · 管理 ›',
+            ck.activated ? '更换卡密 ›' : '立即激活 ›',
             style: TextStyle(
                 fontSize: 10.5,
                 color: t.primaryInk,

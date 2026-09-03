@@ -18,6 +18,7 @@ Desktop.ini
 
 # 发布产物
 release/
+release-internal/
 
 # golden 测试失败产物
 frontend/test/failures/

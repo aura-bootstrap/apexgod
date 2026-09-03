@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -299,5 +300,76 @@ func TestTaskWindowPagination(t *testing.T) {
 	}
 	if ok, _ := db.HasTasksAfter(120); !ok {
 		t.Fatal("120 之后应还有更新任务")
+	}
+}
+
+// 任务 7.5:v1 旧库迁移 —— 补 param_version/band 两列,旧行 band 默认 true,幂等
+func TestMigrateV1ToV2(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tasks.db")
+
+	// 手工建 v1 形态(旧 schema + user_version=1)并插一行
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE tasks(
+	  id INTEGER PRIMARY KEY AUTOINCREMENT,
+	  name TEXT NOT NULL DEFAULT '', src_dir TEXT NOT NULL DEFAULT '',
+	  episode_regex TEXT NOT NULL DEFAULT '', episode_files TEXT NOT NULL DEFAULT '',
+	  out_dir TEXT NOT NULL DEFAULT '', out_name TEXT NOT NULL DEFAULT '',
+	  params_json TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'created',
+	  target INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
+	  failed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+	  started_at INTEGER NOT NULL DEFAULT 0, finished_at INTEGER NOT NULL DEFAULT 0,
+	  workdir TEXT NOT NULL DEFAULT ''
+	); PRAGMA user_version = 1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO tasks(name, params_json, created_at) VALUES('旧任务','{}',1)`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	// 迁移
+	db, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatalf("迁移打开失败: %v", err)
+	}
+	tk, err := db.GetTask(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Name != "旧任务" || !tk.Band || tk.ParamVersion != 0 {
+		t.Fatalf("旧行迁移应为 band=true/param_version=0: %+v", tk)
+	}
+	// 新行带新列往返
+	id, err := db.CreateTask(&Task{Name: "新任务", ParamsJSON: "{}", Band: false, ParamVersion: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk2, err := db.GetTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk2.Band || tk2.ParamVersion != 3 {
+		t.Fatalf("新行新列往返失败: %+v", tk2)
+	}
+	db.Close()
+
+	// 幂等:再次打开不报错,数据不变
+	db2, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatalf("迁移后重开失败: %v", err)
+	}
+	defer db2.Close()
+	tk3, err := db2.GetTask(1)
+	if err != nil || !tk3.Band {
+		t.Fatalf("重开后旧行应仍 band=true: %+v err=%v", tk3, err)
+	}
+	var ver int
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 2 {
+		t.Fatalf("user_version 应为 2: %d err=%v", ver, err)
 	}
 }

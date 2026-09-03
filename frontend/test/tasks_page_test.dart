@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_ui/app_state.dart';
+import 'package:fengshen_ui/cardkey.dart';
 import 'package:fengshen_ui/engine_client.dart';
 import 'package:fengshen_ui/models.dart';
 import 'package:fengshen_ui/pages/tasks_page.dart';
@@ -49,6 +50,9 @@ void main() {
 
   testWidgets('任务页:空态 + 创建任务弹出四步向导', (t) async {
     final state = makeState();
+    // 授权闸门:未激活时「创建任务」禁用,本用例先置为已激活
+    state.cardkey = const CardkeyStatus(
+        true, 'ABCD-****-****-NPQR', '01234567…', 0, 1893456000, 4);
     await pump(t, state);
     expect(t.takeException(), isNull);
     expect(find.text('还没有任务'), findsOneWidget);

@@ -1,0 +1,88 @@
+// Package core 卡密平台共用内核:信封/路由/状态机/加密/限频/审计/管理 API。
+// 项目可变逻辑在 internal/project(Strategy 注册表),内核不感知项目细节。
+package core
+
+import "encoding/json"
+
+// Envelope 客户端统一请求信封(activate / verify / verify-task)。
+type Envelope struct {
+	Project  string          `json:"project"`
+	Action   string          `json:"action"`
+	TaskInfo json.RawMessage `json:"task_info,omitempty"`
+	Auth     Auth            `json:"auth"`
+}
+
+// Auth 鉴权与防重放段。nonce 随机 16 字节 base64;ts 为 Unix 秒。
+type Auth struct {
+	CardKey     string `json:"card_key"`
+	MachineHash string `json:"machine_hash"`
+	TS          int64  `json:"ts"`
+	Nonce       string `json:"nonce"`
+	// Degraded 机器码降级标记(磁盘序列号采集失败,仅 MAC 派生)
+	Degraded bool `json:"degraded,omitempty"`
+}
+
+// Resp 统一响应:成功 ok=true 带业务字段;失败 ok=false 带 code+中文 message。
+type Resp struct {
+	OK      bool   `json:"ok"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+
+	// activate / verify 成功字段
+	ParamKey  string `json:"param_key,omitempty"` // base64,仅 activate 回传
+	ExpiresAt int64  `json:"expires_at,omitempty"`
+
+	// verify-task 成功字段
+	ParamPack    *ParamPack `json:"param_pack,omitempty"`
+	ParamVersion int64      `json:"param_version,omitempty"`
+}
+
+// ParamPack AES-256-GCM 参数包(字段全 base64)。
+type ParamPack struct {
+	V   int    `json:"v"` // 协议版本,当前 3
+	IV  string `json:"iv"`
+	CT  string `json:"ct"`
+	Tag string `json:"tag"`
+}
+
+// 错误码(与 design.md 错误表一致)。
+const (
+	CodeCardNotFound    = "CARD_NOT_FOUND"
+	CodeCardBanned      = "CARD_BANNED"
+	CodeCardBoundOther  = "CARD_BOUND_OTHER"
+	CodeCardExpired     = "CARD_EXPIRED"
+	CodeReplay          = "REPLAY"
+	CodeTSSkew          = "TS_SKEW"
+	CodeRateLimited     = "RATE_LIMITED"
+	CodeTaskInfoInvalid = "TASK_INFO_INVALID"
+	CodeProjectUnknown  = "PROJECT_UNKNOWN"
+	CodeUnauthorized    = "UNAUTHORIZED"
+	CodeServerBusy      = "SERVER_BUSY"
+	CodeBadRequest      = "BAD_REQUEST"
+	CodeNoParams        = "NO_PARAMS" // 参数库未配置,提示管理员先配参数
+)
+
+// codedError 带错误码的服务端错误,handler 统一翻译为 Resp。
+type codedError struct {
+	code string
+	msg  string
+}
+
+func (e *codedError) Error() string { return e.code + ": " + e.msg }
+
+func cerr(code, msg string) error { return &codedError{code: code, msg: msg} }
+
+// 脱敏:卡密前4后4,机器码前8(需求 13.4 / 6.3)。
+func MaskCard(k string) string {
+	if len(k) <= 9 {
+		return "****"
+	}
+	return k[:4] + "..." + k[len(k)-4:]
+}
+
+func MaskMachine(h string) string {
+	if len(h) <= 8 {
+		return "********"
+	}
+	return h[:8] + "..."
+}

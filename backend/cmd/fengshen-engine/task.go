@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/store"
@@ -60,6 +61,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		OutName      string   `json:"out_name"`
 		Target       int      `json:"target"`
 		RunNow       bool     `json:"run_now"`
+		Band         *bool    `json:"band"` // 是否带色带;缺省 true(与 verify-task 的 band 语义一致)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求解析失败")
@@ -109,6 +111,10 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap, _ := json.Marshal(cfg)
+	// 快照剥除三组秘方(秘方不落盘、不进快照;续跑须重新 verify-task 下发合并)
+	if stripped, err := config.StripCoreJSON(snap); err == nil {
+		snap = stripped
+	}
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
 
 	workRoot := s.taskRoot()
@@ -118,6 +124,11 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), OutDir: cfg.OutDir, OutName: cfg.OutName,
 		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess,
+	}
+	if req.Band != nil {
+		tk.Band = *req.Band
+	} else {
+		tk.Band = true
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
@@ -204,6 +215,10 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
+	// 三组秘方不来自快照(快照已剥除;此处归零兜底):续跑前须重新 verify-task 下发合并
+	cfg.Concat = config.ConcatCfg{}
+	cfg.Clip = config.ClipCfg{}
+	cfg.Params = config.ParamsCfg{}
 	// 任务字段权威(快照之外以列为辅)
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
@@ -222,6 +237,7 @@ var errFFmpegNotReady = errors.New("ffmpeg 未就绪")
 
 // startTaskRun 启动任务运行(共享启动器;引擎单例,同时只跑一个)。
 // 忙时返回 errEngineBusy;ffmpeg 状态机未就绪返回包装 errFFmpegNotReady 的错误。
+// 授权闸门:未激活/verify 失败在此拒绝(409 由调用方转写),排队调度同此路径。
 func (s *server) startTaskRun(tk *store.Task) error {
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
@@ -229,6 +245,12 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
+	}
+	// 授权闸门:先 verify(轻量),通过才占引擎;参数下发(verify-task)在 engine.Run 开头
+	if s.guard != nil {
+		if err := s.guard.Check(context.Background()); err != nil {
+			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
+		}
 	}
 	s.mu.Lock()
 	if s.running {
@@ -271,8 +293,15 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	s.mu.Unlock()
 	events := make(chan engine.Event, 256)
 	go s.consume(events, tk.Target)
+	// task_info 贯通 band(tasks.db 列)→ 服务端按 band 形态下发参数包
+	var vf engine.Verifier
+	var taskInfo json.RawMessage
+	if s.guard != nil {
+		vf = s.guard
+		taskInfo, _ = json.Marshal(map[string]any{"band": tk.Band, "target": tk.Target})
+	}
 	go func() {
-		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), events); err != nil {
+		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events); err != nil {
 			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
 		}
 	}()
@@ -315,9 +344,11 @@ func (s *server) startNextQueued() {
 }
 
 // handleTasksList GET /api/tasks — 窗口化分页(任务页滚动加载,内存窗口 ≤100):
-//   无参        → 最新 limit 条(默认 100,上限 200)
-//   before_id=N → id<N 的更旧任务(往下滚),id 倒序
-//   after_id=N  → id>N 的更新任务(往上滚),id 倒序
+//
+//	无参        → 最新 limit 条(默认 100,上限 200)
+//	before_id=N → id<N 的更旧任务(往下滚),id 倒序
+//	after_id=N  → id>N 的更新任务(往上滚),id 倒序
+//
 // 响应恒带 total/has_newer/has_older(边缘指示器与窗口滑动判定用)。
 func (s *server) handleTasksList(w http.ResponseWriter, r *http.Request) {
 	if !s.taskMode {

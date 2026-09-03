@@ -73,7 +73,7 @@ func jsonq(s string) string {
 func TestMigrateOutNamePrefix(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.OutName = "捕蟹王-{prefix}{seq:03d}.mp4"
 	if err := cfg.Save(cfgPath); err != nil {
 		t.Fatal(err)

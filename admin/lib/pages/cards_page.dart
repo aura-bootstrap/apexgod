@@ -1,0 +1,766 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../api.dart';
+import '../export_txt.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../util.dart';
+import '../widgets/top_toast.dart';
+
+/// 卡密列表页:项目切换 + 筛选 + 游标分页 + 行内徽标;
+/// 点行进详情抽屉(全字段脱敏 + 封/解封/解绑 + 该卡审计链)。
+class CardsPage extends StatefulWidget {
+  final AdminState state;
+  const CardsPage({super.key, required this.state});
+
+  @override
+  State<CardsPage> createState() => _CardsPageState();
+}
+
+class _CardsPageState extends State<CardsPage> {
+  final _batch = TextEditingController();
+  final _prefix = TextEditingController();
+  final _machine = TextEditingController();
+  String _status = ''; // '' | inactive | bound | banned
+  DateTime? _from, _to;
+
+  List<AdminCard> _cards = [];
+  String _nextCursor = '';
+  final _cursorStack = <String>[]; // 上一页游标栈
+  bool _loading = false;
+  String _error = '';
+
+  AdminState get st => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    st.addListener(_onProject);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    st.removeListener(_onProject);
+    _batch.dispose();
+    _prefix.dispose();
+    _machine.dispose();
+    super.dispose();
+  }
+
+  void _onProject() {
+    if (mounted) _reload();
+  }
+
+  CardFilter get _filter => CardFilter(
+        status: _status,
+        batch: _batch.text.trim(),
+        keyPrefix: _prefix.text.trim(),
+        machine: _machine.text.trim(),
+        from: _from == null ? 0 : _from!.millisecondsSinceEpoch ~/ 1000,
+        // 结束日期取当天 23:59:59
+        to: _to == null
+            ? 0
+            : DateTime(_to!.year, _to!.month, _to!.day, 23, 59, 59)
+                    .millisecondsSinceEpoch ~/
+                1000,
+      );
+
+  Future<void> _load({String cursor = '', bool pushCursor = false}) async {
+    if (st.project.isEmpty) return;
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final page = await st.api.cards(st.project, _filter,
+          cursor: cursor, limit: 50);
+      if (!mounted) return;
+      setState(() {
+        if (pushCursor) _cursorStack.add(cursor == '' ? '' : cursor);
+        if (!pushCursor) _cursorStack.clear();
+        _cards = page.cards;
+        _nextCursor = page.nextCursor;
+      });
+    } on ApiException catch (e) {
+      if (!st.handleUnauthorized(e) && mounted) {
+        setState(() => _error = e.message);
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _reload() => _load();
+
+  Future<void> _pickDate(bool isFrom) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(now.year + 1),
+    );
+    if (d != null) setState(() => isFrom ? _from = d : _to = d);
+  }
+
+  String _dayLabel(DateTime? d) => d == null
+      ? '不限'
+      : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      children: [
+        Row(children: [
+          Text('卡密',
+              style: TextStyle(
+                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
+          const SizedBox(width: 16),
+          // 项目切换器
+          if (st.projects.length > 1)
+            DropdownButton<String>(
+              value: st.project,
+              items: [
+                for (final p in st.projects)
+                  DropdownMenuItem(value: p, child: Text(p)),
+              ],
+              onChanged: (p) => p == null ? null : st.selectProject(p),
+            )
+          else
+            Text(st.project, style: TextStyle(fontSize: 13, color: t.dim)),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: _loading ? null : _reload,
+            icon: const Icon(Icons.refresh, size: 15),
+            label: const Text('刷新'),
+          ),
+          const SizedBox(width: 10),
+          FilledButton.icon(
+            onPressed: _openGenerate,
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('生成卡密'),
+          ),
+        ]),
+        const SizedBox(height: 14),
+        // 筛选条
+        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          SizedBox(
+            width: 130,
+            child: DropdownButtonFormField<String>(
+              initialValue: _status,
+              decoration: const InputDecoration(labelText: '状态', isDense: true),
+              items: const [
+                DropdownMenuItem(value: '', child: Text('全部')),
+                DropdownMenuItem(value: 'inactive', child: Text('未激活')),
+                DropdownMenuItem(value: 'bound', child: Text('已激活')),
+                DropdownMenuItem(value: 'banned', child: Text('已封禁')),
+              ],
+              onChanged: (v) => setState(() => _status = v ?? ''),
+            ),
+          ),
+          _filterField(_batch, '批次', 130),
+          _filterField(_prefix, '卡密前缀', 150),
+          _filterField(_machine, '机器码', 170),
+          OutlinedButton(
+              onPressed: () => _pickDate(true),
+              child: Text('始于 ${_dayLabel(_from)}')),
+          OutlinedButton(
+              onPressed: () => _pickDate(false),
+              child: Text('止于 ${_dayLabel(_to)}')),
+          FilledButton(onPressed: _reload, child: const Text('查询')),
+          TextButton(
+            onPressed: () => setState(() {
+              _status = '';
+              _batch.clear();
+              _prefix.clear();
+              _machine.clear();
+              _from = _to = null;
+              _reload();
+            }),
+            child: const Text('重置'),
+          ),
+        ]),
+        const SizedBox(height: 14),
+        if (_error.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
+            child: Text(_error, style: TextStyle(fontSize: 12.5, color: t.danger)),
+          ),
+        if (_loading && _cards.isEmpty)
+          const Padding(
+              padding: EdgeInsets.all(40),
+              child: Center(child: CircularProgressIndicator()))
+        else if (_cards.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Text('没有匹配的卡密',
+                    style: TextStyle(fontSize: 13, color: t.faint)),
+              ),
+            ),
+          )
+        else
+          for (final c in _cards) _cardRow(t, c),
+        // 分页
+        if (_cursorStack.isNotEmpty || _nextCursor.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              OutlinedButton(
+                onPressed: _cursorStack.length > 1
+                    ? () {
+                        _cursorStack.removeLast();
+                        _load(cursor: _cursorStack.last.isEmpty
+                            ? ''
+                            : _cursorStack.last);
+                      }
+                    : _cursorStack.length == 1
+                        ? () {
+                            _cursorStack.clear();
+                            _load();
+                          }
+                        : null,
+                child: const Text('上一页'),
+              ),
+              const SizedBox(width: 12),
+              Text('第 ${_cursorStack.length + 1} 页',
+                  style: TextStyle(fontSize: 12.5, color: t.dim)),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: _nextCursor.isEmpty
+                    ? null
+                    : () => _load(cursor: _nextCursor, pushCursor: true),
+                child: const Text('下一页'),
+              ),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  Widget _filterField(TextEditingController c, String label, double w) =>
+      SizedBox(
+        width: w,
+        child: TextField(
+          controller: c,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(labelText: label, isDense: true),
+          onSubmitted: (_) => _reload(),
+        ),
+      );
+
+  Widget _cardRow(AppTokens t, AdminCard c) {
+    final expired = c.expired;
+    final (label, fg, bg) = switch (c.status) {
+      'bound' when expired => ('已过期', t.warn, t.warn.withValues(alpha: .12)),
+      'bound' => ('已激活', t.success, t.successSoft),
+      'banned' => ('已封禁', t.danger, t.dangerSoft),
+      _ => ('未激活', t.dim, t.bg),
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        onTap: () => _openDetail(c),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(children: [
+            Expanded(
+              flex: 3,
+              child: Text(c.key,
+                  style: TextStyle(
+                      fontSize: 13, fontFamily: AppConst.fontMono, color: t.ink)),
+            ),
+            _badge(label, fg, bg),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(c.batch,
+                  style: TextStyle(fontSize: 12, color: t.dim),
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                  c.machineMasked.isEmpty ? '未绑定' : '机器 ${c.machineMasked}',
+                  style: TextStyle(fontSize: 12, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Text(fmtDay(c.createdAt),
+                style: TextStyle(fontSize: 12, color: t.faint)),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, size: 16, color: t.faint),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String text, Color fg, Color bg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration:
+            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+        child: Text(text,
+            style:
+                TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+      );
+
+  Future<void> _openDetail(AdminCard c) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => CardDetailDialog(state: st, card: c),
+    );
+    if (changed == true) _reload();
+  }
+
+  Future<void> _openGenerate() async {
+    final keys = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => GenerateDialog(state: st),
+    );
+    if (keys == null || keys.isEmpty || !mounted) return;
+    _reload();
+    await showDialog(
+      context: context,
+      builder: (_) => GenerateResultDialog(keys: keys),
+    );
+  }
+}
+
+/// 卡密详情抽屉(宽屏对话框形态):全字段脱敏 + 操作 + 审计链。
+class CardDetailDialog extends StatefulWidget {
+  final AdminState state;
+  final AdminCard card;
+  const CardDetailDialog({super.key, required this.state, required this.card});
+
+  @override
+  State<CardDetailDialog> createState() => _CardDetailDialogState();
+}
+
+class _CardDetailDialogState extends State<CardDetailDialog> {
+  List<AuditRow>? _audit;
+  bool _busy = false;
+
+  AdminState get st => widget.state;
+  AdminCard get c => widget.card;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAudit();
+  }
+
+  Future<void> _loadAudit() async {
+    try {
+      final rows = await st.api.audit(st.project, c.key);
+      if (mounted) setState(() => _audit = rows);
+    } on ApiException catch (e) {
+      if (!st.handleUnauthorized(e) && mounted) setState(() => _audit = []);
+    }
+  }
+
+  /// 封卡/解封/解绑:二次确认 + 原因必填;失败展示具体 code(需求 14.5)。
+  Future<void> _op(String op, String title) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => ReasonConfirmDialog(title: title, cardKey: c.key),
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await st.api.cardOp(st.project, c.key, op, reason);
+      if (mounted) {
+        TopToast.show(context, '$title 成功');
+        Navigator.of(context).pop(true);
+      }
+    } on ApiException catch (e) {
+      if (!st.handleUnauthorized(e) && mounted) {
+        TopToast.show(context, '$title 失败[${e.code}]: ${e.message}', error: true);
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+                width: 90,
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.dim))),
+            Expanded(
+              child: SelectableText(value,
+                  style: TextStyle(fontSize: 12.5, color: t.ink)),
+            ),
+          ]),
+        );
+    return AlertDialog(
+      backgroundColor: t.surface,
+      title: Row(children: [
+        Expanded(
+          child: Text(c.key,
+              style: TextStyle(
+                  fontSize: 15, fontFamily: AppConst.fontMono, color: t.ink)),
+        ),
+        Text(statusLabel(c.status, expired: c.expired),
+            style: TextStyle(fontSize: 12, color: t.dim)),
+      ]),
+      content: SizedBox(
+        width: 520,
+        child: ListView(shrinkWrap: true, children: [
+          row('状态', statusLabel(c.status, expired: c.expired)),
+          row('批次', c.batch.isEmpty ? '-' : c.batch),
+          row('备注', c.note.isEmpty ? '-' : c.note),
+          row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
+          row('有效天数', '${c.validDays} 天'),
+          row('创建时间', fmtTs(c.createdAt)),
+          row('激活时间', fmtTs(c.activatedAt)),
+          row('到期时间', fmtTs(c.expiresAt)),
+          row('验证次数', '${c.verifyCount} 次'),
+          row('首次验证', fmtTs(c.firstVerifyAt)),
+          row('最近验证', fmtTs(c.lastVerifyAt)),
+          row('解绑次数', '${c.unbindCount} 次'),
+          row('代际 gen', '${c.gen}'),
+          const SizedBox(height: 10),
+          Text('操作与审计',
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            if (c.status != 'banned')
+              OutlinedButton(
+                onPressed: _busy ? null : () => _op('ban', '封卡'),
+                style: OutlinedButton.styleFrom(foregroundColor: t.danger),
+                child: const Text('封卡'),
+              ),
+            if (c.status == 'banned')
+              OutlinedButton(
+                onPressed: _busy ? null : () => _op('unban', '解封'),
+                child: const Text('解封'),
+              ),
+            if (c.machineHash.isNotEmpty)
+              OutlinedButton(
+                onPressed: _busy ? null : () => _op('unbind', '解绑'),
+                child: const Text('解绑'),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          if (_audit == null)
+            const Padding(
+                padding: EdgeInsets.all(12),
+                child: Center(child: CircularProgressIndicator()))
+          else if (_audit!.isEmpty)
+            Text('暂无审计记录', style: TextStyle(fontSize: 12, color: t.faint))
+          else
+            for (final a in _audit!)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                          width: 118,
+                          child: Text(fmtTs(a.ts),
+                              style:
+                                  TextStyle(fontSize: 11.5, color: t.faint))),
+                      SizedBox(
+                          width: 92,
+                          child: Text(a.action,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.ink))),
+                      Expanded(
+                        child: Text(
+                            [a.reason, a.detail]
+                                .where((s) => s.isNotEmpty)
+                                .join(' · '),
+                            style: TextStyle(fontSize: 12, color: t.dim)),
+                      ),
+                    ]),
+              ),
+        ]),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭')),
+      ],
+    );
+  }
+}
+
+/// 封卡/解封/解绑二次确认:原因必填。
+class ReasonConfirmDialog extends StatefulWidget {
+  final String title;
+  final String cardKey;
+  const ReasonConfirmDialog(
+      {super.key, required this.title, required this.cardKey});
+
+  @override
+  State<ReasonConfirmDialog> createState() => _ReasonConfirmDialogState();
+}
+
+class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      backgroundColor: t.surface,
+      title: Text('${widget.title}确认', style: TextStyle(fontSize: 16, color: t.ink)),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('将对卡密 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
+              style: TextStyle(fontSize: 12.5, color: t.dim)),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _reason,
+            autofocus: true,
+            style: TextStyle(fontSize: 13, color: t.ink),
+            decoration: const InputDecoration(labelText: '原因(必填,写入审计)'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消')),
+        FilledButton(
+          onPressed: _reason.text.trim().isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_reason.text.trim()),
+          child: Text('确认${widget.title}'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 生成卡密对话框:数量/批次/有效天数/备注校验。
+class GenerateDialog extends StatefulWidget {
+  final AdminState state;
+  const GenerateDialog({super.key, required this.state});
+
+  @override
+  State<GenerateDialog> createState() => _GenerateDialogState();
+}
+
+class _GenerateDialogState extends State<GenerateDialog> {
+  final _count = TextEditingController(text: '10');
+  final _batch = TextEditingController();
+  final _days = TextEditingController(text: '365');
+  final _note = TextEditingController();
+  bool _busy = false;
+  String _error = '';
+
+  @override
+  void dispose() {
+    _count.dispose();
+    _batch.dispose();
+    _days.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  int get _countNum => int.tryParse(_count.text.trim()) ?? 0;
+  int get _daysNum => int.tryParse(_days.text.trim()) ?? 0;
+
+  String? get _countErr =>
+      _countNum < 1 || _countNum > 1000 ? '数量须 1..1000' : null;
+  String? get _daysErr => _daysNum < 1 ? '有效天数须 ≥1' : null;
+
+  bool get _valid =>
+      _countErr == null && _daysErr == null && _batch.text.trim().isNotEmpty;
+
+  Future<void> _gen() async {
+    if (!_valid || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      final keys = await widget.state.api.generate(widget.state.project,
+          count: _countNum,
+          batch: _batch.text.trim(),
+          validDays: _daysNum,
+          note: _note.text.trim());
+      if (mounted) Navigator.of(context).pop(keys);
+    } on ApiException catch (e) {
+      if (!widget.state.handleUnauthorized(e) && mounted) {
+        setState(() => _error = '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      backgroundColor: t.surface,
+      title: Text('生成卡密', style: TextStyle(fontSize: 16, color: t.ink)),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _count,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                    labelText: '数量', errorText: _countErr),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: _days,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                    labelText: '有效天数(激活起算)', errorText: _daysErr),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _batch,
+            decoration: const InputDecoration(
+                labelText: '批次', hintText: '例:2026-09 渠道A'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _note,
+            decoration: const InputDecoration(labelText: '备注(可选)'),
+          ),
+          if (_error.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                  color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
+              child:
+                  Text(_error, style: TextStyle(fontSize: 12.5, color: t.danger)),
+            ),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消')),
+        FilledButton(
+          onPressed: _valid && !_busy ? _gen : null,
+          child: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('生成'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 生成成功:明文清单(仅此一次可见),可复制/导出 txt。
+class GenerateResultDialog extends StatelessWidget {
+  final List<String> keys;
+  const GenerateResultDialog({super.key, required this.keys});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final text = keys.join('\n');
+    return AlertDialog(
+      backgroundColor: t.surface,
+      title: Text('已生成 ${keys.length} 张卡密',
+          style: TextStyle(fontSize: 16, color: t.ink)),
+      content: SizedBox(
+        width: 460,
+        height: 320,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+                color: t.warn.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)),
+            child: Text('明文仅此一次展示,请立即复制或导出保存',
+                style: TextStyle(fontSize: 12, color: t.warn)),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: t.bg,
+                border: Border.all(color: t.border),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(text,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontFamily: AppConst.fontMono,
+                        color: t.ink,
+                        height: 1.7)),
+              ),
+            ),
+          ),
+        ]),
+      ),
+      actions: [
+        OutlinedButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: text));
+            if (context.mounted) {
+              TopToast.show(context, '已复制 ${keys.length} 张卡密');
+            }
+          },
+          icon: const Icon(Icons.copy, size: 15),
+          label: const Text('复制全部'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final msg = await exportTxt('cardkeys-${DateTime.now().millisecondsSinceEpoch}.txt', text);
+            if (msg != null && context.mounted) TopToast.show(context, msg);
+          },
+          icon: const Icon(Icons.download, size: 15),
+          label: const Text('导出 txt'),
+        ),
+        FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('完成')),
+      ],
+    );
+  }
+}

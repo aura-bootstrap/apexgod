@@ -92,7 +92,7 @@ func TestBuildFilterComplexAudioChain(t *testing.T) {
 
 func TestBuildArgsStructure(t *testing.T) {
 	p := baseParams()
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
 	joined := strings.Join(args, " ")
 	// -ss/-t 在 -i 前（音画同点裁剪）
@@ -120,7 +120,7 @@ func TestBuildArgsStructure(t *testing.T) {
 func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
-	cfg := config.Default()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, "", "", false)
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "top.png") {

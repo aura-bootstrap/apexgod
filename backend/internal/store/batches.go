@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -21,6 +22,8 @@ const (
 )
 
 // Task 一个切片任务:项目信息(目录/剧集/命名) + 参数快照 + 运行状态。
+// ParamVersion/Band 为卡密授权维度(schema v2):快照 params_json 不含三组秘方,
+// 续跑须重新 verify-task 拿当前参数包;Band=生成任务是否带色带(旧行迁移补默认 true)。
 type Task struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -30,6 +33,8 @@ type Task struct {
 	OutDir       string `json:"out_dir"`
 	OutName      string `json:"out_name"`
 	ParamsJSON   string `json:"params_json"`
+	ParamVersion int64  `json:"param_version"` // verify-task 下发时的参数版本(0=未 verify)
+	Band         bool   `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
 	Status       string `json:"status"`
 	Target       int    `json:"target"`
 	Done         int    `json:"done"`
@@ -45,7 +50,9 @@ type TaskDB struct {
 	db *sql.DB
 }
 
-const taskSchemaV1 = `
+// taskSchema 建表(v2 形态,含 param_version/band)。
+// ⚠️ user_version 不在此处写:见 OpenTaskDB 的迁移逻辑(v1 库走 ALTER TABLE 补列)。
+const taskSchema = `
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL DEFAULT '',
@@ -55,6 +62,8 @@ CREATE TABLE IF NOT EXISTS tasks(
   out_dir TEXT NOT NULL DEFAULT '',
   out_name TEXT NOT NULL DEFAULT '',
   params_json TEXT NOT NULL DEFAULT '',
+  param_version INTEGER NOT NULL DEFAULT 0,
+  band INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'created',
   target INTEGER NOT NULL DEFAULT 0,
   done INTEGER NOT NULL DEFAULT 0,
@@ -64,7 +73,6 @@ CREATE TABLE IF NOT EXISTS tasks(
   finished_at INTEGER NOT NULL DEFAULT 0,
   workdir TEXT NOT NULL DEFAULT ''
 );
-PRAGMA user_version = 1;
 `
 
 // kvSchema 通用键值表(ffmpeg 连接记忆等引擎级小状态;幂等建表,不动 user_version)。
@@ -75,7 +83,8 @@ CREATE TABLE IF NOT EXISTS kv(
 );
 `
 
-// OpenTaskDB 打开(不存在则创建)任务库并幂等建表。
+// OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
+// v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带)。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -85,10 +94,34 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite 单写者
-	for _, schema := range []string{taskSchemaV1, kvSchema} {
+	// 先读版本再建表:CREATE IF NOT EXISTS 对旧库是 no-op,对新库直接建 v2 形态
+	var ver int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("读取 schema 版本失败: %v", err)
+	}
+	for _, schema := range []string{taskSchema, kvSchema} {
 		if _, err := db.Exec(schema); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("建表失败: %v", err)
+		}
+	}
+	if ver == 1 {
+		// v1→v2:补两列;"duplicate column" 容忍(迁移中断重跑幂等)
+		for _, col := range []string{
+			`ALTER TABLE tasks ADD COLUMN param_version INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE tasks ADD COLUMN band INTEGER NOT NULL DEFAULT 1`,
+		} {
+			if _, err := db.Exec(col); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				db.Close()
+				return nil, fmt.Errorf("任务库迁移 v1→v2 失败: %v", err)
+			}
+		}
+	}
+	if ver < 2 {
+		if _, err := db.Exec(`PRAGMA user_version = 2`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
 	}
 	return &TaskDB{db: db}, nil
@@ -122,10 +155,10 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 		tk.Status = TaskCreated
 	}
 	res, err := b.db.Exec(
-		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, status, target, done, failed, created_at, started_at, finished_at, workdir)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.OutDir, tk.OutName,
-		tk.ParamsJSON, tk.Status, tk.Target, tk.Done, tk.Failed,
+		tk.ParamsJSON, tk.ParamVersion, boolInt(tk.Band), tk.Status, tk.Target, tk.Done, tk.Failed,
 		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir)
 	if err != nil {
 		return 0, err
@@ -133,18 +166,27 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 	return res.LastInsertId()
 }
 
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var tk Task
+	var band int
 	err := row.Scan(&tk.ID, &tk.Name, &tk.SrcDir, &tk.EpisodeRegex, &tk.EpisodeFiles,
-		&tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.Status, &tk.Target, &tk.Done,
-		&tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir)
+		&tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
+		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir)
 	if err != nil {
 		return nil, err
 	}
+	tk.Band = band != 0
 	return &tk, nil
 }
 
-const taskCols = `id, name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, status, target, done, failed, created_at, started_at, finished_at, workdir`
+const taskCols = `id, name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir`
 
 // GetTask 按 id 查询。
 func (b *TaskDB) GetTask(id int64) (*Task, error) {
@@ -154,7 +196,7 @@ func (b *TaskDB) GetTask(id int64) (*Task, error) {
 // LatestTask 最近一次运行的任务(started_at 最大);从未有运行返回 (nil, nil)。
 func (b *TaskDB) LatestTask() (*Task, error) {
 	tk, err := scanTask(b.db.QueryRow(
-		`SELECT `+taskCols+` FROM tasks WHERE started_at>0 ORDER BY started_at DESC, id DESC LIMIT 1`))
+		`SELECT ` + taskCols + ` FROM tasks WHERE started_at>0 ORDER BY started_at DESC, id DESC LIMIT 1`))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

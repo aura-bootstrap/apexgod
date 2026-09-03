@@ -487,3 +487,60 @@ func TestConsumePauseNotFailed(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// 任务 7.5:任务快照不含三组秘方(concat/clip/params 顶层键剥除);
+// band 入参默认 true,显式 false 落库;param_version 初始 0(待 verify-task 回填)
+func TestTaskSnapshotNoCore(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	os.MkdirAll(src, 0o755)
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	if !s.taskMode {
+		t.Fatal("taskMode should be on")
+	}
+	t.Cleanup(func() { s.taskDB.Close() })
+
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(body)))
+		return rec
+	}
+
+	rec := post(`{"name":"无秘方","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$"}`)
+	if rec.Code != 201 {
+		t.Fatalf("create code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	tk := created["task"].(map[string]any)
+	if tk["band"] != true {
+		t.Fatalf("band 缺省应为 true: %v", tk["band"])
+	}
+	if tk["param_version"].(float64) != 0 {
+		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
+	}
+	snap := tk["params_json"].(string)
+	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+		if strings.Contains(snap, k) {
+			t.Fatalf("快照不应含秘方段 %s: %s", k, snap)
+		}
+	}
+	// 显式 band=false 落库
+	rec = post(`{"name":"无色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
+	if rec.Code != 201 {
+		t.Fatalf("create band=false code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	if created["task"].(map[string]any)["band"] != false {
+		t.Fatalf("band=false 应落库: %v", created["task"])
+	}
+	// cfgFromTask 归零三组秘方(旧快照残留兜底)
+	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CoreEmpty() {
+		t.Fatalf("cfgFromTask 应归零三组秘方: %+v", cfg.Concat)
+	}
+}

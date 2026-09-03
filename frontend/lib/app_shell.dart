@@ -70,7 +70,7 @@ class _TitleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final lic = state.license;
+    final ck = state.cardkey;
     return Container(
       height: 44,
       decoration: BoxDecoration(
@@ -98,15 +98,17 @@ class _TitleBar extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: lic.plan == 'trial' ? t.primarySoft : t.successSoft,
+                    color: ck.activated ? t.successSoft : t.dangerSoft,
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    lic.plan == 'trial' ? '试用版' : '商业授权 · ${lic.planLabel}',
+                    ck.activated
+                        ? '已激活 · ${ck.expiresLabel} 到期'
+                        : '未激活',
                     style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: lic.plan == 'trial' ? t.primaryInk : t.success),
+                        color: ck.activated ? t.success : t.danger),
                   ),
                 ),
               ]),

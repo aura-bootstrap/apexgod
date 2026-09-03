@@ -1,0 +1,95 @@
+# cardserver SAM 模板(tasks 6.1):
+#   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Function URL(CORS 给管理端 Web)
+#   + DynamoDB 双表(按需计费 + TTL)+ 最小 IAM。密钥走 Parameters(NoEcho),
+#   真值只在 sam deploy 时传入,不进 git。
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: 卡密授权与参数下发平台 cardserver(cardkey-platform)
+
+Parameters:
+  AdminToken:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: /admin/* Bearer 口令(管理端三端共用)
+  MasterKey:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: param_key 信封加密主密钥(32 字节原文或 base64(32 字节))
+  AdminWebOrigin:
+    Type: String
+    Default: '*'
+    Description: 管理端 Web 托管源(CORS AllowOrigins;未定托管先 *)
+
+Resources:
+  CardkeyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dynamo_fengshen_cardkey
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk,     AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: N }
+        - { AttributeName: gsi2pk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: gsi2
+          KeySchema:
+            - { AttributeName: gsi2pk, KeyType: HASH }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  CardkeyAuditTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dynamo_fengshen_cardkey_audit
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+
+  CardServerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fengshen-cardkey
+      Runtime: provided.al2023
+      Architectures: [ arm64 ]
+      Handler: bootstrap
+      CodeUri: ../dist/   # deploy.sh 先把交叉编译产物 bootstrap 放这里
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_CARDS: !Ref CardkeyTable
+          TABLE_AUDIT: !Ref CardkeyAuditTable
+          ADMIN_TOKEN: !Ref AdminToken
+          MASTER_KEY: !Ref MasterKey
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins: [ !Ref AdminWebOrigin ]
+          AllowHeaders: [ authorization, content-type ]
+          AllowMethods: [ GET, POST, PUT ]
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CardkeyTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CardkeyAuditTable
+
+Outputs:
+  FunctionUrl:
+    Description: cardserver Function URL(客户端与管理端共用入口)
+    Value: !GetAtt CardServerFunctionUrl.FunctionUrl

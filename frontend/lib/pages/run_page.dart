@@ -550,6 +550,8 @@ class _RunPageState extends State<RunPage> {
                         LogKind.stage => const Color(0xFF7EA4FF),
                         LogKind.ok => const Color(0xFF4ADE80),
                         LogKind.err => const Color(0xFFF87171),
+                        LogKind.warn => const Color(0xFFFBBF24),
+                        LogKind.debug => const Color(0xFF6B7A94),
                         LogKind.plain => const Color(0xFFC6D0E2),
                       };
                       return Text.rich(

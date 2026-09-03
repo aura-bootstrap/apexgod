@@ -31,6 +31,7 @@ class TaskWizardResult {
   final List<String> episodeFiles; // 手动指定模式
   final String outDir;
   final int target; // 总切片数(>0)
+  final bool band; // 是否带色带(默认 true;服务端按此形态下发参数)
   final bool runNow;
   const TaskWizardResult({
     required this.name,
@@ -39,6 +40,7 @@ class TaskWizardResult {
     this.episodeFiles = const [],
     required this.outDir,
     required this.target,
+    this.band = true,
     required this.runNow,
   });
 }
@@ -76,6 +78,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   List<String>? _pickedFiles;
   String _episodesForDir = ''; // 选择结果所属的目录,目录变了要重选
   String _prefilledForDir = ''; // 第三步默认值已按哪个目录预填
+  bool _band = true; // 色带(默认有;第三步勾选,摘要页体现)
 
   AppState get st => widget.state;
 
@@ -160,6 +163,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       episodeFiles: _pickedFiles ?? const [],
       outDir: _outDir.text.trim(),
       target: _targetNum,
+      band: _band,
       runNow: runNow,
     ));
   }
@@ -403,6 +407,17 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           hint: '默认 30',
           digitsOnly: true,
           error: targetOk ? null : '总切片数至少为 1'),
+      const SizedBox(height: 10),
+      // 色带勾选(默认有):无色带版去顶部色带与文字,服务端按此形态下发参数
+      SwitchListTile(
+        value: _band,
+        onChanged: (v) => setState(() => _band = v),
+        contentPadding: EdgeInsets.zero,
+        title: Text('带色带(顶部文字条)',
+            style: TextStyle(fontSize: 13, color: t.ink)),
+        subtitle: Text('关闭后产出无色带与顶部文字;参数由服务器按此选择下发',
+            style: TextStyle(fontSize: 11, color: t.faint)),
+      ),
     ]);
   }
 
@@ -437,6 +452,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '切片目录', _outDir.text.trim()),
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
       _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
+      _summaryRow(t, '色带', _band ? '带色带(顶部文字条)' : '无色带'),
       const SizedBox(height: 10),
       // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

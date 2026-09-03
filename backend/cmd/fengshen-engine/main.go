@@ -17,10 +17,13 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/internal/build"
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/license"
+	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/store"
 )
@@ -54,9 +57,16 @@ func main() {
 	defer unlock()
 
 	srv := newServer(exeDir, cfgPath)
+	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
+	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
+		Msg: "构建变体: " + build.Flavor})
 	// 命名模板迁移:{prefix} 是协程调试标记(xx/yy/zz),新产出不再携带;
 	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
 	migrateOutNamePrefix(cfgPath)
+	// 秘方迁移:config.json 残留的 concat/clip/params 段剥除落盘(秘方只由卡密服务端下发)
+	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
+		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由卡密服务端下发)")
+	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -94,6 +104,9 @@ func migrateOutNamePrefix(cfgPath string) {
 
 func runHeadless(exeDir, cfgPath string, target int) {
 	migrateOutNamePrefix(cfgPath)
+	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
+		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由卡密服务端下发)")
+	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		fmt.Println("配置读取失败(使用默认配置):", err)
@@ -107,16 +120,23 @@ func runHeadless(exeDir, cfgPath string, target int) {
 		os.Exit(1)
 	}
 	events := make(chan engine.Event, 256)
+	lf, _ := logfile.Open(exeDir) // nil 则只打印不落盘
 	go func() {
 		for ev := range events {
 			if ev.Type == engine.EvTaskProgress || ev.Type == engine.EvStageProgress {
 				continue
 			}
+			if lf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError) {
+				lf.Write(ev.Level, ev.Msg)
+			}
 			fmt.Printf("[%s] %s\n", ev.Ts.Format("15:04:05"), ev.Msg)
 		}
 	}()
-	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", events); err != nil {
-		fmt.Println("运行失败:", err)
+	// headless 同样走授权闸门(无卡密即拒);batch="0" 行为不变
+	guard := cardkey.NewGuard(exeDir)
+	taskInfo, _ := json.Marshal(map[string]any{"band": true, "target": cfg.VersionsPerProcess})
+	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
+		fmt.Println("运行失败:", cardkey.Hint(err))
 		os.Exit(1)
 	}
 }
@@ -148,16 +168,23 @@ type server struct {
 	taskDB        *store.TaskDB
 	taskMode      bool // false=降级无任务模式
 	currentTaskID int64
+
+	// 卡密授权闸门(nil=未启用,仅测试;生产恒非 nil)
+	guard *cardkey.Guard
 }
 
 func newServer(exeDir, cfgPath string) *server {
 	binDir := filepath.Join(exeDir, "bin")
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
-		runner: ffmpeg.NewRunner(binDir),
-		hub:    newEventHub(),
-		// 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
+		runner:  ffmpeg.NewRunner(binDir),
+		hub:     newEventHub(),
+		guard:   cardkey.NewGuard(exeDir), // 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
 		ffPhase: ffChecking,
+	}
+	// 本地脱敏滚动日志(exeDir/logs/);打开失败静默降级,不影响服务
+	if lf, err := logfile.Open(exeDir); err == nil {
+		s.hub.logf = lf
 	}
 	// 硬编真跑失败致模式切换(gpu→cpu)时广播状态刷新,UI 徽章跟随
 	s.runner.OnModeChange = func(string) { s.hub.publish(engine.Event{Type: engine.EvFfmpeg}) }
@@ -197,6 +224,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
 	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
+	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
+	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
+	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
 	mux.HandleFunc("GET /events", s.hub.handleSSE)
 	return mux
 }
@@ -450,6 +480,7 @@ func (s *server) handleLicense(w http.ResponseWriter, r *http.Request) {
 type eventHub struct {
 	mu      sync.Mutex
 	clients map[chan engine.Event]struct{}
+	logf    *logfile.Logger // 本地脱敏滚动日志(nil=不可用,静默降级)
 }
 
 func newEventHub() *eventHub {
@@ -457,6 +488,16 @@ func newEventHub() *eventHub {
 }
 
 func (h *eventHub) publish(ev engine.Event) {
+	// 兜底归一化:EvError 恒 error 级;user flavor 丢 debug(引擎 emit 已拦,直发 hub 的同样拦)
+	if ev.Type == engine.EvError && ev.Level == "" {
+		ev.Level = engine.LevelError
+	}
+	if ev.Level == engine.LevelDebug && !build.IsInternal() {
+		return
+	}
+	if h.logf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError) && ev.Msg != "" {
+		h.logf.Write(ev.Level, ev.Msg)
+	}
 	ev.Ts = time.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -470,6 +511,7 @@ func (h *eventHub) publish(ev engine.Event) {
 
 type sseEvent struct {
 	Type   string  `json:"type"`
+	Level  string  `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
 	TaskID int     `json:"taskId,omitempty"`
 	Pct    float64 `json:"pct,omitempty"`
 	Msg    string  `json:"msg,omitempty"`
@@ -515,7 +557,7 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		case ev := <-ch:
 			out := sseEvent{
-				Type: eventTypeNames[ev.Type], TaskID: ev.TaskID,
+				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
 				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
 			}
 			data, _ := json.Marshal(out)

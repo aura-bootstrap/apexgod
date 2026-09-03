@@ -5,6 +5,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app_shell.dart';
 import 'app_state.dart';
+import 'cardkey.dart';
 import 'engine_client.dart';
 import 'models.dart';
 import 'pages/config_page.dart';
@@ -13,6 +14,7 @@ import 'pages/tasks_page.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets/ffmpeg_help_dialog.dart';
+import 'widgets/top_toast.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,6 +71,10 @@ class _RootState extends State<Root> {
     state = AppState(client);
     // 任务页点卡片/立即运行 → 跳到运行页看详情
     state.onOpenTask = (_) => setState(() => nav = 'run');
+    // 运行级失败(授权过期/参数下发失败)→ Toast 中文自救提示(需求 12.3)
+    state.onErrorToast = (msg) {
+      if (mounted) TopToast.show(context, cardkeyHint(msg), error: true);
+    };
     state.addListener(_onFFmpegPhase);
     _boot();
   }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_ui/cardkey.dart';
 import 'package:fengshen_ui/models.dart';
 
 void main() {
@@ -24,9 +25,21 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('LicenseStatus 试用态标签', () {
-    expect(LicenseStatus.trial.planLabel, '试用版');
-    expect(const LicenseStatus('pro', 5, 3, '2027-08').planLabel, '专业版');
+  test('CardkeyStatus 脱敏态与到期标签', () {
+    const inactive = CardkeyStatus.inactive;
+    expect(inactive.activated, isFalse);
+    expect(inactive.expiresLabel, '');
+    final ck = CardkeyStatus.fromJson({
+      'activated': true,
+      'card_key': 'ABCD-****-****-NPQR',
+      'machine_hash': '01234567…',
+      'expires_at': 1893456000, // 2030-01-01
+      'param_version': 4,
+    });
+    expect(ck.activated, isTrue);
+    expect(ck.cardKey, 'ABCD-****-****-NPQR');
+    expect(ck.expiresLabel, '2030-01-01');
+    expect(ck.paramVersion, 4);
   });
 
   test('字段定义覆盖:五个配置页 45 个字段 + 运行页 2 个 = 47(Go Config 共 52 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {

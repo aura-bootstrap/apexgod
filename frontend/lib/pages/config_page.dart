@@ -53,6 +53,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget build(BuildContext context) {
     final p = widget.page;
     final t = context.tokens;
+    // 核心参数组(concat/clip/params):卡密服务端按任务下发,本地只读说明页
+    if (p.serverManaged) return _ServerManagedPage(page: p);
     return CenteredContent(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
@@ -140,6 +142,99 @@ class _GroupCard extends StatelessWidget {
           }),
         ),
       ]),
+    );
+  }
+}
+
+/// 服务器托管参数页(concat/clip/dedup):只读说明,不渲染编辑控件、不提供保存。
+/// 说明卡列出本页包含的托管项,避免用户误以为配置丢失。
+class _ServerManagedPage extends StatelessWidget {
+  final ConfigPage page;
+  const _ServerManagedPage({required this.page});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return CenteredContent(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        children: [
+          Text(page.title,
+              style: TextStyle(
+                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
+          const SizedBox(height: 4),
+          Text(page.subtitle, style: TextStyle(fontSize: 12.5, color: t.dim)),
+          const SizedBox(height: 18),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(Icons.cloud_done, size: 16, color: t.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('核心参数由服务器按任务下发,本页只读',
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink)),
+                      ),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('这组参数(秘方)不保存在本机:激活卡密后,每次运行任务时由服务器'
+                        '按任务加密下发到内存,运行结束即清除。本机配置文件不再保存这些值,'
+                        '也无需手动调整。',
+                        style:
+                            TextStyle(fontSize: 12.5, color: t.dim, height: 1.6)),
+                  ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          for (final g in page.groups) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 15, 20, 16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Text(g.title,
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink)),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(g.caption,
+                              style:
+                                  TextStyle(fontSize: 12, color: t.faint),
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ]),
+                      const SizedBox(height: 10),
+                      // 只读:纯文本列出托管字段名,无编辑控件
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final f in g.fields)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: t.bg,
+                              border: Border.all(color: t.border),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(f.label,
+                                style: TextStyle(
+                                    fontSize: 11.5, color: t.dim)),
+                          ),
+                      ]),
+                    ]),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'cardkey.dart';
 import 'engine_client.dart';
 import 'models.dart';
 
@@ -26,7 +27,7 @@ class LogLine {
   const LogLine(this.ts, this.text, this.kind);
 }
 
-enum LogKind { plain, stage, ok, err }
+enum LogKind { plain, stage, ok, err, warn, debug }
 
 /// 全局应用状态:配置 + 授权 + 引擎事件聚合。
 class AppState extends ChangeNotifier {
@@ -35,7 +36,7 @@ class AppState extends ChangeNotifier {
 
   Map<String, dynamic> config = {};
   bool dirty = false;
-  LicenseStatus license = LicenseStatus.trial;
+  CardkeyStatus cardkey = CardkeyStatus.inactive;
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
   bool ffmpegReady = false;
   String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
@@ -64,7 +65,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     config = await client.getConfig();
-    await Future.wait([refreshLicense(), refreshFFmpeg(), refreshRunState()]);
+    await Future.wait([refreshCardkey(), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
     notifyListeners();
@@ -95,6 +96,10 @@ class AppState extends ChangeNotifier {
 
   /// 点任务卡片后的跳转回调(由 Root 注入:切到运行页)。
   void Function(int id)? onOpenTask;
+
+  /// 运行级失败(授权过期/参数下发失败等,引擎 EvError)的 Toast 通道:
+  /// main.dart 接 TopToast,消息先经 cardkeyHint 转中文自救提示。
+  void Function(String msg)? onErrorToast;
 
   /// 拉取任务窗口。toLatest=true 锚定最新(创建任务后);
   /// 否则锚定当前窗口顶 id 原位刷新(滚动位置不动,新任务由 hasNewerTasks 指示)。
@@ -224,6 +229,7 @@ class AppState extends ChangeNotifier {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    bool? band,
   }) async {
     final tk = await client.createTask(
       name: name,
@@ -233,6 +239,7 @@ class AppState extends ChangeNotifier {
       outDir: outDir,
       target: target,
       runNow: runNow,
+      band: band,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);
@@ -310,8 +317,24 @@ class AppState extends ChangeNotifier {
     await refreshTasks();
   }
 
-  Future<void> refreshLicense() async {
-    license = await client.license();
+  Future<void> refreshCardkey() async {
+    try {
+      cardkey = await client.cardkeyStatus();
+    } catch (_) {
+      cardkey = CardkeyStatus.inactive;
+    }
+    notifyListeners();
+  }
+
+  /// 激活卡密;失败抛 ApiException(message 已是中文自救提示)。
+  Future<void> activateCard(String key) async {
+    cardkey = await client.cardkeyActivate(key);
+    notifyListeners();
+  }
+
+  /// 清除本地激活(不换绑;换绑须管理端解绑)。
+  Future<void> deactivateCard() async {
+    cardkey = await client.cardkeyDeactivate();
     notifyListeners();
   }
 
@@ -414,12 +437,21 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  /// 测试口:直接注入一条引擎事件(绕开 SSE 连接)。
+  @visibleForTesting
+  void handleEvent(EngineEvent ev) => _onEvent(ev);
+
   void _onEvent(EngineEvent ev) {
     _retrySec = 1;
     if (!engineConnected) engineConnected = true;
     switch (ev.type) {
       case 'log':
-        _appendLog(ev.ts, ev.msg, LogKind.plain);
+        _appendLog(ev.ts, ev.msg, switch (ev.level) {
+          'debug' => LogKind.debug,
+          'warn' => LogKind.warn,
+          'error' => LogKind.err,
+          _ => LogKind.plain,
+        });
       case 'stage':
         stage = ev.msg;
         stagePct = 0;
@@ -470,6 +502,8 @@ class AppState extends ChangeNotifier {
         running = false;
         _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
         _afterRunEnd();
+        // 任务级失败弹 Toast(授权类错误经 cardkeyHint 给自救指引)
+        onErrorToast?.call(ev.msg);
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);
