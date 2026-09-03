@@ -77,19 +77,32 @@ Resources:
           TABLE_AUDIT: !Ref CardkeyAuditTable
           ADMIN_TOKEN: !Ref AdminToken
           MASTER_KEY: !Ref MasterKey
-      FunctionUrlConfig:
-        AuthType: NONE
-        Cors:
-          AllowOrigins: [ !Ref AdminWebOrigin ]
-          AllowHeaders: [ authorization, content-type ]
-          AllowMethods: [ GET, POST, PUT ]
+      Events:
+        Proxy:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CardServerRestApi
+            Path: /{proxy+}
+            Method: ANY
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyTable
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyAuditTable
 
+  # 中国区(北京/宁夏)既无 Lambda Function URL,API Gateway 也只支持 REST API(HTTP API/apigatewayv2
+  # 能建资源但所有请求返回 403)。故用 REST API 暴露:/{proxy+} ANY 兜底,阶段名 Prod,
+  # REGIONAL 端点(中国区不支持边缘优化)。事件为 payload v1,main.go 用 PathParameters["proxy"]
+  # 还原不含阶段前缀的业务路径,/admin/* 路由保持一致。
+  CardServerRestApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: fengshen-cardkey-api
+      StageName: Prod
+      EndpointConfiguration:
+        Type: REGIONAL
+
 Outputs:
-  FunctionUrl:
-    Description: cardserver Function URL(客户端与管理端共用入口)
-    Value: !GetAtt CardServerFunctionUrl.FunctionUrl
+  ApiEndpoint:
+    Description: cardserver REST API 入口(管理端 baseUrl 填此值,含 /Prod 阶段;结尾不要加斜杠)
+    Value: !Sub "https://${CardServerRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod"

@@ -105,6 +105,7 @@ if ($Profile) { $awsBase += @('--profile', $Profile) }
 
 if ($First) {
   Assert-Tool 'sam' 'sam cli 缺失(choco install awssamcli)'
+  $env:PYTHONUTF8 = '1'   # 中文 Windows 下强制 sam(Python)以 UTF-8 读取含中文注释的 template.yaml,否则报 gbk 解码错
   $adminToken = Get-Secret 'ADMIN_TOKEN'
   $masterKey  = Get-Secret 'MASTER_KEY'
   if (-not $adminToken) { $adminToken = Read-Host 'AdminToken (>=16 位,/admin/* 管理端登录口令)' }
@@ -121,15 +122,15 @@ if ($First) {
     '--resolve-s3',
     '--no-confirm-changeset',
     '--no-fail-on-empty-changeset',
-    '--config-file', $samconfig,
     '--parameter-overrides', "AdminToken=$adminToken", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin"
   ) + $awsBase
+  if (Test-Path -LiteralPath $samconfig) { $samArgs += @('--config-file', $samconfig) }
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
 
   $url = & aws cloudformation describe-stacks --stack-name $StackName @awsBase `
-        --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
-  Write-Host "== 部署完成。Function URL: $url" -ForegroundColor Green
+        --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
+  Write-Host "== 部署完成。HTTP API 入口: $url" -ForegroundColor Green
   Write-Host "   管理端登录:服务地址填上面的 URL(结尾不要加斜杠),口令填 AdminToken。" -ForegroundColor Green
 } else {
   Write-Host "== update-function-code(仅换代码)→ $FunctionName @ $Region" -ForegroundColor Cyan
