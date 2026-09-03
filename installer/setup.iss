@@ -23,7 +23,7 @@ OutputBaseFilename=峰神引擎-切片生成器-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=frontend\windows\runner\resources\app_icon.ico
+SetupIconFile=src\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ; 源目录:发布包 release\(相对本脚本所在 installer\ 目录)
 SourceDir=..

@@ -11,8 +11,8 @@ $env:PATH = "W:\tools\goroot\bin;W:\tools\flutter\bin;$env:PATH"
 $outDir = if ($Flavor -eq 'internal') { 'release-internal' } else { 'release' }
 
 Write-Host "== 1/3 Build Go engine (flavor=$Flavor) ==" -ForegroundColor Cyan
-# Go module lives under backend\, build from module dir
-Set-Location backend
+# Go module lives under src\backend\, build from module dir
+Set-Location src\backend
 $ldflags = '-s -w -H=windowsgui'
 if ($Flavor -eq 'internal') { $ldflags += ' -X fengshen-slicer/internal/build.Flavor=internal' }
 go build -trimpath -ldflags="$ldflags" -o "$root\$outDir\fengshen-engine.exe" .\cmd\fengshen-engine
@@ -20,14 +20,14 @@ if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
 Set-Location $root
 
 Write-Host '== 2/3 Build Flutter shell ==' -ForegroundColor Cyan
-Set-Location frontend
+Set-Location src\frontend
 flutter build windows --release
 if ($LASTEXITCODE -ne 0) { throw 'flutter build failed' }
 Set-Location $root
 
 Write-Host '== 3/3 Assemble release folder ==' -ForegroundColor Cyan
 New-Item -ItemType Directory -Force $outDir | Out-Null
-Copy-Item -Recurse -Force frontend\build\windows\x64\runner\Release\* $outDir
+Copy-Item -Recurse -Force src\frontend\build\windows\x64\runner\Release\* $outDir
 # Flutter main exe name matches project name (fengshen_ui.exe); rename for consistency.
 # Remove stale fengshen-slicer-ui.exe first to avoid picking the wrong file.
 $flutterExe = "$outDir\fengshen_ui.exe"

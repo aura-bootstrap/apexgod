@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 版本号单一来源同步:VERSION → installer/setup.iss / frontend/pubspec.yaml / frontend/lib/app_shell.dart
+# 版本号单一来源同步:VERSION → installer/setup.iss / src/frontend/pubspec.yaml / src/frontend/lib/app_shell.dart
 # 用法: tools/sync_version.sh [新版本号]   (不带参数则以 VERSION 文件为准刷三处)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,12 +16,12 @@ fi
 # installer/setup.iss: #define MyAppVersion "x.y.z"
 sed -i -E "s/^#define MyAppVersion \"[^\"]+\"/#define MyAppVersion \"$ver\"/" installer/setup.iss
 
-# frontend/pubspec.yaml: version: x.y.z+N(构建号保留已有的,+0 则补 1)
-build=$(sed -n -E 's/^version: [0-9.]+[+]([0-9]+).*/\1/p' frontend/pubspec.yaml)
+# src/frontend/pubspec.yaml: version: x.y.z+N(构建号保留已有的,+0 则补 1)
+build=$(sed -n -E 's/^version: [0-9.]+[+]([0-9]+).*/\1/p' src/frontend/pubspec.yaml)
 build=${build:-1}
-sed -i -E "s/^version: .*/version: $ver+$build/" frontend/pubspec.yaml
+sed -i -E "s/^version: .*/version: $ver+$build/" src/frontend/pubspec.yaml
 
-# frontend/lib/app_shell.dart: const kAppVersion = 'x.y.z';
-sed -i -E "s/^const kAppVersion = '[^']+';/const kAppVersion = '$ver';/" frontend/lib/app_shell.dart
+# src/frontend/lib/app_shell.dart: const kAppVersion = 'x.y.z';
+sed -i -E "s/^const kAppVersion = '[^']+';/const kAppVersion = '$ver';/" src/frontend/lib/app_shell.dart
 
 echo "已同步版本 $ver(pubspec 构建号 $build):setup.iss / pubspec.yaml / kAppVersion"
