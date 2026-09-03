@@ -68,7 +68,7 @@ Resources:
       Runtime: provided.al2023
       Architectures: [ arm64 ]
       Handler: bootstrap
-      CodeUri: ../dist/   # deploy.sh 先把交叉编译产物 bootstrap 放这里
+      CodeUri: ../dist/function.zip   # deploy.sh 交叉编译 bootstrap 后打成 function.zip(仅含 bootstrap,包最小)
       MemorySize: 256
       Timeout: 10
       Environment:

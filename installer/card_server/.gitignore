@@ -1,0 +1,5 @@
+# deploy.env 按仓库所有者决定纳入版本控制(含 AdminToken/MasterKey),故此处不再忽略。
+# sam 本地部署配置(首次部署后可能写入参数覆盖),按机器本地保留
+samconfig.toml
+# sam/构建临时产物
+.aws-sam/
