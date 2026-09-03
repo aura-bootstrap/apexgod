@@ -1,14 +1,16 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'server_url.dart';
 import 'token_store.dart';
 
 /// 管理端全局状态:服务地址 + Bearer 口令 + 当前项目。
 /// 口令经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘。
 class AdminState extends ChangeNotifier {
-  /// 默认服务地址:--dart-define=ADMIN_BASE_URL=... 注入,登录页可改。
-  static const defaultBaseUrl =
-      String.fromEnvironment('ADMIN_BASE_URL', defaultValue: '');
+  /// 线上默认服务地址(API Gateway,cn-northwest-1/Prod)。
+  /// 地址优先级:运行时环境变量 CARDKEY_URL > 上次登录手动输入(session) > 此线上默认。
+  static const onlineBaseUrl =
+      'https://15075qu327.execute-api.cn-northwest-1.amazonaws.com.cn/Prod';
 
   String baseUrl;
   String? _token;
@@ -17,7 +19,8 @@ class AdminState extends ChangeNotifier {
   List<String> projects = const [];
 
   AdminState({String? baseUrl})
-      : baseUrl = baseUrl ?? loadBaseUrl() ?? defaultBaseUrl {
+      : baseUrl =
+            baseUrl ?? envServerUrl() ?? loadBaseUrl() ?? onlineBaseUrl {
     _token = loadToken();
   }
 

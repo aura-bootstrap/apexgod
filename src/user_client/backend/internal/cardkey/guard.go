@@ -25,12 +25,13 @@ type Guard struct {
 // ErrReactivate 密钥失配自愈信号:cardkey.json 已清除,引导用户重新激活。
 var ErrReactivate = errors.New("本地授权数据已过期,请重新激活")
 
-// ServerURL 发布期经 -ldflags "-X fengshen-slicer/internal/cardkey.ServerURL=..." 注入
-// Function URL;环境变量 CARDKEY_URL 优先(本地开发/拨测)。
-var ServerURL = ""
+// ServerURL 卡密服务端线上默认地址(API Gateway,cn-northwest-1/Prod)。
+// 环境变量 CARDKEY_URL 优先(本地开发/拨测);发布期也可用
+// -ldflags "-X fengshen-slicer/internal/cardkey.ServerURL=..." 覆盖此默认值。
+var ServerURL = "https://15075qu327.execute-api.cn-northwest-1.amazonaws.com.cn/Prod"
 
 // NewGuard 按 exeDir + 服务端地址构造 Guard(项目固定 fengshen)。
-// BaseURL 为空时所有请求报"服务端地址未配置"——发布版必须注入 ServerURL。
+// 地址优先级:环境变量 CARDKEY_URL > 内置线上默认 ServerURL。
 func NewGuard(exeDir string) *Guard {
 	base := os.Getenv("CARDKEY_URL")
 	if base == "" {
