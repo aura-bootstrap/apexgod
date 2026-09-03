@@ -5,10 +5,10 @@
 
 ## 目录结构
 
-- `src/backend/` — Go 引擎（`cmd/fengshen-engine` + `internal/*`，HTTP/SSE 服务，隐身子进程）
-- `src/frontend/` — Flutter 桌面壳（任务/运行/配置/编码页，自动拉起引擎）
-- `src/cardserver/` — 卡密授权与参数下发服务（Go 单 Lambda，provided.al2023 + DynamoDB 双表）
-- `admin/` — 卡密管理端（Flutter 单代码库，Windows/Web/Android 三端）
+- `src/user_client/backend/` — Go 引擎（`cmd/fengshen-engine` + `internal/*`，HTTP/SSE 服务，隐身子进程）
+- `src/user_client/frontend/` — Flutter 桌面壳（任务/运行/配置/编码页，自动拉起引擎）
+- `src/card_server/` — 卡密授权与参数下发服务（Go 单 Lambda，provided.al2023 + DynamoDB 双表）
+- `src/admin_client/` — 卡密管理端（Flutter 单代码库，Windows/Web/Android 三端）
 - `installer/` — Inno Setup 安装包脚本（`setup.iss` + `make.ps1` 一键出包）
 - `designs/` — 界面设计稿（HTML 原型）
 
@@ -18,7 +18,7 @@
 - 激活绑定本机机器码，一卡一机；换机先在管理端解绑。
 - 核心参数（拼接/切割/去重秘方）不落本机：每次运行任务时由服务器按任务加密下发到内存，本地配置页这三组为只读说明。
 - 断网时任务拒绝启动并给出重试提示；卡密到期/被封禁时错误提示含中文自救指引。
-- 管理端使用见 `admin/`（生成/封卡/解绑/审计/参数更新）；给最终用户的说明见 `docs/卡密一页纸.md`。
+- 管理端使用见 `src/admin_client/`（生成/封卡/解绑/审计/参数更新）；给最终用户的说明见 `docs/卡密一页纸.md`。
 
 ## 功能
 
@@ -38,8 +38,8 @@
 powershell -ExecutionPolicy Bypass -File build.ps1
 
 # 手动(需要 go1.25 + CGO gcc,推荐 w64devkit 便携包)
-cd src\backend
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\..\release\fengshen-engine.exe .\cmd\fengshen-engine
+cd src\user_client\backend
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\..\..\release\fengshen-engine.exe .\cmd\fengshen-engine
 cd ..\frontend
 flutter build windows --release
 ```
@@ -52,7 +52,7 @@ flutter build windows --release
 
 ```powershell
 # 内部版引擎
-go build -trimpath -ldflags="-s -w -H=windowsgui -X fengshen-slicer/internal/build.Flavor=internal" -o ..\..\release-internal\fengshen-engine.exe .\cmd\fengshen-engine
+go build -trimpath -ldflags="-s -w -H=windowsgui -X fengshen-slicer/internal/build.Flavor=internal" -o ..\..\..\release-internal\fengshen-engine.exe .\cmd\fengshen-engine
 ```
 
 两种 flavor 的日志均经脱敏(卡密前4后4、机器码前8、密钥/IV 不出现),
@@ -66,7 +66,7 @@ go build -trimpath -ldflags="-s -w -H=windowsgui -X fengshen-slicer/internal/bui
 ### cardserver(授权服务)
 
 ```powershell
-cd src\cardserver
+cd src\card_server
 # 交叉编译 provided.al2023 arm64 静态二进制并打包 zip(发布=zip 直传 update-function-code)
 $env:GOOS='linux'; $env:GOARCH='arm64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags="-s -w" -o dist\bootstrap .\cmd\cardserver
@@ -77,8 +77,8 @@ go build -trimpath -ldflags="-s -w" -o dist\bootstrap .\cmd\cardserver
 ## 测试
 
 ```bash
-cd src/backend && go test ./... && go test -race ./...
-cd src/frontend && flutter test
+cd src/user_client/backend && go test ./... && go test -race ./...
+cd src/user_client/frontend && flutter test
 ```
 
 ## 安装包（Windows installer）
