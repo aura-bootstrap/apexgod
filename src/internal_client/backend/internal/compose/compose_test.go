@@ -1,0 +1,144 @@
+package compose
+
+import (
+	"strings"
+	"testing"
+
+	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/dedup"
+)
+
+func baseParams() *dedup.Params {
+	return &dedup.Params{
+		PixelShift: 2, ScaleFactor: 1.0015, FPS: "25",
+		Saturation: 1.01, Contrast: 1.0, Brightness: 0.0, Gamma: 1.02,
+		Hue: 0.0, ColorTemp: false, Noise: false, Rotate: 0.0,
+		BarColor: "0x00FF00", BarAlpha: 0.40, BarHeight: 28, BarWidth: 100,
+		TopText: "[爆] 高能名场面", TopFontSize: 22, TopFontColor: "white",
+		ScrollText: "细节控狂喜", ScrollFontSize: 24, ScrollFontColor: "0xFFFFAA",
+		ScrollSpeed: 150, Atempo: 1.0, BassGain: 0.0, TrebleGain: 0.0,
+		CRF: 27, HeadCut: 1.234, TargetDuration: 980,
+	}
+}
+
+func TestBuildVideoChainMinimal(t *testing.T) {
+	p := baseParams()
+	got := BuildVideoChain(p)
+	// eq 里应只有 saturation 和 gamma（contrast=1、brightness=0 不加）
+	if !strings.Contains(got, "eq=saturation=1.01:gamma=1.02") {
+		t.Fatalf("eq wrong: %s", got)
+	}
+	if strings.Contains(got, "colortemperature") || strings.Contains(got, "hue=") ||
+		strings.Contains(got, "noise") || strings.Contains(got, "rotate") {
+		t.Fatalf("conditional filters should be absent: %s", got)
+	}
+	if !strings.Contains(got, "drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill") {
+		t.Fatalf("top bar missing: %s", got)
+	}
+	if !strings.Contains(got, "drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill") {
+		t.Fatalf("bottom bar missing: %s", got)
+	}
+	if !strings.Contains(got, "fps=25") || !strings.Contains(got, "crop=iw-2:ih-2:2:2") {
+		t.Fatalf("base chain wrong: %s", got)
+	}
+}
+
+func TestBuildVideoChainAllOn(t *testing.T) {
+	p := baseParams()
+	p.ColorTemp = true
+	p.CtTemperature = 5000
+	p.CtMix = 0.55
+	p.Hue = 1.2
+	p.Noise = true
+	p.Rotate = 0.25
+	got := BuildVideoChain(p)
+	for _, want := range []string{"colortemperature=temperature=5000:mix=0.55", "hue=h=1.2", "noise=alls=1:allf=t", "rotate="} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %s", want, got)
+		}
+	}
+}
+
+func TestBuildFilterComplexWithText(t *testing.T) {
+	p := baseParams()
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true)
+	if audioFiltered {
+		t.Fatal("no audio filters expected for base params")
+	}
+	if !strings.Contains(fc, "[0:v]fps=25[vimg]") {
+		t.Fatalf("chain label wrong: %s", fc)
+	}
+	if !strings.Contains(fc, "[vimg][1:v]overlay=4:2[vt]") {
+		t.Fatalf("top overlay wrong: %s", fc)
+	}
+	if !strings.Contains(fc, "overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
+		t.Fatalf("scroll overlay wrong: %s", fc)
+	}
+}
+
+func TestBuildFilterComplexAudioChain(t *testing.T) {
+	p := baseParams()
+	p.Atempo = 1.0007
+	p.BassGain = 2.0
+	p.TrebleGain = -1.5
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true)
+	if !audioFiltered {
+		t.Fatal("audio should be filtered")
+	}
+	if !strings.Contains(fc, "[0:a]atempo=1.0007,bass=g=2:f=110,treble=g=-1.5:f=3000[aud]") {
+		t.Fatalf("audio chain wrong: %s", fc)
+	}
+}
+
+func TestBuildArgsStructure(t *testing.T) {
+	p := baseParams()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	joined := strings.Join(args, " ")
+	// -ss/-t 在 -i 前（音画同点裁剪）
+	iSS := strings.Index(joined, "-ss 1.234")
+	iT := strings.Index(joined, "-t 980")
+	iI := strings.Index(joined, "-i W:/w/master.mp4")
+	if !(iSS >= 0 && iT > iSS && iI > iT) {
+		t.Fatalf("seek args order wrong: %s", joined)
+	}
+	if strings.Contains(joined, `\`) {
+		t.Fatalf("backslash should be converted: %s", joined)
+	}
+	if !strings.Contains(joined, "-map [vout]") {
+		t.Fatalf("vout map missing: %s", joined)
+	}
+	// 无音频滤镜 → -map 0:a?
+	if !strings.Contains(joined, "-map 0:a?") {
+		t.Fatalf("audio passthrough map missing: %s", joined)
+	}
+	if !strings.Contains(joined, "-crf 27") || !strings.Contains(joined, "h264_nvenc") {
+		t.Fatalf("encode args missing: %s", joined)
+	}
+}
+
+func TestBuildArgsNoTextFallback(t *testing.T) {
+	p := baseParams()
+	p.Atempo = 0.9993
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, "", "", false)
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "top.png") {
+		t.Fatal("no-text fallback should not reference png inputs")
+	}
+	if !strings.Contains(joined, "-af atempo=0.9993") {
+		t.Fatalf("fallback -af missing: %s", joined)
+	}
+	if !strings.Contains(joined, "[0:v]") || !strings.Contains(joined, "[vout]") {
+		t.Fatalf("vf-only chain wrong: %s", joined)
+	}
+}
+
+func TestTrimFloat(t *testing.T) {
+	cases := map[float64]string{1.234: "1.234", 1.0: "1", 0.40: "0.4", -1.5: "-1.5", 0.0: "0"}
+	for in, want := range cases {
+		if got := trimFloat(in, 3); got != want {
+			t.Fatalf("trimFloat(%v) = %q, want %q", in, got, want)
+		}
+	}
+}

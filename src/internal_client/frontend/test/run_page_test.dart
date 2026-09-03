@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:fengshen_ui/app_state.dart';
+import 'package:fengshen_ui/engine_client.dart';
+import 'package:fengshen_ui/pages/run_page.dart';
+import 'package:fengshen_ui/theme.dart';
+
+import 'tasks_page_test.dart' show demoTask;
+
+void main() {
+  AppState makeState() => AppState(EngineClient());
+
+  Future<void> pump(WidgetTester t, AppState state) async {
+    t.view.physicalSize = const Size(1280, 860);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: RunPage(state: state)),
+    ));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('运行页头部:运行中指明任务名并带队列数,暂停键可用', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 1, status: 'running'),
+      demoTask(id: 2, status: 'queued'),
+      demoTask(id: 3, status: 'queued'),
+    ];
+    // queuedCount 是 run/state 字段(排队任务可能在滚动窗口外,不从 taskList 派生)
+    state.queuedCount = 2;
+    state.running = true;
+    state.runningTaskId = 1;
+    state.selectedTaskId = 1;
+    state.ffmpegReady = true;
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('正在运行:#1「捕蟹王」 · 目标 30 版本 · 队列中还有 2 个任务'),
+        findsOneWidget);
+    // 主按钮是开始生成/暂停同一颗的两种状态:忙时(运行中或队列非空)
+    // 变红色「暂停全部」(FilledButton)且可用,不再有独立的开始生成键
+    final stop = t.widget<FilledButton>(find.ancestor(
+        of: find.text('暂停全部'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(stop.onPressed, isNotNull);
+    expect(find.text('开始生成'), findsNothing);
+    expect(find.byType(OutlinedButton), findsNothing);
+  });
+
+  testWidgets('运行页头部:空闲时已选已完成任务,主键变「已完成」禁用且并发/总数只读', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 5)];
+    state.selectedTaskId = 5;
+    state.ffmpegReady = true;
+    state.config = {'workers': 4, 'versions_per_process': 30};
+    await pump(t, state);
+    expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 已完成'),
+        findsOneWidget);
+    expect(find.textContaining('队列中'), findsNothing);
+    // 并发/任务总数只读展示:标签在、值在,无任何可编辑输入框
+    expect(find.text('并行任务数'), findsOneWidget);
+    expect(find.text('生成目标数'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    // 已完成任务:主操作键显示「已完成」且禁用(不再提供续跑入口)
+    final start = t.widget<FilledButton>(find.ancestor(
+        of: find.text('已完成'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(start.onPressed, isNull);
+  });
+
+  testWidgets('运行页头部:空闲时已选未完成任务,「续跑任务」可点', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 6, status: 'stopped', done: 5)];
+    state.selectedTaskId = 6;
+    state.ffmpegReady = true;
+    await pump(t, state);
+    expect(find.text('已选任务 #6「捕蟹王」 · 目标 30 版本 · 断点续跑已开启'),
+        findsOneWidget);
+    final start = t.widget<FilledButton>(find.ancestor(
+        of: find.text('续跑任务'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(start.onPressed, isNotNull);
+  });
+
+  testWidgets('运行页头部:未选任务时引导去任务页', (t) async {
+    final state = makeState();
+    await pump(t, state);
+    expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
+  });
+
+  testWidgets('运行页头部:胶囊跟随所选任务快照(目标3不回落全局30),主按钮固定尺寸', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 7, status: 'stopped', done: 0, target: 3)];
+    state.selectedTaskId = 7;
+    state.ffmpegReady = true;
+    state.config = {'workers': 4, 'versions_per_process': 30};
+    await pump(t, state);
+    // 生成目标数胶囊显示任务快照 3 而非全局默认 30;并行数快照未知回落全局 4
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('30'), findsNothing);
+    expect(find.text('4'), findsOneWidget);
+    // 主按钮固定 132x40:切换 开始/暂停/已完成 状态时大小位置不变
+    final btn = find.ancestor(
+        of: find.text('续跑任务'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton));
+    expect(t.getSize(btn), const Size(132, 40));
+  });
+
+  testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
+    final state = makeState();
+    state.logs.add(const LogLine('12:49:16', '==== 开始运行 ====', LogKind.stage));
+    state.logs.add(const LogLine('12:49:20', '版本 1: 成功', LogKind.ok));
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await pump(t, state);
+    await t.tap(find.byTooltip('复制全部日志'));
+    await t.pump();
+    expect(clip, '[12:49:16] ==== 开始运行 ====\n[12:49:20] 版本 1: 成功');
+    expect(find.text('已复制 2 行日志'), findsOneWidget);
+    // 排空 TopToast 的 2.4s 自动消失定时器,否则测试收尾报 pending timer
+    await t.pump(const Duration(seconds: 3));
+  });
+}

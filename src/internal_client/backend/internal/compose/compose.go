@@ -1,0 +1,232 @@
+package compose
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/dedup"
+	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/mediadur"
+	"fengshen-slicer/internal/textimg"
+)
+
+func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
+
+// BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
+func BuildVideoChain(p *dedup.Params) string {
+	var vf []string
+	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
+	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
+		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
+	vf = append(vf, "fps="+p.FPS)
+	var eq []string
+	if math.Abs(p.Saturation-1) >= 0.005 {
+		eq = append(eq, "saturation="+trimFloat(p.Saturation, 4))
+	}
+	if math.Abs(p.Contrast-1) >= 0.005 {
+		eq = append(eq, "contrast="+trimFloat(p.Contrast, 4))
+	}
+	if math.Abs(p.Brightness) >= 0.005 {
+		eq = append(eq, "brightness="+trimFloat(p.Brightness, 4))
+	}
+	if math.Abs(p.Gamma-1) >= 0.005 {
+		eq = append(eq, "gamma="+trimFloat(p.Gamma, 4))
+	}
+	if len(eq) > 0 {
+		vf = append(vf, "eq="+strings.Join(eq, ":"))
+	}
+	if p.ColorTemp {
+		vf = append(vf, fmt.Sprintf("colortemperature=temperature=%d:mix=%.2f", p.CtTemperature, p.CtMix))
+	}
+	if math.Abs(p.Hue) > 0.2 {
+		vf = append(vf, "hue=h="+trimFloat(p.Hue, 3))
+	}
+	if p.Noise {
+		vf = append(vf, "noise=alls=1:allf=t")
+	}
+	if math.Abs(p.Rotate) > 0.01 {
+		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
+	}
+	// 色带：上下各一条 drawbox 半透明填充；宽度=画面宽 × bar_width%
+	bw := trimFloat(float64(p.BarWidth)/100, 2)
+	barx := fmt.Sprintf("(iw-iw*%s)/2", bw)
+	barw := fmt.Sprintf("iw*%s", bw)
+	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill", barx, barw, p.BarHeight, p.BarColor, p.BarAlpha))
+	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill", barx, p.BarHeight, barw, p.BarHeight, p.BarColor, p.BarAlpha))
+	return strings.Join(vf, ",")
+}
+
+// BuildAudioChain 音频滤镜链（空则返回 ""）。
+func BuildAudioChain(p *dedup.Params) string {
+	var af []string
+	if math.Abs(p.Atempo-1) >= 0.0001 {
+		af = append(af, "atempo="+trimFloat(p.Atempo, 6))
+	}
+	if math.Abs(p.BassGain) >= 0.5 {
+		af = append(af, "bass=g="+trimFloat(p.BassGain, 1)+":f=110")
+	}
+	if math.Abs(p.TrebleGain) >= 0.5 {
+		af = append(af, "treble=g="+trimFloat(p.TrebleGain, 1)+":f=3000")
+	}
+	return strings.Join(af, ",")
+}
+
+// BuildFilterComplex 完整 filter_complex（hasText=false 时回退为纯 vf 链）。
+func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string, audioMapped bool) {
+	afStr := BuildAudioChain(p)
+	if !hasText {
+		fc = fmt.Sprintf("[0:v]%s[vout]", vfStr)
+		return fc, afStr != ""
+	}
+	// 输入索引：[0:v]=母带 [1:v]=顶部文字 [2:v]=滚动文字
+	scrollY := fmt.Sprintf("H-%d+2", p.BarHeight) // 下色带上沿+2
+	parts := []string{
+		fmt.Sprintf("[0:v]%s[vimg]", vfStr),
+		"[vimg][1:v]overlay=4:2[vt]",
+		fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY),
+	}
+	if afStr != "" {
+		parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
+	}
+	return strings.Join(parts, ";"), afStr != ""
+}
+
+// BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
+func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+}
+
+// buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
+func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+	vfStr := BuildVideoChain(p)
+	fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
+	args := []string{"-y",
+		"-ss", trimFloat(p.HeadCut, 3),
+		"-t", strconv.Itoa(p.TargetDuration),
+		"-i", ffpath(masterPath)}
+	if hasText {
+		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	}
+	args = append(args, "-filter_complex", fc, "-map", "[vout]")
+	if hasText {
+		if audioFiltered {
+			args = append(args, "-map", "[aud]")
+		} else {
+			args = append(args, "-map", "0:a?")
+		}
+	} else {
+		args = append(args, "-map", "0:a?")
+		if af := BuildAudioChain(p); af != "" {
+			args = append(args, "-af", af)
+		}
+	}
+	enc := cfg.Encode
+	args = append(args,
+		"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
+		"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
+		"-crf", strconv.Itoa(p.CRF), "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-b:a", enc.AudioBitrate, "-movflags", "+faststart",
+		ffpath(outPath))
+	return args
+}
+
+func trimFloat(v float64, digits int) string {
+	s := strconv.FormatFloat(v, 'f', digits, 64)
+	s = strings.TrimRight(s, "0")
+	s = strings.TrimRight(s, ".")
+	if s == "" || s == "-" {
+		s = "0"
+	}
+	return s
+}
+
+// Version 生成一个版本成片。返回输出路径。
+// batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
+func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onProgress func(pct float64)) (string, error) {
+	name, err := config.RenderOutName(cfg.OutName, prefix, batch, seq)
+	if err != nil {
+		return "", err
+	}
+	outDir := cfg.OutDir
+	if outDir == "" {
+		return "", fmt.Errorf("未设置输出目录,请先在项目页选择素材目录")
+	}
+	if !filepath.IsAbs(outDir) {
+		// 相对路径以素材目录为根(用户规则:输出目录默认在输入目录下)
+		outDir = filepath.Join(cfg.SrcDir, outDir)
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return "", err
+	}
+	outPath := filepath.Join(outDir, name)
+
+	// 文字渲染（失败回退无文字版）
+	hasText := true
+	topPNG := filepath.Join(workDir, fmt.Sprintf("text_top_%d.png", seq))
+	scrollPNG := filepath.Join(workDir, fmt.Sprintf("text_scroll_%d.png", seq))
+	if _, _, err := textimg.Render(p.TopText, p.TopFontSize, textimg.ParseColor(p.TopFontColor), cfg.Env.Font, topPNG); err != nil {
+		if onLog != nil {
+			onLog(fmt.Sprintf("文字渲染失败(%v)，回退无文字版", err))
+		}
+		hasText = false
+	} else if _, _, err := textimg.Render(p.ScrollText, p.ScrollFontSize, textimg.ParseColor(p.ScrollFontColor), cfg.Env.Font, scrollPNG); err != nil {
+		if onLog != nil {
+			onLog(fmt.Sprintf("滚动文字渲染失败(%v)，回退无文字版", err))
+		}
+		hasText = false
+	}
+
+	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
+	build := func(codec, preset string) []string {
+		return buildArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+	}
+	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
+	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推
+	timeout := cfg.Encode.Timeout
+	if timeout <= 0 {
+		timeout = 1800
+	}
+	tctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
+	// 硬编两级保底(探测+失败回退软编)在 RunEncode 内;失败仍清产物(双保险)
+	if err := r.RunEncode(tctx, cfg.Encode.Codec, cfg.Encode.Preset, build,
+		float64(p.TargetDuration), onProgress, stderrFile, outPath, onLog); err != nil {
+		os.Remove(outPath)
+		return "", err
+	}
+	st, err := os.Stat(outPath)
+	if err != nil {
+		return "", fmt.Errorf("产物缺失: %v", err)
+	}
+	sizeMB := float64(st.Size()) / 1024 / 1024
+	if sizeMB < float64(cfg.Encode.MinSizeMB) {
+		os.Remove(outPath)
+		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Encode.MinSizeMB)
+	}
+	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
+	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;
+	// 具体秒数不进日志(去敏,声明时长属配置参数)
+	if d := cfg.Params.DeclaredDuration; d.Min > 0 {
+		sec, err := mediadur.ChooseSeconds(int64(d.Min), int64(d.Max))
+		if err != nil {
+			os.Remove(outPath)
+			return "", fmt.Errorf("声明时长区间无效: %v", err)
+		}
+		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
+			os.Remove(outPath)
+			return "", fmt.Errorf("声明时长改写失败: %v", err)
+		}
+	}
+	if onLog != nil {
+		onLog(fmt.Sprintf("%s done (%.1fMB)", name, sizeMB))
+	}
+	return outPath, nil
+}
