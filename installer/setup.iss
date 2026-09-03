@@ -25,7 +25,7 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=src\user_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; 源目录:发布包 release\(相对本脚本所在 installer\ 目录)
+; 源目录:发布包 release\user\(相对本脚本所在 installer\ 目录)
 SourceDir=..
 
 [Languages]
@@ -36,7 +36,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)
-Source: "release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+Source: "release\user\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log"
 
 [Icons]

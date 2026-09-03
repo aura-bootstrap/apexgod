@@ -1,6 +1,6 @@
 # One-click release build: Go engine + Flutter desktop shell -> release\ folder
 # Usage: powershell -ExecutionPolicy Bypass -File build.ps1 [-Flavor user|internal]
-# flavor: user = default release (INFO logs only); internal = debug build (keeps DEBUG logs), outputs to release-internal\
+# flavor: user = default release (INFO logs only); internal = debug build (keeps DEBUG logs), outputs to release\internal\
 param([ValidateSet('user','internal')][string]$Flavor = 'user')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -8,7 +8,7 @@ Set-Location $root
 
 $env:PATH = "W:\tools\goroot\bin;W:\tools\flutter\bin;$env:PATH"
 
-$outDir = if ($Flavor -eq 'internal') { 'release-internal' } else { 'release' }
+$outDir = if ($Flavor -eq 'internal') { 'release\internal' } else { 'release\user' }
 
 Write-Host "== 1/3 Build Go engine (flavor=$Flavor) ==" -ForegroundColor Cyan
 # Go module lives under src\user_client\backend\, build from module dir

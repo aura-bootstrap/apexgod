@@ -34,12 +34,12 @@
 ## 构建
 
 ```powershell
-# 一键:Go 引擎 + Flutter 壳 → release\ 单目录包(默认用户版)
+# 一键:Go 引擎 + Flutter 壳 → release\user\ 单目录包(默认用户版;internal 版在 release\internal\)
 powershell -ExecutionPolicy Bypass -File build.ps1
 
 # 手动(需要 go1.25 + CGO gcc,推荐 w64devkit 便携包)
 cd src\user_client\backend
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\..\..\release\fengshen-engine.exe .\cmd\fengshen-engine
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\..\..\release\user\fengshen-engine.exe .\cmd\fengshen-engine
 cd ..\frontend
 flutter build windows --release
 ```
@@ -52,7 +52,7 @@ flutter build windows --release
 
 ```powershell
 # 内部版引擎
-go build -trimpath -ldflags="-s -w -H=windowsgui -X fengshen-slicer/internal/build.Flavor=internal" -o ..\..\..\release-internal\fengshen-engine.exe .\cmd\fengshen-engine
+go build -trimpath -ldflags="-s -w -H=windowsgui -X fengshen-slicer/internal/build.Flavor=internal" -o ..\..\..\release\internal\fengshen-engine.exe .\cmd\fengshen-engine
 ```
 
 两种 flavor 的日志均经脱敏(卡密前4后4、机器码前8、密钥/IV 不出现),
