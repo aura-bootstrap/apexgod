@@ -21,3 +21,7 @@ release/
 
 # golden 测试失败产物
 **/test/failures/
+
+# 制品仓:保留目录本身,忽略里面所有文件
+warehouse/*
+!warehouse/.gitkeep
