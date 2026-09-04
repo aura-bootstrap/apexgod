@@ -1,9 +1,9 @@
 ; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)—— 用户版(卡密授权,核心参数服务端下发)
 ; 构建: 先组装 release\user_client\, 再跑本目录 make.ps1
-; 产物: installer\user_client\output\峰神引擎-切片生成器-Setup-2.9.1.exe
+; 产物: installer\user_client\output\峰神引擎-切片生成器-Setup-2.10.0.exe
 
 #define MyAppName "峰神引擎-切片生成器"
-#define MyAppVersion "2.9.1"
+#define MyAppVersion "2.10.0"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 

@@ -1,7 +1,7 @@
 name: fengshen_ui
 description: 峰神引擎·切片生成器 Flutter 商用桌面壳
 publish_to: "none"
-version: 2.9.0+1
+version: 2.10.0+1
 
 environment:
   sdk: ^3.9.0
