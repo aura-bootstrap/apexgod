@@ -4,8 +4,8 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 
-/// 登录页:服务地址 + 管理口令(Bearer)。口令只对服务端发送一次验证,
-/// 之后存内存(Web=sessionStorage),不落盘。
+/// 登录页:用户名 + 密码。服务地址由运行时环境变量/默认决定,不再手填。
+/// 密码只对服务端发送一次换取会话令牌,之后存内存(Web=sessionStorage),不落盘。
 class LoginPage extends StatefulWidget {
   final AdminState state;
   const LoginPage({super.key, required this.state});
@@ -15,27 +15,21 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  late final TextEditingController _url;
-  final _token = TextEditingController();
+  final _user = TextEditingController();
+  final _pass = TextEditingController();
   bool _busy = false;
   String _error = '';
   bool _obscure = true;
 
   @override
-  void initState() {
-    super.initState();
-    _url = TextEditingController(text: widget.state.baseUrl);
-  }
-
-  @override
   void dispose() {
-    _url.dispose();
-    _token.dispose();
+    _user.dispose();
+    _pass.dispose();
     super.dispose();
   }
 
   bool get _canSubmit =>
-      _url.text.trim().isNotEmpty && _token.text.trim().isNotEmpty && !_busy;
+      _user.text.trim().isNotEmpty && _pass.text.isNotEmpty && !_busy;
 
   Future<void> _login() async {
     if (!_canSubmit) return;
@@ -44,9 +38,9 @@ class _LoginPageState extends State<LoginPage> {
       _error = '';
     });
     try {
-      await widget.state.login(_url.text, _token.text);
+      await widget.state.login(_user.text, _pass.text);
     } on ApiException catch (e) {
-      setState(() => _error = e.unauthorized ? '管理口令错误' : e.message);
+      setState(() => _error = e.unauthorized ? '用户名或密码错误' : e.message);
     } catch (e) {
       setState(() => _error = '$e');
     } finally {
@@ -74,25 +68,27 @@ class _LoginPageState extends State<LoginPage> {
                           fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
                 ]),
                 const SizedBox(height: 6),
-                Text('输入服务地址与管理口令后进入',
+                Text('输入用户名与密码后进入',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
                 const SizedBox(height: 20),
                 TextField(
-                  controller: _url,
+                  controller: _user,
+                  autofocus: true,
                   style: TextStyle(fontSize: 13, color: t.ink),
                   decoration: const InputDecoration(
-                    labelText: '服务地址',
-                    hintText: 'https://xxx.lambda-url.us-west-1.on.aws',
+                    labelText: '用户名',
+                    hintText: 'root 或管理员账号',
                   ),
                   onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _login(),
                 ),
                 const SizedBox(height: 14),
                 TextField(
-                  controller: _token,
+                  controller: _pass,
                   obscureText: _obscure,
                   style: TextStyle(fontSize: 13, color: t.ink),
                   decoration: InputDecoration(
-                    labelText: '管理口令',
+                    labelText: '密码',
                     suffixIcon: IconButton(
                       icon: Icon(
                           _obscure ? Icons.visibility_off : Icons.visibility,

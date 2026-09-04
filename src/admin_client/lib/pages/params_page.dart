@@ -8,7 +8,8 @@ import '../theme.dart';
 import '../widgets/top_toast.dart';
 
 /// 参数管理页:查看当前版本 payload;JSON 编辑器更新(本地语法校验,
-/// 服务端再校验结构);更新写审计(actor=admin)。
+/// 服务端再校验结构);更新写审计(actor=当前登录用户名)。
+/// 乐观锁:保存回传加载时的版本(base_version),被他人改过 → CONFLICT,提示刷新重试。
 class ParamsPage extends StatefulWidget {
   final AdminState state;
   const ParamsPage({super.key, required this.state});
@@ -99,7 +100,8 @@ class _ParamsPageState extends State<ParamsPage> {
       _error = '';
     });
     try {
-      final v = await st.api.putParams(st.project, payload);
+      final v =
+          await st.api.putParams(st.project, payload, baseVersion: _version);
       if (!mounted) return;
       setState(() {
         _version = v;
@@ -108,10 +110,11 @@ class _ParamsPageState extends State<ParamsPage> {
       });
       TopToast.show(context, '参数已更新到版本 $v(已写审计,客户端下次运行生效)');
     } on ApiException catch (e) {
-      if (!st.handleUnauthorized(e) && mounted) {
-        setState(() =>
-            _error = '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
-      }
+      if (st.handleUnauthorized(e)) return;
+      if (!mounted) return;
+      setState(() => _error = e.conflict
+          ? e.message // 「参数已被他人修改(当前版本 N),请刷新后重试」→ 点右上「重新加载」
+          : '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

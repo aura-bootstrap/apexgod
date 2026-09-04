@@ -3,7 +3,10 @@ package core
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -70,9 +73,10 @@ func NormalizeCardKey(in string) (string, error) {
 }
 
 // DecodeKey 解析环境变量密钥:base64(解后须 32 字节)或 32 字节原样字符串。
-func DecodeKey(s string) ([]byte, error) {
+// name 为变量名,仅用于生成可读错误(MASTER_KEY / SESSION_KEY 共用)。
+func DecodeKey(name, s string) ([]byte, error) {
 	if s == "" {
-		return nil, errors.New("MASTER_KEY 未配置")
+		return nil, fmt.Errorf("%s 未配置", name)
 	}
 	if b, err := base64.StdEncoding.DecodeString(s); err == nil && len(b) == 32 {
 		return b, nil
@@ -80,7 +84,7 @@ func DecodeKey(s string) ([]byte, error) {
 	if len(s) == 32 {
 		return []byte(s), nil
 	}
-	return nil, errors.New("MASTER_KEY 须为 32 字节原文或 base64(32 字节)")
+	return nil, fmt.Errorf("%s 须为 32 字节原文或 base64(32 字节)", name)
 }
 
 // IssueParamKey 激活签发:32 字节随机参数密钥(一机一密,每次激活重签)。
@@ -189,3 +193,105 @@ func ConstantTimeEqual(a, b string) bool {
 }
 
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+// ---- 管理员密码哈希:PBKDF2-HMAC-SHA256(标准库 crypto/pbkdf2,零外部依赖)----
+
+const (
+	pbkdf2Iter    = 210000          // 迭代次数(OWASP 量级;仅登录/改密时计算,会话期不重复)
+	pbkdf2KeyLen  = 32              // 派生密钥字节数
+	pbkdf2Prefix  = "pbkdf2-sha256" // pass_hash 编码前缀
+	pbkdf2SaltLen = 16              // 每用户随机盐字节数
+)
+
+// GenSalt crypto/rand 取 16 字节盐(每用户独立,防彩虹表)。
+func GenSalt() ([]byte, error) {
+	s := make([]byte, pbkdf2SaltLen)
+	if _, err := rand.Read(s); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// HashPassword PBKDF2-HMAC-SHA256 派生,编码为 "pbkdf2-sha256$<iter>$<salt_b64>$<hash_b64>"。
+func HashPassword(pw string, salt []byte) (string, error) {
+	dk, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iter, pbkdf2KeyLen)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s$%d$%s$%s", pbkdf2Prefix, pbkdf2Iter,
+		base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(dk)), nil
+}
+
+// VerifyPassword 解析编码串重算 PBKDF2,恒定时间比对。形态/迭代/盐非法即失败(不报错,返回 false)。
+func VerifyPassword(pw, encoded string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 4 || parts[0] != pbkdf2Prefix {
+		return false
+	}
+	iter, err := strconv.Atoi(parts[1])
+	if err != nil || iter < 1 {
+		return false
+	}
+	salt, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	want, err := base64.StdEncoding.DecodeString(parts[3])
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	dk, err := pbkdf2.Key(sha256.New, pw, salt, iter, len(want))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(dk, want) == 1
+}
+
+// ---- 无状态签名会话令牌:mini-JWT,HMAC-SHA256(标准库)----
+
+// sessionPayload 令牌载荷:用户名 + 口令纪元(改密/重置即 bump,旧令牌随之失效)+ 到期 Unix 秒。
+type sessionPayload struct {
+	U     string `json:"u"`
+	Epoch int64  `json:"e"`
+	Exp   int64  `json:"exp"`
+}
+
+// SignSession 签发 "base64url(payload).base64url(HMAC-SHA256(payload_b64, secret))"。
+func SignSession(secret []byte, user string, epoch, exp int64) (string, error) {
+	pt, err := json.Marshal(sessionPayload{U: user, Epoch: epoch, Exp: exp})
+	if err != nil {
+		return "", err
+	}
+	p := base64.RawURLEncoding.EncodeToString(pt)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(p))
+	return p + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// VerifySession 验签 + 反序列化;签名不符或形态非法即 ok=false。
+// 到期(exp)与口令纪元(epoch)由调用方结合 s.Now() 与用户记录核对(便于禁用/改密即时失效)。
+func VerifySession(secret []byte, token string) (sessionPayload, bool) {
+	i := strings.IndexByte(token, '.')
+	if i <= 0 || i == len(token)-1 {
+		return sessionPayload{}, false
+	}
+	p, sig := token[:i], token[i+1:]
+	got, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		return sessionPayload{}, false
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(p))
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return sessionPayload{}, false
+	}
+	pt, err := base64.RawURLEncoding.DecodeString(p)
+	if err != nil {
+		return sessionPayload{}, false
+	}
+	var pl sessionPayload
+	if err := json.Unmarshal(pt, &pl); err != nil {
+		return sessionPayload{}, false
+	}
+	return pl, true
+}

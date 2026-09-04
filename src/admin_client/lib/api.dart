@@ -10,9 +10,49 @@ class ApiException implements Exception {
   const ApiException(this.status, this.code, this.message);
 
   bool get unauthorized => status == 401 || code == 'UNAUTHORIZED';
+  bool get forbidden => status == 403 || code == 'FORBIDDEN';
+  bool get conflict => status == 409 || code == 'CONFLICT';
 
   @override
   String toString() => '$code: $message';
+}
+
+/// 登录会话:令牌 + 用户名 + 角色(root|admin)。令牌只进 Authorization 头,不落盘。
+class Session {
+  final String token;
+  final String username;
+  final String role;
+  const Session(this.token, this.username, this.role);
+}
+
+/// 管理员账号(root 的账号管理页列出;pass_hash 服务端不下发)。
+class AdminUser {
+  final String username;
+  final String role;
+  final String status; // active | disabled
+  final int version;
+  final int createdAt;
+  final String createdBy;
+  const AdminUser({
+    required this.username,
+    required this.role,
+    required this.status,
+    this.version = 0,
+    this.createdAt = 0,
+    this.createdBy = '',
+  });
+
+  bool get disabled => status == 'disabled';
+  bool get isRoot => role == 'root';
+
+  factory AdminUser.fromJson(Map<String, dynamic> j) => AdminUser(
+        username: j['username'] as String? ?? '',
+        role: j['role'] as String? ?? '',
+        status: j['status'] as String? ?? '',
+        version: (j['version'] as num?)?.toInt() ?? 0,
+        createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+        createdBy: j['created_by'] as String? ?? '',
+      );
 }
 
 /// 卡密(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
@@ -135,13 +175,13 @@ class CardFilter {
       };
 }
 
-/// cardserver /admin/* 客户端。token 只进 Authorization 头,不落盘。
+/// cardserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
 class AdminApi {
-  final String baseUrl; // 例:https://xxx.lambda-url.us-west-1.on.aws
-  final String token;
+  final String baseUrl; // 例:https://xxx.lambda-url.ap-east-1.on.aws(无阶段前缀;与 /admin/... 拼接)
+  final String session; // 登录换来的会话令牌;登录前为空
   final http.Client Function()? clientFactory; // 测试注入
 
-  const AdminApi(this.baseUrl, this.token, {this.clientFactory});
+  const AdminApi(this.baseUrl, this.session, {this.clientFactory});
 
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: q);
@@ -151,7 +191,9 @@ class AdminApi {
     final c = (clientFactory ?? http.Client.new)();
     try {
       final req = http.Request(method, _u(path, query));
-      req.headers['Authorization'] = 'Bearer $token';
+      if (session.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $session';
+      }
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(body);
@@ -238,9 +280,14 @@ class AdminApi {
   }
 
   /// 更新参数(payload 必须是 JSON object),返回新版本号。
-  Future<int> putParams(String project, Map<String, dynamic> payload) async {
-    final j = await _req('PUT', '/admin/params',
-        body: {'project': project, 'payload': payload});
+  /// baseVersion=加载时的版本;服务端校验不一致 → 抛 CONFLICT(409),不写。
+  Future<int> putParams(String project, Map<String, dynamic> payload,
+      {required int baseVersion}) async {
+    final j = await _req('PUT', '/admin/params', body: {
+      'project': project,
+      'payload': payload,
+      'base_version': baseVersion,
+    });
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
@@ -252,4 +299,57 @@ class AdminApi {
         .map((e) => AuditRow.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
   }
+
+  // ---- 会话 / 账号(两级管理员:root 管账号,admin 管业务)----
+
+  /// 登录:用户名+密码换会话令牌(免认证端点)。
+  Future<Session> login(String username, String password) async {
+    final j = await _req('POST', '/admin/login',
+        body: {'username': username, 'password': password});
+    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return Session(m['token'] as String? ?? '', m['username'] as String? ?? '',
+        m['role'] as String? ?? '');
+  }
+
+  /// 当前会话身份(验证令牌有效性 + 刷新角色)。
+  Future<({String username, String role})> me() async {
+    final j = await _req('GET', '/admin/me');
+    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return (
+      username: m['username'] as String? ?? '',
+      role: m['role'] as String? ?? ''
+    );
+  }
+
+  /// 登出(无状态:服务端仅回执,客户端丢弃令牌即完成)。
+  Future<void> logout() => _req('POST', '/admin/logout');
+
+  /// 改自己密码(当前+新);成功后旧会话立即失效,须重新登录。
+  Future<void> changePassword(String current, String next) =>
+      _req('POST', '/admin/password',
+          body: {'current_password': current, 'new_password': next});
+
+  /// 账号清单(仅 root)。
+  Future<List<AdminUser>> listUsers() async {
+    final j = await _req('GET', '/admin/users');
+    return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
+        .map((e) => AdminUser.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// 建 admin 账号(仅 root;服务端建新密码字段为 new_password)。
+  Future<void> createUser(String username, String password) =>
+      _req('POST', '/admin/users',
+          body: {'username': username, 'new_password': password});
+
+  /// 禁用/启用账号(仅 root;乐观锁 version,冲突 → CONFLICT)。
+  Future<void> setUserStatus(String username, String status, int version) =>
+      _req('POST', '/admin/users/$username/status',
+          body: {'status': status, 'version': version});
+
+  /// 重置他人密码(仅 root;bump pass_epoch → 其旧会话失效;乐观锁 version)。
+  Future<void> resetUserPassword(
+          String username, String newPassword, int version) =>
+      _req('POST', '/admin/users/$username/password',
+          body: {'new_password': newPassword, 'version': version});
 }

@@ -21,6 +21,10 @@ func main() {
 		log.Fatalf("init: %v", err)
 	}
 	srv.Projects = project.ListProjects
+	// 幂等种入 root(读 ADMIN_ROOT_PASSWORD);best-effort,失败仅日志。
+	if err := srv.EnsureRoot(context.Background()); err != nil {
+		log.Printf("devlocal: 种入 root 跳过/失败: %v", err)
+	}
 	addr := os.Getenv("CARDKEY_ADDR")
 	if addr == "" {
 		addr = ":18090"
@@ -53,6 +57,10 @@ func statusOfLocal(code string) int {
 	switch code {
 	case core.CodeUnauthorized:
 		return 401
+	case core.CodeForbidden:
+		return 403
+	case core.CodeConflict:
+		return 409
 	case core.CodeRateLimited:
 		return 429
 	case core.CodeServerBusy:

@@ -333,13 +333,19 @@ func TestParamsVersioning(t *testing.T) {
 	if _, err := s.GetParams(ctx(), "fengshen"); err == nil {
 		t.Fatal("未配置应 CodeNoParams")
 	}
-	v1, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{},"clip":{},"params":{}}`), "admin")
+	v1, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{},"clip":{},"params":{}}`), "admin", 0)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配 version=1: %d %v", v1, err)
 	}
-	v2, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin")
+	v2, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin", 1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二配 version=2: %d %v", v2, err)
+	}
+	// 乐观锁:base_version 落后于当前(2)→ CONFLICT,不写
+	if _, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"y":2},"clip":{},"params":{}}`), "admin", 1); err == nil {
+		t.Fatal("base_version 落后应 CONFLICT")
+	} else if !strings.Contains(err.Error(), core.CodeConflict) {
+		t.Fatalf("应为 CONFLICT,实得: %v", err)
 	}
 	row, _ := s.GetParams(ctx(), "fengshen")
 	if row.Version != 2 || !strings.Contains(string(row.Payload), `"x":1`) {

@@ -34,7 +34,7 @@ const vtPayload = `{
 // 断言传下字段与参数库一致、band=false 色带置零、AAD 绑 nonce 防串包。
 func TestVerifyTaskRoundTrip(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), "fengshen", []byte(vtPayload), "admin"); err != nil {
+	if _, err := s.PutParams(ctx(), "fengshen", []byte(vtPayload), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s, "fengshen")

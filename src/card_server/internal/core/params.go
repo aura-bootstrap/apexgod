@@ -38,8 +38,10 @@ func (s *Server) GetParams(ctx context.Context, project string) (*ParamsRow, err
 	return row, nil
 }
 
-// PutParams 全量替换 + 版本自增(条件断言旧版本防并发覆盖)+ 审计。
-func (s *Server) PutParams(ctx context.Context, project string, payload json.RawMessage, actor string) (int64, error) {
+// PutParams 全量替换 + 版本自增 + 审计。
+// 乐观锁:baseVersion>0 且与当前版本不符 → CONFLICT(不写,提示刷新后重试);
+// 一致才走既有条件写(断言旧版本,兜住提交瞬间的并发竞态)。
+func (s *Server) PutParams(ctx context.Context, project string, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
@@ -49,6 +51,9 @@ func (s *Server) PutParams(ctx context.Context, project string, payload json.Raw
 	cond := "attribute_not_exists(pk)"
 	vals := map[string]types.AttributeValue{}
 	if err == nil && cur != nil {
+		if baseVersion > 0 && baseVersion != cur.Version {
+			return 0, cerr(CodeConflict, "参数已被他人修改(当前版本 "+itoa(cur.Version)+"),请刷新后重试")
+		}
 		version = cur.Version + 1
 		cond = "version = :oldv"
 		vals[":oldv"] = &types.AttributeValueMemberN{Value: itoa(cur.Version)}

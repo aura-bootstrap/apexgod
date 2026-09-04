@@ -113,13 +113,13 @@ func TestMasterSealRoundTrip(t *testing.T) {
 }
 
 func TestDecodeKey(t *testing.T) {
-	if _, err := DecodeKey(""); err == nil {
+	if _, err := DecodeKey("MASTER_KEY", ""); err == nil {
 		t.Fatal("空应报错")
 	}
-	if _, err := DecodeKey("short"); err == nil {
+	if _, err := DecodeKey("MASTER_KEY", "short"); err == nil {
 		t.Fatal("长度错应报错")
 	}
-	k, err := DecodeKey("0123456789abcdef0123456789abcdef")
+	k, err := DecodeKey("MASTER_KEY", "0123456789abcdef0123456789abcdef")
 	if err != nil || len(k) != 32 {
 		t.Fatalf("原文 32 字节: %v", err)
 	}

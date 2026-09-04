@@ -1,16 +1,17 @@
 ﻿<#
 .SYNOPSIS
-  card_server 一键部署到 AWS 宁夏(cn-northwest-1),走最省成本路径:
-  Lambda provided.al2023 / arm64 + Function URL(不经 API Gateway)+ DynamoDB 按需计费 + zip 直传。
+  card_server 一键部署到 AWS 香港(ap-east-1,全球账号),仅 Lambda + DynamoDB:
+  Lambda provided.al2023 / arm64 + Lambda Function URL(公网 HTTPS,无 API Gateway)+ DynamoDB 按需计费 + zip 直传。
 
 .DESCRIPTION
   流程:交叉编译唯一静态二进制 bootstrap(linux/arm64)→ 打成只含 bootstrap 的 function.zip
         (强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建双表 + 函数 + IAM 角色 + Function URL(需要机密参数)
+    -First     首次:sam deploy 建三表(卡密/审计/管理员账户)+ 函数 + IAM 角色 + Function URL(需要机密参数)
     (默认)     日常:aws lambda update-function-code 仅换代码,最快,不动机密/表
     -BuildOnly 只编译打包自检,不碰云资源
 
-  机密(AdminToken/MasterKey)不进 git:优先级 环境变量 > 本目录 deploy.env(已 gitignore) > -First 时交互输入。
+  机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 本目录 deploy.env(按所有者决定纳入私有仓) > -First 时交互输入。
+  SESSION_KEY 缺失时自动生成 32 字节 base64(务必存回 deploy.env,轮换会使全部会话失效)。
   日常更新不需要机密(函数环境变量已存在云上)。
 
 .EXAMPLE
@@ -21,7 +22,7 @@
 param(
   [switch]$First,
   [switch]$BuildOnly,
-  [string]$Region       = 'cn-northwest-1',
+  [string]$Region       = 'ap-east-1',
   [string]$Profile      = 'default',
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
@@ -55,10 +56,16 @@ function Get-Secret([string]$name) {
   return $null
 }
 
-function Test-MasterKey([string]$k) {
+function Test-Key32([string]$k) {
   if ([string]::IsNullOrEmpty($k)) { return $false }
   try { if ([Convert]::FromBase64String($k).Length -eq 32) { return $true } } catch {}
   return ($k.Length -eq 32)   # 32 字节原文
+}
+
+function New-Key32Base64 {
+  $b = New-Object byte[] 32
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  return [Convert]::ToBase64String($b)
 }
 
 # --- 1. 交叉编译 arm64 bootstrap ---
@@ -106,14 +113,21 @@ if ($Profile) { $awsBase += @('--profile', $Profile) }
 if ($First) {
   Assert-Tool 'sam' 'sam cli 缺失(choco install awssamcli)'
   $env:PYTHONUTF8 = '1'   # 中文 Windows 下强制 sam(Python)以 UTF-8 读取含中文注释的 template.yaml,否则报 gbk 解码错
-  $adminToken = Get-Secret 'ADMIN_TOKEN'
+  $rootPw     = Get-Secret 'ADMIN_ROOT_PASSWORD'
+  $sessionKey = Get-Secret 'SESSION_KEY'
   $masterKey  = Get-Secret 'MASTER_KEY'
-  if (-not $adminToken) { $adminToken = Read-Host 'AdminToken (>=16 位,/admin/* 管理端登录口令)' }
-  if (-not $masterKey)  { $masterKey  = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份!)' }
-  if ($adminToken.Length -lt 16) { throw 'AdminToken 至少 16 位' }
-  if (-not (Test-MasterKey $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
+  if (-not $rootPw) { $rootPw = Read-Host 'AdminRootPassword (>=8 位,超级管理员 root 初始密码;首次登录后请改密)' }
+  if (-not $masterKey) { $masterKey = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份!)' }
+  if (-not $sessionKey) {
+    $sessionKey = New-Key32Base64
+    Write-Host "!! SESSION_KEY 未配置,已自动生成: $sessionKey" -ForegroundColor Yellow
+    Write-Host "   请把 SESSION_KEY=$sessionKey 存入 installer\card_server\deploy.env(轮换会使全部会话失效)。" -ForegroundColor Yellow
+  }
+  if ($rootPw.Length -lt 8) { throw 'AdminRootPassword 至少 8 位' }
+  if (-not (Test-Key32 $sessionKey)) { throw 'SessionKey 须为 32 字节原文或 base64(32字节)' }
+  if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
 
-  Write-Host "== sam deploy(首次:建双表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
+  Write-Host "== sam deploy(首次:建三表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
   $samArgs = @(
     'deploy',
     '--template-file', $templatePath,
@@ -122,16 +136,18 @@ if ($First) {
     '--resolve-s3',
     '--no-confirm-changeset',
     '--no-fail-on-empty-changeset',
-    '--parameter-overrides', "AdminToken=$adminToken", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin"
+    '--parameter-overrides', "AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin"
   ) + $awsBase
   if (Test-Path -LiteralPath $samconfig) { $samArgs += @('--config-file', $samconfig) }
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
 
   $url = & aws cloudformation describe-stacks --stack-name $StackName @awsBase `
-        --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
-  Write-Host "== 部署完成。HTTP API 入口: $url" -ForegroundColor Green
-  Write-Host "   管理端登录:服务地址填上面的 URL(结尾不要加斜杠),口令填 AdminToken。" -ForegroundColor Green
+        --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
+  Write-Host "== 部署完成。Function URL 入口: $url" -ForegroundColor Green
+  Write-Host "   客户端 baseUrl 用此值(结尾斜杠可去):更新进 user_client(guard.go)与 admin_client(state.dart)默认地址后重建。" -ForegroundColor Green
+  Write-Host "   首次:用 root / 上面的初始密码登录 → 在「账号管理」建 admin 账号 → 各管理员用 admin 账号登录管业务。" -ForegroundColor Green
+  Write-Host "   root 只管账号,不碰业务;admin 只管业务,不能开账号。" -ForegroundColor Green
 } else {
   Write-Host "== update-function-code(仅换代码)→ $FunctionName @ $Region" -ForegroundColor Cyan
   & aws lambda get-function --function-name $FunctionName @awsBase --query 'Configuration.FunctionName' --output text 2>$null | Out-Null

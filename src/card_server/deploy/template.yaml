@@ -1,17 +1,23 @@
-# cardserver SAM 模板(tasks 6.1):
-#   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Function URL(CORS 给管理端 Web)
-#   + DynamoDB 双表(按需计费 + TTL)+ 最小 IAM。密钥走 Parameters(NoEcho),
-#   真值只在 sam deploy 时传入,不进 git。
+# cardserver SAM 模板:
+#   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Lambda Function URL(公网 HTTPS,CORS 给管理端 Web)
+#   + DynamoDB 三表(卡密/审计/管理员账户,按需计费 + TTL)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
+#   全球账号(ap-east-1 香港);Function URL 事件为 payload v2(LambdaFunctionURLRequest)。
+#   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值只在 sam deploy 时传入,不进 git。
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: 卡密授权与参数下发平台 cardserver(cardkey-platform)
 
 Parameters:
-  AdminToken:
+  AdminRootPassword:
     Type: String
     NoEcho: true
-    MinLength: 16
-    Description: /admin/* Bearer 口令(管理端三端共用)
+    MinLength: 8
+    Description: 超级管理员 root 的初始密码(部署期幂等种入;首次登录后请尽快改密)
+  SessionKey:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: 会话令牌 HMAC 签名密钥(32 字节原文或 base64(32 字节);泄露=可伪造会话,轮换会使全部会话失效)
   MasterKey:
     Type: String
     NoEcho: true
@@ -61,6 +67,16 @@ Resources:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
 
+  AdminUserTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dynamo_fengshen_admin_user
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: username, AttributeType: S }
+      KeySchema:
+        - { AttributeName: username, KeyType: HASH }
+
   CardServerFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -75,34 +91,30 @@ Resources:
         Variables:
           TABLE_CARDS: !Ref CardkeyTable
           TABLE_AUDIT: !Ref CardkeyAuditTable
-          ADMIN_TOKEN: !Ref AdminToken
+          TABLE_USERS: !Ref AdminUserTable
+          ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
+          SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
-      Events:
-        Proxy:
-          Type: Api
-          Properties:
-            RestApiId: !Ref CardServerRestApi
-            Path: /{proxy+}
-            Method: ANY
+      # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
+      # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端卡密信封);CORS 允许管理端 Web 源。
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - !Ref AdminWebOrigin
+          AllowMethods:
+            - '*'
+          AllowHeaders:
+            - '*'
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyTable
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyAuditTable
-
-  # 中国区(北京/宁夏)既无 Lambda Function URL,API Gateway 也只支持 REST API(HTTP API/apigatewayv2
-  # 能建资源但所有请求返回 403)。故用 REST API 暴露:/{proxy+} ANY 兜底,阶段名 Prod,
-  # REGIONAL 端点(中国区不支持边缘优化)。事件为 payload v1,main.go 用 PathParameters["proxy"]
-  # 还原不含阶段前缀的业务路径,/admin/* 路由保持一致。
-  CardServerRestApi:
-    Type: AWS::Serverless::Api
-    Properties:
-      Name: fengshen-cardkey-api
-      StageName: Prod
-      EndpointConfiguration:
-        Type: REGIONAL
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AdminUserTable
 
 Outputs:
-  ApiEndpoint:
-    Description: cardserver REST API 入口(管理端 baseUrl 填此值,含 /Prod 阶段;结尾不要加斜杠)
-    Value: !Sub "https://${CardServerRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod"
+  FunctionUrl:
+    Description: cardserver Lambda Function URL 入口(客户端 baseUrl;形如 https://<id>.lambda-url.ap-east-1.on.aws/)
+    Value: !GetAtt CardServerFunctionUrl.FunctionUrl

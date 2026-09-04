@@ -1,7 +1,8 @@
 // cksmoke cardkey 客户端冒烟(tasks 8.7):对本地 dev 服务真跑一遍
 // 生成卡 → Guard.Activate → Check → FetchCore(verify-task+解包) → Zeroize。
 //
-//	用法: go run ./cmd/cksmoke -url http://127.0.0.1:18090 -token <ADMIN_TOKEN>
+//	用法: go run ./cmd/cksmoke -url http://127.0.0.1:18090 -token <会话令牌>
+//	(会话令牌:先 POST /admin/login {username,password} 取得,须为 admin 角色)
 package main
 
 import (
@@ -21,7 +22,7 @@ import (
 
 func main() {
 	url := flag.String("url", "http://127.0.0.1:18090", "cardserver 地址")
-	token := flag.String("token", "", "ADMIN_TOKEN")
+	token := flag.String("token", "", "会话令牌(/admin/login 取得,须 admin 角色)")
 	flag.Parse()
 	if *token == "" {
 		fmt.Fprintln(os.Stderr, "须传 -token")

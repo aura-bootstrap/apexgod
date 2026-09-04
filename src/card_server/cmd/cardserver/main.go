@@ -1,6 +1,6 @@
-// cardserver Lambda 入口:API Gateway REST API(HTTPS JSON 信封,payload v1)。
-// 中国区(北京/宁夏)API Gateway 只支持 REST API、且无 Lambda Function URL,
-// 故走 REST API;事件为 APIGatewayProxyRequest(v1),非 HTTP API 的 v2。
+// cardserver Lambda 入口:Lambda Function URL(公网 HTTPS JSON 信封,payload v2)。
+// 全球账号(ap-east-1 香港)仅用 Lambda + DynamoDB,Function URL 直接暴露,无 API Gateway、无阶段前缀。
+// 事件为 LambdaFunctionURLRequest(v2):路径取 RawPath,查询取 RawQueryString。
 // 构建:GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bootstrap ./cmd/cardserver
 package main
 
@@ -28,10 +28,14 @@ func main() {
 		log.Fatalf("cardserver init: %v", err)
 	}
 	srv.Projects = project.ListProjects
+	// 冷启动幂等种入 root(读 ADMIN_ROOT_PASSWORD);best-effort,失败仅日志不致命。
+	if err := srv.EnsureRoot(context.Background()); err != nil {
+		log.Printf("cardserver: 种入 root 跳过/失败: %v", err)
+	}
 	lambda.Start(handle)
 }
 
-func handle(ctx context.Context, ev events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func handle(ctx context.Context, ev events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
 	body := ev.Body
 	if ev.IsBase64Encoded {
 		b, err := base64.StdEncoding.DecodeString(body)
@@ -41,10 +45,10 @@ func handle(ctx context.Context, ev events.APIGatewayProxyRequest) (events.APIGa
 		body = string(b)
 	}
 	resp := srv.HandleRequest(ctx, core.Request{
-		Method:     ev.HTTPMethod,
+		Method:     ev.RequestContext.HTTP.Method,
 		Path:       requestPath(ev),
 		Body:       []byte(body),
-		SourceIP:   ev.RequestContext.Identity.SourceIP,
+		SourceIP:   ev.RequestContext.HTTP.SourceIP,
 		AuthHeader: header(ev.Headers, "authorization"),
 	}, project.GetStrategy)
 	status := http.StatusOK
@@ -54,53 +58,21 @@ func handle(ctx context.Context, ev events.APIGatewayProxyRequest) (events.APIGa
 	return reply(status, resp), nil
 }
 
-// requestPath 从 REST API /{proxy+} 事件还原业务路径。
-// payload v1 的 ev.Path 带阶段前缀(如 /Prod/admin/projects),会破坏 core 的 "/admin/" 前缀路由;
-// 改用 PathParameters["proxy"](不含阶段)重建 "/admin/...",并把查询串拼回(core.parseQuery 从 Path 里拆 query)。
-func requestPath(ev events.APIGatewayProxyRequest) string {
-	p := "/"
-	if proxy, ok := ev.PathParameters["proxy"]; ok && proxy != "" {
-		p = "/" + proxy
-	} else if ev.Path != "" {
-		p = ev.Path
+// requestPath 取 Function URL 的业务路径:RawPath 不含阶段前缀(Function URL 无阶段),
+// 原样交给 core("/admin/*" 走管理,"/" 走客户端信封);再把 RawQueryString 拼回。
+// core.parseQuery 从 Path 里拆 query、不做 URL 解码;本 API 的查询值(project/batch/card_key)均 URL 安全。
+func requestPath(ev events.LambdaFunctionURLRequest) string {
+	p := ev.RawPath
+	if p == "" {
+		p = "/"
 	}
-	if q := rawQuery(ev); q != "" {
-		p += "?" + q
+	if ev.RawQueryString != "" {
+		p += "?" + ev.RawQueryString
 	}
 	return p
 }
 
-// rawQuery 把 REST API 解析好的查询参数拼回 k=v&k=v(core.parseQuery 不做 URL 解码,值按原样传)。
-func rawQuery(ev events.APIGatewayProxyRequest) string {
-	var sb strings.Builder
-	first := true
-	if len(ev.MultiValueQueryStringParameters) > 0 {
-		for k, vs := range ev.MultiValueQueryStringParameters {
-			for _, v := range vs {
-				if !first {
-					sb.WriteByte('&')
-				}
-				first = false
-				sb.WriteString(k)
-				sb.WriteByte('=')
-				sb.WriteString(v)
-			}
-		}
-		return sb.String()
-	}
-	for k, v := range ev.QueryStringParameters {
-		if !first {
-			sb.WriteByte('&')
-		}
-		first = false
-		sb.WriteString(k)
-		sb.WriteByte('=')
-		sb.WriteString(v)
-	}
-	return sb.String()
-}
-
-// header 大小写不敏感取请求头(REST API v1 头键大小写不固定)。
+// header 大小写不敏感取请求头(Function URL v2 头键已被 Lambda 归一为小写,这里仍保险遍历)。
 func header(h map[string]string, name string) string {
 	if v, ok := h[name]; ok {
 		return v
@@ -113,9 +85,9 @@ func header(h map[string]string, name string) string {
 	return ""
 }
 
-func reply(status int, r core.Resp) events.APIGatewayProxyResponse {
+func reply(status int, r core.Resp) events.LambdaFunctionURLResponse {
 	b, _ := json.Marshal(r)
-	return events.APIGatewayProxyResponse{
+	return events.LambdaFunctionURLResponse{
 		StatusCode: status,
 		Headers:    map[string]string{"content-type": "application/json; charset=utf-8"},
 		Body:       string(b),
@@ -127,6 +99,10 @@ func statusOf(code string) int {
 	switch code {
 	case core.CodeUnauthorized:
 		return http.StatusUnauthorized
+	case core.CodeForbidden:
+		return http.StatusForbidden
+	case core.CodeConflict:
+		return http.StatusConflict
 	case core.CodeRateLimited:
 		return http.StatusTooManyRequests
 	case core.CodeServerBusy:

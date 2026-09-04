@@ -1,5 +1,5 @@
-// mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建默认双表
-// (dynamo_fengshen_cardkey + _audit,含 gsi1/gsi2 与 TTL),已存在则跳过,幂等。
+// mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建默认三表
+// (dynamo_fengshen_cardkey + _audit + dynamo_fengshen_admin_user;卡密表含 gsi1/gsi2 与 TTL),已存在则跳过,幂等。
 // 用法:go run ./cmd/mktables
 package main
 
@@ -37,6 +37,7 @@ func main() {
 
 	cards := envOr("TABLE_CARDS", "dynamo_fengshen_cardkey")
 	audit := envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit")
+	users := envOr("TABLE_USERS", "dynamo_fengshen_admin_user")
 
 	_, err = db.CreateTable(ctx, &dynamodb.CreateTableInput{
 		TableName: aws.String(cards),
@@ -96,7 +97,21 @@ func main() {
 	if err != nil && !inUse(err) {
 		log.Fatalf("建审计表: %v", err)
 	}
-	log.Printf("就绪: %s / %s @ %s", cards, audit, ep)
+
+	_, err = db.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(users),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("username"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("username"), KeyType: types.KeyTypeHash},
+		},
+		BillingMode: types.BillingModePayPerRequest,
+	})
+	if err != nil && !inUse(err) {
+		log.Fatalf("建管理员表: %v", err)
+	}
+	log.Printf("就绪: %s / %s / %s @ %s", cards, audit, users, ep)
 }
 
 func inUse(err error) bool {

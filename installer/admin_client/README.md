@@ -5,7 +5,7 @@ admin_client 是 Flutter 三端管理端(Windows/Web/Android)。Windows 端用 I
 ## Windows 安装包
 
 - 独立 AppId,免管理员装到 `{localappdata}\Programs\FengshenCardAdmin`,与用户版/内部版可并存。
-- 管理端运行时不落盘(口令/服务地址仅存内存,导出走系统保存对话框),故 `[Files]` 无排除项、无 `[UninstallDelete]`。
+- 登录用「用户名 + 密码」换无状态会话令牌(两级:root 只管账号、admin 只管业务);运行时不落盘(会话令牌/用户名/角色/服务地址仅存内存,不存密码;导出走系统保存对话框),故 `[Files]` 无排除项、无 `[UninstallDelete]`。
 
 构建流程:
 

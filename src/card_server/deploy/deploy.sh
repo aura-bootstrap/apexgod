@@ -3,7 +3,7 @@
 # → aws lambda update-function-code → 等待生效 → 输出 LastModified。
 #
 #   日常更新:  ./deploy/deploy.sh
-#   首次部署:  ./deploy/deploy.sh --first   (走 sam deploy --guided,建双表+函数+FunctionURL)
+#   首次部署:  ./deploy/deploy.sh --first   (走 sam deploy --guided,建三表+函数+REST API)
 #
 # 前置:aws cli 已配置有 Lambda/DynamoDB/CFN 权限的凭证;首次另需 sam cli。
 set -euo pipefail
@@ -29,7 +29,7 @@ EOF
 if [ "${1:-}" = "--first" ]; then
   say "首次部署:sam deploy --guided(模板 deploy/template.yaml)"
   sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey --capabilities CAPABILITY_IAM
-  say "完成;Function URL 见 stack 输出"
+  say "完成;REST API 入口(ApiEndpoint)见 stack 输出"
   exit 0
 fi
 

@@ -57,6 +57,8 @@ const (
 	CodeTaskInfoInvalid = "TASK_INFO_INVALID"
 	CodeProjectUnknown  = "PROJECT_UNKNOWN"
 	CodeUnauthorized    = "UNAUTHORIZED"
+	CodeForbidden       = "FORBIDDEN" // 已认证但角色/权限不足(如 admin 碰账号管理、root 碰业务)
+	CodeConflict        = "CONFLICT"  // 乐观锁版本冲突:数据已被他人修改,提示刷新后重试
 	CodeServerBusy      = "SERVER_BUSY"
 	CodeBadRequest      = "BAD_REQUEST"
 	CodeNoParams        = "NO_PARAMS" // 参数库未配置,提示管理员先配参数

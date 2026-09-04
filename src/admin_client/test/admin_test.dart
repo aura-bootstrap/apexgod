@@ -5,11 +5,32 @@ import 'package:fengshen_card_admin/api.dart';
 import 'package:fengshen_card_admin/main.dart';
 import 'package:fengshen_card_admin/state.dart';
 import 'package:fengshen_card_admin/theme.dart';
+import 'package:fengshen_card_admin/token_store.dart';
 
-/// 假管理 API:记录调用参数,可注入错误。
+/// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
   _FakeApi() : super('', '');
 
+  // ---- 会话 / 角色 ----
+  String username = 'admin1';
+  String role = 'admin';
+  Object? loginError;
+  Object? meError;
+  ({String current, String next})? lastChange;
+  Object? changePasswordError;
+
+  // ---- 账号管理(root)----
+  List<AdminUser> users = [];
+  Object? usersError;
+  int listCount = 0;
+  ({String user, String pass})? lastCreate;
+  Object? createError;
+  ({String user, String status, int version})? lastStatus;
+  Object? statusError;
+  ({String user, String pass, int version})? lastReset;
+  Object? resetError;
+
+  // ---- 业务 ----
   List<String> projectsList = ['fengshen'];
   Object? projectsError;
   Object? generateError;
@@ -18,6 +39,62 @@ class _FakeApi extends AdminApi {
   ({String project, String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   (int, String) paramsValue = (3, '{"concat":{}}');
+  int? putBaseVersion;
+  int putResultVersion = 4;
+  Object? putParamsError;
+
+  @override
+  Future<Session> login(String u, String p) async {
+    final e = loginError;
+    if (e != null) throw e;
+    return Session('tok-$u', username, role);
+  }
+
+  @override
+  Future<({String username, String role})> me() async {
+    final e = meError;
+    if (e != null) throw e;
+    return (username: username, role: role);
+  }
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> changePassword(String current, String next) async {
+    final e = changePasswordError;
+    if (e != null) throw e;
+    lastChange = (current: current, next: next);
+  }
+
+  @override
+  Future<List<AdminUser>> listUsers() async {
+    listCount++;
+    final e = usersError;
+    if (e != null) throw e;
+    return users;
+  }
+
+  @override
+  Future<void> createUser(String u, String p) async {
+    final e = createError;
+    if (e != null) throw e;
+    lastCreate = (user: u, pass: p);
+  }
+
+  @override
+  Future<void> setUserStatus(String u, String s, int v) async {
+    final e = statusError;
+    if (e != null) throw e;
+    lastStatus = (user: u, status: s, version: v);
+  }
+
+  @override
+  Future<void> resetUserPassword(String u, String p, int v) async {
+    final e = resetError;
+    if (e != null) throw e;
+    lastReset = (user: u, pass: p, version: v);
+  }
 
   @override
   Future<List<String>> projects() async {
@@ -54,6 +131,15 @@ class _FakeApi extends AdminApi {
   Future<(int, String)> params(String project) async => paramsValue;
 
   @override
+  Future<int> putParams(String project, Map<String, dynamic> payload,
+      {required int baseVersion}) async {
+    putBaseVersion = baseVersion;
+    final e = putParamsError;
+    if (e != null) throw e;
+    return putResultVersion;
+  }
+
+  @override
   Future<List<AuditRow>> audit(String project, String cardKey) async => [];
 }
 
@@ -72,6 +158,17 @@ Widget _app(AdminState st) => MaterialApp(
       ),
     );
 
+/// 按 labelText 定位输入框(对话框/页面里同名类型多,用标签精确取)。
+Finder _field(String label) => find.byWidgetPredicate(
+    (w) => w is TextField && w.decoration?.labelText == label);
+
+/// 宽屏(≥900)视口:走侧栏布局。
+void _wide(WidgetTester t) {
+  t.view.physicalSize = const Size(1280, 860);
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+}
+
 AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
@@ -88,6 +185,9 @@ AdminCard demoCard({
     );
 
 void main() {
+  // token_store 是进程级静态,跨 testWidgets 会残留会话 → 每例前清空。
+  setUp(() => clearAuth());
+
   test('CardFilter 只拼非空项', () {
     expect(CardFilter().toQuery(), isEmpty);
     expect(
@@ -111,43 +211,87 @@ void main() {
     expect(c.note, '');
   });
 
-  testWidgets('登录门禁:未登录只见登录页;401 回登录;成功进主壳', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
+  test('AdminUser 解析 + 派生属性', () {
+    final u = AdminUser.fromJson({
+      'username': 'alice',
+      'role': 'admin',
+      'status': 'disabled',
+      'version': 2,
+      'created_at': 1756800000,
+      'created_by': 'root',
+    });
+    expect(u.username, 'alice');
+    expect(u.disabled, isTrue);
+    expect(u.isRoot, isFalse);
+    expect(u.version, 2);
+    expect(u.createdBy, 'root');
+    final r = AdminUser.fromJson(
+        {'username': 'root', 'role': 'root', 'status': 'active'});
+    expect(r.isRoot, isTrue);
+    expect(r.disabled, isFalse);
+  });
+
+  testWidgets('登录门禁:用户名+密码;凭据错误留登录页;成功 admin 见业务三段', (t) async {
+    _wide(t);
     final api = _FakeApi();
     final st = _stateWith(api);
     await t.pumpWidget(AdminApp(state: st));
     await t.pumpAndSettle();
-    // 未登录 → 登录页
-    expect(find.text('管理口令'), findsOneWidget);
+    // 未登录 → 登录页(用户名/密码;不再有服务地址框)
+    expect(find.text('用户名'), findsOneWidget);
+    expect(find.text('密码'), findsOneWidget);
+    expect(find.text('服务地址'), findsNothing);
     expect(find.text('退出登录'), findsNothing);
 
-    // 401 → 错误提示且仍在登录页
-    api.projectsError = const ApiException(401, 'UNAUTHORIZED', '管理口令错误或缺失');
-    await t.enterText(
-        find.byType(TextField).first, 'http://dev.local');
-    await t.enterText(find.byType(TextField).last, 'bad-token');
-    await t.pumpAndSettle(); // enterText 不自带 pump,按钮刷新后才是可用态
+    // 凭据错误(401)→ 友好提示且仍在登录页
+    api.loginError = const ApiException(401, 'UNAUTHORIZED', 'invalid');
+    await t.enterText(_field('用户名'), 'admin1');
+    await t.enterText(_field('密码'), 'bad');
+    await t.pumpAndSettle();
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
-    expect(find.text('管理口令错误'), findsOneWidget);
+    expect(find.text('用户名或密码错误'), findsOneWidget);
     expect(st.loggedIn, isFalse);
 
-    // 成功 → 主壳(侧栏三入口)
-    api.projectsError = null;
+    // 成功 → 主壳(admin 见业务三段 + 修改密码,不见账号管理)
+    api.loginError = null;
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('卡密'), findsWidgets);
     expect(find.text('参数'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
+    expect(find.text('修改密码'), findsOneWidget);
+    expect(find.text('账号管理'), findsNothing);
     expect(st.project, 'fengshen');
   });
 
+  testWidgets('角色分流:root 只见账号管理 + 修改密码,不碰业务', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..username = 'root'
+      ..role = 'root'
+      ..users = [
+        const AdminUser(
+            username: 'root', role: 'root', status: 'active', version: 1),
+        const AdminUser(
+            username: 'alice', role: 'admin', status: 'active', version: 2),
+      ];
+    final st = _stateWith(api);
+    await st.login('root', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    expect(find.text('账号管理'), findsWidgets); // 导航项 + 页标题
+    expect(find.text('修改密码'), findsOneWidget);
+    expect(find.text('卡密'), findsNothing);
+    expect(find.text('参数'), findsNothing);
+    expect(find.text('审计'), findsNothing);
+    // root 自身行不可操作(避免自锁);alice 行有禁用/重置入口
+    expect(find.text('本人·不可操作'), findsOneWidget);
+    expect(find.text('禁用'), findsOneWidget);
+  });
+
   testWidgets('卡密页:筛选拼装到 API + 行徽标 + 详情审计', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
+    _wide(t);
     final api = _FakeApi()
       ..cardsPage = CardPage([
         demoCard(),
@@ -155,7 +299,7 @@ void main() {
         demoCard(key: 'BBBB-1111-2222-3333', status: 'banned', machine: ''),
       ], '');
     final st = _stateWith(api);
-    await st.login('http://dev.local', 'tok');
+    await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
@@ -172,10 +316,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('已激活').last);
     await t.pumpAndSettle();
-    await t.enterText(
-        find.byWidgetPredicate(
-            (w) => w is TextField && w.decoration?.labelText == '卡密前缀'),
-        'AAAA');
+    await t.enterText(_field('卡密前缀'), 'AAAA');
     await t.tap(find.text('查询'));
     await t.pumpAndSettle();
     expect(api.lastCardsQuery,
@@ -191,12 +332,10 @@ void main() {
   });
 
   testWidgets('封卡二次确认:原因必填,确认后带原因上行', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
+    _wide(t);
     final api = _FakeApi()..cardsPage = CardPage([demoCard()], '');
     final st = _stateWith(api);
-    await st.login('http://dev.local', 'tok');
+    await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
@@ -218,22 +357,17 @@ void main() {
   });
 
   testWidgets('生成:校验门禁 + 失败展示 code + 成功明文可复制', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
+    _wide(t);
     final api = _FakeApi();
     final st = _stateWith(api);
-    await st.login('http://dev.local', 'tok');
+    await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
     await t.tap(find.text('生成卡密'));
     await t.pumpAndSettle();
     // 数量 0 → 生成禁用
-    await t.enterText(
-        find.byWidgetPredicate(
-            (w) => w is TextField && w.decoration?.labelText == '数量'),
-        '0');
+    await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();
     expect(find.text('数量须 1..1000'), findsOneWidget);
     FilledButton gen = t.widget(find.ancestor(
@@ -241,16 +375,8 @@ void main() {
     expect(gen.onPressed, isNull);
 
     // 修好数量但没批次 → 仍禁用;补批次(筛选条也有「批次」框,取对话框里的 last)
-    await t.enterText(
-        find.byWidgetPredicate(
-            (w) => w is TextField && w.decoration?.labelText == '数量'),
-        '2');
-    await t.enterText(
-        find
-            .byWidgetPredicate(
-                (w) => w is TextField && w.decoration?.labelText == '批次')
-            .last,
-        '2026-09');
+    await t.enterText(_field('数量'), '2');
+    await t.enterText(_field('批次').last, '2026-09');
     await t.pumpAndSettle();
 
     // 失败 → 展示具体 code
@@ -268,5 +394,123 @@ void main() {
     expect(find.textContaining('AAAA-BBBB-CCCC-DDDD'), findsOneWidget);
     expect(find.text('复制全部'), findsOneWidget);
     expect(find.text('导出 txt'), findsOneWidget);
+  });
+
+  testWidgets('参数乐观锁:回传 base_version;冲突 → 提示刷新重试', (t) async {
+    _wide(t);
+    final api = _FakeApi()..paramsValue = (3, '{"concat":{}}');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    // 进参数页:版本徽标 = 加载时的 3
+    await t.tap(find.text('参数'));
+    await t.pumpAndSettle();
+    expect(find.text('版本 3'), findsOneWidget);
+
+    // 编辑并保存 → 回传 base_version=3,拿到新版本 4
+    await t.enterText(find.byType(TextField).last, '{"concat":{"x":1}}');
+    await t.pumpAndSettle();
+    await t.tap(find.text('保存新版本'));
+    await t.pumpAndSettle();
+    expect(api.putBaseVersion, 3);
+    expect(find.text('版本 4'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 2600)); // 放完成功 TopToast
+
+    // 冲突:他人已改到版本 9 → 明确提示刷新重试(不覆盖)
+    api.putParamsError = const ApiException(
+        409, 'CONFLICT', '参数已被他人修改(当前版本 9),请刷新后重试');
+    await t.enterText(find.byType(TextField).last, '{"concat":{"x":2}}');
+    await t.pumpAndSettle();
+    await t.tap(find.text('保存新版本'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('请刷新后重试'), findsOneWidget);
+    expect(find.text('版本 4'), findsOneWidget); // 版本未被冲突写改动
+  });
+
+  testWidgets('账号管理(root):建号回传用户名/密码;禁用回传 version', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..username = 'root'
+      ..role = 'root'
+      ..users = [
+        const AdminUser(
+            username: 'root', role: 'root', status: 'active', version: 1),
+        const AdminUser(
+            username: 'alice', role: 'admin', status: 'active', version: 2),
+      ];
+    final st = _stateWith(api);
+    await st.login('root', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    // 建号:用户名 + 初始密码 + 确认
+    await t.tap(find.text('新建管理员'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('用户名'), 'bob');
+    await t.enterText(_field('初始密码'), 'bob-pass-123');
+    await t.enterText(_field('确认密码'), 'bob-pass-123');
+    await t.pumpAndSettle();
+    await t.tap(find.text('创建'));
+    await t.pumpAndSettle();
+    expect(api.lastCreate, (user: 'bob', pass: 'bob-pass-123'));
+    await t.pump(const Duration(milliseconds: 2600)); // 创建成功 TopToast
+
+    // 禁用 alice:二次确认 → 回传 version=2
+    await t.tap(find.text('禁用'));
+    await t.pumpAndSettle();
+    expect(find.text('确认禁用'), findsOneWidget);
+    await t.tap(find.text('确认禁用'));
+    await t.pumpAndSettle();
+    expect(api.lastStatus, (user: 'alice', status: 'disabled', version: 2));
+    await t.pump(const Duration(milliseconds: 2600)); // 禁用成功 TopToast
+  });
+
+  testWidgets('账号乐观锁冲突:禁用撞版本 → 提示重试并自动刷新', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..username = 'root'
+      ..role = 'root'
+      ..users = [
+        const AdminUser(
+            username: 'alice', role: 'admin', status: 'active', version: 2),
+      ]
+      ..statusError = const ApiException(409, 'CONFLICT', '账号已被他人修改');
+    final st = _stateWith(api);
+    await st.login('root', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    final before = api.listCount;
+    await t.tap(find.text('禁用'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确认禁用'));
+    await t.pumpAndSettle();
+    // 冲突 → 自动 _load 刷新(listCount 增加)+ TopToast 提示重试
+    expect(api.listCount, greaterThan(before));
+    expect(find.textContaining('请重试'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 2600));
+  });
+
+  testWidgets('修改自己密码:成功后会话失效 → 登出回登录页', (t) async {
+    _wide(t);
+    final api = _FakeApi(); // admin
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('修改密码'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('当前密码'), 'pw');
+    await t.enterText(_field('新密码'), 'new-pass-123');
+    await t.enterText(_field('确认新密码'), 'new-pass-123');
+    await t.pumpAndSettle();
+    await t.tap(find.text('确认修改'));
+    await t.pumpAndSettle();
+    expect(api.lastChange, (current: 'pw', next: 'new-pass-123'));
+    expect(st.loggedIn, isFalse); // 会话已失效,自动登出
+    await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
   });
 }

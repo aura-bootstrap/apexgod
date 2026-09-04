@@ -1,4 +1,4 @@
-// Package testutil DynamoDB Local 容器测试基建:双表建表/teardown/固定时钟。
+// Package testutil DynamoDB Local 容器测试基建:三表建表/teardown/固定时钟。
 // 环境:DDB_ENDPOINT 指向容器(默认 http://127.0.0.1:8000),
 // 容器由测试脚本负责拉起(docker run -p 8000 amazon/dynamodb-local)。
 package testutil
@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -20,6 +21,7 @@ import (
 const (
 	TableCards = "test_cardkey"
 	TableAudit = "test_cardkey_audit"
+	TableUsers = "test_admin_user"
 )
 
 // NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
@@ -46,7 +48,8 @@ func NewServer(t *testing.T) *core.Server {
 		DB:         dynamodb.NewFromConfig(cfg),
 		TableCards: TableCards + "_" + itoa(suffix),
 		TableAudit: TableAudit + "_" + itoa(suffix),
-		AdminToken: "test-admin-token",
+		TableUsers: TableUsers + "_" + itoa(suffix),
+		SessionKey: []byte("fedcba9876543210fedcba9876543210"),
 		MasterKey:  []byte("0123456789abcdef0123456789abcdef"),
 		Now:        time.Now,
 	}
@@ -60,6 +63,48 @@ func FixNow(s *core.Server, base time.Time) func(d time.Duration) {
 	cur := base
 	s.Now = func() time.Time { return cur }
 	return func(d time.Duration) { cur = cur.Add(d) }
+}
+
+// SeedUser 直接落一个管理员账户(绕过 CreateAdmin),用于测试登录/角色闸/乐观锁。
+// role 取 core.RoleRoot / core.RoleAdmin。
+func SeedUser(t *testing.T, s *core.Server, username, pw, role string) {
+	t.Helper()
+	salt, err := core.GenSalt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := core.HashPassword(pw, salt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := s.Now().Unix()
+	u := core.User{
+		Username: username, Role: role, PassHash: hash, Status: core.UserActive,
+		PassEpoch: 1, Version: 1, CreatedAt: now, CreatedBy: "test", UpdatedAt: now,
+	}
+	av, err := attributevalue.MarshalMap(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.PutItem(context.Background(), &dynamodb.PutItemInput{
+		TableName: aws.String(s.TableUsers), Item: av,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// LoginToken 走真实登录 + 会话签发,返回可直接放进 Authorization 的 Bearer 令牌。
+func LoginToken(t *testing.T, s *core.Server, username, pw string) string {
+	t.Helper()
+	u, err := s.Login(context.Background(), username, pw)
+	if err != nil {
+		t.Fatalf("login %s: %v", username, err)
+	}
+	tok, err := s.IssueSession(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 func createTables(t *testing.T, s *core.Server) {
@@ -123,6 +168,19 @@ func createTables(t *testing.T, s *core.Server) {
 	if err != nil {
 		t.Fatalf("建审计表: %v", err)
 	}
+	_, err = s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(s.TableUsers),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("username"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("username"), KeyType: types.KeyTypeHash},
+		},
+		BillingMode: types.BillingModePayPerRequest,
+	})
+	if err != nil {
+		t.Fatalf("建管理员表: %v", err)
+	}
 }
 
 func dropTables(s *core.Server) {
@@ -130,6 +188,7 @@ func dropTables(s *core.Server) {
 	defer cancel()
 	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableCards)})
 	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableAudit)})
+	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableUsers)})
 }
 
 func itoa(v int64) string {

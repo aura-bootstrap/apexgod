@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
+import 'pages/change_password_page.dart';
 import 'pages/login_page.dart';
 import 'pages/params_page.dart';
+import 'pages/users_page.dart';
 import 'state.dart';
 import 'theme.dart';
 
@@ -34,6 +36,7 @@ class AdminApp extends StatelessWidget {
 }
 
 /// 响应式骨架:≥900 侧栏双栏,<900 底栏(需求 14.4)。
+/// 导航按角色分流:root 只见「账号管理」,admin 只见业务三段;两者皆有「修改密码」与登出。
 class AdminShell extends StatefulWidget {
   final AdminState state;
   const AdminShell({super.key, required this.state});
@@ -45,41 +48,86 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int _nav = 0;
 
-  static const _dests = [
-    (Icons.key, '卡密'),
-    (Icons.tune, '参数'),
-    (Icons.receipt_long, '审计'),
-  ];
-
   AdminState get st => widget.state;
 
   @override
   void initState() {
     super.initState();
-    // 会话恢复(web 刷新后):验证口令并拉项目清单;401 自动回登录
+    // 会话恢复(web 刷新后):me() 验令牌 + 刷新角色;401 自动回登录
     st.resume().catchError((_) {});
   }
 
-  Widget get _page => switch (_nav) {
-        1 => ParamsPage(state: st),
-        2 => AuditPage(state: st),
-        _ => CardsPage(state: st),
-      };
+  /// 角色分流导航项(icon/label/页面构造)。root=账号管理;admin=业务三段;均含修改密码。
+  List<({IconData icon, String label, Widget Function() build})> get _dests =>
+      st.isRoot
+          ? [
+              (
+                icon: Icons.people_alt,
+                label: '账号管理',
+                build: () => UsersPage(state: st)
+              ),
+              (
+                icon: Icons.password,
+                label: '修改密码',
+                build: () => ChangePasswordPage(state: st)
+              ),
+            ]
+          : [
+              (icon: Icons.key, label: '卡密', build: () => CardsPage(state: st)),
+              (
+                icon: Icons.tune,
+                label: '参数',
+                build: () => ParamsPage(state: st)
+              ),
+              (
+                icon: Icons.receipt_long,
+                label: '审计',
+                build: () => AuditPage(state: st)
+              ),
+              (
+                icon: Icons.password,
+                label: '修改密码',
+                build: () => ChangePasswordPage(state: st)
+              ),
+            ];
+
+  String get _roleLabel => st.isRoot ? '超级管理员' : '管理员';
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final wide = MediaQuery.of(context).size.width >= 900;
-    final body = SafeArea(child: _page);
+    final dests = _dests;
+    // 角色可能在 resume() 后变化;越界回落到首项,保证 body 与高亮一致。
+    final cur = _nav < 0 ? 0 : (_nav >= dests.length ? dests.length - 1 : _nav);
+    final body = SafeArea(child: dests[cur].build());
     if (!wide) {
       return Scaffold(
+        appBar: AppBar(
+          title: const Text('峰神卡密管理',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          actions: [
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text('${st.username} · $_roleLabel',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout, size: 18),
+              tooltip: '退出登录',
+              onPressed: st.logout,
+            ),
+          ],
+        ),
         body: body,
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _nav,
+          selectedIndex: cur,
           onDestinationSelected: (i) => setState(() => _nav = i),
           destinations: [
-            for (final d in _dests)
-              NavigationDestination(icon: Icon(d.$1), label: d.$2),
+            for (final d in dests)
+              NavigationDestination(icon: Icon(d.icon), label: d.label),
           ],
         ),
       );
@@ -94,7 +142,7 @@ class _AdminShellState extends State<AdminShell> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 6),
               child: Row(children: [
                 Icon(Icons.admin_panel_settings, size: 20, color: t.primary),
                 const SizedBox(width: 8),
@@ -103,8 +151,13 @@ class _AdminShellState extends State<AdminShell> {
                         fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
               ]),
             ),
-            for (var i = 0; i < _dests.length; i++)
-              _navItem(t, i, _dests[i].$1, _dests[i].$2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: Text('${st.username} · $_roleLabel',
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ),
+            for (var i = 0; i < dests.length; i++)
+              _navItem(t, i, cur, dests[i].icon, dests[i].label),
             const Spacer(),
             Padding(
               padding: const EdgeInsets.all(12),
@@ -121,8 +174,8 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Widget _navItem(AppTokens t, int i, IconData icon, String label) {
-    final on = _nav == i;
+  Widget _navItem(AppTokens t, int i, int cur, IconData icon, String label) {
+    final on = cur == i;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: InkWell(
