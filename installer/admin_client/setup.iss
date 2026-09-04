@@ -8,12 +8,12 @@
 #define MyAppExeName "fengshen_card_admin.exe"
 
 [Setup]
-; 独立 AppId:与用户版/内部版可并存安装
+; 独立 AppId:与用户版可并存安装
 AppId={{BEE84E37-6BB7-4846-8EF6-61DB9CEDCFF0}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-; 免管理员:装到用户目录(与用户版/内部版不同目录,可并存)
+; 免管理员:装到用户目录(与用户版不同目录,可并存)
 DefaultDirName={localappdata}\Programs\FengshenCardAdmin
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
