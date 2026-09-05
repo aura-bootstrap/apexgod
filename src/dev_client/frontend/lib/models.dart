@@ -101,7 +101,7 @@ final configPages = <ConfigPage>[
   ConfigPage('dedup', '去重参数', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
       FieldDef('params.pixel_shift', '像素偏移', FieldKind.range,
-          sliderMin: 0, sliderMax: 16, unit: 'px'),
+          sliderMin: 0, sliderMax: 18, unit: 'px'),
       FieldDef('params.scale_jitter', '缩放抖动 ±', FieldKind.slider,
           sliderMin: 0, sliderMax: 0.05),
       FieldDef('params.fps_choices', '帧率选项', FieldKind.chips,

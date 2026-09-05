@@ -70,7 +70,7 @@ func TestGenParamsBounds(t *testing.T) {
 		if p.CtTemperature < 3000 || p.CtTemperature > 8000 {
 			t.Fatalf("ct temp %d out of range", p.CtTemperature)
 		}
-		if p.BarAlpha < 0.30 || p.BarAlpha > 0.50 {
+		if p.BarAlpha < 0.05 || p.BarAlpha > 0.12 {
 			t.Fatalf("bar alpha %v out of range", p.BarAlpha)
 		}
 	}
