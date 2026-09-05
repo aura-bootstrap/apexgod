@@ -69,11 +69,11 @@ func parseEpisode(name string) (num int, prefix, suffix string, ok bool) {
 // 每组(≥2 个文件)出一个连续剧候选。按集数从多到少排序。
 func SmartScan(dir string) ([]SeriesCandidate, error) {
 	type group struct {
-		eps     []int
-		files   []string
-		size    int64
-		prefix  string
-		suffix  string
+		eps    []int
+		files  []string
+		size   int64
+		prefix string
+		suffix string
 	}
 	groups := map[string]*group{}
 	var order []string

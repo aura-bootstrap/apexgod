@@ -3,6 +3,7 @@ package dedup
 import (
 	"crypto/md5"
 	"fmt"
+	"math"
 	"math/rand"
 	"path/filepath"
 	"strconv"
@@ -14,38 +15,52 @@ import (
 	"fengshen-slicer/internal/store"
 )
 
-// Params 28 维去重参数。
+// Segment 乱序重组的一段(起点+时长,秒)。
+type Segment struct {
+	Start float64
+	Dur   float64
+}
+
+// Params 去重参数(35 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
 type Params struct {
-	PixelShift      int
-	ScaleFactor     float64
-	FPS             string
-	Saturation      float64
-	Contrast        float64
-	Brightness      float64
-	Gamma           float64
-	Hue             float64
-	ColorTemp       bool
-	CtTemperature   int
-	CtMix           float64
-	Noise           bool
-	Rotate          float64
-	BarColor        string
-	BarAlpha        float64
-	BarHeight       int
-	BarWidth        int // 色带宽度占画面百分比(100=全宽)
-	TopText         string
-	TopFontSize     int
-	TopFontColor    string
-	ScrollText      string
-	ScrollFontSize  int
-	ScrollFontColor string
-	ScrollSpeed     int
-	Atempo          float64
-	BassGain        float64
-	TrebleGain      float64
-	CRF             int
-	HeadCut         float64
-	TargetDuration  int
+	PixelShift           int
+	ScaleFactor          float64
+	FPS                  string
+	Saturation           float64
+	Contrast             float64
+	Brightness           float64
+	Gamma                float64
+	Hue                  float64
+	ColorTemp            bool
+	CtTemperature        int
+	CtMix                float64
+	Noise                bool
+	Rotate               float64
+	BarColor             string
+	BarAlpha             float64
+	BarHeight            int
+	BarWidth             int // 色带宽度占画面百分比(100=全宽)
+	TopText              string
+	TopFontSize          int
+	TopFontColor         string
+	ScrollText           string
+	ScrollFontSize       int
+	ScrollFontColor      string
+	ScrollSpeed          int
+	Atempo               float64
+	BassGain             float64
+	TrebleGain           float64
+	CRF                  int
+	CurvesY0             float64
+	CurvesMid            float64
+	CurvesY1             float64
+	Vibrance             float64
+	ColorbalanceStrength float64
+	// CBR/CBG/CBB 运行时由 compose 注入的逐源色彩平衡补偿(不参与 PHash)。
+	CBR, CBG, CBB  float64
+	HeadCut        float64
+	TargetDuration int
+	Segments       []Segment // mode="shuffle" 时的乱序段;full/window 为 nil
 }
 
 func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
@@ -53,7 +68,7 @@ func rf(rng *rand.Rand, r config.RangeF) float64 {
 	return r.Min + rng.Float64()*(r.Max-r.Min)
 }
 
-// GenParams 按配置随机生成 28 维参数。裁剪按 clip.mode 分支。
+// GenParams 按配置随机生成参数。裁剪按 clip.mode 分支。
 func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	c := cfg
 	p := &Params{}
@@ -95,8 +110,29 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.BassGain = round(rf(rng, pc.AudioGain), 1)
 	p.TrebleGain = round(rf(rng, pc.AudioGain), 1)
 	p.CRF = pc.CRFChoices[rng.Intn(len(pc.CRFChoices))]
+	if pc.CurvesEnable {
+		p.CurvesY0 = round(rf(rng, pc.CurvesY0), 3)
+		p.CurvesMid = round(rf(rng, pc.CurvesMid), 3)
+		p.CurvesY1 = round(rf(rng, pc.CurvesY1), 3)
+	}
+	p.Vibrance = round(rf(rng, pc.Vibrance), 3)
+	if pc.ColorbalanceEnable {
+		p.ColorbalanceStrength = round(rf(rng, pc.ColorbalanceStrength), 2)
+	}
 
-	if c.Clip.Mode == "window" && masterDur > float64(c.Clip.TargetMax) {
+	switch {
+	case c.Clip.Mode == "shuffle":
+		p.Segments = genSegments(rng, c, masterDur)
+		p.HeadCut = 0
+		total := 0
+		for _, s := range p.Segments {
+			total += int(s.Dur)
+		}
+		p.TargetDuration = total
+		if p.TargetDuration < 1 {
+			p.TargetDuration = 1
+		}
+	case c.Clip.Mode == "window" && masterDur > float64(c.Clip.TargetMax):
 		maxS := masterDur - float64(c.Clip.TargetMin)
 		p.HeadCut = round(rng.Float64()*maxS, 2)
 		upper := c.Clip.TargetMax
@@ -107,7 +143,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		if upper > c.Clip.TargetMin {
 			p.TargetDuration += rng.Intn(upper - c.Clip.TargetMin + 1)
 		}
-	} else {
+	default:
 		// full 模式：保留近全长，片头随机裁 0~min(head_trim_max, dur×5%)
 		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
 		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
@@ -125,6 +161,48 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		}
 	}
 	return p
+}
+
+// genSegments 乱序重组:段数取自 ShuffleSegments,总长落在 [TargetMin,TargetMax],
+// 各段起点独立均匀随机(叙事乱序),片头尾各避让 3~15s。
+// 修复 AA 的提前 break 缺陷:先定总长再按均值±30% 抖动分配,末段吃掉剩余,保证总长达标。
+func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment {
+	n := ri(rng, c.Clip.ShuffleSegments)
+	if n < 2 {
+		n = 2
+	}
+	target := float64(ri(rng, config.RangeF{Min: float64(c.Clip.TargetMin), Max: float64(c.Clip.TargetMax)}))
+	if target > masterDur {
+		target = masterDur
+	}
+	avoid := 3.0 + rng.Float64()*12.0 // 片头尾避让 3~15s
+	usable := masterDur - 2*avoid
+	if usable <= 0 {
+		avoid = 0
+		usable = masterDur
+	}
+	avg := target / float64(n)
+	segMin := math.Max(5, avg*0.7)
+	segMax := math.Max(segMin, avg*1.3)
+	segs := make([]Segment, 0, n)
+	remaining := target
+	for i := 0; i < n && remaining > 0; i++ {
+		t := segMin + rng.Float64()*(segMax-segMin)
+		if i == n-1 || t > remaining {
+			t = remaining
+		}
+		if t <= 0 {
+			break
+		}
+		maxStart := usable - t
+		if maxStart < 0 {
+			maxStart = 0
+		}
+		start := avoid + rng.Float64()*maxStart
+		segs = append(segs, Segment{Start: round(start, 2), Dur: round(t, 2)})
+		remaining -= t
+	}
+	return segs
 }
 
 func round(v float64, digits int) float64 {
@@ -153,14 +231,23 @@ func PHash(p *Params) string {
 		p.TopText, strconv.Itoa(p.TopFontSize), p.TopFontColor,
 		strconv.Itoa(p.ScrollFontSize), p.ScrollFontColor,
 		strconv.Itoa(p.ScrollSpeed), p.ScrollText,
+		strconv.FormatFloat(p.CurvesY0, 'f', -1, 64), strconv.FormatFloat(p.CurvesMid, 'f', -1, 64), strconv.FormatFloat(p.CurvesY1, 'f', -1, 64),
+		strconv.FormatFloat(p.Vibrance, 'f', -1, 64), strconv.FormatFloat(p.ColorbalanceStrength, 'f', -1, 64),
 		strconv.FormatFloat(p.HeadCut, 'f', -1, 64), strconv.Itoa(p.TargetDuration),
 	}
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-// CHash 内容哈希：裁剪起点+时长（head_cut 3 位小数）。
-func CHash(headCut float64, targetDur int) string {
-	return fmt.Sprintf("%x", md5.Sum([]byte(fmt.Sprintf("%.3f_%d", headCut, targetDur))))
+// CHash 内容哈希:shuffle 模式对 Segments 序列化取 md5;否则裁剪起点+时长(head_cut 3 位小数)。
+func CHash(p *Params) string {
+	if len(p.Segments) > 0 {
+		var b strings.Builder
+		for _, s := range p.Segments {
+			fmt.Fprintf(&b, "%.2f_%.2f;", s.Start, s.Dur)
+		}
+		return fmt.Sprintf("%x", md5.Sum([]byte(b.String())))
+	}
+	return fmt.Sprintf("%x", md5.Sum([]byte(fmt.Sprintf("%.3f_%d", p.HeadCut, p.TargetDuration))))
 }
 
 // Store 去重库（进程内并发安全 + JSON 原子落盘）。
@@ -209,7 +296,7 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph, ch := PHash(p), CHash(p.HeadCut, p.TargetDuration)
+		ph, ch := PHash(p), CHash(p)
 		if _, dup := existingP[ph]; dup {
 			continue
 		}

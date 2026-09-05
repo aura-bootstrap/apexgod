@@ -8,10 +8,10 @@ import (
 
 func TestParseEpisode(t *testing.T) {
 	cases := []struct {
-		name         string
-		wantNum      int
-		wantPrefix   string
-		wantSuffix   string
+		name       string
+		wantNum    int
+		wantPrefix string
+		wantSuffix string
 	}{
 		{"第1集.mp4", 1, "第", "集.mp4"},
 		{"捕蟹王第三季-第01集.mp4", 1, "捕蟹王第三季-第", "集.mp4"},
@@ -21,8 +21,8 @@ func TestParseEpisode(t *testing.T) {
 		{"剧集[03].mp4", 3, "剧集[", "].mp4"},
 		{"name-07.mp4", 7, "name-", ".mp4"},
 		{"name_08.mp4", 8, "name_", ".mp4"},
-		{"第0集.mp4", 0, "", ""},          // 0 集拒绝
-		{"海报.jpg", 0, "", ""},           // 非视频
+		{"第0集.mp4", 0, "", ""}, // 0 集拒绝
+		{"海报.jpg", 0, "", ""},  // 非视频
 		{"readme.txt", 0, "", ""},
 		{"无数字.mp4", 0, "", ""},
 	}
@@ -52,7 +52,7 @@ func TestSmartScan(t *testing.T) {
 	files := []string{
 		"捕蟹王-第1集.mp4", "捕蟹王-第2集.mp4", "捕蟹王-第3集.mp4",
 		"另一部剧 EP01.mp4", "另一部剧 EP02.mp4",
-		"单集.mp4",        // 单集成组被拒
+		"单集.mp4", // 单集成组被拒
 		"海报.jpg",
 	}
 	for _, f := range files {

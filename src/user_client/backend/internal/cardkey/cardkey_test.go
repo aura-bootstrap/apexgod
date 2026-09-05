@@ -638,13 +638,13 @@ func TestVMHint(t *testing.T) {
 func TestNormalizeCardKey(t *testing.T) {
 	// 横杠/空格/大小写不敏感;易混字符 O→0、I/L→1;输出带横杠标准形
 	for in, want := range map[string]string{
-		"AAAABBBBCCCCDDDD":    "AAAA-BBBB-CCCC-DDDD",
-		"aaaa-bbbb-cccc-dddd": "AAAA-BBBB-CCCC-DDDD",
-		"AAAA BBBB CCCC DDDD": "AAAA-BBBB-CCCC-DDDD",
+		"AAAABBBBCCCCDDDD":      "AAAA-BBBB-CCCC-DDDD",
+		"aaaa-bbbb-cccc-dddd":   "AAAA-BBBB-CCCC-DDDD",
+		"AAAA BBBB CCCC DDDD":   "AAAA-BBBB-CCCC-DDDD",
 		" aaaa bbbB cccc dddd ": "AAAA-BBBB-CCCC-DDDD",
-		"OOOO-OOOO-OOOO-OOOO": "0000-0000-0000-0000", // 字母 O → 数字 0
-		"oooo-iiii-llll-oooo": "0000-1111-1111-0000", // 小写同样映射
-		"AB0O-1I1L-CCCC-DDDD": "AB00-1111-CCCC-DDDD", // 混合:0/O、1/I/L 同位
+		"OOOO-OOOO-OOOO-OOOO":   "0000-0000-0000-0000", // 字母 O → 数字 0
+		"oooo-iiii-llll-oooo":   "0000-1111-1111-0000", // 小写同样映射
+		"AB0O-1I1L-CCCC-DDDD":   "AB00-1111-CCCC-DDDD", // 混合:0/O、1/I/L 同位
 	} {
 		got, err := NormalizeCardKey(in)
 		if err != nil || got != want {

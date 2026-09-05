@@ -35,7 +35,7 @@ double? asDouble(Object? v) {
   return null;
 }
 
-enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path }
+enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path, bool }
 
 class FieldDef {
   final String key; // json 路径
@@ -86,23 +86,27 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('clip', '裁剪', '母带裁剪区间与模式(本机可调,随任务快照固化)', [
-    FieldGroup('裁剪', '全长或窗口模式', [
+    FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef('clip.mode', '裁剪模式', FieldKind.dropdown,
-          options: ['full', 'window'], hint: 'full=全长 / window=窗口'),
+          options: ['full', 'window', 'shuffle'],
+          hint: 'full=全长 / window=窗口 / shuffle=乱序重组'),
       FieldDef('clip.target_min', '窗口模式截取下限(秒)', FieldKind.integer),
       FieldDef('clip.target_max', '窗口模式截取上限(秒)', FieldKind.integer),
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
+      FieldDef('clip.shuffle_segments', '乱序重组段数', FieldKind.range,
+          sliderMin: 2, sliderMax: 20,
+          hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机'),
     ]),
   ]),
-  ConfigPage('dedup', '去重参数', '28 维深度去重(本机可调,随任务快照固化)', [
+  ConfigPage('dedup', '去重参数', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
       FieldDef('params.pixel_shift', '像素偏移', FieldKind.range,
-          sliderMin: 0, sliderMax: 4, unit: 'px'),
+          sliderMin: 0, sliderMax: 16, unit: 'px'),
       FieldDef('params.scale_jitter', '缩放抖动 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 0.01),
+          sliderMin: 0, sliderMax: 0.05),
       FieldDef('params.fps_choices', '帧率选项', FieldKind.chips,
-          options: ['23.976', '24', '25', '29.97', '30'],
-          hint: '每个版本随机抽选'),
+          options: ['23.8', '24.5', '25.5', '26.3', '27.5', '28.7', '29.2', '29.8'],
+          hint: '每个版本随机抽选(非标准帧率)'),
       FieldDef('params.eq_jitter', '色彩抖动 ±(饱和/对比/亮度/伽马)', FieldKind.slider,
           sliderMin: 0, sliderMax: 0.1),
       FieldDef('params.hue_max', '色调幅度 ±', FieldKind.slider,
@@ -139,6 +143,24 @@ final configPages = <ConfigPage>[
           sliderMin: -6, sliderMax: 6, unit: 'dB'),
       FieldDef('params.crf_choices', 'CRF 选项', FieldKind.chips,
           options: ['26', '27', '28', '29', '30'], hint: '数值越小画质越高'),
+    ]),
+    FieldGroup('曲线与自然饱和度', '三点曲线调色 + 自然饱和度(与色彩抖动叠加)', [
+      FieldDef('params.curves_enable', '曲线调色', FieldKind.bool,
+          hint: '开启后暗/中/亮三控制点全随机'),
+      FieldDef('params.curves_y0', '暗部控制点 y', FieldKind.range,
+          sliderMin: 0, sliderMax: 1),
+      FieldDef('params.curves_mid', '中间调控制点 y', FieldKind.range,
+          sliderMin: 0, sliderMax: 1),
+      FieldDef('params.curves_y1', '亮部控制点 y', FieldKind.range,
+          sliderMin: 0, sliderMax: 1),
+      FieldDef('params.vibrance', '自然饱和度', FieldKind.range,
+          sliderMin: -1, sliderMax: 1, hint: '保护肤色的饱和度调整'),
+    ]),
+    FieldGroup('色彩平衡', '按源色偏自动补偿(抽帧分析平均色)', [
+      FieldDef('params.colorbalance_enable', '色彩平衡', FieldKind.bool,
+          hint: '逐源分析色偏,补偿值=偏差×强度'),
+      FieldDef('params.colorbalance_strength', '补偿强度', FieldKind.range,
+          sliderMin: 0, sliderMax: 1),
     ]),
     FieldGroup('容器时长改写', '只改声明时长(mvhd/tkhd/mdhd),不动画面与文件内容', [
       FieldDef('params.declared_duration', '随机声明时长', FieldKind.range,

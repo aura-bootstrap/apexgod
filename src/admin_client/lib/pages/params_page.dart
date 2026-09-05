@@ -34,7 +34,8 @@ const kReferenceConfig = r'''
     "mode": "full",
     "target_min": 600,
     "target_max": 720,
-    "head_trim_max": 1.5
+    "head_trim_max": 1.5,
+    "shuffle_segments": { "min": 6, "max": 12 }
   },
   "encode": {
     "codec": "h264_nvenc",
@@ -48,9 +49,9 @@ const kReferenceConfig = r'''
     "min_size_mb": 5
   },
   "params": {
-    "pixel_shift": { "min": 1, "max": 2 },
-    "scale_jitter": 0.002,
-    "fps_choices": ["23.976", "24", "25", "29.97", "30"],
+    "pixel_shift": { "min": 6, "max": 14 },
+    "scale_jitter": 0.03,
+    "fps_choices": ["23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"],
     "eq_jitter": 0.02,
     "hue_max": 1.5,
     "hue_prob": 0.7,
@@ -69,7 +70,14 @@ const kReferenceConfig = r'''
     "atempo_jitter": 0.001,
     "audio_gain": { "min": -2, "max": 3 },
     "crf_choices": [27, 28],
-    "declared_duration": { "min": 10800, "max": 25200 }
+    "declared_duration": { "min": 10800, "max": 25200 },
+    "curves_enable": true,
+    "curves_y0": { "min": 0.001, "max": 0.1 },
+    "curves_mid": { "min": 0.4, "max": 0.6 },
+    "curves_y1": { "min": 0.9, "max": 0.999 },
+    "vibrance": { "min": -0.5, "max": 0.5 },
+    "colorbalance_enable": true,
+    "colorbalance_strength": { "min": 0.3, "max": 0.8 }
   },
   "colors": {
     "bar": ["0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"],

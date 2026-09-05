@@ -90,15 +90,55 @@ func TestPHashUniqueness(t *testing.T) {
 	}
 }
 
+func TestGenParamsShuffleMode(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Mode = "shuffle"
+	rng := rand.New(rand.NewSource(3))
+	total := 0.0
+	for i := 0; i < 50; i++ {
+		p := GenParams(rng, cfg, 3900)
+		if len(p.Segments) < 6 || len(p.Segments) > 12 {
+			t.Fatalf("segments %d out of [6,12]", len(p.Segments))
+		}
+		total = 0
+		for _, s := range p.Segments {
+			if s.Start < 0 || s.Dur <= 0 {
+				t.Fatalf("bad segment %+v", s)
+			}
+			if s.Start+s.Dur > 3900 {
+				t.Fatalf("segment %+v exceeds master", s)
+			}
+			total += s.Dur
+		}
+		// 段长按 0.01s 量化,允许 ±0.1s 舍入漂移
+		if total < float64(cfg.Clip.TargetMin)-0.1 || total > float64(cfg.Clip.TargetMax)+0.1 {
+			t.Fatalf("total %v out of [%d,%d]", total, cfg.Clip.TargetMin, cfg.Clip.TargetMax)
+		}
+	}
+}
+
 func TestCHash(t *testing.T) {
-	a := CHash(1.23, 980)
-	b := CHash(1.23, 980)
-	c := CHash(1.24, 980)
+	a := CHash(&Params{HeadCut: 1.23, TargetDuration: 980})
+	b := CHash(&Params{HeadCut: 1.23, TargetDuration: 980})
+	c := CHash(&Params{HeadCut: 1.24, TargetDuration: 980})
 	if a != b {
 		t.Fatal("same input should give same hash")
 	}
 	if a == c {
 		t.Fatal("different head_cut should give different hash")
+	}
+	// shuffle:不同段序列给出不同哈希,同序列给出相同哈希
+	s1 := &Params{Segments: []Segment{{10, 60}, {200, 70}}}
+	s2 := &Params{Segments: []Segment{{200, 70}, {10, 60}}}
+	s3 := &Params{Segments: []Segment{{10, 60}, {200, 70}}}
+	if CHash(s1) != CHash(s3) {
+		t.Fatal("same segments should give same hash")
+	}
+	if CHash(s1) == CHash(s2) {
+		t.Fatal("different segment order should give different hash")
+	}
+	if CHash(s1) == a {
+		t.Fatal("shuffle hash should differ from full-mode hash")
 	}
 }
 
@@ -136,7 +176,7 @@ func TestStoreReserveConcurrent(t *testing.T) {
 	seenP, seenC := map[string]bool{}, map[string]bool{}
 	n := 0
 	for p := range results {
-		ph, ch := PHash(p), CHash(p.HeadCut, p.TargetDuration)
+		ph, ch := PHash(p), CHash(p)
 		if seenP[ph] || seenC[ch] {
 			t.Fatal("duplicate reserved hash")
 		}

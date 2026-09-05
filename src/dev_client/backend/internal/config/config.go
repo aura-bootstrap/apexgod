@@ -84,11 +84,11 @@ func DefaultCoreProfile() *CoreProfile {
 			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
 			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
 		},
-		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5},
+		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5, ShuffleSegments: RangeF{6, 12}},
 		Params: ParamsCfg{
-			PixelShift:     RangeF{1, 2},
-			ScaleJitter:    0.002,
-			FPSChoices:     []string{"23.976", "24", "25", "29.97", "30"},
+			PixelShift:     RangeF{6, 14},
+			ScaleJitter:    0.03,
+			FPSChoices:     []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
 			EqJitter:       0.02,
 			HueMax:         1.5,
 			HueProb:        0.7,
@@ -109,6 +109,14 @@ func DefaultCoreProfile() *CoreProfile {
 			CRFChoices:     []int{27, 28},
 			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
 			DeclaredDuration: RangeF{10800, 25200},
+			// AA 移植:三点曲线(全随机)+ 自然饱和度 + 逐源色彩平衡
+			CurvesEnable:         true,
+			CurvesY0:             RangeF{0.001, 0.10},
+			CurvesMid:            RangeF{0.40, 0.60},
+			CurvesY1:             RangeF{0.90, 0.999},
+			Vibrance:             RangeF{-0.5, 0.5},
+			ColorbalanceEnable:   true,
+			ColorbalanceStrength: RangeF{0.3, 0.8},
 		},
 	}
 }
@@ -123,10 +131,12 @@ type ConcatCfg struct {
 }
 
 type ClipCfg struct {
-	Mode        string  `json:"mode"` // "full" | "window"
+	Mode        string  `json:"mode"` // "full" | "window" | "shuffle"
 	TargetMin   int     `json:"target_min"`
 	TargetMax   int     `json:"target_max"`
 	HeadTrimMax float64 `json:"head_trim_max"`
+	// ShuffleSegments 乱序重组段数区间(仅 mode="shuffle" 生效)。
+	ShuffleSegments RangeF `json:"shuffle_segments"`
 }
 
 type EncodeCfg struct {
@@ -171,6 +181,16 @@ type ParamsCfg struct {
 	// DeclaredDuration 容器声明时长改写(秒):Min<=0 关闭;
 	// 开启后每个版本在 [Min,Max] 内独立随机,改写 mvhd/tkhd/mdhd(不动内容)。
 	DeclaredDuration RangeF `json:"declared_duration"`
+	// CurvesEnable 三点曲线调色开关(与 eq 叠加);开启后三控制点 y 值在各自区间全随机。
+	CurvesEnable bool   `json:"curves_enable"`
+	CurvesY0     RangeF `json:"curves_y0"`  // 暗部控制点(x=0)
+	CurvesMid    RangeF `json:"curves_mid"` // 中间调控制点(x=0.5)
+	CurvesY1     RangeF `json:"curves_y1"`  // 亮部控制点(x=1)
+	// Vibrance 自然饱和度 intensity 区间(保护肤色,与 eq=saturation 叠加)。
+	Vibrance RangeF `json:"vibrance"`
+	// ColorbalanceEnable 分通道色彩平衡开关;补偿值由源色偏分析×Strength 得出(逐源自动)。
+	ColorbalanceEnable   bool   `json:"colorbalance_enable"`
+	ColorbalanceStrength RangeF `json:"colorbalance_strength"` // 0..1 补偿强度
 }
 
 type ColorsCfg struct {
@@ -355,6 +375,15 @@ func (c *Config) Validate() []FieldError {
 		checkRange("params.scroll_speed", c.Params.ScrollSpeed)
 		checkRange("params.audio_gain", c.Params.AudioGain)
 		checkRange("params.declared_duration", c.Params.DeclaredDuration)
+		checkRange("params.curves_y0", c.Params.CurvesY0)
+		checkRange("params.curves_mid", c.Params.CurvesMid)
+		checkRange("params.curves_y1", c.Params.CurvesY1)
+		checkRange("params.vibrance", c.Params.Vibrance)
+		checkRange("params.colorbalance_strength", c.Params.ColorbalanceStrength)
+		if s := c.Params.ColorbalanceStrength; s.Min < 0 || s.Max > 1 {
+			add("params.colorbalance_strength", "色彩平衡强度须在 0~1 之间")
+		}
+		checkRange("clip.shuffle_segments", c.Clip.ShuffleSegments)
 		// 声明时长开启(下限>0)时,上限不能超过 32 位字段可表达范围
 		// (按常见 timescale 90000 估算约 13 小时;更大的值运行时按文件校验并报错)
 		if d := c.Params.DeclaredDuration; d.Min > 0 && d.Max > 47000 {
@@ -375,8 +404,8 @@ func (c *Config) Validate() []FieldError {
 		if len(c.Params.CRFChoices) == 0 {
 			add("params.crf_choices", "CRF 选项不能为空")
 		}
-		if c.Clip.Mode != "full" && c.Clip.Mode != "window" {
-			add("clip.mode", "裁剪模式只能是 full 或 window")
+		if c.Clip.Mode != "full" && c.Clip.Mode != "window" && c.Clip.Mode != "shuffle" {
+			add("clip.mode", "裁剪模式只能是 full、window 或 shuffle")
 		}
 		if c.Clip.TargetMin > c.Clip.TargetMax {
 			add("clip.target_min", "裁剪下限不得大于上限")

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/internal/colorstat"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/ffmpeg"
@@ -41,6 +42,17 @@ func BuildVideoChain(p *dedup.Params) string {
 	}
 	if len(eq) > 0 {
 		vf = append(vf, "eq="+strings.Join(eq, ":"))
+	}
+	// AA 移植:自然饱和度 + 三点曲线(全随机) + 逐源色彩平衡(与 eq 叠加)
+	if math.Abs(p.Vibrance) >= 0.005 {
+		vf = append(vf, "vibrance=intensity="+trimFloat(p.Vibrance, 3))
+	}
+	if p.CurvesY1 > 0 {
+		vf = append(vf, fmt.Sprintf("curves=master='0/%s 0.5/%s 1/%s'",
+			trimFloat(p.CurvesY0, 3), trimFloat(p.CurvesMid, 3), trimFloat(p.CurvesY1, 3)))
+	}
+	if p.ColorbalanceStrength > 0 && (p.CBR != 0 || p.CBG != 0 || p.CBB != 0) {
+		vf = append(vf, colorstat.Filter(p.CBR, p.CBG, p.CBB))
 	}
 	if p.ColorTemp {
 		vf = append(vf, fmt.Sprintf("colortemperature=temperature=%d:mix=%.2f", p.CtTemperature, p.CtMix))
@@ -106,34 +118,76 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG,
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
 func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
 	vfStr := BuildVideoChain(p)
-	fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
-	args := []string{"-y",
-		"-ss", trimFloat(p.HeadCut, 3),
-		"-t", strconv.Itoa(p.TargetDuration),
-		"-i", ffpath(masterPath)}
-	if hasText {
-		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
-	}
-	args = append(args, "-filter_complex", fc, "-map", "[vout]")
-	if hasText {
-		if audioFiltered {
-			args = append(args, "-map", "[aud]")
-		} else {
-			args = append(args, "-map", "0:a?")
-		}
+	var head []string
+	if len(p.Segments) > 0 {
+		head = shuffleHead(p, vfStr, masterPath, topPNG, scrollPNG, hasText)
 	} else {
-		args = append(args, "-map", "0:a?")
-		if af := BuildAudioChain(p); af != "" {
-			args = append(args, "-af", af)
+		fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
+		head = []string{"-y",
+			"-ss", trimFloat(p.HeadCut, 3),
+			"-t", strconv.Itoa(p.TargetDuration),
+			"-i", ffpath(masterPath)}
+		if hasText {
+			head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+		}
+		head = append(head, "-filter_complex", fc, "-map", "[vout]")
+		if hasText {
+			if audioFiltered {
+				head = append(head, "-map", "[aud]")
+			} else {
+				head = append(head, "-map", "0:a?")
+			}
+		} else {
+			head = append(head, "-map", "0:a?")
+			if af := BuildAudioChain(p); af != "" {
+				head = append(head, "-af", af)
+			}
 		}
 	}
 	enc := cfg.Encode
-	args = append(args,
+	head = append(head,
 		"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
 		"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
 		"-crf", strconv.Itoa(p.CRF), "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-b:a", enc.AudioBitrate, "-movflags", "+faststart",
 		ffpath(outPath))
+	return head
+}
+
+// shuffleHead 乱序重组:不用 -ss/-t,改在 filter_complex 内对母带做 N 组 trim/atrim+concat,
+// 再接现有 vf/overlay 链;音频同样 concat 后按需施加音频滤镜。返回含 -map 的头部参数。
+func shuffleHead(p *dedup.Params, vfStr, masterPath, topPNG, scrollPNG string, hasText bool) []string {
+	var fc, vin, ain []string
+	for i, s := range p.Segments {
+		st := trimFloat(s.Start, 2)
+		en := trimFloat(s.Start+s.Dur, 2)
+		fc = append(fc, fmt.Sprintf("[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d]", st, en, i))
+		fc = append(fc, fmt.Sprintf("[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%d]", st, en, i))
+		vin = append(vin, fmt.Sprintf("[v%d]", i))
+		ain = append(ain, fmt.Sprintf("[a%d]", i))
+	}
+	fc = append(fc, fmt.Sprintf("%s%sconcat=n=%d:v=1:a=1[cv][ca]",
+		strings.Join(vin, ""), strings.Join(ain, ""), len(p.Segments)))
+	afStr := BuildAudioChain(p)
+	audioLabel := "[ca]"
+	if hasText {
+		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
+		fc = append(fc,
+			fmt.Sprintf("[cv]%s[vimg]", vfStr),
+			"[vimg][1:v]overlay=4:2[vt]",
+			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+	} else {
+		fc = append(fc, fmt.Sprintf("[cv]%s[vout]", vfStr))
+	}
+	if afStr != "" {
+		fc = append(fc, fmt.Sprintf("[ca]%s[aud]", afStr))
+		audioLabel = "[aud]"
+	}
+	args := []string{"-y", "-i", ffpath(masterPath)}
+	if hasText {
+		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	}
+	args = append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", audioLabel)
 	return args
 }
 
@@ -181,6 +235,15 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			onLog(fmt.Sprintf("滚动文字渲染失败(%v)，回退无文字版", err))
 		}
 		hasText = false
+	}
+
+	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
+	if cfg.Params.ColorbalanceEnable && p.ColorbalanceStrength > 0 {
+		if rgb, err := colorstat.Cached(ctx, r, masterPath); err == nil {
+			p.CBR, p.CBG, p.CBB = rgb.Compensation(p.ColorbalanceStrength)
+		} else if onLog != nil {
+			onLog(fmt.Sprintf("源色偏分析失败(%v)，跳过色彩平衡", err))
+		}
 	}
 
 	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组

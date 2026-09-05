@@ -134,6 +134,58 @@ func TestBuildArgsNoTextFallback(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainColorExtras(t *testing.T) {
+	p := baseParams()
+	p.Vibrance = 0.35
+	p.CurvesY0, p.CurvesMid, p.CurvesY1 = 0.05, 0.5, 0.95
+	p.ColorbalanceStrength = 0.6
+	p.CBR, p.CBG, p.CBB = -0.05, 0.02, 0.03
+	got := BuildVideoChain(p)
+	// 顺序:eq → vibrance → curves → colorbalance → 几何/叠加
+	iEq := strings.Index(got, "eq=")
+	iVib := strings.Index(got, "vibrance=intensity=0.35")
+	iCur := strings.Index(got, "curves=master='0/0.05 0.5/0.5 1/0.95'")
+	iCB := strings.Index(got, "colorbalance=rs=-0.050:gs=0.020:bs=0.030:rm=-0.050:gm=0.020:bm=0.030:rh=-0.050:gh=0.020:bh=0.030")
+	if !(iEq >= 0 && iVib > iEq && iCur > iVib && iCB > iCur) {
+		t.Fatalf("color extras order wrong: %s", got)
+	}
+}
+
+func TestBuildVideoChainColorExtrasOff(t *testing.T) {
+	p := baseParams()
+	p.Vibrance = 0.004 // 低于门限
+	p.CurvesY0, p.CurvesY1 = 0.05, 0 // 未生成曲线
+	p.ColorbalanceStrength = 0.6      // 有强度但无源色偏值
+	got := BuildVideoChain(p)
+	if strings.Contains(got, "vibrance") || strings.Contains(got, "curves") || strings.Contains(got, "colorbalance") {
+		t.Fatalf("color extras should be absent: %s", got)
+	}
+}
+
+func TestBuildArgsShuffle(t *testing.T) {
+	p := baseParams()
+	p.HeadCut, p.TargetDuration = 0, 0
+	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "-ss ") || strings.Contains(joined, " -t ") {
+		t.Fatalf("shuffle should not use single -ss/-t: %s", joined)
+	}
+	for _, want := range []string{
+		"[0:v]trim=start=10:end=70,setpts=PTS-STARTPTS[v0]",
+		"[0:a]atrim=start=10:end=70,asetpts=PTS-STARTPTS[a0]",
+		"[0:v]trim=start=200:end=270,setpts=PTS-STARTPTS[v1]",
+		"[v0][v1][a0][a1]concat=n=2:v=1:a=1[cv][ca]",
+		"[vimg][1:v]overlay=4:2[vt]",
+		"-map [vout]", "-map [ca]",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+}
+
 func TestTrimFloat(t *testing.T) {
 	cases := map[float64]string{1.234: "1.234", 1.0: "1", 0.40: "0.4", -1.5: "-1.5", 0.0: "0"}
 	for in, want := range cases {

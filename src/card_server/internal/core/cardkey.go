@@ -32,9 +32,9 @@ type Card struct {
 	Batch         string `dynamodbav:"batch" json:"batch"`
 	Note          string `dynamodbav:"note,omitempty" json:"note,omitempty"`
 	CreatedAt     int64  `dynamodbav:"created_at" json:"created_at"`
-	Degraded      bool   `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"`     // 激活时机器码降级采集
-	VMHint        bool   `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`       // 激活时客户端自检疑似虚拟环境
-	ParamKeyEnc   string `dynamodbav:"param_key_enc,omitempty" json:"-"`                 // 密文不下发管理端
+	Degraded      bool   `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"` // 激活时机器码降级采集
+	VMHint        bool   `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`   // 激活时客户端自检疑似虚拟环境
+	ParamKeyEnc   string `dynamodbav:"param_key_enc,omitempty" json:"-"`             // 密文不下发管理端
 	VerifyCount   int64  `dynamodbav:"verify_count" json:"verify_count"`
 	FirstVerifyAt int64  `dynamodbav:"first_verify_at,omitempty" json:"first_verify_at,omitempty"`
 	LastVerifyAt  int64  `dynamodbav:"last_verify_at,omitempty" json:"last_verify_at,omitempty"`
