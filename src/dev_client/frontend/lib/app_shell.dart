@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -85,10 +87,7 @@ class _TitleBar extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Image.asset('assets/logo.png', width: 20, height: 20),
-                ),
+                _DevLogo(size: 20, radius: 6),
                 const SizedBox(width: 9),
                 Text('峰神引擎 · 切片生成器',
                     style: TextStyle(
@@ -130,6 +129,51 @@ class _TitleBar extends StatelessWidget {
             icon: Icons.close, danger: true, onTap: () => windowManager.close()),
       ]),
     );
+  }
+}
+
+/// 内部版 Logo 斜标:右上角 45° 橙色 dev 斜带。
+/// 双版并存安装时一眼区分内部版与用户版;矢量绘制,任意尺寸清晰。
+class _DevLogo extends StatelessWidget {
+  final double size;
+  final double radius;
+  const _DevLogo({required this.size, required this.radius});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = size;
+    return Stack(clipBehavior: Clip.none, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Image.asset('assets/logo.png', width: s, height: s),
+      ),
+      Positioned(
+        left: s * 0.58,
+        top: -s * 0.05,
+        child: Transform.rotate(
+          angle: math.pi / 4,
+          child: Container(
+            padding:
+                EdgeInsets.symmetric(horizontal: s * 0.10, vertical: s * 0.015),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF97316),
+              borderRadius: BorderRadius.circular(s * 0.06),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x40000000), blurRadius: 2, offset: Offset(0, 1))
+              ],
+            ),
+            child: Text('dev',
+                style: TextStyle(
+                    fontSize: s * 0.24,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: Colors.white)),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -196,10 +240,7 @@ class _Sidebar extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
           child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset('assets/logo.png', width: 36, height: 36),
-            ),
+            _DevLogo(size: 36, radius: 10),
             const SizedBox(width: 11),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('峰神引擎',
