@@ -1,0 +1,7 @@
+品牌统一收尾：exe/安装向导图标换新+清理废弃候选图
+
+- 由新艺术Logo生成多尺寸ICO(256/128/64/48/32/16, PNG压缩帧)覆盖dev/user的windows/runner/resources/app_icon.ico；该文件同时被Runner.rc嵌入exe与setup.iss的SetupIconFile引用，一处更新三处生效
+- 双客户端重编(runner重编译嵌入新图标)、重组装、ISCC重编、静默重装；提取安装版exe图标验收：橙/蓝艺术山峰与app内Logo一致
+- 清理已废弃候选图：logo_artistic_candidate.png x2(assets内会被打包进flutter_assets)、logo_orange_candidate.png、logo_apex_fixed_zoom.png、logo_full_zoom.png
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
