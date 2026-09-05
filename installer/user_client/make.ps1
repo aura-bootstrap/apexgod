@@ -1,4 +1,4 @@
-# Compile the Inno installer for user_client from release\user_client\ (assemble the release folder first).
+﻿# Compile the Inno installer for user_client from release\user_client\ (assemble the release folder first).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\user_client
 Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
@@ -6,10 +6,10 @@ Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
 # 打包前清场:release\ 是组装暂存区,若在原地跑过程序会留下运行时产物
 # (授权文件/锁/库/日志)。setup.iss 的 Excludes 是第一道闸,这里再清一遍双保险。
 $rel = 'release\user_client'
-$residue = @(
-  'app.lock', 'config.json', 'ui_settings.json', 'cardkey.json', 'license.json'
-) + (Get-ChildItem $rel -Filter '*.db*' -ErrorAction SilentlyContinue).Name
-foreach ($n in $residue | Select-Object -Unique) {
+$dbNames = @(Get-ChildItem $rel -Filter '*.db*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+$residue = @('app.lock', 'config.json', 'ui_settings.json', 'cardkey.json', 'license.json') + $dbNames
+foreach ($n in $residue) {
+  if ([string]::IsNullOrEmpty($n)) { continue }
   $p = Join-Path $rel $n
   if (Test-Path $p) { Remove-Item $p -Force; Write-Host "clean $p" -ForegroundColor DarkYellow }
 }
