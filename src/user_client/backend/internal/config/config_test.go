@@ -197,6 +197,63 @@ func TestMergeCorePriority(t *testing.T) {
 	}
 }
 
+// 界面开启机制:LocalOverrideSections 里的核心节 = 本地管理,
+// MergeCore 保留本地值覆盖远端下发;Load/StripCore 不剥离;ZeroizeCore 不清零。
+func TestLocalOverrideSections(t *testing.T) {
+	// 临时把 concat 设为本地管理(模拟界面开启拼接页),测试后还原
+	LocalOverrideSections["concat"] = true
+	defer delete(LocalOverrideSections, "concat")
+
+	local := Default()
+	local.Concat.TargetLength = 12345 // 本地值(界面开启后从 config.json 读入)
+	core := DefaultCoreProfile()
+	core.Concat.TargetLength = 1500
+	m := MergeCore(local, core)
+	if m.Concat.TargetLength != 12345 {
+		t.Fatalf("本地管理的 concat 应保留本地值覆盖远端: %+v", m.Concat)
+	}
+	if m.Clip.Mode != "full" { // 未开启的节仍由服务端下发覆盖
+		t.Fatalf("托管节应被 core 覆盖: %+v", m.Clip)
+	}
+
+	// StripCoreJSON 不剥本地管理节
+	raw := []byte(`{"project":"x","concat":{"target_length":1200},"params":{"hue_max":9}}`)
+	out, err := StripCoreJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"concat"`) {
+		t.Fatalf("本地管理节不应剥离: %s", out)
+	}
+	if strings.Contains(string(out), `"params"`) {
+		t.Fatalf("托管节仍应剥离: %s", out)
+	}
+
+	// Load 不归零本地管理节(经 map 中转读入)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, raw, 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Concat.TargetLength != 1200 {
+		t.Fatalf("本地管理节应从 config.json 读入: %+v", cfg.Concat)
+	}
+	if !reflect.ValueOf(cfg.Params).IsZero() {
+		t.Fatalf("托管节仍应归零: %+v", cfg.Params)
+	}
+
+	// ZeroizeCore 不清本地管理节(只清托管秘方)
+	m.ZeroizeCore()
+	if m.Concat.TargetLength != 12345 {
+		t.Fatal("本地管理节不应清零")
+	}
+	if !reflect.ValueOf(m.Params).IsZero() || !reflect.ValueOf(m.Clip).IsZero() {
+		t.Fatal("托管节应清零")
+	}
+}
+
 // 任务 7.5:Default() 无秘方(反射断言三组全零),DefaultCoreProfile() 非零
 func TestDefaultHasNoCore(t *testing.T) {
 	if !Default().CoreEmpty() {

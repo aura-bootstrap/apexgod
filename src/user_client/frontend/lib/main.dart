@@ -163,7 +163,10 @@ class _RootState extends State<Root> {
           _ => ConfigPageView(
               key: ValueKey(nav),
               state: state,
-              page: configPages.firstWhere((p) => p.navId == nav),
+              // 兜底:nav 落在界面未开启(侧栏不可见)的配置页时,回到颜色与文案页
+              page: configPages.firstWhere((p) => p.navId == nav,
+                  orElse: () => configPages
+                      .firstWhere((p) => p.navId == 'texts')),
             ),
         };
         return AppShell(

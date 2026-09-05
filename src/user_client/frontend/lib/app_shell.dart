@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../app_state.dart';
+import '../models.dart';
 import '../theme.dart';
 import '../widgets/license_card.dart';
 
@@ -21,7 +22,9 @@ const navWorkspace = [
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 
-/// 配置:其余参数页。
+/// 配置:其余参数页。只列出界面开启的页(kEnabledConfigNavIds,见 models.dart):
+/// 开启=本地管理、合并时本地覆盖服务端下发;关闭=服务端托管,侧栏不可见。
+/// navConfig 全量表保留作页元数据(图标/标签),渲染时按启用集过滤。
 const navConfig = [
   NavItem('concat', '拼接与重叠', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
@@ -29,6 +32,10 @@ const navConfig = [
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
 ];
+
+/// 侧栏实际可见的配置页(= 界面开启的页)。
+final navConfigVisible =
+    navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)).toList();
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
@@ -218,7 +225,7 @@ class _Sidebar extends StatelessWidget {
           _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
         const SizedBox(height: 10),
         _SectionLabel('配置'),
-        for (final item in navConfig)
+        for (final item in navConfigVisible)
           _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
         const Spacer(),
         LicenseCard(state: state),

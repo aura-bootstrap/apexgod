@@ -45,27 +45,54 @@ func (c *CoreProfile) IsZero() bool {
 	return reflect.ValueOf(*c).IsZero()
 }
 
-// ZeroizeCore 尽力清零内存中的三组秘方(任务结束后调用)。
+// ZeroizeCore 尽力清零内存中的服务端托管秘方(任务结束后调用)。
 // 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
+// 本地界面开启的核心节(LocalOverrideSections)不是秘方,不清零。
 func (c *Config) ZeroizeCore() {
-	for i := range c.Params.FPSChoices {
-		c.Params.FPSChoices[i] = ""
+	if !localOverride("params") {
+		for i := range c.Params.FPSChoices {
+			c.Params.FPSChoices[i] = ""
+		}
+		for i := range c.Params.CRFChoices {
+			c.Params.CRFChoices[i] = 0
+		}
+		c.Params = ParamsCfg{}
 	}
-	for i := range c.Params.CRFChoices {
-		c.Params.CRFChoices[i] = 0
+	if !localOverride("concat") {
+		c.Concat = ConcatCfg{}
 	}
-	c.Concat = ConcatCfg{}
-	c.Clip = ClipCfg{}
-	c.Params = ParamsCfg{}
+	if !localOverride("clip") {
+		c.Clip = ClipCfg{}
+	}
 }
 
-// MergeCore 本地配置 + 服务端核心组 → 完整运行配置(内存合并,core 覆盖 local 同名字段)。
-// local 的三组字段(理应为零值)被 core 整体替换,其余字段原样保留。
+// LocalOverrideSections 本地界面开启(UI 左侧栏可见)的配置节:
+// MergeCore 合并时这些节以本地配置为准,覆盖服务端下发的同名字段;远端仍保留全配置。
+// 界面关闭的节=服务端托管:本地不存(Load/StripCore 归零剥离)、不编、合并时被下发值覆盖。
+// 与前端 lib/models.dart 的 kEnabledConfigNavIds 保持一致(texts 页 = colors + texts 两节)。
+// 当前仅 colors/texts 本地管理;二者本就不在 CoreProfile 内,机制为将来开启 concat/clip/params 页预留。
+var LocalOverrideSections = map[string]bool{
+	"colors": true,
+	"texts":  true,
+}
+
+// localOverride 该核心节是否本地界面开启(开启则合并时保留本地值、不剥离)。
+func localOverride(section string) bool { return LocalOverrideSections[section] }
+
+// MergeCore 本地配置 + 服务端核心组 → 完整运行配置(内存合并)。
+// 界面关闭的核心节:core 整体替换 local 同名字段(服务端托管);
+// 界面开启的核心节(LocalOverrideSections):保留本地值,覆盖远端下发;其余字段原样保留。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
-	out.Concat = core.Concat
-	out.Clip = core.Clip
-	out.Params = core.Params
+	if !localOverride("concat") {
+		out.Concat = core.Concat
+	}
+	if !localOverride("clip") {
+		out.Clip = core.Clip
+	}
+	if !localOverride("params") {
+		out.Params = core.Params
+	}
 	return &out
 }
 
@@ -115,7 +142,8 @@ func DefaultCoreProfile() *CoreProfile {
 	}
 }
 
-// StripCoreJSON 剥除配置 JSON 顶层的 concat/clip/params 三段(任务快照/迁移共用)。
+// StripCoreJSON 剥除配置 JSON 顶层的服务端托管核心段(任务快照/迁移共用)。
+// 本地界面开启的核心节(LocalOverrideSections)不剥:本地值要随快照保留供续跑。
 func StripCoreJSON(b []byte) ([]byte, error) {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
@@ -123,6 +151,9 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	}
 	changed := false
 	for _, k := range []string{"concat", "clip", "params"} {
+		if localOverride(k) {
+			continue
+		}
 		if _, ok := m[k]; ok {
 			delete(m, k)
 			changed = true
@@ -134,8 +165,9 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// StripCoreSections 启动迁移:剥除 config.json 残留的 concat/clip/params 段并落盘
-// (仿 migrateOutNamePrefix;返回是否真有改动)。秘方只来自服务端下发,本地文件不存。
+// StripCoreSections 启动迁移:剥除 config.json 残留的服务端托管核心段并落盘
+// (仿 migrateOutNamePrefix;返回是否真有改动)。托管秘方只来自服务端下发,本地文件不存;
+// 本地界面开启的核心节不动。
 func StripCoreSections(path string) (bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -299,10 +331,17 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
 	}
-	// 三组秘方不读本地产物:剥除归零(等 verify-task 下发后 MergeCore)
-	merged.Concat = ConcatCfg{}
-	merged.Clip = ClipCfg{}
-	merged.Params = ParamsCfg{}
+	// 服务端托管核心节不读本地产物:剥除归零(等 verify-task 下发后 MergeCore);
+	// 本地界面开启的核心节保留本地值(合并时覆盖远端下发)
+	if !localOverride("concat") {
+		merged.Concat = ConcatCfg{}
+	}
+	if !localOverride("clip") {
+		merged.Clip = ClipCfg{}
+	}
+	if !localOverride("params") {
+		merged.Params = ParamsCfg{}
+	}
 	return merged, nil
 }
 

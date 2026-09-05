@@ -75,6 +75,14 @@ class ConfigPage {
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
+/// 界面开启(UI 左侧栏可见)的配置页集合。
+/// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
+/// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
+/// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
+/// 当前只保留「颜色与文案」(texts 页 = colors + texts 两节,本就不在下发范围内);
+/// 要开启 concat/clip/dedup(去重参数=params)/encode 页,在此与后端 LocalOverrideSections 同步加项。
+const kEnabledConfigNavIds = <String>{'texts'};
+
 final configPages = <ConfigPage>[
   ConfigPage('concat', '拼接与重叠', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
