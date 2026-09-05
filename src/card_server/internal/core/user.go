@@ -40,11 +40,13 @@ type User struct {
 	UpdatedAt int64  `dynamodbav:"updated_at,omitempty" json:"updated_at,omitempty"`
 }
 
-// getUser 内部读:不存在返回 (nil, nil)。
+// getUser 内部读:不存在返回 (nil, nil)。一致性读:禁用/删号/登出吊销即时生效,
+// 最终一致读会留出秒级窗口让已吊销会话继续可用。
 func (s *Server) getUser(ctx context.Context, username string) (*User, error) {
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(s.TableUsers),
-		Key:       map[string]types.AttributeValue{"username": &types.AttributeValueMemberS{Value: username}},
+		TableName:      aws.String(s.TableUsers),
+		Key:            map[string]types.AttributeValue{"username": &types.AttributeValueMemberS{Value: username}},
+		ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {
 		return nil, err
@@ -81,9 +83,13 @@ func (s *Server) EnsureRoot(ctx context.Context) error {
 		return err
 	}
 	now := s.Now().Unix()
+	epoch, err := NewPassEpoch()
+	if err != nil {
+		return err
+	}
 	u := User{
 		Username: RoleRoot, Role: RoleRoot, PassHash: hash, Status: UserActive,
-		PassEpoch: 1, Version: 1, CreatedAt: now, CreatedBy: "system", UpdatedAt: now,
+		PassEpoch: epoch, Version: 1, CreatedAt: now, CreatedBy: "system", UpdatedAt: now,
 	}
 	av, err := attributevalue.MarshalMap(u)
 	if err != nil {
@@ -103,6 +109,10 @@ func (s *Server) EnsureRoot(ctx context.Context) error {
 	return nil
 }
 
+// dummyPassHash 合法形态的哑哈希(16 字节零盐,固定值)。
+// 登录时序均衡:账号不存在也跑一遍同参数 PBKDF2,响应耗时不泄露账号存在性。
+const dummyPassHash = "pbkdf2-sha256$210000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
 // Login 校验用户名+密码(状态 active 且 PBKDF2 匹配);失败统一 CodeUnauthorized(不区分账号/密码)。
 // 爆破锁与失败计数由调用方(admin.go)按 scope="login" 处理,本函数保持纯粹。
 func (s *Server) Login(ctx context.Context, username, pw string) (*User, error) {
@@ -110,7 +120,11 @@ func (s *Server) Login(ctx context.Context, username, pw string) (*User, error) 
 	if err != nil {
 		return nil, err
 	}
-	if u == nil || u.Status != UserActive || !VerifyPassword(pw, u.PassHash) {
+	if u == nil {
+		VerifyPassword(pw, dummyPassHash) // 时序均衡:不算会被测出"账号不存在"
+		return nil, cerr(CodeUnauthorized, "用户名或密码错误")
+	}
+	if u.Status != UserActive || !VerifyPassword(pw, u.PassHash) {
 		return nil, cerr(CodeUnauthorized, "用户名或密码错误")
 	}
 	return u, nil
@@ -120,6 +134,35 @@ func (s *Server) Login(ctx context.Context, username, pw string) (*User, error) 
 func (s *Server) IssueSession(u *User) (string, error) {
 	exp := s.Now().Add(sessionTTL).Unix()
 	return SignSession(s.SessionKey, u.Username, u.PassEpoch, exp)
+}
+
+// RevokeSessions 吊销该账号全部在途会话:bump pass_epoch(旧令牌验签后 epoch 不符即 401)+ 审计。
+// 管理端登出走此路径,不再是纯客户端丢弃令牌(12h 窗口期令牌失窃不再可用)。
+func (s *Server) RevokeSessions(ctx context.Context, username string) error {
+	now := s.Now().Unix()
+	upd := types.TransactWriteItem{Update: &types.Update{
+		TableName:           aws.String(s.TableUsers),
+		Key:                 map[string]types.AttributeValue{"username": &types.AttributeValueMemberS{Value: username}},
+		UpdateExpression:    aws.String("SET pass_epoch = pass_epoch + :one, updated_at = :now"),
+		ConditionExpression: aws.String("attribute_exists(username)"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":one": &types.AttributeValueMemberN{Value: "1"},
+			":now": &types.AttributeValueMemberN{Value: itoa(now)},
+		},
+	}}
+	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
+		Actor: username, Action: "logout", Project: adminProject, CardKey: username,
+	}, now)
+	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{upd, aud},
+	})
+	if err != nil {
+		if _, ok := asCondFail(err); ok {
+			return cerr(CodeUnauthorized, "账号不存在")
+		}
+		return err
+	}
+	return nil
 }
 
 // ResolveSession 验签 + 验期 + 查库核 status/epoch(禁用或改密即时失效)。
@@ -168,9 +211,13 @@ func (s *Server) CreateAdmin(ctx context.Context, actor, username, pw string) er
 		return err
 	}
 	now := s.Now().Unix()
+	epoch, err := NewPassEpoch() // 随机初值:防删后同名重建复活旧会话令牌
+	if err != nil {
+		return err
+	}
 	u := User{
 		Username: username, Role: RoleAdmin, PassHash: hash, Status: UserActive,
-		PassEpoch: 1, Version: 1, CreatedAt: now, CreatedBy: actor, UpdatedAt: now,
+		PassEpoch: epoch, Version: 1, CreatedAt: now, CreatedBy: actor, UpdatedAt: now,
 	}
 	av, err := attributevalue.MarshalMap(u)
 	if err != nil {
@@ -216,8 +263,8 @@ func (s *Server) ListUsers(ctx context.Context) ([]User, error) {
 	return out, nil
 }
 
-// SetUserStatus root 软禁用/启用账号(version 乐观锁)。禁用即时令其会话失效(ResolveSession 核 status)。
-// 不硬删(保留审计链);root 自身不可被禁用。
+// SetUserStatus root 软禁用/启用账号(version 乐观锁)。禁用即时令其会话失效(ResolveSession 核 status),
+// 且可逆(随时可启用);需要彻底清掉账号的场景走 DeleteUser(硬删,不可恢复)。root 自身不可被禁用。
 func (s *Server) SetUserStatus(ctx context.Context, actor, username, status string, version int64) error {
 	if status != UserActive && status != UserDisabled {
 		return cerr(CodeBadRequest, "status 非法")
@@ -294,6 +341,40 @@ func (s *Server) ResetUserPassword(ctx context.Context, actor, username, newpw s
 	if err != nil {
 		if _, ok := asCondFail(err); ok {
 			return cerr(CodeConflict, "账号已被他人修改,请刷新后重试")
+		}
+		return err
+	}
+	return nil
+}
+
+// DeleteUser root 硬删账号(version 乐观锁,防与并发改动互相覆盖)。
+// 行删后其会话立即失效(ResolveSession 查库无此行 → UNAUTHORIZED);
+// 审计链保留:审计行在 __admin__#username 异键下,不随账号行删除。root 自身不可被删除。
+func (s *Server) DeleteUser(ctx context.Context, actor, username string, version int64) error {
+	if username == "" { // 路由层兜底:/admin/users//delete 拆出 parts[1]=""
+		return cerr(CodeBadRequest, "用户名不能为空")
+	}
+	if username == RoleRoot {
+		return cerr(CodeBadRequest, "不能删除超级管理员 root")
+	}
+	now := s.Now().Unix()
+	del := types.TransactWriteItem{Delete: &types.Delete{
+		TableName:           aws.String(s.TableUsers),
+		Key:                 map[string]types.AttributeValue{"username": &types.AttributeValueMemberS{Value: username}},
+		ConditionExpression: aws.String("attribute_exists(username) AND version = :v"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":v": &types.AttributeValueMemberN{Value: itoa(version)},
+		},
+	}}
+	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
+		Actor: actor, Action: "user_delete", Project: adminProject, CardKey: username,
+	}, now)
+	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{del, aud},
+	})
+	if err != nil {
+		if _, ok := asCondFail(err); ok {
+			return cerr(CodeConflict, "账号不存在或已被他人修改,请刷新后重试")
 		}
 		return err
 	}

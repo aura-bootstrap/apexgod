@@ -1,10 +1,15 @@
 // fengshen-engine 引擎服务模式：供 Flutter 桌面壳经 localhost HTTP + SSE 驱动。
 // 用法: fengshen-engine.exe -serve [-port 0]
-// stdout 首行输出 PORT=n 供父进程握手;父进程关闭 stdin 时本进程退出(防孤儿)。
+// stdout 依次输出 PORT=n 与 TOKEN=<hex> 供父进程握手;此后全部 /api/* 与 /events
+// 请求须带 X-Fengshen-Token 头(localhost 上任意本机进程都能连端口,令牌挡
+// 浏览器/其他进程越权驱动引擎——审计发现)。父进程关闭 stdin 时本进程退出(防孤儿)。
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -72,7 +77,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
 		os.Exit(1)
 	}
+	// 本地 API 令牌:PORT 握手后紧随一行 TOKEN=<hex>;Flutter 壳读取后全部请求携带。
+	token := newLocalToken()
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
+	fmt.Printf("TOKEN=%s\n", token)
 
 	// ffmpeg 就绪流水线(内置 → 系统 PATH → 后台静默安装):放 PORT 握手之后异步推进,
 	// 不阻塞 UI 启动;状态机进度由 /api/ffmpeg/status + SSE「ffmpeg」事件呈现,
@@ -85,7 +93,32 @@ func main() {
 		os.Exit(0)
 	}()
 
-	http.Serve(ln, srv.routes())
+	http.Serve(ln, withLocalToken(token, srv.routes()))
+}
+
+// newLocalToken 生成 128bit 随机令牌(本进程生命周期内有效)。
+func newLocalToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		fmt.Fprintln(os.Stderr, "令牌生成失败:", err)
+		os.Exit(1)
+	}
+	return hex.EncodeToString(b)
+}
+
+// withLocalToken 本地 API 令牌闸:token 非空时全部请求须带 X-Fengshen-Token;
+// token 为空(测试直接调 routes())放行。常量时间比较防时序旁路。
+func withLocalToken(token string, h http.Handler) http.Handler {
+	if token == "" {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fengshen-Token")), []byte(token)) != 1 {
+			writeErr(w, http.StatusUnauthorized, "缺少或错误的本地令牌")
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // migrateOutNamePrefix 命名模板迁移:剥除 out_name 里的 {prefix} 占位并落盘。
@@ -534,7 +567,8 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// 不再下发 Access-Control-Allow-Origin:*——/events 已有本地令牌闸,
+	// 放开 CORS 只会邀请任意网页跨域读事件流(审计发现)。Flutter 壳走 dart:io 不受 CORS 约束。
 
 	ch := make(chan engine.Event, 512)
 	h.mu.Lock()

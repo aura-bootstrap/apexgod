@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
@@ -20,6 +21,11 @@ import (
 // 带授权闸门的测试 server:fake cardserver 按脚本应答 verify;exeDir 落一张 cardkey.json。
 func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	t.Helper()
+	// 测试等同内部构建:允许 http httptest(checkServer 的 https 闸只卡 user 发布版);
+	// 用 Cleanup 恢复,不影响同包 TestHubNormalize 对 user flavor 的断言
+	oldFlavor := build.Flavor
+	build.Flavor = "internal"
+	t.Cleanup(func() { build.Flavor = oldFlavor })
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
 	os.MkdirAll(src, 0o755)
@@ -50,6 +56,8 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	s.guard = &cardkey.Guard{
 		ExeDir: root,
 		Client: &cardkey.Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		// 注入机器码采集:与落盘的 mh-test 一致(否则机器指纹闸判定变更而擦除)
+		MachineIDFunc: func() (string, bool, error) { return "mh-test", false, nil },
 	}
 	return s
 }
@@ -90,6 +98,9 @@ func TestAuthGate(t *testing.T) {
 
 // 未激活(无 cardkey.json)→ 409 提示激活
 func TestAuthGateNotActivated(t *testing.T) {
+	oldFlavor := build.Flavor
+	build.Flavor = "internal" // 允许 http 假地址过 checkServer
+	t.Cleanup(func() { build.Flavor = oldFlavor })
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
 	os.MkdirAll(src, 0o755)

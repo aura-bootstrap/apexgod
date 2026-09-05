@@ -1,8 +1,10 @@
 package project
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"fengshen-slicer/cardserver/internal/core"
 )
@@ -37,7 +39,8 @@ func (Fengshen) ValidateTaskInfo(ti map[string]any) error {
 
 // GenerateParams 基于参数库 payload + task_info 产出下发对象(concat/clip/params 三段)。
 // payload 形态:{"concat":{...},"clip":{...},"params":{...}}(与客户端 CoreProfile 对齐)。
-func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow) (map[string]any, error) {
+// cardKey 用于泄露溯源水印:params 段里 {min,max} 区间按卡密确定性收窄(见 narrowRanges)。
+func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey string) (map[string]any, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(row.Payload, &doc); err != nil {
 		return nil, fmt.Errorf("参数库 payload 非法: %v", err)
@@ -60,5 +63,30 @@ func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow) (map[stri
 		pm["bar_alpha"] = map[string]any{"min": 0, "max": 0}
 		pm["bar_height"] = map[string]any{"min": 0, "max": 0}
 	}
+	narrowRanges(out["params"].(map[string]any), cardKey)
 	return out, nil
+}
+
+// narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按卡密收窄为原区间内的
+// 确定性子区间(保 70% 宽度,起点由 sha256(cardKey|参数名) 决定)。
+// 同卡每次下发一致、异卡可区分:流出的参数包可反查来源卡。仍在配置区间内,产出语义不变。
+// max<=min(含 band=false 置零)不动。
+func narrowRanges(m map[string]any, cardKey string) {
+	for name, v := range m {
+		r, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		lo, ok1 := r["min"].(float64)
+		hi, ok2 := r["max"].(float64)
+		if !ok1 || !ok2 || hi <= lo {
+			continue
+		}
+		h := sha256.Sum256([]byte("wm|" + cardKey + "|" + name))
+		span := hi - lo
+		sub := span * 0.7
+		nlo := lo + float64(h[0])/255.0*(span-sub)
+		r["min"] = math.Round(nlo*10000) / 10000
+		r["max"] = math.Round((nlo+sub)*10000) / 10000
+	}
 }

@@ -200,6 +200,66 @@ func TestPasswordChangeInvalidatesSession(t *testing.T) {
 	}
 }
 
+func TestDeleteUser(t *testing.T) {
+	s := testutil.NewServer(t)
+	testutil.SeedUser(t, s, "root", "root-pass-123", core.RoleRoot)
+	testutil.SeedUser(t, s, "alice", "alice-pass-123", core.RoleAdmin) // v1
+	// 空用户名 → BAD_REQUEST(路由层兜底:/admin/users//delete 拆出的 parts[1]="")
+	if err := s.DeleteUser(ctx(), "root", "", 1); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
+		t.Fatalf("空用户名应 BAD_REQUEST: %v", err)
+	}
+	// 禁用再启用,把版本从 v1 推到 v3(纯为制造陈旧版本号)
+	if err := s.SetUserStatus(ctx(), "root", "alice", core.UserDisabled, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetUserStatus(ctx(), "root", "alice", core.UserActive, 2); err != nil {
+		t.Fatal(err)
+	}
+	// alice 重新登录,持有有效会话
+	tok := testutil.LoginToken(t, s, "alice", "alice-pass-123")
+	if _, err := s.ResolveSession(ctx(), "Bearer "+tok); err != nil {
+		t.Fatalf("删除前会话应有效: %v", err)
+	}
+	// 陈旧版本(v1,当前 v3)→ CONFLICT,且账号/会话不受影响
+	if err := s.DeleteUser(ctx(), "root", "alice", 1); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+		t.Fatalf("版本落后应 CONFLICT: %v", err)
+	}
+	if _, err := s.ResolveSession(ctx(), "Bearer "+tok); err != nil {
+		t.Fatalf("冲突删除不得影响会话: %v", err)
+	}
+	// 当前版本 v3 删除成功
+	if err := s.DeleteUser(ctx(), "root", "alice", 3); err != nil {
+		t.Fatal(err)
+	}
+	// 删除后:登录失败 + 旧会话立即失效
+	if _, err := s.Login(ctx(), "alice", "alice-pass-123"); err == nil {
+		t.Fatal("删除后应登录失败")
+	}
+	if _, err := s.ResolveSession(ctx(), "Bearer "+tok); err == nil {
+		t.Fatal("删除后旧会话应失效")
+	}
+	// 重复删除(已不存在) → CONFLICT
+	if err := s.DeleteUser(ctx(), "root", "alice", 3); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+		t.Fatalf("重复删除应 CONFLICT: %v", err)
+	}
+	// root 不可被删除
+	if err := s.DeleteUser(ctx(), "root", "root", 1); err == nil {
+		t.Fatal("删除 root 应被拒")
+	}
+	// 同名账号可重建(账号行已清,审计链仍在异键下)
+	if err := s.CreateAdmin(ctx(), "root", "alice", "new-pass-45678"); err != nil {
+		t.Fatalf("删除后同名重建应可用: %v", err)
+	}
+	// 重建后:上一化身的旧会话令牌不得复活(随机初始 pass_epoch,审计发现)
+	if _, err := s.ResolveSession(ctx(), "Bearer "+tok); err == nil {
+		t.Fatal("同名重建后,删除前的旧会话令牌不应复活")
+	}
+	// 新化身用新密码正常登录
+	if _, err := s.Login(ctx(), "alice", "new-pass-45678"); err != nil {
+		t.Fatalf("重建账号应能登录: %v", err)
+	}
+}
+
 func TestResolveSessionExpiry(t *testing.T) {
 	s := testutil.NewServer(t)
 	testutil.SeedUser(t, s, "alice", "alice-pass-123", core.RoleAdmin)

@@ -3,9 +3,13 @@ package cardkey
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"fengshen-slicer/internal/config"
@@ -48,6 +52,44 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 		return nil, errors.New("参数包内容非法")
 	}
 	return &cp, nil
+}
+
+// ---- 同机幂等重激活:持有证明 + 新 key 解封(与 cardserver crypto.go 同式互逆) ----
+
+// reactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|project|card|machine|ts|nonce")。
+// 只有持有当前 param_key 的本机才能算出;服务端用存储 key 重算比对。
+func reactivateProof(paramKey []byte, project, cardKey, machineHash string, ts int64, nonce string) string {
+	mac := hmac.New(sha256.New, paramKey)
+	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", project, cardKey, machineHash, ts, nonce)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// wrapAAD 封装 AAD = "paramkey-wrap|" + cardKey + "|" + nonce(nonce 为本次成功尝试的 auth nonce)。
+func wrapAAD(cardKey, nonce string) string { return "paramkey-wrap|" + cardKey + "|" + nonce }
+
+// unpackParamKey 用旧 param_key 解封服务端回传的新 param_key:base64(iv12 ‖ ct ‖ tag16),AES-256-GCM。
+func unpackParamKey(oldKey []byte, wrappedB64, aad string) ([]byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(wrappedB64)
+	if err != nil || len(raw) < 12+16 {
+		return nil, errors.New("封装包形态非法")
+	}
+	iv, sealed := raw[:12], raw[12:]
+	block, err := aes.NewCipher(oldKey)
+	if err != nil {
+		return nil, err
+	}
+	g, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	pt, err := g.Open(nil, iv, sealed, []byte(aad))
+	if err != nil {
+		return nil, errors.New("封装包校验失败") // 旧 key 不符/AAD 错/篡改同此
+	}
+	if len(pt) != 32 {
+		return nil, errors.New("封装包内容非法")
+	}
+	return pt, nil
 }
 
 // Zeroize 尽力清零 CoreProfile 各字段(切片先置零元素再释放引用)。

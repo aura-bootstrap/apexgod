@@ -35,9 +35,10 @@ Name: "chinesesimplified"; MessagesFile: "installer\user_client\ChineseSimplifie
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
-; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)
+; 排除运行时产物(锁/配置/批次库/缓存/日志/已生成视频)与本地授权文件
+; (cardkey.json/license.json 是本机激活态,DPAPI 绑定机器;打进安装包会污染全体用户)
 Source: "release\user_client\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,license.json,workspace\*,output\*,logs\*,*.log"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

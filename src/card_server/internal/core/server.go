@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -27,9 +26,6 @@ type Server struct {
 	// Projects 已注册项目号清单(GET /admin/projects 用);由 cmd 入口注入
 	// internal/project.ListProjects,避免 core→project 环依赖。nil 时返回空清单。
 	Projects func() []string
-
-	mu    sync.Mutex
-	nonce map[string]bool // 进程内 nonce 快拒(DynamoDB 条件写仍是权威)
 }
 
 // NewServerFromEnv 按环境变量构建:TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/SESSION_KEY/
@@ -70,7 +66,6 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		RootPassword: os.Getenv("ADMIN_ROOT_PASSWORD"),
 		MasterKey:    mk,
 		Now:          time.Now,
-		nonce:        map[string]bool{},
 	}
 	return s, nil
 }

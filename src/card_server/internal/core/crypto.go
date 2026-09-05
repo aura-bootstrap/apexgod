@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,12 +188,79 @@ func UnpackParams(key []byte, p *ParamPack, aad string, out any) error {
 	return json.Unmarshal(pt, out)
 }
 
+// ---- 同机幂等重激活:持有证明 + 新 key 封装(S1 协议)----
+// 防夺号/防乒乓:仅凭 卡密+机器码 不能让服务端轮换 param_key;
+// 必须证明持有当前 param_key(HMAC),新 key 用旧 key 加密回传,明文不再过网。
+
+// ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|project|card|machine|ts|nonce")。
+// ts/nonce 取自本次信封(服务端已先过 ts 窗与 nonce 烧写),证明不可跨请求重放。
+func ReactivateProof(paramKey []byte, project, cardKey, machineHash string, ts int64, nonce string) string {
+	mac := hmac.New(sha256.New, paramKey)
+	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", project, cardKey, machineHash, ts, nonce)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// WrapAAD 新 param_key 封装的 GCM 附加数据:绑定卡密与本次 nonce。
+func WrapAAD(cardKey, nonce string) string { return "paramkey-wrap|" + cardKey + "|" + nonce }
+
+// WrapParamKey 用旧 param_key 把新 param_key AES-256-GCM 封装,回 base64(iv‖ct‖tag)。
+func WrapParamKey(oldKey, newKey []byte, aad string) (string, error) {
+	g, err := gcm(oldKey)
+	if err != nil {
+		return "", err
+	}
+	iv := make([]byte, 12)
+	if _, err := rand.Read(iv); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(append(iv, g.Seal(nil, iv, newKey, []byte(aad))...)), nil
+}
+
+// UnpackParamKey WrapParamKey 的逆操作(客户端/冒烟工具用)。
+func UnpackParamKey(oldKey []byte, wrappedB64, aad string) ([]byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(wrappedB64)
+	if err != nil || len(raw) < 12+16+1 {
+		return nil, errors.New("封装 key 形态非法")
+	}
+	g, err := gcm(oldKey)
+	if err != nil {
+		return nil, err
+	}
+	pt, err := g.Open(nil, raw[:12], raw[12:], []byte(aad))
+	if err != nil {
+		return nil, errors.New("封装 key 校验失败")
+	}
+	return pt, nil
+}
+
+// NormalizeMachineHash 机器码归一化:须为 64 位十六进制(SHA256 输出),统一小写。
+// 挡住 "shared01" 这类共享占位符——机器码形态不合法即视为伪造。
+func NormalizeMachineHash(in string) (string, error) {
+	h := strings.ToLower(strings.TrimSpace(in))
+	if len(h) != 64 {
+		return "", fmt.Errorf("机器码形态非法(须 64 位十六进制,当前 %d 字符)", len(h))
+	}
+	for _, r := range h {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return "", fmt.Errorf("机器码形态非法(含非十六进制字符 %q)", string(r))
+		}
+	}
+	return h, nil
+}
+
 // ConstantTimeEqual 恒定时间比较(Bearer 口令用,防时序侧信道)。
 func ConstantTimeEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+// ZeroizeBytes 原地清零敏感密钥材料(param_key 明文等),缩短内存驻留窗口。
+func ZeroizeBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
 
 // ---- 管理员密码哈希:PBKDF2-HMAC-SHA256(标准库 crypto/pbkdf2,零外部依赖)----
 
@@ -210,6 +278,23 @@ func GenSalt() ([]byte, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// NewPassEpoch 账号新建(含删后同名重建)的初始 pass_epoch:随机值而非恒 1。
+// 会话令牌只锚定 (username, pass_epoch);硬删后重建若 epoch 归 1,
+// 上一化身 12h 内签发的旧令牌会静默复活(含已被 logout 吊销的),删号即不再等于吊销。
+// 随机初值使 epoch 实际锚定当前化身。改密/重置仍走 bump(+1),语义不变。
+func NewPassEpoch() (int64, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0, err
+	}
+	// [2, 2^62):避开历史初值 1,恒正(DDB Number 直存)
+	var v uint64
+	for _, c := range b {
+		v = v<<8 | uint64(c)
+	}
+	return int64(v>>2) + 2, nil
 }
 
 // HashPassword PBKDF2-HMAC-SHA256 派生,编码为 "pbkdf2-sha256$<iter>$<salt_b64>$<hash_b64>"。

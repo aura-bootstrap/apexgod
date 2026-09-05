@@ -34,6 +34,8 @@ Resources:
     Properties:
       TableName: dynamo_fengshen_cardkey
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - { AttributeName: pk,     AttributeType: S }
         - { AttributeName: gsi1pk, AttributeType: S }
@@ -60,6 +62,8 @@ Resources:
     Properties:
       TableName: dynamo_fengshen_cardkey_audit
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - { AttributeName: pk, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
@@ -72,6 +76,8 @@ Resources:
     Properties:
       TableName: dynamo_fengshen_admin_user
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - { AttributeName: username, AttributeType: S }
       KeySchema:
@@ -84,7 +90,7 @@ Resources:
       Runtime: provided.al2023
       Architectures: [ arm64 ]
       Handler: bootstrap
-      CodeUri: ../dist/function.zip   # deploy.sh 交叉编译 bootstrap 后打成 function.zip(仅含 bootstrap,包最小)
+      CodeUri: ../dist/function.zip   # deploy.ps1 交叉编译 bootstrap 后打成 function.zip(仅含 bootstrap,包最小)
       MemorySize: 256
       Timeout: 10
       Environment:
@@ -110,9 +116,26 @@ Resources:
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyTable
         - DynamoDBCrudPolicy:
-            TableName: !Ref CardkeyAuditTable
-        - DynamoDBCrudPolicy:
             TableName: !Ref AdminUserTable
+        # DynamoDBCrudPolicy 模板不含 TransactWriteItems(已核对 SAM policy_templates),
+        # 而全部业务写都是跨表事务(业务项+审计项同事务),三张表逐一补该动作,缺一即整体 AccessDenied。
+        - Statement:
+            - Sid: TransactWriteAllTables
+              Effect: Allow
+              Action:
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt CardkeyTable.Arn
+                - !GetAtt AdminUserTable.Arn
+        # 审计表 IAM 层只追加不可改:仅 Put/TransactWrite/Query,无 Update/DeleteItem。
+        - Statement:
+            - Sid: AuditAppendOnly
+              Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:TransactWriteItems
+                - dynamodb:Query
+              Resource: !GetAtt CardkeyAuditTable.Arn
 
 Outputs:
   FunctionUrl:

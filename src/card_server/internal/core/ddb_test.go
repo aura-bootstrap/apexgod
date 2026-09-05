@@ -3,6 +3,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
 	"sync"
 	"testing"
@@ -138,29 +139,48 @@ func TestActivateAndVerify(t *testing.T) {
 	advance := testutil.FixNow(s, base)
 	key := newCard(t, s, "fengshen")
 
-	// 激活
-	pk, exp, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
+	// 激活(新卡:明文 param_key 回传一次)
+	res, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pk) != 32 || exp != base.Unix()+30*86400 {
-		t.Fatalf("激活返回异常: key=%dB exp=%d", len(pk), exp)
+	if res.Wrapped {
+		t.Fatal("新激活应为明文 param_key(Wrapped=false)")
 	}
-	// 同机幂等:重签 param_key,不重置到期
-	pk2, exp2, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
-	if err != nil || exp2 != exp {
+	pk, err := base64.StdEncoding.DecodeString(res.ParamKey)
+	if err != nil || len(pk) != 32 || res.ExpiresAt != base.Unix()+30*86400 {
+		t.Fatalf("激活返回异常: key=%dB exp=%d err=%v", len(pk), res.ExpiresAt, err)
+	}
+	// 同机幂等:持证明重签 param_key(封装回传),不重置到期
+	a2 := auth(key, "machineA")
+	a2.Proof = core.ReactivateProof(pk, "fengshen", key, "machineA", a2.TS, a2.Nonce)
+	res2, err := s.Activate(ctx(), "fengshen", a2, "user")
+	if err != nil || res2.ExpiresAt != res.ExpiresAt {
 		t.Fatalf("幂等激活异常: %v", err)
+	}
+	if !res2.Wrapped {
+		t.Fatal("幂等激活应封装回传(Wrapped=true)")
+	}
+	pk2, err := core.UnpackParamKey(pk, res2.ParamKey, core.WrapAAD(key, a2.Nonce))
+	if err != nil {
+		t.Fatalf("旧 key 解封新 key 失败: %v", err)
 	}
 	if string(pk2) == string(pk) {
 		t.Fatal("幂等激活应重签 param_key")
 	}
+	// 服务端落库的正是 pk2(轮换生效)
+	c, _ := s.GetCard(ctx(), "fengshen", key)
+	stored, err := core.OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
+	if err != nil || string(stored) != string(pk2) {
+		t.Fatalf("落库 key 应为新签 pk2: %v", err)
+	}
 	// 他机拒
-	if _, _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err == nil ||
+	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
 		t.Fatalf("他机应 CARD_BOUND_OTHER: %v", err)
 	}
 	// verify 正常 + 计数
-	c, err := s.Verify(ctx(), "fengshen", auth(key, "machineA"))
+	c, err = s.Verify(ctx(), "fengshen", auth(key, "machineA"))
 	if err != nil || c.VerifyCount != 0 { // Verify 返回的是更新前读到的行
 		t.Fatalf("verify: %v", err)
 	}
@@ -184,16 +204,54 @@ func TestActivateAndVerify(t *testing.T) {
 	}
 }
 
+// TestActivateIdempotentProofGate 同机幂等重激活的持有证明闸门(S1):
+// 无证明/错证明一律 CARD_BOUND_OTHER 且不轮换;对证明才重签并封装回传。
+func TestActivateIdempotentProofGate(t *testing.T) {
+	s := testutil.NewServer(t)
+	key := newCard(t, s, "fengshen")
+	res, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := base64.StdEncoding.DecodeString(res.ParamKey)
+	encBefore, _ := s.GetCard(ctx(), "fengshen", key)
+
+	// 无证明 → 拒,且不轮换(param_key_enc 不变:防 DoS 把合法用户的 key 换掉)
+	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user"); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
+		t.Fatalf("无证明应 CARD_BOUND_OTHER: %v", err)
+	}
+	// 错证明(拿别的 key 算 HMAC)→ 拒,仍不轮换
+	bogus, _ := core.IssueParamKey()
+	aBad := auth(key, "machineA")
+	aBad.Proof = core.ReactivateProof(bogus, "fengshen", key, "machineA", aBad.TS, aBad.Nonce)
+	if _, err := s.Activate(ctx(), "fengshen", aBad, "user"); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
+		t.Fatalf("错证明应 CARD_BOUND_OTHER: %v", err)
+	}
+	encAfter, _ := s.GetCard(ctx(), "fengshen", key)
+	if encAfter.ParamKeyEnc != encBefore.ParamKeyEnc || encAfter.Gen != encBefore.Gen {
+		t.Fatal("无证明/错证明不得轮换 param_key 或推进 gen")
+	}
+
+	// 证明绑定 ts/nonce:用旧信封的 proof 配新信封参数,证明即失效
+	aStale := auth(key, "machineA")
+	aStale.Proof = core.ReactivateProof(pk, "fengshen", key, "machineA", aStale.TS-1, aStale.Nonce)
+	if _, err := s.Activate(ctx(), "fengshen", aStale, "user"); err == nil {
+		t.Fatal("ts 不符的证明应拒")
+	}
+}
+
 func TestActivateNotFoundAndBanned(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, _, err := s.Activate(ctx(), "fengshen", auth("AAAA-BBBB-CCCC-DDDD", "m"), "user"); err == nil {
+	if _, err := s.Activate(ctx(), "fengshen", auth("AAAA-BBBB-CCCC-DDDD", "m"), "user"); err == nil {
 		t.Fatal("不存在卡密应拒")
 	}
 	key := newCard(t, s, "fengshen")
 	if err := s.Ban(ctx(), "fengshen", key, "滥用", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Activate(ctx(), "fengshen", auth(key, "m"), "user"); err == nil ||
+	if _, err := s.Activate(ctx(), "fengshen", auth(key, "m"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBanned) {
 		t.Fatalf("封禁卡激活应 CARD_BANNED: %v", err)
 	}
@@ -213,7 +271,7 @@ func TestConcurrentActivateOnlyOneWins(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, _, err := s.Activate(ctx(), "fengshen", auth(key, "machine"+string(rune('A'+i))), "user")
+			_, err := s.Activate(ctx(), "fengshen", auth(key, "machine"+string(rune('A'+i))), "user")
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
@@ -234,16 +292,21 @@ func TestConcurrentActivateOnlyOneWins(t *testing.T) {
 func TestBanUnbanUnbind(t *testing.T) {
 	s := testutil.NewServer(t)
 	key := newCard(t, s, "fengshen")
-	if _, _, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user"); err != nil {
+	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user"); err != nil {
 		t.Fatal(err)
 	}
 	// 原因必填
 	if err := s.Ban(ctx(), "fengshen", key, "", "admin"); err == nil {
 		t.Fatal("ban 缺原因应拒")
 	}
-	// 封 → verify 拒 → 解封(有绑定回 bound)→ verify 通
+	// 封 → verify 拒 → 解封(有绑定回 bound)→ verify 通;ban/unban 均推进 gen(封禁竞态 fencing)
+	c0, _ := s.GetCard(ctx(), "fengshen", key)
 	if err := s.Ban(ctx(), "fengshen", key, "滥用", "admin"); err != nil {
 		t.Fatal(err)
+	}
+	cB, _ := s.GetCard(ctx(), "fengshen", key)
+	if cB.Gen != c0.Gen+1 {
+		t.Fatalf("ban 应推进 gen: %d → %d", c0.Gen, cB.Gen)
 	}
 	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineA")); err == nil {
 		t.Fatal("封禁中 verify 应拒")
@@ -255,11 +318,14 @@ func TestBanUnbanUnbind(t *testing.T) {
 	if c.Status != core.StatusBound {
 		t.Fatalf("解封应回 bound(有绑定): %s", c.Status)
 	}
+	if c.Gen != cB.Gen+1 {
+		t.Fatalf("unban 应推进 gen: %d → %d", cB.Gen, c.Gen)
+	}
 	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineA")); err != nil {
 		t.Fatalf("解封后 verify 应通: %v", err)
 	}
 	// 解绑:清绑定 + gen+1 + unbind_count+1
-	c0, _ := s.GetCard(ctx(), "fengshen", key)
+	c0 = c
 	if err := s.Unbind(ctx(), "fengshen", key, "换机", "admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +334,7 @@ func TestBanUnbanUnbind(t *testing.T) {
 		t.Fatalf("解绑后字段异常: %+v", c1)
 	}
 	// 解绑后他机可激活(重签 param_key)
-	if _, _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err != nil {
+	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err != nil {
 		t.Fatalf("解绑后重激活应通: %v", err)
 	}
 	// 审计链完整
@@ -284,6 +350,18 @@ func TestBanUnbanUnbind(t *testing.T) {
 		if a["action"] != want[i] {
 			t.Fatalf("审计链[%d]=%v want %s", i, a["action"], want[i])
 		}
+	}
+}
+
+// TestBanNonexistent 封不存在的键不得凭空建行(Update 无存在性断言会静默建行)。
+func TestBanNonexistent(t *testing.T) {
+	s := testutil.NewServer(t)
+	err := s.Ban(ctx(), "fengshen", "ZZZZ-ZZZZ-ZZZZ-ZZZ0", "幽灵", "admin")
+	if err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
+		t.Fatalf("封不存在卡应 BAD_REQUEST: %v", err)
+	}
+	if _, err := s.GetCard(ctx(), "fengshen", "ZZZZ-ZZZZ-ZZZZ-ZZZ0"); err == nil {
+		t.Fatal("失败 ban 不得留下卡行")
 	}
 }
 
@@ -340,6 +418,11 @@ func TestParamsVersioning(t *testing.T) {
 	v2, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin", 1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二配 version=2: %d %v", v2, err)
+	}
+	// base_version=0 无豁免:行已存在时按陈旧处理(管理端加载失败路径不得静默覆盖)
+	if _, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"zero":0},"clip":{},"params":{}}`), "admin", 0); err == nil ||
+		!strings.Contains(err.Error(), core.CodeConflict) {
+		t.Fatalf("已存在行 base_version=0 应 CONFLICT: %v", err)
 	}
 	// 乐观锁:base_version 落后于当前(2)→ CONFLICT,不写
 	if _, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"y":2},"clip":{},"params":{}}`), "admin", 1); err == nil {

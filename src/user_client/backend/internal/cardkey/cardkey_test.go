@@ -17,8 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/config"
 )
+
+// 单测等同内部开发构建:允许 http httptest 服务端(checkServer 的 https 闸只卡 user 发布版)。
+func init() { build.Flavor = "internal" }
 
 // ---- 机器码 ----
 
@@ -111,7 +115,7 @@ func TestDPAPIRoundTrip(t *testing.T) {
 	}
 }
 
-// ---- cardkey.json 读写 ----
+// ---- cardkey.json 读写(v2 整体 DPAPI) ----
 
 func TestKeyFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
@@ -129,14 +133,23 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	if err := SaveKeyFile(dir, kf); err != nil {
 		t.Fatal(err)
 	}
-	// 落盘文件不含 param_key 明文
+	// v2 落盘:整体 DPAPI blob——文件里看不到任何明文字段(卡密/机器码/param_key 全无)
 	raw, _ := os.ReadFile(KeyPath(dir))
-	if strings.Contains(string(raw), string(pk)) {
-		t.Fatal("cardkey.json 不应含 param_key 明文")
+	sraw := string(raw)
+	if !strings.Contains(sraw, `"v": 2`) || !strings.Contains(sraw, `"blob"`) {
+		t.Fatalf("应为 v2 外壳: %s", sraw)
+	}
+	for _, leak := range []string{string(pk), "AAAA-BBBB-CCCC-DDDD", "mh123", "param_key_dpapi", "card_key"} {
+		if strings.Contains(sraw, leak) {
+			t.Fatalf("v2 落盘不应含明文 %q: %s", leak, sraw)
+		}
 	}
 	back, err := LoadKeyFile(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if back.CardKey != "AAAA-BBBB-CCCC-DDDD" || back.MachineHash != "mh123" || back.ParamVersion != 7 {
+		t.Fatalf("v2 读回字段错: %+v", back)
 	}
 	got, err := back.ParamKey()
 	if err != nil || string(got) != string(pk) {
@@ -148,6 +161,34 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	}
 	if _, err := LoadKeyFile(dir); !errors.Is(err, ErrNotActivated) {
 		t.Fatalf("清除后应未激活: %v", err)
+	}
+}
+
+// v1 旧文件(字段平铺)兼容读取 + 原地迁移重写为 v2
+func TestKeyFileV1Migration(t *testing.T) {
+	dir := t.TempDir()
+	pk := []byte("0123456789abcdef0123456789abcdef")
+	kf, err := NewKeyFile("AAAA-BBBB-CCCC-DDDD", "mh123", pk, 100, 200, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 手写 v1 形态(不经 SaveKeyFile)
+	v1, _ := json.MarshalIndent(kf, "", "  ")
+	if err := os.WriteFile(KeyPath(dir), v1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	back, err := LoadKeyFile(dir)
+	if err != nil {
+		t.Fatalf("v1 应兼容读取: %v", err)
+	}
+	got, err := back.ParamKey()
+	if err != nil || string(got) != string(pk) {
+		t.Fatalf("v1 param_key 解出失败: %v", err)
+	}
+	// 迁移:落盘已变 v2
+	raw, _ := os.ReadFile(KeyPath(dir))
+	if !strings.Contains(string(raw), `"v": 2`) {
+		t.Fatalf("v1 读取后应迁移重写为 v2: %s", raw)
 	}
 }
 
@@ -432,5 +473,319 @@ func TestGuardKeyMismatchSelfHeal(t *testing.T) {
 	}
 	if _, err := LoadKeyFile(dir); !errors.Is(err, ErrNotActivated) {
 		t.Fatalf("自愈应清 cardkey.json: %v", err)
+	}
+}
+
+// ---- 同机幂等重激活(S1 协议客户端侧) ----
+
+// wrapForTest 服务端 WrapParamKey 同式:b64(iv12 ‖ ct ‖ tag16),AAD=wrapAAD(cardKey, nonce)。
+func wrapForTest(t *testing.T, oldKey, newKey []byte, aad string) string {
+	t.Helper()
+	iv := make([]byte, 12)
+	for i := range iv {
+		iv[i] = byte(i + 1)
+	}
+	blk, _ := aes.NewCipher(oldKey)
+	g, _ := cipher.NewGCM(blk)
+	sealed := g.Seal(nil, iv, newKey, []byte(aad))
+	return base64.StdEncoding.EncodeToString(append(iv, sealed...))
+}
+
+// 同机重激活:客户端带 proof(绑本次 ts/nonce),服务端验后轮换 key 封装回传;
+// 客户端解封落盘,后续 FetchCore 用新 key 解包。
+func TestGuardReactivateWrapped(t *testing.T) {
+	dir := t.TempDir()
+	key1 := []byte("0123456789abcdef0123456789abcdef")
+	key2 := []byte("99999999999999999999999999999999")
+	const card = "AAAA-BBBB-CCCC-DDDD"
+	const mh = "mh-fixed"
+	activations := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var env map[string]any
+		json.NewDecoder(r.Body).Decode(&env)
+		a := env["auth"].(map[string]any)
+		ts := int64(a["ts"].(float64))
+		nonce := a["nonce"].(string)
+		switch env["action"] {
+		case "activate":
+			activations++
+			if activations == 1 {
+				// 首激活:无 proof,明文回传 key1
+				if a["proof"] != nil && a["proof"] != "" {
+					t.Errorf("首激活不应带 proof")
+				}
+				json.NewEncoder(w).Encode(map[string]any{
+					"ok": true, "param_key": base64.StdEncoding.EncodeToString(key1), "expires_at": 999})
+				return
+			}
+			// 重激活:校验 proof(服务端用存储 key1 重算)
+			want := reactivateProof(key1, "fengshen", card, mh, ts, nonce)
+			if a["proof"] != want {
+				json.NewEncoder(w).Encode(map[string]any{
+					"ok": false, "code": "CARD_BOUND_OTHER", "message": "授权凭据校验失败"})
+				return
+			}
+			// 轮换 key2,以旧 key1 封装回传(AAD 绑本次 nonce)
+			json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "param_key": wrapForTest(t, key1, key2, wrapAAD(card, nonce)),
+				"param_key_wrapped": true, "expires_at": 999})
+		case "verify-task":
+			// 用当前 key2 打包(验客户端确已轮换)
+			pack := packForTest(t, key2, map[string]any{"concat": map[string]any{"target_length": 777}},
+				ParamAAD(a["card_key"].(string), nonce, 9))
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "param_pack": pack, "param_version": 9})
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		}
+	}))
+	defer srv.Close()
+
+	g := &Guard{
+		ExeDir:        dir,
+		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
+	}
+	if _, err := g.Activate(context.Background(), card); err != nil {
+		t.Fatal(err)
+	}
+	// 同机重激活:proof 通过 → 封装解封 → 落盘为 key2
+	if _, err := g.Activate(context.Background(), card); err != nil {
+		t.Fatalf("同机重激活应成功: %v", err)
+	}
+	kf, err := LoadKeyFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := kf.ParamKey()
+	if err != nil || string(pk) != string(key2) {
+		t.Fatalf("落盘应为轮换后 key2: %v", err)
+	}
+	// 新 key 解包 verify-task
+	cp, ver, err := g.FetchCore(context.Background(), json.RawMessage(`{"band":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp.Concat.TargetLength != 777 || ver != 9 {
+		t.Fatalf("轮换后 FetchCore: %+v ver=%d", cp, ver)
+	}
+	// 篡改场景:proof 错(第三方无旧 key)→ CARD_BOUND_OTHER
+	bad := reactivateProof([]byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), "fengshen", card, mh, 1, "n")
+	if bad == reactivateProof(key1, "fengshen", card, mh, 1, "n") {
+		t.Fatal("自检:错 key 的证明应不同")
+	}
+}
+
+// 机器指纹变更:存储机器码 ≠ 当前采集 → 擦除本地授权 + ErrMachineChanged(Status/Check/FetchCore 同闸)
+func TestGuardMachineChangedWipe(t *testing.T) {
+	dir := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "param_key": base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")), "expires_at": 999})
+	}))
+	defer srv.Close()
+	mh := "mh-A"
+	g := &Guard{
+		ExeDir:        dir,
+		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
+	}
+	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
+		t.Fatal(err)
+	}
+	// 换硬件:采集结果变化
+	mh = "mh-B"
+	if _, err := g.Status(); !errors.Is(err, ErrMachineChanged) {
+		t.Fatalf("Status 应 ErrMachineChanged: %v", err)
+	}
+	if _, err := LoadKeyFile(dir); !errors.Is(err, ErrNotActivated) {
+		t.Fatalf("变更后应已擦除 cardkey.json: %v", err)
+	}
+	if err := g.Check(context.Background()); !errors.Is(err, ErrNotActivated) {
+		t.Fatalf("擦除后 Check 应 ErrNotActivated: %v", err)
+	}
+	// 采集失败(瞬态)不擦除:重新种一张,MachineIDFunc 报错
+	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
+		t.Fatal(err)
+	}
+	g.MachineIDFunc = func() (string, bool, error) { return "", false, errors.New("wmi down") }
+	if _, err := g.Status(); err != nil {
+		t.Fatalf("采集瞬态失败不应误擦: %v", err)
+	}
+}
+
+// VMHint:虚拟化网卡特征命中;采集失败按 false
+func TestVMHint(t *testing.T) {
+	defer func(old func() ([]net.Interface, error)) { interfacesFunc = old }(interfacesFunc)
+	interfacesFunc = fakeIfaces([]net.Interface{
+		iface("VMware Virtual Ethernet Adapter", "00:50:56:11:22:33", 0),
+		iface("Ethernet", "aa:bb:cc:dd:ee:ff", 0),
+	})
+	if !VMHint() {
+		t.Fatal("vmware 网卡应命中 VMHint")
+	}
+	interfacesFunc = fakeIfaces([]net.Interface{iface("Ethernet", "aa:bb:cc:dd:ee:ff", 0)})
+	if VMHint() {
+		t.Fatal("纯物理网卡不应命中")
+	}
+	interfacesFunc = func() ([]net.Interface, error) { return nil, errors.New("down") }
+	if VMHint() {
+		t.Fatal("采集失败应 false(宁漏不误)")
+	}
+}
+
+// ---- 卡密归一化(与服务端 NormalizeCardKey 同则;两端不一致=proof/AAD 全崩)----
+
+func TestNormalizeCardKey(t *testing.T) {
+	// 横杠/空格/大小写不敏感;易混字符 O→0、I/L→1;输出带横杠标准形
+	for in, want := range map[string]string{
+		"AAAABBBBCCCCDDDD":    "AAAA-BBBB-CCCC-DDDD",
+		"aaaa-bbbb-cccc-dddd": "AAAA-BBBB-CCCC-DDDD",
+		"AAAA BBBB CCCC DDDD": "AAAA-BBBB-CCCC-DDDD",
+		" aaaa bbbB cccc dddd ": "AAAA-BBBB-CCCC-DDDD",
+		"OOOO-OOOO-OOOO-OOOO": "0000-0000-0000-0000", // 字母 O → 数字 0
+		"oooo-iiii-llll-oooo": "0000-1111-1111-0000", // 小写同样映射
+		"AB0O-1I1L-CCCC-DDDD": "AB00-1111-CCCC-DDDD", // 混合:0/O、1/I/L 同位
+	} {
+		got, err := NormalizeCardKey(in)
+		if err != nil || got != want {
+			t.Fatalf("NormalizeCardKey(%q) = %q, %v;want %q", in, got, err, want)
+		}
+	}
+	// 非法字符(U 不在 crockford 表)/长度不符/空串 一律拒
+	for _, bad := range []string{"AAAA-BBBB-CCCC-DDDU", "AAAA-BBBB-CCCC-DDD!", "AAAA-BBBB-CCCC-DDD", "AAAA-BBBB-CCCC-DDDDD", ""} {
+		if _, err := NormalizeCardKey(bad); err == nil {
+			t.Fatalf("%q 应报非法", bad)
+		}
+	}
+}
+
+// sameCardKey 归一化比较:同一卡的不同用户输入形态视为同卡(走同机幂等重激活)
+func TestSameCardKey(t *testing.T) {
+	if !sameCardKey("AB00-1111-CCCC-DDDD", "ab0o-1i1l-cccc-dddd") {
+		t.Fatal("易混字符形态应判同卡")
+	}
+	if sameCardKey("AB00-1111-CCCC-DDDD", "AB00-1111-CCCC-DDDE") {
+		t.Fatal("不同卡应判异")
+	}
+}
+
+// 激活全链:用户输入易混形态 → 信封/落盘/后续请求一律用归一化形(与服务端所算 proof/AAD 同串)
+func TestGuardActivateNormalizesCardKey(t *testing.T) {
+	dir := t.TempDir()
+	const canonical = "AB00-1111-CCCC-DDDD"
+	serverKey := []byte("0123456789abcdef0123456789abcdef")
+	var seenCardKeys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var env map[string]any
+		json.NewDecoder(r.Body).Decode(&env)
+		a := env["auth"].(map[string]any)
+		seenCardKeys = append(seenCardKeys, a["card_key"].(string))
+		json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "param_key": base64.StdEncoding.EncodeToString(serverKey), "expires_at": 999})
+	}))
+	defer srv.Close()
+	g := &Guard{
+		ExeDir:        dir,
+		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
+	}
+	// 用户把 0 打成 O、1 打成 I/L,还带小写和空格——激活须照常,且以归一化形出信
+	kf, err := g.Activate(context.Background(), "ab0O 1i1L cccc dddd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kf.CardKey != canonical {
+		t.Fatalf("落盘卡密应为归一化形 %q,实为 %q", canonical, kf.CardKey)
+	}
+	if len(seenCardKeys) != 1 || seenCardKeys[0] != canonical {
+		t.Fatalf("信封卡密应为归一化形 %q,实为 %v", canonical, seenCardKeys)
+	}
+	// 同一卡的另一输入形态再激活:判同卡(携带 proof 路径),信封仍归一化
+	if _, err := g.Activate(context.Background(), "AB00-1111-CCCC-DDDD"); err != nil {
+		t.Fatal(err)
+	}
+	if len(seenCardKeys) != 2 || seenCardKeys[1] != canonical {
+		t.Fatalf("重激活信封卡密应为归一化形: %v", seenCardKeys)
+	}
+	// 非法卡密本地即拒(不发请求)
+	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDU"); err == nil {
+		t.Fatal("非法卡密应本地拒")
+	}
+	if len(seenCardKeys) != 2 {
+		t.Fatalf("非法卡密不应发出请求: %v", seenCardKeys)
+	}
+}
+
+// 旧版 keyfile 存了原始输入形态(未归一化):LoadKeyFile 读取时原地纠正,
+// 否则后续 proof/解包全部与服务端错位(只能管理端解绑)。
+func TestLoadKeyFileNormalizesLegacy(t *testing.T) {
+	dir := t.TempDir()
+	pk := []byte("0123456789abcdef0123456789abcdef")
+	kf, err := NewKeyFile("ab0o-1i1l-cccc-dddd", "mh", pk, 100, 200, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	back, err := LoadKeyFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.CardKey != "AB00-1111-CCCC-DDDD" {
+		t.Fatalf("读取应归一化: %q", back.CardKey)
+	}
+}
+
+// SaveKeyFile 原子写:覆盖已存在文件正常(Windows rename 不能覆盖,走删旧再换),
+// 不留 .tmp 残留。
+func TestSaveKeyFileAtomicOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	pk := []byte("0123456789abcdef0123456789abcdef")
+	kf, _ := NewKeyFile("AAAA-BBBB-CCCC-DDDD", "mh", pk, 100, 200, 1)
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	kf.ParamVersion = 2
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatalf("覆盖写应成功: %v", err)
+	}
+	back, err := LoadKeyFile(dir)
+	if err != nil || back.ParamVersion != 2 {
+		t.Fatalf("覆盖后读回: %v %+v", err, back)
+	}
+	if _, err := os.Stat(KeyPath(dir) + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("不应残留 .tmp")
+	}
+	// ClearKeyFile 顺带清 .tmp 残留(手工种一个)
+	os.WriteFile(KeyPath(dir)+".tmp", []byte("残"), 0o600)
+	if err := ClearKeyFile(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(KeyPath(dir) + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("ClearKeyFile 应清掉 .tmp")
+	}
+}
+
+// checkServer:发布版强制 https + 忽略 CARDKEY_URL;内部版允许 http devlocal
+func TestCheckServerHTTPS(t *testing.T) {
+	g := &Guard{Client: &Client{BaseURL: "http://127.0.0.1:18090", Project: "fengshen"}}
+	if err := g.checkServer(); err != nil {
+		t.Fatalf("内部版 http 应放行: %v", err)
+	}
+	old := build.Flavor
+	build.Flavor = "user"
+	defer func() { build.Flavor = old }()
+	if err := g.checkServer(); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("发布版 http 应拒: %v", err)
+	}
+	// 发布版忽略 CARDKEY_URL(防环境变量劫持),内部版读取
+	t.Setenv("CARDKEY_URL", "http://127.0.0.1:9999")
+	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL == "http://127.0.0.1:9999" {
+		t.Fatal("发布版不应读 CARDKEY_URL")
+	}
+	build.Flavor = "internal"
+	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != "http://127.0.0.1:9999" {
+		t.Fatalf("内部版应读 CARDKEY_URL: %s", gu.Client.BaseURL)
 	}
 }

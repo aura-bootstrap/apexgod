@@ -70,10 +70,11 @@ func row(t *testing.T, payload string) *core.ParamsRow {
 	return &core.ParamsRow{Version: 7, Payload: []byte(payload)}
 }
 
-// TestGenerateParams 三段透传 + band=false 色带置零(需求 10.2)。
+// TestGenerateParams 三段透传 + band=false 色带置零(需求 10.2) + 按卡收窄水印。
 func TestGenerateParams(t *testing.T) {
 	st := Fengshen{}
 	ti := map[string]any{"band": true, "target": 100.0}
+	const cardA = "AAAA-BBBB-CCCC-DDDD"
 
 	// 缺段报错
 	for _, p := range []string{
@@ -81,30 +82,53 @@ func TestGenerateParams(t *testing.T) {
 		`{"concat":{},"params":{}}`,
 		`{"concat":{},"clip":{}}`,
 	} {
-		if _, err := st.GenerateParams(ti, row(t, p)); err == nil {
+		if _, err := st.GenerateParams(ti, row(t, p), cardA); err == nil {
 			t.Fatalf("缺段应报错: %s", p)
 		}
 	}
 	// 段不是对象
-	if _, err := st.GenerateParams(ti, row(t, `{"concat":[],"clip":{},"params":{}}`)); err == nil {
+	if _, err := st.GenerateParams(ti, row(t, `{"concat":[],"clip":{},"params":{}}`), cardA); err == nil {
 		t.Fatal("concat 段非对象应报错")
 	}
 
-	// band=true:三段原样透传
-	out, err := st.GenerateParams(ti, row(t, testPayload))
+	// band=true:concat/clip 原样透传;params 区间按卡收窄(仍在原区间内)
+	out, err := st.GenerateParams(ti, row(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ba := out["params"].(map[string]any)["bar_alpha"].(map[string]any)
-	if ba["min"].(float64) != 30 || ba["max"].(float64) != 60 {
-		t.Fatalf("band=true 色带参数不应被改: %v", ba)
+	lo, hi := ba["min"].(float64), ba["max"].(float64)
+	if lo < 30 || hi > 60 || lo >= hi {
+		t.Fatalf("收窄后应在 [30,60] 内且 min<max: %v", ba)
+	}
+	if lo == 30 && hi == 60 {
+		t.Fatalf("区间应收窄(水印未生效): %v", ba)
 	}
 	if out["concat"].(map[string]any)["target_length"].(float64) != 3600 {
 		t.Fatalf("concat 段透传错: %v", out["concat"])
 	}
 
-	// band=false:bar_alpha/bar_height 置零,其余参数不动
-	out, err = st.GenerateParams(map[string]any{"band": false, "target": 100.0}, row(t, testPayload))
+	// 水印确定性:同卡两次下发一致
+	out2, _ := st.GenerateParams(ti, row(t, testPayload), cardA)
+	ba2 := out2["params"].(map[string]any)["bar_alpha"].(map[string]any)
+	if ba2["min"] != ba["min"] || ba2["max"] != ba["max"] {
+		t.Fatal("同卡应确定性一致")
+	}
+	// 异卡可区分(溯源):换卡后区间不同的概率极高;遍历几张卡至少见到一组不同
+	differ := false
+	for _, ck := range []string{"BBBB-1111-2222-3333", "CCCC-4444-5555-6666", "DDDD-7777-8888-9999"} {
+		o, _ := st.GenerateParams(ti, row(t, testPayload), ck)
+		b := o["params"].(map[string]any)["bar_alpha"].(map[string]any)
+		if b["min"] != ba["min"] || b["max"] != ba["max"] {
+			differ = true
+		}
+	}
+	if !differ {
+		t.Fatal("异卡下发区间应可区分(水印粒度不足)")
+	}
+
+	// band=false:bar_alpha/bar_height 置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
+	out, err = st.GenerateParams(map[string]any{"band": false, "target": 100.0}, row(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +141,9 @@ func TestGenerateParams(t *testing.T) {
 		}
 	}
 	noise := pm["noise"].(map[string]any)
-	if noise["min"].(float64) != 1 {
-		t.Fatalf("非色带参数不应被改: %v", noise)
+	nlo, nhi := noise["min"].(float64), noise["max"].(float64)
+	if nlo < 1 || nhi > 2 || nlo >= nhi {
+		t.Fatalf("noise 应在 [1,2] 内收窄: %v", noise)
 	}
 	if !strings.Contains(string(row(t, testPayload).Payload), "bar_alpha") {
 		t.Fatal("自检:payload 应含 bar_alpha")

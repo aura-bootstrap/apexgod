@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 
 // Client 卡密服务端(Function URL)客户端信封:activate/verify/verify-task。
 // 所有请求带 auth{card_key,machine_hash,ts,nonce};网络层错误指数退避重试(1s/2s/4s)。
+// 安全不变量:每次尝试(含重试)都重新生成 ts+nonce——nonce 是一次性的,
+// 服务端见后即焚;复用已发出的 nonce 只会吃到 REPLAY(审计发现:重试烧 nonce)。
 type Client struct {
 	BaseURL string       // Function URL(根路径接受 POST 信封)
 	Project string       // 项目标识(fengshen)
@@ -26,11 +29,15 @@ type Client struct {
 }
 
 // auth 请求认证段(与 cardserver internal/core Auth 同构)。
+// degraded/vm_hint 仅 activate 有意义(服务端落卡记录,运营可见);proof 仅同机幂等重激活携带。
 type auth struct {
 	CardKey     string `json:"card_key"`
 	MachineHash string `json:"machine_hash"`
 	TS          int64  `json:"ts"`
 	Nonce       string `json:"nonce"`
+	Degraded    bool   `json:"degraded,omitempty"`
+	VMHint      bool   `json:"vm_hint,omitempty"`
+	Proof       string `json:"proof,omitempty"`
 }
 
 type envelope struct {
@@ -45,11 +52,13 @@ type Resp struct {
 	OK           bool           `json:"ok"`
 	Code         string         `json:"code,omitempty"`
 	Message      string         `json:"message,omitempty"`
-	ParamKey     string         `json:"param_key,omitempty"` // base64,仅 activate 回传
+	ParamKey     string         `json:"param_key,omitempty"` // activate 回传;wrapped 时为旧 key 封装的密文
 	ExpiresAt    int64          `json:"expires_at,omitempty"`
 	ParamPack    *ParamPack     `json:"param_pack,omitempty"`
 	ParamVersion int64          `json:"param_version,omitempty"`
-	Extra        map[string]any `json:"-"` // 预留
+	// ParamKeyWrapped true 时 ParamKey 须用本地旧 param_key 解封(同机幂等重激活轮换)
+	ParamKeyWrapped bool           `json:"param_key_wrapped,omitempty"`
+	Extra           map[string]any `json:"-"` // 预留
 }
 
 // ParamPack 参数包(v/iv/ct/tag,与 cardserver types 同构)。
@@ -61,9 +70,11 @@ type ParamPack struct {
 }
 
 // 可重试的服务端错误码(网络层重试之外的软失败)。
+// REPLAY 在列:重试已换新 ts+nonce,偶发 nonce 碰撞/乱序到达时重试即恢复。
 var retryableCodes = map[string]bool{
 	"SERVER_BUSY":  true,
 	"RATE_LIMITED": true,
+	"REPLAY":       true,
 }
 
 // backoff 重试间隔(失败后等待):1s/2s/4s,共重试 3 次(总尝试 4 次)。
@@ -91,31 +102,39 @@ func (c *Client) now() time.Time {
 	return time.Now()
 }
 
-// call 发一次信封请求;网络错误/5xx/可重试错误码按 1s/2s/4s 退避重试 3 次。
-// 返回的 Resp.OK=false 时即终态业务错误(不再重试)。
-func (c *Client) call(ctx context.Context, action string, taskInfo json.RawMessage, a auth) (*Resp, error) {
+// call 发信封请求,网络错误/5xx/可重试错误码按 1s/2s/4s 退避重试 3 次。
+// mk 每次尝试调用一次,产出全新 ts+nonce(及 proof 等派生字段)——
+// 上一次尝试的 nonce 可能已被服务端焚烧,绝不可复用。
+// 返回成功那次实际使用的 auth(AAD 重组/封装解封要锚定其 nonce)。
+func (c *Client) call(ctx context.Context, action string, taskInfo json.RawMessage, mk func() (auth, error)) (*Resp, auth, error) {
 	var lastErr error
+	var lastAuth auth
 	for attempt := 0; attempt <= len(backoff); attempt++ {
 		if attempt > 0 {
 			c.sleep(backoff[attempt-1])
 		}
+		a, err := mk()
+		if err != nil {
+			return nil, auth{}, err
+		}
+		lastAuth = a
 		resp, retry, err := c.callOnce(ctx, action, taskInfo, a)
 		if err != nil {
 			lastErr = err
 			if !retry {
-				return nil, err
+				return nil, auth{}, err
 			}
 			continue
 		}
 		if resp.OK || !retryableCodes[resp.Code] {
-			return resp, nil
+			return resp, a, nil
 		}
 		lastErr = fmt.Errorf("%s: %s", resp.Code, resp.Message)
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("请求失败")
 	}
-	return nil, fmt.Errorf("重试 %d 次后仍失败: %v", len(backoff), lastErr)
+	return nil, lastAuth, fmt.Errorf("重试 %d 次后仍失败: %v", len(backoff), lastErr)
 }
 
 func (c *Client) callOnce(ctx context.Context, action string, taskInfo json.RawMessage, a auth) (resp *Resp, retry bool, err error) {
@@ -157,13 +176,23 @@ func (c *Client) newAuth(cardKey, machineHash string) (auth, error) {
 	return auth{CardKey: cardKey, MachineHash: machineHash, TS: c.now().Unix(), Nonce: nonce}, nil
 }
 
-// Activate 激活:成功返回(param_key 明文, expires_at)。
-func (c *Client) Activate(ctx context.Context, cardKey, machineHash string) (paramKeyB64 string, expiresAt int64, err error) {
-	a, err := c.newAuth(cardKey, machineHash)
-	if err != nil {
-		return "", 0, err
+// Activate 激活:成功返回(param_key 明文 base64, expires_at)。
+// degraded/vmHint 落卡记录(运营可见,不作裁决)。
+// oldParamKey 非 nil 表示同机幂等重激活:逐次尝试携带持有证明(HMAC(旧 key, 本次 ts/nonce));
+// 服务端轮换 param_key 并以旧 key 封装回传(param_key_wrapped),此处在发送前解封为明文。
+func (c *Client) Activate(ctx context.Context, cardKey, machineHash string, degraded, vmHint bool, oldParamKey []byte) (paramKeyB64 string, expiresAt int64, err error) {
+	mk := func() (auth, error) {
+		a, err := c.newAuth(cardKey, machineHash)
+		if err != nil {
+			return auth{}, err
+		}
+		a.Degraded, a.VMHint = degraded, vmHint
+		if len(oldParamKey) > 0 {
+			a.Proof = reactivateProof(oldParamKey, c.Project, cardKey, machineHash, a.TS, a.Nonce)
+		}
+		return a, nil
 	}
-	r, err := c.call(ctx, "activate", nil, a)
+	r, used, err := c.call(ctx, "activate", nil, mk)
 	if err != nil {
 		return "", 0, err
 	}
@@ -173,16 +202,24 @@ func (c *Client) Activate(ctx context.Context, cardKey, machineHash string) (par
 	if r.ParamKey == "" {
 		return "", 0, fmt.Errorf("服务端未回传 param_key")
 	}
+	if r.ParamKeyWrapped {
+		// 同机重激活:用旧 key + 本次成功尝试的 nonce 重组 AAD 解封
+		if len(oldParamKey) == 0 {
+			return "", 0, fmt.Errorf("服务端回传封装 param_key 但本地无旧密钥")
+		}
+		pk, err := unpackParamKey(oldParamKey, r.ParamKey, wrapAAD(cardKey, used.Nonce))
+		if err != nil {
+			return "", 0, fmt.Errorf("param_key 解封失败(本地授权数据异常,请重新激活)")
+		}
+		defer zeroBytes(pk)
+		return base64.StdEncoding.EncodeToString(pk), r.ExpiresAt, nil
+	}
 	return r.ParamKey, r.ExpiresAt, nil
 }
 
 // Verify 轻量校验(关键节点调用):nil=通过;否则 *CodedError。
 func (c *Client) Verify(ctx context.Context, cardKey, machineHash string) error {
-	a, err := c.newAuth(cardKey, machineHash)
-	if err != nil {
-		return err
-	}
-	r, err := c.call(ctx, "verify", nil, a)
+	r, _, err := c.call(ctx, "verify", nil, func() (auth, error) { return c.newAuth(cardKey, machineHash) })
 	if err != nil {
 		return err
 	}
@@ -192,13 +229,9 @@ func (c *Client) Verify(ctx context.Context, cardKey, machineHash string) error 
 	return nil
 }
 
-// FetchParams verify-task:拿参数包。返回参数包 + 本次 nonce(AAD 重组要用) + param_version。
+// FetchParams verify-task:拿参数包。返回参数包 + 本次成功尝试的 nonce(AAD 重组要用) + param_version。
 func (c *Client) FetchParams(ctx context.Context, cardKey, machineHash string, taskInfo json.RawMessage) (*ParamPack, string, int64, error) {
-	a, err := c.newAuth(cardKey, machineHash)
-	if err != nil {
-		return nil, "", 0, err
-	}
-	r, err := c.call(ctx, "verify-task", taskInfo, a)
+	r, used, err := c.call(ctx, "verify-task", taskInfo, func() (auth, error) { return c.newAuth(cardKey, machineHash) })
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -208,7 +241,7 @@ func (c *Client) FetchParams(ctx context.Context, cardKey, machineHash string, t
 	if r.ParamPack == nil {
 		return nil, "", 0, fmt.Errorf("服务端未回传参数包")
 	}
-	return r.ParamPack, a.Nonce, r.ParamVersion, nil
+	return r.ParamPack, used.Nonce, r.ParamVersion, nil
 }
 
 // CodedError 带错误码的业务错误(ChineseHint 给出用户提示)。
@@ -223,7 +256,7 @@ func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
 var codeHints = map[string]string{
 	"CARD_NOT_FOUND":    "卡密不存在,请核对后重新输入",
 	"CARD_BANNED":       "该卡密已被封禁,请联系发行方",
-	"CARD_BOUND_OTHER":  "该卡密已绑定其他电脑,请联系发行方解绑或换卡",
+	"CARD_BOUND_OTHER":  "该卡密已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
 	"CARD_EXPIRED":      "卡密已到期,请续期或购买新卡",
 	"REPLAY":            "请求被拒绝(防重放),请重试",
 	"TS_SKEW":           "本机时间与服务器偏差过大,请校准系统时间后重试",
@@ -241,6 +274,8 @@ func Hint(err error) string {
 	switch {
 	case errors.Is(err, ErrNotActivated):
 		return "尚未激活卡密,请先激活"
+	case errors.Is(err, ErrMachineChanged):
+		return ErrMachineChanged.Error()
 	case errors.Is(err, ErrReactivate):
 		return ErrReactivate.Error()
 	case errors.Is(err, errNoServer):

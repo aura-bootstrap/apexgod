@@ -32,7 +32,9 @@ type Card struct {
 	Batch         string `dynamodbav:"batch" json:"batch"`
 	Note          string `dynamodbav:"note,omitempty" json:"note,omitempty"`
 	CreatedAt     int64  `dynamodbav:"created_at" json:"created_at"`
-	ParamKeyEnc   string `dynamodbav:"param_key_enc,omitempty" json:"-"` // 密文不下发管理端
+	Degraded      bool   `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"`     // 激活时机器码降级采集
+	VMHint        bool   `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`       // 激活时客户端自检疑似虚拟环境
+	ParamKeyEnc   string `dynamodbav:"param_key_enc,omitempty" json:"-"`                 // 密文不下发管理端
 	VerifyCount   int64  `dynamodbav:"verify_count" json:"verify_count"`
 	FirstVerifyAt int64  `dynamodbav:"first_verify_at,omitempty" json:"first_verify_at,omitempty"`
 	LastVerifyAt  int64  `dynamodbav:"last_verify_at,omitempty" json:"last_verify_at,omitempty"`
@@ -195,12 +197,14 @@ func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string
 
 func (s *Server) listScan(ctx context.Context, f CardFilter) (*CardList, error) {
 	in := &dynamodb.ScanInput{
-		TableName:        aws.String(s.TableCards),
-		FilterExpression: aws.String("begins_with(pk, :p) AND NOT contains(pk, :nonce) AND NOT contains(pk, :params)"),
+		TableName: aws.String(s.TableCards),
+		// 卡行之外同表还有 nonce/params/rl(限频)行:全部排除;项目号在路由层已校验注册表。
+		FilterExpression: aws.String("begins_with(pk, :p) AND NOT contains(pk, :nonce) AND NOT contains(pk, :params) AND NOT begins_with(pk, :rl)"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":p":      &types.AttributeValueMemberS{Value: f.Project + "#"},
 			":nonce":  &types.AttributeValueMemberS{Value: "#nonce#"},
 			":params": &types.AttributeValueMemberS{Value: "#__params__"},
+			":rl":     &types.AttributeValueMemberS{Value: "rl#"},
 		},
 		Limit: aws.Int32(int32(f.Limit)),
 	}
@@ -262,9 +266,9 @@ func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[strin
 	return out, nil
 }
 
-// GetCard 单卡详情(管理端;机器码原样返回,展示层脱敏)。
+// GetCard 单卡详情(管理端;机器码原样返回,展示层脱敏)。一致性读:操作后立刻刷新不见旧态。
 func (s *Server) GetCard(ctx context.Context, project, key string) (*Card, error) {
-	c, err := s.getCard(ctx, project, key)
+	c, err := s.getCard(ctx, project, key, true)
 	if err != nil {
 		return nil, err
 	}
@@ -274,13 +278,15 @@ func (s *Server) GetCard(ctx context.Context, project, key string) (*Card, error
 	return c, nil
 }
 
-// getCard 内部读:不存在返回 (nil, nil)。
-func (s *Server) getCard(ctx context.Context, project, key string) (*Card, error) {
+// getCard 内部读:不存在返回 (nil, nil)。consistent=true 走一致性读
+// (状态机判定/封禁即时生效/存在性门用;列表/GSI 查询不支持一致性读,不受影响)。
+func (s *Server) getCard(ctx context.Context, project, key string, consistent bool) (*Card, error) {
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.TableCards),
 		Key: map[string]types.AttributeValue{
 			"pk": &types.AttributeValueMemberS{Value: cardPK(project, key)},
 		},
+		ConsistentRead: aws.Bool(consistent),
 	})
 	if err != nil {
 		return nil, err

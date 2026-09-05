@@ -45,17 +45,18 @@ func main() {
 	g := &cardkey.Guard{
 		ExeDir:        dir,
 		Client:        &cardkey.Client{BaseURL: *url, Project: "fengshen"},
-		MachineIDFunc: func() (string, bool, error) { return "cksmoke-host", false, nil },
+		MachineIDFunc: func() (string, bool, error) { return strings.Repeat("c5", 32), false, nil }, // 服务端机器码闸:64 位 hex
 	}
 	kf, err := g.Activate(ctx, card)
 	check("Activate", err)
 	fmt.Println("== 激活成功 expires_at:", kf.ExpiresAt)
 	raw, _ := os.ReadFile(cardkey.KeyPath(dir))
-	if strings.Contains(string(raw), "param_key\"") || !strings.Contains(string(raw), "param_key_dpapi") {
-		fmt.Fprintln(os.Stderr, "!! cardkey.json 字段形态异常")
+	// v2 落盘:整体 DPAPI blob——无明文卡密/机器码/param_key 字段
+	if !strings.Contains(string(raw), "\"blob\"") || strings.Contains(string(raw), "param_key_dpapi") || strings.Contains(string(raw), card) {
+		fmt.Fprintln(os.Stderr, "!! cardkey.json v2 形态异常(应整体 DPAPI,无明文字段)")
 		os.Exit(1)
 	}
-	fmt.Println("== cardkey.json 落盘(无 param_key 明文)")
+	fmt.Println("== cardkey.json v2 落盘(整体 DPAPI,无 param_key/卡密明文)")
 
 	// 4) Check(verify 轻量闸门)
 	check("Check", g.Check(ctx))

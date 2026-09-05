@@ -3,7 +3,9 @@
 #   两级管理员:root 登录→建 admin→角色闸(403);admin 登录→业务全路由。
 #   乐观锁:params base_version 冲突(CONFLICT);账号 version 冲突(CONFLICT)。
 #   留痕到人:审计 actor=真实用户名。改密/禁用即时令旧会话失效(401)。
-#   客户端:activate/verify/verify-task(band 两档解包核对)+ 解绑重激活 + 封/解封。
+#   删号:root delete 路由全链(自删拒/越权拒/版本冲突)+ 删后会话 401,顺带清场冒烟账号。
+#   客户端:activate/verify/verify-task(band 两档解包核对)+ 同机 proof 重激活 + 解绑重激活 + 封/解封。
+#   加固:64 位 hex 机器码闸;方法/项目注册表闸;按卡参数水印(区间收窄);游标翻页 URL 安全。
 # 前置:docker run -d --name ddb-local-cardkey -p 8000:8000 amazon/dynamodb-local
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -110,6 +112,26 @@ r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY?project=fengshen"); assert 
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen"}')
 assert "$r" BAD_REQUEST; echo "   原因必填生效"
 
+say "方法/项目闸:方法不符 BAD_REQUEST;未注册/保留项目 PROJECT_UNKNOWN"
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/generate"); assert "$r" BAD_REQUEST
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=ghost"); assert "$r" PROJECT_UNKNOWN
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=rl"); assert "$r" PROJECT_UNKNOWN
+echo "   方法闸 + 项目注册表闸生效"
+
+say "游标翻页:limit=1 → next_cursor(URL 编码回传)→ 两页各一张且不重复"
+# gsi2(按 batch)无排序键,不假设哪张在前:取第 1 页实发卡密,第 2 页只断言与之不同
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke&limit=1"); assert "$r" OK
+P1=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'].split('#',1)[1])")
+CUR=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(json.loads(d['message'])['next_cursor'])")
+[ -n "$P1" ] || fail "第 1 页无卡: $r"
+[ -n "$CUR" ] || fail "缺 next_cursor: $r"
+ENC=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$CUR")
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke&limit=1&cursor=$ENC"); assert "$r" OK
+P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'].split('#',1)[1] if m['cards'] else '')")
+[ -n "$P2" ] || fail "第 2 页无卡: $r"
+[ "$P1" != "$P2" ] || fail "第 2 页与第 1 页重复: $P1"
+echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
+
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
 PAYLOAD='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_alpha":{"min":30,"max":60},"bar_height":{"min":2,"max":5},"noise":{"min":1,"max":3}}}'
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params?project=fengshen")
@@ -136,11 +158,31 @@ env_json() { # env_json <action> [task_info]
 TS=$(date +%s); N=0
 nonce() { N=$((N+1)); echo "smoke-$N-$RANDOM"; }
 
-say "激活 → verify"
-MH="smoke-machine-A"
+say "激活 → verify(机器码须 64 位 hex)"
+MH=$(printf 'a%.0s' $(seq 1 64))
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 PKEY=$(echo "$r" | jget "d['param_key']")
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
+
+say "机器码闸:占位串/短串 → BAD_REQUEST"
+BADMH="shared01"
+r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$BADMH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}")
+assert "$r" BAD_REQUEST
+
+say "同机重激活:无 proof → CARD_BOUND_OTHER(且不轮换,旧 key 仍可用)"
+r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" CARD_BOUND_OTHER
+r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
+echo "   无 proof 拒绝且未轮换"
+
+say "同机重激活:proof → OK + 封装回传(param_key_wrapped)→ 解封得新 key"
+TS2=$(date +%s); N2=$(nonce)
+PROOF=$(go run ./cmd/keytool proof "$PKEY" fengshen "$KEY" "$MH" "$TS2" "$N2")
+r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"activate\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS2,\"nonce\":\"$N2\",\"proof\":\"$PROOF\"}}")
+assert "$r" OK
+[ "$(echo "$r" | jget "d.get('param_key_wrapped', False)")" = "True" ] || fail "应 param_key_wrapped=true: $r"
+WRAPPED=$(echo "$r" | jget "d['param_key']")
+PKEY=$(go run ./cmd/keytool unwrap "$PKEY" "$WRAPPED" "$KEY" "$N2")
+echo "   proof 通过,新 key 已解封(后续解包均用新 key)"
 
 say "verify-task band=false → 解包核色带置零"
 N1=$(nonce)
@@ -153,17 +195,24 @@ d = json.load(sys.stdin)
 assert d['concat']['target_length'] == 3600, d
 assert d['params']['bar_alpha']  == {'min':0,'max':0}, d
 assert d['params']['bar_height'] == {'min':0,'max':0}, d
-assert d['params']['noise']['max'] == 3, d
-print('   band=false 色带已置零,其余透传')
+n = d['params']['noise']
+assert 1 <= n['min'] < n['max'] <= 3, d   # 水印:区间收窄但不越界
+print('   band=false 色带已置零,其余参数水印收窄(在配置区间内)')
 "
 
-say "verify-task band=true → 色带保留"
-N2=$(nonce)
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N2\"}}")
+say "verify-task band=true → 色带保留(水印:收窄至原区间内)"
+N3=$(nonce)
+r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N3\"}}")
 assert "$r" OK
 VER=$(echo "$r" | jget "d['param_version']")
-echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N2" "$VER" | grep -q '"max":60' \
-  && echo "   band=true bar_alpha.max=60 保留" || fail "band=true 色带未保留"
+echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N3" "$VER" | python -c "
+import sys, json
+d = json.load(sys.stdin)
+ba = d['params']['bar_alpha']
+assert 30 <= ba['min'] < ba['max'] <= 60, ba                       # 仍在配置区间
+assert not (ba['min'] == 30 and ba['max'] == 60), ba               # 且确已收窄(水印生效)
+print('   band=true 色带保留,水印区间', ba)
+"
 
 say "task_info 缺 band → TASK_INFO_INVALID"
 r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
@@ -171,7 +220,7 @@ assert "$r" TASK_INFO_INVALID
 
 say "解绑 → 他机重激活 → 封 → verify 拒 → 解封 → verify 通"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unbind" -d '{"project":"fengshen","reason":"换机"}'); assert "$r" OK
-MH="smoke-machine-B"
+MH=$(printf 'b%.0s' $(seq 1 64))
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen","reason":"滥用"}'); assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" CARD_BANNED
@@ -213,4 +262,27 @@ say "root 不能禁用自身"
 r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/root/status" \
   -d '{"status":"disabled","version":1}'); assert "$r" BAD_REQUEST
 
-say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 客户端全链)"
+say "root 删除 admin 账号:delete 路由全链 + 清场冒烟账号"
+# root 不能删除自身
+r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/root/delete" \
+  -d '{"version":1}'); assert "$r" BAD_REQUEST
+# admin 越权删账号 → FORBIDDEN(角色闸)
+r=$(curl -s -X POST -H "$AUTH_ADMIN2" "$BASE/admin/users/$ADMIN_USER/delete" \
+  -d '{"version":1}'); assert "$r" FORBIDDEN
+# 取当前版本(前面禁用/启用已 bump 过)
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/users"); assert "$r" OK
+DVER=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);us=json.loads(d['message']);print([u['version'] for u in us if u['username']=='$ADMIN_USER'][0])")
+echo "   admin version=$DVER"
+# 版本不符 → CONFLICT,不删
+r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/delete" \
+  -d "{\"version\":$((DVER+9))}"); assert "$r" CONFLICT
+# 当前版本删除 → OK;其会话立即失效;列表不再含(冒烟账号就此清场)
+r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/delete" \
+  -d "{\"version\":$DVER}"); assert "$r" OK
+r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/projects"); assert "$r" UNAUTHORIZED
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/users"); assert "$r" OK
+UNAMES=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(' '.join(u['username'] for u in json.loads(d['message'])))")
+echo "$UNAMES" | grep -qw "$ADMIN_USER" && fail "删除后列表仍含 $ADMIN_USER: $r" || true
+echo "   删除成功:旧会话 401 + 列表清场(user_delete 审计断言见单测 TestAdminUserDeleteRoute)"
+
+say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 删号清场 + 客户端全链 + proof 重激活 + 水印 + 游标翻页 + 方法/项目闸)"

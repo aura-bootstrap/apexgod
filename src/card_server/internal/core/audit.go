@@ -62,34 +62,44 @@ func (s *Server) Record(ctx context.Context, e auditEntry) error {
 	return err
 }
 
-// AuditList 按卡密时间序返回审计链(需求 4.2)。
+// AuditList 按卡密时间序返回审计链(需求 4.2)。循环翻页:单次 Query 1MB 截断会丢尾部。
 func (s *Server) AuditList(ctx context.Context, project, cardKey string) ([]map[string]any, error) {
-	res, err := s.DB.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(s.TableAudit),
-		KeyConditionExpression: aws.String("pk = :p"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":p": &types.AttributeValueMemberS{Value: project + "#" + cardKey},
-		},
-		ScanIndexForward: aws.Bool(true),
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]map[string]any, 0, len(res.Items))
-	for _, it := range res.Items {
-		m := map[string]any{}
-		for k, v := range it {
-			if sv, ok := v.(*types.AttributeValueMemberS); ok {
-				m[k] = sv.Value
-			}
+	out := make([]map[string]any, 0, 64)
+	var start map[string]types.AttributeValue
+	for pages := 0; pages < 100; pages++ { // 单卡审计量级小;100 页上限防失控
+		res, err := s.DB.Query(ctx, &dynamodb.QueryInput{
+			TableName:              aws.String(s.TableAudit),
+			KeyConditionExpression: aws.String("pk = :p"),
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":p": &types.AttributeValueMemberS{Value: project + "#" + cardKey},
+			},
+			ScanIndexForward:  aws.Bool(true),
+			ExclusiveStartKey: start,
+		})
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, m)
+		for _, it := range res.Items {
+			m := map[string]any{}
+			for k, v := range it {
+				if sv, ok := v.(*types.AttributeValueMemberS); ok {
+					m[k] = sv.Value
+				}
+			}
+			out = append(out, m)
+		}
+		if len(res.LastEvaluatedKey) == 0 {
+			break
+		}
+		start = res.LastEvaluatedKey
 	}
 	return out, nil
 }
 
-// 游标 = LastEvaluatedKey 的 JSON→base64url,属性带类型标签(N/S 不可混,
+// 游标 = LastEvaluatedKey 的 JSON→base64url 无填充(属性带类型标签,N/S 不可混,
 // 否则 ExclusiveStartKey 回传时类型不匹配被 DynamoDB 拒)。
+// 无填充编码:带 '=' 的旧填充编码经管理端 URL 编码(%3D)+ 服务端原始 query 解析后会失配
+// (审计发现 #7,>50 卡项目翻页全坏);decode 侧兼容旧游标。
 func encodeCursor(key map[string]types.AttributeValue) (string, error) {
 	flat := map[string]map[string]string{}
 	for k, v := range key {
@@ -106,13 +116,17 @@ func encodeCursor(key map[string]types.AttributeValue) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return base64.URLEncoding.EncodeToString(b), nil
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 func decodeCursor(s string) (map[string]types.AttributeValue, error) {
-	b, err := base64.URLEncoding.DecodeString(s)
+	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
-		return nil, err
+		// 兼容旧格式(带 '=' 填充;客户端 URL 编码后服务端 parseQuery 已解码回 '=')
+		b, err = base64.URLEncoding.DecodeString(s)
+		if err != nil {
+			return nil, err
+		}
 	}
 	flat := map[string]map[string]string{}
 	if err := json.Unmarshal(b, &flat); err != nil {

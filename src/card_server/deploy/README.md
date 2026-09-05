@@ -15,9 +15,9 @@
    - `MasterKey`:32 字节随机串(或 base64(32 字节))——param_key 信封加密主密钥,泄露=全部参数包可解
    - `AdminWebOrigin`:管理端 Web 托管源;未定先 `*`,上线后收紧
 
-   完成后 Outputs 里的 `ApiEndpoint` 就是客户端与管理端共用入口(含 /Prod 阶段,结尾不加斜杠)。
+   完成后 Outputs 里的 `FunctionUrl` 就是客户端与管理端共用入口(Lambda Function URL,无阶段前缀,结尾不加斜杠)。
 
-3. 连通性验证:`CARDKEY_URL=<ApiEndpoint> ADMIN_USER=root ADMIN_PASS=<初始密码> ./test/smoke.sh`(脚本先登录换会话令牌再跑管理用例)
+3. 连通性验证:`CARDKEY_URL=<FunctionUrl> ADMIN_USER=root ADMIN_PASS=<初始密码> ./test/smoke.sh`(脚本先登录换会话令牌再跑管理用例;⚠️ root 只管账号,业务用例会 FORBIDDEN,建议先建 admin 账号再跑)
 
 ## 日常更新(秒级生效)
 

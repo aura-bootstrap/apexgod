@@ -103,7 +103,9 @@ class _TitleBar extends StatelessWidget {
                   ),
                   child: Text(
                     ck.activated
-                        ? '已激活 · ${ck.expiresLabel} 到期'
+                        ? (ck.expiresLabel.isEmpty
+                            ? '已激活'
+                            : '已激活 · ${ck.expiresLabel} 到期')
                         : '未激活',
                     style: TextStyle(
                         fontSize: 10.5,

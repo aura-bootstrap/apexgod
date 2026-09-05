@@ -63,7 +63,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       await st.api.changePassword(_cur.text, _next.text);
       if (!mounted) return;
       TopToast.show(context, '密码已修改,请用新密码重新登录');
-      st.logout(); // 会话已失效,回登录页
+      await st.logout(revoke: false); // 服务端已随改密 bump pass_epoch,再发吊销注定 401
       return;
     } on ApiException catch (e) {
       if (st.handleUnauthorized(e)) return;

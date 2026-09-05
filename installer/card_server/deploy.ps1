@@ -142,6 +142,12 @@ if ($First) {
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
 
+  # 部署后核验:卡密表 TTL 必须为 ENABLED(失效卡密靠 TTL 回收;漏配会无限堆积)
+  $ttl = & aws dynamodb describe-time-to-live --table-name dynamo_fengshen_cardkey @awsBase `
+        --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text
+  if ($ttl -notmatch 'ENABLED') { throw "卡密表 TTL 未生效(实际: $ttl);检查 deploy\template.yaml 的 TimeToLiveSpecification" }
+  Write-Host "== TTL 核验通过: $ttl" -ForegroundColor Green
+
   $url = & aws cloudformation describe-stacks --stack-name $StackName @awsBase `
         --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
   Write-Host "== 部署完成。Function URL 入口: $url" -ForegroundColor Green

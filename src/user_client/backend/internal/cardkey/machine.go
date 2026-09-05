@@ -21,6 +21,12 @@ var virtualNICBlacklist = []string{
 	"virtualbox", "vmware", "hyper-v", "tailscale", "wireguard",
 }
 
+// vmNICKeywords 虚拟机网卡特征(VMHint 用;仅提示不裁决——
+// 虚拟机也可能持有合法授权,vm_hint 落卡记录供运营观察批量虚拟机滥用)。
+var vmNICKeywords = []string{
+	"vmware", "virtualbox", "hyper-v", "qemu", "kvm", "xen", "parallels", "virtio",
+}
+
 // 可注入点(测试注入假网卡表/假磁盘序列号)。
 var (
 	interfacesFunc = net.Interfaces
@@ -79,4 +85,23 @@ func firstPhysicalMAC() (string, error) {
 		return string(macs[i]) < string(macs[j]) // 字节序比较
 	})
 	return hex.EncodeToString(macs[0]), nil
+}
+
+// VMHint 检测虚拟机迹象(网卡名命中虚拟化厂商特征)。
+// 采集失败按 false 处理(宁可漏报不误报);哈希采集路径完全不变——
+// 在网卡黑名单里的虚拟适配器本就不进机器码,这里只为服务端 vm_hint 运营可见性。
+func VMHint() bool {
+	ifs, err := interfacesFunc()
+	if err != nil {
+		return false
+	}
+	for _, ifc := range ifs {
+		desc := strings.ToLower(ifc.Name)
+		for _, kw := range vmNICKeywords {
+			if strings.Contains(desc, kw) {
+				return true
+			}
+		}
+	}
+	return false
 }

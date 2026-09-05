@@ -16,6 +16,7 @@ class _FakeApi extends AdminApi {
   String role = 'admin';
   Object? loginError;
   Object? meError;
+  int logoutCalls = 0;
   ({String current, String next})? lastChange;
   Object? changePasswordError;
 
@@ -29,6 +30,8 @@ class _FakeApi extends AdminApi {
   Object? statusError;
   ({String user, String pass, int version})? lastReset;
   Object? resetError;
+  ({String user, int version})? lastDelete;
+  Object? deleteError;
 
   // ---- 业务 ----
   List<String> projectsList = ['fengshen'];
@@ -58,7 +61,9 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout() async {
+    logoutCalls++;
+  }
 
   @override
   Future<void> changePassword(String current, String next) async {
@@ -94,6 +99,13 @@ class _FakeApi extends AdminApi {
     final e = resetError;
     if (e != null) throw e;
     lastReset = (user: u, pass: p, version: v);
+  }
+
+  @override
+  Future<void> deleteUser(String u, int v) async {
+    final e = deleteError;
+    if (e != null) throw e;
+    lastDelete = (user: u, version: v);
   }
 
   @override
@@ -187,6 +199,42 @@ AdminCard demoCard({
 void main() {
   // token_store 是进程级静态,跨 testWidgets 会残留会话 → 每例前清空。
   setUp(() => clearAuth());
+
+  test('resume:项目清单失败仍通知监听方(projectsError 可见)且向上抛', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pass'); // 先正常登录拿会话与角色
+    // 此后项目清单开始失败(非 401)
+    api.projectsError = const ApiException(500, 'SERVER_BUSY', 'db down');
+    var notified = 0;
+    st.addListener(() => notified++);
+    // resume 向上抛(调用方可感知),但抛前必须已通知:页面据此显示 projectsError 条
+    await expectLater(st.resume(), throwsA(isA<ApiException>()));
+    expect(notified, greaterThan(0));
+    expect(st.projectsError, 'db down');
+    expect(st.loggedIn, isTrue); // 非 401 不登出
+  });
+
+  test('401 全局登出只做本地清除:不再发注定 401 的吊销请求', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pass');
+    api.logoutCalls = 0;
+    api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
+    await st.resume();
+    expect(st.loggedIn, isFalse);
+    expect(api.logoutCalls, 0); // 服务端已判死,再吊销纯属浪费
+  });
+
+  test('主动登出仍先吊销服务端会话', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pass');
+    api.logoutCalls = 0;
+    await st.logout();
+    expect(api.logoutCalls, 1);
+    expect(st.loggedIn, isFalse);
+  });
 
   test('CardFilter 只拼非空项', () {
     expect(CardFilter().toQuery(), isEmpty);
@@ -465,6 +513,16 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastStatus, (user: 'alice', status: 'disabled', version: 2));
     await t.pump(const Duration(milliseconds: 2600)); // 禁用成功 TopToast
+
+    // 删除 alice:二次确认(危险文案)→ 回传 version=2
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    expect(find.text('删除账号'), findsOneWidget);
+    expect(find.textContaining('不可恢复'), findsOneWidget);
+    await t.tap(find.text('确认删除'));
+    await t.pumpAndSettle();
+    expect(api.lastDelete, (user: 'alice', version: 2));
+    await t.pump(const Duration(milliseconds: 2600)); // 删除成功 TopToast
   });
 
   testWidgets('账号乐观锁冲突:禁用撞版本 → 提示重试并自动刷新', (t) async {
@@ -491,6 +549,33 @@ void main() {
     expect(api.listCount, greaterThan(before));
     expect(find.textContaining('请重试'), findsOneWidget);
     await t.pump(const Duration(milliseconds: 2600));
+  });
+
+  testWidgets('账号乐观锁冲突:删除撞版本/已不存在 → 提示重试并自动刷新', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..username = 'root'
+      ..role = 'root'
+      ..users = [
+        const AdminUser(
+            username: 'alice', role: 'admin', status: 'active', version: 2),
+      ]
+      ..deleteError =
+          const ApiException(409, 'CONFLICT', '账号不存在或已被他人修改,请刷新后重试');
+    final st = _stateWith(api);
+    await st.login('root', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    final before = api.listCount;
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确认删除'));
+    await t.pumpAndSettle();
+    // 冲突 → 自动 _load 刷新(listCount 增加)+ toast 覆盖「不存在/被改」两情形
+    expect(api.listCount, greaterThan(before));
+    expect(find.textContaining('不存在或已被他人修改'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
   });
 
   testWidgets('修改自己密码:成功后会话失效 → 登出回登录页', (t) async {

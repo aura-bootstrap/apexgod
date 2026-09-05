@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# cardserver 线上冒烟:对真 REST API 端点跑「两级管理员登录 + 业务全链」。
+# cardserver 线上冒烟:对真 Function URL 端点跑「两级管理员登录 + 业务全链」。
 #   admin 登录 → generate → activate → verify-task(解包核对)→ ban(verify 拒)
 #   → unban(verify 通)→ 审计链(含 actor=真实用户名,留痕到人)。
 # 用法:
-#   CARDKEY_URL=https://xxx.execute-api.cn-northwest-1.amazonaws.com.cn/Prod \
+#   CARDKEY_URL=https://xxx.lambda-url.ap-east-1.on.aws \
 #   ADMIN_USER=<admin账号> ADMIN_PASS=<密码> ./test/smoke.sh
 #   ⚠️ ADMIN_USER 须为 admin 角色:root 只管账号、不处理业务,业务端点会回 FORBIDDEN(403)。
 # ⚠️ 会在项目 fengshen 下真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BASE=${CARDKEY_URL:?须设 CARDKEY_URL(REST API 端点,以 /Prod 结尾)}
+BASE=${CARDKEY_URL:?须设 CARDKEY_URL(Lambda Function URL 端点,无阶段前缀)}
 BASE=${BASE%/}
 AUSER=${ADMIN_USER:?须设 ADMIN_USER(admin 角色账号)}
 APASS=${ADMIN_PASS:?须设 ADMIN_PASS}
@@ -51,7 +51,7 @@ echo "   卡密 $KEY"
 env_json() { echo "{\"project\":\"fengshen\",\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
 
 echo "== 激活 → verify → verify-task"
-MH="online-smoke-host"
+MH=$(printf 'd%.0s' $(seq 1 64))   # 服务端强制 64 位小写 hex 机器码
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 PKEY=$(echo "$r" | jget "d['param_key']")
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK

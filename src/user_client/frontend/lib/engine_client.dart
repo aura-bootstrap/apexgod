@@ -11,11 +11,13 @@ import 'models.dart';
 class EngineClient {
   Process? _proc;
   late String baseUrl;
+  String _token = '';
   final http.Client _http = http.Client();
 
   bool get running => _proc != null;
 
-  /// 启动引擎(隐藏窗口),从 stdout 首行读取 PORT=n 完成握手。
+  /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n 与 TOKEN=hex 完成握手;
+  /// 此后全部请求(含 SSE)携带 X-Fengshen-Token 头。
   Future<void> start(String engineExe) async {
     if (_proc != null) return;
     // 引擎以 windowsgui 子系统构建(见 build.ps1),本身无控制台窗口;
@@ -27,13 +29,24 @@ class EngineClient {
       workingDirectory: File(engineExe).parent.absolute.path,
     );
     final completer = Completer<void>();
-    // 逐行扫描 PORT= 前缀(引擎自检日志可能先于 PORT 输出)
+    String? port;
+    String? token; // 本进程的握手令牌:先收局部变量,握手完成才提交 _token——
+    // 否则二次启动时 PORT= 先到,而 _token 仍是上一进程的废令牌,会提前完成握手,
+    // 之后全部请求带死令牌 → 401(审计发现)。
+    // 逐行扫描 PORT=/TOKEN= 前缀(引擎自检日志可能先于 PORT 输出);
+    // 两者都拿到才算握手完成
     _proc!.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
-      if (line.startsWith('PORT=') && !completer.isCompleted) {
-        baseUrl = 'http://127.0.0.1:${line.substring(5)}';
+      if (line.startsWith('PORT=')) {
+        port = line.substring(5);
+      } else if (line.startsWith('TOKEN=')) {
+        token = line.substring(6).trim();
+      }
+      if (port != null && token != null && token!.isNotEmpty && !completer.isCompleted) {
+        baseUrl = 'http://127.0.0.1:$port';
+        _token = token!;
         completer.complete();
       }
     });
@@ -42,7 +55,7 @@ class EngineClient {
     // 首跑遇杀软扫描全新引擎 exe 可能耗数秒,留足余量
     await completer.future.timeout(
       const Duration(seconds: 15),
-      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT)'),
+      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT/TOKEN)'),
     );
   }
 
@@ -54,13 +67,17 @@ class EngineClient {
 
   Uri _u(String path) => Uri.parse('$baseUrl$path');
 
+  /// 全部 HTTP 调用携带本地令牌头(引擎 withLocalToken 闸)。
+  Map<String, String> get _authHeaders => {'X-Fengshen-Token': _token};
+
   Future<Map<String, dynamic>> getConfig() async =>
       decodeJsonObject(await _get('/api/config'));
 
   /// 保存配置;校验失败抛 ConfigValidationException(含字段错误列表)。
   Future<void> putConfig(Map<String, dynamic> cfg) async {
     final resp = await _http.put(_u('/api/config'),
-        headers: {'Content-Type': 'application/json'}, body: jsonEncode(cfg));
+        headers: {'Content-Type': 'application/json', ..._authHeaders},
+        body: jsonEncode(cfg));
     if (resp.statusCode == 422) {
       final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
       final errs = (j['errors'] as List? ?? [])
@@ -158,7 +175,7 @@ class EngineClient {
   Future<void> stopTask(int id) async => _postJson('/api/tasks/$id/stop');
 
   Future<void> deleteTask(int id) async {
-    final resp = await _http.delete(_u('/api/tasks/$id'));
+    final resp = await _http.delete(_u('/api/tasks/$id'), headers: _authHeaders);
     if (resp.statusCode != 200) {
       throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
     }
@@ -191,7 +208,7 @@ class EngineClient {
       CardkeyStatus.fromJson(await _postJson('/api/cardkey/deactivate'));
 
   Future<String> _get(String path) async {
-    final resp = await _http.get(_u(path));
+    final resp = await _http.get(_u(path), headers: _authHeaders);
     if (resp.statusCode != 200) {
       throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
     }
@@ -201,7 +218,7 @@ class EngineClient {
   Future<Map<String, dynamic>> _postJson(String path,
       [Map<String, dynamic>? body]) async {
     final resp = await _http.post(_u(path),
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', ..._authHeaders},
         body: body == null ? '{}' : jsonEncode(body));
     if (resp.statusCode >= 400) {
       final text = utf8.decode(resp.bodyBytes);
@@ -217,6 +234,7 @@ class EngineClient {
   /// 订阅 SSE 事件流;断线由调用方决定重连。
   Stream<EngineEvent> events() async* {
     final req = http.Request('GET', _u('/events'));
+    req.headers['X-Fengshen-Token'] = _token;
     final resp = await _http.send(req);
     if (resp.statusCode != 200) {
       throw ApiException(resp.statusCode, 'SSE 连接失败');

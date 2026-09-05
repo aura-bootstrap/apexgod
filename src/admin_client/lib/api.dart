@@ -71,6 +71,8 @@ class AdminCard {
   final int firstVerifyAt;
   final int lastVerifyAt;
   final int unbindCount;
+  final bool degraded; // 激活时磁盘序列号缺失,机器码为降级采集
+  final bool vmHint; // 激活时检测到虚拟机迹象(仅提示,不作裁决)
 
   const AdminCard({
     required this.pk,
@@ -87,6 +89,8 @@ class AdminCard {
     this.firstVerifyAt = 0,
     this.lastVerifyAt = 0,
     this.unbindCount = 0,
+    this.degraded = false,
+    this.vmHint = false,
   });
 
   /// 卡密原文(pk 去掉项目前缀)。
@@ -116,6 +120,8 @@ class AdminCard {
         firstVerifyAt: (j['first_verify_at'] as num?)?.toInt() ?? 0,
         lastVerifyAt: (j['last_verify_at'] as num?)?.toInt() ?? 0,
         unbindCount: (j['unbind_count'] as num?)?.toInt() ?? 0,
+        degraded: j['degraded'] as bool? ?? false,
+        vmHint: j['vm_hint'] as bool? ?? false,
       );
 }
 
@@ -321,7 +327,8 @@ class AdminApi {
     );
   }
 
-  /// 登出(无状态:服务端仅回执,客户端丢弃令牌即完成)。
+  /// 登出:服务端吊销会话(bump pass_epoch → 该账号所有在途令牌立即失效);
+  /// 调用方随后丢弃本地令牌。网络失败不影响本地登出(由调用方兜底)。
   Future<void> logout() => _req('POST', '/admin/logout');
 
   /// 改自己密码(当前+新);成功后旧会话立即失效,须重新登录。
@@ -352,4 +359,9 @@ class AdminApi {
           String username, String newPassword, int version) =>
       _req('POST', '/admin/users/$username/password',
           body: {'new_password': newPassword, 'version': version});
+
+  /// 删除账号(仅 root;硬删,其会话即刻失效,不可恢复,写审计;乐观锁 version)。
+  Future<void> deleteUser(String username, int version) =>
+      _req('POST', '/admin/users/$username/delete',
+          body: {'version': version});
 }

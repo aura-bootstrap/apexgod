@@ -18,8 +18,13 @@ type Auth struct {
 	MachineHash string `json:"machine_hash"`
 	TS          int64  `json:"ts"`
 	Nonce       string `json:"nonce"`
-	// Degraded 机器码降级标记(磁盘序列号采集失败,仅 MAC 派生)
+	// Degraded 机器码降级标记(磁盘序列号采集失败,仅 MAC 派生);仅 activate 落库,运营可见性用
 	Degraded bool `json:"degraded,omitempty"`
+	// VMHint 客户端自检疑似虚拟机/虚拟网卡指纹;仅 activate 落库 + 审计,不强制拒绝
+	VMHint bool `json:"vm_hint,omitempty"`
+	// Proof 同机幂等重激活的持有证明:HMAC-SHA256(当前 param_key, reactivate|...)。
+	// 仅 activate 用;已绑定卡无证明一律拒(不轮换),仅凭卡密+机器码无法夺号换 key。
+	Proof string `json:"proof,omitempty"`
 }
 
 // Resp 统一响应:成功 ok=true 带业务字段;失败 ok=false 带 code+中文 message。
@@ -31,6 +36,9 @@ type Resp struct {
 	// activate / verify 成功字段
 	ParamKey  string `json:"param_key,omitempty"` // base64,仅 activate 回传
 	ExpiresAt int64  `json:"expires_at,omitempty"`
+	// ParamKeyWrapped=true 表示 param_key 是用旧 param_key 封装的密文(同机幂等重激活),
+	// 客户端须用本地旧 key 解封;false 为明文(新激活)。
+	ParamKeyWrapped bool `json:"param_key_wrapped,omitempty"`
 
 	// verify-task 成功字段
 	ParamPack    *ParamPack `json:"param_pack,omitempty"`

@@ -39,8 +39,10 @@ func (s *Server) GetParams(ctx context.Context, project string) (*ParamsRow, err
 }
 
 // PutParams 全量替换 + 版本自增 + 审计。
-// 乐观锁:baseVersion>0 且与当前版本不符 → CONFLICT(不写,提示刷新后重试);
-// 一致才走既有条件写(断言旧版本,兜住提交瞬间的并发竞态)。
+// 乐观锁:行已存在时 baseVersion 必须等于当前版本,否则 CONFLICT(不写,提示刷新后重试);
+// 首建行(baseVersion=0 且行不存在)走 attribute_not_exists 条件写。
+// 一致才走既有条件写(断言旧版本,兜住提交瞬间的并发竞态)。base_version=0 无豁免——
+// 管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
 func (s *Server) PutParams(ctx context.Context, project string, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
@@ -51,7 +53,7 @@ func (s *Server) PutParams(ctx context.Context, project string, payload json.Raw
 	cond := "attribute_not_exists(pk)"
 	vals := map[string]types.AttributeValue{}
 	if err == nil && cur != nil {
-		if baseVersion > 0 && baseVersion != cur.Version {
+		if baseVersion != cur.Version {
 			return 0, cerr(CodeConflict, "参数已被他人修改(当前版本 "+itoa(cur.Version)+"),请刷新后重试")
 		}
 		version = cur.Version + 1

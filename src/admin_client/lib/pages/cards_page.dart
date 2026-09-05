@@ -30,6 +30,8 @@ class _CardsPageState extends State<CardsPage> {
   final _cursorStack = <String>[]; // 上一页游标栈
   bool _loading = false;
   String _error = '';
+  // 加载序号:过期响应(项目切换/连续点击查询期间的旧请求)一律丢弃(审计发现:响应乱序覆盖新数据)
+  int _loadSeq = 0;
 
   AdminState get st => widget.state;
 
@@ -69,14 +71,17 @@ class _CardsPageState extends State<CardsPage> {
 
   Future<void> _load({String cursor = '', bool pushCursor = false}) async {
     if (st.project.isEmpty) return;
+    final seq = ++_loadSeq;
+    final proj = st.project;
     setState(() {
       _loading = true;
       _error = '';
     });
     try {
-      final page = await st.api.cards(st.project, _filter,
+      final page = await st.api.cards(proj, _filter,
           cursor: cursor, limit: 50);
-      if (!mounted) return;
+      // 过期响应丢弃:期间又发起了更新的加载(切项目/翻页/改筛选)
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         if (pushCursor) _cursorStack.add(cursor == '' ? '' : cursor);
         if (!pushCursor) _cursorStack.clear();
@@ -84,11 +89,12 @@ class _CardsPageState extends State<CardsPage> {
         _nextCursor = page.nextCursor;
       });
     } on ApiException catch (e) {
+      if (seq != _loadSeq) return;
       if (!st.handleUnauthorized(e) && mounted) {
         setState(() => _error = e.message);
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq) setState(() => _loading = false);
     }
   }
 
@@ -146,6 +152,24 @@ class _CardsPageState extends State<CardsPage> {
           ),
         ]),
         const SizedBox(height: 14),
+        // 项目清单加载失败:可见 + 可重试(否则下拉永远空转,误判为无项目)
+        if (st.projectsError != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
+            child: Row(children: [
+              Expanded(
+                child: Text('项目清单加载失败: ${st.projectsError}',
+                    style: TextStyle(fontSize: 12.5, color: t.danger)),
+              ),
+              TextButton(
+                onPressed: st.retryProjects,
+                child: const Text('重试'),
+              ),
+            ]),
+          ),
         // 筛选条
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SizedBox(
@@ -214,20 +238,23 @@ class _CardsPageState extends State<CardsPage> {
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              // 加载中禁翻页:否则会把旧项目/旧筛选的游标发给新查询(审计发现:跨项目游标串页)
               OutlinedButton(
-                onPressed: _cursorStack.length > 1
-                    ? () {
-                        _cursorStack.removeLast();
-                        _load(cursor: _cursorStack.last.isEmpty
-                            ? ''
-                            : _cursorStack.last);
-                      }
-                    : _cursorStack.length == 1
+                onPressed: _loading
+                    ? null
+                    : _cursorStack.length > 1
                         ? () {
-                            _cursorStack.clear();
-                            _load();
+                            _cursorStack.removeLast();
+                            _load(cursor: _cursorStack.last.isEmpty
+                                ? ''
+                                : _cursorStack.last);
                           }
-                        : null,
+                        : _cursorStack.length == 1
+                            ? () {
+                                _cursorStack.clear();
+                                _load();
+                              }
+                            : null,
                 child: const Text('上一页'),
               ),
               const SizedBox(width: 12),
@@ -235,7 +262,7 @@ class _CardsPageState extends State<CardsPage> {
                   style: TextStyle(fontSize: 12.5, color: t.dim)),
               const SizedBox(width: 12),
               OutlinedButton(
-                onPressed: _nextCursor.isEmpty
+                onPressed: _loading || _nextCursor.isEmpty
                     ? null
                     : () => _load(cursor: _nextCursor, pushCursor: true),
                 child: const Text('下一页'),
@@ -366,11 +393,35 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
+  /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
+  Widget _flag(AppTokens t, String label, String tip) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Tooltip(
+          message: tip,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+                color: t.warn.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(99)),
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w700, color: t.warn)),
+          ),
+        ),
+      );
+
   /// 封卡/解封/解绑:二次确认 + 原因必填;失败展示具体 code(需求 14.5)。
   Future<void> _op(String op, String title) async {
     final reason = await showDialog<String>(
       context: context,
-      builder: (_) => ReasonConfirmDialog(title: title, cardKey: c.key),
+      builder: (_) => ReasonConfirmDialog(
+        title: title,
+        cardKey: c.key,
+        // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该卡可在新机器激活
+        hint: op == 'unbind'
+            ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该卡密可在其他电脑重新激活。'
+            : null,
+      ),
     );
     if (reason == null || !mounted) return;
     setState(() => _busy = true);
@@ -391,8 +442,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget row(String label, String value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+    Widget row(String label, String value) => Padding(          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
                 width: 90,
@@ -425,6 +475,16 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
           row('批次', c.batch.isEmpty ? '-' : c.batch),
           row('备注', c.note.isEmpty ? '-' : c.note),
           row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
+          // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
+          if (c.degraded || c.vmHint)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                const SizedBox(width: 90),
+                if (c.degraded) _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
+                if (c.vmHint) _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
+              ]),
+            ),
           row('有效天数', '${c.validDays} 天'),
           row('创建时间', fmtTs(c.createdAt)),
           row('激活时间', fmtTs(c.activatedAt)),
@@ -506,8 +566,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 class ReasonConfirmDialog extends StatefulWidget {
   final String title;
   final String cardKey;
+  final String? hint; // 操作后果提示(如解绑的密钥轮换说明)
   const ReasonConfirmDialog(
-      {super.key, required this.title, required this.cardKey});
+      {super.key, required this.title, required this.cardKey, this.hint});
 
   @override
   State<ReasonConfirmDialog> createState() => _ReasonConfirmDialogState();
@@ -534,6 +595,18 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
             crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('将对卡密 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
               style: TextStyle(fontSize: 12.5, color: t.dim)),
+          if (widget.hint != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                  color: t.warn.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(8)),
+              child: Text(widget.hint!,
+                  style: TextStyle(fontSize: 12, color: t.warn)),
+            ),
+          ],
           const SizedBox(height: 14),
           TextField(
             controller: _reason,

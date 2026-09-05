@@ -115,7 +115,16 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}
 		logDbg(events, "参数包已下发(param_version=%d)", ver)
 		cfg = config.MergeCore(cfg, core)
+		// 先注册清零再校验:校验不过 return 时秘方同样不得滞留堆内存(等 GC 不可靠)。
 		defer cfg.ZeroizeCore() // 结束(无论成败)清零内存秘方
+		// 合并后全量校验(审计发现:服务端下发若被篡改/损坏,非法值会直达 ffmpeg 命令行)。
+		// 校验不过视同授权失败:不跑、不产出。
+		if errs := cfg.Validate(); len(errs) > 0 {
+			msg := "核心参数合并后校验失败: " + errs[0].Field + " " + errs[0].Msg
+			err := fmt.Errorf("%s", msg)
+			emit(events, Event{Type: EvError, Msg: msg})
+			return err
+		}
 	}
 	// 授权中止用内部 cancel:任一挂钩点失败即掐断全部在制版本(断点保留,可续跑)
 	ctx, authCancel := context.WithCancel(ctx)

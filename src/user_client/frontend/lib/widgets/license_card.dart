@@ -5,8 +5,8 @@ import '../theme.dart';
 import 'activate_dialog.dart';
 import 'top_toast.dart';
 
-/// 侧边栏左下角授权卡片(卡密版):
-/// 未激活=「立即激活」引导;已激活=到期日 + 脱敏卡密 + 机器码前8。
+/// 侧边栏左下角授权卡片(授权码版):
+/// 未激活=「立即激活」引导;已激活=授权码/机器码/有效期三行。
 class LicenseCard extends StatelessWidget {
   final AppState state;
   const LicenseCard({super.key, required this.state});
@@ -57,20 +57,25 @@ class LicenseCard extends StatelessWidget {
         ]),
         const SizedBox(height: 4),
         if (ck.activated) ...[
-          Text('卡密 ${ck.cardKey}',
+          Text('授权码 ${ck.cardKey}',
               style: TextStyle(fontSize: 11, color: t.dim)),
           const SizedBox(height: 2),
-          Text('机器码 ${ck.machineHash}'
-              '${ck.expiresLabel.isEmpty ? '' : ' · ${ck.expiresLabel} 到期'}',
+          Text('机器码 ${ck.machineHash}',
+              style: TextStyle(fontSize: 11, color: t.dim)),
+          const SizedBox(height: 2),
+          Text(
+              ck.expiresLabel.isEmpty
+                  ? '有效期 未知'
+                  : '有效期 ${ck.expiresLabel} 到期',
               style: TextStyle(fontSize: 11, color: t.dim)),
         ] else
-          Text('激活卡密后才能创建与运行任务',
+          Text('激活授权码后才能创建与运行任务',
               style: TextStyle(fontSize: 11, color: t.dim)),
         const SizedBox(height: 9),
         InkWell(
           onTap: () => _activate(context),
           child: Text(
-            ck.activated ? '更换卡密 ›' : '立即激活 ›',
+            ck.activated ? '更换授权码 ›' : '立即激活 ›',
             style: TextStyle(
                 fontSize: 10.5,
                 color: t.primaryInk,

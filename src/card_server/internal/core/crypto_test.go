@@ -1,8 +1,11 @@
 package core
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 func TestGenerateCardKeyFormat(t *testing.T) {
@@ -122,5 +125,98 @@ func TestDecodeKey(t *testing.T) {
 	k, err := DecodeKey("MASTER_KEY", "0123456789abcdef0123456789abcdef")
 	if err != nil || len(k) != 32 {
 		t.Fatalf("原文 32 字节: %v", err)
+	}
+}
+
+// TestCursorRoundTrip 游标:无填充编码 + 兼容旧带填充解码(审计发现 #7)。
+func TestCursorRoundTrip(t *testing.T) {
+	key := map[string]types.AttributeValue{
+		"pk": &types.AttributeValueMemberS{Value: "fengshen#AAAA-BBBB-CCCC-DDDD"},
+		"sk": &types.AttributeValueMemberN{Value: "1756800000"},
+	}
+	cur, err := encodeCursor(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(cur, "=+/") {
+		t.Fatalf("游标须 URL 安全无填充: %q", cur)
+	}
+	back, err := decodeCursor(cur)
+	if err != nil {
+		t.Fatalf("无填充解码: %v", err)
+	}
+	if back["pk"].(*types.AttributeValueMemberS).Value != "fengshen#AAAA-BBBB-CCCC-DDDD" ||
+		back["sk"].(*types.AttributeValueMemberN).Value != "1756800000" {
+		t.Fatalf("round-trip 不一致: %v", back)
+	}
+	// 旧格式(带 '=' 填充)仍能解:存量链接/书签不炸
+	flat := `{"pk":{"S":"fengshen#AAAA-BBBB-CCCC-DDDD"}}`
+	old := base64.URLEncoding.EncodeToString([]byte(flat))
+	if !strings.HasSuffix(old, "=") {
+		t.Fatalf("自检:用例应带填充,得 %q", old)
+	}
+	if _, err := decodeCursor(old); err != nil {
+		t.Fatalf("旧带填充游标应兼容: %v", err)
+	}
+	if _, err := decodeCursor("!!!not-base64!!!"); err == nil {
+		t.Fatal("垃圾游标应报错")
+	}
+}
+
+// TestNormalizeMachineHash 机器码形态闸:64 位十六进制,大小写归一。
+func TestNormalizeMachineHash(t *testing.T) {
+	good := strings.Repeat("ab", 32)
+	if h, err := NormalizeMachineHash(good); err != nil || h != good {
+		t.Fatalf("合法机器码: %v", err)
+	}
+	up := strings.Repeat("AB", 32)
+	if h, err := NormalizeMachineHash(up); err != nil || h != good {
+		t.Fatalf("大写应归一小写: %v %q", err, h)
+	}
+	for _, bad := range []string{"", "shared01", strings.Repeat("ab", 32) + "ff", strings.Repeat("gh", 32)} {
+		if _, err := NormalizeMachineHash(bad); err == nil {
+			t.Fatalf("%q 应拒", bad)
+		}
+	}
+}
+
+// TestWrapParamKeyRoundTrip 同机幂等重激活的 key 封装:AAD/错 key/篡改全拒。
+func TestWrapParamKeyRoundTrip(t *testing.T) {
+	oldK, _ := IssueParamKey()
+	newK, _ := IssueParamKey()
+	aad := WrapAAD("AAAA-BBBB-CCCC-DDDD", "nonce-1")
+	w, err := WrapParamKey(oldK, newK, aad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := UnpackParamKey(oldK, w, aad)
+	if err != nil || string(got) != string(newK) {
+		t.Fatalf("解封失败: %v", err)
+	}
+	if _, err := UnpackParamKey(oldK, w, WrapAAD("AAAA-BBBB-CCCC-DDDD", "nonce-2")); err == nil {
+		t.Fatal("AAD(nonce)不符应拒")
+	}
+	other, _ := IssueParamKey()
+	if _, err := UnpackParamKey(other, w, aad); err == nil {
+		t.Fatal("错 key 应拒")
+	}
+}
+
+// TestReactivateProof 持有证明:绑 ts/nonce/卡密/机器码,任一不符即不同。
+func TestReactivateProof(t *testing.T) {
+	pk, _ := IssueParamKey()
+	base := ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1")
+	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") != base {
+		t.Fatal("同参数应确定性一致")
+	}
+	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n2") == base {
+		t.Fatal("换 nonce 证明应变")
+	}
+	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 101, "n1") == base {
+		t.Fatal("换 ts 证明应变")
+	}
+	other, _ := IssueParamKey()
+	if ReactivateProof(other, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") == base {
+		t.Fatal("换 key 证明应变")
 	}
 }

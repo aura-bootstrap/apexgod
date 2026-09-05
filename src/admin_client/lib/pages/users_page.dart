@@ -6,9 +6,9 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/top_toast.dart';
 
-/// 账号管理页(仅 root):列管理员账号、建号、禁用/启用、重置密码。
+/// 账号管理页(仅 root):列管理员账号、建号、禁用/启用、重置密码、删除。
 /// 账号记录带乐观锁 version:提交时回传,若已被他人改 → CONFLICT,自动刷新并提示重试。
-/// root 自身行不可操作(改自己密码走「修改密码」页,避免自锁)。
+/// root 自身行不可操作(改自己密码走「修改密码」页,避免自锁;服务端同样拒删 root)。
 class UsersPage extends StatefulWidget {
   final AdminState state;
   const UsersPage({super.key, required this.state});
@@ -102,6 +102,21 @@ class _UsersPageState extends State<UsersPage> {
         () => st.api.resetUserPassword(u.username, pass, u.version), '重置');
   }
 
+  Future<void> _delete(AdminUser u) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ConfirmDialog(
+        title: '删除账号',
+        message: '将永久删除账号 ${u.username}。删除后其会话立即失效、无法登录;'
+            '该操作会写入审计且不可恢复。',
+        confirmLabel: '确认删除',
+        danger: true,
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _userOp(() => st.api.deleteUser(u.username, u.version), '删除');
+  }
+
   /// 账号写操作统一处理:乐观锁冲突 → 刷新 + 提示重试;其余错误 → toast。
   Future<void> _userOp(Future<void> Function() op, String label) async {
     setState(() => _busy = true);
@@ -113,7 +128,8 @@ class _UsersPageState extends State<UsersPage> {
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted) {
         if (e.conflict) {
-          TopToast.show(context, '账号已被他人修改,已刷新,请重试', error: true);
+          TopToast.show(context, '账号不存在或已被他人修改,已刷新,请重试',
+              error: true);
           await _load();
         } else {
           TopToast.show(context, '$label失败 ${_msg(e)}', error: true);
@@ -148,7 +164,7 @@ class _UsersPageState extends State<UsersPage> {
           ),
         ]),
         const SizedBox(height: 6),
-        Text('root 只管账号:创建 admin、禁用/启用、重置密码。业务数据请用 admin 账号登录管理。',
+        Text('root 只管账号:创建 admin、禁用/启用、重置密码、删除。业务数据请用 admin 账号登录管理。',
             style: TextStyle(fontSize: 12, color: t.dim)),
         const SizedBox(height: 14),
         if (_error.isNotEmpty)
@@ -226,6 +242,12 @@ class _UsersPageState extends State<UsersPage> {
               style: OutlinedButton.styleFrom(
                   foregroundColor: u.disabled ? t.success : t.danger),
               child: Text(u.disabled ? '启用' : '禁用'),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _delete(u),
+              style: OutlinedButton.styleFrom(foregroundColor: t.danger),
+              child: const Text('删除'),
             ),
           ] else
             Text('本人·不可操作',
