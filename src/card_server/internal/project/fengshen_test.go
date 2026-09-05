@@ -149,3 +149,38 @@ func TestGenerateParams(t *testing.T) {
 		t.Fatal("自检:payload 应含 bar_alpha")
 	}
 }
+
+// TestGenerateParamsFullPassthrough 全量配置透传:encode/colors/texts/env 及顶层字段
+// 原样下发(客户端按本地界面开启机制取舍);核心三段仍必需且须为对象。
+func TestGenerateParamsFullPassthrough(t *testing.T) {
+	st := Fengshen{}
+	ti := map[string]any{"band": true, "target": 100.0}
+	const full = `{
+		"project": "某项目", "src_dir": "D:\\素材", "workers": 3,
+		"concat": {"target_length": 900},
+		"clip":   {"mode": "full"},
+		"params": {"bar_alpha": {"min": 30, "max": 60}},
+		"encode": {"codec": "h264_nvenc", "bitrate": "4000k"},
+		"colors": {"bar": ["0x00FF00"], "top_font": ["white"]},
+		"texts":  {"top": ["a"], "scroll": ["b"]},
+		"env":    {"font": "C:\\Windows\\Fonts\\msyh.ttc", "proxy": "http://127.0.0.1:7897"}
+	}`
+	out, err := st.GenerateParams(ti, row(t, full), "AAAA-BBBB-CCCC-DDDD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"project", "src_dir", "workers", "encode", "colors", "texts", "env"} {
+		if _, ok := out[k]; !ok {
+			t.Fatalf("全量配置段 %s 应透传: %v", k, out)
+		}
+	}
+	if out["encode"].(map[string]any)["codec"] != "h264_nvenc" {
+		t.Fatalf("encode 透传错: %v", out["encode"])
+	}
+	if out["colors"].(map[string]any)["bar"].([]any)[0] != "0x00FF00" {
+		t.Fatalf("colors 透传错: %v", out["colors"])
+	}
+	if out["workers"].(float64) != 3 {
+		t.Fatalf("顶层字段透传错: %v", out["workers"])
+	}
+}

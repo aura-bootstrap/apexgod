@@ -12,7 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// user.go 管理员账户体系(两级:root 只管账号,admin 只管业务)。
+// user.go 管理员账户体系(root 拥有所有功能管理权;admin 只管业务)。
 // 表 dynamo_fengshen_admin_user:pk=username。密码 PBKDF2,会话为 HMAC 签名无状态令牌。
 // 账号管理动作写审计,project 用占位 __admin__、card_key 记目标用户名(与业务审计同表异键)。
 

@@ -254,6 +254,38 @@ func TestLocalOverrideSections(t *testing.T) {
 	}
 }
 
+// 普通下发节(encode/colors/texts,非秘方):界面关闭=下发覆盖本地;界面开启(colors/texts)
+// =本地为准;下发零值(旧版三段 payload 未含该节)=保留本地兜底。
+func TestMergeCoreDeliveredSections(t *testing.T) {
+	local := Default() // 本地 encode/colors/texts 均有默认值
+	core := DefaultCoreProfile()
+	core.Encode.Codec = "libx264"          // 远端改编码器
+	core.Colors.Bar = []string{"0x123456"} // 远端改色带(本地界面开启,应被忽略)
+	core.Texts.Top = []string{"远端文案"}      // 同上
+	m := MergeCore(local, core)
+	if m.Encode.Codec != "libx264" {
+		t.Fatalf("encode 界面关闭,下发应覆盖本地: %+v", m.Encode)
+	}
+	if m.Colors.Bar[0] != "0x00FF00" || m.Texts.Top[0] != "[爆] 高能名场面" {
+		t.Fatalf("colors/texts 界面开启,本地应覆盖下发: %+v", m.Colors)
+	}
+
+	// 旧版三段 payload(无 encode/colors/texts 节,零值)→ 保留本地兜底
+	core2 := &CoreProfile{Concat: core.Concat, Clip: core.Clip, Params: core.Params}
+	m2 := MergeCore(local, core2)
+	if m2.Encode.Codec != "h264_nvenc" || len(m2.Colors.Bar) != 6 || len(m2.Texts.Top) != 15 {
+		t.Fatalf("下发零值节应保留本地: %+v", m2.Encode)
+	}
+
+	// 若将来 encode 页开启(本地管理),下发非零也不覆盖
+	LocalOverrideSections["encode"] = true
+	defer delete(LocalOverrideSections, "encode")
+	m3 := MergeCore(local, core)
+	if m3.Encode.Codec != "h264_nvenc" {
+		t.Fatalf("encode 本地管理时应保留本地值: %+v", m3.Encode)
+	}
+}
+
 // 任务 7.5:Default() 无秘方(反射断言三组全零),DefaultCoreProfile() 非零
 func TestDefaultHasNoCore(t *testing.T) {
 	if !Default().CoreEmpty() {

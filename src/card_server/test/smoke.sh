@@ -5,7 +5,7 @@
 # 用法:
 #   CARDKEY_URL=https://xxx.lambda-url.ap-east-1.on.aws \
 #   ADMIN_USER=<admin账号> ADMIN_PASS=<密码> ./test/smoke.sh
-#   ⚠️ ADMIN_USER 须为 admin 角色:root 只管账号、不处理业务,业务端点会回 FORBIDDEN(403)。
+#   ⚠️ ADMIN_USER 可用 admin 或 root 角色(root 拥有所有功能管理权)。
 # ⚠️ 会在项目 fengshen 下真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
 set -euo pipefail
 cd "$(dirname "$0")/.."

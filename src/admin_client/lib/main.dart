@@ -36,7 +36,8 @@ class AdminApp extends StatelessWidget {
 }
 
 /// 响应式骨架:≥900 侧栏双栏,<900 底栏(需求 14.4)。
-/// 导航按角色分流:root 只见「账号管理」,admin 只见业务三段;两者皆有「修改密码」与登出。
+/// 导航按角色分流:root 拥有所有功能管理权(业务三段 + 账号管理);admin 只见业务三段;
+/// 两者皆有「修改密码」与登出。
 class AdminShell extends StatefulWidget {
   final AdminState state;
   const AdminShell({super.key, required this.state});
@@ -57,39 +58,31 @@ class _AdminShellState extends State<AdminShell> {
     st.resume().catchError((_) {});
   }
 
-  /// 角色分流导航项(icon/label/页面构造)。root=账号管理;admin=业务三段;均含修改密码。
-  List<({IconData icon, String label, Widget Function() build})> get _dests =>
-      st.isRoot
-          ? [
-              (
-                icon: Icons.people_alt,
-                label: '账号管理',
-                build: () => UsersPage(state: st)
-              ),
-              (
-                icon: Icons.password,
-                label: '修改密码',
-                build: () => ChangePasswordPage(state: st)
-              ),
-            ]
-          : [
-              (icon: Icons.key, label: '授权码', build: () => CardsPage(state: st)),
-              (
-                icon: Icons.tune,
-                label: '参数',
-                build: () => ParamsPage(state: st)
-              ),
-              (
-                icon: Icons.receipt_long,
-                label: '审计',
-                build: () => AuditPage(state: st)
-              ),
-              (
-                icon: Icons.password,
-                label: '修改密码',
-                build: () => ChangePasswordPage(state: st)
-              ),
-            ];
+  /// 角色分流导航项(icon/label/页面构造)。
+  /// root=业务三段 + 账号管理(全功能);admin=业务三段;均含修改密码。
+  List<({IconData icon, String label, Widget Function() build})> get _dests {
+    final business = [
+      (icon: Icons.key, label: '授权码', build: () => CardsPage(state: st)),
+      (icon: Icons.tune, label: '参数', build: () => ParamsPage(state: st)),
+      (
+        icon: Icons.receipt_long,
+        label: '审计',
+        build: () => AuditPage(state: st)
+      ),
+    ];
+    final account = (
+      icon: Icons.people_alt,
+      label: '账号管理',
+      build: () => UsersPage(state: st)
+    );
+    final password = (
+      icon: Icons.password,
+      label: '修改密码',
+      build: () => ChangePasswordPage(state: st)
+    );
+    if (st.isRoot) return [...business, account, password];
+    return [...business, password];
+  }
 
   String get _roleLabel => st.isRoot ? '超级管理员' : '管理员';
 

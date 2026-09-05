@@ -6,7 +6,7 @@ import 'token_store.dart';
 
 /// 管理端全局状态:服务地址 + 会话(session/username/role)+ 当前项目。
 /// 会话经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘;不存密码。
-/// 两级角色:root 只管账号,admin 只管业务;UI 据 role 分流导航。
+/// 两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
 class AdminState extends ChangeNotifier {
   /// 线上默认服务地址(Lambda Function URL,ap-east-1 香港;无阶段前缀,结尾不加斜杠,客户端拼 /admin/...)。
   /// 地址优先级:调试构建的环境变量 CARDKEY_URL(发布版忽略,防劫持) > 上次登录地址(session) > 此线上默认。

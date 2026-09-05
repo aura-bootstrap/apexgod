@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// admin.go /admin/* 管理 API:登录换无状态签名会话令牌 + 两级角色闸 + IP 限频/爆破锁 + 路由。
-// root 只管账号(users*),admin 只管业务(cards/params/projects/audit);me/password/logout 两者皆可。
-// 全部写审计,actor=真实用户名(操作留痕到人)。
+// admin.go /admin/* 管理 API:登录换无状态签名会话令牌 + 角色闸 + IP 限频/爆破锁 + 路由。
+// root 拥有所有功能管理权(账号 users* + 业务 cards/params/projects/audit),admin 只管业务;
+// me/password/logout 两者皆可。全部写审计,actor=真实用户名(操作留痕到人)。
 // 业务路由的 project 一律过项目注册表(打错项目号/构造 rl 等保留前缀一律 PROJECT_UNKNOWN),
 // 防止错配项目号写入读不回的死数据、以及借 project=rl 收割限频行里的授权码/IP。
 
@@ -74,8 +74,9 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 			return errResp(CodeForbidden, "无权管理账号(仅超级管理员 root)")
 		}
 	case "cards", "params", "projects", "audit":
-		if user.Role != RoleAdmin {
-			return errResp(CodeForbidden, "超级管理员不处理业务数据,请改用 admin 账号")
+		// root 拥有所有功能管理权;admin 只管业务(两者皆可)
+		if user.Role != RoleAdmin && user.Role != RoleRoot {
+			return errResp(CodeForbidden, "无权访问业务数据")
 		}
 	case "me", "password", "logout":
 		// 两角色皆可

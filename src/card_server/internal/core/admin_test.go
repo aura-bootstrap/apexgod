@@ -79,9 +79,9 @@ func TestAdminAuth(t *testing.T) {
 	if r := adminCall(t, s, "GET", "/admin/projects", admin, nil); !r.OK || !strings.Contains(r.Message, "fengshen") {
 		t.Fatalf("projects 路由: %+v", r)
 	}
-	// 角色闸:root 碰业务 → FORBIDDEN
-	if r := adminCall(t, s, "GET", "/admin/projects", root, nil); r.OK || r.Code != core.CodeForbidden {
-		t.Fatalf("root 碰业务应 FORBIDDEN: %+v", r)
+	// 角色闸:root 拥有所有功能管理权,碰业务 → OK
+	if r := adminCall(t, s, "GET", "/admin/projects", root, nil); !r.OK || !strings.Contains(r.Message, "fengshen") {
+		t.Fatalf("root 访问业务应 OK: %+v", r)
 	}
 	// 角色闸:admin 碰账号管理 → FORBIDDEN
 	if r := adminCall(t, s, "GET", "/admin/users", admin, nil); r.OK || r.Code != core.CodeForbidden {

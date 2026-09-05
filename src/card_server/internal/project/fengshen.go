@@ -37,8 +37,10 @@ func (Fengshen) ValidateTaskInfo(ti map[string]any) error {
 	return nil
 }
 
-// GenerateParams 基于参数库 payload + task_info 产出下发对象(concat/clip/params 三段)。
-// payload 形态:{"concat":{...},"clip":{...},"params":{...}}(与客户端 CoreProfile 对齐)。
+// GenerateParams 基于参数库 payload + task_info 产出下发对象。
+// payload 为全量配置(远端保留全配置):concat/clip/params 三段必需(核心秘方,旧客户端依赖);
+// encode/colors/texts/env 及顶层任务字段原样透传(客户端按本地界面开启机制取舍:
+// 界面开启的节本地覆盖下发值;env/顶层字段为机器/任务范畴,客户端忽略)。
 // cardKey 用于泄露溯源水印:params 段里 {min,max} 区间按授权码确定性收窄(见 narrowRanges)。
 func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey string) (map[string]any, error) {
 	var doc map[string]json.RawMessage
@@ -46,24 +48,33 @@ func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey s
 		return nil, fmt.Errorf("参数库 payload 非法: %v", err)
 	}
 	out := map[string]any{}
-	for _, k := range []string{"concat", "clip", "params"} {
-		raw, ok := doc[k]
-		if !ok {
-			return nil, fmt.Errorf("参数库缺 %s 段", k)
-		}
-		var m map[string]any
+	for k, raw := range doc {
+		var m any
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, fmt.Errorf("参数库 %s 段非法: %v", k, err)
 		}
 		out[k] = m
 	}
+	pm := map[string]any(nil)
+	for _, k := range []string{"concat", "clip", "params"} {
+		v, ok := out[k]
+		if !ok {
+			return nil, fmt.Errorf("参数库缺 %s 段", k)
+		}
+		m, isMap := v.(map[string]any)
+		if !isMap {
+			return nil, fmt.Errorf("参数库 %s 段须为对象", k)
+		}
+		if k == "params" {
+			pm = m
+		}
+	}
 	if band, _ := ti["band"].(bool); !band {
 		// 无色带:色带叠加层参数置零(需求 10.2);文字参数不动(文字独立于色带)
-		pm := out["params"].(map[string]any)
 		pm["bar_alpha"] = map[string]any{"min": 0, "max": 0}
 		pm["bar_height"] = map[string]any{"min": 0, "max": 0}
 	}
-	narrowRanges(out["params"].(map[string]any), cardKey)
+	narrowRanges(pm, cardKey)
 	return out, nil
 }
 

@@ -62,10 +62,11 @@ ROOT_TOKEN="$(tokof "$R")"
 AUTH_ROOT="Authorization: Bearer $ROOT_TOKEN"
 echo "   root 登录 OK(role=root)"
 
-say "角色闸:root 碰业务 → FORBIDDEN(403)"
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/cards?project=fengshen");  assert "$r" FORBIDDEN
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/params?project=fengshen"); assert "$r" FORBIDDEN
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/projects");                assert "$r" FORBIDDEN
+say "角色闸:root 拥有所有功能管理权,碰业务 → OK(cards 空列表/params 或 NO_PARAMS/projects 清单)"
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/cards?project=fengshen");  assert "$r" OK
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/params?project=fengshen")
+echo "$r" | grep -q '"ok":true\|NO_PARAMS' || fail "root 读参数应 OK 或 NO_PARAMS: $r"
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/projects");                assert "$r" OK
 
 say "root 建 admin 账号 + 列表"
 ADMIN_USER="smk-$(date +%s)"

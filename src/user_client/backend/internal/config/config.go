@@ -32,12 +32,18 @@ type Config struct {
 	Env    EnvCfg    `json:"env"`
 }
 
-// CoreProfile 授权码服务端下发的三组秘方(concat/clip/params)。
-// 不落盘、不进 config.json/任务快照;仅 verify-task 后在内存里经 MergeCore 合并。
+// CoreProfile 授权码服务端下发的配置节。
+// concat/clip/params 为秘方:不落盘、不进 config.json/任务快照,仅 verify-task 后内存合并。
+// encode/colors/texts 为远端托管的普通配置(非秘方):服务端全配置下发,但按界面开启机制,
+// 本地开启的节(当前 colors/texts)以本地值为准;encode 界面关闭故随下发覆盖本地。
+// env 与顶层任务字段(project/src_dir 等)是机器/任务范畴:虽随全配置下发,客户端不解不并。
 type CoreProfile struct {
 	Concat ConcatCfg `json:"concat"`
 	Clip   ClipCfg   `json:"clip"`
 	Params ParamsCfg `json:"params"`
+	Encode EncodeCfg `json:"encode"`
+	Colors ColorsCfg `json:"colors"`
+	Texts  TextsCfg  `json:"texts"`
 }
 
 // IsZero 三组秘方是否全零(反射;Zeroize 后断言/门禁判空用)。
@@ -68,9 +74,10 @@ func (c *Config) ZeroizeCore() {
 
 // LocalOverrideSections 本地界面开启(UI 左侧栏可见)的配置节:
 // MergeCore 合并时这些节以本地配置为准,覆盖服务端下发的同名字段;远端仍保留全配置。
-// 界面关闭的节=服务端托管:本地不存(Load/StripCore 归零剥离)、不编、合并时被下发值覆盖。
+// 界面关闭的秘方节(concat/clip/params)= 服务端托管:本地不存(Load/StripCore 归零剥离)、
+// 不编、合并时被下发值覆盖;界面关闭的普通节(encode)= 下发覆盖本地(本地值仅作激活前兜底)。
 // 与前端 lib/models.dart 的 kEnabledConfigNavIds 保持一致(texts 页 = colors + texts 两节)。
-// 当前仅 colors/texts 本地管理;二者本就不在 CoreProfile 内,机制为将来开启 concat/clip/params 页预留。
+// 当前仅 colors/texts 本地管理;要本地接管其他节,在此与前端同步加项。
 var LocalOverrideSections = map[string]bool{
 	"colors": true,
 	"texts":  true,
@@ -79,9 +86,13 @@ var LocalOverrideSections = map[string]bool{
 // localOverride 该核心节是否本地界面开启(开启则合并时保留本地值、不剥离)。
 func localOverride(section string) bool { return LocalOverrideSections[section] }
 
-// MergeCore 本地配置 + 服务端核心组 → 完整运行配置(内存合并)。
-// 界面关闭的核心节:core 整体替换 local 同名字段(服务端托管);
-// 界面开启的核心节(LocalOverrideSections):保留本地值,覆盖远端下发;其余字段原样保留。
+// MergeCore 本地配置 + 服务端下发 → 完整运行配置(内存合并)。
+// 秘方节(concat/clip/params):界面关闭=服务端托管,下发值整体替换 local(正常 local 为零值);
+//   界面开启(LocalOverrideSections)= 保留本地值覆盖远端。
+// 普通下发节(encode/colors/texts,非秘方):界面开启=本地值为准;
+//   界面关闭且下发非零=下发覆盖本地(本地 config.json 的值作激活前探测/兜底用,如 ffmpeg 启动检查);
+//   下发为零值(旧版三段 payload 未含该节)= 保留本地,防升级窗口期拿到空配置。
+// env 与顶层任务字段不并(机器/任务范畴)。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
 	if !localOverride("concat") {
@@ -92,6 +103,15 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	}
 	if !localOverride("params") {
 		out.Params = core.Params
+	}
+	if !localOverride("encode") && !reflect.ValueOf(core.Encode).IsZero() {
+		out.Encode = core.Encode
+	}
+	if !localOverride("colors") && !reflect.ValueOf(core.Colors).IsZero() {
+		out.Colors = core.Colors
+	}
+	if !localOverride("texts") && !reflect.ValueOf(core.Texts).IsZero() {
+		out.Texts = core.Texts
 	}
 	return &out
 }
@@ -104,9 +124,10 @@ func (c *Config) CoreEmpty() bool {
 		reflect.ValueOf(c.Params).IsZero()
 }
 
-// DefaultCoreProfile 参考配方(与出厂参数库内容一致)。
-// 用途:① 管理端首配播种(PUT /admin/params 的初始 payload);
-// ② 测试构造完整配置。正常用户路径不经这里——秘方来自 verify-task 下发。
+// DefaultCoreProfile 参考配方(下发六节默认值,与出厂参数库全配置对应部分一致)。
+// 用途:① 管理端首配播种的参考(PUT /admin/params 的初始 payload 另含顶层任务字段与 env,
+// 全量参考见管理端「插入参考配置」);② 测试构造完整配置。
+// 正常用户路径不经这里——配置来自 verify-task 下发。
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Concat: ConcatCfg{
@@ -138,6 +159,42 @@ func DefaultCoreProfile() *CoreProfile {
 			CRFChoices:     []int{27, 28},
 			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
 			DeclaredDuration: RangeF{10800, 25200},
+		},
+		// 普通下发节默认值(与 Default() 对齐;界面开启的 colors/texts 以本地为准,此处供测试/播种)
+		Encode: EncodeCfg{
+			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
+			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
+			Timeout: 1800, MinSizeMB: 5,
+		},
+		Colors: ColorsCfg{
+			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			TopFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+		},
+		Texts: TextsCfg{
+			Top: []string{
+				"[爆] 高能名场面", "[对] 经典台词", "[荐] 年度最佳",
+				"[笑] 笑到肚子疼", "[泪] 眼泪止不住", "[必] 千万别错过",
+				"[刷] 值得N刷", "[神] 神级反转", "[满] 满分推荐",
+				"[演] 全员在线", "[赞] 太好看了", "[藏] 建议收藏",
+				"高能名场面即将来袭", "神仙阵容！全员演技在线", "年度最佳实至名归",
+			},
+			Scroll: []string{
+				"谁懂啊！这段看的我眼泪止不住地流",
+				"高能名场面即将来袭",
+				"神仙阵容！全员演技在线",
+				"这才是真正的神剧",
+				"每一集都在破防",
+				"编剧你是懂观众的",
+				"经典台词句句扎心",
+				"看完彻底睡不着了",
+				"这部剧值得N刷",
+				"演技炸裂全场",
+				"神仙选角太绝了",
+				"全员下线预警",
+				"这个反转我看懵了",
+				"年度最佳实至名归",
+				"细节控狂喜",
+			},
 		},
 	}
 }

@@ -313,7 +313,7 @@ void main() {
     expect(st.project, 'fengshen');
   });
 
-  testWidgets('角色分流:root 只见账号管理 + 修改密码,不碰业务', (t) async {
+  testWidgets('角色分流:root 拥有所有功能管理权(业务三段 + 账号管理 + 修改密码)', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..username = 'root'
@@ -328,12 +328,15 @@ void main() {
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    expect(find.text('账号管理'), findsWidgets); // 导航项 + 页标题
+    // root 导航 = 业务三段 + 账号管理 + 修改密码(默认落首项授权码页)
+    expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
+    expect(find.text('参数'), findsOneWidget);
+    expect(find.text('审计'), findsOneWidget);
+    expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
-    expect(find.text('授权码'), findsNothing);
-    expect(find.text('参数'), findsNothing);
-    expect(find.text('审计'), findsNothing);
-    // root 自身行不可操作(避免自锁);alice 行有禁用/重置入口
+    // 点账号管理:root 自身行不可操作(避免自锁);alice 行有禁用/重置入口
+    await t.tap(find.text('账号管理'));
+    await t.pumpAndSettle();
     expect(find.text('本人·不可操作'), findsOneWidget);
     expect(find.text('禁用'), findsOneWidget);
   });
@@ -492,6 +495,8 @@ void main() {
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
+    await t.tap(find.text('账号管理')); // root 全功能:默认落授权码页,先进账号管理
+    await t.pumpAndSettle();
 
     // 建号:用户名 + 初始密码 + 确认
     await t.tap(find.text('新建管理员'));
@@ -539,6 +544,8 @@ void main() {
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
+    await t.tap(find.text('账号管理'));
+    await t.pumpAndSettle();
 
     final before = api.listCount;
     await t.tap(find.text('禁用'));
@@ -565,6 +572,8 @@ void main() {
     final st = _stateWith(api);
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('账号管理'));
     await t.pumpAndSettle();
 
     final before = api.listCount;
