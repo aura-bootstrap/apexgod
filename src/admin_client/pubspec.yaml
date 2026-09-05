@@ -61,6 +61,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 品牌 logo(登录页/侧栏):钥匙盾徽,与用户版/内部版山峰造型区分
+  assets:
+    - assets/logo.png
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

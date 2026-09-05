@@ -137,7 +137,12 @@ class _AdminShellState extends State<AdminShell> {
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 20, 18, 6),
               child: Row(children: [
-                Icon(Icons.admin_panel_settings, size: 20, color: t.primary),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: Image.asset('assets/logo.png', width: 20, height: 20,
+                      errorBuilder: (context, error, stackTrace) => Icon(
+                          Icons.admin_panel_settings, size: 20, color: t.primary)),
+                ),
                 const SizedBox(width: 8),
                 Text('峰神授权码管理',
                     style: TextStyle(

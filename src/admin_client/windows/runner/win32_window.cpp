@@ -144,6 +144,16 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  // Set the window icon explicitly so the taskbar/Alt-Tab read it via
+  // WM_GETICON instead of Explorer's per-path icon extraction cache,
+  // which keeps showing the stale icon after an icon refresh.
+  HICON app_icon =
+      LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+  ::SendMessage(window, WM_SETICON, ICON_SMALL,
+                reinterpret_cast<LPARAM>(app_icon));
+  ::SendMessage(window, WM_SETICON, ICON_BIG,
+                reinterpret_cast<LPARAM>(app_icon));
+
   UpdateTheme(window);
 
   return OnCreate();

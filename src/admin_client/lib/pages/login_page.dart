@@ -61,7 +61,12 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Icon(Icons.admin_panel_settings, size: 24, color: t.primary),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.asset('assets/logo.png', width: 24, height: 24,
+                        errorBuilder: (context, error, stackTrace) => Icon(
+                            Icons.admin_panel_settings, size: 24, color: t.primary)),
+                  ),
                   const SizedBox(width: 10),
                   Text('峰神授权码管理',
                       style: TextStyle(
