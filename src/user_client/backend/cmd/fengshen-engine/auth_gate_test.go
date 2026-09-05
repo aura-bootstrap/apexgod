@@ -62,7 +62,7 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	return s
 }
 
-// 闸门:verify 拒(封卡)→ handleTaskRun 409 + 中文提示;排队调度同路径拦截(标失败)
+// 闸门:verify 拒(封禁)→ handleTaskRun 409 + 中文提示;排队调度同路径拦截(标失败)
 func TestAuthGate(t *testing.T) {
 	s := newGatedServer(t, map[string]any{"ok": false, "code": "CARD_BANNED", "message": "已封禁"})
 	s.ffPhase = ffReady // ffmpeg 就绪,排除 ff 闸门干扰
@@ -81,7 +81,7 @@ func TestAuthGate(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks/"+itoa(id)+"/run", nil))
 	if rec.Code != 409 {
-		t.Fatalf("封卡应 409, got %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("封禁应 409, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "封禁") {
 		t.Fatalf("应含中文提示: %s", rec.Body.String())

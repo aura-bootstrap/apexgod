@@ -39,7 +39,7 @@ func (Fengshen) ValidateTaskInfo(ti map[string]any) error {
 
 // GenerateParams 基于参数库 payload + task_info 产出下发对象(concat/clip/params 三段)。
 // payload 形态:{"concat":{...},"clip":{...},"params":{...}}(与客户端 CoreProfile 对齐)。
-// cardKey 用于泄露溯源水印:params 段里 {min,max} 区间按卡密确定性收窄(见 narrowRanges)。
+// cardKey 用于泄露溯源水印:params 段里 {min,max} 区间按授权码确定性收窄(见 narrowRanges)。
 func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey string) (map[string]any, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(row.Payload, &doc); err != nil {
@@ -67,9 +67,9 @@ func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey s
 	return out, nil
 }
 
-// narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按卡密收窄为原区间内的
+// narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按授权码收窄为原区间内的
 // 确定性子区间(保 70% 宽度,起点由 sha256(cardKey|参数名) 决定)。
-// 同卡每次下发一致、异卡可区分:流出的参数包可反查来源卡。仍在配置区间内,产出语义不变。
+// 同授权码每次下发一致、异授权码可区分:流出的参数包可反查来源授权码。仍在配置区间内,产出语义不变。
 // max<=min(含 band=false 置零)不动。
 func narrowRanges(m map[string]any, cardKey string) {
 	for name, v := range m {

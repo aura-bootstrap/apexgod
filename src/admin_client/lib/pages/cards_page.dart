@@ -8,8 +8,8 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/top_toast.dart';
 
-/// 卡密列表页:项目切换 + 筛选 + 游标分页 + 行内徽标;
-/// 点行进详情抽屉(全字段脱敏 + 封/解封/解绑 + 该卡审计链)。
+/// 授权码列表页:项目切换 + 筛选 + 游标分页 + 行内徽标;
+/// 点行进详情抽屉(全字段脱敏 + 封/解封/解绑 + 该授权码审计链)。
 class CardsPage extends StatefulWidget {
   final AdminState state;
   const CardsPage({super.key, required this.state});
@@ -122,7 +122,7 @@ class _CardsPageState extends State<CardsPage> {
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
         Row(children: [
-          Text('卡密',
+          Text('授权码',
               style: TextStyle(
                   fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(width: 16),
@@ -148,7 +148,7 @@ class _CardsPageState extends State<CardsPage> {
           FilledButton.icon(
             onPressed: _openGenerate,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('生成卡密'),
+            label: const Text('生成授权码'),
           ),
         ]),
         const SizedBox(height: 14),
@@ -187,7 +187,7 @@ class _CardsPageState extends State<CardsPage> {
             ),
           ),
           _filterField(_batch, '批次', 130),
-          _filterField(_prefix, '卡密前缀', 150),
+          _filterField(_prefix, '授权码前缀', 150),
           _filterField(_machine, '机器码', 170),
           OutlinedButton(
               onPressed: () => _pickDate(true),
@@ -226,7 +226,7 @@ class _CardsPageState extends State<CardsPage> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: Center(
-                child: Text('没有匹配的卡密',
+                child: Text('没有匹配的授权码',
                     style: TextStyle(fontSize: 13, color: t.faint)),
               ),
             ),
@@ -361,7 +361,7 @@ class _CardsPageState extends State<CardsPage> {
   }
 }
 
-/// 卡密详情抽屉(宽屏对话框形态):全字段脱敏 + 操作 + 审计链。
+/// 授权码详情抽屉(宽屏对话框形态):全字段脱敏 + 操作 + 审计链。
 class CardDetailDialog extends StatefulWidget {
   final AdminState state;
   final AdminCard card;
@@ -410,16 +410,16 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
         ),
       );
 
-  /// 封卡/解封/解绑:二次确认 + 原因必填;失败展示具体 code(需求 14.5)。
+  /// 封禁/解封/解绑:二次确认 + 原因必填;失败展示具体 code(需求 14.5)。
   Future<void> _op(String op, String title) async {
     final reason = await showDialog<String>(
       context: context,
       builder: (_) => ReasonConfirmDialog(
         title: title,
         cardKey: c.key,
-        // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该卡可在新机器激活
+        // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该授权码可在新机器激活
         hint: op == 'unbind'
-            ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该卡密可在其他电脑重新激活。'
+            ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活。'
             : null,
       ),
     );
@@ -502,9 +502,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
           Wrap(spacing: 8, children: [
             if (c.status != 'banned')
               OutlinedButton(
-                onPressed: _busy ? null : () => _op('ban', '封卡'),
+                onPressed: _busy ? null : () => _op('ban', '封禁'),
                 style: OutlinedButton.styleFrom(foregroundColor: t.danger),
-                child: const Text('封卡'),
+                child: const Text('封禁'),
               ),
             if (c.status == 'banned')
               OutlinedButton(
@@ -562,7 +562,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   }
 }
 
-/// 封卡/解封/解绑二次确认:原因必填。
+/// 封禁/解封/解绑二次确认:原因必填。
 class ReasonConfirmDialog extends StatefulWidget {
   final String title;
   final String cardKey;
@@ -593,7 +593,7 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('将对卡密 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
+          Text('将对授权码 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
               style: TextStyle(fontSize: 12.5, color: t.dim)),
           if (widget.hint != null) ...[
             const SizedBox(height: 8),
@@ -632,7 +632,7 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
   }
 }
 
-/// 生成卡密对话框:数量/批次/有效天数/备注校验。
+/// 生成授权码对话框:数量/批次/有效天数/备注校验。
 class GenerateDialog extends StatefulWidget {
   final AdminState state;
   const GenerateDialog({super.key, required this.state});
@@ -695,7 +695,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
     final t = context.tokens;
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Text('生成卡密', style: TextStyle(fontSize: 16, color: t.ink)),
+      title: Text('生成授权码', style: TextStyle(fontSize: 16, color: t.ink)),
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -776,7 +776,7 @@ class GenerateResultDialog extends StatelessWidget {
     final text = keys.join('\n');
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Text('已生成 ${keys.length} 张卡密',
+      title: Text('已生成 ${keys.length} 张授权码',
           style: TextStyle(fontSize: 16, color: t.ink)),
       content: SizedBox(
         width: 460,
@@ -816,7 +816,7 @@ class GenerateResultDialog extends StatelessWidget {
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: text));
             if (context.mounted) {
-              TopToast.show(context, '已复制 ${keys.length} 张卡密');
+              TopToast.show(context, '已复制 ${keys.length} 张授权码');
             }
           },
           icon: const Icon(Icons.copy, size: 15),

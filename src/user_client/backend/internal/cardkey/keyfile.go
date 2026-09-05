@@ -11,11 +11,11 @@ import (
 // KeyFile cardkey.json 内存形态(design 8.8):
 // card_key 明文(请求要用)+ param_key DPAPI 密文(b64)+ 到期/参数版本。
 //
-// 落盘为 v2 形态(审计发现:卡密/机器码明文落盘可被直接读取):
+// 落盘为 v2 形态(审计发现:授权码/机器码明文落盘可被直接读取):
 //
 //	{"v":2, "blob": base64(DPAPI(innerJSON))}
 //
-// innerJSON 为 v1 字段全集——整个授权记录(含卡密/机器码)都在 DPAPI 保护内,
+// innerJSON 为 v1 字段全集——整个授权记录(含授权码/机器码)都在 DPAPI 保护内,
 // 跨机/跨用户拷贝一律解不出。v1 旧文件读取时自动迁移重写为 v2。
 type KeyFile struct {
 	CardKey       string `json:"card_key"`
@@ -40,7 +40,7 @@ func KeyPath(exeDir string) string { return filepath.Join(exeDir, "cardkey.json"
 
 // LoadKeyFile 读取 cardkey.json;缺失返回 ErrNotActivated。
 // v2 整体 DPAPI 解封;v1 旧文件兼容读取并尽力原地迁移为 v2。
-// 旧 license.json(桩文件,无卡密)识别为历史残留:删除并按未激活处理。
+// 旧 license.json(桩文件,无授权码)识别为历史残留:删除并按未激活处理。
 func LoadKeyFile(exeDir string) (*KeyFile, error) {
 	data, err := os.ReadFile(KeyPath(exeDir))
 	if err != nil {
@@ -83,7 +83,7 @@ func LoadKeyFile(exeDir string) (*KeyFile, error) {
 	return &kf, nil
 }
 
-// normalizeLoaded 落盘卡密统一为归一化形态:旧版本可能存了容错输入的原始串
+// normalizeLoaded 落盘授权码统一为归一化形态:旧版本可能存了容错输入的原始串
 // (如把 0 打成 O),而服务端一切 HMAC/AAD 均用归一化形,客户端必须代同一形态。
 func normalizeLoaded(kf *KeyFile) {
 	if nk, err := NormalizeCardKey(kf.CardKey); err == nil {

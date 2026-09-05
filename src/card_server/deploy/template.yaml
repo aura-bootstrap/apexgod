@@ -1,11 +1,12 @@
 # cardserver SAM 模板:
 #   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Lambda Function URL(公网 HTTPS,CORS 给管理端 Web)
-#   + DynamoDB 三表(卡密/审计/管理员账户,按需计费 + TTL)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
+#   + DynamoDB 三表(授权码/审计/管理员账户,按需计费 + TTL)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
 #   全球账号(ap-east-1 香港);Function URL 事件为 payload v2(LambdaFunctionURLRequest)。
-#   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值只在 sam deploy 时传入,不进 git。
+#   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值存同区 SSM SecureString
+#   (/fengshen-cardkey/*,见 installer/card_server/ssm_seed.ps1),部署时读出传给 sam deploy,不进 git。
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: 卡密授权与参数下发平台 cardserver(cardkey-platform)
+Description: 授权码鉴权与参数下发平台 cardserver(cardkey-platform)
 
 Parameters:
   AdminRootPassword:
@@ -102,7 +103,7 @@ Resources:
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
       # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
-      # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端卡密信封);CORS 允许管理端 Web 源。
+      # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端授权码信封);CORS 允许管理端 Web 源。
       FunctionUrlConfig:
         AuthType: NONE
         Cors:

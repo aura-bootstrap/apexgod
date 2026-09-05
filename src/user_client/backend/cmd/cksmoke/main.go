@@ -1,5 +1,5 @@
 // cksmoke cardkey 客户端冒烟(tasks 8.7):对本地 dev 服务真跑一遍
-// 生成卡 → Guard.Activate → Check → FetchCore(verify-task+解包) → Zeroize。
+// 生成授权码 → Guard.Activate → Check → FetchCore(verify-task+解包) → Zeroize。
 //
 //	用法: go run ./cmd/cksmoke -url http://127.0.0.1:18090 -token <会话令牌>
 //	(会话令牌:先 POST /admin/login {username,password} 取得,须为 admin 角色)
@@ -37,7 +37,7 @@ func main() {
 
 	// 2) 管理端生成一张卡
 	card := adminGenerate(*url, *token)
-	fmt.Println("== 生成卡密:", mask(card))
+	fmt.Println("== 生成授权码:", mask(card))
 
 	// 3) 激活(param_key DPAPI 落盘到临时目录)
 	dir, _ := os.MkdirTemp("", "cksmoke")
@@ -51,12 +51,12 @@ func main() {
 	check("Activate", err)
 	fmt.Println("== 激活成功 expires_at:", kf.ExpiresAt)
 	raw, _ := os.ReadFile(cardkey.KeyPath(dir))
-	// v2 落盘:整体 DPAPI blob——无明文卡密/机器码/param_key 字段
+	// v2 落盘:整体 DPAPI blob——无明文授权码/机器码/param_key 字段
 	if !strings.Contains(string(raw), "\"blob\"") || strings.Contains(string(raw), "param_key_dpapi") || strings.Contains(string(raw), card) {
 		fmt.Fprintln(os.Stderr, "!! cardkey.json v2 形态异常(应整体 DPAPI,无明文字段)")
 		os.Exit(1)
 	}
-	fmt.Println("== cardkey.json v2 落盘(整体 DPAPI,无 param_key/卡密明文)")
+	fmt.Println("== cardkey.json v2 落盘(整体 DPAPI,无 param_key/授权码明文)")
 
 	// 4) Check(verify 轻量闸门)
 	check("Check", g.Check(ctx))

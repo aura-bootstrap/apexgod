@@ -1,0 +1,215 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestDefaultRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	a := Default()
+	if err := a.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("round trip mismatch:\n%+v\n%+v", a, b)
+	}
+}
+
+func TestLoadCorruptFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte("{oops"), 0o644)
+	cfg, err := Load(p)
+	if err == nil {
+		t.Fatal("expected error for corrupt json")
+	}
+	if cfg == nil || cfg.Project == "" {
+		t.Fatal("should fall back to default config")
+	}
+}
+
+func TestLoadMissingFieldsGetDefaults(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	os.WriteFile(p, []byte(`{"project":"测试项目","concat":{"target_length":1200}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Project != "测试项目" {
+		t.Fatalf("project = %q", cfg.Project)
+	}
+	// 内部版:文件里的 concat 段照读(全参数本地落盘)
+	if cfg.Concat.TargetLength != 1200 {
+		t.Fatalf("target_length 应从文件读取,实际 %v", cfg.Concat.TargetLength)
+	}
+	if cfg.Clip.Mode != "full" || cfg.Encode.Codec != "h264_nvenc" {
+		t.Fatal("缺字段应补默认")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	// full() = 本地默认(内部版 Default() 已含全量核心参数,与参考配方一致)
+	full := func() *Config { return Default() }
+	ok := full()
+	if errs := ok.Validate(); len(errs) != 0 {
+		t.Fatalf("default config should be valid: %v", errs)
+	}
+	bad := full()
+	bad.EpisodeRegex = `^第\d+集\.mp4$` // 无捕获组
+	if errs := bad.Validate(); len(errs) == 0 {
+		t.Fatal("regex without capture group should fail")
+	}
+	bad2 := full()
+	bad2.EpisodeRegex = `([`
+	if errs := bad2.Validate(); len(errs) == 0 {
+		t.Fatal("uncompilable regex should fail")
+	}
+	bad3 := full()
+	bad3.Concat.TargetLength = 500 // >0 且 < target_max 720
+	if errs := bad3.Validate(); len(errs) == 0 {
+		t.Fatal("target_length < target_max should fail")
+	}
+	bad3.Concat.TargetLength = 0 // 0 合法（拼全剧）
+	if errs := bad3.Validate(); len(errs) != 0 {
+		t.Fatalf("target_length=0 should be valid: %v", errs)
+	}
+	bad4 := full()
+	bad4.Params.BarAlpha = RangeF{0.6, 0.3}
+	if errs := bad4.Validate(); len(errs) == 0 {
+		t.Fatal("min>max should fail")
+	}
+	bad5 := full()
+	bad5.Clip.Mode = "bogus"
+	if errs := bad5.Validate(); len(errs) == 0 {
+		t.Fatal("bad clip mode should fail")
+	}
+	// 声明时长:默认 10800~25200(伪装 3~7 小时);min>max 报错;上限过大报错
+	d := full()
+	if d.Params.DeclaredDuration != (RangeF{10800, 25200}) {
+		t.Fatalf("declared_duration 默认应为 10800~25200: %v", d.Params.DeclaredDuration)
+	}
+	d.Params.DeclaredDuration = RangeF{60, 180}
+	if errs := d.Validate(); len(errs) != 0 {
+		t.Fatalf("declared_duration 60~180 should be valid: %v", errs)
+	}
+	d.Params.DeclaredDuration = RangeF{180, 60}
+	if errs := d.Validate(); len(errs) == 0 {
+		t.Fatal("declared_duration min>max should fail")
+	}
+	d.Params.DeclaredDuration = RangeF{60, 99999}
+	if errs := d.Validate(); len(errs) == 0 {
+		t.Fatal("declared_duration 上限过大 should fail")
+	}
+	// 三组核心参数全零(如手工清空)时跳过核心校验:非核心字段仍照常校验
+	bare := Default()
+	bare.Concat = ConcatCfg{}
+	bare.Clip = ClipCfg{}
+	bare.Params = ParamsCfg{}
+	if !bare.CoreEmpty() {
+		t.Fatal("清零后 CoreEmpty 应为真")
+	}
+	if errs := bare.Validate(); len(errs) != 0 {
+		t.Fatalf("空核配置应通过校验(核心组跳过): %v", errs)
+	}
+	bare.SrcDir = ""
+	if errs := bare.Validate(); len(errs) == 0 {
+		t.Fatal("空核时 src_dir 为空仍应报错")
+	}
+}
+
+func TestRenderOutName(t *testing.T) {
+	cases := []struct {
+		tmpl   string
+		prefix string
+		task   string
+		seq    int
+		want   string
+	}{
+		{"捕蟹王-{prefix}{seq:03d}.mp4", "xx", "7", 7, "捕蟹王-xx007.mp4"},
+		{"{prefix}-{seq}.mp4", "yy", "7", 42, "yy-42.mp4"},
+		{"plain.mp4", "zz", "7", 1, "plain.mp4"},
+		{"v{seq:02d}-{prefix}-{seq:04d}", "ab", "7", 3, "v03-ab-0003"},
+		// {task}=批次号(任务 ID):默认模板形态 <项目名>-{task}-{seq:03d}.mp4
+		{"捕蟹王-{task}-{seq:03d}.mp4", "", "36", 1, "捕蟹王-36-001.mp4"},
+		{"{task}-{seq}.mp4", "", "125", 9, "125-9.mp4"},
+		{"a{task}b{task}c", "", "3", 1, "a3b3c"},        // 多处 {task} 全部替换
+		{"捕蟹王-{seq:03d}.mp4", "", "", 5, "捕蟹王-005.mp4"}, // 旧模板无 {task} 不受影响
+	}
+	for _, c := range cases {
+		got, err := RenderOutName(c.tmpl, c.prefix, c.task, c.seq)
+		if err != nil {
+			t.Fatalf("%s: %v", c.tmpl, err)
+		}
+		if got != c.want {
+			t.Fatalf("%s => %q, want %q", c.tmpl, got, c.want)
+		}
+	}
+	if _, err := RenderOutName("{unknown}", "x", "1", 1); err == nil {
+		t.Fatal("unknown placeholder should error")
+	}
+	if _, err := RenderOutName("{seq:0xd}", "x", "1", 1); err == nil {
+		t.Fatal("bad width should error")
+	}
+}
+
+func TestOutNameFromProject(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"捕蟹王", "捕蟹王-{task}-{seq:03d}.mp4"},
+		{"第1季：终章", "第1季：终章-{task}-{seq:03d}.mp4"},                  // 全角冒号是合法文件名字符,保留
+		{`a/b\c:d*e?f"g<h>i|j`, "abcdefghij-{task}-{seq:03d}.mp4"}, // 半角非法字符剔除
+		{"  spaced  ", "spaced-{task}-{seq:03d}.mp4"},              // 首尾空格修剪
+		{"..", "切片-{task}-{seq:03d}.mp4"},                          // 修剪后为空 -> 兜底
+		{"", "切片-{task}-{seq:03d}.mp4"},                            // 空项目名兜底
+	}
+	for _, c := range cases {
+		if got := OutNameFromProject(c.in); got != c.want {
+			t.Fatalf("OutNameFromProject(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// 任务 7.5:MergeCore 覆盖优先级 —— core 三组整体替换 local,其余字段原样保留
+func TestMergeCorePriority(t *testing.T) {
+	local := Default()
+	local.Project = "本地项目"
+	local.Workers = 7
+	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
+	local.Concat.TargetLength = 12345
+	core := DefaultCoreProfile()
+	core.Concat.TargetLength = 1500
+	m := MergeCore(local, core)
+	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
+		t.Fatalf("core 未覆盖: %+v", m.Concat)
+	}
+	if m.Project != "本地项目" || m.Workers != 7 || m.Encode.Codec != "h264_nvenc" {
+		t.Fatal("非秘方字段应原样保留")
+	}
+	// 不改动入参(值拷贝)
+	if local.Concat.TargetLength != 12345 {
+		t.Fatal("MergeCore 不应改动 local 入参")
+	}
+}
+
+// 内部版:Default() 自带全量核心参数(与参考配方一致),CoreEmpty 为假
+func TestDefaultHasCore(t *testing.T) {
+	d := Default()
+	if d.CoreEmpty() {
+		t.Fatal("Default() 应含全量核心参数")
+	}
+	if d.Clip.TargetMin != 600 || d.Clip.TargetMax != 720 ||
+		d.Params.DeclaredDuration != (RangeF{10800, 25200}) {
+		t.Fatal("Default() 核心参数应等于参考配方默认值")
+	}
+	if reflect.ValueOf(*DefaultCoreProfile()).IsZero() {
+		t.Fatal("DefaultCoreProfile() 不应全零")
+	}
+}

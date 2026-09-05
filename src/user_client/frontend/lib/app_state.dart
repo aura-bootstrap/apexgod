@@ -326,7 +326,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 激活卡密;失败抛 ApiException(message 已是中文自救提示)。
+  /// 激活授权码;失败抛 ApiException(message 已是中文自救提示)。
   Future<void> activateCard(String key) async {
     cardkey = await client.cardkeyActivate(key);
     notifyListeners();

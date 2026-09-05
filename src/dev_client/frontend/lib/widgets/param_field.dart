@@ -1,0 +1,512 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models.dart';
+import '../theme.dart';
+
+/// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
+/// 颜色一律经 context.tokens 取(明暗主题自适应)。
+
+String _fmtNum(double v) {
+  if (v == v.roundToDouble() && v.abs() >= 1) return v.toStringAsFixed(0);
+  return v.toString();
+}
+
+/// 字段外壳:标签 + 控件 + 提示,供网格布局。
+class FieldShell extends StatelessWidget {
+  final FieldDef def;
+  final Widget child;
+  final Widget? trailing; // 右上角当前值
+  const FieldShell({super.key, required this.def, required this.child, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          // 单位紧跟标题文字,灰色括号括起来
+          child: RichText(
+            overflow: TextOverflow.ellipsis,
+            text: TextSpan(children: [
+              TextSpan(
+                  text: def.label,
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
+              if (def.unit != null)
+                TextSpan(
+                    text: '（${def.unit}）',
+                    style: TextStyle(fontSize: 12, color: t.faint)),
+            ]),
+          ),
+        ),
+        if (trailing != null) trailing!,
+      ]),
+      const SizedBox(height: 9),
+      child,
+      if (def.hint != null) ...[
+        const SizedBox(height: 6),
+        Text(def.hint!,
+            style: TextStyle(fontSize: 12, color: t.faint)),
+      ],
+    ]);
+  }
+}
+
+class ValueBadge extends StatelessWidget {
+  final String text;
+  const ValueBadge(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Text(text,
+      style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: context.tokens.faint));
+}
+
+// ---- 文本 / 数字 ----
+
+class TextFieldWidget extends StatefulWidget {
+  final FieldDef def;
+  final Object? value;
+  final ValueChanged<String> onChanged;
+  final bool multiline;
+  const TextFieldWidget({super.key, required this.def, required this.value,
+      required this.onChanged, this.multiline = false});
+
+  @override
+  State<TextFieldWidget> createState() => _TextFieldWidgetState();
+}
+
+class _TextFieldWidgetState extends State<TextFieldWidget> {
+  late final TextEditingController _c;
+
+  String _asText(Object? v) =>
+      v is List ? v.join(widget.multiline ? '\n' : ',') : (v?.toString() ?? '');
+
+  @override
+  void initState() {
+    super.initState();
+    _c = TextEditingController(text: _asText(widget.value));
+  }
+
+  @override
+  void didUpdateWidget(TextFieldWidget old) {
+    super.didUpdateWidget(old);
+    // 外部改值(如"浏览"按钮选了新目录)时同步进输入框;
+    // 用户自己输入时 onChanged 已把 state 改成同值,不会回冲
+    final text = _asText(widget.value);
+    if (_c.text != text) {
+      _c.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _c,
+      maxLines: widget.multiline ? 7 : 1,
+      style: TextStyle(fontSize: 13, color: context.tokens.ink),
+      decoration: const InputDecoration(),
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
+// ---- 滑杆 + 数值联动 ----
+
+class SliderNumberField extends StatefulWidget {
+  final FieldDef def;
+  final double value;
+  final ValueChanged<double> onChanged;
+  const SliderNumberField({super.key, required this.def, required this.value,
+      required this.onChanged});
+
+  @override
+  State<SliderNumberField> createState() => _SliderNumberFieldState();
+}
+
+class _SliderNumberFieldState extends State<SliderNumberField> {
+  late double _v;
+  late final TextEditingController _c;
+  bool _editing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
+    _c = TextEditingController(text: _fmtNum(widget.value));
+  }
+
+  @override
+  void didUpdateWidget(SliderNumberField old) {
+    super.didUpdateWidget(old);
+    if (!_editing && old.value != widget.value) {
+      _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
+      _c.text = _fmtNum(widget.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.def;
+    final t = context.tokens;
+    return Row(children: [
+      Expanded(
+        child: Slider(
+          value: _v,
+          min: d.sliderMin,
+          max: d.sliderMax,
+          onChanged: (v) {
+            setState(() {
+              _v = v;
+              _editing = true;
+              _c.text = _fmtNum(v);
+            });
+            widget.onChanged(v);
+          },
+          onChangeEnd: (_) => _editing = false,
+        ),
+      ),
+      SizedBox(
+        width: 92,
+        child: TextField(
+          controller: _c,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
+          ],
+          decoration: const InputDecoration(),
+          onChanged: (s) {
+            final v = double.tryParse(s);
+            if (v != null) {
+              setState(() => _v = v.clamp(d.sliderMin, d.sliderMax));
+              widget.onChanged(v);
+            }
+          },
+        ),
+      ),
+    ]);
+  }
+}
+
+// ---- 范围 min~max:双滑杆 + 两端数值输入联动 ----
+
+class RangeField extends StatefulWidget {
+  final FieldDef def;
+  final Object? value; // {min, max}
+  final void Function(double min, double max) onChanged;
+  const RangeField({super.key, required this.def, required this.value,
+      required this.onChanged});
+
+  @override
+  State<RangeField> createState() => _RangeFieldState();
+}
+
+class _RangeFieldState extends State<RangeField> {
+  late double _lo, _hi;
+  late final TextEditingController _min, _max;
+
+  FieldDef get d => widget.def;
+
+  @override
+  void initState() {
+    super.initState();
+    final v = widget.value;
+    _lo = d.sliderMin;
+    _hi = d.sliderMax;
+    if (v is Map) {
+      _lo = (asDouble(v['min']) ?? d.sliderMin).clamp(d.sliderMin, d.sliderMax);
+      _hi = (asDouble(v['max']) ?? d.sliderMax).clamp(d.sliderMin, d.sliderMax);
+    }
+    _min = TextEditingController(text: _fmtNum(_lo));
+    _max = TextEditingController(text: _fmtNum(_hi));
+  }
+
+  @override
+  void dispose() {
+    _min.dispose();
+    _max.dispose();
+    super.dispose();
+  }
+
+  void _emit() => widget.onChanged(_lo, _hi);
+
+  void _fromSlider(RangeValues v) {
+    setState(() {
+      _lo = v.start;
+      _hi = v.end;
+      _min.text = _fmtNum(_lo);
+      _max.text = _fmtNum(_hi);
+    });
+    _emit();
+  }
+
+  void _fromText() {
+    final lo = double.tryParse(_min.text);
+    final hi = double.tryParse(_max.text);
+    if (lo == null || hi == null) return;
+    setState(() {
+      _lo = lo.clamp(d.sliderMin, d.sliderMax);
+      _hi = hi.clamp(d.sliderMin, d.sliderMax);
+      if (_lo > _hi) _hi = _lo; // min 不能大于 max
+    });
+    _emit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    Widget box(TextEditingController c) => SizedBox(
+          width: 76,
+          child: TextField(
+            controller: c,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
+            ],
+            decoration: const InputDecoration(),
+            onChanged: (_) => _fromText(),
+          ),
+        );
+    return Row(children: [
+      box(_min),
+      Expanded(
+        child: RangeSlider(
+          values: RangeValues(_lo, _hi),
+          min: d.sliderMin,
+          max: d.sliderMax,
+          onChanged: _fromSlider,
+        ),
+      ),
+      box(_max),
+    ]);
+  }
+}
+
+// ---- chips 多选 ----
+
+class ChipsField extends StatelessWidget {
+  final FieldDef def;
+  final List<String> selected;
+  final ValueChanged<List<String>> onChanged;
+  const ChipsField({super.key, required this.def, required this.selected,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final opt in def.options)
+        _Chip(
+          label: opt,
+          on: selected.contains(opt),
+          onTap: () {
+            final next = List<String>.from(selected);
+            next.contains(opt) ? next.remove(opt) : next.add(opt);
+            onChanged(next);
+          },
+        ),
+    ]);
+  }
+}
+
+class _Chip extends StatelessWidget {
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  const _Chip({required this.label, required this.on, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: on ? t.primarySoft : t.surface,
+          borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+          border: Border.all(
+              color: on
+                  ? (isDark ? t.primary : const Color(0xFFC3CFFB))
+                  : t.border),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: on ? t.primaryInk : t.dim)),
+      ),
+    );
+  }
+}
+
+// ---- 下拉 ----
+
+class DropdownField extends StatelessWidget {
+  final FieldDef def;
+  final String value;
+  final ValueChanged<String> onChanged;
+  const DropdownField({super.key, required this.def, required this.value,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<String>(
+      initialValue: def.options.contains(value) ? value : null,
+      decoration: const InputDecoration(),
+      style: TextStyle(fontSize: 13, color: context.tokens.ink),
+      items: [
+        for (final o in def.options)
+          DropdownMenuItem(value: o, child: Text(o)),
+      ],
+      onChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    );
+  }
+}
+
+// ---- 目录选择(经文本输入 + 浏览按钮,浏览由父级处理) ----
+
+class PathField extends StatelessWidget {
+  final FieldDef def;
+  final Object? value;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onBrowse;
+  const PathField({super.key, required this.def, required this.value,
+      required this.onBrowse, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      Expanded(
+        child: TextFieldWidget(def: def, value: value, onChanged: onChanged),
+      ),
+      const SizedBox(width: 8),
+      OutlinedButton.icon(
+        onPressed: onBrowse,
+        icon: const Icon(Icons.folder_open, size: 16),
+        label: const Text('浏览'),
+      ),
+    ]);
+  }
+}
+
+/// 按字段类型分发控件。
+Widget buildFieldControl({
+  required FieldDef def,
+  required Object? value,
+  required void Function(String key, Object? value) onChanged,
+  VoidCallback? onBrowse,
+}) {
+  switch (def.kind) {
+    case FieldKind.slider:
+      return FieldShell(
+        def: def,
+        child: SliderNumberField(
+          def: def,
+          value: asDouble(value) ?? 0,
+          onChanged: (v) => onChanged(def.key, v),
+        ),
+      );
+    case FieldKind.range:
+      return FieldShell(
+        def: def,
+        child: RangeField(
+          def: def,
+          value: value,
+          onChanged: (lo, hi) =>
+              onChanged(def.key, {'min': lo, 'max': hi}),
+        ),
+      );
+    case FieldKind.chips:
+      final sel = value is List
+          ? value.map((e) => e.toString()).toList()
+          : <String>[];
+      return FieldShell(
+        def: def,
+        child: ChipsField(
+          def: def,
+          selected: sel,
+          onChanged: (next) {
+            // crf_choices 是 []int,其余 choices 是 []string
+            if (def.key.contains('crf_choices')) {
+              onChanged(def.key,
+                  next.map((e) => int.tryParse(e) ?? 0).toList());
+            } else {
+              onChanged(def.key, next);
+            }
+          },
+        ),
+      );
+    case FieldKind.dropdown:
+      return FieldShell(
+        def: def,
+        child: DropdownField(
+          def: def,
+          value: value?.toString() ?? '',
+          onChanged: (v) => onChanged(def.key, v),
+        ),
+      );
+    case FieldKind.multiline:
+      return FieldShell(
+        def: def,
+        child: TextFieldWidget(
+            def: def, value: value, multiline: true,
+            onChanged: (s) => onChanged(def.key,
+                s.split('\n').where((l) => l.trim().isNotEmpty).toList())),
+      );
+    case FieldKind.path:
+      return FieldShell(
+        def: def,
+        child: PathField(
+          def: def,
+          value: value,
+          onChanged: (s) => onChanged(def.key, s),
+          onBrowse: onBrowse ?? () {},
+        ),
+      );
+    case FieldKind.integer:
+    case FieldKind.decimal:
+    case FieldKind.text:
+      return FieldShell(
+        def: def,
+        child: TextFieldWidget(
+          def: def,
+          value: value,
+          onChanged: (s) {
+            if (def.kind == FieldKind.integer) {
+              onChanged(def.key, int.tryParse(s) ?? s);
+            } else if (def.kind == FieldKind.decimal) {
+              onChanged(def.key, double.tryParse(s) ?? s);
+            } else {
+              onChanged(def.key, s);
+            }
+          },
+        ),
+      );
+  }
+}

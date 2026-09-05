@@ -25,3 +25,6 @@ release/
 # 制品仓:保留目录本身,忽略里面所有文件
 warehouse/*
 !warehouse/.gitkeep
+
+# 生产机密已迁 SSM(见 installer/card_server/README.md);防本地遗留文件被误提交
+installer/card_server/deploy.env

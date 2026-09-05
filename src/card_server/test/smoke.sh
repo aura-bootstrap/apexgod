@@ -46,7 +46,7 @@ r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/generate" \
   -d '{"project":"fengshen","count":1,"batch":"online-smoke","valid_days":1,"note":"线上冒烟,可封"}')
 assert "$r" OK
 KEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
-echo "   卡密 $KEY"
+echo "   授权码 $KEY"
 
 env_json() { echo "{\"project\":\"fengshen\",\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
 

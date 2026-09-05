@@ -65,7 +65,7 @@ class ConfigPage {
   final String title;
   final String subtitle;
   final List<FieldGroup> groups;
-  // serverManaged=true:核心参数组(concat/clip/params),由卡密服务端按任务下发,
+  // serverManaged=true:核心参数组(concat/clip/params),由授权码服务端按任务下发,
   // 配置页改只读说明页(不落盘、不可编辑)。
   final bool serverManaged;
   const ConfigPage(this.navId, this.title, this.subtitle, this.groups,

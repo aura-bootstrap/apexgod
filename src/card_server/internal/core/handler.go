@@ -10,7 +10,7 @@ import (
 // /admin/* 前缀走管理 API(见 admin.go);其余按信封 action 分发。
 //
 // 信封管线顺序(安全关键,勿乱):
-//  1. 信封解析/项目注册表/卡密归一化/机器码形态校验/action 白名单(纯 CPU,零 DDB)
+//  1. 信封解析/项目注册表/授权码归一化/机器码形态校验/action 白名单(纯 CPU,零 DDB)
 //  2. CheckTS(无状态 ts 窗,零 DDB)
 //  3. 卡存在性预读(一致性读 1 RCU;不存在即拒——未认证写放大到此为止)
 //  4. 限频/爆破锁闸门(fail-closed:DDB 抖动 → SERVER_BUSY,不静默放行)
@@ -54,7 +54,7 @@ func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy Get
 		return errResp(CodeProjectUnknown, "未知项目号")
 	}
 	if env.Auth.CardKey == "" {
-		return errResp(CodeBadRequest, "缺少卡密 card_key")
+		return errResp(CodeBadRequest, "缺少授权码 card_key")
 	}
 	key, err := NormalizeCardKey(env.Auth.CardKey)
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy Get
 		return errResp(CodeServerBusy, "服务端繁忙,请稍后重试")
 	}
 	if pre == nil {
-		return errResp(CodeCardNotFound, "卡密不存在,请核对后重试")
+		return errResp(CodeCardNotFound, "授权码不存在,请核对后重试")
 	}
 
 	// 限频闸门(fail-closed):按动作分桶
@@ -126,14 +126,14 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, project, key, ip
 			return rateLimitedResp(60), true
 		}
 	case "verify":
-		// 轻量校验:每卡+每源 IP 120/min。带 IP 分量:持卡攻击者烧不了受害者桶。
+		// 轻量校验:每授权码+每源 IP 120/min。带 IP 分量:持码攻击者烧不了受害者桶。
 		if n, err := s.Hit(ctx, "verify", project+":"+key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 120 {
 			return rateLimitedResp(60), true
 		}
 	case "verify-task":
-		// 参数下发独立小桶:每卡+每源 IP 30/min(秘方出口,从严)。
+		// 参数下发独立小桶:每授权码+每源 IP 30/min(秘方出口,从严)。
 		if n, err := s.Hit(ctx, "verify-task", project+":"+key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 30 {
@@ -169,7 +169,7 @@ func (s *Server) handleVerify(ctx context.Context, env Envelope) Resp {
 }
 
 func (s *Server) handleVerifyTask(ctx context.Context, env Envelope, st Strategy) Resp {
-	// 先验卡(状态机裁决),再解析 task_info:未持卡者探测不到 schema 校验行为。
+	// 先验授权码(状态机裁决),再解析 task_info:未持码者探测不到 schema 校验行为。
 	c, err := s.Verify(ctx, env.Project, env.Auth)
 	if err != nil {
 		return toResp(err)

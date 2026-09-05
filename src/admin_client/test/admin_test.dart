@@ -305,7 +305,7 @@ void main() {
     api.loginError = null;
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
-    expect(find.text('卡密'), findsWidgets);
+    expect(find.text('授权码'), findsWidgets);
     expect(find.text('参数'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -330,7 +330,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('账号管理'), findsWidgets); // 导航项 + 页标题
     expect(find.text('修改密码'), findsOneWidget);
-    expect(find.text('卡密'), findsNothing);
+    expect(find.text('授权码'), findsNothing);
     expect(find.text('参数'), findsNothing);
     expect(find.text('审计'), findsNothing);
     // root 自身行不可操作(避免自锁);alice 行有禁用/重置入口
@@ -338,7 +338,7 @@ void main() {
     expect(find.text('禁用'), findsOneWidget);
   });
 
-  testWidgets('卡密页:筛选拼装到 API + 行徽标 + 详情审计', (t) async {
+  testWidgets('授权码页:筛选拼装到 API + 行徽标 + 详情审计', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..cardsPage = CardPage([
@@ -364,7 +364,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('已激活').last);
     await t.pumpAndSettle();
-    await t.enterText(_field('卡密前缀'), 'AAAA');
+    await t.enterText(_field('授权码前缀'), 'AAAA');
     await t.tap(find.text('查询'));
     await t.pumpAndSettle();
     expect(api.lastCardsQuery,
@@ -375,11 +375,11 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('操作与审计'), findsOneWidget);
     expect(find.text('验证次数'), findsOneWidget);
-    expect(find.text('封卡'), findsOneWidget);
+    expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
   });
 
-  testWidgets('封卡二次确认:原因必填,确认后带原因上行', (t) async {
+  testWidgets('封禁二次确认:原因必填,确认后带原因上行', (t) async {
     _wide(t);
     final api = _FakeApi()..cardsPage = CardPage([demoCard()], '');
     final st = _stateWith(api);
@@ -389,15 +389,15 @@ void main() {
 
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD'));
     await t.pumpAndSettle();
-    await t.tap(find.text('封卡'));
+    await t.tap(find.text('封禁'));
     await t.pumpAndSettle();
     // 原因为空 → 确认禁用
     FilledButton ok = t.widget(find.ancestor(
-        of: find.text('确认封卡'), matching: find.byType(FilledButton)));
+        of: find.text('确认封禁'), matching: find.byType(FilledButton)));
     expect(ok.onPressed, isNull);
     await t.enterText(find.byType(TextField).last, '渠道违规');
     await t.pumpAndSettle();
-    await t.tap(find.text('确认封卡'));
+    await t.tap(find.text('确认封禁'));
     await t.pumpAndSettle();
     expect(api.lastOp,
         (project: 'fengshen', key: 'AAAA-BBBB-CCCC-DDDD', op: 'ban', reason: '渠道违规'));
@@ -412,7 +412,7 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
-    await t.tap(find.text('生成卡密'));
+    await t.tap(find.text('生成授权码'));
     await t.pumpAndSettle();
     // 数量 0 → 生成禁用
     await t.enterText(_field('数量'), '0');
@@ -437,7 +437,7 @@ void main() {
     api.generateError = null;
     await t.tap(find.text('生成'));
     await t.pumpAndSettle();
-    expect(find.text('已生成 2 张卡密'), findsOneWidget);
+    expect(find.text('已生成 2 张授权码'), findsOneWidget);
     // 清单是整段 SelectableText,按包含匹配
     expect(find.textContaining('AAAA-BBBB-CCCC-DDDD'), findsOneWidget);
     expect(find.text('复制全部'), findsOneWidget);

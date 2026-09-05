@@ -93,7 +93,7 @@ func TestGenerateCards(t *testing.T) {
 		uniq[k] = true
 		c, err := s.GetCard(ctx(), "fengshen", k)
 		if err != nil || c.Status != core.StatusInactive || c.ValidDays != 30 {
-			t.Fatalf("卡密行异常: %v %+v", err, c)
+			t.Fatalf("授权码行异常: %v %+v", err, c)
 		}
 	}
 	if len(uniq) != 201 {
@@ -139,7 +139,7 @@ func TestActivateAndVerify(t *testing.T) {
 	advance := testutil.FixNow(s, base)
 	key := newCard(t, s, "fengshen")
 
-	// 激活(新卡:明文 param_key 回传一次)
+	// 激活(新授权码:明文 param_key 回传一次)
 	res, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestActivateIdempotentProofGate(t *testing.T) {
 func TestActivateNotFoundAndBanned(t *testing.T) {
 	s := testutil.NewServer(t)
 	if _, err := s.Activate(ctx(), "fengshen", auth("AAAA-BBBB-CCCC-DDDD", "m"), "user"); err == nil {
-		t.Fatal("不存在卡密应拒")
+		t.Fatal("不存在授权码应拒")
 	}
 	key := newCard(t, s, "fengshen")
 	if err := s.Ban(ctx(), "fengshen", key, "滥用", "admin"); err != nil {

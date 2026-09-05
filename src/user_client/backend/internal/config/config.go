@@ -32,7 +32,7 @@ type Config struct {
 	Env    EnvCfg    `json:"env"`
 }
 
-// CoreProfile 卡密服务端下发的三组秘方(concat/clip/params)。
+// CoreProfile 授权码服务端下发的三组秘方(concat/clip/params)。
 // 不落盘、不进 config.json/任务快照;仅 verify-task 后在内存里经 MergeCore 合并。
 type CoreProfile struct {
 	Concat ConcatCfg `json:"concat"`
@@ -246,7 +246,7 @@ func Default() *Config {
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
-		// Concat/Clip/Params 三组秘方此处为零值:只由卡密服务端 verify-task 下发,
+		// Concat/Clip/Params 三组秘方此处为零值:只由授权码服务端 verify-task 下发,
 		// 运行时经 MergeCore 内存合并(参考配方见 DefaultCoreProfile,测试/首配播种用)。
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",

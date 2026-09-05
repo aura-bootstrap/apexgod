@@ -1,8 +1,8 @@
-; 峰神卡密管理端 Windows 安装包(Inno Setup 6)—— 管理端(卡密/参数/审计后台,连 card_server)
+; 峰神授权码管理端 Windows 安装包(Inno Setup 6)—— 管理端(授权码/参数/审计后台,连 card_server)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
-; 产物: installer\admin_client\output\峰神卡密管理端-Setup-1.0.1.exe
+; 产物: installer\admin_client\output\峰神授权码管理端-Setup-1.0.1.exe
 
-#define MyAppName "峰神卡密管理端"
+#define MyAppName "峰神授权码管理端"
 #define MyAppVersion "1.0.1"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
@@ -20,7 +20,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=installer\admin_client\output
-OutputBaseFilename=峰神卡密管理端-Setup-{#MyAppVersion}
+OutputBaseFilename=峰神授权码管理端-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

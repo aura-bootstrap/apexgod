@@ -55,7 +55,7 @@ class AdminUser {
       );
 }
 
-/// 卡密(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
+/// 授权码(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
 class AdminCard {
   final String pk; // project#KEY
   final String status; // new | bound | banned(惰性过期仍 bound)
@@ -93,7 +93,7 @@ class AdminCard {
     this.vmHint = false,
   });
 
-  /// 卡密原文(pk 去掉项目前缀)。
+  /// 授权码原文(pk 去掉项目前缀)。
   String get key => pk.contains('#') ? pk.split('#').sublist(1).join('#') : pk;
 
   bool get expired =>
@@ -125,7 +125,7 @@ class AdminCard {
       );
 }
 
-/// 一页卡密列表。
+/// 一页授权码列表。
 class CardPage {
   final List<AdminCard> cards;
   final String nextCursor;
@@ -232,7 +232,7 @@ class AdminApi {
         .cast<String>();
   }
 
-  /// 卡密列表(筛选+游标分页)。
+  /// 授权码列表(筛选+游标分页)。
   Future<CardPage> cards(String project, CardFilter f,
       {String cursor = '', int limit = 50}) async {
     final j = await _req('GET', '/admin/cards', query: {
@@ -254,7 +254,7 @@ class AdminApi {
         (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>());
   }
 
-  /// 生成卡密:返回明文清单(仅此一次可见)。
+  /// 生成授权码:返回明文清单(仅此一次可见)。
   Future<List<String>> generate(String project,
       {required int count,
       required String batch,
@@ -273,7 +273,7 @@ class AdminApi {
         .toList();
   }
 
-  /// 封卡/解封/解绑(reason 必填,写审计)。
+  /// 封禁/解封/解绑(reason 必填,写审计)。
   Future<void> cardOp(String project, String key, String op, String reason) =>
       _req('POST', '/admin/cards/$key/$op',
           body: {'project': project, 'reason': reason});
@@ -297,7 +297,7 @@ class AdminApi {
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
-  /// 审计链(按卡密,时间序)。
+  /// 审计链(按授权码,时间序)。
   Future<List<AuditRow>> audit(String project, String cardKey) async {
     final j = await _req('GET', '/admin/audit',
         query: {'project': project, 'card_key': cardKey});

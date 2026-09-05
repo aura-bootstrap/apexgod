@@ -202,7 +202,7 @@ func TestWrapParamKeyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestReactivateProof 持有证明:绑 ts/nonce/卡密/机器码,任一不符即不同。
+// TestReactivateProof 持有证明:绑 ts/nonce/授权码/机器码,任一不符即不同。
 func TestReactivateProof(t *testing.T) {
 	pk, _ := IssueParamKey()
 	base := ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1")

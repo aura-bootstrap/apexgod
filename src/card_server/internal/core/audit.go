@@ -62,11 +62,11 @@ func (s *Server) Record(ctx context.Context, e auditEntry) error {
 	return err
 }
 
-// AuditList 按卡密时间序返回审计链(需求 4.2)。循环翻页:单次 Query 1MB 截断会丢尾部。
+// AuditList 按授权码时间序返回审计链(需求 4.2)。循环翻页:单次 Query 1MB 截断会丢尾部。
 func (s *Server) AuditList(ctx context.Context, project, cardKey string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, 64)
 	var start map[string]types.AttributeValue
-	for pages := 0; pages < 100; pages++ { // 单卡审计量级小;100 页上限防失控
+	for pages := 0; pages < 100; pages++ { // 单授权码审计量级小;100 页上限防失控
 		res, err := s.DB.Query(ctx, &dynamodb.QueryInput{
 			TableName:              aws.String(s.TableAudit),
 			KeyConditionExpression: aws.String("pk = :p"),

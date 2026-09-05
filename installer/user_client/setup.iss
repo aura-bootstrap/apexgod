@@ -1,4 +1,4 @@
-; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)—— 用户版(卡密授权,核心参数服务端下发)
+; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)—— 用户版(授权码鉴权,核心参数服务端下发)
 ; 构建: 先组装 release\user_client\, 再跑本目录 make.ps1
 ; 产物: installer\user_client\output\峰神引擎-切片生成器-Setup-2.10.0.exe
 

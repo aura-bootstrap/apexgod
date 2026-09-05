@@ -31,7 +31,7 @@
 
 - `SESSION_KEY` 轮换:`sam deploy --parameter-overrides SessionKey=... MasterKey=... AdminRootPassword=...` → **全部在线会话立即失效**(需重新登录)。疑似泄露时轮换。
 - `AdminRootPassword` 仅**首次**种入 root 时生效(root 已存在则幂等忽略)。root 改密走管理端「修改密码」,不靠 CFN 轮换;恢复 root = 删账户表 `root` 行后重部署。
-- ⚠️ `MASTER_KEY` 轮换后,**存量卡密的 param_key_enc 全部解不开**(verify-task 返回 SERVER_BUSY)。轮换=全部用户重新激活。非泄露事故不要轮换。
+- ⚠️ `MASTER_KEY` 轮换后,**存量授权码的 param_key_enc 全部解不开**(verify-task 返回 SERVER_BUSY)。轮换=全部用户重新激活。非泄露事故不要轮换。
 
 ## 回滚
 
@@ -45,5 +45,5 @@ aws lambda update-function-code --function-name fengshen-cardkey --zip-file file
 
 ## 表与数据
 
-- 三表由模板创建(`dynamo_fengshen_cardkey` + `_audit` + `dynamo_fengshen_admin_user`),按需计费;卡密表 TTL 属性 `ttl`(限频/nonce 行自动清理)。
-- 卡密行本身不写 TTL(生命周期由 expires_at 惰性判定,见 design)。
+- 三表由模板创建(`dynamo_fengshen_cardkey` + `_audit` + `dynamo_fengshen_admin_user`),按需计费;授权码表 TTL 属性 `ttl`(限频/nonce 行自动清理)。
+- 授权码行本身不写 TTL(生命周期由 expires_at 惰性判定,见 design)。

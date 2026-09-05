@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-// 卡密字母表:Crockford base32(0-9 A-Z 去 I/L/O/U),16 符号 = 80 bit 熵。
+// 授权码字母表:Crockford base32(0-9 A-Z 去 I/L/O/U),16 符号 = 80 bit 熵。
 // 解码侧归一化:O/o→0、I/i/L/l→1、大小写不敏感、横杠空格忽略(需求 1.4)。
 const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -62,13 +62,13 @@ func NormalizeCardKey(in string) (string, error) {
 			r = '1'
 		}
 		if !strings.ContainsRune(crockford, r) {
-			return "", fmt.Errorf("卡密含非法字符 %q", string(r))
+			return "", fmt.Errorf("授权码含非法字符 %q", string(r))
 		}
 		sb.WriteRune(r)
 	}
 	raw := sb.String()
 	if len(raw) != 16 {
-		return "", fmt.Errorf("卡密长度须为 16 位(当前 %d 位)", len(raw))
+		return "", fmt.Errorf("授权码长度须为 16 位(当前 %d 位)", len(raw))
 	}
 	return raw[0:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16], nil
 }
@@ -189,7 +189,7 @@ func UnpackParams(key []byte, p *ParamPack, aad string, out any) error {
 }
 
 // ---- 同机幂等重激活:持有证明 + 新 key 封装(S1 协议)----
-// 防夺号/防乒乓:仅凭 卡密+机器码 不能让服务端轮换 param_key;
+// 防夺号/防乒乓:仅凭 授权码+机器码 不能让服务端轮换 param_key;
 // 必须证明持有当前 param_key(HMAC),新 key 用旧 key 加密回传,明文不再过网。
 
 // ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|project|card|machine|ts|nonce")。
@@ -200,7 +200,7 @@ func ReactivateProof(paramKey []byte, project, cardKey, machineHash string, ts i
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// WrapAAD 新 param_key 封装的 GCM 附加数据:绑定卡密与本次 nonce。
+// WrapAAD 新 param_key 封装的 GCM 附加数据:绑定授权码与本次 nonce。
 func WrapAAD(cardKey, nonce string) string { return "paramkey-wrap|" + cardKey + "|" + nonce }
 
 // WrapParamKey 用旧 param_key 把新 param_key AES-256-GCM 封装,回 base64(iv‖ct‖tag)。

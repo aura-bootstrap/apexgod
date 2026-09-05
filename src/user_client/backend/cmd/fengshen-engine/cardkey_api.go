@@ -1,7 +1,7 @@
 package main
 
 // /api/cardkey 本地授权端点:Flutter 壳激活对话框与 LicenseCard 经此驱动。
-// 卡密/机器码出参一律脱敏(卡密前4后4、机器码前8),param_key 永不出此面。
+// 授权码/机器码出参一律脱敏(授权码前4后4、机器码前8),param_key 永不出此面。
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ import (
 	"fengshen-slicer/internal/cardkey"
 )
 
-// cardKeyMask 卡密脱敏:ABCD-EFGH-JKLM-NPQR → ABCD-****-****-NPQR。
+// cardKeyMask 授权码脱敏:ABCD-EFGH-JKLM-NPQR → ABCD-****-****-NPQR。
 func cardKeyMask(k string) string {
 	parts := strings.Split(k, "-")
 	if len(parts) == 4 {
@@ -64,7 +64,7 @@ func (s *server) handleCardkeyActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.ToUpper(strings.TrimSpace(req.CardKey))
 	if key == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "请输入卡密")
+		writeErr(w, http.StatusUnprocessableEntity, "请输入授权码")
 		return
 	}
 	if _, err := s.guard.Activate(r.Context(), key); err != nil {
@@ -75,7 +75,7 @@ func (s *server) handleCardkeyActivate(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCardkeyDeactivate POST /api/cardkey/deactivate — 清除本地激活(不换绑,
-// 换绑须管理端 unbind;本地清除后该卡仍绑本机,同机重激活幂等)。
+// 换绑须管理端 unbind;本地清除后该授权码仍绑本机,同机重激活幂等)。
 func (s *server) handleCardkeyDeactivate(w http.ResponseWriter, r *http.Request) {
 	if err := s.guard.Clear(); err != nil && !errors.Is(err, cardkey.ErrNotActivated) {
 		writeErr(w, http.StatusInternalServerError, err.Error())

@@ -108,13 +108,13 @@ func TestGenerateParams(t *testing.T) {
 		t.Fatalf("concat 段透传错: %v", out["concat"])
 	}
 
-	// 水印确定性:同卡两次下发一致
+	// 水印确定性:同授权码两次下发一致
 	out2, _ := st.GenerateParams(ti, row(t, testPayload), cardA)
 	ba2 := out2["params"].(map[string]any)["bar_alpha"].(map[string]any)
 	if ba2["min"] != ba["min"] || ba2["max"] != ba["max"] {
-		t.Fatal("同卡应确定性一致")
+		t.Fatal("同授权码应确定性一致")
 	}
-	// 异卡可区分(溯源):换卡后区间不同的概率极高;遍历几张卡至少见到一组不同
+	// 异授权码可区分(溯源):换授权码后区间不同的概率极高;遍历几张授权码至少见到一组不同
 	differ := false
 	for _, ck := range []string{"BBBB-1111-2222-3333", "CCCC-4444-5555-6666", "DDDD-7777-8888-9999"} {
 		o, _ := st.GenerateParams(ti, row(t, testPayload), ck)
@@ -124,7 +124,7 @@ func TestGenerateParams(t *testing.T) {
 		}
 	}
 	if !differ {
-		t.Fatal("异卡下发区间应可区分(水印粒度不足)")
+		t.Fatal("异授权码下发区间应可区分(水印粒度不足)")
 	}
 
 	// band=false:bar_alpha/bar_height 置零(置零后 max<=min,水印跳过不动),其余参数仍收窄

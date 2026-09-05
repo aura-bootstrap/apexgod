@@ -2,7 +2,7 @@
 // app-YYYYMMDD-HHMMSS.log(最多留 10 个),全部行脱敏后落盘。
 //
 // 脱敏规则(requirements 13.4):
-//   - 卡密 XXXX-XXXX-XXXX-XXXX → 前4后4(XXXX-****-****-XXXX)
+//   - 授权码 XXXX-XXXX-XXXX-XXXX → 前4后4(XXXX-****-****-XXXX)
 //   - 机器码等 64 位 hex → 前8 + …
 //   - 任意 ≥40 字符的 base64 串(param_key/参数包 iv/ct/tag)→ [b64]
 //

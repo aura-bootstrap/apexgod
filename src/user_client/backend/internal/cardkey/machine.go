@@ -1,4 +1,4 @@
-// Package cardkey 卡密客户端:机器码采集、cardkey.json 密钥保管(DPAPI)、
+// Package cardkey 授权码客户端:机器码采集、cardkey.json 密钥保管(DPAPI)、
 // 服务端信封(activate/verify/verify-task)与参数包解包,替换旧 license 桩。
 // 诚实边界:本机同 Windows 用户上下文可调 DPAPI 解出 param_key——只挡跨机/跨用户拷贝,
 // 真实防护强度在服务端(每次关键节点联网验证 + 参数不落盘)。

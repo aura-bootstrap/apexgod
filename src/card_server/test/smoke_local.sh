@@ -105,7 +105,7 @@ echo "$r" | grep -q fengshen || fail "projects 缺 fengshen: $r"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/generate" \
   -d '{"project":"fengshen","count":2,"batch":"smoke","valid_days":30,"note":"冒烟"}'); assert "$r" OK
 KEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
-echo "   卡密 $KEY"
+echo "   授权码 $KEY"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke"); assert "$r" OK
 echo "$r" | grep -q "$KEY" || fail "列表缺卡: $r"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY?project=fengshen"); assert "$r" OK
@@ -119,7 +119,7 @@ r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=rl"); assert "$r" PROJEC
 echo "   方法闸 + 项目注册表闸生效"
 
 say "游标翻页:limit=1 → next_cursor(URL 编码回传)→ 两页各一张且不重复"
-# gsi2(按 batch)无排序键,不假设哪张在前:取第 1 页实发卡密,第 2 页只断言与之不同
+# gsi2(按 batch)无排序键,不假设哪张在前:取第 1 页实发授权码,第 2 页只断言与之不同
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke&limit=1"); assert "$r" OK
 P1=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'].split('#',1)[1])")
 CUR=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(json.loads(d['message'])['next_cursor'])")

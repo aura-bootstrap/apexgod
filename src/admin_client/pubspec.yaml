@@ -1,5 +1,5 @@
 name: fengshen_card_admin
-description: "峰神卡密管理端(桌面/Web/Android 三端单代码库)"
+description: "峰神授权码管理端(桌面/Web/Android 三端单代码库)"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

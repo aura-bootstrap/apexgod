@@ -63,7 +63,7 @@ class _LoginPageState extends State<LoginPage> {
                 Row(children: [
                   Icon(Icons.admin_panel_settings, size: 24, color: t.primary),
                   const SizedBox(width: 10),
-                  Text('峰神卡密管理',
+                  Text('峰神授权码管理',
                       style: TextStyle(
                           fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
                 ]),

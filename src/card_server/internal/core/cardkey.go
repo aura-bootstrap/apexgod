@@ -13,14 +13,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// 卡密状态(过期不落库,由 expires_at<now 惰性判定)。
+// 授权码状态(过期不落库,由 expires_at<now 惰性判定)。
 const (
 	StatusInactive = "inactive"
 	StatusBound    = "bound"
 	StatusBanned   = "banned"
 )
 
-// Card dynamo_fengshen_cardkey 卡密行(pk=project#card_key)。
+// Card dynamo_fengshen_cardkey 授权码行(pk=project#card_key)。
 type Card struct {
 	PK            string `dynamodbav:"pk" json:"pk"`
 	Status        string `dynamodbav:"status" json:"status"`
@@ -61,7 +61,7 @@ type GenerateSpec struct {
 	Actor     string `json:"-"`
 }
 
-// GenCardKey 卡密生成注入点(测试碰撞重试用),默认 GenerateCardKey。
+// GenCardKey 授权码生成注入点(测试碰撞重试用),默认 GenerateCardKey。
 var GenCardKey = GenerateCardKey
 
 const genBatchSize = 99 // TransactWriteItems 单事务上限 100 项;首批带 1 条审计 = 99 卡+1 审计
@@ -153,7 +153,7 @@ type CardList struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
-// ListCards 有 status/batch 走 GSI,其余组合 Scan+filter(卡密量级小,design 已注明)。
+// ListCards 有 status/batch 走 GSI,其余组合 Scan+filter(授权码量级小,design 已注明)。
 func (s *Server) ListCards(ctx context.Context, f CardFilter) (*CardList, error) {
 	if f.Project == "" {
 		return nil, cerr(CodeBadRequest, "缺少项目号 project")
@@ -266,14 +266,14 @@ func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[strin
 	return out, nil
 }
 
-// GetCard 单卡详情(管理端;机器码原样返回,展示层脱敏)。一致性读:操作后立刻刷新不见旧态。
+// GetCard 单授权码详情(管理端;机器码原样返回,展示层脱敏)。一致性读:操作后立刻刷新不见旧态。
 func (s *Server) GetCard(ctx context.Context, project, key string) (*Card, error) {
 	c, err := s.getCard(ctx, project, key, true)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return nil, cerr(CodeCardNotFound, "卡密不存在")
+		return nil, cerr(CodeCardNotFound, "授权码不存在")
 	}
 	return c, nil
 }

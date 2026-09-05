@@ -5,7 +5,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
 
-/// 审计页:按卡密查询时间序列表(需求 4.2/14.3)。
+/// 审计页:按授权码查询时间序列表(需求 4.2/14.3)。
 class AuditPage extends StatefulWidget {
   final AdminState state;
   const AuditPage({super.key, required this.state});
@@ -21,7 +21,7 @@ class _AuditPageState extends State<AuditPage> {
   String _error = '';
   // 结果归属的项目:切项目后旧项目结果不得继续展示(审计发现:切换项目后列表仍是旧项目数据)
   String _rowsProject = '';
-  // 查询序号:同项目连续查不同卡密时,后到期的旧响应不得覆盖新结果(审计发现:此前只比项目)
+  // 查询序号:同项目连续查不同授权码时,后到期的旧响应不得覆盖新结果(审计发现:此前只比项目)
   int _querySeq = 0;
 
   AdminState get st => widget.state;
@@ -41,7 +41,7 @@ class _AuditPageState extends State<AuditPage> {
 
   void _onProject() {
     if (!mounted) return;
-    // 项目切换:作废旧结果;已输入卡密则按新项目自动重查
+    // 项目切换:作废旧结果;已输入授权码则按新项目自动重查
     setState(() {
       _rows = null;
       _rowsProject = '';
@@ -92,7 +92,7 @@ class _AuditPageState extends State<AuditPage> {
             style: TextStyle(
                 fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
         const SizedBox(height: 6),
-        Text('项目 ${st.project} · 按卡密查操作链(生成/封卡/解封/解绑/激活/参数更新)',
+        Text('项目 ${st.project} · 按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新)',
             style: TextStyle(fontSize: 12, color: t.dim)),
         const SizedBox(height: 14),
         // 项目清单加载失败:可见 + 可重试(否则 project 为空时查询静默无反应)
@@ -121,7 +121,7 @@ class _AuditPageState extends State<AuditPage> {
               style: TextStyle(
                   fontSize: 13, fontFamily: AppConst.fontMono, color: t.ink),
               decoration: const InputDecoration(
-                  labelText: '卡密', hintText: 'XXXX-XXXX-XXXX-XXXX'),
+                  labelText: '授权码', hintText: 'XXXX-XXXX-XXXX-XXXX'),
               onSubmitted: (_) => _query(),
             ),
           ),
@@ -143,7 +143,7 @@ class _AuditPageState extends State<AuditPage> {
               padding: EdgeInsets.all(40),
               child: Center(child: CircularProgressIndicator()))
         else if (_rows != null && _rows!.isEmpty)
-          Text('该卡密暂无审计记录', style: TextStyle(fontSize: 12.5, color: t.faint))
+          Text('该授权码暂无审计记录', style: TextStyle(fontSize: 12.5, color: t.faint))
         else if (_rows != null) ...[
           // 结果归属项目明示(切项目后旧结果已被 _onProject 作废,这里双保险)
           Padding(

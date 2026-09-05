@@ -1,0 +1,463 @@
+package config
+
+import (
+	"fmt"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"fengshen-slicer/internal/store"
+)
+
+// Config 峰神引擎-切片生成器全部界面配置参数（对应 工作流.txt 参数部分）。
+type Config struct {
+	Project            string   `json:"project"`
+	SrcDir             string   `json:"src_dir"`
+	OutDir             string   `json:"out_dir"`
+	EpisodeRegex       string   `json:"episode_regex"`
+	EpisodeFiles       []string `json:"episode_files"` // 手动指定模式的显式剧集文件列表(空=正则模式)
+	OutName            string   `json:"out_name"`
+	VersionsPerProcess int      `json:"versions_per_process"` // 运行页"生成目标数"
+	Workers            int      `json:"workers"`              // 并行任务数
+
+	Concat ConcatCfg `json:"concat"`
+	Clip   ClipCfg   `json:"clip"`
+	Encode EncodeCfg `json:"encode"`
+	Params ParamsCfg `json:"params"`
+	Colors ColorsCfg `json:"colors"`
+	Texts  TextsCfg  `json:"texts"`
+	Env    EnvCfg    `json:"env"`
+}
+
+// CoreProfile 三组核心参数(concat/clip/params)。
+// 内部版:全部参数本地可调、落盘 config.json/任务快照;CoreProfile 类型保留
+// 供 Default() 播种与测试构造用(engine 的 MergeCore/Verifier 机制内部版不使用)。
+type CoreProfile struct {
+	Concat ConcatCfg `json:"concat"`
+	Clip   ClipCfg   `json:"clip"`
+	Params ParamsCfg `json:"params"`
+}
+
+// IsZero 三组秘方是否全零(反射;Zeroize 后断言/门禁判空用)。
+func (c *CoreProfile) IsZero() bool {
+	return reflect.ValueOf(*c).IsZero()
+}
+
+// ZeroizeCore 尽力清零内存中的三组秘方(任务结束后调用)。
+// 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
+func (c *Config) ZeroizeCore() {
+	for i := range c.Params.FPSChoices {
+		c.Params.FPSChoices[i] = ""
+	}
+	for i := range c.Params.CRFChoices {
+		c.Params.CRFChoices[i] = 0
+	}
+	c.Concat = ConcatCfg{}
+	c.Clip = ClipCfg{}
+	c.Params = ParamsCfg{}
+}
+
+// MergeCore 本地配置 + 服务端核心组 → 完整运行配置(内存合并,core 覆盖 local 同名字段)。
+// local 的三组字段(理应为零值)被 core 整体替换,其余字段原样保留。
+func MergeCore(local *Config, core *CoreProfile) *Config {
+	out := *local
+	out.Concat = core.Concat
+	out.Clip = core.Clip
+	out.Params = core.Params
+	return &out
+}
+
+// CoreEmpty 三组核心参数是否全零。
+// 用反射判零,避免给含切片的 ParamsCfg 手写逐字段比较。
+func (c *Config) CoreEmpty() bool {
+	return reflect.ValueOf(c.Concat).IsZero() &&
+		reflect.ValueOf(c.Clip).IsZero() &&
+		reflect.ValueOf(c.Params).IsZero()
+}
+
+// DefaultCoreProfile 参考配方(出厂默认参数)。
+// 内部版用途:Default() 播种全量默认值 + 测试构造完整配置。
+func DefaultCoreProfile() *CoreProfile {
+	return &CoreProfile{
+		Concat: ConcatCfg{
+			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
+			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
+		},
+		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5},
+		Params: ParamsCfg{
+			PixelShift:     RangeF{1, 2},
+			ScaleJitter:    0.002,
+			FPSChoices:     []string{"23.976", "24", "25", "29.97", "30"},
+			EqJitter:       0.02,
+			HueMax:         1.5,
+			HueProb:        0.7,
+			ColorTempProb:  0.4,
+			CtTemperature:  RangeF{3000, 8000},
+			CtMix:          RangeF{0.3, 0.7},
+			NoiseProb:      0.4,
+			RotateMax:      0.3,
+			RotateProb:     0.7,
+			BarAlpha:       RangeF{0.30, 0.50},
+			BarHeight:      RangeF{20, 35},
+			BarWidth:       RangeF{100, 100},
+			TopFontSize:    RangeF{18, 24},
+			ScrollFontSize: RangeF{20, 26},
+			ScrollSpeed:    RangeF{100, 180},
+			AtempoJitter:   0.001,
+			AudioGain:      RangeF{-2, 3},
+			CRFChoices:     []int{27, 28},
+			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
+			DeclaredDuration: RangeF{10800, 25200},
+		},
+	}
+}
+
+type ConcatCfg struct {
+	TargetLength float64 `json:"target_length"` // <=0 拼全剧
+	DetectWindow int     `json:"detect_window"`
+	SampleFPS    int     `json:"sample_fps"`
+	HashSize     int     `json:"hash_size"`
+	HammingMax   int     `json:"hamming_max"`
+	MinOverlap   float64 `json:"min_overlap"`
+}
+
+type ClipCfg struct {
+	Mode        string  `json:"mode"` // "full" | "window"
+	TargetMin   int     `json:"target_min"`
+	TargetMax   int     `json:"target_max"`
+	HeadTrimMax float64 `json:"head_trim_max"`
+}
+
+type EncodeCfg struct {
+	Codec           string `json:"codec"`
+	Preset          string `json:"preset"`
+	Bitrate         string `json:"bitrate"`
+	Maxrate         string `json:"maxrate"`
+	Bufsize         string `json:"bufsize"`
+	AudioBitrate    string `json:"audio_bitrate"`
+	AudioSampleRate int    `json:"audio_sample_rate"`
+	Timeout         int    `json:"timeout"`
+	MinSizeMB       int    `json:"min_size_mb"`
+}
+
+type RangeF struct {
+	Min float64 `json:"min"`
+	Max float64 `json:"max"`
+}
+
+type ParamsCfg struct {
+	PixelShift     RangeF   `json:"pixel_shift"`
+	ScaleJitter    float64  `json:"scale_jitter"`
+	FPSChoices     []string `json:"fps_choices"` // 以字符串存，输出时直用
+	EqJitter       float64  `json:"eq_jitter"`
+	HueMax         float64  `json:"hue_max"`
+	HueProb        float64  `json:"hue_prob"`
+	ColorTempProb  float64  `json:"color_temp_prob"`
+	CtTemperature  RangeF   `json:"ct_temperature"`
+	CtMix          RangeF   `json:"ct_mix"`
+	NoiseProb      float64  `json:"noise_prob"`
+	RotateMax      float64  `json:"rotate_max"`
+	RotateProb     float64  `json:"rotate_prob"`
+	BarAlpha       RangeF   `json:"bar_alpha"`
+	BarHeight      RangeF   `json:"bar_height"`
+	BarWidth       RangeF   `json:"bar_width"` // 色带宽度占画面百分比
+	TopFontSize    RangeF   `json:"top_font_size"`
+	ScrollFontSize RangeF   `json:"scroll_font_size"`
+	ScrollSpeed    RangeF   `json:"scroll_speed"`
+	AtempoJitter   float64  `json:"atempo_jitter"`
+	AudioGain      RangeF   `json:"audio_gain"`
+	CRFChoices     []int    `json:"crf_choices"`
+	// DeclaredDuration 容器声明时长改写(秒):Min<=0 关闭;
+	// 开启后每个版本在 [Min,Max] 内独立随机,改写 mvhd/tkhd/mdhd(不动内容)。
+	DeclaredDuration RangeF `json:"declared_duration"`
+}
+
+type ColorsCfg struct {
+	Bar     []string `json:"bar"`
+	TopFont []string `json:"top_font"`
+	// 滚动文字颜色 = 顶部6色 + 当前色带颜色 共7选1（运行时动态组合，无需配置）
+}
+
+type TextsCfg struct {
+	Top    []string `json:"top"`
+	Scroll []string `json:"scroll"`
+}
+
+type EnvCfg struct {
+	Font      string `json:"font"`
+	Proxy     string `json:"proxy"`
+	FFmpegURL string `json:"ffmpeg_url"`
+	TempRoot  string `json:"temp_root"`
+}
+
+// FFmpegBuilds 界面可选的 ffmpeg 构建（驱动要求注明）。
+var FFmpegBuilds = []struct {
+	Name, URL, Note string
+}{
+	{"n8.0（驱动≥580，推荐）", "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2025-09-30-13-19/ffmpeg-n8.0-16-gd8605a6b55-win64-gpl-8.0.zip", "兼容较老驱动"},
+	{"9.x（驱动≥610）", "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", "需要较新驱动"},
+}
+
+func Default() *Config {
+	core := DefaultCoreProfile()
+	return &Config{
+		Project:            "传奇捕蟹王：从被岳父赶下船开始",
+		SrcDir:             `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`,
+		OutDir:             "", // 空=未选素材目录;选目录后由界面自动生成 <素材目录>\切片
+		EpisodeRegex:       `^第(\d+)集\.mp4$`,
+		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
+		VersionsPerProcess: 30,
+		Workers:            3,
+		// 内部版:Concat/Clip/Params 三组默认即参考配方,面板可调、随 config.json 落盘
+		Concat: core.Concat,
+		Clip:   core.Clip,
+		Params: core.Params,
+		Encode: EncodeCfg{
+			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
+			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
+			Timeout: 1800, MinSizeMB: 5,
+		},
+		Colors: ColorsCfg{
+			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			TopFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+		},
+		Texts: TextsCfg{
+			Top: []string{
+				"[爆] 高能名场面", "[对] 经典台词", "[荐] 年度最佳",
+				"[笑] 笑到肚子疼", "[泪] 眼泪止不住", "[必] 千万别错过",
+				"[刷] 值得N刷", "[神] 神级反转", "[满] 满分推荐",
+				"[演] 全员在线", "[赞] 太好看了", "[藏] 建议收藏",
+				"高能名场面即将来袭", "神仙阵容！全员演技在线", "年度最佳实至名归",
+			},
+			Scroll: []string{
+				"谁懂啊！这段看的我眼泪止不住地流",
+				"高能名场面即将来袭", "神仙阵容！全员演技在线",
+				"这才是真正的神剧", "每一集都在破防", "编剧你是懂观众的",
+				"经典台词句句扎心", "看完彻底睡不着了", "这部剧值得N刷",
+				"演技炸裂全场", "神仙选角太绝了", "全员下线预警",
+				"这个反转我看懵了", "年度最佳实至名归", "细节控狂喜",
+			},
+		},
+		Env: EnvCfg{
+			Font:      `C:\Windows\Fonts\msyh.ttc`,
+			Proxy:     "http://127.0.0.1:7897",
+			FFmpegURL: FFmpegBuilds[0].URL,
+			TempRoot:  "workspace",
+		},
+	}
+}
+
+// Load 读取配置；文件不存在/损坏时回退 Default 并报错(损坏不覆盖原文件,不崩溃)。
+// 内部版:concat/clip/params 与其它段一样从本地产物读取(面板可调、落盘保存)。
+func Load(path string) (*Config, error) {
+	cfg := Default()
+	data, err := store.LoadJSON(path, map[string]any{})
+	if err != nil {
+		return cfg, fmt.Errorf("配置 %s 解析失败: %v", path, err)
+	}
+	if len(data) == 0 {
+		return cfg, nil
+	}
+	// 经 map 中转做"缺字段补默认"
+	merged, err := mergeJSON(cfg, data)
+	if err != nil {
+		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
+	}
+	return merged, nil
+}
+
+func mergeJSON(base *Config, override map[string]any) (*Config, error) {
+	b, err := store.MarshalBase(base)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := store.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	mergeMap(m, override)
+	out := Default()
+	if err := store.Remarshal(m, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func mergeMap(dst, src map[string]any) {
+	for k, v := range src {
+		if sv, ok := v.(map[string]any); ok {
+			if dv, ok := dst[k].(map[string]any); ok {
+				mergeMap(dv, sv)
+				continue
+			}
+		}
+		dst[k] = v
+	}
+}
+
+func (c *Config) Save(path string) error {
+	return store.SaveJSON(path, c)
+}
+
+// FieldError 字段级校验错误。
+type FieldError struct {
+	Field, Msg string
+}
+
+func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
+
+func (c *Config) Validate() []FieldError {
+	var errs []FieldError
+	add := func(field, msg string) { errs = append(errs, FieldError{field, msg}) }
+
+	re, err := regexp.Compile(c.EpisodeRegex)
+	if err != nil {
+		add("episode_regex", "正则不可编译: "+err.Error())
+	} else if re.NumSubexp() < 1 {
+		add("episode_regex", "正则必须包含至少一个捕获组（用于提取集数）")
+	}
+	if strings.TrimSpace(c.SrcDir) == "" {
+		add("src_dir", "素材目录不能为空")
+	}
+	// out_dir 允许为空(选定素材目录后自动生成;生成时才硬性要求,见 compose.Version)
+	if !strings.Contains(c.OutName, "{seq") {
+		add("out_name", "输出命名模板应包含 {seq} 占位符")
+	}
+	if c.Workers < 1 {
+		add("workers", "并行任务数至少为 1")
+	}
+	if c.VersionsPerProcess < 1 {
+		add("versions_per_process", "生成目标数至少为 1")
+	}
+	// 三组核心参数为零值(如手工清空)时跳过其校验:有值才校验区间/概率合法性。
+	coreEmpty := c.CoreEmpty()
+	if !coreEmpty && c.Concat.TargetLength > 0 && c.Concat.TargetLength < float64(c.Clip.TargetMax) {
+		add("concat.target_length", "拼接目标长度>0 时不得小于裁剪上限 target_max")
+	}
+	checkRange := func(name string, r RangeF) {
+		if r.Min > r.Max {
+			add(name, "区间 min 不得大于 max")
+		}
+	}
+	if !coreEmpty {
+		checkRange("params.pixel_shift", c.Params.PixelShift)
+		checkRange("params.ct_temperature", c.Params.CtTemperature)
+		checkRange("params.ct_mix", c.Params.CtMix)
+		checkRange("params.bar_alpha", c.Params.BarAlpha)
+		checkRange("params.bar_height", c.Params.BarHeight)
+		checkRange("params.bar_width", c.Params.BarWidth)
+		if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
+			add("params.bar_width", "色带宽度须在 10~100% 之间")
+		}
+		checkRange("params.top_font_size", c.Params.TopFontSize)
+		checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
+		checkRange("params.scroll_speed", c.Params.ScrollSpeed)
+		checkRange("params.audio_gain", c.Params.AudioGain)
+		checkRange("params.declared_duration", c.Params.DeclaredDuration)
+		// 声明时长开启(下限>0)时,上限不能超过 32 位字段可表达范围
+		// (按常见 timescale 90000 估算约 13 小时;更大的值运行时按文件校验并报错)
+		if d := c.Params.DeclaredDuration; d.Min > 0 && d.Max > 47000 {
+			add("params.declared_duration", "声明时长上限过大(约 47000 秒以上无法写入 32 位时长字段)")
+		}
+		prob := func(name string, v float64) {
+			if v < 0 || v > 1 {
+				add(name, "概率须在 0~1 之间")
+			}
+		}
+		prob("params.hue_prob", c.Params.HueProb)
+		prob("params.color_temp_prob", c.Params.ColorTempProb)
+		prob("params.noise_prob", c.Params.NoiseProb)
+		prob("params.rotate_prob", c.Params.RotateProb)
+		if len(c.Params.FPSChoices) == 0 {
+			add("params.fps_choices", "帧率选项不能为空")
+		}
+		if len(c.Params.CRFChoices) == 0 {
+			add("params.crf_choices", "CRF 选项不能为空")
+		}
+		if c.Clip.Mode != "full" && c.Clip.Mode != "window" {
+			add("clip.mode", "裁剪模式只能是 full 或 window")
+		}
+		if c.Clip.TargetMin > c.Clip.TargetMax {
+			add("clip.target_min", "裁剪下限不得大于上限")
+		}
+	} // end if !coreEmpty(三组秘方校验)
+	if len(c.Colors.Bar) == 0 {
+		add("colors.bar", "色带颜色库不能为空")
+	}
+	if len(c.Colors.TopFont) == 0 {
+		add("colors.top_font", "顶部文字颜色库不能为空")
+	}
+	if len(c.Texts.Top) == 0 {
+		add("texts.top", "顶部文案库不能为空")
+	}
+	if len(c.Texts.Scroll) == 0 {
+		add("texts.scroll", "滚动文案库不能为空")
+	}
+	return errs
+}
+
+// OutNameFromProject 从项目名派生输出命名模板:"<项目名>-{task}-{seq:03d}.mp4".
+// {task}=批次号(任务 ID),渲染时由引擎按运行任务注入(见 RenderOutName);
+// 项目名先按 Windows 文件名规则净化(见 SanitizeFilePart);净化后为空时兜底 "切片".
+func OutNameFromProject(project string) string {
+	base := SanitizeFilePart(project)
+	if base == "" {
+		base = "切片"
+	}
+	return base + "-{task}-{seq:03d}.mp4"
+}
+
+// SanitizeFilePart 剔除 Windows 文件名非法字符(\/:*?"<>| 及控制字符),
+// 并修剪首尾的空格与点(Windows 不允许文件名以此结尾).
+func SanitizeFilePart(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 {
+			return -1
+		}
+		switch r {
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|':
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Trim(s, " .")
+}
+
+// RenderOutName 渲染输出命名模板:{prefix}、{task}、{seq}、{seq:03d}(宽度补零)。
+// task=批次号(任务 ID);headless 无任务概念,调用方传 "0"。
+// 旧模板不含 {task} 不受影响;{prefix} 为协程调试标记,新模板已不携带,此处仅留兼容。
+func RenderOutName(tmpl, prefix, task string, seq int) (string, error) {
+	out := tmpl
+	out = strings.ReplaceAll(out, "{prefix}", prefix)
+	out = strings.ReplaceAll(out, "{task}", task)
+	// 处理 {seq} 与 {seq:0Nd}
+	for {
+		i := strings.Index(out, "{seq")
+		if i < 0 {
+			break
+		}
+		j := strings.Index(out[i:], "}")
+		if j < 0 {
+			return "", fmt.Errorf("模板中 {seq 缺少 }")
+		}
+		expr := out[i+4 : i+j] // "{seq" 之后、} 之前（含冒号）
+		repl := ""
+		if expr == "" {
+			repl = strconv.Itoa(seq)
+		} else if strings.HasPrefix(expr, ":0") && strings.HasSuffix(expr, "d") {
+			w, err := strconv.Atoi(expr[2 : len(expr)-1])
+			if err != nil || w < 1 || w > 10 {
+				return "", fmt.Errorf("非法 seq 宽度 %q", expr)
+			}
+			repl = fmt.Sprintf("%0*d", w, seq)
+		} else {
+			return "", fmt.Errorf("未知占位符 {%s}", "seq"+expr)
+		}
+		out = out[:i] + repl + out[i+j+1:]
+	}
+	if strings.Contains(out, "{") {
+		return "", fmt.Errorf("模板含未知占位符: %s", out)
+	}
+	return out, nil
+}

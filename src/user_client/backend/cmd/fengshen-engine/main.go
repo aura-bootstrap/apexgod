@@ -68,9 +68,9 @@ func main() {
 	// 命名模板迁移:{prefix} 是协程调试标记(xx/yy/zz),新产出不再携带;
 	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
 	migrateOutNamePrefix(cfgPath)
-	// 秘方迁移:config.json 残留的 concat/clip/params 段剥除落盘(秘方只由卡密服务端下发)
+	// 秘方迁移:config.json 残留的 concat/clip/params 段剥除落盘(秘方只由授权码服务端下发)
 	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
-		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由卡密服务端下发)")
+		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由授权码服务端下发)")
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
@@ -138,7 +138,7 @@ func migrateOutNamePrefix(cfgPath string) {
 func runHeadless(exeDir, cfgPath string, target int) {
 	migrateOutNamePrefix(cfgPath)
 	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
-		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由卡密服务端下发)")
+		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由授权码服务端下发)")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -165,7 +165,7 @@ func runHeadless(exeDir, cfgPath string, target int) {
 			fmt.Printf("[%s] %s\n", ev.Ts.Format("15:04:05"), ev.Msg)
 		}
 	}()
-	// headless 同样走授权闸门(无卡密即拒);batch="0" 行为不变
+	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
 	guard := cardkey.NewGuard(exeDir)
 	taskInfo, _ := json.Marshal(map[string]any{"band": true, "target": cfg.VersionsPerProcess})
 	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
@@ -202,7 +202,7 @@ type server struct {
 	taskMode      bool // false=降级无任务模式
 	currentTaskID int64
 
-	// 卡密授权闸门(nil=未启用,仅测试;生产恒非 nil)
+	// 授权码闸门(nil=未启用,仅测试;生产恒非 nil)
 	guard *cardkey.Guard
 }
 

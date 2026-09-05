@@ -142,7 +142,7 @@ func createTables(t *testing.T, s *core.Server) {
 		BillingMode: types.BillingModePayPerRequest,
 	})
 	if err != nil {
-		t.Fatalf("建卡密表: %v", err)
+		t.Fatalf("建授权码表: %v", err)
 	}
 	_, err = s.DB.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
 		TableName: aws.String(s.TableCards),

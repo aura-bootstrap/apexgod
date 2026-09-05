@@ -192,13 +192,13 @@ class EngineClient {
   /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
   Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
 
-  // ---- 卡密授权 ----
+  // ---- 授权码 ----
 
-  /// 当前授权状态(卡密/机器码出参已脱敏)。
+  /// 当前授权状态(授权码/机器码出参已脱敏)。
   Future<CardkeyStatus> cardkeyStatus() async =>
       CardkeyStatus.fromJson(decodeJsonObject(await _get('/api/cardkey/status')));
 
-  /// 激活卡密;失败抛 ApiException(message 已是中文自救提示)。
+  /// 激活授权码;失败抛 ApiException(message 已是中文自救提示)。
   Future<CardkeyStatus> cardkeyActivate(String cardKey) async =>
       CardkeyStatus.fromJson(
           await _postJson('/api/cardkey/activate', {'card_key': cardKey}));

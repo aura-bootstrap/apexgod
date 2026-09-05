@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Client 卡密服务端(Function URL)客户端信封:activate/verify/verify-task。
+// Client 授权码服务端(Function URL)客户端信封:activate/verify/verify-task。
 // 所有请求带 auth{card_key,machine_hash,ts,nonce};网络层错误指数退避重试(1s/2s/4s)。
 // 安全不变量:每次尝试(含重试)都重新生成 ts+nonce——nonce 是一次性的,
 // 服务端见后即焚;复用已发出的 nonce 只会吃到 REPLAY(审计发现:重试烧 nonce)。
@@ -254,10 +254,10 @@ func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
 
 // codeHints 错误码 → 中文自救提示(与 Flutter 侧 cardkey.dart 同表)。
 var codeHints = map[string]string{
-	"CARD_NOT_FOUND":    "卡密不存在,请核对后重新输入",
-	"CARD_BANNED":       "该卡密已被封禁,请联系发行方",
-	"CARD_BOUND_OTHER":  "该卡密已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
-	"CARD_EXPIRED":      "卡密已到期,请续期或购买新卡",
+	"CARD_NOT_FOUND":    "授权码不存在,请核对后重新输入",
+	"CARD_BANNED":       "该授权码已被封禁,请联系发行方",
+	"CARD_BOUND_OTHER":  "该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
+	"CARD_EXPIRED":      "授权码已到期,请续期或购买新授权码",
 	"REPLAY":            "请求被拒绝(防重放),请重试",
 	"TS_SKEW":           "本机时间与服务器偏差过大,请校准系统时间后重试",
 	"RATE_LIMITED":      "操作过于频繁,请稍后再试",
@@ -273,7 +273,7 @@ var codeHints = map[string]string{
 func Hint(err error) string {
 	switch {
 	case errors.Is(err, ErrNotActivated):
-		return "尚未激活卡密,请先激活"
+		return "尚未激活授权码,请先激活"
 	case errors.Is(err, ErrMachineChanged):
 		return ErrMachineChanged.Error()
 	case errors.Is(err, ErrReactivate):

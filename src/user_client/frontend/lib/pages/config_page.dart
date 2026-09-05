@@ -53,7 +53,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget build(BuildContext context) {
     final p = widget.page;
     final t = context.tokens;
-    // 核心参数组(concat/clip/params):卡密服务端按任务下发,本地只读说明页
+    // 核心参数组(concat/clip/params):授权码服务端按任务下发,本地只读说明页
     if (p.serverManaged) return _ServerManagedPage(page: p);
     return CenteredContent(
       child: ListView(
@@ -182,7 +182,7 @@ class _ServerManagedPage extends StatelessWidget {
                       ),
                     ]),
                     const SizedBox(height: 10),
-                    Text('这组参数(秘方)不保存在本机:激活卡密后,每次运行任务时由服务器'
+                    Text('这组参数(秘方)不保存在本机:激活授权码后,每次运行任务时由服务器'
                         '按任务加密下发到内存,运行结束即清除。本机配置文件不再保存这些值,'
                         '也无需手动调整。',
                         style:

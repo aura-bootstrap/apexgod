@@ -13,8 +13,8 @@ import (
 
 func TestSanitize(t *testing.T) {
 	cases := []struct{ in, want string }{
-		// 卡密前4后4
-		{"激活卡密 ABCD-EFGH-JKLM-NPQR 成功", "激活卡密 ABCD-****-****-NPQR 成功"},
+		// 授权码前4后4
+		{"激活授权码 ABCD-EFGH-JKLM-NPQR 成功", "激活授权码 ABCD-****-****-NPQR 成功"},
 		// 机器码(SHA-256 hex)前8
 		{"mh=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef 校验通过", "mh=01234567… 校验通过"},
 		// param_key / 参数包 base64 段整体抹掉
@@ -27,8 +27,8 @@ func TestSanitize(t *testing.T) {
 			t.Errorf("Sanitize(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
-	// 敏感串全文 grep 断言:脱敏后不得残留完整卡密/完整 hash/长 base64
-	dirty := "卡密 WXYZ-2345-BCDF-GHJK,hash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,pk=" + strings.Repeat("Zz9/", 11) + "="
+	// 敏感串全文 grep 断言:脱敏后不得残留完整授权码/完整 hash/长 base64
+	dirty := "授权码 WXYZ-2345-BCDF-GHJK,hash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,pk=" + strings.Repeat("Zz9/", 11) + "="
 	out := Sanitize(dirty)
 	for _, bad := range []string{"WXYZ-2345-BCDF-GHJK", strings.Repeat("a", 64), strings.Repeat("Zz9/", 11)} {
 		if strings.Contains(out, bad) {

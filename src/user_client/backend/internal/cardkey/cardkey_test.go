@@ -133,7 +133,7 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	if err := SaveKeyFile(dir, kf); err != nil {
 		t.Fatal(err)
 	}
-	// v2 落盘:整体 DPAPI blob——文件里看不到任何明文字段(卡密/机器码/param_key 全无)
+	// v2 落盘:整体 DPAPI blob——文件里看不到任何明文字段(授权码/机器码/param_key 全无)
 	raw, _ := os.ReadFile(KeyPath(dir))
 	sraw := string(raw)
 	if !strings.Contains(sraw, `"v": 2`) || !strings.Contains(sraw, `"blob"`) {
@@ -346,7 +346,7 @@ func TestUnpackAndZeroize(t *testing.T) {
 	if cp.Concat.TargetLength != 900 || cp.Clip.Mode != "full" {
 		t.Fatalf("解包内容错: %+v", cp)
 	}
-	// AAD 不匹配(nonce/版本/卡密任一错)必失败
+	// AAD 不匹配(nonce/版本/授权码任一错)必失败
 	for _, bad := range [][3]string{
 		{"AAAA-BBBB-CCCC-DDDD", "nonce-2", "3"},
 		{"AAAA-BBBB-CCCC-DDDD", "nonce-1", "4"},
@@ -633,7 +633,7 @@ func TestVMHint(t *testing.T) {
 	}
 }
 
-// ---- 卡密归一化(与服务端 NormalizeCardKey 同则;两端不一致=proof/AAD 全崩)----
+// ---- 授权码归一化(与服务端 NormalizeCardKey 同则;两端不一致=proof/AAD 全崩)----
 
 func TestNormalizeCardKey(t *testing.T) {
 	// 横杠/空格/大小写不敏感;易混字符 O→0、I/L→1;输出带横杠标准形
@@ -659,13 +659,13 @@ func TestNormalizeCardKey(t *testing.T) {
 	}
 }
 
-// sameCardKey 归一化比较:同一卡的不同用户输入形态视为同卡(走同机幂等重激活)
+// sameCardKey 归一化比较:同一授权码的不同用户输入形态视为同授权码(走同机幂等重激活)
 func TestSameCardKey(t *testing.T) {
 	if !sameCardKey("AB00-1111-CCCC-DDDD", "ab0o-1i1l-cccc-dddd") {
-		t.Fatal("易混字符形态应判同卡")
+		t.Fatal("易混字符形态应判同授权码")
 	}
 	if sameCardKey("AB00-1111-CCCC-DDDD", "AB00-1111-CCCC-DDDE") {
-		t.Fatal("不同卡应判异")
+		t.Fatal("不同授权码应判异")
 	}
 }
 
@@ -695,24 +695,24 @@ func TestGuardActivateNormalizesCardKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kf.CardKey != canonical {
-		t.Fatalf("落盘卡密应为归一化形 %q,实为 %q", canonical, kf.CardKey)
+		t.Fatalf("落盘授权码应为归一化形 %q,实为 %q", canonical, kf.CardKey)
 	}
 	if len(seenCardKeys) != 1 || seenCardKeys[0] != canonical {
-		t.Fatalf("信封卡密应为归一化形 %q,实为 %v", canonical, seenCardKeys)
+		t.Fatalf("信封授权码应为归一化形 %q,实为 %v", canonical, seenCardKeys)
 	}
-	// 同一卡的另一输入形态再激活:判同卡(携带 proof 路径),信封仍归一化
+	// 同一授权码的另一输入形态再激活:判同授权码(携带 proof 路径),信封仍归一化
 	if _, err := g.Activate(context.Background(), "AB00-1111-CCCC-DDDD"); err != nil {
 		t.Fatal(err)
 	}
 	if len(seenCardKeys) != 2 || seenCardKeys[1] != canonical {
-		t.Fatalf("重激活信封卡密应为归一化形: %v", seenCardKeys)
+		t.Fatalf("重激活信封授权码应为归一化形: %v", seenCardKeys)
 	}
-	// 非法卡密本地即拒(不发请求)
+	// 非法授权码本地即拒(不发请求)
 	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDU"); err == nil {
-		t.Fatal("非法卡密应本地拒")
+		t.Fatal("非法授权码应本地拒")
 	}
 	if len(seenCardKeys) != 2 {
-		t.Fatalf("非法卡密不应发出请求: %v", seenCardKeys)
+		t.Fatalf("非法授权码不应发出请求: %v", seenCardKeys)
 	}
 }
 

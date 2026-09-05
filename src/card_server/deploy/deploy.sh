@@ -4,16 +4,24 @@
 # 注意:Windows 日常部署以 installer\card_server\deploy.ps1 为准;本脚本供类 Unix 环境使用。
 #
 #   日常更新:  ./deploy/deploy.sh
-#   首次部署:  ./deploy/deploy.sh --first   (走 sam deploy --guided,建三表+函数+Function URL)
+#   首次部署:  ./deploy/deploy.sh --first   (机密从同区 SSM SecureString /fengshen-cardkey/* 读取,
+#                                           三项齐全则免交互 sam deploy;否则回退 --guided)
 #
-# 前置:aws cli 已配置有 Lambda/DynamoDB/CFN 权限的凭证;首次另需 sam cli。
+# 前置:aws cli 已配置有 Lambda/DynamoDB/CFN 权限的凭证;首次另需 sam cli 与 ssm:GetParameter。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
 REGION=${AWS_REGION:-ap-east-1}
+SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 
 say() { echo "== $*"; }
+
+# 同区 SSM SecureString 读取(失败/不存在时输出空)
+ssm_get() {
+  aws ssm get-parameter --name "$SSM_PREFIX/$1" --with-decryption --region "$REGION" \
+    --query 'Parameter.Value' --output text 2>/dev/null | grep -v '^None$' || true
+}
 
 say "交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
 mkdir -p dist
@@ -28,14 +36,26 @@ print('dist/function.zip 就绪')
 EOF
 
 if [ "${1:-}" = "--first" ]; then
-  say "首次部署:sam deploy --guided(模板 deploy/template.yaml,区=$REGION)"
-  # 显式传区:guided 的默认区取自 aws configure,与下述 TTL 核验/日常更新的 $REGION 可能不一致
-  sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
-    --capabilities CAPABILITY_IAM --region "$REGION"
-  say "部署后核验:卡密表 TTL 须为 ENABLED"
+  say "首次部署(模板 deploy/template.yaml,区=$REGION)"
+  # 机密优先级:环境变量 > SSM;三项齐全则免交互,否则回退 --guided 手工输入
+  root_pw=${ADMIN_ROOT_PASSWORD:-$(ssm_get admin-root-password)}
+  session_key=${SESSION_KEY:-$(ssm_get session-key)}
+  master_key=${MASTER_KEY:-$(ssm_get master-key)}
+  if [ -n "$root_pw" ] && [ -n "$session_key" ] && [ -n "$master_key" ]; then
+    say "机密已从 SSM($SSM_PREFIX)读取,免交互 sam deploy"
+    sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
+      --capabilities CAPABILITY_IAM --region "$REGION" \
+      --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
+      --parameter-overrides "AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key"
+  else
+    say "SSM 机密不全(先用 ssm_seed.ps1 种入),回退 sam deploy --guided"
+    sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
+      --capabilities CAPABILITY_IAM --region "$REGION"
+  fi
+  say "部署后核验:授权码表 TTL 须为 ENABLED"
   ttl=$(aws dynamodb describe-time-to-live --table-name dynamo_fengshen_cardkey --region "$REGION" \
         --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text)
-  [[ "$ttl" == *ENABLED* ]] || { echo "!! 卡密表 TTL 未生效(实际: $ttl)" >&2; exit 1; }
+  [[ "$ttl" == *ENABLED* ]] || { echo "!! 授权码表 TTL 未生效(实际: $ttl)" >&2; exit 1; }
   say "TTL 核验通过: $ttl;Function URL 入口见 stack 输出(FunctionUrl)"
   exit 0
 fi

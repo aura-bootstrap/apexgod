@@ -5,7 +5,7 @@ import '../app_state.dart';
 import '../engine_client.dart';
 import '../theme.dart';
 
-/// 卡密输入格式化:大写 + 每 4 位加横(XXXX-XXXX-XXXX-XXXX),只允许字母数字。
+/// 授权码输入格式化:大写 + 每 4 位加横(XXXX-XXXX-XXXX-XXXX),只允许字母数字。
 class CardKeyFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -25,7 +25,7 @@ class CardKeyFormatter extends TextInputFormatter {
   }
 }
 
-/// 激活对话框(需求 12.1):卡密输入自动分组、激活中 spinner、失败原因+下一步指引。
+/// 激活对话框(需求 12.1):授权码输入自动分组、激活中 spinner、失败原因+下一步指引。
 /// 激活成功 pop(true);取消/失败 pop(null 或 false)。
 Future<bool?> showActivateDialog(BuildContext context, AppState state) {
   return showDialog<bool>(
@@ -89,14 +89,14 @@ class _ActivateDialogState extends State<_ActivateDialog> {
     final t = context.tokens;
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Text('激活卡密',
+      title: Text('激活授权码',
           style: TextStyle(
               fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('输入发行方提供的卡密(形如 XXXX-XXXX-XXXX-XXXX)。激活后本机与该卡密绑定;'
+          Text('输入发行方提供的授权码(形如 XXXX-XXXX-XXXX-XXXX)。激活后本机与该授权码绑定;'
               '核心切片参数将由服务器按任务下发。',
               style: TextStyle(fontSize: 12.5, color: t.dim)),
           const SizedBox(height: 16),
@@ -111,9 +111,9 @@ class _ActivateDialogState extends State<_ActivateDialog> {
                 fontFamily: 'monospace',
                 color: t.ink),
             decoration: InputDecoration(
-              labelText: '卡密',
+              labelText: '授权码',
               hintText: 'XXXX-XXXX-XXXX-XXXX',
-              errorText: _key.text.isEmpty || _keyOk ? null : '卡密格式不完整',
+              errorText: _key.text.isEmpty || _keyOk ? null : '授权码格式不完整',
             ),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _activate(),

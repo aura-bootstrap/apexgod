@@ -1,7 +1,7 @@
-/// 卡密授权状态模型 + 错误码→中文自救提示映射(与 Go 侧 internal/cardkey 同表)。
+/// 授权码状态模型 + 错误码→中文自救提示映射(与 Go 侧 internal/cardkey 同表)。
 ///
 /// 本地 API(引擎 -serve 提供):
-///   GET  /api/cardkey/status     → CardkeyStatus(卡密前4后4、机器码前8,无明文)
+///   GET  /api/cardkey/status     → CardkeyStatus(授权码前4后4、机器码前8,无明文)
 ///   POST /api/cardkey/activate   {card_key} → 409 时 error 已是中文提示
 ///   POST /api/cardkey/deactivate → 清除本地激活(换绑须管理端解绑)
 library;
@@ -46,10 +46,10 @@ class CardkeyStatus {
 /// 错误码 → 中文自救提示(与 Go 侧 codeHints 同表;服务端 409 的 error
 /// 已经是映射后的中文,此表用于离线/旧引擎回退与按码判定)。
 const cardkeyHints = <String, String>{
-  'CARD_NOT_FOUND': '卡密不存在,请核对后重新输入',
-  'CARD_BANNED': '该卡密已被封禁,请联系发行方',
-  'CARD_BOUND_OTHER': '该卡密已绑定其他电脑,请联系发行方解绑或换卡',
-  'CARD_EXPIRED': '卡密已到期,请续期或购买新卡',
+  'CARD_NOT_FOUND': '授权码不存在,请核对后重新输入',
+  'CARD_BANNED': '该授权码已被封禁,请联系发行方',
+  'CARD_BOUND_OTHER': '该授权码已绑定其他电脑,请联系发行方解绑或换授权码',
+  'CARD_EXPIRED': '授权码已到期,请续期或购买新授权码',
   'REPLAY': '请求被拒绝(防重放),请重试',
   'TS_SKEW': '本机时间与服务器偏差过大,请校准系统时间后重试',
   'RATE_LIMITED': '操作过于频繁,请稍后再试',

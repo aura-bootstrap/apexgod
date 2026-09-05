@@ -1,5 +1,5 @@
 // mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建默认三表
-// (dynamo_fengshen_cardkey + _audit + dynamo_fengshen_admin_user;卡密表含 gsi1/gsi2 与 TTL),已存在则跳过,幂等。
+// (dynamo_fengshen_cardkey + _audit + dynamo_fengshen_admin_user;授权码表含 gsi1/gsi2 与 TTL),已存在则跳过,幂等。
 // 用法:go run ./cmd/mktables
 package main
 
@@ -70,7 +70,7 @@ func main() {
 		BillingMode: types.BillingModePayPerRequest,
 	})
 	if err != nil && !inUse(err) {
-		log.Fatalf("建卡密表: %v", err)
+		log.Fatalf("建授权码表: %v", err)
 	}
 	ttl := true
 	if _, err = db.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{

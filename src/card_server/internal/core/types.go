@@ -1,4 +1,4 @@
-// Package core 卡密平台共用内核:信封/路由/状态机/加密/限频/审计/管理 API。
+// Package core 授权码平台共用内核:信封/路由/状态机/加密/限频/审计/管理 API。
 // 项目可变逻辑在 internal/project(Strategy 注册表),内核不感知项目细节。
 package core
 
@@ -23,7 +23,7 @@ type Auth struct {
 	// VMHint 客户端自检疑似虚拟机/虚拟网卡指纹;仅 activate 落库 + 审计,不强制拒绝
 	VMHint bool `json:"vm_hint,omitempty"`
 	// Proof 同机幂等重激活的持有证明:HMAC-SHA256(当前 param_key, reactivate|...)。
-	// 仅 activate 用;已绑定卡无证明一律拒(不轮换),仅凭卡密+机器码无法夺号换 key。
+	// 仅 activate 用;已绑定卡无证明一律拒(不轮换),仅凭授权码+机器码无法夺号换 key。
 	Proof string `json:"proof,omitempty"`
 }
 
@@ -82,7 +82,7 @@ func (e *codedError) Error() string { return e.code + ": " + e.msg }
 
 func cerr(code, msg string) error { return &codedError{code: code, msg: msg} }
 
-// 脱敏:卡密前4后4,机器码前8(需求 13.4 / 6.3)。
+// 脱敏:授权码前4后4,机器码前8(需求 13.4 / 6.3)。
 func MaskCard(k string) string {
 	if len(k) <= 9 {
 		return "****"

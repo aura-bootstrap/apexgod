@@ -26,27 +26,27 @@ type ActivateResult struct {
 
 // Activate 激活:状态机 + 事务条件写 + 每次重签 param_key。
 // 同机幂等重激活必须持有当前 param_key 出证明(Proof):无证明/证明不符一律 CARD_BOUND_OTHER
-// 且不轮换(防 DoS)——仅凭卡密+机器码既夺不了号也换不掉别人的 key;
-// 本地授权文件丢失的恢复路径 = 管理端解绑后按新卡激活。
+// 且不轮换(防 DoS)——仅凭授权码+机器码既夺不了号也换不掉别人的 key;
+// 本地授权文件丢失的恢复路径 = 管理端解绑后按新授权码激活。
 func (s *Server) Activate(ctx context.Context, project string, a Auth, actor string) (*ActivateResult, error) {
 	c, err := s.getCard(ctx, project, a.CardKey, true)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return nil, cerr(CodeCardNotFound, "卡密不存在,请核对后重试")
+		return nil, cerr(CodeCardNotFound, "授权码不存在,请核对后重试")
 	}
 	now := s.Now().Unix()
 
 	switch c.Status {
 	case StatusBanned:
-		return nil, cerr(CodeCardBanned, "该卡密已被停用,请联系客服")
+		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	case StatusBound:
 		if c.MachineHash != a.MachineHash {
-			return nil, cerr(CodeCardBoundOther, "该卡密已绑定其他电脑,请先在管理端解绑")
+			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 		}
 		if c.ExpiresAt > 0 && c.ExpiresAt <= now {
-			return nil, cerr(CodeCardExpired, "卡密已到期,请联系续期")
+			return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 		}
 		// 同机幂等:校验持有证明(对当前 param_key 的 HMAC),通过才重签;
 		// 新 key 用旧 key 封装回传,链路与落库均无明文(除首次激活)。
@@ -144,7 +144,7 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 		var ccf *types.ConditionalCheckFailedException
 		if errors.As(err, &tce) || errors.As(err, &ccf) {
 			// gen 漂移:并发激活另一台机器已胜
-			return cerr(CodeCardBoundOther, "该卡密已绑定其他电脑,请先在管理端解绑")
+			return cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 		}
 		return err
 	}
@@ -160,19 +160,19 @@ func (s *Server) Verify(ctx context.Context, project string, a Auth) (*Card, err
 		return nil, err
 	}
 	if c == nil {
-		return nil, cerr(CodeCardNotFound, "卡密不存在,请核对后重试")
+		return nil, cerr(CodeCardNotFound, "授权码不存在,请核对后重试")
 	}
 	if c.Status == StatusBanned {
-		return nil, cerr(CodeCardBanned, "该卡密已被停用,请联系客服")
+		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	}
 	if c.Status != StatusBound {
-		return nil, cerr(CodeCardNotFound, "卡密未激活,请先激活")
+		return nil, cerr(CodeCardNotFound, "授权码未激活,请先激活")
 	}
 	if c.MachineHash != a.MachineHash {
-		return nil, cerr(CodeCardBoundOther, "该卡密已绑定其他电脑,请先在管理端解绑")
+		return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 	}
 	if c.Expired(s.Now()) {
-		return nil, cerr(CodeCardExpired, "卡密已到期,请联系续期")
+		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 	}
 	now := s.Now().Unix()
 	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
@@ -193,7 +193,7 @@ func (s *Server) Verify(ctx context.Context, project string, a Auth) (*Card, err
 	return c, nil
 }
 
-// Ban 封卡:任意状态可封;保留 machine_hash 供解封重算(需求 3.2)。
+// Ban 封禁:任意状态可封;保留 machine_hash 供解封重算(需求 3.2)。
 // 推进 gen:封禁后并发的 activate 事务(基于旧 gen 读出)必然条件失败,不得静默写回 bound。
 func (s *Server) Ban(ctx context.Context, project, key, reason, actor string) error {
 	return s.cardOp(ctx, project, key, reason, actor, "ban",
@@ -214,7 +214,7 @@ func (s *Server) Unban(ctx context.Context, project, key, reason, actor string) 
 		return err
 	}
 	if c.Status != StatusBanned {
-		return cerr(CodeBadRequest, "卡密未处于封禁状态")
+		return cerr(CodeBadRequest, "授权码未处于封禁状态")
 	}
 	next := StatusInactive
 	if c.MachineHash != "" {
@@ -266,7 +266,7 @@ func (s *Server) cardOp(ctx context.Context, project, key, reason, actor, action
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
 	if err != nil {
 		if _, ok := asCondFail(err); ok {
-			return cerr(CodeBadRequest, "卡密不存在或当前状态不允许该操作(可能已被并发变更)")
+			return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
 		}
 		return err
 	}

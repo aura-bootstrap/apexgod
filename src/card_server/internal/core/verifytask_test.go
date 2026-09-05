@@ -112,7 +112,7 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 }
 
 // TestVerifyTaskErrors 无参数行 / task_info 非法 / 未激活 的错误形态(任务 4.6)。
-// 顺序:先验卡(未持卡者探测不到 schema 校验行为),再解析 task_info。
+// 顺序:先验授权码(未持码者探测不到 schema 校验行为),再解析 task_info。
 func TestVerifyTaskErrors(t *testing.T) {
 	s := testutil.NewServer(t)
 	key := newCard(t, s, "fengshen")
@@ -144,7 +144,7 @@ func TestVerifyTaskErrors(t *testing.T) {
 		t.Fatalf("无参数行应 NO_PARAMS: %+v", r)
 	}
 
-	// task_info 非法(缺 band)→ TASK_INFO_INVALID(在卡密校验通过之后才可见)
+	// task_info 非法(缺 band)→ TASK_INFO_INVALID(在授权码校验通过之后才可见)
 	r = call(t, s, core.Envelope{
 		Project: "fengshen", Action: "verify-task",
 		TaskInfo: json.RawMessage(`{"target":100}`),
@@ -155,7 +155,7 @@ func TestVerifyTaskErrors(t *testing.T) {
 	}
 }
 
-// TestMultiProjectIsolation 多项目隔离(需求 9.4):A 项目卡密在 B 项目下验证必拒。
+// TestMultiProjectIsolation 多项目隔离(需求 9.4):A 项目授权码在 B 项目下验证必拒。
 func TestMultiProjectIsolation(t *testing.T) {
 	s := testutil.NewServer(t)
 	key := newCard(t, s, "fengshen")
@@ -169,7 +169,7 @@ func TestMultiProjectIsolation(t *testing.T) {
 		return project.GetStrategy(p)
 	}
 
-	// 同卡密跨项目激活 → 查无此卡(pk = other#key 不存在)
+	// 同授权码跨项目激活 → 查无此授权码(pk = other#key 不存在)
 	r := call(t, s, core.Envelope{
 		Project: "other", Action: "activate",
 		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "mi-1"},
@@ -293,7 +293,7 @@ func TestVerifyTaskRateLimitSplit(t *testing.T) {
 	if r := call(t, s, mkEnv("verify-task", "rl-t-over"), ip, project.GetStrategy); r.Code != core.CodeRateLimited {
 		t.Fatalf("verify-task 超 30 应 RATE_LIMITED: %+v", r)
 	}
-	// 换源 IP → 桶隔离(持卡攻击者从别 IP 刷,烧不了受害者的桶)
+	// 换源 IP → 桶隔离(持码攻击者从别 IP 刷,烧不了受害者的桶)
 	if r := call(t, s, mkEnv("verify-task", "rl-t-otherip"), "10.5.9.9", project.GetStrategy); !r.OK {
 		t.Fatalf("换 IP 后 verify-task 应通: %+v", r)
 	}

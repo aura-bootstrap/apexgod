@@ -32,15 +32,15 @@ var ErrReactivate = errors.New("本地授权数据已过期,请重新激活")
 // (换网卡/硬盘,或采集降级翻转),cardkey.json 已清除,须重新激活。
 var ErrMachineChanged = errors.New("本机硬件指纹已变化(更换网卡/硬盘?),本地授权已失效,请重新激活")
 
-// ServerURL 卡密服务端线上默认地址(Lambda Function URL,ap-east-1 香港;根路径接受 POST 信封,结尾不加斜杠)。
+// ServerURL 授权码服务端线上默认地址(Lambda Function URL,ap-east-1 香港;根路径接受 POST 信封,结尾不加斜杠)。
 // 环境变量 CARDKEY_URL 仅内部构建(build.IsInternal)生效(本地开发/拨测);
-// 发布版忽略环境变量(防环境变量劫持把卡密/param_key 打到攻击者服务器),也可用
+// 发布版忽略环境变量(防环境变量劫持把授权码/param_key 打到攻击者服务器),也可用
 // -ldflags "-X fengshen-slicer/internal/cardkey.ServerURL=..." 覆盖此默认值。
 var ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
 // NewGuard 按 exeDir + 服务端地址构造 Guard(项目固定 fengshen)。
 // 地址优先级:内部构建读 CARDKEY_URL > 内置线上默认 ServerURL。
-// 发布版强制 https:明文 http 会让卡密/param_key 在链路上裸奔。
+// 发布版强制 https:明文 http 会让授权码/param_key 在链路上裸奔。
 func NewGuard(exeDir string) *Guard {
 	base := ServerURL
 	if build.IsInternal() {
@@ -73,7 +73,7 @@ func (g *Guard) client() *Client {
 }
 
 // errNoServer 服务端地址未配置(发布版须 ldflags 注入 ServerURL)。
-var errNoServer = errors.New("卡密服务端地址未配置")
+var errNoServer = errors.New("授权码服务端地址未配置")
 
 // checkServer 地址空时快败(否则打到空 URL 报一堆网络错);
 // 发布版再强制 https(内部构建允许 http 本地 devlocal)。
@@ -83,7 +83,7 @@ func (g *Guard) checkServer() error {
 		return errNoServer
 	}
 	if !build.IsInternal() && !strings.HasPrefix(base, "https://") {
-		return errors.New("卡密服务端地址须为 https")
+		return errors.New("授权码服务端地址须为 https")
 	}
 	return nil
 }
@@ -124,8 +124,8 @@ func (g *Guard) Clear() error {
 }
 
 // Activate 激活:采机器码(+降级/虚拟机提示)→ 服务端 activate → param_key DPAPI 落盘 cardkey.json。
-// 卡密先做与服务端同则的归一化(O→0、I/L→1 等):proof/WrapAAD/ParamAAD 两端须代同一形态。
-// 本机已持有同一卡的旧 param_key 时携带持有证明走同机幂等重激活
+// 授权码先做与服务端同则的归一化(O→0、I/L→1 等):proof/WrapAAD/ParamAAD 两端须代同一形态。
+// 本机已持有同一授权码的旧 param_key 时携带持有证明走同机幂等重激活
 // (服务端轮换 key 并封装回传,客户端解封后落盘)。
 func (g *Guard) Activate(ctx context.Context, cardKey string) (*KeyFile, error) {
 	if err := g.checkServer(); err != nil {
@@ -139,7 +139,7 @@ func (g *Guard) Activate(ctx context.Context, cardKey string) (*KeyFile, error) 
 	if err != nil {
 		return nil, err
 	}
-	// 同卡重激活的证明材料:本地旧 param_key(须在请求成功前一直持有)
+	// 同授权码重激活的证明材料:本地旧 param_key(须在请求成功前一直持有)
 	var oldPK []byte
 	defer func() { zeroBytes(oldPK) }() // 闭包延迟求值:直接 defer zeroBytes(oldPK) 会在此刻固化 nil
 	if old, err := LoadKeyFile(g.ExeDir); err == nil && sameCardKey(old.CardKey, ck) {

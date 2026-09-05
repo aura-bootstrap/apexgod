@@ -6,13 +6,14 @@
 .DESCRIPTION
   流程:交叉编译唯一静态二进制 bootstrap(linux/arm64)→ 打成只含 bootstrap 的 function.zip
         (强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建三表(卡密/审计/管理员账户)+ 函数 + IAM 角色 + Function URL(需要机密参数)
+    -First     首次:sam deploy 建三表(授权码/审计/管理员账户)+ 函数 + IAM 角色 + Function URL(需要机密参数)
     (默认)     日常:aws lambda update-function-code 仅换代码,最快,不动机密/表
     -BuildOnly 只编译打包自检,不碰云资源
 
-  机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 本目录 deploy.env(按所有者决定纳入私有仓) > -First 时交互输入。
-  SESSION_KEY 缺失时自动生成 32 字节 base64(务必存回 deploy.env,轮换会使全部会话失效)。
-  日常更新不需要机密(函数环境变量已存在云上)。
+  机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 同区 SSM Parameter Store
+  (SecureString,默认前缀 /fengshen-cardkey,见 ssm_seed.ps1) > -First 时交互输入。
+  SESSION_KEY 缺失时自动生成 32 字节 base64 并写回 SSM(轮换会使全部会话失效)。
+  日常更新不需要机密(函数环境变量已存在云上)。部署凭证需 ssm:GetParameter(迁入/轮换用 ssm_seed.ps1 另需 ssm:PutParameter)。
 
 .EXAMPLE
   powershell -File installer\card_server\deploy.ps1 -First      # 首次部署
@@ -26,7 +27,8 @@ param(
   [string]$Profile      = 'default',
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
-  [string]$AdminWebOrigin = '*'
+  [string]$AdminWebOrigin = '*',
+  [string]$SsmPrefix = '/fengshen-cardkey'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,25 +37,27 @@ $repoRoot     = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $cardServerDir = Join-Path $repoRoot 'src\card_server'
 $distDir      = Join-Path $cardServerDir 'dist'
 $templatePath = Join-Path $cardServerDir 'deploy\template.yaml'
-$envFile      = Join-Path $PSScriptRoot 'deploy.env'
 $samconfig    = Join-Path $PSScriptRoot 'samconfig.toml'
 
 function Assert-Tool([string]$name, [string]$hint) {
   if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "未找到 $name。$hint" }
 }
 
-function Get-Secret([string]$name) {
+# 机密读取:环境变量 > 同区 SSM SecureString。ssmKey 为 SSM 参数名末段(小写连字符)。
+# 函数在 $awsBase 组装之后才被调用,直接引用脚本级 $awsBase。
+function Get-Secret([string]$name, [string]$ssmKey) {
   $v = [Environment]::GetEnvironmentVariable($name)
   if ($v) { return $v }
-  if (Test-Path -LiteralPath $envFile) {
-    foreach ($line in Get-Content -LiteralPath $envFile) {
-      if ($line -match "^\s*$([regex]::Escape($name))\s*=\s*(.+?)\s*$") {
-        $val = $Matches[1].Trim().Trim('"').Trim("'")
-        if ($val) { return $val }
-      }
-    }
-  }
+  $v = & aws ssm get-parameter --name "$SsmPrefix/$ssmKey" --with-decryption `
+        --query 'Parameter.Value' --output text @awsBase 2>$null
+  if ($LASTEXITCODE -eq 0 -and $v -and $v.Trim() -ne 'None') { return $v.Trim() }
   return $null
+}
+
+# 机密写回 SSM(SESSION_KEY 自动生成时)
+function Set-SecretSsm([string]$ssmKey, [string]$value) {
+  & aws ssm put-parameter --name "$SsmPrefix/$ssmKey" --value $value --type SecureString --overwrite @awsBase | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "写回 SSM $SsmPrefix/$ssmKey 失败(需要 ssm:PutParameter)" }
 }
 
 function Test-Key32([string]$k) {
@@ -113,15 +117,15 @@ if ($Profile) { $awsBase += @('--profile', $Profile) }
 if ($First) {
   Assert-Tool 'sam' 'sam cli 缺失(choco install awssamcli)'
   $env:PYTHONUTF8 = '1'   # 中文 Windows 下强制 sam(Python)以 UTF-8 读取含中文注释的 template.yaml,否则报 gbk 解码错
-  $rootPw     = Get-Secret 'ADMIN_ROOT_PASSWORD'
-  $sessionKey = Get-Secret 'SESSION_KEY'
-  $masterKey  = Get-Secret 'MASTER_KEY'
-  if (-not $rootPw) { $rootPw = Read-Host 'AdminRootPassword (>=8 位,超级管理员 root 初始密码;首次登录后请改密)' }
-  if (-not $masterKey) { $masterKey = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份!)' }
+  $rootPw     = Get-Secret 'ADMIN_ROOT_PASSWORD' 'admin-root-password'
+  $sessionKey = Get-Secret 'SESSION_KEY' 'session-key'
+  $masterKey  = Get-Secret 'MASTER_KEY' 'master-key'
+  if (-not $rootPw) { $rootPw = Read-Host 'AdminRootPassword (>=8 位,超级管理员 root 初始密码;首次登录后请改密;或用 ssm_seed.ps1 预先种入 SSM)' }
+  if (-not $masterKey) { $masterKey = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份;或用 ssm_seed.ps1 预先种入 SSM)' }
   if (-not $sessionKey) {
     $sessionKey = New-Key32Base64
-    Write-Host "!! SESSION_KEY 未配置,已自动生成: $sessionKey" -ForegroundColor Yellow
-    Write-Host "   请把 SESSION_KEY=$sessionKey 存入 installer\card_server\deploy.env(轮换会使全部会话失效)。" -ForegroundColor Yellow
+    Set-SecretSsm 'session-key' $sessionKey
+    Write-Host "!! SESSION_KEY 未配置,已自动生成并写回 SSM $SsmPrefix/session-key(轮换会使全部会话失效)。" -ForegroundColor Yellow
   }
   if ($rootPw.Length -lt 8) { throw 'AdminRootPassword 至少 8 位' }
   if (-not (Test-Key32 $sessionKey)) { throw 'SessionKey 须为 32 字节原文或 base64(32字节)' }
@@ -142,10 +146,10 @@ if ($First) {
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
 
-  # 部署后核验:卡密表 TTL 必须为 ENABLED(失效卡密靠 TTL 回收;漏配会无限堆积)
+  # 部署后核验:授权码表 TTL 必须为 ENABLED(失效授权码靠 TTL 回收;漏配会无限堆积)
   $ttl = & aws dynamodb describe-time-to-live --table-name dynamo_fengshen_cardkey @awsBase `
         --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text
-  if ($ttl -notmatch 'ENABLED') { throw "卡密表 TTL 未生效(实际: $ttl);检查 deploy\template.yaml 的 TimeToLiveSpecification" }
+  if ($ttl -notmatch 'ENABLED') { throw "授权码表 TTL 未生效(实际: $ttl);检查 deploy\template.yaml 的 TimeToLiveSpecification" }
   Write-Host "== TTL 核验通过: $ttl" -ForegroundColor Green
 
   $url = & aws cloudformation describe-stacks --stack-name $StackName @awsBase `

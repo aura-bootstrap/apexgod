@@ -22,7 +22,7 @@ const (
 )
 
 // Task 一个切片任务:项目信息(目录/剧集/命名) + 参数快照 + 运行状态。
-// ParamVersion/Band 为卡密授权维度(schema v2):快照 params_json 不含三组秘方,
+// ParamVersion/Band 为授权码维度(schema v2):快照 params_json 不含三组秘方,
 // 续跑须重新 verify-task 拿当前参数包;Band=生成任务是否带色带(旧行迁移补默认 true)。
 type Task struct {
 	ID           int64  `json:"id"`

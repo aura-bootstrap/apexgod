@@ -227,7 +227,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 	logEv(events, "母带就绪: %.0fs", masterDur)
 
-	// 授权挂钩点①:母带构建完成后 Check(封卡/到期即时生效)
+	// 授权挂钩点①:母带构建完成后 Check(封禁/到期即时生效)
 	if vf != nil {
 		if err := vf.Check(ctx); err != nil {
 			emit(events, Event{Type: EvError, Msg: "授权校验失败: " + err.Error()})

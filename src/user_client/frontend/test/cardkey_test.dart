@@ -70,7 +70,7 @@ void main() {
   });
 
   test('cardkeyHint 错误码映射(与 Go 同表)', () {
-    expect(cardkeyHint('CARD_BANNED: banned'), '该卡密已被封禁,请联系发行方');
+    expect(cardkeyHint('CARD_BANNED: banned'), '该授权码已被封禁,请联系发行方');
     expect(cardkeyHint('CARD_BOUND_OTHER: x'), contains('绑定其他电脑'));
     expect(cardkeyHint('CARD_EXPIRED: x'), contains('已到期'));
     expect(cardkeyHint('TS_SKEW: x'), contains('系统时间'));
@@ -91,7 +91,7 @@ void main() {
   });
 
   testWidgets('激活对话框:格式不完整禁激活 → 失败原因展示 → 成功 pop(true)', (t) async {
-    final c = _FakeClient()..activateError = const ApiException(409, '该卡密已被封禁,请联系发行方');
+    final c = _FakeClient()..activateError = const ApiException(409, '该授权码已被封禁,请联系发行方');
     final st = AppState(c);
     final box = <bool?>[];
     await t.pumpWidget(MaterialApp(
@@ -122,7 +122,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();
-    expect(find.text('该卡密已被封禁,请联系发行方'), findsOneWidget);
+    expect(find.text('该授权码已被封禁,请联系发行方'), findsOneWidget);
     expect(c.lastKey, 'AAAA-BBBB-CCCC-DDDD'); // 上行已格式化
 
     // 改一张好卡 → 成功 pop(true) 且状态翻转

@@ -11,7 +11,7 @@ import (
 // root 只管账号(users*),admin 只管业务(cards/params/projects/audit);me/password/logout 两者皆可。
 // 全部写审计,actor=真实用户名(操作留痕到人)。
 // 业务路由的 project 一律过项目注册表(打错项目号/构造 rl 等保留前缀一律 PROJECT_UNKNOWN),
-// 防止错配项目号写入读不回的死数据、以及借 project=rl 收割限频行里的卡密/IP。
+// 防止错配项目号写入读不回的死数据、以及借 project=rl 收割限频行里的授权码/IP。
 
 // AdminReq 管理端请求体:业务字段 + 账户/会话/乐观锁字段。
 type AdminReq struct {
@@ -235,8 +235,8 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 			}
 		}
 		ck := q["card_key"]
-		// 卡密归一化仅限真实卡密;__admin__ 审计的 card_key 是用户名,
-		// 另有 __params__ 等保留占位符,均非卡密形态,原样放行
+		// 授权码归一化仅限真实授权码;__admin__ 审计的 card_key 是用户名,
+		// 另有 __params__ 等保留占位符,均非授权码形态,原样放行
 		if ck != "" && ck != "*" && q["project"] != adminProject && !strings.HasPrefix(ck, "__") {
 			var err error
 			if ck, err = NormalizeCardKey(ck); err != nil {

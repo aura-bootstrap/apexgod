@@ -22,7 +22,7 @@ class AdminApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神卡密管理',
+      title: '峰神授权码管理',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       darkTheme: buildAppDarkTheme(),
@@ -73,7 +73,7 @@ class _AdminShellState extends State<AdminShell> {
               ),
             ]
           : [
-              (icon: Icons.key, label: '卡密', build: () => CardsPage(state: st)),
+              (icon: Icons.key, label: '授权码', build: () => CardsPage(state: st)),
               (
                 icon: Icons.tune,
                 label: '参数',
@@ -104,7 +104,7 @@ class _AdminShellState extends State<AdminShell> {
     if (!wide) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('峰神卡密管理',
+          title: const Text('峰神授权码管理',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           actions: [
             Center(
@@ -146,7 +146,7 @@ class _AdminShellState extends State<AdminShell> {
               child: Row(children: [
                 Icon(Icons.admin_panel_settings, size: 20, color: t.primary),
                 const SizedBox(width: 8),
-                Text('峰神卡密管理',
+                Text('峰神授权码管理',
                     style: TextStyle(
                         fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
               ]),

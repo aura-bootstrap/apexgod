@@ -164,12 +164,12 @@ func TestAdminCardsQuery(t *testing.T) {
 	if !r.OK || !strings.Contains(r.Message, keys[0]) {
 		t.Fatalf("cards 列表: %+v", r)
 	}
-	// 单卡
+	// 单授权码
 	r = adminCall(t, s, "GET", "/admin/cards/"+keys[0]+"?project=fengshen", admin, nil)
 	if !r.OK || !strings.Contains(r.Message, keys[0]) {
-		t.Fatalf("单卡查询: %+v", r)
+		t.Fatalf("单授权码查询: %+v", r)
 	}
-	// 缺 project → 查无此卡
+	// 缺 project → 查无此授权码
 	if r = adminCall(t, s, "GET", "/admin/cards/"+keys[0], admin, nil); r.OK {
 		t.Fatalf("缺 project 应拒: %+v", r)
 	}
@@ -273,7 +273,7 @@ func TestAdminUnknownRoute(t *testing.T) {
 	}
 	if r := adminCall(t, s, "POST", "/admin/cards/AAAA-BBBB-CCCC-DDDD/frobnicate", admin,
 		map[string]any{"project": "fengshen", "reason": "x"}); r.OK || r.Code != core.CodeBadRequest {
-		t.Fatalf("未知卡操作: %+v", r)
+		t.Fatalf("未知授权码操作: %+v", r)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestAdminMethodAndProjectGate(t *testing.T) {
 		map[string]any{"project": "ghost", "count": 1, "batch": "b", "valid_days": 30}); r.OK || r.Code != core.CodeProjectUnknown {
 		t.Fatalf("未知项目 generate 应 PROJECT_UNKNOWN: %+v", r)
 	}
-	// 保留前缀 rl(限频行)被注册表挡下:不得借 project=rl 收割卡密/IP
+	// 保留前缀 rl(限频行)被注册表挡下:不得借 project=rl 收割授权码/IP
 	if r := adminCall(t, s, "GET", "/admin/cards?project=rl", admin, nil); r.OK || r.Code != core.CodeProjectUnknown {
 		t.Fatalf("project=rl 应 PROJECT_UNKNOWN: %+v", r)
 	}
@@ -313,14 +313,14 @@ func TestAdminMethodAndProjectGate(t *testing.T) {
 	if r := adminCall(t, s, "GET", "/admin/audit?project=__admin__&card_key=nobody", admin, nil); !r.OK {
 		t.Fatalf("__admin__ 审计应可查: %+v", r)
 	}
-	// 卡密路径参数归一化:小写/无横杠也能命中
+	// 授权码路径参数归一化:小写/无横杠也能命中
 	keys, err := s.GenerateCards(ctx(), core.GenerateSpec{Project: "fengshen", Count: 1, Batch: "norm", ValidDays: 30, Actor: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	lowered := strings.ToLower(strings.ReplaceAll(keys[0], "-", ""))
 	if r := adminCall(t, s, "GET", "/admin/cards/"+lowered+"?project=fengshen", admin, nil); !r.OK || !strings.Contains(r.Message, keys[0]) {
-		t.Fatalf("小写无横杠卡密应归一化命中: %+v", r)
+		t.Fatalf("小写无横杠授权码应归一化命中: %+v", r)
 	}
 }
 
