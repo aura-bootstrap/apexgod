@@ -1,0 +1,17 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: main
+nodes_managed: true
+exported_at: "2026-09-05T12:28:06Z"
+modules:
+    "":
+        dir_name: 客户端安装包与 card_server 部署工具集
+        title: 客户端安装包与 card_server 部署工具集
+        scope:
+            - installer/
+            - .gitignore
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
