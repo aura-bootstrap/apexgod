@@ -18,8 +18,9 @@ SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 say() { echo "== $*"; }
 
 # 同区 SSM SecureString 读取(失败/不存在时输出空)
+# MSYS_NO_PATHCONV:Git Bash 会把 /fengshen-cardkey/x 误转成 Windows 路径导致 ParameterNotFound
 ssm_get() {
-  aws ssm get-parameter --name "$SSM_PREFIX/$1" --with-decryption --region "$REGION" \
+  MSYS_NO_PATHCONV=1 aws ssm get-parameter --name "$SSM_PREFIX/$1" --with-decryption --region "$REGION" \
     --query 'Parameter.Value' --output text 2>/dev/null | grep -v '^None$' || true
 }
 
