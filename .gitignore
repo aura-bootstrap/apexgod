@@ -30,3 +30,4 @@ warehouse/*
 installer/card_server/deploy.env
 
 .qoder/
+tmp_msg.txt
