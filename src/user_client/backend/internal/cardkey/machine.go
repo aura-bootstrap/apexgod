@@ -45,10 +45,10 @@ func MachineID() (hash string, degraded bool, err error) {
 	serial, serr := diskSerialFunc()
 	if serr != nil || strings.TrimSpace(serial) == "" {
 		sum := sha256.Sum256([]byte(mac + "|degraded"))
-		return hex.EncodeToString(sum[:]), true, nil
+		return strings.ToUpper(hex.EncodeToString(sum[:])), true, nil
 	}
 	sum := sha256.Sum256([]byte(mac + "|" + strings.TrimSpace(serial)))
-	return hex.EncodeToString(sum[:]), false, nil
+	return strings.ToUpper(hex.EncodeToString(sum[:])), false, nil
 }
 
 // firstPhysicalMAC 枚举网卡:剔除回环/无 MAC/黑名单虚拟网卡后,
