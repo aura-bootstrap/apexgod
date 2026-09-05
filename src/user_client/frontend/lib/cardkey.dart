@@ -10,7 +10,7 @@ library;
 class CardkeyStatus {
   final bool activated;
   final String cardKey; // ABCD-****-****-NPQR
-  final String machineHash; // 前8+…
+  final String machineHash; // 前4…后4
   final int activatedAt, expiresAt; // 秒级 epoch(0=未知)
   final int paramVersion;
   const CardkeyStatus(this.activated, this.cardKey, this.machineHash,

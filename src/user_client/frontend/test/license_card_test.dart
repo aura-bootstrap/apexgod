@@ -25,18 +25,18 @@ void main() {
 
     // 已激活(有到期日):商业授权标题 + 授权码/机器码/有效期三行 + 更换授权码入口
     st.cardkey = const CardkeyStatus(
-        true, 'AAAA-BBBB-CCCC-DDDD', '01234567…', 1756800000, 1893456000, 4);
+        true, 'AAAA-BBBB-CCCC-DDDD', '0123…4567', 1756800000, 1893456000, 4);
     await pump(t, st);
     expect(find.text('商业授权'), findsOneWidget);
     expect(find.text('授权码 AAAA-BBBB-CCCC-DDDD'), findsOneWidget);
-    expect(find.text('机器码 01234567…'), findsOneWidget);
+    expect(find.text('机器码 0123…4567'), findsOneWidget);
     expect(find.textContaining('有效期 '), findsOneWidget);
     expect(find.textContaining('到期'), findsOneWidget);
     expect(find.text('更换授权码 ›'), findsOneWidget);
 
     // 已激活但无到期日(expiresAt=0):占位「有效期 未知」,不拼空日期
     st.cardkey = const CardkeyStatus(
-        true, 'AAAA-BBBB-CCCC-DDDD', '01234567…', 1756800000, 0, 4);
+        true, 'AAAA-BBBB-CCCC-DDDD', '0123…4567', 1756800000, 0, 4);
     await pump(t, st);
     expect(find.text('有效期 未知'), findsOneWidget);
     expect(find.textContaining('到期'), findsNothing);

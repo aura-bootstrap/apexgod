@@ -24,10 +24,10 @@ func cardKeyMask(k string) string {
 	return "****"
 }
 
-// hashMask 机器码脱敏:只留前 8。
+// hashMask 机器码脱敏:前4…后4(与授权码风格一致)。
 func hashMask(h string) string {
 	if len(h) > 8 {
-		return h[:8] + "…"
+		return h[:4] + "…" + h[len(h)-4:]
 	}
 	return h
 }
