@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_ui/app_state.dart';
-import 'package:fengshen_ui/cardkey.dart';
-import 'package:fengshen_ui/engine_client.dart';
-import 'package:fengshen_ui/models.dart';
-import 'package:fengshen_ui/pages/config_page.dart';
-import 'package:fengshen_ui/pages/tasks_page.dart';
-import 'package:fengshen_ui/theme.dart';
-import 'package:fengshen_ui/widgets/activate_dialog.dart';
-import 'package:fengshen_ui/widgets/task_wizard_dialog.dart';
+import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/cardkey.dart';
+import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
+import 'package:fengshen_user_client/pages/config_page.dart';
+import 'package:fengshen_user_client/pages/tasks_page.dart';
+import 'package:fengshen_user_client/theme.dart';
+import 'package:fengshen_user_client/widgets/activate_dialog.dart';
+import 'package:fengshen_user_client/widgets/task_wizard_dialog.dart';
 
 /// 激活链路假客户端:activateBehavior 控制成功/失败。
 class _FakeClient extends EngineClient {

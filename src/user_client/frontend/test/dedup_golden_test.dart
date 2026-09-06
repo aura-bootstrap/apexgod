@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_ui/app_state.dart';
-import 'package:fengshen_ui/engine_client.dart';
-import 'package:fengshen_ui/models.dart';
-import 'package:fengshen_ui/pages/config_page.dart';
-import 'package:fengshen_ui/theme.dart';
-import 'package:fengshen_ui/widgets/top_toast.dart';
+import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
+import 'package:fengshen_user_client/pages/config_page.dart';
+import 'package:fengshen_user_client/theme.dart';
+import 'package:fengshen_user_client/widgets/top_toast.dart';
 
 /// 生成去重参数页的明暗两版截图(供人工/工具验收,非 golden 比对)。
 void main() {

@@ -1,17 +1,16 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_ui/app_shell.dart';
-import 'package:fengshen_ui/app_state.dart';
-import 'package:fengshen_ui/engine_client.dart';
-import 'package:fengshen_ui/models.dart';
-import 'package:fengshen_ui/pages/config_page.dart';
-import 'package:fengshen_ui/pages/tasks_page.dart';
-import 'package:fengshen_ui/theme.dart';
+import 'package:fengshen_user_client/app_shell.dart';
+import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
+import 'package:fengshen_user_client/pages/config_page.dart';
+import 'package:fengshen_user_client/pages/tasks_page.dart';
+import 'package:fengshen_user_client/theme.dart';
 
 /// 临时验收截图:用户版整壳(标题栏+侧栏+授权卡+状态栏)+ 任务页 / 颜色与文案页。
 /// 仅用于 --update-goldens 出图,不参与常规比对。

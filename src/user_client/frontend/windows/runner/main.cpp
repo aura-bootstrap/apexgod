@@ -5,11 +5,9 @@
 #include "flutter_window.h"
 #include "utils.h"
 
-// Window title as universal character names: this file is UTF-8 without
-// BOM; MSVC would decode plain literals in the system codepage.
-// Window title (Chinese) is therefore written as universal names:
-static const wchar_t kWindowTitle[] =
-    L"\u5CF0\u795E\u5F15\u64CE\u00B7\u5207\u7247\u751F\u6210\u5668";
+// Window title = English full name (fengshen_user_client); in-app Chinese
+// branding lives in the Flutter-drawn title bar.
+static const wchar_t kWindowTitle[] = L"fengshen_user_client";
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {

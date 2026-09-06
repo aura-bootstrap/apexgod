@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.fengshen" "\0"
-            VALUE "FileDescription", "fengshen_ui" "\0"
+            VALUE "FileDescription", "fengshen_user_client" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "fengshen_ui" "\0"
+            VALUE "InternalName", "fengshen_user_client" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.fengshen. All rights reserved." "\0"
             VALUE "OriginalFilename", "fengshen_ui.exe" "\0"
-            VALUE "ProductName", "fengshen_ui" "\0"
+            VALUE "ProductName", "fengshen_user_client" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_ui/responsive.dart';
+import 'package:fengshen_user_client/responsive.dart';
 
 void main() {
   test('内容区限宽:≥1500 限 1100,否则铺满', () {

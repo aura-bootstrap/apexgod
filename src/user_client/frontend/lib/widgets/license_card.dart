@@ -60,7 +60,7 @@ class LicenseCard extends StatelessWidget {
           Text('授权码 ${ck.cardKey}',
               style: TextStyle(fontSize: 11, color: t.dim)),
           const SizedBox(height: 2),
-          Text('机器码 ${ck.machineHash}',
+          Text('机器码 ${ck.machineHash.toUpperCase()}',
               style: TextStyle(fontSize: 11, color: t.dim)),
           const SizedBox(height: 2),
           Text(

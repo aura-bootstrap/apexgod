@@ -16,6 +16,9 @@ class NavItem {
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
 const kAppVersion = '2.11.0';
 
+/// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
+const kAppEdition = '用户版';
+
 /// 工作区:任务/运行。
 const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
@@ -120,6 +123,22 @@ class _TitleBar extends StatelessWidget {
                         color: ck.activated ? t.success : t.danger),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: t.primarySoft,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    kAppEdition,
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk),
+                  ),
+                ),
               ]),
             ),
           ),
@@ -214,7 +233,7 @@ class _Sidebar extends StatelessWidget {
               Text('峰神引擎',
                   style: TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-              Text('切片生成器 v$kAppVersion',
+              Text('切片生成器 $kAppEdition v$kAppVersion',
                   style: TextStyle(fontSize: 11, color: t.faint)),
             ]),
           ]),
