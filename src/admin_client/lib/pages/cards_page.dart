@@ -50,20 +50,26 @@ class _CardsPageState extends State<CardsPage> {
   }
 
   CardFilter get _filter => CardFilter(
-        status: _status,
-        batch: _batch.text.trim(),
-        keyPrefix: _prefix.text.trim(),
-        machine: _machine.text.trim().toUpperCase(),
-        from: _from == null ? 0 : _from!.millisecondsSinceEpoch ~/ 1000,
-        // 结束日期取当天 23:59:59
-        to: _to == null
-            ? 0
-            : DateTime(_to!.year, _to!.month, _to!.day, 23, 59, 59)
-                    .millisecondsSinceEpoch ~/
-                1000,
-      );
+    status: _status,
+    batch: _batch.text.trim(),
+    keyPrefix: _prefix.text.trim(),
+    machine: _machine.text.trim().toUpperCase(),
+    from: _from == null ? 0 : _from!.millisecondsSinceEpoch ~/ 1000,
+    // 结束日期取当天 23:59:59
+    to: _to == null
+        ? 0
+        : DateTime(
+                _to!.year,
+                _to!.month,
+                _to!.day,
+                23,
+                59,
+                59,
+              ).millisecondsSinceEpoch ~/
+              1000,
+  );
 
-  Future<void> _load({String cursor = '', bool pushCursor = false}) async {
+  Future<void> _load({String cursor = '', List<String>? cursorStack}) async {
     final seq = ++_loadSeq;
     setState(() {
       _loading = true;
@@ -74,8 +80,9 @@ class _CardsPageState extends State<CardsPage> {
       // 过期响应丢弃:期间又发起了更新的加载(翻页/改筛选)
       if (!mounted || seq != _loadSeq) return;
       setState(() {
-        if (pushCursor) _cursorStack.add(cursor == '' ? '' : cursor);
-        if (!pushCursor) _cursorStack.clear();
+        _cursorStack
+          ..clear()
+          ..addAll(cursorStack ?? const []);
         _cards = page.cards;
         _nextCursor = page.nextCursor;
       });
@@ -89,7 +96,17 @@ class _CardsPageState extends State<CardsPage> {
     }
   }
 
-  Future<void> _reload() => _load();
+  Future<void> _reload() => _load(cursorStack: const []);
+
+  Future<void> _nextPage() {
+    final stack = [..._cursorStack, _nextCursor];
+    return _load(cursor: _nextCursor, cursorStack: stack);
+  }
+
+  Future<void> _previousPage() {
+    final stack = _cursorStack.take(_cursorStack.length - 1).toList();
+    return _load(cursor: stack.isEmpty ? '' : stack.last, cursorStack: stack);
+  }
 
   Future<void> _pickDate(bool isFrom) async {
     final now = DateTime.now();
@@ -112,122 +129,140 @@ class _CardsPageState extends State<CardsPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
-        Row(children: [
-          Text('授权码',
+        Row(
+          children: [
+            Text(
+              '授权码',
               style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _reload,
-            icon: const Icon(Icons.refresh, size: 15),
-            label: const Text('刷新'),
-          ),
-          const SizedBox(width: 10),
-          FilledButton.icon(
-            onPressed: _openGenerate,
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('生成授权码'),
-          ),
-        ]),
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: t.ink,
+              ),
+            ),
+            const Spacer(),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _reload,
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text('刷新'),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: _openGenerate,
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('生成授权码'),
+            ),
+          ],
+        ),
         const SizedBox(height: 14),
         // 筛选条
-        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          SizedBox(
-            width: 130,
-            child: DropdownButtonFormField<String>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: '状态', isDense: true),
-              items: const [
-                DropdownMenuItem(value: '', child: Text('全部')),
-                DropdownMenuItem(value: 'inactive', child: Text('未激活')),
-                DropdownMenuItem(value: 'bound', child: Text('已激活')),
-                DropdownMenuItem(value: 'banned', child: Text('已封禁')),
-              ],
-              onChanged: (v) => setState(() => _status = v ?? ''),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 130,
+              child: DropdownButtonFormField<String>(
+                initialValue: _status,
+                decoration: const InputDecoration(
+                  labelText: '状态',
+                  isDense: true,
+                ),
+                items: const [
+                  DropdownMenuItem(value: '', child: Text('全部')),
+                  DropdownMenuItem(value: 'inactive', child: Text('未激活')),
+                  DropdownMenuItem(value: 'bound', child: Text('已激活')),
+                  DropdownMenuItem(value: 'banned', child: Text('已封禁')),
+                ],
+                onChanged: (v) => setState(() => _status = v ?? ''),
+              ),
             ),
-          ),
-          _filterField(_batch, '批次', 130),
-          _filterField(_prefix, '授权码前缀', 150),
-          _filterField(_machine, '机器码', 170),
-          OutlinedButton(
+            _filterField(_batch, '批次', 130),
+            _filterField(_prefix, '授权码前缀', 150),
+            _filterField(_machine, '机器码', 170),
+            OutlinedButton(
               onPressed: () => _pickDate(true),
-              child: Text('始于 ${_dayLabel(_from)}')),
-          OutlinedButton(
+              child: Text('始于 ${_dayLabel(_from)}'),
+            ),
+            OutlinedButton(
               onPressed: () => _pickDate(false),
-              child: Text('止于 ${_dayLabel(_to)}')),
-          FilledButton(onPressed: _reload, child: const Text('查询')),
-          TextButton(
-            onPressed: () => setState(() {
-              _status = '';
-              _batch.clear();
-              _prefix.clear();
-              _machine.clear();
-              _from = _to = null;
-              _reload();
-            }),
-            child: const Text('重置'),
-          ),
-        ]),
+              child: Text('止于 ${_dayLabel(_to)}'),
+            ),
+            FilledButton(onPressed: _reload, child: const Text('查询')),
+            TextButton(
+              onPressed: () => setState(() {
+                _status = '';
+                _batch.clear();
+                _prefix.clear();
+                _machine.clear();
+                _from = _to = null;
+                _reload();
+              }),
+              child: const Text('重置'),
+            ),
+          ],
+        ),
         const SizedBox(height: 14),
         if (_error.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-            child: Text(_error, style: TextStyle(fontSize: 12.5, color: t.danger)),
+              color: t.dangerSoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _error,
+              style: TextStyle(fontSize: 12.5, color: t.danger),
+            ),
           ),
         if (_loading && _cards.isEmpty)
           const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()))
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          )
         else if (_cards.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: Center(
-                child: Text('没有匹配的授权码',
-                    style: TextStyle(fontSize: 13, color: t.faint)),
+                child: Text(
+                  '没有匹配的授权码',
+                  style: TextStyle(fontSize: 13, color: t.faint),
+                ),
               ),
             ),
           )
-        else
+        else ...[
+          _cardHeader(t),
           for (final c in _cards) _cardRow(t, c),
+        ],
         // 分页
         if (_cursorStack.isNotEmpty || _nextCursor.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              // 加载中禁翻页:否则会把旧筛选的游标发给新查询(审计发现:游标串页)
-              OutlinedButton(
-                onPressed: _loading
-                    ? null
-                    : _cursorStack.length > 1
-                        ? () {
-                            _cursorStack.removeLast();
-                            _load(cursor: _cursorStack.last.isEmpty
-                                ? ''
-                                : _cursorStack.last);
-                          }
-                        : _cursorStack.length == 1
-                            ? () {
-                                _cursorStack.clear();
-                                _load();
-                              }
-                            : null,
-                child: const Text('上一页'),
-              ),
-              const SizedBox(width: 12),
-              Text('第 ${_cursorStack.length + 1} 页',
-                  style: TextStyle(fontSize: 12.5, color: t.dim)),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: _loading || _nextCursor.isEmpty
-                    ? null
-                    : () => _load(cursor: _nextCursor, pushCursor: true),
-                child: const Text('下一页'),
-              ),
-            ]),
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // 加载中禁翻页:否则会把旧筛选的游标发给新查询(审计发现:游标串页)
+                OutlinedButton(
+                  onPressed: _loading || _cursorStack.isEmpty
+                      ? null
+                      : _previousPage,
+                  child: const Text('上一页'),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '第 ${_cursorStack.length + 1} 页',
+                  style: TextStyle(fontSize: 12.5, color: t.dim),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton(
+                  onPressed: _loading || _nextCursor.isEmpty ? null : _nextPage,
+                  child: const Text('下一页'),
+                ),
+              ],
+            ),
           ),
       ],
     );
@@ -244,6 +279,28 @@ class _CardsPageState extends State<CardsPage> {
         ),
       );
 
+  Widget _cardHeader(AppTokens t) => DefaultTextStyle.merge(
+    style: TextStyle(
+      fontSize: 11.5,
+      fontWeight: FontWeight.w600,
+      color: t.faint,
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 5),
+      child: Row(
+        children: const [
+          SizedBox(width: 200, child: Text('授权码')),
+          SizedBox(width: 94, child: Text('状态')),
+          SizedBox(width: 12),
+          Expanded(child: Text('批次')),
+          Expanded(flex: 2, child: Text('机器码')),
+          SizedBox(width: 100, child: Text('创建日期')),
+          SizedBox(width: 20),
+        ],
+      ),
+    ),
+  );
+
   Widget _cardRow(AppTokens t, AdminCard c) {
     final expired = c.expired;
     final (label, fg, bg) = switch (c.status) {
@@ -253,58 +310,87 @@ class _CardsPageState extends State<CardsPage> {
       _ => ('未激活', t.dim, t.bg),
     };
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 5),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppConst.radiusCard),
         onTap: () => _openDetail(c),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: Row(children: [
-            Expanded(
-              flex: 3,
-              child: Row(children: [
-                Expanded(
-                  child: Text(c.pk,
-                      style: TextStyle(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 200,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        c.pk,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           fontSize: 13,
                           fontFamily: AppConst.fontMono,
-                          color: t.ink)),
+                          color: t.ink,
+                        ),
+                      ),
+                    ),
+                    _CopyCodeBtn(c.pk),
+                  ],
                 ),
-                _CopyCodeBtn(c.pk),
-              ]),
-            ),
-            _badge(label, fg, bg),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(c.batch,
+              ),
+              SizedBox(
+                width: 94,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _badge(label, fg, bg),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  c.batch,
                   style: TextStyle(fontSize: 12, color: t.dim),
-                  overflow: TextOverflow.ellipsis),
-            ),
-            Expanded(
-              flex: 2,
-              child: Text(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
                   c.machineMasked.isEmpty ? '未绑定' : '机器 ${c.machineMasked}',
                   style: TextStyle(fontSize: 12, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ),
-            Text(fmtDay(c.createdAt),
-                style: TextStyle(fontSize: 12, color: t.faint)),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right, size: 16, color: t.faint),
-          ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              SizedBox(
+                width: 100,
+                child: Text(
+                  fmtDay(c.createdAt),
+                  style: TextStyle(fontSize: 12, color: t.faint),
+                  textAlign: TextAlign.right,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, size: 16, color: t.faint),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _badge(String text, Color fg, Color bg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-        decoration:
-            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
-        child: Text(text,
-            style:
-                TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+    ),
+  );
 
   Future<void> _openDetail(AdminCard c) async {
     final changed = await showDialog<bool>(
@@ -362,20 +448,26 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 
   /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
   Widget _flag(AppTokens t, String label, String tip) => Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: Tooltip(
-          message: tip,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-                color: t.warn.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(99)),
-            child: Text(label,
-                style: TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w700, color: t.warn)),
+    padding: const EdgeInsets.only(right: 8),
+    child: Tooltip(
+      message: tip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: t.warn.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: t.warn,
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// 封禁/解封/解绑:二次确认 + 原因必填;失败展示具体 code(需求 14.5)。
   Future<void> _op(String op, String title) async {
@@ -385,9 +477,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
         title: title,
         cardKey: c.pk,
         // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该授权码可在新机器激活
-        hint: op == 'unbind'
-            ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活。'
-            : null,
+        hint: op == 'unbind' ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活。' : null,
       ),
     );
     if (reason == null || !mounted) return;
@@ -400,7 +490,11 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       }
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted) {
-        TopToast.show(context, '$title 失败[${e.code}]: ${e.message}', error: true);
+        TopToast.show(
+          context,
+          '$title 失败[${e.code}]: ${e.message}',
+          error: true,
+        );
         setState(() => _busy = false);
       }
     }
@@ -409,122 +503,166 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget row(String label, String value) => Padding(          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-                width: 90,
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.dim))),
-            Expanded(
-              child: SelectableText(value,
-                  style: TextStyle(fontSize: 12.5, color: t.ink)),
+    Widget row(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 90,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: t.dim,
+              ),
             ),
-          ]),
-        );
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: TextStyle(fontSize: 12.5, color: t.ink),
+            ),
+          ),
+        ],
+      ),
+    );
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Row(children: [
-        Expanded(
-          child: Text(c.pk,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              c.pk,
               style: TextStyle(
-                  fontSize: 15, fontFamily: AppConst.fontMono, color: t.ink)),
-        ),
-        _CopyCodeBtn(c.pk),
-        Text(statusLabel(c.status, expired: c.expired),
-            style: TextStyle(fontSize: 12, color: t.dim)),
-      ]),
+                fontSize: 15,
+                fontFamily: AppConst.fontMono,
+                color: t.ink,
+              ),
+            ),
+          ),
+          _CopyCodeBtn(c.pk),
+          Text(
+            statusLabel(c.status, expired: c.expired),
+            style: TextStyle(fontSize: 12, color: t.dim),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 520,
-        child: ListView(shrinkWrap: true, children: [
-          row('状态', statusLabel(c.status, expired: c.expired)),
-          row('批次', c.batch.isEmpty ? '-' : c.batch),
-          row('备注', c.note.isEmpty ? '-' : c.note),
-          row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
-          // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
-          if (c.degraded || c.vmHint)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(children: [
-                const SizedBox(width: 90),
-                if (c.degraded) _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
-                if (c.vmHint) _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
-              ]),
-            ),
-          row('有效天数', '${c.validDays} 天'),
-          row('创建时间', fmtTs(c.createdAt)),
-          row('激活时间', fmtTs(c.activatedAt)),
-          row('到期时间', fmtTs(c.expiresAt)),
-          row('验证次数', '${c.verifyCount} 次'),
-          row('首次验证', fmtTs(c.firstVerifyAt)),
-          row('最近验证', fmtTs(c.lastVerifyAt)),
-          row('解绑次数', '${c.unbindCount} 次'),
-          row('代际 gen', '${c.gen}'),
-          const SizedBox(height: 10),
-          Text('操作与审计',
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            if (c.status != 'banned')
-              OutlinedButton(
-                onPressed: _busy ? null : () => _op('ban', '封禁'),
-                style: OutlinedButton.styleFrom(foregroundColor: t.danger),
-                child: const Text('封禁'),
-              ),
-            if (c.status == 'banned')
-              OutlinedButton(
-                onPressed: _busy ? null : () => _op('unban', '解封'),
-                child: const Text('解封'),
-              ),
-            if (c.machineHash.isNotEmpty)
-              OutlinedButton(
-                onPressed: _busy ? null : () => _op('unbind', '解绑'),
-                child: const Text('解绑'),
-              ),
-          ]),
-          const SizedBox(height: 10),
-          if (_audit == null)
-            const Padding(
-                padding: EdgeInsets.all(12),
-                child: Center(child: CircularProgressIndicator()))
-          else if (_audit!.isEmpty)
-            Text('暂无审计记录', style: TextStyle(fontSize: 12, color: t.faint))
-          else
-            for (final a in _audit!)
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            row('状态', statusLabel(c.status, expired: c.expired)),
+            row('批次', c.batch.isEmpty ? '-' : c.batch),
+            row('备注', c.note.isEmpty ? '-' : c.note),
+            row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
+            // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
+            if (c.degraded || c.vmHint)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 90),
+                    if (c.degraded) _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
+                    if (c.vmHint) _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
+                  ],
+                ),
+              ),
+            row('有效天数', '${c.validDays} 天'),
+            row('创建时间', fmtTs(c.createdAt)),
+            row('激活时间', fmtTs(c.activatedAt)),
+            row('到期时间', fmtTs(c.expiresAt)),
+            row('验证次数', '${c.verifyCount} 次'),
+            row('首次验证', fmtTs(c.firstVerifyAt)),
+            row('最近验证', fmtTs(c.lastVerifyAt)),
+            row('解绑次数', '${c.unbindCount} 次'),
+            row('代际 gen', '${c.gen}'),
+            const SizedBox(height: 10),
+            Text(
+              '操作与审计',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: t.ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (c.status != 'banned')
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _op('ban', '封禁'),
+                    style: OutlinedButton.styleFrom(foregroundColor: t.danger),
+                    child: const Text('封禁'),
+                  ),
+                if (c.status == 'banned')
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _op('unban', '解封'),
+                    child: const Text('解封'),
+                  ),
+                if (c.machineHash.isNotEmpty)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _op('unbind', '解绑'),
+                    child: const Text('解绑'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_audit == null)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_audit!.isEmpty)
+              Text('暂无审计记录', style: TextStyle(fontSize: 12, color: t.faint))
+            else
+              for (final a in _audit!)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                          width: 118,
-                          child: Text(fmtTs(a.ts),
-                              style:
-                                  TextStyle(fontSize: 11.5, color: t.faint))),
+                        width: 118,
+                        child: Text(
+                          fmtTs(a.ts),
+                          style: TextStyle(fontSize: 11.5, color: t.faint),
+                        ),
+                      ),
                       SizedBox(
-                          width: 92,
-                          child: Text(a.action,
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: t.ink))),
+                        width: 92,
+                        child: Text(
+                          a.action,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t.ink,
+                          ),
+                        ),
+                      ),
                       Expanded(
                         child: Text(
-                            [a.reason, a.detail]
-                                .where((s) => s.isNotEmpty)
-                                .join(' · '),
-                            style: TextStyle(fontSize: 12, color: t.dim)),
+                          [
+                            a.reason,
+                            a.detail,
+                          ].where((s) => s.isNotEmpty).join(' · '),
+                          style: TextStyle(fontSize: 12, color: t.dim),
+                        ),
                       ),
-                    ]),
-              ),
-        ]),
+                    ],
+                  ),
+                ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭')),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
       ],
     );
   }
@@ -535,8 +673,12 @@ class ReasonConfirmDialog extends StatefulWidget {
   final String title;
   final String cardKey;
   final String? hint; // 操作后果提示(如解绑的密钥轮换说明)
-  const ReasonConfirmDialog(
-      {super.key, required this.title, required this.cardKey, this.hint});
+  const ReasonConfirmDialog({
+    super.key,
+    required this.title,
+    required this.cardKey,
+    this.hint,
+  });
 
   @override
   State<ReasonConfirmDialog> createState() => _ReasonConfirmDialogState();
@@ -556,39 +698,54 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
     final t = context.tokens;
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Text('${widget.title}确认', style: TextStyle(fontSize: 16, color: t.ink)),
+      title: Text(
+        '${widget.title}确认',
+        style: TextStyle(fontSize: 16, color: t.ink),
+      ),
       content: SizedBox(
         width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('将对授权码 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
-              style: TextStyle(fontSize: 12.5, color: t.dim)),
-          if (widget.hint != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '将对授权码 ${widget.cardKey} 执行「${widget.title}」,此操作写审计。',
+              style: TextStyle(fontSize: 12.5, color: t.dim),
+            ),
+            if (widget.hint != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
                   color: t.warn.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(8)),
-              child: Text(widget.hint!,
-                  style: TextStyle(fontSize: 12, color: t.warn)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  widget.hint!,
+                  style: TextStyle(fontSize: 12, color: t.warn),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: _reason,
+              autofocus: true,
+              style: TextStyle(fontSize: 13, color: t.ink),
+              decoration: const InputDecoration(labelText: '原因(必填,写入审计)'),
+              onChanged: (_) => setState(() {}),
             ),
           ],
-          const SizedBox(height: 14),
-          TextField(
-            controller: _reason,
-            autofocus: true,
-            style: TextStyle(fontSize: 13, color: t.ink),
-            decoration: const InputDecoration(labelText: '原因(必填,写入审计)'),
-            onChanged: (_) => setState(() {}),
-          ),
-        ]),
+        ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消')),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
         FilledButton(
           onPressed: _reason.text.trim().isEmpty
               ? null
@@ -641,14 +798,17 @@ class _GenerateDialogState extends State<GenerateDialog> {
     });
     try {
       final keys = await widget.state.api.generate(
-          count: _countNum,
-          batch: '',
-          validDays: _daysNum,
-          note: _note.text.trim());
+        count: _countNum,
+        batch: '',
+        validDays: _daysNum,
+        note: _note.text.trim(),
+      );
       if (mounted) Navigator.of(context).pop(keys);
     } on ApiException catch (e) {
       if (!widget.state.handleUnauthorized(e) && mounted) {
-        setState(() => _error = '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
+        setState(
+          () => _error = '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -663,59 +823,77 @@ class _GenerateDialogState extends State<GenerateDialog> {
       title: Text('生成授权码', style: TextStyle(fontSize: 16, color: t.ink)),
       content: SizedBox(
         width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _count,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                    labelText: '数量', errorText: _countErr),
-                onChanged: (_) => setState(() {}),
-              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _count,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: '数量',
+                      errorText: _countErr,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _days,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: '有效天数(激活起算)',
+                      errorText: _daysErr,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _days,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                    labelText: '有效天数(激活起算)', errorText: _daysErr),
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _note,
-            decoration: const InputDecoration(labelText: '备注(可选)'),
-          ),
-          if (_error.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                  color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-              child:
-                  Text(_error, style: TextStyle(fontSize: 12.5, color: t.danger)),
+            TextField(
+              controller: _note,
+              decoration: const InputDecoration(labelText: '备注(可选)'),
             ),
+            if (_error.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: t.dangerSoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _error,
+                  style: TextStyle(fontSize: 12.5, color: t.danger),
+                ),
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消')),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
         FilledButton(
           onPressed: _valid && !_busy ? _gen : null,
           child: _busy
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2))
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
               : const Text('生成'),
         ),
       ],
@@ -734,40 +912,52 @@ class GenerateResultDialog extends StatelessWidget {
     final text = keys.join('\n');
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Text('已生成 ${keys.length} 张授权码',
-          style: TextStyle(fontSize: 16, color: t.ink)),
+      title: Text(
+        '已生成 ${keys.length} 张授权码',
+        style: TextStyle(fontSize: 16, color: t.ink),
+      ),
       content: SizedBox(
         width: 460,
         height: 320,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-                color: t.warn.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)),
-            child: Text('明文仅此一次展示,请立即复制或导出保存',
-                style: TextStyle(fontSize: 12, color: t.warn)),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
-                color: t.bg,
-                border: Border.all(color: t.border),
+                color: t.warn.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: SingleChildScrollView(
-                child: SelectableText(text,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontFamily: AppConst.fontMono,
-                        color: t.ink,
-                        height: 1.7)),
+              child: Text(
+                '明文仅此一次展示,请立即复制或导出保存',
+                style: TextStyle(fontSize: 12, color: t.warn),
               ),
             ),
-          ),
-        ]),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: t.bg,
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    text,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontFamily: AppConst.fontMono,
+                      color: t.ink,
+                      height: 1.7,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         OutlinedButton.icon(
@@ -782,15 +972,19 @@ class GenerateResultDialog extends StatelessWidget {
         ),
         OutlinedButton.icon(
           onPressed: () async {
-            final msg = await exportTxt('cardkeys-${DateTime.now().millisecondsSinceEpoch}.txt', text);
+            final msg = await exportTxt(
+              'cardkeys-${DateTime.now().millisecondsSinceEpoch}.txt',
+              text,
+            );
             if (msg != null && context.mounted) TopToast.show(context, msg);
           },
           icon: const Icon(Icons.download, size: 15),
           label: const Text('导出 txt'),
         ),
         FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('完成')),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('完成'),
+        ),
       ],
     );
   }

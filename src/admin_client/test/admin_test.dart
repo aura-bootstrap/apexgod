@@ -42,6 +42,8 @@ class _FakeApi extends AdminApi {
   Object? generateError;
   List<String> generated = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-0000-1111'];
   CardPage cardsPage = const CardPage([], '');
+  final cardPages = <String, CardPage>{};
+  final cardRequests = <({String cursor, int limit})>[];
   ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   (int, String) paramsValue = (3, '{"concat":{}}');
@@ -134,7 +136,8 @@ class _FakeApi extends AdminApi {
     int limit = 50,
   }) async {
     lastCardsQuery = f.toQuery();
-    return cardsPage;
+    cardRequests.add((cursor: cursor, limit: limit));
+    return cardPages[cursor] ?? cardsPage;
   }
 
   @override
@@ -402,6 +405,14 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
+    // 表头与 50 条单页上限
+    expect(find.text('批次'), findsWidgets);
+    expect(find.text('机器码'), findsWidgets);
+    expect(find.text('创建日期'), findsOneWidget);
+    expect(api.cardRequests.single, (cursor: '', limit: 50));
+    expect(find.text('上一页'), findsNothing);
+    expect(find.text('下一页'), findsNothing);
+
     // 三行徽标
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
@@ -427,6 +438,59 @@ void main() {
     expect(find.text('验证次数'), findsOneWidget);
     expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
+  });
+
+  testWidgets('授权码分页:每页最多 50 条且可连续回退', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..cardPages.addAll({
+        '': CardPage([demoCard(key: 'PAGE-ONE-0000-0000')], 'cursor-2'),
+        'cursor-2': CardPage([demoCard(key: 'PAGE-TWO-0000-0000')], 'cursor-3'),
+        'cursor-3': CardPage([demoCard(key: 'PAGE-THREE-0000-0000')], ''),
+      });
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    expect(api.cardRequests, [(cursor: '', limit: 50)]);
+    expect(find.text('第 1 页'), findsOneWidget);
+    OutlinedButton previous = t.widget(
+      find.ancestor(
+        of: find.text('上一页'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(previous.onPressed, isNull);
+
+    await t.tap(find.text('下一页'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests.last, (cursor: 'cursor-2', limit: 50));
+    expect(find.text('PAGE-TWO-0000-0000'), findsOneWidget);
+    expect(find.text('第 2 页'), findsOneWidget);
+
+    await t.tap(find.text('下一页'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests.last, (cursor: 'cursor-3', limit: 50));
+    expect(find.text('PAGE-THREE-0000-0000'), findsOneWidget);
+    expect(find.text('第 3 页'), findsOneWidget);
+    OutlinedButton next = t.widget(
+      find.ancestor(
+        of: find.text('下一页'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(next.onPressed, isNull);
+
+    await t.tap(find.text('上一页'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests.last, (cursor: 'cursor-2', limit: 50));
+    expect(find.text('第 2 页'), findsOneWidget);
+
+    await t.tap(find.text('上一页'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests.last, (cursor: '', limit: 50));
+    expect(find.text('第 1 页'), findsOneWidget);
   });
 
   testWidgets('授权码复制:列表按钮不打开详情,详情按钮复制同一码', (t) async {
