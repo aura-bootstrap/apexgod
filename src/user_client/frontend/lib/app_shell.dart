@@ -37,8 +37,9 @@ const navConfig = [
 ];
 
 /// 侧栏实际可见的配置页(= 界面开启的页)。
-final navConfigVisible =
-    navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)).toList();
+final navConfigVisible = navConfig
+    .where((i) => kEnabledConfigNavIds.contains(i.id))
+    .toList();
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
@@ -48,23 +49,37 @@ class AppShell extends StatelessWidget {
   final Widget child;
   final ThemeMode themeMode;
   final VoidCallback onCycleTheme;
-  const AppShell({super.key, required this.state, required this.currentNav,
-      required this.onNav, required this.child,
-      required this.themeMode, required this.onCycleTheme});
+  const AppShell({
+    super.key,
+    required this.state,
+    required this.currentNav,
+    required this.onNav,
+    required this.child,
+    required this.themeMode,
+    required this.onCycleTheme,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(children: [
-        _TitleBar(state: state, themeMode: themeMode, onCycleTheme: onCycleTheme),
-        Expanded(
-          child: Row(children: [
-            _Sidebar(state: state, current: currentNav, onNav: onNav),
-            Expanded(child: child),
-          ]),
-        ),
-        _StatusBar(state: state),
-      ]),
+      body: Column(
+        children: [
+          _TitleBar(
+            state: state,
+            themeMode: themeMode,
+            onCycleTheme: onCycleTheme,
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                _Sidebar(state: state, current: currentNav, onNav: onNav),
+                Expanded(child: child),
+              ],
+            ),
+          ),
+          _StatusBar(state: state),
+        ],
+      ),
     );
   }
 }
@@ -74,8 +89,11 @@ class _TitleBar extends StatelessWidget {
   final AppState state;
   final ThemeMode themeMode;
   final VoidCallback onCycleTheme;
-  const _TitleBar({required this.state, required this.themeMode,
-      required this.onCycleTheme});
+  const _TitleBar({
+    required this.state,
+    required this.themeMode,
+    required this.onCycleTheme,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -87,65 +105,84 @@ class _TitleBar extends StatelessWidget {
         color: t.surface,
         border: Border(bottom: BorderSide(color: t.border)),
       ),
-      child: Row(children: [
-        Expanded(
-          child: DragToMoveArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Image.asset('assets/logo.png', width: 20, height: 20),
-                ),
-                const SizedBox(width: 9),
-                Text('峰神引擎 · 切片生成器',
-                    style: TextStyle(
+      child: Row(
+        children: [
+          Expanded(
+            child: DragToMoveArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.asset(
+                        'assets/logo.png',
+                        width: 20,
+                        height: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      '峰神引擎 · 切片生成器',
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: t.ink)),
-                const SizedBox(width: 10),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: ck.activated ? t.successSoft : t.dangerSoft,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    ck.activated
-                        ? (ck.expiresLabel.isEmpty
-                            ? '已激活'
-                            : '已激活 · ${ck.expiresLabel} 到期')
-                        : '未激活',
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: ck.activated ? t.success : t.danger),
-                  ),
+                        color: t.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ck.activated ? t.successSoft : t.dangerSoft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        ck.activated
+                            ? (ck.expiresLabel.isEmpty
+                                  ? '已激活'
+                                  : '已激活 · ${ck.expiresLabel} 到期')
+                            : '未激活',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: ck.activated ? t.success : t.danger,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.primarySoft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        kAppEdition,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: t.primaryInk,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: t.primarySoft,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    kAppEdition,
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: t.primaryInk),
-                  ),
-                ),
-              ]),
+              ),
             ),
           ),
-        ),
-        _WinBtn(icon: Icons.remove, tooltip: '最小化',
-            onTap: () => windowManager.minimize()),
-        _WinBtn(
+          _WinBtn(
+            icon: Icons.remove,
+            tooltip: '最小化',
+            onTap: () => windowManager.minimize(),
+          ),
+          _WinBtn(
             icon: Icons.crop_square,
             onTap: () async {
               if (await windowManager.isMaximized()) {
@@ -153,10 +190,15 @@ class _TitleBar extends StatelessWidget {
               } else {
                 windowManager.maximize();
               }
-            }),
-        _WinBtn(
-            icon: Icons.close, danger: true, onTap: () => windowManager.close()),
-      ]),
+            },
+          ),
+          _WinBtn(
+            icon: Icons.close,
+            danger: true,
+            onTap: () => windowManager.close(),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -166,8 +208,12 @@ class _WinBtn extends StatefulWidget {
   final VoidCallback onTap;
   final bool danger;
   final String? tooltip;
-  const _WinBtn({required this.icon, required this.onTap, this.danger = false,
-      this.tooltip});
+  const _WinBtn({
+    required this.icon,
+    required this.onTap,
+    this.danger = false,
+    this.tooltip,
+  });
 
   @override
   State<_WinBtn> createState() => _WinBtnState();
@@ -186,9 +232,11 @@ class _WinBtnState extends State<_WinBtn> {
       color: dangerHover
           ? const Color(0xFFE81123)
           : (_hover ? t.primarySoft : Colors.transparent),
-      child: Icon(widget.icon,
-          size: 16,
-          color: dangerHover ? Colors.white : t.dim),
+      child: Icon(
+        widget.icon,
+        size: 16,
+        color: dangerHover ? Colors.white : t.dim,
+      ),
     );
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -207,7 +255,11 @@ class _Sidebar extends StatelessWidget {
   final AppState state;
   final String current;
   final ValueChanged<String> onNav;
-  const _Sidebar({required this.state, required this.current, required this.onNav});
+  const _Sidebar({
+    required this.state,
+    required this.current,
+    required this.onNav,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -218,37 +270,80 @@ class _Sidebar extends StatelessWidget {
         color: t.surface,
         border: Border(right: BorderSide(color: t.border)),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // 品牌头
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-          child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset('assets/logo.png', width: 36, height: 36),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 品牌头:几何与管理版逐值同款,保证「工作区」绝对位置两端一致
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset('assets/logo.png', width: 36, height: 36),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '峰神引擎',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      Text(
+                        '切片生成器 $kAppEdition v$kAppVersion',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: t.faint),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 11),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('峰神引擎',
-                  style: TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-              Text('切片生成器 $kAppEdition v$kAppVersion',
-                  style: TextStyle(fontSize: 11, color: t.faint)),
-            ]),
-          ]),
-        ),
-        const Divider(),
-        _SectionLabel('工作区'),
-        for (final item in navWorkspace)
-          _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
-        const SizedBox(height: 10),
-        _SectionLabel('配置'),
-        for (final item in navConfigVisible)
-          _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
-        const Spacer(),
-        LicenseCard(state: state),
-      ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: Text(
+              state.cardkey.activated ? '授权码 ${state.cardkey.cardKey}' : '未激活',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: t.faint),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                _SectionLabel('工作区'),
+                for (final item in navWorkspace)
+                  _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id),
+                  ),
+                const SizedBox(height: 6),
+                _SectionLabel('配置'),
+                for (final item in navConfigVisible)
+                  _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id),
+                  ),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: LicenseCard(state: state),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -260,28 +355,33 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // 强调:主色指示条 + 加粗墨色 + 延伸分隔线
+    // 强调:主色指示条 + 加粗墨色 + 延伸分隔线(内边距与管理版逐值一致)
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-      child: Row(children: [
-        Container(
-          width: 3,
-          height: 13,
-          decoration: BoxDecoration(
-            color: t.primary,
-            borderRadius: BorderRadius.circular(2),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 7),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+              color: t.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
-        const SizedBox(width: 7),
-        Text(text,
+          const SizedBox(width: 7),
+          Text(
+            text,
             style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-                color: t.ink)),
-        const SizedBox(width: 10),
-        Expanded(child: Container(height: 1, color: t.border)),
-      ]),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
+              color: t.ink,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 1, color: t.border)),
+        ],
+      ),
     );
   }
 }
@@ -302,27 +402,25 @@ class _NavTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
-            // 选中态加左侧主色指示条,对比度不再弱
-            border: on
-                ? Border(left: BorderSide(color: t.primary, width: 3))
-                : null,
           ),
-          child: Row(children: [
-            Icon(item.icon,
-                size: 17,
-                color: on ? t.primaryInk : t.faint),
-            const SizedBox(width: 11),
-            Text(item.label,
+          child: Row(
+            children: [
+              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.dim),
+              const SizedBox(width: 10),
+              Text(
+                item.label,
                 style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-                  color: on ? t.primaryInk : t.dim,
-                )),
-          ]),
+                  fontSize: 13,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                  color: on ? t.primaryInk : t.ink,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -344,66 +442,88 @@ class _StatusBar extends StatelessWidget {
         border: Border(top: BorderSide(color: t.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(children: [
-        _Dot(ok: st.engineConnected),
-        Text(st.engineConnected ? '引擎已连接' : '连接中断,重连中…',
-            style: TextStyle(fontSize: 11.5, color: t.dim)),
-        const SizedBox(width: 18),
-        // ffmpeg 就绪状态机:检查/安装=黄点静默推进;就绪=绿点;
-        // 失败=红点可点击重试(重新走 内置→系统→静默安装 流水线)
-        _Dot(ok: st.ffmpegReady,
-            warn: st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading'),
-        st.ffmpegPhase == 'failed'
-            ? InkWell(
-                onTap: () => st.client.ffmpegRecheck().catchError((_) {}),
-                child: Tooltip(
-                  message: 'ffmpeg 未就绪,点击重新检查/安装',
-                  child: Text(st.ffmpegInfo,
-                      style: TextStyle(fontSize: 11.5, color: t.danger)),
+      child: Row(
+        children: [
+          _Dot(ok: st.engineConnected),
+          Text(
+            st.engineConnected ? '引擎已连接' : '连接中断,重连中…',
+            style: TextStyle(fontSize: 11.5, color: t.dim),
+          ),
+          const SizedBox(width: 18),
+          // ffmpeg 就绪状态机:检查/安装=黄点静默推进;就绪=绿点;
+          // 失败=红点可点击重试(重新走 内置→系统→静默安装 流水线)
+          _Dot(
+            ok: st.ffmpegReady,
+            warn:
+                st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading',
+          ),
+          st.ffmpegPhase == 'failed'
+              ? InkWell(
+                  onTap: () => st.client.ffmpegRecheck().catchError((_) {}),
+                  child: Tooltip(
+                    message: 'ffmpeg 未就绪,点击重新检查/安装',
+                    child: Text(
+                      st.ffmpegInfo,
+                      style: TextStyle(fontSize: 11.5, color: t.danger),
+                    ),
+                  ),
+                )
+              : Text(
+                  st.ffmpegInfo,
+                  style: TextStyle(fontSize: 11.5, color: t.dim),
+                  overflow: TextOverflow.ellipsis,
                 ),
-              )
-            : Text(st.ffmpegInfo,
-                style: TextStyle(fontSize: 11.5, color: t.dim),
-                overflow: TextOverflow.ellipsis),
-        // 编码模式徽章(启动检查时探针判定并记录;模式内失败引擎自动切换 CPU)
-        if (st.ffmpegReady && st.encodeMode.isNotEmpty) ...[
-          const SizedBox(width: 8),
-          Tooltip(
-            message: st.encodeMode == 'gpu'
-                ? '编码模式: GPU 硬编(${st.encodeCodec}),启动检查判定'
-                : '编码模式: CPU 软编(libx264),启动检查判定${st.encodeCodec.isEmpty || st.encodeCodec == 'libx264' ? '' : ';硬编 ${st.encodeCodec} 不可用已回退'}',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: st.encodeMode == 'gpu' ? t.primarySoft : t.surface,
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(
-                    color: st.encodeMode == 'gpu' ? t.primaryInk : t.border),
-              ),
-              child: Text(st.encodeMode == 'gpu' ? 'GPU' : 'CPU',
+          // 编码模式徽章(启动检查时探针判定并记录;模式内失败引擎自动切换 CPU)
+          if (st.ffmpegReady && st.encodeMode.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: st.encodeMode == 'gpu'
+                  ? '编码模式: GPU 硬编(${st.encodeCodec}),启动检查判定'
+                  : '编码模式: CPU 软编(libx264),启动检查判定${st.encodeCodec.isEmpty || st.encodeCodec == 'libx264' ? '' : ';硬编 ${st.encodeCodec} 不可用已回退'}',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: st.encodeMode == 'gpu' ? t.primarySoft : t.surface,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: st.encodeMode == 'gpu' ? t.primaryInk : t.border,
+                  ),
+                ),
+                child: Text(
+                  st.encodeMode == 'gpu' ? 'GPU' : 'CPU',
                   style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: st.encodeMode == 'gpu' ? t.primaryInk : t.dim)),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: st.encodeMode == 'gpu' ? t.primaryInk : t.dim,
+                  ),
+                ),
+              ),
             ),
+          ],
+          if (st.dirty) ...[
+            const SizedBox(width: 18),
+            Text(
+              '● 配置已修改(未保存)',
+              style: TextStyle(fontSize: 11.5, color: t.warn),
+            ),
+          ],
+          const Spacer(),
+          if (st.running)
+            Text(
+              '运行中 · ${st.stage}',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: t.primaryInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          const SizedBox(width: 16),
+          Text(
+            'v$kAppVersion',
+            style: TextStyle(fontSize: 11.5, color: t.faint),
           ),
         ],
-        if (st.dirty) ...[
-          const SizedBox(width: 18),
-          Text('● 配置已修改(未保存)',
-              style: TextStyle(fontSize: 11.5, color: t.warn)),
-        ],
-        const Spacer(),
-        if (st.running)
-          Text('运行中 · ${st.stage}',
-              style: TextStyle(
-                  fontSize: 11.5,
-                  color: t.primaryInk,
-                  fontWeight: FontWeight.w600)),
-        const SizedBox(width: 16),
-        Text('v$kAppVersion',
-            style: TextStyle(fontSize: 11.5, color: t.faint)),
-      ]),
+      ),
     );
   }
 }
