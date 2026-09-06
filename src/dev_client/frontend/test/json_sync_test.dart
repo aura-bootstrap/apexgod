@@ -1,0 +1,228 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:fengshen_ui/app_shell.dart';
+import 'package:fengshen_ui/app_state.dart';
+import 'package:fengshen_ui/engine_client.dart';
+import 'package:fengshen_ui/models.dart';
+import 'package:fengshen_ui/pages/config_page.dart';
+import 'package:fengshen_ui/pages/json_page.dart';
+import 'package:fengshen_ui/theme.dart';
+
+/// 假引擎:内存 config + putConfig 记录(config-zone-dual-view T9)。
+class _FakeClient extends EngineClient {
+  _FakeClient() : super();
+
+  Map<String, dynamic> cfg = {
+    'concat': {
+      'target_length': 900,
+      'min_overlap': 1,
+      'detect_window': 120,
+      'sample_fps': 2,
+      'hash_size': 8,
+      'hamming_max': 10,
+    },
+  };
+  int putCalls = 0;
+  Map<String, dynamic>? lastPut;
+  Object? putError;
+
+  @override
+  Future<Map<String, dynamic>> getConfig() async => cfg;
+
+  @override
+  Future<void> putConfig(Map<String, dynamic> c) async {
+    putCalls++;
+    final e = putError;
+    if (e != null) throw e;
+    lastPut = c;
+    cfg = jsonDecode(jsonEncode(c)) as Map<String, dynamic>;
+  }
+}
+
+AppState _stateWith(_FakeClient c) {
+  final st = AppState(c);
+  st.config = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
+  return st;
+}
+
+/// 大视口 + CJK 字体(同 zz_ui_shots 惯例):默认 800x600 + Ahem 字体下
+/// 侧栏 8 项与品牌头会假性溢出。
+Future<ThemeData> _uiTheme(WidgetTester t) async {
+  t.view.physicalSize = const Size(1440, 900);
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  const candidates = [
+    'C:/Windows/Fonts/simhei.ttf',
+    'C:/Windows/Fonts/simkai.ttf',
+    'C:/Windows/Fonts/simsun.ttc',
+  ];
+  for (final p in candidates) {
+    final f = File(p);
+    if (!f.existsSync()) continue;
+    final bytes = f.readAsBytesSync();
+    final loader = FontLoader('CJK')
+      ..addFont(Future.value(ByteData.view(bytes.buffer)));
+    try {
+      await loader.load();
+      break;
+    } catch (_) {
+      continue;
+    }
+  }
+  final base = buildAppTheme();
+  return base.copyWith(
+    textTheme: base.textTheme.apply(fontFamily: 'CJK'),
+    primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'CJK'),
+  );
+}
+
+Widget _app(AppState st, Widget Function() buildPage, ThemeData theme) =>
+    MaterialApp(
+      theme: theme,
+      // 同生产端 Root:AnimatedBuilder 监听 state,notify 才能驱动壳/页重建;
+      // page 每次新建实例(否则同实例被 Flutter 跳过重建)
+      home: AnimatedBuilder(
+        animation: st,
+        builder: (context, _) => AppShell(
+          state: st,
+          currentNav: 'json',
+          onNav: (_) {},
+          themeMode: ThemeMode.light,
+          onCycleTheme: () {},
+          child: buildPage(),
+        ),
+      ),
+    );
+
+void main() {
+  testWidgets('表单 → JSON:editConfig 反映到编辑器 + 防抖 1s 自动保存 + 状态栏自动保存态', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    final st = _stateWith(c);
+    await t.pumpWidget(_app(st, () => JsonPageView(state: st), theme));
+    await t.pump();
+    // 初始投影 pretty(config)
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+
+    // 表单侧改动(等价控件 onChanged)→ JSON 文本跟随(lastOrigin=form → 允许重写)
+    st.editConfig('concat.target_length', 1200);
+    await t.pump();
+    expect(find.textContaining('"target_length": 1200'), findsOneWidget);
+
+    // 防抖:中途不发,1s 到点自动保存(FR-8/C-1)
+    await t.pump(const Duration(milliseconds: 500));
+    expect(c.putCalls, 0);
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump();
+    await t.pump();
+    expect(c.putCalls, 1);
+    expect(getPath(c.lastPut!, 'concat.target_length'), 1200);
+    expect(find.text('已自动保存'), findsOneWidget); // 状态栏 saved 相位
+  });
+
+  testWidgets('JSON → 表单:setConfigJson 合法值反映到表单控件', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    final st = _stateWith(c);
+    final page = configPages.firstWhere((p) => p.navId == 'concat');
+    await t.pumpWidget(
+        _app(st, () => ConfigPageView(state: st, page: page), theme));
+    await t.pump();
+    expect(find.text('900'), findsOneWidget); // decimal 控件回显当前值
+
+    // 合法 JSON → 整体替换 → 表单控件同步(FR-4)
+    st.setConfigJson(
+        '{"concat":{"target_length":66,"min_overlap":1,"detect_window":120,"sample_fps":2,"hash_size":8,"hamming_max":10}}');
+    await t.pump();
+    expect(find.text('66'), findsOneWidget);
+    expect(getPath(st.config, 'concat.target_length'), 66);
+
+    await t.pump(const Duration(milliseconds: 1200)); // 放完防抖保存
+    await t.pump();
+    await t.pump();
+    expect(c.putCalls, 1);
+  });
+
+  testWidgets('JSON 页:非法 JSON 置 jsonError 不写回;拷贝按钮导出最终 JSON', (t) async {
+    // mock Clipboard.setData 捕获拷贝内容(FR-7/FR-9)
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    final st = _stateWith(c);
+    await t.pumpWidget(_app(st, () => JsonPageView(state: st), theme));
+    await t.pump();
+
+    // 非法 JSON:错误行提示,data 不变、不触发保存(FR-4)
+    st.setConfigJson('{broken');
+    await t.pump();
+    expect(find.textContaining('JSON 语法错误'), findsOneWidget);
+    expect(getPath(st.config, 'concat.target_length'), 900);
+
+    // 修正 → 错误行消失,data 整体替换
+    st.setConfigJson('{"concat":{"target_length":77}}');
+    await t.pump();
+    expect(find.textContaining('JSON 语法错误'), findsNothing);
+    expect(getPath(st.config, 'concat.target_length'), 77);
+
+    // 拷贝 → Clipboard 得到 pretty(config)
+    await t.tap(find.text('拷贝'));
+    await t.pump();
+    await t.pump();
+    expect(copied, st.configPrettyJson);
+    expect(copied, contains('"target_length": 77'));
+    expect(find.text('已拷贝最终 JSON'), findsOneWidget); // Toast
+
+    await t.pump(const Duration(milliseconds: 1200)); // 放完挂起的防抖保存
+    await t.pump(const Duration(seconds: 3)); // Toast 2.4s 定时器触发(pumpAndSettle 不推进纯 Timer)
+    await t.pumpAndSettle(); // 放完 Toast 退场动画
+    expect(c.putCalls, 1);
+  });
+
+  test('AppState 状态机:校验失败(422)→ failed 不落盘;防抖连发合并为一发', () async {
+    final c = _FakeClient();
+    final st = _stateWith(c);
+
+    // 校验失败:引擎 422 → 相位 failed + saveError 呈现问题串 + 未落盘(C-4)
+    c.putError = ConfigValidationException(
+        [const FieldIssue('concat.target_length', '必须大于 0')]);
+    st.editConfig('concat.target_length', -1);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(st.savePhase, SavePhase.failed);
+    expect(st.saveError, contains('必须大于 0'));
+    expect(getPath(c.cfg, 'concat.target_length'), 900); // 引擎未落盘
+
+    // 恢复:清错后编辑 → 自动保存成功
+    c.putError = null;
+    st.editConfig('concat.target_length', 800);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(st.savePhase, SavePhase.saved);
+    expect(getPath(c.cfg, 'concat.target_length'), 800);
+
+    // 防抖合并:连续快改只发一发保存(C-1)
+    final before = c.putCalls;
+    for (var i = 0; i < 5; i++) {
+      st.editConfig('concat.target_length', 100 + i);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(c.putCalls, before + 1);
+    expect(getPath(c.cfg, 'concat.target_length'), 104);
+    st.dispose();
+  });
+}

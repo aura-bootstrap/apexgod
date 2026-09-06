@@ -12,7 +12,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.10.0';
+const kAppVersion = '2.11.0';
 
 /// 内部版标识(标题栏/侧栏,与用户版区分)。
 const kAppEdition = '内部版';
@@ -23,13 +23,14 @@ const navWorkspace = [
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 
-/// 配置:其余参数页。
+/// 配置:其余参数页 + JSON 编辑(config-zone-dual-view FR-7)。
 const navConfig = [
   NavItem('concat', '拼接与重叠', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
+  NavItem('json', 'JSON 编辑', Icons.data_object),
 ];
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项)+ 内容区 + 底部状态栏。
@@ -211,14 +212,27 @@ class _Sidebar extends StatelessWidget {
           ]),
         ),
         const Divider(),
-        _SectionLabel('工作区'),
-        for (final item in navWorkspace)
-          _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
-        const SizedBox(height: 10),
-        _SectionLabel('配置'),
-        for (final item in navConfig)
-          _NavTile(item: item, on: current == item.id, onTap: () => onNav(item.id)),
-        const Spacer(),
+        // 导航区可滚动:8 项(工作区 2 + 配置 6)在小窗口下不再截断(JSON 编辑可达)
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              _SectionLabel('工作区'),
+              for (final item in navWorkspace)
+                _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id)),
+              const SizedBox(height: 10),
+              _SectionLabel('配置'),
+              for (final item in navConfig)
+                _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id)),
+            ],
+          ),
+        ),
         // 内部版页脚:无授权概念,标识全参数可调
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
@@ -365,10 +379,22 @@ class _StatusBar extends StatelessWidget {
             ),
           ),
         ],
-        if (st.dirty) ...[
+        // 自动保存态(FR-8):saving/saved/failed 三相位取代原「配置已修改(未保存)」
+        if (st.savePhase == SavePhase.saving) ...[
           const SizedBox(width: 18),
-          Text('● 配置已修改(未保存)',
-              style: TextStyle(fontSize: 11.5, color: t.warn)),
+          Text('自动保存…',
+              style: TextStyle(fontSize: 11.5, color: t.dim)),
+        ] else if (st.savePhase == SavePhase.saved) ...[
+          const SizedBox(width: 18),
+          Text('已自动保存',
+              style: TextStyle(fontSize: 11.5, color: t.faint)),
+        ] else if (st.savePhase == SavePhase.failed) ...[
+          const SizedBox(width: 18),
+          Flexible(
+            child: Text('● 保存失败:${st.saveError}',
+                style: TextStyle(fontSize: 11.5, color: t.danger),
+                overflow: TextOverflow.ellipsis),
+          ),
         ],
         const Spacer(),
         if (st.running)

@@ -1,57 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
-import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
-import '../widgets/top_toast.dart';
 
-/// 通用配置页:页头(标题/副标题/保存/重置)+ 分组卡片 + 响应式字段网格。
-/// 「项目」相关字段(素材目录/剧集/输出命名)不在此——由任务向导按任务录入。
-class ConfigPageView extends StatefulWidget {
+/// 通用配置页:页头(标题/副标题)+ 分组卡片 + 响应式字段网格。
+/// 无保存/重置按钮——任一改动经 AppState 防抖 1s 自动落盘(FR-6/FR-8,
+/// 自动保存态见底部状态栏)。「项目」相关字段不在此——由任务向导按任务录入。
+class ConfigPageView extends StatelessWidget {
   final AppState state;
   final ConfigPage page;
   const ConfigPageView({super.key, required this.state, required this.page});
 
   @override
-  State<ConfigPageView> createState() => _ConfigPageViewState();
-}
-
-class _ConfigPageViewState extends State<ConfigPageView> {
-  bool _busy = false;
-
-  AppState get st => widget.state;
-
-  Future<void> _save() async {
-    setState(() => _busy = true);
-    try {
-      await st.saveConfig();
-      _toast('配置已保存');
-    } on ConfigValidationException catch (e) {
-      _toast('校验失败:${e.issues.map((i) => '${i.field} ${i.msg}').join(';')}',
-          error: true);
-    } on ApiException catch (e) {
-      _toast('保存失败: ${e.message}', error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _reload() async {
-    await st.reloadConfig();
-    _toast('已重新加载');
-  }
-
-  void _toast(String msg, {bool error = false}) {
-    if (!mounted) return;
-    TopToast.show(context, msg, error: error);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final p = widget.page;
+    final p = page;
+    final st = state;
     final t = context.tokens;
     // 内部版:全部参数面板可调(含 concat/clip/params 核心组),无只读页
     return CenteredContent(
@@ -68,12 +34,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                 Text(p.subtitle,
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
-            ),
-            OutlinedButton(onPressed: _busy ? null : _reload, child: const Text('重置')),
-            const SizedBox(width: 10),
-            FilledButton(
-              onPressed: _busy ? null : _save,
-              child: const Text('保存配置'),
             ),
           ]),
           const SizedBox(height: 18),

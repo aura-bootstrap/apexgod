@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_card_admin/api.dart';
+import 'package:fengshen_card_admin/config_def.dart';
 import 'package:fengshen_card_admin/main.dart';
+import 'package:fengshen_card_admin/params_store.dart';
 import 'package:fengshen_card_admin/remember_store.dart';
 import 'package:fengshen_card_admin/state.dart';
 import 'package:fengshen_card_admin/theme.dart';
@@ -41,6 +43,7 @@ class _FakeApi extends AdminApi {
   ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   (int, String) paramsValue = (3, '{"concat":{}}');
+  Object? paramsError; // 注入 NO_PARAMS/500 等,模拟加载失败
   int? putBaseVersion;
   int putResultVersion = 4;
   Object? putParamsError;
@@ -146,7 +149,11 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<(int, String)> params() async => paramsValue;
+  Future<(int, String)> params() async {
+    final e = paramsError;
+    if (e != null) throw e;
+    return paramsValue;
+  }
 
   @override
   Future<int> putParams(Map<String, dynamic> payload,
@@ -295,12 +302,12 @@ void main() {
     expect(find.text('用户名或密码错误'), findsOneWidget);
     expect(st.loggedIn, isFalse);
 
-    // 成功 → 主壳(admin 见业务三段 + 修改密码,不见账号管理)
+    // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理)
     api.loginError = null;
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('参数'), findsOneWidget);
+    expect(find.text('JSON 编辑'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
@@ -321,9 +328,9 @@ void main() {
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // root 导航 = 业务三段 + 账号管理 + 修改密码(默认落首项授权码页)
+    // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('参数'), findsOneWidget);
+    expect(find.text('JSON 编辑'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -439,7 +446,32 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('参数乐观锁:回传 base_version;冲突 → 提示刷新重试', (t) async {
+  testWidgets('配置区导航:两分区 + 5 表单页 + JSON 编辑全可达;表单页无保存/重置按钮', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (1, '{"concat":{"target_length":900}}');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    // 两分区节标题 + 配置区 6 项全在侧栏(FR-1)
+    expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('配置'), findsOneWidget);
+    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', 'JSON 编辑']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
+    await t.tap(find.text('拼接与重叠'));
+    await t.pumpAndSettle();
+    expect(find.text('拼接母带与重叠检测参数(本机可调,随任务快照固化)'),
+        findsOneWidget);
+    expect(find.text('保存配置'), findsNothing);
+    expect(find.text('重置'), findsNothing);
+    expect(find.text('保存新版本'), findsNothing);
+    expect(find.text('重新加载'), findsNothing);
+  });
+
+  testWidgets('参数自动保存:防抖落盘回传 base_version;冲突 → 自动接管 + Toast', (t) async {
     _wide(t);
     final api = _FakeApi()..paramsValue = (3, '{"concat":{}}');
     final st = _stateWith(api);
@@ -447,29 +479,121 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
-    // 进参数页:版本徽标 = 加载时的 3
-    await t.tap(find.text('参数'));
+    // 进 JSON 编辑页:版本徽标 = 加载时的 3;编辑器已重写为 pretty(data)(lastOrigin=remote)
+    await t.tap(find.text('JSON 编辑'));
     await t.pumpAndSettle();
     expect(find.text('版本 3'), findsOneWidget);
+    expect(find.textContaining('"concat"'), findsOneWidget);
 
-    // 编辑并保存 → 回传 base_version=3,拿到新版本 4
+    // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
     await t.enterText(find.byType(TextField).last, '{"concat":{"x":1}}');
-    await t.pumpAndSettle();
-    await t.tap(find.text('保存新版本'));
-    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(api.putBaseVersion, isNull);
+    await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
+    await t.pump();
+    await t.pump();
     expect(api.putBaseVersion, 3);
     expect(find.text('版本 4'), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 2600)); // 放完成功 TopToast
+    expect(find.text('已自动保存 · 版本 4'), findsOneWidget);
 
-    // 冲突:他人已改到版本 9 → 明确提示刷新重试(不覆盖)
+    // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
+    api.paramsValue = (9, '{"concat":{"x":9}}');
     api.putParamsError = const ApiException(
         409, 'CONFLICT', '参数已被他人修改(当前版本 9),请刷新后重试');
     await t.enterText(find.byType(TextField).last, '{"concat":{"x":2}}');
+    await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
+    await t.pump();
+    await t.pump();
+    expect(find.text('参数已被他人修改,已加载最新版本'), findsOneWidget);
+    expect(find.text('版本 9'), findsOneWidget);
+    expect(find.textContaining('"x": 9'), findsOneWidget); // 编辑器已接管为最新
+    await t.pump(const Duration(seconds: 3)); // 放完 Toast,避免残留定时器
     await t.pumpAndSettle();
-    await t.tap(find.text('保存新版本'));
+  });
+
+  testWidgets('JSON 页加载完成后再进:编辑器进页立即投影(idle store 不留空控制器)', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, '{"concat":{"target_length":900}}');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    expect(find.textContaining('请刷新后重试'), findsOneWidget);
-    expect(find.text('版本 4'), findsOneWidget); // 版本未被冲突写改动
+    // 先进表单页完成加载(store 进入 idle,此后不再 notify)
+    await t.tap(find.text('裁剪'));
+    await t.pumpAndSettle();
+    // 再进 JSON 页:initState 立即投影,编辑器非空(回归:曾留空)
+    await t.tap(find.text('JSON 编辑'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+  });
+
+  test('ParamsStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管', () async {
+    // —— 双向同步 + 防抖自动保存 ——
+    final api = _FakeApi()
+      ..paramsValue = (3, '{"concat":{"target_length":900}}');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    final store = st.params;
+    await store.ensureLoaded();
+    expect(store.version, 3);
+    expect(store.lastOrigin, EditOrigin.remote);
+    expect(store.prettyJson, contains('"target_length": 900'));
+
+    store.editFromForm('concat.target_length', 1200);
+    expect(store.lastOrigin, EditOrigin.form);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api.putBaseVersion, 3);
+    expect(store.version, 4); // fake 回传 putResultVersion=4
+    expect(store.savePhase, SavePhase.saved);
+
+    store.editFromJsonText('{"concat":{"target_length":60}}');
+    expect(store.lastOrigin, EditOrigin.json);
+    expect(getPath(store.data, 'concat.target_length'), 60);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api.putBaseVersion, 4); // 第二发自动保存 base=上次版本
+
+    // —— 非法 JSON:仅置 jsonError,data 不变、不触发新保存 ——
+    store.editFromJsonText('{broken');
+    expect(store.jsonError, isNotEmpty);
+    expect(getPath(store.data, 'concat.target_length'), 60);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api.putBaseVersion, 4); // 无新保存
+
+    // —— 冲突接管:409 → 重载最新 + Toast(FR-5) ——
+    final toasts = <String>[];
+    store.onToast = toasts.add;
+    api.paramsValue = (9, '{"concat":{"target_length":999}}');
+    api.putParamsError =
+        const ApiException(409, 'CONFLICT', '参数已被他人修改');
+    store.editFromForm('concat.target_length', 555);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(store.version, 9);
+    expect(getPath(store.data, 'concat.target_length'), 999); // 本地编辑已丢弃
+    expect(store.lastOrigin, EditOrigin.remote);
+    expect(toasts, contains('参数已被他人修改,已加载最新版本'));
+
+    // —— NO_PARAMS:合法首配态 version 0 + 空配置,允许保存建立第一版(C-6) ——
+    final api2 = _FakeApi()
+      ..paramsError = const ApiException(404, 'NO_PARAMS', '暂无参数');
+    final st2 = _stateWith(api2);
+    await st2.login('admin1', 'pw');
+    await st2.params.ensureLoaded();
+    expect(st2.params.version, 0);
+    expect(st2.params.loadFailed, isFalse);
+    st2.params.editFromJsonText('{"encode":{"codec":"libx264"}}');
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api2.putBaseVersion, 0); // 首配保存
+    expect(st2.params.savePhase, SavePhase.saved);
+
+    // —— loadFailed 禁存保护:加载失败(非 NO_PARAMS)后编辑不触发保存 ——
+    api2.paramsError = const ApiException(500, 'INTERNAL', 'db down');
+    await st2.params.load();
+    expect(st2.params.loadFailed, isTrue);
+    api2.putBaseVersion = null;
+    st2.params.editFromForm('encode.codec', 'h264_nvenc');
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api2.putBaseVersion, isNull); // 禁存:防覆盖线上版本
   });
 
   testWidgets('账号管理(root):建号回传用户名/密码;禁用回传 version', (t) async {

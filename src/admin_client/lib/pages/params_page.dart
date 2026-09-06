@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../api.dart';
+import '../params_store.dart';
 import '../state.dart';
 import '../theme.dart';
-import '../widgets/top_toast.dart';
+import 'config_form_page.dart' show SaveStateText;
 
 /// 全量参考配置(与 dev_client config.Default() 出厂值一致,远端保留全配置)。
 /// 首配/重建时点「插入参考配置」填入编辑器,按需改后保存。
@@ -108,9 +108,9 @@ const kReferenceConfig = r'''
 }
 ''';
 
-/// 参数管理页:查看当前版本 payload;JSON 编辑器更新(本地语法校验,
-/// 服务端再校验结构);更新写审计(actor=当前登录用户名)。
-/// 乐观锁:保存回传加载时的版本(base_version),被他人改过 → CONFLICT,提示刷新重试。
+/// 参数管理页(config-zone-dual-view T4):ParamsStore 的 JSON 投影。
+/// 保留版本徽标/插入参考配置/本地语法校验;移除「重新加载」「保存新版本」——
+/// 编辑经状态机防抖 1s 自动保存(乐观锁 base=version),冲突自动接管 + Toast(FR-5/FR-6)。
 class ParamsPage extends StatefulWidget {
   final AdminState state;
   const ParamsPage({super.key, required this.state});
@@ -121,60 +121,34 @@ class ParamsPage extends StatefulWidget {
 
 class _ParamsPageState extends State<ParamsPage> {
   final _editor = TextEditingController();
-  int _version = 0;
-  bool _loading = true;
-  bool _busy = false;
-  bool _dirty = false;
-  // 加载失败(非 NO_PARAMS)时禁存:此时 _version 不可信(0 会被当作首配),
-  // 放任保存会把线上参数整个覆盖成编辑器里的残留内容(审计发现)。
-  bool _loadFailed = false;
-  String _error = '';
 
-  AdminState get st => widget.state;
+  ParamsStore get store => widget.state.params;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    store.addListener(_syncFromStore);
+    _syncFromStore(); // 进页立即投影一次(已加载完成时 store 不再 notify,控制器会留空)
+    // ignore: discarded_futures
+    store.ensureLoaded();
   }
 
   @override
   void dispose() {
+    store.removeListener(_syncFromStore);
     _editor.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = '';
-      _loadFailed = false;
-    });
-    try {
-      final (v, payload) = await st.api.params();
-      if (!mounted) return;
-      setState(() {
-        _version = v;
-        _editor.text = _pretty(payload);
-        _dirty = false;
-      });
-    } on ApiException catch (e) {
-      if (!st.handleUnauthorized(e) && mounted) {
-        setState(() {
-          if (e.code == 'NO_PARAMS') {
-            // 合法首配态:版本 0 + 空模板,允许保存建立第一版
-            _version = 0;
-            _editor.text = '';
-            _dirty = false;
-          } else {
-            _error = e.message;
-            _loadFailed = true;
-          }
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+  /// JSON 编辑器文本重写规则(design §2 光标不变式):
+  /// lastOrigin==json(用户正在打字)绝不动控制器;否则文本不一致才重写,光标置文末。
+  void _syncFromStore() {
+    if (store.lastOrigin == EditOrigin.json) return;
+    final pretty = store.prettyJson;
+    if (_editor.text == pretty) return;
+    _editor.value = TextEditingValue(
+        text: pretty,
+        selection: TextSelection.collapsed(offset: pretty.length));
   }
 
   String _pretty(String raw) {
@@ -185,138 +159,98 @@ class _ParamsPageState extends State<ParamsPage> {
     }
   }
 
-  /// 本地语法校验:必须是合法 JSON 且为 object。
-  Map<String, dynamic>? _parse() {
-    try {
-      final v = jsonDecode(_editor.text);
-      if (v is Map<String, dynamic>) return v;
-      if (v is Map) return v.cast<String, dynamic>();
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _save() async {
-    if (_loadFailed) {
-      setState(() => _error = '参数加载失败,禁止保存(防止覆盖线上版本);请先「重新加载」');
-      return;
-    }
-    final payload = _parse();
-    if (payload == null) {
-      setState(() => _error = 'JSON 语法错误或顶层不是 object,未提交');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = '';
-    });
-    try {
-      final v = await st.api.putParams(payload, baseVersion: _version);
-      if (!mounted) return;
-      setState(() {
-        _version = v;
-        _dirty = false;
-        _editor.text = _pretty(_editor.text);
-      });
-      TopToast.show(context, '参数已更新到版本 $v(已写审计,客户端下次运行生效)');
-    } on ApiException catch (e) {
-      if (st.handleUnauthorized(e)) return;
-      if (!mounted) return;
-      setState(() => _error = e.conflict
-          ? e.message // 「参数已被他人修改(当前版本 N),请刷新后重试」→ 点右上「重新加载」
-          : '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  /// 插入参考配置:填入编辑器后走 editFromJsonText(整体替换 data + 自动保存)。
+  void _insertReference() {
+    final text = _pretty(kReferenceConfig);
+    _editor.value = TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+    store.editFromJsonText(text);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-      children: [
-        Row(children: [
-          Text('核心参数',
-              style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(width: 12),
-          if (_version > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                  color: t.primarySoft,
-                  borderRadius: BorderRadius.circular(99)),
-              child: Text('版本 $_version',
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final err = store.loadFailed
+            ? '参数加载失败,禁止自动保存(防止覆盖线上版本):${store.saveError};切出本页再回来可重试'
+            : store.jsonError.isNotEmpty
+                ? store.jsonError
+                : (store.savePhase == SavePhase.failed ? store.saveError : '');
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          children: [
+            Row(children: [
+              Text('核心参数 JSON',
                   style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: t.primaryInk)),
-            ),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh, size: 15),
-            label: const Text('重新加载'),
-          ),
-          const SizedBox(width: 10),
-          OutlinedButton.icon(
-            onPressed: _loading || _busy
-                ? null
-                : () => setState(() {
-                      _editor.text = _pretty(kReferenceConfig);
-                      _dirty = true;
-                      _error = '';
-                    }),
-            icon: const Icon(Icons.auto_fix_high, size: 15),
-            label: const Text('插入参考配置'),
-          ),
-          const SizedBox(width: 10),
-          FilledButton.icon(
-            onPressed: _busy || _loading || !_dirty || _loadFailed ? null : _save,
-            icon: const Icon(Icons.save, size: 15),
-            label: const Text('保存新版本'),
-          ),
-        ]),
-        const SizedBox(height: 6),
-        Text('更新立即生效于下一次 verify-task;每次保存写一条审计(params_update)',
-            style: TextStyle(fontSize: 12, color: t.dim)),
-        const SizedBox(height: 14),
-        if (_error.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-            child: Text(_error, style: TextStyle(fontSize: 12.5, color: t.danger)),
-          ),
-        if (_loading)
-          const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()))
-        else
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: TextField(
-                controller: _editor,
-                maxLines: null,
-                minLines: 18,
-                style: TextStyle(
-                    fontSize: 12.5, fontFamily: AppConst.fontMono, color: t.ink),
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  hintText: '全量配置 JSON;可点右上「插入参考配置」填入出厂值',
+                      fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
+              const SizedBox(width: 12),
+              if (store.version > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                      color: t.primarySoft,
+                      borderRadius: BorderRadius.circular(99)),
+                  child: Text('版本 ${store.version}',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: t.primaryInk)),
                 ),
-                onChanged: (_) => setState(() {
-                  _dirty = true;
-                  _error = '';
-                }),
+              const Spacer(),
+              SaveStateText(store: store),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: store.loading ? null : _insertReference,
+                icon: const Icon(Icons.auto_fix_high, size: 15),
+                label: const Text('插入参考配置'),
               ),
-            ),
-          ),
-      ],
+            ]),
+            const SizedBox(height: 6),
+            Text('任一改动防抖 1s 自动保存并写审计(params_update);更新立即生效于下一次 verify-task',
+                style: TextStyle(fontSize: 12, color: t.dim)),
+            const SizedBox(height: 14),
+            if (err.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                    color: t.dangerSoft,
+                    borderRadius: BorderRadius.circular(8)),
+                child:
+                    Text(err, style: TextStyle(fontSize: 12.5, color: t.danger)),
+              ),
+            if (store.loading)
+              const Padding(
+                  padding: EdgeInsets.all(40),
+                  child: Center(child: CircularProgressIndicator()))
+            else
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    controller: _editor,
+                    maxLines: null,
+                    minLines: 18,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontFamily: AppConst.fontMono,
+                        color: t.ink),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      hintText: '全量配置 JSON;可点右上「插入参考配置」填入出厂值',
+                    ),
+                    onChanged: store.editFromJsonText,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
+

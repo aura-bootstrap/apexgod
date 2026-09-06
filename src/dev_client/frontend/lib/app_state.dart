@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import 'engine_client.dart';
 import 'models.dart';
+
+/// config 最近一次变更来源:决定 JSON 编辑器是否允许重写控制器文本(防光标跳)。
+enum EditOrigin { form, json, remote }
+
+/// 自动保存相位:状态栏/JSON 页据此显示『自动保存…/已自动保存/保存失败』。
+enum SavePhase { idle, saving, saved, failed }
 
 /// 任务卡状态。
 class TaskState {
@@ -34,7 +41,15 @@ class AppState extends ChangeNotifier {
   AppState(this.client);
 
   Map<String, dynamic> config = {};
-  bool dirty = false;
+  // 配置存储状态机(config-zone-dual-view T7):表单页与 JSON 页唯一数据源,
+  // 编辑 → 防抖 1s → PUT /api/config 自动落盘;校验失败(422)→ failed 不落盘(C-4)。
+  EditOrigin lastOrigin = EditOrigin.remote;
+  String jsonError = '';
+  SavePhase savePhase = SavePhase.idle;
+  String saveError = '';
+  Timer? _cfgDebounce;
+  bool _cfgInFlight = false;
+  bool _cfgPending = false;
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
   bool ffmpegReady = false;
   String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
@@ -63,6 +78,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     config = await client.getConfig();
+    lastOrigin = EditOrigin.remote;
     await Future.wait([refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
@@ -370,22 +386,77 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// 表单控件改动:单键写回 + 防抖 1s 自动保存(FR-8)。
   void editConfig(String key, Object? value) {
     setPath(config, key, value);
-    dirty = true;
-    notifyListeners();
+    lastOrigin = EditOrigin.form;
+    jsonError = '';
+    _touchConfig();
   }
 
-  Future<void> saveConfig() async {
-    await client.putConfig(config);
-    dirty = false;
-    notifyListeners();
+  /// JSON 编辑页改动:合法 object 才整体替换 config;非法仅置 jsonError(不写回、不保存,FR-4)。
+  void setConfigJson(String text) {
+    try {
+      final v = jsonDecode(text);
+      if (v is! Map) {
+        jsonError = 'JSON 顶层不是 object,未写回';
+        notifyListeners();
+        return;
+      }
+      config = v.cast<String, dynamic>();
+      lastOrigin = EditOrigin.json;
+      jsonError = '';
+      _touchConfig();
+    } catch (_) {
+      jsonError = 'JSON 语法错误,未写回';
+      notifyListeners();
+    }
   }
 
-  Future<void> reloadConfig() async {
-    config = await client.getConfig();
-    dirty = false;
+  /// JSON 编辑页投影文本(两空格缩进)。
+  String get configPrettyJson =>
+      const JsonEncoder.withIndent('  ').convert(config);
+
+  void _touchConfig() {
     notifyListeners();
+    _cfgDebounce?.cancel();
+    _cfgDebounce = Timer(const Duration(seconds: 1), () {
+      // ignore: discarded_futures
+      _saveConfig();
+    });
+  }
+
+  Future<void> _saveConfig() async {
+    if (_cfgInFlight) {
+      _cfgPending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
+      return;
+    }
+    _cfgInFlight = true;
+    savePhase = SavePhase.saving;
+    saveError = '';
+    notifyListeners();
+    try {
+      await client.putConfig(config);
+      savePhase = SavePhase.saved;
+    } on ConfigValidationException catch (e) {
+      // 校验失败:引擎未落盘(C-4),状态栏/错误行展示问题串
+      savePhase = SavePhase.failed;
+      saveError = e.issues.map((i) => '${i.field} ${i.msg}').join('; ');
+    } catch (e) {
+      savePhase = SavePhase.failed;
+      saveError = e is ApiException ? e.message : e.toString();
+    } finally {
+      _cfgInFlight = false;
+      if (_cfgPending) {
+        _cfgPending = false;
+        _cfgDebounce?.cancel();
+        _cfgDebounce = Timer(const Duration(seconds: 1), () {
+          // ignore: discarded_futures
+          _saveConfig();
+        });
+      }
+      notifyListeners();
+    }
   }
 
   Future<Map<String, dynamic>> scan() => client.scan();
@@ -532,6 +603,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _sseSub?.cancel();
+    _cfgDebounce?.cancel();
     super.dispose();
   }
 }

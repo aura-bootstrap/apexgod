@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'params_store.dart';
 import 'remember_store.dart';
 import 'server_url.dart';
 import 'token_store.dart';
@@ -31,6 +32,10 @@ class AdminState extends ChangeNotifier {
 
   /// 在途 401 自愈的单飞句柄:并发多次 401 只触发一次 renew(见 _recoverViaRemember)。
   Future<void>? _recovering;
+
+  /// 参数存储状态机(config-zone-dual-view):配置区表单页与 JSON 页的唯一数据源,
+  /// 惰性建立;经 [api] getter 取当前会话客户端(测试的 apiFactory 注入同样生效)。
+  late final ParamsStore params = ParamsStore(this);
 
   AdminState({String? baseUrl})
       : baseUrl = baseUrl ??
@@ -155,6 +160,7 @@ class AdminState extends ChangeNotifier {
     _username = '';
     _role = '';
     _api = null;
+    params.reset(); // 参数状态机随会话清空,防换账号残留
     clearAuth();
     clearBaseUrl();
     if (!keepRemember) {
