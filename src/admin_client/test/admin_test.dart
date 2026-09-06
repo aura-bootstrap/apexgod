@@ -164,12 +164,11 @@ class _FakeApi extends AdminApi {
     return putResultVersion;
   }
 
-  // ---- 版本管理 / 批次自动累加 ----
+  // ---- 版本管理 ----
   List<ParamHistEntry> hist = const [];
   int rollbackResult = 0;
   Object? rollbackError;
   int? lastRollback;
-  int nextBatch = 7;
 
   @override
   Future<List<ParamHistEntry>> paramsHistory() async => hist;
@@ -181,9 +180,6 @@ class _FakeApi extends AdminApi {
     lastRollback = version;
     return rollbackResult;
   }
-
-  @override
-  Future<int> batchNext() async => nextBatch;
 
   @override
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async => [];
@@ -437,11 +433,9 @@ void main() {
 
     await t.tap(find.text('生成授权码'));
     await t.pumpAndSettle();
-    // 数量默认 1;批次只读展示服务端下一个自动批次号(7)
+    // 数量默认 1;批次静默自动分配,对话框不再出现批次输入框
     expect(t.widget<TextField>(_field('数量')).controller!.text, '1');
-    expect(
-        t.widget<TextField>(_field('批次(服务端自动分配)')).controller!.text, '7');
-    expect(t.widget<TextField>(_field('批次(服务端自动分配)')).readOnly, isTrue);
+    expect(_field('批次(服务端自动分配)'), findsNothing);
     // 数量 0 → 生成禁用
     await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();

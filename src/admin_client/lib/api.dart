@@ -315,13 +315,6 @@ class AdminApi {
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
-  /// 下一个自动批次号(生成对话框只读展示;提交时 batch 留空由服务端分配)。
-  Future<int> batchNext() async {
-    final j = await _req('GET', '/admin/cards/next');
-    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
-    return (m['next'] as num?)?.toInt() ?? 1;
-  }
-
   /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。
   /// 服务端要求二者且仅其一(都缺 → BAD_REQUEST),故 account 非空时只发 account。
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async {

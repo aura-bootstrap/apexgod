@@ -262,9 +262,16 @@ class _CardsPageState extends State<CardsPage> {
           child: Row(children: [
             Expanded(
               flex: 3,
-              child: Text(c.pk,
-                  style: TextStyle(
-                      fontSize: 13, fontFamily: AppConst.fontMono, color: t.ink)),
+              child: Row(children: [
+                Expanded(
+                  child: Text(c.pk,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontFamily: AppConst.fontMono,
+                          color: t.ink)),
+                ),
+                _CopyCodeBtn(c.pk),
+              ]),
             ),
             _badge(label, fg, bg),
             const SizedBox(width: 12),
@@ -425,6 +432,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               style: TextStyle(
                   fontSize: 15, fontFamily: AppConst.fontMono, color: t.ink)),
         ),
+        _CopyCodeBtn(c.pk),
         Text(statusLabel(c.status, expired: c.expired),
             style: TextStyle(fontSize: 12, color: t.dim)),
       ]),
@@ -592,7 +600,7 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
   }
 }
 
-/// 生成授权码对话框:数量/有效天数/备注校验;批次由服务端自动累加分配(只读展示下一个批次号)。
+/// 生成授权码对话框:数量/有效天数/备注校验;批次由服务端静默自动累加分配,用户无需填写。
 class GenerateDialog extends StatefulWidget {
   final AdminState state;
   const GenerateDialog({super.key, required this.state});
@@ -603,25 +611,14 @@ class GenerateDialog extends StatefulWidget {
 
 class _GenerateDialogState extends State<GenerateDialog> {
   final _count = TextEditingController(text: '1');
-  final _batch = TextEditingController();
   final _days = TextEditingController(text: '365');
   final _note = TextEditingController();
   bool _busy = false;
   String _error = '';
 
   @override
-  void initState() {
-    super.initState();
-    // 只读展示下一个自动批次号;取号失败不阻断(提交时 batch 留空,服务端兜底分配)
-    widget.state.api.batchNext().then((n) {
-      if (mounted) setState(() => _batch.text = '$n');
-    }).catchError((_) {});
-  }
-
-  @override
   void dispose() {
     _count.dispose();
-    _batch.dispose();
     _days.dispose();
     _note.dispose();
     super.dispose();
@@ -690,13 +687,6 @@ class _GenerateDialogState extends State<GenerateDialog> {
               ),
             ),
           ]),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _batch,
-            readOnly: true,
-            decoration: const InputDecoration(
-                labelText: '批次(服务端自动分配)', hintText: '取号中…'),
-          ),
           const SizedBox(height: 12),
           TextField(
             controller: _note,
@@ -802,6 +792,31 @@ class GenerateResultDialog extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('完成')),
       ],
+    );
+  }
+}
+
+/// 授权码复制小按钮(列表行与详情标题共用);内层手势拦截,不误触整行开详情。
+class _CopyCodeBtn extends StatelessWidget {
+  final String code;
+  const _CopyCodeBtn(this.code);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Tooltip(
+      message: '复制授权码',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: code));
+          if (context.mounted) TopToast.show(context, '已复制授权码');
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Icon(Icons.copy_all, size: 14, color: t.faint),
+        ),
+      ),
     );
   }
 }

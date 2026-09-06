@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'config_def.dart';
@@ -56,6 +57,14 @@ class _AdminAppState extends State<AdminApp> {
     return MaterialApp(
       title: '峰神引擎 · 切片生成器(管理版)',
       debugShowCheckedModeBanner: false,
+      // 日期选择器等 Material 控件全中文(不跟随系统语言)
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       theme: buildAppTheme(),
       darkTheme: buildAppDarkTheme(),
       home: AnimatedBuilder(

@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Material 控件(日期选择器等)中文化
+  flutter_localizations:
+    sdk: flutter
 
   http: ^1.2.0
   file_selector: ^1.0.3
