@@ -294,7 +294,7 @@ void main() {
       'expires_at': 1, // 远古时间 → 已过期
     });
     expect(c.pk, 'AAAA-BBBB-CCCC-DDDD');
-    expect(c.machineMasked, '0123456789ABCDEF…');
+    expect(c.machinePrefix, '0123456789ABCDEF');
     expect(c.expired, isTrue);
     // 服务端 json 不含 param_key_enc/GSI 内部字段(fromJson 不读也不崩)
     expect(c.note, '');
@@ -407,7 +407,7 @@ void main() {
 
     // 表头与 50 条单页上限
     expect(find.text('批次'), findsWidgets);
-    expect(find.text('机器码'), findsWidgets);
+    expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('创建日期'), findsOneWidget);
     expect(api.cardRequests.single, (cursor: '', limit: 50));
     expect(find.text('上一页'), findsNothing);
@@ -417,10 +417,10 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码只显示脱敏前 16,且界面统一大写(canonical);列表值不带“机器”前缀
-    expect(find.text('CDA717B2E3F4A5B6…'), findsOneWidget);
-    expect(find.text('机器 CDA717B2E3F4A5B6…'), findsNothing);
-    expect(find.text('未绑定'), findsNothing); // 未绑定机器码在列表中留空
+    // 机器码只显示大写前 16 位，不附省略号；未绑定机器码在列表中留空。
+    expect(find.text('CDA717B2E3F4A5B6'), findsOneWidget);
+    expect(find.textContaining('CDA717B2E3F4A5B6…'), findsNothing);
+    expect(find.text('未绑定'), findsNothing);
     expect(find.textContaining('cda717b2'), findsNothing);
 
     // 筛选:状态=已激活 + 前缀 → 查询

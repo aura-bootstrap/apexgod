@@ -37,6 +37,7 @@ dependencies:
   http: ^1.2.0
   file_selector: ^1.0.3
   web: ^1.0.0
+  window_manager: 0.5.2
   # 记住登录态:记住令牌持久化到应用私有目录(仅桌面/移动;Web 为 no-op 不落盘)
   path_provider: ^2.1.0
 
@@ -66,7 +67,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # 品牌 logo(登录页/侧栏):钥匙盾徽,与用户版/内部版山峰造型区分
+  # 品牌 logo(登录页/标题栏/侧栏):与开发版统一山峰造型
   assets:
     - assets/logo.png
 

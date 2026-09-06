@@ -290,11 +290,11 @@ class _CardsPageState extends State<CardsPage> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 5),
       child: Row(
         children: const [
-          SizedBox(width: 200, child: Text('授权码')),
-          SizedBox(width: 94, child: Text('状态')),
+          SizedBox(width: 200, child: Text('授权码', textAlign: TextAlign.center)),
+          SizedBox(width: 94, child: Text('状态', textAlign: TextAlign.center)),
           SizedBox(width: 12),
-          Expanded(child: Text('批次')),
-          Expanded(flex: 2, child: Text('机器码')),
+          Expanded(child: Text('批次', textAlign: TextAlign.center)),
+          Expanded(flex: 2, child: Text('机器码前缀', textAlign: TextAlign.center)),
           SizedBox(
             width: 100,
             child: Text('创建日期', textAlign: TextAlign.center),
@@ -326,28 +326,27 @@ class _CardsPageState extends State<CardsPage> {
               children: [
                 SizedBox(
                   width: 200,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        fit: FlexFit.loose,
-                        child: Text(
-                          c.pk,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: t.ink),
+                  child: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: Text(
+                            c.pk,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: t.ink),
+                          ),
                         ),
-                      ),
-                      _CopyCodeBtn(c.pk),
-                    ],
+                        _CopyCodeBtn(c.pk),
+                      ],
+                    ),
                   ),
                 ),
                 SizedBox(
                   width: 94,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _badge(label, fg, bg),
-                  ),
+                  child: Center(child: _badge(label, fg, bg)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -356,15 +355,17 @@ class _CardsPageState extends State<CardsPage> {
                     style: TextStyle(fontSize: 12, color: t.dim),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                   ),
                 ),
                 Expanded(
                   flex: 2,
                   child: Text(
-                    c.machineMasked,
+                    c.machinePrefix,
                     style: TextStyle(fontSize: 12, color: t.faint),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                   ),
                 ),
                 SizedBox(
@@ -562,7 +563,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             row('状态', statusLabel(c.status, expired: c.expired)),
             row('批次', c.batch.isEmpty ? '-' : c.batch),
             row('备注', c.note.isEmpty ? '-' : c.note),
-            row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
+            row('机器码前缀', c.machinePrefix.isEmpty ? '未绑定' : c.machinePrefix),
             // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
             if (c.degraded || c.vmHint)
               Padding(

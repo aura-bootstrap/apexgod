@@ -14,6 +14,7 @@ import 'params_store.dart';
 import 'remember_store.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'window_frame.dart';
 import 'widgets/top_toast.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
@@ -24,6 +25,7 @@ const kAppEdition = '管理版';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initAdminWindow();
   // 先初始化记住令牌存储(解析私有目录 + 读回缓存),再构造 AdminState(据缓存定 booting 初值)。
   // Web 下 rememberInit 为 no-op;内部全路径降级,绝不阻断启动。
   await rememberInit();
@@ -70,12 +72,16 @@ class _AdminAppState extends State<AdminApp> {
       home: AnimatedBuilder(
         animation: st,
         builder: (context, _) {
-          if (st.loggedIn) return AdminShell(state: st);
-          if (st.booting) {
-            return const Scaffold(
+          final Widget page;
+          if (st.loggedIn) {
+            page = AdminShell(state: st);
+          } else if (st.booting) {
+            page = const Scaffold(
                 body: Center(child: CircularProgressIndicator()));
+          } else {
+            page = LoginPage(state: st);
           }
-          return LoginPage(state: st);
+          return AdminWindowFrame(child: page);
         },
       ),
     );
@@ -227,22 +233,22 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       body: Row(children: [
         Container(
-          width: 216,
+          width: 236,
           decoration: BoxDecoration(
             color: t.surface,
             border: Border(right: BorderSide(color: t.border)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 20, 18, 6),
+              padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
               child: Row(children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: Image.asset('assets/logo.png', width: 20, height: 20,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset('assets/logo.png', width: 36, height: 36,
                       errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.admin_panel_settings, size: 20, color: t.primary)),
+                          Icons.admin_panel_settings, size: 36, color: t.primary)),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
