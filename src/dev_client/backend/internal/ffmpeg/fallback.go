@@ -85,12 +85,24 @@ func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 // 返回 (实际编码器, 实际档位, 是否回落到 CPU)。
 func (r *Runner) ResolveEncode(ctx context.Context, codec, preset string) (string, string, bool) {
 	if !IsHardwareCodec(codec) {
+		// 软编不认 nvenc 的 pN 档位(配置残留或手填):归一到软编档位,否则编码必败
+		if isNvencPreset(preset) {
+			return codec, CPUPreset, false
+		}
 		return codec, preset, false
 	}
 	if r.CodecUsable(ctx, codec) {
 		return codec, preset, false
 	}
 	return CPUCodec, CPUPreset, true
+}
+
+// isNvencPreset 判定 p0~p9 形式的 nvenc 档位(x264 等软编无此命名)。
+func isNvencPreset(preset string) bool {
+	if len(preset) != 2 || preset[0] != 'p' {
+		return false
+	}
+	return preset[1] >= '0' && preset[1] <= '9'
 }
 
 // EncodeMode 报告源编码器当前已记录的使用模式:

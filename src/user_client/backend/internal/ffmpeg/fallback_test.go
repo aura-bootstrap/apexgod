@@ -229,6 +229,18 @@ func TestResolveEncodeProbeFailRecordsCPU(t *testing.T) {
 	}
 }
 
+func TestResolveEncodeSoftCodecPresetNormalize(t *testing.T) {
+	// 软编 + nvenc 档位(配置残留 pN):归一为软编档位,不算回退;合法软编档位原样
+	e := newFake(t, map[string]bool{"probe": true})
+	c, p, fb := e.r.ResolveEncode(context.Background(), CPUCodec, "p6")
+	if fb || c != CPUCodec || p != CPUPreset {
+		t.Fatalf("ResolveEncode=(%s,%s,%v) want (%s,%s,false)", c, p, fb, CPUCodec, CPUPreset)
+	}
+	if c, p, fb = e.r.ResolveEncode(context.Background(), CPUCodec, "slow"); fb || c != CPUCodec || p != "slow" {
+		t.Fatalf("ResolveEncode=(%s,%s,%v) want (libx264,slow,false)", c, p, fb)
+	}
+}
+
 func TestEncodeModeSoftCodecAndModeSwitch(t *testing.T) {
 	// 软编源直接 cpu 模式(不探测);硬编真跑失败后模式切换 gpu→cpu 并触发回调
 	e := newFake(t, map[string]bool{"probe": true, "h264_nvenc": false, CPUCodec: true})

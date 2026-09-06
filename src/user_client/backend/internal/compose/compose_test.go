@@ -176,7 +176,7 @@ func TestBuildArgsShuffle(t *testing.T) {
 		"[0:v]trim=start=10:end=70,setpts=PTS-STARTPTS[v0]",
 		"[0:a]atrim=start=10:end=70,asetpts=PTS-STARTPTS[a0]",
 		"[0:v]trim=start=200:end=270,setpts=PTS-STARTPTS[v1]",
-		"[v0][v1][a0][a1]concat=n=2:v=1:a=1[cv][ca]",
+		"[v0][a0][v1][a1]concat=n=2:v=1:a=1[cv][ca]",
 		"[vimg][1:v]overlay=4:2[vt]",
 		"-map [vout]", "-map [ca]",
 	} {

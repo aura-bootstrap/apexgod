@@ -157,17 +157,17 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, o
 // shuffleHead 乱序重组:不用 -ss/-t,改在 filter_complex 内对母带做 N 组 trim/atrim+concat,
 // 再接现有 vf/overlay 链;音频同样 concat 后按需施加音频滤镜。返回含 -map 的头部参数。
 func shuffleHead(p *dedup.Params, vfStr, masterPath, topPNG, scrollPNG string, hasText bool) []string {
-	var fc, vin, ain []string
+	var fc, vin []string
 	for i, s := range p.Segments {
 		st := trimFloat(s.Start, 2)
 		en := trimFloat(s.Start+s.Dur, 2)
 		fc = append(fc, fmt.Sprintf("[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d]", st, en, i))
 		fc = append(fc, fmt.Sprintf("[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%d]", st, en, i))
-		vin = append(vin, fmt.Sprintf("[v%d]", i))
-		ain = append(ain, fmt.Sprintf("[a%d]", i))
+		// concat 的输入必须按分段交错(v0 a0 v1 a1 …),先视频后音频会 link 失败
+		vin = append(vin, fmt.Sprintf("[v%d][a%d]", i, i))
 	}
-	fc = append(fc, fmt.Sprintf("%s%sconcat=n=%d:v=1:a=1[cv][ca]",
-		strings.Join(vin, ""), strings.Join(ain, ""), len(p.Segments)))
+	fc = append(fc, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[cv][ca]",
+		strings.Join(vin, ""), len(p.Segments)))
 	afStr := BuildAudioChain(p)
 	audioLabel := "[ca]"
 	if hasText {
