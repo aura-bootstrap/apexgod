@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../config_def.dart';
 import '../diff.dart';
 import '../params_store.dart';
 import '../state.dart';
@@ -130,8 +131,14 @@ class _VersionsPageState extends State<VersionsPage> {
   }
 
   Future<void> _copyCurrent() async {
-    await Clipboard.setData(ClipboardData(text: store.prettyJson));
-    if (mounted) TopToast.show(context, '已拷贝当前配置 JSON');
+    await Clipboard.setData(
+      ClipboardData(
+        text: const JsonEncoder.withIndent(
+          '  ',
+        ).convert(_configOnly(store.data)),
+      ),
+    );
+    if (mounted) TopToast.show(context, '已拷贝当前配置 JSON(仅配置项)');
   }
 
   Future<void> _rollback() async {
@@ -440,9 +447,15 @@ class _VersionsPageState extends State<VersionsPage> {
     return _singleView(t);
   }
 
+  /// 版本管理只看配置参数:按配置页顶层键过滤,任务/引擎字段不展示。
+  Map<String, dynamic> _configOnly(Map<String, dynamic> m) => {
+    for (final e in m.entries)
+      if (configTopKeys.contains(e.key)) e.key: e.value,
+  };
+
   List<String> _linesOf(int v) => const JsonEncoder.withIndent(
     '  ',
-  ).convert(_details[v]!.payload).split('\n');
+  ).convert(_configOnly(_details[v]!.payload)).split('\n');
 
   Widget _singleView(AppTokens t) {
     final v = _picked[0];

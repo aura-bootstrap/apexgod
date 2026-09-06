@@ -710,16 +710,26 @@ void main() {
   testWidgets('版本管理页:单击单看版本;Ctrl+点选两版本 → 统一红−/绿+对比', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{"target_length":900}}')
+      ..paramsValue = (
+        3,
+        '{"concat":{"target_length":900},"project":"传奇",'
+            '"src_dir":"W:\\\\x","workers":3}',
+      )
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
         3: ParamHistDetail(3, 1759737600, 'root', {
+          'project': '传奇',
+          'src_dir': 'W:\\x',
+          'workers': 3,
           'concat': {'target_length': 900},
         }),
         2: ParamHistDetail(2, 1759651200, 'admin1', {
+          'project': '传奇',
+          'src_dir': 'W:\\x',
+          'workers': 3,
           'concat': {'target_length': 600},
         }),
       };
@@ -735,6 +745,10 @@ void main() {
     // 默认单选最新 v3:单版本只读视图,仅一份 900
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsNothing);
+    // 任务/引擎字段不属于配置参数,不展示
+    expect(find.textContaining('"project"'), findsNothing);
+    expect(find.textContaining('"src_dir"'), findsNothing);
+    expect(find.textContaining('"workers"'), findsNothing);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
@@ -750,6 +764,9 @@ void main() {
     expect(find.byKey(const Key('sign-chip-3')), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsOneWidget);
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"project"'), findsNothing);
+    expect(find.textContaining('"src_dir"'), findsNothing);
+    expect(find.textContaining('"workers"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
       t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
@@ -806,14 +823,18 @@ void main() {
   testWidgets('版本管理:快速切换版本时旧详情响应被丢弃(防陈旧覆盖)', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"tag":"current"}')
+      ..paramsValue = (3, '{"concat":{"note":"current"}}')
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', {'tag': 'new'}),
-        2: ParamHistDetail(2, 1759651200, 'admin1', {'tag': 'old'}),
+        3: ParamHistDetail(3, 1759737600, 'root', {
+          'concat': {'note': 'new'},
+        }),
+        2: ParamHistDetail(2, 1759651200, 'admin1', {
+          'concat': {'note': 'old'},
+        }),
       };
     // v2 的详情响应延迟 500ms,模拟慢请求
     api.histDetailHook = (v) async {
@@ -828,7 +849,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle(); // 自动选中 v3
-    expect(find.textContaining('"tag": "new"'), findsOneWidget);
+    expect(find.textContaining('"note": "new"'), findsOneWidget);
 
     await t.tap(find.byKey(const Key('version-item-2'))); // v2 请求在途
     await t.pump();
@@ -836,8 +857,8 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 600)); // v2 旧响应到达,应被丢弃
     await t.pumpAndSettle();
-    expect(find.textContaining('"tag": "new"'), findsOneWidget);
-    expect(find.textContaining('"tag": "old"'), findsNothing);
+    expect(find.textContaining('"note": "new"'), findsOneWidget);
+    expect(find.textContaining('"note": "old"'), findsNothing);
   });
 
   testWidgets('版本管理:历史详情加载失败 → 错误提示与重试恢复', (t) async {
