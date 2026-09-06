@@ -101,9 +101,9 @@ class AdminCard {
       expiresAt > 0 &&
       expiresAt <= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-  /// 机器码前 8 脱敏(详情页也只展示脱敏);界面统一大写(canonical)。
+  /// 机器码前 16 脱敏(详情页也只展示脱敏);界面统一大写(canonical)。
   String get machineMasked =>
-      machineHash.isEmpty ? '' : '${machineHash.substring(0, machineHash.length < 8 ? machineHash.length : 8).toUpperCase()}…';
+      machineHash.isEmpty ? '' : '${machineHash.substring(0, machineHash.length < 16 ? machineHash.length : 16).toUpperCase()}…';
 
   factory AdminCard.fromJson(Map<String, dynamic> j) => AdminCard(
         pk: j['pk'] as String? ?? '',

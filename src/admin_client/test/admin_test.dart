@@ -234,7 +234,7 @@ void _wide(WidgetTester t) {
 AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
-  String machine = 'cda717b2e3f4a5b6',
+  String machine = 'cda717b2e3f4a5b6c7d8e9f0',
 }) => AdminCard(
   pk: key,
   status: status,
@@ -290,11 +290,11 @@ void main() {
     final c = AdminCard.fromJson({
       'pk': 'AAAA-BBBB-CCCC-DDDD',
       'status': 'bound',
-      'machine_hash': '0123456789abcdef',
+      'machine_hash': '0123456789abcdef0123456789',
       'expires_at': 1, // 远古时间 → 已过期
     });
     expect(c.pk, 'AAAA-BBBB-CCCC-DDDD');
-    expect(c.machineMasked, '01234567…');
+    expect(c.machineMasked, '0123456789ABCDEF…');
     expect(c.expired, isTrue);
     // 服务端 json 不含 param_key_enc/GSI 内部字段(fromJson 不读也不崩)
     expect(c.note, '');
@@ -417,9 +417,9 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码只显示脱敏前 8,且界面统一大写(canonical);列表值不带“机器”前缀
-    expect(find.text('CDA717B2…'), findsOneWidget);
-    expect(find.text('机器 CDA717B2…'), findsNothing);
+    // 机器码只显示脱敏前 16,且界面统一大写(canonical);列表值不带“机器”前缀
+    expect(find.text('CDA717B2E3F4A5B6…'), findsOneWidget);
+    expect(find.text('机器 CDA717B2E3F4A5B6…'), findsNothing);
     expect(find.text('未绑定'), findsNothing); // 未绑定机器码在列表中留空
     expect(find.textContaining('cda717b2'), findsNothing);
 
