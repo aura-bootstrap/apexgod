@@ -35,7 +35,7 @@ class FengshenApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神引擎 · 切片生成器(内部版)',
+      title: '峰神引擎 · 切片生成器(开发版)',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeMode: ThemeMode.light, // 永久浅色(用户指定;暗色 token 保留备用)

@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_ui/app_shell.dart';
-import 'package:fengshen_ui/app_state.dart';
-import 'package:fengshen_ui/engine_client.dart';
-import 'package:fengshen_ui/models.dart';
-import 'package:fengshen_ui/pages/config_page.dart';
-import 'package:fengshen_ui/pages/tasks_page.dart';
-import 'package:fengshen_ui/theme.dart';
+import 'package:fengshen_dev_client/app_shell.dart';
+import 'package:fengshen_dev_client/app_state.dart';
+import 'package:fengshen_dev_client/engine_client.dart';
+import 'package:fengshen_dev_client/models.dart';
+import 'package:fengshen_dev_client/pages/config_page.dart';
+import 'package:fengshen_dev_client/pages/tasks_page.dart';
+import 'package:fengshen_dev_client/theme.dart';
 
 /// 临时验收截图:整壳(标题栏+侧栏+状态栏)+ 任务页 / 去重参数页。
 /// 仅用于 --update-goldens 出图,不参与常规比对。

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -192,6 +193,8 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
+	mux.HandleFunc("GET /api/config/history", s.handleConfigHistory)
+	mux.HandleFunc("GET /api/config/history/{version}", s.handleConfigHistoryGet)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
 	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
@@ -249,7 +252,54 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
 		return
 	}
+	// 配置历史(best-effort):回滚素材,写失败不改变保存结果
+	if s.taskDB != nil {
+		if pb, merr := json.Marshal(cfg); merr == nil {
+			if _, herr := s.taskDB.AddConfigHistory(string(pb)); herr != nil && s.hub.logf != nil {
+				s.hub.logf.Write("error", "配置历史写入失败: "+herr.Error())
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+}
+
+// handleConfigHistory 配置历史列表(新→旧;降级无任务库回空列表)。
+func (s *server) handleConfigHistory(w http.ResponseWriter, r *http.Request) {
+	if s.taskDB == nil {
+		writeJSON(w, http.StatusOK, []store.ConfigHistEntry{})
+		return
+	}
+	list, err := s.taskDB.ListConfigHistory()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "配置历史读取失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleConfigHistoryGet 取单条历史 payload(本身即 JSON 对象,原样透传供前端回填编辑器)。
+func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) {
+	v, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
+	if err != nil || v < 1 {
+		writeErr(w, http.StatusBadRequest, "版本号非法")
+		return
+	}
+	if s.taskDB == nil {
+		writeErr(w, http.StatusNotFound, "历史版本不存在")
+		return
+	}
+	payload, ok, err := s.taskDB.GetConfigHistory(v)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "配置历史读取失败: "+err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusNotFound, "历史版本不存在")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(payload))
 }
 
 func (s *server) handleScan(w http.ResponseWriter, r *http.Request) {

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_ui/app_state.dart';
-import 'package:fengshen_ui/engine_client.dart';
-import 'package:fengshen_ui/models.dart';
+import 'package:fengshen_dev_client/app_state.dart';
+import 'package:fengshen_dev_client/engine_client.dart';
+import 'package:fengshen_dev_client/models.dart';
 
 /// 假引擎客户端:内存里持 150 个任务,按分页参数出窗。
 class FakeClient extends EngineClient {

@@ -83,8 +83,19 @@ CREATE TABLE IF NOT EXISTS kv(
 );
 `
 
+// configHistSchema 配置历史表(schema v3):配置每次成功落盘写一条(version 自增+时间戳+全量 payload),
+// 供前端侧边栏「版本管理」列表与回滚;保留上限见 configHistKeep。
+const configHistSchema = `
+CREATE TABLE IF NOT EXISTS config_history(
+  version INTEGER PRIMARY KEY AUTOINCREMENT,
+  saved_at INTEGER NOT NULL,
+  payload TEXT NOT NULL
+);
+`
+
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
-// v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带)。
+// v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
+// v3:新增 config_history 表(CREATE IF NOT EXISTS 幂等补表,旧库仅 bump 版本)。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -100,7 +111,7 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		db.Close()
 		return nil, fmt.Errorf("读取 schema 版本失败: %v", err)
 	}
-	for _, schema := range []string{taskSchema, kvSchema} {
+	for _, schema := range []string{taskSchema, kvSchema, configHistSchema} {
 		if _, err := db.Exec(schema); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("建表失败: %v", err)
@@ -118,8 +129,8 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			}
 		}
 	}
-	if ver < 2 {
-		if _, err := db.Exec(`PRAGMA user_version = 2`); err != nil {
+	if ver < 3 {
+		if _, err := db.Exec(`PRAGMA user_version = 3`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
@@ -368,4 +379,60 @@ func (b *TaskDB) DeleteTask(id int64) error {
 func (b *TaskDB) UpdateWorkDir(id int64, dir string) error {
 	_, err := b.db.Exec(`UPDATE tasks SET workdir=? WHERE id=?`, dir, id)
 	return err
+}
+
+// configHistKeep 配置历史保留上限(超出裁掉最旧,防无限增长)。
+const configHistKeep = 50
+
+// ConfigHistEntry 配置历史索引条目(前端侧边栏「版本管理」列表用,不含 payload)。
+type ConfigHistEntry struct {
+	Version int64 `json:"version"`
+	SavedAt int64 `json:"saved_at"`
+}
+
+// AddConfigHistory 配置成功落盘后写一条历史(version 自增),并裁剪保留最近 configHistKeep 条。
+func (b *TaskDB) AddConfigHistory(payload string) (int64, error) {
+	res, err := b.db.Exec(`INSERT INTO config_history(saved_at,payload) VALUES(?,?)`, time.Now().Unix(), payload)
+	if err != nil {
+		return 0, err
+	}
+	v, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := b.db.Exec(`DELETE FROM config_history WHERE version <= ?`, v-configHistKeep); err != nil {
+		return 0, err
+	}
+	return v, nil
+}
+
+// ListConfigHistory 配置历史列表(新→旧)。
+func (b *TaskDB) ListConfigHistory() ([]ConfigHistEntry, error) {
+	rows, err := b.db.Query(`SELECT version, saved_at FROM config_history ORDER BY version DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ConfigHistEntry{}
+	for rows.Next() {
+		var e ConfigHistEntry
+		if err := rows.Scan(&e.Version, &e.SavedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// GetConfigHistory 取单条历史 payload;不存在返回 ok=false。
+func (b *TaskDB) GetConfigHistory(version int64) (string, bool, error) {
+	var payload string
+	err := b.db.QueryRow(`SELECT payload FROM config_history WHERE version=?`, version).Scan(&payload)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return payload, true, nil
 }

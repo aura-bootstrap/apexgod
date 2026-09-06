@@ -72,6 +72,18 @@ class EngineClient {
     }
   }
 
+  /// 配置历史列表(新→旧;侧边栏「版本管理」)。
+  Future<List<ConfigHistEntry>> configHistory() async {
+    final list = jsonDecode(await _get('/api/config/history')) as List;
+    return list
+        .map((e) => ConfigHistEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 取单条配置历史 payload(回滚时回填编辑器,走正常自动保存落盘)。
+  Future<Map<String, dynamic>> configHistoryPayload(int version) async =>
+      decodeJsonObject(await _get('/api/config/history/$version'));
+
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
 
   /// 智能扫描:识别目录下所有视频的自增命名分组。

@@ -346,3 +346,15 @@ class EngineEvent {
 
 Map<String, dynamic> decodeJsonObject(String body) =>
     jsonDecode(body) as Map<String, dynamic>;
+
+/// 配置历史索引条目(引擎 sqlite config_history;侧边栏「版本管理」列表用)。
+class ConfigHistEntry {
+  final int version;
+  final int savedAt;
+  ConfigHistEntry({required this.version, required this.savedAt});
+
+  factory ConfigHistEntry.fromJson(Map<String, dynamic> j) => ConfigHistEntry(
+        version: (j['version'] as num).toInt(),
+        savedAt: (j['saved_at'] as num).toInt(),
+      );
+}

@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../app_state.dart';
+import '../models.dart';
 import '../theme.dart';
+import '../widgets/top_toast.dart';
 
 class NavItem {
   final String id;
@@ -14,8 +18,8 @@ class NavItem {
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
 const kAppVersion = '2.11.0';
 
-/// 内部版标识(标题栏/侧栏,与用户版区分)。
-const kAppEdition = '内部版';
+/// 开发版标识(标题栏/侧栏,与用户版/管理版区分)。
+const kAppEdition = '开发版';
 
 /// 工作区:任务/运行。
 const navWorkspace = [
@@ -30,7 +34,7 @@ const navConfig = [
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
-  NavItem('json', 'JSON 编辑', Icons.data_object),
+  NavItem('json', '文本配置', Icons.data_object),
 ];
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项)+ 内容区 + 底部状态栏。
@@ -230,6 +234,9 @@ class _Sidebar extends StatelessWidget {
                     item: item,
                     on: current == item.id,
                     onTap: () => onNav(item.id)),
+              const SizedBox(height: 10),
+              _SectionLabel('版本管理'),
+              _VersionList(state: state),
             ],
           ),
         ),
@@ -317,6 +324,123 @@ class _NavTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 版本管理:配置历史列表(新→旧)。点击条目确认回滚——取历史 payload 回填
+/// 唯一数据源,走正常防抖自动保存落盘(回滚本身产生新版本,链可追溯)。
+class _VersionList extends StatefulWidget {
+  final AppState state;
+  const _VersionList({required this.state});
+
+  @override
+  State<_VersionList> createState() => _VersionListState();
+}
+
+class _VersionListState extends State<_VersionList> {
+  List<ConfigHistEntry> _items = const [];
+  SavePhase _lastPhase = SavePhase.idle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPhase = widget.state.savePhase;
+    widget.state.addListener(_onState);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_onState);
+    super.dispose();
+  }
+
+  // AppState 为共享可变对象:自记上一相位,转入 saved(回滚/编辑落盘完成)才刷新
+  void _onState() {
+    final ph = widget.state.savePhase;
+    if (_lastPhase != SavePhase.saved && ph == SavePhase.saved) {
+      _load();
+    }
+    _lastPhase = ph;
+  }
+
+  Future<void> _load() async {
+    try {
+      final items = await widget.state.client.configHistory();
+      if (mounted) setState(() => _items = items);
+    } catch (_) {
+      // 历史只是回滚素材:读失败保留旧列表,不打断侧栏
+    }
+  }
+
+  Future<void> _rollback(ConfigHistEntry e) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('回滚到版本 v${e.version}'),
+        content: Text('当前配置将替换为 ${_fmt(e.savedAt)} 保存的内容,\n并作为新版本自动保存。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true), child: const Text('回滚')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final payload =
+          await widget.state.client.configHistoryPayload(e.version);
+      widget.state
+          .setConfigJson(const JsonEncoder.withIndent('  ').convert(payload));
+      if (mounted) TopToast.show(context, '已回滚到 v${e.version},自动保存中');
+    } catch (err) {
+      if (mounted) TopToast.show(context, '回滚失败:$err');
+    }
+  }
+
+  String _fmt(int ts) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (_items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+        child: Text('暂无历史版本',
+            style: TextStyle(fontSize: 11.5, color: t.faint)),
+      );
+    }
+    return Column(children: [
+      for (final e in _items.take(30))
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _rollback(e),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                Icon(Icons.history, size: 14, color: t.faint),
+                const SizedBox(width: 9),
+                Text('v${e.version}',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.dim)),
+                const Spacer(),
+                Text(_fmt(e.savedAt),
+                    style: TextStyle(fontSize: 11, color: t.faint)),
+              ]),
+            ),
+          ),
+        ),
+    ]);
   }
 }
 

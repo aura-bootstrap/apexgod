@@ -6,7 +6,7 @@ import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/top_toast.dart';
 
-/// 「JSON 编辑」页(config-zone-dual-view T8):AppState.config 的全文 JSON 投影。
+/// 「文本配置」页(config-zone-dual-view T8):AppState.config 的全文 JSON 投影。
 /// 与表单页共享唯一数据源双向同步(FR-4);编辑防抖 1s 自动保存(FR-8);
 /// 「拷贝」导出最终 JSON,供粘贴到管理端核心参数(FR-7/FR-9)。
 class JsonPageView extends StatefulWidget {
@@ -67,7 +67,7 @@ class _JsonPageViewState extends State<JsonPageView> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('JSON 编辑',
+                    Text('文本配置',
                         style: TextStyle(
                             fontSize: 21,
                             fontWeight: FontWeight.w700,

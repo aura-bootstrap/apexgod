@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_ui/models.dart';
+import 'package:fengshen_dev_client/models.dart';
 
 void main() {
   test('getPath/setPath 嵌套读写', () {
