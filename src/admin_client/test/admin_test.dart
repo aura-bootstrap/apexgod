@@ -417,8 +417,9 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码只显示脱敏前 8,且界面统一大写(canonical)
-    expect(find.textContaining('CDA717B2…'), findsOneWidget);
+    // 机器码只显示脱敏前 8,且界面统一大写(canonical);列表值不带“机器”前缀
+    expect(find.text('CDA717B2…'), findsOneWidget);
+    expect(find.text('机器 CDA717B2…'), findsNothing);
     expect(find.textContaining('cda717b2'), findsNothing);
 
     // 筛选:状态=已激活 + 前缀 → 查询

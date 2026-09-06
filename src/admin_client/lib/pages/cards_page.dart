@@ -294,7 +294,10 @@ class _CardsPageState extends State<CardsPage> {
           SizedBox(width: 12),
           Expanded(child: Text('批次')),
           Expanded(flex: 2, child: Text('机器码')),
-          SizedBox(width: 100, child: Text('创建日期')),
+          SizedBox(
+            width: 100,
+            child: Text('创建日期', textAlign: TextAlign.center),
+          ),
           SizedBox(width: 20),
         ],
       ),
@@ -321,8 +324,10 @@ class _CardsPageState extends State<CardsPage> {
               SizedBox(
                 width: 200,
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
+                    Flexible(
+                      fit: FlexFit.loose,
                       child: Text(
                         c.pk,
                         maxLines: 1,
@@ -357,7 +362,7 @@ class _CardsPageState extends State<CardsPage> {
               Expanded(
                 flex: 2,
                 child: Text(
-                  c.machineMasked.isEmpty ? '未绑定' : '机器 ${c.machineMasked}',
+                  c.machineMasked.isEmpty ? '未绑定' : c.machineMasked,
                   style: TextStyle(fontSize: 12, color: t.faint),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -368,7 +373,7 @@ class _CardsPageState extends State<CardsPage> {
                 child: Text(
                   fmtDay(c.createdAt),
                   style: TextStyle(fontSize: 12, color: t.faint),
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.center,
                 ),
               ),
               const SizedBox(width: 4),
