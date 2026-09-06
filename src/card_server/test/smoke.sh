@@ -9,6 +9,7 @@
 # ⚠️ 会真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8   # 中文 Windows:强制 python 以 UTF-8 读写,否则解包步骤的中文参数(src_dir 剧名)按 GBK 解码致 json 解析失败
 
 BASE=${CARDKEY_URL:?须设 CARDKEY_URL(Lambda Function URL 端点,无阶段前缀)}
 BASE=${BASE%/}

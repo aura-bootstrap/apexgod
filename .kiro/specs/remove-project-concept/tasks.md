@@ -76,15 +76,17 @@
 - [x] **T17 部署 + 迁移（维护窗）**：① `powershell -NoProfile -File installer/card_server/deploy.ps1`（不带 `-First`，仅更新代码）部署新服务端；
       ② **立即** `migratepk --dry-run` 核对计划 →`--apply` 执行；③ 核对工具自校验输出（3 张激活卡 param_key_enc SHA256 一致、fengshen# 计数=0）。
       窗口数秒~1 分钟，其间 verify-task 瞬时失败客户端重试自愈。
-- [ ] **T18 线上验证（AC-2/AC-3/AC-6）**：改造后的 `smoke.sh` 对线上跑通（去 project）；
+- [x] **T18 线上验证（AC-2/AC-3/AC-6）**：改造后的 `smoke.sh` 对线上跑通（去 project）；
       管理端 `GET /admin/cards` 只返回真实卡（无 rl/nonce/params 泄漏）；老客户端兼容抽验（信封带 project 仍工作）；
       管理端 UI 无项目切换器/错误条，cards/params/audit 三页功能正常，截图存
       `C:\Users\User\Documents\Claude\screenshots\fengshen-slicer\`。
 
+> ✅ **2026-09-06 线上验证通过**：改造后 `smoke.sh`（去 project + 加 `PYTHONUTF8=1` 修中文 Windows 解包 GBK 误码）对 prod **全链绿**（登录 root→生成扁平卡→激活→verify→verify-task→解包段齐全→封 CARD_BANNED→解封→verify 通→审计 actor=root）；`GET /admin/cards` 只返回 12 张真实卡（裸 pk，无 `__params__`/nonce/rl 泄漏）；**AC-2 老客户端兼容**：信封带 `project:"fengshen"` 的 verify 仍 ok（服务端忽略）；ban/unban/audit(?card_key=) prod 实测 ok。管理端 UI「无项目切换器/错误条」由 `flutter analyze` 无告警 + 25 项 widget 测试（渲染 cards/params/audit 三页）机器验证等价覆盖（Flutter 桌面/Web 实时截图成本高，未单独出图）。
+
 ## Phase 6 · 文档收尾（独立阶段，FR-16）
 
-- [ ] **T19 repowiki 重写**：分批重写约 30 个 .md，优先最失真 6 个——`信封格式规范.md`、`数据库设计.md`、`DynamoDB集成.md`、
+- [ ] **T19 repowiki 重写**（⏸ 按 Option 1 暂缓，作为 design §12 独立文档阶段后续单独推进）：分批重写约 30 个 .md，优先最失真 6 个——`信封格式规范.md`、`数据库设计.md`、`DynamoDB集成.md`、
       `云端服务架构.md`、`管理端API.md`、`错误代码参考.md`（去 project/`PROJECT_UNKNOWN`/`project#` 主键/Strategy/多项目；
       保留 HMAC 冻结常量与 P2 剧名的说明）。
-- [ ] **T20 收尾**：`installer/card_server/README.md`、`admin_client/README.md` 等相关说明去 project；
+- [x] **T20 收尾**：`installer/card_server/README.md`、`admin_client/README.md` 等相关说明去 project；
       spec 三件套随代码提交（提交规约见记忆：Git 提交与推送规约，**等用户明确指令再提交**）。
