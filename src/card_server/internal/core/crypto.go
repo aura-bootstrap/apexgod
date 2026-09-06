@@ -240,15 +240,16 @@ func UnpackParamKey(oldKey []byte, wrappedB64, aad string) ([]byte, error) {
 	return pt, nil
 }
 
-// NormalizeMachineHash 机器码归一化:须为 64 位十六进制(SHA256 输出),统一小写。
+// NormalizeMachineHash 机器码归一化:须为 64 位十六进制(SHA256 输出),统一大写(canonical)。
 // 挡住 "shared01" 这类共享占位符——机器码形态不合法即视为伪造。
+// 大小写互通:比对侧 EqualFold 兼容库内旧版客户端留下的小写行。
 func NormalizeMachineHash(in string) (string, error) {
-	h := strings.ToLower(strings.TrimSpace(in))
+	h := strings.ToUpper(strings.TrimSpace(in))
 	if len(h) != 64 {
 		return "", fmt.Errorf("机器码形态非法(须 64 位十六进制,当前 %d 字符)", len(h))
 	}
 	for _, r := range h {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+		if !(r >= '0' && r <= '9' || r >= 'A' && r <= 'F') {
 			return "", fmt.Errorf("机器码形态非法(含非十六进制字符 %q)", string(r))
 		}
 	}

@@ -139,6 +139,14 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
+	case seg == "cards" && len(parts) == 2 && parts[1] == "next" && req.Method == "GET":
+		// 批次自动累加:生成对话框只读展示下一个批次号(提交时 batch 留空由服务端分配)
+		n, err := s.BatchNext(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(map[string]int64{"next": n})
+		return Resp{OK: true, Message: string(b)}
 	case seg == "cards" && len(parts) == 2 && parts[1] == "generate" && req.Method == "POST":
 		keys, err := s.GenerateCards(ctx, GenerateSpec{
 			Count: body.Count, Batch: body.Batch,
@@ -202,6 +210,19 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toResp(err)
 		}
 		return Resp{OK: true, ParamVersion: row.Version, Message: string(row.Payload)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "history" && req.Method == "GET":
+		list, err := s.ParamsHistory(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(list)
+		return Resp{OK: true, Message: string(b)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "rollback" && req.Method == "POST":
+		v, err := s.RollbackParams(ctx, body.Version, actor)
+		if err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true, ParamVersion: v}
 	case seg == "audit" && len(parts) == 1 && req.Method == "GET":
 		// 去 project 重构后审计按 pk 查询,两个互斥维度:
 		//   ?card_key=<KEY>  业务卡审计(pk=裸授权码;"*"/"__"前缀为生成/参数占位,跳归一化)

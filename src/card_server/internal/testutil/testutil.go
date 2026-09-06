@@ -22,6 +22,7 @@ const (
 	TableCards = "test_cardkey"
 	TableAudit = "test_cardkey_audit"
 	TableUsers = "test_admin_user"
+	TableParamsHist = "test_params_hist"
 )
 
 // NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
@@ -49,6 +50,7 @@ func NewServer(t *testing.T) *core.Server {
 		TableCards: TableCards + "_" + itoa(suffix),
 		TableAudit: TableAudit + "_" + itoa(suffix),
 		TableUsers: TableUsers + "_" + itoa(suffix),
+		TableParamsHist: TableParamsHist + "_" + itoa(suffix),
 		SessionKey: []byte("fedcba9876543210fedcba9876543210"),
 		MasterKey:  []byte("0123456789abcdef0123456789abcdef"),
 		Now:        time.Now,
@@ -181,6 +183,30 @@ func createTables(t *testing.T, s *core.Server) {
 	if err != nil {
 		t.Fatalf("建管理员表: %v", err)
 	}
+	_, err = s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(s.TableParamsHist),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
+		},
+		BillingMode: types.BillingModePayPerRequest,
+	})
+	if err != nil {
+		t.Fatalf("建参数历史表: %v", err)
+	}
+	_, err = s.DB.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+		TableName: aws.String(s.TableParamsHist),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{
+			AttributeName: aws.String("ttl"), Enabled: &ttl,
+		},
+	})
+	if err != nil {
+		t.Fatalf("开历史表 TTL: %v", err)
+	}
 }
 
 func dropTables(s *core.Server) {
@@ -189,6 +215,7 @@ func dropTables(s *core.Server) {
 	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableCards)})
 	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableAudit)})
 	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableUsers)})
+	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableParamsHist)})
 }
 
 func itoa(v int64) string {

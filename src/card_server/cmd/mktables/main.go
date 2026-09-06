@@ -1,5 +1,6 @@
-// mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建默认三表
-// (dynamo_fengshen_cardkey + _audit + dynamo_fengshen_admin_user;授权码表含 gsi1/gsi2 与 TTL),已存在则跳过,幂等。
+// mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建默认四表
+// (dynamo_fengshen_cardkey + _audit + dynamo_fengshen_admin_user + dynamo_fengshen_params_hist;
+// 授权码表含 gsi1/gsi2 与 TTL,历史表含 TTL),已存在则跳过,幂等。
 // 用法:go run ./cmd/mktables
 package main
 
@@ -38,6 +39,7 @@ func main() {
 	cards := envOr("TABLE_CARDS", "dynamo_fengshen_cardkey")
 	audit := envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit")
 	users := envOr("TABLE_USERS", "dynamo_fengshen_admin_user")
+	hist := envOr("TABLE_PARAMS_HIST", "dynamo_fengshen_params_hist")
 
 	_, err = db.CreateTable(ctx, &dynamodb.CreateTableInput{
 		TableName: aws.String(cards),
@@ -111,7 +113,31 @@ func main() {
 	if err != nil && !inUse(err) {
 		log.Fatalf("建管理员表: %v", err)
 	}
-	log.Printf("就绪: %s / %s / %s @ %s", cards, audit, users, ep)
+
+	_, err = db.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName: aws.String(hist),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
+		},
+		BillingMode: types.BillingModePayPerRequest,
+	})
+	if err != nil && !inUse(err) {
+		log.Fatalf("建参数历史表: %v", err)
+	}
+	if _, err = db.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+		TableName: aws.String(hist),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{
+			AttributeName: aws.String("ttl"), Enabled: &ttl,
+		},
+	}); err != nil && !strings.Contains(err.Error(), "already enabled") {
+		log.Fatalf("开历史表 TTL: %v", err)
+	}
+	log.Printf("就绪: %s / %s / %s / %s @ %s", cards, audit, users, hist, ep)
 }
 
 func inUse(err error) bool {

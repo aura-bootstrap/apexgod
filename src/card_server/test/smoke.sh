@@ -52,7 +52,7 @@ echo "   授权码 $KEY"
 env_json() { echo "{\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
 
 echo "== 激活 → verify → verify-task"
-MH=$(printf 'd%.0s' $(seq 1 64))   # 服务端强制 64 位小写 hex 机器码
+MH=$(printf 'D%.0s' $(seq 1 64))   # 服务端归一为大写 canonical(大小写互通),与真实客户端 MachineID 一致
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 PKEY=$(echo "$r" | jget "d['param_key']")
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK

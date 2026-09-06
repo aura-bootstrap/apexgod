@@ -167,15 +167,14 @@ func TestCursorRoundTrip(t *testing.T) {
 	}
 }
 
-// TestNormalizeMachineHash 机器码形态闸:64 位十六进制,大小写归一。
+// TestNormalizeMachineHash 机器码形态闸:64 位十六进制,大小写归一为大写(canonical)。
 func TestNormalizeMachineHash(t *testing.T) {
-	good := strings.Repeat("ab", 32)
-	if h, err := NormalizeMachineHash(good); err != nil || h != good {
-		t.Fatalf("合法机器码: %v", err)
-	}
 	up := strings.Repeat("AB", 32)
-	if h, err := NormalizeMachineHash(up); err != nil || h != good {
-		t.Fatalf("大写应归一小写: %v %q", err, h)
+	if h, err := NormalizeMachineHash(strings.Repeat("ab", 32)); err != nil || h != up {
+		t.Fatalf("小写应归一大写: %v %q", err, h)
+	}
+	if h, err := NormalizeMachineHash(up); err != nil || h != up {
+		t.Fatalf("合法机器码: %v", err)
 	}
 	for _, bad := range []string{"", "shared01", strings.Repeat("ab", 32) + "ff", strings.Repeat("gh", 32)} {
 		if _, err := NormalizeMachineHash(bad); err == nil {

@@ -63,6 +63,73 @@ var GenCardKey = GenerateCardKey
 
 const genBatchSize = 99 // TransactWriteItems 单事务上限 100 项;首批带 1 条审计 = 99 卡+1 审计
 
+// batchSeqPK 批次自动累加计数器单例行 pk(主表);seq 属性单调递增。
+const batchSeqPK = "__batch_seq__"
+
+// BatchNext 下一个自动批次号(当前计数器+1);计数器行缺失视为 0。
+func (s *Server) BatchNext(ctx context.Context) (int64, error) {
+	cur, err := s.batchSeq(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return cur + 1, nil
+}
+
+func (s *Server) batchSeq(ctx context.Context) (int64, error) {
+	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(s.TableCards),
+		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: batchSeqPK}},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if len(res.Item) == 0 {
+		return 0, nil
+	}
+	return attrN(res.Item, "seq"), nil
+}
+
+// advanceBatchSeq 定批并推进计数器:缺省 batch → 分配 counter+1;显式纯数字 batch 大于
+// 计数器 → 计数器跟进该值;显式非数字 batch(渠道名/smoke)→ 计数器不动。
+// 条件写(attribute_not_exists OR seq=旧值)防并发双分配;冲突报 SERVER_BUSY 请重试,
+// 绝不静默复用同号(批次是台账溯源维度,同号即溯源污染)。
+func (s *Server) advanceBatchSeq(ctx context.Context, spec *GenerateSpec) error {
+	digits := spec.Batch != "" && itoa(atoi64(spec.Batch)) == spec.Batch
+	if spec.Batch != "" && !digits {
+		return nil
+	}
+	cur, err := s.batchSeq(ctx)
+	if err != nil {
+		return err
+	}
+	newSeq := cur + 1
+	if digits {
+		if n := atoi64(spec.Batch); n > cur {
+			newSeq = n
+		} else {
+			return nil // 显式数字已被计数器覆盖,无需写
+		}
+	}
+	spec.Batch = itoa(newSeq)
+	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.TableCards),
+		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: batchSeqPK}},
+		UpdateExpression:          aws.String("SET seq = :new"),
+		ConditionExpression:       aws.String("attribute_not_exists(pk) OR seq = :old"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":new": &types.AttributeValueMemberN{Value: itoa(newSeq)},
+			":old": &types.AttributeValueMemberN{Value: itoa(cur)},
+		},
+	})
+	if err != nil {
+		if _, ok := asCondFail(err); ok {
+			return cerr(CodeServerBusy, "批次计数器被并发占用,请重试")
+		}
+		return err
+	}
+	return nil
+}
+
 // GenerateCards 批量生成:TransactWriteItems 分批(每批带 pk 不存在条件,
 // 审计项随第一批同事务);碰撞(ConditionalCheckFailed)整批换钥重试至多 3 次。
 func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string, error) {
@@ -72,8 +139,8 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 	if spec.ValidDays < 1 {
 		return nil, cerr(CodeBadRequest, "有效天数 valid_days 须 ≥1")
 	}
-	if spec.Batch == "" {
-		return nil, cerr(CodeBadRequest, "缺少批次 batch")
+	if err := s.advanceBatchSeq(ctx, &spec); err != nil {
+		return nil, err
 	}
 
 	now := s.Now().Unix()
@@ -231,7 +298,7 @@ func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[strin
 		if f.KeyPrefix != "" && !strings.HasPrefix(c.PK, f.KeyPrefix) {
 			continue
 		}
-		if f.Machine != "" && c.MachineHash != f.Machine {
+		if f.Machine != "" && !strings.EqualFold(c.MachineHash, f.Machine) {
 			continue
 		}
 		if f.From > 0 && c.CreatedAt < f.From {

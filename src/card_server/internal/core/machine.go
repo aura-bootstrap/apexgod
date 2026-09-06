@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -42,7 +43,7 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 	case StatusBanned:
 		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	case StatusBound:
-		if c.MachineHash != a.MachineHash {
+		if !strings.EqualFold(c.MachineHash, a.MachineHash) {
 			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 		}
 		if c.ExpiresAt > 0 && c.ExpiresAt <= now {
@@ -168,7 +169,7 @@ func (s *Server) Verify(ctx context.Context, a Auth) (*Card, error) {
 	if c.Status != StatusBound {
 		return nil, cerr(CodeCardNotFound, "授权码未激活,请先激活")
 	}
-	if c.MachineHash != a.MachineHash {
+	if !strings.EqualFold(c.MachineHash, a.MachineHash) {
 		return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 	}
 	if c.Expired(s.Now()) {

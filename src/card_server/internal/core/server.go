@@ -16,6 +16,7 @@ type Server struct {
 	TableCards string // 默认 dynamo_fengshen_cardkey
 	TableAudit string // 默认 dynamo_fengshen_cardkey_audit
 	TableUsers string // 默认 dynamo_fengshen_admin_user(管理员账户表)
+	TableParamsHist string // 默认 dynamo_fengshen_params_hist(参数历史表,TTL 180 天)
 
 	SessionKey   []byte // 32 字节,会话令牌 HMAC 签名密钥(与 MASTER_KEY 职责分离)
 	RootPassword string // 部署期种入 root 的初始密码(仅 EnsureRoot 用,不留存于账户表明文)
@@ -24,7 +25,7 @@ type Server struct {
 	Now func() time.Time // 时钟注入点(测试固定时钟)
 }
 
-// NewServerFromEnv 按环境变量构建:TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/SESSION_KEY/
+// NewServerFromEnv 按环境变量构建:TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST/SESSION_KEY/
 // ADMIN_ROOT_PASSWORD/MASTER_KEY,DDB_ENDPOINT 非空走本地(开发/测试),AWS_REGION 缺省 us-east-1。
 func NewServerFromEnv(ctx context.Context) (*Server, error) {
 	mk, err := DecodeKey("MASTER_KEY", os.Getenv("MASTER_KEY"))
@@ -58,6 +59,7 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		TableCards:   envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
 		TableAudit:   envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit"),
 		TableUsers:   envOr("TABLE_USERS", "dynamo_fengshen_admin_user"),
+		TableParamsHist: envOr("TABLE_PARAMS_HIST", "dynamo_fengshen_params_hist"),
 		SessionKey:   sk,
 		RootPassword: os.Getenv("ADMIN_ROOT_PASSWORD"),
 		MasterKey:    mk,

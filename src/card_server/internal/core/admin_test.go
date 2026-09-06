@@ -98,18 +98,32 @@ func TestAdminAuth(t *testing.T) {
 func TestAdminGenerateValidation(t *testing.T) {
 	s := testutil.NewServer(t)
 	admin := seedAdmin(t, s)
-	// 参数校验错误形态(去 project 后不再有“缺 project”用例)
+	// 参数校验错误形态(去 project 后不再有“缺 project”用例;缺 batch 已改自动分配)
 	for _, b := range []map[string]any{
 		{"count": 0, "batch": "b", "valid_days": 30}, // count 越界
 		{"count": 1, "batch": "b", "valid_days": 0},  // valid_days 非法
-		{"count": 1, "valid_days": 30},               // 缺 batch
 	} {
 		if r := adminCall(t, s, "POST", "/admin/cards/generate", admin, b); r.OK || r.Code != core.CodeBadRequest {
 			t.Fatalf("应 BAD_REQUEST: %v → %+v", b, r)
 		}
 	}
+	// 缺 batch → 服务端自动分配数字批次,/admin/cards/next 随之递增
+	if r := adminCall(t, s, "GET", "/admin/cards/next", admin, nil); !r.OK || r.Message != `{"next":1}` {
+		t.Fatalf("next 应为 1: %+v", r)
+	}
+	r := adminCall(t, s, "POST", "/admin/cards/generate", admin, map[string]any{"count": 1, "valid_days": 30})
+	if !r.OK {
+		t.Fatalf("缺 batch 应自动分配: %+v", r)
+	}
+	key := strings.Split(r.Message, "\n")[0]
+	if r := adminCall(t, s, "GET", "/admin/cards/"+key, admin, nil); !r.OK || !strings.Contains(r.Message, `"batch":"1"`) {
+		t.Fatalf("自动批次应为 1: %+v", r)
+	}
+	if r := adminCall(t, s, "GET", "/admin/cards/next", admin, nil); !r.OK || r.Message != `{"next":2}` {
+		t.Fatalf("next 应为 2: %+v", r)
+	}
 	// 正常生成:返回明文清单(换行分隔)
-	r := adminCall(t, s, "POST", "/admin/cards/generate", admin,
+	r = adminCall(t, s, "POST", "/admin/cards/generate", admin,
 		map[string]any{"count": 3, "batch": "adm", "valid_days": 30})
 	if !r.OK || len(strings.Split(r.Message, "\n")) != 3 {
 		t.Fatalf("generate: %+v", r)

@@ -110,6 +110,18 @@ r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY"); assert "$r" OK
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{}')
 assert "$r" BAD_REQUEST; echo "   原因必填生效"
 
+say "批次自动累加:缺 batch → 服务端分配数字批次,next 递增"
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/next"); assert "$r" OK
+NEXT=$(echo "$r" | jget "json.loads(d['message'])['next']")
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/generate" \
+  -d '{"count":1,"valid_days":1,"note":"自动批次冒烟"}'); assert "$r" OK
+AKEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$AKEY"); assert "$r" OK
+ABATCH=$(echo "$r" | jget "json.loads(d['message'])['batch']")
+[ "$ABATCH" = "$NEXT" ] || fail "自动批次应为 $NEXT,实际 $ABATCH: $r"
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$AKEY/ban" -d '{"reason":"冒烟清理"}'); assert "$r" OK
+echo "   自动批次 $NEXT 分配+清理 OK"
+
 say "方法闸:方法不符 BAD_REQUEST"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/generate"); assert "$r" BAD_REQUEST
 echo "   方法闸生效"
@@ -155,7 +167,7 @@ TS=$(date +%s); N=0
 nonce() { N=$((N+1)); echo "smoke-$N-$RANDOM"; }
 
 say "激活 → verify(机器码须 64 位 hex)"
-MH=$(printf 'a%.0s' $(seq 1 64))
+MH=$(printf 'A%.0s' $(seq 1 64))
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 PKEY=$(echo "$r" | jget "d['param_key']")
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
@@ -216,7 +228,7 @@ assert "$r" TASK_INFO_INVALID
 
 say "解绑 → 他机重激活 → 封 → verify 拒 → 解封 → verify 通"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unbind" -d '{"reason":"换机"}'); assert "$r" OK
-MH=$(printf 'b%.0s' $(seq 1 64))
+MH=$(printf 'B%.0s' $(seq 1 64))
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"reason":"滥用"}'); assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" CARD_BANNED

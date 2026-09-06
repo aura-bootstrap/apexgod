@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -11,12 +12,29 @@ import (
 )
 
 // params.go 参数库:pk=__params__(去 project 重构后扁平,全库单例),version 自增 + payload 明文 JSON(仅服务端可见)。
+// 历史:每次成功写入同事务落一条历史行(独立表 dynamo_fengshen_params_hist, TTL 180 天),
+// 供管理端「版本管理」列表与回滚(回滚=取历史 payload 走正常乐观锁写,产生新版本+审计)。
 
 // ParamsRow 参数库行。
 type ParamsRow struct {
 	Version int64           `json:"version"`
 	Payload json.RawMessage `json:"payload"`
 }
+
+// ParamsHistoryEntry 参数历史索引条目(不含 payload,列表下发用)。
+type ParamsHistoryEntry struct {
+	Version int64  `json:"version"`
+	SavedAt int64  `json:"saved_at"`
+	Actor   string `json:"actor"`
+}
+
+const (
+	paramsHistPK         = "__params__"
+	paramsHistTTLSeconds = int64(180 * 86400) // 历史行 180 天后由 TTL 回收
+)
+
+// paramsHistSK 补零版本号作排序键:字典序=数值序,Query 逆序即新→旧。
+func paramsHistSK(version int64) string { return fmt.Sprintf("%020d", version) }
 
 // GetParams 读参数库;未配置返回 CodeNoParams(提示管理员先配参数,任务 4.4)。
 func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
@@ -44,6 +62,10 @@ func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
 // 一致才走既有条件写(断言旧版本,兜住提交瞬间的并发竞态)。base_version=0 无豁免——
 // 管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
 func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
+	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "")
+}
+
+func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, action, detailExtra string) (int64, error) {
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
@@ -66,6 +88,7 @@ func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor s
 	}
 	vals[":v"] = &types.AttributeValueMemberN{Value: itoa(version)}
 	vals[":p"] = &types.AttributeValueMemberS{Value: string(payload)}
+	now := s.Now().Unix()
 
 	upd := types.TransactWriteItem{Update: &types.Update{
 		TableName:                 aws.String(s.TableCards),
@@ -75,10 +98,22 @@ func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor s
 		ExpressionAttributeValues: vals,
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "params_update", CardKey: "__params__",
-		Detail: "version=" + itoa(version),
-	}, s.Now().Unix())
-	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
+		Actor: actor, Action: action, CardKey: "__params__",
+		Detail: "version=" + itoa(version) + detailExtra,
+	}, now)
+	hist := types.TransactWriteItem{Put: &types.Put{
+		TableName: aws.String(s.TableParamsHist),
+		Item: map[string]types.AttributeValue{
+			"pk":       &types.AttributeValueMemberS{Value: paramsHistPK},
+			"sk":       &types.AttributeValueMemberS{Value: paramsHistSK(version)},
+			"payload":  &types.AttributeValueMemberS{Value: string(payload)},
+			"version":  &types.AttributeValueMemberN{Value: itoa(version)},
+			"saved_at": &types.AttributeValueMemberN{Value: itoa(now)},
+			"actor":    &types.AttributeValueMemberS{Value: actor},
+			"ttl":      &types.AttributeValueMemberN{Value: itoa(now + paramsHistTTLSeconds)},
+		},
+	}}
+	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud, hist}})
 	if err != nil {
 		if _, ok := asCondFail(err); ok {
 			return 0, cerr(CodeServerBusy, "参数库被并发更新,请重试")
@@ -86,4 +121,56 @@ func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor s
 		return 0, err
 	}
 	return version, nil
+}
+
+// ParamsHistory 历史版本列表(新→旧;不含 payload)。
+func (s *Server) ParamsHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
+	res, err := s.DB.Query(ctx, &dynamodb.QueryInput{
+		TableName:                 aws.String(s.TableParamsHist),
+		KeyConditionExpression:    aws.String("pk = :p"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":p": &types.AttributeValueMemberS{Value: paramsHistPK}},
+		ScanIndexForward:          aws.Bool(false),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ParamsHistoryEntry, 0, len(res.Items))
+	for _, av := range res.Items {
+		e := ParamsHistoryEntry{Version: attrN(av, "version"), SavedAt: attrN(av, "saved_at")}
+		if v, ok := av["actor"].(*types.AttributeValueMemberS); ok {
+			e.Actor = v.Value
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// RollbackParams 回滚到历史版本:取历史 payload 走正常乐观锁写(基线=当前版本),
+// 产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
+func (s *Server) RollbackParams(ctx context.Context, version int64, actor string) (int64, error) {
+	if version < 1 {
+		return 0, cerr(CodeBadRequest, "回滚版本号 version 须 ≥1")
+	}
+	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(s.TableParamsHist),
+		Key: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: paramsHistPK},
+			"sk": &types.AttributeValueMemberS{Value: paramsHistSK(version)},
+		},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if len(res.Item) == 0 {
+		return 0, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
+	}
+	var payload json.RawMessage
+	if v, ok := res.Item["payload"].(*types.AttributeValueMemberS); ok {
+		payload = json.RawMessage(v.Value)
+	}
+	cur, err := s.GetParams(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return s.putParams(ctx, payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
 }
