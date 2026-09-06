@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -217,6 +218,17 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		}
 		b, _ := json.Marshal(list)
 		return Resp{OK: true, Message: string(b)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "history" && req.Method == "GET":
+		v, perr := strconv.ParseInt(parts[2], 10, 64)
+		if perr != nil {
+			return errResp(CodeBadRequest, "历史版本号须为整数: "+parts[2])
+		}
+		d, err := s.GetParamsHistoryDetail(ctx, v)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(d)
+		return Resp{OK: true, ParamVersion: d.Version, Message: string(b)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "rollback" && req.Method == "POST":
 		v, err := s.RollbackParams(ctx, body.Version, actor)
 		if err != nil {

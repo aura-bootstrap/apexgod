@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-import 'api.dart';
 import 'config_def.dart';
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
 import 'pages/config_form_page.dart';
 import 'pages/login_page.dart';
-import 'pages/params_page.dart';
 import 'pages/users_page.dart';
-import 'params_store.dart';
+import 'pages/versions_page.dart';
 import 'remember_store.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -77,7 +75,8 @@ class _AdminAppState extends State<AdminApp> {
             page = AdminShell(state: st);
           } else if (st.booting) {
             page = const Scaffold(
-                body: Center(child: CircularProgressIndicator()));
+              body: Center(child: CircularProgressIndicator()),
+            );
           } else {
             page = LoginPage(state: st);
           }
@@ -123,42 +122,67 @@ class _AdminShellState extends State<AdminShell> {
   ConfigPage _cfg(String navId) =>
       configPages.firstWhere((p) => p.navId == navId);
 
-  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root]/修改密码;配置=5 表单页+文本配置;
-  /// 版本管理为独立分区(历史列表,非导航项),见侧栏 _VersionList。
+  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root]/修改密码;配置=5 表单页+版本管理
+  /// (历史版本二级侧栏 + 左右 JSON 对比,页内见 VersionsPage)。
   List<_NavGroup> get _groups => [
-        _NavGroup('工作区', [
-          _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
-          _NavItem('audit', Icons.receipt_long, '审计',
-              () => AuditPage(state: st)),
-          if (st.isRoot)
-            _NavItem('users', Icons.people_alt, '账号管理',
-                () => UsersPage(state: st)),
-          _NavItem('password', Icons.password, '修改密码',
-              () => ChangePasswordPage(state: st)),
-        ]),
-        _NavGroup('配置', [
-          _NavItem('concat', Icons.link, '拼接与重叠',
-              () => ConfigFormPage(state: st, page: _cfg('concat'))),
-          _NavItem('clip', Icons.content_cut, '裁剪',
-              () => ConfigFormPage(state: st, page: _cfg('clip'))),
-          _NavItem('dedup', Icons.tune, '去重参数',
-              () => ConfigFormPage(state: st, page: _cfg('dedup'))),
-          _NavItem('texts', Icons.palette_outlined, '颜色与文案',
-              () => ConfigFormPage(state: st, page: _cfg('texts'))),
-          _NavItem('encode', Icons.memory, '编码',
-              () => ConfigFormPage(state: st, page: _cfg('encode'))),
-          _NavItem('json', Icons.data_object, '文本配置',
-              () => ParamsPage(state: st)),
-        ]),
-      ];
+    _NavGroup('工作区', [
+      _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
+      _NavItem('audit', Icons.receipt_long, '审计', () => AuditPage(state: st)),
+      if (st.isRoot)
+        _NavItem('users', Icons.people_alt, '账号管理', () => UsersPage(state: st)),
+      _NavItem(
+        'password',
+        Icons.password,
+        '修改密码',
+        () => ChangePasswordPage(state: st),
+      ),
+    ]),
+    _NavGroup('配置', [
+      _NavItem(
+        'concat',
+        Icons.link,
+        '拼接与重叠',
+        () => ConfigFormPage(state: st, page: _cfg('concat')),
+      ),
+      _NavItem(
+        'clip',
+        Icons.content_cut,
+        '裁剪',
+        () => ConfigFormPage(state: st, page: _cfg('clip')),
+      ),
+      _NavItem(
+        'dedup',
+        Icons.tune,
+        '去重参数',
+        () => ConfigFormPage(state: st, page: _cfg('dedup')),
+      ),
+      _NavItem(
+        'texts',
+        Icons.palette_outlined,
+        '颜色与文案',
+        () => ConfigFormPage(state: st, page: _cfg('texts')),
+      ),
+      _NavItem(
+        'encode',
+        Icons.memory,
+        '编码',
+        () => ConfigFormPage(state: st, page: _cfg('encode')),
+      ),
+      _NavItem(
+        'versions',
+        Icons.history,
+        '版本管理',
+        () => VersionsPage(state: st),
+      ),
+    ]),
+  ];
 
   String get _roleLabel => st.isRoot ? '超级管理员' : '管理员';
 
   void _onNav(String id) {
     setState(() => _page = id);
     // 窄屏从 Drawer 选择后收起抽屉。
-    if (MediaQuery.of(context).size.width < 900 &&
-        Navigator.canPop(context)) {
+    if (MediaQuery.of(context).size.width < 900 && Navigator.canPop(context)) {
       Navigator.pop(context);
     }
   }
@@ -175,14 +199,18 @@ class _AdminShellState extends State<AdminShell> {
     if (!wide) {
       return Scaffold(
         appBar: AppBar(
-          title: Text(cur.label,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          title: Text(
+            cur.label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
           actions: [
             Center(
               child: Padding(
                 padding: const EdgeInsets.only(right: 4),
-                child: Text('${st.username} · $_roleLabel',
-                    style: const TextStyle(fontSize: 12)),
+                child: Text(
+                  '${st.username} · $_roleLabel',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ),
             IconButton(
@@ -195,108 +223,132 @@ class _AdminShellState extends State<AdminShell> {
         // 10+ 导航项底栏不可用,窄屏可达性由 Drawer 保证(design §4)
         drawer: Drawer(
           child: SafeArea(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-                child: Text('${st.username} · $_roleLabel',
-                    style: TextStyle(fontSize: 12, color: t.faint)),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  children: [
-                    for (final g in groups) ...[
-                      if (g.section.isNotEmpty) _SectionLabel(g.section),
-                      for (final it in g.items)
-                        _navItem(t, it, cur.id == it.id),
-                      const SizedBox(height: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+                  child: Text(
+                    '${st.username} · $_roleLabel',
+                    style: TextStyle(fontSize: 12, color: t.faint),
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: [
+                      for (final g in groups) ...[
+                        if (g.section.isNotEmpty) _SectionLabel(g.section),
+                        for (final it in g.items)
+                          _navItem(t, it, cur.id == it.id),
+                        const SizedBox(height: 6),
+                      ],
                     ],
-                    _SectionLabel('版本管理'),
-                    _VersionList(state: st),
-                  ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: OutlinedButton.icon(
-                  onPressed: st.logout,
-                  icon: const Icon(Icons.logout, size: 15),
-                  label: const Text('退出登录'),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: OutlinedButton.icon(
+                    onPressed: st.logout,
+                    icon: const Icon(Icons.logout, size: 15),
+                    label: const Text('退出登录'),
+                  ),
                 ),
-              ),
-            ]),
+              ],
+            ),
           ),
         ),
         body: body,
       );
     }
     return Scaffold(
-      body: Row(children: [
-        Container(
-          width: 236,
-          decoration: BoxDecoration(
-            color: t.surface,
-            border: Border(right: BorderSide(color: t.border)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
-              child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset('assets/logo.png', width: 36, height: 36,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.admin_panel_settings, size: 36, color: t.primary)),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('峰神引擎',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+      body: Row(
+        children: [
+          Container(
+            width: 236,
+            decoration: BoxDecoration(
+              color: t.surface,
+              border: Border(right: BorderSide(color: t.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset(
+                          'assets/logo.png',
+                          width: 36,
+                          height: 36,
+                          errorBuilder: (context, error, stackTrace) => Icon(
+                            Icons.admin_panel_settings,
+                            size: 36,
+                            color: t.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '峰神引擎',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: t.ink)),
-                        Text('切片生成器 $kAppEdition v$kAppVersion',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: t.faint)),
-                      ]),
+                                color: t.ink,
+                              ),
+                            ),
+                            Text(
+                              '切片生成器 $kAppEdition v$kAppVersion',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: t.faint),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ]),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                  child: Text(
+                    '${st.username} · $_roleLabel',
+                    style: TextStyle(fontSize: 11.5, color: t.faint),
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: [
+                      for (final g in groups) ...[
+                        if (g.section.isNotEmpty) _SectionLabel(g.section),
+                        for (final it in g.items)
+                          _navItem(t, it, cur.id == it.id),
+                        const SizedBox(height: 6),
+                      ],
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: OutlinedButton.icon(
+                    onPressed: st.logout,
+                    icon: const Icon(Icons.logout, size: 15),
+                    label: const Text('退出登录'),
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-              child: Text('${st.username} · $_roleLabel',
-                  style: TextStyle(fontSize: 11.5, color: t.faint)),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  for (final g in groups) ...[
-                    if (g.section.isNotEmpty) _SectionLabel(g.section),
-                    for (final it in g.items) _navItem(t, it, cur.id == it.id),
-                    const SizedBox(height: 6),
-                  ],
-                  _SectionLabel('版本管理'),
-                  _VersionList(state: st),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: OutlinedButton.icon(
-                onPressed: st.logout,
-                icon: const Icon(Icons.logout, size: 15),
-                label: const Text('退出登录'),
-              ),
-            ),
-          ]),
-        ),
-        Expanded(child: body),
-      ]),
+          ),
+          Expanded(child: body),
+        ],
+      ),
     );
   }
 
@@ -312,15 +364,20 @@ class _AdminShellState extends State<AdminShell> {
             color: on ? t.primarySoft : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Row(children: [
-            Icon(item.icon, size: 17, color: on ? t.primaryInk : t.dim),
-            const SizedBox(width: 10),
-            Text(item.label,
+          child: Row(
+            children: [
+              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.dim),
+              const SizedBox(width: 10),
+              Text(
+                item.label,
                 style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                    color: on ? t.primaryInk : t.ink)),
-          ]),
+                  fontSize: 13,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                  color: on ? t.primaryInk : t.ink,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -352,153 +409,30 @@ class _SectionLabel extends StatelessWidget {
     final t = context.tokens;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 7),
-      child: Row(children: [
-        Container(
-          width: 3,
-          height: 13,
-          decoration: BoxDecoration(
-            color: t.primary,
-            borderRadius: BorderRadius.circular(2),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+              color: t.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
-        const SizedBox(width: 7),
-        Text(text,
+          const SizedBox(width: 7),
+          Text(
+            text,
             style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-                color: t.ink)),
-        const SizedBox(width: 10),
-        Expanded(child: Container(height: 1, color: t.border)),
-      ]),
-    );
-  }
-}
-
-/// 版本管理:参数历史列表(新→旧,服务端 dynamo_fengshen_params_hist)。
-/// 点击条目确认回滚——服务端取历史 payload 走乐观锁写新版本(审计 params_rollback),
-/// 随后 load() 把最新数据拉回编辑器/表单页;回滚本身产生新版本,链可追溯。
-class _VersionList extends StatefulWidget {
-  final AdminState state;
-  const _VersionList({required this.state});
-
-  @override
-  State<_VersionList> createState() => _VersionListState();
-}
-
-class _VersionListState extends State<_VersionList> {
-  List<ParamHistEntry> _items = const [];
-  SavePhase _lastPhase = SavePhase.idle;
-
-  AdminState get st => widget.state;
-
-  @override
-  void initState() {
-    super.initState();
-    _lastPhase = st.params.savePhase;
-    st.params.addListener(_onStore);
-    _load();
-  }
-
-  @override
-  void dispose() {
-    st.params.removeListener(_onStore);
-    super.dispose();
-  }
-
-  // ParamsStore 为共享可变对象:自记上一相位,转入 saved(编辑/回滚落盘完成)才刷新
-  void _onStore() {
-    final ph = st.params.savePhase;
-    if (_lastPhase != SavePhase.saved && ph == SavePhase.saved) _load();
-    _lastPhase = ph;
-  }
-
-  Future<void> _load() async {
-    if (!st.loggedIn) return;
-    try {
-      final items = await st.api.paramsHistory();
-      if (mounted) setState(() => _items = items);
-    } catch (_) {
-      // 历史只是回滚素材:读失败保留旧列表,不打断侧栏
-    }
-  }
-
-  Future<void> _rollback(ParamHistEntry e) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('回滚到版本 v${e.version}'),
-        content: Text('当前参数将替换为 ${_fmt(e.savedAt)} 保存的内容'
-            '(操作人 ${e.actor}),\n并作为新版本自动保存且写审计。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true), child: const Text('回滚')),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
+              color: t.ink,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 1, color: t.border)),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    try {
-      final nv = await st.api.rollbackParams(e.version);
-      await st.params.load();
-      if (mounted) {
-        TopToast.show(context, '已回滚到 v${e.version}(新版本 $nv)');
-        _load();
-      }
-    } on ApiException catch (e) {
-      if (mounted) {
-        TopToast.show(context, '回滚失败[${e.code}]: ${e.message}', error: true);
-      }
-    } catch (e) {
-      if (mounted) TopToast.show(context, '回滚失败:$e', error: true);
-    }
-  }
-
-  String _fmt(int ts) {
-    final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    if (_items.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-        child: Text('暂无历史版本',
-            style: TextStyle(fontSize: 11.5, color: t.faint)),
-      );
-    }
-    return Column(children: [
-      for (final e in _items.take(30))
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 1),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => _rollback(e),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
-              child: Row(children: [
-                Icon(Icons.history, size: 14, color: t.faint),
-                const SizedBox(width: 9),
-                Text('v${e.version}',
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.dim)),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(_fmt(e.savedAt),
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: t.faint)),
-                ),
-              ]),
-            ),
-          ),
-        ),
-    ]);
   }
 }

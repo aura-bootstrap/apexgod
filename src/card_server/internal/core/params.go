@@ -145,11 +145,16 @@ func (s *Server) ParamsHistory(ctx context.Context) ([]ParamsHistoryEntry, error
 	return out, nil
 }
 
-// RollbackParams 回滚到历史版本:取历史 payload 走正常乐观锁写(基线=当前版本),
-// 产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
-func (s *Server) RollbackParams(ctx context.Context, version int64, actor string) (int64, error) {
+// ParamsHistoryDetail 单个历史版本详情(含 payload,管理端版本对比/回滚用)。
+type ParamsHistoryDetail struct {
+	ParamsHistoryEntry
+	Payload json.RawMessage `json:"payload"`
+}
+
+// GetParamsHistoryDetail 按版本只读取一条历史(无副作用);不存在返回 CodeBadRequest。
+func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*ParamsHistoryDetail, error) {
 	if version < 1 {
-		return 0, cerr(CodeBadRequest, "回滚版本号 version 须 ≥1")
+		return nil, cerr(CodeBadRequest, "版本号 version 须 ≥1")
 	}
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.TableParamsHist),
@@ -159,18 +164,33 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 		},
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if len(res.Item) == 0 {
-		return 0, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
+		return nil, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
 	}
-	var payload json.RawMessage
+	d := &ParamsHistoryDetail{
+		ParamsHistoryEntry: ParamsHistoryEntry{Version: attrN(res.Item, "version"), SavedAt: attrN(res.Item, "saved_at")},
+	}
+	if v, ok := res.Item["actor"].(*types.AttributeValueMemberS); ok {
+		d.Actor = v.Value
+	}
 	if v, ok := res.Item["payload"].(*types.AttributeValueMemberS); ok {
-		payload = json.RawMessage(v.Value)
+		d.Payload = json.RawMessage(v.Value)
+	}
+	return d, nil
+}
+
+// RollbackParams 回滚到历史版本:取历史 payload 走正常乐观锁写(基线=当前版本),
+// 产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
+func (s *Server) RollbackParams(ctx context.Context, version int64, actor string) (int64, error) {
+	d, err := s.GetParamsHistoryDetail(ctx, version)
+	if err != nil {
+		return 0, err
 	}
 	cur, err := s.GetParams(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return s.putParams(ctx, payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
+	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
 }

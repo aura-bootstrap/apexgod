@@ -102,6 +102,21 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	if hist[0].Version != 2 || hist[0].Actor != "root" || hist[1].Version != 1 {
 		t.Fatalf("历史应新→旧且带 actor,得 %+v", hist)
 	}
+	// 历史详情:完整 payload + 元数据
+	d, err := s.GetParamsHistoryDetail(ctx(), 2)
+	if err != nil || d.Version != 2 || d.Actor != "root" || string(d.Payload) != `{"a":2}` {
+		t.Fatalf("详情应带完整 payload 与 actor,得 %+v (%v)", d, err)
+	}
+	if d.SavedAt <= 0 {
+		t.Fatalf("详情应带 saved_at,得 %+v", d)
+	}
+	// 不存在/非法版本即拒
+	if _, err := s.GetParamsHistoryDetail(ctx(), 99); err == nil {
+		t.Fatal("读取不存在历史详情应报错")
+	}
+	if _, err := s.GetParamsHistoryDetail(ctx(), 0); err == nil {
+		t.Fatal("version<1 应报错")
+	}
 	// 回滚到 v1 → 新版本 v3,payload 复原
 	v3, err := s.RollbackParams(ctx(), 1, "root")
 	if err != nil || v3 != 3 {

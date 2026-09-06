@@ -25,7 +25,12 @@ class Session {
   final String username;
   final String role;
   final String rememberToken;
-  const Session(this.token, this.username, this.role, [this.rememberToken = '']);
+  const Session(
+    this.token,
+    this.username,
+    this.role, [
+    this.rememberToken = '',
+  ]);
 }
 
 /// 管理员账号(root 的账号管理页列出;pass_hash 服务端不下发)。
@@ -49,13 +54,13 @@ class AdminUser {
   bool get isRoot => role == 'root';
 
   factory AdminUser.fromJson(Map<String, dynamic> j) => AdminUser(
-        username: j['username'] as String? ?? '',
-        role: j['role'] as String? ?? '',
-        status: j['status'] as String? ?? '',
-        version: (j['version'] as num?)?.toInt() ?? 0,
-        createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
-        createdBy: j['created_by'] as String? ?? '',
-      );
+    username: j['username'] as String? ?? '',
+    role: j['role'] as String? ?? '',
+    status: j['status'] as String? ?? '',
+    version: (j['version'] as num?)?.toInt() ?? 0,
+    createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+    createdBy: j['created_by'] as String? ?? '',
+  );
 }
 
 /// 授权码(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
@@ -107,23 +112,23 @@ class AdminCard {
       .toUpperCase();
 
   factory AdminCard.fromJson(Map<String, dynamic> j) => AdminCard(
-        pk: j['pk'] as String? ?? '',
-        status: j['status'] as String? ?? '',
-        machineHash: j['machine_hash'] as String? ?? '',
-        gen: (j['gen'] as num?)?.toInt() ?? 0,
-        validDays: (j['valid_days'] as num?)?.toInt() ?? 0,
-        activatedAt: (j['activated_at'] as num?)?.toInt() ?? 0,
-        expiresAt: (j['expires_at'] as num?)?.toInt() ?? 0,
-        batch: j['batch'] as String? ?? '',
-        note: j['note'] as String? ?? '',
-        createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
-        verifyCount: (j['verify_count'] as num?)?.toInt() ?? 0,
-        firstVerifyAt: (j['first_verify_at'] as num?)?.toInt() ?? 0,
-        lastVerifyAt: (j['last_verify_at'] as num?)?.toInt() ?? 0,
-        unbindCount: (j['unbind_count'] as num?)?.toInt() ?? 0,
-        degraded: j['degraded'] as bool? ?? false,
-        vmHint: j['vm_hint'] as bool? ?? false,
-      );
+    pk: j['pk'] as String? ?? '',
+    status: j['status'] as String? ?? '',
+    machineHash: j['machine_hash'] as String? ?? '',
+    gen: (j['gen'] as num?)?.toInt() ?? 0,
+    validDays: (j['valid_days'] as num?)?.toInt() ?? 0,
+    activatedAt: (j['activated_at'] as num?)?.toInt() ?? 0,
+    expiresAt: (j['expires_at'] as num?)?.toInt() ?? 0,
+    batch: j['batch'] as String? ?? '',
+    note: j['note'] as String? ?? '',
+    createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+    verifyCount: (j['verify_count'] as num?)?.toInt() ?? 0,
+    firstVerifyAt: (j['first_verify_at'] as num?)?.toInt() ?? 0,
+    lastVerifyAt: (j['last_verify_at'] as num?)?.toInt() ?? 0,
+    unbindCount: (j['unbind_count'] as num?)?.toInt() ?? 0,
+    degraded: j['degraded'] as bool? ?? false,
+    vmHint: j['vm_hint'] as bool? ?? false,
+  );
 }
 
 /// 一页授权码列表。
@@ -154,7 +159,7 @@ class AuditRow {
   }
 }
 
-/// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;侧栏「版本管理」列表用)。
+/// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;版本管理列表用)。
 class ParamHistEntry {
   final int version;
   final int savedAt;
@@ -162,10 +167,26 @@ class ParamHistEntry {
   const ParamHistEntry(this.version, this.savedAt, this.actor);
 
   factory ParamHistEntry.fromJson(Map<String, dynamic> j) => ParamHistEntry(
-        (j['version'] as num?)?.toInt() ?? 0,
-        (j['saved_at'] as num?)?.toInt() ?? 0,
-        j['actor'] as String? ?? '',
-      );
+    (j['version'] as num?)?.toInt() ?? 0,
+    (j['saved_at'] as num?)?.toInt() ?? 0,
+    j['actor'] as String? ?? '',
+  );
+}
+
+/// 单个历史版本详情(含完整 payload;版本对比页用,只读)。
+class ParamHistDetail {
+  final int version;
+  final int savedAt;
+  final String actor;
+  final Map<String, dynamic> payload;
+  const ParamHistDetail(this.version, this.savedAt, this.actor, this.payload);
+
+  factory ParamHistDetail.fromJson(Map<String, dynamic> j) => ParamHistDetail(
+    (j['version'] as num?)?.toInt() ?? 0,
+    (j['saved_at'] as num?)?.toInt() ?? 0,
+    j['actor'] as String? ?? '',
+    ((j['payload'] as Map?) ?? const {}).cast<String, dynamic>(),
+  );
 }
 
 /// 列表筛选(空=不限)。
@@ -187,18 +208,19 @@ class CardFilter {
 
   /// 拼 query 串(测试断言点:只带非空项)。
   Map<String, String> toQuery() => {
-        if (status.isNotEmpty) 'status': status,
-        if (batch.isNotEmpty) 'batch': batch,
-        if (keyPrefix.isNotEmpty) 'key_prefix': keyPrefix,
-        if (machine.isNotEmpty) 'machine': machine,
-        if (from > 0) 'from': '$from',
-        if (to > 0) 'to': '$to',
-      };
+    if (status.isNotEmpty) 'status': status,
+    if (batch.isNotEmpty) 'batch': batch,
+    if (keyPrefix.isNotEmpty) 'key_prefix': keyPrefix,
+    if (machine.isNotEmpty) 'machine': machine,
+    if (from > 0) 'from': '$from',
+    if (to > 0) 'to': '$to',
+  };
 }
 
 /// cardserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
 class AdminApi {
-  final String baseUrl; // 例:https://xxx.lambda-url.ap-east-1.on.aws(无阶段前缀;与 /admin/... 拼接)
+  final String
+  baseUrl; // 例:https://xxx.lambda-url.ap-east-1.on.aws(无阶段前缀;与 /admin/... 拼接)
   final String session; // 登录换来的会话令牌;登录前为空
   final http.Client Function()? clientFactory; // 测试注入
 
@@ -207,8 +229,12 @@ class AdminApi {
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: q);
 
-  Future<Map<String, dynamic>> _req(String method, String path,
-      {Map<String, String>? query, Object? body}) async {
+  Future<Map<String, dynamic>> _req(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+  }) async {
     final c = (clientFactory ?? http.Client.new)();
     try {
       final req = http.Request(method, _u(path, query));
@@ -227,8 +253,11 @@ class AdminApi {
         throw ApiException(res.statusCode, '', '服务返回非 JSON(${res.statusCode})');
       }
       if (j['ok'] != true) {
-        throw ApiException(res.statusCode, j['code'] as String? ?? '',
-            j['message'] as String? ?? '操作失败(${res.statusCode})');
+        throw ApiException(
+          res.statusCode,
+          j['code'] as String? ?? '',
+          j['message'] as String? ?? '操作失败(${res.statusCode})',
+        );
       }
       return j;
     } on ApiException {
@@ -241,14 +270,22 @@ class AdminApi {
   }
 
   /// 授权码列表(筛选+游标分页)。
-  Future<CardPage> cards(CardFilter f,
-      {String cursor = '', int limit = 50}) async {
-    final j = await _req('GET', '/admin/cards', query: {
-      ...f.toQuery(),
-      'limit': '$limit',
-      if (cursor.isNotEmpty) 'cursor': cursor,
-    });
-    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+  Future<CardPage> cards(
+    CardFilter f, {
+    String cursor = '',
+    int limit = 50,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/cards',
+      query: {
+        ...f.toQuery(),
+        'limit': '$limit',
+        if (cursor.isNotEmpty) 'cursor': cursor,
+      },
+    );
+    final m =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
     final list = ((m['cards'] as List?) ?? [])
         .map((e) => AdminCard.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
@@ -258,21 +295,28 @@ class AdminApi {
   Future<AdminCard> card(String key) async {
     final j = await _req('GET', '/admin/cards/$key');
     return AdminCard.fromJson(
-        (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>());
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
   }
 
   /// 生成授权码:返回明文清单(仅此一次可见)。
-  Future<List<String>> generate(
-      {required int count,
-      required String batch,
-      required int validDays,
-      String note = ''}) async {
-    final j = await _req('POST', '/admin/cards/generate', body: {
-      'count': count,
-      'batch': batch,
-      'valid_days': validDays,
-      'note': note,
-    });
+  Future<List<String>> generate({
+    required int count,
+    required String batch,
+    required int validDays,
+    String note = '',
+  }) async {
+    final j = await _req(
+      'POST',
+      '/admin/cards/generate',
+      body: {
+        'count': count,
+        'batch': batch,
+        'valid_days': validDays,
+        'note': note,
+      },
+    );
     return (j['message'] as String? ?? '')
         .split('\n')
         .where((s) => s.isNotEmpty)
@@ -286,22 +330,27 @@ class AdminApi {
   /// 当前参数(版本+payload 原文)。
   Future<(int, String)> params() async {
     final j = await _req('GET', '/admin/params');
-    return ((j['param_version'] as num?)?.toInt() ?? 0,
-        j['message'] as String? ?? '{}');
+    return (
+      (j['param_version'] as num?)?.toInt() ?? 0,
+      j['message'] as String? ?? '{}',
+    );
   }
 
   /// 更新参数(payload 必须是 JSON object),返回新版本号。
   /// baseVersion=加载时的版本;服务端校验不一致 → 抛 CONFLICT(409),不写。
-  Future<int> putParams(Map<String, dynamic> payload,
-      {required int baseVersion}) async {
-    final j = await _req('PUT', '/admin/params', body: {
-      'payload': payload,
-      'base_version': baseVersion,
-    });
+  Future<int> putParams(
+    Map<String, dynamic> payload, {
+    required int baseVersion,
+  }) async {
+    final j = await _req(
+      'PUT',
+      '/admin/params',
+      body: {'payload': payload, 'base_version': baseVersion},
+    );
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
-  /// 参数历史索引(新→旧;侧栏「版本管理」列表用)。
+  /// 参数历史索引(新→旧;版本管理列表用)。
   Future<List<ParamHistEntry>> paramsHistory() async {
     final j = await _req('GET', '/admin/params/history');
     return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
@@ -309,19 +358,35 @@ class AdminApi {
         .toList();
   }
 
+  /// 单个历史版本详情(含完整 payload;只读,版本对比用)。
+  Future<ParamHistDetail> paramsHistoryDetail(int version) async {
+    final j = await _req('GET', '/admin/params/history/$version');
+    return ParamHistDetail.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
+
   /// 回滚到历史版本:服务端取历史 payload 走乐观锁写新版本,返回新版本号。
   Future<int> rollbackParams(int version) async {
-    final j =
-        await _req('POST', '/admin/params/rollback', body: {'version': version});
+    final j = await _req(
+      'POST',
+      '/admin/params/rollback',
+      body: {'version': version},
+    );
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
   /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。
   /// 服务端要求二者且仅其一(都缺 → BAD_REQUEST),故 account 非空时只发 account。
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async {
-    final j = await _req('GET', '/admin/audit', query: {
-      if (account.isNotEmpty) 'account': account else 'card_key': cardKey,
-    });
+    final j = await _req(
+      'GET',
+      '/admin/audit',
+      query: {
+        if (account.isNotEmpty) 'account': account else 'card_key': cardKey,
+      },
+    );
     return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
         .map((e) => AuditRow.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
@@ -331,11 +396,19 @@ class AdminApi {
 
   /// 登录:用户名+密码换会话令牌(免认证端点)。
   Future<Session> login(String username, String password) async {
-    final j = await _req('POST', '/admin/login',
-        body: {'username': username, 'password': password});
-    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
-    return Session(m['token'] as String? ?? '', m['username'] as String? ?? '',
-        m['role'] as String? ?? '', m['remember_token'] as String? ?? '');
+    final j = await _req(
+      'POST',
+      '/admin/login',
+      body: {'username': username, 'password': password},
+    );
+    final m =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return Session(
+      m['token'] as String? ?? '',
+      m['username'] as String? ?? '',
+      m['role'] as String? ?? '',
+      m['remember_token'] as String? ?? '',
+    );
   }
 
   /// 记住令牌换发新会话(免会话鉴权端点 /admin/renew):Bearer 头复用构造参数 session,
@@ -343,18 +416,24 @@ class AdminApi {
   /// 成功返回新 12h 会话 + 旋转后的新 30d 记住令牌;失败(过期/吊销/禁用)抛 401。
   Future<Session> renew() async {
     final j = await _req('POST', '/admin/renew');
-    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
-    return Session(m['token'] as String? ?? '', m['username'] as String? ?? '',
-        m['role'] as String? ?? '', m['remember_token'] as String? ?? '');
+    final m =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return Session(
+      m['token'] as String? ?? '',
+      m['username'] as String? ?? '',
+      m['role'] as String? ?? '',
+      m['remember_token'] as String? ?? '',
+    );
   }
 
   /// 当前会话身份(验证令牌有效性 + 刷新角色)。
   Future<({String username, String role})> me() async {
     final j = await _req('GET', '/admin/me');
-    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    final m =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
     return (
       username: m['username'] as String? ?? '',
-      role: m['role'] as String? ?? ''
+      role: m['role'] as String? ?? '',
     );
   }
 
@@ -363,9 +442,11 @@ class AdminApi {
   Future<void> logout() => _req('POST', '/admin/logout');
 
   /// 改自己密码(当前+新);成功后旧会话立即失效,须重新登录。
-  Future<void> changePassword(String current, String next) =>
-      _req('POST', '/admin/password',
-          body: {'current_password': current, 'new_password': next});
+  Future<void> changePassword(String current, String next) => _req(
+    'POST',
+    '/admin/password',
+    body: {'current_password': current, 'new_password': next},
+  );
 
   /// 账号清单(仅 root)。
   Future<List<AdminUser>> listUsers() async {
@@ -376,23 +457,32 @@ class AdminApi {
   }
 
   /// 建 admin 账号(仅 root;服务端建新密码字段为 new_password)。
-  Future<void> createUser(String username, String password) =>
-      _req('POST', '/admin/users',
-          body: {'username': username, 'new_password': password});
+  Future<void> createUser(String username, String password) => _req(
+    'POST',
+    '/admin/users',
+    body: {'username': username, 'new_password': password},
+  );
 
   /// 禁用/启用账号(仅 root;乐观锁 version,冲突 → CONFLICT)。
   Future<void> setUserStatus(String username, String status, int version) =>
-      _req('POST', '/admin/users/$username/status',
-          body: {'status': status, 'version': version});
+      _req(
+        'POST',
+        '/admin/users/$username/status',
+        body: {'status': status, 'version': version},
+      );
 
   /// 重置他人密码(仅 root;bump pass_epoch → 其旧会话失效;乐观锁 version)。
   Future<void> resetUserPassword(
-          String username, String newPassword, int version) =>
-      _req('POST', '/admin/users/$username/password',
-          body: {'new_password': newPassword, 'version': version});
+    String username,
+    String newPassword,
+    int version,
+  ) => _req(
+    'POST',
+    '/admin/users/$username/password',
+    body: {'new_password': newPassword, 'version': version},
+  );
 
   /// 删除账号(仅 root;硬删,其会话即刻失效,不可恢复,写审计;乐观锁 version)。
   Future<void> deleteUser(String username, int version) =>
-      _req('POST', '/admin/users/$username/delete',
-          body: {'version': version});
+      _req('POST', '/admin/users/$username/delete', body: {'version': version});
 }

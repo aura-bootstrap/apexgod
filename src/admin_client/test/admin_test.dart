@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
+import 'package:fengshen_admin_client/diff.dart';
 import 'package:fengshen_admin_client/main.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/remember_store.dart';
@@ -177,12 +178,30 @@ class _FakeApi extends AdminApi {
 
   // ---- 版本管理 ----
   List<ParamHistEntry> hist = const [];
+  Map<int, ParamHistDetail> histDetails = const {};
+  Object? histDetailError;
+  final histDetailRequests = <int>[];
+  Future<ParamHistDetail> Function(int)? histDetailHook; // 延迟/乱序响应模拟
   int rollbackResult = 0;
   Object? rollbackError;
   int? lastRollback;
 
   @override
   Future<List<ParamHistEntry>> paramsHistory() async => hist;
+
+  @override
+  Future<ParamHistDetail> paramsHistoryDetail(int version) async {
+    histDetailRequests.add(version);
+    final hook = histDetailHook;
+    if (hook != null) return hook(version);
+    final e = histDetailError;
+    if (e != null) throw e;
+    final d = histDetails[version];
+    if (d == null) {
+      throw const ApiException(400, 'BAD_REQUEST', '历史版本不存在');
+    }
+    return d;
+  }
 
   @override
   Future<int> rollbackParams(int version) async {
@@ -350,7 +369,7 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('文本配置'), findsOneWidget);
+    expect(find.text('版本管理'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
@@ -381,7 +400,7 @@ void main() {
     await t.pumpAndSettle();
     // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('文本配置'), findsOneWidget);
+    expect(find.text('版本管理'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -623,11 +642,10 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 三分区节标题 + 配置区 6 项全在侧栏(FR-1 + 版本管理)
+    // 两分区节标题 + 配置区 6 项全在侧栏(FR-1;版本管理为导航项,主侧栏不再常驻历史列表)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    expect(find.text('版本管理'), findsOneWidget);
-    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', '文本配置']) {
+    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
@@ -638,14 +656,18 @@ void main() {
     expect(find.text('重置'), findsNothing);
     expect(find.text('保存新版本'), findsNothing);
     expect(find.text('重新加载'), findsNothing);
-    // 文本配置页:拷贝在位、插入参考配置已移除
-    await t.tap(find.text('文本配置'));
+    // 版本管理页:只读对比 + 拷贝当前配置 + 显式回滚按钮;无历史时给提示
+    await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
-    expect(find.text('拷贝'), findsOneWidget);
-    expect(find.text('插入参考配置'), findsNothing);
+    expect(find.text('拷贝当前配置'), findsOneWidget);
+    expect(find.text('回滚到此版本'), findsOneWidget);
+    expect(find.text('暂无历史版本'), findsOneWidget);
+    expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
   });
 
-  testWidgets('参数自动保存:防抖落盘回传 base_version;冲突 → 自动接管 + Toast', (t) async {
+  testWidgets('版本管理页:当前版本徽标;防抖自动保存回传 base_version;冲突 → 自动接管 + Toast', (
+    t,
+  ) async {
     _wide(t);
     final api = _FakeApi()..paramsValue = (3, '{"concat":{}}');
     final st = _stateWith(api);
@@ -653,22 +675,20 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
-    // 进 JSON 编辑页:版本徽标 = 加载时的 3;编辑器已重写为 pretty(data)(lastOrigin=remote)
-    await t.tap(find.text('文本配置'));
+    // 进版本管理页:当前版本徽标 = 加载时的 3(编辑入口在表单页,与 store 同源)
+    await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
-    expect(find.text('版本 3'), findsOneWidget);
-    expect(find.textContaining('"concat"'), findsOneWidget);
+    expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
-    await t.enterText(find.byType(TextField).last, '{"concat":{"x":1}}');
+    st.params.editFromJsonText('{"concat":{"x":1}}');
     await t.pump(const Duration(milliseconds: 500));
     expect(api.putBaseVersion, isNull);
     await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
     await t.pump();
     await t.pump();
     expect(api.putBaseVersion, 3);
-    expect(find.text('版本 4'), findsOneWidget);
-    expect(find.text('已自动保存 · 版本 4'), findsOneWidget);
+    expect(find.text('当前版本 4'), findsOneWidget);
 
     // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
     api.paramsValue = (9, '{"concat":{"x":9}}');
@@ -677,35 +697,76 @@ void main() {
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
     );
-    await t.enterText(find.byType(TextField).last, '{"concat":{"x":2}}');
+    st.params.editFromJsonText('{"concat":{"x":2}}');
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
     await t.pump();
     expect(find.text('参数已被他人修改,已加载最新版本'), findsOneWidget);
-    expect(find.text('版本 9'), findsOneWidget);
-    expect(find.textContaining('"x": 9'), findsOneWidget); // 编辑器已接管为最新
+    expect(find.text('当前版本 9'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast,避免残留定时器
     await t.pumpAndSettle();
   });
 
-  testWidgets('JSON 页加载完成后再进:编辑器进页立即投影(idle store 不留空控制器)', (t) async {
+  testWidgets('版本管理页:单击单看版本;Ctrl+点选两版本 → 统一红−/绿+对比', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{"target_length":900}}');
+      ..paramsValue = (3, '{"concat":{"target_length":900}}')
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', {
+          'concat': {'target_length': 900},
+        }),
+        2: ParamHistDetail(2, 1759651200, 'admin1', {
+          'concat': {'target_length': 600},
+        }),
+      };
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 先进表单页完成加载(store 进入 idle,此后不再 notify)
+    // 先进表单页完成加载(store 进入 idle,此后不再 notify),再进版本管理页
     await t.tap(find.text('裁剪'));
     await t.pumpAndSettle();
-    // 再进 JSON 页:initState 立即投影,编辑器非空(回归:曾留空)
-    await t.tap(find.text('文本配置'));
+    await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
+    // 默认单选最新 v3:单版本只读视图,仅一份 900,标签带「当前配置」
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"target_length": 600'), findsNothing);
+    expect(find.textContaining('· 当前配置'), findsOneWidget);
+    // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    expect(api.histDetailRequests, contains(2));
+    expect(find.textContaining('"target_length": 600'), findsOneWidget);
+    expect(find.textContaining('"target_length": 900'), findsNothing);
+    // Ctrl+单击 v3 → 两版本对比:基线 v2 红 −(600),目标 v3 绿 +(900)
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.textContaining('− v2'), findsOneWidget);
+    expect(find.textContaining('+ v3'), findsOneWidget);
+    expect(find.textContaining('"target_length": 600'), findsOneWidget);
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNull,
+    );
+    // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
   });
 
-  testWidgets('版本管理:历史列表新→旧 + 确认回滚 → rollbackParams + Toast', (t) async {
+  testWidgets('版本管理:点击版本行仅切换查看,显式按钮确认回滚 → rollbackParams + Toast', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (3, '{"concat":{}}')
@@ -713,16 +774,26 @@ void main() {
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', {'concat': {}}),
+        2: ParamHistDetail(2, 1759651200, 'admin1', {'concat': {}}),
+      }
       ..rollbackResult = 4;
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    expect(find.text('版本管理'), findsOneWidget);
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
     expect(find.text('v3'), findsOneWidget);
     expect(find.text('v2'), findsOneWidget);
 
-    await t.tap(find.text('v2'));
+    // 点击版本行只切换对比,不再直接弹回滚
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v2'), findsNothing);
+    // 显式回滚按钮 → 确认对话框
+    await t.tap(find.byKey(const Key('rollback-btn')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v2'), findsOneWidget);
     await t.tap(find.text('回滚'));
@@ -731,6 +802,121 @@ void main() {
     expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
     await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:快速切换版本时旧详情响应被丢弃(防陈旧覆盖)', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, '{"tag":"current"}')
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', {'tag': 'new'}),
+        2: ParamHistDetail(2, 1759651200, 'admin1', {'tag': 'old'}),
+      };
+    // v2 的详情响应延迟 500ms,模拟慢请求
+    api.histDetailHook = (v) async {
+      if (v == 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      return api.histDetails[v]!;
+    };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle(); // 自动选中 v3
+    expect(find.textContaining('"tag": "new"'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('version-item-2'))); // v2 请求在途
+    await t.pump();
+    await t.tap(find.byKey(const Key('version-item-3'))); // 立即切回 v3
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600)); // v2 旧响应到达,应被丢弃
+    await t.pumpAndSettle();
+    expect(find.textContaining('"tag": "new"'), findsOneWidget);
+    expect(find.textContaining('"tag": "old"'), findsNothing);
+  });
+
+  testWidgets('版本管理:历史详情加载失败 → 错误提示与重试恢复', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, '{"concat":{}}')
+      ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
+      ..histDetailError = const ApiException(500, 'INTERNAL', 'db down');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('加载失败:db down'), findsOneWidget);
+
+    api.histDetailError = null;
+    api.histDetails = {
+      3: ParamHistDetail(3, 1759737600, 'root', {'concat': {}}),
+    };
+    await t.tap(find.text('重试'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('历史版本加载失败'), findsNothing);
+    expect(find.textContaining('"concat"'), findsWidgets);
+  });
+
+  test('diffLines 统一内联对齐:增/删/改/行号/空文本', () {
+    // 修改:一段差异先整段红 − 再整段绿 +
+    final mod = diffLines(['a', 'b', 'c'], ['a', 'x', 'c']);
+    expect(mod.map((r) => r.kind), [
+      DiffKind.context,
+      DiffKind.removed,
+      DiffKind.added,
+      DiffKind.context,
+    ]);
+    expect(mod[1].text, 'b');
+    expect(mod[1].oldLine, 2);
+    expect(mod[1].newLine, isNull);
+    expect(mod[2].text, 'x');
+    expect(mod[2].oldLine, isNull);
+    expect(mod[2].newLine, 2);
+    expect(mod[3].oldLine, 3);
+    expect(mod[3].newLine, 3);
+
+    // 新增:仅新行号
+    final ins = diffLines(['a'], ['a', 'b']);
+    expect(ins.map((r) => r.kind), [DiffKind.context, DiffKind.added]);
+    expect(ins[1].oldLine, isNull);
+    expect(ins[1].newLine, 2);
+    expect(ins[1].text, 'b');
+
+    // 删除:仅旧行号
+    final del = diffLines(['a', 'b'], ['a']);
+    expect(del.map((r) => r.kind), [DiffKind.context, DiffKind.removed]);
+    expect(del[1].newLine, isNull);
+    expect(del[1].oldLine, 2);
+
+    // 中间删一行 + 末尾增一行,双侧行号各自递增
+    final mix = diffLines(['a', 'b', 'c', 'd'], ['a', 'c', 'd', 'e']);
+    expect(mix.map((r) => r.kind), [
+      DiffKind.context,
+      DiffKind.removed,
+      DiffKind.context,
+      DiffKind.context,
+      DiffKind.added,
+    ]);
+    expect(mix[2].oldLine, 3);
+    expect(mix[2].newLine, 2);
+    expect(mix[4].oldLine, isNull);
+    expect(mix[4].newLine, 4);
+
+    // 空文本边界
+    expect(diffLines([], []), isEmpty);
+    expect(
+      diffLines([], ['x', 'y']).every((r) => r.kind == DiffKind.added),
+      isTrue,
+    );
+    expect(diffLines(['x'], []).single.kind, DiffKind.removed);
   });
 
   test(
