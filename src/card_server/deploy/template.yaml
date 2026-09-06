@@ -136,6 +136,8 @@ Resources:
             TableName: !Ref CardkeyTable
         - DynamoDBCrudPolicy:
             TableName: !Ref AdminUserTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CardkeyParamsHistTable
         # DynamoDBCrudPolicy 模板不含 TransactWriteItems(已核对 SAM policy_templates),
         # 而全部业务写都是跨表事务(业务项+审计项同事务),三张表逐一补该动作,缺一即整体 AccessDenied。
         - Statement:
@@ -146,6 +148,7 @@ Resources:
               Resource:
                 - !GetAtt CardkeyTable.Arn
                 - !GetAtt AdminUserTable.Arn
+                - !GetAtt CardkeyParamsHistTable.Arn
         # 审计表 IAM 层只追加不可改:仅 Put/TransactWrite/Query,无 Update/DeleteItem。
         - Statement:
             - Sid: AuditAppendOnly
