@@ -184,19 +184,6 @@ class _VersionsPageState extends State<VersionsPage> {
     return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 
-  String _label(int v) {
-    ParamHistEntry? e;
-    for (final x in _hist) {
-      if (x.version == v) {
-        e = x;
-        break;
-      }
-    }
-    final actor = e?.actor ?? '';
-    final cur = v == store.version ? ' · 当前配置' : '';
-    return 'v$v · ${_fmtFull(e?.savedAt ?? 0)}${actor.isEmpty ? '' : ' · $actor'}$cur';
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -384,6 +371,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Widget _signChip(AppTokens t, int v) {
     final isBase = v == _base;
     return Container(
+      key: Key('sign-chip-$v'),
       width: 14,
       height: 14,
       alignment: Alignment.center,
@@ -458,40 +446,19 @@ class _VersionsPageState extends State<VersionsPage> {
 
   Widget _singleView(AppTokens t) {
     final v = _picked[0];
-    final lines = _linesOf(v);
-    return Column(
-      children: [
-        _paneLabel(t, _label(v), t.primary),
-        const SizedBox(height: 8),
-        Expanded(child: _codeBox(t, lines)),
-      ],
-    );
+    return _codeBox(t, _linesOf(v));
   }
 
   Widget _unifiedDiff(AppTokens t) {
     final rows = diffLines(_linesOf(_base), _linesOf(_target));
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: _paneLabel(t, '− ${_label(_base)}', t.danger)),
-            const SizedBox(width: 12),
-            Expanded(child: _paneLabel(t, '+ ${_label(_target)}', t.success)),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              color: t.surface,
-              border: Border.all(color: t.border),
-              borderRadius: BorderRadius.circular(AppConst.radiusCard),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: _rowsView(t, rows),
-          ),
-        ),
-      ],
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border.all(color: t.border),
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: _rowsView(t, rows),
     );
   }
 
@@ -648,31 +615,6 @@ class _VersionsPageState extends State<VersionsPage> {
       },
     );
   }
-
-  Widget _paneLabel(AppTokens t, String text, Color color) => Row(
-    children: [
-      Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-      const SizedBox(width: 7),
-      Expanded(
-        child: Text(
-          text,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: t.dim,
-          ),
-        ),
-      ),
-    ],
-  );
 
   Widget _hint(AppTokens t, String msg) => Center(
     child: Text(msg, style: TextStyle(fontSize: 12.5, color: t.faint)),

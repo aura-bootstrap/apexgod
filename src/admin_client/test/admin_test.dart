@@ -732,10 +732,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
-    // 默认单选最新 v3:单版本只读视图,仅一份 900,标签带「当前配置」
+    // 默认单选最新 v3:单版本只读视图,仅一份 900
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsNothing);
-    expect(find.textContaining('· 当前配置'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
@@ -747,8 +746,8 @@ void main() {
     await t.tap(find.byKey(const Key('version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    expect(find.textContaining('− v2'), findsOneWidget);
-    expect(find.textContaining('+ v3'), findsOneWidget);
+    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('sign-chip-3')), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsOneWidget);
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
