@@ -8,14 +8,14 @@ import (
 )
 
 // admin.go /admin/* 管理 API:登录换无状态签名会话令牌 + 角色闸 + IP 限频/爆破锁 + 路由。
-// root 拥有所有功能管理权(账号 users* + 业务 cards/params/projects/audit),admin 只管业务;
+// root 拥有所有功能管理权(账号 users* + 业务 cards/params/audit),admin 只管业务;
 // me/password/logout 两者皆可。全部写审计,actor=真实用户名(操作留痕到人)。
-// 业务路由的 project 一律过项目注册表(打错项目号/构造 rl 等保留前缀一律 PROJECT_UNKNOWN),
-// 防止错配项目号写入读不回的死数据、以及借 project=rl 收割限频行里的授权码/IP。
+// 去 project 重构(remove-project-concept):本服务为峰神单项目专用,业务路由不再校验/接收项目号;
+// 请求体或 query 里残留的 project 字段一律忽略。
 
 // AdminReq 管理端请求体:业务字段 + 账户/会话/乐观锁字段。
+// 去 project 重构后不再有 Project 字段;老客户端上行的 project 键被 json 解码忽略。
 type AdminReq struct {
-	Project   string          `json:"project"`
 	Reason    string          `json:"reason"`
 	Count     int             `json:"count"`
 	Batch     string          `json:"batch"`
@@ -34,13 +34,20 @@ type AdminReq struct {
 }
 
 // handleAdmin 鉴权 + 角色闸 + 路由。login 免认证;其余先 ResolveSession 得 *User。
-func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetStrategyFunc) Resp {
+func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 	ip := req.SourceIP
 	parts, seg := adminParts(req.Path)
 
 	// 登录:免认证,独立爆破锁(scope=login,id=用户名+IP;另有每 IP 总量桶)
 	if seg == "login" {
 		return s.handleLogin(ctx, req, ip)
+	}
+
+	// 换发:不走会话鉴权(会话可能已过期),只接受记住令牌(kind=r);
+	// 成功签发新 12h 会话 + 新 30d 记住令牌(旋转)。持有记住令牌者即已通过验签的认证方,
+	// HMAC 签名不可爆破,故不另设爆破锁;吊销仍走 pass_epoch。
+	if seg == "renew" && req.Method == "POST" {
+		return s.handleRenew(ctx, req)
 	}
 
 	// 其余管理端点:IP 限频(fail-closed)+ 会话鉴权
@@ -73,7 +80,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 		if user.Role != RoleRoot {
 			return errResp(CodeForbidden, "无权管理账号(仅超级管理员 root)")
 		}
-	case "cards", "params", "projects", "audit":
+	case "cards", "params", "audit":
 		// root 拥有所有功能管理权;admin 只管业务(两者皆可)
 		if user.Role != RoleAdmin && user.Role != RoleRoot {
 			return errResp(CodeForbidden, "无权访问业务数据")
@@ -82,21 +89,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 		// 两角色皆可
 	default:
 		return errResp(CodeBadRequest, "未知管理路由: "+req.Path)
-	}
-
-	// 业务路由的项目号必须已注册;返回非 nil 即已构造好错误响应
-	checkProject := func(p string) *Resp {
-		if p == "" {
-			r := errResp(CodeBadRequest, "缺少项目号 project")
-			return &r
-		}
-		if getStrategy != nil {
-			if _, err := getStrategy(p); err != nil {
-				r := errResp(CodeProjectUnknown, "未知项目号")
-				return &r
-			}
-		}
-		return nil
 	}
 
 	actor := user.Username
@@ -148,11 +140,8 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 
 	// ---- 业务(admin)----
 	case seg == "cards" && len(parts) == 2 && parts[1] == "generate" && req.Method == "POST":
-		if r := checkProject(body.Project); r != nil {
-			return *r
-		}
 		keys, err := s.GenerateCards(ctx, GenerateSpec{
-			Project: body.Project, Count: body.Count, Batch: body.Batch,
+			Count: body.Count, Batch: body.Batch,
 			ValidDays: body.ValidDays, Note: body.Note, Actor: actor,
 		})
 		if err != nil {
@@ -160,11 +149,8 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 		}
 		return Resp{OK: true, Message: strings.Join(keys, "\n")}
 	case seg == "cards" && len(parts) == 1 && req.Method == "GET":
-		if r := checkProject(q["project"]); r != nil {
-			return *r
-		}
 		list, err := s.ListCards(ctx, CardFilter{
-			Project: q["project"], Status: q["status"], Batch: q["batch"],
+			Status: q["status"], Batch: q["batch"],
 			KeyPrefix: q["key_prefix"], Machine: q["machine"],
 			From: atoi64(q["from"]), To: atoi64(q["to"]),
 			Limit: int(atoi64(q["limit"])), Cursor: q["cursor"],
@@ -175,34 +161,28 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 		b, _ := json.Marshal(list)
 		return Resp{OK: true, Message: string(b)}
 	case seg == "cards" && len(parts) == 2 && req.Method == "GET":
-		if r := checkProject(q["project"]); r != nil {
-			return *r
-		}
 		key, err := NormalizeCardKey(parts[1])
 		if err != nil {
 			return errResp(CodeBadRequest, err.Error())
 		}
-		c, err := s.GetCard(ctx, q["project"], key)
+		c, err := s.GetCard(ctx, key)
 		if err != nil {
 			return toResp(err)
 		}
 		b, _ := json.Marshal(c)
 		return Resp{OK: true, Message: string(b)}
 	case seg == "cards" && len(parts) == 3 && req.Method == "POST":
-		if r := checkProject(body.Project); r != nil {
-			return *r
-		}
 		key, err := NormalizeCardKey(parts[1])
 		if err != nil {
 			return errResp(CodeBadRequest, err.Error())
 		}
 		switch parts[2] {
 		case "ban":
-			err = s.Ban(ctx, body.Project, key, body.Reason, actor)
+			err = s.Ban(ctx, key, body.Reason, actor)
 		case "unban":
-			err = s.Unban(ctx, body.Project, key, body.Reason, actor)
+			err = s.Unban(ctx, key, body.Reason, actor)
 		case "unbind":
-			err = s.Unbind(ctx, body.Project, key, body.Reason, actor)
+			err = s.Unbind(ctx, key, body.Reason, actor)
 		default:
 			return errResp(CodeBadRequest, "未知管理操作: "+parts[2])
 		}
@@ -211,51 +191,45 @@ func (s *Server) handleAdmin(ctx context.Context, req Request, getStrategy GetSt
 		}
 		return Resp{OK: true}
 	case seg == "params" && len(parts) == 1 && req.Method == "PUT":
-		if r := checkProject(body.Project); r != nil {
-			return *r
-		}
-		v, err := s.PutParams(ctx, body.Project, body.Payload, actor, body.BaseVersion)
+		v, err := s.PutParams(ctx, body.Payload, actor, body.BaseVersion)
 		if err != nil {
 			return toResp(err)
 		}
 		return Resp{OK: true, ParamVersion: v}
 	case seg == "params" && len(parts) == 1 && req.Method == "GET":
-		if r := checkProject(q["project"]); r != nil {
-			return *r
-		}
-		row, err := s.GetParams(ctx, q["project"])
+		row, err := s.GetParams(ctx)
 		if err != nil {
 			return toResp(err)
 		}
 		return Resp{OK: true, ParamVersion: row.Version, Message: string(row.Payload)}
 	case seg == "audit" && len(parts) == 1 && req.Method == "GET":
-		// 账号管理审计在占位项目 __admin__ 下,与业务项目同样可查
-		if q["project"] != adminProject {
-			if r := checkProject(q["project"]); r != nil {
-				return *r
+		// 去 project 重构后审计按 pk 查询,两个互斥维度:
+		//   ?card_key=<KEY>  业务卡审计(pk=裸授权码;"*"/"__"前缀为生成/参数占位,跳归一化)
+		//   ?account=<user>  账号管理审计(pk=__admin__#<user>)
+		ck, acct := q["card_key"], q["account"]
+		var pk string
+		switch {
+		case ck != "" && acct != "":
+			return errResp(CodeBadRequest, "card_key 与 account 互斥,只能二选一")
+		case ck != "":
+			// 授权码归一化仅限真实授权码;"*"(生成审计)/"__"前缀(__params__ 等占位)原样放行
+			if ck != "*" && !strings.HasPrefix(ck, "__") {
+				var err error
+				if ck, err = NormalizeCardKey(ck); err != nil {
+					return errResp(CodeBadRequest, err.Error())
+				}
 			}
+			pk = ck
+		case acct != "":
+			pk = adminProject + "#" + acct
+		default:
+			return errResp(CodeBadRequest, "缺少 card_key 或 account 查询参数")
 		}
-		ck := q["card_key"]
-		// 授权码归一化仅限真实授权码;__admin__ 审计的 card_key 是用户名,
-		// 另有 __params__ 等保留占位符,均非授权码形态,原样放行
-		if ck != "" && ck != "*" && q["project"] != adminProject && !strings.HasPrefix(ck, "__") {
-			var err error
-			if ck, err = NormalizeCardKey(ck); err != nil {
-				return errResp(CodeBadRequest, err.Error())
-			}
-		}
-		list, err := s.AuditList(ctx, q["project"], ck)
+		list, err := s.AuditList(ctx, pk)
 		if err != nil {
 			return toResp(err)
 		}
 		b, _ := json.Marshal(list)
-		return Resp{OK: true, Message: string(b)}
-	case seg == "projects" && len(parts) == 1 && req.Method == "GET":
-		var ps []string
-		if s.Projects != nil {
-			ps = s.Projects()
-		}
-		b, _ := json.Marshal(ps)
 		return Resp{OK: true, Message: string(b)}
 	default:
 		return errResp(CodeBadRequest, "未知管理路由: "+req.Path)
@@ -303,7 +277,32 @@ func (s *Server) handleLogin(ctx context.Context, req Request, ip string) Resp {
 	if err != nil {
 		return toResp(err)
 	}
-	b, _ := json.Marshal(map[string]string{"token": tok, "username": u.Username, "role": u.Role})
+	// 记住令牌(30d,kind=r):客户端持久化它而非密码,启动经 renew 换发新会话;
+	// 响应仅增字段,旧客户端忽略不受影响。
+	rtok, err := s.IssueRemember(u)
+	if err != nil {
+		return toResp(err)
+	}
+	b, _ := json.Marshal(map[string]string{"token": tok, "remember_token": rtok, "username": u.Username, "role": u.Role})
+	return Resp{OK: true, Message: string(b)}
+}
+
+// handleRenew 记住令牌换发新会话:验签/kind/验期/status/epoch 全过 →
+// 新 12h 会话 + 新 30d 记住令牌(旋转)。失败统一 UNAUTHORIZED(客户端清持久化回登录页)。
+func (s *Server) handleRenew(ctx context.Context, req Request) Resp {
+	u, err := s.ResolveRemember(ctx, req.AuthHeader)
+	if err != nil {
+		return toResp(err)
+	}
+	tok, err := s.IssueSession(u)
+	if err != nil {
+		return toResp(err)
+	}
+	rtok, err := s.IssueRemember(u)
+	if err != nil {
+		return toResp(err)
+	}
+	b, _ := json.Marshal(map[string]string{"token": tok, "remember_token": rtok, "username": u.Username, "role": u.Role})
 	return Resp{OK: true, Message: string(b)}
 }
 

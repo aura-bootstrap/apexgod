@@ -20,7 +20,7 @@ const (
 	StatusBanned   = "banned"
 )
 
-// Card dynamo_fengshen_cardkey 授权码行(pk=project#card_key)。
+// Card dynamo_fengshen_cardkey 授权码行(pk=card_key;去 project 重构后扁平命名空间)。
 type Card struct {
 	PK            string `dynamodbav:"pk" json:"pk"`
 	Status        string `dynamodbav:"status" json:"status"`
@@ -44,8 +44,6 @@ type Card struct {
 	GSI2PK        string `dynamodbav:"gsi2pk" json:"-"`
 }
 
-func cardPK(project, key string) string { return project + "#" + key }
-
 // Expired 惰性过期判定(仅已绑定卡有意义)。
 func (c *Card) Expired(now time.Time) bool {
 	return c.Status == StatusBound && c.ExpiresAt > 0 && c.ExpiresAt <= now.Unix()
@@ -53,7 +51,6 @@ func (c *Card) Expired(now time.Time) bool {
 
 // GenerateSpec 生成请求(管理端)。
 type GenerateSpec struct {
-	Project   string `json:"project"`
 	Count     int    `json:"count"`
 	Batch     string `json:"batch"`
 	ValidDays int64  `json:"valid_days"`
@@ -69,9 +66,6 @@ const genBatchSize = 99 // TransactWriteItems 单事务上限 100 项;首批带 
 // GenerateCards 批量生成:TransactWriteItems 分批(每批带 pk 不存在条件,
 // 审计项随第一批同事务);碰撞(ConditionalCheckFailed)整批换钥重试至多 3 次。
 func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string, error) {
-	if spec.Project == "" {
-		return nil, cerr(CodeBadRequest, "缺少项目号 project")
-	}
 	if spec.Count < 1 || spec.Count > 1000 {
 		return nil, cerr(CodeBadRequest, "数量须 1..1000")
 	}
@@ -99,11 +93,11 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 			}
 			batch[i] = k
 			c := Card{
-				PK: cardPK(spec.Project, k), Status: StatusInactive, Gen: 0,
+				PK: k, Status: StatusInactive, Gen: 0,
 				ValidDays: spec.ValidDays, Batch: spec.Batch, Note: spec.Note,
 				CreatedAt: now,
-				GSI1PK:    spec.Project + "#" + StatusInactive, GSI1SK: now,
-				GSI2PK: spec.Project + "#" + spec.Batch,
+				GSI1PK:    StatusInactive, GSI1SK: now,
+				GSI2PK: spec.Batch,
 			}
 			av, err := attributevalue.MarshalMap(c)
 			if err != nil {
@@ -116,7 +110,7 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 		}
 		if !audited {
 			items = append(items, s.auditTx(types.TransactWriteItem{}, auditEntry{
-				Actor: spec.Actor, Action: "generate", Project: spec.Project,
+				Actor: spec.Actor, Action: "generate",
 				CardKey: "*", Detail: fmt.Sprintf("count=%d batch=%s days=%d", spec.Count, spec.Batch, spec.ValidDays),
 			}, now))
 			audited = true
@@ -137,7 +131,6 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 
 // CardFilter 管理端列表筛选。
 type CardFilter struct {
-	Project   string
 	Status    string // 可选
 	Batch     string // 可选
 	KeyPrefix string // 可选(Scan+filter)
@@ -155,9 +148,6 @@ type CardList struct {
 
 // ListCards 有 status/batch 走 GSI,其余组合 Scan+filter(授权码量级小,design 已注明)。
 func (s *Server) ListCards(ctx context.Context, f CardFilter) (*CardList, error) {
-	if f.Project == "" {
-		return nil, cerr(CodeBadRequest, "缺少项目号 project")
-	}
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
@@ -172,9 +162,9 @@ func (s *Server) ListCards(ctx context.Context, f CardFilter) (*CardList, error)
 }
 
 func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string) (*CardList, error) {
-	part := f.Project + "#" + f.Status
+	part := f.Status
 	if index == "gsi2" {
-		part = f.Project + "#" + f.Batch
+		part = f.Batch
 	}
 	in := &dynamodb.QueryInput{
 		TableName: aws.String(s.TableCards), IndexName: aws.String(index),
@@ -198,15 +188,11 @@ func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string
 func (s *Server) listScan(ctx context.Context, f CardFilter) (*CardList, error) {
 	in := &dynamodb.ScanInput{
 		TableName: aws.String(s.TableCards),
-		// 卡行之外同表还有 nonce/params/rl(限频)行:全部排除;项目号在路由层已校验注册表。
-		FilterExpression: aws.String("begins_with(pk, :p) AND NOT contains(pk, :nonce) AND NOT contains(pk, :params) AND NOT begins_with(pk, :rl)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":p":      &types.AttributeValueMemberS{Value: f.Project + "#"},
-			":nonce":  &types.AttributeValueMemberS{Value: "#nonce#"},
-			":params": &types.AttributeValueMemberS{Value: "#__params__"},
-			":rl":     &types.AttributeValueMemberS{Value: "rl#"},
-		},
-		Limit: aws.Int32(int32(f.Limit)),
+		// 去 project 重构后 pk 扁平(卡行 pk=裸授权码):同表 nonce/params/rl 行均无 status 属性,
+		// 故用 attribute_exists(#st) 正向筛出卡行(替代原 begins_with(project#)+多路排除)。
+		FilterExpression:         aws.String("attribute_exists(#st)"),
+		ExpressionAttributeNames: map[string]string{"#st": "status"},
+		Limit:                    aws.Int32(int32(f.Limit)),
 	}
 	if err := s.setCursor(in, f.Cursor); err != nil {
 		return nil, err
@@ -242,7 +228,7 @@ func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[strin
 		if err := attributevalue.UnmarshalMap(av, &c); err != nil {
 			return nil, err
 		}
-		if f.KeyPrefix != "" && !strings.HasPrefix(strings.TrimPrefix(c.PK, f.Project+"#"), f.KeyPrefix) {
+		if f.KeyPrefix != "" && !strings.HasPrefix(c.PK, f.KeyPrefix) {
 			continue
 		}
 		if f.Machine != "" && c.MachineHash != f.Machine {
@@ -267,8 +253,8 @@ func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[strin
 }
 
 // GetCard 单授权码详情(管理端;机器码原样返回,展示层脱敏)。一致性读:操作后立刻刷新不见旧态。
-func (s *Server) GetCard(ctx context.Context, project, key string) (*Card, error) {
-	c, err := s.getCard(ctx, project, key, true)
+func (s *Server) GetCard(ctx context.Context, key string) (*Card, error) {
+	c, err := s.getCard(ctx, key, true)
 	if err != nil {
 		return nil, err
 	}
@@ -280,11 +266,11 @@ func (s *Server) GetCard(ctx context.Context, project, key string) (*Card, error
 
 // getCard 内部读:不存在返回 (nil, nil)。consistent=true 走一致性读
 // (状态机判定/封禁即时生效/存在性门用;列表/GSI 查询不支持一致性读,不受影响)。
-func (s *Server) getCard(ctx context.Context, project, key string, consistent bool) (*Card, error) {
+func (s *Server) getCard(ctx context.Context, key string, consistent bool) (*Card, error) {
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.TableCards),
 		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: cardPK(project, key)},
+			"pk": &types.AttributeValueMemberS{Value: key},
 		},
 		ConsistentRead: aws.Bool(consistent),
 	})

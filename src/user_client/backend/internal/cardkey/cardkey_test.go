@@ -214,13 +214,16 @@ func TestEnvelopeShape(t *testing.T) {
 	srv, got := captureServer(t, func(int, map[string]any) (int, any) {
 		return 200, map[string]any{"ok": true}
 	})
-	c := &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}}
+	c := &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}
 	if err := c.Verify(context.Background(), "AAAA-BBBB-CCCC-DDDD", "mh"); err != nil {
 		t.Fatal(err)
 	}
 	env := (*got)[0]
-	if env["project"] != "fengshen" || env["action"] != "verify" {
+	if env["action"] != "verify" {
 		t.Fatalf("信封头错: %v", env)
+	}
+	if _, has := env["project"]; has {
+		t.Fatalf("去 project 后信封不应再含 project 字段: %v", env)
 	}
 	a := env["auth"].(map[string]any)
 	if a["card_key"] != "AAAA-BBBB-CCCC-DDDD" || a["machine_hash"] == "" {
@@ -250,7 +253,7 @@ func TestRetryBackoff(t *testing.T) {
 		return 200, map[string]any{"ok": true}
 	})
 	var sleeps []time.Duration
-	c := &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
+	c := &Client{BaseURL: srv.URL, Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
 	if err := c.Verify(context.Background(), "k", "m"); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +269,7 @@ func TestRetryBackoff(t *testing.T) {
 	srv2, _ := captureServer(t, func(int, map[string]any) (int, any) {
 		return 500, map[string]any{"ok": false}
 	})
-	c2 := &Client{BaseURL: srv2.URL, Project: "fengshen", Sleep: func(time.Duration) {}}
+	c2 := &Client{BaseURL: srv2.URL, Sleep: func(time.Duration) {}}
 	if err := c2.Verify(context.Background(), "k", "m"); err == nil {
 		t.Fatal("持续 500 应报错")
 	}
@@ -275,7 +278,7 @@ func TestRetryBackoff(t *testing.T) {
 	srv3, got3 := captureServer(t, func(int, map[string]any) (int, any) {
 		return 200, map[string]any{"ok": false, "code": "CARD_BANNED", "message": "已封禁"}
 	})
-	c3 := &Client{BaseURL: srv3.URL, Project: "fengshen", Sleep: func(time.Duration) {}}
+	c3 := &Client{BaseURL: srv3.URL, Sleep: func(time.Duration) {}}
 	err := c3.Verify(context.Background(), "k", "m")
 	var ce *CodedError
 	if !errors.As(err, &ce) || ce.Code != "CARD_BANNED" {
@@ -290,7 +293,7 @@ func TestErrorHintCoverage(t *testing.T) {
 	codes := []string{
 		"CARD_NOT_FOUND", "CARD_BANNED", "CARD_BOUND_OTHER", "CARD_EXPIRED",
 		"REPLAY", "TS_SKEW", "RATE_LIMITED", "TASK_INFO_INVALID",
-		"PROJECT_UNKNOWN", "UNAUTHORIZED", "SERVER_BUSY", "NO_PARAMS", "BAD_REQUEST",
+		"UNAUTHORIZED", "SERVER_BUSY", "NO_PARAMS", "BAD_REQUEST",
 	}
 	for _, code := range codes {
 		h := Hint(&CodedError{Code: code, Message: "raw"})
@@ -406,7 +409,7 @@ func TestGuardLifecycle(t *testing.T) {
 
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh-fixed", false, nil },
 	}
 	// 未激活 FetchCore 拒
@@ -461,7 +464,7 @@ func TestGuardKeyMismatchSelfHeal(t *testing.T) {
 
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
 	}
 	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
@@ -519,7 +522,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 				return
 			}
 			// 重激活:校验 proof(服务端用存储 key1 重算)
-			want := reactivateProof(key1, "fengshen", card, mh, ts, nonce)
+			want := reactivateProof(key1, card, mh, ts, nonce)
 			if a["proof"] != want {
 				json.NewEncoder(w).Encode(map[string]any{
 					"ok": false, "code": "CARD_BOUND_OTHER", "message": "授权凭据校验失败"})
@@ -542,7 +545,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
 	}
 	if _, err := g.Activate(context.Background(), card); err != nil {
@@ -569,8 +572,8 @@ func TestGuardReactivateWrapped(t *testing.T) {
 		t.Fatalf("轮换后 FetchCore: %+v ver=%d", cp, ver)
 	}
 	// 篡改场景:proof 错(第三方无旧 key)→ CARD_BOUND_OTHER
-	bad := reactivateProof([]byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), "fengshen", card, mh, 1, "n")
-	if bad == reactivateProof(key1, "fengshen", card, mh, 1, "n") {
+	bad := reactivateProof([]byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), card, mh, 1, "n")
+	if bad == reactivateProof(key1, card, mh, 1, "n") {
 		t.Fatal("自检:错 key 的证明应不同")
 	}
 }
@@ -586,7 +589,7 @@ func TestGuardMachineChangedWipe(t *testing.T) {
 	mh := "mh-A"
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
 	}
 	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
@@ -686,7 +689,7 @@ func TestGuardActivateNormalizesCardKey(t *testing.T) {
 	defer srv.Close()
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
 	}
 	// 用户把 0 打成 O、1 打成 I/L,还带小写和空格——激活须照常,且以归一化形出信
@@ -769,7 +772,7 @@ func TestSaveKeyFileAtomicOverwrite(t *testing.T) {
 
 // checkServer:发布版强制 https + 忽略 CARDKEY_URL;内部版允许 http devlocal
 func TestCheckServerHTTPS(t *testing.T) {
-	g := &Guard{Client: &Client{BaseURL: "http://127.0.0.1:18090", Project: "fengshen"}}
+	g := &Guard{Client: &Client{BaseURL: "http://127.0.0.1:18090"}}
 	if err := g.checkServer(); err != nil {
 		t.Fatalf("内部版 http 应放行: %v", err)
 	}

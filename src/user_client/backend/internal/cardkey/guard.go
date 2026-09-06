@@ -38,7 +38,7 @@ var ErrMachineChanged = errors.New("本机硬件指纹已变化(更换网卡/硬
 // -ldflags "-X fengshen-slicer/internal/cardkey.ServerURL=..." 覆盖此默认值。
 var ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
-// NewGuard 按 exeDir + 服务端地址构造 Guard(项目固定 fengshen)。
+// NewGuard 按 exeDir + 服务端地址构造 Guard。
 // 地址优先级:内部构建读 CARDKEY_URL > 内置线上默认 ServerURL。
 // 发布版强制 https:明文 http 会让授权码/param_key 在链路上裸奔。
 func NewGuard(exeDir string) *Guard {
@@ -48,7 +48,7 @@ func NewGuard(exeDir string) *Guard {
 			base = env
 		}
 	}
-	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: base, Project: "fengshen"}}
+	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: base}}
 }
 
 func (g *Guard) machineID() (string, bool, error) {
@@ -69,7 +69,7 @@ func (g *Guard) client() *Client {
 	if g.Client != nil {
 		return g.Client
 	}
-	return &Client{Project: "fengshen"}
+	return &Client{}
 }
 
 // errNoServer 服务端地址未配置(发布版须 ldflags 注入 ServerURL)。

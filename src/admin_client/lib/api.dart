@@ -17,12 +17,15 @@ class ApiException implements Exception {
   String toString() => '$code: $message';
 }
 
-/// 登录会话:令牌 + 用户名 + 角色(root|admin)。令牌只进 Authorization 头,不落盘。
+/// 登录会话:会话令牌 + 用户名 + 角色(root|admin)+ 记住令牌。
+/// 会话令牌只进 Authorization 头、不落盘;记住令牌(kind=r,30d)由 state 持久化到应用私有目录,
+/// 供下次启动经 renew 换发新会话——始终不存密码。第四位置参数可选,旧响应/旧调用无此字段则为空。
 class Session {
   final String token;
   final String username;
   final String role;
-  const Session(this.token, this.username, this.role);
+  final String rememberToken;
+  const Session(this.token, this.username, this.role, [this.rememberToken = '']);
 }
 
 /// 管理员账号(root 的账号管理页列出;pass_hash 服务端不下发)。
@@ -57,7 +60,7 @@ class AdminUser {
 
 /// 授权码(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
 class AdminCard {
-  final String pk; // project#KEY
+  final String pk; // 授权码原文(去 project 迁移后扁平 pk,无项目前缀)
   final String status; // new | bound | banned(惰性过期仍 bound)
   final String machineHash;
   final int gen;
@@ -92,9 +95,6 @@ class AdminCard {
     this.degraded = false,
     this.vmHint = false,
   });
-
-  /// 授权码原文(pk 去掉项目前缀)。
-  String get key => pk.contains('#') ? pk.split('#').sublist(1).join('#') : pk;
 
   bool get expired =>
       status == 'bound' &&
@@ -225,18 +225,10 @@ class AdminApi {
     }
   }
 
-  /// 项目号清单。
-  Future<List<String>> projects() async {
-    final j = await _req('GET', '/admin/projects');
-    return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
-        .cast<String>();
-  }
-
   /// 授权码列表(筛选+游标分页)。
-  Future<CardPage> cards(String project, CardFilter f,
+  Future<CardPage> cards(CardFilter f,
       {String cursor = '', int limit = 50}) async {
     final j = await _req('GET', '/admin/cards', query: {
-      'project': project,
       ...f.toQuery(),
       'limit': '$limit',
       if (cursor.isNotEmpty) 'cursor': cursor,
@@ -248,20 +240,19 @@ class AdminApi {
     return CardPage(list, m['next_cursor'] as String? ?? '');
   }
 
-  Future<AdminCard> card(String project, String key) async {
-    final j = await _req('GET', '/admin/cards/$key', query: {'project': project});
+  Future<AdminCard> card(String key) async {
+    final j = await _req('GET', '/admin/cards/$key');
     return AdminCard.fromJson(
         (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>());
   }
 
   /// 生成授权码:返回明文清单(仅此一次可见)。
-  Future<List<String>> generate(String project,
+  Future<List<String>> generate(
       {required int count,
       required String batch,
       required int validDays,
       String note = ''}) async {
     final j = await _req('POST', '/admin/cards/generate', body: {
-      'project': project,
       'count': count,
       'batch': batch,
       'valid_days': validDays,
@@ -274,33 +265,33 @@ class AdminApi {
   }
 
   /// 封禁/解封/解绑(reason 必填,写审计)。
-  Future<void> cardOp(String project, String key, String op, String reason) =>
-      _req('POST', '/admin/cards/$key/$op',
-          body: {'project': project, 'reason': reason});
+  Future<void> cardOp(String key, String op, String reason) =>
+      _req('POST', '/admin/cards/$key/$op', body: {'reason': reason});
 
   /// 当前参数(版本+payload 原文)。
-  Future<(int, String)> params(String project) async {
-    final j = await _req('GET', '/admin/params', query: {'project': project});
+  Future<(int, String)> params() async {
+    final j = await _req('GET', '/admin/params');
     return ((j['param_version'] as num?)?.toInt() ?? 0,
         j['message'] as String? ?? '{}');
   }
 
   /// 更新参数(payload 必须是 JSON object),返回新版本号。
   /// baseVersion=加载时的版本;服务端校验不一致 → 抛 CONFLICT(409),不写。
-  Future<int> putParams(String project, Map<String, dynamic> payload,
+  Future<int> putParams(Map<String, dynamic> payload,
       {required int baseVersion}) async {
     final j = await _req('PUT', '/admin/params', body: {
-      'project': project,
       'payload': payload,
       'base_version': baseVersion,
     });
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
-  /// 审计链(按授权码,时间序)。
-  Future<List<AuditRow>> audit(String project, String cardKey) async {
-    final j = await _req('GET', '/admin/audit',
-        query: {'project': project, 'card_key': cardKey});
+  /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。
+  /// 服务端要求二者且仅其一(都缺 → BAD_REQUEST),故 account 非空时只发 account。
+  Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async {
+    final j = await _req('GET', '/admin/audit', query: {
+      if (account.isNotEmpty) 'account': account else 'card_key': cardKey,
+    });
     return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
         .map((e) => AuditRow.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
@@ -314,7 +305,17 @@ class AdminApi {
         body: {'username': username, 'password': password});
     final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
     return Session(m['token'] as String? ?? '', m['username'] as String? ?? '',
-        m['role'] as String? ?? '');
+        m['role'] as String? ?? '', m['remember_token'] as String? ?? '');
+  }
+
+  /// 记住令牌换发新会话(免会话鉴权端点 /admin/renew):Bearer 头复用构造参数 session,
+  /// 故调用方须以「记住令牌」构造临时 AdminApi(见 state.dart resume/_recoverViaRemember)。
+  /// 成功返回新 12h 会话 + 旋转后的新 30d 记住令牌;失败(过期/吊销/禁用)抛 401。
+  Future<Session> renew() async {
+    final j = await _req('POST', '/admin/renew');
+    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return Session(m['token'] as String? ?? '', m['username'] as String? ?? '',
+        m['role'] as String? ?? '', m['remember_token'] as String? ?? '');
   }
 
   /// 当前会话身份(验证令牌有效性 + 刷新角色)。

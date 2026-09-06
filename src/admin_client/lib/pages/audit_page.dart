@@ -19,42 +19,21 @@ class _AuditPageState extends State<AuditPage> {
   List<AuditRow>? _rows;
   bool _loading = false;
   String _error = '';
-  // 结果归属的项目:切项目后旧项目结果不得继续展示(审计发现:切换项目后列表仍是旧项目数据)
-  String _rowsProject = '';
-  // 查询序号:同项目连续查不同授权码时,后到期的旧响应不得覆盖新结果(审计发现:此前只比项目)
+  // 查询序号:连续查不同授权码时,后到期的旧响应不得覆盖新结果(审计发现:响应乱序)
   int _querySeq = 0;
 
   AdminState get st => widget.state;
 
   @override
-  void initState() {
-    super.initState();
-    st.addListener(_onProject);
-  }
-
-  @override
   void dispose() {
-    st.removeListener(_onProject);
     _key.dispose();
     super.dispose();
-  }
-
-  void _onProject() {
-    if (!mounted) return;
-    // 项目切换:作废旧结果;已输入授权码则按新项目自动重查
-    setState(() {
-      _rows = null;
-      _rowsProject = '';
-      _error = '';
-    });
-    if (_key.text.trim().isNotEmpty) _query();
   }
 
   Future<void> _query() async {
     if (_loading) return; // 查询中拒重入(onSubmitted/按钮连点)
     final k = _key.text.trim().toUpperCase();
-    if (k.isEmpty || st.project.isEmpty) return;
-    final proj = st.project;
+    if (k.isEmpty) return;
     final seq = ++_querySeq;
     setState(() {
       _loading = true;
@@ -62,19 +41,13 @@ class _AuditPageState extends State<AuditPage> {
       _rows = null;
     });
     try {
-      final rows = await st.api.audit(proj, k);
-      // 过期响应丢弃(查询期间又切了项目,或又发起了更新的查询)
-      if (mounted && proj == st.project && seq == _querySeq) {
-        setState(() {
-          _rows = rows;
-          _rowsProject = proj;
-        });
+      final rows = await st.api.audit(k);
+      // 过期响应丢弃(查询期间又发起了更新的查询)
+      if (mounted && seq == _querySeq) {
+        setState(() => _rows = rows);
       }
     } on ApiException catch (e) {
-      if (!st.handleUnauthorized(e) &&
-          mounted &&
-          proj == st.project &&
-          seq == _querySeq) {
+      if (!st.handleUnauthorized(e) && mounted && seq == _querySeq) {
         setState(() => _error = e.message);
       }
     } finally {
@@ -92,27 +65,9 @@ class _AuditPageState extends State<AuditPage> {
             style: TextStyle(
                 fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
         const SizedBox(height: 6),
-        Text('项目 ${st.project} · 按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新)',
+        Text('按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新)',
             style: TextStyle(fontSize: 12, color: t.dim)),
         const SizedBox(height: 14),
-        // 项目清单加载失败:可见 + 可重试(否则 project 为空时查询静默无反应)
-        if (st.projectsError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-            child: Row(children: [
-              Expanded(
-                child: Text('项目清单加载失败: ${st.projectsError}',
-                    style: TextStyle(fontSize: 12.5, color: t.danger)),
-              ),
-              TextButton(
-                onPressed: st.retryProjects,
-                child: const Text('重试'),
-              ),
-            ]),
-          ),
         Row(children: [
           SizedBox(
             width: 300,
@@ -145,12 +100,6 @@ class _AuditPageState extends State<AuditPage> {
         else if (_rows != null && _rows!.isEmpty)
           Text('该授权码暂无审计记录', style: TextStyle(fontSize: 12.5, color: t.faint))
         else if (_rows != null) ...[
-          // 结果归属项目明示(切项目后旧结果已被 _onProject 作废,这里双保险)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text('以下结果属于项目 $_rowsProject',
-                style: TextStyle(fontSize: 11.5, color: t.faint)),
-          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),

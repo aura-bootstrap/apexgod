@@ -6,18 +6,39 @@ import 'pages/change_password_page.dart';
 import 'pages/login_page.dart';
 import 'pages/params_page.dart';
 import 'pages/users_page.dart';
+import 'remember_store.dart';
 import 'state.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 先初始化记住令牌存储(解析私有目录 + 读回缓存),再构造 AdminState(据缓存定 booting 初值)。
+  // Web 下 rememberInit 为 no-op;内部全路径降级,绝不阻断启动。
+  await rememberInit();
   final state = AdminState();
   runApp(AdminApp(state: state));
 }
 
-class AdminApp extends StatelessWidget {
+/// 应用外壳:据登录态三分支——已登录进主壳;启动还原中(booting)先显示 splash 再定去向(FR-10);
+/// 否则登录页。会话恢复统一在此 initState 触发一次(不再由 AdminShell 触发,避免重复 resume)。
+class AdminApp extends StatefulWidget {
   final AdminState state;
   const AdminApp({super.key, required this.state});
+
+  @override
+  State<AdminApp> createState() => _AdminAppState();
+}
+
+class _AdminAppState extends State<AdminApp> {
+  AdminState get st => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    // 启动恢复:有内存会话则 me() 校验;有记住令牌则 renew 换发新会话;401 自动回登录。
+    // booting 期间显示 splash,收敛后再定去向(见 build 三分支)。
+    st.resume().catchError((_) {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,9 +48,15 @@ class AdminApp extends StatelessWidget {
       theme: buildAppTheme(),
       darkTheme: buildAppDarkTheme(),
       home: AnimatedBuilder(
-        animation: state,
-        builder: (context, _) =>
-            state.loggedIn ? AdminShell(state: state) : LoginPage(state: state),
+        animation: st,
+        builder: (context, _) {
+          if (st.loggedIn) return AdminShell(state: st);
+          if (st.booting) {
+            return const Scaffold(
+                body: Center(child: CircularProgressIndicator()));
+          }
+          return LoginPage(state: st);
+        },
       ),
     );
   }
@@ -50,13 +77,6 @@ class _AdminShellState extends State<AdminShell> {
   int _nav = 0;
 
   AdminState get st => widget.state;
-
-  @override
-  void initState() {
-    super.initState();
-    // 会话恢复(web 刷新后):me() 验令牌 + 刷新角色;401 自动回登录
-    st.resume().catchError((_) {});
-  }
 
   /// 角色分流导航项(icon/label/页面构造)。
   /// root=业务三段 + 账号管理(全功能);admin=业务三段;均含修改密码。

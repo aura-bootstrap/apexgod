@@ -12,7 +12,6 @@ import (
 	"os"
 
 	"fengshen-slicer/cardserver/internal/core"
-	"fengshen-slicer/cardserver/internal/project"
 )
 
 func main() {
@@ -20,7 +19,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
-	srv.Projects = project.ListProjects
 	// 幂等种入 root(读 ADMIN_ROOT_PASSWORD);best-effort,失败仅日志。
 	if err := srv.EnsureRoot(context.Background()); err != nil {
 		log.Printf("devlocal: 种入 root 跳过/失败: %v", err)
@@ -42,7 +40,7 @@ func main() {
 			Body:       body,
 			SourceIP:   ip,
 			AuthHeader: r.Header.Get("Authorization"),
-		}, project.GetStrategy)
+		})
 		w.Header().Set("content-type", "application/json; charset=utf-8")
 		if !resp.OK {
 			w.WriteHeader(statusOfLocal(resp.Code))
@@ -65,7 +63,7 @@ func statusOfLocal(code string) int {
 		return 429
 	case core.CodeServerBusy:
 		return 503
-	case core.CodeBadRequest, core.CodeTaskInfoInvalid, core.CodeProjectUnknown, core.CodeReplay, core.CodeTSSkew:
+	case core.CodeBadRequest, core.CodeTaskInfoInvalid, core.CodeReplay, core.CodeTSSkew:
 		return 400
 	default:
 		return 403

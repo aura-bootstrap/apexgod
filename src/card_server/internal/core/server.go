@@ -22,10 +22,6 @@ type Server struct {
 	MasterKey    []byte // 32 字节,param_key 信封加密主密钥(环境变量明文注入)
 
 	Now func() time.Time // 时钟注入点(测试固定时钟)
-
-	// Projects 已注册项目号清单(GET /admin/projects 用);由 cmd 入口注入
-	// internal/project.ListProjects,避免 core→project 环依赖。nil 时返回空清单。
-	Projects func() []string
 }
 
 // NewServerFromEnv 按环境变量构建:TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/SESSION_KEY/

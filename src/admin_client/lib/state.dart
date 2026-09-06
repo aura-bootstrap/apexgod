@@ -1,15 +1,18 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'remember_store.dart';
 import 'server_url.dart';
 import 'token_store.dart';
 
-/// 管理端全局状态:服务地址 + 会话(session/username/role)+ 当前项目。
-/// 会话经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘;不存密码。
-/// 两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
+/// 管理端全局状态:服务地址 + 会话(session/username/role)+ 记住令牌。
+/// 会话经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘;
+/// 记住令牌经 remember_store 持久化(桌面/移动=应用私有目录,Web=no-op),用于启动 renew 换发新会话。
+/// 二者皆不存密码。两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
 class AdminState extends ChangeNotifier {
   /// 线上默认服务地址(Lambda Function URL,ap-east-1 香港;无阶段前缀,结尾不加斜杠,客户端拼 /admin/...)。
-  /// 地址优先级:调试构建的环境变量 CARDKEY_URL(发布版忽略,防劫持) > 上次登录地址(session) > 此线上默认。
+  /// 地址优先级:调试构建的环境变量 CARDKEY_URL(发布版忽略,防劫持) > 上次登录地址(session)
+  ///   > 记住记录里的地址 > 此线上默认。
   static const onlineBaseUrl =
       'https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws';
 
@@ -18,21 +21,34 @@ class AdminState extends ChangeNotifier {
   String _username = '';
   String _role = '';
   AdminApi? _api;
-  String project = '';
-  List<String> projects = const [];
 
-  /// 项目清单加载失败原因(null=正常;页面据此展示错误条 + 重试按钮)。
-  /// 登录时该步失败不阻断登录,但必须可见可重试,否则项目下拉永远空转。
-  String? projectsError;
+  /// 记住令牌(kind=r,30d):无内存会话时用于启动 renew 换发,或在途 401 后台自愈(FR-5/FR-8)。
+  /// 仅内存持有;持久化经 remember_store(桌面/移动落私有目录,Web no-op)。绝不存密码。
+  String? _rememberToken;
+
+  /// 启动还原进行中:AdminApp 据此先显示 splash,还原(renew/校验)完成后再定去向(FR-10)。
+  bool booting = false;
+
+  /// 在途 401 自愈的单飞句柄:并发多次 401 只触发一次 renew(见 _recoverViaRemember)。
+  Future<void>? _recovering;
 
   AdminState({String? baseUrl})
-      : baseUrl = baseUrl ?? envServerUrl() ?? loadBaseUrl() ?? onlineBaseUrl {
+      : baseUrl = baseUrl ??
+            envServerUrl() ??
+            loadBaseUrl() ??
+            loadRemembered()?.baseUrl ??
+            onlineBaseUrl {
     final a = loadAuth();
     if (a != null) {
       _session = a.session;
       _username = a.username;
       _role = a.role;
     }
+    // 无内存会话时,尝试用持久化的记住令牌启动还原(仅桌面/移动;Web loadRemembered 恒 null)。
+    final r = loadRemembered();
+    if (r != null && r.token.isNotEmpty) _rememberToken = r.token;
+    // 有会话或有记住令牌 → 启动先还原(splash),避免闪一下登录页(FR-10)。
+    booting = _session != null || _rememberToken != null;
   }
 
   String? get session => _session;
@@ -49,55 +65,57 @@ class AdminState extends ChangeNotifier {
   AdminApi get api =>
       _api ??= (apiFactory ?? AdminApi.new)(baseUrl, _session ?? '');
 
-  /// 启动恢复会话:me() 验令牌 + 刷新角色;admin 再拉项目清单。401 自动登出。
+  /// 启动恢复会话(FR-5/FR-10):
+  ///   ① 无内存会话但有记住令牌 → renew 换发新会话(旋转回写);401/403 清持久化,网络失败保留;
+  ///   ② 有会话(内存直有 或 刚换发)→ me() 验令牌 + 刷新角色;
+  ///   ③ 还原后仍无会话 → 登录页。
+  /// 无论哪条路径,退出前一律 booting=false + 通知(splash 收敛)。
   Future<void> resume() async {
-    if (!loggedIn) return;
     try {
-      final w = await api.me();
-      _username = w.username;
-      _role = w.role;
-      saveAuth(_session!, _username, _role);
-      if (isAdmin) {
+      if (!loggedIn && _rememberToken != null) {
         try {
-          await _loadProjects();
+          final s = await (apiFactory ?? AdminApi.new)(baseUrl, _rememberToken!)
+              .renew();
+          _session = s.token;
+          _username = s.username;
+          _role = s.role;
+          _api = null;
+          saveAuth(_session!, _username, _role);
+          _rememberToken = s.rememberToken;
+          await saveRemembered((
+            token: s.rememberToken,
+            username: _username,
+            role: _role,
+            baseUrl: baseUrl,
+            savedAt: DateTime.now().millisecondsSinceEpoch,
+          ));
         } on ApiException catch (e) {
-          // 项目清单失败:projectsError 已记录,必须先通知页面显示错误条再向上抛,
-          // 否则监听方永远看不到失败(审计发现:此路径此前跳过 notifyListeners)
-          if (handleUnauthorized(e)) return;
-          notifyListeners();
-          rethrow;
+          if (e.unauthorized || e.forbidden) {
+            // 记住令牌已失效(过期/吊销/禁用):清持久化,回登录页(FR-5)
+            await clearRemembered();
+            _rememberToken = null;
+          }
+          // 网络失败:保留记住令牌,下次启动再试(手动登录离线同样失败,与现状等效)
         }
       }
+      if (!loggedIn) return; // 无会话也无可用记住令牌 → 登录页(finally 收敛 booting)
+      try {
+        final w = await api.me();
+        _username = w.username;
+        _role = w.role;
+        saveAuth(_session!, _username, _role);
+        notifyListeners();
+      } on ApiException catch (e) {
+        if (!handleUnauthorized(e)) rethrow;
+      }
+    } finally {
+      booting = false;
       notifyListeners();
-    } on ApiException catch (e) {
-      if (!handleUnauthorized(e)) rethrow;
     }
-  }
-
-  Future<void> _loadProjects() async {
-    try {
-      final ps = await api.projects();
-      projects = ps;
-      projectsError = null;
-      if (ps.isNotEmpty && !ps.contains(project)) project = ps.first;
-    } on ApiException catch (e) {
-      projectsError = e.message;
-      rethrow;
-    }
-  }
-
-  /// 项目清单加载失败后的手动重试(页面错误条按钮调用)。
-  Future<void> retryProjects() async {
-    try {
-      await _loadProjects();
-    } on ApiException catch (e) {
-      if (handleUnauthorized(e)) return;
-    }
-    notifyListeners();
   }
 
   /// 登录:用户名+密码换会话令牌。登录本身失败即抛出,不保存会话。
-  /// root 只见账号管理;admin 再拉项目清单(该步失败不阻断登录,经 projectsError 展示可重试)。
+  /// 成功且服务端签发记住令牌 → 持久化(FR-6);root 只见账号管理;admin 只管业务。
   Future<void> login(String user, String pass) async {
     final loginApi = (apiFactory ?? AdminApi.new)(baseUrl, '');
     final s = await loginApi.login(user.trim(), pass);
@@ -105,55 +123,101 @@ class AdminState extends ChangeNotifier {
     _username = s.username;
     _role = s.role;
     _api = null;
-    projectsError = null;
     saveAuth(_session!, _username, _role);
     saveBaseUrl(baseUrl);
-    if (isAdmin) {
-      try {
-        await _loadProjects();
-      } on ApiException catch (e) {
-        if (handleUnauthorized(e)) return; // 会话竟失效 → 登出回登录页
-      }
+    // 记住登录态:仅当服务端签发记住令牌才持久化(旧服务端/旧响应无此字段则跳过,行为同现状)。
+    if (s.rememberToken.isNotEmpty) {
+      _rememberToken = s.rememberToken;
+      await saveRemembered((
+        token: s.rememberToken,
+        username: _username,
+        role: _role,
+        baseUrl: baseUrl,
+        savedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
     }
     notifyListeners();
   }
 
-  /// 登出:revoke=true 时先服务端吊销会话(bump pass_epoch → 该账号所有在途令牌立即失效),
-  /// 再清本地。吊销请求失败(断网等)不阻塞本地登出——本地令牌同样丢弃。
-  /// revoke=false 用于会话已被服务端判死的场景(401 全局登出/改密后服务端已 bump):
-  /// 此刻再发吊销请求注定 401,纯属浪费,只做本地清除。
-  Future<void> logout({bool revoke = true}) async {
-    final a = _api;
-    if (revoke && a != null && _session != null && _session!.isNotEmpty) {
+  /// 登出:revoke=true 时先服务端吊销会话(bump pass_epoch → 该账号所有在途令牌立即失效,含记住令牌),
+  /// 再清本地(会话 + 记住令牌持久化,FR-7)。吊销请求失败(断网等)不阻塞本地登出——本地令牌同样丢弃。
+  /// revoke=false 用于会话已被服务端判死的场景(401 全局登出/改密后已 bump):只做本地清除,不再发注定 401 的吊销。
+  /// keepRemember=true 用于自愈遇网络失败:清会话回登录页,但保留记住令牌供下次启动再试。
+  Future<void> logout({bool revoke = true, bool keepRemember = false}) async {
+    if (revoke && _session != null && _session!.isNotEmpty) {
       try {
-        await a.logout();
+        // 用 api getter 惰性建实例(绑当前 session):去 project 后登录不再顺带初始化 _api,
+        // 但只要仍有会话,主动登出就必须吊销(bump pass_epoch 使该账号全部令牌即刻失效)。
+        await api.logout();
       } catch (_) {/* 尽力吊销:本地登出照常 */}
     }
     _session = null;
     _username = '';
     _role = '';
     _api = null;
-    project = '';
-    projects = const [];
-    projectsError = null;
     clearAuth();
     clearBaseUrl();
+    if (!keepRemember) {
+      _rememberToken = null;
+      await clearRemembered();
+    }
     notifyListeners();
   }
 
-  void selectProject(String p) {
-    if (p == project) return;
-    project = p;
-    notifyListeners();
-  }
-
-  /// 401 全局回登录(需求 14.2):会话已失效,本地登出即可(服务端吊销已无意义,不 await)。
+  /// 401 全局处理(需求 14.2):保持同步签名(页面 12 处调用零改动)。
+  ///   有记住令牌 → 后台自愈 renew(单飞,FR-8),吞掉本次失败返回 true(恢复后自动 notify 重建);
+  ///   无记住令牌 → 本地登出(服务端已判死,再吊销纯属浪费,不 await)。
   bool handleUnauthorized(Object e) {
     if (e is ApiException && e.unauthorized) {
+      if (_rememberToken != null) {
+        // ignore: discarded_futures
+        _recoverViaRemember();
+        return true;
+      }
       // ignore: discarded_futures
       logout(revoke: false);
       return true;
     }
     return false;
+  }
+
+  /// 在途 401 自愈:用记住令牌 renew 换发新会话(FR-8)。单飞:并发多次 401 只跑一次 renew。
+  Future<void> _recoverViaRemember() {
+    return _recovering ??=
+        _runRecover().whenComplete(() => _recovering = null);
+  }
+
+  Future<void> _runRecover() async {
+    final rt = _rememberToken;
+    if (rt == null) {
+      await logout(revoke: false);
+      return;
+    }
+    try {
+      final s = await (apiFactory ?? AdminApi.new)(baseUrl, rt).renew();
+      _session = s.token;
+      _username = s.username;
+      _role = s.role;
+      _api = null;
+      saveAuth(_session!, _username, _role);
+      _rememberToken = s.rememberToken;
+      await saveRemembered((
+        token: s.rememberToken,
+        username: _username,
+        role: _role,
+        baseUrl: baseUrl,
+        savedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+      notifyListeners(); // 自愈成功:会话已换,页面重建后可重试原操作
+    } on ApiException catch (e) {
+      if (e.unauthorized || e.forbidden) {
+        await logout(revoke: false); // 记住令牌已死:清持久化 + 本地登出
+      } else {
+        // 网络等失败:仅本地登出,保留记住令牌,下次启动再试(FR-8)
+        await logout(revoke: false, keepRemember: true);
+      }
+    } catch (_) {
+      await logout(revoke: false, keepRemember: true);
+    }
   }
 }

@@ -5,7 +5,7 @@
 #   留痕到人:审计 actor=真实用户名。改密/禁用即时令旧会话失效(401)。
 #   删号:root delete 路由全链(自删拒/越权拒/版本冲突)+ 删后会话 401,顺带清场冒烟账号。
 #   客户端:activate/verify/verify-task(band 两档解包核对)+ 同机 proof 重激活 + 解绑重激活 + 封/解封。
-#   加固:64 位 hex 机器码闸;方法/项目注册表闸;按卡参数水印(区间收窄);游标翻页 URL 安全。
+#   加固:64 位 hex 机器码闸;方法闸;按卡参数水印(区间收窄);游标翻页 URL 安全。
 # 前置:docker run -d --name ddb-local-cardkey -p 8000:8000 amazon/dynamodb-local
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -62,11 +62,10 @@ ROOT_TOKEN="$(tokof "$R")"
 AUTH_ROOT="Authorization: Bearer $ROOT_TOKEN"
 echo "   root 登录 OK(role=root)"
 
-say "角色闸:root 拥有所有功能管理权,碰业务 → OK(cards 空列表/params 或 NO_PARAMS/projects 清单)"
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/cards?project=fengshen");  assert "$r" OK
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/params?project=fengshen")
+say "角色闸:root 拥有所有功能管理权,碰业务 → OK(cards 空列表/params 或 NO_PARAMS)"
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/cards");  assert "$r" OK
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/params")
 echo "$r" | grep -q '"ok":true\|NO_PARAMS' || fail "root 读参数应 OK 或 NO_PARAMS: $r"
-r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/projects");                assert "$r" OK
 
 say "root 建 admin 账号 + 列表"
 ADMIN_USER="smk-$(date +%s)"
@@ -98,63 +97,59 @@ r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/users"); assert "$r" FORBIDDEN
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/users" \
   -d '{"username":"hacker01","new_password":"whatever123"}'); assert "$r" FORBIDDEN
 
-say "admin 业务:me / projects / generate / list / get / 原因必填"
+say "admin 业务:me / generate / list / get / 原因必填"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/me"); assert "$r" OK
 echo "$r" | grep -q "$ADMIN_USER" || fail "me 非当前用户: $r"
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/projects"); assert "$r" OK
-echo "$r" | grep -q fengshen || fail "projects 缺 fengshen: $r"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/generate" \
-  -d '{"project":"fengshen","count":2,"batch":"smoke","valid_days":30,"note":"冒烟"}'); assert "$r" OK
+  -d '{"count":2,"batch":"smoke","valid_days":30,"note":"冒烟"}'); assert "$r" OK
 KEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
 echo "   授权码 $KEY"
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke"); assert "$r" OK
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?batch=smoke"); assert "$r" OK
 echo "$r" | grep -q "$KEY" || fail "列表缺卡: $r"
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY?project=fengshen"); assert "$r" OK
-r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen"}')
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY"); assert "$r" OK
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{}')
 assert "$r" BAD_REQUEST; echo "   原因必填生效"
 
-say "方法/项目闸:方法不符 BAD_REQUEST;未注册/保留项目 PROJECT_UNKNOWN"
+say "方法闸:方法不符 BAD_REQUEST"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards/generate"); assert "$r" BAD_REQUEST
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=ghost"); assert "$r" PROJECT_UNKNOWN
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=rl"); assert "$r" PROJECT_UNKNOWN
-echo "   方法闸 + 项目注册表闸生效"
+echo "   方法闸生效"
 
 say "游标翻页:limit=1 → next_cursor(URL 编码回传)→ 两页各一张且不重复"
 # gsi2(按 batch)无排序键,不假设哪张在前:取第 1 页实发授权码,第 2 页只断言与之不同
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke&limit=1"); assert "$r" OK
-P1=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'].split('#',1)[1])")
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?batch=smoke&limit=1"); assert "$r" OK
+P1=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'])")
 CUR=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(json.loads(d['message'])['next_cursor'])")
 [ -n "$P1" ] || fail "第 1 页无卡: $r"
 [ -n "$CUR" ] || fail "缺 next_cursor: $r"
 ENC=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$CUR")
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?project=fengshen&batch=smoke&limit=1&cursor=$ENC"); assert "$r" OK
-P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'].split('#',1)[1] if m['cards'] else '')")
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/cards?batch=smoke&limit=1&cursor=$ENC"); assert "$r" OK
+P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(d['message']);print(m['cards'][0]['pk'] if m['cards'] else '')")
 [ -n "$P2" ] || fail "第 2 页无卡: $r"
 [ "$P1" != "$P2" ] || fail "第 2 页与第 1 页重复: $P1"
 echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
 PAYLOAD='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_alpha":{"min":30,"max":60},"bar_height":{"min":2,"max":5},"noise":{"min":1,"max":3}}}'
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params?project=fengshen")
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi
 echo "   当前版本 V=$V"
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
-  -d "{\"project\":\"fengshen\",\"payload\":$PAYLOAD,\"base_version\":$V}"); assert "$r" OK
+  -d "{\"payload\":$PAYLOAD,\"base_version\":$V}"); assert "$r" OK
 VA=$(echo "$r" | jget "d['param_version']"); echo "   写入 → 版本 $VA"
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
-  -d "{\"project\":\"fengshen\",\"payload\":$PAYLOAD,\"base_version\":$VA}"); assert "$r" OK
+  -d "{\"payload\":$PAYLOAD,\"base_version\":$VA}"); assert "$r" OK
 VB=$(echo "$r" | jget "d['param_version']"); echo "   再写入 → 版本 $VB"
 # 陈旧 base=VA(当前 VB,VA≥1)→ CONFLICT,不写
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
-  -d "{\"project\":\"fengshen\",\"payload\":$PAYLOAD,\"base_version\":$VA}"); assert "$r" CONFLICT
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params?project=fengshen"); assert "$r" OK
+  -d "{\"payload\":$PAYLOAD,\"base_version\":$VA}"); assert "$r" CONFLICT
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params"); assert "$r" OK
 [ "$(echo "$r" | jget "d['param_version']")" = "$VB" ] || fail "冲突写竟改动了版本: $r"
 echo "$r" | grep -q target_length || fail "参数读回异常: $r"
 echo "   冲突未覆盖,版本仍为 $VB"
 
 env_json() { # env_json <action> [task_info]
   local ti=""; [ $# -ge 2 ] && ti=",\"task_info\":$2"
-  echo "{\"project\":\"fengshen\",\"action\":\"$1\"$ti,\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}"
+  echo "{\"action\":\"$1\"$ti,\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}"
 }
 TS=$(date +%s); N=0
 nonce() { N=$((N+1)); echo "smoke-$N-$RANDOM"; }
@@ -167,7 +162,7 @@ r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
 
 say "机器码闸:占位串/短串 → BAD_REQUEST"
 BADMH="shared01"
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$BADMH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}")
+r=$(curl -s "$BASE/" -d "{\"action\":\"verify\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$BADMH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}")
 assert "$r" BAD_REQUEST
 
 say "同机重激活:无 proof → CARD_BOUND_OTHER(且不轮换,旧 key 仍可用)"
@@ -177,8 +172,8 @@ echo "   无 proof 拒绝且未轮换"
 
 say "同机重激活:proof → OK + 封装回传(param_key_wrapped)→ 解封得新 key"
 TS2=$(date +%s); N2=$(nonce)
-PROOF=$(go run ./cmd/keytool proof "$PKEY" fengshen "$KEY" "$MH" "$TS2" "$N2")
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"activate\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS2,\"nonce\":\"$N2\",\"proof\":\"$PROOF\"}}")
+PROOF=$(go run ./cmd/keytool proof "$PKEY" "$KEY" "$MH" "$TS2" "$N2")
+r=$(curl -s "$BASE/" -d "{\"action\":\"activate\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS2,\"nonce\":\"$N2\",\"proof\":\"$PROOF\"}}")
 assert "$r" OK
 [ "$(echo "$r" | jget "d.get('param_key_wrapped', False)")" = "True" ] || fail "应 param_key_wrapped=true: $r"
 WRAPPED=$(echo "$r" | jget "d['param_key']")
@@ -187,7 +182,7 @@ echo "   proof 通过,新 key 已解封(后续解包均用新 key)"
 
 say "verify-task band=false → 解包核色带置零"
 N1=$(nonce)
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":false,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N1\"}}")
+r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"band\":false,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N1\"}}")
 assert "$r" OK
 VER=$(echo "$r" | jget "d['param_version']")
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N1" "$VER" | python -c "
@@ -203,7 +198,7 @@ print('   band=false 色带已置零,其余参数水印收窄(在配置区间内
 
 say "verify-task band=true → 色带保留(水印:收窄至原区间内)"
 N3=$(nonce)
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N3\"}}")
+r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N3\"}}")
 assert "$r" OK
 VER=$(echo "$r" | jget "d['param_version']")
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N3" "$VER" | python -c "
@@ -216,20 +211,20 @@ print('   band=true 色带保留,水印区间', ba)
 "
 
 say "task_info 缺 band → TASK_INFO_INVALID"
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
+r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
 assert "$r" TASK_INFO_INVALID
 
 say "解绑 → 他机重激活 → 封 → verify 拒 → 解封 → verify 通"
-r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unbind" -d '{"project":"fengshen","reason":"换机"}'); assert "$r" OK
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unbind" -d '{"reason":"换机"}'); assert "$r" OK
 MH=$(printf 'b%.0s' $(seq 1 64))
 r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
-r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen","reason":"滥用"}'); assert "$r" OK
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/ban" -d '{"reason":"滥用"}'); assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" CARD_BANNED
-r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unban" -d '{"project":"fengshen","reason":"误封"}'); assert "$r" OK
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unban" -d '{"reason":"误封"}'); assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
 
 say "审计链:含各动作 + actor=真实用户名(留痕到人)"
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/audit?project=fengshen&card_key=$KEY"); assert "$r" OK
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/audit?card_key=$KEY"); assert "$r" OK
 for a in activate unbind ban unban; do echo "$r" | grep -q "$a" || fail "审计缺 $a: $r"; done
 echo "$r" | grep -q "$ADMIN_USER" || fail "审计 actor 未记真实用户名: $r"
 echo "   审计含 activate/unbind/ban/unban 且 actor=$ADMIN_USER"
@@ -237,10 +232,10 @@ echo "   审计含 activate/unbind/ban/unban 且 actor=$ADMIN_USER"
 say "改自己密码 → 旧会话即时失效(401)+ 新密码可登录"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/password" \
   -d "{\"current_password\":\"$ADMIN_PW\",\"new_password\":\"$ADMIN_PW2\"}"); assert "$r" OK
-r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/projects"); assert "$r" UNAUTHORIZED
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/me"); assert "$r" UNAUTHORIZED
 r=$(login "$ADMIN_USER" "$ADMIN_PW2"); assert "$r" OK
 AUTH_ADMIN2="Authorization: Bearer $(tokof "$r")"
-r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/projects"); assert "$r" OK
+r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/me"); assert "$r" OK
 echo "   改密后旧 token 失效、新密码登录正常"
 
 say "root 禁用 admin → 其会话即时失效;账号乐观锁;启用后恢复"
@@ -249,7 +244,7 @@ AVER=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);us=json.loa
 echo "   admin version=$AVER"
 r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/status" \
   -d "{\"status\":\"disabled\",\"version\":$AVER}"); assert "$r" OK
-r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/projects"); assert "$r" UNAUTHORIZED
+r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/me"); assert "$r" UNAUTHORIZED
 # 陈旧 version 再操作 → CONFLICT(禁用已 bump 版本)
 r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/status" \
   -d "{\"status\":\"active\",\"version\":$AVER}"); assert "$r" CONFLICT
@@ -280,10 +275,10 @@ r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/delete" \
 # 当前版本删除 → OK;其会话立即失效;列表不再含(冒烟账号就此清场)
 r=$(curl -s -X POST -H "$AUTH_ROOT" "$BASE/admin/users/$ADMIN_USER/delete" \
   -d "{\"version\":$DVER}"); assert "$r" OK
-r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/projects"); assert "$r" UNAUTHORIZED
+r=$(curl -s -H "$AUTH_ADMIN2" "$BASE/admin/me"); assert "$r" UNAUTHORIZED
 r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/users"); assert "$r" OK
 UNAMES=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(' '.join(u['username'] for u in json.loads(d['message'])))")
 echo "$UNAMES" | grep -qw "$ADMIN_USER" && fail "删除后列表仍含 $ADMIN_USER: $r" || true
 echo "   删除成功:旧会话 401 + 列表清场(user_delete 审计断言见单测 TestAdminUserDeleteRoute)"
 
-say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 删号清场 + 客户端全链 + proof 重激活 + 水印 + 游标翻页 + 方法/项目闸)"
+say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 删号清场 + 客户端全链 + proof 重激活 + 水印 + 游标翻页 + 方法闸)"

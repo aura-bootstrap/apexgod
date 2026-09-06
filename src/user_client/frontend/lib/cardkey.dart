@@ -54,7 +54,6 @@ const cardkeyHints = <String, String>{
   'TS_SKEW': '本机时间与服务器偏差过大,请校准系统时间后重试',
   'RATE_LIMITED': '操作过于频繁,请稍后再试',
   'TASK_INFO_INVALID': '任务参数非法(客户端版本过旧),请升级软件',
-  'PROJECT_UNKNOWN': '项目未注册(客户端版本过旧),请升级软件',
   'UNAUTHORIZED': '未授权访问',
   'SERVER_BUSY': '服务繁忙,请稍后再试',
   'NO_PARAMS': '参数库未配置,请联系发行方',

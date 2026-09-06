@@ -135,35 +135,23 @@ class _ParamsPageState extends State<ParamsPage> {
   @override
   void initState() {
     super.initState();
-    st.addListener(_onProject);
     _load();
   }
 
   @override
   void dispose() {
-    st.removeListener(_onProject);
     _editor.dispose();
     super.dispose();
   }
 
-  void _onProject() {
-    if (mounted) _load();
-  }
-
   Future<void> _load() async {
-    if (st.project.isEmpty) {
-      // 项目清单未就绪(加载失败等):不得无限转圈(_loading 初值 true),
-      // 失败原因由 projectsError 条展示并可重试(审计发现)
-      if (_loading && mounted) setState(() => _loading = false);
-      return;
-    }
     setState(() {
       _loading = true;
       _error = '';
       _loadFailed = false;
     });
     try {
-      final (v, payload) = await st.api.params(st.project);
+      final (v, payload) = await st.api.params();
       if (!mounted) return;
       setState(() {
         _version = v;
@@ -224,8 +212,7 @@ class _ParamsPageState extends State<ParamsPage> {
       _error = '';
     });
     try {
-      final v =
-          await st.api.putParams(st.project, payload, baseVersion: _version);
+      final v = await st.api.putParams(payload, baseVersion: _version);
       if (!mounted) return;
       setState(() {
         _version = v;
@@ -293,27 +280,9 @@ class _ParamsPageState extends State<ParamsPage> {
           ),
         ]),
         const SizedBox(height: 6),
-        Text('项目 ${st.project} · 更新立即生效于下一次 verify-task;每次保存写一条审计(params_update)',
+        Text('更新立即生效于下一次 verify-task;每次保存写一条审计(params_update)',
             style: TextStyle(fontSize: 12, color: t.dim)),
         const SizedBox(height: 14),
-        // 项目清单加载失败:可见 + 可重试(否则 project 为空时页面静默停转,误判为无项目)
-        if (st.projectsError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-            child: Row(children: [
-              Expanded(
-                child: Text('项目清单加载失败: ${st.projectsError}',
-                    style: TextStyle(fontSize: 12.5, color: t.danger)),
-              ),
-              TextButton(
-                onPressed: st.retryProjects,
-                child: const Text('重试'),
-              ),
-            ]),
-          ),
         if (_error.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

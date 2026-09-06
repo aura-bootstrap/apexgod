@@ -1,23 +1,20 @@
-package project
+package core
 
 import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"math"
-
-	"fengshen-slicer/cardserver/internal/core"
 )
 
-// Fengshen 峰神切片器插件(design D 节峰神 task_info schema):
-// task_info = { band: bool(必填), target: int 1..9999(必填,对齐向导门禁) }。
-// band=false 时色带参数置零(bar_alpha/bar_height,需求 10.2)。
-type Fengshen struct{}
-
-func (Fengshen) Project() string { return "fengshen" }
+// params_gen.go 峰神切片器参数生成(原 internal/project/fengshen.go 塌缩为 core 包级函数)。
+// 去 project 重构(remove-project-concept):本管理器与数据库为峰神单项目专用,插件注册表
+// Strategy 只有一个 entry,故塌缩为直接调用——ValidateTaskInfo/GenerateParams/narrowRanges
+// 逻辑一字未改(band=false 置零、concat/clip/params 三段必需、P2 剧名 "project" 原样透传、水印 sha256 收窄)。
+// task_info schema(design D 节):{ band: bool(必填), target: int 1..9999(必填,对齐向导门禁) }。
 
 // ValidateTaskInfo 校验任务必要信息;不通过即拒绝验证(需求 9.2)。
-func (Fengshen) ValidateTaskInfo(ti map[string]any) error {
+func ValidateTaskInfo(ti map[string]any) error {
 	if ti == nil {
 		return fmt.Errorf("task_info 缺失")
 	}
@@ -42,7 +39,7 @@ func (Fengshen) ValidateTaskInfo(ti map[string]any) error {
 // encode/colors/texts/env 及顶层任务字段原样透传(客户端按本地界面开启机制取舍:
 // 界面开启的节本地覆盖下发值;env/顶层字段为机器/任务范畴,客户端忽略)。
 // cardKey 用于泄露溯源水印:params 段里 {min,max} 区间按授权码确定性收窄(见 narrowRanges)。
-func (Fengshen) GenerateParams(ti map[string]any, row *core.ParamsRow, cardKey string) (map[string]any, error) {
+func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[string]any, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(row.Payload, &doc); err != nil {
 		return nil, fmt.Errorf("参数库 payload 非法: %v", err)

@@ -1,7 +1,11 @@
 package core
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -205,18 +209,32 @@ func TestWrapParamKeyRoundTrip(t *testing.T) {
 // TestReactivateProof 持有证明:绑 ts/nonce/授权码/机器码,任一不符即不同。
 func TestReactivateProof(t *testing.T) {
 	pk, _ := IssueParamKey()
-	base := ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1")
-	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") != base {
+	base := ReactivateProof(pk, "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1")
+	if ReactivateProof(pk, "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") != base {
 		t.Fatal("同参数应确定性一致")
 	}
-	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n2") == base {
+	if ReactivateProof(pk, "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n2") == base {
 		t.Fatal("换 nonce 证明应变")
 	}
-	if ReactivateProof(pk, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 101, "n1") == base {
+	if ReactivateProof(pk, "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 101, "n1") == base {
 		t.Fatal("换 ts 证明应变")
 	}
 	other, _ := IssueParamKey()
-	if ReactivateProof(other, "fengshen", "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") == base {
+	if ReactivateProof(other, "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), 100, "n1") == base {
 		t.Fatal("换 key 证明应变")
+	}
+}
+
+// TestReactivateProofFrozenProtocolTag 去 project 重构后,proof 消息体首段必须仍是字面量 "fengshen"
+// (冻结协议常量 reactivateProtocolTag,AC-4):此处独立重算期望值再断言,构成"冻结"守卫——
+// 任何人改动该常量都会使已激活客户端的重激活证明失配,此测试即失败。它失败 = 正在破坏线上兼容,应立即停止。
+func TestReactivateProofFrozenProtocolTag(t *testing.T) {
+	pk := []byte("0123456789abcdef0123456789abcdef") // 固定 32 字节,可复现
+	card, machine, ts, nonce := "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), int64(1700000000), "fixednonce"
+	mac := hmac.New(sha256.New, pk)
+	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", "fengshen", card, machine, ts, nonce)
+	want := hex.EncodeToString(mac.Sum(nil))
+	if got := ReactivateProof(pk, card, machine, ts, nonce); got != want {
+		t.Fatalf("冻结协议被破坏:reactivateProtocolTag 不再是 \"fengshen\"?\n got=%s\nwant=%s", got, want)
 	}
 }

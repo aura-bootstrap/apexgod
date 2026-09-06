@@ -10,7 +10,7 @@ import (
 // /admin/* 前缀走管理 API(见 admin.go);其余按信封 action 分发。
 //
 // 信封管线顺序(安全关键,勿乱):
-//  1. 信封解析/项目注册表/授权码归一化/机器码形态校验/action 白名单(纯 CPU,零 DDB)
+//  1. 信封解析/授权码归一化/机器码形态校验/action 白名单(纯 CPU,零 DDB)
 //  2. CheckTS(无状态 ts 窗,零 DDB)
 //  3. 卡存在性预读(一致性读 1 RCU;不存在即拒——未认证写放大到此为止)
 //  4. 限频/爆破锁闸门(fail-closed:DDB 抖动 → SERVER_BUSY,不静默放行)
@@ -26,32 +26,15 @@ type Request struct {
 	AuthHeader string // Authorization 头原文
 }
 
-// Strategy 项目插件接口(design 插件边界)。
-type Strategy interface {
-	Project() string
-	ValidateTaskInfo(ti map[string]any) error
-	// GenerateParams 产出下发对象;cardKey 用于按卡确定性收窄范围参数(泄露溯源水印)。
-	GenerateParams(ti map[string]any, params *ParamsRow, cardKey string) (map[string]any, error)
-}
-
-// GetStrategyFunc 由 cmd 入口注入 internal/project 的注册表(避免 core→project 环依赖)。
-type GetStrategyFunc func(project string) (Strategy, error)
-
 // HandleRequest 统一处理:返回业务响应(序列化由入口完成)。
-func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy GetStrategyFunc) Resp {
+// 去 project 重构(remove-project-concept):本服务为峰神单项目专用,信封 project 字段(老客户端若仍带)一律忽略。
+func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	if len(req.Path) >= 7 && req.Path[:7] == "/admin/" {
-		return s.handleAdmin(ctx, req, getStrategy)
+		return s.handleAdmin(ctx, req)
 	}
 	var env Envelope
 	if err := json.Unmarshal(req.Body, &env); err != nil {
 		return errResp(CodeBadRequest, "请求体不是合法 JSON 信封")
-	}
-	if env.Project == "" {
-		return errResp(CodeBadRequest, "缺少项目号 project")
-	}
-	st, err := getStrategy(env.Project)
-	if err != nil {
-		return errResp(CodeProjectUnknown, "未知项目号")
 	}
 	if env.Auth.CardKey == "" {
 		return errResp(CodeBadRequest, "缺少授权码 card_key")
@@ -76,7 +59,7 @@ func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy Get
 	}
 
 	// 卡存在性预读:不存在的卡直接拒,限频行/nonce 行一个字节都不写
-	pre, err := s.getCard(ctx, env.Project, key, true)
+	pre, err := s.getCard(ctx, key, true)
 	if err != nil {
 		return errResp(CodeServerBusy, "服务端繁忙,请稍后重试")
 	}
@@ -85,12 +68,12 @@ func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy Get
 	}
 
 	// 限频闸门(fail-closed):按动作分桶
-	if r, limited := s.envelopeRateLimit(ctx, env.Action, env.Project, key, req.SourceIP); limited {
+	if r, limited := s.envelopeRateLimit(ctx, env.Action, key, req.SourceIP); limited {
 		return r
 	}
 
 	// 防重放:过闸后烧 nonce(此后失败也消耗 nonce,客户端重试须换新 nonce)
-	if err := s.CheckNonce(ctx, env.Project, env.Auth); err != nil {
+	if err := s.CheckNonce(ctx, env.Auth); err != nil {
 		return toResp(err)
 	}
 
@@ -100,14 +83,14 @@ func (s *Server) HandleRequest(ctx context.Context, req Request, getStrategy Get
 	case "verify":
 		return s.handleVerify(ctx, env)
 	default: // verify-task
-		return s.handleVerifyTask(ctx, env, st)
+		return s.handleVerifyTask(ctx, env)
 	}
 }
 
 // envelopeRateLimit 信封限频闸门。返回 (Resp, true) 表示被限/异常,调用方直接回。
 // fail-closed:DDB 抖动时限频不可信,宁可拒绝也不静默放行(与 CheckReplay 同策略;
 // 这些路径反正离不开 DDB,拒绝不扩大故障面)。
-func (s *Server) envelopeRateLimit(ctx context.Context, action, project, key, ip string) (Resp, bool) {
+func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) (Resp, bool) {
 	busy := func(err error) (Resp, bool) {
 		log.Printf("cardkey: 限频存储异常 action=%s: %v", action, err)
 		return errResp(CodeServerBusy, "限频服务异常,请稍后重试"), true
@@ -127,14 +110,14 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, project, key, ip
 		}
 	case "verify":
 		// 轻量校验:每授权码+每源 IP 120/min。带 IP 分量:持码攻击者烧不了受害者桶。
-		if n, err := s.Hit(ctx, "verify", project+":"+key+":"+ip, 60); err != nil {
+		if n, err := s.Hit(ctx, "verify", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 120 {
 			return rateLimitedResp(60), true
 		}
 	case "verify-task":
 		// 参数下发独立小桶:每授权码+每源 IP 30/min(秘方出口,从严)。
-		if n, err := s.Hit(ctx, "verify-task", project+":"+key+":"+ip, 60); err != nil {
+		if n, err := s.Hit(ctx, "verify-task", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 30 {
 			return rateLimitedResp(60), true
@@ -144,7 +127,7 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, project, key, ip
 }
 
 func (s *Server) handleActivate(ctx context.Context, env Envelope, req Request) Resp {
-	res, err := s.Activate(ctx, env.Project, env.Auth, "user")
+	res, err := s.Activate(ctx, env.Auth, "user")
 	if err != nil {
 		// 失败记账(best-effort):计数丢失不改变业务结果;闸门在 envelopeRateLimit。
 		if ce, ok := err.(*codedError); ok && ce.code != CodeBadRequest {
@@ -161,16 +144,16 @@ func (s *Server) handleActivate(ctx context.Context, env Envelope, req Request) 
 }
 
 func (s *Server) handleVerify(ctx context.Context, env Envelope) Resp {
-	c, err := s.Verify(ctx, env.Project, env.Auth)
+	c, err := s.Verify(ctx, env.Auth)
 	if err != nil {
 		return toResp(err)
 	}
 	return Resp{OK: true, ExpiresAt: c.ExpiresAt}
 }
 
-func (s *Server) handleVerifyTask(ctx context.Context, env Envelope, st Strategy) Resp {
+func (s *Server) handleVerifyTask(ctx context.Context, env Envelope) Resp {
 	// 先验授权码(状态机裁决),再解析 task_info:未持码者探测不到 schema 校验行为。
-	c, err := s.Verify(ctx, env.Project, env.Auth)
+	c, err := s.Verify(ctx, env.Auth)
 	if err != nil {
 		return toResp(err)
 	}
@@ -180,14 +163,14 @@ func (s *Server) handleVerifyTask(ctx context.Context, env Envelope, st Strategy
 			return errResp(CodeTaskInfoInvalid, "task_info 不是合法 JSON 对象")
 		}
 	}
-	if err := st.ValidateTaskInfo(ti); err != nil {
+	if err := ValidateTaskInfo(ti); err != nil {
 		return errResp(CodeTaskInfoInvalid, err.Error())
 	}
-	row, err := s.GetParams(ctx, env.Project)
+	row, err := s.GetParams(ctx)
 	if err != nil {
 		return toResp(err)
 	}
-	params, err := st.GenerateParams(ti, row, env.Auth.CardKey)
+	params, err := GenerateParams(ti, row, env.Auth.CardKey)
 	if err != nil {
 		return toResp(err)
 	}

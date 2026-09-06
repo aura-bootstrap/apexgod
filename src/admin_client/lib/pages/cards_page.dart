@@ -8,7 +8,7 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/top_toast.dart';
 
-/// 授权码列表页:项目切换 + 筛选 + 游标分页 + 行内徽标;
+/// 授权码列表页:筛选 + 游标分页 + 行内徽标;
 /// 点行进详情抽屉(全字段脱敏 + 封/解封/解绑 + 该授权码审计链)。
 class CardsPage extends StatefulWidget {
   final AdminState state;
@@ -30,7 +30,7 @@ class _CardsPageState extends State<CardsPage> {
   final _cursorStack = <String>[]; // 上一页游标栈
   bool _loading = false;
   String _error = '';
-  // 加载序号:过期响应(项目切换/连续点击查询期间的旧请求)一律丢弃(审计发现:响应乱序覆盖新数据)
+  // 加载序号:过期响应(连续点击查询/翻页期间的旧请求)一律丢弃(审计发现:响应乱序覆盖新数据)
   int _loadSeq = 0;
 
   AdminState get st => widget.state;
@@ -38,21 +38,15 @@ class _CardsPageState extends State<CardsPage> {
   @override
   void initState() {
     super.initState();
-    st.addListener(_onProject);
     _reload();
   }
 
   @override
   void dispose() {
-    st.removeListener(_onProject);
     _batch.dispose();
     _prefix.dispose();
     _machine.dispose();
     super.dispose();
-  }
-
-  void _onProject() {
-    if (mounted) _reload();
   }
 
   CardFilter get _filter => CardFilter(
@@ -70,17 +64,14 @@ class _CardsPageState extends State<CardsPage> {
       );
 
   Future<void> _load({String cursor = '', bool pushCursor = false}) async {
-    if (st.project.isEmpty) return;
     final seq = ++_loadSeq;
-    final proj = st.project;
     setState(() {
       _loading = true;
       _error = '';
     });
     try {
-      final page = await st.api.cards(proj, _filter,
-          cursor: cursor, limit: 50);
-      // 过期响应丢弃:期间又发起了更新的加载(切项目/翻页/改筛选)
+      final page = await st.api.cards(_filter, cursor: cursor, limit: 50);
+      // 过期响应丢弃:期间又发起了更新的加载(翻页/改筛选)
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         if (pushCursor) _cursorStack.add(cursor == '' ? '' : cursor);
@@ -125,19 +116,6 @@ class _CardsPageState extends State<CardsPage> {
           Text('授权码',
               style: TextStyle(
                   fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(width: 16),
-          // 项目切换器
-          if (st.projects.length > 1)
-            DropdownButton<String>(
-              value: st.project,
-              items: [
-                for (final p in st.projects)
-                  DropdownMenuItem(value: p, child: Text(p)),
-              ],
-              onChanged: (p) => p == null ? null : st.selectProject(p),
-            )
-          else
-            Text(st.project, style: TextStyle(fontSize: 13, color: t.dim)),
           const Spacer(),
           OutlinedButton.icon(
             onPressed: _loading ? null : _reload,
@@ -152,24 +130,6 @@ class _CardsPageState extends State<CardsPage> {
           ),
         ]),
         const SizedBox(height: 14),
-        // 项目清单加载失败:可见 + 可重试(否则下拉永远空转,误判为无项目)
-        if (st.projectsError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-                color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
-            child: Row(children: [
-              Expanded(
-                child: Text('项目清单加载失败: ${st.projectsError}',
-                    style: TextStyle(fontSize: 12.5, color: t.danger)),
-              ),
-              TextButton(
-                onPressed: st.retryProjects,
-                child: const Text('重试'),
-              ),
-            ]),
-          ),
         // 筛选条
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SizedBox(
@@ -238,7 +198,7 @@ class _CardsPageState extends State<CardsPage> {
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              // 加载中禁翻页:否则会把旧项目/旧筛选的游标发给新查询(审计发现:跨项目游标串页)
+              // 加载中禁翻页:否则会把旧筛选的游标发给新查询(审计发现:游标串页)
               OutlinedButton(
                 onPressed: _loading
                     ? null
@@ -302,7 +262,7 @@ class _CardsPageState extends State<CardsPage> {
           child: Row(children: [
             Expanded(
               flex: 3,
-              child: Text(c.key,
+              child: Text(c.pk,
                   style: TextStyle(
                       fontSize: 13, fontFamily: AppConst.fontMono, color: t.ink)),
             ),
@@ -386,7 +346,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 
   Future<void> _loadAudit() async {
     try {
-      final rows = await st.api.audit(st.project, c.key);
+      final rows = await st.api.audit(c.pk);
       if (mounted) setState(() => _audit = rows);
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted) setState(() => _audit = []);
@@ -416,7 +376,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       context: context,
       builder: (_) => ReasonConfirmDialog(
         title: title,
-        cardKey: c.key,
+        cardKey: c.pk,
         // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该授权码可在新机器激活
         hint: op == 'unbind'
             ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活。'
@@ -426,7 +386,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     if (reason == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await st.api.cardOp(st.project, c.key, op, reason);
+      await st.api.cardOp(c.pk, op, reason);
       if (mounted) {
         TopToast.show(context, '$title 成功');
         Navigator.of(context).pop(true);
@@ -461,7 +421,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       backgroundColor: t.surface,
       title: Row(children: [
         Expanded(
-          child: Text(c.key,
+          child: Text(c.pk,
               style: TextStyle(
                   fontSize: 15, fontFamily: AppConst.fontMono, color: t.ink)),
         ),
@@ -675,7 +635,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
       _error = '';
     });
     try {
-      final keys = await widget.state.api.generate(widget.state.project,
+      final keys = await widget.state.api.generate(
           count: _countNum,
           batch: _batch.text.trim(),
           validDays: _daysNum,

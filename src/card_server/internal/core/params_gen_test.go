@@ -1,29 +1,17 @@
-package project
+package core
 
 import (
 	"strings"
 	"testing"
-
-	"fengshen-slicer/cardserver/internal/core"
 )
 
-func TestRegistry(t *testing.T) {
-	st, err := GetStrategy("fengshen")
-	if err != nil || st.Project() != "fengshen" {
-		t.Fatalf("fengshen 应已注册: %v", err)
-	}
-	if _, err := GetStrategy("ghost"); err == nil {
-		t.Fatal("未注册项目应报错(映射 PROJECT_UNKNOWN)")
-	}
-	ps := ListProjects()
-	if len(ps) != 1 || ps[0] != "fengshen" {
-		t.Fatalf("ListProjects: %v", ps)
-	}
-}
+// params_gen_test.go 由原 internal/project/fengshen_test.go 迁入(去 project 重构 remove-project-concept)。
+// 删去 TestRegistry(GetStrategy/ListProjects/Project() 随插件注册表一并移除);
+// ValidateTaskInfo/GenerateParams 由 Fengshen 方法改为 core 包级函数,helper row→paramsRow(避与 params.go 局部名混淆);
+// 断言逻辑与 P2 剧名 "project" 透传一字未改。
 
 // TestValidateTaskInfo 校验矩阵(需求 9.2):缺/错 band、target 越界与边界。
 func TestValidateTaskInfo(t *testing.T) {
-	st := Fengshen{}
 	bad := []struct {
 		name string
 		ti   map[string]any
@@ -39,7 +27,7 @@ func TestValidateTaskInfo(t *testing.T) {
 		{"target 10000", map[string]any{"band": true, "target": 10000.0}},
 	}
 	for _, c := range bad {
-		if err := st.ValidateTaskInfo(c.ti); err == nil {
+		if err := ValidateTaskInfo(c.ti); err == nil {
 			t.Errorf("%s 应拒", c.name)
 		}
 	}
@@ -49,7 +37,7 @@ func TestValidateTaskInfo(t *testing.T) {
 		{"band": true, "target": 100.0},
 	}
 	for i, ti := range good {
-		if err := st.ValidateTaskInfo(ti); err != nil {
+		if err := ValidateTaskInfo(ti); err != nil {
 			t.Errorf("good[%d] 应过: %v", i, err)
 		}
 	}
@@ -65,14 +53,13 @@ const testPayload = `{
 	}
 }`
 
-func row(t *testing.T, payload string) *core.ParamsRow {
+func paramsRow(t *testing.T, payload string) *ParamsRow {
 	t.Helper()
-	return &core.ParamsRow{Version: 7, Payload: []byte(payload)}
+	return &ParamsRow{Version: 7, Payload: []byte(payload)}
 }
 
 // TestGenerateParams 三段透传 + band=false 色带置零(需求 10.2) + 按卡收窄水印。
 func TestGenerateParams(t *testing.T) {
-	st := Fengshen{}
 	ti := map[string]any{"band": true, "target": 100.0}
 	const cardA = "AAAA-BBBB-CCCC-DDDD"
 
@@ -82,17 +69,17 @@ func TestGenerateParams(t *testing.T) {
 		`{"concat":{},"params":{}}`,
 		`{"concat":{},"clip":{}}`,
 	} {
-		if _, err := st.GenerateParams(ti, row(t, p), cardA); err == nil {
+		if _, err := GenerateParams(ti, paramsRow(t, p), cardA); err == nil {
 			t.Fatalf("缺段应报错: %s", p)
 		}
 	}
 	// 段不是对象
-	if _, err := st.GenerateParams(ti, row(t, `{"concat":[],"clip":{},"params":{}}`), cardA); err == nil {
+	if _, err := GenerateParams(ti, paramsRow(t, `{"concat":[],"clip":{},"params":{}}`), cardA); err == nil {
 		t.Fatal("concat 段非对象应报错")
 	}
 
 	// band=true:concat/clip 原样透传;params 区间按卡收窄(仍在原区间内)
-	out, err := st.GenerateParams(ti, row(t, testPayload), cardA)
+	out, err := GenerateParams(ti, paramsRow(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +96,7 @@ func TestGenerateParams(t *testing.T) {
 	}
 
 	// 水印确定性:同授权码两次下发一致
-	out2, _ := st.GenerateParams(ti, row(t, testPayload), cardA)
+	out2, _ := GenerateParams(ti, paramsRow(t, testPayload), cardA)
 	ba2 := out2["params"].(map[string]any)["bar_alpha"].(map[string]any)
 	if ba2["min"] != ba["min"] || ba2["max"] != ba["max"] {
 		t.Fatal("同授权码应确定性一致")
@@ -117,7 +104,7 @@ func TestGenerateParams(t *testing.T) {
 	// 异授权码可区分(溯源):换授权码后区间不同的概率极高;遍历几张授权码至少见到一组不同
 	differ := false
 	for _, ck := range []string{"BBBB-1111-2222-3333", "CCCC-4444-5555-6666", "DDDD-7777-8888-9999"} {
-		o, _ := st.GenerateParams(ti, row(t, testPayload), ck)
+		o, _ := GenerateParams(ti, paramsRow(t, testPayload), ck)
 		b := o["params"].(map[string]any)["bar_alpha"].(map[string]any)
 		if b["min"] != ba["min"] || b["max"] != ba["max"] {
 			differ = true
@@ -128,7 +115,7 @@ func TestGenerateParams(t *testing.T) {
 	}
 
 	// band=false:bar_alpha/bar_height 置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
-	out, err = st.GenerateParams(map[string]any{"band": false, "target": 100.0}, row(t, testPayload), cardA)
+	out, err = GenerateParams(map[string]any{"band": false, "target": 100.0}, paramsRow(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,15 +132,15 @@ func TestGenerateParams(t *testing.T) {
 	if nlo < 1 || nhi > 2 || nlo >= nhi {
 		t.Fatalf("noise 应在 [1,2] 内收窄: %v", noise)
 	}
-	if !strings.Contains(string(row(t, testPayload).Payload), "bar_alpha") {
+	if !strings.Contains(string(paramsRow(t, testPayload).Payload), "bar_alpha") {
 		t.Fatal("自检:payload 应含 bar_alpha")
 	}
 }
 
 // TestGenerateParamsFullPassthrough 全量配置透传:encode/colors/texts/env 及顶层字段
 // 原样下发(客户端按本地界面开启机制取舍);核心三段仍必需且须为对象。
+// 注意:顶层 "project" 是切片器的剧集/作品名配置字段(P2),与已移除的多租户项目号无关,必须原样透传。
 func TestGenerateParamsFullPassthrough(t *testing.T) {
-	st := Fengshen{}
 	ti := map[string]any{"band": true, "target": 100.0}
 	const full = `{
 		"project": "某项目", "src_dir": "D:\\素材", "workers": 3,
@@ -165,7 +152,7 @@ func TestGenerateParamsFullPassthrough(t *testing.T) {
 		"texts":  {"top": ["a"], "scroll": ["b"]},
 		"env":    {"font": "C:\\Windows\\Fonts\\msyh.ttc", "proxy": "http://127.0.0.1:7897"}
 	}`
-	out, err := st.GenerateParams(ti, row(t, full), "AAAA-BBBB-CCCC-DDDD")
+	out, err := GenerateParams(ti, paramsRow(t, full), "AAAA-BBBB-CCCC-DDDD")
 	if err != nil {
 		t.Fatal(err)
 	}

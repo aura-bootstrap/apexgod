@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// params.go 项目参数库:pk=project#__params__,version 自增 + payload 明文 JSON(仅服务端可见)。
+// params.go 参数库:pk=__params__(去 project 重构后扁平,全库单例),version 自增 + payload 明文 JSON(仅服务端可见)。
 
 // ParamsRow 参数库行。
 type ParamsRow struct {
@@ -19,16 +19,16 @@ type ParamsRow struct {
 }
 
 // GetParams 读参数库;未配置返回 CodeNoParams(提示管理员先配参数,任务 4.4)。
-func (s *Server) GetParams(ctx context.Context, project string) (*ParamsRow, error) {
+func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.TableCards),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: project + "#__params__"}},
+		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "__params__"}},
 	})
 	if err != nil {
 		return nil, err
 	}
 	if len(res.Item) == 0 {
-		return nil, cerr(CodeNoParams, "该项目尚未配置核心参数,请联系管理员")
+		return nil, cerr(CodeNoParams, "系统尚未配置核心参数,请联系管理员")
 	}
 	row := &ParamsRow{}
 	row.Version = attrN(res.Item, "version")
@@ -43,12 +43,12 @@ func (s *Server) GetParams(ctx context.Context, project string) (*ParamsRow, err
 // 首建行(baseVersion=0 且行不存在)走 attribute_not_exists 条件写。
 // 一致才走既有条件写(断言旧版本,兜住提交瞬间的并发竞态)。base_version=0 无豁免——
 // 管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
-func (s *Server) PutParams(ctx context.Context, project string, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
+func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
 	}
-	cur, err := s.GetParams(ctx, project)
+	cur, err := s.GetParams(ctx)
 	version := int64(1)
 	cond := "attribute_not_exists(pk)"
 	vals := map[string]types.AttributeValue{}
@@ -69,13 +69,13 @@ func (s *Server) PutParams(ctx context.Context, project string, payload json.Raw
 
 	upd := types.TransactWriteItem{Update: &types.Update{
 		TableName:                 aws.String(s.TableCards),
-		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: project + "#__params__"}},
+		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "__params__"}},
 		UpdateExpression:          aws.String("SET version = :v, payload = :p"),
 		ConditionExpression:       aws.String(cond),
 		ExpressionAttributeValues: vals,
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "params_update", Project: project, CardKey: "__params__",
+		Actor: actor, Action: "params_update", CardKey: "__params__",
 		Detail: "version=" + itoa(version),
 	}, s.Now().Unix())
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})

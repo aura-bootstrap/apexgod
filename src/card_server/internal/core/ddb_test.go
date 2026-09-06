@@ -15,10 +15,10 @@ import (
 
 func ctx() context.Context { return context.Background() }
 
-func newCard(t *testing.T, s *core.Server, project string) string {
+func newCard(t *testing.T, s *core.Server) string {
 	t.Helper()
 	keys, err := s.GenerateCards(ctx(), core.GenerateSpec{
-		Project: project, Count: 1, Batch: "b1", ValidDays: 30, Actor: "test",
+		Count: 1, Batch: "b1", ValidDays: 30, Actor: "test",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -37,29 +37,26 @@ func TestCheckReplay(t *testing.T) {
 	base := time.Now()
 	advance := testutil.FixNow(s, base)
 	a := core.Auth{CardKey: "AAAA-BBBB-CCCC-DDDD", MachineHash: "mh", TS: base.Unix(), Nonce: "n1"}
-	if err := s.CheckReplay(ctx(), "fengshen", a); err != nil {
+	if err := s.CheckReplay(ctx(), a); err != nil {
 		t.Fatalf("首次应通过: %v", err)
 	}
-	if err := s.CheckReplay(ctx(), "fengshen", a); err == nil {
+	if err := s.CheckReplay(ctx(), a); err == nil {
 		t.Fatal("nonce 重放应拒")
-	}
-	if err := s.CheckReplay(ctx(), "other", a); err != nil {
-		t.Fatalf("跨项目同 nonce 应通过: %v", err)
 	}
 	a.Nonce = "n2"
 	a.TS = base.Unix() - 300
-	if err := s.CheckReplay(ctx(), "fengshen", a); err != nil {
+	if err := s.CheckReplay(ctx(), a); err != nil {
 		t.Fatalf("-300s 边界应通过: %v", err)
 	}
 	a.Nonce = "n3"
 	a.TS = base.Unix() - 301
-	if err := s.CheckReplay(ctx(), "fengshen", a); err == nil {
+	if err := s.CheckReplay(ctx(), a); err == nil {
 		t.Fatal("-301s 应拒")
 	}
 	advance(400 * time.Second)
 	a.Nonce = "n4"
 	a.TS = base.Unix()
-	if err := s.CheckReplay(ctx(), "fengshen", a); err == nil {
+	if err := s.CheckReplay(ctx(), a); err == nil {
 		t.Fatal("服务器钟前进后旧 ts 应拒")
 	}
 }
@@ -69,18 +66,15 @@ func TestCheckReplay(t *testing.T) {
 func TestGenerateCards(t *testing.T) {
 	s := testutil.NewServer(t)
 	// 参数校验
-	if _, err := s.GenerateCards(ctx(), core.GenerateSpec{Count: 1, Batch: "b", ValidDays: 1}); err == nil {
-		t.Fatal("缺 project 应拒")
-	}
-	if _, err := s.GenerateCards(ctx(), core.GenerateSpec{Project: "fengshen", Count: 1001, Batch: "b", ValidDays: 1}); err == nil {
+	if _, err := s.GenerateCards(ctx(), core.GenerateSpec{Count: 1001, Batch: "b", ValidDays: 1}); err == nil {
 		t.Fatal("超上限 1000 应拒")
 	}
-	if _, err := s.GenerateCards(ctx(), core.GenerateSpec{Project: "fengshen", Count: 1, Batch: "b", ValidDays: 0}); err == nil {
+	if _, err := s.GenerateCards(ctx(), core.GenerateSpec{Count: 1, Batch: "b", ValidDays: 0}); err == nil {
 		t.Fatal("valid_days 非法应拒")
 	}
 	// 201 张跨 3 批(100/批)
 	keys, err := s.GenerateCards(ctx(), core.GenerateSpec{
-		Project: "fengshen", Count: 201, Batch: "b1", ValidDays: 30, Actor: "admin",
+		Count: 201, Batch: "b1", ValidDays: 30, Actor: "admin",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +85,7 @@ func TestGenerateCards(t *testing.T) {
 	uniq := map[string]bool{}
 	for _, k := range keys {
 		uniq[k] = true
-		c, err := s.GetCard(ctx(), "fengshen", k)
+		c, err := s.GetCard(ctx(), k)
 		if err != nil || c.Status != core.StatusInactive || c.ValidDays != 30 {
 			t.Fatalf("授权码行异常: %v %+v", err, c)
 		}
@@ -100,7 +94,7 @@ func TestGenerateCards(t *testing.T) {
 		t.Fatal("生成结果有重复")
 	}
 	// 审计链
-	audit, err := s.AuditList(ctx(), "fengshen", "*")
+	audit, err := s.AuditList(ctx(), "*")
 	if err != nil || len(audit) != 1 || audit[0]["action"] != "generate" {
 		t.Fatalf("生成审计缺失: %v %v", err, audit)
 	}
@@ -108,7 +102,7 @@ func TestGenerateCards(t *testing.T) {
 
 func TestGenerateCardsCollisionRetry(t *testing.T) {
 	s := testutil.NewServer(t)
-	key := newCard(t, s, "fengshen")
+	key := newCard(t, s)
 	// 注入碰撞生成器:第一次必撞,之后正常
 	orig := core.GenCardKey
 	defer func() { core.GenCardKey = orig }()
@@ -121,7 +115,7 @@ func TestGenerateCardsCollisionRetry(t *testing.T) {
 		return core.GenerateCardKey()
 	}
 	keys, err := s.GenerateCards(ctx(), core.GenerateSpec{
-		Project: "fengshen", Count: 1, Batch: "b2", ValidDays: 10, Actor: "test",
+		Count: 1, Batch: "b2", ValidDays: 10, Actor: "test",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -137,10 +131,10 @@ func TestActivateAndVerify(t *testing.T) {
 	s := testutil.NewServer(t)
 	base := time.Now()
 	advance := testutil.FixNow(s, base)
-	key := newCard(t, s, "fengshen")
+	key := newCard(t, s)
 
 	// 激活(新授权码:明文 param_key 回传一次)
-	res, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
+	res, err := s.Activate(ctx(), auth(key, "machineA"), "user")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +147,8 @@ func TestActivateAndVerify(t *testing.T) {
 	}
 	// 同机幂等:持证明重签 param_key(封装回传),不重置到期
 	a2 := auth(key, "machineA")
-	a2.Proof = core.ReactivateProof(pk, "fengshen", key, "machineA", a2.TS, a2.Nonce)
-	res2, err := s.Activate(ctx(), "fengshen", a2, "user")
+	a2.Proof = core.ReactivateProof(pk, key, "machineA", a2.TS, a2.Nonce)
+	res2, err := s.Activate(ctx(), a2, "user")
 	if err != nil || res2.ExpiresAt != res.ExpiresAt {
 		t.Fatalf("幂等激活异常: %v", err)
 	}
@@ -169,36 +163,36 @@ func TestActivateAndVerify(t *testing.T) {
 		t.Fatal("幂等激活应重签 param_key")
 	}
 	// 服务端落库的正是 pk2(轮换生效)
-	c, _ := s.GetCard(ctx(), "fengshen", key)
+	c, _ := s.GetCard(ctx(), key)
 	stored, err := core.OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
 	if err != nil || string(stored) != string(pk2) {
 		t.Fatalf("落库 key 应为新签 pk2: %v", err)
 	}
 	// 他机拒
-	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err == nil ||
+	if _, err := s.Activate(ctx(), auth(key, "machineB"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
 		t.Fatalf("他机应 CARD_BOUND_OTHER: %v", err)
 	}
 	// verify 正常 + 计数
-	c, err = s.Verify(ctx(), "fengshen", auth(key, "machineA"))
+	c, err = s.Verify(ctx(), auth(key, "machineA"))
 	if err != nil || c.VerifyCount != 0 { // Verify 返回的是更新前读到的行
 		t.Fatalf("verify: %v", err)
 	}
-	c2, _ := s.GetCard(ctx(), "fengshen", key)
+	c2, _ := s.GetCard(ctx(), key)
 	if c2.VerifyCount != 1 || c2.FirstVerifyAt == 0 || c2.LastVerifyAt == 0 {
 		t.Fatalf("verify 计数/时间未落: %+v", c2)
 	}
 	// verify 他机拒
-	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineB")); err == nil {
+	if _, err := s.Verify(ctx(), auth(key, "machineB")); err == nil {
 		t.Fatal("verify 他机应拒")
 	}
 	// 过期惰性判定
 	advance(31 * 24 * time.Hour)
-	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineA")); err == nil ||
+	if _, err := s.Verify(ctx(), auth(key, "machineA")); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardExpired) {
 		t.Fatalf("过期应 CARD_EXPIRED: %v", err)
 	}
-	c3, _ := s.GetCard(ctx(), "fengshen", key)
+	c3, _ := s.GetCard(ctx(), key)
 	if c3.Status != core.StatusBound {
 		t.Fatal("过期不落库,status 仍 bound")
 	}
@@ -208,62 +202,62 @@ func TestActivateAndVerify(t *testing.T) {
 // 无证明/错证明一律 CARD_BOUND_OTHER 且不轮换;对证明才重签并封装回传。
 func TestActivateIdempotentProofGate(t *testing.T) {
 	s := testutil.NewServer(t)
-	key := newCard(t, s, "fengshen")
-	res, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user")
+	key := newCard(t, s)
+	res, err := s.Activate(ctx(), auth(key, "machineA"), "user")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pk, _ := base64.StdEncoding.DecodeString(res.ParamKey)
-	encBefore, _ := s.GetCard(ctx(), "fengshen", key)
+	encBefore, _ := s.GetCard(ctx(), key)
 
 	// 无证明 → 拒,且不轮换(param_key_enc 不变:防 DoS 把合法用户的 key 换掉)
-	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user"); err == nil ||
+	if _, err := s.Activate(ctx(), auth(key, "machineA"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
 		t.Fatalf("无证明应 CARD_BOUND_OTHER: %v", err)
 	}
 	// 错证明(拿别的 key 算 HMAC)→ 拒,仍不轮换
 	bogus, _ := core.IssueParamKey()
 	aBad := auth(key, "machineA")
-	aBad.Proof = core.ReactivateProof(bogus, "fengshen", key, "machineA", aBad.TS, aBad.Nonce)
-	if _, err := s.Activate(ctx(), "fengshen", aBad, "user"); err == nil ||
+	aBad.Proof = core.ReactivateProof(bogus, key, "machineA", aBad.TS, aBad.Nonce)
+	if _, err := s.Activate(ctx(), aBad, "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
 		t.Fatalf("错证明应 CARD_BOUND_OTHER: %v", err)
 	}
-	encAfter, _ := s.GetCard(ctx(), "fengshen", key)
+	encAfter, _ := s.GetCard(ctx(), key)
 	if encAfter.ParamKeyEnc != encBefore.ParamKeyEnc || encAfter.Gen != encBefore.Gen {
 		t.Fatal("无证明/错证明不得轮换 param_key 或推进 gen")
 	}
 
 	// 证明绑定 ts/nonce:用旧信封的 proof 配新信封参数,证明即失效
 	aStale := auth(key, "machineA")
-	aStale.Proof = core.ReactivateProof(pk, "fengshen", key, "machineA", aStale.TS-1, aStale.Nonce)
-	if _, err := s.Activate(ctx(), "fengshen", aStale, "user"); err == nil {
+	aStale.Proof = core.ReactivateProof(pk, key, "machineA", aStale.TS-1, aStale.Nonce)
+	if _, err := s.Activate(ctx(), aStale, "user"); err == nil {
 		t.Fatal("ts 不符的证明应拒")
 	}
 }
 
 func TestActivateNotFoundAndBanned(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.Activate(ctx(), "fengshen", auth("AAAA-BBBB-CCCC-DDDD", "m"), "user"); err == nil {
+	if _, err := s.Activate(ctx(), auth("AAAA-BBBB-CCCC-DDDD", "m"), "user"); err == nil {
 		t.Fatal("不存在授权码应拒")
 	}
-	key := newCard(t, s, "fengshen")
-	if err := s.Ban(ctx(), "fengshen", key, "滥用", "admin"); err != nil {
+	key := newCard(t, s)
+	if err := s.Ban(ctx(), key, "滥用", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Activate(ctx(), "fengshen", auth(key, "m"), "user"); err == nil ||
+	if _, err := s.Activate(ctx(), auth(key, "m"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBanned) {
 		t.Fatalf("封禁卡激活应 CARD_BANNED: %v", err)
 	}
 	// 封禁后 verify 也拒
-	if _, err := s.Verify(ctx(), "fengshen", auth(key, "m")); err == nil {
+	if _, err := s.Verify(ctx(), auth(key, "m")); err == nil {
 		t.Fatal("封禁卡 verify 应拒")
 	}
 }
 
 func TestConcurrentActivateOnlyOneWins(t *testing.T) {
 	s := testutil.NewServer(t)
-	key := newCard(t, s, "fengshen")
+	key := newCard(t, s)
 	var wg sync.WaitGroup
 	wins, boundOther := 0, 0
 	var mu sync.Mutex
@@ -271,7 +265,7 @@ func TestConcurrentActivateOnlyOneWins(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, err := s.Activate(ctx(), "fengshen", auth(key, "machine"+string(rune('A'+i))), "user")
+			_, err := s.Activate(ctx(), auth(key, "machine"+string(rune('A'+i))), "user")
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
@@ -291,54 +285,54 @@ func TestConcurrentActivateOnlyOneWins(t *testing.T) {
 
 func TestBanUnbanUnbind(t *testing.T) {
 	s := testutil.NewServer(t)
-	key := newCard(t, s, "fengshen")
-	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineA"), "user"); err != nil {
+	key := newCard(t, s)
+	if _, err := s.Activate(ctx(), auth(key, "machineA"), "user"); err != nil {
 		t.Fatal(err)
 	}
 	// 原因必填
-	if err := s.Ban(ctx(), "fengshen", key, "", "admin"); err == nil {
+	if err := s.Ban(ctx(), key, "", "admin"); err == nil {
 		t.Fatal("ban 缺原因应拒")
 	}
 	// 封 → verify 拒 → 解封(有绑定回 bound)→ verify 通;ban/unban 均推进 gen(封禁竞态 fencing)
-	c0, _ := s.GetCard(ctx(), "fengshen", key)
-	if err := s.Ban(ctx(), "fengshen", key, "滥用", "admin"); err != nil {
+	c0, _ := s.GetCard(ctx(), key)
+	if err := s.Ban(ctx(), key, "滥用", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	cB, _ := s.GetCard(ctx(), "fengshen", key)
+	cB, _ := s.GetCard(ctx(), key)
 	if cB.Gen != c0.Gen+1 {
 		t.Fatalf("ban 应推进 gen: %d → %d", c0.Gen, cB.Gen)
 	}
-	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineA")); err == nil {
+	if _, err := s.Verify(ctx(), auth(key, "machineA")); err == nil {
 		t.Fatal("封禁中 verify 应拒")
 	}
-	if err := s.Unban(ctx(), "fengshen", key, "误封", "admin"); err != nil {
+	if err := s.Unban(ctx(), key, "误封", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	c, _ := s.GetCard(ctx(), "fengshen", key)
+	c, _ := s.GetCard(ctx(), key)
 	if c.Status != core.StatusBound {
 		t.Fatalf("解封应回 bound(有绑定): %s", c.Status)
 	}
 	if c.Gen != cB.Gen+1 {
 		t.Fatalf("unban 应推进 gen: %d → %d", cB.Gen, c.Gen)
 	}
-	if _, err := s.Verify(ctx(), "fengshen", auth(key, "machineA")); err != nil {
+	if _, err := s.Verify(ctx(), auth(key, "machineA")); err != nil {
 		t.Fatalf("解封后 verify 应通: %v", err)
 	}
 	// 解绑:清绑定 + gen+1 + unbind_count+1
 	c0 = c
-	if err := s.Unbind(ctx(), "fengshen", key, "换机", "admin"); err != nil {
+	if err := s.Unbind(ctx(), key, "换机", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	c1, _ := s.GetCard(ctx(), "fengshen", key)
+	c1, _ := s.GetCard(ctx(), key)
 	if c1.Status != core.StatusInactive || c1.MachineHash != "" || c1.UnbindCount != 1 || c1.Gen != c0.Gen+1 {
 		t.Fatalf("解绑后字段异常: %+v", c1)
 	}
 	// 解绑后他机可激活(重签 param_key)
-	if _, err := s.Activate(ctx(), "fengshen", auth(key, "machineB"), "user"); err != nil {
+	if _, err := s.Activate(ctx(), auth(key, "machineB"), "user"); err != nil {
 		t.Fatalf("解绑后重激活应通: %v", err)
 	}
 	// 审计链完整
-	audit, err := s.AuditList(ctx(), "fengshen", key)
+	audit, err := s.AuditList(ctx(), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +350,11 @@ func TestBanUnbanUnbind(t *testing.T) {
 // TestBanNonexistent 封不存在的键不得凭空建行(Update 无存在性断言会静默建行)。
 func TestBanNonexistent(t *testing.T) {
 	s := testutil.NewServer(t)
-	err := s.Ban(ctx(), "fengshen", "ZZZZ-ZZZZ-ZZZZ-ZZZ0", "幽灵", "admin")
+	err := s.Ban(ctx(), "ZZZZ-ZZZZ-ZZZZ-ZZZ0", "幽灵", "admin")
 	if err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
 		t.Fatalf("封不存在卡应 BAD_REQUEST: %v", err)
 	}
-	if _, err := s.GetCard(ctx(), "fengshen", "ZZZZ-ZZZZ-ZZZZ-ZZZ0"); err == nil {
+	if _, err := s.GetCard(ctx(), "ZZZZ-ZZZZ-ZZZZ-ZZZ0"); err == nil {
 		t.Fatal("失败 ban 不得留下卡行")
 	}
 }
@@ -408,33 +402,33 @@ func TestRateLimitWindowAndLock(t *testing.T) {
 
 func TestParamsVersioning(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.GetParams(ctx(), "fengshen"); err == nil {
+	if _, err := s.GetParams(ctx()); err == nil {
 		t.Fatal("未配置应 CodeNoParams")
 	}
-	v1, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{},"clip":{},"params":{}}`), "admin", 0)
+	v1, err := s.PutParams(ctx(), []byte(`{"concat":{},"clip":{},"params":{}}`), "admin", 0)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配 version=1: %d %v", v1, err)
 	}
-	v2, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin", 1)
+	v2, err := s.PutParams(ctx(), []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin", 1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二配 version=2: %d %v", v2, err)
 	}
 	// base_version=0 无豁免:行已存在时按陈旧处理(管理端加载失败路径不得静默覆盖)
-	if _, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"zero":0},"clip":{},"params":{}}`), "admin", 0); err == nil ||
+	if _, err := s.PutParams(ctx(), []byte(`{"concat":{"zero":0},"clip":{},"params":{}}`), "admin", 0); err == nil ||
 		!strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("已存在行 base_version=0 应 CONFLICT: %v", err)
 	}
 	// 乐观锁:base_version 落后于当前(2)→ CONFLICT,不写
-	if _, err := s.PutParams(ctx(), "fengshen", []byte(`{"concat":{"y":2},"clip":{},"params":{}}`), "admin", 1); err == nil {
+	if _, err := s.PutParams(ctx(), []byte(`{"concat":{"y":2},"clip":{},"params":{}}`), "admin", 1); err == nil {
 		t.Fatal("base_version 落后应 CONFLICT")
 	} else if !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("应为 CONFLICT,实得: %v", err)
 	}
-	row, _ := s.GetParams(ctx(), "fengshen")
+	row, _ := s.GetParams(ctx())
 	if row.Version != 2 || !strings.Contains(string(row.Payload), `"x":1`) {
 		t.Fatalf("读回异常: %+v", row)
 	}
-	audit, _ := s.AuditList(ctx(), "fengshen", "__params__")
+	audit, _ := s.AuditList(ctx(), "__params__")
 	if len(audit) != 2 {
 		t.Fatalf("参数更新审计应 2 条: %v", audit)
 	}

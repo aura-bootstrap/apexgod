@@ -28,8 +28,8 @@ type ActivateResult struct {
 // 同机幂等重激活必须持有当前 param_key 出证明(Proof):无证明/证明不符一律 CARD_BOUND_OTHER
 // 且不轮换(防 DoS)——仅凭授权码+机器码既夺不了号也换不掉别人的 key;
 // 本地授权文件丢失的恢复路径 = 管理端解绑后按新授权码激活。
-func (s *Server) Activate(ctx context.Context, project string, a Auth, actor string) (*ActivateResult, error) {
-	c, err := s.getCard(ctx, project, a.CardKey, true)
+func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateResult, error) {
+	c, err := s.getCard(ctx, a.CardKey, true)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (s *Server) Activate(ctx context.Context, project string, a Auth, actor str
 			return nil, err
 		}
 		defer ZeroizeBytes(cur)
-		want := ReactivateProof(cur, project, a.CardKey, a.MachineHash, a.TS, a.Nonce)
+		want := ReactivateProof(cur, a.CardKey, a.MachineHash, a.TS, a.Nonce)
 		if a.Proof == "" || !hmac.Equal([]byte(a.Proof), []byte(want)) {
 			return nil, cerr(CodeCardBoundOther, "授权凭据校验失败;若本机授权数据已丢失,请联系发行方解绑后重新激活")
 		}
@@ -129,13 +129,13 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 			":t":      &types.AttributeValueMemberN{Value: itoa(now)},
 			":e":      &types.AttributeValueMemberN{Value: itoa(expiresAt)},
 			":enc":    &types.AttributeValueMemberS{Value: paramKeyEnc},
-			":g1":     &types.AttributeValueMemberS{Value: projectOf(c.PK) + "#" + StatusBound},
+			":g1":     &types.AttributeValueMemberS{Value: StatusBound},
 			":deg":    &types.AttributeValueMemberBOOL{Value: a.Degraded},
 			":vmh":    &types.AttributeValueMemberBOOL{Value: a.VMHint},
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, Project: projectOf(c.PK), CardKey: keyOf(c.PK),
+		Actor: actor, Action: action, CardKey: c.PK,
 		Detail: detail,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
@@ -154,8 +154,8 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 // Verify 轻量校验(轻量 Check 端点同路径):状态 + 机器 + 惰性过期;
 // 更新 verify_count/last_verify_at(首验记 first_verify_at)。
 // 一致性读:封禁/解绑即时生效,不接受最终一致读下的秒级窗口。
-func (s *Server) Verify(ctx context.Context, project string, a Auth) (*Card, error) {
-	c, err := s.getCard(ctx, project, a.CardKey, true)
+func (s *Server) Verify(ctx context.Context, a Auth) (*Card, error) {
+	c, err := s.getCard(ctx, a.CardKey, true)
 	if err != nil {
 		return nil, err
 	}
@@ -195,21 +195,21 @@ func (s *Server) Verify(ctx context.Context, project string, a Auth) (*Card, err
 
 // Ban 封禁:任意状态可封;保留 machine_hash 供解封重算(需求 3.2)。
 // 推进 gen:封禁后并发的 activate 事务(基于旧 gen 读出)必然条件失败,不得静默写回 bound。
-func (s *Server) Ban(ctx context.Context, project, key, reason, actor string) error {
-	return s.cardOp(ctx, project, key, reason, actor, "ban",
+func (s *Server) Ban(ctx context.Context, key, reason, actor string) error {
+	return s.cardOp(ctx, key, reason, actor, "ban",
 		"#st <> :banned", // 幂等:已封再封拒绝
 		"SET #st = :banned, gsi1pk = :g1 ADD gen :one",
 		map[string]types.AttributeValue{
 			":banned": &types.AttributeValueMemberS{Value: StatusBanned},
-			":g1":     &types.AttributeValueMemberS{Value: project + "#" + StatusBanned},
+			":g1":     &types.AttributeValueMemberS{Value: StatusBanned},
 			":one":    &types.AttributeValueMemberN{Value: "1"},
 		})
 }
 
 // Unban 解封:按当前字段重算状态(有绑定→bound,无绑定→inactive;过期惰性判定不动字段)。
 // 同样推进 gen(gen 不复用,读旧值的并发写永远失败)。
-func (s *Server) Unban(ctx context.Context, project, key, reason, actor string) error {
-	c, err := s.GetCard(ctx, project, key)
+func (s *Server) Unban(ctx context.Context, key, reason, actor string) error {
+	c, err := s.GetCard(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -220,44 +220,43 @@ func (s *Server) Unban(ctx context.Context, project, key, reason, actor string) 
 	if c.MachineHash != "" {
 		next = StatusBound
 	}
-	return s.cardOp(ctx, project, key, reason, actor, "unban",
+	return s.cardOp(ctx, key, reason, actor, "unban",
 		"#st = :banned",
 		"SET #st = :next, gsi1pk = :g1 ADD gen :one",
 		map[string]types.AttributeValue{
 			":banned": &types.AttributeValueMemberS{Value: StatusBanned},
 			":next":   &types.AttributeValueMemberS{Value: next},
-			":g1":     &types.AttributeValueMemberS{Value: project + "#" + next},
+			":g1":     &types.AttributeValueMemberS{Value: next},
 			":one":    &types.AttributeValueMemberN{Value: "1"},
 		})
 }
 
 // Unbind 解绑:清 machine_hash + gen ADD 1 + unbind_count+1,回未激活(需求 3.3)。
 // 下次激活走 inactive 分支重签 param_key,旧机 key 作废。
-func (s *Server) Unbind(ctx context.Context, project, key, reason, actor string) error {
-	return s.cardOp(ctx, project, key, reason, actor, "unbind",
+func (s *Server) Unbind(ctx context.Context, key, reason, actor string) error {
+	return s.cardOp(ctx, key, reason, actor, "unbind",
 		"#st = :bound",
 		"SET #st = :inactive, gsi1pk = :g1 ADD gen :one, unbind_count :one REMOVE machine_hash, expires_at, activated_at, param_key_enc",
 		map[string]types.AttributeValue{
 			":bound":    &types.AttributeValueMemberS{Value: StatusBound},
 			":inactive": &types.AttributeValueMemberS{Value: StatusInactive},
-			":g1":       &types.AttributeValueMemberS{Value: project + "#" + StatusInactive},
+			":g1":       &types.AttributeValueMemberS{Value: StatusInactive},
 			":one":      &types.AttributeValueMemberN{Value: "1"},
 		})
 }
 
 // cardOp ban/unban/unbind 共用骨架:原因必填 + 条件写(防并发双击)+ 审计同事务。
 // 统一断言 attribute_exists(pk):Update 对不存在的键会凭空建行,先拒为敬。
-func (s *Server) cardOp(ctx context.Context, project, key, reason, actor, action, cond, update string, vals map[string]types.AttributeValue) error {
+func (s *Server) cardOp(ctx context.Context, key, reason, actor, action, cond, update string, vals map[string]types.AttributeValue) error {
 	if reason == "" {
 		return cerr(CodeBadRequest, "必须填写原因 reason")
 	}
-	pk := cardPK(project, key)
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, Project: project, CardKey: key, Reason: reason,
+		Actor: actor, Action: action, CardKey: key, Reason: reason,
 	}, s.Now().Unix())
 	upd := types.TransactWriteItem{Update: &types.Update{
 		TableName:                 aws.String(s.TableCards),
-		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: pk}},
+		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: key}},
 		UpdateExpression:          aws.String(update),
 		ConditionExpression:       aws.String("attribute_exists(pk) AND (" + cond + ")"),
 		ExpressionAttributeNames:  map[string]string{"#st": "status"},
@@ -276,22 +275,4 @@ func (s *Server) cardOp(ctx context.Context, project, key, reason, actor, action
 func itoa(v int64) string {
 	av, _ := attributevalue.Marshal(v)
 	return av.(*types.AttributeValueMemberN).Value
-}
-
-func projectOf(pk string) string {
-	for i, r := range pk {
-		if r == '#' {
-			return pk[:i]
-		}
-	}
-	return pk
-}
-
-func keyOf(pk string) string {
-	for i, r := range pk {
-		if r == '#' {
-			return pk[i+1:]
-		}
-	}
-	return pk
 }

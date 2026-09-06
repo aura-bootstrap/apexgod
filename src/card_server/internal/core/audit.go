@@ -14,11 +14,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// 审计条目(dynamo_fengshen_cardkey_audit,pk=project#card_key,sk=ts#uuid,只增)。
+// 审计条目(dynamo_fengshen_cardkey_audit,sk=ts#uuid,只增)。
+// 去 project 重构后 pk 直接取 CardKey:业务审计=裸授权码(或 "*"/"__params__"),
+// 账号管理审计=adminProject#username("__admin__#<user>");二者由 CardKey 承载完整 pk。
 type auditEntry struct {
 	Actor   string `json:"actor" dynamodbav:"actor"`
 	Action  string `json:"action" dynamodbav:"action"` // generate/ban/unban/unbind/params_update/activate
-	Project string `json:"project" dynamodbav:"project"`
 	CardKey string `json:"card_key" dynamodbav:"card_key"`
 	Reason  string `json:"reason,omitempty" dynamodbav:"reason,omitempty"`
 	Detail  string `json:"detail,omitempty" dynamodbav:"detail,omitempty"`
@@ -37,11 +38,10 @@ func auditSK(ts int64) string {
 // auditTx 把审计写嵌入既有事务(与状态迁移同生共死)。item 参数仅为复用签名,忽略。
 func (s *Server) auditTx(_ types.TransactWriteItem, e auditEntry, ts int64) types.TransactWriteItem {
 	item := map[string]types.AttributeValue{
-		"pk":      &types.AttributeValueMemberS{Value: e.Project + "#" + e.CardKey},
-		"sk":      &types.AttributeValueMemberS{Value: auditSK(ts)},
-		"actor":   &types.AttributeValueMemberS{Value: e.Actor},
-		"action":  &types.AttributeValueMemberS{Value: e.Action},
-		"project": &types.AttributeValueMemberS{Value: e.Project},
+		"pk":     &types.AttributeValueMemberS{Value: e.CardKey},
+		"sk":     &types.AttributeValueMemberS{Value: auditSK(ts)},
+		"actor":  &types.AttributeValueMemberS{Value: e.Actor},
+		"action": &types.AttributeValueMemberS{Value: e.Action},
 	}
 	if e.Reason != "" {
 		item["reason"] = &types.AttributeValueMemberS{Value: e.Reason}
@@ -62,8 +62,9 @@ func (s *Server) Record(ctx context.Context, e auditEntry) error {
 	return err
 }
 
-// AuditList 按授权码时间序返回审计链(需求 4.2)。循环翻页:单次 Query 1MB 截断会丢尾部。
-func (s *Server) AuditList(ctx context.Context, project, cardKey string) ([]map[string]any, error) {
+// AuditList 按 pk 时间序返回审计链(需求 4.2)。pk 即完整分区键:业务审计传裸授权码,
+// 账号审计传 adminProject#username。循环翻页:单次 Query 1MB 截断会丢尾部。
+func (s *Server) AuditList(ctx context.Context, pk string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, 64)
 	var start map[string]types.AttributeValue
 	for pages := 0; pages < 100; pages++ { // 单授权码审计量级小;100 页上限防失控
@@ -71,7 +72,7 @@ func (s *Server) AuditList(ctx context.Context, project, cardKey string) ([]map[
 			TableName:              aws.String(s.TableAudit),
 			KeyConditionExpression: aws.String("pk = :p"),
 			ExpressionAttributeValues: map[string]types.AttributeValue{
-				":p": &types.AttributeValueMemberS{Value: project + "#" + cardKey},
+				":p": &types.AttributeValueMemberS{Value: pk},
 			},
 			ScanIndexForward:  aws.Bool(true),
 			ExclusiveStartKey: start,

@@ -192,11 +192,18 @@ func UnpackParams(key []byte, p *ParamPack, aad string, out any) error {
 // 防夺号/防乒乓:仅凭 授权码+机器码 不能让服务端轮换 param_key;
 // 必须证明持有当前 param_key(HMAC),新 key 用旧 key 加密回传,明文不再过网。
 
-// ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|project|card|machine|ts|nonce")。
+// reactivateProtocolTag 是 ReactivateProof 消息体首段的冻结协议版本常量,**非租户项目号**。
+// 历史遗留:去 project 重构(remove-project-concept)刻意保留此字节,以使已激活客户端持有的
+// 重激活证明在迁移前后逐字节不变。任何人不得以"清理 project"为名修改它——
+// 改动 = 全体已激活用户的 proof 失配 = 被迫重新激活。守卫测试见 TestReactivateProofFrozenProtocolTag。
+const reactivateProtocolTag = "fengshen"
+
+// ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|fengshen|card|machine|ts|nonce")。
+// 消息体首段是冻结协议常量 reactivateProtocolTag(非租户项目号,详见其注释);
 // ts/nonce 取自本次信封(服务端已先过 ts 窗与 nonce 烧写),证明不可跨请求重放。
-func ReactivateProof(paramKey []byte, project, cardKey, machineHash string, ts int64, nonce string) string {
+func ReactivateProof(paramKey []byte, cardKey, machineHash string, ts int64, nonce string) string {
 	mac := hmac.New(sha256.New, paramKey)
-	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", project, cardKey, machineHash, ts, nonce)
+	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", reactivateProtocolTag, cardKey, machineHash, ts, nonce)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -335,15 +342,29 @@ func VerifyPassword(pw, encoded string) bool {
 // ---- 无状态签名会话令牌:mini-JWT,HMAC-SHA256(标准库)----
 
 // sessionPayload 令牌载荷:用户名 + 口令纪元(改密/重置即 bump,旧令牌随之失效)+ 到期 Unix 秒。
+// K=令牌类型:空=普通会话(兼容在途旧令牌);KindRemember=记住令牌(长效,仅 renew 端点可换发)。
 type sessionPayload struct {
 	U     string `json:"u"`
 	Epoch int64  `json:"e"`
 	Exp   int64  `json:"exp"`
+	K     string `json:"k,omitempty"`
 }
+
+// KindRemember 记住令牌类型标记:会话校验拒绝它,renew 端点只接受它(双向隔离)。
+const KindRemember = "r"
 
 // SignSession 签发 "base64url(payload).base64url(HMAC-SHA256(payload_b64, secret))"。
 func SignSession(secret []byte, user string, epoch, exp int64) (string, error) {
-	pt, err := json.Marshal(sessionPayload{U: user, Epoch: epoch, Exp: exp})
+	return signPayload(secret, sessionPayload{U: user, Epoch: epoch, Exp: exp})
+}
+
+// SignRemember 签发记住令牌:与 SignSession 同构,仅 K=KindRemember。
+func SignRemember(secret []byte, user string, epoch, exp int64) (string, error) {
+	return signPayload(secret, sessionPayload{U: user, Epoch: epoch, Exp: exp, K: KindRemember})
+}
+
+func signPayload(secret []byte, pl sessionPayload) (string, error) {
+	pt, err := json.Marshal(pl)
 	if err != nil {
 		return "", err
 	}

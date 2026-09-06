@@ -12,7 +12,7 @@ func TestCardKeyMask(t *testing.T) {
 	if got := cardKeyMask("ABCD-EFGH-JKLM-NPQR"); got != "ABCD-****-****-NPQR" {
 		t.Fatalf("授权码脱敏错: %s", got)
 	}
-	if got := hashMask("0123456789abcdef0123456789abcdef"); got != "01234567…" {
+	if got := hashMask("0123456789abcdef0123456789abcdef"); got != "0123…cdef" {
 		t.Fatalf("机器码脱敏错: %s", got)
 	}
 }

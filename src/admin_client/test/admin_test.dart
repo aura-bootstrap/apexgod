@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_card_admin/api.dart';
 import 'package:fengshen_card_admin/main.dart';
+import 'package:fengshen_card_admin/remember_store.dart';
 import 'package:fengshen_card_admin/state.dart';
 import 'package:fengshen_card_admin/theme.dart';
 import 'package:fengshen_card_admin/token_store.dart';
@@ -34,12 +35,10 @@ class _FakeApi extends AdminApi {
   Object? deleteError;
 
   // ---- 业务 ----
-  List<String> projectsList = ['fengshen'];
-  Object? projectsError;
   Object? generateError;
   List<String> generated = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-0000-1111'];
   CardPage cardsPage = const CardPage([], '');
-  ({String project, String key, String op, String reason})? lastOp;
+  ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   (int, String) paramsValue = (3, '{"concat":{}}');
   int? putBaseVersion;
@@ -50,7 +49,22 @@ class _FakeApi extends AdminApi {
   Future<Session> login(String u, String p) async {
     final e = loginError;
     if (e != null) throw e;
-    return Session('tok-$u', username, role);
+    return Session('tok-$u', username, role, loginRemember);
+  }
+
+  // ---- 记住令牌换发(T8/T11)----
+  String loginRemember = ''; // login 返回的记住令牌(空=不触发持久化,兼容既有测试)
+  Object? renewError; // 注入 401/NETWORK 等,模拟换发失败
+  int renewCalls = 0; // renew 被调次数(启动还原/在途自愈断言点)
+  String renewToken = 'tok-renewed'; // 换发返回的新会话令牌
+  String renewRemember = 'rtok-rotated'; // 换发返回的旋转后新记住令牌
+
+  @override
+  Future<Session> renew() async {
+    renewCalls++;
+    final e = renewError;
+    if (e != null) throw e;
+    return Session(renewToken, username, role, renewRemember);
   }
 
   @override
@@ -109,21 +123,14 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<List<String>> projects() async {
-    final e = projectsError;
-    if (e != null) throw e;
-    return projectsList;
-  }
-
-  @override
-  Future<CardPage> cards(String project, CardFilter f,
+  Future<CardPage> cards(CardFilter f,
       {String cursor = '', int limit = 50}) async {
-    lastCardsQuery = {'project': project, ...f.toQuery()};
+    lastCardsQuery = f.toQuery();
     return cardsPage;
   }
 
   @override
-  Future<List<String>> generate(String project,
+  Future<List<String>> generate(
       {required int count,
       required String batch,
       required int validDays,
@@ -134,16 +141,15 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<void> cardOp(
-      String project, String key, String op, String reason) async {
-    lastOp = (project: project, key: key, op: op, reason: reason);
+  Future<void> cardOp(String key, String op, String reason) async {
+    lastOp = (key: key, op: op, reason: reason);
   }
 
   @override
-  Future<(int, String)> params(String project) async => paramsValue;
+  Future<(int, String)> params() async => paramsValue;
 
   @override
-  Future<int> putParams(String project, Map<String, dynamic> payload,
+  Future<int> putParams(Map<String, dynamic> payload,
       {required int baseVersion}) async {
     putBaseVersion = baseVersion;
     final e = putParamsError;
@@ -152,7 +158,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<List<AuditRow>> audit(String project, String cardKey) async => [];
+  Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async => [];
 }
 
 AdminState _stateWith(_FakeApi api) {
@@ -187,7 +193,7 @@ AdminCard demoCard({
   String machine = '0123456789abcdef',
 }) =>
     AdminCard(
-      pk: 'fengshen#$key',
+      pk: key,
       status: status,
       machineHash: machine,
       validDays: 365,
@@ -197,22 +203,10 @@ AdminCard demoCard({
     );
 
 void main() {
-  // token_store 是进程级静态,跨 testWidgets 会残留会话 → 每例前清空。
-  setUp(() => clearAuth());
-
-  test('resume:项目清单失败仍通知监听方(projectsError 可见)且向上抛', () async {
-    final api = _FakeApi();
-    final st = _stateWith(api);
-    await st.login('admin1', 'pass'); // 先正常登录拿会话与角色
-    // 此后项目清单开始失败(非 401)
-    api.projectsError = const ApiException(500, 'SERVER_BUSY', 'db down');
-    var notified = 0;
-    st.addListener(() => notified++);
-    // resume 向上抛(调用方可感知),但抛前必须已通知:页面据此显示 projectsError 条
-    await expectLater(st.resume(), throwsA(isA<ApiException>()));
-    expect(notified, greaterThan(0));
-    expect(st.projectsError, 'db down');
-    expect(st.loggedIn, isTrue); // 非 401 不登出
+  // token_store / remember_store 均为进程级静态,跨 testWidgets 会残留会话或记住令牌 → 每例前清空。
+  setUp(() async {
+    clearAuth();
+    await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
   test('401 全局登出只做本地清除:不再发注定 401 的吊销请求', () async {
@@ -247,12 +241,12 @@ void main() {
 
   test('AdminCard 解析 + 脱敏 + 惰性过期', () {
     final c = AdminCard.fromJson({
-      'pk': 'fengshen#AAAA-BBBB-CCCC-DDDD',
+      'pk': 'AAAA-BBBB-CCCC-DDDD',
       'status': 'bound',
       'machine_hash': '0123456789abcdef',
       'expires_at': 1, // 远古时间 → 已过期
     });
-    expect(c.key, 'AAAA-BBBB-CCCC-DDDD');
+    expect(c.pk, 'AAAA-BBBB-CCCC-DDDD');
     expect(c.machineMasked, '01234567…');
     expect(c.expired, isTrue);
     // 服务端 json 不含 param_key_enc/GSI 内部字段(fromJson 不读也不崩)
@@ -310,7 +304,6 @@ void main() {
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
-    expect(st.project, 'fengshen');
   });
 
   testWidgets('角色分流:root 拥有所有功能管理权(业务三段 + 账号管理 + 修改密码)', (t) async {
@@ -370,8 +363,7 @@ void main() {
     await t.enterText(_field('授权码前缀'), 'AAAA');
     await t.tap(find.text('查询'));
     await t.pumpAndSettle();
-    expect(api.lastCardsQuery,
-        {'project': 'fengshen', 'status': 'bound', 'key_prefix': 'AAAA'});
+    expect(api.lastCardsQuery, {'status': 'bound', 'key_prefix': 'AAAA'});
 
     // 详情抽屉:全字段 + 操作入口
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
@@ -403,7 +395,7 @@ void main() {
     await t.tap(find.text('确认封禁'));
     await t.pumpAndSettle();
     expect(api.lastOp,
-        (project: 'fengshen', key: 'AAAA-BBBB-CCCC-DDDD', op: 'ban', reason: '渠道违规'));
+        (key: 'AAAA-BBBB-CCCC-DDDD', op: 'ban', reason: '渠道违规'));
     await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
   });
 
@@ -606,5 +598,101 @@ void main() {
     expect(api.lastChange, (current: 'pw', next: 'new-pass-123'));
     expect(st.loggedIn, isFalse); // 会话已失效,自动登出
     await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
+  });
+
+  // ==================== 记住登录态(T11 P2 场景)====================
+  // 说明:测试环境未调 rememberInit,_dir 为 null,save/clear 仅更新内存 _cached、不触发
+  // path_provider 与磁盘 IO(磁盘往返已由 remember_store_test.dart 覆盖)。此处聚焦 state 还原/自愈逻辑。
+
+  testWidgets('①启动直进:seed 记住令牌 → booting → renew 换发 → 主壳 + 新令牌回写', (t) async {
+    _wide(t);
+    final api = _FakeApi();
+    await saveRemembered((
+      token: 'rt-seed',
+      username: 'admin1',
+      role: 'admin',
+      baseUrl: 'http://dev.local',
+      savedAt: 1,
+    ));
+    final st = _stateWith(api); // 构造读 loadRemembered → _rememberToken, booting=true
+    expect(st.booting, isTrue); // 首帧据此显示 splash
+    expect(st.loggedIn, isFalse);
+    await t.pumpWidget(AdminApp(state: st));
+    await t.pumpAndSettle();
+    expect(api.renewCalls, 1); // 用记住令牌换发一次
+    expect(st.booting, isFalse); // 还原收敛
+    expect(st.loggedIn, isTrue);
+    expect(st.session, 'tok-renewed'); // 会话已换发
+    expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
+    expect(find.text('授权码'), findsWidgets); // 进主壳(admin 业务三段)
+  });
+
+  testWidgets('②启动 renew 401:记住令牌失效 → 登录页 + 持久化已清(FR-5)', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..renewError = const ApiException(401, 'UNAUTHORIZED', '记住令牌已失效');
+    await saveRemembered((
+      token: 'rt-dead',
+      username: 'admin1',
+      role: 'admin',
+      baseUrl: 'http://dev.local',
+      savedAt: 1,
+    ));
+    final st = _stateWith(api);
+    await t.pumpWidget(AdminApp(state: st));
+    await t.pumpAndSettle();
+    expect(api.renewCalls, 1);
+    expect(st.loggedIn, isFalse);
+    expect(st.booting, isFalse);
+    expect(loadRemembered(), isNull); // 失效即清持久化,不反复重试
+    expect(find.text('用户名'), findsOneWidget); // 回登录页
+  });
+
+  test('③登出清除记住令牌持久化(FR-7)', () async {
+    final api = _FakeApi()..loginRemember = 'rt-issued';
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    expect(loadRemembered()?.token, 'rt-issued'); // 登录签发即持久化
+    await st.logout();
+    expect(loadRemembered(), isNull); // 登出即清
+    expect(st.loggedIn, isFalse);
+  });
+
+  testWidgets('④在途 401 自愈:me 401 → handleUnauthorized 单飞 renew → 仍登录、会话已换(FR-8)', (t) async {
+    final api = _FakeApi()..loginRemember = 'rt-issued';
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    final oldSession = st.session; // 'tok-admin1'
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    // 会话被服务端判死:下次 me() 命中 401
+    api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
+    await st.resume(); // me 401 → handleUnauthorized 触发后台自愈(fire-and-forget)
+    await t.pumpAndSettle(); // 让自愈 renew 跑完
+    expect(api.renewCalls, 1);
+    expect(st.loggedIn, isTrue); // 自愈成功:未掉登录
+    expect(st.session, 'tok-renewed'); // 会话已换
+    expect(st.session, isNot(oldSession));
+    expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
+  });
+
+  testWidgets('⑤启动 renew 网络失败:→ 登录页但持久化保留(下次再试,FR-5)', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..renewError = const ApiException(0, 'NETWORK', '网络请求失败');
+    await saveRemembered((
+      token: 'rt-seed',
+      username: 'admin1',
+      role: 'admin',
+      baseUrl: 'http://dev.local',
+      savedAt: 1,
+    ));
+    final st = _stateWith(api);
+    await t.pumpWidget(AdminApp(state: st));
+    await t.pumpAndSettle();
+    expect(api.renewCalls, 1);
+    expect(st.loggedIn, isFalse); // 换发失败 → 登录页
+    expect(loadRemembered()?.token, 'rt-seed'); // 网络失败保留持久化,不误清
+    expect(find.text('用户名'), findsOneWidget);
   });
 }

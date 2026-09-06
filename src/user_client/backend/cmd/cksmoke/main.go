@@ -44,7 +44,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	g := &cardkey.Guard{
 		ExeDir:        dir,
-		Client:        &cardkey.Client{BaseURL: *url, Project: "fengshen"},
+		Client:        &cardkey.Client{BaseURL: *url},
 		MachineIDFunc: func() (string, bool, error) { return strings.Repeat("c5", 32), false, nil }, // 服务端机器码闸:64 位 hex
 	}
 	kf, err := g.Activate(ctx, card)
@@ -91,7 +91,7 @@ func main() {
 }
 
 func adminPutParams(url, token string, payload []byte) {
-	body, _ := json.Marshal(map[string]any{"project": "fengshen", "payload": json.RawMessage(payload)})
+	body, _ := json.Marshal(map[string]any{"payload": json.RawMessage(payload)})
 	req, _ := http.NewRequest("PUT", url+"/admin/params", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
@@ -108,7 +108,7 @@ func adminPutParams(url, token string, payload []byte) {
 
 func adminGenerate(url, token string) string {
 	req, _ := http.NewRequest("POST", url+"/admin/cards/generate",
-		strings.NewReader(`{"project":"fengshen","count":1,"batch":"cksmoke","valid_days":1}`))
+		strings.NewReader(`{"count":1,"batch":"cksmoke","valid_days":1}`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	check("generate", err)

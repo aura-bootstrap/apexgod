@@ -25,6 +25,7 @@ const (
 
 	adminProject = "__admin__"    // 账号管理审计的 project 占位,区别于真实业务 project
 	sessionTTL   = 12 * time.Hour // 会话令牌有效期(客户端存内存/sessionStorage,不落密码)
+	rememberTTL  = 30 * 24 * time.Hour // 记住令牌有效期(客户端持久化应用私有目录;renew 旋转,pass_epoch 可全吊)
 )
 
 // User 管理员账户行。PassHash 标 json:"-" 永不下发管理端。
@@ -136,6 +137,12 @@ func (s *Server) IssueSession(u *User) (string, error) {
 	return SignSession(s.SessionKey, u.Username, u.PassEpoch, exp)
 }
 
+// IssueRemember 为已登录用户签发记住令牌(30d 有效,kind=r;仅 renew 端点可换发新会话)。
+func (s *Server) IssueRemember(u *User) (string, error) {
+	exp := s.Now().Add(rememberTTL).Unix()
+	return SignRemember(s.SessionKey, u.Username, u.PassEpoch, exp)
+}
+
 // RevokeSessions 吊销该账号全部在途会话:bump pass_epoch(旧令牌验签后 epoch 不符即 401)+ 审计。
 // 管理端登出走此路径,不再是纯客户端丢弃令牌(12h 窗口期令牌失窃不再可用)。
 func (s *Server) RevokeSessions(ctx context.Context, username string) error {
@@ -151,7 +158,7 @@ func (s *Server) RevokeSessions(ctx context.Context, username string) error {
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: username, Action: "logout", Project: adminProject, CardKey: username,
+		Actor: username, Action: "logout", CardKey: adminProject + "#" + username,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},
@@ -166,16 +173,47 @@ func (s *Server) RevokeSessions(ctx context.Context, username string) error {
 }
 
 // ResolveSession 验签 + 验期 + 查库核 status/epoch(禁用或改密即时失效)。
-// authHeader 须为 "Bearer <token>";任何一步不过均 CodeUnauthorized。
+// authHeader 须为 "Bearer <token>";拒绝记住令牌(kind=r,双向隔离)。
+// 任何一步不过均 CodeUnauthorized。
 func (s *Server) ResolveSession(ctx context.Context, authHeader string) (*User, error) {
+	pl, err := s.verifyBearer(authHeader)
+	if err != nil {
+		return nil, err
+	}
+	if pl.K == KindRemember {
+		return nil, cerr(CodeUnauthorized, "记住令牌不能当作会话使用")
+	}
+	return s.resolveUser(ctx, pl)
+}
+
+// ResolveRemember 验签 + 验 kind=r + 验期 + 查库核 status/epoch;仅 renew 端点使用。
+// 普通会话令牌调 renew 一律拒绝(双向隔离)。
+func (s *Server) ResolveRemember(ctx context.Context, authHeader string) (*User, error) {
+	pl, err := s.verifyBearer(authHeader)
+	if err != nil {
+		return nil, err
+	}
+	if pl.K != KindRemember {
+		return nil, cerr(CodeUnauthorized, "会话令牌不能用于换发")
+	}
+	return s.resolveUser(ctx, pl)
+}
+
+// verifyBearer 去 Bearer 前缀 + 验签;验期与查库留给 resolveUser(会话/记住两通道共用)。
+func (s *Server) verifyBearer(authHeader string) (sessionPayload, error) {
 	const pfx = "Bearer "
 	if !strings.HasPrefix(authHeader, pfx) {
-		return nil, cerr(CodeUnauthorized, "缺少会话令牌")
+		return sessionPayload{}, cerr(CodeUnauthorized, "缺少会话令牌")
 	}
 	pl, ok := VerifySession(s.SessionKey, strings.TrimPrefix(authHeader, pfx))
 	if !ok {
-		return nil, cerr(CodeUnauthorized, "会话令牌无效")
+		return sessionPayload{}, cerr(CodeUnauthorized, "会话令牌无效")
 	}
+	return pl, nil
+}
+
+// resolveUser 验期 + 查库核 status/pass_epoch(禁用或改密即时失效);会话/记住两通道共用。
+func (s *Server) resolveUser(ctx context.Context, pl sessionPayload) (*User, error) {
 	if pl.Exp <= s.Now().Unix() {
 		return nil, cerr(CodeUnauthorized, "会话已过期,请重新登录")
 	}
@@ -229,7 +267,7 @@ func (s *Server) CreateAdmin(ctx context.Context, actor, username, pw string) er
 		ConditionExpression: aws.String("attribute_not_exists(username)"),
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_create", Project: adminProject, CardKey: username,
+		Actor: actor, Action: "user_create", CardKey: adminProject + "#" + username,
 		Detail: "role=admin",
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
@@ -291,7 +329,7 @@ func (s *Server) SetUserStatus(ctx context.Context, actor, username, status stri
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, Project: adminProject, CardKey: username,
+		Actor: actor, Action: action, CardKey: adminProject + "#" + username,
 		Detail: "status=" + status,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
@@ -333,7 +371,7 @@ func (s *Server) ResetUserPassword(ctx context.Context, actor, username, newpw s
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_resetpw", Project: adminProject, CardKey: username,
+		Actor: actor, Action: "user_resetpw", CardKey: adminProject + "#" + username,
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},
@@ -367,7 +405,7 @@ func (s *Server) DeleteUser(ctx context.Context, actor, username string, version
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_delete", Project: adminProject, CardKey: username,
+		Actor: actor, Action: "user_delete", CardKey: adminProject + "#" + username,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{del, aud},
@@ -422,7 +460,7 @@ func (s *Server) ChangeOwnPassword(ctx context.Context, username, cur, new strin
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: username, Action: "password_change", Project: adminProject, CardKey: username,
+		Actor: username, Action: "password_change", CardKey: adminProject + "#" + username,
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},

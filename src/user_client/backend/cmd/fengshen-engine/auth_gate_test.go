@@ -55,7 +55,7 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	s.runner = ffmpeg.NewRunner(filepath.Join(root, "bin"))
 	s.guard = &cardkey.Guard{
 		ExeDir: root,
-		Client: &cardkey.Client{BaseURL: srv.URL, Project: "fengshen", Sleep: func(time.Duration) {}},
+		Client: &cardkey.Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		// 注入机器码采集:与落盘的 mh-test 一致(否则机器指纹闸判定变更而擦除)
 		MachineIDFunc: func() (string, bool, error) { return "mh-test", false, nil },
 	}
@@ -111,7 +111,7 @@ func TestAuthGateNotActivated(t *testing.T) {
 	s.ffPhase = ffReady
 	// guard 指向假地址即可:未激活在本地 keyfile 处就拒,不发请求
 	s.guard = &cardkey.Guard{ExeDir: root,
-		Client: &cardkey.Client{BaseURL: "http://127.0.0.1:1", Project: "fengshen", Sleep: func(time.Duration) {}}}
+		Client: &cardkey.Client{BaseURL: "http://127.0.0.1:1", Sleep: func(time.Duration) {}}}
 
 	wd := filepath.Join(root, "workspace", "tasks", "1")
 	os.MkdirAll(wd, 0o755)

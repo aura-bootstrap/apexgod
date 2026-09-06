@@ -20,7 +20,6 @@ import (
 // 服务端见后即焚;复用已发出的 nonce 只会吃到 REPLAY(审计发现:重试烧 nonce)。
 type Client struct {
 	BaseURL string       // Function URL(根路径接受 POST 信封)
-	Project string       // 项目标识(fengshen)
 	HTTP    *http.Client // 可注入(测试/自定义超时)
 	// Sleep 退避等待(测试注入);nil = time.Sleep
 	Sleep func(time.Duration)
@@ -41,7 +40,6 @@ type auth struct {
 }
 
 type envelope struct {
-	Project  string          `json:"project"`
 	Action   string          `json:"action"`
 	TaskInfo json.RawMessage `json:"task_info,omitempty"`
 	Auth     auth            `json:"auth"`
@@ -138,7 +136,7 @@ func (c *Client) call(ctx context.Context, action string, taskInfo json.RawMessa
 }
 
 func (c *Client) callOnce(ctx context.Context, action string, taskInfo json.RawMessage, a auth) (resp *Resp, retry bool, err error) {
-	body, err := json.Marshal(envelope{Project: c.Project, Action: action, TaskInfo: taskInfo, Auth: a})
+	body, err := json.Marshal(envelope{Action: action, TaskInfo: taskInfo, Auth: a})
 	if err != nil {
 		return nil, false, err
 	}
@@ -188,7 +186,7 @@ func (c *Client) Activate(ctx context.Context, cardKey, machineHash string, degr
 		}
 		a.Degraded, a.VMHint = degraded, vmHint
 		if len(oldParamKey) > 0 {
-			a.Proof = reactivateProof(oldParamKey, c.Project, cardKey, machineHash, a.TS, a.Nonce)
+			a.Proof = reactivateProof(oldParamKey, cardKey, machineHash, a.TS, a.Nonce)
 		}
 		return a, nil
 	}
@@ -262,7 +260,6 @@ var codeHints = map[string]string{
 	"TS_SKEW":           "本机时间与服务器偏差过大,请校准系统时间后重试",
 	"RATE_LIMITED":      "操作过于频繁,请稍后再试",
 	"TASK_INFO_INVALID": "任务参数非法(客户端版本过旧),请升级软件",
-	"PROJECT_UNKNOWN":   "项目未注册(客户端版本过旧),请升级软件",
 	"UNAUTHORIZED":      "未授权访问",
 	"SERVER_BUSY":       "服务繁忙,请稍后再试",
 	"NO_PARAMS":         "参数库未配置,请联系发行方",

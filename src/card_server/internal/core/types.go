@@ -1,12 +1,14 @@
 // Package core 授权码平台共用内核:信封/路由/状态机/加密/限频/审计/管理 API。
-// 项目可变逻辑在 internal/project(Strategy 注册表),内核不感知项目细节。
+// 去 project 重构(remove-project-concept)后本服务为峰神单项目专用,不再有项目插件注册表;
+// 参数生成逻辑塔缩为包级函数(见 params_gen.go)。
 package core
 
 import "encoding/json"
 
 // Envelope 客户端统一请求信封(activate / verify / verify-task)。
+// Project 为历史多租户字段,去 project 重构后服务端一律忽略(仅保留 omitempty 兼容老客户端上行)。
 type Envelope struct {
-	Project  string          `json:"project"`
+	Project  string          `json:"project,omitempty"`
 	Action   string          `json:"action"`
 	TaskInfo json.RawMessage `json:"task_info,omitempty"`
 	Auth     Auth            `json:"auth"`
@@ -63,7 +65,6 @@ const (
 	CodeTSSkew          = "TS_SKEW"
 	CodeRateLimited     = "RATE_LIMITED"
 	CodeTaskInfoInvalid = "TASK_INFO_INVALID"
-	CodeProjectUnknown  = "PROJECT_UNKNOWN"
 	CodeUnauthorized    = "UNAUTHORIZED"
 	CodeForbidden       = "FORBIDDEN" // 已认证但角色/权限不足(如 admin 碰账号管理、root 碰业务)
 	CodeConflict        = "CONFLICT"  // 乐观锁版本冲突:数据已被他人修改,提示刷新后重试
