@@ -283,6 +283,7 @@ class _CardsPageState extends State<CardsPage> {
     style: TextStyle(
       fontSize: 11.5,
       fontWeight: FontWeight.w600,
+      fontFamily: 'Consolas',
       color: t.faint,
     ),
     child: Padding(
@@ -312,73 +313,72 @@ class _CardsPageState extends State<CardsPage> {
       'banned' => ('已封禁', t.danger, t.dangerSoft),
       _ => ('未激活', t.dim, t.bg),
     };
-    return Card(
-      margin: const EdgeInsets.only(bottom: 5),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppConst.radiusCard),
-        onTap: () => _openDetail(c),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 200,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      fit: FlexFit.loose,
-                      child: Text(
-                        c.pk,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: AppConst.fontMono,
-                          color: t.ink,
+    return DefaultTextStyle.merge(
+      style: const TextStyle(fontFamily: 'Consolas'),
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 5),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppConst.radiusCard),
+          onTap: () => _openDetail(c),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 200,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: Text(
+                          c.pk,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: t.ink),
                         ),
                       ),
-                    ),
-                    _CopyCodeBtn(c.pk),
-                  ],
+                      _CopyCodeBtn(c.pk),
+                    ],
+                  ),
                 ),
-              ),
-              SizedBox(
-                width: 94,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _badge(label, fg, bg),
+                SizedBox(
+                  width: 94,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _badge(label, fg, bg),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  c.batch,
-                  style: TextStyle(fontSize: 12, color: t.dim),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    c.batch,
+                    style: TextStyle(fontSize: 12, color: t.dim),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  c.machineMasked,
-                  style: TextStyle(fontSize: 12, color: t.faint),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    c.machineMasked,
+                    style: TextStyle(fontSize: 12, color: t.faint),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              SizedBox(
-                width: 100,
-                child: Text(
-                  fmtDay(c.createdAt),
-                  style: TextStyle(fontSize: 12, color: t.faint),
-                  textAlign: TextAlign.center,
+                SizedBox(
+                  width: 100,
+                  child: Text(
+                    fmtDay(c.createdAt),
+                    style: TextStyle(fontSize: 12, color: t.faint),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 16, color: t.faint),
-            ],
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right, size: 16, color: t.faint),
+              ],
+            ),
           ),
         ),
       ),
