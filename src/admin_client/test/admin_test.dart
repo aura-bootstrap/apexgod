@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_admin_client/api.dart';
@@ -126,18 +128,22 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<CardPage> cards(CardFilter f,
-      {String cursor = '', int limit = 50}) async {
+  Future<CardPage> cards(
+    CardFilter f, {
+    String cursor = '',
+    int limit = 50,
+  }) async {
     lastCardsQuery = f.toQuery();
     return cardsPage;
   }
 
   @override
-  Future<List<String>> generate(
-      {required int count,
-      required String batch,
-      required int validDays,
-      String note = ''}) async {
+  Future<List<String>> generate({
+    required int count,
+    required String batch,
+    required int validDays,
+    String note = '',
+  }) async {
     final e = generateError;
     if (e != null) throw e;
     return generated;
@@ -156,8 +162,10 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<int> putParams(Map<String, dynamic> payload,
-      {required int baseVersion}) async {
+  Future<int> putParams(
+    Map<String, dynamic> payload, {
+    required int baseVersion,
+  }) async {
     putBaseVersion = baseVersion;
     final e = putParamsError;
     if (e != null) throw e;
@@ -182,7 +190,8 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async => [];
+  Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async =>
+      [];
 }
 
 AdminState _stateWith(_FakeApi api) {
@@ -192,17 +201,25 @@ AdminState _stateWith(_FakeApi api) {
 }
 
 Widget _app(AdminState st) => MaterialApp(
-      theme: buildAppTheme(),
-      home: AnimatedBuilder(
-        animation: st,
-        builder: (context, _) =>
-            st.loggedIn ? AdminShell(state: st) : const SizedBox(),
-      ),
-    );
+  locale: const Locale('zh', 'CN'),
+  localizationsDelegates: const [
+    GlobalMaterialLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+  ],
+  supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+  theme: buildAppTheme(),
+  home: AnimatedBuilder(
+    animation: st,
+    builder: (context, _) =>
+        st.loggedIn ? AdminShell(state: st) : const SizedBox(),
+  ),
+);
 
 /// 按 labelText 定位输入框(对话框/页面里同名类型多,用标签精确取)。
 Finder _field(String label) => find.byWidgetPredicate(
-    (w) => w is TextField && w.decoration?.labelText == label);
+  (w) => w is TextField && w.decoration?.labelText == label,
+);
 
 /// 宽屏(≥900)视口:走侧栏布局。
 void _wide(WidgetTester t) {
@@ -215,16 +232,15 @@ AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
   String machine = 'cda717b2e3f4a5b6',
-}) =>
-    AdminCard(
-      pk: key,
-      status: status,
-      machineHash: machine,
-      validDays: 365,
-      batch: '2026-09',
-      createdAt: 1756800000,
-      expiresAt: 1893456000,
-    );
+}) => AdminCard(
+  pk: key,
+  status: status,
+  machineHash: machine,
+  validDays: 365,
+  batch: '2026-09',
+  createdAt: 1756800000,
+  expiresAt: 1893456000,
+);
 
 void main() {
   // token_store / remember_store 均为进程级静态,跨 testWidgets 会残留会话或记住令牌 → 每例前清空。
@@ -257,8 +273,12 @@ void main() {
   test('CardFilter 只拼非空项', () {
     expect(CardFilter().toQuery(), isEmpty);
     expect(
-      CardFilter(status: 'bound', batch: 'b1', keyPrefix: 'AAAA', from: 100)
-          .toQuery(),
+      CardFilter(
+        status: 'bound',
+        batch: 'b1',
+        keyPrefix: 'AAAA',
+        from: 100,
+      ).toQuery(),
       {'status': 'bound', 'batch': 'b1', 'key_prefix': 'AAAA', 'from': '100'},
     );
   });
@@ -291,8 +311,11 @@ void main() {
     expect(u.isRoot, isFalse);
     expect(u.version, 2);
     expect(u.createdBy, 'root');
-    final r = AdminUser.fromJson(
-        {'username': 'root', 'role': 'root', 'status': 'active'});
+    final r = AdminUser.fromJson({
+      'username': 'root',
+      'role': 'root',
+      'status': 'active',
+    });
     expect(r.isRoot, isTrue);
     expect(r.disabled, isFalse);
   });
@@ -337,9 +360,17 @@ void main() {
       ..role = 'root'
       ..users = [
         const AdminUser(
-            username: 'root', role: 'root', status: 'active', version: 1),
+          username: 'root',
+          role: 'root',
+          status: 'active',
+          version: 1,
+        ),
         const AdminUser(
-            username: 'alice', role: 'admin', status: 'active', version: 2),
+          username: 'alice',
+          role: 'admin',
+          status: 'active',
+          version: 2,
+        ),
       ];
     final st = _stateWith(api);
     await st.login('root', 'pw');
@@ -398,6 +429,58 @@ void main() {
     expect(find.text('解绑'), findsOneWidget);
   });
 
+  testWidgets('授权码复制:列表按钮不打开详情,详情按钮复制同一码', (t) async {
+    _wide(t);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final api = _FakeApi()..cardsPage = CardPage([demoCard()], '');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byTooltip('复制授权码'));
+    await t.pump();
+    expect(copied, 'AAAA-BBBB-CCCC-DDDD');
+    expect(find.text('操作与审计'), findsNothing);
+
+    await t.tap(find.text('AAAA-BBBB-CCCC-DDDD'));
+    await t.pumpAndSettle();
+    copied = null;
+    await t.tap(find.byTooltip('复制授权码').last);
+    await t.pump();
+    expect(copied, 'AAAA-BBBB-CCCC-DDDD');
+    expect(find.text('操作与审计'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('日期选择器固定显示中文', (t) async {
+    _wide(t);
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('始于 不限'));
+    await t.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('确定'), findsOneWidget);
+  });
+
   testWidgets('封禁二次确认:原因必填,确认后带原因上行', (t) async {
     _wide(t);
     final api = _FakeApi()..cardsPage = CardPage([demoCard()], '');
@@ -411,15 +494,15 @@ void main() {
     await t.tap(find.text('封禁'));
     await t.pumpAndSettle();
     // 原因为空 → 确认禁用
-    FilledButton ok = t.widget(find.ancestor(
-        of: find.text('确认封禁'), matching: find.byType(FilledButton)));
+    FilledButton ok = t.widget(
+      find.ancestor(of: find.text('确认封禁'), matching: find.byType(FilledButton)),
+    );
     expect(ok.onPressed, isNull);
     await t.enterText(find.byType(TextField).last, '渠道违规');
     await t.pumpAndSettle();
     await t.tap(find.text('确认封禁'));
     await t.pumpAndSettle();
-    expect(api.lastOp,
-        (key: 'AAAA-BBBB-CCCC-DDDD', op: 'ban', reason: '渠道违规'));
+    expect(api.lastOp, (key: 'AAAA-BBBB-CCCC-DDDD', op: 'ban', reason: '渠道违规'));
     await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
   });
 
@@ -440,8 +523,9 @@ void main() {
     await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();
     expect(find.text('数量须 1..1000'), findsOneWidget);
-    FilledButton gen = t.widget(find.ancestor(
-        of: find.text('生成'), matching: find.byType(FilledButton)));
+    FilledButton gen = t.widget(
+      find.ancestor(of: find.text('生成'), matching: find.byType(FilledButton)),
+    );
     expect(gen.onPressed, isNull);
 
     // 修好数量即通过校验(批次由服务端分配,不再手填)
@@ -483,8 +567,7 @@ void main() {
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
     await t.tap(find.text('拼接与重叠'));
     await t.pumpAndSettle();
-    expect(find.text('拼接母带与重叠检测参数(本机可调,随任务快照固化)'),
-        findsOneWidget);
+    expect(find.text('拼接母带与重叠检测参数(本机可调,随任务快照固化)'), findsOneWidget);
     expect(find.text('保存配置'), findsNothing);
     expect(find.text('重置'), findsNothing);
     expect(find.text('保存新版本'), findsNothing);
@@ -524,7 +607,10 @@ void main() {
     // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
     api.paramsValue = (9, '{"concat":{"x":9}}');
     api.putParamsError = const ApiException(
-        409, 'CONFLICT', '参数已被他人修改(当前版本 9),请刷新后重试');
+      409,
+      'CONFLICT',
+      '参数已被他人修改(当前版本 9),请刷新后重试',
+    );
     await t.enterText(find.byType(TextField).last, '{"concat":{"x":2}}');
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
@@ -581,73 +667,75 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  test('ParamsStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管', () async {
-    // —— 双向同步 + 防抖自动保存 ——
-    final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{"target_length":900}}');
-    final st = _stateWith(api);
-    await st.login('admin1', 'pw');
-    final store = st.params;
-    await store.ensureLoaded();
-    expect(store.version, 3);
-    expect(store.lastOrigin, EditOrigin.remote);
-    expect(store.prettyJson, contains('"target_length": 900'));
+  test(
+    'ParamsStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管',
+    () async {
+      // —— 双向同步 + 防抖自动保存 ——
+      final api = _FakeApi()
+        ..paramsValue = (3, '{"concat":{"target_length":900}}');
+      final st = _stateWith(api);
+      await st.login('admin1', 'pw');
+      final store = st.params;
+      await store.ensureLoaded();
+      expect(store.version, 3);
+      expect(store.lastOrigin, EditOrigin.remote);
+      expect(store.prettyJson, contains('"target_length": 900'));
 
-    store.editFromForm('concat.target_length', 1200);
-    expect(store.lastOrigin, EditOrigin.form);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(api.putBaseVersion, 3);
-    expect(store.version, 4); // fake 回传 putResultVersion=4
-    expect(store.savePhase, SavePhase.saved);
+      store.editFromForm('concat.target_length', 1200);
+      expect(store.lastOrigin, EditOrigin.form);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api.putBaseVersion, 3);
+      expect(store.version, 4); // fake 回传 putResultVersion=4
+      expect(store.savePhase, SavePhase.saved);
 
-    store.editFromJsonText('{"concat":{"target_length":60}}');
-    expect(store.lastOrigin, EditOrigin.json);
-    expect(getPath(store.data, 'concat.target_length'), 60);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(api.putBaseVersion, 4); // 第二发自动保存 base=上次版本
+      store.editFromJsonText('{"concat":{"target_length":60}}');
+      expect(store.lastOrigin, EditOrigin.json);
+      expect(getPath(store.data, 'concat.target_length'), 60);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api.putBaseVersion, 4); // 第二发自动保存 base=上次版本
 
-    // —— 非法 JSON:仅置 jsonError,data 不变、不触发新保存 ——
-    store.editFromJsonText('{broken');
-    expect(store.jsonError, isNotEmpty);
-    expect(getPath(store.data, 'concat.target_length'), 60);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(api.putBaseVersion, 4); // 无新保存
+      // —— 非法 JSON:仅置 jsonError,data 不变、不触发新保存 ——
+      store.editFromJsonText('{broken');
+      expect(store.jsonError, isNotEmpty);
+      expect(getPath(store.data, 'concat.target_length'), 60);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api.putBaseVersion, 4); // 无新保存
 
-    // —— 冲突接管:409 → 重载最新 + Toast(FR-5) ——
-    final toasts = <String>[];
-    store.onToast = toasts.add;
-    api.paramsValue = (9, '{"concat":{"target_length":999}}');
-    api.putParamsError =
-        const ApiException(409, 'CONFLICT', '参数已被他人修改');
-    store.editFromForm('concat.target_length', 555);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(store.version, 9);
-    expect(getPath(store.data, 'concat.target_length'), 999); // 本地编辑已丢弃
-    expect(store.lastOrigin, EditOrigin.remote);
-    expect(toasts, contains('参数已被他人修改,已加载最新版本'));
+      // —— 冲突接管:409 → 重载最新 + Toast(FR-5) ——
+      final toasts = <String>[];
+      store.onToast = toasts.add;
+      api.paramsValue = (9, '{"concat":{"target_length":999}}');
+      api.putParamsError = const ApiException(409, 'CONFLICT', '参数已被他人修改');
+      store.editFromForm('concat.target_length', 555);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(store.version, 9);
+      expect(getPath(store.data, 'concat.target_length'), 999); // 本地编辑已丢弃
+      expect(store.lastOrigin, EditOrigin.remote);
+      expect(toasts, contains('参数已被他人修改,已加载最新版本'));
 
-    // —— NO_PARAMS:合法首配态 version 0 + 空配置,允许保存建立第一版(C-6) ——
-    final api2 = _FakeApi()
-      ..paramsError = const ApiException(404, 'NO_PARAMS', '暂无参数');
-    final st2 = _stateWith(api2);
-    await st2.login('admin1', 'pw');
-    await st2.params.ensureLoaded();
-    expect(st2.params.version, 0);
-    expect(st2.params.loadFailed, isFalse);
-    st2.params.editFromJsonText('{"encode":{"codec":"libx264"}}');
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(api2.putBaseVersion, 0); // 首配保存
-    expect(st2.params.savePhase, SavePhase.saved);
+      // —— NO_PARAMS:合法首配态 version 0 + 空配置,允许保存建立第一版(C-6) ——
+      final api2 = _FakeApi()
+        ..paramsError = const ApiException(404, 'NO_PARAMS', '暂无参数');
+      final st2 = _stateWith(api2);
+      await st2.login('admin1', 'pw');
+      await st2.params.ensureLoaded();
+      expect(st2.params.version, 0);
+      expect(st2.params.loadFailed, isFalse);
+      st2.params.editFromJsonText('{"encode":{"codec":"libx264"}}');
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api2.putBaseVersion, 0); // 首配保存
+      expect(st2.params.savePhase, SavePhase.saved);
 
-    // —— loadFailed 禁存保护:加载失败(非 NO_PARAMS)后编辑不触发保存 ——
-    api2.paramsError = const ApiException(500, 'INTERNAL', 'db down');
-    await st2.params.load();
-    expect(st2.params.loadFailed, isTrue);
-    api2.putBaseVersion = null;
-    st2.params.editFromForm('encode.codec', 'h264_nvenc');
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    expect(api2.putBaseVersion, isNull); // 禁存:防覆盖线上版本
-  });
+      // —— loadFailed 禁存保护:加载失败(非 NO_PARAMS)后编辑不触发保存 ——
+      api2.paramsError = const ApiException(500, 'INTERNAL', 'db down');
+      await st2.params.load();
+      expect(st2.params.loadFailed, isTrue);
+      api2.putBaseVersion = null;
+      st2.params.editFromForm('encode.codec', 'h264_nvenc');
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api2.putBaseVersion, isNull); // 禁存:防覆盖线上版本
+    },
+  );
 
   testWidgets('账号管理(root):建号回传用户名/密码;禁用回传 version', (t) async {
     _wide(t);
@@ -656,9 +744,17 @@ void main() {
       ..role = 'root'
       ..users = [
         const AdminUser(
-            username: 'root', role: 'root', status: 'active', version: 1),
+          username: 'root',
+          role: 'root',
+          status: 'active',
+          version: 1,
+        ),
         const AdminUser(
-            username: 'alice', role: 'admin', status: 'active', version: 2),
+          username: 'alice',
+          role: 'admin',
+          status: 'active',
+          version: 2,
+        ),
       ];
     final st = _stateWith(api);
     await st.login('root', 'pw');
@@ -706,7 +802,11 @@ void main() {
       ..role = 'root'
       ..users = [
         const AdminUser(
-            username: 'alice', role: 'admin', status: 'active', version: 2),
+          username: 'alice',
+          role: 'admin',
+          status: 'active',
+          version: 2,
+        ),
       ]
       ..statusError = const ApiException(409, 'CONFLICT', '账号已被他人修改');
     final st = _stateWith(api);
@@ -734,10 +834,17 @@ void main() {
       ..role = 'root'
       ..users = [
         const AdminUser(
-            username: 'alice', role: 'admin', status: 'active', version: 2),
+          username: 'alice',
+          role: 'admin',
+          status: 'active',
+          version: 2,
+        ),
       ]
-      ..deleteError =
-          const ApiException(409, 'CONFLICT', '账号不存在或已被他人修改,请刷新后重试');
+      ..deleteError = const ApiException(
+        409,
+        'CONFLICT',
+        '账号不存在或已被他人修改,请刷新后重试',
+      );
     final st = _stateWith(api);
     await st.login('root', 'pw');
     await t.pumpWidget(_app(st));
@@ -791,7 +898,9 @@ void main() {
       baseUrl: 'http://dev.local',
       savedAt: 1,
     ));
-    final st = _stateWith(api); // 构造读 loadRemembered → _rememberToken, booting=true
+    final st = _stateWith(
+      api,
+    ); // 构造读 loadRemembered → _rememberToken, booting=true
     expect(st.booting, isTrue); // 首帧据此显示 splash
     expect(st.loggedIn, isFalse);
     await t.pumpWidget(AdminApp(state: st));
@@ -835,23 +944,26 @@ void main() {
     expect(st.loggedIn, isFalse);
   });
 
-  testWidgets('④在途 401 自愈:me 401 → handleUnauthorized 单飞 renew → 仍登录、会话已换(FR-8)', (t) async {
-    final api = _FakeApi()..loginRemember = 'rt-issued';
-    final st = _stateWith(api);
-    await st.login('admin1', 'pw');
-    final oldSession = st.session; // 'tok-admin1'
-    await t.pumpWidget(_app(st));
-    await t.pumpAndSettle();
-    // 会话被服务端判死:下次 me() 命中 401
-    api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
-    await st.resume(); // me 401 → handleUnauthorized 触发后台自愈(fire-and-forget)
-    await t.pumpAndSettle(); // 让自愈 renew 跑完
-    expect(api.renewCalls, 1);
-    expect(st.loggedIn, isTrue); // 自愈成功:未掉登录
-    expect(st.session, 'tok-renewed'); // 会话已换
-    expect(st.session, isNot(oldSession));
-    expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
-  });
+  testWidgets(
+    '④在途 401 自愈:me 401 → handleUnauthorized 单飞 renew → 仍登录、会话已换(FR-8)',
+    (t) async {
+      final api = _FakeApi()..loginRemember = 'rt-issued';
+      final st = _stateWith(api);
+      await st.login('admin1', 'pw');
+      final oldSession = st.session; // 'tok-admin1'
+      await t.pumpWidget(_app(st));
+      await t.pumpAndSettle();
+      // 会话被服务端判死:下次 me() 命中 401
+      api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
+      await st.resume(); // me 401 → handleUnauthorized 触发后台自愈(fire-and-forget)
+      await t.pumpAndSettle(); // 让自愈 renew 跑完
+      expect(api.renewCalls, 1);
+      expect(st.loggedIn, isTrue); // 自愈成功:未掉登录
+      expect(st.session, 'tok-renewed'); // 会话已换
+      expect(st.session, isNot(oldSession));
+      expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
+    },
+  );
 
   testWidgets('⑤启动 renew 网络失败:→ 登录页但持久化保留(下次再试,FR-5)', (t) async {
     _wide(t);
