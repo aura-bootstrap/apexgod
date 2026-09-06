@@ -221,7 +221,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			}
 			pk = ck
 		case acct != "":
-			pk = adminProject + "#" + acct
+			pk = adminAuditPrefix + "#" + acct
 		default:
 			return errResp(CodeBadRequest, "缺少 card_key 或 account 查询参数")
 		}

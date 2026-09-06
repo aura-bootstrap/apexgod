@@ -6,7 +6,7 @@
 #   CARDKEY_URL=https://xxx.lambda-url.ap-east-1.on.aws \
 #   ADMIN_USER=<admin账号> ADMIN_PASS=<密码> ./test/smoke.sh
 #   ⚠️ ADMIN_USER 可用 admin 或 root 角色(root 拥有所有功能管理权)。
-# ⚠️ 会在项目 fengshen 下真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
+# ⚠️ 会真实生成一张卡并封/解封,审计留痕(batch=online-smoke)。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,7 +34,7 @@ r=$(curl -s -X POST "$BASE/admin/login" -d "{\"username\":\"$AUSER\",\"password\
 assert "$r" OK
 TOK=$(echo "$r" | jget "json.loads(d['message'])['token']")
 ROLE=$(echo "$r" | jget "json.loads(d['message'])['role']")
-[ "$ROLE" = admin ] || fail "冒烟须用 admin 角色账号(当前 role=$ROLE);root 不处理业务"
+{ [ "$ROLE" = admin ] || [ "$ROLE" = root ]; } || fail "冒烟须用 admin/root 角色账号(当前 role=$ROLE)"
 AUTH="Authorization: Bearer $TOK"
 echo "   登录 OK(role=$ROLE)"
 
@@ -43,12 +43,12 @@ nonce() { N=$((N+1)); echo "online-smoke-$N-$RANDOM-$(date +%s%N)"; }
 
 echo "== 生成(batch=online-smoke)"
 r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/generate" \
-  -d '{"project":"fengshen","count":1,"batch":"online-smoke","valid_days":1,"note":"线上冒烟,可封"}')
+  -d '{"count":1,"batch":"online-smoke","valid_days":1,"note":"线上冒烟,可封"}')
 assert "$r" OK
 KEY=$(echo "$r" | jget "d['message'].split('\n')[0]")
 echo "   授权码 $KEY"
 
-env_json() { echo "{\"project\":\"fengshen\",\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
+env_json() { echo "{\"action\":\"$1\",\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$(nonce)\"}}"; }
 
 echo "== 激活 → verify → verify-task"
 MH=$(printf 'd%.0s' $(seq 1 64))   # 服务端强制 64 位小写 hex 机器码
@@ -56,7 +56,7 @@ r=$(curl -s "$BASE/" -d "$(env_json activate)"); assert "$r" OK
 PKEY=$(echo "$r" | jget "d['param_key']")
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
 N1=$(nonce)
-r=$(curl -s "$BASE/" -d "{\"project\":\"fengshen\",\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$N1\"}}")
+r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$(date +%s),\"nonce\":\"$N1\"}}")
 if echo "$r" | jget "d.get('code','')" 2>/dev/null | grep -q NO_PARAMS; then
   echo "   参数库未配置(NO_PARAMS)——跳过解包核对,先用 admin 账号 PUT /admin/params"
 else
@@ -67,15 +67,15 @@ else
 fi
 
 echo "== 封 → verify 拒 → 解封 → verify 通"
-r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/$KEY/ban" -d '{"project":"fengshen","reason":"线上冒烟"}')
+r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/$KEY/ban" -d '{"reason":"线上冒烟"}')
 assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" CARD_BANNED
-r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/$KEY/unban" -d '{"project":"fengshen","reason":"冒烟恢复"}')
+r=$(curl -s -X POST -H "$AUTH" "$BASE/admin/cards/$KEY/unban" -d '{"reason":"冒烟恢复"}')
 assert "$r" OK
 r=$(curl -s "$BASE/" -d "$(env_json verify)"); assert "$r" OK
 
 echo "== 审计链(含 actor=真实用户名)"
-r=$(curl -s -H "$AUTH" "$BASE/admin/audit?project=fengshen&card_key=$KEY")
+r=$(curl -s -H "$AUTH" "$BASE/admin/audit?card_key=$KEY")
 assert "$r" OK
 for a in activate ban unban; do echo "$r" | grep -q "$a" || fail "审计缺 $a: $r"; done
 echo "$r" | grep -q "$AUSER" || fail "审计 actor 未记真实用户名: $r"

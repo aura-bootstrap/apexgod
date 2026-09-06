@@ -16,7 +16,7 @@ import (
 
 // 审计条目(dynamo_fengshen_cardkey_audit,sk=ts#uuid,只增)。
 // 去 project 重构后 pk 直接取 CardKey:业务审计=裸授权码(或 "*"/"__params__"),
-// 账号管理审计=adminProject#username("__admin__#<user>");二者由 CardKey 承载完整 pk。
+// 账号管理审计=adminAuditPrefix#username("__admin__#<user>");二者由 CardKey 承载完整 pk。
 type auditEntry struct {
 	Actor   string `json:"actor" dynamodbav:"actor"`
 	Action  string `json:"action" dynamodbav:"action"` // generate/ban/unban/unbind/params_update/activate
@@ -63,7 +63,7 @@ func (s *Server) Record(ctx context.Context, e auditEntry) error {
 }
 
 // AuditList 按 pk 时间序返回审计链(需求 4.2)。pk 即完整分区键:业务审计传裸授权码,
-// 账号审计传 adminProject#username。循环翻页:单次 Query 1MB 截断会丢尾部。
+// 账号审计传 adminAuditPrefix#username。循环翻页:单次 Query 1MB 截断会丢尾部。
 func (s *Server) AuditList(ctx context.Context, pk string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, 64)
 	var start map[string]types.AttributeValue

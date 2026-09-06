@@ -14,7 +14,7 @@ import (
 
 // user.go 管理员账户体系(root 拥有所有功能管理权;admin 只管业务)。
 // 表 dynamo_fengshen_admin_user:pk=username。密码 PBKDF2,会话为 HMAC 签名无状态令牌。
-// 账号管理动作写审计,project 用占位 __admin__、card_key 记目标用户名(与业务审计同表异键)。
+// 账号管理动作写审计:审计 pk=__admin__#username(与业务审计的裸授权码 pk 同表异键)。
 
 const (
 	RoleRoot  = "root"
@@ -23,9 +23,9 @@ const (
 	UserActive   = "active"
 	UserDisabled = "disabled"
 
-	adminProject = "__admin__"    // 账号管理审计的 project 占位,区别于真实业务 project
-	sessionTTL   = 12 * time.Hour // 会话令牌有效期(客户端存内存/sessionStorage,不落密码)
-	rememberTTL  = 30 * 24 * time.Hour // 记住令牌有效期(客户端持久化应用私有目录;renew 旋转,pass_epoch 可全吊)
+	adminAuditPrefix = "__admin__"         // 账号管理审计 pk 前缀:账号行 pk=__admin__#username(区别于业务行的裸授权码 pk)
+	sessionTTL       = 12 * time.Hour      // 会话令牌有效期(客户端存内存/sessionStorage,不落密码)
+	rememberTTL      = 30 * 24 * time.Hour // 记住令牌有效期(客户端持久化应用私有目录;renew 旋转,pass_epoch 可全吊)
 )
 
 // User 管理员账户行。PassHash 标 json:"-" 永不下发管理端。
@@ -158,7 +158,7 @@ func (s *Server) RevokeSessions(ctx context.Context, username string) error {
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: username, Action: "logout", CardKey: adminProject + "#" + username,
+		Actor: username, Action: "logout", CardKey: adminAuditPrefix + "#" + username,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},
@@ -267,7 +267,7 @@ func (s *Server) CreateAdmin(ctx context.Context, actor, username, pw string) er
 		ConditionExpression: aws.String("attribute_not_exists(username)"),
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_create", CardKey: adminProject + "#" + username,
+		Actor: actor, Action: "user_create", CardKey: adminAuditPrefix + "#" + username,
 		Detail: "role=admin",
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
@@ -329,7 +329,7 @@ func (s *Server) SetUserStatus(ctx context.Context, actor, username, status stri
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, CardKey: adminProject + "#" + username,
+		Actor: actor, Action: action, CardKey: adminAuditPrefix + "#" + username,
 		Detail: "status=" + status,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
@@ -371,7 +371,7 @@ func (s *Server) ResetUserPassword(ctx context.Context, actor, username, newpw s
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_resetpw", CardKey: adminProject + "#" + username,
+		Actor: actor, Action: "user_resetpw", CardKey: adminAuditPrefix + "#" + username,
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},
@@ -405,7 +405,7 @@ func (s *Server) DeleteUser(ctx context.Context, actor, username string, version
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: "user_delete", CardKey: adminProject + "#" + username,
+		Actor: actor, Action: "user_delete", CardKey: adminAuditPrefix + "#" + username,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{del, aud},
@@ -460,7 +460,7 @@ func (s *Server) ChangeOwnPassword(ctx context.Context, username, cur, new strin
 		},
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: username, Action: "password_change", CardKey: adminProject + "#" + username,
+		Actor: username, Action: "password_change", CardKey: adminAuditPrefix + "#" + username,
 	}, now)
 	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{upd, aud},
