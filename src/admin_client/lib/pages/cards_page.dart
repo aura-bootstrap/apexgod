@@ -362,7 +362,7 @@ class _CardsPageState extends State<CardsPage> {
               Expanded(
                 flex: 2,
                 child: Text(
-                  c.machineMasked.isEmpty ? '未绑定' : c.machineMasked,
+                  c.machineMasked,
                   style: TextStyle(fontSize: 12, color: t.faint),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
