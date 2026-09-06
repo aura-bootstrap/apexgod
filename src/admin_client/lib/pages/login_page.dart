@@ -68,7 +68,7 @@ class _LoginPageState extends State<LoginPage> {
                             Icons.admin_panel_settings, size: 24, color: t.primary)),
                   ),
                   const SizedBox(width: 10),
-                  Text('峰神授权码管理',
+                  Text('峰神引擎 · 切片生成器(管理版)',
                       style: TextStyle(
                           fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
                 ]),

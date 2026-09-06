@@ -1,4 +1,4 @@
-# fengshen_card_admin
+# fengshen_admin_client
 
 峰神授权码管理端（Flutter，桌面 / Web 双端）。两级管理员：root 拥有所有功能管理权（账号 + 业务），admin 只管业务。
 

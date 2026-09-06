@@ -53,7 +53,7 @@ class _CardsPageState extends State<CardsPage> {
         status: _status,
         batch: _batch.text.trim(),
         keyPrefix: _prefix.text.trim(),
-        machine: _machine.text.trim(),
+        machine: _machine.text.trim().toUpperCase(),
         from: _from == null ? 0 : _from!.millisecondsSinceEpoch ~/ 1000,
         // 结束日期取当天 23:59:59
         to: _to == null
@@ -592,7 +592,7 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
   }
 }
 
-/// 生成授权码对话框:数量/批次/有效天数/备注校验。
+/// 生成授权码对话框:数量/有效天数/备注校验;批次由服务端自动累加分配(只读展示下一个批次号)。
 class GenerateDialog extends StatefulWidget {
   final AdminState state;
   const GenerateDialog({super.key, required this.state});
@@ -602,12 +602,21 @@ class GenerateDialog extends StatefulWidget {
 }
 
 class _GenerateDialogState extends State<GenerateDialog> {
-  final _count = TextEditingController(text: '10');
+  final _count = TextEditingController(text: '1');
   final _batch = TextEditingController();
   final _days = TextEditingController(text: '365');
   final _note = TextEditingController();
   bool _busy = false;
   String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // 只读展示下一个自动批次号;取号失败不阻断(提交时 batch 留空,服务端兜底分配)
+    widget.state.api.batchNext().then((n) {
+      if (mounted) setState(() => _batch.text = '$n');
+    }).catchError((_) {});
+  }
 
   @override
   void dispose() {
@@ -625,8 +634,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
       _countNum < 1 || _countNum > 1000 ? '数量须 1..1000' : null;
   String? get _daysErr => _daysNum < 1 ? '有效天数须 ≥1' : null;
 
-  bool get _valid =>
-      _countErr == null && _daysErr == null && _batch.text.trim().isNotEmpty;
+  bool get _valid => _countErr == null && _daysErr == null;
 
   Future<void> _gen() async {
     if (!_valid || _busy) return;
@@ -637,7 +645,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
     try {
       final keys = await widget.state.api.generate(
           count: _countNum,
-          batch: _batch.text.trim(),
+          batch: '',
           validDays: _daysNum,
           note: _note.text.trim());
       if (mounted) Navigator.of(context).pop(keys);
@@ -685,9 +693,9 @@ class _GenerateDialogState extends State<GenerateDialog> {
           const SizedBox(height: 12),
           TextField(
             controller: _batch,
+            readOnly: true,
             decoration: const InputDecoration(
-                labelText: '批次', hintText: '例:2026-09 渠道A'),
-            onChanged: (_) => setState(() {}),
+                labelText: '批次(服务端自动分配)', hintText: '取号中…'),
           ),
           const SizedBox(height: 12),
           TextField(

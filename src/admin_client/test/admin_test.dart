@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_card_admin/api.dart';
-import 'package:fengshen_card_admin/config_def.dart';
-import 'package:fengshen_card_admin/main.dart';
-import 'package:fengshen_card_admin/params_store.dart';
-import 'package:fengshen_card_admin/remember_store.dart';
-import 'package:fengshen_card_admin/state.dart';
-import 'package:fengshen_card_admin/theme.dart';
-import 'package:fengshen_card_admin/token_store.dart';
+import 'package:fengshen_admin_client/api.dart';
+import 'package:fengshen_admin_client/config_def.dart';
+import 'package:fengshen_admin_client/main.dart';
+import 'package:fengshen_admin_client/params_store.dart';
+import 'package:fengshen_admin_client/remember_store.dart';
+import 'package:fengshen_admin_client/state.dart';
+import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/token_store.dart';
 
 /// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
@@ -164,6 +164,27 @@ class _FakeApi extends AdminApi {
     return putResultVersion;
   }
 
+  // ---- 版本管理 / 批次自动累加 ----
+  List<ParamHistEntry> hist = const [];
+  int rollbackResult = 0;
+  Object? rollbackError;
+  int? lastRollback;
+  int nextBatch = 7;
+
+  @override
+  Future<List<ParamHistEntry>> paramsHistory() async => hist;
+
+  @override
+  Future<int> rollbackParams(int version) async {
+    final e = rollbackError;
+    if (e != null) throw e;
+    lastRollback = version;
+    return rollbackResult;
+  }
+
+  @override
+  Future<int> batchNext() async => nextBatch;
+
   @override
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async => [];
 }
@@ -197,7 +218,7 @@ void _wide(WidgetTester t) {
 AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
-  String machine = '0123456789abcdef',
+  String machine = 'cda717b2e3f4a5b6',
 }) =>
     AdminCard(
       pk: key,
@@ -307,7 +328,7 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('JSON 编辑'), findsOneWidget);
+    expect(find.text('文本配置'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
@@ -330,7 +351,7 @@ void main() {
     await t.pumpAndSettle();
     // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('JSON 编辑'), findsOneWidget);
+    expect(find.text('文本配置'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -358,9 +379,9 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码只显示脱敏前 8
-    expect(find.textContaining('01234567…'), findsOneWidget);
-    expect(find.textContaining('0123456789abcdef'), findsNothing);
+    // 机器码只显示脱敏前 8,且界面统一大写(canonical)
+    expect(find.textContaining('CDA717B2…'), findsOneWidget);
+    expect(find.textContaining('cda717b2'), findsNothing);
 
     // 筛选:状态=已激活 + 前缀 → 查询
     await t.tap(find.byType(DropdownButtonFormField<String>));
@@ -416,6 +437,11 @@ void main() {
 
     await t.tap(find.text('生成授权码'));
     await t.pumpAndSettle();
+    // 数量默认 1;批次只读展示服务端下一个自动批次号(7)
+    expect(t.widget<TextField>(_field('数量')).controller!.text, '1');
+    expect(
+        t.widget<TextField>(_field('批次(服务端自动分配)')).controller!.text, '7');
+    expect(t.widget<TextField>(_field('批次(服务端自动分配)')).readOnly, isTrue);
     // 数量 0 → 生成禁用
     await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();
@@ -424,9 +450,8 @@ void main() {
         of: find.text('生成'), matching: find.byType(FilledButton)));
     expect(gen.onPressed, isNull);
 
-    // 修好数量但没批次 → 仍禁用;补批次(筛选条也有「批次」框,取对话框里的 last)
+    // 修好数量即通过校验(批次由服务端分配,不再手填)
     await t.enterText(_field('数量'), '2');
-    await t.enterText(_field('批次').last, '2026-09');
     await t.pumpAndSettle();
 
     // 失败 → 展示具体 code
@@ -454,10 +479,11 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 两分区节标题 + 配置区 6 项全在侧栏(FR-1)
+    // 三分区节标题 + 配置区 6 项全在侧栏(FR-1 + 版本管理)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', 'JSON 编辑']) {
+    expect(find.text('版本管理'), findsOneWidget);
+    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', '文本配置']) {
       expect(find.text(label), findsOneWidget);
     }
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
@@ -469,6 +495,11 @@ void main() {
     expect(find.text('重置'), findsNothing);
     expect(find.text('保存新版本'), findsNothing);
     expect(find.text('重新加载'), findsNothing);
+    // 文本配置页:拷贝在位、插入参考配置已移除
+    await t.tap(find.text('文本配置'));
+    await t.pumpAndSettle();
+    expect(find.text('拷贝'), findsOneWidget);
+    expect(find.text('插入参考配置'), findsNothing);
   });
 
   testWidgets('参数自动保存:防抖落盘回传 base_version;冲突 → 自动接管 + Toast', (t) async {
@@ -480,7 +511,7 @@ void main() {
     await t.pumpAndSettle();
 
     // 进 JSON 编辑页:版本徽标 = 加载时的 3;编辑器已重写为 pretty(data)(lastOrigin=remote)
-    await t.tap(find.text('JSON 编辑'));
+    await t.tap(find.text('文本配置'));
     await t.pumpAndSettle();
     expect(find.text('版本 3'), findsOneWidget);
     expect(find.textContaining('"concat"'), findsOneWidget);
@@ -523,9 +554,37 @@ void main() {
     await t.tap(find.text('裁剪'));
     await t.pumpAndSettle();
     // 再进 JSON 页:initState 立即投影,编辑器非空(回归:曾留空)
-    await t.tap(find.text('JSON 编辑'));
+    await t.tap(find.text('文本配置'));
     await t.pumpAndSettle();
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+  });
+
+  testWidgets('版本管理:历史列表新→旧 + 确认回滚 → rollbackParams + Toast', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, '{"concat":{}}')
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..rollbackResult = 4;
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('v3'), findsOneWidget);
+    expect(find.text('v2'), findsOneWidget);
+
+    await t.tap(find.text('v2'));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v2'), findsOneWidget);
+    await t.tap(find.text('回滚'));
+    await t.pumpAndSettle();
+    expect(api.lastRollback, 2);
+    expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
+    await t.pumpAndSettle();
   });
 
   test('ParamsStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管', () async {

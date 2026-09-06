@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_card_admin/remember_store.dart';
+import 'package:fengshen_admin_client/remember_store.dart';
 
 void main() {
   late Directory tmp;

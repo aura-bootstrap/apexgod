@@ -101,9 +101,9 @@ class AdminCard {
       expiresAt > 0 &&
       expiresAt <= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-  /// 机器码前 8 脱敏(详情页也只展示脱敏)。
+  /// 机器码前 8 脱敏(详情页也只展示脱敏);界面统一大写(canonical)。
   String get machineMasked =>
-      machineHash.isEmpty ? '' : '${machineHash.substring(0, machineHash.length < 8 ? machineHash.length : 8)}…';
+      machineHash.isEmpty ? '' : '${machineHash.substring(0, machineHash.length < 8 ? machineHash.length : 8).toUpperCase()}…';
 
   factory AdminCard.fromJson(Map<String, dynamic> j) => AdminCard(
         pk: j['pk'] as String? ?? '',
@@ -151,6 +151,20 @@ class AuditRow {
       int.tryParse(sk.split('#').first) ?? 0,
     );
   }
+}
+
+/// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;侧栏「版本管理」列表用)。
+class ParamHistEntry {
+  final int version;
+  final int savedAt;
+  final String actor;
+  const ParamHistEntry(this.version, this.savedAt, this.actor);
+
+  factory ParamHistEntry.fromJson(Map<String, dynamic> j) => ParamHistEntry(
+        (j['version'] as num?)?.toInt() ?? 0,
+        (j['saved_at'] as num?)?.toInt() ?? 0,
+        j['actor'] as String? ?? '',
+      );
 }
 
 /// 列表筛选(空=不限)。
@@ -284,6 +298,28 @@ class AdminApi {
       'base_version': baseVersion,
     });
     return (j['param_version'] as num?)?.toInt() ?? 0;
+  }
+
+  /// 参数历史索引(新→旧;侧栏「版本管理」列表用)。
+  Future<List<ParamHistEntry>> paramsHistory() async {
+    final j = await _req('GET', '/admin/params/history');
+    return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
+        .map((e) => ParamHistEntry.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// 回滚到历史版本:服务端取历史 payload 走乐观锁写新版本,返回新版本号。
+  Future<int> rollbackParams(int version) async {
+    final j =
+        await _req('POST', '/admin/params/rollback', body: {'version': version});
+    return (j['param_version'] as num?)?.toInt() ?? 0;
+  }
+
+  /// 下一个自动批次号(生成对话框只读展示;提交时 batch 留空由服务端分配)。
+  Future<int> batchNext() async {
+    final j = await _req('GET', '/admin/cards/next');
+    final m = jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return (m['next'] as num?)?.toInt() ?? 1;
   }
 
   /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。

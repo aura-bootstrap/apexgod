@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'api.dart';
 import 'config_def.dart';
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
@@ -8,10 +9,17 @@ import 'pages/config_form_page.dart';
 import 'pages/login_page.dart';
 import 'pages/params_page.dart';
 import 'pages/users_page.dart';
+import 'params_store.dart';
 import 'remember_store.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets/top_toast.dart';
+
+/// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
+const kAppVersion = '1.2.0';
+
+/// 管理版标识(三端统一命名:开发版/用户版/管理版)。
+const kAppEdition = '管理版';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,7 +54,7 @@ class _AdminAppState extends State<AdminApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神授权码管理',
+      title: '峰神引擎 · 切片生成器(管理版)',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       darkTheme: buildAppDarkTheme(),
@@ -100,8 +108,8 @@ class _AdminShellState extends State<AdminShell> {
   ConfigPage _cfg(String navId) =>
       configPages.firstWhere((p) => p.navId == navId);
 
-  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root];配置=5 表单页+JSON 编辑;
-  /// 修改密码居分区外末尾。
+  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root]/修改密码;配置=5 表单页+文本配置;
+  /// 版本管理为独立分区(历史列表,非导航项),见侧栏 _VersionList。
   List<_NavGroup> get _groups => [
         _NavGroup('工作区', [
           _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
@@ -110,6 +118,8 @@ class _AdminShellState extends State<AdminShell> {
           if (st.isRoot)
             _NavItem('users', Icons.people_alt, '账号管理',
                 () => UsersPage(state: st)),
+          _NavItem('password', Icons.password, '修改密码',
+              () => ChangePasswordPage(state: st)),
         ]),
         _NavGroup('配置', [
           _NavItem('concat', Icons.link, '拼接与重叠',
@@ -122,12 +132,8 @@ class _AdminShellState extends State<AdminShell> {
               () => ConfigFormPage(state: st, page: _cfg('texts'))),
           _NavItem('encode', Icons.memory, '编码',
               () => ConfigFormPage(state: st, page: _cfg('encode'))),
-          _NavItem('json', Icons.data_object, 'JSON 编辑',
+          _NavItem('json', Icons.data_object, '文本配置',
               () => ParamsPage(state: st)),
-        ]),
-        _NavGroup('', [
-          _NavItem('password', Icons.password, '修改密码',
-              () => ChangePasswordPage(state: st)),
         ]),
       ];
 
@@ -190,6 +196,8 @@ class _AdminShellState extends State<AdminShell> {
                         _navItem(t, it, cur.id == it.id),
                       const SizedBox(height: 6),
                     ],
+                    _SectionLabel('版本管理'),
+                    _VersionList(state: st),
                   ],
                 ),
               ),
@@ -226,9 +234,21 @@ class _AdminShellState extends State<AdminShell> {
                           Icons.admin_panel_settings, size: 20, color: t.primary)),
                 ),
                 const SizedBox(width: 8),
-                Text('峰神授权码管理',
-                    style: TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('峰神引擎',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink)),
+                        Text('切片生成器 $kAppEdition v$kAppVersion',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: t.faint)),
+                      ]),
+                ),
               ]),
             ),
             Padding(
@@ -245,6 +265,8 @@ class _AdminShellState extends State<AdminShell> {
                     for (final it in g.items) _navItem(t, it, cur.id == it.id),
                     const SizedBox(height: 6),
                   ],
+                  _SectionLabel('版本管理'),
+                  _VersionList(state: st),
                 ],
               ),
             ),
@@ -335,5 +357,133 @@ class _SectionLabel extends StatelessWidget {
         Expanded(child: Container(height: 1, color: t.border)),
       ]),
     );
+  }
+}
+
+/// 版本管理:参数历史列表(新→旧,服务端 dynamo_fengshen_params_hist)。
+/// 点击条目确认回滚——服务端取历史 payload 走乐观锁写新版本(审计 params_rollback),
+/// 随后 load() 把最新数据拉回编辑器/表单页;回滚本身产生新版本,链可追溯。
+class _VersionList extends StatefulWidget {
+  final AdminState state;
+  const _VersionList({required this.state});
+
+  @override
+  State<_VersionList> createState() => _VersionListState();
+}
+
+class _VersionListState extends State<_VersionList> {
+  List<ParamHistEntry> _items = const [];
+  SavePhase _lastPhase = SavePhase.idle;
+
+  AdminState get st => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPhase = st.params.savePhase;
+    st.params.addListener(_onStore);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    st.params.removeListener(_onStore);
+    super.dispose();
+  }
+
+  // ParamsStore 为共享可变对象:自记上一相位,转入 saved(编辑/回滚落盘完成)才刷新
+  void _onStore() {
+    final ph = st.params.savePhase;
+    if (_lastPhase != SavePhase.saved && ph == SavePhase.saved) _load();
+    _lastPhase = ph;
+  }
+
+  Future<void> _load() async {
+    if (!st.loggedIn) return;
+    try {
+      final items = await st.api.paramsHistory();
+      if (mounted) setState(() => _items = items);
+    } catch (_) {
+      // 历史只是回滚素材:读失败保留旧列表,不打断侧栏
+    }
+  }
+
+  Future<void> _rollback(ParamHistEntry e) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('回滚到版本 v${e.version}'),
+        content: Text('当前参数将替换为 ${_fmt(e.savedAt)} 保存的内容'
+            '(操作人 ${e.actor}),\n并作为新版本自动保存且写审计。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true), child: const Text('回滚')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final nv = await st.api.rollbackParams(e.version);
+      await st.params.load();
+      if (mounted) {
+        TopToast.show(context, '已回滚到 v${e.version}(新版本 $nv)');
+        _load();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        TopToast.show(context, '回滚失败[${e.code}]: ${e.message}', error: true);
+      }
+    } catch (e) {
+      if (mounted) TopToast.show(context, '回滚失败:$e', error: true);
+    }
+  }
+
+  String _fmt(int ts) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (_items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+        child: Text('暂无历史版本',
+            style: TextStyle(fontSize: 11.5, color: t.faint)),
+      );
+    }
+    return Column(children: [
+      for (final e in _items.take(30))
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _rollback(e),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                Icon(Icons.history, size: 14, color: t.faint),
+                const SizedBox(width: 9),
+                Text('v${e.version}',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.dim)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(_fmt(e.savedAt),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: t.faint)),
+                ),
+              ]),
+            ),
+          ),
+        ),
+    ]);
   }
 }
