@@ -248,10 +248,12 @@ class _AdminShellState extends State<AdminShell> {
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: OutlinedButton.icon(
-                    onPressed: st.logout,
-                    icon: const Icon(Icons.logout, size: 15),
-                    label: const Text('退出登录'),
+                  child: Center(
+                    child: OutlinedButton.icon(
+                      onPressed: st.logout,
+                      icon: const Icon(Icons.logout, size: 15),
+                      label: const Text('退出登录'),
+                    ),
                   ),
                 ),
               ],
@@ -337,10 +339,12 @@ class _AdminShellState extends State<AdminShell> {
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: OutlinedButton.icon(
-                    onPressed: st.logout,
-                    icon: const Icon(Icons.logout, size: 15),
-                    label: const Text('退出登录'),
+                  child: Center(
+                    child: OutlinedButton.icon(
+                      onPressed: st.logout,
+                      icon: const Icon(Icons.logout, size: 15),
+                      label: const Text('退出登录'),
+                    ),
                   ),
                 ),
               ],
