@@ -57,6 +57,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		SrcDir       string   `json:"src_dir"`
 		EpisodeRegex string   `json:"episode_regex"`
 		EpisodeFiles []string `json:"episode_files"`
+		MasterFile   string   `json:"master_file"` // 自定义母版(空=引擎拼接模式)
 		OutDir       string   `json:"out_dir"`
 		OutName      string   `json:"out_name"`
 		Target       int      `json:"target"`
@@ -67,13 +68,25 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求解析失败")
 		return
 	}
-	if strings.TrimSpace(req.SrcDir) == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "素材目录为空")
-		return
-	}
-	if len(req.EpisodeFiles) == 0 && strings.TrimSpace(req.EpisodeRegex) == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "未选择剧集(正则与文件列表都为空)")
-		return
+	mf := strings.TrimSpace(req.MasterFile)
+	if mf != "" {
+		if _, err := os.Stat(mf); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, "母版文件不存在: "+mf)
+			return
+		}
+		if strings.TrimSpace(req.SrcDir) == "" {
+			req.SrcDir = filepath.Dir(mf) // 自定义母版无素材目录:相对路径以母版所在目录为根
+		}
+		req.EpisodeFiles = nil // 不扫剧集:行与快照都不留剧集列表
+	} else {
+		if strings.TrimSpace(req.SrcDir) == "" {
+			writeErr(w, http.StatusUnprocessableEntity, "素材目录为空")
+			return
+		}
+		if len(req.EpisodeFiles) == 0 && strings.TrimSpace(req.EpisodeRegex) == "" {
+			writeErr(w, http.StatusUnprocessableEntity, "未选择剧集(正则与文件列表都为空)")
+			return
+		}
 	}
 
 	cfg, err := s.loadConfig()
@@ -87,6 +100,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		cfg.EpisodeRegex = req.EpisodeRegex
 	}
 	cfg.EpisodeFiles = req.EpisodeFiles
+	cfg.MasterFile = mf // 自定义母版随任务固化(空=引擎拼接模式)
 	if strings.TrimSpace(req.OutName) != "" {
 		cfg.OutName = req.OutName
 	}
@@ -122,7 +136,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	// 行字段与真实运行配置严格一致(以 cfg 为准回写)
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
-		EpisodeFiles: string(filesJSON), OutDir: cfg.OutDir, OutName: cfg.OutName,
+		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
 		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess,
 	}
 	if req.Band != nil {
@@ -225,6 +239,9 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	}
 	if tk.OutName != "" {
 		cfg.OutName = tk.OutName
+	}
+	if tk.MasterFile != "" {
+		cfg.MasterFile = tk.MasterFile
 	}
 	return cfg, nil
 }

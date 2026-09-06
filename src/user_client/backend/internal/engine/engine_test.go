@@ -226,6 +226,60 @@ func TestRunVerifierGate(t *testing.T) {
 	}
 }
 
+// 自定义母版:MasterFile 非空即跳过扫描/时长/计划/重叠/母带构建整段。
+// 文件缺失 → 立即失败(阶段=自定义母版,无扫描剧集,无探测产出);
+// 文件存在但校验不过(无 ffprobe)→ 失败且用户原文件必须还在。
+func TestRunCustomMasterSkipsPipeline(t *testing.T) {
+	dir := t.TempDir()
+	r := ffmpeg.NewRunner(filepath.Join(dir, "bin"))
+	src := filepath.Join(dir, "素材")
+	os.MkdirAll(src, 0o755)
+
+	cfg := config.Default()
+	cfg.SrcDir = src
+	cfg.EpisodeRegex = `^第(\d+)集\.mp4$`
+	cfg.MasterFile = filepath.Join(src, "不存在的母版.mp4")
+	events := make(chan Event, 64)
+	err := Run(context.Background(), cfg, r, filepath.Join(dir, "w1"), "9", nil, nil, events)
+	if err == nil {
+		t.Fatal("母版缺失应报错")
+	}
+	var sawMaster, sawScan bool
+	for _, ev := range drain(events) {
+		if ev.Type != EvStage {
+			continue
+		}
+		switch ev.Msg {
+		case "自定义母版":
+			sawMaster = true
+		case "扫描剧集":
+			sawScan = true
+		}
+	}
+	if !sawMaster || sawScan {
+		t.Fatalf("阶段应为自定义母版且不进扫描: master=%v scan=%v", sawMaster, sawScan)
+	}
+	if _, serr := os.Stat(filepath.Join(dir, "w1", "durations.json")); !os.IsNotExist(serr) {
+		t.Fatal("自定义母版不应有时长探测产出")
+	}
+
+	// 母版存在但坏文件:校验不过 → 报错,原文件仍在(引擎不得删用户文件)
+	mf := filepath.Join(src, "母版.mp4")
+	if err := os.WriteFile(mf, []byte("不是视频"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg2 := config.Default()
+	cfg2.SrcDir = src
+	cfg2.MasterFile = mf
+	events2 := make(chan Event, 64)
+	if err := Run(context.Background(), cfg2, r, filepath.Join(dir, "w2"), "9", nil, nil, events2); err == nil {
+		t.Fatal("坏母版应校验失败")
+	}
+	if _, serr := os.Stat(mf); serr != nil {
+		t.Fatalf("自定义母版原文件必须保留: %v", serr)
+	}
+}
+
 func drain(ch chan Event) []Event {
 	close(ch)
 	var out []Event

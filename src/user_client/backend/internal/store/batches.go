@@ -30,6 +30,7 @@ type Task struct {
 	SrcDir       string `json:"src_dir"`
 	EpisodeRegex string `json:"episode_regex"`
 	EpisodeFiles string `json:"episode_files"` // JSON 数组,空=正则模式
+	MasterFile   string `json:"master_file"`   // 自定义母版路径(空=引擎拼接模式)
 	OutDir       string `json:"out_dir"`
 	OutName      string `json:"out_name"`
 	ParamsJSON   string `json:"params_json"`
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   src_dir TEXT NOT NULL DEFAULT '',
   episode_regex TEXT NOT NULL DEFAULT '',
   episode_files TEXT NOT NULL DEFAULT '',
+  master_file TEXT NOT NULL DEFAULT '',
   out_dir TEXT NOT NULL DEFAULT '',
   out_name TEXT NOT NULL DEFAULT '',
   params_json TEXT NOT NULL DEFAULT '',
@@ -84,7 +86,8 @@ CREATE TABLE IF NOT EXISTS kv(
 `
 
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
-// v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带)。
+// v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
+// v3:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式)。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -118,8 +121,15 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			}
 		}
 	}
-	if ver < 2 {
-		if _, err := db.Exec(`PRAGMA user_version = 2`); err != nil {
+	if ver > 0 && ver < 3 {
+		// v2→v3:补 master_file 列;"duplicate column" 容忍(迁移中断重跑幂等)
+		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN master_file TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v3 失败: %v", err)
+		}
+	}
+	if ver < 3 {
+		if _, err := db.Exec(`PRAGMA user_version = 3`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
@@ -155,9 +165,9 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 		tk.Status = TaskCreated
 	}
 	res, err := b.db.Exec(
-		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.OutDir, tk.OutName,
+		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.MasterFile, tk.OutDir, tk.OutName,
 		tk.ParamsJSON, tk.ParamVersion, boolInt(tk.Band), tk.Status, tk.Target, tk.Done, tk.Failed,
 		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir)
 	if err != nil {
@@ -177,7 +187,7 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var tk Task
 	var band int
 	err := row.Scan(&tk.ID, &tk.Name, &tk.SrcDir, &tk.EpisodeRegex, &tk.EpisodeFiles,
-		&tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
+		&tk.MasterFile, &tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
 		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir)
 	if err != nil {
 		return nil, err
@@ -186,7 +196,7 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	return &tk, nil
 }
 
-const taskCols = `id, name, src_dir, episode_regex, episode_files, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir`
+const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir`
 
 // GetTask 按 id 查询。
 func (b *TaskDB) GetTask(id int64) (*Task, error) {

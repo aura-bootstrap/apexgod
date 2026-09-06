@@ -72,6 +72,7 @@ class _TasksPageState extends State<TasksPage> {
           srcDir: r.srcDir,
           episodeRegex: r.episodeRegex,
           episodeFiles: r.episodeFiles,
+          masterFile: r.masterFile,
           outDir: r.outDir,
           target: r.target,
           runNow: r.runNow,
@@ -346,7 +347,12 @@ class _TaskCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(foregroundColor: t.danger),
               ),
             ]),
-            if (tk.srcDir.isNotEmpty) ...[
+            if (tk.customMaster) ...[
+              const SizedBox(height: 8),
+              Text('母版: ${tk.masterFile}',
+                  style: TextStyle(fontSize: 11, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ] else if (tk.srcDir.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text('素材: ${tk.srcDir}',
                   style: TextStyle(fontSize: 11, color: t.faint),

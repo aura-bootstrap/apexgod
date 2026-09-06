@@ -224,11 +224,12 @@ class TaskInfo {
   final int createdAt, startedAt, finishedAt;
   final String workdir;
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
+  final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0]);
+      [this.workers = 0, this.masterFile = '']);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -247,6 +248,7 @@ class TaskInfo {
         (j['finished_at'] as num?)?.toInt() ?? 0,
         j['workdir'] as String? ?? '',
         _parseWorkers(j['params_json']),
+        j['master_file'] as String? ?? '',
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
@@ -275,7 +277,14 @@ class TaskInfo {
   /// 手动指定模式 = 显式文件列表非空。
   bool get manual => episodeFiles.isNotEmpty;
 
-  String get modeLabel => manual ? '手动指定' : '自动识别';
+  /// 自定义母版模式 = 用户自备母带文件非空(跳过扫描/拼接/重叠)。
+  bool get customMaster => masterFile.isNotEmpty;
+
+  String get modeLabel => customMaster
+      ? '自定义母版'
+      : manual
+          ? '手动指定'
+          : '自动识别';
 
   double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
 

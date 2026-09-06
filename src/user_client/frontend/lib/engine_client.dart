@@ -146,6 +146,7 @@ class EngineClient {
     required String srcDir,
     String episodeRegex = '',
     List<String> episodeFiles = const [],
+    String masterFile = '', // 自定义母版;非空则引擎跳过拼接与重叠检测
     String outDir = '',
     int target = 0,
     bool runNow = false,
@@ -156,6 +157,7 @@ class EngineClient {
       'src_dir': srcDir,
       'episode_regex': episodeRegex,
       'episode_files': episodeFiles,
+      'master_file': masterFile,
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,

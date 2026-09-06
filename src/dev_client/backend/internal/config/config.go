@@ -17,6 +17,7 @@ type Config struct {
 	OutDir             string   `json:"out_dir"`
 	EpisodeRegex       string   `json:"episode_regex"`
 	EpisodeFiles       []string `json:"episode_files"` // 手动指定模式的显式剧集文件列表(空=正则模式)
+	MasterFile         string   `json:"master_file"`   // 自定义母版(用户自备母带视频);非空时跳过扫描/拼接/重叠,直接以其为母带
 	OutName            string   `json:"out_name"`
 	VersionsPerProcess int      `json:"versions_per_process"` // 运行页"生成目标数"
 	Workers            int      `json:"workers"`              // 并行任务数

@@ -39,6 +39,18 @@ void main() {
     expect(basenameOf(''), isNull);
   });
 
+  test('dirnameOf / baseNameNoExt:母版路径推导素材根与项目名', () {
+    expect(dirnameOf(r'W:\母版\我的母带.mp4'), r'W:\母版');
+    expect(dirnameOf('W:/母版/我的母带.mp4'), r'W:\母版');
+    // 盘符根补回分隔符,免得被当成驱动器相对路径
+    expect(dirnameOf(r'W:\我的母带.mp4'), r'W:\');
+    expect(dirnameOf('我的母带.mp4'), isNull);
+    expect(dirnameOf(''), isNull);
+    expect(baseNameNoExt(r'W:\母版\我的母带.mp4'), '我的母带');
+    expect(baseNameNoExt(r'W:\母版\无扩展名'), '无扩展名');
+    expect(baseNameNoExt(''), isNull);
+  });
+
   test('sanitizeFilePart 与引擎净化一致', () {
     expect(sanitizeFilePart('捕蟹王'), '捕蟹王');
     expect(sanitizeFilePart('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij');
@@ -237,6 +249,61 @@ void main() {
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box.single!.target, 5);
+  });
+
+  testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    // 缺省「引擎拼接」:四步,第一步是素材目录
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '素材目录'), findsOneWidget);
+
+    // 切自定义母版:变三步,素材目录换成母版文件
+    await t.tap(find.text('自定义母版'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 1 步 / 共 3 步 · 选取母版'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '素材目录'), findsNothing);
+    expect(find.widgetWithText(TextField, '母版文件'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull); // 空母版禁下一步
+
+    await t.enterText(find.byType(TextField).first, r'W:\母版\我的母带.mp4');
+    await t.pumpAndSettle();
+
+    // 第二步直接是填写信息(无选集步),按母版预填项目名与切片目录
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 2 步 / 共 3 步 · 填写信息'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(3)); // 项目名/切片目录/总切片数
+    expect(t.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
+        '我的母带');
+    expect(find.widgetWithText(TextField, r'W:\母版\切片'), findsOneWidget);
+
+    // 第三步确认:母版行替换素材目录行,剧集行说明跳过拼接与重叠
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 3 步 / 共 3 步 · 确认运行'), findsOneWidget);
+    expect(find.text('母版'), findsOneWidget);
+    expect(find.text(r'W:\母版\我的母带.mp4'), findsOneWidget);
+    expect(find.text('素材目录'), findsNothing);
+    expect(find.text('自定义母版(跳过拼接与重叠)'), findsOneWidget);
+    expect(find.text('我的母带-批次号-001.mp4'), findsOneWidget);
+
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final r = box.single!;
+    expect(r.masterFile, r'W:\母版\我的母带.mp4');
+    expect(r.srcDir, r'W:\母版'); // 素材根兜底 = 母版所在目录
+    expect(r.episodeRegex, isEmpty);
+    expect(r.episodeFiles, isEmpty);
+    expect(r.name, '我的母带');
+    expect(r.outDir, r'W:\母版\切片');
+    expect(r.runNow, isFalse);
   });
 
   testWidgets('向导:取消返回 null', (t) async {

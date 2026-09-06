@@ -132,18 +132,28 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 
 // ValidateMaster 校验母带：时长 ≥ minDur 且音/视频流时长差 < 0.1s；不合格删除。
 func ValidateMaster(ctx context.Context, r *ffmpeg.Runner, masterPath string, minDur float64) error {
+	if err := validate(ctx, r, masterPath, minDur); err != nil {
+		os.Remove(masterPath) // 拼接产物不合格即清理,防 Build 缓存复用坏母带
+		return err
+	}
+	return nil
+}
+
+// ValidateExternal 校验用户自备的自定义母版：标准与 ValidateMaster 相同,但绝不删除文件。
+func ValidateExternal(ctx context.Context, r *ffmpeg.Runner, masterPath string, minDur float64) error {
+	return validate(ctx, r, masterPath, minDur)
+}
+
+func validate(ctx context.Context, r *ffmpeg.Runner, masterPath string, minDur float64) error {
 	dur, err := r.ProbeDuration(ctx, masterPath)
 	if err != nil || dur <= 0 {
-		os.Remove(masterPath)
 		return fmt.Errorf("母带时长读取失败: %v", err)
 	}
 	if dur < minDur {
-		os.Remove(masterPath)
 		return fmt.Errorf("母带时长 %.0fs 小于裁剪下限 %.0fs", dur, minDur)
 	}
 	vd, ad, err := streamDurations(ctx, r, masterPath)
 	if err != nil {
-		os.Remove(masterPath)
 		return err
 	}
 	diff := vd - ad
@@ -151,7 +161,6 @@ func ValidateMaster(ctx context.Context, r *ffmpeg.Runner, masterPath string, mi
 		diff = -diff
 	}
 	if diff >= 0.1 {
-		os.Remove(masterPath)
 		return fmt.Errorf("母带音/视频流时长差 %.2fs ≥ 0.1s（时间轴异常）", diff)
 	}
 	return nil

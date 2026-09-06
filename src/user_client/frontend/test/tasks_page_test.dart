@@ -15,6 +15,7 @@ TaskInfo demoTask({
   int done = 5,
   int target = 30,
   bool manual = false,
+  String masterFile = '',
 }) =>
     TaskInfo(
       id,
@@ -32,6 +33,8 @@ TaskInfo demoTask({
       0,
       0,
       r'W:\ws\tasks\1',
+      0,
+      masterFile,
     );
 
 void main() {
@@ -84,6 +87,22 @@ void main() {
     // 已完成任务不再提供运行入口:仅 running/failed 两张卡有续跑
     expect(find.text('续跑'), findsNWidgets(2));
     expect(find.text('运行'), findsNothing);
+  });
+
+  testWidgets('任务页:自定义母版卡片显示母版路径,徽标为自定义母版', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 9, status: 'created', done: 0, target: 30,
+          masterFile: r'W:\母版\我的母带.mp4'),
+      demoTask(id: 8, status: 'done', done: 30),
+    ];
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('自定义母版'), findsOneWidget);
+    expect(find.text(r'母版: W:\母版\我的母带.mp4'), findsOneWidget);
+    // 自定义母版卡片不显示素材行(素材根只是母版所在目录);普通卡片照旧
+    expect(find.textContaining('素材: '), findsOneWidget);
+    expect(find.text('自动识别'), findsOneWidget);
   });
 
   testWidgets('任务页:点击卡片经 onOpenTask 传出任务 id', (t) async {

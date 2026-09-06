@@ -548,3 +548,87 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("cfgFromTask 应从快照还原核心参数: %+v", cfg.Concat)
 	}
 }
+
+// 自定义母版任务:母版不存在 422;存在则免素材目录/免剧集创建成功
+// (src_dir 兜底母版目录、out_dir 随之派生、快照带 master_file、剧集列表作废);
+// cfgFromTask 以列权威回填 MasterFile,旧任务(master_file 空)不受影响。
+func TestTaskCustomMasterAPI(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	os.MkdirAll(src, 0o755)
+	mf := filepath.Join(src, "母版.mp4")
+	if err := os.WriteFile(mf, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	if !s.taskMode {
+		t.Fatal("taskMode should be on")
+	}
+	t.Cleanup(func() { s.taskDB.Close() })
+
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(body)))
+		return rec
+	}
+
+	// 母版文件不存在 → 422(不落库)
+	if rec := post(`{"master_file":` + jsonq(filepath.Join(src, "没有.mp4")) + `}`); rec.Code != 422 {
+		t.Fatalf("missing master should 422, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if l, _ := s.taskDB.ListTasks(0); len(l) != 0 {
+		t.Fatalf("422 不应建任务: %+v", l)
+	}
+
+	// 免素材目录、免剧集;显式带剧集也应作废
+	rec := post(`{"name":"自定义母版","master_file":` + jsonq(mf) +
+		`,"episode_files":[` + jsonq(filepath.Join(src, "第1集.mp4")) + `]}`)
+	if rec.Code != 201 {
+		t.Fatalf("create custom master code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	tk := created["task"].(map[string]any)
+	if tk["master_file"] != mf {
+		t.Fatalf("master_file=%v", tk["master_file"])
+	}
+	if tk["src_dir"] != src {
+		t.Fatalf("src_dir 应兜底为母版目录: %v", tk["src_dir"])
+	}
+	if tk["out_dir"] != filepath.Join(src, "切片") {
+		t.Fatalf("out_dir 应按兜底目录派生: %v", tk["out_dir"])
+	}
+	snap := tk["params_json"].(string)
+	if !strings.Contains(snap, `"master_file"`) {
+		t.Fatalf("快照应含 master_file: %s", snap)
+	}
+	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
+		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])
+	}
+	// 落库往返
+	stored, err := s.taskDB.GetTask(int64(tk["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.MasterFile != mf {
+		t.Fatalf("库中 master_file=%q", stored.MasterFile)
+	}
+
+	// cfgFromTask:列权威回填(快照被剥也带着母版走)
+	cfg, err := cfgFromTask(&store.Task{ID: 1, MasterFile: mf, ParamsJSON: `{}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MasterFile != mf {
+		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
+	}
+	// 旧任务无母版:仍走拼接流程
+	cfg2, err := cfgFromTask(&store.Task{ID: 2, ParamsJSON: `{}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg2.MasterFile != "" {
+		t.Fatalf("旧任务不应有母版: %q", cfg2.MasterFile)
+	}
+}

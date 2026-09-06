@@ -57,8 +57,8 @@ func TestConfigHistoryPrune(t *testing.T) {
 	}
 }
 
-// v2 旧库打开:幂等补 config_history 表并 bump 到 v3。
-func TestMigrateV2ToV3(t *testing.T) {
+// v2 旧库打开:幂等补 config_history 表与 master_file 列,bump 到头版本 v4。
+func TestMigrateV2OldDBBumpsToHead(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tasks.db")
 	db, err := OpenTaskDB(p)
 	if err != nil {
@@ -75,10 +75,13 @@ func TestMigrateV2ToV3(t *testing.T) {
 	}
 	defer db2.Close()
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 3 {
-		t.Fatalf("v2 库应 bump 到 3: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 4 {
+		t.Fatalf("v2 库应 bump 到 4: %d err=%v", ver, err)
 	}
 	if _, err := db2.AddConfigHistory(`{"x":1}`); err != nil {
 		t.Fatalf("补表后应可写历史: %v", err)
+	}
+	if _, err := db2.CreateTask(&Task{Name: "母版任务", MasterFile: `W:\母版.mp4`}); err != nil {
+		t.Fatalf("补列后应可写 master_file: %v", err)
 	}
 }

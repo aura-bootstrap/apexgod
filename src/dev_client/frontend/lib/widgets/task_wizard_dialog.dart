@@ -15,6 +15,24 @@ String? basenameOf(String dir) {
   return parts.last;
 }
 
+/// 取路径的目录部分(正反斜杠均可);无分隔符时返回 null。
+/// 盘符根(C:)补回分隔符,免得被当成驱动器相对路径。
+String? dirnameOf(String path) {
+  final t = path.replaceAll('/', '\\');
+  final i = t.lastIndexOf('\\');
+  if (i <= 0) return null;
+  final dir = t.substring(0, i);
+  return dir.endsWith(':') ? '$dir\\' : dir;
+}
+
+/// 取文件名主干(去目录、去扩展名);取不到时返回 null。
+String? baseNameNoExt(String path) {
+  final base = basenameOf(path);
+  if (base == null || base.isEmpty) return null;
+  final dot = base.lastIndexOf('.');
+  return dot > 0 ? base.substring(0, dot) : base;
+}
+
 /// 与引擎 config.SanitizeFilePart 一致:剔除 Windows 文件名非法字符
 /// (\/:*?"<>| 及控制字符),并修剪首尾的空格与点。摘要页命名预览用。
 String sanitizeFilePart(String s) {
@@ -29,6 +47,7 @@ class TaskWizardResult {
   final String srcDir;
   final String episodeRegex; // 自动识别模式
   final List<String> episodeFiles; // 手动指定模式
+  final String masterFile; // 自定义母版(非空则跳过拼接与重叠检测)
   final String outDir;
   final int target; // 总切片数(>0)
   final bool band; // 是否带色带(默认 true;服务端按此形态下发参数)
@@ -38,6 +57,7 @@ class TaskWizardResult {
     required this.srcDir,
     this.episodeRegex = '',
     this.episodeFiles = const [],
+    this.masterFile = '',
     required this.outDir,
     required this.target,
     this.band = true,
@@ -45,9 +65,10 @@ class TaskWizardResult {
   });
 }
 
-/// 创建任务四步向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
+/// 创建任务向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
 /// ③ 填写项目名/切片目录/总切片数(切片文件名=项目名-批次号+序号,引擎派生,仅 mp4)
 /// ④ 确认并选择是否立即运行。
+/// 第一步改选「自定义母版」时跳过剧集相关步骤,变三步:① 选取母版 ② 填写信息 ③ 确认运行。
 /// 取消返回 null。
 Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state) {
   return showDialog<TaskWizardResult>(
@@ -65,20 +86,30 @@ class _TaskWizardDialog extends StatefulWidget {
 }
 
 class _TaskWizardDialogState extends State<_TaskWizardDialog> {
-  static const stepNames = ['选取目录', '选择剧集', '填写信息', '确认运行'];
+  /// 步骤名随母版来源变化:自定义母版跳过「选择剧集」,只三步。
+  List<String> get _stepNames => _customMaster
+      ? const ['选取母版', '填写信息', '确认运行']
+      : const ['选取目录', '选择剧集', '填写信息', '确认运行'];
+
+  int get _total => _customMaster ? 3 : 4;
+
+  /// 「填写信息」所在步(预填时机)。
+  int get _infoStep => _customMaster ? 1 : 2;
 
   int _step = 0;
   final _dir = TextEditingController();
+  final _masterFile = TextEditingController();
   final _name = TextEditingController();
   final _outDir = TextEditingController();
   final _target = TextEditingController();
 
+  bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
   // 第二步选择结果(二选一)
   ScanCandidate? _picked;
   List<String>? _pickedFiles;
   String _episodesForDir = ''; // 选择结果所属的目录,目录变了要重选
-  String _prefilledForDir = ''; // 第三步默认值已按哪个目录预填
-  bool _band = true; // 色带(默认有;第三步勾选,摘要页体现)
+  String _prefilledForDir = ''; // 信息步默认值已按哪个目录预填
+  bool _band = true; // 色带(默认有;信息步勾选,摘要页体现)
 
   AppState get st => widget.state;
 
@@ -88,25 +119,33 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   @override
   void dispose() {
     _dir.dispose();
+    _masterFile.dispose();
     _name.dispose();
     _outDir.dispose();
     _target.dispose();
     super.dispose();
   }
 
+  /// 信息步是否填齐(项目名/切片目录/总切片数)。
+  bool get _infoOk =>
+      _name.text.trim().isNotEmpty &&
+      _outDir.text.trim().isNotEmpty &&
+      _targetNum >= 1;
+
   bool get _canNext => switch (_step) {
-        0 => _dir.text.trim().isNotEmpty,
-        1 => _picked != null || (_pickedFiles?.isNotEmpty ?? false),
-        2 =>
-          _name.text.trim().isNotEmpty &&
-              _outDir.text.trim().isNotEmpty &&
-              _targetNum >= 1,
+        0 => _customMaster
+            ? _masterFile.text.trim().isNotEmpty
+            : _dir.text.trim().isNotEmpty,
+        1 => _customMaster
+            ? _infoOk
+            : _picked != null || (_pickedFiles?.isNotEmpty ?? false),
+        2 => !_customMaster && _infoOk,
         _ => false,
       };
 
   void _next() {
     if (!_canNext) return;
-    if (_step == 0) {
+    if (_step == 0 && !_customMaster) {
       final dir = _dir.text.trim();
       if (dir != _episodesForDir) {
         // 目录变了:剧集选择结果作废
@@ -115,22 +154,58 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         _episodesForDir = '';
       }
     }
-    if (_step == 1) _prefillStep3();
-    setState(() => _step++);
+    final next = _step + 1;
+    if (next == _infoStep) _prefillInfo();
+    setState(() => _step = next);
   }
 
-  /// 进入第三步时按目录预填默认值(目录未变则保留用户手改);
+  /// 进入信息步时按目录预填默认值(目录未变则保留用户手改);
   /// 总切片数与目录无关,仅在未填时预填一次(默认取全局配置,出厂 30)。
-  void _prefillStep3() {
+  /// 自定义母版:目录基准取母版所在目录,项目名取母版文件名(去扩展名)。
+  void _prefillInfo() {
     if (_target.text.isEmpty) {
       _target.text =
           (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
     }
-    final dir = _dir.text.trim();
-    if (dir == _prefilledForDir) return;
+    final dir = _customMaster
+        ? dirnameOf(_masterFile.text.trim()) ?? ''
+        : _dir.text.trim();
+    if (dir.isEmpty || dir == _prefilledForDir) return;
     _prefilledForDir = dir;
-    _name.text = basenameOf(dir) ?? '';
-    _outDir.text = '$dir\\切片';
+    _name.text = _customMaster
+        ? baseNameNoExt(_masterFile.text.trim()) ?? ''
+        : basenameOf(dir) ?? '';
+    _outDir.text = dir.endsWith('\\') ? '$dir切片' : '$dir\\切片';
+  }
+
+  /// 切换母版来源:两侧选择互斥清空,信息步默认值重新预填。
+  void _setMasterMode(bool custom) {
+    if (custom == _customMaster) return;
+    setState(() {
+      _customMaster = custom;
+      _step = 0;
+      _prefilledForDir = '';
+      if (custom) {
+        _picked = null;
+        _pickedFiles = null;
+        _episodesForDir = '';
+      } else {
+        _masterFile.clear();
+      }
+    });
+  }
+
+  Future<void> _pickMasterFile() async {
+    const groups = [
+      XTypeGroup(label: '视频', extensions: <String>['mp4', 'mkv', 'mov', 'ts']),
+    ];
+    final file = await openFile(
+        acceptedTypeGroups: groups, confirmButtonText: '选择母版视频');
+    if (file == null) return;
+    setState(() {
+      _masterFile.text = file.path;
+      _prefilledForDir = ''; // 母版换了目录:信息步重新预填
+    });
   }
 
   Future<void> _pickAuto() async {
@@ -156,11 +231,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   }
 
   void _finish(bool runNow) {
+    final mf = _customMaster ? _masterFile.text.trim() : '';
     Navigator.of(context).pop(TaskWizardResult(
       name: _name.text.trim(),
-      srcDir: _dir.text.trim(),
-      episodeRegex: _picked?.regex ?? '',
-      episodeFiles: _pickedFiles ?? const [],
+      // 自定义母版没有素材目录:以母版所在目录为根(相对切片目录据此解析)
+      srcDir: _customMaster ? dirnameOf(mf) ?? '' : _dir.text.trim(),
+      episodeRegex: _customMaster ? '' : _picked?.regex ?? '',
+      episodeFiles: _customMaster ? const [] : _pickedFiles ?? const [],
+      masterFile: mf,
       outDir: _outDir.text.trim(),
       target: _targetNum,
       band: _band,
@@ -188,13 +266,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               style: TextStyle(
                   fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(width: 10),
-          Text('第 ${_step + 1} 步 / 共 4 步 · ${stepNames[_step]}',
+          Text('第 ${_step + 1} 步 / 共 $_total 步 · ${_stepNames[_step]}',
               style: TextStyle(fontSize: 12, color: t.faint)),
         ]),
         const SizedBox(height: 12),
-        // 四段进度指示
+        // 分段进度指示(段数随母版来源为 3 或 4)
         Row(children: [
-          for (var i = 0; i < 4; i++) ...[
+          for (var i = 0; i < _total; i++) ...[
             Expanded(
               child: Container(
                 height: 4,
@@ -204,7 +282,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                 ),
               ),
             ),
-            if (i < 3) const SizedBox(width: 6),
+            if (i < _total - 1) const SizedBox(width: 6),
           ],
         ]),
       ]),
@@ -213,8 +291,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         height: 320,
         child: switch (_step) {
           0 => _stepDir(t),
-          1 => _stepEpisodes(t),
-          2 => _stepInfo(t),
+          1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
+          2 => _customMaster ? _stepConfirm(t) : _stepInfo(t),
           _ => _stepConfirm(t),
         },
       ),
@@ -235,7 +313,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             ),
             const SizedBox(width: 10),
           ],
-          if (_step < 3)
+          if (_step < _total - 1)
             FilledButton(
               onPressed: _canNext ? _next : null,
               child: const Text('下一步'),
@@ -258,32 +336,78 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     );
   }
 
-  // ---- ① 选取目录 ----
+  // ---- ① 母版来源(拼接:选素材目录 / 自定义:选母版文件) ----
   Widget _stepDir(AppTokens t) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择素材所在的目录,引擎将从中读取剧集视频(支持 mp4 / mkv / mov / ts 四种格式,母带创建时统一转码为 mp4)。',
+      Text('选择母版来源:由引擎扫描剧集拼接成母带,或直接用你自备的母版视频。',
           style: TextStyle(fontSize: 12.5, color: t.dim)),
-      const SizedBox(height: 18),
+      const SizedBox(height: 14),
       Row(children: [
         Expanded(
-          child: TextField(
-            controller: _dir,
-            autofocus: true,
-            style: TextStyle(fontSize: 13, color: t.ink),
-            decoration: const InputDecoration(labelText: '素材目录'),
-            onChanged: (_) => setState(() {}),
-          ),
+          child: _modeBtn(t,
+              icon: Icons.movie_filter,
+              title: '引擎拼接',
+              desc: '选剧集目录,拼接并检测重叠',
+              on: !_customMaster,
+              onTap: () => _setMasterMode(false)),
         ),
-        const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: () async {
-            final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
-            if (dir != null) setState(() => _dir.text = dir);
-          },
-          icon: const Icon(Icons.folder_open, size: 15),
-          label: const Text('浏览'),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _modeBtn(t,
+              icon: Icons.video_file,
+              title: '自定义母版',
+              desc: '自备母带视频,跳过拼接与重叠',
+              on: _customMaster,
+              onTap: () => _setMasterMode(true)),
         ),
       ]),
+      const SizedBox(height: 16),
+      if (_customMaster) ...[
+        Text('选择母版视频文件(mp4 / mkv / mov / ts),引擎直接以它为母带出片;原文件不会被修改或删除。',
+            style: TextStyle(fontSize: 12.5, color: t.dim)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _masterFile,
+              autofocus: true,
+              style: TextStyle(fontSize: 13, color: t.ink),
+              decoration: const InputDecoration(labelText: '母版文件'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            onPressed: _pickMasterFile,
+            icon: const Icon(Icons.folder_open, size: 15),
+            label: const Text('浏览'),
+          ),
+        ]),
+      ] else ...[
+        Text('选择素材所在的目录,引擎将从中读取剧集视频(支持 mp4 / mkv / mov / ts 四种格式,母带创建时统一转码为 mp4)。',
+            style: TextStyle(fontSize: 12.5, color: t.dim)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _dir,
+              autofocus: true,
+              style: TextStyle(fontSize: 13, color: t.ink),
+              decoration: const InputDecoration(labelText: '素材目录'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
+              if (dir != null) setState(() => _dir.text = dir);
+            },
+            icon: const Icon(Icons.folder_open, size: 15),
+            label: const Text('浏览'),
+          ),
+        ]),
+      ],
     ]);
   }
 
@@ -440,14 +564,20 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   // ---- ④ 确认与运行 ----
   Widget _stepConfirm(AppTokens t) {
-    final episodes = _picked != null
-        ? '自动识别 · ${_picked!.name} 共 ${_picked!.count} 集'
-        : '手动选取 · ${_pickedFiles!.length} 个文件';
+    // 自定义母版:无剧集与素材目录,改列母版文件(其所在目录即提交的素材根)
+    final episodes = _customMaster
+        ? '自定义母版(跳过拼接与重叠)'
+        : _picked != null
+            ? '自动识别 · ${_picked!.name} 共 ${_picked!.count} 集'
+            : '手动选取 · ${_pickedFiles!.length} 个文件';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('确认任务信息,选择创建方式:', style: TextStyle(fontSize: 12.5, color: t.dim)),
       const SizedBox(height: 14),
       _summaryRow(t, '项目名字', _name.text.trim()),
-      _summaryRow(t, '素材目录', _dir.text.trim()),
+      if (_customMaster)
+        _summaryRow(t, '母版', _masterFile.text.trim())
+      else
+        _summaryRow(t, '素材目录', _dir.text.trim()),
       _summaryRow(t, '剧集', episodes),
       _summaryRow(t, '切片目录', _outDir.text.trim()),
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),

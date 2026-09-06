@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -142,81 +143,99 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 
 	logEv(events, "项目=%s 并行=%d 目标=%d", cfg.Project, cfg.Workers, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
-	emit(events, Event{Type: EvStage, Msg: "扫描剧集"})
-	// 手动指定模式:显式剧集文件列表优先;空则走正则识别
-	var eps []scan.Episode
-	if len(cfg.EpisodeFiles) > 0 {
-		var skipped []string
-		eps, skipped = scan.EpisodesFromFiles(cfg.EpisodeFiles)
-		for _, s := range skipped {
-			logEv(events, "跳过: %s", s)
+	var masterPath string
+	if cfg.MasterFile != "" {
+		// 自定义母版:用户自备母带文件,跳过扫描/拼接/重叠整段
+		emit(events, Event{Type: EvStage, Msg: "自定义母版"})
+		if _, err := os.Stat(cfg.MasterFile); err != nil {
+			emit(events, Event{Type: EvError, Msg: "自定义母版文件不存在: " + cfg.MasterFile})
+			return fmt.Errorf("自定义母版文件不存在: %s", cfg.MasterFile)
 		}
-		logEv(events, "手动指定 %d 集", len(eps))
+		masterPath = cfg.MasterFile
+		logEv(events, "使用自定义母版,跳过扫描/拼接/重叠: %s", filepath.Base(masterPath))
 	} else {
-		var err error
-		eps, err = scan.Episodes(cfg.SrcDir, cfg.EpisodeRegex)
-		if err != nil {
-			emit(events, Event{Type: EvError, Msg: "扫描失败: " + err.Error()})
+		emit(events, Event{Type: EvStage, Msg: "扫描剧集"})
+		// 手动指定模式:显式剧集文件列表优先;空则走正则识别
+		var eps []scan.Episode
+		if len(cfg.EpisodeFiles) > 0 {
+			var skipped []string
+			eps, skipped = scan.EpisodesFromFiles(cfg.EpisodeFiles)
+			for _, s := range skipped {
+				logEv(events, "跳过: %s", s)
+			}
+			logEv(events, "手动指定 %d 集", len(eps))
+		} else {
+			var err error
+			eps, err = scan.Episodes(cfg.SrcDir, cfg.EpisodeRegex)
+			if err != nil {
+				emit(events, Event{Type: EvError, Msg: "扫描失败: " + err.Error()})
+				return err
+			}
+			logEv(events, "正则识别 %d 集", len(eps))
+		}
+		if len(eps) == 0 {
+			err := fmt.Errorf("在 %s 里没找到匹配 %q 的剧集文件", cfg.SrcDir, cfg.EpisodeRegex)
+			emit(events, Event{Type: EvError, Msg: err.Error()})
 			return err
 		}
-		logEv(events, "正则识别 %d 集", len(eps))
-	}
-	if len(eps) == 0 {
-		err := fmt.Errorf("在 %s 里没找到匹配 %q 的剧集文件", cfg.SrcDir, cfg.EpisodeRegex)
-		emit(events, Event{Type: EvError, Msg: err.Error()})
-		return err
-	}
-	logEv(events, "发现 %d 集: 第%d集 ~ 第%d集", len(eps), eps[0].Num, eps[len(eps)-1].Num)
+		logEv(events, "发现 %d 集: 第%d集 ~ 第%d集", len(eps), eps[0].Num, eps[len(eps)-1].Num)
 
-	emit(events, Event{Type: EvStage, Msg: "探测时长"})
-	durs, err := scan.Durations(ctx, r, eps, filepath.Join(workDir, "durations.json"),
-		func(msg string) { logWarn(events, "%s", msg) },
-		func(pct float64) { stageProgress(events, pct) })
-	if err != nil {
-		emit(events, Event{Type: EvError, Msg: "时长探测失败: " + err.Error()})
-		return err
-	}
+		emit(events, Event{Type: EvStage, Msg: "探测时长"})
+		durs, err := scan.Durations(ctx, r, eps, filepath.Join(workDir, "durations.json"),
+			func(msg string) { logWarn(events, "%s", msg) },
+			func(pct float64) { stageProgress(events, pct) })
+		if err != nil {
+			emit(events, Event{Type: EvError, Msg: "时长探测失败: " + err.Error()})
+			return err
+		}
 
-	plan := scan.Plan(eps, durs, cfg.Concat.TargetLength)
-	if len(plan) == 0 {
-		err := fmt.Errorf("拼接计划为空")
-		emit(events, Event{Type: EvError, Msg: err.Error()})
-		return err
-	}
-	total := 0.0
-	for _, ep := range plan {
-		total += ep.Dur
-	}
-	logEv(events, "拼接计划: %d 集（第%d集~第%d集），累计 %.0fs", len(plan), plan[0].Num, plan[len(plan)-1].Num, total)
+		plan := scan.Plan(eps, durs, cfg.Concat.TargetLength)
+		if len(plan) == 0 {
+			err := fmt.Errorf("拼接计划为空")
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
+		}
+		total := 0.0
+		for _, ep := range plan {
+			total += ep.Dur
+		}
+		logEv(events, "拼接计划: %d 集（第%d集~第%d集），累计 %.0fs", len(plan), plan[0].Num, plan[len(plan)-1].Num, total)
 
-	emit(events, Event{Type: EvStage, Msg: "重叠检测"})
-	opts := fingerprint.Opts{
-		Window: cfg.Concat.DetectWindow, SampleFPS: cfg.Concat.SampleFPS,
-		HashSize: cfg.Concat.HashSize, HammingMax: cfg.Concat.HammingMax,
-		MinOverlap: cfg.Concat.MinOverlap,
-	}
-	overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
-		filepath.Join(workDir, "overlap_cache.json"),
-		func(msg string) { logEv(events, "%s", msg) },
-		func(pct float64) { stageProgress(events, pct) })
-	if err != nil {
-		emit(events, Event{Type: EvError, Msg: "重叠检测失败: " + err.Error()})
-		return err
-	}
+		emit(events, Event{Type: EvStage, Msg: "重叠检测"})
+		opts := fingerprint.Opts{
+			Window: cfg.Concat.DetectWindow, SampleFPS: cfg.Concat.SampleFPS,
+			HashSize: cfg.Concat.HashSize, HammingMax: cfg.Concat.HammingMax,
+			MinOverlap: cfg.Concat.MinOverlap,
+		}
+		overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
+			filepath.Join(workDir, "overlap_cache.json"),
+			func(msg string) { logEv(events, "%s", msg) },
+			func(pct float64) { stageProgress(events, pct) })
+		if err != nil {
+			emit(events, Event{Type: EvError, Msg: "重叠检测失败: " + err.Error()})
+			return err
+		}
 
-	emit(events, Event{Type: EvStage, Msg: "母带构建"})
-	masterPath, err := master.Build(ctx, r, plan, overlaps, cfg.Encode, workDir,
-		func(msg string) { logEv(events, "%s", msg) },
-		func(pct float64) { stageProgress(events, pct) })
-	if err != nil {
-		emit(events, Event{Type: EvError, Msg: err.Error()})
-		return err
+		emit(events, Event{Type: EvStage, Msg: "母带构建"})
+		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encode, workDir,
+			func(msg string) { logEv(events, "%s", msg) },
+			func(pct float64) { stageProgress(events, pct) })
+		if err != nil {
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
+		}
 	}
 	minDur := cfg.Clip.HeadTrimMax + 1
 	if cfg.Clip.Mode == "window" {
 		minDur = float64(cfg.Clip.TargetMax)
 	}
-	if err := master.ValidateMaster(ctx, r, masterPath, minDur); err != nil {
+	if cfg.MasterFile != "" {
+		// 用户原文件:校验不合格只报错,绝不删除
+		if err := master.ValidateExternal(ctx, r, masterPath, minDur); err != nil {
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
+		}
+	} else if err := master.ValidateMaster(ctx, r, masterPath, minDur); err != nil {
 		emit(events, Event{Type: EvError, Msg: err.Error()})
 		return err
 	}

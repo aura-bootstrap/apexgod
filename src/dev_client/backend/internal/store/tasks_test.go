@@ -369,7 +369,84 @@ func TestMigrateV1ToV2(t *testing.T) {
 		t.Fatalf("重开后旧行应仍 band=true: %+v err=%v", tk3, err)
 	}
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 3 {
-		t.Fatalf("user_version 应为 3: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 4 {
+		t.Fatalf("user_version 应为 4: %d err=%v", ver, err)
+	}
+}
+
+// 任务 v3→v4 旧库迁移:补 master_file 列,旧行为空(拼接模式),新行往返,幂等
+func TestMigrateV3ToV4MasterFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tasks.db")
+
+	// 手工建 v3 形态(有 param_version/band,无 master_file)并插一行
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE tasks(
+	  id INTEGER PRIMARY KEY AUTOINCREMENT,
+	  name TEXT NOT NULL DEFAULT '', src_dir TEXT NOT NULL DEFAULT '',
+	  episode_regex TEXT NOT NULL DEFAULT '', episode_files TEXT NOT NULL DEFAULT '',
+	  out_dir TEXT NOT NULL DEFAULT '', out_name TEXT NOT NULL DEFAULT '',
+	  params_json TEXT NOT NULL DEFAULT '', param_version INTEGER NOT NULL DEFAULT 0,
+	  band INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'created',
+	  target INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
+	  failed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+	  started_at INTEGER NOT NULL DEFAULT 0, finished_at INTEGER NOT NULL DEFAULT 0,
+	  workdir TEXT NOT NULL DEFAULT ''
+	); PRAGMA user_version = 3;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO tasks(name, params_json, created_at) VALUES('旧拼接任务','{}',1)`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	db, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatalf("v3→v4 迁移打开失败: %v", err)
+	}
+	tk, err := db.GetTask(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Name != "旧拼接任务" || tk.MasterFile != "" {
+		t.Fatalf("旧行迁移应为 master_file 空: %+v", tk)
+	}
+	// 新行 master_file 往返
+	mf := filepath.Join(dir, "母版.mp4")
+	id, err := db.CreateTask(&Task{Name: "自定义母版任务", MasterFile: mf, SrcDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk2, err := db.GetTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk2.MasterFile != mf {
+		t.Fatalf("master_file 往返失败: %+v", tk2)
+	}
+	// 列表/窗口查询也带出新列(列顺序与 scanTask 对齐)
+	list, err := db.ListTasks(0)
+	if err != nil || len(list) != 2 || list[0].MasterFile != mf {
+		t.Fatalf("list master_file: %+v err=%v", list, err)
+	}
+	db.Close()
+
+	// 幂等:重开不报错(duplicate column 容忍),数据与版本不变
+	db2, err := OpenTaskDB(p)
+	if err != nil {
+		t.Fatalf("迁移后重开失败: %v", err)
+	}
+	defer db2.Close()
+	tk3, err := db2.GetTask(id)
+	if err != nil || tk3.MasterFile != mf {
+		t.Fatalf("重开后 master_file 应保留: %+v err=%v", tk3, err)
+	}
+	var ver int
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 4 {
+		t.Fatalf("user_version 应为 4: %d err=%v", ver, err)
 	}
 }

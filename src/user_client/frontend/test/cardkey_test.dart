@@ -45,14 +45,19 @@ class _FakeClient extends EngineClient {
     required String srcDir,
     String episodeRegex = '',
     List<String> episodeFiles = const [],
+    String masterFile = '',
     String outDir = '',
     int target = 0,
     bool runNow = false,
     bool? band,
   }) async {
-    lastTaskPayload = {'band': band, 'target': target};
+    lastTaskPayload = {
+      'band': band,
+      'target': target,
+      'master_file': masterFile,
+    };
     return TaskInfo(1, name, srcDir, episodeRegex, episodeFiles, outDir, '',
-        'created', target, 0, 0, 0, 0, 0, '');
+        'created', target, 0, 0, 0, 0, 0, '', 0, masterFile);
   }
 }
 
