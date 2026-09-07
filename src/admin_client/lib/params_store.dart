@@ -96,7 +96,13 @@ class ParamsStore extends ChangeNotifier {
 
   /// 表单控件改动:setPath 单键写回 + 防抖保存。
   void editFromForm(String key, Object? value) {
-    setPath(data, key, value);
+    editManyFromForm({key: value});
+  }
+
+  void editManyFromForm(Map<String, Object?> values) {
+    for (final entry in values.entries) {
+      setPath(data, entry.key, entry.value);
+    }
     lastOrigin = EditOrigin.form;
     jsonError = '';
     _touch();

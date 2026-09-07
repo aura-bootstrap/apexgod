@@ -56,6 +56,9 @@ class FieldDef {
   final List<String> options; // chips / dropdown
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
+  final String? rangeMaxKey;
+  final bool rangeInteger;
+  final bool expandableRange;
   const FieldDef(
     this.key,
     this.label,
@@ -65,6 +68,9 @@ class FieldDef {
     this.sliderMin = 0,
     this.sliderMax = 1,
     this.unit,
+    this.rangeMaxKey,
+    this.rangeInteger = false,
+    this.expandableRange = false,
   });
 }
 
@@ -121,8 +127,17 @@ final configPages = <ConfigPage>[
         options: ['full', 'window', 'shuffle'],
         hint: 'full=全长 / window=窗口 / shuffle=乱序重组',
       ),
-      FieldDef('clip.target_min', '窗口模式截取下限(秒)', FieldKind.integer),
-      FieldDef('clip.target_max', '窗口模式截取上限(秒)', FieldKind.integer),
+      FieldDef(
+        'clip.target_min',
+        '窗口模式截取区间',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 900,
+        unit: '秒',
+        rangeMaxKey: 'clip.target_max',
+        rangeInteger: true,
+        expandableRange: true,
+      ),
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
       FieldDef(
         'clip.shuffle_segments',

@@ -154,8 +154,26 @@ class _GroupCard extends StatelessWidget {
                     width: w,
                     child: buildFieldControl(
                       def: def,
-                      value: getPath(store.data, def.key),
-                      onChanged: store.editFromForm,
+                      value: def.rangeMaxKey == null
+                          ? getPath(store.data, def.key)
+                          : {
+                              'min': getPath(store.data, def.key),
+                              'max': getPath(store.data, def.rangeMaxKey!),
+                            },
+                      onChanged: (key, value) {
+                        if (def.rangeMaxKey != null && value is Map) {
+                          final lo = asDouble(value['min']);
+                          final hi = asDouble(value['max']);
+                          if (lo == null || hi == null) return;
+                          store.editManyFromForm({
+                            def.key: def.rangeInteger ? lo.round() : lo,
+                            def.rangeMaxKey!:
+                                def.rangeInteger ? hi.round() : hi,
+                          });
+                        } else {
+                          store.editFromForm(key, value);
+                        }
+                      },
                     ),
                   ),
               ],

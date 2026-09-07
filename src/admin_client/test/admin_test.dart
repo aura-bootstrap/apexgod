@@ -695,6 +695,61 @@ void main() {
     expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
   });
 
+  testWidgets('裁剪页:窗口截取上下限合并为双向滑条并写回两个整数键', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (
+        1,
+        '{"concat":{"target_length":900},"clip":{'
+            '"mode":"shuffle","target_min":600,"target_max":720,'
+            '"head_trim_max":1.5,"shuffle_segments":{"min":6,"max":12}}}',
+      );
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('裁剪'));
+    await t.pumpAndSettle();
+    expect(
+      find.text('窗口模式截取区间（秒）', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.text('窗口模式截取下限(秒)', findRichText: true),
+      findsNothing,
+    );
+    expect(
+      find.text('窗口模式截取上限(秒)', findRichText: true),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('range-clip.target_min')), findsOneWidget);
+    expect(
+      t.widget<TextField>(
+        find.byKey(const ValueKey('range-clip.target_min-min')),
+      ).controller!.text,
+      '600',
+    );
+    expect(
+      t.widget<TextField>(
+        find.byKey(const ValueKey('range-clip.target_min-max')),
+      ).controller!.text,
+      '720',
+    );
+
+    final slider = t.widget<RangeSlider>(
+      find.byKey(const ValueKey('range-clip.target_min')),
+    );
+    slider.onChanged!(const RangeValues(540, 780));
+    await t.pump();
+    expect(getPath(st.params.data, 'clip.target_min'), 540);
+    expect(getPath(st.params.data, 'clip.target_max'), 780);
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pump();
+    expect(api.lastPutPayload?['clip'], containsPair('target_min', 540));
+    expect(api.lastPutPayload?['clip'], containsPair('target_max', 780));
+  });
+
   testWidgets('版本管理页:当前版本徽标;防抖自动保存回传 base_version;冲突 → 自动接管 + Toast', (
     t,
   ) async {
