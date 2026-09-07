@@ -94,8 +94,10 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		p.Rotate = round((rng.Float64()*2-1)*pc.RotateMax, 3)
 	}
 	p.BarColor = c.Colors.Bar[rng.Intn(len(c.Colors.Bar))]
-	p.BarAlpha = round(rf(rng, pc.BarAlpha), 2)
-	p.BarHeight = ri(rng, pc.BarHeight)
+	if pc.BandEnable {
+		p.BarAlpha = round(rf(rng, pc.BarAlpha), 2)
+		p.BarHeight = ri(rng, pc.BarHeight)
+	}
 	p.BarWidth = ri(rng, pc.BarWidth)
 	p.TopFontSize = ri(rng, pc.TopFontSize)
 	p.TopFontColor = c.Colors.TopFont[rng.Intn(len(c.Colors.TopFont))]

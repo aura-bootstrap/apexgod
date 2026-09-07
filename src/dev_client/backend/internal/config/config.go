@@ -87,6 +87,7 @@ func DefaultCoreProfile() *CoreProfile {
 		},
 		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5, ShuffleSegments: RangeF{6, 12}},
 		Params: ParamsCfg{
+			BandEnable: true,
 			// AA 对齐:功能完全匹配项采用 AA 参数值(裁边 10~18、缩放抖动 ±5%、噪点 0.70、
 			// 色带极淡 0.05~0.12/12~18px、小字号 12~16/13~17)
 			PixelShift:     RangeF{10, 18},
@@ -160,6 +161,7 @@ type RangeF struct {
 }
 
 type ParamsCfg struct {
+	BandEnable     bool     `json:"band_enable"`
 	PixelShift     RangeF   `json:"pixel_shift"`
 	ScaleJitter    float64  `json:"scale_jitter"`
 	FPSChoices     []string `json:"fps_choices"` // 以字符串存，输出时直用

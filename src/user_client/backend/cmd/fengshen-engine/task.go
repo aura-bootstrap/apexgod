@@ -62,7 +62,6 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		OutName      string   `json:"out_name"`
 		Target       int      `json:"target"`
 		RunNow       bool     `json:"run_now"`
-		Band         *bool    `json:"band"` // 是否带色带;缺省 true(与 verify-task 的 band 语义一致)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求解析失败")
@@ -137,12 +136,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess,
-	}
-	if req.Band != nil {
-		tk.Band = *req.Band
-	} else {
-		tk.Band = true
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandEnable,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
@@ -232,7 +226,8 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	// 三组秘方不来自快照(快照已剥除;此处归零兜底):续跑前须重新 verify-task 下发合并
 	cfg.Concat = config.ConcatCfg{}
 	cfg.Clip = config.ClipCfg{}
-	cfg.Params = config.ParamsCfg{}
+	bandEnable := cfg.Params.BandEnable
+	cfg.Params = config.ParamsCfg{BandEnable: bandEnable}
 	// 任务字段权威(快照之外以列为辅)
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
@@ -310,12 +305,12 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	s.mu.Unlock()
 	events := make(chan engine.Event, 256)
 	go s.consume(events, tk.Target)
-	// task_info 贯通 band(tasks.db 列)→ 服务端按 band 形态下发参数包
+	// task_info 的 band 由任务配置快照派生,供旧服务端按形态下发参数包
 	var vf engine.Verifier
 	var taskInfo json.RawMessage
 	if s.guard != nil {
 		vf = s.guard
-		taskInfo, _ = json.Marshal(map[string]any{"band": tk.Band, "target": tk.Target})
+		taskInfo, _ = json.Marshal(map[string]any{"band": cfg.Params.BandEnable, "target": tk.Target})
 	}
 	go func() {
 		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events); err != nil {

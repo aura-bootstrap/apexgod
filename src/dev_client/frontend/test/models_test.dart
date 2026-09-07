@@ -24,13 +24,19 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:五个配置页 53 个字段 + 运行页 2 个 = 55(Go Config 共 60 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
+  test('字段定义覆盖:五个配置页 54 个字段 + 运行页 2 个 = 56(Go Config 共 61 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
+    expect(total, 54);
     expect(runFields.length, 2);
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'dedup', 'texts', 'encode']);
+    final texts = configPages.singleWhere((p) => p.navId == 'texts');
+    expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
+        contains('params.band_enable'));
+    final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
+    expect(dedup.groups.expand((g) => g.fields).map((f) => f.key),
+        isNot(contains('params.band_enable')));
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

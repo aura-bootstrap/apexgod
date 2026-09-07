@@ -263,7 +263,6 @@ class AppState extends ChangeNotifier {
     String outDir = '',
     int target = 0,
     bool runNow = false,
-    bool? band,
   }) async {
     final tk = await client.createTask(
       name: name,
@@ -274,7 +273,6 @@ class AppState extends ChangeNotifier {
       outDir: outDir,
       target: target,
       runNow: runNow,
-      band: band,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);

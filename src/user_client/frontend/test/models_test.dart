@@ -42,13 +42,17 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 45 个字段 + 运行页 2 个 = 47(Go Config 共 52 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
+  test('字段定义覆盖:四个配置页 24 个可见字段,色带开关在颜色与文案页', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 45);
+    expect(total, 24);
     expect(runFields.length, 2);
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'dedup', 'texts', 'encode']);
+        ['concat', 'clip', 'texts', 'encode']);
+    final texts = configPages.singleWhere((p) => p.navId == 'texts');
+    expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
+        contains('params.band_enable'));
+    expect(kEnabledConfigNavIds, {'texts'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

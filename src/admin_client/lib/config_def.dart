@@ -359,7 +359,15 @@ final configPages = <ConfigPage>[
       ),
     ]),
   ]),
-  ConfigPage('texts', '颜色与文案', '色带/文字颜色库与文案库,每行一条', [
+  ConfigPage('texts', '颜色与文案', '色带开关与颜色/文案库,每行一条', [
+    FieldGroup('色带', '控制是否生成上下色带与顶部文字', [
+      FieldDef(
+        'params.band_enable',
+        '启用色带',
+        FieldKind.bool,
+        hint: '关闭后不显示上下色带',
+      ),
+    ]),
     FieldGroup('颜色库', '支持英文色名或 0xRRGGBB', [
       FieldDef('colors.bar', '色带颜色库(每行一个)', FieldKind.multiline),
       FieldDef('colors.top_font', '顶部文字颜色库(每行一个)', FieldKind.multiline),

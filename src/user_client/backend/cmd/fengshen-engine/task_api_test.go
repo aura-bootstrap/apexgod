@@ -488,8 +488,8 @@ func TestConsumePauseNotFailed(t *testing.T) {
 	}
 }
 
-// 任务 7.5:任务快照不含三组秘方(concat/clip/params 顶层键剥除);
-// band 入参默认 true,显式 false 落库;param_version 初始 0(待 verify-task 回填)
+// 任务快照剥除 concat/clip 和 params 其余秘方,仅保留本地 band_enable;
+// 旧 band 请求字段被忽略,兼容数据库列同步配置值;param_version 初始 0(待 verify-task 回填)
 func TestTaskSnapshotNoCore(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
@@ -521,27 +521,30 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
 	}
 	snap := tk["params_json"].(string)
-	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+	for _, k := range []string{`"concat"`, `"clip"`} {
 		if strings.Contains(snap, k) {
 			t.Fatalf("快照不应含秘方段 %s: %s", k, snap)
 		}
 	}
-	// 显式 band=false 落库
-	rec = post(`{"name":"无色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
+	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("快照 params 应只保留 band_enable: %s", snap)
+	}
+	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
+	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
 	if rec.Code != 201 {
-		t.Fatalf("create band=false code=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("create with legacy band code=%d body=%s", rec.Code, rec.Body.String())
 	}
 	json.Unmarshal(rec.Body.Bytes(), &created)
-	if created["task"].(map[string]any)["band"] != false {
-		t.Fatalf("band=false 应落库: %v", created["task"])
+	if created["task"].(map[string]any)["band"] != true {
+		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// cfgFromTask 归零三组秘方(旧快照残留兜底)
+	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true
 	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.CoreEmpty() {
-		t.Fatalf("cfgFromTask 应归零三组秘方: %+v", cfg.Concat)
+	if !cfg.CoreEmpty() || !cfg.Params.BandEnable {
+		t.Fatalf("cfgFromTask 应清空秘方并保留默认色带开关: %+v", cfg.Params)
 	}
 }
 
@@ -599,10 +602,13 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+	for _, k := range []string{`"concat"`, `"clip"`} {
 		if strings.Contains(snap, k) {
-			t.Fatalf("自定义母版快照同样不应含秘方段 %s: %s", k, snap)
+			t.Fatalf("自定义母版快照不应含秘方段 %s: %s", k, snap)
 		}
+	}
+	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("自定义母版快照 params 应只保留 band_enable: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
 		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])

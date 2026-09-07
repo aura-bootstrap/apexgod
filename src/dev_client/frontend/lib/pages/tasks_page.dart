@@ -76,7 +76,6 @@ class _TasksPageState extends State<TasksPage> {
           outDir: r.outDir,
           target: r.target,
           runNow: r.runNow,
-          band: r.band,
         );
         if (!mounted) return;
         TopToast.show(

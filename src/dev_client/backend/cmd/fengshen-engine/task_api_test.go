@@ -530,14 +530,14 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if !strings.Contains(snap, `"target_length"`) {
 		t.Fatalf("快照应含拼接参数: %s", snap)
 	}
-	// 显式 band=false 落库
-	rec = post(`{"name":"无色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
+	// 旧 band 请求字段仅兼容接收,配置 params.band_enable 才是权威值
+	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
 	if rec.Code != 201 {
-		t.Fatalf("create band=false code=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("create with legacy band code=%d body=%s", rec.Code, rec.Body.String())
 	}
 	json.Unmarshal(rec.Body.Bytes(), &created)
-	if created["task"].(map[string]any)["band"] != false {
-		t.Fatalf("band=false 应落库: %v", created["task"])
+	if created["task"].(map[string]any)["band"] != true {
+		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
 	// 内部版:cfgFromTask 从快照还原全量参数(含 concat/clip/params)
 	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})

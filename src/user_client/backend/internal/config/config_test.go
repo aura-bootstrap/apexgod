@@ -182,11 +182,17 @@ func TestMergeCorePriority(t *testing.T) {
 	local.Workers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
+	local.Params.BandEnable = false
+	local.Params.HueMax = 99
 	core := DefaultCoreProfile()
 	core.Concat.TargetLength = 1500
+	core.Params.BandEnable = true
 	m := MergeCore(local, core)
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
+	}
+	if m.Params.BandEnable || m.Params.HueMax != core.Params.HueMax {
+		t.Fatalf("params 应仅保留本地 band_enable,其余采用服务器值: %+v", m.Params)
 	}
 	if m.Project != "本地项目" || m.Workers != 7 || m.Encode.Codec != "h264_nvenc" {
 		t.Fatal("非秘方字段应原样保留")
@@ -216,7 +222,7 @@ func TestLocalOverrideSections(t *testing.T) {
 		t.Fatalf("托管节应被 core 覆盖: %+v", m.Clip)
 	}
 
-	// StripCoreJSON 不剥本地管理节
+	// StripCoreJSON 不剥本地管理节,params 仅保留本地色带开关
 	raw := []byte(`{"project":"x","concat":{"target_length":1200},"params":{"hue_max":9}}`)
 	out, err := StripCoreJSON(raw)
 	if err != nil {
@@ -225,11 +231,11 @@ func TestLocalOverrideSections(t *testing.T) {
 	if !strings.Contains(string(out), `"concat"`) {
 		t.Fatalf("本地管理节不应剥离: %s", out)
 	}
-	if strings.Contains(string(out), `"params"`) {
-		t.Fatalf("托管节仍应剥离: %s", out)
+	if !strings.Contains(string(out), `"params":{"band_enable":true}`) || strings.Contains(string(out), `"hue_max"`) {
+		t.Fatalf("params 应只保留默认开启的 band_enable: %s", out)
 	}
 
-	// Load 不归零本地管理节(经 map 中转读入)
+	// Load 不归零本地管理节,params 只保留本地色带开关
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")
 	os.WriteFile(p, raw, 0o644)
@@ -240,17 +246,41 @@ func TestLocalOverrideSections(t *testing.T) {
 	if cfg.Concat.TargetLength != 1200 {
 		t.Fatalf("本地管理节应从 config.json 读入: %+v", cfg.Concat)
 	}
-	if !reflect.ValueOf(cfg.Params).IsZero() {
-		t.Fatalf("托管节仍应归零: %+v", cfg.Params)
+	if !reflect.DeepEqual(cfg.Params, ParamsCfg{BandEnable: true}) {
+		t.Fatalf("params 应只保留默认开启的 band_enable: %+v", cfg.Params)
 	}
 
-	// ZeroizeCore 不清本地管理节(只清托管秘方)
+	// ZeroizeCore 不清本地管理节和本地色带开关
 	m.ZeroizeCore()
 	if m.Concat.TargetLength != 12345 {
 		t.Fatal("本地管理节不应清零")
 	}
-	if !reflect.ValueOf(m.Params).IsZero() || !reflect.ValueOf(m.Clip).IsZero() {
-		t.Fatal("托管节应清零")
+	if !reflect.DeepEqual(m.Params, ParamsCfg{BandEnable: true}) || !reflect.ValueOf(m.Clip).IsZero() {
+		t.Fatal("托管秘方应清零,本地色带开关应保留")
+	}
+}
+
+func TestBandEnablePersistence(t *testing.T) {
+	cfg := MergeCore(Default(), DefaultCoreProfile())
+	cfg.Params.BandEnable = false
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"params":{"band_enable":false}`) || strings.Contains(text, `"hue_max"`) {
+		t.Fatalf("落盘 params 应只含显式关闭的 band_enable: %s", text)
+	}
+	loaded, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Params.BandEnable || !loaded.CoreEmpty() {
+		t.Fatalf("显式 false 应往返且不应被视为已加载服务端秘方: %+v", loaded.Params)
 	}
 }
 
@@ -306,10 +336,13 @@ func TestStripCoreSections(t *testing.T) {
 		t.Fatalf("首次应改动: changed=%v err=%v", changed, err)
 	}
 	raw, _ := os.ReadFile(p)
-	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+	for _, k := range []string{`"concat"`, `"clip"`, `"hue_max"`} {
 		if strings.Contains(string(raw), k) {
 			t.Fatalf("落盘后仍含 %s: %s", k, raw)
 		}
+	}
+	if !strings.Contains(string(raw), `"params":{"band_enable":true}`) {
+		t.Fatalf("迁移后应保留默认开启的 band_enable: %s", raw)
 	}
 	cfg, err := Load(p)
 	if err != nil || cfg.Project != "x" || cfg.Encode.Codec != "h264_nvenc" {
@@ -319,12 +352,16 @@ func TestStripCoreSections(t *testing.T) {
 	if err != nil || changed {
 		t.Fatalf("二次运行应幂等: changed=%v err=%v", changed, err)
 	}
-	// 无残留段的文件:不改动
+	// 旧文件缺 band_enable:首次补默认值,第二次幂等
 	p2 := filepath.Join(dir, "clean.json")
 	os.WriteFile(p2, []byte(`{"project":"y"}`), 0o644)
 	changed, err = StripCoreSections(p2)
+	if err != nil || !changed {
+		t.Fatalf("旧文件应补默认 band_enable: changed=%v err=%v", changed, err)
+	}
+	changed, err = StripCoreSections(p2)
 	if err != nil || changed {
-		t.Fatalf("干净文件不应改动: changed=%v err=%v", changed, err)
+		t.Fatalf("补齐后二次运行应幂等: changed=%v err=%v", changed, err)
 	}
 	// 损坏 JSON:报错不崩溃不改动
 	p3 := filepath.Join(dir, "bad.json")

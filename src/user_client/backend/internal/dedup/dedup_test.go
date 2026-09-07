@@ -32,6 +32,16 @@ func TestGenParamsFullMode(t *testing.T) {
 	}
 }
 
+func TestGenParamsBandDisabled(t *testing.T) {
+	local := config.Default()
+	local.Params.BandEnable = false
+	cfg := config.MergeCore(local, config.DefaultCoreProfile())
+	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
+	if p.BarAlpha != 0 || p.BarHeight != 0 {
+		t.Fatalf("关闭色带后参数应为零: alpha=%v height=%d", p.BarAlpha, p.BarHeight)
+	}
+}
+
 func TestGenParamsWindowMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Mode = "window"

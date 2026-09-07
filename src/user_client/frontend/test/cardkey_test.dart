@@ -15,8 +15,11 @@ import 'package:fengshen_user_client/widgets/task_wizard_dialog.dart';
 
 class _NativeHttpOverrides extends HttpOverrides {
   @override
-  HttpClient createHttpClient(SecurityContext? context) =>
-      super.createHttpClient(context);
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.userAgent = null;
+    return client;
+  }
 }
 
 /// 激活链路假客户端:响应/异常字段分别控制查询与激活。
@@ -68,10 +71,8 @@ class _FakeClient extends EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
-    bool? band,
   }) async {
     lastTaskPayload = {
-      'band': band,
       'target': target,
       'master_file': masterFile,
     };
@@ -320,7 +321,7 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
   });
 
-  testWidgets('向导:色带默认勾选,关掉后摘要与载荷 band=false', (t) async {
+  testWidgets('向导:不再显示逐任务色带选项', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -346,7 +347,6 @@ void main() {
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
 
-    // ①目录 → ②手动选取(假客户端给 2 个文件;对话框默认全选,直接确定)
     await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
@@ -356,24 +356,20 @@ void main() {
     await t.tap(find.text('确定'));
     await t.pumpAndSettle();
 
-    // ③默认带色带
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    final sw = t.widget<SwitchListTile>(find.byType(SwitchListTile));
-    expect(sw.value, isTrue);
-    await t.tap(find.byType(SwitchListTile)); // 关掉
-    await t.pumpAndSettle();
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.textContaining('色带'), findsNothing);
 
-    // ④摘要体现无色带;完成载荷 band=false
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('无色带'), findsOneWidget);
+    expect(find.textContaining('色带'), findsNothing);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
-    expect(box.single?.band, isFalse);
+    expect(box.single, isNotNull);
   });
 
-  testWidgets('配置页:concat/clip/dedup 只读说明页(无保存按钮),texts/encode 可编辑', (t) async {
+  testWidgets('配置页:concat/clip 只读,色带开关在颜色与文案页', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -382,7 +378,9 @@ void main() {
     for (final p in configPages) {
       await t.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
-        home: Scaffold(body: ConfigPageView(state: st, page: p)),
+        home: Scaffold(
+          body: ConfigPageView(key: ValueKey(p.navId), state: st, page: p),
+        ),
       ));
       await t.pumpAndSettle();
       if (p.serverManaged) {
@@ -392,10 +390,15 @@ void main() {
       } else {
         expect(find.text('保存配置'), findsOneWidget, reason: p.navId);
       }
+      if (p.navId == 'texts') {
+        expect(p.groups.expand((g) => g.fields).map((f) => f.key),
+            contains('params.band_enable'));
+        expect(find.text('启用色带', findRichText: true), findsOneWidget);
+        expect(find.byType(Switch), findsOneWidget);
+      }
     }
-    // 三页托管断言
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
-        ['concat', 'clip', 'dedup']);
+        ['concat', 'clip']);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

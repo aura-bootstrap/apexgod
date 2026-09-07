@@ -54,16 +54,17 @@ func (c *CoreProfile) IsZero() bool {
 
 // ZeroizeCore 尽力清零内存中的服务端托管秘方(任务结束后调用)。
 // 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
-// 本地界面开启的核心节(LocalOverrideSections)不是秘方,不清零。
+// 本地界面开启的核心节(LocalOverrideSections)和本地色带开关不是秘方,不清零。
 func (c *Config) ZeroizeCore() {
 	if !localOverride("params") {
+		bandEnable := c.Params.BandEnable
 		for i := range c.Params.FPSChoices {
 			c.Params.FPSChoices[i] = ""
 		}
 		for i := range c.Params.CRFChoices {
 			c.Params.CRFChoices[i] = 0
 		}
-		c.Params = ParamsCfg{}
+		c.Params = ParamsCfg{BandEnable: bandEnable}
 	}
 	if !localOverride("concat") {
 		c.Concat = ConcatCfg{}
@@ -107,7 +108,9 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 		out.Clip = core.Clip
 	}
 	if !localOverride("params") {
+		bandEnable := local.Params.BandEnable
 		out.Params = core.Params
+		out.Params.BandEnable = bandEnable
 	}
 	if !localOverride("encode") && !reflect.ValueOf(core.Encode).IsZero() {
 		out.Encode = core.Encode
@@ -121,12 +124,13 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	return &out
 }
 
-// CoreEmpty 三组秘方是否全零(未 verify-task 的本地配置)。
-// 用反射判零,避免给含切片的 ParamsCfg 手写逐字段比较。
+// CoreEmpty 三组服务端秘方是否全零(未 verify-task 的本地配置)。
 func (c *Config) CoreEmpty() bool {
+	params := c.Params
+	params.BandEnable = false
 	return reflect.ValueOf(c.Concat).IsZero() &&
 		reflect.ValueOf(c.Clip).IsZero() &&
-		reflect.ValueOf(c.Params).IsZero()
+		reflect.ValueOf(params).IsZero()
 }
 
 // DefaultCoreProfile 参考配方(下发六节默认值,与出厂参数库全配置对应部分一致)。
@@ -141,6 +145,7 @@ func DefaultCoreProfile() *CoreProfile {
 		},
 		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5, ShuffleSegments: RangeF{6, 12}},
 		Params: ParamsCfg{
+			BandEnable:     true,
 			PixelShift:     RangeF{6, 14},
 			ScaleJitter:    0.03,
 			FPSChoices:     []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
@@ -213,24 +218,25 @@ func DefaultCoreProfile() *CoreProfile {
 }
 
 // StripCoreJSON 剥除配置 JSON 顶层的服务端托管核心段(任务快照/迁移共用)。
-// 本地界面开启的核心节(LocalOverrideSections)不剥:本地值要随快照保留供续跑。
+// params 仅保留本地色带开关,其余字段仍视为服务端秘方。
 func StripCoreJSON(b []byte) ([]byte, error) {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	changed := false
-	for _, k := range []string{"concat", "clip", "params"} {
-		if localOverride(k) {
-			continue
-		}
-		if _, ok := m[k]; ok {
+	for _, k := range []string{"concat", "clip"} {
+		if !localOverride(k) {
 			delete(m, k)
-			changed = true
 		}
 	}
-	if !changed {
-		return b, nil
+	if !localOverride("params") {
+		bandEnable := true
+		if params, ok := m["params"].(map[string]any); ok {
+			if value, ok := params["band_enable"].(bool); ok {
+				bandEnable = value
+			}
+		}
+		m["params"] = map[string]any{"band_enable": bandEnable}
 	}
 	return json.Marshal(m)
 }
@@ -289,6 +295,7 @@ type RangeF struct {
 }
 
 type ParamsCfg struct {
+	BandEnable     bool     `json:"band_enable"`
 	PixelShift     RangeF   `json:"pixel_shift"`
 	ScaleJitter    float64  `json:"scale_jitter"`
 	FPSChoices     []string `json:"fps_choices"` // 以字符串存，输出时直用
@@ -360,8 +367,9 @@ func Default() *Config {
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
-		// Concat/Clip/Params 三组秘方此处为零值:只由授权码服务端 verify-task 下发,
-		// 运行时经 MergeCore 内存合并(参考配方见 DefaultCoreProfile,测试/首配播种用)。
+		// Concat/Clip 和 Params 其余字段只由授权码服务端 verify-task 下发;
+		// BandEnable 是唯一落盘并覆盖远端的本地 Params 字段。
+		Params: ParamsCfg{BandEnable: true},
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
@@ -422,7 +430,8 @@ func Load(path string) (*Config, error) {
 		merged.Clip = ClipCfg{}
 	}
 	if !localOverride("params") {
-		merged.Params = ParamsCfg{}
+		bandEnable := merged.Params.BandEnable
+		merged.Params = ParamsCfg{BandEnable: bandEnable}
 	}
 	return merged, nil
 }
@@ -457,7 +466,19 @@ func mergeMap(dst, src map[string]any) {
 }
 
 func (c *Config) Save(path string) error {
-	return store.SaveJSON(path, c)
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	clean, err := StripCoreJSON(raw)
+	if err != nil {
+		return err
+	}
+	var persistent map[string]any
+	if err := json.Unmarshal(clean, &persistent); err != nil {
+		return err
+	}
+	return store.SaveJSON(path, persistent)
 }
 
 // FieldError 字段级校验错误。

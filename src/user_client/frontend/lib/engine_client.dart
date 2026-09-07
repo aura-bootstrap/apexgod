@@ -154,7 +154,6 @@ class EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
-    bool? band, // 是否带色带;null=引擎按缺省 true 处理
   }) async {
     final j = await _postJson('/api/tasks', {
       'name': name,
@@ -165,7 +164,6 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
-      if (band != null) 'band': band,
     });
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }

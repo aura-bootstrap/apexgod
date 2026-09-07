@@ -35,7 +35,7 @@ double? asDouble(Object? v) {
   return null;
 }
 
-enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path }
+enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path, bool }
 
 class FieldDef {
   final String key; // json 路径
@@ -79,8 +79,8 @@ class ConfigPage {
 /// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前只保留「颜色与文案」(texts 页 = colors + texts 两节,本就不在下发范围内);
-/// 要开启 concat/clip/dedup(去重参数=params)/encode 页,在此与后端 LocalOverrideSections 同步加项。
+/// 当前仅开放「颜色与文案」:色带开关(params.band_enable)置于该页并本地优先,
+/// 其余 params 仍由服务器托管,不在界面暴露。
 const kEnabledConfigNavIds = <String>{'texts'};
 
 final configPages = <ConfigPage>[
@@ -106,59 +106,11 @@ final configPages = <ConfigPage>[
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
     ]),
   ], serverManaged: true),
-  ConfigPage('dedup', '去重参数', '核心参数由服务器按任务下发(只读)· 28 维深度去重', [
-    FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
-      FieldDef('params.pixel_shift', '像素偏移', FieldKind.range,
-          sliderMin: 0, sliderMax: 4, unit: 'px'),
-      FieldDef('params.scale_jitter', '缩放抖动 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 0.01),
-      FieldDef('params.fps_choices', '帧率选项', FieldKind.chips,
-          options: ['23.976', '24', '25', '29.97', '30'],
-          hint: '每个版本随机抽选'),
-      FieldDef('params.eq_jitter', '色彩抖动 ±(饱和/对比/亮度/伽马)', FieldKind.slider,
-          sliderMin: 0, sliderMax: 0.1),
-      FieldDef('params.hue_max', '色调幅度 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 5),
-      FieldDef('params.hue_prob', '色调启用概率', FieldKind.slider),
-      FieldDef('params.color_temp_prob', '色温启用概率', FieldKind.slider),
-      FieldDef('params.ct_temperature', '色温温度', FieldKind.range,
-          sliderMin: 1000, sliderMax: 10000, unit: 'K'),
-      FieldDef('params.ct_mix', '色温混合', FieldKind.range,
-          sliderMin: 0, sliderMax: 1),
-      FieldDef('params.noise_prob', '噪点启用概率', FieldKind.slider),
-      FieldDef('params.rotate_max', '旋转幅度 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 2, unit: '°'),
-      FieldDef('params.rotate_prob', '旋转启用概率', FieldKind.slider),
+  ConfigPage('texts', '颜色与文案', '色带开关由本地配置优先;颜色/文案库每行一条', [
+    FieldGroup('色带', '本地配置优先于服务器下发', [
+      FieldDef('params.band_enable', '启用色带', FieldKind.bool,
+          hint: '关闭后不显示上下色带'),
     ]),
-    FieldGroup('色带与字幕', '顶部文字 · 滚动字幕 · 色带', [
-      FieldDef('params.bar_alpha', '色带透明度', FieldKind.range,
-          sliderMin: 0, sliderMax: 1),
-      FieldDef('params.bar_height', '色带高度', FieldKind.range,
-          sliderMin: 10, sliderMax: 50, unit: 'px'),
-      FieldDef('params.bar_width', '色带宽度', FieldKind.range,
-          sliderMin: 50, sliderMax: 100, unit: '%'),
-      FieldDef('params.top_font_size', '顶部字号', FieldKind.range,
-          sliderMin: 12, sliderMax: 36),
-      FieldDef('params.scroll_font_size', '滚动字号', FieldKind.range,
-          sliderMin: 12, sliderMax: 40),
-      FieldDef('params.scroll_speed', '滚动速度', FieldKind.range,
-          sliderMin: 20, sliderMax: 300, unit: 'px/s'),
-    ]),
-    FieldGroup('音频微调', '微变速 · 增益 · CRF', [
-      FieldDef('params.atempo_jitter', '音频微变速 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 0.01),
-      FieldDef('params.audio_gain', '低/高音增益', FieldKind.range,
-          sliderMin: -6, sliderMax: 6, unit: 'dB'),
-      FieldDef('params.crf_choices', 'CRF 选项', FieldKind.chips,
-          options: ['26', '27', '28', '29', '30'], hint: '数值越小画质越高'),
-    ]),
-    FieldGroup('容器时长改写', '只改声明时长(mvhd/tkhd/mdhd),不动画面与文件内容', [
-      FieldDef('params.declared_duration', '随机声明时长', FieldKind.range,
-          sliderMin: 0, sliderMax: 25200, unit: '秒',
-          hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
-    ]),
-  ], serverManaged: true),
-  ConfigPage('texts', '颜色与文案', '色带/文字颜色库与文案库,每行一条', [
     FieldGroup('颜色库', '支持英文色名或 0xRRGGBB', [
       FieldDef('colors.bar', '色带颜色库(每行一个)', FieldKind.multiline),
       FieldDef('colors.top_font', '顶部文字颜色库(每行一个)', FieldKind.multiline),

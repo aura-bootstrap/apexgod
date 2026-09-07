@@ -415,6 +415,28 @@ class PathField extends StatelessWidget {
   }
 }
 
+// ---- 开关(布尔) ----
+
+class BoolField extends StatelessWidget {
+  final FieldDef def;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const BoolField({super.key, required this.def, required this.value,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(children: [
+      Switch(value: value, onChanged: onChanged),
+      const SizedBox(width: 4),
+      Text(value ? '已开启' : '已关闭',
+          style: TextStyle(
+              fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
+    ]);
+  }
+}
+
 /// 按字段类型分发控件。
 Widget buildFieldControl({
   required FieldDef def,
@@ -423,6 +445,15 @@ Widget buildFieldControl({
   VoidCallback? onBrowse,
 }) {
   switch (def.kind) {
+    case FieldKind.bool:
+      return FieldShell(
+        def: def,
+        child: BoolField(
+          def: def,
+          value: value == true || value?.toString() == 'true',
+          onChanged: (v) => onChanged(def.key, v),
+        ),
+      );
     case FieldKind.slider:
       return FieldShell(
         def: def,

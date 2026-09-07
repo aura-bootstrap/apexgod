@@ -61,7 +61,6 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		OutName      string   `json:"out_name"`
 		Target       int      `json:"target"`
 		RunNow       bool     `json:"run_now"`
-		Band         *bool    `json:"band"` // 是否带色带;缺省 true(与 verify-task 的 band 语义一致)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求解析失败")
@@ -133,12 +132,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess,
-	}
-	if req.Band != nil {
-		tk.Band = *req.Band
-	} else {
-		tk.Band = true
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandEnable,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
