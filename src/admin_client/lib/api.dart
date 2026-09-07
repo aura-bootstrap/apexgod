@@ -68,6 +68,7 @@ class AdminCard {
   final String pk; // 授权码原文(去 project 迁移后扁平 pk,无项目前缀)
   final String status; // new | bound | banned(惰性过期仍 bound)
   final String machineHash;
+  final String deviceId;
   final int gen;
   final int validDays;
   final int activatedAt;
@@ -86,6 +87,7 @@ class AdminCard {
     required this.pk,
     required this.status,
     this.machineHash = '',
+    this.deviceId = '',
     this.gen = 0,
     this.validDays = 0,
     this.activatedAt = 0,
@@ -106,15 +108,17 @@ class AdminCard {
       expiresAt > 0 &&
       expiresAt <= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-  /// 机器码最多 16 位前缀;界面统一大写(canonical)。
-  String get machinePrefix => machineHash
-      .substring(0, machineHash.length < 16 ? machineHash.length : 16)
-      .toUpperCase();
+  String get machineMasked {
+    final value = (deviceId.isNotEmpty ? deviceId : machineHash).toUpperCase();
+    if (value.length <= 8) return value;
+    return '${value.substring(0, 4)}…${value.substring(value.length - 4)}';
+  }
 
   factory AdminCard.fromJson(Map<String, dynamic> j) => AdminCard(
     pk: j['pk'] as String? ?? '',
     status: j['status'] as String? ?? '',
     machineHash: j['machine_hash'] as String? ?? '',
+    deviceId: j['device_id'] as String? ?? '',
     gen: (j['gen'] as num?)?.toInt() ?? 0,
     validDays: (j['valid_days'] as num?)?.toInt() ?? 0,
     activatedAt: (j['activated_at'] as num?)?.toInt() ?? 0,

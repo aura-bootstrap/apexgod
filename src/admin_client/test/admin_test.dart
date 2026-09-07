@@ -47,6 +47,7 @@ class _FakeApi extends AdminApi {
   final cardRequests = <({String cursor, int limit})>[];
   ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
+  List<AuditRow> auditRows = [];
   (int, String) paramsValue = (3, '{"concat":{}}');
   Object? paramsError; // 注入 NO_PARAMS/500 等,模拟加载失败
   int? putBaseVersion;
@@ -215,7 +216,7 @@ class _FakeApi extends AdminApi {
 
   @override
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async =>
-      [];
+      auditRows;
 }
 
 AdminState _stateWith(_FakeApi api) {
@@ -256,12 +257,14 @@ AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
   String machine = 'cda717b2e3f4a5b6c7d8e9f0',
+  String deviceId = '',
   String note = '',
   int createdAt = 1756800000,
 }) => AdminCard(
   pk: key,
   status: status,
   machineHash: machine,
+  deviceId: deviceId,
   validDays: 365,
   batch: '2026-09',
   note: note,
@@ -315,10 +318,28 @@ void main() {
       'pk': 'AAAA-BBBB-CCCC-DDDD',
       'status': 'bound',
       'machine_hash': '0123456789abcdef0123456789',
+      'device_id': 'ab12ffffeeeeeeeeeeeeeeeeeeeecd34',
       'expires_at': 1, // 远古时间 → 已过期
     });
     expect(c.pk, 'AAAA-BBBB-CCCC-DDDD');
-    expect(c.machinePrefix, '0123456789ABCDEF');
+    expect(c.machineMasked, 'AB12…CD34');
+    expect(
+      const AdminCard(
+        pk: 'LEGACY',
+        status: 'bound',
+        machineHash: '0123456789abcdef0123456789',
+      ).machineMasked,
+      '0123…6789',
+    );
+    expect(
+      const AdminCard(pk: 'SHORT', status: 'bound', machineHash: 'ab12cd34')
+          .machineMasked,
+      'AB12CD34',
+    );
+    expect(
+      const AdminCard(pk: 'EMPTY', status: 'inactive').machineMasked,
+      isEmpty,
+    );
     expect(c.expired, isTrue);
     // 服务端 json 不含 param_key_enc/GSI 内部字段(fromJson 不读也不崩)
     expect(c.note, '');
@@ -442,8 +463,27 @@ void main() {
   testWidgets('授权码页:筛选拼装到 API + 行徽标 + 详情审计', (t) async {
     _wide(t);
     final api = _FakeApi()
+      ..auditRows = const [
+        AuditRow(
+          'system',
+          'activate',
+          '',
+          'machine=cda717b2... degraded=true',
+          1756800000,
+        ),
+        AuditRow(
+          'system',
+          'activate',
+          '',
+          'machine=deadbeef...',
+          1756800001,
+        ),
+      ]
       ..cardsPage = CardPage([
-        demoCard(note: '渠道测试'),
+        demoCard(
+          deviceId: 'f70e111122223333444455556666392c',
+          note: '渠道测试',
+        ),
         demoCard(key: 'WXYZ-0000-0000-0000', status: 'inactive', machine: ''),
         demoCard(key: 'BBBB-1111-2222-3333', status: 'banned', machine: ''),
       ], '');
@@ -455,7 +495,8 @@ void main() {
     // 表头与 50 条单页上限
     expect(find.text('批次'), findsWidgets);
     // 筛选框占位符与表头同名,共两处。
-    expect(find.text('机器码前缀'), findsNWidgets(2));
+    expect(find.text('机器码'), findsNWidgets(2));
+    expect(find.text('机器码前缀'), findsNothing);
     expect(find.text('备注'), findsOneWidget);
     expect(find.text('渠道测试'), findsOneWidget);
     expect(find.text('创建日期'), findsOneWidget);
@@ -467,9 +508,10 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码只显示大写前 16 位，不附省略号；未绑定机器码在列表中留空。
-    expect(find.text('CDA717B2E3F4A5B6'), findsOneWidget);
-    expect(find.textContaining('CDA717B2E3F4A5B6…'), findsNothing);
+    // 机器码与用户版授权界面一致:优先稳定设备 ID,显示大写前4位…后4位。
+    expect(find.text('F70E…392C'), findsOneWidget);
+    expect(find.text('CDA7…E9F0'), findsNothing);
+    expect(find.text('CDA717B2E3F4A5B6'), findsNothing);
     expect(find.text('未绑定'), findsNothing);
     expect(find.textContaining('cda717b2'), findsNothing);
 
@@ -483,11 +525,17 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastCardsQuery, {'status': 'bound', 'key_prefix': 'AAAA'});
 
-    // 详情抽屉:全字段 + 操作入口
+    // 详情抽屉:全字段 + 操作入口，机器码与列表显示同一稳定设备 ID。
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
     expect(find.text('操作与审计'), findsOneWidget);
     expect(find.text('验证次数'), findsOneWidget);
+    expect(find.text('机器码'), findsWidgets);
+    expect(find.text('机器码前缀'), findsNothing);
+    expect(find.text('F70E…392C'), findsNWidgets(2));
+    expect(find.text('machine=CDA7…E9F0 degraded=true'), findsOneWidget);
+    expect(find.textContaining('machine=cda717b2...'), findsNothing);
+    expect(find.text('machine=deadbeef...'), findsOneWidget);
     expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
   });

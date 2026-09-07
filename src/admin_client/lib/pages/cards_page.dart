@@ -184,7 +184,7 @@ class _CardsPageState extends State<CardsPage> {
             ),
             _filterField(_batch, '批次', 130),
             _filterField(_prefix, '授权码前缀', 150),
-            _filterField(_machine, '机器码前缀', 170),
+            _filterField(_machine, '机器码', 170),
             OutlinedButton(
               onPressed: () => _pickDate(true),
               child: Text('始于 ${_dayLabel(_from)}'),
@@ -299,7 +299,7 @@ class _CardsPageState extends State<CardsPage> {
           SizedBox(width: 94, child: Text('状态', textAlign: TextAlign.center)),
           SizedBox(width: 12),
           Expanded(child: Text('批次', textAlign: TextAlign.center)),
-          Expanded(flex: 2, child: Text('机器码前缀', textAlign: TextAlign.center)),
+          Expanded(flex: 2, child: Text('机器码', textAlign: TextAlign.center)),
           Expanded(flex: 2, child: Text('备注', textAlign: TextAlign.center)),
           SizedBox(
             width: 100,
@@ -367,7 +367,7 @@ class _CardsPageState extends State<CardsPage> {
                 Expanded(
                   flex: 2,
                   child: Text(
-                    c.machinePrefix,
+                    c.machineMasked,
                     style: TextStyle(fontSize: 12, color: t.faint),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -466,6 +466,32 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted) setState(() => _audit = []);
     }
+  }
+
+  String _auditDetail(String detail) {
+    if (c.machineHash.length <= 8) return detail;
+    final machine = c.machineHash.toUpperCase();
+    final masked = '${machine.substring(0, 4)}…${machine.substring(machine.length - 4)}';
+    return detail.replaceAllMapped(
+      RegExp(
+        r'(^|\s)machine=([0-9a-fA-F]{4})([0-9a-fA-F]{4})?\.\.\.([0-9a-fA-F]{4})?(?=\s|$)',
+      ),
+      (match) {
+        final prefix = match.group(2)!.toUpperCase();
+        final legacySuffix = match.group(3)?.toUpperCase();
+        final suffix = match.group(4)?.toUpperCase();
+        final legacyMatches = legacySuffix != null &&
+            suffix == null &&
+            '$prefix$legacySuffix' == machine.substring(0, 8);
+        final currentMatches = legacySuffix == null &&
+            suffix != null &&
+            prefix == machine.substring(0, 4) &&
+            suffix == machine.substring(machine.length - 4);
+        return legacyMatches || currentMatches
+            ? '${match.group(1)}machine=$masked'
+            : match.group(0)!;
+      },
+    );
   }
 
   /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
@@ -579,7 +605,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             row('状态', statusLabel(c.status, expired: c.expired)),
             row('批次', c.batch.isEmpty ? '-' : c.batch),
             row('备注', c.note.isEmpty ? '-' : c.note),
-            row('机器码前缀', c.machinePrefix.isEmpty ? '未绑定' : c.machinePrefix),
+            row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
             // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
             if (c.degraded || c.vmHint)
               Padding(
@@ -669,7 +695,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                         child: Text(
                           [
                             a.reason,
-                            a.detail,
+                            _auditDetail(a.detail),
                           ].where((s) => s.isNotEmpty).join(' · '),
                           style: TextStyle(fontSize: 12, color: t.dim),
                         ),
