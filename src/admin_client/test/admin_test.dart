@@ -50,6 +50,7 @@ class _FakeApi extends AdminApi {
   (int, String) paramsValue = (3, '{"concat":{}}');
   Object? paramsError; // 注入 NO_PARAMS/500 等,模拟加载失败
   int? putBaseVersion;
+  Map<String, dynamic>? lastPutPayload;
   int putResultVersion = 4;
   Object? putParamsError;
 
@@ -171,6 +172,7 @@ class _FakeApi extends AdminApi {
     required int baseVersion,
   }) async {
     putBaseVersion = baseVersion;
+    lastPutPayload = payload;
     final e = putParamsError;
     if (e != null) throw e;
     return putResultVersion;
@@ -817,6 +819,62 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastRollback, 2);
     expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:粘贴以新建版本——弹框校验与顶层合并落盘', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (
+        3,
+        '{"concat":{"target_length":900},"project":"传奇",'
+            '"src_dir":"W:\\\\x","workers":3}',
+      )
+      ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', {
+          'concat': {'target_length': 900},
+        }),
+      };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('paste-create-btn')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('paste-json-field')), findsOneWidget);
+
+    // 语法错误:弹框内红字、不关闭、不落盘
+    await t.enterText(find.byKey(const Key('paste-json-field')), '{"concat"');
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(find.text('JSON 语法错误'), findsOneWidget);
+    expect(api.lastPutPayload, isNull);
+    // 顶层不是 object
+    await t.enterText(find.byKey(const Key('paste-json-field')), '["x"]');
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(find.text('JSON 顶层不是 object'), findsOneWidget);
+    expect(api.lastPutPayload, isNull);
+    // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键保留,立即落盘
+    await t.enterText(
+      find.byKey(const Key('paste-json-field')),
+      '{"concat":{"target_length":700}}',
+    );
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(api.putBaseVersion, 3);
+    expect(api.lastPutPayload, {
+      'project': '传奇',
+      'src_dir': 'W:\\x',
+      'workers': 3,
+      'concat': {'target_length': 700},
+    });
+    expect(find.textContaining('已新建版本 v4'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
     await t.pumpAndSettle();
   });

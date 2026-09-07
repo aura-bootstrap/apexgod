@@ -184,6 +184,21 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
+  Future<void> _pasteCreate() async {
+    final m = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (c) => const _PasteCreateDialog(),
+    );
+    if (m == null || !mounted) return;
+    await store.mergeConfigAndSave(m);
+    if (!mounted) return;
+    if (store.savePhase == SavePhase.failed) {
+      TopToast.show(context, '新建失败:${store.saveError}', error: true);
+    } else {
+      TopToast.show(context, '已新建版本 v${store.version}');
+    }
+  }
+
   static String _fmtFull(int ts) {
     if (ts <= 0) return '';
     final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
@@ -234,24 +249,37 @@ class _VersionsPageState extends State<VersionsPage> {
                       ),
                     ),
                   const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: store.loading ? null : _copyCurrent,
-                    icon: const Icon(Icons.copy_all, size: 15),
-                    label: const Text('拷贝当前配置'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    key: const Key('rollback-btn'),
-                    onPressed: _picked.length == 1 ? _rollback : null,
-                    icon: const Icon(Icons.history, size: 15),
-                    label: const Text('回滚到此版本'),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: store.loading ? null : _copyCurrent,
+                        icon: const Icon(Icons.copy_all, size: 15),
+                        label: const Text('拷贝当前配置'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('paste-create-btn'),
+                        onPressed: store.loading ? null : _pasteCreate,
+                        icon: const Icon(Icons.content_paste_go, size: 15),
+                        label: const Text('粘贴以新建版本'),
+                      ),
+                      FilledButton.icon(
+                        key: const Key('rollback-btn'),
+                        onPressed: _picked.length == 1 ? _rollback : null,
+                        icon: const Icon(Icons.history, size: 15),
+                        label: const Text('回滚到此版本'),
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '回滚仅针对单选版本;表单页改动防抖 1s 自动保存并产生新版本',
+                '回滚仅针对单选版本;表单页改动防抖 1s 自动保存并产生新版本;'
+                '粘贴以新建版本顶层合并配置键(任务/引擎键保留)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
@@ -645,6 +673,90 @@ class _VersionsPageState extends State<VersionsPage> {
           OutlinedButton(onPressed: retry, child: const Text('重试')),
         ],
       ),
+    );
+  }
+}
+
+/// 粘贴以新建版本弹框:校验通过 pop 出顶层 map,失败弹框内红字且不关闭。
+class _PasteCreateDialog extends StatefulWidget {
+  const _PasteCreateDialog();
+
+  @override
+  State<_PasteCreateDialog> createState() => _PasteCreateDialogState();
+}
+
+class _PasteCreateDialogState extends State<_PasteCreateDialog> {
+  final _ctrl = TextEditingController();
+  String _err = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    try {
+      final v = jsonDecode(_ctrl.text);
+      if (v is! Map) {
+        setState(() => _err = 'JSON 顶层不是 object');
+        return;
+      }
+      Navigator.pop(context, v.cast<String, dynamic>());
+    } catch (_) {
+      setState(() => _err = 'JSON 语法错误');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      title: const Text('粘贴以新建版本'),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '粘贴配置 JSON(与「拷贝当前配置」输出同构)。确认后配置顶层键以粘贴为准、'
+              '任务/引擎顶层键保留现值,并立即保存为新版本。',
+              style: TextStyle(fontSize: 12, color: t.dim),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('paste-json-field'),
+              controller: _ctrl,
+              autofocus: true,
+              maxLines: 10,
+              style: const TextStyle(
+                fontSize: 12,
+                fontFamily: AppConst.fontMono,
+              ),
+              decoration: const InputDecoration(
+                hintText: '在此粘贴 JSON…',
+                isDense: true,
+              ),
+            ),
+            if (_err.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(_err, style: TextStyle(fontSize: 12, color: t.danger)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('paste-create-confirm'),
+          onPressed: _confirm,
+          child: const Text('新建版本'),
+        ),
+      ],
     );
   }
 }

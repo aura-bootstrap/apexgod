@@ -121,6 +121,19 @@ class ParamsStore extends ChangeNotifier {
     }
   }
 
+  /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),任务/引擎顶层键保留;写回后立即落盘。
+  Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    data = {
+      for (final e in data.entries)
+        if (!configTopKeys.contains(e.key)) e.key: e.value,
+    }..addAll(m);
+    lastOrigin = EditOrigin.json;
+    jsonError = '';
+    _debounce?.cancel();
+    _pending = false;
+    await _save();
+  }
+
   /// 远端态整体接管(首载/冲突接管):取消防抖与 pending——远端态即已落盘态。
   void applyRemote(Map<String, dynamic> m, {int? version}) {
     _debounce?.cancel();

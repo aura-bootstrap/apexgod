@@ -1,9 +1,9 @@
 ; 峰神授权码管理端 Windows 安装包(Inno Setup 6)—— 管理端(授权码/参数/审计后台,连 card_server)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
-; 产物: installer\admin_client\output\峰神授权码管理端-Setup-1.2.2.exe
+; 产物: installer\admin_client\output\峰神授权码管理端-Setup-1.2.3.exe
 
 #define MyAppName "峰神授权码管理端"
-#define MyAppVersion "1.2.2"
+#define MyAppVersion "1.2.3"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 
