@@ -6,6 +6,7 @@ import '../export_txt.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
+import '../widgets/param_field.dart';
 import '../widgets/top_toast.dart';
 
 /// 授权码列表页:筛选 + 游标分页 + 行内徽标;
@@ -167,18 +168,18 @@ class _CardsPageState extends State<CardsPage> {
           children: [
             SizedBox(
               width: 130,
-              child: DropdownButtonFormField<String>(
-                initialValue: _status,
-                decoration: const InputDecoration(
-                  labelText: '状态',
-                  isDense: true,
-                ),
-                items: const [
-                  DropdownMenuItem(value: '', child: Text('全部')),
-                  DropdownMenuItem(value: 'inactive', child: Text('未激活')),
-                  DropdownMenuItem(value: 'bound', child: Text('已激活')),
-                  DropdownMenuItem(value: 'banned', child: Text('已封禁')),
-                ],
+              child: StyledDropdown(
+                value: _status,
+                options: const ['', 'inactive', 'bound', 'banned'],
+                labelOf: (v) => switch (v) {
+                  '' => '全部',
+                  'inactive' => '未激活',
+                  'bound' => '已激活',
+                  'banned' => '已封禁',
+                  _ => v,
+                },
+                decoration:
+                    const InputDecoration(labelText: '状态', isDense: true),
                 onChanged: (v) => setState(() => _status = v ?? ''),
               ),
             ),

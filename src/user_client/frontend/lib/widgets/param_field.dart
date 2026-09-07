@@ -365,6 +365,69 @@ class _Chip extends StatelessWidget {
 
 // ---- 下拉 ----
 
+/// 与主界面风格统一的下拉:复用输入框外壳(支持 labelText 浮标),
+/// 菜单为 surface 圆角卡片,悬停/选中用品牌浅色,选中项带对勾。
+class StyledDropdown extends StatelessWidget {
+  final String? value;
+  final List<String> options;
+  final ValueChanged<String?> onChanged;
+  final InputDecoration? decoration;
+  final String Function(String)? labelOf;
+  const StyledDropdown(
+      {super.key,
+      required this.value,
+      required this.options,
+      required this.onChanged,
+      this.decoration,
+      this.labelOf});
+
+  String _label(String o) => labelOf == null ? o : labelOf!(o);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Theme(
+      data: Theme.of(context).copyWith(
+        highlightColor: t.primarySoft,
+        hoverColor: t.primarySoft,
+        splashColor: Colors.transparent,
+      ),
+      child: DropdownButtonFormField<String>(
+        initialValue: value,
+        decoration: decoration ?? const InputDecoration(),
+        dropdownColor: t.surface,
+        borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+        elevation: 6,
+        icon: Icon(Icons.unfold_more, size: 16, color: t.faint),
+        style: TextStyle(fontSize: 13, color: t.ink),
+        menuMaxHeight: 360,
+        isExpanded: true,
+        selectedItemBuilder: (ctx) => [
+          for (final o in options)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(_label(o),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: t.ink)),
+            ),
+        ],
+        items: [
+          for (final o in options)
+            DropdownMenuItem(
+              value: o,
+              child: Row(children: [
+                Text(_label(o), style: TextStyle(fontSize: 13, color: t.ink)),
+                const Spacer(),
+                if (o == value) Icon(Icons.check, size: 16, color: t.primary),
+              ]),
+            ),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 class DropdownField extends StatelessWidget {
   final FieldDef def;
   final String value;
@@ -374,14 +437,9 @@ class DropdownField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DropdownButtonFormField<String>(
-      initialValue: def.options.contains(value) ? value : null,
-      decoration: const InputDecoration(),
-      style: TextStyle(fontSize: 13, color: context.tokens.ink),
-      items: [
-        for (final o in def.options)
-          DropdownMenuItem(value: o, child: Text(o)),
-      ],
+    return StyledDropdown(
+      value: def.options.contains(value) ? value : null,
+      options: def.options,
       onChanged: (v) {
         if (v != null) onChanged(v);
       },
