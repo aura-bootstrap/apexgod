@@ -14,7 +14,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.12.0';
+const kAppVersion = '2.12.1';
 
 /// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
 const kAppEdition = '用户版';
@@ -273,7 +273,7 @@ class _Sidebar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 品牌头:几何与管理版逐值同款,保证「工作区」绝对位置两端一致
+          // 品牌头:几何与管理版逐值同款
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
             child: Row(
@@ -305,14 +305,6 @@ class _Sidebar extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-            child: Text(
-              state.cardkey.activated ? '授权码 ${state.cardkey.cardKey}' : '未激活',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: t.faint),
             ),
           ),
           Expanded(
