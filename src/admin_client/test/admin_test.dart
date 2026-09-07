@@ -426,7 +426,8 @@ void main() {
 
     // 表头与 50 条单页上限
     expect(find.text('批次'), findsWidgets);
-    expect(find.text('机器码前缀'), findsOneWidget);
+    // 筛选框占位符与表头同名,共两处。
+    expect(find.text('机器码前缀'), findsNWidgets(2));
     expect(find.text('创建日期'), findsOneWidget);
     expect(api.cardRequests.single, (cursor: '', limit: 50));
     expect(find.text('上一页'), findsNothing);
