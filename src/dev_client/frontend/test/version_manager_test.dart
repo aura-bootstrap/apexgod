@@ -9,7 +9,6 @@ import 'package:fengshen_dev_client/app_shell.dart';
 import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
 import 'package:fengshen_dev_client/models.dart';
-import 'package:fengshen_dev_client/pages/json_page.dart';
 import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
@@ -108,18 +107,18 @@ Widget _page(AppState st, ThemeData theme) => MaterialApp(
       home: Scaffold(body: VersionsPage(state: st)),
     );
 
-/// 外壳回归宿主:侧栏导航 + 文本配置页。
+/// 外壳回归宿主:验证开发版侧栏版本管理与已移除入口。
 Widget _app(AppState st, ThemeData theme) => MaterialApp(
       theme: theme,
       home: AnimatedBuilder(
         animation: st,
         builder: (context, _) => AppShell(
           state: st,
-          currentNav: 'json',
+          currentNav: 'versions',
           onNav: (_) {},
           themeMode: ThemeMode.light,
           onCycleTheme: () {},
-          child: JsonPageView(state: st),
+          child: const SizedBox(),
         ),
       ),
     );
@@ -143,9 +142,12 @@ void main() {
     expect(find.text('当前版本 2'), findsOneWidget); // 徽章=历史头条(最新落盘版)
     expect(find.text('拷贝当前配置'), findsOneWidget);
     expect(find.text('回滚到此版本'), findsOneWidget);
-    // 列表新→旧:v2 在 v1 之上
+    // 列表新→旧:v2 在 v1 之上,且只有最新版本标为使用中
     expect(find.text('v2'), findsOneWidget);
     expect(find.text('v1'), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-1')), findsNothing);
+    expect(find.text('使用中'), findsOneWidget);
     expect(t.getTopLeft(find.text('v2')).dy, lessThan(t.getTopLeft(find.text('v1')).dy));
     // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
@@ -222,9 +224,12 @@ void main() {
       'workers': 3,
       'concat': {'target_length': 600},
     });
-    // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章同步
+    // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章与使用中标记同步
     expect(find.text('v3'), findsOneWidget);
     expect(find.text('当前版本 3'), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-3')), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-2')), findsNothing);
+    expect(find.text('使用中'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
     await t.pumpAndSettle();
   });
@@ -272,16 +277,16 @@ void main() {
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
   });
 
-  testWidgets('外壳回归:侧栏版本管理改为导航项,不再内联历史列表;文本配置页在位', (t) async {
+  testWidgets('外壳回归:版本管理保留为配置组末项,文本配置入口已移除', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
     final st = _state(c);
     await t.pumpWidget(_app(st, theme));
     await t.pump();
 
-    expect(find.text('版本管理'), findsOneWidget); // 配置组末项导航
-    expect(find.text('暂无历史版本'), findsNothing); // 侧栏内联列表已移除
-    expect(find.text('文本配置'), findsNWidgets(2)); // 侧栏导航 + 页标题
-    expect(find.text('拷贝'), findsOneWidget);
+    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('暂无历史版本'), findsNothing);
+    expect(find.text('文本配置'), findsNothing);
+    expect(navConfig.last.id, 'versions');
   });
 }

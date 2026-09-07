@@ -23,18 +23,17 @@ const navWorkspace = [
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 
-/// 配置:其余参数页 + JSON 编辑(config-zone-dual-view FR-7)+ 版本管理。
+/// 配置:参数页 + 版本管理。
 const navConfig = [
   NavItem('concat', '拼接与重叠', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重参数', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
-  NavItem('json', '文本配置', Icons.data_object),
   NavItem('versions', '版本管理', Icons.history),
 ];
 
-/// 主框架:自定义标题栏 + 左侧导航(品牌头 + 9 项)+ 内容区 + 底部状态栏。
+/// 主框架:自定义标题栏 + 左侧导航 + 内容区 + 底部状态栏。
 /// 内部版:无授权卡片/激活徽标,全部参数面板可调。
 class AppShell extends StatelessWidget {
   final AppState state;

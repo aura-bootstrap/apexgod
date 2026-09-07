@@ -326,6 +326,10 @@ class _VersionsPageState extends State<VersionsPage> {
                             : t.ink,
                       ),
                     ),
+                    if (e.version == _hist.first.version) ...[
+                      const SizedBox(width: 7),
+                      _currentVersionChip(t, e.version),
+                    ],
                     const Spacer(),
                     SizedBox(
                       width: 108,
@@ -346,6 +350,25 @@ class _VersionsPageState extends State<VersionsPage> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _currentVersionChip(AppTokens t, int version) {
+    return Container(
+      key: Key('current-version-chip-$version'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: t.primarySoft,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        '使用中',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: t.primaryInk,
+        ),
+      ),
     );
   }
 
@@ -399,7 +422,11 @@ class _VersionsPageState extends State<VersionsPage> {
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
               key: Key('version-item-${e.version}'),
-              label: Text('v${e.version}'),
+              label: Text(
+                e.version == _hist.first.version
+                    ? 'v${e.version} · 使用中'
+                    : 'v${e.version}',
+              ),
               selected: _picked.contains(e.version),
               onSelected: (_) =>
                   _pick(e.version, HardwareKeyboard.instance.isControlPressed),
