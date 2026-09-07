@@ -256,12 +256,14 @@ AdminCard demoCard({
   String key = 'AAAA-BBBB-CCCC-DDDD',
   String status = 'bound',
   String machine = 'cda717b2e3f4a5b6c7d8e9f0',
+  String note = '',
 }) => AdminCard(
   pk: key,
   status: status,
   machineHash: machine,
   validDays: 365,
   batch: '2026-09',
+  note: note,
   createdAt: 1756800000,
   expiresAt: 1893456000,
 );
@@ -440,7 +442,7 @@ void main() {
     _wide(t);
     final api = _FakeApi()
       ..cardsPage = CardPage([
-        demoCard(),
+        demoCard(note: '渠道测试'),
         demoCard(key: 'WXYZ-0000-0000-0000', status: 'inactive', machine: ''),
         demoCard(key: 'BBBB-1111-2222-3333', status: 'banned', machine: ''),
       ], '');
@@ -453,6 +455,8 @@ void main() {
     expect(find.text('批次'), findsWidgets);
     // 筛选框占位符与表头同名,共两处。
     expect(find.text('机器码前缀'), findsNWidgets(2));
+    expect(find.text('备注'), findsOneWidget);
+    expect(find.text('渠道测试'), findsOneWidget);
     expect(find.text('创建日期'), findsOneWidget);
     expect(api.cardRequests.single, (cursor: '', limit: 50));
     expect(find.text('上一页'), findsNothing);

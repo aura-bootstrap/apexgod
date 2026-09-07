@@ -295,6 +295,7 @@ class _CardsPageState extends State<CardsPage> {
           SizedBox(width: 12),
           Expanded(child: Text('批次', textAlign: TextAlign.center)),
           Expanded(flex: 2, child: Text('机器码前缀', textAlign: TextAlign.center)),
+          Expanded(flex: 2, child: Text('备注', textAlign: TextAlign.center)),
           SizedBox(
             width: 100,
             child: Text('创建日期', textAlign: TextAlign.center),
@@ -362,6 +363,16 @@ class _CardsPageState extends State<CardsPage> {
                   flex: 2,
                   child: Text(
                     c.machinePrefix,
+                    style: TextStyle(fontSize: 12, color: t.faint),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    c.note,
                     style: TextStyle(fontSize: 12, color: t.faint),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
