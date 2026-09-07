@@ -126,7 +126,7 @@ func TestRunEncodeRunFailFallbackCPU(t *testing.T) {
 		e.calls[1] != (recCall{CPUCodec, CPUPreset, true}) {
 		t.Fatalf("calls=%v", e.calls)
 	}
-	if !anyLog(e.logs, "回退 "+CPUCodec) {
+	if !anyLog(e.logs, "改用 "+CPUCodec+" 重跑") {
 		t.Fatalf("logs=%v", e.logs)
 	}
 	if b, _ := os.ReadFile(e.out); string(b) != "full-"+CPUCodec {
@@ -135,29 +135,74 @@ func TestRunEncodeRunFailFallbackCPU(t *testing.T) {
 }
 
 func TestRunEncodeBothFailReportsError(t *testing.T) {
-	// 软编也失败(如输入损坏):报错上抛不误报成功,半成品清干净
+	// 两种编码都失败(如输入损坏):报错包含两次尝试,半成品清干净
 	e := newFake(t, map[string]bool{"probe": true})
 	err := e.run(t, "h264_nvenc")
-	if err == nil || !strings.Contains(err.Error(), "回退 "+CPUCodec+" 仍失败") {
+	if err == nil || !strings.Contains(err.Error(), "首选编码器 h264_nvenc 失败") ||
+		!strings.Contains(err.Error(), "备选 "+CPUCodec+" 仍失败") {
 		t.Fatalf("err=%v", err)
 	}
 	if _, serr := os.Stat(e.out); !os.IsNotExist(serr) {
 		t.Fatal("两次都失败时半成品产物须删除")
 	}
+	e.calls = nil
+	e.codecOK["h264_nvenc"] = true
+	if err := e.run(t, "h264_nvenc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != "h264_nvenc" {
+		t.Fatalf("双失败不应污染硬编缓存,calls=%v", e.calls)
+	}
 }
 
-func TestRunEncodeCPUCodecNoProbeNoRetry(t *testing.T) {
-	// 主用就是软编:不探测,失败不重试
-	e := newFake(t, map[string]bool{})
-	err := e.run(t, CPUCodec)
-	if err == nil {
-		t.Fatal("软编失败应上抛")
+func TestRunEncodeCPUCodecSuccessKeepsServerPreference(t *testing.T) {
+	// 下发首选是软编且成功:不探测、不尝试 GPU
+	e := newFake(t, map[string]bool{CPUCodec: true})
+	if err := e.run(t, CPUCodec); err != nil {
+		t.Fatal(err)
 	}
 	if e.probeCnt != 0 {
-		t.Fatalf("软编不应探测,probeCnt=%d", e.probeCnt)
+		t.Fatalf("软编成功不应探测 GPU,probeCnt=%d", e.probeCnt)
 	}
-	if len(e.calls) != 1 {
-		t.Fatalf("软编失败不应重试,calls=%v", e.calls)
+	if len(e.calls) != 1 || e.calls[0] != (recCall{CPUCodec, CPUPreset, true}) {
+		t.Fatalf("calls=%v want only server codec", e.calls)
+	}
+}
+
+func TestRunEncodeCPUFailFallbackGPU(t *testing.T) {
+	// 下发首选软编失败:清半成品,探测并改用配对 GPU 编码器及其档位
+	e := newFake(t, map[string]bool{"probe": true, GPUCodec: true})
+	if err := e.run(t, CPUCodec); err != nil {
+		t.Fatal(err)
+	}
+	if e.probeCnt != 1 {
+		t.Fatalf("probeCnt=%d want 1", e.probeCnt)
+	}
+	if len(e.calls) != 2 || e.calls[0] != (recCall{CPUCodec, CPUPreset, true}) ||
+		e.calls[1] != (recCall{GPUCodec, GPUPreset, false}) {
+		t.Fatalf("calls=%v", e.calls)
+	}
+	if !anyLog(e.logs, "改用 "+GPUCodec+" 重跑") {
+		t.Fatalf("logs=%v", e.logs)
+	}
+	if b, _ := os.ReadFile(e.out); string(b) != "full-"+GPUCodec {
+		t.Fatalf("out=%q(半成品须被覆盖重编)", b)
+	}
+}
+
+func TestRunEncodeCPUFailGPUUnavailable(t *testing.T) {
+	// 下发首选软编失败且备选 GPU 探测不可用:不盲目执行 GPU,清理半成品并说明两层原因
+	e := newFake(t, map[string]bool{"probe": false})
+	err := e.run(t, CPUCodec)
+	if err == nil || !strings.Contains(err.Error(), "首选编码器 "+CPUCodec+" 失败") ||
+		!strings.Contains(err.Error(), "备选编码器 "+GPUCodec+" 不可用") {
+		t.Fatalf("err=%v", err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != CPUCodec {
+		t.Fatalf("GPU 不可用时不应执行备选,calls=%v", e.calls)
+	}
+	if _, serr := os.Stat(e.out); !os.IsNotExist(serr) {
+		t.Fatal("无法回退时半成品产物须删除")
 	}
 }
 

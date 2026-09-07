@@ -9,21 +9,17 @@ import (
 	"time"
 )
 
-// 硬编两级保底(用户拍板 2026-09-02;ffmpeg 原生不做"按性能自动选 CPU/GPU",
-// 选了不存在的硬编直接报错退出,智能选择只能是调用方做):
-//
-//	① 探测:启动检查(--version 自检)通过后用一次简单图像编码试跑
-//	  (0.2s lavfi 探针)判定 GPU/CPU 并记录使用模式——--version 只走
-//	  打印路径不碰编码器初始化,探不出 nvenc 在无 N 卡机器上的不可用;
-//	  之后所有转码统一按记录的模式走(RunEncode);
-//	② 切换:模式内真跑失败(驱动中途报错/显存不足/格式不受硬编支持都在
-//	  真跑时才炸)则清半成品、切换 CPU 软编再跑一次,该硬编模式随即置否,
-//	  后续直接用软编。软编自己也失败(如输入损坏)则错误原样上抛,不误报成功。
+// 编码双向保底:最终配置中的编码器始终优先执行；h264_nvenc 与 libx264
+// 任一真跑失败时清理半成品，再用参数兼容的配对编码器重跑一次。
+// 硬编在启动期先以 lavfi 真编码探测，不可用时直接走 CPU；手动暂停不回退，
+// 两种编码都失败则保留完整错误语义上抛。
 
-// CPUCodec/CPUPreset 兜底软编码器与档位(x264 不认 nvenc 的 p6 档位,须一并换)。
+// CPUCodec/CPUPreset 与 GPUCodec/GPUPreset 是服务端可下发的两套配对编码方案。
 const (
 	CPUCodec  = "libx264"
 	CPUPreset = "veryfast"
+	GPUCodec  = "h264_nvenc"
+	GPUPreset = "p6"
 )
 
 // IsHardwareCodec 报告编码器是否厂商硬编(Windows 目标平台:nvenc/qsv/amf)。
@@ -124,13 +120,33 @@ func (r *Runner) EncodeMode(codec string) string {
 	return "cpu"
 }
 
-// RunEncode 执行一次编码(带硬编→软编两级保底)。build(codec, preset) 组装完整参数。
-// 流程:按 ResolveEncode 记录的编码模式选编码器(启动检查时已判定;未判定的路径
-// 如 headless 在此惰性兜底)→ 真跑失败且用的是硬编 → 删半成品(防下轮断点复用
-// 残片;防残片被当成功)→ 切换 CPU 软编重跑 → 软编也失败则上抛。
-// 两次尝试的 stderr 分别在 stderrFile 与 stderrFile+".cpu"。
-// 真跑失败过一次后,该硬编模式切换为 CPU(codecCap 置否),后续调用直接用软编。
-// outPath 为产物路径(失败清理用,可空);回退发生与否经 onLog 告知(可空)。
+// fallbackEncode 返回当前编码器的配对备选及其兼容档位。
+func fallbackEncode(codec string) (string, string, bool) {
+	if codec == CPUCodec {
+		return GPUCodec, GPUPreset, true
+	}
+	if IsHardwareCodec(codec) {
+		return CPUCodec, CPUPreset, true
+	}
+	return "", "", false
+}
+
+func (r *Runner) markHardwareUnavailable(codec string) {
+	if !IsHardwareCodec(codec) {
+		return
+	}
+	r.mu.Lock()
+	if r.codecCap == nil {
+		r.codecCap = map[string]bool{}
+	}
+	r.codecCap[codec] = false
+	r.mu.Unlock()
+	if r.OnModeChange != nil {
+		r.OnModeChange(codec)
+	}
+}
+
+// RunEncode 先执行最终配置中的编码器，失败后仅尝试一次配对编码器。
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	build func(codec, preset string) []string, totalSec float64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
@@ -142,50 +158,55 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 		}
 		return r.runWithProgress(ctx, args, totalSec, cb, logPath, cpuLimited)
 	}
-	useCodec, usePreset, fellBack := r.ResolveEncode(ctx, codec, preset)
-	if fellBack && onLog != nil {
+	cleanup := func() {
+		if outPath != "" {
+			os.Remove(outPath)
+		}
+	}
+
+	useCodec, usePreset, preflightFallback := r.ResolveEncode(ctx, codec, preset)
+	if preflightFallback && onLog != nil {
 		onLog(fmt.Sprintf("编码器 %s 不可用(探测或此前转码失败),改用 %s 软编", codec, CPUCodec))
 	}
-	err := run(useCodec, build(useCodec, usePreset), stderrFile)
-	if err == nil {
+	firstErr := run(useCodec, build(useCodec, usePreset), stderrFile)
+	if firstErr == nil {
 		return nil
 	}
 	if ctx.Err() != nil {
-		// 手动暂停掐断的进程失败不是编码器故障:
-		// 不毒化 codecCap、不回退软编,原样上抛让上层按中断处理;
-		// 半成品同样清掉,防续跑复用残片
-		if outPath != "" {
-			os.Remove(outPath)
+		cleanup()
+		return firstErr
+	}
+	cleanup()
+	if preflightFallback {
+		return fmt.Errorf("首选编码器 %s 不可用,备选 %s 编码仍失败: %v", codec, useCodec, firstErr)
+	}
+
+	fallbackCodec, fallbackPreset, ok := fallbackEncode(useCodec)
+	if !ok {
+		return firstErr
+	}
+	if IsHardwareCodec(fallbackCodec) && !r.CodecUsable(ctx, fallbackCodec) {
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return err
-	}
-	if !IsHardwareCodec(useCodec) {
-		return err // 已是软编:失败原样上抛(输入损坏等),不做无谓重试
-	}
-	// 真跑失败过一次:本进程内不再尝试该硬编,后续分段/版本直接软编
-	r.mu.Lock()
-	if r.codecCap == nil {
-		r.codecCap = map[string]bool{}
-	}
-	r.codecCap[useCodec] = false
-	r.mu.Unlock()
-	if r.OnModeChange != nil {
-		r.OnModeChange(useCodec)
+		return fmt.Errorf("首选编码器 %s 失败: %v;备选编码器 %s 不可用", useCodec, firstErr, fallbackCodec)
 	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("硬编 %s 转码失败,清理半成品后回退 %s 重跑(后续直接用软编)", useCodec, CPUCodec))
+		onLog(fmt.Sprintf("首选编码器 %s 转码失败,清理半成品后改用 %s 重跑", useCodec, fallbackCodec))
 	}
-	if outPath != "" {
-		os.Remove(outPath)
-	}
-	if err2 := run(CPUCodec, build(CPUCodec, CPUPreset), stderrFile+".cpu"); err2 != nil {
-		if outPath != "" {
-			os.Remove(outPath)
+	fallbackErr := run(fallbackCodec, build(fallbackCodec, fallbackPreset), stderrFile+".fallback")
+	if fallbackErr != nil {
+		cleanup()
+		if ctx.Err() != nil {
+			return fallbackErr
 		}
-		return fmt.Errorf("硬编 %s 失败,回退 %s 仍失败: %v", useCodec, CPUCodec, err2)
+		return fmt.Errorf("首选编码器 %s 失败: %v;备选 %s 仍失败: %v", useCodec, firstErr, fallbackCodec, fallbackErr)
+	}
+	if IsHardwareCodec(useCodec) {
+		r.markHardwareUnavailable(useCodec)
 	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("回退 %s 软编完成", CPUCodec))
+		onLog(fmt.Sprintf("备选编码器 %s 转码完成", fallbackCodec))
 	}
 	return nil
 }

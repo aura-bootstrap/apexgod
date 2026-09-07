@@ -26,12 +26,11 @@ type Runner struct {
 	binDir  string // 内置对所在目录(exe 旁 bin\),重检时始终先查内置
 
 	mu       sync.Mutex      // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
-	codecCap map[string]bool // 编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
+	codecCap map[string]bool // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
 	usageMu  sync.Mutex
 	usage    *resourceSampler
 
-	// OnModeChange 硬编真跑失败致使用模式切换(gpu→cpu)时回调(可空;
-	// 引擎接线为广播状态刷新,让 UI 徽章跟随切换)
+	// OnModeChange 实际编码模式变化时回调(可空;引擎接线为广播状态刷新)
 	OnModeChange func(codec string)
 
 	// 测试缝:非 nil 时代替真实进程行为(见 fallback_test.go)
