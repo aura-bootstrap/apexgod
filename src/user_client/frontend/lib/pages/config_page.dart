@@ -133,8 +133,25 @@ class _GroupCard extends StatelessWidget {
                     width: w,
                     child: buildFieldControl(
                       def: def,
-                      value: getPath(state.config, def.key),
-                      onChanged: state.editConfig,
+                      value: def.rangeMaxKey == null
+                          ? getPath(state.config, def.key)
+                          : {
+                              'min': getPath(state.config, def.key),
+                              'max': getPath(state.config, def.rangeMaxKey!),
+                            },
+                      onChanged: (key, value) {
+                        if (def.rangeMaxKey != null && value is Map) {
+                          final lo = asDouble(value['min']);
+                          final hi = asDouble(value['max']);
+                          if (lo == null || hi == null) return;
+                          state.editConfig(
+                              def.key, def.rangeInteger ? lo.round() : lo);
+                          state.editConfig(def.rangeMaxKey!,
+                              def.rangeInteger ? hi.round() : hi);
+                        } else {
+                          state.editConfig(key, value);
+                        }
+                      },
                     ),
                   ),
               ],
@@ -146,7 +163,7 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
-/// 服务器托管参数页(concat/clip/dedup):只读说明,不渲染编辑控件、不提供保存。
+/// 服务器托管参数页(当前仅 concat):只读说明,不渲染编辑控件、不提供保存。
 /// 说明卡列出本页包含的托管项,避免用户误以为配置丢失。
 class _ServerManagedPage extends StatelessWidget {
   final ConfigPage page;

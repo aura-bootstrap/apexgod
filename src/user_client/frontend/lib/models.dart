@@ -45,12 +45,18 @@ class FieldDef {
   final List<String> options; // chips / dropdown
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
+  final String? rangeMaxKey; // 非空=与上限键配对渲染双向滑条
+  final bool rangeInteger; // 双向滑条取整回写
+  final bool expandableRange; // 上限可随输入扩展超出 sliderMax
   const FieldDef(this.key, this.label, this.kind,
       {this.hint,
       this.options = const [],
       this.sliderMin = 0,
       this.sliderMax = 1,
-      this.unit});
+      this.unit,
+      this.rangeMaxKey,
+      this.rangeInteger = false,
+      this.expandableRange = false});
 }
 
 class FieldGroup {
@@ -79,9 +85,9 @@ class ConfigPage {
 /// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前仅开放「颜色与文案」:色带开关(params.band_enable)置于该页并本地优先,
-/// 其余 params 仍由服务器托管,不在界面暴露。
-const kEnabledConfigNavIds = <String>{'texts'};
+/// 当前开放「裁剪」中的窗口截取区间和「颜色与文案」(含色带开关);
+/// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
+const kEnabledConfigNavIds = <String>{'clip', 'texts'};
 
 final configPages = <ConfigPage>[
   ConfigPage('concat', '拼接与重叠', '核心参数由服务器按任务下发(只读)', [
@@ -97,15 +103,14 @@ final configPages = <ConfigPage>[
       FieldDef('concat.hamming_max', '汉明距离阈值', FieldKind.integer),
     ]),
   ], serverManaged: true),
-  ConfigPage('clip', '裁剪', '核心参数由服务器按任务下发(只读)', [
-    FieldGroup('裁剪', '全长或窗口模式', [
-      FieldDef('clip.mode', '裁剪模式', FieldKind.dropdown,
-          options: ['full', 'window'], hint: 'full=全长 / window=窗口'),
-      FieldDef('clip.target_min', '窗口模式截取下限(秒)', FieldKind.integer),
-      FieldDef('clip.target_max', '窗口模式截取上限(秒)', FieldKind.integer),
-      FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
+  ConfigPage('clip', '裁剪', '窗口截取区间由本地配置优先,其余裁剪参数由服务器按任务下发', [
+    FieldGroup('裁剪', '本地配置优先于服务器下发', [
+      FieldDef('clip.target_min', '窗口模式截取区间', FieldKind.range,
+          sliderMin: 0, sliderMax: 900, unit: '秒',
+          rangeMaxKey: 'clip.target_max', rangeInteger: true,
+          expandableRange: true),
     ]),
-  ], serverManaged: true),
+  ]),
   ConfigPage('texts', '颜色与文案', '色带开关由本地配置优先;颜色/文案库每行一条', [
     FieldGroup('色带', '本地配置优先于服务器下发', [
       FieldDef('params.band_enable', '启用色带', FieldKind.bool,

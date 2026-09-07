@@ -55,6 +55,9 @@ func TestLoadMissingFieldsGetDefaults(t *testing.T) {
 	if cfg.Clip.Mode != "" || cfg.Encode.Codec != "h264_nvenc" {
 		t.Fatal("秘方组应归零,其余缺字段补默认")
 	}
+	if cfg.Clip.TargetMin != 600 || cfg.Clip.TargetMax != 720 {
+		t.Fatalf("截取区间应补出厂默认: %+v", cfg.Clip)
+	}
 }
 
 func TestValidate(t *testing.T) {
@@ -184,12 +187,16 @@ func TestMergeCorePriority(t *testing.T) {
 	local.Concat.TargetLength = 12345
 	local.Params.BandEnable = false
 	local.Params.HueMax = 99
+	local.Clip.TargetMin, local.Clip.TargetMax = 300, 400
 	core := DefaultCoreProfile()
 	core.Concat.TargetLength = 1500
 	core.Params.BandEnable = true
 	m := MergeCore(local, core)
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
+	}
+	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.HeadTrimMax != 1.5 {
+		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
 	}
 	if m.Params.BandEnable || m.Params.HueMax != core.Params.HueMax {
 		t.Fatalf("params 应仅保留本地 band_enable,其余采用服务器值: %+v", m.Params)
@@ -255,8 +262,36 @@ func TestLocalOverrideSections(t *testing.T) {
 	if m.Concat.TargetLength != 12345 {
 		t.Fatal("本地管理节不应清零")
 	}
-	if !reflect.DeepEqual(m.Params, ParamsCfg{BandEnable: true}) || !reflect.ValueOf(m.Clip).IsZero() {
-		t.Fatal("托管秘方应清零,本地色带开关应保留")
+	if !reflect.DeepEqual(m.Params, ParamsCfg{BandEnable: true}) ||
+		m.Clip.TargetMin != 600 || m.Clip.TargetMax != 720 || m.Clip.Mode != "" {
+		t.Fatal("托管秘方应清零,本地色带开关与截取区间应保留")
+	}
+}
+
+// 截取区间(target_min/target_max)本地优先:合并覆盖服务器同名字段,
+// 零值(旧任务快照)不覆盖,落盘仅保留区间两键。
+func TestClipRangeLocalPriority(t *testing.T) {
+	local := Default()
+	local.Clip.TargetMin, local.Clip.TargetMax = 300, 400
+	core := DefaultCoreProfile()
+	m := MergeCore(local, core)
+	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.Mode != "full" || m.Clip.HeadTrimMax != 1.5 {
+		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
+	}
+	zero := Default()
+	zero.Clip.TargetMin, zero.Clip.TargetMax = 0, 0
+	m2 := MergeCore(zero, core)
+	if m2.Clip.TargetMin != 600 || m2.Clip.TargetMax != 720 {
+		t.Fatalf("零值区间不应覆盖服务器值: %+v", m2.Clip)
+	}
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := m.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(p)
+	if !strings.Contains(string(raw), `"clip":{"target_max":400,"target_min":300}`) ||
+		strings.Contains(string(raw), `"head_trim_max"`) {
+		t.Fatalf("落盘 clip 应仅含截取区间: %s", raw)
 	}
 }
 
@@ -336,10 +371,13 @@ func TestStripCoreSections(t *testing.T) {
 		t.Fatalf("首次应改动: changed=%v err=%v", changed, err)
 	}
 	raw, _ := os.ReadFile(p)
-	for _, k := range []string{`"concat"`, `"clip"`, `"hue_max"`} {
+	for _, k := range []string{`"concat"`, `"hue_max"`, `"head_trim_max"`} {
 		if strings.Contains(string(raw), k) {
 			t.Fatalf("落盘后仍含 %s: %s", k, raw)
 		}
+	}
+	if !strings.Contains(string(raw), `"clip":{"target_max":720,"target_min":600}`) {
+		t.Fatalf("迁移后应保留出厂截取区间: %s", raw)
 	}
 	if !strings.Contains(string(raw), `"params":{"band_enable":true}`) {
 		t.Fatalf("迁移后应保留默认开启的 band_enable: %s", raw)

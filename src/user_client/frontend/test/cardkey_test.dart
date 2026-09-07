@@ -390,6 +390,11 @@ void main() {
       } else {
         expect(find.text('保存配置'), findsOneWidget, reason: p.navId);
       }
+      if (p.navId == 'clip') {
+        expect(p.groups.expand((g) => g.fields).map((f) => f.key),
+            ['clip.target_min']);
+        expect(find.byType(RangeSlider), findsOneWidget);
+      }
       if (p.navId == 'texts') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),
             contains('params.band_enable'));
@@ -398,7 +403,7 @@ void main() {
       }
     }
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
-        ['concat', 'clip']);
+        ['concat']);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

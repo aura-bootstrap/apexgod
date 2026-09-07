@@ -70,7 +70,8 @@ func (c *Config) ZeroizeCore() {
 		c.Concat = ConcatCfg{}
 	}
 	if !localOverride("clip") {
-		c.Clip = ClipCfg{}
+		lo, hi := c.Clip.TargetMin, c.Clip.TargetMax
+		c.Clip = ClipCfg{TargetMin: lo, TargetMax: hi}
 	}
 }
 
@@ -105,7 +106,11 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 		out.Concat = core.Concat
 	}
 	if !localOverride("clip") {
+		lo, hi := local.Clip.TargetMin, local.Clip.TargetMax
 		out.Clip = core.Clip
+		if lo > 0 && hi >= lo {
+			out.Clip.TargetMin, out.Clip.TargetMax = lo, hi
+		}
 	}
 	if !localOverride("params") {
 		bandEnable := local.Params.BandEnable
@@ -128,8 +133,10 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 func (c *Config) CoreEmpty() bool {
 	params := c.Params
 	params.BandEnable = false
+	clip := c.Clip
+	clip.TargetMin, clip.TargetMax = 0, 0
 	return reflect.ValueOf(c.Concat).IsZero() &&
-		reflect.ValueOf(c.Clip).IsZero() &&
+		reflect.ValueOf(clip).IsZero() &&
 		reflect.ValueOf(params).IsZero()
 }
 
@@ -224,10 +231,22 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	for _, k := range []string{"concat", "clip"} {
+	for _, k := range []string{"concat"} {
 		if !localOverride(k) {
 			delete(m, k)
 		}
+	}
+	if !localOverride("clip") {
+		lo, hi := 600, 720
+		if clip, ok := m["clip"].(map[string]any); ok {
+			if v, ok := clip["target_min"].(float64); ok {
+				lo = int(v)
+			}
+			if v, ok := clip["target_max"].(float64); ok {
+				hi = int(v)
+			}
+		}
+		m["clip"] = map[string]any{"target_min": lo, "target_max": hi}
 	}
 	if !localOverride("params") {
 		bandEnable := true
@@ -367,8 +386,9 @@ func Default() *Config {
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
 		Workers:            3,
-		// Concat/Clip 和 Params 其余字段只由授权码服务端 verify-task 下发;
-		// BandEnable 是唯一落盘并覆盖远端的本地 Params 字段。
+		// Concat 与 Params 其余字段只由授权码服务端 verify-task 下发;
+		// BandEnable 与 Clip 截取区间(target_min/target_max)是落盘并覆盖远端的本地字段。
+		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
 		Params: ParamsCfg{BandEnable: true},
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
@@ -427,7 +447,8 @@ func Load(path string) (*Config, error) {
 		merged.Concat = ConcatCfg{}
 	}
 	if !localOverride("clip") {
-		merged.Clip = ClipCfg{}
+		lo, hi := merged.Clip.TargetMin, merged.Clip.TargetMax
+		merged.Clip = ClipCfg{TargetMin: lo, TargetMax: hi}
 	}
 	if !localOverride("params") {
 		bandEnable := merged.Params.BandEnable

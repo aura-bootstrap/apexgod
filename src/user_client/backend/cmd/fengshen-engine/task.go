@@ -223,9 +223,11 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
-	// 三组秘方不来自快照(快照已剥除;此处归零兜底):续跑前须重新 verify-task 下发合并
+	// 三组秘方不来自快照(快照已剥除;此处归零兜底):续跑前须重新 verify-task 下发合并;
+	// 截取区间是本地优先字段,随快照保留。
 	cfg.Concat = config.ConcatCfg{}
-	cfg.Clip = config.ClipCfg{}
+	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
+	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
 	bandEnable := cfg.Params.BandEnable
 	cfg.Params = config.ParamsCfg{BandEnable: bandEnable}
 	// 任务字段权威(快照之外以列为辅)

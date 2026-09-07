@@ -521,10 +521,12 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
 	}
 	snap := tk["params_json"].(string)
-	for _, k := range []string{`"concat"`, `"clip"`} {
-		if strings.Contains(snap, k) {
-			t.Fatalf("快照不应含秘方段 %s: %s", k, snap)
-		}
+	if strings.Contains(snap, `"concat"`) {
+		t.Fatalf("快照不应含 concat 秘方段: %s", snap)
+	}
+	if !strings.Contains(snap, `"clip":{"target_max":720,"target_min":600}`) ||
+		strings.Contains(snap, `"head_trim_max"`) {
+		t.Fatalf("快照 clip 应仅保留本地截取区间: %s", snap)
 	}
 	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
 		t.Fatalf("快照 params 应只保留 band_enable: %s", snap)
@@ -602,10 +604,12 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	for _, k := range []string{`"concat"`, `"clip"`} {
-		if strings.Contains(snap, k) {
-			t.Fatalf("自定义母版快照不应含秘方段 %s: %s", k, snap)
-		}
+	if strings.Contains(snap, `"concat"`) {
+		t.Fatalf("自定义母版快照不应含 concat 秘方段: %s", snap)
+	}
+	if !strings.Contains(snap, `"clip":{"target_max":720,"target_min":600}`) ||
+		strings.Contains(snap, `"head_trim_max"`) {
+		t.Fatalf("自定义母版快照 clip 应仅保留本地截取区间: %s", snap)
 	}
 	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
 		t.Fatalf("自定义母版快照 params 应只保留 band_enable: %s", snap)

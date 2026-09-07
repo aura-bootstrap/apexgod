@@ -221,7 +221,7 @@ class RangeField extends StatefulWidget {
 }
 
 class _RangeFieldState extends State<RangeField> {
-  late double _lo, _hi;
+  late double _lo, _hi, _sliderMax;
   late final TextEditingController _min, _max;
 
   FieldDef get d => widget.def;
@@ -230,12 +230,15 @@ class _RangeFieldState extends State<RangeField> {
   void initState() {
     super.initState();
     final v = widget.value;
-    _lo = d.sliderMin;
-    _hi = d.sliderMax;
-    if (v is Map) {
-      _lo = (asDouble(v['min']) ?? d.sliderMin).clamp(d.sliderMin, d.sliderMax);
-      _hi = (asDouble(v['max']) ?? d.sliderMax).clamp(d.sliderMin, d.sliderMax);
-    }
+    final rawLo = v is Map ? asDouble(v['min']) : null;
+    final rawHi = v is Map ? asDouble(v['max']) : null;
+    _sliderMax = d.expandableRange
+        ? [d.sliderMax, rawLo ?? d.sliderMin, rawHi ?? d.sliderMax]
+            .reduce((a, b) => a > b ? a : b)
+        : d.sliderMax;
+    _lo = (rawLo ?? d.sliderMin).clamp(d.sliderMin, _sliderMax);
+    _hi = (rawHi ?? d.sliderMax).clamp(d.sliderMin, _sliderMax);
+    if (_lo > _hi) _hi = _lo;
     _min = TextEditingController(text: _fmtNum(_lo));
     _max = TextEditingController(text: _fmtNum(_hi));
   }
@@ -247,12 +250,15 @@ class _RangeFieldState extends State<RangeField> {
     super.dispose();
   }
 
+  double _normalize(double value) =>
+      d.rangeInteger ? value.roundToDouble() : value;
+
   void _emit() => widget.onChanged(_lo, _hi);
 
   void _fromSlider(RangeValues v) {
     setState(() {
-      _lo = v.start;
-      _hi = v.end;
+      _lo = _normalize(v.start);
+      _hi = _normalize(v.end);
       _min.text = _fmtNum(_lo);
       _max.text = _fmtNum(_hi);
     });
@@ -260,13 +266,21 @@ class _RangeFieldState extends State<RangeField> {
   }
 
   void _fromText() {
-    final lo = double.tryParse(_min.text);
-    final hi = double.tryParse(_max.text);
-    if (lo == null || hi == null) return;
+    final parsedLo = double.tryParse(_min.text);
+    final parsedHi = double.tryParse(_max.text);
+    if (parsedLo == null || parsedHi == null) return;
     setState(() {
-      _lo = lo.clamp(d.sliderMin, d.sliderMax);
-      _hi = hi.clamp(d.sliderMin, d.sliderMax);
-      if (_lo > _hi) _hi = _lo; // min 不能大于 max
+      if (d.expandableRange) {
+        final requestedMax = parsedLo > parsedHi ? parsedLo : parsedHi;
+        if (requestedMax > _sliderMax) {
+          _sliderMax = _normalize(requestedMax);
+        }
+      }
+      _lo = _normalize(parsedLo.clamp(d.sliderMin, _sliderMax));
+      _hi = _normalize(parsedHi.clamp(d.sliderMin, _sliderMax));
+      if (_lo > _hi) _hi = _lo;
+      _min.text = _fmtNum(_lo);
+      _max.text = _fmtNum(_hi);
     });
     _emit();
   }
@@ -274,9 +288,10 @@ class _RangeFieldState extends State<RangeField> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget box(TextEditingController c) => SizedBox(
+    Widget box(TextEditingController c, String edge) => SizedBox(
           width: 76,
           child: TextField(
+            key: ValueKey('range-${d.key}-$edge'),
             controller: c,
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -289,16 +304,17 @@ class _RangeFieldState extends State<RangeField> {
           ),
         );
     return Row(children: [
-      box(_min),
+      box(_min, 'min'),
       Expanded(
         child: RangeSlider(
+          key: ValueKey('range-${d.key}'),
           values: RangeValues(_lo, _hi),
           min: d.sliderMin,
-          max: d.sliderMax,
+          max: _sliderMax,
           onChanged: _fromSlider,
         ),
       ),
-      box(_max),
+      box(_max, 'max'),
     ]);
   }
 }
