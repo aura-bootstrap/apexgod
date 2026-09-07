@@ -45,9 +45,12 @@ class AppState extends ChangeNotifier {
   String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
   String ffmpegError = ''; // failed 时的错误细节
   String ffmpegInfo = 'ffmpeg 检查中…';
-  // 编码模式(启动检查时探针判定并记录;''=未判定 gpu=硬编可用 cpu=软编)
+  // 编码能力判定 + 本引擎 ffmpeg/ffprobe 子进程实时资源占用。
   String encodeMode = '';
-  String encodeCodec = ''; // 配置的源编码器(encodeMode=cpu 时已被回退为 libx264)
+  String encodeCodec = '';
+  double ffmpegCpuUsage = 0;
+  double ffmpegGpuUsage = 0;
+  int ffmpegProcessCount = 0;
   bool engineConnected = false;
 
   // 运行状态
@@ -63,6 +66,8 @@ class AppState extends ChangeNotifier {
 
   StreamSubscription? _sseSub;
   Timer? _ffmpegStartupReconcile;
+  Timer? _resourceUsageTimer;
+  bool _resourceUsageInFlight = false;
   int _ffmpegStartupGeneration = 0;
   int _retrySec = 1;
 
@@ -336,6 +341,7 @@ class AppState extends ChangeNotifier {
     running = true;
     runningTaskId = taskId;
     selectedTaskId = taskId;
+    _syncResourceUsagePolling();
   }
 
   Future<void> deleteTask(int id) async {
@@ -400,6 +406,7 @@ class AppState extends ChangeNotifier {
       ffmpegError = j['error'] as String? ?? '';
       encodeMode = j['encode_mode'] as String? ?? '';
       encodeCodec = j['encode_codec'] as String? ?? '';
+      _applyResourceUsage(j);
       ffmpegInfo = switch (ffmpegPhase) {
         'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
         'checking' => 'ffmpeg 检查中…',
@@ -413,10 +420,49 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _applyResourceUsage(Map<String, dynamic> j) {
+    ffmpegCpuUsage =
+        ((j['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegGpuUsage =
+        ((j['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegProcessCount = (j['process_count'] as num?)?.toInt() ?? 0;
+  }
+
+  void _syncResourceUsagePolling() {
+    if (running) {
+      if (_resourceUsageTimer != null) return;
+      _refreshResourceUsage();
+      _resourceUsageTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _refreshResourceUsage(),
+      );
+      return;
+    }
+    _resourceUsageTimer?.cancel();
+    _resourceUsageTimer = null;
+    ffmpegCpuUsage = 0;
+    ffmpegGpuUsage = 0;
+    ffmpegProcessCount = 0;
+  }
+
+  Future<void> _refreshResourceUsage() async {
+    if (_resourceUsageInFlight || !running) return;
+    _resourceUsageInFlight = true;
+    try {
+      _applyResourceUsage(await client.ffmpegStatus());
+      notifyListeners();
+    } catch (_) {
+      // 保留上一份短周期采样，下一秒继续对账。
+    } finally {
+      _resourceUsageInFlight = false;
+    }
+  }
+
   Future<void> refreshRunState() async {
     try {
       final j = await client.runState();
       running = j['running'] as bool? ?? false;
+      _syncResourceUsagePolling();
       doneCount = (j['done'] as num?)?.toInt() ?? 0;
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
@@ -566,6 +612,7 @@ class AppState extends ChangeNotifier {
   /// 一轮结束:刷新任务列表;稍后再对一次运行状态——
   /// 队列非空时引擎会立即自动开跑下一个,运行页跟随切换。
   void _afterRunEnd() {
+    _syncResourceUsagePolling();
     refreshTasks().then((_) => Future.delayed(
         const Duration(milliseconds: 300), refreshRunState));
   }
@@ -608,6 +655,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _ffmpegStartupGeneration++;
     _ffmpegStartupReconcile?.cancel();
+    _resourceUsageTimer?.cancel();
     _sseSub?.cancel();
     super.dispose();
   }

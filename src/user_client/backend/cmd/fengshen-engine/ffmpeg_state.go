@@ -209,6 +209,10 @@ func (s *server) ffSnapshot() map[string]any {
 	s.ffMu.Unlock()
 
 	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct}
+	usage := s.runner.ResourceUsage()
+	resp["cpu_usage"] = usage.CPU
+	resp["gpu_usage"] = usage.GPU
+	resp["process_count"] = usage.Processes
 	if phase == ffReady {
 		ff, fp, src := s.runner.Snapshot()
 		resp["bin"] = s.binDir

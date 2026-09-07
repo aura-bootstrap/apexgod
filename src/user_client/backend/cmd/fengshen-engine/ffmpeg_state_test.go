@@ -48,10 +48,13 @@ func newFFTestServer(t *testing.T) *server {
 func TestFFStateMachine(t *testing.T) {
 	s := newFFTestServer(t)
 
-	// 初始快照:checking、未就绪、无错误
+	// 初始快照:checking、未就绪、无错误，且空闲资源占用为零
 	snap := s.ffSnapshot()
 	if snap["phase"] != ffChecking || snap["ready"] != false {
 		t.Fatalf("init snapshot=%v", snap)
+	}
+	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) || snap["process_count"] != 0 {
+		t.Fatalf("idle resource usage=%v", snap)
 	}
 
 	// 迁移到下载中:进度保留,kv 落库

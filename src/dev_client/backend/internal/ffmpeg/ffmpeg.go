@@ -27,6 +27,8 @@ type Runner struct {
 
 	mu       sync.Mutex      // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
 	codecCap map[string]bool // 编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
+	usageMu  sync.Mutex
+	usage    *resourceSampler
 
 	// OnModeChange 硬编真跑失败致使用模式切换(gpu→cpu)时回调(可空;
 	// 引擎接线为广播状态刷新,让 UI 徽章跟随切换)

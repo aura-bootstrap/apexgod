@@ -363,26 +363,26 @@ class _StatusBar extends StatelessWidget {
             : Text(st.ffmpegInfo,
                 style: TextStyle(fontSize: 11.5, color: t.dim),
                 overflow: TextOverflow.ellipsis),
-        // 编码模式徽章(启动检查时探针判定并记录;模式内失败引擎自动切换 CPU)
-        if (st.ffmpegReady && st.encodeMode.isNotEmpty) ...[
+        // 本引擎直属 ffmpeg/ffprobe 子进程实时资源占用。
+        if (st.ffmpegReady) ...[
           const SizedBox(width: 8),
           Tooltip(
-            message: st.encodeMode == 'gpu'
-                ? '编码模式: GPU 硬编(${st.encodeCodec}),启动检查判定'
-                : '编码模式: CPU 软编(libx264),启动检查判定${st.encodeCodec.isEmpty || st.encodeCodec == 'libx264' ? '' : ';硬编 ${st.encodeCodec} 不可用已回退'}',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: st.encodeMode == 'gpu' ? t.primarySoft : t.surface,
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(
-                    color: st.encodeMode == 'gpu' ? t.primaryInk : t.border),
-              ),
-              child: Text(st.encodeMode == 'gpu' ? 'GPU' : 'CPU',
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: st.encodeMode == 'gpu' ? t.primaryInk : t.dim)),
+            message: '本程序 ffmpeg/ffprobe 实时占用'
+                '${st.ffmpegProcessCount > 0 ? ' · ${st.ffmpegProcessCount} 个进程' : ' · 当前空闲'}',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _usageBadge(
+                  'CPU ${st.ffmpegCpuUsage.round()}%',
+                  st.ffmpegCpuUsage,
+                  t.warn,
+                  t,
+                  baseIntensity: 0.16,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge('GPU ${st.ffmpegGpuUsage.round()}%',
+                    st.ffmpegGpuUsage, t.primaryInk, t),
+              ],
             ),
           ),
         ],
@@ -416,6 +416,34 @@ class _StatusBar extends StatelessWidget {
       ]),
     );
   }
+}
+
+Widget _usageBadge(
+  String label,
+  double value,
+  Color active,
+  AppTokens t, {
+  double baseIntensity = 0.10,
+}) {
+  final intensity = (baseIntensity + value / 250)
+      .clamp(baseIntensity, 0.50)
+      .toDouble();
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: Color.lerp(t.surface, active, intensity),
+      borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: Color.lerp(t.border, active, intensity)!),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        color: value > 0.5 ? active : t.dim,
+      ),
+    ),
+  );
 }
 
 class _Dot extends StatelessWidget {
