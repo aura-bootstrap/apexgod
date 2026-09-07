@@ -45,12 +45,18 @@ class FieldDef {
   final List<String> options; // chips / dropdown
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
+  final String? rangeMaxKey; // 非空=与上限键配对渲染双向滑条
+  final bool rangeInteger; // 双向滑条取整回写
+  final bool expandableRange; // 上限可随输入扩展超出 sliderMax
   const FieldDef(this.key, this.label, this.kind,
       {this.hint,
       this.options = const [],
       this.sliderMin = 0,
       this.sliderMax = 1,
-      this.unit});
+      this.unit,
+      this.rangeMaxKey,
+      this.rangeInteger = false,
+      this.expandableRange = false});
 }
 
 class FieldGroup {
@@ -90,8 +96,10 @@ final configPages = <ConfigPage>[
       FieldDef('clip.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
           hint: 'full=全长 / window=窗口 / shuffle=乱序重组'),
-      FieldDef('clip.target_min', '窗口模式截取下限(秒)', FieldKind.integer),
-      FieldDef('clip.target_max', '窗口模式截取上限(秒)', FieldKind.integer),
+      FieldDef('clip.target_min', '窗口模式截取区间', FieldKind.range,
+          sliderMin: 0, sliderMax: 900, unit: '秒',
+          rangeMaxKey: 'clip.target_max', rangeInteger: true,
+          expandableRange: true),
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
       FieldDef('clip.shuffle_segments', '乱序重组段数', FieldKind.range,
           sliderMin: 2, sliderMax: 20,

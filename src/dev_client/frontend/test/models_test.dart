@@ -24,13 +24,26 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:五个配置页 54 个字段 + 运行页 2 个 = 56(Go Config 共 61 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
+  test('字段定义覆盖:五个配置页 53 个字段,与管理版一致(Go Config 共 60 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 54);
+    expect(total, 53);
     expect(runFields.length, 2);
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'dedup', 'texts', 'encode']);
+    final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
+      'clip.mode',
+      'clip.target_min',
+      'clip.head_trim_max',
+      'clip.shuffle_segments'
+    ]);
+    final range = clip.groups
+        .expand((g) => g.fields)
+        .singleWhere((f) => f.key == 'clip.target_min');
+    expect(range.rangeMaxKey, 'clip.target_max');
+    expect(range.rangeInteger, isTrue);
+    expect(range.expandableRange, isTrue);
     final texts = configPages.singleWhere((p) => p.navId == 'texts');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         contains('params.band_enable'));
