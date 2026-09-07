@@ -215,10 +215,6 @@ class _AdminShellState extends State<AdminShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 16, 18, 6),
-                  child: _ornament(t),
-                ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -303,10 +299,6 @@ class _AdminShellState extends State<AdminShell> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 4, 18, 12),
-                  child: _ornament(t),
-                ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -336,41 +328,6 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(child: body),
         ],
       ),
-    );
-  }
-
-  Widget _ornament(AppTokens t) {
-    return Row(
-      children: [
-        Container(
-          width: 26,
-          height: 4,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(2),
-            gradient: LinearGradient(
-              colors: [t.primary, t.primary.withValues(alpha: .25)],
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        Container(
-          width: 4,
-          height: 4,
-          decoration: BoxDecoration(
-            color: t.primary.withValues(alpha: .45),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Container(
-          width: 4,
-          height: 4,
-          decoration: BoxDecoration(
-            color: t.primary.withValues(alpha: .2),
-            shape: BoxShape.circle,
-          ),
-        ),
-      ],
     );
   }
 
