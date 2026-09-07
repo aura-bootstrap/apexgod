@@ -67,7 +67,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # 品牌 logo(登录页/标题栏/侧栏):与开发版统一山峰造型
+  # 管理版独立钥匙盾牌 logo(登录页/标题栏/侧栏)
   assets:
     - assets/logo.png
 
