@@ -189,11 +189,54 @@ class _UsersPageState extends State<UsersPage> {
                       style: TextStyle(fontSize: 13, color: t.faint))),
             ),
           )
-        else
+        else ...[
+          _userHeader(t),
           for (final u in _users) _userRow(t, u),
+        ],
       ],
     );
   }
+
+  /// 账号表列宽:_userHeader 与 _userRow 共用,保证表头与每行逐列对齐。
+  static const double _colUser = 160;
+  static const double _colRole = 96;
+  static const double _colStatus = 80;
+  static const double _colVersion = 44;
+  static const double _colOps = 236;
+
+  Widget _userHeader(AppTokens t) => DefaultTextStyle.merge(
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          fontFamily: 'Consolas',
+          color: t.faint,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 5),
+          child: Row(children: const [
+            SizedBox(
+                width: _colUser,
+                child: Text('账号', textAlign: TextAlign.center)),
+            SizedBox(width: 8),
+            SizedBox(
+                width: _colRole,
+                child: Text('角色', textAlign: TextAlign.center)),
+            SizedBox(width: 8),
+            SizedBox(
+                width: _colStatus,
+                child: Text('状态', textAlign: TextAlign.center)),
+            SizedBox(width: 8),
+            Expanded(child: Text('创建时间', textAlign: TextAlign.center)),
+            SizedBox(width: 8),
+            SizedBox(
+                width: _colVersion,
+                child: Text('版本', textAlign: TextAlign.center)),
+            SizedBox(width: 8),
+            SizedBox(
+                width: _colOps, child: Text('操作', textAlign: TextAlign.center)),
+          ]),
+        ),
+      );
 
   Widget _userRow(AppTokens t, AdminUser u) {
     final isRoot = u.isRoot;
@@ -205,53 +248,73 @@ class _UsersPageState extends State<UsersPage> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(children: [
-          Expanded(
-            flex: 3,
+          SizedBox(
+            width: _colUser,
             child: Text(u.username,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontSize: 13,
                     fontFamily: AppConst.fontMono,
                     color: t.ink)),
           ),
-          _badge(roleLabel, fg, bg),
           const SizedBox(width: 8),
-          _badge(
-              u.disabled ? '已禁用' : '启用中',
-              u.disabled ? t.danger : t.success,
-              u.disabled ? t.dangerSoft : t.successSoft),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 2,
-            child: Text('创建 ${fmtTs(u.createdAt)}',
-                style: TextStyle(fontSize: 12, color: t.faint),
-                overflow: TextOverflow.ellipsis),
-          ),
           SizedBox(
-            width: 40,
-            child: Text('v${u.version}',
-                style: TextStyle(fontSize: 12, color: t.faint)),
+              width: _colRole, child: Center(child: _badge(roleLabel, fg, bg))),
+          const SizedBox(width: 8),
+          SizedBox(
+              width: _colStatus,
+              child: Center(
+                  child: _badge(
+                      u.disabled ? '已禁用' : '启用中',
+                      u.disabled ? t.danger : t.success,
+                      u.disabled ? t.dangerSoft : t.successSoft))),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Center(
+              child: Text(fmtTs(u.createdAt),
+                  style: TextStyle(fontSize: 12, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ),
           ),
-          if (!isRoot) ...[
-            OutlinedButton(
-              onPressed: _busy ? null : () => _resetPw(u),
-              child: const Text('重置密码'),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: _busy ? null : () => _toggleStatus(u),
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: u.disabled ? t.success : t.danger),
-              child: Text(u.disabled ? '启用' : '禁用'),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: _busy ? null : () => _delete(u),
-              style: OutlinedButton.styleFrom(foregroundColor: t.danger),
-              child: const Text('删除'),
-            ),
-          ] else
-            Text('本人·不可操作',
-                style: TextStyle(fontSize: 12, color: t.faint)),
+          const SizedBox(width: 8),
+          SizedBox(
+              width: _colVersion,
+              child: Center(
+                  child:
+                      Text('v${u.version}',
+                          style: TextStyle(fontSize: 12, color: t.faint)))),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: _colOps,
+            child: isRoot
+                ? Center(
+                    child: Text('本人·不可操作',
+                        style: TextStyle(fontSize: 12, color: t.faint)))
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _resetPw(u),
+                        child: const Text('重置密码'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _toggleStatus(u),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: u.disabled ? t.success : t.danger),
+                        child: Text(u.disabled ? '启用' : '禁用'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _delete(u),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: t.danger),
+                        child: const Text('删除'),
+                      ),
+                    ],
+                  ),
+          ),
         ]),
       ),
     );
