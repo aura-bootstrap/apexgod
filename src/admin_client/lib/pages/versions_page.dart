@@ -134,7 +134,7 @@ class _VersionsPageState extends State<VersionsPage> {
     await Clipboard.setData(
       ClipboardData(
         text: const JsonEncoder.withIndent(
-          '  ',
+          '    ',
         ).convert(_configOnly(store.data)),
       ),
     );
@@ -484,7 +484,7 @@ class _VersionsPageState extends State<VersionsPage> {
   };
 
   List<String> _linesOf(int v) => const JsonEncoder.withIndent(
-    '  ',
+    '    ',
   ).convert(_configOnly(_details[v]!.payload)).split('\n');
 
   Widget _singleView(AppTokens t) {

@@ -108,6 +108,8 @@ void main() {
     await t.pump();
     // 初始投影 pretty(config)
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(st.configPrettyJson, contains('\n    "concat": {'));
+    expect(st.configPrettyJson, contains('\n        "target_length": 900'));
 
     // 表单侧改动(等价控件 onChanged)→ JSON 文本跟随(lastOrigin=form → 允许重写)
     st.editConfig('concat.target_length', 1200);

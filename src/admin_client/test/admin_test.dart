@@ -1162,6 +1162,8 @@ void main() {
       expect(store.version, 3);
       expect(store.lastOrigin, EditOrigin.remote);
       expect(store.prettyJson, contains('"target_length": 900'));
+      expect(store.prettyJson, contains('\n    "concat": {'));
+      expect(store.prettyJson, contains('\n        "target_length": 900'));
 
       store.editFromForm('concat.target_length', 1200);
       expect(store.lastOrigin, EditOrigin.form);

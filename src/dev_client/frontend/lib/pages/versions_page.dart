@@ -133,7 +133,7 @@ class _VersionsPageState extends State<VersionsPage> {
     await Clipboard.setData(
       ClipboardData(
         text: const JsonEncoder.withIndent(
-          '  ',
+          '    ',
         ).convert(_configOnly(widget.state.config)),
       ),
     );
@@ -167,7 +167,7 @@ class _VersionsPageState extends State<VersionsPage> {
     try {
       final payload = await widget.state.client.configHistoryPayload(v);
       widget.state
-          .setConfigJson(const JsonEncoder.withIndent('  ').convert(payload));
+          .setConfigJson(const JsonEncoder.withIndent('    ').convert(payload));
       if (mounted) TopToast.show(context, '已回滚到 v$v,自动保存中');
     } catch (e) {
       if (mounted) TopToast.show(context, '回滚失败:$e', error: true);
@@ -462,7 +462,7 @@ class _VersionsPageState extends State<VersionsPage> {
   };
 
   List<String> _linesOf(int v) => const JsonEncoder.withIndent(
-    '  ',
+    '    ',
   ).convert(_configOnly(_details[v]!)).split('\n');
 
   Widget _singleView(AppTokens t) {

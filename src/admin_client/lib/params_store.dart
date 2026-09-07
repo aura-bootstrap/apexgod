@@ -52,7 +52,7 @@ class ParamsStore extends ChangeNotifier {
   bool _loadStarted = false;
 
   String get prettyJson =>
-      const JsonEncoder.withIndent('  ').convert(data);
+      const JsonEncoder.withIndent('    ').convert(data);
 
   /// 首次进入任一配置页时拉取远端参数(仅一次;失败后手动重试走 [load])。
   Future<void> ensureLoaded() async {

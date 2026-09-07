@@ -488,9 +488,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// JSON 编辑页投影文本(两空格缩进)。
+  /// JSON 编辑页投影文本(四空格缩进)。
   String get configPrettyJson =>
-      const JsonEncoder.withIndent('  ').convert(config);
+      const JsonEncoder.withIndent('    ').convert(config);
 
   void _touchConfig() {
     notifyListeners();

@@ -155,7 +155,9 @@ void main() {
     // 任务字段(project/src_dir)不属于配置参数,不展示;运行页全局字段展示
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
-    expect(find.textContaining('"workers"'), findsOneWidget);
+    expect(find.text('    "workers": 3,'), findsOneWidget);
+    expect(find.text('    "concat": {'), findsOneWidget);
+    expect(find.text('        "target_length": 900'), findsOneWidget);
   });
 
   testWidgets('版本管理页:单击单看;Ctrl+单击两版本 → sign-chip 与红−/绿+对比;对比态回滚禁用', (t) async {
