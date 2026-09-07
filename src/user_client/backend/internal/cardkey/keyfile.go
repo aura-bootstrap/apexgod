@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -20,6 +21,8 @@ import (
 type KeyFile struct {
 	CardKey       string `json:"card_key"`
 	MachineHash   string `json:"machine_hash"`
+	DeviceVersion int    `json:"device_version"`
+	DeviceID      string `json:"device_id,omitempty"`
 	ParamKeyDPAPI string `json:"param_key_dpapi"` // base64(DPAPI(param_key))
 	ActivatedAt   int64  `json:"activated_at"`
 	ExpiresAt     int64  `json:"expires_at"`
@@ -32,8 +35,10 @@ type diskV2 struct {
 	Blob string `json:"blob"`
 }
 
-// ErrNotActivated 未激活(cardkey.json 缺失/损坏)。
+// ErrNotActivated means cardkey.json is absent. ErrCredentialInvalid means it exists
+// but cannot be decoded or decrypted; callers must report it and must not delete it.
 var ErrNotActivated = errors.New("未激活")
+var ErrCredentialInvalid = errors.New("本地授权数据无法读取")
 
 // KeyPath cardkey.json 路径(exe 旁)。
 func KeyPath(exeDir string) string { return filepath.Join(exeDir, "cardkey.json") }
@@ -59,15 +64,15 @@ func LoadKeyFile(exeDir string) (*KeyFile, error) {
 	if err := json.Unmarshal(data, &env); err == nil && env.V == 2 && env.Blob != "" {
 		blob, err := base64.StdEncoding.DecodeString(env.Blob)
 		if err != nil {
-			return nil, ErrNotActivated
+			return nil, fmt.Errorf("%w: 外壳密文非法", ErrCredentialInvalid)
 		}
 		pt, err := unprotect(blob)
 		if err != nil {
-			return nil, ErrNotActivated // 跨机/跨用户/篡改一律按未激活(引导重激活)
+			return nil, fmt.Errorf("%w: DPAPI 解密失败", ErrCredentialInvalid)
 		}
 		var kf KeyFile
 		if err := json.Unmarshal(pt, &kf); err != nil {
-			return nil, ErrNotActivated
+			return nil, fmt.Errorf("%w: 授权记录非法", ErrCredentialInvalid)
 		}
 		normalizeLoaded(&kf)
 		return &kf, nil
@@ -75,7 +80,7 @@ func LoadKeyFile(exeDir string) (*KeyFile, error) {
 	// v1 旧形态:字段平铺,param_key 单独 DPAPI
 	var kf KeyFile
 	if err := json.Unmarshal(data, &kf); err != nil || kf.ParamKeyDPAPI == "" {
-		return nil, ErrNotActivated // 损坏按未激活处理(引导重新激活)
+		return nil, fmt.Errorf("%w: 文件内容非法", ErrCredentialInvalid)
 	}
 	normalizeLoaded(&kf)
 	// 尽力迁移重写为 v2(失败不影响本次读取:文件只读等场景下次启动还会再试)
@@ -110,24 +115,28 @@ func SaveKeyFile(exeDir string, kf *KeyFile) error {
 	return writeFileAtomic(KeyPath(exeDir), data, 0o600)
 }
 
-// writeFileAtomic tmp+rename 原子替换;Windows 的 os.Rename 不能覆盖已存在目标,先删再换。
+// writeFileAtomic writes a sibling temporary file and atomically replaces the target.
+// On Windows atomicReplace uses MoveFileEx(REPLACE_EXISTING|WRITE_THROUGH), so the old
+// credential is never deleted before the new one is durable.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, perm); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		// 目标已存在(Windows):删掉旧文件后重试
-		if rerr := os.Remove(path); rerr != nil && !os.IsNotExist(rerr) {
-			os.Remove(tmp)
-			return err
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			os.Remove(tmp)
-			return err
-		}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
 	}
-	return nil
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = atomicReplace(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // ClearKeyFile 删除 cardkey.json(密钥失配自愈/机器指纹变更/用户主动解除激活)。

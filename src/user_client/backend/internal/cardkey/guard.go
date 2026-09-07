@@ -14,33 +14,24 @@ import (
 	"fengshen-slicer/internal/config"
 )
 
-// Guard 引擎侧授权编排:机器码 + cardkey.json + 信封客户端 组合出
-// Activate / Status / FetchCore(verify-task + 解包 + 密钥失配自愈)。
+// Guard orchestrates the legacy machine hash, stable device identity, native hardware,
+// cardkey.json, and the signed service protocol.
 type Guard struct {
 	ExeDir string
 	Client *Client
-	// MachineIDFunc 机器码采集(测试注入);nil = MachineID
+	// MachineIDFunc is retained solely for the legacy machine_hash protocol field.
 	MachineIDFunc func() (string, bool, error)
-	// VMHintFunc 虚拟机迹象检测(测试注入);nil = VMHint
-	VMHintFunc func() bool
+	VMHintFunc    func() bool
+	HardwareFunc  func() ([]HardwareFingerprint, error)
 }
 
-// ErrReactivate 密钥失配自愈信号:cardkey.json 已清除,引导用户重新激活。
-var ErrReactivate = errors.New("本地授权数据已过期,请重新激活")
+// These errors no longer imply that any local file was deleted.
+var ErrReactivate = errors.New("本地授权密钥与服务端参数不匹配,请重新激活或联系发行方")
+var ErrMachineChanged = errors.New("本机硬件与授权记录不匹配,请联系发行方处理")
+var ErrDeviceIdentity = errors.New("设备身份无法读取")
 
-// ErrMachineChanged 机器指纹变更信号:当前采集与激活时落盘的机器码不一致
-// (换网卡/硬盘,或采集降级翻转),cardkey.json 已清除,须重新激活。
-var ErrMachineChanged = errors.New("本机硬件指纹已变化(更换网卡/硬盘?),本地授权已失效,请重新激活")
-
-// ServerURL 授权码服务端线上默认地址(Lambda Function URL,ap-east-1 香港;根路径接受 POST 信封,结尾不加斜杠)。
-// 环境变量 CARDKEY_URL 仅内部构建(build.IsInternal)生效(本地开发/拨测);
-// 发布版忽略环境变量(防环境变量劫持把授权码/param_key 打到攻击者服务器),也可用
-// -ldflags "-X fengshen-slicer/internal/cardkey.ServerURL=..." 覆盖此默认值。
 var ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
-// NewGuard 按 exeDir + 服务端地址构造 Guard。
-// 地址优先级:内部构建读 CARDKEY_URL > 内置线上默认 ServerURL。
-// 发布版强制 https:明文 http 会让授权码/param_key 在链路上裸奔。
 func NewGuard(exeDir string) *Guard {
 	base := ServerURL
 	if build.IsInternal() {
@@ -58,6 +49,18 @@ func (g *Guard) machineID() (string, bool, error) {
 	return MachineID()
 }
 
+func (g *Guard) hardware() ([]HardwareFingerprint, error) {
+	if g.HardwareFunc != nil {
+		fingerprints, err := g.HardwareFunc()
+		fingerprints = NormalizeHardwareFingerprints(fingerprints)
+		if len(fingerprints) == 0 && err == nil {
+			err = ErrHardwareUnavailable
+		}
+		return fingerprints, err
+	}
+	return HardwareFingerprints()
+}
+
 func (g *Guard) vmHint() bool {
 	if g.VMHintFunc != nil {
 		return g.VMHintFunc()
@@ -72,11 +75,8 @@ func (g *Guard) client() *Client {
 	return &Client{}
 }
 
-// errNoServer 服务端地址未配置(发布版须 ldflags 注入 ServerURL)。
 var errNoServer = errors.New("授权码服务端地址未配置")
 
-// checkServer 地址空时快败(否则打到空 URL 报一堆网络错);
-// 发布版再强制 https(内部构建允许 http 本地 devlocal)。
 func (g *Guard) checkServer() error {
 	base := strings.TrimSpace(g.client().BaseURL)
 	if base == "" {
@@ -88,45 +88,17 @@ func (g *Guard) checkServer() error {
 	return nil
 }
 
-// checkMachineFresh 存储机器码与当前采集比对(审计发现:换硬件后本地凭据照用)。
-// 采集成功且不一致 → 清除本地授权 + ErrMachineChanged;
-// 采集失败(瞬态 WMI/网卡枚举故障)不清除,放行由服务端裁决。
-func (g *Guard) checkMachineFresh(kf *KeyFile) error {
-	mh, _, err := g.machineID()
-	if err != nil || mh == "" || kf.MachineHash == "" {
-		return nil
-	}
-	if kf.MachineHash != mh {
-		ClearKeyFile(g.ExeDir)
-		return ErrMachineChanged
-	}
-	return nil
-}
+// Status is intentionally local-only: it does not collect hardware, create identity,
+// contact the service, or mutate either credential file.
+func (g *Guard) Status() (*KeyFile, error) { return LoadKeyFile(g.ExeDir) }
 
-// Status 当前授权状态(未激活返回 ErrNotActivated;机器指纹变更返回 ErrMachineChanged)。
-func (g *Guard) Status() (*KeyFile, error) {
-	kf, err := LoadKeyFile(g.ExeDir)
-	if err != nil {
-		return nil, err
-	}
-	if err := g.checkMachineFresh(kf); err != nil {
-		return nil, err
-	}
-	return kf, nil
-}
+// Clear removes cardkey.json only, including a damaged/unreadable record.
+// Stable device_identity.json is never inspected or deleted.
+func (g *Guard) Clear() error { return ClearKeyFile(g.ExeDir) }
 
-// Clear 清除本地激活(cardkey.json);未激活时返回 ErrNotActivated。
-func (g *Guard) Clear() error {
-	if _, err := LoadKeyFile(g.ExeDir); err != nil {
-		return err
-	}
-	return ClearKeyFile(g.ExeDir)
-}
-
-// Activate 激活:采机器码(+降级/虚拟机提示)→ 服务端 activate → param_key DPAPI 落盘 cardkey.json。
-// 授权码先做与服务端同则的归一化(O→0、I/L→1 等):proof/WrapAAD/ParamAAD 两端须代同一形态。
-// 本机已持有同一授权码的旧 param_key 时携带持有证明走同机幂等重激活
-// (服务端轮换 key 并封装回传,客户端解封后落盘)。
+// Activate collects hardware exactly once and uses device_id as the compatibility
+// machine_hash for a new card. An existing legacy card migrates in place first;
+// an existing device card keeps its stored machine_hash for idempotent reactivation.
 func (g *Guard) Activate(ctx context.Context, cardKey string) (*KeyFile, error) {
 	if err := g.checkServer(); err != nil {
 		return nil, err
@@ -135,19 +107,43 @@ func (g *Guard) Activate(ctx context.Context, cardKey string) (*KeyFile, error) 
 	if err != nil {
 		return nil, err
 	}
-	mh, degraded, err := g.machineID()
+	fingerprints, err := g.hardware()
 	if err != nil {
 		return nil, err
 	}
-	// 同授权码重激活的证明材料:本地旧 param_key(须在请求成功前一直持有)
+	identity, err := LoadOrCreateDeviceIdentity(g.ExeDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrDeviceIdentity, err)
+	}
+
+	machineHash := identity.DeviceID
+	var old *KeyFile
 	var oldPK []byte
-	defer func() { zeroBytes(oldPK) }() // 闭包延迟求值:直接 defer zeroBytes(oldPK) 会在此刻固化 nil
-	if old, err := LoadKeyFile(g.ExeDir); err == nil && sameCardKey(old.CardKey, ck) {
-		if pk, perr := old.ParamKey(); perr == nil {
-			oldPK = pk
+	defer func() { zeroBytes(oldPK) }()
+	if loaded, loadErr := LoadKeyFile(g.ExeDir); loadErr == nil && sameCardKey(loaded.CardKey, ck) {
+		old = loaded
+		machineHash = old.MachineHash
+		oldPK, err = old.ParamKey()
+		if err != nil {
+			return nil, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
+		}
+		if old.DeviceVersion == 0 {
+			if err := g.client().MigrateDevice(ctx, ck, machineHash, oldPK, identity, fingerprints); err != nil {
+				return nil, err
+			}
+			old.DeviceVersion = deviceIdentityVersion
+			old.DeviceID = identity.DeviceID
+			if err := SaveKeyFile(g.ExeDir, old); err != nil {
+				return nil, err
+			}
+			return old, nil
+		}
+		if old.DeviceVersion != deviceIdentityVersion || old.DeviceID != identity.DeviceID {
+			return nil, fmt.Errorf("%w: 本地授权与设备身份不一致", ErrDeviceIdentity)
 		}
 	}
-	pkB64, expiresAt, err := g.client().Activate(ctx, ck, mh, degraded, g.vmHint(), oldPK)
+
+	pkB64, expiresAt, err := g.client().ActivateDevice(ctx, ck, machineHash, false, g.vmHint(), oldPK, identity, fingerprints)
 	if err != nil {
 		return nil, err
 	}
@@ -155,32 +151,66 @@ func (g *Guard) Activate(ctx context.Context, cardKey string) (*KeyFile, error) 
 	if err != nil {
 		return nil, fmt.Errorf("param_key 回传非法")
 	}
-	kf, err := NewKeyFile(ck, mh, pk, time.Now().Unix(), expiresAt, 0)
+	defer zeroBytes(pk)
+	kf, err := NewKeyFile(ck, machineHash, pk, time.Now().Unix(), expiresAt, 0)
 	if err != nil {
 		return nil, fmt.Errorf("密钥落盘加密失败: %v", err)
 	}
+	kf.DeviceVersion = deviceIdentityVersion
+	kf.DeviceID = identity.DeviceID
 	if err := SaveKeyFile(g.ExeDir, kf); err != nil {
 		return nil, err
 	}
-	zeroBytes(pk)
 	return kf, nil
 }
 
-// sameCardKey 归一化比较(与服务端 NormalizeCardKey 同则:大小写/横杠/易混字符不敏感)。
 func sameCardKey(a, b string) bool {
 	na, ea := NormalizeCardKey(a)
 	nb, eb := NormalizeCardKey(b)
 	if ea == nil && eb == nil {
 		return na == nb
 	}
-	// 非法形态兜底(理论上 LoadKeyFile 已归一化,此处只是双保险)
-	strip := func(s string) string {
-		return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))
-	}
+	strip := func(s string) string { return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(s), "-", "")) }
 	return strip(a) == strip(b)
 }
 
-// Check 轻量校验(关键节点闸门):verify 动作。
+// prepareDevice loads identity and hardware, and migrates a legacy KeyFile once.
+// No failure path deletes or rewrites either credential except a successful migration.
+func (g *Guard) prepareDevice(ctx context.Context, kf *KeyFile) (*DeviceIdentity, []HardwareFingerprint, error) {
+	fingerprints, err := g.hardware()
+	if err != nil {
+		return nil, nil, err
+	}
+	identity, err := LoadOrCreateDeviceIdentity(g.ExeDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", ErrDeviceIdentity, err)
+	}
+	switch kf.DeviceVersion {
+	case 0:
+		pk, err := kf.ParamKey()
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
+		}
+		err = g.client().MigrateDevice(ctx, kf.CardKey, kf.MachineHash, pk, identity, fingerprints)
+		zeroBytes(pk)
+		if err != nil {
+			return nil, nil, err
+		}
+		kf.DeviceVersion = deviceIdentityVersion
+		kf.DeviceID = identity.DeviceID
+		if err := SaveKeyFile(g.ExeDir, kf); err != nil {
+			return nil, nil, err
+		}
+	case deviceIdentityVersion:
+		if kf.DeviceID == "" || kf.DeviceID != identity.DeviceID {
+			return nil, nil, fmt.Errorf("%w: device_id 不一致", ErrDeviceIdentity)
+		}
+	default:
+		return nil, nil, fmt.Errorf("不支持的设备协议版本: %d", kf.DeviceVersion)
+	}
+	return identity, fingerprints, nil
+}
+
 func (g *Guard) Check(ctx context.Context) error {
 	if err := g.checkServer(); err != nil {
 		return err
@@ -189,16 +219,13 @@ func (g *Guard) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := g.checkMachineFresh(kf); err != nil {
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
 		return err
 	}
-	return g.client().Verify(ctx, kf.CardKey, kf.MachineHash)
+	return g.client().VerifyDevice(ctx, kf.CardKey, kf.MachineHash, identity, fingerprints)
 }
 
-// FetchCore verify-task + 解包:成功返回内存态 CoreProfile(不落盘)。
-// 解包失败(本地 param_key 与服务端失配:他机重激活/服务端重签)时自愈:
-// 清 cardkey.json 并返回 ErrReactivate 引导重新激活,而非仅中止任务。
-// 机器指纹变更先行拦下(ErrMachineChanged),不把旧机器码发去服务端碰 CARD_BOUND_OTHER。
 func (g *Guard) FetchCore(ctx context.Context, taskInfo json.RawMessage) (*config.CoreProfile, int64, error) {
 	if err := g.checkServer(); err != nil {
 		return nil, 0, err
@@ -207,16 +234,15 @@ func (g *Guard) FetchCore(ctx context.Context, taskInfo json.RawMessage) (*confi
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := g.checkMachineFresh(kf); err != nil {
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
 		return nil, 0, err
 	}
 	pk, err := kf.ParamKey()
 	if err != nil {
-		// DPAPI 解不出(跨机拷贝/用户变更)= 本地凭据无效,同样走自愈
-		ClearKeyFile(g.ExeDir)
-		return nil, 0, ErrReactivate
+		return nil, 0, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
 	}
-	pack, nonce, ver, err := g.client().FetchParams(ctx, kf.CardKey, kf.MachineHash, taskInfo)
+	pack, nonce, ver, err := g.client().FetchParamsDevice(ctx, kf.CardKey, kf.MachineHash, identity, fingerprints, taskInfo)
 	if err != nil {
 		zeroBytes(pk)
 		return nil, 0, err
@@ -224,13 +250,14 @@ func (g *Guard) FetchCore(ctx context.Context, taskInfo json.RawMessage) (*confi
 	cp, err := UnpackCoreProfile(pk, pack, kf.CardKey, nonce, ver)
 	zeroBytes(pk)
 	if err != nil {
-		ClearKeyFile(g.ExeDir)
-		return nil, 0, ErrReactivate
+		return nil, 0, fmt.Errorf("%w: %v", ErrReactivate, err)
 	}
-	// 参数版本回填(下次请求/审计参考)
 	if ver != kf.ParamVersion {
 		kf.ParamVersion = ver
-		SaveKeyFile(g.ExeDir, kf)
+		if err := SaveKeyFile(g.ExeDir, kf); err != nil {
+			Zeroize(cp)
+			return nil, 0, err
+		}
 	}
 	return cp, ver, nil
 }
@@ -241,7 +268,6 @@ func zeroBytes(b []byte) {
 	}
 }
 
-// Fetch 实现 engine.Verifier 接口(等价 FetchCore)。
 func (g *Guard) Fetch(ctx context.Context, taskInfo json.RawMessage) (*config.CoreProfile, int64, error) {
 	return g.FetchCore(ctx, taskInfo)
 }

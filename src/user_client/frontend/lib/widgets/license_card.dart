@@ -13,7 +13,7 @@ class LicenseCard extends StatelessWidget {
 
   Future<void> _activate(BuildContext context) async {
     final ok = await showActivateDialog(context, state);
-    if (ok == true && context.mounted) {
+    if (ok == true && state.cardkey.isActive && context.mounted) {
       TopToast.show(context, '激活成功,核心参数将由服务器按任务下发');
     }
   }
@@ -22,6 +22,7 @@ class LicenseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ck = state.cardkey;
+    final hasError = state.cardkeyError.isNotEmpty;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -38,17 +39,17 @@ class LicenseCard extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(ck.activated ? '商业授权' : '未激活',
+          Text(hasError ? '授权状态' : (ck.isActive ? '商业授权' : '未激活'),
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
           const Spacer(),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
-              color: ck.activated ? t.success : t.faint,
+              color: hasError ? t.danger : (ck.isActive ? t.success : t.faint),
               borderRadius: BorderRadius.circular(99),
             ),
-            child: Text(ck.activated ? '已激活' : '未激活',
+            child: Text(hasError ? '查询失败' : (ck.isActive ? '已激活' : '未激活'),
                 style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -56,32 +57,50 @@ class LicenseCard extends StatelessWidget {
           ),
         ]),
         const SizedBox(height: 4),
-        if (ck.activated) ...[
-          Text('授权码 ${ck.cardKey}',
-              style: TextStyle(fontSize: 11, color: t.dim)),
-          const SizedBox(height: 2),
-          Text('机器码 ${ck.machineHash.toUpperCase()}',
-              style: TextStyle(fontSize: 11, color: t.dim)),
-          const SizedBox(height: 2),
-          Text(
-              ck.expiresLabel.isEmpty
-                  ? '有效期 未知'
-                  : '有效期 ${ck.expiresLabel} 到期',
-              style: TextStyle(fontSize: 11, color: t.dim)),
-        ] else
-          Text('激活授权码后才能创建与运行任务',
-              style: TextStyle(fontSize: 11, color: t.dim)),
-        const SizedBox(height: 9),
-        InkWell(
-          onTap: () => _activate(context),
-          child: Text(
-            ck.activated ? '更换授权码 ›' : '立即激活 ›',
-            style: TextStyle(
-                fontSize: 10.5,
-                color: t.primaryInk,
-                fontWeight: FontWeight.w600),
+        if (hasError) ...[
+          Text(state.cardkeyError,
+              style: TextStyle(fontSize: 11, color: t.danger),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 9),
+          InkWell(
+            onTap: state.refreshCardkey,
+            child: Text(
+              '重新查询 ›',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  color: t.primaryInk,
+                  fontWeight: FontWeight.w600),
+            ),
           ),
-        ),
+        ] else ...[
+          if (ck.isActive) ...[
+            Text('授权码 ${ck.cardKey}',
+                style: TextStyle(fontSize: 11, color: t.dim)),
+            const SizedBox(height: 2),
+            Text('机器码 ${ck.machineHash.toUpperCase()}',
+                style: TextStyle(fontSize: 11, color: t.dim)),
+            const SizedBox(height: 2),
+            Text(
+                ck.expiresLabel.isEmpty
+                    ? '有效期 未知'
+                    : '有效期 ${ck.expiresLabel} 到期',
+                style: TextStyle(fontSize: 11, color: t.dim)),
+          ] else
+            Text('激活授权码后才能创建与运行任务',
+                style: TextStyle(fontSize: 11, color: t.dim)),
+          const SizedBox(height: 9),
+          InkWell(
+            onTap: () => _activate(context),
+            child: Text(
+              ck.isActive ? '更换授权码 ›' : '立即激活 ›',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  color: t.primaryInk,
+                  fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ]),
     );
   }

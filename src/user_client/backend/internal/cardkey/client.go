@@ -30,13 +30,19 @@ type Client struct {
 // auth 请求认证段(与 cardserver internal/core Auth 同构)。
 // degraded/vm_hint 仅 activate 有意义(服务端落卡记录,运营可见);proof 仅同机幂等重激活携带。
 type auth struct {
-	CardKey     string `json:"card_key"`
-	MachineHash string `json:"machine_hash"`
-	TS          int64  `json:"ts"`
-	Nonce       string `json:"nonce"`
-	Degraded    bool   `json:"degraded,omitempty"`
-	VMHint      bool   `json:"vm_hint,omitempty"`
-	Proof       string `json:"proof,omitempty"`
+	CardKey              string                `json:"card_key"`
+	MachineHash          string                `json:"machine_hash"`
+	TS                   int64                 `json:"ts"`
+	Nonce                string                `json:"nonce"`
+	Degraded             bool                  `json:"degraded,omitempty"`
+	VMHint               bool                  `json:"vm_hint,omitempty"`
+	Proof                string                `json:"proof,omitempty"`
+	DeviceVersion        int                   `json:"device_version,omitempty"`
+	DeviceID             string                `json:"device_id,omitempty"`
+	DevicePublicKey      string                `json:"device_public_key,omitempty"`
+	HardwareFingerprints []HardwareFingerprint `json:"hardware_fingerprints,omitempty"`
+	DeviceSignature      string                `json:"device_signature,omitempty"`
+	MigrationProof       string                `json:"migration_proof,omitempty"`
 }
 
 type envelope struct {
@@ -194,6 +200,10 @@ func (c *Client) Activate(ctx context.Context, cardKey, machineHash string, degr
 	if err != nil {
 		return "", 0, err
 	}
+	return activateResult(r, used, cardKey, oldParamKey)
+}
+
+func activateResult(r *Resp, used auth, cardKey string, oldParamKey []byte) (string, int64, error) {
 	if !r.OK {
 		return "", 0, &CodedError{Code: r.Code, Message: r.Message}
 	}
@@ -201,7 +211,6 @@ func (c *Client) Activate(ctx context.Context, cardKey, machineHash string, degr
 		return "", 0, fmt.Errorf("服务端未回传 param_key")
 	}
 	if r.ParamKeyWrapped {
-		// 同机重激活:用旧 key + 本次成功尝试的 nonce 重组 AAD 解封
 		if len(oldParamKey) == 0 {
 			return "", 0, fmt.Errorf("服务端回传封装 param_key 但本地无旧密钥")
 		}
@@ -213,6 +222,96 @@ func (c *Client) Activate(ctx context.Context, cardKey, machineHash string, degr
 		return base64.StdEncoding.EncodeToString(pk), r.ExpiresAt, nil
 	}
 	return r.ParamKey, r.ExpiresAt, nil
+}
+
+func (c *Client) newDeviceAuth(action, cardKey, machineHash string, identity *DeviceIdentity, fingerprints []HardwareFingerprint, taskInfo json.RawMessage, migrationKey []byte) (auth, error) {
+	a, err := c.newAuth(cardKey, machineHash)
+	if err != nil {
+		return auth{}, err
+	}
+	fingerprints = NormalizeHardwareFingerprints(fingerprints)
+	a.DeviceVersion = deviceIdentityVersion
+	a.DeviceID = identity.DeviceID
+	a.DevicePublicKey = identity.PublicKey
+	a.HardwareFingerprints = fingerprints
+	a.DeviceSignature, err = signDevice(identity, action, cardKey, machineHash, fingerprints, a.TS, a.Nonce, taskInfo)
+	if err != nil {
+		return auth{}, err
+	}
+	if len(migrationKey) > 0 {
+		a.MigrationProof = MigrationProof(migrationKey, action, cardKey, machineHash, identity.DeviceID, identity.PublicKey, fingerprints, a.TS, a.Nonce, taskInfo)
+	}
+	return a, nil
+}
+
+// ActivateDevice activates directly into device protocol v1.
+func (c *Client) ActivateDevice(ctx context.Context, cardKey, machineHash string, degraded, vmHint bool, oldParamKey []byte, identity *DeviceIdentity, fingerprints []HardwareFingerprint) (string, int64, error) {
+	mk := func() (auth, error) {
+		a, err := c.newDeviceAuth("activate", cardKey, machineHash, identity, fingerprints, nil, nil)
+		if err != nil {
+			return auth{}, err
+		}
+		a.Degraded, a.VMHint = degraded, vmHint
+		if len(oldParamKey) > 0 {
+			a.Proof = reactivateProof(oldParamKey, cardKey, machineHash, a.TS, a.Nonce)
+		}
+		return a, nil
+	}
+	r, used, err := c.call(ctx, "activate", nil, mk)
+	if err != nil {
+		return "", 0, err
+	}
+	return activateResult(r, used, cardKey, oldParamKey)
+}
+
+// MigrateDevice proves possession of the legacy param_key and binds the new public identity.
+func (c *Client) MigrateDevice(ctx context.Context, cardKey, machineHash string, paramKey []byte, identity *DeviceIdentity, fingerprints []HardwareFingerprint) error {
+	r, _, err := c.call(ctx, "migrate-device", nil, func() (auth, error) {
+		return c.newDeviceAuth("migrate-device", cardKey, machineHash, identity, fingerprints, nil, paramKey)
+	})
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		return &CodedError{Code: r.Code, Message: r.Message}
+	}
+	return nil
+}
+
+// VerifyDevice verifies a migrated device with fresh hardware and signature.
+func (c *Client) VerifyDevice(ctx context.Context, cardKey, machineHash string, identity *DeviceIdentity, fingerprints []HardwareFingerprint) error {
+	r, _, err := c.call(ctx, "verify", nil, func() (auth, error) {
+		return c.newDeviceAuth("verify", cardKey, machineHash, identity, fingerprints, nil, nil)
+	})
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		return &CodedError{Code: r.Code, Message: r.Message}
+	}
+	return nil
+}
+
+// FetchParamsDevice performs signed verify-task and binds the SHA-256 of the exact
+// task_info JSON representation emitted by encoding/json.
+func (c *Client) FetchParamsDevice(ctx context.Context, cardKey, machineHash string, identity *DeviceIdentity, fingerprints []HardwareFingerprint, taskInfo json.RawMessage) (*ParamPack, string, int64, error) {
+	wireTaskInfo, err := json.Marshal(taskInfo)
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("task_info 序列化失败: %v", err)
+	}
+	r, used, err := c.call(ctx, "verify-task", json.RawMessage(wireTaskInfo), func() (auth, error) {
+		return c.newDeviceAuth("verify-task", cardKey, machineHash, identity, fingerprints, wireTaskInfo, nil)
+	})
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if !r.OK {
+		return nil, "", 0, &CodedError{Code: r.Code, Message: r.Message}
+	}
+	if r.ParamPack == nil {
+		return nil, "", 0, fmt.Errorf("服务端未回传参数包")
+	}
+	return r.ParamPack, used.Nonce, r.ParamVersion, nil
 }
 
 // Verify 轻量校验(关键节点调用):nil=通过;否则 *CodedError。
@@ -252,18 +351,23 @@ func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
 
 // codeHints 错误码 → 中文自救提示(与 Flutter 侧 cardkey.dart 同表)。
 var codeHints = map[string]string{
-	"CARD_NOT_FOUND":    "授权码不存在,请核对后重新输入",
-	"CARD_BANNED":       "该授权码已被封禁,请联系发行方",
-	"CARD_BOUND_OTHER":  "该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
-	"CARD_EXPIRED":      "授权码已到期,请续期或购买新授权码",
-	"REPLAY":            "请求被拒绝(防重放),请重试",
-	"TS_SKEW":           "本机时间与服务器偏差过大,请校准系统时间后重试",
-	"RATE_LIMITED":      "操作过于频繁,请稍后再试",
-	"TASK_INFO_INVALID": "任务参数非法(客户端版本过旧),请升级软件",
-	"UNAUTHORIZED":      "未授权访问",
-	"SERVER_BUSY":       "服务繁忙,请稍后再试",
-	"NO_PARAMS":         "参数库未配置,请联系发行方",
-	"BAD_REQUEST":       "请求非法(客户端版本过旧),请升级软件",
+	"CARD_NOT_FOUND":            "授权码不存在,请核对后重新输入",
+	"CARD_BANNED":               "该授权码已被封禁,请联系发行方",
+	"CARD_BOUND_OTHER":          "该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
+	"CARD_EXPIRED":              "授权码已到期,请续期或购买新授权码",
+	"REPLAY":                    "请求被拒绝(防重放),请重试",
+	"TS_SKEW":                   "本机时间与服务器偏差过大,请校准系统时间后重试",
+	"RATE_LIMITED":              "操作过于频繁,请稍后再试",
+	"TASK_INFO_INVALID":         "任务参数非法(客户端版本过旧),请升级软件",
+	"UNAUTHORIZED":              "未授权访问",
+	"SERVER_BUSY":               "服务繁忙,请稍后再试",
+	"NO_PARAMS":                 "参数库未配置,请联系发行方",
+	"BAD_REQUEST":               "请求非法(客户端版本过旧),请升级软件",
+	"DEVICE_PROOF_REQUIRED":     "设备身份凭据缺失,请重启软件后重试",
+	"DEVICE_PROOF_INVALID":      "设备身份校验失败,请联系发行方处理",
+	"HARDWARE_UNAVAILABLE":      "无法采集有效硬件信息,请检查系统权限后重试",
+	"HARDWARE_MISMATCH":         "当前硬件与授权记录不匹配,请联系发行方处理",
+	"DEVICE_MIGRATION_CONFLICT": "设备身份迁移冲突,请重试或联系发行方",
 }
 
 // Hint 错误码的中文自救提示;未知码回退服务端原始 message。
@@ -271,6 +375,10 @@ func Hint(err error) string {
 	switch {
 	case errors.Is(err, ErrNotActivated):
 		return "尚未激活授权码,请先激活"
+	case errors.Is(err, ErrCredentialInvalid):
+		return "本地授权数据无法读取,请联系发行方处理"
+	case errors.Is(err, ErrDeviceIdentity):
+		return "设备身份无法读取,请保留本地文件并联系发行方处理"
 	case errors.Is(err, ErrMachineChanged):
 		return ErrMachineChanged.Error()
 	case errors.Is(err, ErrReactivate):

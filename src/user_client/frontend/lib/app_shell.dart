@@ -137,19 +137,25 @@ class _TitleBar extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: ck.activated ? t.successSoft : t.dangerSoft,
+                        color: state.cardkeyError.isNotEmpty
+                            ? t.dangerSoft
+                            : (ck.isActive ? t.successSoft : t.dangerSoft),
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text(
-                        ck.activated
-                            ? (ck.expiresLabel.isEmpty
-                                  ? '已激活'
-                                  : '已激活 · ${ck.expiresLabel} 到期')
-                            : '未激活',
+                        state.cardkeyError.isNotEmpty
+                            ? '授权状态查询失败'
+                            : ck.isActive
+                                ? (ck.expiresLabel.isEmpty
+                                      ? '已激活'
+                                      : '已激活 · ${ck.expiresLabel} 到期')
+                                : '未激活',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          color: ck.activated ? t.success : t.danger,
+                          color: state.cardkeyError.isNotEmpty
+                              ? t.danger
+                              : (ck.isActive ? t.success : t.danger),
                         ),
                       ),
                     ),

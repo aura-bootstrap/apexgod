@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,24 +13,41 @@ import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/activate_dialog.dart';
 import 'package:fengshen_user_client/widgets/task_wizard_dialog.dart';
 
-/// 激活链路假客户端:activateBehavior 控制成功/失败。
+class _NativeHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context);
+}
+
+/// 激活链路假客户端:响应/异常字段分别控制查询与激活。
 class _FakeClient extends EngineClient {
   bool activated = false;
+  Object? statusError;
   Object? activateError;
+  CardkeyStatus? statusResponse;
+  CardkeyStatus? activateResponse;
   String? lastKey;
   Map<String, dynamic>? lastTaskPayload;
 
   @override
-  Future<CardkeyStatus> cardkeyStatus() async => activated
-      ? const CardkeyStatus(true, 'ABCD-****-****-NPQR', '01234567…', 0,
-          1893456000, 4)
-      : CardkeyStatus.inactive;
+  Future<CardkeyStatus> cardkeyStatus() async {
+    final err = statusError;
+    if (err != null) throw err;
+    final response = statusResponse;
+    if (response != null) return response;
+    return activated
+        ? const CardkeyStatus(true, 'ABCD-****-****-NPQR', '01234567…', 0,
+            1893456000, 4, 'active')
+        : CardkeyStatus.inactive;
+  }
 
   @override
   Future<CardkeyStatus> cardkeyActivate(String cardKey) async {
     lastKey = cardKey;
     final err = activateError;
     if (err != null) throw err;
+    final response = activateResponse;
+    if (response != null) return response;
     activated = true;
     return cardkeyStatus();
   }
@@ -72,6 +91,157 @@ void main() {
     expect(fmt('ab-cd 12!').text, 'ABCD-12');
     // 超 16 位仍继续分组(长度校验交给提交门禁,不在格式化层截断)
     expect(fmt('a' * 18).text, 'AAAA-AAAA-AAAA-AAAA-AA');
+  });
+
+  test('CardkeyStatus 兼容旧载荷并严格识别新状态', () {
+    final oldActive = CardkeyStatus.fromJson({
+      'activated': true,
+      'card_key': 'AAAA-****-****-DDDD',
+    });
+    expect(oldActive.isActive, isTrue);
+    expect(oldActive.status, 'active');
+    expect(oldActive.display, '已激活');
+
+    final oldInactive = CardkeyStatus.fromJson({'activated': false});
+    expect(oldInactive.isInactive, isTrue);
+    expect(oldInactive.display, '未激活');
+
+    final active = CardkeyStatus.fromJson({
+      'activated': true,
+      'status': 'active',
+      'param_version': 7,
+    });
+    expect(active.isActive, isTrue);
+    expect(active.paramVersion, 7);
+
+    final unknown = CardkeyStatus.fromJson({
+      'activated': true,
+      'status': 'pending',
+    });
+    expect(unknown.isActive, isFalse);
+    expect(unknown.isError, isTrue);
+  });
+
+  test('CardkeyStatus 解析 error 的 code/message/display', () {
+    final status = CardkeyStatus.fromJson({
+      'activated': false,
+      'status': 'error',
+      'code': 'CARD_EXPIRED',
+      'message': '本地授权凭据已过期',
+    });
+    expect(status.isError, isTrue);
+    expect(status.code, 'CARD_EXPIRED');
+    expect(status.message, '本地授权凭据已过期');
+    expect(status.display, '本地授权凭据已过期');
+
+    final codeOnly = CardkeyStatus.fromJson({
+      'activated': false,
+      'status': 'error',
+      'code': 'CARD_EXPIRED',
+    });
+    expect(codeOnly.displayMessage, contains('已到期'));
+  });
+
+  test('refreshCardkey 失败保留 active,首次错误可见,成功后清除', () async {
+    final c = _FakeClient()..activated = true;
+    final st = AppState(c);
+    await st.refreshCardkey();
+    expect(st.cardkey.isActive, isTrue);
+
+    c.statusError = const ApiException(503, '授权状态服务不可用', 'SERVER_BUSY');
+    await st.refreshCardkey();
+    expect(st.cardkey.isActive, isTrue);
+    expect(st.cardkeyError, '授权状态服务不可用');
+
+    final firstClient = _FakeClient()
+      ..statusResponse = CardkeyStatus.fromJson({
+        'activated': false,
+        'status': 'error',
+        'code': 'CREDENTIAL_INVALID',
+        'message': '本地授权状态损坏',
+      });
+    final first = AppState(firstClient);
+    await first.refreshCardkey();
+    expect(first.cardkey.isInactive, isTrue);
+    expect(first.cardkeyError, '本地授权状态损坏');
+
+    firstClient.statusResponse = CardkeyStatus.inactive;
+    await first.refreshCardkey();
+    expect(first.cardkey.isInactive, isTrue);
+    expect(first.cardkeyError, isEmpty);
+  });
+
+  test('activateCard 只有明确 active 才写状态,失败保留旧状态', () async {
+    final c = _FakeClient()
+      ..activateResponse = CardkeyStatus.fromJson({
+        'activated': false,
+        'status': 'inactive',
+      });
+    final st = AppState(c)
+      ..cardkey = const CardkeyStatus(
+          true, 'OLD-****-****-CARD', '1234…5678', 0, 0, 1, 'active');
+
+    await expectLater(
+        st.activateCard('AAAA-BBBB-CCCC-DDDD'),
+        throwsA(isA<ApiException>()
+            .having((e) => e.message, 'message', '激活未完成,请重试')));
+    expect(st.cardkey.cardKey, 'OLD-****-****-CARD');
+    expect(st.cardkey.isActive, isTrue);
+
+    c.activateResponse = const CardkeyStatus(
+        true, 'NEW-****-****-CARD', '1234…5678', 0, 0, 2, 'active');
+    await st.activateCard('AAAA-BBBB-CCCC-DDDD');
+    expect(st.cardkey.cardKey, 'NEW-****-****-CARD');
+    expect(st.cardkey.isActive, isTrue);
+  });
+
+  test('EngineClient:200 inactive 激活失败,非2xx 解析 code/message', () async {
+    var response = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final serving = server.listen((request) async {
+      response++;
+      request.response.headers.contentType = ContentType.json;
+      if (response == 1) {
+        request.response.statusCode = 200;
+        request.response.write('{"activated":false,"status":"inactive"}');
+      } else if (response == 2) {
+        request.response.statusCode = 399;
+        request.response.write(
+            '{"code":"CREDENTIAL_INVALID","message":"本地凭据无效"}');
+      } else {
+        request.response.statusCode = 503;
+        request.response.write(
+            '{"code":"SERVER_BUSY","message":"ignored","error":"服务繁忙"}');
+      }
+      await request.response.close();
+    });
+    await HttpOverrides.runZoned(() async {
+      final client = EngineClient()
+        ..baseUrl = 'http://${server.address.address}:${server.port}';
+      try {
+        await expectLater(
+            client.cardkeyActivate('AAAA-BBBB-CCCC-DDDD'),
+            throwsA(isA<ApiException>()
+                .having((e) => e.status, 'status', 200)
+                .having((e) => e.message, 'message', '激活未完成,请重试')));
+        await expectLater(
+            client.cardkeyActivate('AAAA-BBBB-CCCC-DDDD'),
+            throwsA(isA<ApiException>()
+                .having((e) => e.status, 'status', 399)
+                .having((e) => e.code, 'code', 'CREDENTIAL_INVALID')
+                .having((e) => e.message, 'message', '本地凭据无效')));
+        await expectLater(
+            client.cardkeyActivate('AAAA-BBBB-CCCC-DDDD'),
+            throwsA(isA<ApiException>()
+                .having((e) => e.status, 'status', 503)
+                .having((e) => e.code, 'code', 'SERVER_BUSY')
+                .having((e) => e.message, 'message', '服务繁忙')));
+      } finally {
+        await client.dispose();
+      }
+    }, createHttpClient: _NativeHttpOverrides().createHttpClient);
+    await server.close(force: true);
+    await serving.cancel();
   });
 
   test('cardkeyHint 错误码映射(与 Go 同表)', () {
@@ -130,14 +300,24 @@ void main() {
     expect(find.text('该授权码已被封禁,请联系发行方'), findsOneWidget);
     expect(c.lastKey, 'AAAA-BBBB-CCCC-DDDD'); // 上行已格式化
 
-    // 改一张好卡 → 成功 pop(true) 且状态翻转
+    // 200 但仍 inactive:不得关闭,错误留在框内
     c.activateError = null;
+    c.activateResponse = CardkeyStatus.inactive;
     await t.enterText(find.byType(TextField), 'eeeeffff00001111');
     await t.pumpAndSettle();
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();
+    expect(find.text('激活未完成,请重试'), findsOneWidget);
+    expect(box, isEmpty);
+    expect(st.cardkey.isActive, isFalse);
+
+    // 明确 active 才成功 pop(true) 且状态翻转
+    c.activateResponse = const CardkeyStatus(
+        true, 'EEEE-****-****-1111', '01234567…', 0, 1893456000, 4, 'active');
+    await t.tap(find.text('激活'));
+    await t.pumpAndSettle();
     expect(box, [true]);
-    expect(st.cardkey.activated, isTrue);
+    expect(st.cardkey.isActive, isTrue);
   });
 
   testWidgets('向导:色带默认勾选,关掉后摘要与载荷 band=false', (t) async {

@@ -35,6 +35,10 @@ func iface(name, mac string, flags net.Flags) net.Interface {
 	return net.Interface{Name: name, HardwareAddr: hw, Flags: flags | net.FlagUp}
 }
 
+func testHardware() ([]HardwareFingerprint, error) {
+	return []HardwareFingerprint{{Type: HardwareSMBIOSUUID, Hash: strings.Repeat("A", 64)}}, nil
+}
+
 func TestMachineIDRules(t *testing.T) {
 	defer func(old func() ([]net.Interface, error)) { interfacesFunc = old }(interfacesFunc)
 	defer func(old func() (string, error)) { diskSerialFunc = old }(diskSerialFunc)
@@ -407,10 +411,15 @@ func TestGuardLifecycle(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	legacyMachineCalls := 0
 	g := &Guard{
-		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
-		MachineIDFunc: func() (string, bool, error) { return "mh-fixed", false, nil },
+		ExeDir: dir,
+		Client: &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		MachineIDFunc: func() (string, bool, error) {
+			legacyMachineCalls++
+			return "", false, errors.New("新设备激活不应采集旧机器码")
+		},
+		HardwareFunc: testHardware,
 	}
 	// 未激活 FetchCore 拒
 	if _, _, err := g.FetchCore(context.Background(), nil); !errors.Is(err, ErrNotActivated) {
@@ -421,8 +430,8 @@ func TestGuardLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kf.MachineHash != "mh-fixed" || kf.ExpiresAt != 999 {
-		t.Fatalf("keyfile: %+v", kf)
+	if kf.MachineHash != kf.DeviceID || len(kf.DeviceID) != 64 || kf.ExpiresAt != 999 || legacyMachineCalls != 0 {
+		t.Fatalf("新卡应直接使用稳定 device_id 且不采旧机器码: %+v calls=%d", kf, legacyMachineCalls)
 	}
 	// FetchCore 解包成功 + param_version 回填
 	cp, ver, err := g.FetchCore(context.Background(), json.RawMessage(`{"band":true}`))
@@ -442,8 +451,8 @@ func TestGuardLifecycle(t *testing.T) {
 	}
 }
 
-// 服务端重签 param_key(换 key 打包) → 本地旧 key 解包失败 → 自愈:清 cardkey.json + ErrReactivate
-func TestGuardKeyMismatchSelfHeal(t *testing.T) {
+// 服务端重签 param_key(换 key 打包) → 本地旧 key 解包失败，返回错误但保留全部本地凭据。
+func TestGuardKeyMismatchPreservesCredentials(t *testing.T) {
 	dir := t.TempDir()
 	serverKey := []byte("0123456789abcdef0123456789abcdef")
 	newKey := []byte("99999999999999999999999999999999")
@@ -466,6 +475,7 @@ func TestGuardKeyMismatchSelfHeal(t *testing.T) {
 		ExeDir:        dir,
 		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
+		HardwareFunc:  testHardware,
 	}
 	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
 		t.Fatal(err)
@@ -474,8 +484,11 @@ func TestGuardKeyMismatchSelfHeal(t *testing.T) {
 	if !errors.Is(err, ErrReactivate) {
 		t.Fatalf("密钥失配应 ErrReactivate: %v", err)
 	}
-	if _, err := LoadKeyFile(dir); !errors.Is(err, ErrNotActivated) {
-		t.Fatalf("自愈应清 cardkey.json: %v", err)
+	if _, err := LoadKeyFile(dir); err != nil {
+		t.Fatalf("密钥失配不得删除 cardkey.json: %v", err)
+	}
+	if _, err := LoadDeviceIdentity(dir); err != nil {
+		t.Fatalf("密钥失配不得删除 device_identity.json: %v", err)
 	}
 }
 
@@ -501,7 +514,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 	key1 := []byte("0123456789abcdef0123456789abcdef")
 	key2 := []byte("99999999999999999999999999999999")
 	const card = "AAAA-BBBB-CCCC-DDDD"
-	const mh = "mh-fixed"
+	machineHash := ""
 	activations := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
@@ -513,6 +526,10 @@ func TestGuardReactivateWrapped(t *testing.T) {
 		case "activate":
 			activations++
 			if activations == 1 {
+				machineHash = a["machine_hash"].(string)
+				if machineHash == "" || machineHash != a["device_id"].(string) {
+					t.Errorf("首激活机器码应为 device_id: %+v", a)
+				}
 				// 首激活:无 proof,明文回传 key1
 				if a["proof"] != nil && a["proof"] != "" {
 					t.Errorf("首激活不应带 proof")
@@ -522,7 +539,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 				return
 			}
 			// 重激活:校验 proof(服务端用存储 key1 重算)
-			want := reactivateProof(key1, card, mh, ts, nonce)
+			want := reactivateProof(key1, card, machineHash, ts, nonce)
 			if a["proof"] != want {
 				json.NewEncoder(w).Encode(map[string]any{
 					"ok": false, "code": "CARD_BOUND_OTHER", "message": "授权凭据校验失败"})
@@ -544,9 +561,9 @@ func TestGuardReactivateWrapped(t *testing.T) {
 	defer srv.Close()
 
 	g := &Guard{
-		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
-		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
+		ExeDir:       dir,
+		Client:       &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		HardwareFunc: testHardware,
 	}
 	if _, err := g.Activate(context.Background(), card); err != nil {
 		t.Fatal(err)
@@ -572,47 +589,54 @@ func TestGuardReactivateWrapped(t *testing.T) {
 		t.Fatalf("轮换后 FetchCore: %+v ver=%d", cp, ver)
 	}
 	// 篡改场景:proof 错(第三方无旧 key)→ CARD_BOUND_OTHER
-	bad := reactivateProof([]byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), card, mh, 1, "n")
-	if bad == reactivateProof(key1, card, mh, 1, "n") {
+	bad := reactivateProof([]byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), card, machineHash, 1, "n")
+	if bad == reactivateProof(key1, card, machineHash, 1, "n") {
 		t.Fatal("自检:错 key 的证明应不同")
 	}
 }
 
-// 机器指纹变更:存储机器码 ≠ 当前采集 → 擦除本地授权 + ErrMachineChanged(Status/Check/FetchCore 同闸)
-func TestGuardMachineChangedWipe(t *testing.T) {
+// Status 只读本地状态；硬件变化或采集失败只影响 Check，绝不擦除凭据。
+func TestGuardStatusDoesNotCollectAndHardwareFailurePreservesCredentials(t *testing.T) {
 	dir := t.TempDir()
+	serverKey := []byte("0123456789abcdef0123456789abcdef")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
-			"ok": true, "param_key": base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")), "expires_at": 999})
+			"ok": true, "param_key": base64.StdEncoding.EncodeToString(serverKey), "expires_at": 999})
 	}))
 	defer srv.Close()
-	mh := "mh-A"
+	calls := 0
 	g := &Guard{
 		ExeDir:        dir,
 		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
-		MachineIDFunc: func() (string, bool, error) { return mh, false, nil },
+		MachineIDFunc: func() (string, bool, error) { return "mh-A", false, nil },
+		HardwareFunc: func() ([]HardwareFingerprint, error) {
+			calls++
+			if calls == 1 {
+				return testHardware()
+			}
+			return nil, ErrHardwareUnavailable
+		},
 	}
 	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
 		t.Fatal(err)
 	}
-	// 换硬件:采集结果变化
-	mh = "mh-B"
-	if _, err := g.Status(); !errors.Is(err, ErrMachineChanged) {
-		t.Fatalf("Status 应 ErrMachineChanged: %v", err)
+	if calls != 1 {
+		t.Fatalf("激活应仅采集一次硬件: %d", calls)
 	}
-	if _, err := LoadKeyFile(dir); !errors.Is(err, ErrNotActivated) {
-		t.Fatalf("变更后应已擦除 cardkey.json: %v", err)
-	}
-	if err := g.Check(context.Background()); !errors.Is(err, ErrNotActivated) {
-		t.Fatalf("擦除后 Check 应 ErrNotActivated: %v", err)
-	}
-	// 采集失败(瞬态)不擦除:重新种一张,MachineIDFunc 报错
-	if _, err := g.Activate(context.Background(), "AAAA-BBBB-CCCC-DDDD"); err != nil {
-		t.Fatal(err)
-	}
-	g.MachineIDFunc = func() (string, bool, error) { return "", false, errors.New("wmi down") }
 	if _, err := g.Status(); err != nil {
-		t.Fatalf("采集瞬态失败不应误擦: %v", err)
+		t.Fatalf("Status 应只读成功: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("Status 不得采集硬件: %d", calls)
+	}
+	if err := g.Check(context.Background()); !errors.Is(err, ErrHardwareUnavailable) {
+		t.Fatalf("Check 应返回硬件采集错误: %v", err)
+	}
+	if _, err := LoadKeyFile(dir); err != nil {
+		t.Fatalf("采集失败不得删除 cardkey.json: %v", err)
+	}
+	if _, err := LoadDeviceIdentity(dir); err != nil {
+		t.Fatalf("采集失败不得删除 device_identity.json: %v", err)
 	}
 }
 
@@ -691,6 +715,7 @@ func TestGuardActivateNormalizesCardKey(t *testing.T) {
 		ExeDir:        dir,
 		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
+		HardwareFunc:  testHardware,
 	}
 	// 用户把 0 打成 O、1 打成 I/L,还带小写和空格——激活须照常,且以归一化形出信
 	kf, err := g.Activate(context.Background(), "ab0O 1i1L cccc dddd")

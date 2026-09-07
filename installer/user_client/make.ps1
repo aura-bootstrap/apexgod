@@ -7,7 +7,7 @@ Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
 # (授权文件/锁/库/日志)。setup.iss 的 Excludes 是第一道闸,这里再清一遍双保险。
 $rel = 'release\user_client'
 $dbNames = @(Get-ChildItem $rel -Filter '*.db*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-$residue = @('app.lock', 'config.json', 'ui_settings.json', 'cardkey.json', 'license.json') + $dbNames
+$residue = @('app.lock', 'config.json', 'ui_settings.json', 'cardkey.json', 'device_identity.json', 'license.json') + $dbNames
 foreach ($n in $residue) {
   if ([string]::IsNullOrEmpty($n)) { continue }
   $p = Join-Path $rel $n

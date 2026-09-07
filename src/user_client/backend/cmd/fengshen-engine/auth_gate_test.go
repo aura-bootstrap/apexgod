@@ -58,6 +58,9 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 		Client: &cardkey.Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
 		// 注入机器码采集:与落盘的 mh-test 一致(否则机器指纹闸判定变更而擦除)
 		MachineIDFunc: func() (string, bool, error) { return "mh-test", false, nil },
+		HardwareFunc: func() ([]cardkey.HardwareFingerprint, error) {
+			return []cardkey.HardwareFingerprint{{Type: cardkey.HardwareSMBIOSUUID, Hash: strings.Repeat("A", 64)}}, nil
+		},
 	}
 	return s
 }

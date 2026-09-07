@@ -7,12 +7,24 @@ import 'package:fengshen_user_client/engine_client.dart';
 import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/license_card.dart';
 
-class _FakeClient extends EngineClient {}
+class _FakeClient extends EngineClient {
+  CardkeyStatus activateResponse = CardkeyStatus.inactive;
+  CardkeyStatus statusResponse = CardkeyStatus.inactive;
+
+  @override
+  Future<CardkeyStatus> cardkeyActivate(String cardKey) async => activateResponse;
+
+  @override
+  Future<CardkeyStatus> cardkeyStatus() async => statusResponse;
+}
 
 void main() {
   Future<void> pump(WidgetTester t, AppState st) => t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
-      home: Scaffold(body: LicenseCard(state: st))));
+      home: Scaffold(
+          body: AnimatedBuilder(
+              animation: st,
+              builder: (context, _) => LicenseCard(state: st)))));
 
   testWidgets('授权卡:未激活引导 → 已激活三行(授权码/机器码/有效期)', (t) async {
     final st = AppState(_FakeClient());
@@ -40,5 +52,51 @@ void main() {
     await pump(t, st);
     expect(find.text('有效期 未知'), findsOneWidget);
     expect(find.textContaining('到期'), findsNothing);
+  });
+
+  testWidgets('授权卡:查询失败显示错误与重试入口', (t) async {
+    final c = _FakeClient();
+    final st = AppState(c)..cardkeyError = '授权状态查询失败,请重试';
+    await pump(t, st);
+
+    expect(find.text('查询失败'), findsOneWidget);
+    expect(find.text('授权状态查询失败,请重试'), findsOneWidget);
+    expect(find.text('重新查询 ›'), findsOneWidget);
+    expect(find.text('激活授权码后才能创建与运行任务'), findsNothing);
+
+    c.statusResponse = const CardkeyStatus(
+        true, 'AAAA-****-****-DDDD', 'ab12…cd34', 0, 0, 4, 'active');
+    await t.tap(find.text('重新查询 ›'));
+    await t.pumpAndSettle();
+    expect(st.cardkeyError, isEmpty);
+    expect(find.text('商业授权'), findsOneWidget);
+  });
+
+  testWidgets('授权卡:inactive 不关激活框且无成功Toast,active 才成功', (t) async {
+    final c = _FakeClient();
+    final st = AppState(c);
+    await pump(t, st);
+
+    await t.tap(find.text('立即激活 ›'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'aaaabbbbccccdddd');
+    await t.pumpAndSettle();
+    await t.tap(find.text('激活'));
+    await t.pumpAndSettle();
+
+    expect(find.text('激活授权码'), findsOneWidget);
+    expect(find.text('激活未完成,请重试'), findsOneWidget);
+    expect(find.text('激活成功,核心参数将由服务器按任务下发'), findsNothing);
+
+    c.activateResponse = const CardkeyStatus(
+        true, 'AAAA-****-****-DDDD', 'ab12…cd34', 0, 0, 4, 'active');
+    await t.tap(find.text('激活'));
+    await t.pumpAndSettle(const Duration(milliseconds: 50));
+
+    expect(find.text('激活授权码'), findsNothing);
+    expect(find.text('激活成功,核心参数将由服务器按任务下发'), findsOneWidget);
+    expect(st.cardkey.isActive, isTrue);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
   });
 }

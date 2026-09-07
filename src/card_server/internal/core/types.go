@@ -14,7 +14,14 @@ type Envelope struct {
 	Auth     Auth            `json:"auth"`
 }
 
+// HardwareFingerprint 是经客户端 SHA256 后上送的稳定硬件摘要。
+type HardwareFingerprint struct {
+	Type string `json:"type" dynamodbav:"type"`
+	Hash string `json:"hash" dynamodbav:"hash"`
+}
+
 // Auth 鉴权与防重放段。nonce 随机 16 字节 base64;ts 为 Unix 秒。
+// 旧字段保持不变；device_version=1 时启用 Ed25519 设备身份协议。
 type Auth struct {
 	CardKey     string `json:"card_key"`
 	MachineHash string `json:"machine_hash"`
@@ -27,6 +34,13 @@ type Auth struct {
 	// Proof 同机幂等重激活的持有证明:HMAC-SHA256(当前 param_key, reactivate|...)。
 	// 仅 activate 用;已绑定卡无证明一律拒(不轮换),仅凭授权码+机器码无法夺号换 key。
 	Proof string `json:"proof,omitempty"`
+
+	DeviceVersion        int                   `json:"device_version,omitempty"`
+	DeviceID             string                `json:"device_id,omitempty"`
+	DevicePublicKey      string                `json:"device_public_key,omitempty"`
+	HardwareFingerprints []HardwareFingerprint `json:"hardware_fingerprints,omitempty"`
+	DeviceSignature      string                `json:"device_signature,omitempty"`
+	MigrationProof       string                `json:"migration_proof,omitempty"`
 }
 
 // Resp 统一响应:成功 ok=true 带业务字段;失败 ok=false 带 code+中文 message。
@@ -57,20 +71,25 @@ type ParamPack struct {
 
 // 错误码(与 design.md 错误表一致)。
 const (
-	CodeCardNotFound    = "CARD_NOT_FOUND"
-	CodeCardBanned      = "CARD_BANNED"
-	CodeCardBoundOther  = "CARD_BOUND_OTHER"
-	CodeCardExpired     = "CARD_EXPIRED"
-	CodeReplay          = "REPLAY"
-	CodeTSSkew          = "TS_SKEW"
-	CodeRateLimited     = "RATE_LIMITED"
-	CodeTaskInfoInvalid = "TASK_INFO_INVALID"
-	CodeUnauthorized    = "UNAUTHORIZED"
-	CodeForbidden       = "FORBIDDEN" // 已认证但角色/权限不足(如 admin 碰账号管理、root 碰业务)
-	CodeConflict        = "CONFLICT"  // 乐观锁版本冲突:数据已被他人修改,提示刷新后重试
-	CodeServerBusy      = "SERVER_BUSY"
-	CodeBadRequest      = "BAD_REQUEST"
-	CodeNoParams        = "NO_PARAMS" // 参数库未配置,提示管理员先配参数
+	CodeCardNotFound            = "CARD_NOT_FOUND"
+	CodeCardBanned              = "CARD_BANNED"
+	CodeCardBoundOther          = "CARD_BOUND_OTHER"
+	CodeCardExpired             = "CARD_EXPIRED"
+	CodeReplay                  = "REPLAY"
+	CodeTSSkew                  = "TS_SKEW"
+	CodeRateLimited             = "RATE_LIMITED"
+	CodeTaskInfoInvalid         = "TASK_INFO_INVALID"
+	CodeUnauthorized            = "UNAUTHORIZED"
+	CodeForbidden               = "FORBIDDEN" // 已认证但角色/权限不足(如 admin 碰账号管理、root 碰业务)
+	CodeConflict                = "CONFLICT"  // 乐观锁版本冲突:数据已被他人修改,提示刷新后重试
+	CodeServerBusy              = "SERVER_BUSY"
+	CodeBadRequest              = "BAD_REQUEST"
+	CodeNoParams                = "NO_PARAMS" // 参数库未配置,提示管理员先配参数
+	CodeDeviceProofRequired     = "DEVICE_PROOF_REQUIRED"
+	CodeDeviceProofInvalid      = "DEVICE_PROOF_INVALID"
+	CodeHardwareUnavailable     = "HARDWARE_UNAVAILABLE"
+	CodeHardwareMismatch        = "HARDWARE_MISMATCH"
+	CodeDeviceMigrationConflict = "DEVICE_MIGRATION_CONFLICT"
 )
 
 // codedError 带错误码的服务端错误,handler 统一翻译为 Resp。

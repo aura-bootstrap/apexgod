@@ -4,8 +4,13 @@ package cardkey
 
 import "errors"
 
-// querySystemDiskSerial 非 Windows 平台无实现(引擎只发 Windows 桌面版);
-// 返回错误使机器码走降级路径(仅 MAC)。
+var errNativeHardwareUnsupported = errors.New("非 Windows 平台不支持原生硬件采集")
+
+func collectHardwareValues() (map[string][]string, error) {
+	return map[string][]string{}, errNativeHardwareUnsupported
+}
+
+// querySystemDiskSerial remains available only for legacy machine_hash compatibility.
 func querySystemDiskSerial() (string, error) {
-	return "", errors.New("非 Windows 平台不支持物理盘序列号采集")
+	return "", errNativeHardwareUnsupported
 }

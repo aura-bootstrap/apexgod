@@ -49,8 +49,21 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 		if c.ExpiresAt > 0 && c.ExpiresAt <= now {
 			return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 		}
-		// 同机幂等:校验持有证明(对当前 param_key 的 HMAC),通过才重签;
-		// 新 key 用旧 key 封装回传,链路与落库均无明文(除首次激活)。
+		if c.DeviceVersion == 1 {
+			fps, err := verifyDeviceProof(a, "activate", nil, c.DevicePublicKey, false)
+			if err != nil {
+				return nil, err
+			}
+			if !hardwareIntersects(c.HardwareFingerprints, fps) {
+				return nil, cerr(CodeHardwareMismatch, "当前硬件与已绑定设备不匹配")
+			}
+			a.HardwareFingerprints = fps
+			a.DeviceID = c.DeviceID
+			a.DevicePublicKey = c.DevicePublicKey
+		} else if a.DeviceVersion == 1 {
+			return nil, cerr(CodeDeviceMigrationConflict, "已绑定旧卡须通过 migrate-device 迁移设备身份")
+		}
+		// 同机幂等仍使用冻结的 ReactivateProof；设备卡在此前额外校验签名和硬件。
 		cur, err := OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
 		if err != nil {
 			return nil, err
@@ -74,6 +87,16 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 		}
 		return &ActivateResult{ParamKey: wrapped, Wrapped: true, ExpiresAt: c.ExpiresAt}, nil
 	default: // inactive
+		if a.DeviceVersion == 1 {
+			fps, err := verifyDeviceProof(a, "activate", nil, "", true)
+			if err != nil {
+				return nil, err
+			}
+			pub, _ := parseDevicePublicKey(a.DevicePublicKey)
+			a.DevicePublicKey = b64(pub)
+			a.DeviceID = DeviceIDForPublicKey(pub)
+			a.HardwareFingerprints = fps
+		}
 		pk, enc, err := s.reissueParamKey()
 		if err != nil {
 			return nil, err
@@ -101,6 +124,118 @@ func (s *Server) reissueParamKey() (plain []byte, enc string, err error) {
 	return plain, enc, nil
 }
 
+// MigrateDevice 为已绑定旧卡原位补充稳定设备身份。该事务不修改现有 param_key、
+// 到期时间、激活时间或 legacy machine_hash。
+func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card, error) {
+	c, err := s.getCard(ctx, a.CardKey, true)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, cerr(CodeCardNotFound, "授权码不存在,请核对后重试")
+	}
+	if c.Status == StatusBanned {
+		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
+	}
+	if c.Status != StatusBound {
+		return nil, cerr(CodeCardNotFound, "授权码未激活,无法迁移设备身份")
+	}
+	if !strings.EqualFold(c.MachineHash, a.MachineHash) {
+		return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑")
+	}
+	if c.Expired(s.Now()) {
+		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
+	}
+	alreadyMigrated := c.DeviceID != "" || c.DeviceVersion == 1
+	if alreadyMigrated {
+		if c.DeviceVersion != 1 || !strings.EqualFold(c.DeviceID, a.DeviceID) {
+			return nil, cerr(CodeDeviceMigrationConflict, "该授权码已绑定其他设备身份")
+		}
+		fps, err := verifyDeviceProof(a, "migrate-device", nil, c.DevicePublicKey, false)
+		if err != nil {
+			return nil, err
+		}
+		if !hardwareIntersects(c.HardwareFingerprints, fps) {
+			return nil, cerr(CodeHardwareMismatch, "当前硬件与历史硬件无同类型匹配")
+		}
+		a.DevicePublicKey = c.DevicePublicKey
+		a.DeviceID = c.DeviceID
+		a.HardwareFingerprints = fps
+	} else {
+		fps, err := verifyDeviceProof(a, "migrate-device", nil, "", true)
+		if err != nil {
+			return nil, err
+		}
+		pub, err := parseDevicePublicKey(a.DevicePublicKey)
+		if err != nil {
+			return nil, err
+		}
+		a.DevicePublicKey = b64(pub)
+		a.DeviceID = DeviceIDForPublicKey(pub)
+		a.HardwareFingerprints = fps
+	}
+	cur, err := OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
+	if err != nil {
+		return nil, err
+	}
+	defer ZeroizeBytes(cur)
+	transcript, err := DeviceMigrationTranscript(a.CardKey, a.MachineHash, a.DeviceID, a.HardwareFingerprints, a.TS, a.Nonce, a.DevicePublicKey)
+	if err != nil {
+		return nil, err
+	}
+	want := DeviceMigrationProof(cur, transcript)
+	if a.MigrationProof == "" {
+		return nil, cerr(CodeDeviceProofRequired, "设备迁移需要当前授权凭据证明")
+	}
+	proof, err := normalizeHexSHA256(a.MigrationProof)
+	if err != nil || !hmac.Equal([]byte(proof), []byte(want)) {
+		return nil, cerr(CodeDeviceProofInvalid, "设备迁移持有证明校验失败")
+	}
+	if alreadyMigrated {
+		return c, nil
+	}
+	fingerprints, err := attributevalue.Marshal(a.HardwareFingerprints)
+	if err != nil {
+		return nil, err
+	}
+	now := s.Now().Unix()
+	upd := types.TransactWriteItem{Update: &types.Update{
+		TableName:                aws.String(s.TableCards),
+		Key:                      map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
+		UpdateExpression:         aws.String("SET device_id = :did, device_public_key = :dpk, device_version = :dv, hardware_fingerprints = :hfp, hardware_updated_at = :now, device_migrated_at = :now"),
+		ConditionExpression:      aws.String("gen = :gen AND #st = :bound AND machine_hash = :mh AND attribute_not_exists(device_id)"),
+		ExpressionAttributeNames: map[string]string{"#st": "status"},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":did":   &types.AttributeValueMemberS{Value: a.DeviceID},
+			":dpk":   &types.AttributeValueMemberS{Value: a.DevicePublicKey},
+			":dv":    &types.AttributeValueMemberN{Value: "1"},
+			":hfp":   fingerprints,
+			":now":   &types.AttributeValueMemberN{Value: itoa(now)},
+			":gen":   &types.AttributeValueMemberN{Value: itoa(c.Gen)},
+			":bound": &types.AttributeValueMemberS{Value: StatusBound},
+			":mh":    &types.AttributeValueMemberS{Value: c.MachineHash},
+		},
+	}}
+	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
+		Actor: actor, Action: "migrate-device", CardKey: c.PK,
+		Detail: "machine=" + MaskMachine(c.MachineHash) + " device=" + MaskMachine(a.DeviceID),
+	}, now)
+	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
+	if err != nil {
+		if _, ok := asCondFail(err); ok {
+			return nil, cerr(CodeDeviceMigrationConflict, "设备迁移与其他状态变更冲突,请重试")
+		}
+		return nil, err
+	}
+	c.DeviceID = a.DeviceID
+	c.DevicePublicKey = a.DevicePublicKey
+	c.DeviceVersion = 1
+	c.HardwareFingerprints = a.HardwareFingerprints
+	c.HardwareUpdatedAt = now
+	c.DeviceMigratedAt = now
+	return c, nil
+}
+
 // txActivate 事务:条件断言旧 gen + 旧状态(并发双击仅一胜,封禁竞态不漂移)+ 审计同事务。
 // expectStatus 为进入分支时读到的状态(bound=幂等 / inactive=新激活),落库前被并发变更即拒。
 func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc string, now, expiresAt int64, actor, action, expectStatus string) error {
@@ -111,40 +246,55 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 	if a.VMHint {
 		detail += " vm_hint=true"
 	}
+	update := "SET #st = :bound, machine_hash = :mh, gen = :newgen, activated_at = :t, expires_at = :e, " +
+		"param_key_enc = :enc, gsi1pk = :g1, degraded = :deg, vm_hint = :vmh"
+	condition := "gen = :oldgen AND #st = :expect"
+	values := map[string]types.AttributeValue{
+		":bound":  &types.AttributeValueMemberS{Value: StatusBound},
+		":expect": &types.AttributeValueMemberS{Value: expectStatus},
+		":mh":     &types.AttributeValueMemberS{Value: a.MachineHash},
+		":newgen": &types.AttributeValueMemberN{Value: itoa(c.Gen + 1)},
+		":oldgen": &types.AttributeValueMemberN{Value: itoa(c.Gen)},
+		":t":      &types.AttributeValueMemberN{Value: itoa(now)},
+		":e":      &types.AttributeValueMemberN{Value: itoa(expiresAt)},
+		":enc":    &types.AttributeValueMemberS{Value: paramKeyEnc},
+		":g1":     &types.AttributeValueMemberS{Value: StatusBound},
+		":deg":    &types.AttributeValueMemberBOOL{Value: a.Degraded},
+		":vmh":    &types.AttributeValueMemberBOOL{Value: a.VMHint},
+	}
+	if a.DeviceVersion == 1 {
+		fingerprints, err := attributevalue.Marshal(a.HardwareFingerprints)
+		if err != nil {
+			return err
+		}
+		update += ", device_id = :did, device_public_key = :dpk, device_version = :dv, hardware_fingerprints = :hfp, hardware_updated_at = :t"
+		values[":did"] = &types.AttributeValueMemberS{Value: a.DeviceID}
+		values[":dpk"] = &types.AttributeValueMemberS{Value: a.DevicePublicKey}
+		values[":dv"] = &types.AttributeValueMemberN{Value: "1"}
+		values[":hfp"] = fingerprints
+		detail += " device=" + MaskMachine(a.DeviceID)
+		if expectStatus == StatusBound {
+			condition += " AND device_id = :did"
+		} else {
+			condition += " AND attribute_not_exists(device_id)"
+		}
+	}
 	upd := types.TransactWriteItem{Update: &types.Update{
-		TableName: aws.String(s.TableCards),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: c.PK},
-		},
-		UpdateExpression: aws.String(
-			"SET #st = :bound, machine_hash = :mh, gen = :newgen, activated_at = :t, expires_at = :e, " +
-				"param_key_enc = :enc, gsi1pk = :g1, degraded = :deg, vm_hint = :vmh"),
-		ConditionExpression:      aws.String("gen = :oldgen AND #st = :expect"),
-		ExpressionAttributeNames: map[string]string{"#st": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":bound":  &types.AttributeValueMemberS{Value: StatusBound},
-			":expect": &types.AttributeValueMemberS{Value: expectStatus},
-			":mh":     &types.AttributeValueMemberS{Value: a.MachineHash},
-			":newgen": &types.AttributeValueMemberN{Value: itoa(c.Gen + 1)},
-			":oldgen": &types.AttributeValueMemberN{Value: itoa(c.Gen)},
-			":t":      &types.AttributeValueMemberN{Value: itoa(now)},
-			":e":      &types.AttributeValueMemberN{Value: itoa(expiresAt)},
-			":enc":    &types.AttributeValueMemberS{Value: paramKeyEnc},
-			":g1":     &types.AttributeValueMemberS{Value: StatusBound},
-			":deg":    &types.AttributeValueMemberBOOL{Value: a.Degraded},
-			":vmh":    &types.AttributeValueMemberBOOL{Value: a.VMHint},
-		},
+		TableName:                 aws.String(s.TableCards),
+		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
+		UpdateExpression:          aws.String(update),
+		ConditionExpression:       aws.String(condition),
+		ExpressionAttributeNames:  map[string]string{"#st": "status"},
+		ExpressionAttributeValues: values,
 	}}
 	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, CardKey: c.PK,
-		Detail: detail,
+		Actor: actor, Action: action, CardKey: c.PK, Detail: detail,
 	}, now)
 	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
 	if err != nil {
 		var tce *types.TransactionCanceledException
 		var ccf *types.ConditionalCheckFailedException
 		if errors.As(err, &tce) || errors.As(err, &ccf) {
-			// gen 漂移:并发激活另一台机器已胜
 			return cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 		}
 		return err
@@ -152,10 +302,12 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 	return nil
 }
 
-// Verify 轻量校验(轻量 Check 端点同路径):状态 + 机器 + 惰性过期;
-// 更新 verify_count/last_verify_at(首验记 first_verify_at)。
-// 一致性读:封禁/解绑即时生效,不接受最终一致读下的秒级窗口。
+// Verify 保留公开的轻量 verify 入口；verify-task 通过 verifyAction 绑定其真实 action/task_info。
 func (s *Server) Verify(ctx context.Context, a Auth) (*Card, error) {
+	return s.verifyAction(ctx, a, "verify", nil)
+}
+
+func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskInfo []byte) (*Card, error) {
 	c, err := s.getCard(ctx, a.CardKey, true)
 	if err != nil {
 		return nil, err
@@ -175,20 +327,49 @@ func (s *Server) Verify(ctx context.Context, a Auth) (*Card, error) {
 	if c.Expired(s.Now()) {
 		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 	}
+
 	now := s.Now().Unix()
+	update := "ADD verify_count :one SET last_verify_at = :t, first_verify_at = if_not_exists(first_verify_at, :t)"
+	condition := "#st = :bound AND gen = :gen AND machine_hash = :mh"
+	values := map[string]types.AttributeValue{
+		":one":   &types.AttributeValueMemberN{Value: "1"},
+		":t":     &types.AttributeValueMemberN{Value: itoa(now)},
+		":bound": &types.AttributeValueMemberS{Value: StatusBound},
+		":gen":   &types.AttributeValueMemberN{Value: itoa(c.Gen)},
+		":mh":    &types.AttributeValueMemberS{Value: c.MachineHash},
+	}
+	if c.DeviceVersion == 1 {
+		fps, err := verifyDeviceProof(a, action, taskInfo, c.DevicePublicKey, false)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.EqualFold(c.DeviceID, a.DeviceID) {
+			return nil, cerr(CodeDeviceProofInvalid, "device_id 与已绑定设备不符")
+		}
+		if !hardwareIntersects(c.HardwareFingerprints, fps) {
+			return nil, cerr(CodeHardwareMismatch, "当前硬件与历史硬件无同类型匹配")
+		}
+		fingerprints, err := attributevalue.Marshal(fps)
+		if err != nil {
+			return nil, err
+		}
+		update += ", hardware_fingerprints = :hfp, hardware_updated_at = :t"
+		condition += " AND device_id = :did"
+		values[":did"] = &types.AttributeValueMemberS{Value: c.DeviceID}
+		values[":hfp"] = fingerprints
+	}
 	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.TableCards),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: c.PK},
-		},
-		UpdateExpression: aws.String(
-			"ADD verify_count :one SET last_verify_at = :t, first_verify_at = if_not_exists(first_verify_at, :t)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":one": &types.AttributeValueMemberN{Value: "1"},
-			":t":   &types.AttributeValueMemberN{Value: itoa(now)},
-		},
+		TableName:                 aws.String(s.TableCards),
+		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
+		UpdateExpression:          aws.String(update),
+		ConditionExpression:       aws.String(condition),
+		ExpressionAttributeNames:  map[string]string{"#st": "status"},
+		ExpressionAttributeValues: values,
 	})
 	if err != nil {
+		if _, ok := asCondFail(err); ok {
+			return nil, cerr(CodeDeviceMigrationConflict, "授权状态已被并发变更,请重试")
+		}
 		return nil, err
 	}
 	return c, nil
@@ -218,7 +399,7 @@ func (s *Server) Unban(ctx context.Context, key, reason, actor string) error {
 		return cerr(CodeBadRequest, "授权码未处于封禁状态")
 	}
 	next := StatusInactive
-	if c.MachineHash != "" {
+	if c.MachineHash != "" || c.DeviceID != "" {
 		next = StatusBound
 	}
 	return s.cardOp(ctx, key, reason, actor, "unban",
@@ -237,7 +418,7 @@ func (s *Server) Unban(ctx context.Context, key, reason, actor string) error {
 func (s *Server) Unbind(ctx context.Context, key, reason, actor string) error {
 	return s.cardOp(ctx, key, reason, actor, "unbind",
 		"#st = :bound",
-		"SET #st = :inactive, gsi1pk = :g1 ADD gen :one, unbind_count :one REMOVE machine_hash, expires_at, activated_at, param_key_enc",
+		"SET #st = :inactive, gsi1pk = :g1 ADD gen :one, unbind_count :one REMOVE machine_hash, expires_at, activated_at, param_key_enc, device_id, device_public_key, device_version, hardware_fingerprints, hardware_updated_at, device_migrated_at",
 		map[string]types.AttributeValue{
 			":bound":    &types.AttributeValueMemberS{Value: StatusBound},
 			":inactive": &types.AttributeValueMemberS{Value: StatusInactive},

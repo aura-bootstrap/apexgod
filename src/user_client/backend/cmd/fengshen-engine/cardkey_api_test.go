@@ -1,11 +1,14 @@
 package main
 
-// /api/cardkey 端点测试:脱敏形态 + 未激活/激活两态。
+// /api/cardkey 端点测试:脱敏形态 + active/inactive/error 三态。
 
 import (
-	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"fengshen-slicer/internal/cardkey"
 )
 
 func TestCardKeyMask(t *testing.T) {
@@ -17,22 +20,31 @@ func TestCardKeyMask(t *testing.T) {
 	}
 }
 
-func TestCardkeyStatusAndActivate(t *testing.T) {
-	// newGatedServer 已落一张 cardkey.json(授权码 AAAA-BBBB-CCCC-DDDD、机器码 mh-test)
-	s := newGatedServer(t, map[string]any{"ok": true})
-	rec := httptest.NewRecorder()
-	s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/cardkey/status", nil))
-	body := rec.Body.String()
-	if !strings.Contains(body, `"activated":true`) {
-		t.Fatalf("已激活态: %s", body)
+func TestCardkeyStatusStatesAndDeviceMask(t *testing.T) {
+	inactive := cardkeyStatusJSON(&cardkey.Guard{ExeDir: t.TempDir()})
+	if inactive["status"] != "inactive" || inactive["activated"] != false {
+		t.Fatalf("缺失文件应为 inactive: %+v", inactive)
 	}
-	if strings.Contains(body, "AAAA-BBBB-CCCC-DDDD") {
-		t.Fatalf("授权码不得明文出参: %s", body)
+
+	brokenDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(brokenDir, "cardkey.json"), []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(body, "AAAA-****-****-DDDD") {
-		t.Fatalf("应前4后4脱敏: %s", body)
+	broken := cardkeyStatusJSON(&cardkey.Guard{ExeDir: brokenDir})
+	if broken["status"] != "error" || broken["code"] != "CREDENTIAL_INVALID" || broken["activated"] != false {
+		t.Fatalf("损坏凭据不得伪装 inactive: %+v", broken)
 	}
-	if strings.Contains(body, "mh-test-x") {
-		t.Fatalf("机器码不得完整出参: %s", body)
+
+	kf := &cardkey.KeyFile{
+		CardKey: "AAAA-BBBB-CCCC-DDDD", MachineHash: "legacy-machine",
+		DeviceID: strings.Repeat("D", 60) + "BEEF", ActivatedAt: 1, ExpiresAt: 2,
+	}
+	active := cardkeyActiveJSON(kf)
+	if active["status"] != "active" || active["machine_hash"] != "DDDD…BEEF" {
+		t.Fatalf("新卡应优先显示脱敏 device_id: %+v", active)
+	}
+	kf.DeviceID = ""
+	if got := cardkeyActiveJSON(kf)["machine_hash"]; got != "lega…hine" {
+		t.Fatalf("旧卡应回退 machine_hash: %v", got)
 	}
 }

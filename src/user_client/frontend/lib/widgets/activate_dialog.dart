@@ -66,7 +66,15 @@ class _ActivateDialogState extends State<_ActivateDialog> {
     });
     try {
       await widget.state.activateCard(_key.text.trim());
-      if (mounted) Navigator.of(context).pop(true);
+      if (!mounted) return;
+      if (widget.state.cardkey.isActive) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '激活未完成,请重试';
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {

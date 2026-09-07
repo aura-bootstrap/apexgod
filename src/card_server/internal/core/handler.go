@@ -49,7 +49,7 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		return errResp(CodeBadRequest, err.Error())
 	}
 	env.Auth.MachineHash = mh
-	if env.Action != "activate" && env.Action != "verify" && env.Action != "verify-task" {
+	if env.Action != "activate" && env.Action != "verify" && env.Action != "verify-task" && env.Action != "migrate-device" {
 		return errResp(CodeBadRequest, "未知 action: "+env.Action)
 	}
 
@@ -82,6 +82,8 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		return s.handleActivate(ctx, env, req)
 	case "verify":
 		return s.handleVerify(ctx, env)
+	case "migrate-device":
+		return s.handleMigrateDevice(ctx, env)
 	default: // verify-task
 		return s.handleVerifyTask(ctx, env)
 	}
@@ -104,6 +106,13 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 			return rateLimitedResp(rem), true
 		}
 		if n, err := s.Hit(ctx, "activate", ip, 60); err != nil {
+			return busy(err)
+		} else if n > 10 {
+			return rateLimitedResp(60), true
+		}
+	case "migrate-device":
+		// 设备迁移持有 param_key，仍按卡+IP 10/min 抑制证明试探。
+		if n, err := s.Hit(ctx, "migrate-device", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 10 {
 			return rateLimitedResp(60), true
@@ -151,9 +160,17 @@ func (s *Server) handleVerify(ctx context.Context, env Envelope) Resp {
 	return Resp{OK: true, ExpiresAt: c.ExpiresAt}
 }
 
+func (s *Server) handleMigrateDevice(ctx context.Context, env Envelope) Resp {
+	c, err := s.MigrateDevice(ctx, env.Auth, "user")
+	if err != nil {
+		return toResp(err)
+	}
+	return Resp{OK: true, ExpiresAt: c.ExpiresAt}
+}
+
 func (s *Server) handleVerifyTask(ctx context.Context, env Envelope) Resp {
-	// 先验授权码(状态机裁决),再解析 task_info:未持码者探测不到 schema 校验行为。
-	c, err := s.Verify(ctx, env.Auth)
+	// 以真实 action 和原始 task_info 验设备签名，避免先按 verify transcript 校验。
+	c, err := s.verifyAction(ctx, env.Auth, "verify-task", env.TaskInfo)
 	if err != nil {
 		return toResp(err)
 	}

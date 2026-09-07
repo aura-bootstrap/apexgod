@@ -37,6 +37,7 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> config = {};
   bool dirty = false;
   CardkeyStatus cardkey = CardkeyStatus.inactive;
+  String cardkeyError = '';
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
   bool ffmpegReady = false;
   String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
@@ -348,16 +349,37 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshCardkey() async {
     try {
-      cardkey = await client.cardkeyStatus();
+      final next = await client.cardkeyStatus();
+      if (next.isActive || next.isInactive) {
+        cardkey = next;
+        cardkeyError = '';
+      } else {
+        cardkeyError = next.displayMessage;
+      }
+    } on ApiException catch (e) {
+      cardkeyError = e.message.trim().isEmpty
+          ? '授权状态查询失败,请重试'
+          : e.message.trim();
     } catch (_) {
-      cardkey = CardkeyStatus.inactive;
+      cardkeyError = '授权状态查询失败,请重试';
     }
     notifyListeners();
   }
 
-  /// 激活授权码;失败抛 ApiException(message 已是中文自救提示)。
+  /// 激活授权码;只有明确 active 才更新可信状态,失败保留旧状态。
   Future<void> activateCard(String key) async {
-    cardkey = await client.cardkeyActivate(key);
+    final next = await client.cardkeyActivate(key);
+    if (!next.isActive) {
+      throw ApiException(
+        200,
+        next.message.trim().isNotEmpty
+            ? next.message.trim()
+            : '激活未完成,请重试',
+        next.code,
+      );
+    }
+    cardkey = next;
+    cardkeyError = '';
     notifyListeners();
   }
 

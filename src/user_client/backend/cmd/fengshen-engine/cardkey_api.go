@@ -32,20 +32,42 @@ func hashMask(h string) string {
 	return h
 }
 
-// cardkeyStatusJSON Guard 状态(未激活 activated=false,不带任何敏感字段)。
-func cardkeyStatusJSON(g *cardkey.Guard) map[string]any {
-	out := map[string]any{"activated": false}
-	kf, err := g.Status()
-	if err != nil || kf == nil {
-		return out
+// cardkeyActiveJSON renders an already-loaded KeyFile without another Status call.
+func cardkeyActiveJSON(kf *cardkey.KeyFile) map[string]any {
+	out := map[string]any{
+		"status":        "active",
+		"activated":     true,
+		"card_key":      cardKeyMask(kf.CardKey),
+		"activated_at":  kf.ActivatedAt,
+		"expires_at":    kf.ExpiresAt,
+		"param_version": kf.ParamVersion,
 	}
-	out["activated"] = true
-	out["card_key"] = cardKeyMask(kf.CardKey)
-	out["machine_hash"] = hashMask(kf.MachineHash)
-	out["activated_at"] = kf.ActivatedAt
-	out["expires_at"] = kf.ExpiresAt
-	out["param_version"] = kf.ParamVersion
+	machine := kf.DeviceID
+	if machine == "" {
+		machine = kf.MachineHash
+	}
+	out["machine_hash"] = hashMask(machine)
 	return out
+}
+
+// cardkeyStatusJSON is local-only. Only an absent cardkey.json is inactive;
+// malformed/DPAPI-unreadable data must be visible as an error, never a fake inactive state.
+func cardkeyStatusJSON(g *cardkey.Guard) map[string]any {
+	kf, err := g.Status()
+	if err == nil && kf != nil {
+		return cardkeyActiveJSON(kf)
+	}
+	if errors.Is(err, cardkey.ErrNotActivated) {
+		return map[string]any{"status": "inactive", "activated": false}
+	}
+	code := "LOCAL_AUTH_ERROR"
+	if errors.Is(err, cardkey.ErrCredentialInvalid) {
+		code = "CREDENTIAL_INVALID"
+	}
+	return map[string]any{
+		"status": "error", "activated": false,
+		"code": code, "message": cardkey.Hint(err),
+	}
 }
 
 func (s *server) handleCardkeyStatus(w http.ResponseWriter, r *http.Request) {
@@ -67,11 +89,12 @@ func (s *server) handleCardkeyActivate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, "请输入授权码")
 		return
 	}
-	if _, err := s.guard.Activate(r.Context(), key); err != nil {
+	kf, err := s.guard.Activate(r.Context(), key)
+	if err != nil {
 		writeErr(w, http.StatusConflict, cardkey.Hint(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, cardkeyStatusJSON(s.guard))
+	writeJSON(w, http.StatusOK, cardkeyActiveJSON(kf))
 }
 
 // handleCardkeyDeactivate POST /api/cardkey/deactivate — 清除本地激活(不换绑,

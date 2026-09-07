@@ -79,15 +79,19 @@ class EngineClient {
         headers: {'Content-Type': 'application/json', ..._authHeaders},
         body: jsonEncode(cfg));
     if (resp.statusCode == 422) {
-      final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
-      final errs = (j['errors'] as List? ?? [])
-          .map((e) => FieldIssue(e['field'] as String, e['msg'] as String))
-          .toList();
-      throw ConfigValidationException(errs);
+      try {
+        final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
+        final errs = (j['errors'] as List? ?? [])
+            .map((e) => FieldIssue(e['field'] as String, e['msg'] as String))
+            .toList();
+        if (errs.isNotEmpty) {
+          throw ConfigValidationException(errs, _responseError(resp));
+        }
+      } on ConfigValidationException {
+        rethrow;
+      } catch (_) {}
     }
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
   }
 
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
@@ -178,9 +182,7 @@ class EngineClient {
 
   Future<void> deleteTask(int id) async {
     final resp = await _http.delete(_u('/api/tasks/$id'), headers: _authHeaders);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
   }
 
   Future<void> stop() async => _postJson('/api/stop');
@@ -200,10 +202,21 @@ class EngineClient {
   Future<CardkeyStatus> cardkeyStatus() async =>
       CardkeyStatus.fromJson(decodeJsonObject(await _get('/api/cardkey/status')));
 
-  /// 激活授权码;失败抛 ApiException(message 已是中文自救提示)。
-  Future<CardkeyStatus> cardkeyActivate(String cardKey) async =>
-      CardkeyStatus.fromJson(
-          await _postJson('/api/cardkey/activate', {'card_key': cardKey}));
+  /// 激活授权码;只有明确 active 才成功,其余业务响应也抛 ApiException。
+  Future<CardkeyStatus> cardkeyActivate(String cardKey) async {
+    final status = CardkeyStatus.fromJson(
+        await _postJson('/api/cardkey/activate', {'card_key': cardKey}));
+    if (!status.isActive) {
+      throw ApiException(
+        200,
+        status.message.trim().isNotEmpty
+            ? status.message.trim()
+            : '激活未完成,请重试',
+        status.code,
+      );
+    }
+    return status;
+  }
 
   /// 清除本地激活(不换绑;换绑须管理端解绑)。
   Future<CardkeyStatus> cardkeyDeactivate() async =>
@@ -211,9 +224,7 @@ class EngineClient {
 
   Future<String> _get(String path) async {
     final resp = await _http.get(_u(path), headers: _authHeaders);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
     return utf8.decode(resp.bodyBytes);
   }
 
@@ -222,27 +233,48 @@ class EngineClient {
     final resp = await _http.post(_u(path),
         headers: {'Content-Type': 'application/json', ..._authHeaders},
         body: body == null ? '{}' : jsonEncode(body));
-    if (resp.statusCode >= 400) {
-      final text = utf8.decode(resp.bodyBytes);
-      String msg = text;
-      try {
-        msg = decodeJsonObject(text)['error'] as String? ?? text;
-      } catch (_) {}
-      throw ApiException(resp.statusCode, msg);
-    }
+    _throwUnlessSuccess(resp);
     return decodeJsonObject(utf8.decode(resp.bodyBytes));
+  }
+
+  void _throwUnlessSuccess(http.Response resp) {
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw _responseError(resp);
+    }
+  }
+
+  ApiException _responseError(http.Response resp) {
+    final text = utf8.decode(resp.bodyBytes).trim();
+    String message = text;
+    String code = '';
+    try {
+      final j = decodeJsonObject(text);
+      final error = j['error'] as String? ?? '';
+      final detail = j['message'] as String? ?? '';
+      code = j['code'] as String? ?? '';
+      message = error.trim().isNotEmpty
+          ? error.trim()
+          : detail.trim().isNotEmpty
+              ? detail.trim()
+              : code.trim().isNotEmpty
+                  ? code.trim()
+                  : text;
+    } catch (_) {}
+    if (message.isEmpty) message = '请求失败';
+    return ApiException(resp.statusCode, message, code);
   }
 
   /// 订阅 SSE 事件流;断线由调用方决定重连。
   Stream<EngineEvent> events() async* {
     final req = http.Request('GET', _u('/events'));
     req.headers['X-Fengshen-Token'] = _token;
-    final resp = await _http.send(req);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, 'SSE 连接失败');
+    final streamed = await _http.send(req);
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      final resp = await http.Response.fromStream(streamed);
+      throw _responseError(resp);
     }
     final buf = StringBuffer();
-    await for (final chunk in resp.stream.transform(utf8.decoder)) {
+    await for (final chunk in streamed.stream.transform(utf8.decoder)) {
       buf.write(chunk);
       var text = buf.toString();
       int idx;
@@ -270,9 +302,10 @@ class FieldIssue {
   const FieldIssue(this.field, this.msg);
 }
 
-class ConfigValidationException implements Exception {
+class ConfigValidationException extends ApiException {
   final List<FieldIssue> issues;
-  const ConfigValidationException(this.issues);
+  ConfigValidationException(this.issues, ApiException cause)
+      : super(cause.status, cause.message, cause.code);
   @override
   String toString() => issues.map((e) => '${e.field}: ${e.msg}').join('\n');
 }
@@ -280,7 +313,8 @@ class ConfigValidationException implements Exception {
 class ApiException implements Exception {
   final int status;
   final String message;
-  const ApiException(this.status, this.message);
+  final String code;
+  const ApiException(this.status, this.message, [this.code = '']);
   @override
   String toString() => 'HTTP $status: $message';
 }

@@ -22,26 +22,32 @@ const (
 
 // Card dynamo_fengshen_cardkey 授权码行(pk=card_key;去 project 重构后扁平命名空间)。
 type Card struct {
-	PK            string `dynamodbav:"pk" json:"pk"`
-	Status        string `dynamodbav:"status" json:"status"`
-	MachineHash   string `dynamodbav:"machine_hash,omitempty" json:"machine_hash,omitempty"`
-	Gen           int64  `dynamodbav:"gen" json:"gen"`
-	ValidDays     int64  `dynamodbav:"valid_days" json:"valid_days"`
-	ActivatedAt   int64  `dynamodbav:"activated_at,omitempty" json:"activated_at,omitempty"`
-	ExpiresAt     int64  `dynamodbav:"expires_at,omitempty" json:"expires_at,omitempty"`
-	Batch         string `dynamodbav:"batch" json:"batch"`
-	Note          string `dynamodbav:"note,omitempty" json:"note,omitempty"`
-	CreatedAt     int64  `dynamodbav:"created_at" json:"created_at"`
-	Degraded      bool   `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"` // 激活时机器码降级采集
-	VMHint        bool   `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`   // 激活时客户端自检疑似虚拟环境
-	ParamKeyEnc   string `dynamodbav:"param_key_enc,omitempty" json:"-"`             // 密文不下发管理端
-	VerifyCount   int64  `dynamodbav:"verify_count" json:"verify_count"`
-	FirstVerifyAt int64  `dynamodbav:"first_verify_at,omitempty" json:"first_verify_at,omitempty"`
-	LastVerifyAt  int64  `dynamodbav:"last_verify_at,omitempty" json:"last_verify_at,omitempty"`
-	UnbindCount   int64  `dynamodbav:"unbind_count" json:"unbind_count"`
-	GSI1PK        string `dynamodbav:"gsi1pk" json:"-"` // 索引内键不外泄
-	GSI1SK        int64  `dynamodbav:"gsi1sk" json:"-"`
-	GSI2PK        string `dynamodbav:"gsi2pk" json:"-"`
+	PK                   string                `dynamodbav:"pk" json:"pk"`
+	Status               string                `dynamodbav:"status" json:"status"`
+	MachineHash          string                `dynamodbav:"machine_hash,omitempty" json:"machine_hash,omitempty"`
+	DeviceID             string                `dynamodbav:"device_id,omitempty" json:"device_id,omitempty"`
+	DevicePublicKey      string                `dynamodbav:"device_public_key,omitempty" json:"device_public_key,omitempty"`
+	DeviceVersion        int                   `dynamodbav:"device_version,omitempty" json:"device_version,omitempty"`
+	HardwareFingerprints []HardwareFingerprint `dynamodbav:"hardware_fingerprints,omitempty" json:"hardware_fingerprints,omitempty"`
+	HardwareUpdatedAt    int64                 `dynamodbav:"hardware_updated_at,omitempty" json:"hardware_updated_at,omitempty"`
+	DeviceMigratedAt     int64                 `dynamodbav:"device_migrated_at,omitempty" json:"device_migrated_at,omitempty"`
+	Gen                  int64                 `dynamodbav:"gen" json:"gen"`
+	ValidDays            int64                 `dynamodbav:"valid_days" json:"valid_days"`
+	ActivatedAt          int64                 `dynamodbav:"activated_at,omitempty" json:"activated_at,omitempty"`
+	ExpiresAt            int64                 `dynamodbav:"expires_at,omitempty" json:"expires_at,omitempty"`
+	Batch                string                `dynamodbav:"batch" json:"batch"`
+	Note                 string                `dynamodbav:"note,omitempty" json:"note,omitempty"`
+	CreatedAt            int64                 `dynamodbav:"created_at" json:"created_at"`
+	Degraded             bool                  `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"` // 激活时机器码降级采集
+	VMHint               bool                  `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`   // 激活时客户端自检疑似虚拟环境
+	ParamKeyEnc          string                `dynamodbav:"param_key_enc,omitempty" json:"-"`             // 密文不下发管理端
+	VerifyCount          int64                 `dynamodbav:"verify_count" json:"verify_count"`
+	FirstVerifyAt        int64                 `dynamodbav:"first_verify_at,omitempty" json:"first_verify_at,omitempty"`
+	LastVerifyAt         int64                 `dynamodbav:"last_verify_at,omitempty" json:"last_verify_at,omitempty"`
+	UnbindCount          int64                 `dynamodbav:"unbind_count" json:"unbind_count"`
+	GSI1PK               string                `dynamodbav:"gsi1pk" json:"-"` // 索引内键不外泄
+	GSI1SK               int64                 `dynamodbav:"gsi1sk" json:"-"`
+	GSI2PK               string                `dynamodbav:"gsi2pk" json:"-"`
 }
 
 // Expired 惰性过期判定(仅已绑定卡有意义)。
@@ -112,10 +118,10 @@ func (s *Server) advanceBatchSeq(ctx context.Context, spec *GenerateSpec) error 
 	}
 	spec.Batch = itoa(newSeq)
 	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.TableCards),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: batchSeqPK}},
-		UpdateExpression:          aws.String("SET seq = :new"),
-		ConditionExpression:       aws.String("attribute_not_exists(pk) OR seq = :old"),
+		TableName:           aws.String(s.TableCards),
+		Key:                 map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: batchSeqPK}},
+		UpdateExpression:    aws.String("SET seq = :new"),
+		ConditionExpression: aws.String("attribute_not_exists(pk) OR seq = :old"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":new": &types.AttributeValueMemberN{Value: itoa(newSeq)},
 			":old": &types.AttributeValueMemberN{Value: itoa(cur)},

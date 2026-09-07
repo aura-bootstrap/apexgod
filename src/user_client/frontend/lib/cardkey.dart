@@ -13,19 +13,55 @@ class CardkeyStatus {
   final String machineHash; // 前4…后4
   final int activatedAt, expiresAt; // 秒级 epoch(0=未知)
   final int paramVersion;
+  final String status;
+  final String code;
+  final String message;
   const CardkeyStatus(this.activated, this.cardKey, this.machineHash,
-      this.activatedAt, this.expiresAt, this.paramVersion);
+      this.activatedAt, this.expiresAt, this.paramVersion,
+      [this.status = '', this.code = '', this.message = '']);
 
-  static const inactive = CardkeyStatus(false, '', '', 0, 0, 0);
+  static const inactive =
+      CardkeyStatus(false, '', '', 0, 0, 0, 'inactive');
 
-  factory CardkeyStatus.fromJson(Map<String, dynamic> j) => CardkeyStatus(
-        j['activated'] as bool? ?? false,
-        j['card_key'] as String? ?? '',
-        j['machine_hash'] as String? ?? '',
-        (j['activated_at'] as num?)?.toInt() ?? 0,
-        (j['expires_at'] as num?)?.toInt() ?? 0,
-        (j['param_version'] as num?)?.toInt() ?? 0,
-      );
+  factory CardkeyStatus.fromJson(Map<String, dynamic> j) {
+    final hasStatus = j.containsKey('status');
+    final rawStatus = (j['status'] as String? ?? '').trim().toLowerCase();
+    final rawActivated = j['activated'] == true;
+    // 新协议必须同时明确 status=active 与 activated=true；旧协议仅有
+    // activated 时继续兼容。未知状态即使带 activated=true 也不能放行。
+    final activated = rawActivated && (!hasStatus || rawStatus == 'active');
+    final status = hasStatus
+        ? rawStatus
+        : (rawActivated ? 'active' : 'inactive');
+    return CardkeyStatus(
+      activated,
+      j['card_key'] as String? ?? '',
+      j['machine_hash'] as String? ?? '',
+      (j['activated_at'] as num?)?.toInt() ?? 0,
+      (j['expires_at'] as num?)?.toInt() ?? 0,
+      (j['param_version'] as num?)?.toInt() ?? 0,
+      status,
+      j['code'] as String? ?? '',
+      j['message'] as String? ?? '',
+    );
+  }
+
+  bool get isActive => activated;
+  bool get isInactive => !activated && status == 'inactive';
+  bool get isError => !activated && !isInactive;
+
+  String get display => isActive
+      ? '已激活'
+      : isInactive
+          ? '未激活'
+          : displayMessage;
+
+  /// 供对话框/状态卡直接展示的简洁错误；优先采用后端消息。
+  String get displayMessage {
+    if (message.trim().isNotEmpty) return message.trim();
+    if (code.trim().isNotEmpty) return cardkeyHint(code.trim());
+    return '授权状态查询失败,请重试';
+  }
 
   /// 到期日 yyyy-MM-dd(0 → 空串)。
   String get expiresLabel {
