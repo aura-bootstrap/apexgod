@@ -26,6 +26,15 @@ func fp(typ, value string) core.HardwareFingerprint {
 	return core.HardwareFingerprint{Type: typ, Hash: strings.Repeat(value, 64)}
 }
 
+func TestMaskMachineKeepsFirstAndLastFour(t *testing.T) {
+	if got := core.MaskMachine("22FD51223344556677889900AABBEE5D"); got != "22FD...EE5D" {
+		t.Fatalf("机器码脱敏格式错误: %q", got)
+	}
+	if got := core.MaskMachine("12345678"); got != "********" {
+		t.Fatalf("短机器码应完全脱敏: %q", got)
+	}
+}
+
 func signedDeviceAuth(t *testing.T, priv ed25519.PrivateKey, action, key, machine, nonce string, fps []core.HardwareFingerprint, taskInfo []byte) core.Auth {
 	t.Helper()
 	pub := priv.Public().(ed25519.PublicKey)

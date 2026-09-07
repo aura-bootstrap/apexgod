@@ -102,7 +102,7 @@ func (e *codedError) Error() string { return e.code + ": " + e.msg }
 
 func cerr(code, msg string) error { return &codedError{code: code, msg: msg} }
 
-// 脱敏:授权码前4后4,机器码前8(需求 13.4 / 6.3)。
+// 脱敏:授权码与机器码均只保留前4后4(需求 13.4 / 6.3)。
 func MaskCard(k string) string {
 	if len(k) <= 9 {
 		return "****"
@@ -114,5 +114,5 @@ func MaskMachine(h string) string {
 	if len(h) <= 8 {
 		return "********"
 	}
-	return h[:8] + "..."
+	return h[:4] + "..." + h[len(h)-4:]
 }
