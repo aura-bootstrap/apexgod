@@ -16,7 +16,7 @@ import 'window_frame.dart';
 import 'widgets/top_toast.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
-const kAppVersion = '1.2.1';
+const kAppVersion = '1.2.2';
 
 /// 管理版标识(三端统一命名:开发版/用户版/管理版)。
 const kAppEdition = '管理版';
@@ -177,8 +177,6 @@ class _AdminShellState extends State<AdminShell> {
     ]),
   ];
 
-  String get _roleLabel => st.isRoot ? '超级管理员' : '管理员';
-
   void _onNav(String id) {
     setState(() => _page = id);
     // 窄屏从 Drawer 选择后收起抽屉。
@@ -204,15 +202,6 @@ class _AdminShellState extends State<AdminShell> {
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
           actions: [
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Text(
-                  '${st.username} · $_roleLabel',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ),
             IconButton(
               icon: const Icon(Icons.logout, size: 18),
               tooltip: '退出登录',
@@ -227,11 +216,8 @@ class _AdminShellState extends State<AdminShell> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-                  child: Text(
-                    '${st.username} · $_roleLabel',
-                    style: TextStyle(fontSize: 12, color: t.faint),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(22, 16, 18, 6),
+                  child: _ornament(t),
                 ),
                 Expanded(
                   child: ListView(
@@ -318,11 +304,8 @@ class _AdminShellState extends State<AdminShell> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                  child: Text(
-                    '${st.username} · $_roleLabel',
-                    style: TextStyle(fontSize: 11.5, color: t.faint),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(22, 4, 18, 12),
+                  child: _ornament(t),
                 ),
                 Expanded(
                   child: ListView(
@@ -353,6 +336,41 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(child: body),
         ],
       ),
+    );
+  }
+
+  Widget _ornament(AppTokens t) {
+    return Row(
+      children: [
+        Container(
+          width: 26,
+          height: 4,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(2),
+            gradient: LinearGradient(
+              colors: [t.primary, t.primary.withValues(alpha: .25)],
+            ),
+          ),
+        ),
+        const SizedBox(width: 5),
+        Container(
+          width: 4,
+          height: 4,
+          decoration: BoxDecoration(
+            color: t.primary.withValues(alpha: .45),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Container(
+          width: 4,
+          height: 4,
+          decoration: BoxDecoration(
+            color: t.primary.withValues(alpha: .2),
+            shape: BoxShape.circle,
+          ),
+        ),
+      ],
     );
   }
 
