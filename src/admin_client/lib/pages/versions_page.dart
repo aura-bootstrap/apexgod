@@ -320,43 +320,45 @@ class _VersionsPageState extends State<VersionsPage> {
                   color: _rowBg(t, e.version),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        if (_comparing && _picked.contains(e.version)) ...[
-                          _signChip(t, e.version),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          'v${e.version}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: _picked.contains(e.version)
-                                ? t.primaryInk
-                                : t.ink,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (e.actor.isNotEmpty)
-                          Flexible(
-                            child: Text(
-                              e.actor,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: t.faint),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
+                    if (_comparing && _picked.contains(e.version)) ...[
+                      _signChip(t, e.version),
+                      const SizedBox(width: 6),
+                    ],
                     Text(
-                      _fmtFull(e.savedAt),
+                      'v${e.version}',
                       style: TextStyle(
-                        fontSize: 11,
-                        fontFamily: AppConst.fontMono,
-                        color: t.faint,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _picked.contains(e.version)
+                            ? t.primaryInk
+                            : t.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (e.actor.isNotEmpty) ...[
+                      Flexible(
+                        child: Text(
+                          e.actor,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: t.faint),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ] else
+                      const Spacer(),
+                    SizedBox(
+                      width: 108,
+                      child: Text(
+                        _fmtFull(e.savedAt),
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: AppConst.fontMono,
+                          color: t.faint,
+                        ),
                       ),
                     ),
                   ],
