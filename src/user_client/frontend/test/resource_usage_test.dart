@@ -132,16 +132,17 @@ void main() {
         );
     final cpuDecoration = badge('CPU 27%').decoration! as BoxDecoration;
     final gpuDecoration = badge('GPU 64%').decoration! as BoxDecoration;
-    expect(
-      cpuDecoration.color,
-      Color.lerp(AppTokens.light.surface, AppTokens.light.warn,
-          0.16 + 27.4 / 250),
-    );
-    expect(
-      gpuDecoration.color,
-      Color.lerp(AppTokens.light.surface, AppTokens.light.primaryInk,
-          0.10 + 63.6 / 250),
-    );
+    expect(cpuDecoration.color, usageBadgeColor(27.4));
+    expect(gpuDecoration.color, usageBadgeColor(63.6));
+    expect(cpuDecoration.color, isNot(gpuDecoration.color));
     expect(t.takeException(), isNull);
+  });
+
+  test('资源徽章颜色从蓝色连续过渡到红色', () {
+    expect(HSVColor.fromColor(usageBadgeColor(0)).hue, 240);
+    expect(HSVColor.fromColor(usageBadgeColor(50)).hue, 120);
+    expect(HSVColor.fromColor(usageBadgeColor(100)).hue, 0);
+    expect(usageBadgeColor(-1), usageBadgeColor(0));
+    expect(usageBadgeColor(101), usageBadgeColor(100));
   });
 }
