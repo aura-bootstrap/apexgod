@@ -62,6 +62,7 @@ class AppState extends ChangeNotifier {
 
   StreamSubscription? _sseSub;
   Timer? _ffmpegStartupReconcile;
+  int _ffmpegStartupGeneration = 0;
   int _retrySec = 1;
 
   Future<void> init() async {
@@ -71,11 +72,31 @@ class AppState extends ChangeNotifier {
     engineConnected = true;
     refreshTasks();
     notifyListeners();
+    _startFFmpegStartupReconcile();
+  }
+
+  void _startFFmpegStartupReconcile() {
     _ffmpegStartupReconcile?.cancel();
-    _ffmpegStartupReconcile = Timer(
-      const Duration(milliseconds: 500),
-      refreshFFmpeg,
-    );
+    final generation = ++_ffmpegStartupGeneration;
+    _scheduleFFmpegStartupReconcile(generation, 0);
+  }
+
+  void _scheduleFFmpegStartupReconcile(int generation, int attempts) {
+    if (generation != _ffmpegStartupGeneration ||
+        ffmpegPhase == 'ready' ||
+        ffmpegPhase == 'failed' ||
+        attempts >= 60) {
+      return;
+    }
+    _ffmpegStartupReconcile = Timer(const Duration(milliseconds: 500), () async {
+      if (generation != _ffmpegStartupGeneration ||
+          ffmpegPhase == 'ready' ||
+          ffmpegPhase == 'failed') {
+        return;
+      }
+      await refreshFFmpeg();
+      _scheduleFFmpegStartupReconcile(generation, attempts + 1);
+    });
   }
 
   // ---- 任务 ----
@@ -563,6 +584,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _ffmpegStartupGeneration++;
     _ffmpegStartupReconcile?.cancel();
     _sseSub?.cancel();
     super.dispose();

@@ -32,7 +32,7 @@ class _StartupClient extends EngineClient {
   Future<Map<String, dynamic>> ffmpegStatus() async {
     order.add('ffmpeg');
     ffmpegCalls++;
-    if (ffmpegCalls == 1) {
+    if (ffmpegCalls < 4) {
       return {'phase': 'checking', 'ready': false, 'pct': 0};
     }
     return {
@@ -57,7 +57,7 @@ class _StartupClient extends EngineClient {
 }
 
 void main() {
-  test('启动先订阅 SSE,首轮 checking 后延迟对账为 ready', () async {
+  test('启动先订阅 SSE,短轮询持续对账直到 ffmpeg ready', () async {
     final client = _StartupClient();
     final state = AppState(client);
 
@@ -67,13 +67,16 @@ void main() {
     expect(state.ffmpegPhase, 'checking');
     expect(client.ffmpegCalls, 1);
 
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await Future<void>.delayed(const Duration(milliseconds: 1700));
 
-    expect(client.ffmpegCalls, 2);
+    expect(client.ffmpegCalls, 4);
     expect(state.ffmpegReady, isTrue);
     expect(state.ffmpegPhase, 'ready');
     expect(state.ffmpegInfo, 'ffmpeg 就绪(内置)');
     expect(state.encodeMode, 'gpu');
+
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(client.ffmpegCalls, 4);
 
     state.dispose();
     await client.close();
