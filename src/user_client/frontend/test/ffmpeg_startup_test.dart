@@ -1,0 +1,81 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/cardkey.dart';
+import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
+
+class _StartupClient extends EngineClient {
+  final _events = StreamController<EngineEvent>();
+  final List<String> order = [];
+  int ffmpegCalls = 0;
+
+  _StartupClient() {
+    _events.onListen = () => order.add('events');
+  }
+
+  @override
+  Stream<EngineEvent> events() => _events.stream;
+
+  @override
+  Future<Map<String, dynamic>> getConfig() async {
+    order.add('config');
+    return {};
+  }
+
+  @override
+  Future<CardkeyStatus> cardkeyStatus() async => CardkeyStatus.inactive;
+
+  @override
+  Future<Map<String, dynamic>> ffmpegStatus() async {
+    order.add('ffmpeg');
+    ffmpegCalls++;
+    if (ffmpegCalls == 1) {
+      return {'phase': 'checking', 'ready': false, 'pct': 0};
+    }
+    return {
+      'phase': 'ready',
+      'ready': true,
+      'pct': 1,
+      'source': '内置',
+      'encode_mode': 'gpu',
+      'encode_codec': 'h264_nvenc',
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> runState() async => {};
+
+  @override
+  Future<TaskWindow> tasks(
+          {int beforeId = 0, int afterId = 0, int limit = 100}) async =>
+      const TaskWindow([], 0, false, false);
+
+  Future<void> close() => _events.close();
+}
+
+void main() {
+  test('启动先订阅 SSE,首轮 checking 后延迟对账为 ready', () async {
+    final client = _StartupClient();
+    final state = AppState(client);
+
+    await state.init();
+
+    expect(client.order.indexOf('events'), lessThan(client.order.indexOf('ffmpeg')));
+    expect(state.ffmpegPhase, 'checking');
+    expect(client.ffmpegCalls, 1);
+
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+
+    expect(client.ffmpegCalls, 2);
+    expect(state.ffmpegReady, isTrue);
+    expect(state.ffmpegPhase, 'ready');
+    expect(state.ffmpegInfo, 'ffmpeg 就绪(内置)');
+    expect(state.encodeMode, 'gpu');
+
+    state.dispose();
+    await client.close();
+  });
+}

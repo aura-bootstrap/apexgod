@@ -61,15 +61,21 @@ class AppState extends ChangeNotifier {
   static const maxLogs = 500;
 
   StreamSubscription? _sseSub;
+  Timer? _ffmpegStartupReconcile;
   int _retrySec = 1;
 
   Future<void> init() async {
+    _connectEvents();
     config = await client.getConfig();
     await Future.wait([refreshCardkey(), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
     notifyListeners();
-    _connectEvents();
+    _ffmpegStartupReconcile?.cancel();
+    _ffmpegStartupReconcile = Timer(
+      const Duration(milliseconds: 500),
+      refreshFFmpeg,
+    );
   }
 
   // ---- 任务 ----
@@ -557,6 +563,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _ffmpegStartupReconcile?.cancel();
     _sseSub?.cancel();
     super.dispose();
   }
