@@ -201,6 +201,16 @@ const runFields = [
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 
+/// 版本管理页只展示配置参数的白名单:配置页字段顶层键 + 运行页全局字段。
+/// workers/versions_per_process 必须纳入——回滚是整份 payload 回填,
+/// 视图若排除它们会出现「diff 看不见但回滚会改」。
+final Set<String> configTopKeys = {
+  for (final p in configPages)
+    for (final g in p.groups)
+      for (final f in g.fields) f.key.split('.').first,
+  for (final f in runFields) f.key,
+};
+
 /// GET /api/tasks 的一页窗口(滚动加载用):tasks 为 id 倒序的一窗,
 /// hasNewer/hasOlder 报告窗口上下方向是否还有任务,total 为库内总数。
 class TaskWindow {

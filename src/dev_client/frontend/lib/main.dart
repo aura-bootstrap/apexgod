@@ -11,6 +11,7 @@ import 'pages/config_page.dart';
 import 'pages/json_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
+import 'pages/versions_page.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets/ffmpeg_help_dialog.dart';
@@ -161,6 +162,8 @@ class _RootState extends State<Root> {
           'run' => RunPage(state: state),
           'tasks' => TasksPage(state: state),
           'json' => JsonPageView(key: const ValueKey('json'), state: state),
+          'versions' =>
+              VersionsPage(key: const ValueKey('versions'), state: state),
           _ => ConfigPageView(
               key: ValueKey(nav),
               state: state,

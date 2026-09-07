@@ -1,0 +1,629 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app_state.dart';
+import '../diff.dart';
+import '../models.dart';
+import '../theme.dart';
+import '../widgets/top_toast.dart';
+
+/// 版本管理页(与管理版同构):二级侧栏列历史版本。单击版本行单独查看该版本(只读);
+/// Ctrl+单击点选两个版本做统一内联对比(红 − 删除 / 绿 + 新增,基线=较旧版本)。
+/// 回滚为显式按钮且仅针对单选版本:取历史 payload 回填唯一数据源,
+/// 走正常防抖自动保存落盘(回滚本身产生新版本,链可追溯)。
+/// 历史 payload 只作本页本地状态,绝不直接写 AppState.config。
+class VersionsPage extends StatefulWidget {
+  final AppState state;
+  const VersionsPage({super.key, required this.state});
+
+  @override
+  State<VersionsPage> createState() => _VersionsPageState();
+}
+
+class _VersionsPageState extends State<VersionsPage> {
+  List<ConfigHistEntry> _hist = const [];
+  String _histErr = '';
+  List<int> _picked = const []; // 0~2 个版本:1=单看,2=对比
+  final Map<int, Map<String, dynamic>> _details = {};
+  final Set<int> _loading = {};
+  final Map<int, String> _errs = {};
+  SavePhase _lastPhase = SavePhase.idle;
+
+  bool get _comparing => _picked.length == 2;
+  int get _base => _comparing ? math.min(_picked[0], _picked[1]) : -1;
+  int get _target => _comparing ? math.max(_picked[0], _picked[1]) : -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPhase = widget.state.savePhase;
+    widget.state.addListener(_onState);
+    // ignore: discarded_futures
+    _loadHist();
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_onState);
+    super.dispose();
+  }
+
+  // 自动保存/回滚落盘完成后刷新历史列表(新→旧)。
+  void _onState() {
+    final ph = widget.state.savePhase;
+    if (_lastPhase != SavePhase.saved && ph == SavePhase.saved) _loadHist();
+    _lastPhase = ph;
+  }
+
+  Future<void> _loadHist() async {
+    try {
+      final items = await widget.state.client.configHistory();
+      if (!mounted) return;
+      setState(() {
+        _hist = items;
+        _histErr = '';
+        _picked = [
+          for (final v in _picked)
+            if (items.any((e) => e.version == v)) v,
+        ];
+      });
+      // 默认选最新一条;已选版本被清掉时回落
+      if (_picked.isEmpty && items.isNotEmpty) {
+        _pick(items.first.version, false);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _histErr = '$e');
+    }
+  }
+
+  void _pick(int version, bool ctrl) {
+    setState(() {
+      if (!ctrl) {
+        _picked = [version];
+      } else if (_picked.contains(version)) {
+        _picked = [
+          for (final v in _picked)
+            if (v != version) v,
+        ];
+      } else {
+        _picked = [..._picked, version];
+        if (_picked.length > 2) _picked = _picked.sublist(_picked.length - 2);
+      }
+    });
+    for (final v in _picked) {
+      _ensureDetail(v);
+    }
+  }
+
+  void _ensureDetail(int version) {
+    if (_details.containsKey(version) || _loading.contains(version)) return;
+    setState(() {
+      _loading.add(version);
+      _errs.remove(version);
+    });
+    widget.state.client
+        .configHistoryPayload(version)
+        .then((d) {
+          if (!mounted) return;
+          setState(() {
+            _loading.remove(version);
+            _details[version] = d;
+          });
+        })
+        .catchError((Object e) {
+          if (!mounted) return;
+          setState(() {
+            _loading.remove(version);
+            _errs[version] = '$e';
+          });
+        });
+  }
+
+  int _savedAtOf(int v) {
+    for (final e in _hist) {
+      if (e.version == v) return e.savedAt;
+    }
+    return 0;
+  }
+
+  Future<void> _copyCurrent() async {
+    await Clipboard.setData(
+      ClipboardData(
+        text: const JsonEncoder.withIndent(
+          '  ',
+        ).convert(_configOnly(widget.state.config)),
+      ),
+    );
+    if (mounted) TopToast.show(context, '已拷贝当前配置 JSON(仅配置项)');
+  }
+
+  Future<void> _rollback() async {
+    if (_picked.length != 1) return;
+    final v = _picked[0];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('回滚到版本 v$v'),
+        content: Text(
+          '当前配置将替换为 ${_fmtFull(_savedAtOf(v))} 保存的内容,\n'
+          '并作为新版本自动保存。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('回滚'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final payload = await widget.state.client.configHistoryPayload(v);
+      widget.state
+          .setConfigJson(const JsonEncoder.withIndent('  ').convert(payload));
+      if (mounted) TopToast.show(context, '已回滚到 v$v,自动保存中');
+    } catch (e) {
+      if (mounted) TopToast.show(context, '回滚失败:$e', error: true);
+    }
+  }
+
+  static String _fmtFull(int ts) {
+    if (ts <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ListenableBuilder(
+      listenable: widget.state,
+      builder: (context, _) {
+        final narrow = MediaQuery.of(context).size.width < 720;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '版本管理',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      color: t.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (_hist.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.primarySoft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        '当前版本 ${_hist.first.version}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: t.primaryInk,
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  OutlinedButton.icon(
+                    onPressed: widget.state.config.isEmpty ? null : _copyCurrent,
+                    icon: const Icon(Icons.copy_all, size: 15),
+                    label: const Text('拷贝当前配置'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    key: const Key('rollback-btn'),
+                    onPressed: _picked.length == 1 ? _rollback : null,
+                    icon: const Icon(Icons.history, size: 15),
+                    label: const Text('回滚到此版本'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
+                '回滚仅针对单选版本;配置改动防抖 1s 自动保存并产生新版本',
+                style: TextStyle(fontSize: 12, color: t.dim),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: narrow
+                    ? Column(
+                        children: [
+                          SizedBox(height: 44, child: _versionChips(t)),
+                          const SizedBox(height: 10),
+                          Expanded(child: _content(t)),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Container(
+                            width: 240,
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              border: Border.all(color: t.border),
+                              borderRadius: BorderRadius.circular(
+                                AppConst.radiusCard,
+                              ),
+                            ),
+                            child: _versionList(t),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(child: _content(t)),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ---- 二级侧栏(宽屏) ----
+
+  Widget _versionList(AppTokens t) {
+    if (_histErr.isNotEmpty) {
+      return _errBox(t, '历史版本加载失败:$_histErr', _loadHist);
+    }
+    if (_hist.isEmpty) {
+      return Center(
+        child: Text('暂无历史版本', style: TextStyle(fontSize: 12, color: t.faint)),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(8),
+      children: [
+        for (final e in _hist)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: InkWell(
+              key: Key('version-item-${e.version}'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () =>
+                  _pick(e.version, HardwareKeyboard.instance.isControlPressed),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: _rowBg(t, e.version),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (_comparing && _picked.contains(e.version)) ...[
+                          _signChip(t, e.version),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          'v${e.version}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _picked.contains(e.version)
+                                ? t.primaryInk
+                                : t.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _fmtFull(e.savedAt),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: AppConst.fontMono,
+                        color: t.faint,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Color? _rowBg(AppTokens t, int v) {
+    if (!_picked.contains(v)) return Colors.transparent;
+    if (!_comparing) return t.primarySoft;
+    return v == _base ? t.dangerSoft : t.successSoft;
+  }
+
+  /// 对比模式下基线行红 −、目标行绿 + 的小标记。
+  Widget _signChip(AppTokens t, int v) {
+    final isBase = v == _base;
+    return Container(
+      key: Key('sign-chip-$v'),
+      width: 14,
+      height: 14,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isBase ? t.danger : t.success,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        isBase ? '−' : '+',
+        style: const TextStyle(
+          fontSize: 10,
+          height: 1,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  // ---- 窄屏版本选择条 ----
+
+  Widget _versionChips(AppTokens t) {
+    if (_histErr.isNotEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '历史版本加载失败:$_histErr',
+          style: TextStyle(fontSize: 12, color: t.danger),
+        ),
+      );
+    }
+    return ListView(
+      scrollDirection: Axis.horizontal,
+      children: [
+        for (final e in _hist)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              key: Key('version-item-${e.version}'),
+              label: Text('v${e.version}'),
+              selected: _picked.contains(e.version),
+              onSelected: (_) =>
+                  _pick(e.version, HardwareKeyboard.instance.isControlPressed),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ---- 内容区:单版本视图 / 统一对比 ----
+
+  Widget _content(AppTokens t) {
+    if (_hist.isEmpty && _histErr.isEmpty) {
+      return _hint(t, '保存过一版配置后,这里可查看与对比历史版本');
+    }
+    if (_picked.isEmpty) return _hint(t, '在左侧选择一个历史版本');
+    for (final v in _picked) {
+      if (_errs.containsKey(v)) {
+        return _errBox(t, '历史版本 v$v 加载失败:${_errs[v]}', () => _ensureDetail(v));
+      }
+    }
+    if (_picked.any((v) => !_details.containsKey(v))) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_comparing) return _unifiedDiff(t);
+    return _singleView(t);
+  }
+
+  /// 版本管理只看配置参数:按配置页顶层键过滤,任务/引擎字段不展示。
+  Map<String, dynamic> _configOnly(Map<String, dynamic> m) => {
+    for (final e in m.entries)
+      if (configTopKeys.contains(e.key)) e.key: e.value,
+  };
+
+  List<String> _linesOf(int v) => const JsonEncoder.withIndent(
+    '  ',
+  ).convert(_configOnly(_details[v]!)).split('\n');
+
+  Widget _singleView(AppTokens t) {
+    final v = _picked[0];
+    return _codeBox(t, _linesOf(v));
+  }
+
+  Widget _unifiedDiff(AppTokens t) {
+    final rows = diffLines(_linesOf(_base), _linesOf(_target));
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border.all(color: t.border),
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: _rowsView(t, rows),
+    );
+  }
+
+  /// 统一内联 diff:行号双列(旧/新)+ 符号列,红 − 绿 + 整行底色。
+  Widget _rowsView(AppTokens t, List<DiffRow> rows) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        var maxLen = 0;
+        for (final r in rows) {
+          maxLen = math.max(maxLen, r.text.length);
+        }
+        // 12 号等宽 ≈7.3px/字符;边条 3 + 行号 40×2 + 符号 16 + 内边距
+        final w = math
+            .max(c.maxWidth, 3 + 80 + 16 + maxLen * 7.3 + 20)
+            .ceilToDouble();
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: w,
+            child: ListView.builder(
+              itemCount: rows.length,
+              itemExtent: 21,
+              itemBuilder: (context, i) {
+                final r = rows[i];
+                final bg = switch (r.kind) {
+                  DiffKind.removed => t.dangerSoft,
+                  DiffKind.added => t.successSoft,
+                  DiffKind.context => null,
+                };
+                final bar = switch (r.kind) {
+                  DiffKind.removed => t.danger,
+                  DiffKind.added => t.success,
+                  DiffKind.context => Colors.transparent,
+                };
+                final sign = switch (r.kind) {
+                  DiffKind.removed => '−',
+                  DiffKind.added => '+',
+                  DiffKind.context => '',
+                };
+                return Container(
+                  height: 21,
+                  color: bg,
+                  child: Row(
+                    children: [
+                      Container(width: 3, height: 21, color: bar),
+                      _lineNo(t, r.oldLine),
+                      _lineNo(t, r.newLine),
+                      SizedBox(
+                        width: 16,
+                        child: Text(
+                          sign,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: AppConst.fontMono,
+                            color: r.kind == DiffKind.removed
+                                ? t.danger
+                                : r.kind == DiffKind.added
+                                ? t.success
+                                : Colors.transparent,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          r.text,
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            fontFamily: AppConst.fontMono,
+                            color: t.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _lineNo(AppTokens t, int? line) => SizedBox(
+    width: 40,
+    child: Text(
+      line == null ? '' : '$line',
+      textAlign: TextAlign.right,
+      style: TextStyle(
+        fontSize: 10.5,
+        fontFamily: AppConst.fontMono,
+        color: t.faint,
+      ),
+    ),
+  );
+
+  /// 单版本只读视图:单行号列,无高亮。
+  Widget _codeBox(AppTokens t, List<String> lines) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        var maxLen = 0;
+        for (final l in lines) {
+          maxLen = math.max(maxLen, l.length);
+        }
+        final w = math
+            .max(c.maxWidth, 3 + 40 + 16 + maxLen * 7.3 + 20)
+            .ceilToDouble();
+        return Container(
+          decoration: BoxDecoration(
+            color: t.surface,
+            border: Border.all(color: t.border),
+            borderRadius: BorderRadius.circular(AppConst.radiusCard),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: w,
+              child: ListView.builder(
+                itemCount: lines.length,
+                itemExtent: 21,
+                itemBuilder: (context, i) => SizedBox(
+                  height: 21,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 3),
+                      _lineNo(t, i + 1),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          lines[i],
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            fontFamily: AppConst.fontMono,
+                            color: t.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _hint(AppTokens t, String msg) => Center(
+    child: Text(msg, style: TextStyle(fontSize: 12.5, color: t.faint)),
+  );
+
+  Widget _errBox(AppTokens t, String msg, void Function() retry) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(msg, style: TextStyle(fontSize: 12.5, color: t.danger)),
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: retry, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+}

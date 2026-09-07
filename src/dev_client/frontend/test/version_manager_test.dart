@@ -10,19 +10,38 @@ import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
 import 'package:fengshen_dev_client/models.dart';
 import 'package:fengshen_dev_client/pages/json_page.dart';
+import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
-/// 假引擎:内存 config + 配置历史(版本管理回滚用例)。
+/// 假引擎:内存 config + 配置历史(版本管理页单看/对比/回滚/失败重试用例)。
+/// fixture 顶层键必须是真实配置键(concat/workers…),否则被 configTopKeys 滤空。
 class _FakeClient extends EngineClient {
   _FakeClient();
 
-  Map<String, dynamic> cfg = {'a': 2};
+  Map<String, dynamic> cfg = {
+    'project': '传奇',
+    'src_dir': 'W:\\素材',
+    'workers': 3,
+    'concat': {'target_length': 900},
+  };
   final Map<int, Map<String, dynamic>> hist = {
-    1: {'a': 1},
-    2: {'a': 2},
+    1: {
+      'project': '传奇',
+      'src_dir': 'W:\\素材',
+      'workers': 3,
+      'concat': {'target_length': 600},
+    },
+    2: {
+      'project': '传奇',
+      'src_dir': 'W:\\素材',
+      'workers': 3,
+      'concat': {'target_length': 900},
+    },
   };
   int putCalls = 0;
   Map<String, dynamic>? lastPut;
+  bool failHist = false; // 历史列表失败开关(错误盒 + 重试用例)
+  bool failPayload = false; // 历史详情失败开关
 
   @override
   Future<Map<String, dynamic>> getConfig() async => cfg;
@@ -36,14 +55,18 @@ class _FakeClient extends EngineClient {
   }
 
   @override
-  Future<List<ConfigHistEntry>> configHistory() async => hist.keys
-      .map((v) => ConfigHistEntry(version: v, savedAt: 1759737600 + v))
-      .toList()
-      .reversed
-      .toList();
+  Future<List<ConfigHistEntry>> configHistory() async {
+    if (failHist) throw StateError('db down');
+    return hist.keys
+        .map((v) => ConfigHistEntry(version: v, savedAt: 1759737600 + v))
+        .toList()
+        .reversed
+        .toList();
+  }
 
   @override
   Future<Map<String, dynamic>> configHistoryPayload(int version) async {
+    if (failPayload) throw StateError('db down');
     final p = hist[version];
     if (p == null) throw StateError('历史版本不存在');
     return jsonDecode(jsonEncode(p)) as Map<String, dynamic>;
@@ -79,6 +102,13 @@ Future<ThemeData> _uiTheme(WidgetTester t) async {
   );
 }
 
+/// 版本管理页单页宿主(与管理版同构页的页面级用例)。
+Widget _page(AppState st, ThemeData theme) => MaterialApp(
+      theme: theme,
+      home: Scaffold(body: VersionsPage(state: st)),
+    );
+
+/// 外壳回归宿主:侧栏导航 + 文本配置页。
 Widget _app(AppState st, ThemeData theme) => MaterialApp(
       theme: theme,
       home: AnimatedBuilder(
@@ -94,52 +124,163 @@ Widget _app(AppState st, ThemeData theme) => MaterialApp(
       ),
     );
 
+AppState _state(_FakeClient c) => AppState(c)
+  ..config = {
+    'project': '传奇',
+    'src_dir': 'W:\\素材',
+    'workers': 3,
+    'concat': {'target_length': 900},
+  };
+
 void main() {
-  testWidgets('侧栏版本管理:历史列表新→旧 + 确认回滚 → 回填并自动保存为新版本', (t) async {
+  testWidgets('版本管理页:当前版本徽章 + 历史新→旧 + 默认单选最新的只读 JSON 视图', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
-    final st = AppState(c);
-    st.config = {'a': 2};
-    await t.pumpWidget(_app(st, theme));
-    await t.pump();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
 
-    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('版本管理'), findsOneWidget); // 页标题
+    expect(find.text('当前版本 2'), findsOneWidget); // 徽章=历史头条(最新落盘版)
+    expect(find.text('拷贝当前配置'), findsOneWidget);
+    expect(find.text('回滚到此版本'), findsOneWidget);
+    // 列表新→旧:v2 在 v1 之上
     expect(find.text('v2'), findsOneWidget);
     expect(find.text('v1'), findsOneWidget);
+    expect(t.getTopLeft(find.text('v2')).dy, lessThan(t.getTopLeft(find.text('v1')).dy));
+    // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"target_length": 600'), findsNothing);
+    // 任务字段(project/src_dir)不属于配置参数,不展示;运行页全局字段展示
+    expect(find.textContaining('"project"'), findsNothing);
+    expect(find.textContaining('"src_dir"'), findsNothing);
+    expect(find.textContaining('"workers"'), findsOneWidget);
+  });
 
-    // 点 v1 → 确认对话框 → 回滚
-    await t.tap(find.text('v1'));
+  testWidgets('版本管理页:单击单看;Ctrl+单击两版本 → sign-chip 与红−/绿+对比;对比态回滚禁用', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    // 默认单选 → 回滚按钮可用
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+    // 单击 v1 → 改为单看 v1(点行不再直接弹回滚)
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v1'), findsNothing);
+    expect(find.textContaining('"target_length": 600'), findsOneWidget);
+    expect(find.textContaining('"target_length": 900'), findsNothing);
+    // Ctrl+单击 v2 → 两版本对比:基线 v1 红 −(600),目标 v2 绿 +(900)
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('sign-chip-1')), findsOneWidget);
+    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
+    expect(find.textContaining('"target_length": 600'), findsOneWidget);
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"project"'), findsNothing);
+    // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNull,
+    );
+    // 再单击 v1 → 退出对比回单看,回滚按钮恢复可用
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('版本管理页:显式按钮确认回滚 → 回填唯一数据源并防抖自动保存为新版本', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('rollback-btn')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v1'), findsOneWidget);
     await t.tap(find.text('回滚'));
     await t.pump();
-    // 防抖 1s 后落盘为新版本(v3)
+    expect(find.textContaining('已回滚到 v1'), findsOneWidget);
+    expect(c.putCalls, 0); // 防抖 1s 未到点,不发保存
     await t.pump(const Duration(milliseconds: 1200));
-    await t.pump();
-    expect(c.putCalls, 1);
-    expect(c.lastPut, {'a': 1});
     await t.pumpAndSettle();
-    expect(find.text('v3'), findsOneWidget); // 保存完成后列表刷新
+    expect(c.putCalls, 1);
+    expect(c.lastPut, {
+      'project': '传奇',
+      'src_dir': 'W:\\素材',
+      'workers': 3,
+      'concat': {'target_length': 600},
+    });
+    // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章同步
+    expect(find.text('v3'), findsOneWidget);
+    expect(find.text('当前版本 3'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
+    await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理空态:暂无历史版本', (t) async {
+  testWidgets('版本管理页空态:暂无历史版本 + 引导提示 + 无徽章且回滚禁用', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient()..hist.clear();
-    final st = AppState(c);
-    st.config = {'a': 2};
-    await t.pumpWidget(_app(st, theme));
-    await t.pump();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
     expect(find.text('暂无历史版本'), findsOneWidget);
+    expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
+    expect(find.textContaining('当前版本'), findsNothing);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNull,
+    );
   });
 
-  testWidgets('文本配置页标题与拷贝按钮在位', (t) async {
+  testWidgets('版本管理页:历史列表加载失败 → 错误盒与重试恢复', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()..failHist = true;
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(find.textContaining('历史版本加载失败'), findsOneWidget);
+
+    c.failHist = false;
+    await t.tap(find.text('重试'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('历史版本加载失败'), findsNothing);
+    expect(find.text('v2'), findsOneWidget);
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+  });
+
+  testWidgets('版本管理页:历史详情加载失败 → 错误盒与重试恢复', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()..failPayload = true;
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(find.textContaining('历史版本 v2 加载失败'), findsOneWidget);
+
+    c.failPayload = false;
+    await t.tap(find.text('重试'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('加载失败'), findsNothing);
+    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+  });
+
+  testWidgets('外壳回归:侧栏版本管理改为导航项,不再内联历史列表;文本配置页在位', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
-    final st = AppState(c);
-    st.config = {'a': 2};
+    final st = _state(c);
     await t.pumpWidget(_app(st, theme));
     await t.pump();
+
+    expect(find.text('版本管理'), findsOneWidget); // 配置组末项导航
+    expect(find.text('暂无历史版本'), findsNothing); // 侧栏内联列表已移除
     expect(find.text('文本配置'), findsNWidgets(2)); // 侧栏导航 + 页标题
     expect(find.text('拷贝'), findsOneWidget);
   });
