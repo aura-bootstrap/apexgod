@@ -12,6 +12,7 @@ import 'package:fengshen_admin_client/remember_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
+import 'package:fengshen_admin_client/util.dart';
 
 /// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
@@ -279,6 +280,13 @@ void main() {
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
+  test('秒级时间戳显示完整本地时间', () {
+    final local = DateTime(2026, 9, 7, 12, 34, 56);
+    final sec = local.millisecondsSinceEpoch ~/ 1000;
+    expect(fmtTs(sec), '2026-09-07 12:34:56');
+    expect(fmtTs(0), '-');
+  });
+
   test('401 全局登出只做本地清除:不再发注定 401 的吊销请求', () async {
     final api = _FakeApi();
     final st = _stateWith(api);
@@ -499,7 +507,8 @@ void main() {
     expect(find.text('机器码前缀'), findsNothing);
     expect(find.text('备注'), findsOneWidget);
     expect(find.text('渠道测试'), findsOneWidget);
-    expect(find.text('创建日期'), findsOneWidget);
+    expect(find.text('创建时间'), findsOneWidget);
+    expect(find.text(fmtTs(1756800000)), findsNWidgets(3));
     expect(api.cardRequests.single, (cursor: '', limit: 50));
     expect(find.text('上一页'), findsNothing);
     expect(find.text('下一页'), findsNothing);

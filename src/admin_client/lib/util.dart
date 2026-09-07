@@ -1,9 +1,9 @@
-/// 秒级时间戳 → 'yyyy-MM-dd HH:mm';0 显示为 '-'。
+/// 秒级时间戳 → 'yyyy-MM-dd HH:mm:ss';0 显示为 '-'。
 String fmtTs(int sec) {
   if (sec <= 0) return '-';
   final d = DateTime.fromMillisecondsSinceEpoch(sec * 1000);
   String two(int n) => n.toString().padLeft(2, '0');
-  return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
 }
 
 String fmtDay(int sec) {

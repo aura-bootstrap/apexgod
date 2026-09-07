@@ -302,8 +302,8 @@ class _CardsPageState extends State<CardsPage> {
           Expanded(flex: 2, child: Text('机器码', textAlign: TextAlign.center)),
           Expanded(flex: 2, child: Text('备注', textAlign: TextAlign.center)),
           SizedBox(
-            width: 100,
-            child: Text('创建日期', textAlign: TextAlign.center),
+            width: 150,
+            child: Text('创建时间', textAlign: TextAlign.center),
           ),
           SizedBox(width: 20),
         ],
@@ -385,9 +385,9 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ),
                 SizedBox(
-                  width: 100,
+                  width: 150,
                   child: Text(
-                    fmtDay(c.createdAt),
+                    fmtTs(c.createdAt),
                     style: TextStyle(fontSize: 12, color: t.faint),
                     textAlign: TextAlign.center,
                   ),
