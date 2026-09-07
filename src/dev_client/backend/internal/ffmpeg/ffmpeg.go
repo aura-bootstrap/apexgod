@@ -34,7 +34,7 @@ type Runner struct {
 
 	// 测试缝:非 nil 时代替真实进程行为(见 fallback_test.go)
 	probeFn func(ctx context.Context, codec string) bool
-	runFn   func(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string) error
+	runFn   func(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error
 }
 
 // NewRunner 解析路径：优先 binDir（exe 旁 bin/），兜底给定目录。
@@ -205,6 +205,10 @@ func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, f
 // RunWithProgress 执行 ffmpeg 并按 out_time 回调进度（-progress pipe:1）。
 // totalSec 为目标总时长；cb 收到 0~1 的估算百分比。
 func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string) error {
+	return r.runWithProgress(ctx, args, totalSec, cb, stderrFile, false)
+}
+
+func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
 	full := append([]string{"-progress", "pipe:1", "-nostats"}, args...)
 	if stderrFile != "" {
 		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
@@ -221,7 +225,12 @@ func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec fl
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	if cpuLimited {
+		err = startCPULimitedCommand(cmd)
+	} else {
+		err = cmd.Start()
+	}
+	if err != nil {
 		return err
 	}
 	sc := bufio.NewScanner(stdout)

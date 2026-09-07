@@ -12,7 +12,10 @@ import (
 // 两级保底的编排逻辑测试:经 probeFn/runFn 测试缝仿真各编码器行为,
 // 不 spawn 真实进程(跨平台,Windows 主机可跑;真机行为在发布验收覆盖)。
 
-type recCall struct{ codec, preset string }
+type recCall struct {
+	codec, preset string
+	cpuLimited    bool
+}
 
 func argAfter(args []string, flag string) string {
 	for i, a := range args {
@@ -40,9 +43,9 @@ func newFake(t *testing.T, codecOK map[string]bool) *fakeEnv {
 		e.probeCnt++
 		return codecOK["probe"]
 	}
-	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string) error {
+	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, cpuLimited bool) error {
 		codec, preset := argAfter(args, "-c:v"), argAfter(args, "-preset")
-		e.calls = append(e.calls, recCall{codec, preset})
+		e.calls = append(e.calls, recCall{codec, preset, cpuLimited})
 		if e.codecOK[codec] {
 			return os.WriteFile(e.out, []byte("full-"+codec), 0o644)
 		}
@@ -83,6 +86,16 @@ func TestIsHardwareCodec(t *testing.T) {
 	}
 }
 
+func TestRunEncodeHardwareSuccessIsNotCPULimited(t *testing.T) {
+	e := newFake(t, map[string]bool{"probe": true, "h264_nvenc": true})
+	if err := e.run(t, "h264_nvenc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 1 || e.calls[0] != (recCall{"h264_nvenc", "p6", false}) {
+		t.Fatalf("calls=%v want only GPU cpuLimited=false", e.calls)
+	}
+}
+
 func TestRunEncodeProbeFailGoesDirectCPU(t *testing.T) {
 	// 探测不通过:不浪费一次硬编失败,直接 CPU 软编一把过
 	e := newFake(t, map[string]bool{"probe": false, CPUCodec: true})
@@ -92,8 +105,8 @@ func TestRunEncodeProbeFailGoesDirectCPU(t *testing.T) {
 	if e.probeCnt != 1 {
 		t.Fatalf("probeCnt=%d want 1", e.probeCnt)
 	}
-	if len(e.calls) != 1 || e.calls[0] != (recCall{CPUCodec, CPUPreset}) {
-		t.Fatalf("calls=%v want only [%s %s]", e.calls, CPUCodec, CPUPreset)
+	if len(e.calls) != 1 || e.calls[0] != (recCall{CPUCodec, CPUPreset, true}) {
+		t.Fatalf("calls=%v want only [%s %s cpuLimited=true]", e.calls, CPUCodec, CPUPreset)
 	}
 	if !anyLog(e.logs, "改用 "+CPUCodec+" 软编") {
 		t.Fatalf("logs=%v", e.logs)
@@ -109,8 +122,8 @@ func TestRunEncodeRunFailFallbackCPU(t *testing.T) {
 	if err := e.run(t, "h264_nvenc"); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.calls) != 2 || e.calls[0] != (recCall{"h264_nvenc", "p6"}) ||
-		e.calls[1] != (recCall{CPUCodec, CPUPreset}) {
+	if len(e.calls) != 2 || e.calls[0] != (recCall{"h264_nvenc", "p6", false}) ||
+		e.calls[1] != (recCall{CPUCodec, CPUPreset, true}) {
 		t.Fatalf("calls=%v", e.calls)
 	}
 	if !anyLog(e.logs, "回退 "+CPUCodec) {

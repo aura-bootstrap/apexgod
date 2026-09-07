@@ -135,15 +135,18 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	build func(codec, preset string) []string, totalSec float64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
 
-	run := r.runFn
-	if run == nil {
-		run = r.RunWithProgress
+	run := func(actualCodec string, args []string, logPath string) error {
+		cpuLimited := !IsHardwareCodec(actualCodec)
+		if r.runFn != nil {
+			return r.runFn(ctx, args, totalSec, cb, logPath, cpuLimited)
+		}
+		return r.runWithProgress(ctx, args, totalSec, cb, logPath, cpuLimited)
 	}
 	useCodec, usePreset, fellBack := r.ResolveEncode(ctx, codec, preset)
 	if fellBack && onLog != nil {
 		onLog(fmt.Sprintf("编码器 %s 不可用(探测或此前转码失败),改用 %s 软编", codec, CPUCodec))
 	}
-	err := run(ctx, build(useCodec, usePreset), totalSec, cb, stderrFile)
+	err := run(useCodec, build(useCodec, usePreset), stderrFile)
 	if err == nil {
 		return nil
 	}
@@ -175,7 +178,7 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	if outPath != "" {
 		os.Remove(outPath)
 	}
-	if err2 := run(ctx, build(CPUCodec, CPUPreset), totalSec, cb, stderrFile+".cpu"); err2 != nil {
+	if err2 := run(CPUCodec, build(CPUCodec, CPUPreset), stderrFile+".cpu"); err2 != nil {
 		if outPath != "" {
 			os.Remove(outPath)
 		}
