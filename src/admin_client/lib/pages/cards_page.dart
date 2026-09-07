@@ -79,11 +79,16 @@ class _CardsPageState extends State<CardsPage> {
       final page = await st.api.cards(_filter, cursor: cursor, limit: 50);
       // 过期响应丢弃:期间又发起了更新的加载(翻页/改筛选)
       if (!mounted || seq != _loadSeq) return;
+      final cards = [...page.cards]
+        ..sort((a, b) {
+          final byCreatedAt = b.createdAt.compareTo(a.createdAt);
+          return byCreatedAt != 0 ? byCreatedAt : a.pk.compareTo(b.pk);
+        });
       setState(() {
         _cursorStack
           ..clear()
           ..addAll(cursorStack ?? const []);
-        _cards = page.cards;
+        _cards = cards;
         _nextCursor = page.nextCursor;
       });
     } on ApiException catch (e) {

@@ -257,6 +257,7 @@ AdminCard demoCard({
   String status = 'bound',
   String machine = 'cda717b2e3f4a5b6c7d8e9f0',
   String note = '',
+  int createdAt = 1756800000,
 }) => AdminCard(
   pk: key,
   status: status,
@@ -264,7 +265,7 @@ AdminCard demoCard({
   validDays: 365,
   batch: '2026-09',
   note: note,
-  createdAt: 1756800000,
+  createdAt: createdAt,
   expiresAt: 1893456000,
 );
 
@@ -489,6 +490,26 @@ void main() {
     expect(find.text('验证次数'), findsOneWidget);
     expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
+  });
+
+  testWidgets('授权码页:默认按创建时间戳倒序排列', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..cardsPage = CardPage([
+        demoCard(key: 'OLDEST-0000-0000-0000', createdAt: 100),
+        demoCard(key: 'NEWEST-0000-0000-0000', createdAt: 300),
+        demoCard(key: 'MIDDLE-0000-0000-0000', createdAt: 200),
+      ], '');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    final newestY = t.getTopLeft(find.text('NEWEST-0000-0000-0000')).dy;
+    final middleY = t.getTopLeft(find.text('MIDDLE-0000-0000-0000')).dy;
+    final oldestY = t.getTopLeft(find.text('OLDEST-0000-0000-0000')).dy;
+    expect(newestY, lessThan(middleY));
+    expect(middleY, lessThan(oldestY));
   });
 
   testWidgets('授权码分页:每页最多 50 条且可连续回退', (t) async {
