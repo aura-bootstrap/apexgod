@@ -201,16 +201,25 @@ class _Sidebar extends StatelessWidget {
               child: Image.asset('assets/logo.png', width: 36, height: 36),
             ),
             const SizedBox(width: 11),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('峰神引擎',
-                  style: TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-              Text('切片生成器 $kAppEdition v$kAppVersion',
-                  style: TextStyle(fontSize: 11, color: t.faint)),
-            ]),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('峰神引擎',
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink)),
+                  Text('切片生成器 $kAppEdition v$kAppVersion',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: t.faint)),
+                ],
+              ),
+            ),
           ]),
         ),
-        // 导航区可滚动:9 项(工作区 2 + 配置 7)在小窗口下不再截断(JSON 编辑可达)
+        // 导航区可滚动,小窗口下仍可访问全部入口。
         Expanded(
           child: ListView(
             padding: EdgeInsets.zero,
