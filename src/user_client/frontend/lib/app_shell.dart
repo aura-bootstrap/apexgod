@@ -270,12 +270,12 @@ class _Sidebar extends StatelessWidget {
         color: t.surface,
         border: Border(right: BorderSide(color: t.border)),
       ),
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 品牌头:几何与管理版逐值同款
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
             child: Row(
               children: [
                 ClipRRect(
@@ -309,7 +309,7 @@ class _Sidebar extends StatelessWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: EdgeInsets.zero,
               children: [
                 _SectionLabel('工作区'),
                 for (final item in navWorkspace)
@@ -318,7 +318,7 @@ class _Sidebar extends StatelessWidget {
                     on: current == item.id,
                     onTap: () => onNav(item.id),
                   ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 _SectionLabel('配置'),
                 for (final item in navConfigVisible)
                   _NavTile(
@@ -326,14 +326,10 @@ class _Sidebar extends StatelessWidget {
                     on: current == item.id,
                     onTap: () => onNav(item.id),
                   ),
-                const SizedBox(height: 6),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: LicenseCard(state: state),
-          ),
+          LicenseCard(state: state),
         ],
       ),
     );
@@ -347,9 +343,8 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // 强调:主色指示条 + 加粗墨色 + 延伸分隔线(内边距与管理版逐值一致)
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 7),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
       child: Row(
         children: [
           Container(
@@ -394,21 +389,24 @@ class _NavTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
           ),
           child: Row(
             children: [
-              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.dim),
-              const SizedBox(width: 10),
+              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.faint),
+              const SizedBox(width: 11),
               Text(
                 item.label,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                  color: on ? t.primaryInk : t.ink,
+                  fontSize: 13.5,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                  color: on ? t.primaryInk : t.dim,
                 ),
               ),
             ],

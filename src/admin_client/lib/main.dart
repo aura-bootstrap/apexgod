@@ -211,36 +211,8 @@ class _AdminShellState extends State<AdminShell> {
         ),
         // 10+ 导航项底栏不可用,窄屏可达性由 Drawer 保证(design §4)
         drawer: Drawer(
-          child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    children: [
-                      for (final g in groups) ...[
-                        if (g.section.isNotEmpty) _SectionLabel(g.section),
-                        for (final it in g.items)
-                          _navItem(t, it, cur.id == it.id),
-                        const SizedBox(height: 6),
-                      ],
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: st.logout,
-                      icon: const Icon(Icons.logout, size: 15),
-                      label: const Text('退出登录'),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          width: 236,
+          child: SafeArea(child: _sidebar(t, groups, cur.id)),
         ),
         body: body,
       );
@@ -248,84 +220,86 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       body: Row(
         children: [
-          Container(
-            width: 236,
-            decoration: BoxDecoration(
-              color: t.surface,
-              border: Border(right: BorderSide(color: t.border)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          _sidebar(t, groups, cur.id),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
+  Widget _sidebar(AppTokens t, List<_NavGroup> groups, String currentId) {
+    return Container(
+      width: 236,
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(right: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+            child: Row(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 20, 18, 6),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.asset(
-                          'assets/logo.png',
-                          width: 36,
-                          height: 36,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.admin_panel_settings,
-                            size: 36,
-                            color: t.primary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '峰神引擎',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: t.ink,
-                              ),
-                            ),
-                            Text(
-                              '切片生成器 $kAppEdition v$kAppVersion',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: t.faint),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    children: [
-                      for (final g in groups) ...[
-                        if (g.section.isNotEmpty) _SectionLabel(g.section),
-                        for (final it in g.items)
-                          _navItem(t, it, cur.id == it.id),
-                        const SizedBox(height: 6),
-                      ],
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: st.logout,
-                      icon: const Icon(Icons.logout, size: 15),
-                      label: const Text('退出登录'),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/logo.png',
+                    width: 36,
+                    height: 36,
+                    errorBuilder: (context, error, stackTrace) => Icon(
+                      Icons.admin_panel_settings,
+                      size: 36,
+                      color: t.primary,
                     ),
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '峰神引擎',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      Text(
+                        '切片生成器 $kAppEdition v$kAppVersion',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: t.faint),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(child: body),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                for (final g in groups) ...[
+                  if (g.section.isNotEmpty) _SectionLabel(g.section),
+                  for (final it in g.items)
+                    _navItem(t, it, currentId == it.id),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
+          ),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: st.logout,
+              icon: const Icon(Icons.logout, size: 15),
+              label: const Text('退出登录'),
+            ),
+          ),
         ],
       ),
     );
@@ -338,21 +312,25 @@ class _AdminShellState extends State<AdminShell> {
         borderRadius: BorderRadius.circular(8),
         onTap: () => _onNav(item.id),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
           ),
           child: Row(
             children: [
-              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.dim),
-              const SizedBox(width: 10),
+              Icon(item.icon,
+                  size: 17, color: on ? t.primaryInk : t.faint),
+              const SizedBox(width: 11),
               Text(
                 item.label,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                  color: on ? t.primaryInk : t.ink,
+                  fontSize: 13.5,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                  color: on ? t.primaryInk : t.dim,
                 ),
               ),
             ],
@@ -387,7 +365,7 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 7),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
       child: Row(
         children: [
           Container(
@@ -402,7 +380,7 @@ class _SectionLabel extends StatelessWidget {
           Text(
             text,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 12.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.5,
               color: t.ink,

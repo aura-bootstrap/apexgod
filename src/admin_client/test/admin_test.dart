@@ -413,6 +413,29 @@ void main() {
     expect(find.text('禁用'), findsOneWidget);
   });
 
+  testWidgets('窄屏 Drawer:同款品牌侧栏可打开、导航并自动收起', (t) async {
+    t.view.physicalSize = const Size(800, 860);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final st = _stateWith(_FakeApi());
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    final scaffold = t.state<ScaffoldState>(find.byType(Scaffold).first);
+    scaffold.openDrawer();
+    await t.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isTrue);
+    expect(t.widget<Drawer>(find.byType(Drawer)).width, 236);
+    expect(find.text('峰神引擎'), findsOneWidget);
+    expect(find.text('退出登录'), findsOneWidget);
+
+    await t.tap(find.text('审计'));
+    await t.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isFalse);
+    expect(find.text('审计'), findsWidgets);
+  });
+
   testWidgets('授权码页:筛选拼装到 API + 行徽标 + 详情审计', (t) async {
     _wide(t);
     final api = _FakeApi()

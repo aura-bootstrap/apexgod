@@ -211,7 +211,6 @@ class _Sidebar extends StatelessWidget {
             ]),
           ]),
         ),
-        const Divider(),
         // 导航区可滚动:9 项(工作区 2 + 配置 7)在小窗口下不再截断(JSON 编辑可达)
         Expanded(
           child: ListView(
