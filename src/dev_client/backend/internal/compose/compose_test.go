@@ -187,7 +187,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
 		"-i W:/w/master.mp4.ffconcat", "[0:v]select=concatdec_select,",
-		"[0:a]aselect=concatdec_select,aresample=async=1:min_hard_compensation=50[aud]", "[vimg][1:v]overlay=4:2[vt]",
+		"[0:a]aselect=concatdec_select[aud]", "[vimg][1:v]overlay=4:2[vt]",
 		"-map [vout]", "-map [aud]",
 	} {
 		if !strings.Contains(joined, want) {

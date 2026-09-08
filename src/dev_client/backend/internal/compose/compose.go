@@ -174,7 +174,7 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, topPNG, scrollPNG stri
 	} else {
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
-	audio := "[0:a]aselect=concatdec_select,aresample=async=1:min_hard_compensation=50"
+	audio := "[0:a]aselect=concatdec_select"
 	if af := BuildAudioChain(p); af != "" {
 		audio += "," + af
 	}

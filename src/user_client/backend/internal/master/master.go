@@ -84,7 +84,6 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 				"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
 				"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
 				"-c:a", "aac", "-b:a", enc.AudioBitrate,
-				"-af", "aresample=async=1:min_hard_compensation=50",
 				"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 				"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
 		}
@@ -122,7 +121,6 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
 			"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
 			"-c:a", "aac", "-b:a", enc.AudioBitrate,
-			"-af", "aresample=async=1:min_hard_compensation=50",
 			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 			ffpath(masterPath)}
 	}

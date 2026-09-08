@@ -532,7 +532,20 @@ Widget _usageBadge(String label, double value, AppTokens t) {
       ThemeData.estimateBrightnessForColor(background) == Brightness.dark
           ? t.surface
           : t.ink;
+  final style = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    color: foreground,
+  );
+  // 固定宽度按最宽情形(三位百分比)度量:个位→十位→百位切换时徽章尺寸不变,状态栏不抖动
+  final probe = label.startsWith('GPU') ? 'GPU 100%' : 'CPU 100%';
+  final tp = TextPainter(
+      text: TextSpan(text: probe, style: style),
+      textDirection: TextDirection.ltr)
+    ..layout();
   return Container(
+    width: tp.width + 16,
+    alignment: Alignment.center,
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
       color: background,
@@ -541,11 +554,7 @@ Widget _usageBadge(String label, double value, AppTokens t) {
     ),
     child: Text(
       label,
-      style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-        color: foreground,
-      ),
+      style: style,
     ),
   );
 }
