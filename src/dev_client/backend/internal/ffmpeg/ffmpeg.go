@@ -137,6 +137,22 @@ func tail(path string, n int64) string {
 	return string(buf)
 }
 
+// SerialArgs 将单输出 ffmpeg 命令限制为单路解码、滤镜和编码线程。
+func SerialArgs(args []string) []string {
+	serial := []string{"-filter_threads", "1", "-filter_complex_threads", "1"}
+	for _, arg := range args {
+		if arg == "-i" {
+			serial = append(serial, "-threads", "1")
+		}
+		serial = append(serial, arg)
+	}
+	if len(args) > 0 {
+		last := len(serial) - 1
+		serial = append(serial[:last], append([]string{"-threads", "1"}, serial[last:]...)...)
+	}
+	return serial
+}
+
 // Run 执行 ffmpeg。stderr 写 stderrFile（防管道缓冲死锁），失败 error 附 stderr 尾 3KB。
 func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) error {
 	if stderrFile != "" {
@@ -149,7 +165,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 	if ef != nil {
 		defer ef.Close()
 	}
-	cmd := HiddenCommand(ctx, r.FFmpeg, args...)
+	cmd := HiddenCommand(ctx, r.FFmpeg, SerialArgs(args)...)
 	cmd.Stdout = io.Discard
 	if ef != nil {
 		cmd.Stderr = ef
@@ -210,7 +226,7 @@ func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec fl
 }
 
 func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
-	full := append([]string{"-progress", "pipe:1", "-nostats"}, args...)
+	full := append([]string{"-progress", "pipe:1", "-nostats"}, SerialArgs(args)...)
 	if stderrFile != "" {
 		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
 	}
@@ -237,16 +253,13 @@ func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec fl
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64*1024), 64*1024)
 	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, "out_time_us=") {
-			us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
-			if err == nil && totalSec > 0 && cb != nil {
-				pct := us / 1e6 / totalSec
-				if pct > 1 {
-					pct = 1
-				}
-				cb(pct)
+		seconds, ok := ParseProgressLine(sc.Text())
+		if ok && totalSec > 0 && cb != nil {
+			pct := seconds / totalSec
+			if pct > 1 {
+				pct = 1
 			}
+			cb(pct)
 		}
 	}
 	if err := cmd.Wait(); err != nil {
@@ -268,11 +281,11 @@ func ParseProgressLine(line string) (float64, bool) {
 	if !strings.HasPrefix(line, "out_time_us=") {
 		return 0, false
 	}
-	us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
-	if err != nil {
+	us, err := strconv.ParseInt(strings.TrimPrefix(line, "out_time_us="), 10, 64)
+	if err != nil || us < 0 || us >= 9_000_000_000_000_000_000 {
 		return 0, false
 	}
-	return us / 1e6, true
+	return float64(us) / 1e6, true
 }
 
 // Downloader 带代理的下载器。
