@@ -24,10 +24,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:六个配置页 59 个字段,并发六项与管理版一致', () {
+  test('字段定义覆盖:六个配置页 60 个字段,并发六项加自动并发开关与管理版一致', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 59);
+    expect(total, 60);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
@@ -54,6 +54,7 @@ void main() {
         isNot(contains('params.band_enable')));
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
     expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
+      'concurrency.auto_concurrency',
       'concurrency.task_workers',
       'concurrency.version_workers',
       'concurrency.ffmpeg_decoder_threads',
