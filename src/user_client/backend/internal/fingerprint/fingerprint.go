@@ -119,15 +119,25 @@ func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, 
 		if next.Dur < spanN {
 			spanN = next.Dur
 		}
-		tail, err := ExtractFrames(ctx, r, prev.Path, prev.Dur-spanP, spanP, opts)
-		if err != nil {
+		var secs float64
+		if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+			tail, err := ExtractFrames(actx, r, prev.Path, prev.Dur-spanP, spanP, opts)
+			if err != nil {
+				return err
+			}
+			head, err := ExtractFrames(actx, r, next.Path, 0, spanN, opts)
+			if err != nil {
+				return err
+			}
+			secs = float64(Align(tail, head, opts.HammingMax)) / float64(opts.SampleFPS)
+			return nil
+		}, func(n int, e error) {
+			if onLog != nil {
+				onLog(fmt.Sprintf("重叠检测 第%d集→第%d集 第 %d 次失败,以最低并发重试: %v", prev.Num, next.Num, n, e))
+			}
+		}); err != nil {
 			return overlaps, err
 		}
-		head, err := ExtractFrames(ctx, r, next.Path, 0, spanN, opts)
-		if err != nil {
-			return overlaps, err
-		}
-		secs := float64(Align(tail, head, opts.HammingMax)) / float64(opts.SampleFPS)
 		if secs < opts.MinOverlap {
 			secs = 0
 		}

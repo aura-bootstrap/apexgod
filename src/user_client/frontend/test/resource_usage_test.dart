@@ -16,6 +16,7 @@ class _ResourceClient extends EngineClient {
         'running': isRunning,
         'done': 0,
         'total': 1,
+        'version_workers': isRunning ? 3 : 0,
         'stage': isRunning ? 'encode' : '',
       };
 
@@ -56,6 +57,7 @@ void main() {
     await t.pump();
 
     expect(state.running, isTrue);
+    expect(state.versionWorkers, 3);
     expect(client.ffmpegCalls, 1);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
@@ -70,6 +72,7 @@ void main() {
 
     await state.refreshRunState();
     await t.pump();
+    expect(state.versionWorkers, 3);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
     expect(state.ffmpegProcessCount, 2);
@@ -83,6 +86,7 @@ void main() {
 
     client.isRunning = false;
     await state.refreshRunState();
+    expect(state.versionWorkers, 0);
     expect(state.ffmpegCpuUsage, 0);
     expect(state.ffmpegGpuUsage, 0);
     expect(state.ffmpegProcessCount, 0);

@@ -206,7 +206,7 @@ func TestTaskQueueAPI(t *testing.T) {
 	// 模拟 ffmpeg 已就绪且 task_workers=1 的任务已占满运行槽(不真跑)
 	s.ffPhase = ffReady
 	s.mu.Lock()
-	s.runs[99] = &taskRunState{taskWorkers: 1, total: 1}
+	s.runs[99] = &taskRunState{taskWorkers: 1, versionWorkers: 3, total: 1}
 	s.mu.Unlock()
 
 	// 槽满时 run → 入队(不启动 ffmpeg)
@@ -236,7 +236,7 @@ func TestTaskQueueAPI(t *testing.T) {
 	// run/state 带队列数(1号+3号在排,2号未排)
 	rec = get("/api/run/state")
 	json.Unmarshal(rec.Body.Bytes(), &resp)
-	if resp["queued"].(float64) != 2 || resp["running"] != true {
+	if resp["queued"].(float64) != 2 || resp["running"] != true || resp["version_workers"].(float64) != 3 {
 		t.Fatalf("run state=%v", resp)
 	}
 

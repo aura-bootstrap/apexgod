@@ -21,6 +21,7 @@ import (
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/sysinfo"
 )
 
 type prefetchedVerifier struct {
@@ -50,12 +51,13 @@ func (v *prefetchedVerifier) zeroize(local *config.Config) {
 
 // taskRunState 隔离每个并发任务的取消、进度与并发上限。
 type taskRunState struct {
-	cancel      context.CancelFunc
-	stage       string
-	done        int
-	total       int
-	stopped     bool
-	taskWorkers int
+	cancel         context.CancelFunc
+	stage          string
+	done           int
+	total          int
+	stopped        bool
+	taskWorkers    int
+	versionWorkers int
 }
 
 func (s *server) canStartTaskLocked(taskID int64, limit int) bool {
@@ -333,7 +335,10 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		if err := s.guard.Check(context.Background()); err != nil {
 			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
 		}
-		taskInfo, _ = json.Marshal(map[string]any{"band": cfg.Params.BandEnable, "target": tk.Target})
+		taskInfo, _ = json.Marshal(map[string]any{
+			"band": cfg.Params.BandEnable, "target": tk.Target,
+			"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+		})
 		core, version, err := s.guard.Fetch(context.Background(), taskInfo)
 		if err != nil {
 			return fmt.Errorf("授权参数下发失败: %s", cardkey.Hint(err))
@@ -362,7 +367,8 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	s.runs[tk.ID] = &taskRunState{
 		cancel: cancel, total: tk.Target,
-		taskWorkers: cfg.Concurrency.TaskWorkers,
+		taskWorkers:    cfg.Concurrency.TaskWorkers,
+		versionWorkers: cfg.Concurrency.VersionWorkers,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {

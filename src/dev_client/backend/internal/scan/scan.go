@@ -52,6 +52,24 @@ func Episodes(srcDir, pattern string) ([]Episode, error) {
 	return eps, nil
 }
 
+// probeWithRetry 单集时长探测:三次尝试,第 2/3 次最低并发;仍失败返回最后错误。
+func probeWithRetry(ctx context.Context, r *ffmpeg.Runner, path string, num int, onWarn func(msg string)) (float64, error) {
+	var d float64
+	err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+		v, perr := r.ProbeDuration(actx, path)
+		if perr == nil && v <= 0 {
+			perr = fmt.Errorf("时长为空")
+		}
+		d = v
+		return perr
+	}, func(n int, e error) {
+		if onWarn != nil {
+			onWarn(fmt.Sprintf("第%d集时长探测第 %d 次失败,以最低并发重试: %v", num, n, e))
+		}
+	})
+	return d, err
+}
+
 // Durations 探测每集时长（缓存命中跳过；失败跳过并由 onWarn 记录）。
 // onPct 逐集上报进度 0~1（含缓存命中），可为 nil。
 func Durations(ctx context.Context, r *ffmpeg.Runner, eps []Episode, cachePath string, onWarn func(msg string), onPct func(pct float64)) (map[int]float64, error) {
@@ -70,10 +88,10 @@ func Durations(ctx context.Context, r *ffmpeg.Runner, eps []Episode, cachePath s
 			}
 			continue
 		}
-		d, err := r.ProbeDuration(ctx, ep.Path)
+		d, err := probeWithRetry(ctx, r, ep.Path, ep.Num, onWarn)
 		if err != nil || d <= 0 {
 			if onWarn != nil {
-				onWarn(fmt.Sprintf("第%d集时长探测失败，已跳过", ep.Num))
+				onWarn(fmt.Sprintf("第%d集时长探测三次尝试后仍失败，已跳过", ep.Num))
 			}
 			if onPct != nil {
 				onPct(float64(i+1) / float64(len(eps)))

@@ -60,6 +60,7 @@ class AppState extends ChangeNotifier {
   int doneCount = 0;
   int failCount = 0;
   int targetTotal = 0;
+  int versionWorkers = 0;
   final Map<int, TaskState> tasks = {};
   final List<LogLine> logs = [];
   static const maxLogs = 500;
@@ -276,6 +277,7 @@ class AppState extends ChangeNotifier {
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);
+      await refreshRunState();
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
     }
@@ -311,6 +313,7 @@ class AppState extends ChangeNotifier {
           }
         }).catchError((_) {});
       }
+      await refreshRunState();
     } else {
       // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
       selectedTaskId = id;
@@ -463,6 +466,7 @@ class AppState extends ChangeNotifier {
       _syncResourceUsagePolling();
       doneCount = (j['done'] as num?)?.toInt() ?? 0;
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
+      versionWorkers = (j['version_workers'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
       queuedCount = (j['queued'] as num?)?.toInt() ?? 0;
@@ -486,6 +490,7 @@ class AppState extends ChangeNotifier {
           }
         }).catchError((_) {});
       }
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -614,6 +619,10 @@ class AppState extends ChangeNotifier {
     _syncResourceUsagePolling();
     refreshTasks().then((_) => Future.delayed(
         const Duration(milliseconds: 300), refreshRunState));
+    // 引擎槽位释放与首次刷新存在竞态:稍后再对账一次,空闲时并发数归位
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!running) refreshRunState();
+    });
   }
 
   void _appendLog(String ts, String text, LogKind kind) {

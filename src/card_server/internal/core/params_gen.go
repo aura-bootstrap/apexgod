@@ -31,6 +31,41 @@ func ValidateTaskInfo(ti map[string]any) error {
 	if !ok || f != float64(int64(f)) || f < 1 || f > 9999 {
 		return fmt.Errorf("task_info.target 须为 1..9999 的整数")
 	}
+	if raw, present := ti["hw"]; present {
+		hw, isMap := raw.(map[string]any)
+		if !isMap {
+			return fmt.Errorf("task_info.hw 须为对象")
+		}
+		for _, k := range []string{"cpu_model", "gpu_model"} {
+			if v, ok := hw[k]; ok {
+				if _, isStr := v.(string); !isStr {
+					return fmt.Errorf("task_info.hw.%s 须为字符串", k)
+				}
+			}
+		}
+		for _, k := range []string{"cpu_usage", "gpu_usage"} {
+			if v, ok := hw[k]; ok {
+				fv, isNum := v.(float64)
+				if !isNum || fv < 0 || fv > 100 {
+					return fmt.Errorf("task_info.hw.%s 须为 0..100 的数字", k)
+				}
+			}
+		}
+		for _, k := range []string{"mem_free_mb", "mem_total_mb"} {
+			if v, ok := hw[k]; ok {
+				fv, isNum := v.(float64)
+				if !isNum || fv < 0 {
+					return fmt.Errorf("task_info.hw.%s 须为非负数字", k)
+				}
+			}
+		}
+		if v, ok := hw["cpu_threads"]; ok {
+			fv, isNum := v.(float64)
+			if !isNum || fv < 0 || fv != float64(int64(fv)) {
+				return fmt.Errorf("task_info.hw.cpu_threads 须为非负整数")
+			}
+		}
+	}
 	return nil
 }
 
@@ -72,6 +107,17 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		pm["bar_height"] = map[string]any{"min": 0, "max": 0}
 	}
 	narrowRanges(pm, cardKey)
+	// 自动并发:开关在参数库 concurrency 段;开启且客户端上报 hw 快照时按硬件指派,
+	// 关闭(或旧客户端未上报)时所有人共用参数库固化并发。
+	if cm, ok := out["concurrency"].(map[string]any); ok {
+		if auto, _ := cm["auto_concurrency"].(bool); auto {
+			if h, ok := ParseHardwareMetrics(ti); ok {
+				assigned := AssignConcurrency(h)
+				assigned["auto_concurrency"] = true
+				out["concurrency"] = assigned
+			}
+		}
+	}
 	return out, nil
 }
 

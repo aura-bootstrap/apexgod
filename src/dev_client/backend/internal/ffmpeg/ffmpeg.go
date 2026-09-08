@@ -191,6 +191,34 @@ func SerialArgs(args []string) []string {
 	return ThreadArgs(context.Background(), args)
 }
 
+// StepAttempts 单个子任务的最大尝试次数:第 1 次正常参数,第 2/3 次最低并发。
+const StepAttempts = 3
+
+// MinConcurrencyCtx 最低并发上下文:四类 FFmpeg 线程全 1(重试专用)。
+func MinConcurrencyCtx(ctx context.Context) context.Context {
+	return WithThreadConfig(ctx, ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
+}
+
+// RunWithMinRetry 全流程子任务统一重试:attempt 收到当次实际生效的 ctx;
+// 第 2/3 次强制最低并发;ctx 取消即停(不重试);三次全败返回最后一次错误。
+func RunWithMinRetry(ctx context.Context, attempt func(ctx context.Context) error, onRetry func(n int, err error)) error {
+	var last error
+	for n := 1; n <= StepAttempts; n++ {
+		actx := ctx
+		if n > 1 {
+			actx = MinConcurrencyCtx(ctx)
+		}
+		last = attempt(actx)
+		if last == nil || ctx.Err() != nil {
+			return last
+		}
+		if n < StepAttempts && onRetry != nil {
+			onRetry(n, last)
+		}
+	}
+	return last
+}
+
 // Run 执行 ffmpeg。stderr 写 stderrFile（防管道缓冲死锁），失败 error 附 stderr 尾 3KB。
 func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) error {
 	if stderrFile != "" {

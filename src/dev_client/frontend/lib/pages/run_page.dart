@@ -173,13 +173,12 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:显示当前任务/版本并发;生成目标数优先显示任务快照。
+      // 运行参数只读胶囊:左并发数(版本并发)、右目标数(优先任务快照)。
       Builder(builder: (context) {
         final showTk = st.running ? rt : tk;
         final target = showTk != null && showTk.target > 0
             ? '${showTk.target}'
             : '${getPath(st.config, runFields[0].key) ?? '—'}';
-        final taskWorkers = getPath(st.config, 'concurrency.task_workers') ?? '—';
         final versionWorkers = getPath(st.config, 'concurrency.version_workers') ?? '—';
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
@@ -189,13 +188,13 @@ class _RunPageState extends State<RunPage> {
             borderRadius: BorderRadius.circular(99),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('任务/版本并发', '$taskWorkers/$versionWorkers'),
+            _miniStat('并发数', '$versionWorkers'),
             Container(
                 width: 1,
                 height: 26,
                 margin: const EdgeInsets.symmetric(horizontal: 14),
                 color: t.border),
-            _miniStat(runFields[0].label, target),
+            _miniStat('目标数', target),
           ]),
         );
       }),

@@ -31,6 +31,7 @@ import (
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/sysinfo"
 )
 
 func main() {
@@ -167,7 +168,10 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	}()
 	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
 	guard := cardkey.NewGuard(exeDir)
-	taskInfo, _ := json.Marshal(map[string]any{"band": true, "target": cfg.VersionsPerProcess})
+	taskInfo, _ := json.Marshal(map[string]any{
+		"band": true, "target": cfg.VersionsPerProcess,
+		"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+	})
 	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
 		fmt.Println("运行失败:", cardkey.Hint(err))
 		os.Exit(1)
@@ -497,6 +501,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	active := make([]int64, 0, len(s.runs))
 	done, total := 0, 0
 	stage := ""
+	versionWorkers := 0
 	var taskID int64
 	for id, run := range s.runs {
 		active = append(active, id)
@@ -504,6 +509,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 		total += run.total
 		if taskID == 0 || id < taskID {
 			taskID, stage = id, run.stage
+			versionWorkers = run.versionWorkers
 		}
 	}
 	running := len(s.runs) > 0
@@ -511,6 +517,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": running, "done": done, "total": total, "stage": stage,
 		"task_id": taskID, "active_task_ids": active, "queued": queued,
+		"version_workers": versionWorkers,
 	})
 }
 

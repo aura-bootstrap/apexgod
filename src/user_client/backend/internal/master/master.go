@@ -87,9 +87,16 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 				"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 				"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
 		}
-		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片)
-		if err := r.RunEncode(ctx, enc.Codec, enc.Preset, build, segDur, report,
-			filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num)), seg, onLog); err != nil {
+		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片);
+		// 子任务统一重试:三次尝试,第 2/3 次最低并发
+		if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+			return r.RunEncode(actx, enc.Codec, enc.Preset, build, segDur, report,
+				filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num)), seg, onLog)
+		}, func(n int, e error) {
+			if onLog != nil {
+				onLog(fmt.Sprintf("分段 第%d集 第 %d 次失败,以最低并发重试: %v", ep.Num, n, e))
+			}
+		}); err != nil {
 			return "", fmt.Errorf("分段 第%d集 失败: %v", ep.Num, err)
 		}
 		done++
@@ -117,9 +124,15 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 			ffpath(masterPath)}
 	}
-	// 硬编失败自动回退软编(半成品 master 一并清理,防复用)
-	if err := r.RunEncode(ctx, enc.Codec, enc.Preset, build, totalDur, report,
-		filepath.Join(segDir, "concat.log"), masterPath, onLog); err != nil {
+	// 硬编失败自动回退软编(半成品 master 一并清理,防复用);子任务统一重试:三次,第 2/3 次最低并发
+	if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+		return r.RunEncode(actx, enc.Codec, enc.Preset, build, totalDur, report,
+			filepath.Join(segDir, "concat.log"), masterPath, onLog)
+	}, func(n int, e error) {
+		if onLog != nil {
+			onLog(fmt.Sprintf("母带拼接 第 %d 次失败,以最低并发重试: %v", n, e))
+		}
+	}); err != nil {
 		return "", fmt.Errorf("母带拼接失败: %v", err)
 	}
 	done++
@@ -144,7 +157,14 @@ func ValidateExternal(ctx context.Context, r *ffmpeg.Runner, masterPath string, 
 	return validate(ctx, r, masterPath, minDur)
 }
 
+// validate 母带校验统一重试:三次尝试,第 2/3 次最低并发;仍失败返回最后错误。
 func validate(ctx context.Context, r *ffmpeg.Runner, masterPath string, minDur float64) error {
+	return ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+		return validateOnce(actx, r, masterPath, minDur)
+	}, nil)
+}
+
+func validateOnce(ctx context.Context, r *ffmpeg.Runner, masterPath string, minDur float64) error {
 	dur, err := r.ProbeDuration(ctx, masterPath)
 	if err != nil || dur <= 0 {
 		return fmt.Errorf("母带时长读取失败: %v", err)

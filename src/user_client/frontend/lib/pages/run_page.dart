@@ -173,30 +173,28 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:并发由服务端下发;生成目标数优先显示任务快照。
-      Builder(builder: (context) {
-        final showTk = st.running ? rt : tk;
-        final target = showTk != null && showTk.target > 0
-            ? '${showTk.target}'
-            : '${getPath(st.config, runFields[0].key) ?? '—'}';
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-          decoration: BoxDecoration(
-            color: t.surface,
-            border: Border.all(color: t.border),
-            borderRadius: BorderRadius.circular(99),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('版本并发数', '服务端下发'),
-            Container(
-                width: 1,
-                height: 26,
-                margin: const EdgeInsets.symmetric(horizontal: 14),
-                color: t.border),
-            _miniStat(runFields[0].label, target),
-          ]),
-        );
-      }),
+      // 只读胶囊:左并发数(服务端下发的实际版本并发)、右目标数(任务快照)。
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
+          Container(
+              width: 1,
+              height: 26,
+              margin: const EdgeInsets.symmetric(horizontal: 14),
+              color: t.border),
+          Builder(builder: (context) {
+            final showTk = st.running ? rt : tk;
+            return _miniStat('目标数',
+                showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
+          }),
+        ]),
+      ),
       const SizedBox(width: 12),
       // 主按钮=开始生成/暂停同一颗的两种状态:
       // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);

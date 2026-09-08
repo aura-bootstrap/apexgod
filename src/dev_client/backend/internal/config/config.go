@@ -32,12 +32,13 @@ type Config struct {
 }
 
 type ConcurrencyCfg struct {
-	TaskWorkers                int `json:"task_workers"`
-	VersionWorkers             int `json:"version_workers"`
-	FFmpegDecoderThreads       int `json:"ffmpeg_decoder_threads"`
-	FFmpegFilterThreads        int `json:"ffmpeg_filter_threads"`
-	FFmpegFilterComplexThreads int `json:"ffmpeg_filter_complex_threads"`
-	FFmpegEncoderThreads       int `json:"ffmpeg_encoder_threads"`
+	AutoConcurrency            bool `json:"auto_concurrency"` // 自动并发:按本机硬件指派;关闭则使用固化值
+	TaskWorkers                int  `json:"task_workers"`
+	VersionWorkers             int  `json:"version_workers"`
+	FFmpegDecoderThreads       int  `json:"ffmpeg_decoder_threads"`
+	FFmpegFilterThreads        int  `json:"ffmpeg_filter_threads"`
+	FFmpegFilterComplexThreads int  `json:"ffmpeg_filter_complex_threads"`
+	FFmpegEncoderThreads       int  `json:"ffmpeg_encoder_threads"`
 }
 
 func DefaultConcurrency() ConcurrencyCfg {
