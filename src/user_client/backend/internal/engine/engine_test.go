@@ -38,6 +38,49 @@ func TestRunPreservesConcurrency(t *testing.T) {
 	}
 }
 
+func TestRunVersionWithRetry(t *testing.T) {
+	t.Run("首次失败后成功", func(t *testing.T) {
+		calls := 0
+		retries := 0
+		err := runVersionWithRetry(context.Background(), func() error {
+			calls++
+			if calls == 1 {
+				return errors.New("首次失败")
+			}
+			return nil
+		}, func(error) { retries++ })
+		if err != nil || calls != 2 || retries != 1 {
+			t.Fatalf("err=%v calls=%d retries=%d", err, calls, retries)
+		}
+	})
+
+	t.Run("两次失败后放弃", func(t *testing.T) {
+		calls := 0
+		retries := 0
+		err := runVersionWithRetry(context.Background(), func() error {
+			calls++
+			return errors.New("生成失败")
+		}, func(error) { retries++ })
+		if err == nil || calls != 2 || retries != 1 {
+			t.Fatalf("err=%v calls=%d retries=%d", err, calls, retries)
+		}
+	})
+
+	t.Run("取消后不重试", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		calls := 0
+		retries := 0
+		err := runVersionWithRetry(ctx, func() error {
+			calls++
+			cancel()
+			return context.Canceled
+		}, func(error) { retries++ })
+		if !errors.Is(err, context.Canceled) || calls != 1 || retries != 0 {
+			t.Fatalf("err=%v calls=%d retries=%d", err, calls, retries)
+		}
+	})
+}
+
 // ---- 事件与 ring buffer ----
 
 type ring struct {

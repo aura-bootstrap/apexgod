@@ -102,6 +102,17 @@ type Verifier interface {
 	Check(ctx context.Context) error
 }
 
+func runVersionWithRetry(ctx context.Context, attempt func() error, onRetry func(error)) error {
+	for n := 0; n < 2; n++ {
+		err := attempt()
+		if err == nil || ctx.Err() != nil || n == 1 {
+			return err
+		}
+		onRetry(err)
+	}
+	return nil
+}
+
 // Run 全流程编排：扫描→时长→计划→重叠→母带→逐版本串行出片。
 // ctx 取消时停止下一版本并终止当前 ffmpeg。
 // batch=批次号(任务 ID),注入输出命名模板 {task} 占位;headless 传 "0"。
@@ -326,17 +337,22 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
 					continue
 				}
-				_, err = compose.Version(ctx, r, p, v, "xx", batch, cfg, masterPath, workDir,
-					func(msg string) { logEv(events, "[%d] %s", v, msg) },
-					func(pct float64) {
-						emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
-					})
+				err = runVersionWithRetry(ctx, func() error {
+					_, attemptErr := compose.Version(ctx, r, p, v, "xx", batch, cfg, masterPath, workDir,
+						func(msg string) { logEv(events, "[%d] %s", v, msg) },
+						func(pct float64) {
+							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
+						})
+					return attemptErr
+				}, func(firstErr error) {
+					logWarn(events, "版本 %d 首次生成失败,自动重试一次: %v", v, firstErr)
+				})
 				if err != nil {
 					if ctx.Err() != nil {
 						logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
 						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "中断"})
 					} else {
-						logWarn(events, "版本 %d 失败: %v", v, err)
+						logWarn(events, "版本 %d 重试后仍失败: %v", v, err)
 						st.MarkSkipped(v)
 						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
 					}
