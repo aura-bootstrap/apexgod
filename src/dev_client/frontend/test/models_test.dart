@@ -28,7 +28,8 @@ void main() {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 53);
-    expect(runFields.length, 2);
+    expect(runFields.map((f) => f.key), ['versions_per_process']);
+    expect(configTopKeys, isNot(contains('workers')));
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'dedup', 'texts', 'encode']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');

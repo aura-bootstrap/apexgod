@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,78 +15,24 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
-// ---- 协程池语义（与 engine 同构的调度原语） ----
-
-func drainJobs(ctx context.Context, jobs chan int, workers int, fn func(v int) error) {
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for v := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				fn(v)
-			}
-		}()
+func TestRunForcesSerialMode(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Workers = 7
+	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
+	events := make(chan Event, 64)
+	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
+	if cfg.Workers != 1 {
+		t.Fatalf("workers = %d, want 1", cfg.Workers)
 	}
-	wg.Wait()
-}
-
-func TestPoolNoDupNoLoss(t *testing.T) {
-	const total = 200
-	jobs := make(chan int, total)
-	for i := 1; i <= total; i++ {
-		jobs <- i
-	}
-	close(jobs)
-	var mu sync.Mutex
-	seen := map[int]int{}
-	drainJobs(context.Background(), jobs, 4, func(v int) error {
-		mu.Lock()
-		seen[v]++
-		mu.Unlock()
-		return nil
-	})
-	for i := 1; i <= total; i++ {
-		if seen[i] != 1 {
-			t.Fatalf("job %d ran %d times", i, seen[i])
+	var serialLog bool
+	for _, ev := range drain(events) {
+		if strings.Contains(ev.Msg, "模式=串行") {
+			serialLog = true
 		}
 	}
-}
-
-func TestPoolStopNoNewJobs(t *testing.T) {
-	const total = 100
-	jobs := make(chan int, total)
-	for i := 1; i <= total; i++ {
-		jobs <- i
-	}
-	close(jobs)
-	ctx, cancel := context.WithCancel(context.Background())
-	var mu sync.Mutex
-	ran := 0
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for v := range jobs {
-			if ctx.Err() != nil {
-				return
-			}
-			mu.Lock()
-			ran++
-			mu.Unlock()
-			if v == 3 {
-				cancel()
-			}
-		}
-	}()
-	wg.Wait()
-	mu.Lock()
-	defer mu.Unlock()
-	if ran > 5 {
-		t.Fatalf("ran %d jobs after cancel at 3", ran)
+	if !serialLog {
+		t.Fatal("运行日志应明确标记串行模式")
 	}
 }
 

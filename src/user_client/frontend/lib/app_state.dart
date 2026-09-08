@@ -496,6 +496,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveConfig() async {
+    config['workers'] = 1;
     await client.putConfig(config);
     dirty = false;
     notifyListeners();
@@ -643,10 +644,9 @@ class AppState extends ChangeNotifier {
   double? get etaSeconds {
     final avg = avgSeconds;
     if (avg == null || targetTotal == 0) return null;
-    final parallel = (asDouble(getPath(config, 'workers')) ?? 1).clamp(1, 64);
     final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
-    return remaining * avg / parallel;
+    return remaining * avg;
   }
 
   @override

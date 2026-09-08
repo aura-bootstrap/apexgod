@@ -206,16 +206,13 @@ final configPages = <ConfigPage>[
   ]),
 ];
 
-/// 运行页两个字段(归运行页顶部,不在配置页里)。
+/// 运行页可配置字段(归运行页顶部,不在配置页里)。
 /// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
 const runFields = [
-  FieldDef('workers', '并行任务数', FieldKind.integer),
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 
 /// 版本管理页只展示配置参数的白名单:配置页字段顶层键 + 运行页全局字段。
-/// workers/versions_per_process 必须纳入——回滚是整份 payload 回填,
-/// 视图若排除它们会出现「diff 看不见但回滚会改」。
 final Set<String> configTopKeys = {
   for (final p in configPages)
     for (final g in p.groups)

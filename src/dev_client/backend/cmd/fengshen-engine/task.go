@@ -219,6 +219,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
+	cfg.Workers = 1
 	// 内部版:快照即完整参数(含 concat/clip/params),续跑直接用,不连服务器
 	// 任务字段权威(快照之外以列为辅)
 	if tk.OutDir != "" {

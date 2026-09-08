@@ -102,12 +102,13 @@ type Verifier interface {
 	Check(ctx context.Context) error
 }
 
-// Run 全流程编排：扫描→时长→计划→重叠→母带→协程池出片。
-// ctx 取消时停止领新任务并终止进行中的 ffmpeg。
+// Run 全流程编排：扫描→时长→计划→重叠→母带→逐版本串行出片。
+// ctx 取消时停止下一版本并终止当前 ffmpeg。
 // batch=批次号(任务 ID),注入输出命名模板 {task} 占位;headless 传 "0"。
 // vf 非 nil 时启用授权闸门:开头 Fetch 拿三组秘方 MergeCore 进 cfg(内存态,不落盘),
 // 母带完成后与每个版本出片前各 Check 一次;任一点失败即 EvError 中止,结束时清零秘方。
 func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event) error {
+	cfg.Workers = 1
 	if vf != nil {
 		core, ver, err := vf.Fetch(ctx, taskInfo)
 		if err != nil {
@@ -141,7 +142,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		authCancel()
 	}
 
-	logEv(events, "项目=%s 并行=%d 目标=%d", cfg.Project, cfg.Workers, cfg.VersionsPerProcess)
+	logEv(events, "项目=%s 模式=串行 目标=%d", cfg.Project, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	var masterPath string
 	if cfg.MasterFile != "" {
@@ -267,85 +268,57 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		return nil
 	}
 
-	workers := cfg.Workers
-	if workers < 1 {
-		workers = 1
-	}
-	jobs := make(chan int, len(pending))
+	doneCnt := 0
 	for _, v := range pending {
-		jobs <- v
-	}
-	close(jobs)
-	var wg sync.WaitGroup
-	var doneCnt int64
-	var cntMu sync.Mutex
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func(workerIdx int) {
-			defer wg.Done()
-			prefixes := []string{"xx", "yy", "zz"}
-			prefix := fmt.Sprintf("w%d", workerIdx+1)
-			if workerIdx < len(prefixes) {
-				prefix = prefixes[workerIdx]
+		if ctx.Err() != nil {
+			break
+		}
+		// 授权挂钩点②:每个版本出片前 Check;失败即中止整轮(断点保留可续跑)
+		if vf != nil {
+			if err := vf.Check(ctx); err != nil {
+				logEv(events, "版本 %d 授权校验失败: %v", v, err)
+				emit(events, Event{Type: EvError, Msg: "授权校验失败,任务中止: " + err.Error()})
+				setAuthErr(err)
+				break
 			}
-			for v := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				// 授权挂钩点②:每个版本出片前 Check;失败即中止整轮(断点保留可续跑)
-				if vf != nil {
-					if err := vf.Check(ctx); err != nil {
-						logEv(events, "版本 %d 授权校验失败: %v", v, err)
-						emit(events, Event{Type: EvError, Msg: "授权校验失败,任务中止: " + err.Error()})
-						setAuthErr(err)
-						return
-					}
-				}
-				emit(events, Event{Type: EvTaskStart, TaskID: v, Msg: fmt.Sprintf("版本 %d 开始", v)})
-				p, err := st.Reserve(v, masterDur, cfg)
-				if err != nil {
-					logEv(events, "版本 %d 预约失败: %v", v, err)
-					st.MarkSkipped(v)
-					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
-					continue
-				}
-				_, err = compose.Version(ctx, r, p, v, prefix, batch, cfg, masterPath, workDir,
-					func(msg string) { logEv(events, "[%d] %s", v, msg) },
-					func(pct float64) {
-						emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
-					})
-				if err != nil {
-					if ctx.Err() != nil {
-						// 手动暂停掐断的在制版本不是失败也不跳过:
-						// 不 MarkSkipped(否则 Pending 永久跳过它,续跑永远拿不到),
-						// 不计失败数,版本留在待跑集合,续跑时从头重跑
-						logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
-						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "中断"})
-					} else {
-						logWarn(events, "版本 %d 失败: %v", v, err)
-						st.MarkSkipped(v)
-						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
-					}
-				} else {
-					st.MarkDone(v)
-					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功"})
-				}
-				cntMu.Lock()
-				doneCnt++
-				cntMu.Unlock()
+		}
+		emit(events, Event{Type: EvTaskStart, TaskID: v, Msg: fmt.Sprintf("版本 %d 开始", v)})
+		p, err := st.Reserve(v, masterDur, cfg)
+		if err != nil {
+			logEv(events, "版本 %d 预约失败: %v", v, err)
+			st.MarkSkipped(v)
+			emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
+			continue
+		}
+		_, err = compose.Version(ctx, r, p, v, "xx", batch, cfg, masterPath, workDir,
+			func(msg string) { logEv(events, "[%d] %s", v, msg) },
+			func(pct float64) {
+				emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
+			})
+		if err != nil {
+			if ctx.Err() != nil {
+				// 手动暂停掐断的在制版本不是失败也不跳过:
+				// 不 MarkSkipped(否则 Pending 永久跳过它,续跑永远拿不到),
+				// 不计失败数,版本留在待跑集合,续跑时从头重跑
+				logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
+				emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "中断"})
+			} else {
+				logWarn(events, "版本 %d 失败: %v", v, err)
+				st.MarkSkipped(v)
+				emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
 			}
-		}(w)
+		} else {
+			st.MarkDone(v)
+			emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功"})
+		}
+		doneCnt++
 	}
-	wg.Wait()
 	authMu.Lock()
 	aErr := authErr
 	authMu.Unlock()
 	if aErr != nil {
 		return aErr
 	}
-	cntMu.Lock()
-	final := doneCnt
-	cntMu.Unlock()
-	emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", final, len(pending))})
+	emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", doneCnt, len(pending))})
 	return nil
 }

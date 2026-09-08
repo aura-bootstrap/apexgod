@@ -23,6 +23,35 @@ func TestDefaultRoundTrip(t *testing.T) {
 	}
 }
 
+func TestWorkersAlwaysPersistAndLoadAsOne(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	cfg := Default()
+	cfg.Workers = 9
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Workers != 9 {
+		t.Fatal("Save 不应修改调用方配置")
+	}
+	loaded, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Workers != 1 {
+		t.Fatalf("workers = %d, want 1", loaded.Workers)
+	}
+	if err := os.WriteFile(p, []byte(`{"workers":4}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Workers != 1 {
+		t.Fatalf("旧配置 workers = %d, want 1", loaded.Workers)
+	}
+}
+
 func TestLoadCorruptFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")

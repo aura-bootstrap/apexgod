@@ -539,13 +539,16 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// 内部版:cfgFromTask 从快照还原全量参数(含 concat/clip/params)
-	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
+	// 内部版:cfgFromTask 从快照还原全量参数,旧并发值归一为串行
+	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Concat.TargetLength != 1200 || cfg.Clip.Mode != "full" || cfg.Params.HueMax != 9 {
 		t.Fatalf("cfgFromTask 应从快照还原核心参数: %+v", cfg.Concat)
+	}
+	if cfg.Workers != 1 {
+		t.Fatalf("旧任务 workers = %d, want 1", cfg.Workers)
 	}
 }
 

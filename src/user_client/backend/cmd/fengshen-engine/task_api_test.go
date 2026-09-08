@@ -540,13 +540,16 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true
-	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
+	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true,并发值归一为串行
+	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !cfg.CoreEmpty() || !cfg.Params.BandEnable {
 		t.Fatalf("cfgFromTask 应清空秘方并保留默认色带开关: %+v", cfg.Params)
+	}
+	if cfg.Workers != 1 {
+		t.Fatalf("旧任务 workers = %d, want 1", cfg.Workers)
 	}
 }
 

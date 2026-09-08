@@ -173,18 +173,12 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:有任务(运行中 rt / 已选 tk)时显示该任务的快照值
-      // (创建时固化,改全局默认不影响已建任务),无任务才回落全局默认
+      // 运行参数只读胶囊:处理模式固定串行;生成目标数优先显示任务快照。
       Builder(builder: (context) {
         final showTk = st.running ? rt : tk;
-        final vals = [
-          showTk != null && showTk.workers > 0
-              ? '${showTk.workers}'
-              : '${getPath(st.config, runFields[0].key) ?? '—'}',
-          showTk != null && showTk.target > 0
-              ? '${showTk.target}'
-              : '${getPath(st.config, runFields[1].key) ?? '—'}',
-        ];
+        final target = showTk != null && showTk.target > 0
+            ? '${showTk.target}'
+            : '${getPath(st.config, runFields[0].key) ?? '—'}';
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
           decoration: BoxDecoration(
@@ -193,15 +187,13 @@ class _RunPageState extends State<RunPage> {
             borderRadius: BorderRadius.circular(99),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (var i = 0; i < runFields.length; i++) ...[
-              if (i > 0)
-                Container(
-                    width: 1,
-                    height: 26,
-                    margin: const EdgeInsets.symmetric(horizontal: 14),
-                    color: t.border),
-              _miniStat(runFields[i].label, vals[i]),
-            ],
+            _miniStat('处理模式', '串行'),
+            Container(
+                width: 1,
+                height: 26,
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+                color: t.border),
+            _miniStat(runFields[0].label, target),
           ]),
         );
       }),

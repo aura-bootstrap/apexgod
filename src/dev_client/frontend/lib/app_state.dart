@@ -477,6 +477,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       config = v.cast<String, dynamic>();
+      config['workers'] = 1;
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touchConfig();
@@ -507,6 +508,7 @@ class AppState extends ChangeNotifier {
     _cfgInFlight = true;
     savePhase = SavePhase.saving;
     saveError = '';
+    config['workers'] = 1;
     notifyListeners();
     try {
       await client.putConfig(config);
@@ -668,10 +670,9 @@ class AppState extends ChangeNotifier {
   double? get etaSeconds {
     final avg = avgSeconds;
     if (avg == null || targetTotal == 0) return null;
-    final parallel = (asDouble(getPath(config, 'workers')) ?? 1).clamp(1, 64);
     final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
-    return remaining * avg / parallel;
+    return remaining * avg;
   }
 
   @override

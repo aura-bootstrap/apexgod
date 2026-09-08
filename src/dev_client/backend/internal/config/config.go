@@ -233,7 +233,7 @@ func Default() *Config {
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
-		Workers:            3,
+		Workers:            1,
 		// 内部版:Concat/Clip/Params 三组默认即参考配方,面板可调、随 config.json 落盘
 		Concat: core.Concat,
 		Clip:   core.Clip,
@@ -289,6 +289,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
 	}
+	merged.Workers = 1
 	return merged, nil
 }
 
@@ -322,7 +323,9 @@ func mergeMap(dst, src map[string]any) {
 }
 
 func (c *Config) Save(path string) error {
-	return store.SaveJSON(path, c)
+	serial := *c
+	serial.Workers = 1
+	return store.SaveJSON(path, &serial)
 }
 
 // FieldError 字段级校验错误。

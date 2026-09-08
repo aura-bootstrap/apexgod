@@ -230,6 +230,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
 	bandEnable := cfg.Params.BandEnable
 	cfg.Params = config.ParamsCfg{BandEnable: bandEnable}
+	cfg.Workers = 1
 	// 任务字段权威(快照之外以列为辅)
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir

@@ -240,6 +240,7 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "JSON 解析失败: "+err.Error())
 		return
 	}
+	cfg.Workers = 1
 	if errs := cfg.Validate(); len(errs) > 0 {
 		msgs := make([]map[string]string, len(errs))
 		for i, e := range errs {

@@ -13,7 +13,7 @@ import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
 /// 假引擎:内存 config + 配置历史(版本管理页单看/对比/回滚/失败重试用例)。
-/// fixture 顶层键必须是真实配置键(concat/workers…),否则被 configTopKeys 滤空。
+/// fixture 保留旧 workers 值,用于验证版本页不展示且回滚时归一为串行。
 class _FakeClient extends EngineClient {
   _FakeClient();
 
@@ -152,10 +152,10 @@ void main() {
     // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsNothing);
-    // 任务字段(project/src_dir)不属于配置参数,不展示;运行页全局字段展示
+    // 任务字段与旧 workers 不属于当前配置参数,不展示
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
-    expect(find.text('    "workers": 3,'), findsOneWidget);
+    expect(find.textContaining('"workers"'), findsNothing);
     expect(find.text('    "concat": {'), findsOneWidget);
     expect(find.text('        "target_length": 900'), findsOneWidget);
   });
@@ -223,7 +223,7 @@ void main() {
     expect(c.lastPut, {
       'project': '传奇',
       'src_dir': 'W:\\素材',
-      'workers': 3,
+      'workers': 1,
       'concat': {'target_length': 600},
     });
     // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章与使用中标记同步

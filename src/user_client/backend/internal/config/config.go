@@ -385,7 +385,7 @@ func Default() *Config {
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
-		Workers:            3,
+		Workers:            1,
 		// Concat 与 Params 其余字段只由授权码服务端 verify-task 下发;
 		// BandEnable 与 Clip 截取区间(target_min/target_max)是落盘并覆盖远端的本地字段。
 		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
@@ -454,6 +454,7 @@ func Load(path string) (*Config, error) {
 		bandEnable := merged.Params.BandEnable
 		merged.Params = ParamsCfg{BandEnable: bandEnable}
 	}
+	merged.Workers = 1
 	return merged, nil
 }
 
@@ -487,7 +488,9 @@ func mergeMap(dst, src map[string]any) {
 }
 
 func (c *Config) Save(path string) error {
-	raw, err := json.Marshal(c)
+	serial := *c
+	serial.Workers = 1
+	raw, err := json.Marshal(&serial)
 	if err != nil {
 		return err
 	}
