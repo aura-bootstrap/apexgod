@@ -117,40 +117,51 @@ func TestDeviceFirstBindVerifyAndSnapshot(t *testing.T) {
 		t.Fatalf("设备字段未随 activate 同事务落库: %+v", stored)
 	}
 
-	// 任一 type+hash 同时相同即可通过，并以本次完整规范集合替换快照。
+	// 设备身份绑定后旧 machine_hash 可变化；任一 type+hash 相同即可通过，并替换完整快照。
 	current := []core.HardwareFingerprint{fp("smbios_uuid", "A"), fp("baseboard_serial", "C")}
-	v := signedDeviceAuth(t, priv, "verify", key, mhA, "device-verify", current, nil)
+	v := signedDeviceAuth(t, priv, "verify", key, mhB, "device-verify", current, nil)
 	v.DevicePublicKey = "" // 已绑定后的普通 verify 不需要重传公钥
 	if _, err := s.Verify(ctx(), v); err != nil {
-		t.Fatalf("任一同类型硬件命中应成功: %v", err)
+		t.Fatalf("旧机器码变化且任一同类型硬件命中应成功: %v", err)
 	}
 	stored, _ = s.GetCard(ctx(), key)
 	if len(stored.HardwareFingerprints) != 2 || stored.HardwareFingerprints[0].Type != "baseboard_serial" || stored.HardwareFingerprints[1].Type != "smbios_uuid" || stored.VerifyCount != 1 {
 		t.Fatalf("成功验证应替换完整规范快照并更新统计: %+v", stored)
 	}
 
-	zero := signedDeviceAuth(t, priv, "verify", key, mhA, "device-zero", []core.HardwareFingerprint{fp("disk_serial", "D")}, nil)
+	zero := signedDeviceAuth(t, priv, "verify", key, mhB, "device-zero", []core.HardwareFingerprint{fp("disk_serial", "D")}, nil)
 	zero.DevicePublicKey = ""
 	if _, err := s.Verify(ctx(), zero); err == nil || !strings.Contains(err.Error(), core.CodeHardwareMismatch) {
-		t.Fatalf("零命中应 HARDWARE_MISMATCH: %v", err)
+		t.Fatalf("旧机器码变化也不得放过零硬件命中: %v", err)
 	}
-	crossType := signedDeviceAuth(t, priv, "verify", key, mhA, "device-cross", []core.HardwareFingerprint{fp("disk_serial", "A")}, nil)
+	crossType := signedDeviceAuth(t, priv, "verify", key, mhB, "device-cross", []core.HardwareFingerprint{fp("disk_serial", "A")}, nil)
 	crossType.DevicePublicKey = ""
 	if _, err := s.Verify(ctx(), crossType); err == nil || !strings.Contains(err.Error(), core.CodeHardwareMismatch) {
 		t.Fatalf("同 hash 跨类型不得命中: %v", err)
 	}
 
-	badSig := signedDeviceAuth(t, priv, "verify", key, mhA, "device-badsig", current, nil)
+	badSig := signedDeviceAuth(t, priv, "verify", key, mhB, "device-badsig", current, nil)
 	badSig.DevicePublicKey = ""
 	badSig.DeviceSignature = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
 	if _, err := s.Verify(ctx(), badSig); err == nil || !strings.Contains(err.Error(), core.CodeDeviceProofInvalid) {
 		t.Fatalf("错签名应 DEVICE_PROOF_INVALID: %v", err)
 	}
 	otherPub, _ := deviceKeys(t)
-	badKey := signedDeviceAuth(t, priv, "verify", key, mhA, "device-badkey", current, nil)
+	badKey := signedDeviceAuth(t, priv, "verify", key, mhB, "device-badkey", current, nil)
 	badKey.DevicePublicKey = base64.StdEncoding.EncodeToString(otherPub)
 	if _, err := s.Verify(ctx(), badKey); err == nil || !strings.Contains(err.Error(), core.CodeDeviceProofInvalid) {
 		t.Fatalf("公钥替换应 DEVICE_PROOF_INVALID: %v", err)
+	}
+}
+
+func TestLegacyVerifyStillRequiresMachineHash(t *testing.T) {
+	s := testutil.NewServer(t)
+	key := newCard(t, s)
+	if _, err := s.Activate(ctx(), auth(key, mhA), "user"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(ctx(), auth(key, mhB)); err == nil || !strings.Contains(err.Error(), core.CodeCardBoundOther) {
+		t.Fatalf("未迁移旧卡仍须校验 machine_hash: %v", err)
 	}
 }
 
@@ -174,6 +185,11 @@ func TestDeviceMigrationPreservesLegacyStateAndUnbindClears(t *testing.T) {
 	if unchanged.DeviceID != "" || unchanged.ParamKeyEnc != before.ParamKeyEnc || unchanged.Gen != before.Gen {
 		t.Fatalf("迁移绕过失败不得修改卡行: %+v", unchanged)
 	}
+	wrongMachine := signedDeviceAuth(t, priv, "migrate-device", key, mhB, "migrate-wrong-machine", fingerprints, nil)
+	addMigrationProof(t, &wrongMachine, paramKey)
+	if _, err := s.MigrateDevice(ctx(), wrongMachine, "user"); err == nil || !strings.Contains(err.Error(), core.CodeCardBoundOther) {
+		t.Fatalf("首次迁移仍须校验旧 machine_hash: %v", err)
+	}
 	a := signedDeviceAuth(t, priv, "migrate-device", key, mhA, "migrate-ok", fingerprints, nil)
 	addMigrationProof(t, &a, paramKey)
 	if _, err := s.MigrateDevice(ctx(), a, "user"); err != nil {
@@ -186,8 +202,11 @@ func TestDeviceMigrationPreservesLegacyStateAndUnbindClears(t *testing.T) {
 	if after.DeviceVersion != 1 || after.DeviceMigratedAt == 0 || after.HardwareUpdatedAt == 0 {
 		t.Fatalf("迁移设备字段缺失: %+v", after)
 	}
-	if _, err := s.MigrateDevice(ctx(), a, "user"); err != nil {
-		t.Fatalf("相同设备重复迁移应幂等成功,用于恢复客户端落盘中断: %v", err)
+	retryFingerprints := []core.HardwareFingerprint{fp("baseboard_serial", "D"), fp("disk_serial", "9")}
+	retry := signedDeviceAuth(t, priv, "migrate-device", key, mhB, "migrate-retry", retryFingerprints, nil)
+	addMigrationProof(t, &retry, paramKey)
+	if _, err := s.MigrateDevice(ctx(), retry, "user"); err != nil {
+		t.Fatalf("迁移后旧机器码变化但设备身份与任一硬件匹配应幂等成功: %v", err)
 	}
 	if err := s.Unbind(ctx(), key, "换机", "admin"); err != nil {
 		t.Fatal(err)
@@ -261,12 +280,12 @@ func TestMigratedDeviceReactivateRequiresBothProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reactivate := signedDeviceAuth(t, priv, "activate", key, mhA, "reactivate-device", fps, nil)
+	reactivate := signedDeviceAuth(t, priv, "activate", key, mhB, "reactivate-device", fps, nil)
 	reactivate.DevicePublicKey = ""
 	if _, err := s.Activate(ctx(), reactivate, "user"); err == nil || !strings.Contains(err.Error(), core.CodeCardBoundOther) {
-		t.Fatalf("设备签名正确但缺冻结 ReactivateProof 仍应拒绝: %v", err)
+		t.Fatalf("旧机器码变化后设备签名正确但缺 ReactivateProof 仍应拒绝: %v", err)
 	}
-	reactivate.Proof = core.ReactivateProof(paramKey, key, mhA, reactivate.TS, reactivate.Nonce)
+	reactivate.Proof = core.ReactivateProof(paramKey, key, mhB, reactivate.TS, reactivate.Nonce)
 	badSignature := reactivate
 	badSignature.DeviceSignature = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
 	if _, err := s.Activate(ctx(), badSignature, "user"); err == nil || !strings.Contains(err.Error(), core.CodeDeviceProofInvalid) {
@@ -274,7 +293,7 @@ func TestMigratedDeviceReactivateRequiresBothProofs(t *testing.T) {
 	}
 	res, err := s.Activate(ctx(), reactivate, "user")
 	if err != nil || !res.Wrapped || res.ExpiresAt != legacy.ExpiresAt {
-		t.Fatalf("双证明均正确的同机重激活应成功且不重置到期: res=%+v err=%v", res, err)
+		t.Fatalf("旧机器码变化且双证明正确的设备重激活应成功且不重置到期: res=%+v err=%v", res, err)
 	}
 }
 
@@ -292,20 +311,20 @@ func TestDeviceVerifyTaskBindsRawTaskInfo(t *testing.T) {
 	}
 
 	taskInfo := []byte(`{"band":true,"target":100}`)
-	verifyTask := signedDeviceAuth(t, priv, "verify-task", key, mhA, "task-good", fps, taskInfo)
+	verifyTask := signedDeviceAuth(t, priv, "verify-task", key, mhB, "task-good", fps, taskInfo)
 	verifyTask.DevicePublicKey = ""
 	if r := call(t, s, core.Envelope{Action: "verify-task", TaskInfo: taskInfo, Auth: verifyTask}, "10.9.0.1"); !r.OK || r.ParamPack == nil {
-		t.Fatalf("按原始 task_info 签名应成功: %+v", r)
+		t.Fatalf("旧机器码变化后按原始 task_info 签名应成功: %+v", r)
 	}
 
 	changedTask := []byte(`{"target":100,"band":true}`)
-	changed := signedDeviceAuth(t, priv, "verify-task", key, mhA, "task-changed", fps, taskInfo)
+	changed := signedDeviceAuth(t, priv, "verify-task", key, mhB, "task-changed", fps, taskInfo)
 	changed.DevicePublicKey = ""
 	if r := call(t, s, core.Envelope{Action: "verify-task", TaskInfo: changedTask, Auth: changed}, "10.9.0.1"); r.Code != core.CodeDeviceProofInvalid {
 		t.Fatalf("语义相同但原始 JSON 字节改变必须使签名失效: %+v", r)
 	}
 
-	wrongAction := signedDeviceAuth(t, priv, "verify", key, mhA, "task-action", fps, nil)
+	wrongAction := signedDeviceAuth(t, priv, "verify", key, mhB, "task-action", fps, nil)
 	wrongAction.DevicePublicKey = ""
 	if r := call(t, s, core.Envelope{Action: "verify-task", TaskInfo: taskInfo, Auth: wrongAction}, "10.9.0.1"); r.Code != core.CodeDeviceProofInvalid {
 		t.Fatalf("verify 签名不得用于 verify-task: %+v", r)
