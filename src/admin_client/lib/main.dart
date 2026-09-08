@@ -141,7 +141,7 @@ class _AdminShellState extends State<AdminShell> {
       _NavItem(
         'concat',
         Icons.link,
-        '拼接与重叠',
+        '母版',
         () => ConfigFormPage(state: st, page: _cfg('concat')),
       ),
       _NavItem(
@@ -153,7 +153,7 @@ class _AdminShellState extends State<AdminShell> {
       _NavItem(
         'dedup',
         Icons.tune,
-        '去重参数',
+        '去重',
         () => ConfigFormPage(state: st, page: _cfg('dedup')),
       ),
       _NavItem(

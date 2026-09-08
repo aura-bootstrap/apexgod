@@ -90,7 +90,7 @@ class ConfigPage {
 const kEnabledConfigNavIds = <String>{'clip', 'texts'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '拼接与重叠', '核心参数由服务器按任务下发(只读)', [
+  ConfigPage('concat', '母版', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('concat.target_length', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),

@@ -753,11 +753,11 @@ void main() {
     // 两分区节标题 + 配置区 6 项全在侧栏(FR-1;版本管理为导航项,主侧栏不再常驻历史列表)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    for (final label in ['拼接与重叠', '裁剪', '去重参数', '颜色与文案', '编码', '版本管理']) {
+    for (final label in ['母版', '裁剪', '去重', '颜色与文案', '编码', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
-    await t.tap(find.text('拼接与重叠'));
+    await t.tap(find.text('母版'));
     await t.pumpAndSettle();
     expect(find.text('拼接母带与重叠检测参数(本机可调,随任务快照固化)'), findsOneWidget);
     expect(find.text('保存配置'), findsNothing);

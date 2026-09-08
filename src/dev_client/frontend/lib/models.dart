@@ -78,7 +78,7 @@ class ConfigPage {
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '拼接与重叠', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
+  ConfigPage('concat', '母版', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('concat.target_length', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
@@ -106,7 +106,7 @@ final configPages = <ConfigPage>[
           hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机'),
     ]),
   ]),
-  ConfigPage('dedup', '去重参数', '多维深度去重(本机可调,随任务快照固化)', [
+  ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
       FieldDef('params.pixel_shift', '像素偏移', FieldKind.range,
           sliderMin: 0, sliderMax: 18, unit: 'px'),

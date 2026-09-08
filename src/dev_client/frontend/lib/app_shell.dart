@@ -25,9 +25,9 @@ const navWorkspace = [
 
 /// 配置:参数页 + 版本管理。
 const navConfig = [
-  NavItem('concat', '拼接与重叠', Icons.link),
+  NavItem('concat', '母版', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
-  NavItem('dedup', '去重参数', Icons.tune),
+  NavItem('dedup', '去重', Icons.tune),
   NavItem('texts', '颜色与文案', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
   NavItem('versions', '版本管理', Icons.history),

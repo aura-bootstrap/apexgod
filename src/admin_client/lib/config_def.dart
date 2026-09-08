@@ -101,7 +101,7 @@ final Set<String> configTopKeys = {
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 /// 管理端编辑的是服务端 params payload(与 dev config.json 同构),顶层任务字段/env 由 JSON 页管理。
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '拼接与重叠', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
+  ConfigPage('concat', '母版', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef(
         'concat.target_length',
@@ -149,7 +149,7 @@ final configPages = <ConfigPage>[
       ),
     ]),
   ]),
-  ConfigPage('dedup', '去重参数', '多维深度去重(本机可调,随任务快照固化)', [
+  ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
       FieldDef(
         'params.pixel_shift',
