@@ -137,20 +137,58 @@ func tail(path string, n int64) string {
 	return string(buf)
 }
 
-// SerialArgs 将单输出 ffmpeg 命令限制为单路解码、滤镜和编码线程。
-func SerialArgs(args []string) []string {
-	serial := []string{"-filter_threads", "1", "-filter_complex_threads", "1"}
+type ThreadConfig struct {
+	Decoder       int
+	Filter        int
+	FilterComplex int
+	Encoder       int
+}
+
+type threadConfigKey struct{}
+
+func WithThreadConfig(ctx context.Context, cfg ThreadConfig) context.Context {
+	return context.WithValue(ctx, threadConfigKey{}, normalizeThreadConfig(cfg))
+}
+
+func normalizeThreadConfig(cfg ThreadConfig) ThreadConfig {
+	if cfg.Decoder < 1 {
+		cfg.Decoder = 1
+	}
+	if cfg.Filter < 1 {
+		cfg.Filter = 1
+	}
+	if cfg.FilterComplex < 1 {
+		cfg.FilterComplex = 1
+	}
+	if cfg.Encoder < 1 {
+		cfg.Encoder = 1
+	}
+	return cfg
+}
+
+func ThreadArgs(ctx context.Context, args []string) []string {
+	cfg, _ := ctx.Value(threadConfigKey{}).(ThreadConfig)
+	cfg = normalizeThreadConfig(cfg)
+	out := []string{
+		"-filter_threads", strconv.Itoa(cfg.Filter),
+		"-filter_complex_threads", strconv.Itoa(cfg.FilterComplex),
+	}
 	for _, arg := range args {
 		if arg == "-i" {
-			serial = append(serial, "-threads", "1")
+			out = append(out, "-threads", strconv.Itoa(cfg.Decoder))
 		}
-		serial = append(serial, arg)
+		out = append(out, arg)
 	}
 	if len(args) > 0 {
-		last := len(serial) - 1
-		serial = append(serial[:last], append([]string{"-threads", "1"}, serial[last:]...)...)
+		last := len(out) - 1
+		out = append(out[:last], append([]string{"-threads", strconv.Itoa(cfg.Encoder)}, out[last:]...)...)
 	}
-	return serial
+	return out
+}
+
+// SerialArgs 保留给无任务上下文的启动探针与兼容调用，默认四类线程均为 1。
+func SerialArgs(args []string) []string {
+	return ThreadArgs(context.Background(), args)
 }
 
 // Run 执行 ffmpeg。stderr 写 stderrFile（防管道缓冲死锁），失败 error 附 stderr 尾 3KB。
@@ -165,7 +203,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 	if ef != nil {
 		defer ef.Close()
 	}
-	cmd := HiddenCommand(ctx, r.FFmpeg, SerialArgs(args)...)
+	cmd := HiddenCommand(ctx, r.FFmpeg, ThreadArgs(ctx, args)...)
 	cmd.Stdout = io.Discard
 	if ef != nil {
 		cmd.Stderr = ef
@@ -226,7 +264,7 @@ func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec fl
 }
 
 func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
-	full := append([]string{"-progress", "pipe:1", "-nostats"}, SerialArgs(args)...)
+	full := append([]string{"-progress", "pipe:1", "-nostats"}, ThreadArgs(ctx, args)...)
 	if stderrFile != "" {
 		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
 	}

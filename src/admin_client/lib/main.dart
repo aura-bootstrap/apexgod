@@ -16,7 +16,7 @@ import 'window_frame.dart';
 import 'widgets/top_toast.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
-const kAppVersion = '1.2.3';
+const kAppVersion = '1.2.4';
 
 /// 管理版标识(三端统一命名:开发版/用户版/管理版)。
 const kAppEdition = '管理版';
@@ -167,6 +167,12 @@ class _AdminShellState extends State<AdminShell> {
         Icons.memory,
         '编码',
         () => ConfigFormPage(state: st, page: _cfg('encode')),
+      ),
+      _NavItem(
+        'concurrency',
+        Icons.account_tree_outlined,
+        '并发',
+        () => ConfigFormPage(state: st, page: _cfg('concurrency')),
       ),
       _NavItem(
         'versions',

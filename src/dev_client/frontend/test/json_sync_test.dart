@@ -137,19 +137,23 @@ void main() {
     await t.pump();
     expect(find.text('900'), findsOneWidget); // decimal 控件回显当前值
 
-    // 合法 JSON → 整体替换 → 表单控件同步;旧并发值立即归一为串行
+    // 合法 JSON → 整体替换 → 表单控件同步;六项并发配置无损保存
     st.setConfigJson(
-        '{"workers":4,"concat":{"target_length":66,"min_overlap":1,"detect_window":120,"sample_fps":2,"hash_size":8,"hamming_max":10}}');
+        '{"concurrency":{"task_workers":2,"version_workers":3,"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7},"concat":{"target_length":66,"min_overlap":1,"detect_window":120,"sample_fps":2,"hash_size":8,"hamming_max":10}}');
     await t.pump();
     expect(find.text('66'), findsOneWidget);
     expect(getPath(st.config, 'concat.target_length'), 66);
-    expect(st.config['workers'], 1);
+    expect(getPath(st.config, 'concurrency.task_workers'), 2);
+    expect(getPath(st.config, 'concurrency.ffmpeg_encoder_threads'), 7);
+    expect(st.config, isNot(contains('workers')));
 
     await t.pump(const Duration(milliseconds: 1200)); // 放完防抖保存
     await t.pump();
     await t.pump();
     expect(c.putCalls, 1);
-    expect(c.lastPut!['workers'], 1);
+    expect(getPath(c.lastPut!, 'concurrency.version_workers'), 3);
+    expect(getPath(c.lastPut!, 'concurrency.ffmpeg_filter_complex_threads'), 6);
+    expect(c.lastPut!, isNot(contains('workers')));
   });
 
   testWidgets('JSON 页:非法 JSON 置 jsonError 不写回;拷贝按钮导出最终 JSON', (t) async {

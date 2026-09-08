@@ -395,4 +395,46 @@ final configPages = <ConfigPage>[
       FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
+  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)', [
+    FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
+      FieldDef(
+        'concurrency.task_workers',
+        '任务并发数',
+        FieldKind.integer,
+        hint: '1–64;同时运行的任务上限',
+      ),
+      FieldDef(
+        'concurrency.version_workers',
+        '版本并发数',
+        FieldKind.integer,
+        hint: '1–64;单个任务同时生成的版本上限',
+      ),
+    ]),
+    FieldGroup('FFmpeg 线程', '每个 FFmpeg 进程的解码、滤镜与编码线程上限', [
+      FieldDef(
+        'concurrency.ffmpeg_decoder_threads',
+        '解码线程数',
+        FieldKind.integer,
+        hint: '1–64;应用于每个输入',
+      ),
+      FieldDef(
+        'concurrency.ffmpeg_filter_threads',
+        '普通滤镜线程数',
+        FieldKind.integer,
+        hint: '1–64;对应 -filter_threads',
+      ),
+      FieldDef(
+        'concurrency.ffmpeg_filter_complex_threads',
+        '复杂滤镜线程数',
+        FieldKind.integer,
+        hint: '1–64;对应 -filter_complex_threads',
+      ),
+      FieldDef(
+        'concurrency.ffmpeg_encoder_threads',
+        '编码线程数',
+        FieldKind.integer,
+        hint: '1–64;应用于输出编码器',
+      ),
+    ]),
+  ]),
 ];

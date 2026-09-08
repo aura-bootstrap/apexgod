@@ -13,6 +13,7 @@ import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
 import 'package:fengshen_admin_client/util.dart';
+import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 /// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
@@ -742,7 +743,7 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置区导航:两分区 + 5 表单页 + JSON 编辑全可达;表单页无保存/重置按钮', (t) async {
+  testWidgets('配置区导航:两分区 + 6 表单页全可达;并发编辑自动保存', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (1, '{"concat":{"target_length":900}}');
@@ -750,13 +751,13 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 两分区节标题 + 配置区 6 项全在侧栏(FR-1;版本管理为导航项,主侧栏不再常驻历史列表)
+    // 两分区节标题 + 配置区 7 项全在侧栏(六个表单页 + 版本管理)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    for (final label in ['母版', '裁剪', '去重', '色带', '编码', '版本管理']) {
+    for (final label in ['母版', '裁剪', '去重', '色带', '编码', '并发', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
-    // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮(FR-6)
+    // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮
     await t.tap(find.text('母版'));
     await t.pumpAndSettle();
     expect(find.text('拼接母带与重叠检测参数(本机可调,随任务快照固化)'), findsOneWidget);
@@ -764,6 +765,36 @@ void main() {
     expect(find.text('重置'), findsNothing);
     expect(find.text('保存新版本'), findsNothing);
     expect(find.text('重新加载'), findsNothing);
+
+    await t.tap(find.text('并发'));
+    await t.pumpAndSettle();
+    expect(find.text('任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)'), findsOneWidget);
+    for (final label in ['任务并发数', '版本并发数', '解码线程数', '普通滤镜线程数', '复杂滤镜线程数', '编码线程数']) {
+      expect(find.text(label, findRichText: true), findsOneWidget);
+      final field = find.descendant(
+        of: find.ancestor(
+          of: find.text(label, findRichText: true),
+          matching: find.byType(FieldShell),
+        ),
+        matching: find.byType(TextField),
+      );
+      expect(t.widget<TextField>(field).controller!.text, '1');
+    }
+    final taskWorkersField = find.descendant(
+      of: find.ancestor(
+        of: find.text('任务并发数', findRichText: true),
+        matching: find.byType(FieldShell),
+      ),
+      matching: find.byType(TextField),
+    );
+    await t.enterText(taskWorkersField, '4');
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pump();
+    expect(api.putBaseVersion, 1);
+    expect(getPath(api.lastPutPayload!, 'concurrency.task_workers'), 4);
+    expect(getPath(api.lastPutPayload!, 'concurrency.ffmpeg_encoder_threads'), 1);
+    expect(api.lastPutPayload!, isNot(contains('workers')));
+
     // 版本管理页:只读对比 + 拷贝当前配置 + 显式回滚按钮;无历史时给提示
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
@@ -876,7 +907,10 @@ void main() {
       ..paramsValue = (
         3,
         '{"concat":{"target_length":900},"project":"传奇",'
-            '"src_dir":"W:\\\\x","workers":3}',
+            '"src_dir":"W:\\\\x","concurrency":{'
+            '"task_workers":4,"version_workers":3,'
+            '"ffmpeg_decoder_threads":2,"ffmpeg_filter_threads":5,'
+            '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
       )
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
@@ -886,13 +920,27 @@ void main() {
         3: ParamHistDetail(3, 1759737600, 'root', {
           'project': '传奇',
           'src_dir': 'W:\\x',
-          'workers': 3,
+          'concurrency': {
+            'task_workers': 4,
+            'version_workers': 3,
+            'ffmpeg_decoder_threads': 2,
+            'ffmpeg_filter_threads': 5,
+            'ffmpeg_filter_complex_threads': 6,
+            'ffmpeg_encoder_threads': 7,
+          },
           'concat': {'target_length': 900},
         }),
         2: ParamHistDetail(2, 1759651200, 'admin1', {
           'project': '传奇',
           'src_dir': 'W:\\x',
-          'workers': 3,
+          'concurrency': {
+            'task_workers': 1,
+            'version_workers': 1,
+            'ffmpeg_decoder_threads': 1,
+            'ffmpeg_filter_threads': 1,
+            'ffmpeg_filter_complex_threads': 1,
+            'ffmpeg_encoder_threads': 1,
+          },
           'concat': {'target_length': 600},
         }),
       };
@@ -912,6 +960,9 @@ void main() {
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
     expect(find.textContaining('"workers"'), findsNothing);
+    expect(find.textContaining('"concurrency"'), findsOneWidget);
+    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
+    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
@@ -927,6 +978,10 @@ void main() {
     expect(find.byKey(const Key('sign-chip-3')), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsOneWidget);
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"task_workers": 1'), findsOneWidget);
+    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
+    expect(find.textContaining('"ffmpeg_encoder_threads": 1'), findsOneWidget);
+    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
     expect(find.textContaining('"workers"'), findsNothing);
@@ -989,12 +1044,23 @@ void main() {
       ..paramsValue = (
         3,
         '{"concat":{"target_length":900},"project":"传奇",'
-            '"src_dir":"W:\\\\x","workers":3}',
+            '"src_dir":"W:\\\\x","concurrency":{'
+            '"task_workers":1,"version_workers":1,'
+            '"ffmpeg_decoder_threads":1,"ffmpeg_filter_threads":1,'
+            '"ffmpeg_filter_complex_threads":1,"ffmpeg_encoder_threads":1}}',
       )
       ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
       ..histDetails = {
         3: ParamHistDetail(3, 1759737600, 'root', {
           'concat': {'target_length': 900},
+          'concurrency': {
+            'task_workers': 1,
+            'version_workers': 1,
+            'ffmpeg_decoder_threads': 1,
+            'ffmpeg_filter_threads': 1,
+            'ffmpeg_filter_complex_threads': 1,
+            'ffmpeg_encoder_threads': 1,
+          },
         }),
       };
     final st = _stateWith(api);
@@ -1023,7 +1089,10 @@ void main() {
     // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键保留,立即落盘
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
-      '{"concat":{"target_length":700}}',
+      '{"concat":{"target_length":700},"concurrency":{'
+          '"task_workers":2,"version_workers":3,'
+          '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
+          '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
     );
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
@@ -1031,8 +1100,15 @@ void main() {
     expect(api.lastPutPayload, {
       'project': '传奇',
       'src_dir': 'W:\\x',
-      'workers': 3,
       'concat': {'target_length': 700},
+      'concurrency': {
+        'task_workers': 2,
+        'version_workers': 3,
+        'ffmpeg_decoder_threads': 4,
+        'ffmpeg_filter_threads': 5,
+        'ffmpeg_filter_complex_threads': 6,
+        'ffmpeg_encoder_threads': 7,
+      },
     });
     expect(find.textContaining('已新建版本 v4'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
@@ -1173,6 +1249,21 @@ void main() {
       expect(store.prettyJson, contains('"target_length": 900'));
       expect(store.prettyJson, contains('\n    "concat": {'));
       expect(store.prettyJson, contains('\n        "target_length": 900'));
+      for (final key in const [
+        'task_workers',
+        'version_workers',
+        'ffmpeg_decoder_threads',
+        'ffmpeg_filter_threads',
+        'ffmpeg_filter_complex_threads',
+        'ffmpeg_encoder_threads',
+      ]) {
+        expect(getPath(store.data, 'concurrency.$key'), 1);
+      }
+      store.applyRemote({
+        'concurrency': {'task_workers': 4},
+      });
+      expect(getPath(store.data, 'concurrency.task_workers'), 4);
+      expect(getPath(store.data, 'concurrency.version_workers'), 1);
 
       store.editFromForm('concat.target_length', 1200);
       expect(store.lastOrigin, EditOrigin.form);

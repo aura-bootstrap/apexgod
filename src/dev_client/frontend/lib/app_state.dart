@@ -477,7 +477,6 @@ class AppState extends ChangeNotifier {
         return;
       }
       config = v.cast<String, dynamic>();
-      config['workers'] = 1;
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touchConfig();
@@ -508,7 +507,6 @@ class AppState extends ChangeNotifier {
     _cfgInFlight = true;
     savePhase = SavePhase.saving;
     saveError = '';
-    config['workers'] = 1;
     notifyListeners();
     try {
       await client.putConfig(config);

@@ -15,24 +15,26 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
-func TestRunForcesSerialMode(t *testing.T) {
+func TestRunPreservesConcurrency(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
-	cfg.Workers = 7
+	cfg.Concurrency = config.DefaultConcurrency()
+	cfg.Concurrency.TaskWorkers = 7
+	cfg.Concurrency.VersionWorkers = 3
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
 	events := make(chan Event, 64)
 	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
-	if cfg.Workers != 1 {
-		t.Fatalf("workers = %d, want 1", cfg.Workers)
+	if cfg.Concurrency.TaskWorkers != 7 || cfg.Concurrency.VersionWorkers != 3 {
+		t.Fatalf("concurrency 被改写: %+v", cfg.Concurrency)
 	}
-	var serialLog bool
+	var concurrencyLog bool
 	for _, ev := range drain(events) {
-		if strings.Contains(ev.Msg, "模式=串行") {
-			serialLog = true
+		if strings.Contains(ev.Msg, "任务并发=7 版本并发=3") {
+			concurrencyLog = true
 		}
 	}
-	if !serialLog {
-		t.Fatal("运行日志应明确标记串行模式")
+	if !concurrencyLog {
+		t.Fatal("运行日志应记录任务与版本并发")
 	}
 }
 

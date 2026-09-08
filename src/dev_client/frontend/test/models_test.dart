@@ -24,14 +24,15 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:五个配置页 53 个字段,与管理版一致(Go Config 共 60 叶,项目 5 字段由任务向导接管、env 4 字段引擎内置不进界面)', () {
+  test('字段定义覆盖:六个配置页 59 个字段,并发六项与管理版一致', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
+    expect(total, 59);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
+    expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'dedup', 'texts', 'encode']);
+        ['concat', 'clip', 'dedup', 'texts', 'encode', 'concurrency']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
       'clip.mode',
@@ -51,6 +52,15 @@ void main() {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     expect(dedup.groups.expand((g) => g.fields).map((f) => f.key),
         isNot(contains('params.band_enable')));
+    final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
+    expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
+      'concurrency.task_workers',
+      'concurrency.version_workers',
+      'concurrency.ffmpeg_decoder_threads',
+      'concurrency.ffmpeg_filter_threads',
+      'concurrency.ffmpeg_filter_complex_threads',
+      'concurrency.ffmpeg_encoder_threads',
+    ]);
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

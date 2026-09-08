@@ -50,21 +50,21 @@ void main() {
     expect(find.byType(OutlinedButton), findsNothing);
   });
 
-  testWidgets('运行页头部:空闲时已选已完成任务,主键禁用且固定串行', (t) async {
+  testWidgets('运行页头部:空闲时已选已完成任务,主键禁用且并发由服务端下发', (t) async {
     final state = makeState();
     state.taskList = [demoTask(id: 5)];
     state.selectedTaskId = 5;
     state.ffmpegReady = true;
-    state.config = {'workers': 4, 'versions_per_process': 30};
+    state.config = {'versions_per_process': 30};
     await pump(t, state);
     expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 已完成'),
         findsOneWidget);
     expect(find.textContaining('队列中'), findsNothing);
-    expect(find.text('处理模式'), findsOneWidget);
-    expect(find.text('串行'), findsOneWidget);
-    expect(find.text('并行任务数'), findsNothing);
+    expect(find.text('并发参数'), findsOneWidget);
+    expect(find.text('服务端下发'), findsOneWidget);
+    expect(find.text('处理模式'), findsNothing);
+    expect(find.text('串行'), findsNothing);
     expect(find.text('生成目标数'), findsOneWidget);
-    expect(find.text('4'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     // 已完成任务:主操作键显示「已完成」且禁用(不再提供续跑入口)
     final start = t.widget<FilledButton>(find.ancestor(
@@ -98,13 +98,13 @@ void main() {
     state.taskList = [demoTask(id: 7, status: 'stopped', done: 0, target: 3)];
     state.selectedTaskId = 7;
     state.ffmpegReady = true;
-    state.config = {'workers': 4, 'versions_per_process': 30};
+    state.config = {'versions_per_process': 30};
     await pump(t, state);
-    // 生成目标数胶囊显示任务快照 3 而非全局默认 30;旧并发值不展示
+    // 生成目标数胶囊显示任务快照 3 而非全局默认 30;并发只标明服务端下发
     expect(find.text('3'), findsOneWidget);
     expect(find.text('30'), findsNothing);
-    expect(find.text('串行'), findsOneWidget);
-    expect(find.text('4'), findsNothing);
+    expect(find.text('并发参数'), findsOneWidget);
+    expect(find.text('服务端下发'), findsOneWidget);
     // 主按钮固定 132x40:切换 开始/暂停/已完成 状态时大小位置不变
     final btn = find.ancestor(
         of: find.text('续跑任务'),

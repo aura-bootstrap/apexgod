@@ -73,7 +73,7 @@ func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, sp
 		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", opts.SampleFPS, opts.HashSize, opts.HashSize),
 		"-f", "rawvideo", "-",
 	}
-	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, ffmpeg.SerialArgs(args)...)
+	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, ffmpeg.ThreadArgs(ctx, args)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

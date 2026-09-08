@@ -63,7 +63,7 @@ func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 	defer os.Remove(tmp)
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := SerialArgs([]string{
+	args := ThreadArgs(tctx, []string{
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "color=size=256x256:duration=0.2:rate=10",
 		"-c:v", codec, "-pix_fmt", "yuv420p", tmp,

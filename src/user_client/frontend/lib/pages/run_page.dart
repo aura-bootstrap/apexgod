@@ -173,7 +173,7 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:处理模式固定串行;生成目标数优先显示任务快照。
+      // 运行参数只读胶囊:并发由服务端下发;生成目标数优先显示任务快照。
       Builder(builder: (context) {
         final showTk = st.running ? rt : tk;
         final target = showTk != null && showTk.target > 0
@@ -187,7 +187,7 @@ class _RunPageState extends State<RunPage> {
             borderRadius: BorderRadius.circular(99),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('处理模式', '串行'),
+            _miniStat('并发参数', '服务端下发'),
             Container(
                 width: 1,
                 height: 26,

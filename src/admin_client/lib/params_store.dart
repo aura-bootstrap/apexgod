@@ -144,7 +144,7 @@ class ParamsStore extends ChangeNotifier {
   void applyRemote(Map<String, dynamic> m, {int? version}) {
     _debounce?.cancel();
     _pending = false;
-    data = m;
+    data = _withConcurrencyDefaults(m);
     if (version != null) this.version = version;
     lastOrigin = EditOrigin.remote;
     jsonError = '';
@@ -152,6 +152,31 @@ class ParamsStore extends ChangeNotifier {
     saveError = '';
     loadFailed = false;
     notifyListeners();
+  }
+
+  static Map<String, dynamic> _withConcurrencyDefaults(
+    Map<String, dynamic> source,
+  ) {
+    final data = Map<String, dynamic>.from(source);
+    final raw = data['concurrency'];
+    final concurrency = raw is Map
+        ? Map<String, dynamic>.from(raw.cast<String, dynamic>())
+        : <String, dynamic>{};
+    for (final key in const [
+      'task_workers',
+      'version_workers',
+      'ffmpeg_decoder_threads',
+      'ffmpeg_filter_threads',
+      'ffmpeg_filter_complex_threads',
+      'ffmpeg_encoder_threads',
+    ]) {
+      final value = concurrency[key];
+      if (value is! int || value < 1 || value > 64) {
+        concurrency[key] = 1;
+      }
+    }
+    data['concurrency'] = concurrency;
+    return data;
   }
 
   void _touch() {

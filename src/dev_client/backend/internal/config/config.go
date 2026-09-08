@@ -20,15 +20,32 @@ type Config struct {
 	MasterFile         string   `json:"master_file"`   // 自定义母版(用户自备母带视频);非空时跳过扫描/拼接/重叠,直接以其为母带
 	OutName            string   `json:"out_name"`
 	VersionsPerProcess int      `json:"versions_per_process"` // 运行页"生成目标数"
-	Workers            int      `json:"workers"`              // 并行任务数
 
-	Concat ConcatCfg `json:"concat"`
-	Clip   ClipCfg   `json:"clip"`
-	Encode EncodeCfg `json:"encode"`
-	Params ParamsCfg `json:"params"`
-	Colors ColorsCfg `json:"colors"`
-	Texts  TextsCfg  `json:"texts"`
-	Env    EnvCfg    `json:"env"`
+	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Concat      ConcatCfg      `json:"concat"`
+	Clip        ClipCfg        `json:"clip"`
+	Encode      EncodeCfg      `json:"encode"`
+	Params      ParamsCfg      `json:"params"`
+	Colors      ColorsCfg      `json:"colors"`
+	Texts       TextsCfg       `json:"texts"`
+	Env         EnvCfg         `json:"env"`
+}
+
+type ConcurrencyCfg struct {
+	TaskWorkers                int `json:"task_workers"`
+	VersionWorkers             int `json:"version_workers"`
+	FFmpegDecoderThreads       int `json:"ffmpeg_decoder_threads"`
+	FFmpegFilterThreads        int `json:"ffmpeg_filter_threads"`
+	FFmpegFilterComplexThreads int `json:"ffmpeg_filter_complex_threads"`
+	FFmpegEncoderThreads       int `json:"ffmpeg_encoder_threads"`
+}
+
+func DefaultConcurrency() ConcurrencyCfg {
+	return ConcurrencyCfg{
+		TaskWorkers: 1, VersionWorkers: 1,
+		FFmpegDecoderThreads: 1, FFmpegFilterThreads: 1,
+		FFmpegFilterComplexThreads: 1, FFmpegEncoderThreads: 1,
+	}
 }
 
 // CoreProfile 三组核心参数(concat/clip/params)。
@@ -233,7 +250,7 @@ func Default() *Config {
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
-		Workers:            1,
+		Concurrency:        DefaultConcurrency(),
 		// 内部版:Concat/Clip/Params 三组默认即参考配方,面板可调、随 config.json 落盘
 		Concat: core.Concat,
 		Clip:   core.Clip,
@@ -284,12 +301,17 @@ func Load(path string) (*Config, error) {
 	if len(data) == 0 {
 		return cfg, nil
 	}
+	if _, ok := data["concurrency"]; !ok {
+		if workers, ok := data["workers"].(float64); ok && workers >= 1 {
+			data["concurrency"] = map[string]any{"task_workers": workers}
+		}
+	}
+	delete(data, "workers")
 	// 经 map 中转做"缺字段补默认"
 	merged, err := mergeJSON(cfg, data)
 	if err != nil {
 		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
 	}
-	merged.Workers = 1
 	return merged, nil
 }
 
@@ -323,9 +345,7 @@ func mergeMap(dst, src map[string]any) {
 }
 
 func (c *Config) Save(path string) error {
-	serial := *c
-	serial.Workers = 1
-	return store.SaveJSON(path, &serial)
+	return store.SaveJSON(path, c)
 }
 
 // FieldError 字段级校验错误。
@@ -352,8 +372,21 @@ func (c *Config) Validate() []FieldError {
 	if !strings.Contains(c.OutName, "{seq") {
 		add("out_name", "输出命名模板应包含 {seq} 占位符")
 	}
-	if c.Workers < 1 {
-		add("workers", "并行任务数至少为 1")
+	concurrency := []struct {
+		field string
+		value int
+	}{
+		{"task_workers", c.Concurrency.TaskWorkers},
+		{"version_workers", c.Concurrency.VersionWorkers},
+		{"ffmpeg_decoder_threads", c.Concurrency.FFmpegDecoderThreads},
+		{"ffmpeg_filter_threads", c.Concurrency.FFmpegFilterThreads},
+		{"ffmpeg_filter_complex_threads", c.Concurrency.FFmpegFilterComplexThreads},
+		{"ffmpeg_encoder_threads", c.Concurrency.FFmpegEncoderThreads},
+	}
+	for _, item := range concurrency {
+		if item.value < 1 || item.value > 64 {
+			add("concurrency."+item.field, "须为 1..64 的整数")
+		}
 	}
 	if c.VersionsPerProcess < 1 {
 		add("versions_per_process", "生成目标数至少为 1")
