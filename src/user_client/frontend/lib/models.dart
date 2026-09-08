@@ -111,7 +111,7 @@ final configPages = <ConfigPage>[
           expandableRange: true),
     ]),
   ]),
-  ConfigPage('texts', '颜色与文案', '色带开关由本地配置优先;颜色/文案库每行一条', [
+  ConfigPage('texts', '色带', '色带开关由本地配置优先;颜色/文案库每行一条', [
     FieldGroup('色带', '本地配置优先于服务器下发', [
       FieldDef('params.band_enable', '启用色带', FieldKind.bool,
           hint: '关闭后不显示上下色带'),

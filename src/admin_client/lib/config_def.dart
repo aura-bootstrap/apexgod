@@ -359,7 +359,7 @@ final configPages = <ConfigPage>[
       ),
     ]),
   ]),
-  ConfigPage('texts', '颜色与文案', '色带开关与颜色/文案库,每行一条', [
+  ConfigPage('texts', '色带', '色带开关与颜色/文案库,每行一条', [
     FieldGroup('色带', '控制是否生成上下色带与顶部文字', [
       FieldDef(
         'params.band_enable',

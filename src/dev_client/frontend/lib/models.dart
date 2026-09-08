@@ -176,7 +176,7 @@ final configPages = <ConfigPage>[
           hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
     ]),
   ]),
-  ConfigPage('texts', '颜色与文案', '色带开关与颜色/文案库,每行一条', [
+  ConfigPage('texts', '色带', '色带开关与颜色/文案库,每行一条', [
     FieldGroup('色带', '控制是否生成上下色带与顶部文字', [
       FieldDef('params.band_enable', '启用色带', FieldKind.bool,
           hint: '关闭后不显示上下色带'),

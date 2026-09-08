@@ -159,7 +159,7 @@ class _AdminShellState extends State<AdminShell> {
       _NavItem(
         'texts',
         Icons.palette_outlined,
-        '颜色与文案',
+        '色带',
         () => ConfigFormPage(state: st, page: _cfg('texts')),
       ),
       _NavItem(
