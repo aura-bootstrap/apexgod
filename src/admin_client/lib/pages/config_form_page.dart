@@ -154,6 +154,11 @@ class _GroupCard extends StatelessWidget {
                     final bandOff = (group.title == '颜色库' ||
                             group.title == '文案库') &&
                         getPath(store.data, 'params.band_enable') == false;
+                    final concOff = (group.title == '任务调度' ||
+                            group.title == 'FFmpeg 线程') &&
+                        getPath(store.data, 'concurrency.auto_concurrency') ==
+                            true;
+                    final disabled = bandOff || concOff;
                     final ctl = buildFieldControl(
                       def: def,
                       value: def.rangeMaxKey == null
@@ -179,7 +184,7 @@ class _GroupCard extends StatelessWidget {
                     );
                     return SizedBox(
                       width: w,
-                      child: bandOff
+                      child: disabled
                           ? IgnorePointer(
                               child: Opacity(opacity: 0.45, child: ctl))
                           : ctl,
