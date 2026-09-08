@@ -60,7 +60,7 @@ void main() {
     expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 已完成'),
         findsOneWidget);
     expect(find.textContaining('队列中'), findsNothing);
-    expect(find.text('并发参数'), findsOneWidget);
+    expect(find.text('版本并发数'), findsOneWidget);
     expect(find.text('服务端下发'), findsOneWidget);
     expect(find.text('处理模式'), findsNothing);
     expect(find.text('串行'), findsNothing);
@@ -103,7 +103,7 @@ void main() {
     // 生成目标数胶囊显示任务快照 3 而非全局默认 30;并发只标明服务端下发
     expect(find.text('3'), findsOneWidget);
     expect(find.text('30'), findsNothing);
-    expect(find.text('并发参数'), findsOneWidget);
+    expect(find.text('版本并发数'), findsOneWidget);
     expect(find.text('服务端下发'), findsOneWidget);
     // 主按钮固定 132x40:切换 开始/暂停/已完成 状态时大小位置不变
     final btn = find.ancestor(

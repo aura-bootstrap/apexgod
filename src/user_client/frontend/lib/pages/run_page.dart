@@ -187,7 +187,7 @@ class _RunPageState extends State<RunPage> {
             borderRadius: BorderRadius.circular(99),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('并发参数', '服务端下发'),
+            _miniStat('版本并发数', '服务端下发'),
             Container(
                 width: 1,
                 height: 26,
