@@ -32,7 +32,7 @@ const navConfig = [
   NavItem('concat', '拼接与重叠', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重参数', Icons.tune),
-  NavItem('texts', '颜色与文案', Icons.palette_outlined),
+  NavItem('texts', '色带', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
 ];
 
