@@ -61,6 +61,19 @@ func TestBuildVideoChainAllOn(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainAtempoSync(t *testing.T) {
+	p := baseParams()
+	p.Atempo = 1.0007
+	got := BuildVideoChain(p)
+	if !strings.HasPrefix(got, "setpts=PTS/1.0007,") {
+		t.Fatalf("atempo 应同系数缩放视频时间轴: %s", got)
+	}
+	p.Atempo = 1
+	if strings.Contains(BuildVideoChain(p), "setpts=") {
+		t.Fatal("atempo=1 时不应注入 setpts")
+	}
+}
+
 func TestBuildFilterComplexWithText(t *testing.T) {
 	p := baseParams()
 	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true)
@@ -174,7 +187,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
 		"-i W:/w/master.mp4.ffconcat", "[0:v]select=concatdec_select,",
-		"[0:a]aselect=concatdec_select[aud]", "[vimg][1:v]overlay=4:2[vt]",
+		"[0:a]aselect=concatdec_select,aresample=async=1:min_hard_compensation=50[aud]", "[vimg][1:v]overlay=4:2[vt]",
 		"-map [vout]", "-map [aud]",
 	} {
 		if !strings.Contains(joined, want) {

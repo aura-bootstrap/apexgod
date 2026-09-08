@@ -23,6 +23,10 @@ func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 // BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
 func BuildVideoChain(p *dedup.Params) string {
 	var vf []string
+	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
+	if math.Abs(p.Atempo-1) >= 0.0001 {
+		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
+	}
 	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
 	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
 		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
@@ -170,7 +174,7 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, topPNG, scrollPNG stri
 	} else {
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
-	audio := "[0:a]aselect=concatdec_select"
+	audio := "[0:a]aselect=concatdec_select,aresample=async=1:min_hard_compensation=50"
 	if af := BuildAudioChain(p); af != "" {
 		audio += "," + af
 	}
