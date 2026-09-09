@@ -126,18 +126,68 @@ void main() {
     expect(find.byTooltip('本程序 ffmpeg/ffprobe 实时占用 · 2 个进程'), findsOneWidget);
 
     Container badge(String label) => t.widget<Container>(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is Container &&
-                widget.child is Text &&
-                (widget.child as Text).data == label,
-          ),
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.byWidgetPredicate(
+                    (w) => w is Container && w.decoration is BoxDecoration),
+              )
+              .first,
         );
     final cpuDecoration = badge('CPU 27%').decoration! as BoxDecoration;
     final gpuDecoration = badge('GPU 64%').decoration! as BoxDecoration;
     expect(cpuDecoration.color, usageBadgeColor(27.4));
     expect(gpuDecoration.color, usageBadgeColor(63.6));
     expect(cpuDecoration.color, isNot(gpuDecoration.color));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('资源徽章保持扁胶囊形状,且个位与两位数百分比尺寸一致', (t) async {
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+
+    Future<Size> badgeSize(double cpu, String label) async {
+      final state = AppState(EngineClient())
+        ..ffmpegReady = true
+        ..ffmpegPhase = 'ready'
+        ..ffmpegInfo = 'ffmpeg 就绪(内置)'
+        ..ffmpegCpuUsage = cpu
+        ..ffmpegGpuUsage = cpu;
+      addTearDown(state.dispose);
+
+      await t.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(0.6)),
+          child: AppShell(
+            state: state,
+            currentNav: 'tasks',
+            onNav: (_) {},
+            themeMode: ThemeMode.light,
+            onCycleTheme: () {},
+            child: const SizedBox(),
+          ),
+        ),
+      ));
+      await t.pump();
+      return t.getSize(find
+          .ancestor(
+            of: find.text(label),
+            matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration),
+          )
+          .first);
+    }
+
+    final single = await badgeSize(7, 'CPU 7%');
+    final double2 = await badgeSize(42, 'CPU 42%');
+
+    // 位数切换不改变尺寸(不抖动)
+    expect(single, double2);
+    // 与旧形状一致:高度只由文本行高 + vertical padding 2 决定,
+    // 未被状态栏 34px 行高撑满
+    expect(single.height, lessThanOrEqualTo(20));
     expect(t.takeException(), isNull);
   });
 

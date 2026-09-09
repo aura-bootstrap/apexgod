@@ -435,25 +435,28 @@ Widget _usageBadge(String label, double value, AppTokens t) {
     fontSize: 10,
     fontWeight: FontWeight.w700,
     color: foreground,
+    // 等宽数字:同位数的不同数值宽度严格相等,配合下面的占位串彻底消除抖动
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
-  // 固定宽度按最宽情形(三位百分比)度量:个位→十位→百位切换时徽章尺寸不变,状态栏不抖动
-  final probe = label.startsWith('GPU') ? 'GPU 100%' : 'CPU 100%';
-  final tp = TextPainter(
-      text: TextSpan(text: probe, style: style),
-      textDirection: TextDirection.ltr)
-    ..layout();
+  // 用隐藏的两位数占位串撑出固定宽度:个位→两位数切换时宽度不变,状态栏不抖动。
+  // 走真实 Text 渲染管线度量(手工 TextPainter 取不到主题字体,量出的宽度偏窄);
+  // Stack 只按最大子级收缩,不像 Container.alignment 那样竖直撑满行高把胶囊拉厚。
+  final probe = label.startsWith('GPU') ? 'GPU 99%' : 'CPU 99%';
   return Container(
-    width: tp.width + 16,
-    alignment: Alignment.center,
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
       color: background,
       borderRadius: BorderRadius.circular(99),
       border: Border.all(color: Color.lerp(background, t.ink, 0.18)!),
     ),
-    child: Text(
-      label,
-      style: style,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        ExcludeSemantics(
+          child: Opacity(opacity: 0, child: Text(probe, style: style)),
+        ),
+        Text(label, style: style),
+      ],
     ),
   );
 }
