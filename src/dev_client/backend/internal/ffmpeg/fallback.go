@@ -126,6 +126,41 @@ func (r *Runner) CodecUsable(ctx context.Context, codec string) bool {
 	}
 }
 
+// ProbeOpenCL 判定 GPU 色彩流水线是否真的可用。
+// 必须真跑一次最小 program_opencl 管线:只查"设备存在"不够——驱动不全、
+// OpenCL 运行时缺失、kernel 编译失败都只在运行期暴露,那时已经在出片了。
+// 任何失败都返回 false,调用方据此回退 CPU 滤镜链。
+func (r *Runner) ProbeOpenCL(ctx context.Context) bool {
+	dir, err := os.MkdirTemp("", "fengshen_ocl")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	kernel := filepath.Join(dir, "probe.cl")
+	src := `__kernel void probe(__write_only image2d_t dst, unsigned int index,
+                    __read_only image2d_t src) {
+    const sampler_t s = CLK_NORMALIZED_COORDS_FALSE | CLK_FILTER_NEAREST |
+                        CLK_ADDRESS_CLAMP_TO_EDGE;
+    int2 p = (int2)(get_global_id(0), get_global_id(1));
+    write_imagef(dst, p, read_imagef(src, s, p));
+}
+`
+	if err := os.WriteFile(kernel, []byte(src), 0o644); err != nil {
+		return false
+	}
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := []string{"-y", "-v", "error",
+		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
+		"-f", "lavfi", "-i", "color=size=64x64:duration=0.1:rate=10",
+		"-filter_complex",
+		"[0:v]format=rgba,hwupload[g];[g]program_opencl=source=" +
+			strings.ReplaceAll(kernel, `\`, `/`) +
+			":kernel=probe[o];[o]hwdownload,format=rgba[out]",
+		"-map", "[out]", "-f", "null", "-"}
+	return HiddenCommand(tctx, r.FFmpeg, args...).Run() == nil
+}
+
 func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 	if r.probeFn != nil {
 		return r.probeFn(ctx, codec)

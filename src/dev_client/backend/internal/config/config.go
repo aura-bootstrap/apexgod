@@ -171,6 +171,7 @@ type EncodeCfg struct {
 	AudioSampleRate int    `json:"audio_sample_rate"`
 	Timeout         int    `json:"timeout"`
 	MinSizeMB       int    `json:"min_size_mb"`
+	GPUChain        bool   `json:"gpu_chain"`
 }
 
 type RangeF struct {

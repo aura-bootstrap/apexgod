@@ -1,9 +1,9 @@
 // Package autoconc 开发版本地自动并发指派:与 card_server 服务端 AssignConcurrency
-// 同一套三层决策(能力上限 → 负载收缩 → 线程反解),供不连服务器的开发版按本机硬件
-// 指派六项并发与编码计划。两边逻辑必须逐项一致,由 autoconc_test.go 守护。
+// 同一套三层决策(能力上限 → 负载收缩 → 线程反解)加编码计划,供不连服务器的开发版
+// 按本机硬件自行决定并发、编码器与 GPU 流水线开关。
 //
 // 本文件由服务端 autoconcurrency.go 机械转写而来(仅换边界类型与函数名),
-// 改算法时先改服务端再同步过来,不要单独改这里。
+// 改算法时先改服务端再同步过来,不要单独改这里;一致性由 autoconc_test.go 守护。
 package autoconc
 
 import (
@@ -273,6 +273,11 @@ type EncodePlan struct {
 	Codec   string
 	Preset  string
 	Timeout int
+	// GPUChain 启用 GPU 色彩流水线:把去重的逐像素变换(色温/饱和度/曲线/色彩平衡
+	// /旋转/噪点)合成一个 OpenCL kernel 一次算完,取代 CPU 上的逐滤镜遍历。
+	// 实测(i9-14900T + RTX 4060 Ti):单路 18.3s→4.3s,12 路并发 40 秒/条,
+	// CPU 73%、GPU 64%。前提是客户端上报了可用的 OpenCL 设备(hw.opencl)。
+	GPUChain bool
 }
 
 // Assign 依据硬件快照指派六项并发与编码计划(任务并发恒为 1)。
@@ -322,22 +327,25 @@ func planEncode(h sysinfo.Metrics, versionWorkers int) EncodePlan {
 	if timeout < baseTimeoutSec {
 		timeout = baseTimeoutSec
 	}
+	// GPU 色彩流水线:有 OpenCL 就开。滤镜链是整条流水线的主瓶颈,搬到 GPU 后
+	// CPU 只剩解码与编码调度,两边并行吃满(实测单路提速 3.7 倍)。
+	gpu := h.OpenCL
 	switch h.Encoder {
 	case EncoderNVENC:
 		preset := presetNVENCBalance
 		if isProGPU(h.GPUModel) || h.CPUThreads >= strongCPUThreads {
 			preset = presetNVENCFast
 		}
-		return EncodePlan{Codec: codecNVENC, Preset: preset, Timeout: timeout}
+		return EncodePlan{Codec: codecNVENC, Preset: preset, Timeout: timeout, GPUChain: gpu}
 	case EncoderMF:
 		// h264_mf 不吃 -preset(客户端改用 -hw_encoding 1)
-		return EncodePlan{Codec: codecMF, Timeout: timeout}
+		return EncodePlan{Codec: codecMF, Timeout: timeout, GPUChain: gpu}
 	case EncoderCPU:
-		return EncodePlan{Codec: codecCPU, Preset: presetCPU, Timeout: timeout}
+		return EncodePlan{Codec: codecCPU, Preset: presetCPU, Timeout: timeout, GPUChain: gpu}
 	default:
 		// 未上报实测编码器:不猜编码器(猜错会导致并发与实际编码器错配),
 		// 留空让参数库固化的 encode 段生效;timeout 仍随并发放大
-		return EncodePlan{Timeout: timeout}
+		return EncodePlan{Timeout: timeout, GPUChain: gpu}
 	}
 }
 

@@ -112,13 +112,12 @@ func (r *Runner) ResourceUsage() ResourceUsage {
 
 func (s *resourceSampler) sample() ResourceUsage {
 	now := time.Now()
-	pids := ffmpegChildPIDs(uint32(os.Getpid()))
-	usage := ResourceUsage{Processes: len(pids)}
-	if len(pids) == 0 {
-		s.cpu = map[uint32]processCPUState{}
-		s.last = now
-		return usage
-	}
+	self := uint32(os.Getpid())
+	children := ffmpegChildPIDs(self)
+	// 三项口径统一:引擎自身 + 全部子任务进程(Processes 仍只报子任务进程数)
+	pids := withSelf(children, self)
+	usage := ResourceUsage{Processes: len(children)}
+	usage.Memory = memoryUsagePercent(pids, totalPhysicalMemoryBytes(), processWorkingSetBytes)
 
 	current := make(map[uint32]processCPUState, len(pids))
 	var delta uint64
@@ -140,7 +139,6 @@ func (s *resourceSampler) sample() ResourceUsage {
 	}
 	s.cpu, s.last = current, now
 	usage.GPU = s.gpuUsage(pids)
-	usage.Memory = memoryUsagePercent(pids, totalPhysicalMemoryBytes(), processWorkingSetBytes)
 	usage.CPU = clampPercent(usage.CPU)
 	usage.GPU = clampPercent(usage.GPU)
 	return usage
@@ -209,6 +207,16 @@ func totalPhysicalMemoryBytes() uint64 {
 		return 0
 	}
 	return status.TotalPhys
+}
+
+// withSelf 子任务进程集合并入引擎自身 PID(不改动入参)。
+func withSelf(pids map[uint32]bool, self uint32) map[uint32]bool {
+	all := make(map[uint32]bool, len(pids)+1)
+	for pid := range pids {
+		all[pid] = true
+	}
+	all[self] = true
+	return all
 }
 
 func memoryUsagePercent(pids map[uint32]bool, totalPhysical uint64, read func(uint32) (uint64, bool)) float64 {

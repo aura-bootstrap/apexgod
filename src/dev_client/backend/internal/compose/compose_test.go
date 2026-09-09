@@ -108,7 +108,7 @@ func TestBuildFilterComplexAudioChain(t *testing.T) {
 func TestBuildArgsStructure(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true)
 	joined := strings.Join(args, " ")
 	// -ss/-t 在 -i 前（音画同点裁剪）
 	iSS := strings.Index(joined, "-ss 1.234")
@@ -137,7 +137,7 @@ func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encode.Codec = "h264_mf"
 	cfg.Encode.Preset = "p6"
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, "", "", false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "-c:v h264_mf -hw_encoding 1") || !strings.Contains(joined, "-pix_fmt nv12") {
 		t.Fatalf("MF hardware encoding args missing: %s", joined)
@@ -151,7 +151,7 @@ func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, "", "", false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "top.png") {
 		t.Fatal("no-text fallback should not reference png inputs")
@@ -197,7 +197,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	p.HeadCut, p.TargetDuration = 0, 0
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",

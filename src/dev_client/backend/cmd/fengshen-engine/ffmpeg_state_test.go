@@ -53,14 +53,23 @@ func newFFTestServer(t *testing.T) *server {
 func TestFFStateMachine(t *testing.T) {
 	s := newFFTestServer(t)
 
-	// 初始快照:checking、未就绪、无错误，且空闲资源占用为零
+	// 初始快照:checking、未就绪、无错误;无子任务进程故 process_count=0,
+	// 但三项占比口径含引擎自身(见 ffmpeg.withSelf),MEM 必为正
 	snap := s.ffSnapshot()
 	if snap["phase"] != ffChecking || snap["ready"] != false {
 		t.Fatalf("init snapshot=%v", snap)
 	}
-	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) ||
-		snap["mem_usage"] != float64(0) || snap["process_count"] != 0 {
-		t.Fatalf("idle resource usage=%v", snap)
+	if snap["process_count"] != 0 {
+		t.Fatalf("idle process count=%v", snap)
+	}
+	for _, k := range []string{"cpu_usage", "gpu_usage", "mem_usage"} {
+		v, _ := snap[k].(float64)
+		if v < 0 || v > 100 {
+			t.Fatalf("%s 应落在 [0,100]: %v", k, snap)
+		}
+	}
+	if mem, _ := snap["mem_usage"].(float64); mem <= 0 {
+		t.Fatalf("空闲 mem_usage 应为引擎自身占比(>0): %v", snap)
 	}
 
 	// 迁移到下载中:进度保留,kv 落库
