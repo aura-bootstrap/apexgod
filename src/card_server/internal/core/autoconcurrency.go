@@ -60,6 +60,16 @@ const (
 	// gpuCostPerWorker 单路 NVENC 会话的 GPU 占用估算。实测 12 路会话仍能建立
 	// 且总吞吐仍在上升,原 10% 偏高,取 6。
 	gpuCostPerWorker = 6.0
+	// gpuCostGPUChain GPU 色彩链模式下单路的 GPU 净增占用。
+	// 实测:12 路时 GPU 总占 77%,扣掉常驻基线的有效部分(约 52%×0.4≈21%),
+	// 12 路净增约 56% → 单路约 4.7。比纯 NVENC 的 6.0 低,因为色彩 kernel 与
+	// 编码器走不同单元、可重叠执行;设成 6.5 会让 GPU 模式反而少派一路。
+	gpuCostGPUChain = 4.7
+	// gpuBaselineDiscount 上报的 GPU 占用中真正会与视频编解码抢资源的比例。
+	// 实测:本机空闲时 GPU 就有 35-50%(远程串流/桌面合成常驻),但在此基线上
+	// 跑 12 路仍只到 77%、41 秒/条——这类占用走不同引擎单元,
+	// 全额计入会把并发误砍一半(6 路 = 50 秒/条)。
+	gpuBaselineDiscount = 0.4
 
 	// 资源上限按"吞吐优先、稳定兜底"分两档,故意不取同一个数:
 	//
@@ -313,7 +323,9 @@ func AssignConcurrency(h HardwareMetrics, band bool) (map[string]any, EncodePlan
 	encV, encoderThreads := encoderCapVersion(h)
 	v := minInt(encV, cpuCapVersion(h.CPUThreads))
 	v = minInt(v, memCapVersion(h.MemTotalMB))
-	v = shrinkByLoad(h, v, band)
+	// GPU 链是否启用只看 OpenCL 可用性(与并发数无关),故可先判定再用于收缩:
+	// 它改变单路的 CPU/GPU 成本结构,见 shrinkByLoad。
+	v = shrinkByLoad(h, v, band, h.OpenCL)
 	row := solveThreads(v, encoderThreads, h.CPUThreads)
 	return concurrencyMap(row), planEncode(h, row.version)
 }
@@ -371,18 +383,29 @@ func planEncode(h HardwareMetrics, versionWorkers int) EncodePlan {
 // 算力(CPU/GPU)可吃到 computeCeiling——吞吐优先,排队只是变慢;
 // 内存守更严的 memCeiling。高占用逐档降(下限 1),不一刀切归 1;
 // 真正的硬底线只有一条——可用物理内存装不下一个版本,那是会 OOM 的情形。
-func shrinkByLoad(h HardwareMetrics, v int, band bool) int {
+func shrinkByLoad(h HardwareMetrics, v int, band, gpuChain bool) int {
 	memCost := memCostFor(band)
 	if h.MemTotalMB > 0 && float64(h.MemFreeMB) < memCost {
 		return 1
 	}
 	usedMB := float64(h.MemTotalMB - h.MemFreeMB)
 	cpuCost := cpuCostPerWorker(h.CPUThreads)
+	gpuCost := gpuCostPerWorker
+	if gpuChain {
+		// GPU 链下 CPU 只剩解码与编码调度,单路成本减半;
+		// GPU 侧实测 12 路才到 77%,单路约 6.5(原 6 未含色彩 kernel)。
+		cpuCost /= 2
+		gpuCost = gpuCostGPUChain
+	}
 	cpuBase := h.loadBaseline()
+	// GPU 基线要打折:实测本机空闲时 GPU 就有 35-50%(远程串流/桌面合成常驻),
+	// 但在这个基线上跑 12 路仍只到 77%、41 秒/条——说明这类占用与视频
+	// 编解码走不同的引擎单元,线性相加会把并发误砍到一半(6 路 = 50 秒/条)。
+	gpuBase := h.GPUUsage * gpuBaselineDiscount
 	for v > 1 {
 		// 算力可吃满(排队只是变慢),内存必须留余量(打满即 OOM/页交换)
 		cpuOver := cpuBase+cpuCost*float64(v) > computeCeiling
-		gpuOver := h.GPUUsage+gpuCostPerWorker*float64(v) > computeCeiling
+		gpuOver := gpuBase+gpuCost*float64(v) > computeCeiling
 		memOver := h.MemTotalMB > 0 &&
 			usedMB+memCost*float64(v) > memCeiling/100*float64(h.MemTotalMB)
 		if !cpuOver && !gpuOver && !memOver {

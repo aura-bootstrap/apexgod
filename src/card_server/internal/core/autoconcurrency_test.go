@@ -391,3 +391,29 @@ func TestParseOpenCLField(t *testing.T) {
 		t.Fatal("缺失 opencl 应为 false")
 	}
 }
+
+// GPU 色彩链下的负载模型:常驻 GPU 占用(远程串流等)不该把并发砍半。
+// 真机实测:决策时 GPU 已 52%(空闲基线),全额计入只派 6 路(50 秒/条),
+// 而实际跑 12 路只到 GPU 77%、CPU 48%,吞吐 41 秒/条——两项约束都没破。
+func TestGPUChainNotThrottledByIdleGPUBaseline(t *testing.T) {
+	base := HardwareMetrics{
+		GPUModel: "NVIDIA GeForce RTX 4060 Ti", CPUThreads: 32,
+		CPUUsage: 10, CPUUsageAvg: 11, GPUUsage: 52,
+		MemFreeMB: 25503, MemTotalMB: 48845, Encoder: EncoderNVENC,
+	}
+	h := base
+	h.OpenCL = true
+	conc, plan := AssignConcurrency(h, true)
+	if !plan.GPUChain {
+		t.Fatal("上报 opencl 应启用 GPU 链")
+	}
+	v := conc["version_workers"].(int)
+	if v < 10 {
+		t.Fatalf("GPU 链下不应被常驻 GPU 占用砍到 %d 路(实测 12 路可行)", v)
+	}
+	// GPU 模式不该比非 GPU 模式派得更少(色彩 kernel 与编码器可重叠执行)
+	h.OpenCL = false
+	if noGPU := assignConc(h, true)["version_workers"].(int); v < noGPU {
+		t.Fatalf("GPU 模式并发(%d)不应低于非 GPU 模式(%d)", v, noGPU)
+	}
+}
