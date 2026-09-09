@@ -170,7 +170,15 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	autoConcurrency := cfg.Concurrency.AutoConcurrency
 	if autoConcurrency {
 		h := sysinfo.Collect(ctx)
+		// 编码器档位:优先用启动自检的结果;若未判定(headless 路径不跑自检)就
+		// 就地探测一次——否则 ActualCodec 恒为空串,退化到 GPU 型号表,
+		// 4060 Ti 这类中端卡只会拿到 3 路而非 12 路,GPU 加速也不会启用。
+		// ResolveEncode 的结果会缓存进 Runner,后续版本零成本。
 		h.Encoder = encoderTier(r, cfg.Encode.Codec)
+		if h.Encoder == "" {
+			r.ResolveEncode(ctx, cfg.Encode.Codec, cfg.Encode.Preset)
+			h.Encoder = encoderTier(r, cfg.Encode.Codec)
+		}
 		// 开发版不连服务器,OpenCL 可用性自己探测(用户版由服务端按上报值决定)
 		h.OpenCL = r.ProbeOpenCL(ctx)
 		c := *cfg

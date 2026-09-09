@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"os"
 	"path/filepath"
@@ -147,9 +148,12 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 	gpuKernel := ""
 	if cfg.Encode.GPUChain && len(p.Segments) == 0 && GPUChainable(p) {
 		// 必须落在 workDir:ffmpeg 以该目录为工作目录,program_opencl 用相对文件名解析。
-		// 文件名取自产物名(本身含版本序号):多版本并发时各用各的 kernel,不互相覆盖。
-		base := strings.TrimSuffix(filepath.Base(outPath), filepath.Ext(outPath))
-		gpuKernel = filepath.Join(workDir, "kernel_"+base+".cl")
+		// 文件名必须纯 ASCII:直接用产物名会带中文(kernel_捕蟹王-0-001.cl),
+		// ffmpeg 解析滤镜参数时报 "No such file or directory"(真机实测踩到)。
+		// 用产物名的哈希做后缀:既唯一(多版本并发不互相覆盖)又只含 ASCII。
+		h := fnv.New32a()
+		h.Write([]byte(outPath))
+		gpuKernel = filepath.Join(workDir, fmt.Sprintf("kernel_%08x.cl", h.Sum32()))
 		if err := os.WriteFile(gpuKernel, []byte(BuildGPUKernel(p)), 0o644); err != nil {
 			gpuKernel = "" // 落盘失败即回退 CPU 链,不让出片失败
 		}

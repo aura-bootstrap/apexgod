@@ -212,25 +212,33 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	gpuSeg := fmt.Sprintf("[0:v]%s[gin];[gin]program_opencl=source=%s:kernel=dedup_full[gout];"+
 		"[gout]hwdownload,format=rgba%s",
 		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
+
+	// 音频分支必须与 CPU 链一致:曾经无论有无文字都把 [0:a] 塞进 filter_complex
+	// 又同时 -map 0:a?,音频流冲突导致 aac 编码器打不开、整批版本失败。
 	var parts []string
+	var audioArgs []string
 	if hasText {
 		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
 		parts = append(parts,
 			gpuSeg+"[vimg]",
 			"[vimg][1:v]overlay=4:2[vt]",
 			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+		if afStr != "" {
+			parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
+			audioArgs = []string{"-map", "[aud]"}
+		} else {
+			audioArgs = []string{"-map", "0:a?"}
+		}
 	} else {
 		parts = append(parts, gpuSeg+"[vout]")
-	}
-	if afStr != "" {
-		parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
+		// 无文字:音频不进滤镜图,走 -af(与 CPU 链同构)
+		audioArgs = []string{"-map", "0:a?"}
+		if afStr != "" {
+			audioArgs = append(audioArgs, "-af", afStr)
+		}
 	}
 	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]")
-	if afStr != "" {
-		head = append(head, "-map", "[aud]")
-	} else {
-		head = append(head, "-map", "0:a?")
-	}
+	head = append(head, audioArgs...)
 
 	enc := cfg.Encode
 	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)

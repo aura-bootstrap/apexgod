@@ -150,15 +150,19 @@ func (r *Runner) ProbeOpenCL(ctx context.Context) bool {
 	}
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// source 只能用文件名:Windows 绝对路径的盘符冒号会被当作滤镜参数分隔符
+	// (报 "No option name near"),与 compose.buildGPUArgs 同源的坑。
 	args := []string{"-y", "-v", "error",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-f", "lavfi", "-i", "color=size=64x64:duration=0.1:rate=10",
 		"-filter_complex",
 		"[0:v]format=rgba,hwupload[g];[g]program_opencl=source=" +
-			strings.ReplaceAll(kernel, `\`, `/`) +
+			filepath.Base(kernel) +
 			":kernel=probe[o];[o]hwdownload,format=rgba[out]",
 		"-map", "[out]", "-f", "null", "-"}
-	return HiddenCommand(tctx, r.FFmpeg, args...).Run() == nil
+	cmd := HiddenCommand(tctx, r.FFmpeg, args...)
+	cmd.Dir = dir // 配合相对文件名
+	return cmd.Run() == nil
 }
 
 func (r *Runner) probeCodec(ctx context.Context, codec string) bool {

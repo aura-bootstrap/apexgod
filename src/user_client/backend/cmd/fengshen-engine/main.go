@@ -169,8 +169,14 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
 	guard := cardkey.NewGuard(exeDir)
 	metrics := sysinfo.Collect(context.Background())
-	// headless 未跑启动自检时为空串,服务端回退 GPU 型号表
+	// headless 不跑启动自检:此处就地探测一次,否则 Encoder 恒为空串,
+	// 服务端会退化到 GPU 型号表(中端卡只给 3 路)且不下发 GPU 链
 	metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
+	if metrics.Encoder == "" {
+		r.ResolveEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset)
+		metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
+	}
+	metrics.OpenCL = r.ProbeOpenCL(context.Background())
 	taskInfo, _ := json.Marshal(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,
 		"hw":   sysinfo.TaskInfo(metrics),
