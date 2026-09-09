@@ -62,6 +62,25 @@ func TestExistGarbageExitCode(t *testing.T) {
 	}
 }
 
+func TestBuiltinVersionMatchesRequiredMajor(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("真内置 exe 仅在 Windows 发布环境验收")
+	}
+	bin := filepath.Join("..", "..", "bin")
+	ff := filepath.Join(bin, "ffmpeg.exe")
+	fp := filepath.Join(bin, "ffprobe.exe")
+	if _, err := os.Stat(ff); err != nil {
+		t.Skipf("当前模块无内置 ffmpeg: %v", err)
+	}
+	version, err := checkPair(ff, fp, requiredMajorVersion)
+	if err != nil {
+		t.Fatalf("内置 ffmpeg/ffprobe 应通过数字大版本 %s 自检: %v", requiredMajorVersion, err)
+	}
+	if got := majorVersion(version); got != requiredMajorVersion {
+		t.Fatalf("内置版本=%s, 大版本=%s, want %s", version, got, requiredMajorVersion)
+	}
+}
+
 func TestMajorVersion(t *testing.T) {
 	cases := map[string]string{
 		"n8.0-16-gd8605a6b55-20250930": "8",
