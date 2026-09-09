@@ -364,7 +364,8 @@ class _StatusBar extends StatelessWidget {
             : Text(st.ffmpegInfo,
                 style: TextStyle(fontSize: 11.5, color: t.dim),
                 overflow: TextOverflow.ellipsis),
-        // 本引擎直属 ffmpeg/ffprobe 子进程实时资源占用。
+        // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe
+        // 子任务进程(MEM 为工作集之和占总物理内存)。
         if (st.ffmpegReady) ...[
           const SizedBox(width: 8),
           Row(
