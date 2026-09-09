@@ -47,10 +47,20 @@ type systemInfo struct {
 	ProcessorRevision         uint16
 }
 
+// cpuUsageSamples CPU 占用采样次数(取中位数);每次约 300ms。
+const cpuUsageSamples = 3
+
 // Collect 尽力采集硬件快照:单项失败置零值,外部命令限时 2s,不阻断任务启动。
+// CPU 占用采 cpuUsageSamples 次:首次值作 CPUUsage(展示用),中位数作 CPUUsageAvg
+// (服务端并发决策用,抗杀毒扫描/解压之类的瞬时峰值)。
 func Collect(ctx context.Context) Metrics {
 	m := Metrics{CPUModel: cpuModel(), CPUThreads: cpuThreads()}
-	m.CPUUsage = cpuUsage()
+	samples := make([]float64, 0, cpuUsageSamples)
+	for i := 0; i < cpuUsageSamples; i++ {
+		samples = append(samples, cpuUsage())
+	}
+	m.CPUUsage = samples[0]
+	m.CPUUsageAvg = median(samples)
 	free, total := memory()
 	m.MemFreeMB, m.MemTotalMB = free, total
 	m.GPUModel, m.GPUUsage = gpu(ctx)

@@ -20,6 +20,7 @@ import (
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
+	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/sysinfo"
 )
@@ -298,6 +299,28 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	return cfg, nil
 }
 
+// encoderTier 把启动自检已判定的编码器映射为上报给服务端的档位枚举。
+// 服务端据此决定版本并发上限,取代"按 GPU 型号猜 NVENC"(型号是 4090 但
+// NVENC 探测不可用时实际走软编,按型号派高并发会让多路软编抢 CPU)。
+// ffReady 后 ActualCodec 是纯内存读、无阻塞;空串=未判定,服务端回退型号表。
+func encoderTier(r *ffmpeg.Runner, codec string) string {
+	return encoderTierFor(r.ActualCodec(codec))
+}
+
+// encoderTierFor 实际编码器 → 上报档位枚举的纯映射(空串=未判定)。
+func encoderTierFor(actual string) string {
+	switch {
+	case actual == "":
+		return ""
+	case !ffmpeg.IsHardwareCodec(actual):
+		return "cpu"
+	case actual == ffmpeg.MFCodec:
+		return "mf"
+	default:
+		return "nvenc"
+	}
+}
+
 // errEngineBusy 当前任务并发槽已满(调用方据此入队而非报错)。
 var errEngineBusy = errors.New("任务并发槽已满")
 
@@ -336,9 +359,11 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		if err := s.guard.Check(context.Background()); err != nil {
 			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
 		}
+		metrics := sysinfo.Collect(context.Background())
+		metrics.Encoder = encoderTier(s.runner, cfg.Encode.Codec)
 		taskInfo, _ = json.Marshal(map[string]any{
 			"band": cfg.Params.BandEnable, "target": tk.Target,
-			"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+			"hw":   sysinfo.TaskInfo(metrics),
 		})
 		core, version, err := s.guard.Fetch(context.Background(), taskInfo)
 		if err != nil {

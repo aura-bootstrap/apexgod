@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 )
 
@@ -36,14 +37,15 @@ func ValidateTaskInfo(ti map[string]any) error {
 		if !isMap {
 			return fmt.Errorf("task_info.hw 须为对象")
 		}
-		for _, k := range []string{"cpu_model", "gpu_model"} {
+		// encoder 只校验类型;非法枚举值由 ParseHardwareMetrics 宽容忽略(回退型号表)
+		for _, k := range []string{"cpu_model", "gpu_model", "encoder"} {
 			if v, ok := hw[k]; ok {
 				if _, isStr := v.(string); !isStr {
 					return fmt.Errorf("task_info.hw.%s 须为字符串", k)
 				}
 			}
 		}
-		for _, k := range []string{"cpu_usage", "gpu_usage"} {
+		for _, k := range []string{"cpu_usage", "gpu_usage", "cpu_usage_avg"} {
 			if v, ok := hw[k]; ok {
 				fv, isNum := v.(float64)
 				if !isNum || fv < 0 || fv > 100 {
@@ -112,13 +114,34 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 	if cm, ok := out["concurrency"].(map[string]any); ok {
 		if auto, _ := cm["auto_concurrency"].(bool); auto {
 			if h, ok := ParseHardwareMetrics(ti); ok {
-				assigned := AssignConcurrency(h)
+				band, _ := ti["band"].(bool)
+				assigned := AssignConcurrency(h, band)
 				assigned["auto_concurrency"] = true
 				out["concurrency"] = assigned
+				logAssignment(cardKey, h, band, assigned)
 			}
 		}
 	}
 	return out, nil
+}
+
+// logAssignment 自动并发决策留痕(Lambda → CloudWatch)。
+// 成功路径此前完全不记录,用户报"并发不对"时无从排查。授权码只留前 4 位前缀。
+func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[string]any) {
+	prefix := cardKey
+	if len(prefix) > 4 {
+		prefix = prefix[:4]
+	}
+	encoder := h.Encoder
+	if encoder == "" {
+		encoder = "-" // 未上报:走 GPU 型号表回退
+	}
+	log.Printf("autoconc card=%s* encoder=%s gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v",
+		prefix, encoder, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
+		h.MemFreeMB, h.MemTotalMB, band,
+		assigned["version_workers"], assigned["ffmpeg_decoder_threads"],
+		assigned["ffmpeg_filter_threads"], assigned["ffmpeg_filter_complex_threads"],
+		assigned["ffmpeg_encoder_threads"])
 }
 
 // narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按授权码收窄为原区间内的

@@ -5,7 +5,8 @@ import (
 	"testing"
 )
 
-func TestAssignConcurrencyGPUTable(t *testing.T) {
+// encoder 未上报(旧客户端):回退 GPU 型号表,行为须与改动前一致。
+func TestAssignConcurrencyLegacyGPUTableFallback(t *testing.T) {
 	cases := []struct {
 		gpu     string
 		threads int
@@ -24,7 +25,7 @@ func TestAssignConcurrencyGPUTable(t *testing.T) {
 		got := AssignConcurrency(HardwareMetrics{
 			GPUModel: c.gpu, CPUThreads: c.threads,
 			CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
-		})
+		}, false)
 		if got["version_workers"] != c.version || got["ffmpeg_encoder_threads"] != c.encoder {
 			t.Fatalf("%s: version=%v encoder=%v want %d/%d", c.gpu,
 				got["version_workers"], got["ffmpeg_encoder_threads"], c.version, c.encoder)
@@ -35,56 +36,155 @@ func TestAssignConcurrencyGPUTable(t *testing.T) {
 	}
 }
 
+// 实测编码器档位决定版本上限:同一张卡的三种编码器结果必须不同。
+func TestAssignConcurrencyByEncoder(t *testing.T) {
+	base := HardwareMetrics{
+		GPUModel: "NVIDIA GeForce RTX 4090", CPUThreads: 32,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
+	}
+	// 消费级 GeForce 走 NVENC:型号表 5 档被会话上限压到 3
+	h := base
+	h.Encoder = EncoderNVENC
+	if got := AssignConcurrency(h, false); got["version_workers"] != consumerNVENCSessionCap {
+		t.Fatalf("消费级 NVENC 应按会话上限封顶 %d: %v", consumerNVENCSessionCap, got)
+	}
+	// 专业卡不受会话上限约束
+	h.GPUModel = "NVIDIA RTX A6000"
+	if got := AssignConcurrency(h, false); got["version_workers"] != 5 {
+		t.Fatalf("专业卡不应被会话上限封顶: %v", got)
+	}
+	// h264_mf:封顶 2、编码线程 2
+	h = base
+	h.Encoder = EncoderMF
+	got := AssignConcurrency(h, false)
+	if got["version_workers"] != mfVersionCap || got["ffmpeg_encoder_threads"] != 2 {
+		t.Fatalf("mf 应封顶 %d 且编码线程 2: %v", mfVersionCap, got)
+	}
+	// 软编:不占 GPU 会话,版本上限交给 CPU 线程档,但线程数被预算压低
+	h = base
+	h.Encoder = EncoderCPU
+	got = AssignConcurrency(h, false)
+	if got["version_workers"] != 6 || got["ffmpeg_encoder_threads"] != 2 {
+		t.Fatalf("软编应由线程档定档: %v", got)
+	}
+	if got["ffmpeg_decoder_threads"].(int) > 2 {
+		t.Fatalf("软编高并发下解码线程应被预算压低: %v", got)
+	}
+}
+
+// 线程反解:version_workers×(decoder+filter) 不得超过线程预算(旧实现会超卖)。
+func TestAssignConcurrencyNoThreadOversell(t *testing.T) {
+	for _, threads := range []int{4, 6, 8, 16, 24, 32, 64} {
+		for _, enc := range []string{EncoderNVENC, EncoderMF, EncoderCPU, ""} {
+			got := AssignConcurrency(HardwareMetrics{
+				GPUModel: "NVIDIA GeForce RTX 4090", CPUThreads: threads,
+				CPUUsage: 5, GPUUsage: 5, MemFreeMB: 96000, MemTotalMB: 128000,
+				Encoder: enc,
+			}, false)
+			v := got["version_workers"].(int)
+			perVersion := got["ffmpeg_decoder_threads"].(int) + got["ffmpeg_filter_threads"].(int)
+			budget := int(float64(threads) * threadBudgetRatio)
+			if v*perVersion > budget {
+				t.Fatalf("threads=%d encoder=%q 超卖: %d×%d > %d (%v)",
+					threads, enc, v, perVersion, budget, got)
+			}
+			if got["ffmpeg_decoder_threads"].(int) < got["ffmpeg_filter_threads"].(int) {
+				t.Fatalf("threads=%d encoder=%q 解码线程不应低于滤镜线程: %v", threads, enc, got)
+			}
+		}
+	}
+}
+
 func TestAssignConcurrencyCPUMemoryCap(t *testing.T) {
 	// RTX 4090 配 4 线程老 CPU:取 CPU 上限 1
 	got := AssignConcurrency(HardwareMetrics{
-		GPUModel: "RTX 4090", CPUThreads: 4,
+		GPUModel: "RTX 4090", CPUThreads: 4, Encoder: EncoderNVENC,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 24000, MemTotalMB: 32000,
-	})
+	}, false)
 	if got["version_workers"] != 1 || got["ffmpeg_decoder_threads"] != 2 {
 		t.Fatalf("4线程CPU应封顶v1: %v", got)
 	}
 	// 8GB 内存:版本并发封顶 1
 	got = AssignConcurrency(HardwareMetrics{
-		GPUModel: "RTX 4090", CPUThreads: 32,
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 4000, MemTotalMB: 8000,
-	})
+	}, false)
 	if got["version_workers"] != 1 {
 		t.Fatalf("8GB内存应封顶v1: %v", got)
 	}
 }
 
-func TestAssignConcurrency80PercentGuard(t *testing.T) {
-	// 请求时 CPU 已 85%:全 1 最低并发
+// 高占用按成本逐档收缩(不再一刀切全 1);可用内存装不下一个版本才是硬底线。
+func TestAssignConcurrencyLoadShrink(t *testing.T) {
+	// CPU 已 85%、32 线程:单 worker 6.25%,连 1 路的余量都要挤 → 收到下限 1
 	got := AssignConcurrency(HardwareMetrics{
-		GPUModel: "RTX 4090", CPUThreads: 32, CPUUsage: 85, GPUUsage: 10,
-		MemFreeMB: 24000, MemTotalMB: 32000,
-	})
-	for _, k := range []string{"task_workers", "version_workers", "ffmpeg_decoder_threads",
-		"ffmpeg_filter_threads", "ffmpeg_filter_complex_threads", "ffmpeg_encoder_threads"} {
-		if got[k] != 1 {
-			t.Fatalf("CPU≥80%% 应全 1: %s=%v", k, got[k])
-		}
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 85, GPUUsage: 10, MemFreeMB: 24000, MemTotalMB: 32000,
+	}, false)
+	if got["version_workers"] != 1 {
+		t.Fatalf("CPU 85%% 应收缩到 v1: %v", got)
 	}
-	// 内存已用 85%:全 1
+	// 但收缩后仍是可用配置,不是全 0/全 1 的退化值:解码线程仍按档位给 2
+	if got["ffmpeg_decoder_threads"] != 2 {
+		t.Fatalf("收缩到 v1 仍应给档位线程,不是全 1 退化: %v", got)
+	}
+	// 内存已用 85%:收缩到 v1
 	got = AssignConcurrency(HardwareMetrics{
-		GPUModel: "RTX 4090", CPUThreads: 32, CPUUsage: 10, GPUUsage: 10,
-		MemFreeMB: 4800, MemTotalMB: 32000,
-	})
-	if got["version_workers"] != 1 || got["ffmpeg_filter_threads"] != 1 {
-		t.Fatalf("内存≥80%% 应全 1: %v", got)
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 10, GPUUsage: 10, MemFreeMB: 4800, MemTotalMB: 32000,
+	}, false)
+	if got["version_workers"] != 1 {
+		t.Fatalf("内存 85%% 应收缩到 v1: %v", got)
+	}
+	// 硬底线:可用内存装不下一个版本
+	got = AssignConcurrency(HardwareMetrics{
+		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 800, MemTotalMB: 32000,
+	}, false)
+	if got["version_workers"] != 1 {
+		t.Fatalf("可用内存不足单版本估值应强制 v1: %v", got)
 	}
 }
 
 func TestAssignConcurrencyHeadroomShrink(t *testing.T) {
-	// CPU 已 50%、32 线程:每 worker 6.25%,v5 预估 81.25>80 → 收缩到 v4(75≤80)
+	// CPU 已 50%、32 线程:每 worker 6.25%,v5 预估 81.25>80 → 收缩到 v4;
+	// 但消费级 NVENC 会话上限 3 更紧,最终 v3
 	got := AssignConcurrency(HardwareMetrics{
-		GPUModel: "RTX 4090", CPUThreads: 32, CPUUsage: 50, GPUUsage: 5,
-		MemFreeMB: 48000, MemTotalMB: 64000,
-	})
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 50, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
+	}, false)
 	v := got["version_workers"].(int)
-	if v != 4 || 50+6.25*float64(v) > 80 {
-		t.Fatalf("余量收缩应到 v4: v=%d", v)
+	if v != 3 || 50+6.25*float64(v) > 80 {
+		t.Fatalf("余量收缩后应满足 80%% 预估: v=%d", v)
+	}
+}
+
+// cpu_usage_avg 优先于单次 cpu_usage:瞬时峰值不该锁死全程并发。
+func TestAssignConcurrencyPrefersAvgUsage(t *testing.T) {
+	h := HardwareMetrics{
+		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32,
+		CPUUsage: 95, CPUUsageAvg: 10, GPUUsage: 5,
+		MemFreeMB: 48000, MemTotalMB: 64000, Encoder: EncoderNVENC,
+	}
+	withAvg := AssignConcurrency(h, false)
+	h.CPUUsageAvg = 0 // 未上报中位数:回退瞬时值
+	spikeOnly := AssignConcurrency(h, false)
+	if withAvg["version_workers"].(int) <= spikeOnly["version_workers"].(int) {
+		t.Fatalf("中位数应压过瞬时峰值: avg=%v spike=%v", withAvg, spikeOnly)
+	}
+}
+
+// 色带开启抬高单版本内存估值 → 内存紧张时档位不应更高。
+func TestAssignConcurrencyBandRaisesMemoryCost(t *testing.T) {
+	h := HardwareMetrics{
+		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 9000, MemTotalMB: 32000,
+		Encoder: EncoderNVENC,
+	}
+	withBand := AssignConcurrency(h, true)["version_workers"].(int)
+	noBand := AssignConcurrency(h, false)["version_workers"].(int)
+	if withBand > noBand {
+		t.Fatalf("色带开启不应得到更高并发: band=%d noBand=%d", withBand, noBand)
 	}
 }
 
@@ -169,5 +269,41 @@ func TestValidateTaskInfoHardware(t *testing.T) {
 	}
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"cpu_threads":2.5}}`)); err == nil {
 		t.Fatal("cpu_threads 非整数应拒绝")
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"cpu_usage_avg":150}}`)); err == nil {
+		t.Fatal("cpu_usage_avg=150 应拒绝")
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"encoder":7}}`)); err == nil {
+		t.Fatal("encoder 非字符串应拒绝")
+	}
+	// 新增字段的正常值须通过
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,
+		"hw":{"encoder":"nvenc","cpu_usage_avg":42.5}}`)); err != nil {
+		t.Fatalf("encoder/cpu_usage_avg 合法值应通过: %v", err)
+	}
+}
+
+// 非法 encoder 枚举值只忽略该字段(回退型号表),不拒绝整个请求——
+// 编码器只是优化输入,不该让用户的任务失败。
+func TestParseHardwareMetricsEncoderEnum(t *testing.T) {
+	mk := func(enc string) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(`{"hw":{"gpu_model":"RTX 4090","encoder":"`+enc+`"}}`), &m); err != nil {
+			t.Fatalf("json: %v", err)
+		}
+		return m
+	}
+	for _, enc := range []string{EncoderNVENC, EncoderMF, EncoderCPU} {
+		h, ok := ParseHardwareMetrics(mk(enc))
+		if !ok || h.Encoder != enc {
+			t.Fatalf("合法 encoder %q 应解析: ok=%v got=%q", enc, ok, h.Encoder)
+		}
+	}
+	h, ok := ParseHardwareMetrics(mk("qsv-experimental"))
+	if !ok {
+		t.Fatal("非法 encoder 不应拒绝整个 hw")
+	}
+	if h.Encoder != "" {
+		t.Fatalf("非法 encoder 应留空走型号表回退: %q", h.Encoder)
 	}
 }

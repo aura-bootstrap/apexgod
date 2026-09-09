@@ -168,9 +168,12 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	}()
 	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
 	guard := cardkey.NewGuard(exeDir)
+	metrics := sysinfo.Collect(context.Background())
+	// headless 未跑启动自检时为空串,服务端回退 GPU 型号表
+	metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
 	taskInfo, _ := json.Marshal(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,
-		"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+		"hw":   sysinfo.TaskInfo(metrics),
 	})
 	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
 		fmt.Println("运行失败:", cardkey.Hint(err))

@@ -86,6 +86,38 @@ func logWarn(events chan<- Event, format string, args ...any) {
 	emit(events, Event{Type: EvLog, Level: LevelWarn, Msg: fmt.Sprintf(format, args...)})
 }
 
+// encoderTier 把已判定的编码器映射为 autoconc 的档位枚举。
+// 服务端/本地策略据此定版本并发上限,取代"按 GPU 型号猜 NVENC"——型号是 4090
+// 但 NVENC 探测不可用时实际走软编,按型号派高并发会让多路软编抢 CPU。
+// 空串=未判定,策略回退 GPU 型号表。
+func encoderTier(r *ffmpeg.Runner, codec string) string {
+	actual := r.ActualCodec(codec)
+	if actual == "" {
+		return ""
+	}
+	if !ffmpeg.IsHardwareCodec(actual) {
+		return autoconc.EncoderCPU
+	}
+	if actual == ffmpeg.MFCodec {
+		return autoconc.EncoderMF
+	}
+	return autoconc.EncoderNVENC
+}
+
+// encoderLabel 编码器档位的日志文案。
+func encoderLabel(tier string) string {
+	switch tier {
+	case autoconc.EncoderNVENC:
+		return "GPU 硬编"
+	case autoconc.EncoderMF:
+		return "兼容 GPU 硬编"
+	case autoconc.EncoderCPU:
+		return "CPU 软编"
+	default:
+		return "未判定(按显卡型号)"
+	}
+}
+
 func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg) {
 	mode := "固定"
 	if automatic {
@@ -138,11 +170,13 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	autoConcurrency := cfg.Concurrency.AutoConcurrency
 	if autoConcurrency {
 		h := sysinfo.Collect(ctx)
+		h.Encoder = encoderTier(r, cfg.Encode.Codec)
 		c := *cfg
-		c.Concurrency = autoconc.Assign(h)
+		c.Concurrency = autoconc.Assign(h, cfg.Params.BandEnable)
 		cfg = &c
-		logEv(events, "自动并发硬件: CPU=%s %.0f%% GPU=%s %.0f%% 剩余内存=%dMB",
-			h.CPUModel, h.CPUUsage, h.GPUModel, h.GPUUsage, h.MemFreeMB)
+		logEv(events, "自动并发硬件: CPU=%s %.0f%%(中位 %.0f%%) GPU=%s %.0f%% 剩余内存=%dMB 编码器=%s",
+			h.CPUModel, h.CPUUsage, h.CPUUsageAvg, h.GPUModel, h.GPUUsage, h.MemFreeMB,
+			encoderLabel(h.Encoder))
 	}
 	logConcurrency(events, autoConcurrency, cfg.Concurrency)
 	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{
