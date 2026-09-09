@@ -203,6 +203,10 @@ final configPages = <ConfigPage>[
       FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
       FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
+    FieldGroup('GPU 色彩流水线', '把去重的逐像素色彩变换合成单个 OpenCL kernel 在 GPU 上一次算完', [
+      FieldDef('encode.gpu_chain', '启用 GPU 色彩流水线', FieldKind.bool,
+          hint: '前提:本机探测到可用 OpenCL;探测失败自动回退 CPU 滤镜链'),
+    ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,随任务快照固化)', [
     FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
