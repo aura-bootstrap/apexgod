@@ -85,9 +85,11 @@ class ConfigPage {
 /// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前开放「裁剪」中的窗口截取区间和「颜色与文案」(含色带开关);
-/// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
-const kEnabledConfigNavIds = <String>{'clip', 'texts'};
+/// 当前开放「裁剪」中的窗口截取区间、「颜色与文案」(含色带开关)和「并发」;
+/// 三者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
+/// 并发页语义特殊:开关本地管理,开启自动并发时六项数值由服务器按上报硬件指派下发
+/// (本页其余参数只读),关闭时用本页固化的本地值。
+const kEnabledConfigNavIds = <String>{'clip', 'texts', 'concurrency'};
 
 final configPages = <ConfigPage>[
   ConfigPage('concat', '母版', '核心参数由服务器按任务下发(只读)', [
@@ -137,6 +139,28 @@ final configPages = <ConfigPage>[
       FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
       FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
       FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
+    ]),
+  ]),
+  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,随任务快照固化)', [
+    FieldGroup('自动并发', '开启后由服务器按本机硬件指派并发,本页其余参数只读', [
+      FieldDef('concurrency.auto_concurrency', '自动并发', FieldKind.bool,
+          hint: '开启后由服务器按上报的 CPU/GPU/内存指派并发;关闭则使用本页固化值'),
+    ]),
+    FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
+      FieldDef('concurrency.task_workers', '任务并发数', FieldKind.integer,
+          hint: '1–64;同时运行的任务上限'),
+      FieldDef('concurrency.version_workers', '版本并发数', FieldKind.integer,
+          hint: '1–64;单个任务同时生成的版本上限'),
+    ]),
+    FieldGroup('FFmpeg 线程', '每个 FFmpeg 进程的解码、滤镜与编码线程上限', [
+      FieldDef('concurrency.ffmpeg_decoder_threads', '解码线程数', FieldKind.integer,
+          hint: '1–64;应用于每个输入'),
+      FieldDef('concurrency.ffmpeg_filter_threads', '普通滤镜线程数', FieldKind.integer,
+          hint: '1–64;对应 -filter_threads'),
+      FieldDef('concurrency.ffmpeg_filter_complex_threads', '复杂滤镜线程数',
+          FieldKind.integer, hint: '1–64;对应 -filter_complex_threads'),
+      FieldDef('concurrency.ffmpeg_encoder_threads', '编码线程数', FieldKind.integer,
+          hint: '1–64;应用于输出编码器'),
     ]),
   ]),
 ];

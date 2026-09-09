@@ -14,7 +14,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.12.5';
+const kAppVersion = '2.12.6';
 
 /// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
 const kAppEdition = '用户版';
@@ -34,6 +34,7 @@ const navConfig = [
   NavItem('dedup', '去重', Icons.tune),
   NavItem('texts', '色带', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
+  NavItem('concurrency', '并发', Icons.account_tree_outlined),
 ];
 
 /// 侧栏实际可见的配置页(= 界面开启的页)。

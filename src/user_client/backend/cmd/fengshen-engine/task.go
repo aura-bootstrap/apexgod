@@ -44,7 +44,8 @@ func (v *prefetchedVerifier) zeroize(local *config.Config) {
 	}
 	merged := config.MergeCore(local, v.core)
 	merged.ZeroizeCore()
-	local.Concurrency = config.ConcurrencyCfg{}
+	// 六项数值在自动并发下来自下发,清零;开关与本地固化值归本地配置,由 Load 还原
+	local.Concurrency = config.ConcurrencyCfg{AutoConcurrency: local.Concurrency.AutoConcurrency}
 	*v.core = config.CoreProfile{}
 	v.core = nil
 }
@@ -279,7 +280,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
 	// 服务端托管节不信任本地快照;续跑时重新 verify-task 下发。
-	cfg.Concurrency = config.ConcurrencyCfg{}
+	// 并发本地管理:保留快照固化值(旧快照无 concurrency 段时沿用 Default 的自动并发)。
 	cfg.Concat = config.ConcatCfg{}
 	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
 	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
@@ -351,8 +352,6 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		}
 		cfg.Concurrency = merged.Concurrency
 		vf = &prefetchedVerifier{delegate: s.guard, core: core, version: version}
-	} else {
-		cfg.Concurrency = config.DefaultConcurrency()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

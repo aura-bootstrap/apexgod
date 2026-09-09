@@ -24,8 +24,12 @@ func TestDefaultRoundTrip(t *testing.T) {
 	}
 }
 
-func TestConcurrencyIsServerManaged(t *testing.T) {
+// 并发节本地管理:六项与开关落盘并原样读回(取值来源由开关决定,见 MergeCore)。
+func TestConcurrencyPersistsLocally(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
+	if !Default().Concurrency.AutoConcurrency {
+		t.Fatal("出厂默认应开启自动并发")
+	}
 	cfg := Default()
 	cfg.Concurrency = ConcurrencyCfg{
 		TaskWorkers: 9, VersionWorkers: 8,
@@ -42,9 +46,10 @@ func TestConcurrencyIsServerManaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Concurrency != (ConcurrencyCfg{}) {
-		t.Fatalf("本地 concurrency 应剥离: %+v", loaded.Concurrency)
+	if loaded.Concurrency != cfg.Concurrency {
+		t.Fatalf("本地 concurrency 应原样读回: got %+v want %+v", loaded.Concurrency, cfg.Concurrency)
 	}
+	// 历史遗留顶层 workers 键不采信,且不影响并发字段(缺 concurrency 段时取出厂默认)
 	if err := os.WriteFile(p, []byte(`{"workers":4}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +57,26 @@ func TestConcurrencyIsServerManaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Concurrency != (ConcurrencyCfg{}) {
+	if loaded.Concurrency != Default().Concurrency {
 		t.Fatalf("旧本地 workers 不应采信: %+v", loaded.Concurrency)
+	}
+}
+
+// 关闭自动并发:MergeCore 用本地固化的六项,不取服务端下发值。
+func TestMergeCoreManualConcurrencyKeepsLocal(t *testing.T) {
+	local := Default()
+	local.Concurrency = ConcurrencyCfg{
+		AutoConcurrency: false,
+		TaskWorkers:     2, VersionWorkers: 6,
+		FFmpegDecoderThreads: 5, FFmpegFilterThreads: 4,
+		FFmpegFilterComplexThreads: 3, FFmpegEncoderThreads: 2,
+	}
+	core := DefaultCoreProfile()
+	core.Concurrency.TaskWorkers = 64
+	core.Concurrency.VersionWorkers = 64
+	m := MergeCore(local, core)
+	if m.Concurrency != local.Concurrency {
+		t.Fatalf("手动并发应保留本地值: got %+v want %+v", m.Concurrency, local.Concurrency)
 	}
 }
 
@@ -216,6 +239,7 @@ func TestMergeCorePriority(t *testing.T) {
 	local := Default()
 	local.Project = "本地项目"
 	local.Concurrency = DefaultConcurrency()
+	local.Concurrency.AutoConcurrency = true // 自动并发:六项取服务端下发值
 	local.Concurrency.TaskWorkers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
@@ -231,8 +255,10 @@ func TestMergeCorePriority(t *testing.T) {
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
 	}
-	if m.Concurrency != core.Concurrency {
-		t.Fatalf("并发参数应由服务器覆盖: got %+v, want %+v", m.Concurrency, core.Concurrency)
+	wantConc := core.Concurrency
+	wantConc.AutoConcurrency = true
+	if m.Concurrency != wantConc {
+		t.Fatalf("自动并发下六项应由服务器覆盖: got %+v, want %+v", m.Concurrency, wantConc)
 	}
 	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.HeadTrimMax != 1.5 {
 		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
