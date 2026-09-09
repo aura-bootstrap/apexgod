@@ -18,6 +18,8 @@ import (
 	"time"
 )
 
+const requiredMajorVersion = "8"
+
 // Runner 封装 ffmpeg/ffprobe 调用。
 type Runner struct {
 	FFmpeg  string
@@ -49,24 +51,27 @@ func NewRunner(binDir string) *Runner {
 	}
 }
 
-// Exist 自检:ffmpeg 与 ffprobe 成对执行 --version 检查(二者须同套,故成对):
-// 内置对(exe 旁 bin\)失败则整对回退系统 PATH;都不可用返回组合错误。
+// Exist 自检:ffmpeg 与 ffprobe 成对执行 --version 检查,且仅接受 requiredMajorVersion 数字大版本。
+// 内置对(exe 旁 bin\)失败则整对回退系统 PATH;两类候选都必须满足数字大版本要求。
 // 成功时 Runner 路径固定为通过检查的那一套,Source 记录来源;可重复调用(重检)。
 func (r *Runner) Exist() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	builtinFF := filepath.Join(r.binDir, "ffmpeg.exe")
 	builtinFP := filepath.Join(r.binDir, "ffprobe.exe")
-	if err := checkPair(builtinFF, builtinFP); err == nil {
+	_, err := checkPair(builtinFF, builtinFP, requiredMajorVersion)
+	if err == nil {
 		r.FFmpeg, r.FFprobe, r.Source = builtinFF, builtinFP, "内置"
 		return nil
-	} else if sysFF, sysFP, sysErr := systemPair(); sysErr == nil {
+	}
+	// 命令选项跨数字大版本不兼容:内置失败时仅采纳大版本 8 的系统 PATH 候选。
+	sysFF, sysFP, sysErr := systemPair(requiredMajorVersion)
+	if sysErr == nil {
 		r.FFmpeg, r.FFprobe, r.Source = sysFF, sysFP, "系统 PATH"
 		return nil
-	} else {
-		r.Source = ""
-		return fmt.Errorf("ffmpeg/ffprobe 不可用: 内置检查失败(%v); 系统 PATH 未找到或不可用(%v)", err, sysErr)
 	}
+	r.Source = ""
+	return fmt.Errorf("ffmpeg/ffprobe 不可用: 内置检查失败(%v); 系统 PATH 未找到或版本不匹配(%v)", err, sysErr)
 }
 
 // Snapshot 并发安全地读取当前连接快照(路径对 + 来源;未就绪时 Source 为空)。
@@ -76,17 +81,23 @@ func (r *Runner) Snapshot() (ffmpegPath, ffprobePath, source string) {
 	return r.FFmpeg, r.FFprobe, r.Source
 }
 
-// checkPair 成对执行 --version 自检(15s 超时)。
-func checkPair(ff, fp string) error {
-	if err := checkVersion(ff, "ffmpeg"); err != nil {
-		return err
+// checkPair 成对执行 --version 自检(15s 超时),返回 ffmpeg 的完整版本串。
+// want 非空时仅要求数字大版本一致;ffprobe 也必须与同目录 ffmpeg 同数字大版本。
+func checkPair(ff, fp, want string) (string, error) {
+	ffVer, err := checkVersion(ff, "ffmpeg", want)
+	if err != nil {
+		return "", err
 	}
-	return checkVersion(fp, "ffprobe")
+	if _, err := checkVersion(fp, "ffprobe", ffVer); err != nil {
+		return ffVer, err
+	}
+	return ffVer, nil
 }
 
-func checkVersion(path, want string) error {
+// checkVersion 执行 --version 并返回完整版本串;wantVersion 非空时仅要求大版本一致。
+func checkVersion(path, want, wantVersion string) (string, error) {
 	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("%s 不存在: %s", want, path)
+		return "", fmt.Errorf("%s 不存在: %s", want, path)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -94,17 +105,57 @@ func checkVersion(path, want string) error {
 	// 判定以版本横幅为准,不看退出码:现钉的 n8.0 快照构建(gcc15.2/pthreads)
 	// 其 --version 退出码是垃圾值(实测 8 / 0xabafb008 随 spawn 上下文漂移),
 	// 但真实转码退出码正常;反之进程起不来/被拦截/闪崩时拿不到横幅,仍判失败。
-	if strings.Contains(string(out), want+" version") {
-		return nil
+	version := parseVersion(string(out), want)
+	if version == "" {
+		if err != nil {
+			return "", fmt.Errorf("%s 自检失败: %v", want, err)
+		}
+		return "", fmt.Errorf("%s 输出异常: %.80s", want, out)
 	}
-	if err != nil {
-		return fmt.Errorf("%s 自检失败: %v", want, err)
+	if wantVersion != "" && !sameMajorVersion(version, wantVersion) {
+		return "", fmt.Errorf("%s 大版本不匹配: 需要 %s.x, 实际 %s", want, majorVersion(wantVersion), version)
 	}
-	return fmt.Errorf("%s 输出异常: %.80s", want, out)
+	return version, nil
 }
 
-// systemPair 在系统 PATH 中查找 ffmpeg/ffprobe。
-func systemPair() (string, string, error) {
+// parseVersion 从 "<tool> version <ver> Copyright..." 横幅取完整版本串;取不到返回空。
+func parseVersion(out, tool string) string {
+	marker := tool + " version "
+	i := strings.Index(out, marker)
+	if i < 0 {
+		return ""
+	}
+	fields := strings.Fields(out[i+len(marker):])
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
+// majorVersion 取首个数字大版本。n8.0/8.1/8.9 均返回 "8"。
+func majorVersion(version string) string {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "n")
+	return leadingDigits(version)
+}
+
+func leadingDigits(s string) string {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i]
+}
+
+func sameMajorVersion(a, b string) bool {
+	am, bm := majorVersion(a), majorVersion(b)
+	return am != "" && am == bm
+}
+
+// systemPair 在系统 PATH 中查找 ffmpeg/ffprobe;仅当数字大版本与要求一致才采纳。
+func systemPair(wantVersion string) (string, string, error) {
+	if majorVersion(wantVersion) == "" {
+		return "", "", fmt.Errorf("无有效数字大版本要求,不采纳系统 PATH")
+	}
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		return "", "", fmt.Errorf("PATH 中未找到 ffmpeg")
@@ -113,7 +164,7 @@ func systemPair() (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("PATH 中未找到 ffprobe")
 	}
-	if err := checkPair(ff, fp); err != nil {
+	if _, err := checkPair(ff, fp, wantVersion); err != nil {
 		return "", "", err
 	}
 	return ff, fp, nil
@@ -188,7 +239,6 @@ func ThreadArgs(ctx context.Context, args []string) []string {
 	return out
 }
 
-// SerialArgs 保留给无任务上下文的启动探针与兼容调用，默认四类线程均为 1。
 func SerialArgs(args []string) []string {
 	return ThreadArgs(context.Background(), args)
 }

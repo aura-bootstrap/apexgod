@@ -62,6 +62,63 @@ func TestExistGarbageExitCode(t *testing.T) {
 	}
 }
 
+func TestBuiltinVersionMatchesRequiredMajor(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("真内置 exe 仅在 Windows 发布环境验收")
+	}
+	bin := filepath.Join("..", "..", "bin")
+	ff := filepath.Join(bin, "ffmpeg.exe")
+	fp := filepath.Join(bin, "ffprobe.exe")
+	if _, err := os.Stat(ff); err != nil {
+		t.Skipf("当前模块无内置 ffmpeg: %v", err)
+	}
+	version, err := checkPair(ff, fp, requiredMajorVersion)
+	if err != nil {
+		t.Fatalf("内置 ffmpeg/ffprobe 应通过数字大版本 %s 自检: %v", requiredMajorVersion, err)
+	}
+	if got := majorVersion(version); got != requiredMajorVersion {
+		t.Fatalf("内置版本=%s, 大版本=%s, want %s", version, got, requiredMajorVersion)
+	}
+}
+
+func TestMajorVersion(t *testing.T) {
+	cases := map[string]string{
+		"n8.0-16-gd8605a6b55-20250930": "8",
+		"n8.0-99-gabcdef":              "8",
+		"8.0.3":                        "8",
+		"8.1":                          "8",
+		"9":                            "9",
+		"N-12345-gabcdef":              "",
+		"":                             "",
+	}
+	for in, want := range cases {
+		if got := majorVersion(in); got != want {
+			t.Errorf("majorVersion(%q)=%q, want %q", in, got, want)
+		}
+	}
+	for _, same := range []string{"8.0.99", "8.1", "n8.9-snapshot"} {
+		if !sameMajorVersion("n8.0-16-gd8605a6b55", same) {
+			t.Fatalf("8.0 与 %s 应视为同数字大版本", same)
+		}
+	}
+	for _, other := range []string{"9.0", "7.1", "N-123"} {
+		if sameMajorVersion("n8.0-16-gd8605a6b55", other) {
+			t.Fatalf("8 与 %s 不应视为同数字大版本", other)
+		}
+	}
+}
+
+func TestParseVersion(t *testing.T) {
+	if got := parseVersion("ffmpeg version n8.0-16-gd8605a6b55 Copyright", "ffmpeg"); got != "n8.0-16-gd8605a6b55" {
+		t.Fatalf("parseVersion=%q", got)
+	}
+	for _, out := range []string{"ffmpeg version ", "garbage", "ffprobe version 8.0"} {
+		if got := parseVersion(out, "ffmpeg"); got != "" {
+			t.Fatalf("parseVersion(%q)=%q, want empty", out, got)
+		}
+	}
+}
+
 func TestSerialArgs(t *testing.T) {
 	original := []string{"-y", "-i", "video.mp4", "-i", "overlay.png", "-c:v", "h264_nvenc", "out.mp4"}
 	got := strings.Join(SerialArgs(original), " ")
