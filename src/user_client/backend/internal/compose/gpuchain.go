@@ -171,15 +171,23 @@ __kernel void dedup_full(__write_only image2d_t dst,
 
 // buildGPUArgs GPU 流水线版完整 ffmpeg 参数。
 //
-// 分工(经真机实测定型):
-//   - CPU:解码、crop/scale/fps 几何、eq(yuv 域轻量)、hue、色带与文字叠加
-//   - GPU:色温/饱和度/曲线/色彩平衡/旋转/噪点(合成单个 kernel)
-//   - NVENC:编码
+// 分工(经真机实测定型,i9-14900T + RTX 4060 Ti,981 秒竖屏母带):
+//   - GPU:CUVID 解码 → 色彩/旋转/噪点(单个 kernel) → NVENC 编码
+//   - CPU:crop/scale/fps 几何、eq(yuv 域轻量)、hue、色带与文字叠加
 //
-// 试过但更慢的路子:scale_cuda 做几何缩放(显存往返开销大于收益)。
+// 最终指标(12 路 × 2 线程):41 秒/条、CPU 45%、GPU 75%、NVENC 零失败。
+//
+// 试过但更差的三条路:
+//   - scale_cuda 做几何缩放:显存往返开销大于收益(6857ms vs 4447ms)
+//   - hwdownload 后转 nv12 减少下载量:CPU 反升到 82% 且色度下采样有损
+//   - 16 路以上:实测 4 个 NVENC 建会话失败,那些路悄悄降级软编,
+//     导致同批产物画质与耗时不一致(12 路才是零失败上限)
 func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
 	head := []string{"-y",
+		// CUDA 硬解:解码也交给 GPU,是 CPU/GPU 均衡的关键一环。
+		// 实测 12 路:CPU 76%→45%、GPU 60%→75%。无 CUDA 设备时自动回退软解。
+		"-hwaccel", "cuda",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-ss", trimFloat(p.HeadCut, 3),
 		"-t", strconv.Itoa(p.TargetDuration),
