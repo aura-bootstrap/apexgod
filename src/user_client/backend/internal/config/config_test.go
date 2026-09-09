@@ -384,17 +384,18 @@ func TestBandEnablePersistence(t *testing.T) {
 	}
 }
 
-// 普通下发节(encode/colors/texts,非秘方):界面关闭=下发覆盖本地;界面开启(colors/texts)
-// =本地为准;下发零值(旧版三段 payload 未含该节)=保留本地兜底。
+// 普通下发节(colors/texts,非秘方):界面开启=本地为准。
+// 编码节由本地 auto_encode 开关决定取值来源:开=下发覆盖(零值下发保留本地兜底),
+// 关=本地固化值,下发不覆盖。
 func TestMergeCoreDeliveredSections(t *testing.T) {
-	local := Default() // 本地 encode/colors/texts 均有默认值
+	local := Default() // 本地 encode/colors/texts 均有默认值,出厂自动编码开启
 	core := DefaultCoreProfile()
 	core.Encode.Codec = "libx264"          // 远端改编码器
 	core.Colors.Bar = []string{"0x123456"} // 远端改色带(本地界面开启,应被忽略)
 	core.Texts.Top = []string{"远端文案"}      // 同上
 	m := MergeCore(local, core)
-	if m.Encode.Codec != "libx264" {
-		t.Fatalf("encode 界面关闭,下发应覆盖本地: %+v", m.Encode)
+	if m.Encode.Codec != "libx264" || !m.Encode.AutoEncode {
+		t.Fatalf("自动编码开启,下发应覆盖本地且开关保留: %+v", m.Encode)
 	}
 	if m.Colors.Bar[0] != "0x00FF00" || m.Texts.Top[0] != "[爆] 高能名场面" {
 		t.Fatalf("colors/texts 界面开启,本地应覆盖下发: %+v", m.Colors)
@@ -407,12 +408,11 @@ func TestMergeCoreDeliveredSections(t *testing.T) {
 		t.Fatalf("下发零值节应保留本地: %+v", m2.Encode)
 	}
 
-	// 若将来 encode 页开启(本地管理),下发非零也不覆盖
-	LocalOverrideSections["encode"] = true
-	defer delete(LocalOverrideSections, "encode")
+	// 关闭自动编码:本地固化值为准,下发不覆盖,开关保持 false
+	local.Encode.AutoEncode = false
 	m3 := MergeCore(local, core)
-	if m3.Encode.Codec != "h264_nvenc" {
-		t.Fatalf("encode 本地管理时应保留本地值: %+v", m3.Encode)
+	if m3.Encode.Codec != "h264_nvenc" || m3.Encode.AutoEncode {
+		t.Fatalf("自动编码关闭,本地值应保留且开关为 false: %+v", m3.Encode)
 	}
 }
 
