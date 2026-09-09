@@ -219,8 +219,8 @@ func newServer(exeDir, cfgPath string) *server {
 	if lf, err := logfile.Open(exeDir); err == nil {
 		s.hub.logf = lf
 	}
-	// 硬编真跑失败致模式切换(gpu→cpu)时广播状态刷新,UI 徽章跟随
-	s.runner.OnModeChange = func(string) { s.hub.publish(engine.Event{Type: engine.EvFfmpeg}) }
+	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章
+	s.runner.OnModeChange = s.encodeModeChanged
 	s.initTaskDB()
 	return s
 }

@@ -5,6 +5,7 @@ package main
 // Windows 主机上无法伪造可执行假 exe(ffmpeg 包同款限制,见 TestExistGarbageExitCode)。
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
 )
@@ -29,6 +31,8 @@ func newFFTestServer(t *testing.T) *server {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Env.FFmpegURL = "http://127.0.0.1:1/ffmpeg-test.zip"
 	cfg.Env.Proxy = ""
+	cfg.Encode.Codec = ffmpeg.GPUCodec
+	cfg.Encode.Preset = ffmpeg.GPUPreset
 	if err := cfg.Save(cfgPath); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +41,7 @@ func newFFTestServer(t *testing.T) *server {
 		binDir: binDir, runner: ffmpeg.NewRunner(binDir), hub: newEventHub(),
 		ffPhase: ffChecking,
 	}
+	s.runner.OnModeChange = s.encodeModeChanged
 	s.initTaskDB()
 	if !s.taskMode {
 		t.Fatal("taskMode should be on")
@@ -101,6 +106,50 @@ func TestFFStateMachine(t *testing.T) {
 	}
 	if last, ok := snap["last"].(map[string]any); !ok || last["phase"] != ffReady {
 		t.Fatalf("snapshot last=%v", snap["last"])
+	}
+}
+
+func TestEncodeModeChangePersistsBeforeEvent(t *testing.T) {
+	s := newFFTestServer(t)
+	s.ffSet(ffReady, "")
+	actual, _, fellBack := s.runner.ResolveEncode(context.Background(), ffmpeg.GPUCodec, ffmpeg.GPUPreset)
+	if !fellBack || actual != ffmpeg.CPUCodec {
+		t.Fatalf("actual=%q fellBack=%v", actual, fellBack)
+	}
+
+	events := make(chan engine.Event, 1)
+	s.hub.mu.Lock()
+	s.hub.clients[events] = struct{}{}
+	s.hub.mu.Unlock()
+	defer func() {
+		s.hub.mu.Lock()
+		delete(s.hub.clients, events)
+		s.hub.mu.Unlock()
+	}()
+
+	s.runner.OnModeChange(ffmpeg.GPUCodec)
+	select {
+	case ev := <-events:
+		if ev.Type != engine.EvFfmpeg {
+			t.Fatalf("event=%v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing ffmpeg mode-change event")
+	}
+
+	v, err := s.taskDB.GetKV("ffmpeg_state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if json.Unmarshal([]byte(v), &rec) != nil || rec["encode_mode"] != "cpu" ||
+		rec["encode_codec"] != ffmpeg.CPUCodec || rec["encode_requested_codec"] != ffmpeg.GPUCodec {
+		t.Fatalf("mode-change kv=%q", v)
+	}
+	snap := s.ffSnapshot()
+	if snap["encode_mode"] != "cpu" || snap["encode_codec"] != ffmpeg.CPUCodec ||
+		snap["encode_requested_codec"] != ffmpeg.GPUCodec {
+		t.Fatalf("mode-change snapshot=%v", snap)
 	}
 }
 

@@ -107,12 +107,17 @@ func (s *server) resolveEncodeMode() {
 		s.rememberEncodeMode(codec)
 		return
 	}
-	if _, _, fellBack := s.runner.ResolveEncode(context.Background(), codec, preset); fellBack {
+	actual, _, fellBack := s.runner.ResolveEncode(context.Background(), codec, preset)
+	switch {
+	case !fellBack:
 		s.hub.publish(engine.Event{Type: engine.EvLog,
-			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)——硬编 %s 探测不可用", ffmpeg.CPUCodec, codec)})
-	} else {
+			Msg: fmt.Sprintf("编码模式判定: GPU 硬编(%s)", actual)})
+	case actual == ffmpeg.MFCodec:
 		s.hub.publish(engine.Event{Type: engine.EvLog,
-			Msg: fmt.Sprintf("编码模式判定: GPU 硬编(%s)", codec)})
+			Msg: fmt.Sprintf("编码模式判定: 兼容 GPU 硬编(%s)——原硬编 %s 探测不可用", actual, codec)})
+	default:
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)——所有硬编探测不可用", actual)})
 	}
 	s.rememberEncodeMode(codec)
 }
@@ -131,12 +136,18 @@ func (s *server) rememberEncodeMode(codec string) {
 		return
 	}
 	m["encode_mode"] = s.runner.EncodeMode(codec)
-	m["encode_codec"] = codec
+	m["encode_codec"] = s.runner.ActualCodec(codec)
+	m["encode_requested_codec"] = codec
 	if b, err := json.Marshal(m); err == nil {
 		if err := s.taskDB.SetKV("ffmpeg_state", string(b)); err != nil {
 			fmt.Println("编码模式记忆落库失败:", err)
 		}
 	}
+}
+
+func (s *server) encodeModeChanged(codec string) {
+	s.rememberEncodeMode(codec)
+	s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 }
 
 // ffPipeline 完整就绪流水线(启动自检与手动重试共用):
@@ -222,7 +233,8 @@ func (s *server) ffSnapshot() map[string]any {
 		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
 		if cfg, err := s.loadConfig(); err == nil && cfg != nil {
 			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encode.Codec)
-			resp["encode_codec"] = cfg.Encode.Codec
+			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encode.Codec)
+			resp["encode_requested_codec"] = cfg.Encode.Codec
 		}
 	}
 	if errStr != "" {

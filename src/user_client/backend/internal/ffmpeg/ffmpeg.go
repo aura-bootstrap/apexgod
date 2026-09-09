@@ -25,10 +25,12 @@ type Runner struct {
 	Source  string // 自检通过的来源:"内置" | "系统 PATH"(未自检为空)
 	binDir  string // 内置对所在目录(exe 旁 bin\),重检时始终先查内置
 
-	mu       sync.Mutex      // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
-	codecCap map[string]bool // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
-	usageMu  sync.Mutex
-	usage    *resourceSampler
+	mu            sync.Mutex      // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
+	codecCap      map[string]bool // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
+	codecProbe    map[string]*codecProbeCall
+	resolvedCodec map[string]string
+	usageMu       sync.Mutex
+	usage         *resourceSampler
 
 	// OnModeChange 实际编码模式变化时回调(可空;引擎接线为广播状态刷新)
 	OnModeChange func(codec string)

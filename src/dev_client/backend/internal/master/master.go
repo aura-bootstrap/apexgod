@@ -78,12 +78,13 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			if trim > 0 {
 				args = append(args, "-ss", strconv.FormatFloat(trim, 'f', 2, 64))
 			}
-			return append(args,
+			args = append(args,
 				"-i", ffpath(ep.Path),
-				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps),
-				"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
-				"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
-				"-c:a", "aac", "-b:a", enc.AudioBitrate,
+				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps))
+			args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
+			return append(args,
+				"-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
+				"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
 				"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
 				"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
 		}
@@ -110,12 +111,12 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 	}
 	// 拼接必须重编码重建时间轴（-c copy 会在接缝产生时间戳跳变，实测坑）
 	build := func(codec, preset string) []string {
-		return []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath),
-			"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
-			"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize, "-pix_fmt", "yuv420p",
-			"-c:a", "aac", "-b:a", enc.AudioBitrate,
-			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2",
-			ffpath(masterPath)}
+		args := []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
+		args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
+		return append(args,
+			"-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
+			"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
+			"-ar", strconv.Itoa(enc.AudioSampleRate), "-ac", "2", ffpath(masterPath))
 	}
 	// 硬编失败自动回退软编(半成品 master 一并清理,防复用)
 	if err := r.RunEncode(ctx, enc.Codec, enc.Preset, build, totalDur, report,

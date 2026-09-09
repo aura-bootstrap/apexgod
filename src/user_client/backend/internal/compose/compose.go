@@ -145,12 +145,15 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, o
 		}
 	}
 	enc := cfg.Encode
+	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
 	head = append(head,
-		"-c:v", codec, "-preset", preset, "-b:v", enc.Bitrate,
-		"-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize,
-		"-crf", strconv.Itoa(p.CRF), "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-b:a", enc.AudioBitrate, "-movflags", "+faststart",
-		ffpath(outPath))
+		"-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize)
+	if ffmpeg.SupportsCRF(codec) {
+		head = append(head, "-crf", strconv.Itoa(p.CRF))
+	}
+	head = append(head,
+		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
+		"-movflags", "+faststart", ffpath(outPath))
 	return head
 }
 

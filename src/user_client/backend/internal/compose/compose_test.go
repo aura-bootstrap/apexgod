@@ -117,6 +117,21 @@ func TestBuildArgsStructure(t *testing.T) {
 	}
 }
 
+func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
+	p := baseParams()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Encode.Codec = "h264_mf"
+	cfg.Encode.Preset = "p6"
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, "", "", false)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-c:v h264_mf -hw_encoding 1") || !strings.Contains(joined, "-pix_fmt nv12") {
+		t.Fatalf("MF hardware encoding args missing: %s", joined)
+	}
+	if strings.Contains(joined, "-preset") || strings.Contains(joined, "-crf") {
+		t.Fatalf("MF must not receive preset or CRF: %s", joined)
+	}
+}
+
 func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
@@ -153,9 +168,9 @@ func TestBuildVideoChainColorExtras(t *testing.T) {
 
 func TestBuildVideoChainColorExtrasOff(t *testing.T) {
 	p := baseParams()
-	p.Vibrance = 0.004 // 低于门限
+	p.Vibrance = 0.004               // 低于门限
 	p.CurvesY0, p.CurvesY1 = 0.05, 0 // 未生成曲线
-	p.ColorbalanceStrength = 0.6      // 有强度但无源色偏值
+	p.ColorbalanceStrength = 0.6     // 有强度但无源色偏值
 	got := BuildVideoChain(p)
 	if strings.Contains(got, "vibrance") || strings.Contains(got, "curves") || strings.Contains(got, "colorbalance") {
 		t.Fatalf("color extras should be absent: %s", got)
