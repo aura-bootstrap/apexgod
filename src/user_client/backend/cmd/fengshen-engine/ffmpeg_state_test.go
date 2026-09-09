@@ -53,7 +53,8 @@ func TestFFStateMachine(t *testing.T) {
 	if snap["phase"] != ffChecking || snap["ready"] != false {
 		t.Fatalf("init snapshot=%v", snap)
 	}
-	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) || snap["process_count"] != 0 {
+	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) ||
+		snap["mem_usage"] != float64(0) || snap["process_count"] != 0 {
 		t.Fatalf("idle resource usage=%v", snap)
 	}
 

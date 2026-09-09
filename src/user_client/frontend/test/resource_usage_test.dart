@@ -27,12 +27,14 @@ class _ResourceClient extends EngineClient {
       return {
         'cpu_usage': 12.4,
         'gpu_usage': 35.6,
+        'mem_usage': 4.8,
         'process_count': 2,
       };
     }
     return {
       'cpu_usage': 51.2,
       'gpu_usage': 67.8,
+      'mem_usage': 12.3,
       'process_count': 3,
     };
   }
@@ -61,6 +63,7 @@ void main() {
     expect(client.ffmpegCalls, 1);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
+    expect(state.ffmpegMemUsage, 4.8);
     expect(state.ffmpegProcessCount, 2);
     state.dispose();
   });
@@ -75,6 +78,7 @@ void main() {
     expect(state.versionWorkers, 3);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
+    expect(state.ffmpegMemUsage, 4.8);
     expect(state.ffmpegProcessCount, 2);
 
     await t.pump(const Duration(seconds: 1));
@@ -82,6 +86,7 @@ void main() {
     expect(client.ffmpegCalls, 2);
     expect(state.ffmpegCpuUsage, 51.2);
     expect(state.ffmpegGpuUsage, 67.8);
+    expect(state.ffmpegMemUsage, 12.3);
     expect(state.ffmpegProcessCount, 3);
 
     client.isRunning = false;
@@ -89,13 +94,14 @@ void main() {
     expect(state.versionWorkers, 0);
     expect(state.ffmpegCpuUsage, 0);
     expect(state.ffmpegGpuUsage, 0);
+    expect(state.ffmpegMemUsage, 0);
     expect(state.ffmpegProcessCount, 0);
 
     await t.pump(const Duration(seconds: 1));
     expect(client.ffmpegCalls, 2);
   });
 
-  testWidgets('状态栏同时显示动态 CPU 和 GPU 百分比', (t) async {
+  testWidgets('状态栏同时显示动态 CPU、GPU 和 MEM 百分比', (t) async {
     t.view.physicalSize = const Size(1440, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -106,6 +112,7 @@ void main() {
       ..ffmpegInfo = 'ffmpeg 就绪(内置)'
       ..ffmpegCpuUsage = 27.4
       ..ffmpegGpuUsage = 63.6
+      ..ffmpegMemUsage = 18.2
       ..ffmpegProcessCount = 2;
     addTearDown(state.dispose);
 
@@ -124,7 +131,12 @@ void main() {
 
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
-    expect(find.byTooltip('本程序 ffmpeg/ffprobe 实时占用 · 2 个进程'), findsOneWidget);
+    expect(find.text('MEM 18%'), findsOneWidget);
+    expect(
+      find.byTooltip(
+          '本程序 ffmpeg/ffprobe 实时占用 · MEM=子进程工作集总和/本机总内存 · 2 个进程'),
+      findsOneWidget,
+    );
 
     Container badge(String label) => t.widget<Container>(
           find
@@ -137,9 +149,12 @@ void main() {
         );
     final cpuDecoration = badge('CPU 27%').decoration! as BoxDecoration;
     final gpuDecoration = badge('GPU 64%').decoration! as BoxDecoration;
+    final memDecoration = badge('MEM 18%').decoration! as BoxDecoration;
     expect(cpuDecoration.color, usageBadgeColor(27.4));
     expect(gpuDecoration.color, usageBadgeColor(63.6));
+    expect(memDecoration.color, usageBadgeColor(18.2));
     expect(cpuDecoration.color, isNot(gpuDecoration.color));
+    expect(memDecoration.color, isNot(gpuDecoration.color));
     expect(t.takeException(), isNull);
   });
 
@@ -148,13 +163,14 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
 
-    Future<Size> badgeSize(double cpu, String label) async {
+    Future<Size> badgeSize(double value, String label) async {
       final state = AppState(EngineClient())
         ..ffmpegReady = true
         ..ffmpegPhase = 'ready'
         ..ffmpegInfo = 'ffmpeg 就绪(内置)'
-        ..ffmpegCpuUsage = cpu
-        ..ffmpegGpuUsage = cpu;
+        ..ffmpegCpuUsage = value
+        ..ffmpegGpuUsage = value
+        ..ffmpegMemUsage = value;
       addTearDown(state.dispose);
 
       await t.pumpWidget(MaterialApp(
@@ -178,14 +194,15 @@ void main() {
           .first);
     }
 
-    final single = await badgeSize(7, 'CPU 7%');
-    final double2 = await badgeSize(42, 'CPU 42%');
+    final cpuSingle = await badgeSize(7, 'CPU 7%');
+    final cpuDouble = await badgeSize(42, 'CPU 42%');
+    final memSingle = await badgeSize(7, 'MEM 7%');
+    final memDouble = await badgeSize(42, 'MEM 42%');
 
-    // 位数切换不改变尺寸(不抖动)
-    expect(single, double2);
-    // 与旧形状一致:高度只由文本行高 + vertical padding 2 决定,
-    // 未被状态栏 34px 行高撑满(改前实测 33)
-    expect(single.height, lessThanOrEqualTo(20));
+    expect(cpuSingle, cpuDouble);
+    expect(memSingle, memDouble);
+    expect(cpuSingle.height, lessThanOrEqualTo(20));
+    expect(memSingle.height, lessThanOrEqualTo(20));
     expect(t.takeException(), isNull);
   });
 

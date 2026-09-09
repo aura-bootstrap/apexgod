@@ -368,7 +368,7 @@ class _StatusBar extends StatelessWidget {
         if (st.ffmpegReady) ...[
           const SizedBox(width: 8),
           Tooltip(
-            message: '本程序 ffmpeg/ffprobe 实时占用'
+            message: '本程序 ffmpeg/ffprobe 实时占用 · MEM=子进程工作集总和/本机总内存'
                 '${st.ffmpegProcessCount > 0 ? ' · ${st.ffmpegProcessCount} 个进程' : ' · 当前空闲'}',
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -382,6 +382,12 @@ class _StatusBar extends StatelessWidget {
                 _usageBadge(
                   'GPU ${st.ffmpegGpuUsage.round()}%',
                   st.ffmpegGpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'MEM ${st.ffmpegMemUsage.round()}%',
+                  st.ffmpegMemUsage,
                   t,
                 ),
               ],
@@ -441,7 +447,8 @@ Widget _usageBadge(String label, double value, AppTokens t) {
   // 用隐藏的两位数占位串撑出固定宽度:个位→两位数切换时宽度不变,状态栏不抖动。
   // 走真实 Text 渲染管线度量(手工 TextPainter 取不到主题字体,量出的宽度偏窄);
   // Stack 只按最大子级收缩,不像 Container.alignment 那样竖直撑满行高把胶囊拉厚。
-  final probe = label.startsWith('GPU') ? 'GPU 99%' : 'CPU 99%';
+  final prefix = label.split(' ').first;
+  final probe = '$prefix 99%';
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
