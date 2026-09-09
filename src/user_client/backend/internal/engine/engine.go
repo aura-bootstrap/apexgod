@@ -50,6 +50,24 @@ type Event struct {
 	Pct    float64
 	Msg    string
 	Ts     time.Time
+	// Stat 版本级出片耗时与当时的并发/编码形态,仅 EvTaskDone 携带(可能为 nil)。
+	// 订阅方负责落库(engine 不依赖 store,避免反向依赖)。
+	Stat *VersionStat
+}
+
+// VersionStat 一个版本的出片耗时与当时的运行形态,供并发策略按实测吞吐调参。
+// 与 store.VersionStat 对应,由订阅方转换落库。
+type VersionStat struct {
+	Seq                  int
+	Codec                string
+	VersionWorkers       int
+	DecoderThreads       int
+	FilterThreads        int
+	FilterComplexThreads int
+	EncoderThreads       int
+	TargetSec            int
+	ElapsedMS            int64
+	OK                   bool
 }
 
 func emit(events chan<- Event, ev Event) {
@@ -339,6 +357,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
 					continue
 				}
+				started := time.Now()
 				err = ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
 					_, attemptErr := compose.Version(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
 						func(msg string) { logEv(events, "[%d] %s", v, msg) },
@@ -349,6 +368,20 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				}, func(n int, firstErr error) {
 					logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", v, n, firstErr)
 				})
+				// 出片形态快照:供策略按实测吞吐选并发(中断不记,墙钟不代表真实耗时)
+				stat := func(ok bool) *VersionStat {
+					return &VersionStat{
+						Seq: v, Codec: r.ActualCodec(cfg.Encode.Codec),
+						VersionWorkers:       cfg.Concurrency.VersionWorkers,
+						DecoderThreads:       cfg.Concurrency.FFmpegDecoderThreads,
+						FilterThreads:        cfg.Concurrency.FFmpegFilterThreads,
+						FilterComplexThreads: cfg.Concurrency.FFmpegFilterComplexThreads,
+						EncoderThreads:       cfg.Concurrency.FFmpegEncoderThreads,
+						TargetSec:            int(p.TargetDuration),
+						ElapsedMS:            time.Since(started).Milliseconds(),
+						OK:                   ok,
+					}
+				}
 				if err != nil {
 					if ctx.Err() != nil {
 						logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
@@ -356,11 +389,13 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 					} else {
 						logWarn(events, "版本 %d 三次尝试后仍失败: %v", v, err)
 						st.MarkSkipped(v)
-						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
+						emit(events, Event{Type: EvTaskDone, TaskID: v,
+							Msg: "失败: " + err.Error(), Stat: stat(false)})
 					}
 				} else {
 					st.MarkDone(v)
-					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功"})
+					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1,
+						Msg: "成功", Stat: stat(true)})
 				}
 				doneMu.Lock()
 				doneCnt++

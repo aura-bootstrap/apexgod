@@ -140,10 +140,13 @@ func gpu(ctx context.Context) (string, float64) {
 	}
 	c2, cancel2 := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel2()
+	// 列全部显卡再择优:装了向日葵/GameViewer 等远程工具的机器上,第一个适配器
+	// 常是虚拟显示器驱动(OrayIddDriver / GameViewer Virtual Display Adapter),
+	// 取它会让服务端型号表匹配不到真实显卡,按最低档派并发,白白压死吞吐。
 	out, err := exec.CommandContext(c2, "powershell", "-NoProfile", "-Command",
-		"(Get-CimInstance Win32_VideoController | Select-Object -First 1).Name").Output()
+		"Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }").Output()
 	if err != nil {
 		return "", 0
 	}
-	return strings.TrimSpace(string(out)), 0
+	return pickRealGPU(strings.Split(string(out), "\n")), 0
 }

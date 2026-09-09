@@ -172,7 +172,16 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		h := sysinfo.Collect(ctx)
 		h.Encoder = encoderTier(r, cfg.Encode.Codec)
 		c := *cfg
-		c.Concurrency = autoconc.Assign(h, cfg.Params.BandEnable)
+		conc, plan := autoconc.Assign(h, cfg.Params.BandEnable)
+		c.Concurrency = conc
+		// 开发版不连服务器,编码计划也在本地生效(codec 为空=未判定,保留原配置)
+		if plan.Timeout > 0 {
+			c.Encode.Timeout = plan.Timeout
+		}
+		if plan.Codec != "" {
+			c.Encode.Codec = plan.Codec
+			c.Encode.Preset = plan.Preset // 空串(h264_mf)也要清掉原 pN,避免残留
+		}
 		cfg = &c
 		logEv(events, "自动并发硬件: CPU=%s %.0f%%(中位 %.0f%%) GPU=%s %.0f%% 剩余内存=%dMB 编码器=%s",
 			h.CPUModel, h.CPUUsage, h.CPUUsageAvg, h.GPUModel, h.GPUUsage, h.MemFreeMB,

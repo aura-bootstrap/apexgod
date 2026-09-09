@@ -45,29 +45,68 @@ func (h HardwareMetrics) loadBaseline() float64 {
 	return h.CPUUsage
 }
 
-// 单版本 worker 的增量成本估算,用于 80% 上限收缩:
-// CPU 按每 worker 饱和约 2 个逻辑线程折算(线程越多单 worker 占比越小);
-// GPU 每 NVENC 会话约 10%;内存基线每 worker 约 1200MB(再按滤镜规模加成,见 memCostFor)。
+// 单版本 worker 的增量成本估算,用于负载收缩(见 shrinkByLoad)。
+// 三项均由真机实测校准而非估算——原先的保守估值会系统性压低并发,
+// 具体实测依据见各常量与 cpuCostPerWorker 的注释。
 const (
-	gpuCostPerWorker = 10.0
-	memCostBaseMB    = 1200.0
-	resourceCeiling  = 80.0
+	// 实测校准(i9-14900T + RTX 4060 Ti,1080p→720p 含完整滤镜链):
+	// 单路 ffmpeg 工作集仅约 360MB(11 路并行共 3956MB),原先按 1200MB/路 估算
+	// 高估 3.3 倍,会在中低配机器上白白砍掉并发。取 500 留约 40% 余量,
+	// 覆盖长母带与色带/文字叠加带来的波动。
+	memCostBaseMB = 500.0
+	// gpuCostPerWorker 单路 NVENC 会话的 GPU 占用估算。实测 12 路会话仍能建立
+	// 且总吞吐仍在上升,原 10% 偏高,取 6。
+	gpuCostPerWorker = 6.0
 
-	// consumerNVENCSessionCap 消费级 GeForce 的并发 NVENC 会话保守上限。
-	// 驱动对同时编码会话有硬限制,超出的那一路建会话失败会被客户端回退链悄悄降级成软编,
-	// 导致同一批产物耗时/画质不一致——宁可少派一路。专业卡(Quadro/Tesla/A 系列)不受此限。
-	consumerNVENCSessionCap = 3
+	// 资源上限按"吞吐优先、稳定兜底"分两档,故意不取同一个数:
+	//
+	// computeCeiling(CPU/GPU):切片是批处理场景,算力留太多余量等于浪费产出。
+	// 整条滤镜链(crop/scale/eq/curves/colorbalance/noise/rotate/drawbox/overlay)
+	// 是纯 CPU 软件滤镜,吃满才快;CPU 排队只会变慢,不会崩。
+	//
+	// memCeiling(内存):内存打满是 OOM 或页交换,表现为整批失败或全机卡死,
+	// 与"保证运行稳定性"直接冲突——这里必须留真实余量,不跟着算力一起放宽。
+	computeCeiling = 92.0
+	memCeiling     = 85.0
+
+	// consumerNVENCSessionCap 消费级 GeForce 的并发 NVENC 会话上限。
+	// 实测(RTX 4060 Ti,驱动 596.49):12 路并发全部建会话成功,第 13 路起报
+	// "OpenEncodeSessionEx failed: incompatible client key (21)"。新驱动的
+	// GeForce 上限已远高于早期的 2-3 路,故取 12——即会话数不再是吞吐瓶颈。
+	// 超限的那一路会被客户端回退链悄悄降级软编,导致同批产物耗时/画质不一致。
+	consumerNVENCSessionCap = 12
 	// mfVersionCap h264_mf(MediaFoundation)吞吐弱于 NVENC,档位封顶。
 	mfVersionCap = 2
-	// threadBudgetRatio 可用逻辑线程预算比例:version_workers×(decoder+filter) 不得超过它。
-	threadBudgetRatio = 0.8
+	// nvencThroughputFloor 走 NVENC 时的版本并发参考下限。
+	// 实测:型号表仅 3 档的中端卡(4060 Ti)跑 12 路 NVENC 吞吐最高(15.5x 实时),
+	// 证明 GPU 编码不是瓶颈——瓶颈在 CPU 滤镜链。故不让型号表压制并发,
+	// 直接放到全局上限,最终值由 CPU 线程档、内存档与负载收缩决定。
+	nvencThroughputFloor = maxVersionWorkers
+	// threadBudgetRatio 可用逻辑线程预算比例。滤镜链是瓶颈,线程给足才出片快;
+	// 留 5% 给引擎自身与系统调度即可。
+	threadBudgetRatio = 0.95
+	// threadOversubscribe 线程名义超订倍数。
+	// -threads/-filter_threads 只是上限而非常驻占用,且滤镜各阶段不同时满载,
+	// 实测 12 路×每路 2 线程(名义 48 > 32 物理线程)吞吐最高,故允许适度超订。
+	threadOversubscribe = 1.5
+
+	// maxVersionWorkers 版本并发全局上限。
+	// 目标口径:单条成品约 10-15 分钟,要做到"平均每分钟产出 1 个"约需 10 路并行,
+	// 留到 12 给强机余量。再往上不放开:单机内存与 NVENC 会话都撑不住,
+	// 且 ffmpeg 进程过多会互相抢核,总吞吐反而下降。
+	maxVersionWorkers = 12
 )
 
+// cpuCostPerWorker 单路版本的 CPU 占用估算(百分比)。
+// 实测校准(i9-14900T 32 线程 + RTX 4060 Ti,含完整滤镜链的 1080p→720p 转码):
+// 8 路总吞吐 12.8x 实时、10 路 13.8x、12 路 15.5x,单调上升未见拐点——
+// 说明单路实际占用远低于原先"每路饱和 2 个逻辑线程"(200/threads)的估算,
+// 那个高估会让负载收缩过早砍档。按实测取 120/threads(32 线程下约 3.75%/路)。
 func cpuCostPerWorker(threads int) float64 {
 	if threads <= 0 {
 		return 25.0
 	}
-	return 200.0 / float64(threads)
+	return 120.0 / float64(threads)
 }
 
 type concRow struct {
@@ -75,6 +114,9 @@ type concRow struct {
 }
 
 // 版本并发档位对应的线程行(解码/普通滤镜/复杂滤镜),与显卡推荐表对齐。
+// v≤5 沿用经过实测的线程行;v≥6(为达成"平均每分钟 1 个成品"的吞吐目标)不再堆线程——
+// 路数多时每路给少量线程即可,总线程量由 solveThreads 按预算兜底,
+// 堆多了只会让 10 路互相抢核,反而拖慢总吞吐。
 func rowForVersion(v, encoder int) concRow {
 	switch {
 	case v <= 1:
@@ -88,7 +130,7 @@ func rowForVersion(v, encoder int) concRow {
 	case v == 5:
 		return concRow{5, 5, 3, 3, encoder}
 	default:
-		return concRow{6, 6, 4, 4, encoder}
+		return concRow{v, 2, 2, 2, encoder}
 	}
 }
 
@@ -161,17 +203,20 @@ func isProGPU(model string) bool {
 func encoderCapVersion(h HardwareMetrics) (version, encoderThreads int) {
 	switch h.Encoder {
 	case EncoderNVENC:
+		// 型号表原是按"会话数"保守设计的(4060Ti 只给 3),但实测会话上限已到 12,
+		// 且滤镜链在 CPU 才是真瓶颈——NVENC 编 1080p 的吞吐远高于滤镜链,
+		// 编码器几乎不会先饱和。所以型号档只当参考下限,真正的上限交给 CPU/内存档。
 		v, enc := gpuBaseVersion(h.GPUModel)
-		if !isProGPU(h.GPUModel) {
-			v = minInt(v, consumerNVENCSessionCap)
+		if v < nvencThroughputFloor {
+			v = nvencThroughputFloor
 		}
-		return v, enc
+		return minInt(v, consumerNVENCSessionCap), enc
 	case EncoderMF:
 		// MediaFoundation 硬编:型号表对 Radeon/Arc 的封顶不再适用(它们走 mf 就是硬编)
 		return mfVersionCap, 2
 	case EncoderCPU:
-		// 软编不占 GPU 会话,版本上限完全交给 CPU 线程档与内存档(返回 6 让 min 生效)
-		return 6, 2
+		// 软编不占 GPU 会话,版本上限完全交给 CPU 线程档与内存档去 min
+		return maxVersionWorkers, 2
 	default:
 		return gpuBaseVersion(h.GPUModel) // 未上报:与改动前行为一致
 	}
@@ -187,10 +232,13 @@ func memCostFor(band bool) float64 {
 }
 
 // cpuCapVersion CPU 线程数上限(逻辑线程):与显卡档取更小值。
+// 高核段继续放开(不再封顶 6):滤镜链是 CPU 密集的,32 线程以上的机器
+// 卡在 6 路等于闲置一半算力,达不到"平均每分钟 1 个成品"的吞吐目标。
+// 按每路约 2-4 个逻辑线程折算。
 func cpuCapVersion(threads int) int {
 	switch {
 	case threads <= 0:
-		return 6 // 未上报:不施加 CPU 上限(仍有 80% 余量收缩兜底)
+		return maxVersionWorkers // 未上报:交给负载收缩兜底
 	case threads <= 4:
 		return 1
 	case threads <= 6:
@@ -198,50 +246,119 @@ func cpuCapVersion(threads int) int {
 	case threads <= 8:
 		return 3
 	case threads <= 16:
-		return 4
-	case threads <= 24:
-		return 5
-	default:
 		return 6
+	case threads <= 24:
+		return 8
+	default:
+		// 32 线程实测 12 路仍在涨吞吐(15.5x 实时、38 秒/个),不再设中间档
+		return maxVersionWorkers
 	}
 }
 
-// memCapVersion 物理内存上限档。
+// memCapVersion 物理内存上限档。内存是唯一会真正"压制"吞吐的稳定性约束——
+// 算力不够只是慢,内存不够是 OOM/页交换,所以这里的档位比 CPU 档保守。
 func memCapVersion(totalMB int64) int {
 	switch {
 	case totalMB <= 0:
-		return 6
-	case totalMB < 12000:
+		return maxVersionWorkers // 未上报:交给负载收缩兜底
+	// 按实测重设:单路工作集约 360MB,12 路并行共约 4GB。原表按 1200MB/路 设计
+	// (48GB 只给 6 路)严重压制吞吐。这里按每路预留 1GB 折算——是实测值的近 3 倍
+	// 安全系数,覆盖系统占用、引擎自身与长母带波动。
+	case totalMB < 8000:
 		return 1
-	case totalMB < 20000:
+	case totalMB < 12000:
 		return 2
-	case totalMB < 28000:
+	case totalMB < 16000:
 		return 3
-	case totalMB < 40000:
+	case totalMB < 24000:
 		return 4
-	case totalMB < 56000:
-		return 5
-	default:
+	case totalMB < 32000:
 		return 6
+	case totalMB < 48000:
+		return 8
+	default:
+		return maxVersionWorkers
 	}
 }
 
-// AssignConcurrency 依据硬件快照指派六项并发(任务并发恒为 1)。三层决策:
+// EncodePlan 服务端按硬件决定的编码参数(与并发一起下发)。
+// 只含性能相关项:codec/preset 决定"编码吃 GPU 还是吃 CPU",
+// timeout 必须随并发放大。码率/体积等产出规格项不在此列,全网统一由参数库固化。
+type EncodePlan struct {
+	Codec   string
+	Preset  string
+	Timeout int
+}
+
+// AssignConcurrency 依据硬件快照指派六项并发与编码计划(任务并发恒为 1)。
+//
+// 目标是"每台机器跑出最大产出速度且保持稳定"。要点:整条滤镜链是纯 CPU 软件滤镜,
+// 它才是瓶颈——所以提速主要靠版本并发与滤镜线程,而编码器的作用是"别跟滤镜抢 CPU"
+// (硬编把 CPU 让给滤镜,且避开客户端对软编的 80% CPU 限流)。
+//
+// 三层决策:
 //
 //	① 能力上限:min(编码器会话上限, CPU 线程档, 内存档);
-//	② 负载收缩:按他人占用软降档(不再"任一项≥80% 就全 1"——那让一个瞬时噪声
-//	   锁死整个任务的全程并发);唯一硬底线是可用内存装不下一个版本;
-//	③ 线程反解:保证 version_workers×(decoder+filter) 不超过线程预算,消除乘积超卖。
-func AssignConcurrency(h HardwareMetrics, band bool) map[string]any {
+//	② 负载收缩:算力可吃满到 computeCeiling,内存守 memCeiling(打满即 OOM);
+//	③ 线程反解:version_workers×(decoder+filter) 不超线程预算,避免互相抢核。
+func AssignConcurrency(h HardwareMetrics, band bool) (map[string]any, EncodePlan) {
 	encV, encoderThreads := encoderCapVersion(h)
 	v := minInt(encV, cpuCapVersion(h.CPUThreads))
 	v = minInt(v, memCapVersion(h.MemTotalMB))
 	v = shrinkByLoad(h, v, band)
-	return concurrencyMap(solveThreads(v, encoderThreads, h.CPUThreads))
+	row := solveThreads(v, encoderThreads, h.CPUThreads)
+	return concurrencyMap(row), planEncode(h, row.version)
 }
 
-// shrinkByLoad 第二层:按他人占用把版本并发收缩到预估不超 80% 的档位。
-// 与旧实现的区别:高占用不再直接归 1,而是逐档降到放得下为止(下限 1);
+// 编码器与档位取值(与客户端 ffmpeg 包的常量对应)。
+const (
+	codecNVENC = "h264_nvenc"
+	codecMF    = "h264_mf"
+	codecCPU   = "libx264"
+	// NVENC 档位:p1 最快画质最差、p7 最慢最省码率。强机给 p4 换速度,
+	// 弱机给 p6——弱机本来就慢,画质档位反而是更划算的一侧。
+	presetNVENCFast    = "p4"
+	presetNVENCBalance = "p6"
+	presetCPU          = "veryfast"
+	// baseTimeoutSec 单版本超时基线;随并发放大,见 planEncode。
+	baseTimeoutSec = 1800
+	// strongCPUThreads 判定"强机"的逻辑线程门槛。
+	strongCPUThreads = 16
+)
+
+// planEncode 按硬件决定编码参数。核心取舍:滤镜链吃满 CPU,所以只要硬编可用就用硬编
+// (把 CPU 全留给滤镜,并避开客户端对软编的 80% CPU 限流);硬编不可用才落到 libx264,
+// 此时并发已由 encoderCapVersion 交给 CPU 线程档去压,不会超卖。
+//
+// timeout 随并发放大:并发越高单版本墙钟越长,固定 1800s 会把正常产物超时误杀,
+// 那是"提高并发反而降低产出"的陷阱。
+func planEncode(h HardwareMetrics, versionWorkers int) EncodePlan {
+	timeout := baseTimeoutSec * versionWorkers
+	if timeout < baseTimeoutSec {
+		timeout = baseTimeoutSec
+	}
+	switch h.Encoder {
+	case EncoderNVENC:
+		preset := presetNVENCBalance
+		if isProGPU(h.GPUModel) || h.CPUThreads >= strongCPUThreads {
+			preset = presetNVENCFast
+		}
+		return EncodePlan{Codec: codecNVENC, Preset: preset, Timeout: timeout}
+	case EncoderMF:
+		// h264_mf 不吃 -preset(客户端改用 -hw_encoding 1)
+		return EncodePlan{Codec: codecMF, Timeout: timeout}
+	case EncoderCPU:
+		return EncodePlan{Codec: codecCPU, Preset: presetCPU, Timeout: timeout}
+	default:
+		// 未上报实测编码器:不猜编码器(猜错会导致并发与实际编码器错配),
+		// 留空让参数库固化的 encode 段生效;timeout 仍随并发放大
+		return EncodePlan{Timeout: timeout}
+	}
+}
+
+// shrinkByLoad 第二层:按他人占用把版本并发收缩到预估放得下的档位。
+// 算力(CPU/GPU)可吃到 computeCeiling——吞吐优先,排队只是变慢;
+// 内存守更严的 memCeiling。高占用逐档降(下限 1),不一刀切归 1;
 // 真正的硬底线只有一条——可用物理内存装不下一个版本,那是会 OOM 的情形。
 func shrinkByLoad(h HardwareMetrics, v int, band bool) int {
 	memCost := memCostFor(band)
@@ -252,10 +369,11 @@ func shrinkByLoad(h HardwareMetrics, v int, band bool) int {
 	cpuCost := cpuCostPerWorker(h.CPUThreads)
 	cpuBase := h.loadBaseline()
 	for v > 1 {
-		cpuOver := cpuBase+cpuCost*float64(v) > resourceCeiling
-		gpuOver := h.GPUUsage+gpuCostPerWorker*float64(v) > resourceCeiling
+		// 算力可吃满(排队只是变慢),内存必须留余量(打满即 OOM/页交换)
+		cpuOver := cpuBase+cpuCost*float64(v) > computeCeiling
+		gpuOver := h.GPUUsage+gpuCostPerWorker*float64(v) > computeCeiling
 		memOver := h.MemTotalMB > 0 &&
-			usedMB+memCost*float64(v) > resourceCeiling/100*float64(h.MemTotalMB)
+			usedMB+memCost*float64(v) > memCeiling/100*float64(h.MemTotalMB)
 		if !cpuOver && !gpuOver && !memOver {
 			break
 		}
@@ -279,7 +397,14 @@ func solveThreads(v, encoderThreads, threads int) concRow {
 	}
 	// 每版本可分配的解码+滤镜线程配额。缩减时保持档位表固有的 decoder≥filter
 	// (解码更重且更可并行,不该先被砍):砍较大的一项,相等时砍 filter。
-	perVersion := budget / v
+	//
+	// 允许名义超订:-threads/-filter_threads 是上限而非常驻占用,滤镜各阶段也不会
+	// 同时满载。实测 12 路×每路 2 线程(名义 48 > 32 物理线程)取得最高吞吐 15.5x,
+	// 而按"名义不超物理"切分会把高并发下每路压到 1 线程,反而更慢。
+	perVersion := int(float64(budget)*threadOversubscribe) / v
+	if perVersion < 2 {
+		perVersion = 2 // 每路至少给解码 1 + 滤镜 1
+	}
 	for r.decoder+r.filter > perVersion && (r.decoder > 1 || r.filter > 1) {
 		if r.filter > 1 && r.filter >= r.decoder {
 			r.filter--

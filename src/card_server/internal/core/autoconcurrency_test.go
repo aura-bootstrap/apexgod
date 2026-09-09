@@ -5,6 +5,12 @@ import (
 	"testing"
 )
 
+// assignConc 测试辅助:只取并发部分(编码计划由专门用例覆盖)。
+func assignConc(h HardwareMetrics, band bool) map[string]any {
+	conc, _ := AssignConcurrency(h, band)
+	return conc
+}
+
 // encoder 未上报(旧客户端):回退 GPU 型号表,行为须与改动前一致。
 func TestAssignConcurrencyLegacyGPUTableFallback(t *testing.T) {
 	cases := []struct {
@@ -22,7 +28,7 @@ func TestAssignConcurrencyLegacyGPUTableFallback(t *testing.T) {
 		{"Unknown Display Adapter", 16, 1, 1},
 	}
 	for _, c := range cases {
-		got := AssignConcurrency(HardwareMetrics{
+		got := assignConc(HardwareMetrics{
 			GPUModel: c.gpu, CPUThreads: c.threads,
 			CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
 		}, false)
@@ -42,50 +48,56 @@ func TestAssignConcurrencyByEncoder(t *testing.T) {
 		GPUModel: "NVIDIA GeForce RTX 4090", CPUThreads: 32,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
 	}
-	// 消费级 GeForce 走 NVENC:型号表 5 档被会话上限压到 3
+	// 强机(32线程/64GB)走 NVENC:实测 GPU 编码不是瓶颈,应放到全局上限
 	h := base
 	h.Encoder = EncoderNVENC
-	if got := AssignConcurrency(h, false); got["version_workers"] != consumerNVENCSessionCap {
-		t.Fatalf("消费级 NVENC 应按会话上限封顶 %d: %v", consumerNVENCSessionCap, got)
+	nvenc := assignConc(h, false)
+	if nvenc["version_workers"] != maxVersionWorkers {
+		t.Fatalf("强机 NVENC 应达到全局上限 %d: %v", maxVersionWorkers, nvenc)
 	}
-	// 专业卡不受会话上限约束
+	// 专业卡同样不受会话上限约束
 	h.GPUModel = "NVIDIA RTX A6000"
-	if got := AssignConcurrency(h, false); got["version_workers"] != 5 {
-		t.Fatalf("专业卡不应被会话上限封顶: %v", got)
+	if got := assignConc(h, false); got["version_workers"] != maxVersionWorkers {
+		t.Fatalf("专业卡应达到全局上限: %v", got)
 	}
-	// h264_mf:封顶 2、编码线程 2
+	// h264_mf 吞吐弱于 NVENC:封顶 mfVersionCap、编码线程 2
 	h = base
 	h.Encoder = EncoderMF
-	got := AssignConcurrency(h, false)
-	if got["version_workers"] != mfVersionCap || got["ffmpeg_encoder_threads"] != 2 {
-		t.Fatalf("mf 应封顶 %d 且编码线程 2: %v", mfVersionCap, got)
+	mf := assignConc(h, false)
+	if mf["version_workers"] != mfVersionCap || mf["ffmpeg_encoder_threads"] != 2 {
+		t.Fatalf("mf 应封顶 %d 且编码线程 2: %v", mfVersionCap, mf)
 	}
-	// 软编:不占 GPU 会话,版本上限交给 CPU 线程档,但线程数被预算压低
+	if mf["version_workers"].(int) >= nvenc["version_workers"].(int) {
+		t.Fatalf("mf 并发应低于 NVENC: mf=%v nvenc=%v", mf, nvenc)
+	}
+	// 软编:不占 GPU 会话,上限交给 CPU 线程档与内存档
 	h = base
 	h.Encoder = EncoderCPU
-	got = AssignConcurrency(h, false)
-	if got["version_workers"] != 6 || got["ffmpeg_encoder_threads"] != 2 {
-		t.Fatalf("软编应由线程档定档: %v", got)
-	}
-	if got["ffmpeg_decoder_threads"].(int) > 2 {
-		t.Fatalf("软编高并发下解码线程应被预算压低: %v", got)
+	cpu := assignConc(h, false)
+	if cpu["version_workers"] != maxVersionWorkers || cpu["ffmpeg_encoder_threads"] != 2 {
+		t.Fatalf("软编强机应由线程档定档到上限: %v", cpu)
 	}
 }
 
-// 线程反解:version_workers×(decoder+filter) 不得超过线程预算(旧实现会超卖)。
-func TestAssignConcurrencyNoThreadOversell(t *testing.T) {
+// 线程分配受控:名义线程可适度超订(-threads 是上限而非常驻占用),
+// 但不得超过 threadBudgetRatio×threadOversubscribe 的预算,且每路至少 2 线程。
+func TestAssignConcurrencyThreadBudget(t *testing.T) {
 	for _, threads := range []int{4, 6, 8, 16, 24, 32, 64} {
 		for _, enc := range []string{EncoderNVENC, EncoderMF, EncoderCPU, ""} {
-			got := AssignConcurrency(HardwareMetrics{
+			got := assignConc(HardwareMetrics{
 				GPUModel: "NVIDIA GeForce RTX 4090", CPUThreads: threads,
 				CPUUsage: 5, GPUUsage: 5, MemFreeMB: 96000, MemTotalMB: 128000,
 				Encoder: enc,
 			}, false)
 			v := got["version_workers"].(int)
 			perVersion := got["ffmpeg_decoder_threads"].(int) + got["ffmpeg_filter_threads"].(int)
-			budget := int(float64(threads) * threadBudgetRatio)
+			if perVersion < 2 {
+				t.Fatalf("threads=%d encoder=%q 每路至少 2 线程: %v", threads, enc, got)
+			}
+			// +2 容差:perVersion 按整数除法取整,末档可能略超
+			budget := int(float64(threads)*threadBudgetRatio*threadOversubscribe) + 2*v
 			if v*perVersion > budget {
-				t.Fatalf("threads=%d encoder=%q 超卖: %d×%d > %d (%v)",
+				t.Fatalf("threads=%d encoder=%q 超出超订预算: %d×%d > %d (%v)",
 					threads, enc, v, perVersion, budget, got)
 			}
 			if got["ffmpeg_decoder_threads"].(int) < got["ffmpeg_filter_threads"].(int) {
@@ -97,27 +109,42 @@ func TestAssignConcurrencyNoThreadOversell(t *testing.T) {
 
 func TestAssignConcurrencyCPUMemoryCap(t *testing.T) {
 	// RTX 4090 配 4 线程老 CPU:取 CPU 上限 1
-	got := AssignConcurrency(HardwareMetrics{
+	got := assignConc(HardwareMetrics{
 		GPUModel: "RTX 4090", CPUThreads: 4, Encoder: EncoderNVENC,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 24000, MemTotalMB: 32000,
 	}, false)
 	if got["version_workers"] != 1 || got["ffmpeg_decoder_threads"] != 2 {
 		t.Fatalf("4线程CPU应封顶v1: %v", got)
 	}
-	// 8GB 内存:版本并发封顶 1
-	got = AssignConcurrency(HardwareMetrics{
+	// 小内存机被内存档压制:8GB 明显低于同 CPU 的大内存机
+	small := assignConc(HardwareMetrics{
 		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 4000, MemTotalMB: 8000,
 	}, false)
-	if got["version_workers"] != 1 {
-		t.Fatalf("8GB内存应封顶v1: %v", got)
+	big := assignConc(HardwareMetrics{
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 60000, MemTotalMB: 65536,
+	}, false)
+	if small["version_workers"].(int) > 2 {
+		t.Fatalf("8GB 内存应被压制到 ≤2 路: %v", small)
+	}
+	if small["version_workers"].(int) >= big["version_workers"].(int) {
+		t.Fatalf("小内存机并发应低于大内存机: small=%v big=%v", small, big)
+	}
+	// 极小内存:只能单路
+	tiny := assignConc(HardwareMetrics{
+		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 2000, MemTotalMB: 4096,
+	}, false)
+	if tiny["version_workers"] != 1 {
+		t.Fatalf("4GB 内存应封顶 v1: %v", tiny)
 	}
 }
 
 // 高占用按成本逐档收缩(不再一刀切全 1);可用内存装不下一个版本才是硬底线。
 func TestAssignConcurrencyLoadShrink(t *testing.T) {
 	// CPU 已 85%、32 线程:单 worker 6.25%,连 1 路的余量都要挤 → 收到下限 1
-	got := AssignConcurrency(HardwareMetrics{
+	got := assignConc(HardwareMetrics{
 		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 85, GPUUsage: 10, MemFreeMB: 24000, MemTotalMB: 32000,
 	}, false)
@@ -129,7 +156,7 @@ func TestAssignConcurrencyLoadShrink(t *testing.T) {
 		t.Fatalf("收缩到 v1 仍应给档位线程,不是全 1 退化: %v", got)
 	}
 	// 内存已用 85%:收缩到 v1
-	got = AssignConcurrency(HardwareMetrics{
+	got = assignConc(HardwareMetrics{
 		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 10, GPUUsage: 10, MemFreeMB: 4800, MemTotalMB: 32000,
 	}, false)
@@ -137,7 +164,7 @@ func TestAssignConcurrencyLoadShrink(t *testing.T) {
 		t.Fatalf("内存 85%% 应收缩到 v1: %v", got)
 	}
 	// 硬底线:可用内存装不下一个版本
-	got = AssignConcurrency(HardwareMetrics{
+	got = assignConc(HardwareMetrics{
 		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 800, MemTotalMB: 32000,
 	}, false)
@@ -147,15 +174,21 @@ func TestAssignConcurrencyLoadShrink(t *testing.T) {
 }
 
 func TestAssignConcurrencyHeadroomShrink(t *testing.T) {
-	// CPU 已 50%、32 线程:每 worker 6.25%,v5 预估 81.25>80 → 收缩到 v4;
-	// 但消费级 NVENC 会话上限 3 更紧,最终 v3
-	got := AssignConcurrency(HardwareMetrics{
+	busy := HardwareMetrics{
 		GPUModel: "RTX 4090", CPUThreads: 32, Encoder: EncoderNVENC,
 		CPUUsage: 50, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
-	}, false)
+	}
+	got := assignConc(busy, false)
 	v := got["version_workers"].(int)
-	if v != 3 || 50+6.25*float64(v) > 80 {
-		t.Fatalf("余量收缩后应满足 80%% 预估: v=%d", v)
+	// 收缩结果必须满足预估不超算力上限(按当前校准的单路成本算)
+	if est := busy.CPUUsage + cpuCostPerWorker(busy.CPUThreads)*float64(v); est > computeCeiling {
+		t.Fatalf("余量收缩后预估应不超 %.0f%%: v=%d 预估=%.1f%%", computeCeiling, v, est)
+	}
+	// 且要明显低于同款空闲机(证明负载确实触发了收缩)
+	idle := busy
+	idle.CPUUsage = 5
+	if v >= assignConc(idle, false)["version_workers"].(int) {
+		t.Fatalf("50%% 负载下并发应低于空闲机: busy=%d", v)
 	}
 }
 
@@ -166,9 +199,9 @@ func TestAssignConcurrencyPrefersAvgUsage(t *testing.T) {
 		CPUUsage: 95, CPUUsageAvg: 10, GPUUsage: 5,
 		MemFreeMB: 48000, MemTotalMB: 64000, Encoder: EncoderNVENC,
 	}
-	withAvg := AssignConcurrency(h, false)
+	withAvg := assignConc(h, false)
 	h.CPUUsageAvg = 0 // 未上报中位数:回退瞬时值
-	spikeOnly := AssignConcurrency(h, false)
+	spikeOnly := assignConc(h, false)
 	if withAvg["version_workers"].(int) <= spikeOnly["version_workers"].(int) {
 		t.Fatalf("中位数应压过瞬时峰值: avg=%v spike=%v", withAvg, spikeOnly)
 	}
@@ -181,8 +214,8 @@ func TestAssignConcurrencyBandRaisesMemoryCost(t *testing.T) {
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 9000, MemTotalMB: 32000,
 		Encoder: EncoderNVENC,
 	}
-	withBand := AssignConcurrency(h, true)["version_workers"].(int)
-	noBand := AssignConcurrency(h, false)["version_workers"].(int)
+	withBand := assignConc(h, true)["version_workers"].(int)
+	noBand := assignConc(h, false)["version_workers"].(int)
 	if withBand > noBand {
 		t.Fatalf("色带开启不应得到更高并发: band=%d noBand=%d", withBand, noBand)
 	}

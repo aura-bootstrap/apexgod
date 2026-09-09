@@ -85,9 +85,38 @@ CREATE TABLE IF NOT EXISTS kv(
 );
 `
 
+// SchemaVersion 任务库当前 schema 版本(PRAGMA user_version 的目标值)。
+// 迁移逻辑与测试共用此常量,避免版本号散落在多处。
+const SchemaVersion = 4
+
+// versionStatsSchema 版本级出片耗时(幂等建表)。
+// 用途:自动并发策略此前靠拍脑袋的成本常数估算"派几路最快",这里落下每个版本的
+// 真实耗时与当时的并发/编码参数,才能回答"这台机器 3 路还是 5 路吞吐更高"。
+// 只存性能数据,不含任何配置秘方(码率/滤镜参数一律不入表)。
+const versionStatsSchema = `
+CREATE TABLE IF NOT EXISTS version_stats(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  codec TEXT NOT NULL DEFAULT '',
+  version_workers INTEGER NOT NULL DEFAULT 0,
+  decoder_threads INTEGER NOT NULL DEFAULT 0,
+  filter_threads INTEGER NOT NULL DEFAULT 0,
+  filter_complex_threads INTEGER NOT NULL DEFAULT 0,
+  encoder_threads INTEGER NOT NULL DEFAULT 0,
+  target_sec INTEGER NOT NULL DEFAULT 0,
+  elapsed_ms INTEGER NOT NULL DEFAULT 0,
+  ok INTEGER NOT NULL DEFAULT 0,
+  finished_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_version_stats_shape
+  ON version_stats(codec, version_workers, ok);
+`
+
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
 // v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
-// v3:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式)。
+// v3:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
+// v4:新增 version_stats 表(版本级出片耗时);建表即迁移,无需 ALTER。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -103,7 +132,7 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		db.Close()
 		return nil, fmt.Errorf("读取 schema 版本失败: %v", err)
 	}
-	for _, schema := range []string{taskSchema, kvSchema} {
+	for _, schema := range []string{taskSchema, kvSchema, versionStatsSchema} {
 		if _, err := db.Exec(schema); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("建表失败: %v", err)
@@ -128,8 +157,10 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			return nil, fmt.Errorf("任务库迁移 →v3 失败: %v", err)
 		}
 	}
-	if ver < 3 {
-		if _, err := db.Exec(`PRAGMA user_version = 3`); err != nil {
+	if ver < SchemaVersion {
+		// v4 只新增 version_stats 表(建表语句已幂等执行),仅记版本
+		// PRAGMA 不支持参数绑定,用常量拼接
+		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion)); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
@@ -138,6 +169,76 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 }
 
 func (b *TaskDB) Close() error { return b.db.Close() }
+
+// VersionStat 一个版本的出片耗时与当时的并发/编码形态。
+type VersionStat struct {
+	TaskID               int64
+	Seq                  int
+	Codec                string
+	VersionWorkers       int
+	DecoderThreads       int
+	FilterThreads        int
+	FilterComplexThreads int
+	EncoderThreads       int
+	TargetSec            int
+	ElapsedMS            int64
+	OK                   bool
+}
+
+// AddVersionStat 记录一条版本级耗时(失败也记:失败率是稳定性信号,选并发时要参考)。
+func (b *TaskDB) AddVersionStat(s VersionStat) error {
+	_, err := b.db.Exec(`INSERT INTO version_stats(task_id,seq,codec,version_workers,
+		decoder_threads,filter_threads,filter_complex_threads,encoder_threads,
+		target_sec,elapsed_ms,ok,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		s.TaskID, s.Seq, s.Codec, s.VersionWorkers, s.DecoderThreads, s.FilterThreads,
+		s.FilterComplexThreads, s.EncoderThreads, s.TargetSec, s.ElapsedMS,
+		boolToInt(s.OK), time.Now().Unix())
+	return err
+}
+
+// ShapeThroughput 某个「编码器 × 版本并发」形态的实测吞吐。
+type ShapeThroughput struct {
+	Codec          string
+	VersionWorkers int
+	Samples        int     // 成功样本数
+	Failures       int     // 失败样本数(高并发压垮机器时会上升)
+	AvgElapsedMS   float64 // 单版本平均墙钟
+	PerHour        float64 // 每小时出片数 = 3600/平均秒数 × 并发数
+}
+
+// ThroughputByShape 按形态聚合实测吞吐,供并发策略选最快的一档。
+// minSamples 过滤样本太少的形态(偶发抖动不足以定论)。
+func (b *TaskDB) ThroughputByShape(minSamples int) ([]ShapeThroughput, error) {
+	rows, err := b.db.Query(`SELECT codec, version_workers,
+			SUM(ok), SUM(1-ok), AVG(CASE WHEN ok=1 THEN elapsed_ms END)
+		FROM version_stats GROUP BY codec, version_workers`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ShapeThroughput
+	for rows.Next() {
+		var s ShapeThroughput
+		var avg sql.NullFloat64
+		if err := rows.Scan(&s.Codec, &s.VersionWorkers, &s.Samples, &s.Failures, &avg); err != nil {
+			return nil, err
+		}
+		if s.Samples < minSamples || !avg.Valid || avg.Float64 <= 0 {
+			continue
+		}
+		s.AvgElapsedMS = avg.Float64
+		s.PerHour = 3600 / (avg.Float64 / 1000) * float64(s.VersionWorkers)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
 
 // SetKV 写入/覆盖一个键值(引擎级小状态落库,如 ffmpeg 连接记忆)。
 func (b *TaskDB) SetKV(key, value string) error {

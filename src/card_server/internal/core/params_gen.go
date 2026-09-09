@@ -115,19 +115,43 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		if auto, _ := cm["auto_concurrency"].(bool); auto {
 			if h, ok := ParseHardwareMetrics(ti); ok {
 				band, _ := ti["band"].(bool)
-				assigned := AssignConcurrency(h, band)
+				assigned, plan := AssignConcurrency(h, band)
 				assigned["auto_concurrency"] = true
 				out["concurrency"] = assigned
-				logAssignment(cardKey, h, band, assigned)
+				applyEncodePlan(out, plan)
+				logAssignment(cardKey, h, band, assigned, plan)
 			}
 		}
 	}
 	return out, nil
 }
 
+// applyEncodePlan 把服务端按硬件决定的编码参数覆盖进下发的 encode 段。
+// encode 段界面关闭、由服务端托管(见客户端 config.MergeCore),故直接改这段即可。
+// 只动性能相关项;码率/体积等产出规格仍用参数库固化值,保证全网产出一致。
+func applyEncodePlan(out map[string]any, plan EncodePlan) {
+	em, ok := out["encode"].(map[string]any)
+	if !ok {
+		em = map[string]any{}
+		out["encode"] = em
+	}
+	if plan.Timeout > 0 {
+		em["timeout"] = plan.Timeout
+	}
+	if plan.Codec == "" {
+		return // 未上报实测编码器:不猜,保留参数库固化的 codec/preset
+	}
+	em["codec"] = plan.Codec
+	if plan.Preset == "" {
+		delete(em, "preset") // h264_mf 不吃 preset;删键避免残留上一档的 pN
+		return
+	}
+	em["preset"] = plan.Preset
+}
+
 // logAssignment 自动并发决策留痕(Lambda → CloudWatch)。
 // 成功路径此前完全不记录,用户报"并发不对"时无从排查。授权码只留前 4 位前缀。
-func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[string]any) {
+func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[string]any, plan EncodePlan) {
 	prefix := cardKey
 	if len(prefix) > 4 {
 		prefix = prefix[:4]
@@ -136,12 +160,13 @@ func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[st
 	if encoder == "" {
 		encoder = "-" // 未上报:走 GPU 型号表回退
 	}
-	log.Printf("autoconc card=%s* encoder=%s gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v",
+	log.Printf("autoconc card=%s* encoder=%s gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v codec=%s/%s timeout=%ds",
 		prefix, encoder, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
 		h.MemFreeMB, h.MemTotalMB, band,
 		assigned["version_workers"], assigned["ffmpeg_decoder_threads"],
 		assigned["ffmpeg_filter_threads"], assigned["ffmpeg_filter_complex_threads"],
-		assigned["ffmpeg_encoder_threads"])
+		assigned["ffmpeg_encoder_threads"],
+		plan.Codec, plan.Preset, plan.Timeout)
 }
 
 // narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按授权码收窄为原区间内的

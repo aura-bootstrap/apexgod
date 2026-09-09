@@ -440,6 +440,21 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 						} else {
 							s.taskDB.AddCounts(taskID, 0, 1)
 						}
+						// 出片耗时样本落库(供并发策略选最快形态);
+						// 失败只是丢一条性能样本,不影响出片
+						if st := ev.Stat; st != nil {
+							s.taskDB.AddVersionStat(store.VersionStat{
+								TaskID: taskID, Seq: st.Seq, Codec: st.Codec,
+								VersionWorkers:       st.VersionWorkers,
+								DecoderThreads:       st.DecoderThreads,
+								FilterThreads:        st.FilterThreads,
+								FilterComplexThreads: st.FilterComplexThreads,
+								EncoderThreads:       st.EncoderThreads,
+								TargetSec:            st.TargetSec,
+								ElapsedMS:            st.ElapsedMS,
+								OK:                   st.OK,
+							})
+						}
 					}
 				}
 			case engine.EvError, engine.EvAllDone:
