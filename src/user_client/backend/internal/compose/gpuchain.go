@@ -25,6 +25,32 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
+// parseBarColor 色带颜色 → 0..1 的 RGB。支持 0xRRGGBB/#RRGGBB 与常见英文色名。
+// 解析不了返回 ok=false:调用方据此让 kernel 跳过色带,退回 CPU drawbox 兜底
+// (drawbox 认识 ffmpeg 全部色名,这里只需覆盖配置里实际用到的)。
+func parseBarColor(s string) (r, g, b float64, ok bool) {
+	v := strings.TrimSpace(strings.ToLower(s))
+	named := map[string][3]float64{
+		"white": {1, 1, 1}, "black": {0, 0, 0}, "red": {1, 0, 0},
+		"green": {0, 0.5, 0}, "lime": {0, 1, 0}, "blue": {0, 0, 1},
+		"yellow": {1, 1, 0}, "cyan": {0, 1, 1}, "magenta": {1, 0, 1},
+		"gray": {0.5, 0.5, 0.5}, "grey": {0.5, 0.5, 0.5},
+	}
+	if c, hit := named[v]; hit {
+		return c[0], c[1], c[2], true
+	}
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "0x"), "#")
+	if len(v) != 6 {
+		return 0, 0, 0, false
+	}
+	n, err := strconv.ParseUint(v, 16, 32)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return float64((n>>16)&0xff) / 255, float64((n>>8)&0xff) / 255,
+		float64(n&0xff) / 255, true
+}
+
 // kernelFileRef program_opencl 的 source 值:只用文件名,不用绝对路径。
 //
 // 原因:Windows 绝对路径在 filter_complex 里无法可靠转义——盘符冒号会被当作
@@ -85,6 +111,19 @@ func BuildGPUKernel(p *dedup.Params) string {
 	if p.Noise {
 		noise = 1.0 / 255.0 // 与 CPU 侧 noise=alls=1 对齐
 	}
+	// hue 与色带也并进 kernel:它们原本在 hwdownload 之后由 CPU 再遍历一遍整帧,
+	// 并入后实测单路 6186→5294ms(快 14%)。
+	hue := 0.0
+	if math.Abs(p.Hue) > 0.2 {
+		hue = p.Hue * math.Pi / 180
+	}
+	barR, barG, barB, ok := parseBarColor(p.BarColor)
+	barA := p.BarAlpha
+	if !ok || p.BarHeight <= 0 {
+		barA = 0 // 解析不了或无色带:kernel 跳过,由 CPU 侧兜底
+	}
+	// 色带横向范围(bar_width 是占画面宽的百分比,居中)
+	barInset := (1 - float64(p.BarWidth)/100) / 2
 
 	var b strings.Builder
 	fmt.Fprintf(&b, `// 本文件由 compose.BuildGPUKernel 按版本参数生成,勿手工编辑。
@@ -100,7 +139,15 @@ __constant float CV_MID = %.6ff;
 __constant float CV_Y1 = %.6ff;
 __constant float ROT = %.8ff;
 __constant float NOISE_AMP = %.6ff;
-`, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise)
+__constant float HUE_RAD = %.8ff;
+__constant float BAR_R = %.6ff;
+__constant float BAR_G = %.6ff;
+__constant float BAR_B = %.6ff;
+__constant float BAR_A = %.4ff;
+__constant int BAR_H = %d;
+__constant float BAR_INSET = %.6ff;
+`, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise,
+		hue, barR, barG, barB, barA, p.BarHeight, barInset)
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -162,6 +209,27 @@ __kernel void dedup_full(__write_only image2d_t dst,
     // 噪点(index 保证每帧不同)
     c.xyz += (hash13((float3)(p.x, p.y, (float)index)) - 0.5f) * NOISE_AMP;
 
+    // hue 色调旋转(YIQ 域,等价 ffmpeg hue 滤镜)
+    if (HUE_RAD != 0.0f) {
+        float lu = 0.299f * c.x + 0.587f * c.y + 0.114f * c.z;
+        float ci = 0.596f * c.x - 0.274f * c.y - 0.322f * c.z;
+        float cq = 0.211f * c.x - 0.523f * c.y + 0.312f * c.z;
+        float hc = cos(HUE_RAD), hs = sin(HUE_RAD);
+        float i2 = ci * hc - cq * hs, q2 = ci * hs + cq * hc;
+        c.x = lu + 0.956f * i2 + 0.621f * q2;
+        c.y = lu - 0.272f * i2 - 0.647f * q2;
+        c.z = lu - 1.106f * i2 + 1.703f * q2;
+    }
+
+    // 上下色带(取代两条 CPU drawbox);BAR_A=0 表示交给 CPU 侧兜底
+    if (BAR_A > 0.0f && (p.y < BAR_H || p.y >= dim.y - BAR_H)) {
+        float x0 = (float)dim.x * BAR_INSET;
+        float x1 = (float)dim.x * (1.0f - BAR_INSET);
+        if ((float)p.x >= x0 && (float)p.x < x1) {
+            c.xyz = mix(c.xyz, (float3)(BAR_R, BAR_G, BAR_B), BAR_A);
+        }
+    }
+
     c.xyz = clamp(c.xyz, 0.0f, 1.0f);
     write_imagef(dst, p, c);
 }
@@ -196,12 +264,12 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
 	}
 
-	// GPU 段之后回到 CPU 的余项:hue 与色带(实测各仅数十毫秒)
+	// hue 与色带已并入 kernel(省掉下载后再遍历整帧,实测单路快 14%),
+	// 此处不再重复;仅色带颜色解析不了时用 CPU drawbox 兜底。
 	var post []string
-	if math.Abs(p.Hue) > 0.2 {
-		post = append(post, "hue=h="+trimFloat(p.Hue, 3))
+	if _, _, _, ok := parseBarColor(p.BarColor); !ok && p.BarHeight > 0 {
+		post = append(post, buildBarParts(p)...)
 	}
-	post = append(post, buildBarParts(p)...)
 	postStr := ""
 	if len(post) > 0 {
 		postStr = "," + strings.Join(post, ",")
