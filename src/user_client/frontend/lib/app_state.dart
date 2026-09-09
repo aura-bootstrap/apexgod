@@ -50,6 +50,7 @@ class AppState extends ChangeNotifier {
   String encodeCodec = '';
   double ffmpegCpuUsage = 0;
   double ffmpegGpuUsage = 0;
+  double ffmpegMemUsage = 0;
   int ffmpegProcessCount = 0;
   bool engineConnected = false;
 
@@ -60,6 +61,7 @@ class AppState extends ChangeNotifier {
   int doneCount = 0;
   int failCount = 0;
   int targetTotal = 0;
+  int versionWorkers = 0;
   final Map<int, TaskState> tasks = {};
   final List<LogLine> logs = [];
   static const maxLogs = 500;
@@ -276,6 +278,7 @@ class AppState extends ChangeNotifier {
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);
+      await refreshRunState();
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
     }
@@ -311,6 +314,7 @@ class AppState extends ChangeNotifier {
           }
         }).catchError((_) {});
       }
+      await refreshRunState();
     } else {
       // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
       selectedTaskId = id;
@@ -423,6 +427,8 @@ class AppState extends ChangeNotifier {
         ((j['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
     ffmpegGpuUsage =
         ((j['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegMemUsage =
+        ((j['mem_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
     ffmpegProcessCount = (j['process_count'] as num?)?.toInt() ?? 0;
   }
 
@@ -440,6 +446,7 @@ class AppState extends ChangeNotifier {
     _resourceUsageTimer = null;
     ffmpegCpuUsage = 0;
     ffmpegGpuUsage = 0;
+    ffmpegMemUsage = 0;
     ffmpegProcessCount = 0;
   }
 
@@ -463,6 +470,7 @@ class AppState extends ChangeNotifier {
       _syncResourceUsagePolling();
       doneCount = (j['done'] as num?)?.toInt() ?? 0;
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
+      versionWorkers = (j['version_workers'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
       queuedCount = (j['queued'] as num?)?.toInt() ?? 0;
@@ -486,6 +494,7 @@ class AppState extends ChangeNotifier {
           }
         }).catchError((_) {});
       }
+      notifyListeners();
     } catch (_) {}
   }
 
@@ -496,6 +505,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveConfig() async {
+    config['workers'] = 1;
     await client.putConfig(config);
     dirty = false;
     notifyListeners();
@@ -613,6 +623,10 @@ class AppState extends ChangeNotifier {
     _syncResourceUsagePolling();
     refreshTasks().then((_) => Future.delayed(
         const Duration(milliseconds: 300), refreshRunState));
+    // 引擎槽位释放与首次刷新存在竞态:稍后再对账一次,空闲时并发数归位
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!running) refreshRunState();
+    });
   }
 
   void _appendLog(String ts, String text, LogKind kind) {
@@ -643,10 +657,9 @@ class AppState extends ChangeNotifier {
   double? get etaSeconds {
     final avg = avgSeconds;
     if (avg == null || targetTotal == 0) return null;
-    final parallel = (asDouble(getPath(config, 'workers')) ?? 1).clamp(1, 64);
     final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
-    return remaining * avg / parallel;
+    return remaining * avg;
   }
 
   @override

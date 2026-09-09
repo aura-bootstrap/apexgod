@@ -139,6 +139,88 @@ func tail(path string, n int64) string {
 	return string(buf)
 }
 
+type ThreadConfig struct {
+	Decoder       int
+	Filter        int
+	FilterComplex int
+	Encoder       int
+}
+
+type threadConfigKey struct{}
+
+func WithThreadConfig(ctx context.Context, cfg ThreadConfig) context.Context {
+	return context.WithValue(ctx, threadConfigKey{}, normalizeThreadConfig(cfg))
+}
+
+func normalizeThreadConfig(cfg ThreadConfig) ThreadConfig {
+	if cfg.Decoder < 1 {
+		cfg.Decoder = 1
+	}
+	if cfg.Filter < 1 {
+		cfg.Filter = 1
+	}
+	if cfg.FilterComplex < 1 {
+		cfg.FilterComplex = 1
+	}
+	if cfg.Encoder < 1 {
+		cfg.Encoder = 1
+	}
+	return cfg
+}
+
+func ThreadArgs(ctx context.Context, args []string) []string {
+	cfg, _ := ctx.Value(threadConfigKey{}).(ThreadConfig)
+	cfg = normalizeThreadConfig(cfg)
+	out := []string{
+		"-filter_threads", strconv.Itoa(cfg.Filter),
+		"-filter_complex_threads", strconv.Itoa(cfg.FilterComplex),
+	}
+	for _, arg := range args {
+		if arg == "-i" {
+			out = append(out, "-threads", strconv.Itoa(cfg.Decoder))
+		}
+		out = append(out, arg)
+	}
+	if len(args) > 0 {
+		last := len(out) - 1
+		out = append(out[:last], append([]string{"-threads", strconv.Itoa(cfg.Encoder)}, out[last:]...)...)
+	}
+	return out
+}
+
+// SerialArgs 保留给无任务上下文的启动探针与兼容调用，默认四类线程均为 1。
+func SerialArgs(args []string) []string {
+	return ThreadArgs(context.Background(), args)
+}
+
+// StepAttempts 单个子任务的最大尝试次数:第 1 次正常参数,第 2/3 次最低并发。
+const StepAttempts = 3
+
+// MinConcurrencyCtx 最低并发上下文:四类 FFmpeg 线程全 1(重试专用)。
+func MinConcurrencyCtx(ctx context.Context) context.Context {
+	return WithThreadConfig(ctx, ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
+}
+
+// RunWithMinRetry 全流程子任务统一重试:attempt 收到当次实际生效的 ctx;
+// 第 2/3 次强制最低并发;ctx 取消即停(不重试);三次全败返回最后一次错误。
+func RunWithMinRetry(ctx context.Context, attempt func(ctx context.Context) error, onRetry func(n int, err error)) error {
+	var last error
+	for n := 1; n <= StepAttempts; n++ {
+		actx := ctx
+		if n > 1 {
+			actx = MinConcurrencyCtx(ctx)
+		}
+		last = attempt(actx)
+		if last == nil || ctx.Err() != nil {
+			return last
+		}
+		if n < StepAttempts && onRetry != nil {
+			onRetry(n, last)
+		}
+	}
+	return last
+}
+
 // Run 执行 ffmpeg。stderr 写 stderrFile（防管道缓冲死锁），失败 error 附 stderr 尾 3KB。
 func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) error {
 	if stderrFile != "" {
@@ -151,7 +233,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 	if ef != nil {
 		defer ef.Close()
 	}
-	cmd := HiddenCommand(ctx, r.FFmpeg, args...)
+	cmd := HiddenCommand(ctx, r.FFmpeg, ThreadArgs(ctx, args)...)
 	cmd.Stdout = io.Discard
 	if ef != nil {
 		cmd.Stderr = ef
@@ -212,7 +294,7 @@ func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec fl
 }
 
 func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
-	full := append([]string{"-progress", "pipe:1", "-nostats"}, args...)
+	full := append([]string{"-progress", "pipe:1", "-nostats"}, ThreadArgs(ctx, args)...)
 	if stderrFile != "" {
 		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
 	}
@@ -239,16 +321,13 @@ func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec fl
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64*1024), 64*1024)
 	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, "out_time_us=") {
-			us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
-			if err == nil && totalSec > 0 && cb != nil {
-				pct := us / 1e6 / totalSec
-				if pct > 1 {
-					pct = 1
-				}
-				cb(pct)
+		seconds, ok := ParseProgressLine(sc.Text())
+		if ok && totalSec > 0 && cb != nil {
+			pct := seconds / totalSec
+			if pct > 1 {
+				pct = 1
 			}
+			cb(pct)
 		}
 	}
 	if err := cmd.Wait(); err != nil {
@@ -270,11 +349,11 @@ func ParseProgressLine(line string) (float64, bool) {
 	if !strings.HasPrefix(line, "out_time_us=") {
 		return 0, false
 	}
-	us, err := strconv.ParseFloat(strings.TrimPrefix(line, "out_time_us="), 64)
-	if err != nil {
+	us, err := strconv.ParseInt(strings.TrimPrefix(line, "out_time_us="), 10, 64)
+	if err != nil || us < 0 || us >= 9_000_000_000_000_000_000 {
 		return 0, false
 	}
-	return us / 1e6, true
+	return float64(us) / 1e6, true
 }
 
 // Downloader 带代理的下载器。

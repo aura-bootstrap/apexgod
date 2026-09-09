@@ -24,6 +24,39 @@ func TestDefaultRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConcurrencyIsServerManaged(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	cfg := Default()
+	cfg.Concurrency = ConcurrencyCfg{
+		TaskWorkers: 9, VersionWorkers: 8,
+		FFmpegDecoderThreads: 7, FFmpegFilterThreads: 6,
+		FFmpegFilterComplexThreads: 5, FFmpegEncoderThreads: 4,
+	}
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Concurrency.TaskWorkers != 9 {
+		t.Fatal("Save 不应修改调用方配置")
+	}
+	loaded, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Concurrency != (ConcurrencyCfg{}) {
+		t.Fatalf("本地 concurrency 应剥离: %+v", loaded.Concurrency)
+	}
+	if err := os.WriteFile(p, []byte(`{"workers":4}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Concurrency != (ConcurrencyCfg{}) {
+		t.Fatalf("旧本地 workers 不应采信: %+v", loaded.Concurrency)
+	}
+}
+
 func TestLoadCorruptFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")
@@ -182,18 +215,24 @@ func TestOutNameFromProject(t *testing.T) {
 func TestMergeCorePriority(t *testing.T) {
 	local := Default()
 	local.Project = "本地项目"
-	local.Workers = 7
+	local.Concurrency = DefaultConcurrency()
+	local.Concurrency.TaskWorkers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
 	local.Params.BandEnable = false
 	local.Params.HueMax = 99
 	local.Clip.TargetMin, local.Clip.TargetMax = 300, 400
 	core := DefaultCoreProfile()
+	core.Concurrency.TaskWorkers = 5
+	core.Concurrency.VersionWorkers = 3
 	core.Concat.TargetLength = 1500
 	core.Params.BandEnable = true
 	m := MergeCore(local, core)
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
+	}
+	if m.Concurrency != core.Concurrency {
+		t.Fatalf("并发参数应由服务器覆盖: got %+v, want %+v", m.Concurrency, core.Concurrency)
 	}
 	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.HeadTrimMax != 1.5 {
 		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
@@ -201,8 +240,8 @@ func TestMergeCorePriority(t *testing.T) {
 	if m.Params.BandEnable || m.Params.HueMax != core.Params.HueMax {
 		t.Fatalf("params 应仅保留本地 band_enable,其余采用服务器值: %+v", m.Params)
 	}
-	if m.Project != "本地项目" || m.Workers != 7 || m.Encode.Codec != "h264_nvenc" {
-		t.Fatal("非秘方字段应原样保留")
+	if m.Project != "本地项目" || m.Encode.Codec != "h264_nvenc" {
+		t.Fatal("非托管字段应原样保留")
 	}
 	// 不改动入参(值拷贝)
 	if local.Concat.TargetLength != 12345 {

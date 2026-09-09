@@ -25,7 +25,7 @@ func Analyze(ctx context.Context, r *ffmpeg.Runner, file string) (RGB, error) {
 		"-frames:v", "64",
 		"-f", "rawvideo", "-",
 	}
-	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, args...)
+	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, ffmpeg.ThreadArgs(ctx, args)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -14,7 +14,7 @@ import (
 
 // machine.go 绑定关系与 gen fencing:activate / verify / ban / unban / unbind。
 // gen 仅服务端内部使用——activate/unbind/ban/unban 在事务里推进并条件断言旧值,
-// 防并发双击/并发激活漂移/封禁竞态;verify 只读比对 machine_hash,不携带 gen(design 安全协议)。
+// 防并发双击/并发激活漂移/封禁竞态;verify 按协议校验旧 machine_hash 或设备身份。
 
 // ActivateResult 激活出参。ParamKey 为本次签发的 param_key(base64):
 // Wrapped=false 明文(新激活,经 HTTPS 回传一次);
@@ -43,9 +43,6 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 	case StatusBanned:
 		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	case StatusBound:
-		if !strings.EqualFold(c.MachineHash, a.MachineHash) {
-			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
-		}
 		if c.ExpiresAt > 0 && c.ExpiresAt <= now {
 			return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 		}
@@ -54,14 +51,22 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 			if err != nil {
 				return nil, err
 			}
+			if !strings.EqualFold(c.DeviceID, a.DeviceID) {
+				return nil, cerr(CodeDeviceProofInvalid, "device_id 与已绑定设备不符")
+			}
 			if !hardwareIntersects(c.HardwareFingerprints, fps) {
 				return nil, cerr(CodeHardwareMismatch, "当前硬件与已绑定设备不匹配")
 			}
 			a.HardwareFingerprints = fps
 			a.DeviceID = c.DeviceID
 			a.DevicePublicKey = c.DevicePublicKey
-		} else if a.DeviceVersion == 1 {
-			return nil, cerr(CodeDeviceMigrationConflict, "已绑定旧卡须通过 migrate-device 迁移设备身份")
+		} else {
+			if !strings.EqualFold(c.MachineHash, a.MachineHash) {
+				return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
+			}
+			if a.DeviceVersion == 1 {
+				return nil, cerr(CodeDeviceMigrationConflict, "已绑定旧卡须通过 migrate-device 迁移设备身份")
+			}
 		}
 		// 同机幂等仍使用冻结的 ReactivateProof；设备卡在此前额外校验签名和硬件。
 		cur, err := OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
@@ -140,9 +145,6 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 	if c.Status != StatusBound {
 		return nil, cerr(CodeCardNotFound, "授权码未激活,无法迁移设备身份")
 	}
-	if !strings.EqualFold(c.MachineHash, a.MachineHash) {
-		return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑")
-	}
 	if c.Expired(s.Now()) {
 		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 	}
@@ -162,6 +164,9 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 		a.DeviceID = c.DeviceID
 		a.HardwareFingerprints = fps
 	} else {
+		if !strings.EqualFold(c.MachineHash, a.MachineHash) {
+			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑")
+		}
 		fps, err := verifyDeviceProof(a, "migrate-device", nil, "", true)
 		if err != nil {
 			return nil, err
@@ -321,22 +326,18 @@ func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskIn
 	if c.Status != StatusBound {
 		return nil, cerr(CodeCardNotFound, "授权码未激活,请先激活")
 	}
-	if !strings.EqualFold(c.MachineHash, a.MachineHash) {
-		return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
-	}
 	if c.Expired(s.Now()) {
 		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
 	}
 
 	now := s.Now().Unix()
 	update := "ADD verify_count :one SET last_verify_at = :t, first_verify_at = if_not_exists(first_verify_at, :t)"
-	condition := "#st = :bound AND gen = :gen AND machine_hash = :mh"
+	condition := "#st = :bound AND gen = :gen"
 	values := map[string]types.AttributeValue{
 		":one":   &types.AttributeValueMemberN{Value: "1"},
 		":t":     &types.AttributeValueMemberN{Value: itoa(now)},
 		":bound": &types.AttributeValueMemberS{Value: StatusBound},
 		":gen":   &types.AttributeValueMemberN{Value: itoa(c.Gen)},
-		":mh":    &types.AttributeValueMemberS{Value: c.MachineHash},
 	}
 	if c.DeviceVersion == 1 {
 		fps, err := verifyDeviceProof(a, action, taskInfo, c.DevicePublicKey, false)
@@ -357,6 +358,12 @@ func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskIn
 		condition += " AND device_id = :did"
 		values[":did"] = &types.AttributeValueMemberS{Value: c.DeviceID}
 		values[":hfp"] = fingerprints
+	} else {
+		if !strings.EqualFold(c.MachineHash, a.MachineHash) {
+			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
+		}
+		condition += " AND machine_hash = :mh"
+		values[":mh"] = &types.AttributeValueMemberS{Value: c.MachineHash}
 	}
 	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(s.TableCards),

@@ -223,6 +223,7 @@ func (s *server) ffSnapshot() map[string]any {
 	usage := s.runner.ResourceUsage()
 	resp["cpu_usage"] = usage.CPU
 	resp["gpu_usage"] = usage.GPU
+	resp["mem_usage"] = usage.Memory
 	resp["process_count"] = usage.Processes
 	if phase == ffReady {
 		ff, fp, src := s.runner.Snapshot()
@@ -279,12 +280,12 @@ func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
+	running := len(s.runs) > 0
+	s.mu.Unlock()
+	if running {
 		writeErr(w, http.StatusConflict, "任务运行中,暂不能下载")
 		return
 	}
-	s.mu.Unlock()
 
 	if !s.ffTryStart() {
 		writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中,请稍候")

@@ -62,6 +62,7 @@ class AppState extends ChangeNotifier {
   String encodeCodec = '';
   double ffmpegCpuUsage = 0;
   double ffmpegGpuUsage = 0;
+  double ffmpegMemUsage = 0;
   int ffmpegProcessCount = 0;
   bool engineConnected = false;
 
@@ -393,6 +394,8 @@ class AppState extends ChangeNotifier {
         ((j['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
     ffmpegGpuUsage =
         ((j['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegMemUsage =
+        ((j['mem_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
     ffmpegProcessCount = (j['process_count'] as num?)?.toInt() ?? 0;
   }
 
@@ -410,6 +413,7 @@ class AppState extends ChangeNotifier {
     _resourceUsageTimer = null;
     ffmpegCpuUsage = 0;
     ffmpegGpuUsage = 0;
+    ffmpegMemUsage = 0;
     ffmpegProcessCount = 0;
   }
 
@@ -668,10 +672,9 @@ class AppState extends ChangeNotifier {
   double? get etaSeconds {
     final avg = avgSeconds;
     if (avg == null || targetTotal == 0) return null;
-    final parallel = (asDouble(getPath(config, 'workers')) ?? 1).clamp(1, 64);
     final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
-    return remaining * avg / parallel;
+    return remaining * avg;
   }
 
   @override

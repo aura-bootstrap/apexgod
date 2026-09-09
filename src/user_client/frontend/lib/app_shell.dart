@@ -14,7 +14,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.12.1';
+const kAppVersion = '2.12.5';
 
 /// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
 const kAppEdition = '用户版';
@@ -472,25 +472,27 @@ class _StatusBar extends StatelessWidget {
           // 本引擎直属 ffmpeg/ffprobe 子进程实时资源占用。
           if (st.ffmpegReady) ...[
             const SizedBox(width: 8),
-            Tooltip(
-              message: '本程序 ffmpeg/ffprobe 实时占用'
-                  '${st.ffmpegProcessCount > 0 ? ' · ${st.ffmpegProcessCount} 个进程' : ' · 当前空闲'}',
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _usageBadge(
-                    'CPU ${st.ffmpegCpuUsage.round()}%',
-                    st.ffmpegCpuUsage,
-                    t,
-                  ),
-                  const SizedBox(width: 5),
-                  _usageBadge(
-                    'GPU ${st.ffmpegGpuUsage.round()}%',
-                    st.ffmpegGpuUsage,
-                    t,
-                  ),
-                ],
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _usageBadge(
+                  'CPU ${st.ffmpegCpuUsage.round()}%',
+                  st.ffmpegCpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'GPU ${st.ffmpegGpuUsage.round()}%',
+                  st.ffmpegGpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'MEM ${st.ffmpegMemUsage.round()}%',
+                  st.ffmpegMemUsage,
+                  t,
+                ),
+              ],
             ),
           ],
           if (st.dirty) ...[
@@ -532,6 +534,18 @@ Widget _usageBadge(String label, double value, AppTokens t) {
       ThemeData.estimateBrightnessForColor(background) == Brightness.dark
           ? t.surface
           : t.ink;
+  final style = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    color: foreground,
+    // 等宽数字:同位数的不同数值宽度严格相等,配合下面的占位串彻底消除抖动
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+  // 用隐藏的两位数占位串撑出固定宽度:个位→两位数切换时宽度不变,状态栏不抖动。
+  // 走真实 Text 渲染管线度量(手工 TextPainter 取不到主题字体,量出的宽度偏窄);
+  // Stack 只按最大子级收缩,不像 Container.alignment 那样竖直撑满行高把胶囊拉厚。
+  final prefix = label.split(' ').first;
+  final probe = '$prefix 99%';
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
@@ -539,13 +553,14 @@ Widget _usageBadge(String label, double value, AppTokens t) {
       borderRadius: BorderRadius.circular(99),
       border: Border.all(color: Color.lerp(background, t.ink, 0.18)!),
     ),
-    child: Text(
-      label,
-      style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-        color: foreground,
-      ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        ExcludeSemantics(
+          child: Opacity(opacity: 0, child: Text(probe, style: style)),
+        ),
+        Text(label, style: style),
+      ],
     ),
   );
 }

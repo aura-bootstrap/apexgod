@@ -16,6 +16,7 @@ class _ResourceClient extends EngineClient {
         'running': isRunning,
         'done': 0,
         'total': 1,
+        'version_workers': isRunning ? 3 : 0,
         'stage': isRunning ? 'encode' : '',
       };
 
@@ -26,12 +27,14 @@ class _ResourceClient extends EngineClient {
       return {
         'cpu_usage': 12.4,
         'gpu_usage': 35.6,
+        'mem_usage': 4.8,
         'process_count': 2,
       };
     }
     return {
       'cpu_usage': 51.2,
       'gpu_usage': 67.8,
+      'mem_usage': 12.3,
       'process_count': 3,
     };
   }
@@ -56,9 +59,11 @@ void main() {
     await t.pump();
 
     expect(state.running, isTrue);
+    expect(state.versionWorkers, 3);
     expect(client.ffmpegCalls, 1);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
+    expect(state.ffmpegMemUsage, 4.8);
     expect(state.ffmpegProcessCount, 2);
     state.dispose();
   });
@@ -70,8 +75,10 @@ void main() {
 
     await state.refreshRunState();
     await t.pump();
+    expect(state.versionWorkers, 3);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
+    expect(state.ffmpegMemUsage, 4.8);
     expect(state.ffmpegProcessCount, 2);
 
     await t.pump(const Duration(seconds: 1));
@@ -79,19 +86,22 @@ void main() {
     expect(client.ffmpegCalls, 2);
     expect(state.ffmpegCpuUsage, 51.2);
     expect(state.ffmpegGpuUsage, 67.8);
+    expect(state.ffmpegMemUsage, 12.3);
     expect(state.ffmpegProcessCount, 3);
 
     client.isRunning = false;
     await state.refreshRunState();
+    expect(state.versionWorkers, 0);
     expect(state.ffmpegCpuUsage, 0);
     expect(state.ffmpegGpuUsage, 0);
+    expect(state.ffmpegMemUsage, 0);
     expect(state.ffmpegProcessCount, 0);
 
     await t.pump(const Duration(seconds: 1));
     expect(client.ffmpegCalls, 2);
   });
 
-  testWidgets('状态栏同时显示动态 CPU 和 GPU 百分比', (t) async {
+  testWidgets('状态栏同时显示动态 CPU、GPU 和 MEM 百分比', (t) async {
     t.view.physicalSize = const Size(1440, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -102,6 +112,7 @@ void main() {
       ..ffmpegInfo = 'ffmpeg 就绪(内置)'
       ..ffmpegCpuUsage = 27.4
       ..ffmpegGpuUsage = 63.6
+      ..ffmpegMemUsage = 18.2
       ..ffmpegProcessCount = 2;
     addTearDown(state.dispose);
 
@@ -120,21 +131,77 @@ void main() {
 
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
-    expect(find.byTooltip('本程序 ffmpeg/ffprobe 实时占用 · 2 个进程'), findsOneWidget);
+    expect(find.text('MEM 18%'), findsOneWidget);
+    expect(
+      find.ancestor(of: find.text('MEM 18%'), matching: find.byType(Tooltip)),
+      findsNothing,
+    );
 
     Container badge(String label) => t.widget<Container>(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is Container &&
-                widget.child is Text &&
-                (widget.child as Text).data == label,
-          ),
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.byWidgetPredicate(
+                    (w) => w is Container && w.decoration is BoxDecoration),
+              )
+              .first,
         );
     final cpuDecoration = badge('CPU 27%').decoration! as BoxDecoration;
     final gpuDecoration = badge('GPU 64%').decoration! as BoxDecoration;
+    final memDecoration = badge('MEM 18%').decoration! as BoxDecoration;
     expect(cpuDecoration.color, usageBadgeColor(27.4));
     expect(gpuDecoration.color, usageBadgeColor(63.6));
+    expect(memDecoration.color, usageBadgeColor(18.2));
     expect(cpuDecoration.color, isNot(gpuDecoration.color));
+    expect(memDecoration.color, isNot(gpuDecoration.color));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('资源徽章保持扁胶囊形状,且个位与两位数百分比尺寸一致', (t) async {
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+
+    Future<Size> badgeSize(double value, String label) async {
+      final state = AppState(EngineClient())
+        ..ffmpegReady = true
+        ..ffmpegPhase = 'ready'
+        ..ffmpegInfo = 'ffmpeg 就绪(内置)'
+        ..ffmpegCpuUsage = value
+        ..ffmpegGpuUsage = value
+        ..ffmpegMemUsage = value;
+      addTearDown(state.dispose);
+
+      await t.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: AppShell(
+          state: state,
+          currentNav: 'tasks',
+          onNav: (_) {},
+          themeMode: ThemeMode.light,
+          onCycleTheme: () {},
+          child: const SizedBox(),
+        ),
+      ));
+      await t.pump();
+      return t.getSize(find
+          .ancestor(
+            of: find.text(label),
+            matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration),
+          )
+          .first);
+    }
+
+    final cpuSingle = await badgeSize(7, 'CPU 7%');
+    final cpuDouble = await badgeSize(42, 'CPU 42%');
+    final memSingle = await badgeSize(7, 'MEM 7%');
+    final memDouble = await badgeSize(42, 'MEM 42%');
+
+    expect(cpuSingle, cpuDouble);
+    expect(memSingle, memDouble);
+    expect(cpuSingle.height, lessThanOrEqualTo(20));
+    expect(memSingle.height, lessThanOrEqualTo(20));
     expect(t.takeException(), isNull);
   });
 

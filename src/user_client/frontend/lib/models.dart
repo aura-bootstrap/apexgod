@@ -111,7 +111,7 @@ final configPages = <ConfigPage>[
           expandableRange: true),
     ]),
   ]),
-  ConfigPage('texts', '颜色与文案', '色带开关由本地配置优先;颜色/文案库每行一条', [
+  ConfigPage('texts', '色带', '色带开关由本地配置优先;颜色/文案库每行一条', [
     FieldGroup('色带', '本地配置优先于服务器下发', [
       FieldDef('params.band_enable', '启用色带', FieldKind.bool,
           hint: '关闭后不显示上下色带'),
@@ -141,10 +141,9 @@ final configPages = <ConfigPage>[
   ]),
 ];
 
-/// 运行页两个字段(归运行页顶部,不在配置页里)。
+/// 运行页可配置字段(归运行页顶部,不在配置页里)。
 /// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
 const runFields = [
-  FieldDef('workers', '并行任务数', FieldKind.integer),
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
 ];
 

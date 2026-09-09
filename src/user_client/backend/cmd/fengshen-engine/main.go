@@ -31,6 +31,7 @@ import (
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/sysinfo"
 )
 
 func main() {
@@ -167,7 +168,10 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	}()
 	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
 	guard := cardkey.NewGuard(exeDir)
-	taskInfo, _ := json.Marshal(map[string]any{"band": true, "target": cfg.VersionsPerProcess})
+	taskInfo, _ := json.Marshal(map[string]any{
+		"band": true, "target": cfg.VersionsPerProcess,
+		"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+	})
 	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
 		fmt.Println("运行失败:", cardkey.Hint(err))
 		os.Exit(1)
@@ -183,13 +187,9 @@ type server struct {
 	runner  *ffmpeg.Runner
 	hub     *eventHub
 
-	mu      sync.Mutex
-	running bool
-	cancel  context.CancelFunc
-	stage   string
-	done    int
-	total   int
-	stopped bool
+	mu         sync.Mutex
+	runs       map[int64]*taskRunState
+	dispatchMu sync.Mutex
 
 	// ffmpeg 就绪状态机(见 ffmpeg_state.go):启动后后台静默推进,不阻塞 UI
 	ffMu    sync.Mutex
@@ -198,9 +198,8 @@ type server struct {
 	ffPct   float64
 
 	// 任务体系
-	taskDB        *store.TaskDB
-	taskMode      bool // false=降级无任务模式
-	currentTaskID int64
+	taskDB   *store.TaskDB
+	taskMode bool // false=降级无任务模式
 
 	// 授权码闸门(nil=未启用,仅测试;生产恒非 nil)
 	guard *cardkey.Guard
@@ -212,6 +211,7 @@ func newServer(exeDir, cfgPath string) *server {
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
+		runs:    make(map[int64]*taskRunState),
 		guard:   cardkey.NewGuard(exeDir), // 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
 		ffPhase: ffChecking,
 	}
@@ -410,70 +410,71 @@ func (s *server) handleRun(w http.ResponseWriter, r *http.Request) {
 	return
 }
 
-func (s *server) consume(events chan engine.Event, total int) {
-	done := 0
+func (s *server) consume(events chan engine.Event, taskID int64) {
 	for ev := range events {
-		// 手动暂停:引擎以 ctx 取消收尾返回 error,这不是失败——
-		// 转成正常结束事件(日志不弹错误,状态落 stopped 可续跑)
 		s.mu.Lock()
-		stopped := s.stopped
+		run := s.runs[taskID]
+		stopped := run != nil && run.stopped
 		s.mu.Unlock()
 		if ev.Type == engine.EvError && stopped {
 			ev = engine.Event{Type: engine.EvAllDone, Msg: "已暂停(断点保留,可随时续跑)", Ts: ev.Ts}
 		}
 		s.hub.publish(ev)
+
+		terminal := ev.Type == engine.EvAllDone || ev.Type == engine.EvError
 		s.mu.Lock()
-		switch ev.Type {
-		case engine.EvStage:
-			s.stage = ev.Msg
-		case engine.EvTaskDone:
-			if ev.Msg == "中断" {
-				// 暂停掐断的在制版本:既不算成功也不算失败,
-				// 进度计数不动,续跑时该版本重跑
-				break
-			}
-			done++
-			s.done = done
-			if s.taskMode && s.currentTaskID > 0 {
-				if ev.Msg == "成功" {
-					s.taskDB.AddCounts(s.currentTaskID, 1, 0)
-				} else {
-					s.taskDB.AddCounts(s.currentTaskID, 0, 1)
+		run = s.runs[taskID]
+		if run != nil {
+			switch ev.Type {
+			case engine.EvStage:
+				run.stage = ev.Msg
+			case engine.EvTaskDone:
+				if ev.Msg != "中断" {
+					run.done++
+					if s.taskMode {
+						if ev.Msg == "成功" {
+							s.taskDB.AddCounts(taskID, 1, 0)
+						} else {
+							s.taskDB.AddCounts(taskID, 0, 1)
+						}
+					}
 				}
-			}
-		case engine.EvError, engine.EvAllDone:
-			s.running = false
-			s.cancel = nil
-			if s.taskMode && s.currentTaskID > 0 {
-				// 手动暂停(含全局停止)优先于错误:暂停不是失败
-				status := store.TaskDone
-				if s.stopped {
-					status = store.TaskStopped
-				} else if ev.Type == engine.EvError {
-					status = store.TaskFailed
+			case engine.EvError, engine.EvAllDone:
+				if s.taskMode {
+					status := store.TaskDone
+					if run.stopped {
+						status = store.TaskStopped
+					} else if ev.Type == engine.EvError {
+						status = store.TaskFailed
+					}
+					s.taskDB.SetStatus(taskID, status)
 				}
-				s.taskDB.SetStatus(s.currentTaskID, status)
+				delete(s.runs, taskID)
 			}
 		}
 		s.mu.Unlock()
-		if ev.Type == engine.EvAllDone || ev.Type == engine.EvError {
-			s.startNextQueued() // 队列自动调度:逐个运行直到全部完成
+		if terminal {
+			s.startNextQueued()
 			return
 		}
 	}
 }
 
-// handleStop POST /api/stop — 全局停止:取消当前运行 + 清空队列(排队任务全部暂停)。
+// handleStop POST /api/stop — 全局停止:取消全部运行任务 + 清空队列。
 func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	cancel := s.cancel
-	if cancel != nil {
-		// 标记手动暂停:consume 收到 ctx 取消的 EvError 时落 stopped 而非 failed
-		s.stopped = true
+	cancels := make([]context.CancelFunc, 0, len(s.runs))
+	for _, run := range s.runs {
+		run.stopped = true
+		if run.cancel != nil {
+			cancels = append(cancels, run.cancel)
+		}
 	}
 	s.mu.Unlock()
-	if cancel != nil {
+	for _, cancel := range cancels {
 		cancel()
+	}
+	if len(cancels) > 0 {
 		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "暂停中(不再领取新版本,终止进行中的编码;断点保留,可随时续跑)"})
 	}
 	if s.taskMode {
@@ -497,10 +498,26 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	active := make([]int64, 0, len(s.runs))
+	done, total := 0, 0
+	stage := ""
+	versionWorkers := 0
+	var taskID int64
+	for id, run := range s.runs {
+		active = append(active, id)
+		done += run.done
+		total += run.total
+		if taskID == 0 || id < taskID {
+			taskID, stage = id, run.stage
+			versionWorkers = run.versionWorkers
+		}
+	}
+	running := len(s.runs) > 0
+	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"running": s.running, "done": s.done, "total": s.total, "stage": s.stage,
-		"task_id": s.currentTaskID, "queued": queued,
+		"running": running, "done": done, "total": total, "stage": stage,
+		"task_id": taskID, "active_task_ids": active, "queued": queued,
+		"version_workers": versionWorkers,
 	})
 }
 

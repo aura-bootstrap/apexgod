@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
@@ -202,13 +203,13 @@ func TestTaskQueueAPI(t *testing.T) {
 		}
 	}
 
-	// 模拟引擎忙(占有运行位,不真跑)
+	// 模拟 ffmpeg 已就绪且 task_workers=1 的任务已占满运行槽(不真跑)
+	s.ffPhase = ffReady
 	s.mu.Lock()
-	s.running = true
-	s.currentTaskID = 99
+	s.runs[99] = &taskRunState{taskWorkers: 1, total: 1}
 	s.mu.Unlock()
 
-	// 忙时 run → 入队(不触碰 ffmpeg)
+	// 槽满时 run → 入队(不启动 ffmpeg)
 	rec := post("/api/tasks/1/run", "")
 	if rec.Code != 202 {
 		t.Fatalf("run while busy code=%d body=%s", rec.Code, rec.Body.String())
@@ -264,9 +265,48 @@ func TestTaskQueueAPI(t *testing.T) {
 		t.Fatalf("cleared queued status=%s", tk.Status)
 	}
 	s.mu.Lock()
-	s.running = false
-	s.currentTaskID = 0
+	delete(s.runs, 99)
 	s.mu.Unlock()
+}
+
+func TestTaskWorkerLimitMatchesConcurrencyMode(t *testing.T) {
+	c := config.DefaultConcurrency()
+	c.TaskWorkers = 4
+	if got := taskWorkerLimit(c); got != 4 {
+		t.Fatalf("固定并发任务槽=%d, want 4", got)
+	}
+	c.AutoConcurrency = true
+	c.TaskWorkers = 9
+	if got := taskWorkerLimit(c); got != 1 {
+		t.Fatalf("自动并发任务槽=%d, want 1", got)
+	}
+}
+
+func TestTaskRunSlotsUseStrictestLimit(t *testing.T) {
+	s := &server{runs: map[int64]*taskRunState{}}
+	if !s.canStartTaskLocked(1, 2) {
+		t.Fatal("empty slots should accept first task")
+	}
+	s.runs[1] = &taskRunState{taskWorkers: 2}
+	if !s.canStartTaskLocked(2, 2) {
+		t.Fatal("task_workers=2 should accept second task")
+	}
+	if s.canStartTaskLocked(1, 2) {
+		t.Fatal("same task must not start twice")
+	}
+	s.runs[2] = &taskRunState{taskWorkers: 2}
+	if s.canStartTaskLocked(3, 2) {
+		t.Fatal("full task_workers=2 slots should reject third task")
+	}
+
+	s.runs = map[int64]*taskRunState{1: {taskWorkers: 1}}
+	if s.canStartTaskLocked(2, 4) {
+		t.Fatal("existing lower limit must constrain newer task")
+	}
+	s.runs = map[int64]*taskRunState{1: {taskWorkers: 4}}
+	if s.canStartTaskLocked(2, 1) {
+		t.Fatal("new lower limit must constrain existing task set")
+	}
 }
 
 // 调度器:一轮结束自动取下一个排队任务;引擎被抢先占用则保持排队;
@@ -296,18 +336,18 @@ func TestStartNextQueued(t *testing.T) {
 	s.taskDB.SetStatus(id1, store.TaskQueued)
 	s.taskDB.SetStatus(id2, store.TaskQueued)
 
-	// 引擎忙:保持排队,不调度
+	// task_workers=1 的槽已占满:保持排队,不调度
 	s.mu.Lock()
-	s.running = true
+	s.runs[99] = &taskRunState{taskWorkers: 1, total: 1}
 	s.mu.Unlock()
 	s.startNextQueued()
 	if l, _ := s.taskDB.ListQueued(); len(l) != 2 {
 		t.Fatalf("busy should keep queue: %+v", l)
 	}
 
-	// 引擎空闲但 ffmpeg 未就绪(ffPhase 零值):保持排队等待就绪,不标失败
+	// 槽空闲但 ffmpeg 未就绪(ffPhase 零值):保持排队等待就绪,不标失败
 	s.mu.Lock()
-	s.running = false
+	delete(s.runs, 99)
 	s.mu.Unlock()
 	s.startNextQueued()
 	if l, _ := s.taskDB.ListQueued(); len(l) != 2 {
@@ -422,12 +462,10 @@ func TestConsumePauseNotFailed(t *testing.T) {
 
 	runOnce := func(stopped bool) {
 		s.mu.Lock()
-		s.running = true
-		s.currentTaskID = id
-		s.stopped = stopped
+		s.runs[id] = &taskRunState{stopped: stopped, total: 1, taskWorkers: 1}
 		s.mu.Unlock()
 		ev := make(chan engine.Event, 1)
-		go s.consume(ev, 1)
+		go s.consume(ev, id)
 		ev <- engine.Event{Type: engine.EvError, Msg: "context canceled"}
 		// consume 处理 EvError 后 return;轮询状态落定(带超时)
 		deadline := time.Now().Add(3 * time.Second)
@@ -463,12 +501,10 @@ func TestConsumePauseNotFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
-	s.running = true
-	s.currentTaskID = id
-	s.stopped = true
+	s.runs[id] = &taskRunState{stopped: true, total: 3, taskWorkers: 1}
 	s.mu.Unlock()
 	ev := make(chan engine.Event, 4)
-	go s.consume(ev, 3)
+	go s.consume(ev, id)
 	ev <- engine.Event{Type: engine.EvTaskDone, TaskID: 2, Msg: "中断"}
 	ev <- engine.Event{Type: engine.EvTaskDone, TaskID: 3, Msg: "中断"}
 	ev <- engine.Event{Type: engine.EvError, Msg: "context canceled"}
@@ -539,13 +575,16 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// 内部版:cfgFromTask 从快照还原全量参数(含 concat/clip/params)
-	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
+	// 内部版:cfgFromTask 从快照还原全量参数,旧并发值归一为串行
+	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Concat.TargetLength != 1200 || cfg.Clip.Mode != "full" || cfg.Params.HueMax != 9 {
 		t.Fatalf("cfgFromTask 应从快照还原核心参数: %+v", cfg.Concat)
+	}
+	if cfg.Concurrency != config.DefaultConcurrency() {
+		t.Fatalf("旧任务并发配置 = %+v, want %+v", cfg.Concurrency, config.DefaultConcurrency())
 	}
 }
 

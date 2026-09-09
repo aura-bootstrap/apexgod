@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,79 +15,60 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
-// ---- 协程池语义（与 engine 同构的调度原语） ----
-
-func drainJobs(ctx context.Context, jobs chan int, workers int, fn func(v int) error) {
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for v := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				fn(v)
+func TestRunPreservesConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Concurrency.TaskWorkers = 7
+	cfg.Concurrency.VersionWorkers = 3
+	cfg.Concurrency.FFmpegDecoderThreads = 4
+	cfg.Concurrency.FFmpegFilterThreads = 5
+	cfg.Concurrency.FFmpegFilterComplexThreads = 6
+	cfg.Concurrency.FFmpegEncoderThreads = 2
+	before := cfg.Concurrency
+	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
+	events := make(chan Event, 64)
+	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
+	if cfg.Concurrency != before {
+		t.Fatalf("concurrency 被改写: got=%+v want=%+v", cfg.Concurrency, before)
+	}
+	want := "启动并发参数[固定]: 任务并发=7 版本并发=3 解码线程=4 普通滤镜线程=5 复杂滤镜线程=6 编码线程=2"
+	for _, ev := range drain(events) {
+		if ev.Msg == want {
+			if ev.Type != EvLog || ev.Level != LevelInfo {
+				t.Fatalf("并发日志事件类型/级别错误: %+v", ev)
 			}
-		}()
-	}
-	wg.Wait()
-}
-
-func TestPoolNoDupNoLoss(t *testing.T) {
-	const total = 200
-	jobs := make(chan int, total)
-	for i := 1; i <= total; i++ {
-		jobs <- i
-	}
-	close(jobs)
-	var mu sync.Mutex
-	seen := map[int]int{}
-	drainJobs(context.Background(), jobs, 4, func(v int) error {
-		mu.Lock()
-		seen[v]++
-		mu.Unlock()
-		return nil
-	})
-	for i := 1; i <= total; i++ {
-		if seen[i] != 1 {
-			t.Fatalf("job %d ran %d times", i, seen[i])
+			return
 		}
 	}
+	t.Fatalf("运行日志缺少完整并发参数: %s", want)
 }
 
-func TestPoolStopNoNewJobs(t *testing.T) {
-	const total = 100
-	jobs := make(chan int, total)
-	for i := 1; i <= total; i++ {
-		jobs <- i
-	}
-	close(jobs)
-	ctx, cancel := context.WithCancel(context.Background())
-	var mu sync.Mutex
-	ran := 0
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for v := range jobs {
-			if ctx.Err() != nil {
-				return
-			}
-			mu.Lock()
-			ran++
-			mu.Unlock()
-			if v == 3 {
-				cancel()
-			}
+func TestRunLogsAutomaticConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Concurrency.AutoConcurrency = true
+	cfg.Concurrency.TaskWorkers = 9 // 应被自动指派覆盖为 1
+	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
+	events := make(chan Event, 64)
+	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
+
+	for _, ev := range drain(events) {
+		if !strings.HasPrefix(ev.Msg, "启动并发参数[自动]:") {
+			continue
 		}
-	}()
-	wg.Wait()
-	mu.Lock()
-	defer mu.Unlock()
-	if ran > 5 {
-		t.Fatalf("ran %d jobs after cancel at 3", ran)
+		var task, version, decoder, filter, complex, encoder int
+		n, err := fmt.Sscanf(ev.Msg,
+			"启动并发参数[自动]: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
+			&task, &version, &decoder, &filter, &complex, &encoder)
+		if err != nil || n != 6 {
+			t.Fatalf("自动并发日志无法解析: %q err=%v n=%d", ev.Msg, err, n)
+		}
+		if task != 1 || version < 1 || decoder < 1 || filter < 1 || complex < 1 || encoder < 1 {
+			t.Fatalf("自动并发日志不是最终有效值: %q", ev.Msg)
+		}
+		return
 	}
+	t.Fatal("运行日志缺少自动并发最终参数")
 }
 
 // ---- 事件与 ring buffer ----

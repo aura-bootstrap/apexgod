@@ -88,9 +88,16 @@ class _GroupCard extends StatelessWidget {
               runSpacing: 20,
               children: [
                 for (final def in group.fields)
-                  SizedBox(
-                    width: w,
-                    child: buildFieldControl(
+                  Builder(builder: (context) {
+                    final bandOff = (group.title == '颜色库' ||
+                            group.title == '文案库') &&
+                        getPath(state.config, 'params.band_enable') == false;
+                    final concOff = (group.title == '任务调度' ||
+                            group.title == 'FFmpeg 线程') &&
+                        getPath(state.config, 'concurrency.auto_concurrency') ==
+                            true;
+                    final disabled = bandOff || concOff;
+                    final ctl = buildFieldControl(
                       def: def,
                       value: def.rangeMaxKey == null
                           ? getPath(state.config, def.key)
@@ -111,8 +118,15 @@ class _GroupCard extends StatelessWidget {
                           state.editConfig(key, value);
                         }
                       },
-                    ),
-                  ),
+                    );
+                    return SizedBox(
+                      width: w,
+                      child: disabled
+                          ? IgnorePointer(
+                              child: Opacity(opacity: 0.45, child: ctl))
+                          : ctl,
+                    );
+                  }),
               ],
             );
           }),

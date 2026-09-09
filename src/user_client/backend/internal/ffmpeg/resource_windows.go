@@ -25,11 +25,16 @@ var (
 	procPdhCollectQueryData  = pdh.NewProc("PdhCollectQueryData")
 	procPdhGetFormattedArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
 	procPdhCloseQuery        = pdh.NewProc("PdhCloseQuery")
+	psapi                    = windows.NewLazySystemDLL("psapi.dll")
+	procGetProcessMemoryInfo = psapi.NewProc("GetProcessMemoryInfo")
+	kernel32                 = windows.NewLazySystemDLL("kernel32.dll")
+	procGlobalMemoryStatusEx = kernel32.NewProc("GlobalMemoryStatusEx")
 )
 
 type ResourceUsage struct {
 	CPU       float64
 	GPU       float64
+	Memory    float64
 	Processes int
 }
 
@@ -53,6 +58,31 @@ type pdhDoubleValue struct {
 type pdhDoubleItem struct {
 	Name  *uint16
 	Value pdhDoubleValue
+}
+
+type processMemoryCounters struct {
+	Size                       uint32
+	PageFaultCount             uint32
+	PeakWorkingSetSize         uintptr
+	WorkingSetSize             uintptr
+	QuotaPeakPagedPoolUsage    uintptr
+	QuotaPagedPoolUsage        uintptr
+	QuotaPeakNonPagedPoolUsage uintptr
+	QuotaNonPagedPoolUsage     uintptr
+	PagefileUsage              uintptr
+	PeakPagefileUsage          uintptr
+}
+
+type memoryStatusEx struct {
+	Length               uint32
+	MemoryLoad           uint32
+	TotalPhys            uint64
+	AvailPhys            uint64
+	TotalPageFile        uint64
+	AvailPageFile        uint64
+	TotalVirtual         uint64
+	AvailVirtual         uint64
+	AvailExtendedVirtual uint64
 }
 
 func newResourceSampler() *resourceSampler {
@@ -110,6 +140,7 @@ func (s *resourceSampler) sample() ResourceUsage {
 	}
 	s.cpu, s.last = current, now
 	usage.GPU = s.gpuUsage(pids)
+	usage.Memory = memoryUsagePercent(pids, totalPhysicalMemoryBytes(), processWorkingSetBytes)
 	usage.CPU = clampPercent(usage.CPU)
 	usage.GPU = clampPercent(usage.GPU)
 	return usage
@@ -154,6 +185,43 @@ func processCPUTicks(pid uint32) (uint64, bool) {
 
 func filetimeTicks(v windows.Filetime) uint64 {
 	return uint64(v.HighDateTime)<<32 | uint64(v.LowDateTime)
+}
+
+func processWorkingSetBytes(pid uint32) (uint64, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ, false, pid)
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h)
+	var counters processMemoryCounters
+	counters.Size = uint32(unsafe.Sizeof(counters))
+	if r, _, _ := procGetProcessMemoryInfo.Call(
+		uintptr(h), uintptr(unsafe.Pointer(&counters)), uintptr(counters.Size)); r == 0 {
+		return 0, false
+	}
+	return uint64(counters.WorkingSetSize), true
+}
+
+func totalPhysicalMemoryBytes() uint64 {
+	var status memoryStatusEx
+	status.Length = uint32(unsafe.Sizeof(status))
+	if r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); r == 0 {
+		return 0
+	}
+	return status.TotalPhys
+}
+
+func memoryUsagePercent(pids map[uint32]bool, totalPhysical uint64, read func(uint32) (uint64, bool)) float64 {
+	if totalPhysical == 0 {
+		return 0
+	}
+	var workingSet uint64
+	for pid := range pids {
+		if bytes, ok := read(pid); ok {
+			workingSet += bytes
+		}
+	}
+	return clampPercent(float64(workingSet) / float64(totalPhysical) * 100)
 }
 
 func (s *resourceSampler) gpuUsage(pids map[uint32]bool) float64 {

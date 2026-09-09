@@ -13,27 +13,47 @@ import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
 /// 假引擎:内存 config + 配置历史(版本管理页单看/对比/回滚/失败重试用例)。
-/// fixture 顶层键必须是真实配置键(concat/workers…),否则被 configTopKeys 滤空。
 class _FakeClient extends EngineClient {
   _FakeClient();
 
   Map<String, dynamic> cfg = {
     'project': '传奇',
     'src_dir': 'W:\\素材',
-    'workers': 3,
+    'concurrency': {
+      'task_workers': 4,
+      'version_workers': 3,
+      'ffmpeg_decoder_threads': 2,
+      'ffmpeg_filter_threads': 5,
+      'ffmpeg_filter_complex_threads': 6,
+      'ffmpeg_encoder_threads': 7,
+    },
     'concat': {'target_length': 900},
   };
   final Map<int, Map<String, dynamic>> hist = {
     1: {
       'project': '传奇',
       'src_dir': 'W:\\素材',
-      'workers': 3,
+      'concurrency': {
+        'task_workers': 1,
+        'version_workers': 1,
+        'ffmpeg_decoder_threads': 1,
+        'ffmpeg_filter_threads': 1,
+        'ffmpeg_filter_complex_threads': 1,
+        'ffmpeg_encoder_threads': 1,
+      },
       'concat': {'target_length': 600},
     },
     2: {
       'project': '传奇',
       'src_dir': 'W:\\素材',
-      'workers': 3,
+      'concurrency': {
+        'task_workers': 4,
+        'version_workers': 3,
+        'ffmpeg_decoder_threads': 2,
+        'ffmpeg_filter_threads': 5,
+        'ffmpeg_filter_complex_threads': 6,
+        'ffmpeg_encoder_threads': 7,
+      },
       'concat': {'target_length': 900},
     },
   };
@@ -124,12 +144,7 @@ Widget _app(AppState st, ThemeData theme) => MaterialApp(
     );
 
 AppState _state(_FakeClient c) => AppState(c)
-  ..config = {
-    'project': '传奇',
-    'src_dir': 'W:\\素材',
-    'workers': 3,
-    'concat': {'target_length': 900},
-  };
+  ..config = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
 
 void main() {
   testWidgets('版本管理页:当前版本徽章 + 历史新→旧 + 默认单选最新的只读 JSON 视图', (t) async {
@@ -152,10 +167,17 @@ void main() {
     // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsNothing);
-    // 任务字段(project/src_dir)不属于配置参数,不展示;运行页全局字段展示
+    // 任务字段与旧 workers 不属于当前配置参数,不展示;六项并发完整展示
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
-    expect(find.text('    "workers": 3,'), findsOneWidget);
+    expect(find.textContaining('"workers"'), findsNothing);
+    expect(find.text('    "concurrency": {'), findsOneWidget);
+    expect(find.text('        "task_workers": 4,'), findsOneWidget);
+    expect(find.text('        "version_workers": 3,'), findsOneWidget);
+    expect(find.text('        "ffmpeg_decoder_threads": 2,'), findsOneWidget);
+    expect(find.text('        "ffmpeg_filter_threads": 5,'), findsOneWidget);
+    expect(find.text('        "ffmpeg_filter_complex_threads": 6,'), findsOneWidget);
+    expect(find.text('        "ffmpeg_encoder_threads": 7'), findsOneWidget);
     expect(find.text('    "concat": {'), findsOneWidget);
     expect(find.text('        "target_length": 900'), findsOneWidget);
   });
@@ -186,6 +208,10 @@ void main() {
     expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsOneWidget);
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"task_workers": 1'), findsOneWidget);
+    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
+    expect(find.textContaining('"ffmpeg_encoder_threads": 1'), findsOneWidget);
+    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
     expect(find.textContaining('"project"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
@@ -223,7 +249,14 @@ void main() {
     expect(c.lastPut, {
       'project': '传奇',
       'src_dir': 'W:\\素材',
-      'workers': 3,
+      'concurrency': {
+        'task_workers': 1,
+        'version_workers': 1,
+        'ffmpeg_decoder_threads': 1,
+        'ffmpeg_filter_threads': 1,
+        'ffmpeg_filter_complex_threads': 1,
+        'ffmpeg_encoder_threads': 1,
+      },
       'concat': {'target_length': 600},
     });
     // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章与使用中标记同步

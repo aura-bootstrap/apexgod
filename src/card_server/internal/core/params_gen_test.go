@@ -143,7 +143,15 @@ func TestGenerateParams(t *testing.T) {
 func TestGenerateParamsFullPassthrough(t *testing.T) {
 	ti := map[string]any{"band": true, "target": 100.0}
 	const full = `{
-		"project": "某项目", "src_dir": "D:\\素材", "workers": 3,
+		"project": "某项目", "src_dir": "D:\\素材",
+		"concurrency": {
+			"task_workers": 2,
+			"version_workers": 3,
+			"ffmpeg_decoder_threads": 4,
+			"ffmpeg_filter_threads": 5,
+			"ffmpeg_filter_complex_threads": 6,
+			"ffmpeg_encoder_threads": 7
+		},
 		"concat": {"target_length": 900},
 		"clip":   {"mode": "full"},
 		"params": {"bar_alpha": {"min": 30, "max": 60}},
@@ -156,7 +164,7 @@ func TestGenerateParamsFullPassthrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"project", "src_dir", "workers", "encode", "colors", "texts", "env"} {
+	for _, k := range []string{"project", "src_dir", "concurrency", "encode", "colors", "texts", "env"} {
 		if _, ok := out[k]; !ok {
 			t.Fatalf("全量配置段 %s 应透传: %v", k, out)
 		}
@@ -167,7 +175,15 @@ func TestGenerateParamsFullPassthrough(t *testing.T) {
 	if out["colors"].(map[string]any)["bar"].([]any)[0] != "0x00FF00" {
 		t.Fatalf("colors 透传错: %v", out["colors"])
 	}
-	if out["workers"].(float64) != 3 {
-		t.Fatalf("顶层字段透传错: %v", out["workers"])
+	concurrency := out["concurrency"].(map[string]any)
+	want := map[string]float64{
+		"task_workers": 2, "version_workers": 3,
+		"ffmpeg_decoder_threads": 4, "ffmpeg_filter_threads": 5,
+		"ffmpeg_filter_complex_threads": 6, "ffmpeg_encoder_threads": 7,
+	}
+	for key, value := range want {
+		if concurrency[key] != value {
+			t.Fatalf("并发参数 %s 透传错: %v", key, concurrency)
+		}
 	}
 }

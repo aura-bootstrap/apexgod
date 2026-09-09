@@ -134,13 +134,13 @@ func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 	defer os.Remove(tmp)
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := []string{
+	probe := []string{
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "color=size=256x256:duration=0.2:rate=10",
 	}
-	args = append(args, VideoEncoderArgs(codec, normalizePreset(codec, ""))...)
-	args = append(args, "-pix_fmt", VideoPixelFormat(codec), tmp)
-	if err := HiddenCommand(tctx, r.FFmpeg, args...).Run(); err != nil {
+	probe = append(probe, VideoEncoderArgs(codec, normalizePreset(codec, ""))...)
+	probe = append(probe, "-pix_fmt", VideoPixelFormat(codec), tmp)
+	if err := HiddenCommand(tctx, r.FFmpeg, ThreadArgs(tctx, probe)...).Run(); err != nil {
 		return false
 	}
 	st, err := os.Stat(tmp)

@@ -62,15 +62,31 @@ func TestExistGarbageExitCode(t *testing.T) {
 	}
 }
 
+func TestSerialArgs(t *testing.T) {
+	original := []string{"-y", "-i", "video.mp4", "-i", "overlay.png", "-c:v", "h264_nvenc", "out.mp4"}
+	got := strings.Join(SerialArgs(original), " ")
+	want := "-filter_threads 1 -filter_complex_threads 1 -y -threads 1 -i video.mp4 -threads 1 -i overlay.png -c:v h264_nvenc -threads 1 out.mp4"
+	if got != want {
+		t.Fatalf("SerialArgs() = %q, want %q", got, want)
+	}
+	if strings.Join(original, " ") != "-y -i video.mp4 -i overlay.png -c:v h264_nvenc out.mp4" {
+		t.Fatal("SerialArgs should not mutate caller arguments")
+	}
+}
+
 func TestParseProgressLine(t *testing.T) {
 	if s, ok := ParseProgressLine("out_time_us=1500000"); !ok || s != 1.5 {
 		t.Fatalf("got %v %v", s, ok)
 	}
-	if _, ok := ParseProgressLine("frame= 123"); ok {
-		t.Fatal("non-progress line should not parse")
-	}
-	if _, ok := ParseProgressLine("out_time_us=N/A"); ok {
-		t.Fatal("N/A should not parse")
+	for _, line := range []string{
+		"frame= 123",
+		"out_time_us=N/A",
+		"out_time_us=-40000",
+		"out_time_us=9223372036854735808",
+	} {
+		if _, ok := ParseProgressLine(line); ok {
+			t.Fatalf("invalid progress line should not parse: %s", line)
+		}
 	}
 }
 

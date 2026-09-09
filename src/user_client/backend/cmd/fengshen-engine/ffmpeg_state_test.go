@@ -58,7 +58,8 @@ func TestFFStateMachine(t *testing.T) {
 	if snap["phase"] != ffChecking || snap["ready"] != false {
 		t.Fatalf("init snapshot=%v", snap)
 	}
-	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) || snap["process_count"] != 0 {
+	if snap["cpu_usage"] != float64(0) || snap["gpu_usage"] != float64(0) ||
+		snap["mem_usage"] != float64(0) || snap["process_count"] != 0 {
 		t.Fatalf("idle resource usage=%v", snap)
 	}
 
@@ -218,9 +219,9 @@ func TestStartTaskRunFFmpegGate(t *testing.T) {
 		if !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("phase=%q err=%q want %q", c.phase, err.Error(), c.want)
 		}
-		// 闸门拒绝后引擎须空闲(可再次尝试)
+		// 闸门拒绝后不得占用任务槽(可再次尝试)
 		s.mu.Lock()
-		running := s.running
+		running := len(s.runs) > 0
 		s.mu.Unlock()
 		if running {
 			t.Fatalf("phase=%q left engine running", c.phase)

@@ -23,6 +23,38 @@ func TestDefaultRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConcurrencyPersistsAndMigratesLegacyWorkers(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	cfg := Default()
+	cfg.Concurrency = ConcurrencyCfg{
+		TaskWorkers: 9, VersionWorkers: 8,
+		FFmpegDecoderThreads: 7, FFmpegFilterThreads: 6,
+		FFmpegFilterComplexThreads: 5, FFmpegEncoderThreads: 4,
+	}
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Concurrency != cfg.Concurrency {
+		t.Fatalf("concurrency = %+v, want %+v", loaded.Concurrency, cfg.Concurrency)
+	}
+	if err := os.WriteFile(p, []byte(`{"workers":4}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := DefaultConcurrency()
+	want.TaskWorkers = 4
+	if loaded.Concurrency != want {
+		t.Fatalf("旧配置迁移 = %+v, want %+v", loaded.Concurrency, want)
+	}
+}
+
 func TestLoadCorruptFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.json")
@@ -181,7 +213,7 @@ func TestOutNameFromProject(t *testing.T) {
 func TestMergeCorePriority(t *testing.T) {
 	local := Default()
 	local.Project = "本地项目"
-	local.Workers = 7
+	local.Concurrency.TaskWorkers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
 	core := DefaultCoreProfile()
@@ -190,7 +222,7 @@ func TestMergeCorePriority(t *testing.T) {
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
 	}
-	if m.Project != "本地项目" || m.Workers != 7 || m.Encode.Codec != "h264_nvenc" {
+	if m.Project != "本地项目" || m.Concurrency.TaskWorkers != 7 || m.Encode.Codec != "h264_nvenc" {
 		t.Fatal("非秘方字段应原样保留")
 	}
 	// 不改动入参(值拷贝)

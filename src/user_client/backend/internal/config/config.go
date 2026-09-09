@@ -22,15 +22,33 @@ type Config struct {
 	MasterFile         string   `json:"master_file"`   // 自定义母版(用户自备母带视频);非空时跳过扫描/拼接/重叠,直接以其为母带
 	OutName            string   `json:"out_name"`
 	VersionsPerProcess int      `json:"versions_per_process"` // 运行页"生成目标数"
-	Workers            int      `json:"workers"`              // 并行任务数
 
-	Concat ConcatCfg `json:"concat"`
-	Clip   ClipCfg   `json:"clip"`
-	Encode EncodeCfg `json:"encode"`
-	Params ParamsCfg `json:"params"`
-	Colors ColorsCfg `json:"colors"`
-	Texts  TextsCfg  `json:"texts"`
-	Env    EnvCfg    `json:"env"`
+	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Concat      ConcatCfg      `json:"concat"`
+	Clip        ClipCfg        `json:"clip"`
+	Encode      EncodeCfg      `json:"encode"`
+	Params      ParamsCfg      `json:"params"`
+	Colors      ColorsCfg      `json:"colors"`
+	Texts       TextsCfg       `json:"texts"`
+	Env         EnvCfg         `json:"env"`
+}
+
+type ConcurrencyCfg struct {
+	AutoConcurrency            bool `json:"auto_concurrency"` // 自动并发:服务端按上报硬件指派;关闭则所有人共用固化值
+	TaskWorkers                int  `json:"task_workers"`
+	VersionWorkers             int  `json:"version_workers"`
+	FFmpegDecoderThreads       int  `json:"ffmpeg_decoder_threads"`
+	FFmpegFilterThreads        int  `json:"ffmpeg_filter_threads"`
+	FFmpegFilterComplexThreads int  `json:"ffmpeg_filter_complex_threads"`
+	FFmpegEncoderThreads       int  `json:"ffmpeg_encoder_threads"`
+}
+
+func DefaultConcurrency() ConcurrencyCfg {
+	return ConcurrencyCfg{
+		TaskWorkers: 1, VersionWorkers: 1,
+		FFmpegDecoderThreads: 1, FFmpegFilterThreads: 1,
+		FFmpegFilterComplexThreads: 1, FFmpegEncoderThreads: 1,
+	}
 }
 
 // CoreProfile 授权码服务端下发的配置节。
@@ -39,12 +57,35 @@ type Config struct {
 // 本地开启的节(当前 colors/texts)以本地值为准;encode 界面关闭故随下发覆盖本地。
 // env 与顶层任务字段(project/src_dir 等)是机器/任务范畴:虽随全配置下发,客户端不解不并。
 type CoreProfile struct {
-	Concat ConcatCfg `json:"concat"`
-	Clip   ClipCfg   `json:"clip"`
-	Params ParamsCfg `json:"params"`
-	Encode EncodeCfg `json:"encode"`
-	Colors ColorsCfg `json:"colors"`
-	Texts  TextsCfg  `json:"texts"`
+	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Concat      ConcatCfg      `json:"concat"`
+	Clip        ClipCfg        `json:"clip"`
+	Params      ParamsCfg      `json:"params"`
+	Encode      EncodeCfg      `json:"encode"`
+	Colors      ColorsCfg      `json:"colors"`
+	Texts       TextsCfg       `json:"texts"`
+}
+
+func normalizeConcurrency(c ConcurrencyCfg) ConcurrencyCfg {
+	if c.TaskWorkers < 1 {
+		c.TaskWorkers = 1
+	}
+	if c.VersionWorkers < 1 {
+		c.VersionWorkers = 1
+	}
+	if c.FFmpegDecoderThreads < 1 {
+		c.FFmpegDecoderThreads = 1
+	}
+	if c.FFmpegFilterThreads < 1 {
+		c.FFmpegFilterThreads = 1
+	}
+	if c.FFmpegFilterComplexThreads < 1 {
+		c.FFmpegFilterComplexThreads = 1
+	}
+	if c.FFmpegEncoderThreads < 1 {
+		c.FFmpegEncoderThreads = 1
+	}
+	return c
 }
 
 // IsZero 三组秘方是否全零(反射;Zeroize 后断言/门禁判空用)。
@@ -56,6 +97,7 @@ func (c *CoreProfile) IsZero() bool {
 // 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
 // 本地界面开启的核心节(LocalOverrideSections)和本地色带开关不是秘方,不清零。
 func (c *Config) ZeroizeCore() {
+	c.Concurrency = ConcurrencyCfg{}
 	if !localOverride("params") {
 		bandEnable := c.Params.BandEnable
 		for i := range c.Params.FPSChoices {
@@ -102,6 +144,7 @@ func localOverride(section string) bool { return LocalOverrideSections[section] 
 // env 与顶层任务字段不并(机器/任务范畴)。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
+	out.Concurrency = normalizeConcurrency(core.Concurrency)
 	if !localOverride("concat") {
 		out.Concat = core.Concat
 	}
@@ -146,6 +189,7 @@ func (c *Config) CoreEmpty() bool {
 // 正常用户路径不经这里——配置来自 verify-task 下发。
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
+		Concurrency: DefaultConcurrency(),
 		Concat: ConcatCfg{
 			TargetLength: 900, DetectWindow: 120, SampleFPS: 2,
 			HashSize: 8, HammingMax: 10, MinOverlap: 1.0,
@@ -231,6 +275,8 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
+	delete(m, "concurrency")
+	delete(m, "workers")
 	for _, k := range []string{"concat"} {
 		if !localOverride(k) {
 			delete(m, k)
@@ -385,8 +431,7 @@ func Default() *Config {
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
-		Workers:            3,
-		// Concat 与 Params 其余字段只由授权码服务端 verify-task 下发;
+		// Concat、Params 与 Concurrency 只由授权码服务端 verify-task 下发;
 		// BandEnable 与 Clip 截取区间(target_min/target_max)是落盘并覆盖远端的本地字段。
 		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
 		Params: ParamsCfg{BandEnable: true},
@@ -443,6 +488,7 @@ func Load(path string) (*Config, error) {
 	}
 	// 服务端托管核心节不读本地产物:剥除归零(等 verify-task 下发后 MergeCore);
 	// 本地界面开启的核心节保留本地值(合并时覆盖远端下发)
+	merged.Concurrency = ConcurrencyCfg{}
 	if !localOverride("concat") {
 		merged.Concat = ConcatCfg{}
 	}
@@ -526,8 +572,23 @@ func (c *Config) Validate() []FieldError {
 	if !strings.Contains(c.OutName, "{seq") {
 		add("out_name", "输出命名模板应包含 {seq} 占位符")
 	}
-	if c.Workers < 1 {
-		add("workers", "并行任务数至少为 1")
+	if !reflect.ValueOf(c.Concurrency).IsZero() {
+		concurrency := []struct {
+			field string
+			value int
+		}{
+			{"task_workers", c.Concurrency.TaskWorkers},
+			{"version_workers", c.Concurrency.VersionWorkers},
+			{"ffmpeg_decoder_threads", c.Concurrency.FFmpegDecoderThreads},
+			{"ffmpeg_filter_threads", c.Concurrency.FFmpegFilterThreads},
+			{"ffmpeg_filter_complex_threads", c.Concurrency.FFmpegFilterComplexThreads},
+			{"ffmpeg_encoder_threads", c.Concurrency.FFmpegEncoderThreads},
+		}
+		for _, item := range concurrency {
+			if item.value < 1 || item.value > 64 {
+				add("concurrency."+item.field, "须为 1..64 的整数")
+			}
+		}
 	}
 	if c.VersionsPerProcess < 1 {
 		add("versions_per_process", "生成目标数至少为 1")

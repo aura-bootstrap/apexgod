@@ -23,6 +23,10 @@ func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 // BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
 func BuildVideoChain(p *dedup.Params) string {
 	var vf []string
+	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
+	if math.Abs(p.Atempo-1) >= 0.0001 {
+		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
+	}
 	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
 	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
 		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
@@ -112,15 +116,19 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string,
 
 // BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
 func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
-	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+	inputPath := masterPath
+	if len(p.Segments) > 0 {
+		inputPath += ".ffconcat"
+	}
+	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, topPNG, scrollPNG, hasText)
 }
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
-func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
 	vfStr := BuildVideoChain(p)
 	var head []string
 	if len(p.Segments) > 0 {
-		head = shuffleHead(p, vfStr, masterPath, topPNG, scrollPNG, hasText)
+		head = serialSegmentsHead(p, vfStr, inputPath, topPNG, scrollPNG, hasText)
 	} else {
 		fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
 		head = []string{"-y",
@@ -157,41 +165,48 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, o
 	return head
 }
 
-// shuffleHead 乱序重组:不用 -ss/-t,改在 filter_complex 内对母带做 N 组 trim/atrim+concat,
-// 再接现有 vf/overlay 链;音频同样 concat 后按需施加音频滤镜。返回含 -map 的头部参数。
-func shuffleHead(p *dedup.Params, vfStr, masterPath, topPNG, scrollPNG string, hasText bool) []string {
-	var fc, vin []string
-	for i, s := range p.Segments {
-		st := trimFloat(s.Start, 2)
-		en := trimFloat(s.Start+s.Dur, 2)
-		fc = append(fc, fmt.Sprintf("[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d]", st, en, i))
-		fc = append(fc, fmt.Sprintf("[0:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS[a%d]", st, en, i))
-		// concat 的输入必须按分段交错(v0 a0 v1 a1 …),先视频后音频会 link 失败
-		vin = append(vin, fmt.Sprintf("[v%d][a%d]", i, i))
-	}
-	fc = append(fc, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[cv][ca]",
-		strings.Join(vin, ""), len(p.Segments)))
-	afStr := BuildAudioChain(p)
-	audioLabel := "[ca]"
+// serialSegmentsHead 通过 concat demuxer 顺序读取分段区间，只建立一条音视频解码/滤镜链。
+func serialSegmentsHead(p *dedup.Params, vfStr, listPath, topPNG, scrollPNG string, hasText bool) []string {
+	fc := []string{}
 	if hasText {
 		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
 		fc = append(fc,
-			fmt.Sprintf("[cv]%s[vimg]", vfStr),
+			fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr),
 			"[vimg][1:v]overlay=4:2[vt]",
 			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
 	} else {
-		fc = append(fc, fmt.Sprintf("[cv]%s[vout]", vfStr))
+		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
-	if afStr != "" {
-		fc = append(fc, fmt.Sprintf("[ca]%s[aud]", afStr))
-		audioLabel = "[aud]"
+	audio := "[0:a]aselect=concatdec_select"
+	if af := BuildAudioChain(p); af != "" {
+		audio += "," + af
 	}
-	args := []string{"-y", "-i", ffpath(masterPath)}
+	fc = append(fc, audio+"[aud]")
+	args := []string{"-y", "-copyts", "-vsync", "0", "-segment_time_metadata", "1",
+		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 	if hasText {
 		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
 	}
-	args = append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", audioLabel)
-	return args
+	return append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", "[aud]")
+}
+
+func writeSegmentList(path, masterPath string, segments []dedup.Segment) error {
+	if len(segments) == 0 {
+		return fmt.Errorf("串行分段清单为空")
+	}
+	escaped := strings.ReplaceAll(ffpath(masterPath), `'`, `'\''`)
+	var b strings.Builder
+	b.WriteString("ffconcat version 1.0\n")
+	for _, segment := range segments {
+		if segment.Dur <= 0 {
+			return fmt.Errorf("串行分段时长必须大于 0")
+		}
+		b.WriteString("file '" + escaped + "'\n")
+		b.WriteString("inpoint " + trimFloat(segment.Start, 2) + "\n")
+		b.WriteString("outpoint " + trimFloat(segment.Start+segment.Dur, 2) + "\n")
+		b.WriteString("duration " + trimFloat(segment.Dur, 2) + "\n")
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 func trimFloat(v float64, digits int) string {
@@ -249,9 +264,18 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		}
 	}
 
+	inputPath := masterPath
+	if len(p.Segments) > 0 {
+		inputPath = filepath.Join(workDir, fmt.Sprintf("segments_%d.ffconcat", seq))
+		if err := writeSegmentList(inputPath, masterPath, p.Segments); err != nil {
+			return "", err
+		}
+		defer os.Remove(inputPath)
+	}
+
 	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
 	build := func(codec, preset string) []string {
-		return buildArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText)
+		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, topPNG, scrollPNG, hasText)
 	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推

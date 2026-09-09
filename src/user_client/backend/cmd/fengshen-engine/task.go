@@ -21,7 +21,59 @@ import (
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/sysinfo"
 )
+
+type prefetchedVerifier struct {
+	delegate engine.Verifier
+	core     *config.CoreProfile
+	version  int64
+}
+
+func (v *prefetchedVerifier) Fetch(context.Context, json.RawMessage) (*config.CoreProfile, int64, error) {
+	return v.core, v.version, nil
+}
+
+func (v *prefetchedVerifier) Check(ctx context.Context) error {
+	return v.delegate.Check(ctx)
+}
+
+func (v *prefetchedVerifier) zeroize(local *config.Config) {
+	if v.core == nil {
+		return
+	}
+	merged := config.MergeCore(local, v.core)
+	merged.ZeroizeCore()
+	local.Concurrency = config.ConcurrencyCfg{}
+	*v.core = config.CoreProfile{}
+	v.core = nil
+}
+
+// taskRunState 隔离每个并发任务的取消、进度与并发上限。
+type taskRunState struct {
+	cancel         context.CancelFunc
+	stage          string
+	done           int
+	total          int
+	stopped        bool
+	taskWorkers    int
+	versionWorkers int
+}
+
+func (s *server) canStartTaskLocked(taskID int64, limit int) bool {
+	if _, exists := s.runs[taskID]; exists {
+		return false
+	}
+	if limit < 1 || len(s.runs) >= limit {
+		return false
+	}
+	for _, run := range s.runs {
+		if len(s.runs) >= run.taskWorkers {
+			return false
+		}
+	}
+	return true
+}
 
 // taskRoot 任务工作区根目录(exeDir 相对)。
 func (s *server) taskRoot() string { return filepath.Join(s.exeDir, "workspace", "tasks") }
@@ -29,6 +81,9 @@ func (s *server) taskRoot() string { return filepath.Join(s.exeDir, "workspace",
 // initTaskDB 启动时打开任务库并清除旧批次库(批次体系已废弃);
 // 失败降级无任务模式(记日志,不崩)。
 func (s *server) initTaskDB() {
+	if s.runs == nil {
+		s.runs = make(map[int64]*taskRunState)
+	}
 	for _, pat := range []string{"batches.db", "batches.db-journal", "batches.db-wal", "batches.db-shm"} {
 		os.Remove(filepath.Join(s.exeDir, pat))
 	}
@@ -183,7 +238,7 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	runningThis := s.running && s.currentTaskID == id
+	_, runningThis := s.runs[id]
 	s.mu.Unlock()
 	if tk.Status == store.TaskRunning || runningThis {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("任务 %d 正在运行", tk.ID))
@@ -223,14 +278,13 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
-	// 三组秘方不来自快照(快照已剥除;此处归零兜底):续跑前须重新 verify-task 下发合并;
-	// 截取区间是本地优先字段,随快照保留。
+	// 服务端托管节不信任本地快照;续跑时重新 verify-task 下发。
+	cfg.Concurrency = config.ConcurrencyCfg{}
 	cfg.Concat = config.ConcatCfg{}
 	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
 	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
 	bandEnable := cfg.Params.BandEnable
 	cfg.Params = config.ParamsCfg{BandEnable: bandEnable}
-	// 任务字段权威(快照之外以列为辅)
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
 	}
@@ -243,15 +297,12 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	return cfg, nil
 }
 
-// errEngineBusy 引擎已被其它任务占用(调用方据此入队而非报错)。
-var errEngineBusy = errors.New("已有任务在运行")
+// errEngineBusy 当前任务并发槽已满(调用方据此入队而非报错)。
+var errEngineBusy = errors.New("任务并发槽已满")
 
 // errFFmpegNotReady ffmpeg 未就绪(状态机未 ready;自动调度据此保持排队等待就绪事件)。
 var errFFmpegNotReady = errors.New("ffmpeg 未就绪")
 
-// startTaskRun 启动任务运行(共享启动器;引擎单例,同时只跑一个)。
-// 忙时返回 errEngineBusy;ffmpeg 状态机未就绪返回包装 errFFmpegNotReady 的错误。
-// 授权闸门:未激活/verify 失败在此拒绝(409 由调用方转写),排队调度同此路径。
 func (s *server) startTaskRun(tk *store.Task) error {
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
@@ -260,33 +311,11 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	if errs := cfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
 	}
-	// 授权闸门:先 verify(轻量),通过才占引擎;参数下发(verify-task)在 engine.Run 开头
-	if s.guard != nil {
-		if err := s.guard.Check(context.Background()); err != nil {
-			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
-		}
-	}
-	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		return errEngineBusy
-	}
-	s.running = true
-	s.done = 0
-	s.total = tk.Target
-	s.stopped = false
-	s.currentTaskID = tk.ID
-	s.mu.Unlock()
 
-	// ffmpeg 闸门读状态机(不再现场自检):ready 时 runner 路径对已在流水线就绪点验过;
-	// 检查/安装中直接拒绝,避免与正在进行的下载解压竞争 bin 目录
 	s.ffMu.Lock()
 	phase, ffErr, pct := s.ffPhase, s.ffErr, s.ffPct
 	s.ffMu.Unlock()
 	if phase != ffReady {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
 		switch phase {
 		case ffChecking:
 			return fmt.Errorf("%w: 正在检查运行环境", errFFmpegNotReady)
@@ -299,21 +328,62 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			return errFFmpegNotReady
 		}
 	}
-	s.taskDB.SetStatus(tk.ID, store.TaskRunning)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	s.mu.Lock()
-	s.cancel = cancel
-	s.mu.Unlock()
-	events := make(chan engine.Event, 256)
-	go s.consume(events, tk.Target)
-	// task_info 的 band 由任务配置快照派生,供旧服务端按形态下发参数包
 	var vf engine.Verifier
 	var taskInfo json.RawMessage
 	if s.guard != nil {
-		vf = s.guard
-		taskInfo, _ = json.Marshal(map[string]any{"band": cfg.Params.BandEnable, "target": tk.Target})
+		if err := s.guard.Check(context.Background()); err != nil {
+			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
+		}
+		taskInfo, _ = json.Marshal(map[string]any{
+			"band": cfg.Params.BandEnable, "target": tk.Target,
+			"hw": sysinfo.TaskInfo(sysinfo.Collect(context.Background())),
+		})
+		core, version, err := s.guard.Fetch(context.Background(), taskInfo)
+		if err != nil {
+			return fmt.Errorf("授权参数下发失败: %s", cardkey.Hint(err))
+		}
+		merged := config.MergeCore(cfg, core)
+		if errs := merged.Validate(); len(errs) > 0 {
+			merged.ZeroizeCore()
+			*core = config.CoreProfile{}
+			return fmt.Errorf("任务 %d 服务端配置校验失败: %v", tk.ID, errs)
+		}
+		cfg.Concurrency = merged.Concurrency
+		vf = &prefetchedVerifier{delegate: s.guard, core: core, version: version}
+	} else {
+		cfg.Concurrency = config.DefaultConcurrency()
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	if !s.canStartTaskLocked(tk.ID, cfg.Concurrency.TaskWorkers) {
+		s.mu.Unlock()
+		cancel()
+		if prefetched, ok := vf.(*prefetchedVerifier); ok {
+			prefetched.zeroize(cfg)
+		}
+		return errEngineBusy
+	}
+	s.runs[tk.ID] = &taskRunState{
+		cancel: cancel, total: tk.Target,
+		taskWorkers:    cfg.Concurrency.TaskWorkers,
+		versionWorkers: cfg.Concurrency.VersionWorkers,
+	}
+	s.mu.Unlock()
+	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {
+		s.mu.Lock()
+		delete(s.runs, tk.ID)
+		s.mu.Unlock()
+		cancel()
+		if prefetched, ok := vf.(*prefetchedVerifier); ok {
+			prefetched.zeroize(cfg)
+		}
+		return err
+	}
+
+	events := make(chan engine.Event, 256)
+	go s.consume(events, tk.ID)
 	go func() {
 		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events); err != nil {
 			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
@@ -322,13 +392,13 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	return nil
 }
 
-// startNextQueued 一轮结束后自动调度:取最先入队的任务开跑;
-// 启动失败的任务标记失败并继续取下一个,直到队列清空。
-// 手动暂停(stopped)的任务不在队列中,不会被自动运行。
+// startNextQueued 连续填满服务器允许的任务槽;调度锁避免重复领取同一排队任务。
 func (s *server) startNextQueued() {
 	if !s.taskMode {
 		return
 	}
+	s.dispatchMu.Lock()
+	defer s.dispatchMu.Unlock()
 	for {
 		tk, err := s.taskDB.NextQueued()
 		if err != nil || tk == nil {
@@ -338,10 +408,9 @@ func (s *server) startNextQueued() {
 			Msg: fmt.Sprintf("队列调度:任务 #%d「%s」开始运行", tk.ID, tk.Name)})
 		if err := s.startTaskRun(tk); err != nil {
 			if errors.Is(err, errEngineBusy) {
-				return // 手动运行抢先占用引擎:保持排队,等下一轮结束再调度
+				return
 			}
 			if errors.Is(err, errFFmpegNotReady) {
-				// ffmpeg 未就绪:保持排队(不标失败),就绪事件到来时 ffReadyNow 会重新调度
 				s.hub.publish(engine.Event{Type: engine.EvLog,
 					Msg: fmt.Sprintf("任务 #%d「%s」等待 ffmpeg 就绪后自动运行", tk.ID, tk.Name)})
 				return
@@ -349,11 +418,10 @@ func (s *server) startNextQueued() {
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("任务 #%d「%s」启动失败(跳过): %v", tk.ID, tk.Name, err)})
 			s.taskDB.SetStatus(tk.ID, store.TaskFailed)
-			s.hub.publish(engine.Event{Type: engine.EvQueue}) // 出队(转失败)
+			s.hub.publish(engine.Event{Type: engine.EvQueue})
 			continue
 		}
-		s.hub.publish(engine.Event{Type: engine.EvQueue}) // 出队(转运行)
-		return
+		s.hub.publish(engine.Event{Type: engine.EvQueue})
 	}
 }
 
@@ -441,10 +509,9 @@ func (s *server) handleTaskLatest(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleTaskStop(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	s.mu.Lock()
-	running := s.running && s.currentTaskID == id
-	cancel := s.cancel
+	run, running := s.runs[id]
 	if running {
-		s.stopped = true
+		run.stopped = true
 	}
 	s.mu.Unlock()
 	if !running && s.taskMode {
@@ -460,8 +527,8 @@ func (s *server) handleTaskStop(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "该任务未在运行也未排队")
 		return
 	}
-	if cancel != nil {
-		cancel()
+	if run != nil && run.cancel != nil {
+		run.cancel()
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
 }
@@ -473,7 +540,7 @@ func (s *server) handleTaskDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	s.mu.Lock()
-	busy := s.running && s.currentTaskID == id
+	_, busy := s.runs[id]
 	s.mu.Unlock()
 	if busy {
 		writeErr(w, http.StatusConflict, "任务正在运行,不能删除")

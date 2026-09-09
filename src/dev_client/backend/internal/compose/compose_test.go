@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,6 +58,19 @@ func TestBuildVideoChainAllOn(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
+	}
+}
+
+func TestBuildVideoChainAtempoSync(t *testing.T) {
+	p := baseParams()
+	p.Atempo = 1.0007
+	got := BuildVideoChain(p)
+	if !strings.HasPrefix(got, "setpts=PTS/1.0007,") {
+		t.Fatalf("atempo 应同系数缩放视频时间轴: %s", got)
+	}
+	p.Atempo = 1
+	if strings.Contains(BuildVideoChain(p), "setpts=") {
+		t.Fatal("atempo=1 时不应注入 setpts")
 	}
 }
 
@@ -177,27 +192,60 @@ func TestBuildVideoChainColorExtrasOff(t *testing.T) {
 	}
 }
 
-func TestBuildArgsShuffle(t *testing.T) {
+func TestBuildArgsSerialSegments(t *testing.T) {
 	p := baseParams()
 	p.HeadCut, p.TargetDuration = 0, 0
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\t\top.png`, `W:\t\scroll.png`, true)
 	joined := strings.Join(args, " ")
-	if strings.Contains(joined, "-ss ") || strings.Contains(joined, " -t ") {
-		t.Fatalf("shuffle should not use single -ss/-t: %s", joined)
-	}
 	for _, want := range []string{
-		"[0:v]trim=start=10:end=70,setpts=PTS-STARTPTS[v0]",
-		"[0:a]atrim=start=10:end=70,asetpts=PTS-STARTPTS[a0]",
-		"[0:v]trim=start=200:end=270,setpts=PTS-STARTPTS[v1]",
-		"[v0][a0][v1][a1]concat=n=2:v=1:a=1[cv][ca]",
-		"[vimg][1:v]overlay=4:2[vt]",
-		"-map [vout]", "-map [ca]",
+		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
+		"-i W:/w/master.mp4.ffconcat", "[0:v]select=concatdec_select,",
+		"[0:a]aselect=concatdec_select[aud]", "[vimg][1:v]overlay=4:2[vt]",
+		"-map [vout]", "-map [aud]",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %s", want, joined)
 		}
+	}
+	for _, forbidden := range []string{"trim=", "atrim=", "concat=n=", "setpts=", "asetpts="} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("serial segments should not contain %q: %s", forbidden, joined)
+		}
+	}
+}
+
+func TestWriteSegmentList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "segments.ffconcat")
+	err := writeSegmentList(path, `W:\media\master's.mp4`, []dedup.Segment{
+		{Start: 10, Dur: 60},
+		{Start: 200.25, Dur: 70.5},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ffconcat version 1.0\n" +
+		"file 'W:/media/master'\\''s.mp4'\n" +
+		"inpoint 10\noutpoint 70\nduration 60\n" +
+		"file 'W:/media/master'\\''s.mp4'\n" +
+		"inpoint 200.25\noutpoint 270.75\nduration 70.5\n"
+	if string(data) != want {
+		t.Fatalf("segment list = %q, want %q", data, want)
+	}
+}
+
+func TestWriteSegmentListRejectsInvalidSegments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "segments.ffconcat")
+	if err := writeSegmentList(path, "master.mp4", nil); err == nil {
+		t.Fatal("empty segment list should fail")
+	}
+	if err := writeSegmentList(path, "master.mp4", []dedup.Segment{{Start: 1, Dur: 0}}); err == nil {
+		t.Fatal("zero-duration segment should fail")
 	}
 }
 

@@ -173,38 +173,28 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:有任务(运行中 rt / 已选 tk)时显示该任务的快照值
-      // (创建时固化,改全局默认不影响已建任务),无任务才回落全局默认
-      Builder(builder: (context) {
-        final showTk = st.running ? rt : tk;
-        final vals = [
-          showTk != null && showTk.workers > 0
-              ? '${showTk.workers}'
-              : '${getPath(st.config, runFields[0].key) ?? '—'}',
-          showTk != null && showTk.target > 0
-              ? '${showTk.target}'
-              : '${getPath(st.config, runFields[1].key) ?? '—'}',
-        ];
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-          decoration: BoxDecoration(
-            color: t.surface,
-            border: Border.all(color: t.border),
-            borderRadius: BorderRadius.circular(99),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (var i = 0; i < runFields.length; i++) ...[
-              if (i > 0)
-                Container(
-                    width: 1,
-                    height: 26,
-                    margin: const EdgeInsets.symmetric(horizontal: 14),
-                    color: t.border),
-              _miniStat(runFields[i].label, vals[i]),
-            ],
-          ]),
-        );
-      }),
+      // 只读胶囊:左并发数(服务端下发的实际版本并发)、右目标数(任务快照)。
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        decoration: BoxDecoration(
+          color: t.surface,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
+          Container(
+              width: 1,
+              height: 26,
+              margin: const EdgeInsets.symmetric(horizontal: 14),
+              color: t.border),
+          Builder(builder: (context) {
+            final showTk = st.running ? rt : tk;
+            return _miniStat('目标数',
+                showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
+          }),
+        ]),
+      ),
       const SizedBox(width: 12),
       // 主按钮=开始生成/暂停同一颗的两种状态:
       // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
