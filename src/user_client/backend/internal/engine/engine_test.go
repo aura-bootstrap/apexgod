@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,21 +20,27 @@ func TestRunPreservesConcurrency(t *testing.T) {
 	cfg.Concurrency = config.DefaultConcurrency()
 	cfg.Concurrency.TaskWorkers = 7
 	cfg.Concurrency.VersionWorkers = 3
+	cfg.Concurrency.FFmpegDecoderThreads = 4
+	cfg.Concurrency.FFmpegFilterThreads = 5
+	cfg.Concurrency.FFmpegFilterComplexThreads = 6
+	cfg.Concurrency.FFmpegEncoderThreads = 2
+	before := cfg.Concurrency
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
 	events := make(chan Event, 64)
 	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
-	if cfg.Concurrency.TaskWorkers != 7 || cfg.Concurrency.VersionWorkers != 3 {
-		t.Fatalf("concurrency 被改写: %+v", cfg.Concurrency)
+	if cfg.Concurrency != before {
+		t.Fatalf("concurrency 被改写: got=%+v want=%+v", cfg.Concurrency, before)
 	}
-	var concurrencyLog bool
+	want := "启动并发参数[固定]: 任务并发=7 版本并发=3 解码线程=4 普通滤镜线程=5 复杂滤镜线程=6 编码线程=2"
 	for _, ev := range drain(events) {
-		if strings.Contains(ev.Msg, "任务并发=7 版本并发=3") {
-			concurrencyLog = true
+		if ev.Msg == want {
+			if ev.Type != EvLog || ev.Level != LevelInfo {
+				t.Fatalf("并发日志事件类型/级别错误: %+v", ev)
+			}
+			return
 		}
 	}
-	if !concurrencyLog {
-		t.Fatal("运行日志应记录任务与版本并发")
-	}
+	t.Fatalf("运行日志缺少完整并发参数: %s", want)
 }
 
 // ---- 事件与 ring buffer ----
@@ -148,6 +153,11 @@ func TestRunVerifierGate(t *testing.T) {
 
 	// 态② Fetch 成功(扫描阶段因无素材失败,但 MergeCore+Zeroize 可断言)
 	core := config.DefaultCoreProfile()
+	core.Concurrency = config.ConcurrencyCfg{
+		AutoConcurrency: true, TaskWorkers: 2, VersionWorkers: 3,
+		FFmpegDecoderThreads: 4, FFmpegFilterThreads: 5,
+		FFmpegFilterComplexThreads: 6, FFmpegEncoderThreads: 7,
+	}
 	core.Params.FPSChoices = []string{"a", "b", "c"}
 	fv2 := &fakeVerifier{core: core}
 	cfg2 := config.Default() // 空核
@@ -172,6 +182,16 @@ func TestRunVerifierGate(t *testing.T) {
 			t.Fatalf("Zeroize 后 FPSChoices 应清零: %v", core.Params.FPSChoices)
 		}
 	}
+	wantConcurrency := "启动并发参数[自动]: 任务并发=2 版本并发=3 解码线程=4 普通滤镜线程=5 复杂滤镜线程=6 编码线程=7"
+	for _, ev := range drain(events2) {
+		if ev.Msg == wantConcurrency {
+			if ev.Type != EvLog || ev.Level != LevelInfo {
+				t.Fatalf("自动并发日志事件类型/级别错误: %+v", ev)
+			}
+			return
+		}
+	}
+	t.Fatalf("服务端最终并发未写入启动日志: %s", wantConcurrency)
 }
 
 // 自定义母版:MasterFile 非空即跳过扫描/时长/计划/重叠/母带构建整段。

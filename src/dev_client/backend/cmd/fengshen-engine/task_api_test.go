@@ -269,6 +269,19 @@ func TestTaskQueueAPI(t *testing.T) {
 	s.mu.Unlock()
 }
 
+func TestTaskWorkerLimitMatchesConcurrencyMode(t *testing.T) {
+	c := config.DefaultConcurrency()
+	c.TaskWorkers = 4
+	if got := taskWorkerLimit(c); got != 4 {
+		t.Fatalf("固定并发任务槽=%d, want 4", got)
+	}
+	c.AutoConcurrency = true
+	c.TaskWorkers = 9
+	if got := taskWorkerLimit(c); got != 1 {
+		t.Fatalf("自动并发任务槽=%d, want 1", got)
+	}
+}
+
 func TestTaskRunSlotsUseStrictestLimit(t *testing.T) {
 	s := &server{runs: map[int64]*taskRunState{}}
 	if !s.canStartTaskLocked(1, 2) {

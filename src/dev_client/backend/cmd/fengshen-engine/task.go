@@ -32,6 +32,13 @@ type taskRunState struct {
 	taskWorkers int
 }
 
+func taskWorkerLimit(c config.ConcurrencyCfg) int {
+	if c.AutoConcurrency {
+		return 1 // 本地自动并发算法的任务并发恒为 1
+	}
+	return c.TaskWorkers
+}
+
 func (s *server) canStartTaskLocked(taskID int64, limit int) bool {
 	if _, exists := s.runs[taskID]; exists {
 		return false
@@ -293,15 +300,16 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	taskWorkers := taskWorkerLimit(cfg.Concurrency)
 	s.mu.Lock()
-	if !s.canStartTaskLocked(tk.ID, cfg.Concurrency.TaskWorkers) {
+	if !s.canStartTaskLocked(tk.ID, taskWorkers) {
 		s.mu.Unlock()
 		cancel()
 		return errEngineBusy
 	}
 	s.runs[tk.ID] = &taskRunState{
 		cancel: cancel, total: tk.Target,
-		taskWorkers: cfg.Concurrency.TaskWorkers,
+		taskWorkers: taskWorkers,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {

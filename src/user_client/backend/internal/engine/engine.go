@@ -84,6 +84,16 @@ func logWarn(events chan<- Event, format string, args ...any) {
 	emit(events, Event{Type: EvLog, Level: LevelWarn, Msg: fmt.Sprintf(format, args...)})
 }
 
+func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg) {
+	mode := "固定"
+	if automatic {
+		mode = "自动"
+	}
+	logEv(events, "启动并发参数[%s]: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
+		mode, c.TaskWorkers, c.VersionWorkers, c.FFmpegDecoderThreads,
+		c.FFmpegFilterThreads, c.FFmpegFilterComplexThreads, c.FFmpegEncoderThreads)
+}
+
 // stageProgress 上报阶段内进度（0~1）。
 func stageProgress(events chan<- Event, pct float64) {
 	if pct < 0 {
@@ -125,6 +135,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		emit(events, Event{Type: EvError, Msg: msg})
 		return err
 	}
+	logConcurrency(events, cfg.Concurrency.AutoConcurrency, cfg.Concurrency)
 	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{
 		Decoder:       cfg.Concurrency.FFmpegDecoderThreads,
 		Filter:        cfg.Concurrency.FFmpegFilterThreads,
