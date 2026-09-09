@@ -133,9 +133,8 @@ void main() {
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);
     expect(
-      find.byTooltip(
-          '本程序 ffmpeg/ffprobe 实时占用 · MEM=子进程工作集总和/本机总内存 · 2 个进程'),
-      findsOneWidget,
+      find.ancestor(of: find.text('MEM 18%'), matching: find.byType(Tooltip)),
+      findsNothing,
     );
 
     Container badge(String label) => t.widget<Container>(

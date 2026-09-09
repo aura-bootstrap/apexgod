@@ -472,31 +472,27 @@ class _StatusBar extends StatelessWidget {
           // 本引擎直属 ffmpeg/ffprobe 子进程实时资源占用。
           if (st.ffmpegReady) ...[
             const SizedBox(width: 8),
-            Tooltip(
-              message: '本程序 ffmpeg/ffprobe 实时占用 · MEM=子进程工作集总和/本机总内存'
-                  '${st.ffmpegProcessCount > 0 ? ' · ${st.ffmpegProcessCount} 个进程' : ' · 当前空闲'}',
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _usageBadge(
-                    'CPU ${st.ffmpegCpuUsage.round()}%',
-                    st.ffmpegCpuUsage,
-                    t,
-                  ),
-                  const SizedBox(width: 5),
-                  _usageBadge(
-                    'GPU ${st.ffmpegGpuUsage.round()}%',
-                    st.ffmpegGpuUsage,
-                    t,
-                  ),
-                  const SizedBox(width: 5),
-                  _usageBadge(
-                    'MEM ${st.ffmpegMemUsage.round()}%',
-                    st.ffmpegMemUsage,
-                    t,
-                  ),
-                ],
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _usageBadge(
+                  'CPU ${st.ffmpegCpuUsage.round()}%',
+                  st.ffmpegCpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'GPU ${st.ffmpegGpuUsage.round()}%',
+                  st.ffmpegGpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'MEM ${st.ffmpegMemUsage.round()}%',
+                  st.ffmpegMemUsage,
+                  t,
+                ),
+              ],
             ),
           ],
           if (st.dirty) ...[
