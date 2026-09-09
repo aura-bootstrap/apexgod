@@ -16,10 +16,26 @@ package compose
 import (
 	"fmt"
 	"math"
+	"path/filepath"
+	"strconv"
 	"strings"
 
+	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
+	"fengshen-slicer/internal/ffmpeg"
 )
+
+// kernelFileRef program_opencl 的 source 值:只用文件名,不用绝对路径。
+//
+// 原因:Windows 绝对路径在 filter_complex 里无法可靠转义——盘符冒号会被当作
+// 滤镜参数分隔符(报 "No option name near '/Users/...'"),而单重转义 C\: 依旧
+// 失败,多层转义还随 shell 变化。真机实测两种转义都不行,只有相对文件名稳定。
+//
+// 代价:调用方必须把 ffmpeg 进程的工作目录设为 kernel 所在目录(见 RunEncode 的
+// dir 参数),否则 program_opencl 找不到源文件。
+func kernelFileRef(p string) string {
+	return filepath.Base(p)
+}
 
 // GPUChainable 判断这组参数能否走 GPU 流水线。
 // 需要至少一项色彩变换生效才值得上传显存(否则往返开销大于收益)。
@@ -151,6 +167,73 @@ __kernel void dedup_full(__write_only image2d_t dst,
 }
 `)
 	return b.String()
+}
+
+// buildGPUArgs GPU 流水线版完整 ffmpeg 参数。
+//
+// 分工(经真机实测定型):
+//   - CPU:解码、crop/scale/fps 几何、eq(yuv 域轻量)、hue、色带与文字叠加
+//   - GPU:色温/饱和度/曲线/色彩平衡/旋转/噪点(合成单个 kernel)
+//   - NVENC:编码
+//
+// 试过但更慢的路子:scale_cuda 做几何缩放(显存往返开销大于收益)。
+func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
+	masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
+	head := []string{"-y",
+		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
+		"-ss", trimFloat(p.HeadCut, 3),
+		"-t", strconv.Itoa(p.TargetDuration),
+		"-i", ffpath(masterPath)}
+	if hasText {
+		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	}
+
+	// GPU 段之后回到 CPU 的余项:hue 与色带(实测各仅数十毫秒)
+	var post []string
+	if math.Abs(p.Hue) > 0.2 {
+		post = append(post, "hue=h="+trimFloat(p.Hue, 3))
+	}
+	post = append(post, buildBarParts(p)...)
+	postStr := ""
+	if len(post) > 0 {
+		postStr = "," + strings.Join(post, ",")
+	}
+
+	afStr := BuildAudioChain(p)
+	// [0:v] → CPU 前段 → 上传显存 → kernel → 下载 → CPU 余项
+	gpuSeg := fmt.Sprintf("[0:v]%s[gin];[gin]program_opencl=source=%s:kernel=dedup_full[gout];"+
+		"[gout]hwdownload,format=rgba%s",
+		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
+	var parts []string
+	if hasText {
+		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
+		parts = append(parts,
+			gpuSeg+"[vimg]",
+			"[vimg][1:v]overlay=4:2[vt]",
+			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+	} else {
+		parts = append(parts, gpuSeg+"[vout]")
+	}
+	if afStr != "" {
+		parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
+	}
+	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]")
+	if afStr != "" {
+		head = append(head, "-map", "[aud]")
+	} else {
+		head = append(head, "-map", "0:a?")
+	}
+
+	enc := cfg.Encode
+	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
+	head = append(head, "-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize)
+	if ffmpeg.SupportsCRF(codec) {
+		head = append(head, "-crf", strconv.Itoa(p.CRF))
+	}
+	head = append(head,
+		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
+		"-movflags", "+faststart", ffpath(outPath))
+	return head
 }
 
 // BuildGPUVideoChain GPU 流水线版视频滤镜链。

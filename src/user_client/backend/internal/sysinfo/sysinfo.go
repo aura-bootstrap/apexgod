@@ -23,6 +23,9 @@ type Metrics struct {
 	// Encoder 本机实测可用的编码器档位(nvenc/mf/cpu),由调用方注入
 	// (本包不依赖 ffmpeg 包)。空串=未判定,服务端按 GPU 型号表回退。
 	Encoder string `json:"encoder"`
+	// OpenCL 本机 GPU 色彩流水线是否可用,由调用方注入(真跑一次 kernel 判定)。
+	// false=不可用:服务端不会下发 GPU 链,客户端走 CPU 滤镜链。
+	OpenCL bool `json:"opencl"`
 }
 
 // TaskInfo verify-task 请求 hw 字段内容。
@@ -38,6 +41,7 @@ func TaskInfo(m Metrics) map[string]any {
 	if m.Encoder != "" {
 		hw["encoder"] = m.Encoder
 	}
+	hw["opencl"] = m.OpenCL // 恒上报:false 也是明确信息(不可用)
 	return hw
 }
 

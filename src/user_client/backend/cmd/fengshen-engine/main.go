@@ -200,6 +200,11 @@ type server struct {
 	ffErr   string
 	ffPct   float64
 
+	// OpenCL 可用性:机器能力固定,只探测一次(见 openclAvailable);
+	// 随 hw 上报,服务端据此决定是否下发 GPU 色彩流水线
+	oclOnce sync.Once
+	oclOK   bool
+
 	// 任务体系
 	taskDB   *store.TaskDB
 	taskMode bool // false=降级无任务模式

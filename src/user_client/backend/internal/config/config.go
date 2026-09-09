@@ -373,6 +373,10 @@ type EncodeCfg struct {
 	AudioSampleRate int    `json:"audio_sample_rate"`
 	Timeout         int    `json:"timeout"`
 	MinSizeMB       int    `json:"min_size_mb"`
+	// GPUChain 由服务端按上报的 OpenCL 可用性下发:开启后把去重的逐像素变换
+	// (色温/饱和度/曲线/色彩平衡/旋转/噪点)合成一个 OpenCL kernel 在 GPU 上
+	// 一次算完,CPU 只留解码与编码调度。纯性能项,不改产出规格。
+	GPUChain bool `json:"gpu_chain"`
 }
 
 type RangeF struct {

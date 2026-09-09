@@ -78,13 +78,22 @@ func BuildVideoChain(p *dedup.Params) string {
 	if math.Abs(p.Rotate) > 0.01 {
 		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
 	}
-	// 色带：上下各一条 drawbox 半透明填充；宽度=画面宽 × bar_width%
+	vf = append(vf, buildBarParts(p)...)
+	return strings.Join(vf, ",")
+}
+
+// buildBarParts 上下色带的两条 drawbox 半透明填充(宽度=画面宽 × bar_width%);
+// CPU 链与 GPU 链共用。
+func buildBarParts(p *dedup.Params) []string {
 	bw := trimFloat(float64(p.BarWidth)/100, 2)
 	barx := fmt.Sprintf("(iw-iw*%s)/2", bw)
 	barw := fmt.Sprintf("iw*%s", bw)
-	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill", barx, barw, p.BarHeight, p.BarColor, p.BarAlpha))
-	vf = append(vf, fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill", barx, p.BarHeight, barw, p.BarHeight, p.BarColor, p.BarAlpha))
-	return strings.Join(vf, ",")
+	return []string{
+		fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill",
+			barx, barw, p.BarHeight, p.BarColor, p.BarAlpha),
+		fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill",
+			barx, p.BarHeight, barw, p.BarHeight, p.BarColor, p.BarAlpha),
+	}
 }
 
 // BuildAudioChain 音频滤镜链（空则返回 ""）。
@@ -123,16 +132,31 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string,
 }
 
 // BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
-func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir, topPNG, scrollPNG string, hasText bool) []string {
 	inputPath := masterPath
 	if len(p.Segments) > 0 {
 		inputPath += ".ffconcat"
 	}
-	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, topPNG, scrollPNG, hasText)
+	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, hasText)
 }
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
-func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, topPNG, scrollPNG string, hasText bool) []string {
+func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG string, hasText bool) []string {
+	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用。
+	// 分段模式(ffconcat + select)的滤镜图结构不同,暂只走 CPU 链。
+	gpuKernel := ""
+	if cfg.Encode.GPUChain && len(p.Segments) == 0 && GPUChainable(p) {
+		// 必须落在 workDir:ffmpeg 以该目录为工作目录,program_opencl 用相对文件名解析。
+		// 文件名取自产物名(本身含版本序号):多版本并发时各用各的 kernel,不互相覆盖。
+		base := strings.TrimSuffix(filepath.Base(outPath), filepath.Ext(outPath))
+		gpuKernel = filepath.Join(workDir, "kernel_"+base+".cl")
+		if err := os.WriteFile(gpuKernel, []byte(BuildGPUKernel(p)), 0o644); err != nil {
+			gpuKernel = "" // 落盘失败即回退 CPU 链,不让出片失败
+		}
+	}
+	if gpuKernel != "" {
+		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
+	}
 	vfStr := BuildVideoChain(p)
 	var head []string
 	if len(p.Segments) > 0 {
@@ -283,7 +307,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 
 	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
 	build := func(codec, preset string) []string {
-		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, topPNG, scrollPNG, hasText)
+		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, hasText)
 	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推

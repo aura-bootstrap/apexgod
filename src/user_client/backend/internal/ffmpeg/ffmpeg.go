@@ -353,6 +353,12 @@ func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec fl
 		defer ef.Close()
 	}
 	cmd := HiddenCommand(ctx, r.FFmpeg, full...)
+	// 工作目录设为任务目录:GPU 色彩流水线的 program_opencl 只能吃相对文件名
+	// (Windows 绝对路径的盘符冒号在 filter_complex 里无法可靠转义),
+	// 而 kernel 源文件就落在这个目录。删掉这行会让 GPU 链找不到 kernel。
+	if stderrFile != "" {
+		cmd.Dir = filepath.Dir(stderrFile)
+	}
 	if ef != nil {
 		cmd.Stderr = ef
 	}

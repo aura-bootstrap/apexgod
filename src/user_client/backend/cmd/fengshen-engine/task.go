@@ -299,6 +299,15 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	return cfg, nil
 }
 
+// openclAvailable OpenCL 是否可用(带一次性缓存)。
+// 机器能力固定,而探测要真跑一次 ffmpeg(数百毫秒),不必每个任务重复。
+func (s *server) openclAvailable() bool {
+	s.oclOnce.Do(func() {
+		s.oclOK = s.runner.ProbeOpenCL(context.Background())
+	})
+	return s.oclOK
+}
+
 // encoderTier 把启动自检已判定的编码器映射为上报给服务端的档位枚举。
 // 服务端据此决定版本并发上限,取代"按 GPU 型号猜 NVENC"(型号是 4090 但
 // NVENC 探测不可用时实际走软编,按型号派高并发会让多路软编抢 CPU)。
@@ -361,6 +370,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		}
 		metrics := sysinfo.Collect(context.Background())
 		metrics.Encoder = encoderTier(s.runner, cfg.Encode.Codec)
+		metrics.OpenCL = s.openclAvailable()
 		taskInfo, _ = json.Marshal(map[string]any{
 			"band": cfg.Params.BandEnable, "target": tk.Target,
 			"hw":   sysinfo.TaskInfo(metrics),
