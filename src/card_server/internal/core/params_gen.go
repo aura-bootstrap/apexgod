@@ -67,6 +67,11 @@ func ValidateTaskInfo(ti map[string]any) error {
 				return fmt.Errorf("task_info.hw.cpu_threads 须为非负整数")
 			}
 		}
+		if v, ok := hw["opencl"]; ok {
+			if _, isBool := v.(bool); !isBool {
+				return fmt.Errorf("task_info.hw.opencl 须为 bool")
+			}
+		}
 	}
 	return nil
 }
@@ -119,6 +124,7 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 				assigned["auto_concurrency"] = true
 				out["concurrency"] = assigned
 				applyEncodePlan(out, plan)
+				applyGPUChain(out, plan)
 				logAssignment(cardKey, h, band, assigned, plan)
 			}
 		}
@@ -149,6 +155,16 @@ func applyEncodePlan(out map[string]any, plan EncodePlan) {
 	em["preset"] = plan.Preset
 }
 
+// applyGPUChain 下发 GPU 色彩流水线开关(与 codec 无关,单独写入)。
+func applyGPUChain(out map[string]any, plan EncodePlan) {
+	em, ok := out["encode"].(map[string]any)
+	if !ok {
+		em = map[string]any{}
+		out["encode"] = em
+	}
+	em["gpu_chain"] = plan.GPUChain
+}
+
 // logAssignment 自动并发决策留痕(Lambda → CloudWatch)。
 // 成功路径此前完全不记录,用户报"并发不对"时无从排查。授权码只留前 4 位前缀。
 func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[string]any, plan EncodePlan) {
@@ -160,13 +176,13 @@ func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[st
 	if encoder == "" {
 		encoder = "-" // 未上报:走 GPU 型号表回退
 	}
-	log.Printf("autoconc card=%s* encoder=%s gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v codec=%s/%s timeout=%ds",
-		prefix, encoder, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
+	log.Printf("autoconc card=%s* encoder=%s opencl=%v gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v codec=%s/%s timeout=%ds gpu_chain=%v",
+		prefix, encoder, h.OpenCL, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
 		h.MemFreeMB, h.MemTotalMB, band,
 		assigned["version_workers"], assigned["ffmpeg_decoder_threads"],
 		assigned["ffmpeg_filter_threads"], assigned["ffmpeg_filter_complex_threads"],
 		assigned["ffmpeg_encoder_threads"],
-		plan.Codec, plan.Preset, plan.Timeout)
+		plan.Codec, plan.Preset, plan.Timeout, plan.GPUChain)
 }
 
 // narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按授权码收窄为原区间内的

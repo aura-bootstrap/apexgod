@@ -340,3 +340,54 @@ func TestParseHardwareMetricsEncoderEnum(t *testing.T) {
 		t.Fatalf("非法 encoder 应留空走型号表回退: %q", h.Encoder)
 	}
 }
+
+// GPU 色彩流水线开关随硬件上报决定,并随 encode 段下发。
+// 未上报 opencl 的老客户端必须拿到 false——否则会收到跑不起来的滤镜链。
+func TestGPUChainPlan(t *testing.T) {
+	base := HardwareMetrics{
+		GPUModel: "NVIDIA GeForce RTX 4060 Ti", CPUThreads: 32,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 40000, MemTotalMB: 48845,
+		Encoder: EncoderNVENC,
+	}
+	if _, plan := AssignConcurrency(base, true); plan.GPUChain {
+		t.Fatalf("未上报 opencl 不应启用 GPU 链: %+v", plan)
+	}
+	withOCL := base
+	withOCL.OpenCL = true
+	_, plan := AssignConcurrency(withOCL, true)
+	if !plan.GPUChain {
+		t.Fatalf("上报 opencl 应启用 GPU 链: %+v", plan)
+	}
+	// 下发到 encode 段
+	out := map[string]any{}
+	applyGPUChain(out, plan)
+	em := out["encode"].(map[string]any)
+	if em["gpu_chain"] != true {
+		t.Fatalf("gpu_chain 应下发 true: %v", em)
+	}
+}
+
+// opencl 字段的解析与校验:非 bool 拒绝,缺失即 false。
+func TestParseOpenCLField(t *testing.T) {
+	mk := func(s string) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(s), &m); err != nil {
+			t.Fatalf("json: %v", err)
+		}
+		return m
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"opencl":"yes"}}`)); err == nil {
+		t.Fatal("opencl 非 bool 应拒绝")
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"opencl":true}}`)); err != nil {
+		t.Fatalf("opencl=true 应通过: %v", err)
+	}
+	h, ok := ParseHardwareMetrics(mk(`{"hw":{"opencl":true}}`))
+	if !ok || !h.OpenCL {
+		t.Fatalf("应解析出 OpenCL=true: ok=%v h=%+v", ok, h)
+	}
+	h, _ = ParseHardwareMetrics(mk(`{"hw":{}}`))
+	if h.OpenCL {
+		t.Fatal("缺失 opencl 应为 false")
+	}
+}

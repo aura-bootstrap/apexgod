@@ -20,17 +20,8 @@ import (
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 
-// BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
-func BuildVideoChain(p *dedup.Params) string {
-	var vf []string
-	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
-	if math.Abs(p.Atempo-1) >= 0.0001 {
-		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
-	}
-	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
-	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
-		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
-	vf = append(vf, "fps="+p.FPS)
+// buildEqPart 拼装 eq 滤镜(yuv 域轻量,CPU/GPU 两条链共用);无生效项返回空串。
+func buildEqPart(p *dedup.Params) string {
 	var eq []string
 	if math.Abs(p.Saturation-1) >= 0.005 {
 		eq = append(eq, "saturation="+trimFloat(p.Saturation, 4))
@@ -44,8 +35,25 @@ func BuildVideoChain(p *dedup.Params) string {
 	if math.Abs(p.Gamma-1) >= 0.005 {
 		eq = append(eq, "gamma="+trimFloat(p.Gamma, 4))
 	}
-	if len(eq) > 0 {
-		vf = append(vf, "eq="+strings.Join(eq, ":"))
+	if len(eq) == 0 {
+		return ""
+	}
+	return "eq=" + strings.Join(eq, ":")
+}
+
+// BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
+func BuildVideoChain(p *dedup.Params) string {
+	var vf []string
+	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
+	if math.Abs(p.Atempo-1) >= 0.0001 {
+		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
+	}
+	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
+	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
+		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
+	vf = append(vf, "fps="+p.FPS)
+	if eq := buildEqPart(p); eq != "" {
+		vf = append(vf, eq)
 	}
 	// AA 移植:自然饱和度 + 三点曲线(全随机) + 逐源色彩平衡(与 eq 叠加)
 	if math.Abs(p.Vibrance) >= 0.005 {
