@@ -245,11 +245,26 @@ __kernel void dedup_full(__write_only image2d_t dst,
 //
 // 最终指标(12 路 × 2 线程):41 秒/条、CPU 45%、GPU 75%、NVENC 零失败。
 //
-// 试过但更差的三条路:
+// 当前瓶颈(12 路实测):GPU 74%,卡在显存往返带宽而非 kernel 算力——
+// 残缺链(去掉色彩段)27 秒、空往返不跑 kernel 39 秒、完整 GPU 链 41 秒,
+// 即往返占 12 秒而 kernel 仅占 2 秒。因此再加并发或减 kernel 负担都收益甚微。
+//
+// 试过但更差/不划算的六条路:
 //   - scale_cuda 做几何缩放:显存往返开销大于收益(6857ms vs 4447ms)
 //   - hwdownload 后转 nv12 减少下载量:CPU 反升到 82% 且色度下采样有损
-//   - 16 路以上:实测 4 个 NVENC 建会话失败,那些路悄悄降级软编,
+//   - 16 路以上纯 NVENC:实测 4 个建会话失败,那些路悄悄降级软编,
 //     导致同批产物画质与耗时不一致(12 路才是零失败上限)
+//   - 混合 12 路 NVENC + 6 路 h264_mf:mf 走独立会话配额,确实能突破 NVENC
+//     上限(18 路零失败),但吞吐只从 40→39 秒——瓶颈在带宽不在会话数
+//   - 混合 12 路 NVENC + 6 路 libx264:52 秒反而更慢,且 CPU 冲到 99%
+//     破了 80% 约束(软编吃满 CPU 会拖慢本该快的硬编路)
+//   - 把 CPU 几何段(crop/scale/fps/eq)也搬上 GPU:全部收益上界仅 5%
+//     (42→40 秒),而此时 CPU 只用 31%、本就不是瓶颈
+//
+// 未采纳但有效的一条:nv12 全平面 kernel(逐平面处理 Y 与 UV)实测 34 秒、
+// 快 15%,因为往返数据量降到 3/8。代价是要在 YUV 域重写全部色彩公式,
+// 上下色带对称性(UV 半高)与色度精度都需重新逐项验证;当前 40 秒已达标,
+// 收益风险比不划算。若日后目标压到 30 秒以内,这是首选方向。
 func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
 	head := []string{"-y",
