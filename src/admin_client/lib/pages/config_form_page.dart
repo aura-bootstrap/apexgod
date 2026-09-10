@@ -158,7 +158,9 @@ class _GroupCard extends StatelessWidget {
                             group.title == 'FFmpeg 线程') &&
                         getPath(store.data, 'concurrency.auto_concurrency') ==
                             true;
-                    final disabled = bandOff || concOff;
+                    final encOff = group.title == '编码器' &&
+                        getPath(store.data, 'encode.auto_encode') == true;
+                    final disabled = bandOff || concOff || encOff;
                     final ctl = buildFieldControl(
                       def: def,
                       value: def.rangeMaxKey == null

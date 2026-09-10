@@ -378,20 +378,36 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('encode', '编码', '编码参数与产物体积要求(ffmpeg 已内置)', [
-    FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
+    FieldGroup('自动编码', '开启后服务器按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
+      FieldDef(
+        'encode.auto_encode',
+        '自动编码',
+        FieldKind.bool,
+        hint: '开启后按各机实测编码器与 OpenCL 可用性动态指派;关闭则所有客户端共用下方固化值',
+      ),
+    ]),
+    FieldGroup('编码器', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
       FieldDef(
         'encode.codec',
         '视频编码器',
         FieldKind.dropdown,
-        options: ['h264_nvenc', 'libx264'],
+        options: ['h264_nvenc', 'h264_mf', 'libx264'],
       ),
       FieldDef('encode.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
+      FieldDef(
+        'encode.gpu_chain',
+        'GPU 色彩流水线',
+        FieldKind.bool,
+        hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;客户端 OpenCL 不可用时自动回退 CPU 滤镜链',
+      ),
+      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
+    ]),
+    FieldGroup('产出规格', '码率与体积要求,全网统一', [
       FieldDef('encode.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
       FieldDef('encode.maxrate', '峰值码率', FieldKind.text),
       FieldDef('encode.bufsize', '缓冲', FieldKind.text),
       FieldDef('encode.audio_bitrate', '音频码率', FieldKind.text),
       FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
-      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
       FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),

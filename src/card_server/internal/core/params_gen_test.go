@@ -187,3 +187,117 @@ func TestGenerateParamsFullPassthrough(t *testing.T) {
 		}
 	}
 }
+
+// TestGenerateParamsAutoSwitches 自动开关两枚独立:concurrency.auto_concurrency 只控并发六项,
+// encode.auto_encode 只控 codec/preset/gpu_chain;timeout 始终跟随实际生效的版本并发数。
+// 未上报 hw 快照时两开关都失效,全部走参数库固定值。
+func TestGenerateParamsAutoSwitches(t *testing.T) {
+	// 强机快照:NVENC 实测 + OpenCL 可用 + 24 线程 + 内存充足 + 低负载 → 指派并发应高于固定值 3
+	hw := map[string]any{
+		"cpu_model": "i9-14900T", "gpu_model": "NVIDIA GeForce RTX 4060 Ti",
+		"cpu_usage": 10.0, "gpu_usage": 5.0, "cpu_usage_avg": 10.0,
+		"mem_free_mb": 30000.0, "mem_total_mb": 32768.0, "cpu_threads": 24.0,
+		"encoder": "nvenc", "opencl": true,
+	}
+	payload := func(autoConc, autoEnc bool) string {
+		return `{
+			"concurrency": {
+				"auto_concurrency": ` + boolStr(autoConc) + `,
+				"task_workers": 1, "version_workers": 3,
+				"ffmpeg_decoder_threads": 4, "ffmpeg_filter_threads": 5,
+				"ffmpeg_filter_complex_threads": 6, "ffmpeg_encoder_threads": 7
+			},
+			"encode": {"auto_encode": ` + boolStr(autoEnc) + `,
+				"codec": "libx264", "preset": "medium", "timeout": 900, "gpu_chain": false},
+			"concat": {"target_length": 900},
+			"clip":   {"mode": "full"},
+			"params": {"bar_alpha": {"min": 30, "max": 60}}
+		}`
+	}
+	ti := map[string]any{"band": true, "target": 100.0, "hw": hw}
+	const card = "AAAA-BBBB-CCCC-DDDD"
+
+	enc := func(out map[string]any) map[string]any { return out["encode"].(map[string]any) }
+	conc := func(out map[string]any) map[string]any { return out["concurrency"].(map[string]any) }
+
+	// ① 双开:并发六项被指派覆盖,编码方案被覆盖,timeout = 1800×指派 version_workers
+	out, err := GenerateParams(ti, paramsRow(t, payload(true, true)), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vw, ok := conc(out)["version_workers"].(int)
+	if !ok || vw <= 3 {
+		t.Fatalf("双开应指派高于固定值的并发: %v", conc(out))
+	}
+	if conc(out)["auto_concurrency"] != true {
+		t.Fatalf("双开应标记 auto_concurrency: %v", conc(out))
+	}
+	if enc(out)["codec"] != "h264_nvenc" || enc(out)["gpu_chain"] != true {
+		t.Fatalf("双开应下发硬编+GPU链: %v", enc(out))
+	}
+	if enc(out)["timeout"] != baseTimeoutSec*vw {
+		t.Fatalf("timeout 应随指派并发放大: got %v want %d", enc(out)["timeout"], baseTimeoutSec*vw)
+	}
+
+	// ② 仅自动并发:并发被指派;codec/preset/gpu_chain 保持参数库固定值;timeout 仍随指派放大
+	out, err = GenerateParams(ti, paramsRow(t, payload(true, false)), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vw2, ok := conc(out)["version_workers"].(int)
+	if !ok || vw2 <= 3 {
+		t.Fatalf("仅自动并发应指派并发: %v", conc(out))
+	}
+	if enc(out)["codec"] != "libx264" || enc(out)["preset"] != "medium" || enc(out)["gpu_chain"] != false {
+		t.Fatalf("仅自动并发时编码应走固定值: %v", enc(out))
+	}
+	if enc(out)["timeout"] != baseTimeoutSec*vw2 {
+		t.Fatalf("仅自动并发时 timeout 仍应随指派并发放大: got %v want %d", enc(out)["timeout"], baseTimeoutSec*vw2)
+	}
+
+	// ③ 仅自动编码:并发六项保持固定 3;编码方案被指派;timeout = 1800×固定 version_workers
+	out, err = GenerateParams(ti, paramsRow(t, payload(false, true)), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conc(out)["version_workers"] != 3.0 {
+		t.Fatalf("仅自动编码时并发应保持固定值: %v", conc(out))
+	}
+	if conc(out)["auto_concurrency"] != false {
+		t.Fatalf("仅自动编码不应翻转 auto_concurrency: %v", conc(out))
+	}
+	if enc(out)["codec"] != "h264_nvenc" || enc(out)["gpu_chain"] != true {
+		t.Fatalf("仅自动编码应下发硬编+GPU链: %v", enc(out))
+	}
+	if enc(out)["timeout"] != baseTimeoutSec*3 {
+		t.Fatalf("仅自动编码时 timeout 应按固定并发 3 折算: got %v want %d", enc(out)["timeout"], baseTimeoutSec*3)
+	}
+
+	// ④ 双关:全部透传,timeout 不动
+	out, err = GenerateParams(ti, paramsRow(t, payload(false, false)), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conc(out)["version_workers"] != 3.0 || enc(out)["codec"] != "libx264" ||
+		enc(out)["timeout"] != 900.0 || enc(out)["gpu_chain"] != false {
+		t.Fatalf("双关应原样透传: conc=%v enc=%v", conc(out), enc(out))
+	}
+
+	// ⑤ 双开但未上报 hw(旧客户端):回退固定值,timeout 不动
+	out, err = GenerateParams(map[string]any{"band": true, "target": 100.0},
+		paramsRow(t, payload(true, true)), card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conc(out)["version_workers"] != 3.0 || enc(out)["codec"] != "libx264" || enc(out)["timeout"] != 900.0 {
+		t.Fatalf("未上报 hw 应回退固定值: conc=%v enc=%v", conc(out), enc(out))
+	}
+}
+
+func boolStr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+

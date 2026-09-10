@@ -114,21 +114,56 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		pm["bar_height"] = map[string]any{"min": 0, "max": 0}
 	}
 	narrowRanges(pm, cardKey)
-	// 自动并发:开关在参数库 concurrency 段;开启且客户端上报 hw 快照时按硬件指派,
-	// 关闭(或旧客户端未上报)时所有人共用参数库固化并发。
+	// 自动开关两枚独立:concurrency.auto_concurrency 控并发六项;encode.auto_encode 控
+	// codec/preset/gpu_chain。任一开启且客户端上报 hw 快照时按硬件指派;都关闭(或旧客户端
+	// 未上报)时所有人共用参数库固化值。timeout 始终跟随实际生效的版本并发数:自动并发开→
+	// 按指派值放大;仅自动编码开→按参数库固定 version_workers 折算(否则高固定并发会被
+	// 按单路算的 timeout 误杀)。
+	autoConc, autoEnc := false, false
 	if cm, ok := out["concurrency"].(map[string]any); ok {
-		if auto, _ := cm["auto_concurrency"].(bool); auto {
-			if h, ok := ParseHardwareMetrics(ti); ok {
-				band, _ := ti["band"].(bool)
-				assigned, plan := AssignConcurrency(h, band)
-				assigned["auto_concurrency"] = true
-				out["concurrency"] = assigned
-				applyEncodePlan(out, plan)
-				applyGPUChain(out, plan)
-				logAssignment(cardKey, h, band, assigned, plan)
+		autoConc, _ = cm["auto_concurrency"].(bool)
+	}
+	if em, ok := out["encode"].(map[string]any); ok {
+		autoEnc, _ = em["auto_encode"].(bool)
+	}
+	if !autoConc && !autoEnc {
+		return out, nil
+	}
+	h, hwOK := ParseHardwareMetrics(ti)
+	if !hwOK {
+		return out, nil
+	}
+	band, _ := ti["band"].(bool)
+	assigned, plan := AssignConcurrency(h, band)
+	workers := assigned["version_workers"]
+	if autoConc {
+		assigned["auto_concurrency"] = true
+		out["concurrency"] = assigned
+	} else {
+		// 并发走固定值:timeout 按参数库 version_workers 折算
+		if cm, ok := out["concurrency"].(map[string]any); ok {
+			if vw, ok := cm["version_workers"].(float64); ok && vw >= 1 {
+				workers = int(vw)
 			}
 		}
 	}
+	if n, ok := workers.(int); !ok || n < 1 {
+		workers = 1
+	}
+	plan.Timeout = baseTimeoutSec * workers.(int)
+	if autoEnc {
+		applyEncodePlan(out, plan)
+		applyGPUChain(out, plan)
+	} else {
+		// 编码走固定值:codec/preset/gpu_chain 不动,只同步 timeout
+		em, ok := out["encode"].(map[string]any)
+		if !ok {
+			em = map[string]any{}
+			out["encode"] = em
+		}
+		em["timeout"] = plan.Timeout
+	}
+	logAssignment(cardKey, h, band, out, autoConc, autoEnc)
 	return out, nil
 }
 
@@ -165,9 +200,10 @@ func applyGPUChain(out map[string]any, plan EncodePlan) {
 	em["gpu_chain"] = plan.GPUChain
 }
 
-// logAssignment 自动并发决策留痕(Lambda → CloudWatch)。
-// 成功路径此前完全不记录,用户报"并发不对"时无从排查。授权码只留前 4 位前缀。
-func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[string]any, plan EncodePlan) {
+// logAssignment 自动决策留痕(Lambda → CloudWatch)。成功路径此前完全不记录,用户报
+// "并发不对"时无从排查。授权码只留前 4 位前缀。记录的是最终实际下发的值:自动并发开→
+// 指派六项;关→参数库固定值。
+func logAssignment(cardKey string, h HardwareMetrics, band bool, out map[string]any, autoConc, autoEnc bool) {
 	prefix := cardKey
 	if len(prefix) > 4 {
 		prefix = prefix[:4]
@@ -176,13 +212,33 @@ func logAssignment(cardKey string, h HardwareMetrics, band bool, assigned map[st
 	if encoder == "" {
 		encoder = "-" // 未上报:走 GPU 型号表回退
 	}
-	log.Printf("autoconc card=%s* encoder=%s opencl=%v gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v codec=%s/%s timeout=%ds gpu_chain=%v",
-		prefix, encoder, h.OpenCL, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
-		h.MemFreeMB, h.MemTotalMB, band,
-		assigned["version_workers"], assigned["ffmpeg_decoder_threads"],
-		assigned["ffmpeg_filter_threads"], assigned["ffmpeg_filter_complex_threads"],
-		assigned["ffmpeg_encoder_threads"],
-		plan.Codec, plan.Preset, plan.Timeout, plan.GPUChain)
+	var vw, dec, flt, cplx, enc any = "-", "-", "-", "-", "-"
+	if cm, ok := out["concurrency"].(map[string]any); ok {
+		vw = cm["version_workers"]
+		dec = cm["ffmpeg_decoder_threads"]
+		flt = cm["ffmpeg_filter_threads"]
+		cplx = cm["ffmpeg_filter_complex_threads"]
+		enc = cm["ffmpeg_encoder_threads"]
+	}
+	em, _ := out["encode"].(map[string]any)
+	codec, preset, timeout, gpuChain := any("-"), any("-"), any("-"), any("-")
+	if em != nil {
+		if v, ok := em["codec"]; ok {
+			codec = v
+		}
+		if v, ok := em["preset"]; ok {
+			preset = v
+		}
+		if v, ok := em["timeout"]; ok {
+			timeout = v
+		}
+		if v, ok := em["gpu_chain"]; ok {
+			gpuChain = v
+		}
+	}
+	log.Printf("autoconc card=%s* auto_conc=%v auto_enc=%v encoder=%s opencl=%v gpu=%q threads=%d cpu=%.0f/%.0f gpu_load=%.0f mem=%d/%dMB band=%v → version=%v dec=%v flt=%v cplx=%v enc=%v codec=%v/%v timeout=%vs gpu_chain=%v",
+		prefix, autoConc, autoEnc, encoder, h.OpenCL, h.GPUModel, h.CPUThreads, h.loadBaseline(), h.CPUUsage, h.GPUUsage,
+		h.MemFreeMB, h.MemTotalMB, band, vw, dec, flt, cplx, enc, codec, preset, timeout, gpuChain)
 }
 
 // narrowRanges 泄露溯源水印:params 段每个 {min,max} 区间按授权码收窄为原区间内的
