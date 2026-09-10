@@ -53,3 +53,15 @@ func TestTaskInfoReportsAvgUsage(t *testing.T) {
 		t.Fatalf("占用应保留一位小数: %v / %v", hw["cpu_usage"], hw["cpu_usage_avg"])
 	}
 }
+
+// nvenc_sessions 仅在实测过(>0)时上报;0=未探测,服务端按内置上限。
+func TestTaskInfoOmitsZeroNVENCSessions(t *testing.T) {
+	hw := TaskInfo(Metrics{Encoder: "nvenc"})
+	if _, present := hw["nvenc_sessions"]; present {
+		t.Fatalf("未探测不应上报 nvenc_sessions: %v", hw["nvenc_sessions"])
+	}
+	hw = TaskInfo(Metrics{Encoder: "nvenc", NVENCSessions: 9})
+	if hw["nvenc_sessions"] != 9 {
+		t.Fatalf("已探测应上报 nvenc_sessions: %v", hw["nvenc_sessions"])
+	}
+}

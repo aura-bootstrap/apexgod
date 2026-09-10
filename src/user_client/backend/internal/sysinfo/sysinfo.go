@@ -26,6 +26,9 @@ type Metrics struct {
 	// OpenCL 本机 GPU 色彩流水线是否可用,由调用方注入(真跑一次 kernel 判定)。
 	// false=不可用:服务端不会下发 GPU 链,客户端走 CPU 滤镜链。
 	OpenCL bool `json:"opencl"`
+	// NVENCSessions 当前可用的 NVENC 并发会话余量(任务开跑前实测)。
+	// 消费卡有并发会话硬上限且被常驻程序挤占;0=未探测/不适用,服务端按内置上限。
+	NVENCSessions int `json:"nvenc_sessions"`
 }
 
 // TaskInfo verify-task 请求 hw 字段内容。
@@ -42,6 +45,10 @@ func TaskInfo(m Metrics) map[string]any {
 		hw["encoder"] = m.Encoder
 	}
 	hw["opencl"] = m.OpenCL // 恒上报:false 也是明确信息(不可用)
+	// 探测过才上报:0=未探测,服务端用内置上限而非当成"没有可用会话"
+	if m.NVENCSessions > 0 {
+		hw["nvenc_sessions"] = m.NVENCSessions
+	}
 	return hw
 }
 

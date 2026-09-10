@@ -66,4 +66,38 @@ func TestGPUChainEndToEnd(t *testing.T) {
 	t.Run("GPU链关", func(t *testing.T) {
 		run(t, false, nil, []string{"program_opencl", "-hwaccel cuda"})
 	})
+	t.Run("分段GPU链", func(t *testing.T) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		p := newParams()
+		p.Segments = []dedup.Segment{{Start: 5, Dur: 6}, {Start: 20, Dur: 4}}
+		listPath := filepath.Join(dir, "segments.ffconcat")
+		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.Encode.GPUChain = true
+		cfg.Encode.Codec = "h264_nvenc"
+		cfg.Encode.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, "", "", false)
+		joined := strings.Join(args, " ")
+		for _, want := range []string{"program_opencl", "select=concatdec_select", "aselect=concatdec_select"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("参数应含 %q: %s", want, joined)
+			}
+		}
+		if strings.Contains(joined, "-hwaccel cuda") {
+			t.Fatalf("分段模式不应开 CUDA 硬解: %s", joined)
+		}
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		st, err := os.Stat(out)
+		if err != nil || st.Size() == 0 {
+			t.Fatalf("产物无效: %v", err)
+		}
+		t.Logf("分段出片成功: %.2fMB", float64(st.Size())/1024/1024)
+	})
 }

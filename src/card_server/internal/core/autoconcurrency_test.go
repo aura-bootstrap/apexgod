@@ -79,6 +79,54 @@ func TestAssignConcurrencyByEncoder(t *testing.T) {
 	}
 }
 
+// 实测会话余量优先于内置上限:Overlay/串流常驻挤占后,按 12 路派并发必撞配额。
+// 未上报(0,旧客户端)保持原行为按内置上限;上报值高于上限时不放大。
+func TestAssignConcurrencyNVENCSessionsCap(t *testing.T) {
+	base := HardwareMetrics{
+		GPUModel: "NVIDIA GeForce RTX 4060 Ti", CPUThreads: 32,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
+		Encoder: EncoderNVENC,
+	}
+	unset := assignConc(base, false)["version_workers"].(int)
+	if unset != consumerNVENCSessionCap {
+		t.Fatalf("未上报会话数应按内置上限 %d: %d", consumerNVENCSessionCap, unset)
+	}
+	h := base
+	h.NVENCSessions = 9
+	if got := assignConc(h, false)["version_workers"].(int); got != 9 {
+		t.Fatalf("实测余量 9 应收缩到 9 路: %d", got)
+	}
+	h.NVENCSessions = 20
+	if got := assignConc(h, false)["version_workers"].(int); got != consumerNVENCSessionCap {
+		t.Fatalf("上报 20 不应放大,仍按内置上限 %d: %d", consumerNVENCSessionCap, got)
+	}
+}
+
+// nvenc_sessions 解析:合法值采纳,负数/非整数宽容忽略视为未上报(0)。
+func TestParseNVENCSessions(t *testing.T) {
+	mk := func(s string) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(s), &m); err != nil {
+			t.Fatalf("json: %v", err)
+		}
+		return m
+	}
+	h, ok := ParseHardwareMetrics(mk(`{"hw":{"encoder":"nvenc","nvenc_sessions":9}}`))
+	if !ok || h.NVENCSessions != 9 {
+		t.Fatalf("合法值 9 应解析: ok=%v got=%d", ok, h.NVENCSessions)
+	}
+	for _, s := range []string{
+		`{"hw":{"nvenc_sessions":-1}}`,
+		`{"hw":{"nvenc_sessions":2.5}}`,
+		`{"hw":{"nvenc_sessions":"9"}}`,
+		`{"hw":{}}`,
+	} {
+		if h, _ := ParseHardwareMetrics(mk(s)); h.NVENCSessions != 0 {
+			t.Fatalf("%s 应视为未上报(0): %d", s, h.NVENCSessions)
+		}
+	}
+}
+
 // 线程分配受控:名义线程可适度超订(-threads 是上限而非常驻占用),
 // 但不得超过 threadBudgetRatio×threadOversubscribe 的预算,且每路至少 2 线程。
 func TestAssignConcurrencyThreadBudget(t *testing.T) {
@@ -309,10 +357,16 @@ func TestValidateTaskInfoHardware(t *testing.T) {
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"encoder":7}}`)); err == nil {
 		t.Fatal("encoder 非字符串应拒绝")
 	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"nvenc_sessions":-1}}`)); err == nil {
+		t.Fatal("nvenc_sessions 负数应拒绝")
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"nvenc_sessions":2.5}}`)); err == nil {
+		t.Fatal("nvenc_sessions 非整数应拒绝")
+	}
 	// 新增字段的正常值须通过
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,
-		"hw":{"encoder":"nvenc","cpu_usage_avg":42.5}}`)); err != nil {
-		t.Fatalf("encoder/cpu_usage_avg 合法值应通过: %v", err)
+		"hw":{"encoder":"nvenc","cpu_usage_avg":42.5,"nvenc_sessions":9}}`)); err != nil {
+		t.Fatalf("encoder/cpu_usage_avg/nvenc_sessions 合法值应通过: %v", err)
 	}
 }
 

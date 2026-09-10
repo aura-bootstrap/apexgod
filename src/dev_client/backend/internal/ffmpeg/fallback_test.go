@@ -417,3 +417,130 @@ func TestPresetNormalization(t *testing.T) {
 		}
 	}
 }
+
+// shrinkSessionRetryDelays 把重试间隔缩到毫秒级,返回恢复函数(测试用)。
+func shrinkSessionRetryDelays() func() {
+	old := sessionRetryDelays
+	sessionRetryDelays = []time.Duration{time.Millisecond, 2 * time.Millisecond}
+	return func() { sessionRetryDelays = old }
+}
+
+func TestRunEncodeSessionLimitRetriesSameCodec(t *testing.T) {
+	restore := shrinkSessionRetryDelays()
+	defer restore()
+	e := newFake(t,
+		map[string]bool{"h264_nvenc": true, MFCodec: true},
+		map[string]bool{"h264_nvenc": true, MFCodec: true})
+	// 前两次建会话被拒(配额占满),第三次成功:全程不降级
+	fails := 2
+	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, _ bool) error {
+		codec := argAfter(args, "-c:v")
+		e.calls = append(e.calls, recCall{codec, argAfter(args, "-preset"), argAfter(args, "-hw_encoding"), false})
+		if codec == "h264_nvenc" && fails > 0 {
+			fails--
+			return errors.New("ffmpeg 失败: exit status 1\n[h264_nvenc] OpenEncodeSessionEx failed: incompatible client key (21)")
+		}
+		return os.WriteFile(e.out, []byte("full-"+codec), 0o644)
+	}
+	if err := e.run(t, "h264_nvenc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 3 {
+		t.Fatalf("calls=%v 应为 nvenc×3(原级重试)", e.calls)
+	}
+	for i, c := range e.calls {
+		if c.codec != "h264_nvenc" {
+			t.Fatalf("第 %d 次调用降级了: %v", i, e.calls)
+		}
+	}
+	if !e.r.CodecUsable(context.Background(), "h264_nvenc") {
+		t.Fatal("重试成功后不应落失败标记")
+	}
+	var retryLogs int
+	for _, l := range e.logs {
+		if strings.Contains(l, "原级重试") {
+			retryLogs++
+		}
+	}
+	if retryLogs != 2 {
+		t.Fatalf("应有 2 条原级重试日志: %v", e.logs)
+	}
+}
+
+func TestRunEncodeSessionLimitExhaustedDegradesWithDetail(t *testing.T) {
+	restore := shrinkSessionRetryDelays()
+	defer restore()
+	e := newFake(t,
+		map[string]bool{"h264_nvenc": true, MFCodec: true},
+		map[string]bool{MFCodec: true})
+	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, _ bool) error {
+		codec := argAfter(args, "-c:v")
+		e.calls = append(e.calls, recCall{codec, "", "", false})
+		if codec == "h264_nvenc" {
+			return errors.New("ffmpeg 失败: exit status 1\n[h264_nvenc @ 0] OpenEncodeSessionEx failed: incompatible client key (21): (no details)\nConversion failed!")
+		}
+		return os.WriteFile(e.out, []byte("full-"+codec), 0o644)
+	}
+	if err := e.run(t, "h264_nvenc"); err != nil {
+		t.Fatal(err)
+	}
+	// nvenc 初试 + 2 次原级重试 + MF 接管
+	if len(e.calls) != 4 || e.calls[3].codec != MFCodec {
+		t.Fatalf("calls=%v", e.calls)
+	}
+	var sawRetry, sawDetail bool
+	for _, l := range e.logs {
+		if strings.Contains(l, "原级重试") && strings.Contains(l, "incompatible client key") {
+			sawRetry = true
+		}
+		if strings.Contains(l, "尝试下一级") && strings.Contains(l, "OpenEncodeSessionEx failed") {
+			sawDetail = true
+		}
+	}
+	if !sawRetry || !sawDetail {
+		t.Fatalf("日志缺诊断: %v", e.logs)
+	}
+	// 配额重试耗尽后降级成功:nvenc 落失败标记(带 TTL,见下条用例)
+	if e.r.CodecUsable(context.Background(), "h264_nvenc") {
+		t.Fatal("降级成功后 nvenc 应在冷却期内不可用")
+	}
+}
+
+func TestFailCooldownExpiryReprobes(t *testing.T) {
+	e := newFake(t, map[string]bool{"h264_nvenc": true}, nil)
+	e.r.failCooldown = 20 * time.Millisecond
+	e.r.markHardwareUnavailable("h264_nvenc")
+	if e.r.CodecUsable(context.Background(), "h264_nvenc") {
+		t.Fatal("冷却期内应不可用")
+	}
+	if len(e.probes) != 0 {
+		t.Fatalf("冷却期内不该重探测: %v", e.probes)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if !e.r.CodecUsable(context.Background(), "h264_nvenc") {
+		t.Fatal("冷却期过后应重探测并恢复可用")
+	}
+	if strings.Join(e.probes, ",") != "h264_nvenc" {
+		t.Fatalf("过期后应恰好重探测一次: %v", e.probes)
+	}
+}
+
+func TestBriefErr(t *testing.T) {
+	err := errors.New("ffmpeg 失败: exit status 1\n" +
+		"[aost#0:1/aac @ 0] Non-monotonic DTS; previous: 1, current: 0\n" +
+		"[h264_nvenc @ 0] OpenEncodeSessionEx failed: incompatible client key (21): (no details)\n" +
+		"[h264_nvenc @ 0] No capable devices found\n" +
+		"Conversion failed!")
+	got := briefErr(err)
+	if !strings.Contains(got, "exit status 1") ||
+		!strings.Contains(got, "incompatible client key") ||
+		!strings.Contains(got, "Conversion failed!") {
+		t.Fatalf("briefErr=%q", got)
+	}
+	if strings.Contains(got, "Non-monotonic") {
+		t.Fatalf("警告行不应进摘要: %q", got)
+	}
+	if len(got) > 320 {
+		t.Fatalf("摘要过长: %d", len(got))
+	}
+}

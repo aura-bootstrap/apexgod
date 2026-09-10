@@ -298,6 +298,10 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	return cfg, nil
 }
 
+// nvencSessionProbeMax 会话余量探测的并发路数,与服务端 consumerNVENCSessionCap
+// 口径一致(测满即"余量≥上限",服务端不再收缩)。
+const nvencSessionProbeMax = 12
+
 // openclAvailable OpenCL 是否可用(带一次性缓存)。
 // 机器能力固定,而探测要真跑一次 ffmpeg(数百毫秒),不必每个任务重复。
 func (s *server) openclAvailable() bool {
@@ -370,9 +374,17 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		metrics := sysinfo.Collect(context.Background())
 		metrics.Encoder = encoderTier(s.runner, cfg.Encode.Codec)
 		metrics.OpenCL = s.openclAvailable()
+		// NVENC 会话余量:消费卡并发上限会被 Overlay/串流等常驻程序挤占,
+		// 任务开跑前(引擎空闲)实测上报,服务端按实时配额收缩版本并发。
+		if metrics.Encoder == "nvenc" {
+			metrics.NVENCSessions = s.runner.ProbeEncodeSessions(
+				context.Background(), s.runner.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax)
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
+		}
 		taskInfo, _ = json.Marshal(map[string]any{
 			"band": cfg.Params.BandEnable, "target": tk.Target,
-			"hw":   sysinfo.TaskInfo(metrics),
+			"hw": sysinfo.TaskInfo(metrics),
 		})
 		core, version, err := s.guard.Fetch(context.Background(), taskInfo)
 		if err != nil {

@@ -29,6 +29,11 @@ type HardwareMetrics struct {
 	// OpenCL 客户端探测到可用的 OpenCL 设备(GPU 色彩流水线的前提)。
 	// 未上报=false:老客户端与无独显机器一律走 CPU 滤镜链,不会拿到跑不起来的参数。
 	OpenCL bool `json:"opencl"`
+	// NVENCSessions 客户端任务开跑前实测的 NVENC 可用会话余量。
+	// 消费卡并发会话硬上限会被显卡 Overlay 即时重放/串流等常驻程序挤占,
+	// 实测值低于 consumerNVENCSessionCap 时按实测收缩,避免 burst 建会话超限失败。
+	// 0=未上报(旧客户端/非 nvenc 档位),按内置上限。
+	NVENCSessions int `json:"nvenc_sessions"`
 }
 
 // 客户端实测编码器档位取值(与 ffmpeg.Runner 的回退链 nvenc → h264_mf → libx264 对应)。
@@ -223,7 +228,12 @@ func encoderCapVersion(h HardwareMetrics) (version, encoderThreads int) {
 		if v < nvencThroughputFloor {
 			v = nvencThroughputFloor
 		}
-		return minInt(v, consumerNVENCSessionCap), enc
+		sessCap := consumerNVENCSessionCap
+		if h.NVENCSessions > 0 {
+			// 实测余量优先:Overlay/串流常驻挤占后,按内置上限派并发必撞配额
+			sessCap = minInt(sessCap, h.NVENCSessions)
+		}
+		return minInt(v, sessCap), enc
 	case EncoderMF:
 		// MediaFoundation 硬编:型号表对 Radeon/Arc 的封顶不再适用(它们走 mf 就是硬编)
 		return mfVersionCap, 2
@@ -532,6 +542,10 @@ func ParseHardwareMetrics(ti map[string]any) (HardwareMetrics, bool) {
 	// opencl 同为优化输入:非布尔值视为未上报,走 CPU 链
 	if v, ok := raw["opencl"].(bool); ok {
 		h.OpenCL = v
+	}
+	// nvenc_sessions 同为优化输入:负数/非整数视为未上报(0),按内置会话上限
+	if f, ok := num("nvenc_sessions"); ok && f >= 0 && f == float64(int64(f)) {
+		h.NVENCSessions = int(f)
 	}
 	return h, true
 }

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,7 +17,72 @@ const (
 	GPUCodec  = "h264_nvenc"
 	GPUPreset = "p6"
 	MFCodec   = "h264_mf"
+
+	// defaultFailCooldown 硬编失败标记的有效期。会话配额被挤占/驱动瞬断都是
+	// 暂时现象,过期后 CodecUsable 重新探测而不是永久判死刑——曾经失败标记
+	// 终身有效,一次启动探测撞上 NVENC 配额耗尽(被桌面串流/显卡 Overlay 占满)
+	// 就整个进程生命周期走软编。
+	defaultFailCooldown = 3 * time.Minute
 )
+
+// sessionLimitMarkers 建硬编会话撞消费卡并发配额上限的特征串
+// (实测 RTX 4060 Ti 驱动 596.49:上限 12 路,第 13 路报
+// "OpenEncodeSessionEx failed: incompatible client key (21)")。
+// 这类失败是暂时性的——会话被本机其他程序/本引擎在制版本占着,
+// 释放后原级重试即可成功,与"编码器真坏"不同,不应直接降级。
+var sessionLimitMarkers = []string{
+	"incompatible client key", "OpenEncodeSessionEx failed", "No capable devices found",
+}
+
+func looksLikeSessionLimit(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	for _, m := range sessionLimitMarkers {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionRetryDelays 会话配额失败的原级重试间隔:等正在跑的版本释放会话。
+var sessionRetryDelays = []time.Duration{5 * time.Second, 15 * time.Second}
+
+// briefErr 把 ffmpeg 失败错误(首行退出码 + stderr 尾部 3KB)提炼成一行日志:
+// 首行 + 含 Error/failed 的末两行。Non-monotonic DTS 警告刷屏时根因行仍在末尾。
+func briefErr(err error) string {
+	var head string
+	var hits []string
+	for _, ln := range strings.Split(strings.TrimSpace(err.Error()), "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		if head == "" {
+			head = ln
+			continue
+		}
+		if strings.Contains(ln, "rror") || strings.Contains(ln, "ailed") {
+			hits = append(hits, ln)
+		}
+	}
+	if len(hits) > 2 {
+		hits = hits[len(hits)-2:]
+	}
+	out := head
+	for _, h := range hits {
+		if h != head {
+			out += " | " + h
+		}
+	}
+	const maxBrief = 300
+	if len(out) > maxBrief {
+		out = out[:maxBrief] + "…"
+	}
+	return out
+}
 
 func IsHardwareCodec(codec string) bool {
 	if codec == MFCodec {
@@ -84,8 +151,16 @@ func (r *Runner) CodecUsable(ctx context.Context, codec string) bool {
 			r.codecCap = map[string]bool{}
 		}
 		if ok, hit := r.codecCap[codec]; hit {
-			r.mu.Unlock()
-			return ok
+			// 失败标记只在 failCooldown 内有效:配额挤占是暂时现象,
+			// 过期后摘除重探测;成功标记不过期(硬件能力不会中途消失,
+			// 真跑失败由 markHardwareUnavailable 另行置否)。
+			fresh := ok || time.Since(r.codecFailAt[codec]) < r.failCooldown
+			if fresh {
+				r.mu.Unlock()
+				return ok
+			}
+			delete(r.codecCap, codec)
+			delete(r.codecFailAt, codec)
 		}
 		if r.codecProbe == nil {
 			r.codecProbe = map[string]*codecProbeCall{}
@@ -112,6 +187,14 @@ func (r *Runner) CodecUsable(ctx context.Context, codec string) bool {
 				result = marked
 			} else {
 				r.codecCap[codec] = ok
+				if r.codecFailAt == nil {
+					r.codecFailAt = map[string]time.Time{}
+				}
+				if ok {
+					delete(r.codecFailAt, codec)
+				} else {
+					r.codecFailAt[codec] = time.Now()
+				}
 			}
 		}
 		if r.codecProbe[codec] == call {
@@ -256,8 +339,49 @@ func (r *Runner) markHardwareUnavailable(codec string) {
 	if r.codecCap == nil {
 		r.codecCap = map[string]bool{}
 	}
+	if r.codecFailAt == nil {
+		r.codecFailAt = map[string]time.Time{}
+	}
 	r.codecCap[codec] = false
+	r.codecFailAt[codec] = time.Now()
 	r.mu.Unlock()
+}
+
+// ProbeEncodeSessions 并发起 max 路最小编码,返回成功路数 = 当前硬编会话余量。
+// 消费级 GeForce 的 NVENC 有并发会话硬上限(实测 4060 Ti = 12),且被桌面合成、
+// 显卡 Overlay 即时重放等常驻程序挤占(空闲机器实测被占 1 路)——上报该余量,
+// 服务端按实时配额收缩版本并发,避免 12 路 burst 建会话超限失败。
+// 必须在引擎空闲时探测(任务开跑前):运行期探测会把自己在制的会话也算成占用。
+// ctx 取消返回 0(调用方视为未上报)。
+func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int) int {
+	if !IsHardwareCodec(codec) || max <= 0 {
+		return 0
+	}
+	if r.sessionProbeFn != nil {
+		return r.sessionProbeFn(ctx, codec, max)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var okCount atomic.Int32
+	var wg sync.WaitGroup
+	for range max {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			args := []string{"-y", "-v", "error",
+				"-f", "lavfi", "-i", "color=size=64x64:duration=0.2:rate=5"}
+			args = append(args, VideoEncoderArgs(codec, normalizePreset(codec, ""))...)
+			args = append(args, "-pix_fmt", VideoPixelFormat(codec), "-f", "null", "-")
+			if HiddenCommand(tctx, r.FFmpeg, args...).Run() == nil {
+				okCount.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return 0
+	}
+	return int(okCount.Load())
 }
 
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
@@ -288,6 +412,7 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	var failures []string
 	var failedHardware []string
 	attempt := 0
+	sessionRetries := 0
 	for {
 		logPath := stderrFile
 		if attempt > 0 {
@@ -309,9 +434,27 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 		if !IsHardwareCodec(codec) || !IsHardwareCodec(actualCodec) {
 			return fmt.Errorf("编码失败: %s", strings.Join(failures, "; "))
 		}
+		// 会话配额失败(消费卡 NVENC 并发上限被在制版本/其他程序挤占)是暂时现象:
+		// 等几秒原级重试,不降级——12 路并发下降级软编的代价是每版十几分钟,
+		// 而配额随任一版本完成即释放。
+		if looksLikeSessionLimit(err) && sessionRetries < len(sessionRetryDelays) {
+			d := sessionRetryDelays[sessionRetries]
+			sessionRetries++
+			if onLog != nil {
+				onLog(fmt.Sprintf("编码器 %s 建会话被拒(NVENC 并发配额占满),%ds 后原级重试(%d/%d): %s",
+					actualCodec, int(d/time.Second), sessionRetries, len(sessionRetryDelays), briefErr(err)))
+			}
+			select {
+			case <-time.After(d):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			attempt++
+			continue
+		}
 		failedHardware = append(failedHardware, actualCodec)
 		if onLog != nil {
-			onLog(fmt.Sprintf("编码器 %s 转码失败,清理半成品后尝试下一级", actualCodec))
+			onLog(fmt.Sprintf("编码器 %s 转码失败: %s;清理半成品后尝试下一级", actualCodec, briefErr(err)))
 		}
 		if actualCodec != MFCodec {
 			if r.CodecUsable(ctx, MFCodec) {

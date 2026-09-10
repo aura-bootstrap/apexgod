@@ -67,6 +67,12 @@ func ValidateTaskInfo(ti map[string]any) error {
 				return fmt.Errorf("task_info.hw.cpu_threads 须为非负整数")
 			}
 		}
+		if v, ok := hw["nvenc_sessions"]; ok {
+			fv, isNum := v.(float64)
+			if !isNum || fv < 0 || fv != float64(int64(fv)) {
+				return fmt.Errorf("task_info.hw.nvenc_sessions 须为非负整数")
+			}
+		}
 		if v, ok := hw["opencl"]; ok {
 			if _, isBool := v.(bool); !isBool {
 				return fmt.Errorf("task_info.hw.opencl 须为 bool")

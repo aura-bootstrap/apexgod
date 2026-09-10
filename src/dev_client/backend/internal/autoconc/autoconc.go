@@ -205,7 +205,12 @@ func encoderCapVersion(h sysinfo.Metrics) (version, encoderThreads int) {
 		if v < nvencThroughputFloor {
 			v = nvencThroughputFloor
 		}
-		return minInt(v, consumerNVENCSessionCap), enc
+		sessCap := consumerNVENCSessionCap
+		if h.NVENCSessions > 0 {
+			// 实测余量优先:Overlay/串流常驻挤占后,按内置上限派并发必撞配额
+			sessCap = minInt(sessCap, h.NVENCSessions)
+		}
+		return minInt(v, sessCap), enc
 	case EncoderMF:
 		// MediaFoundation 硬编:型号表对 Radeon/Arc 的封顶不再适用(它们走 mf 就是硬编)
 		return mfVersionCap, 2

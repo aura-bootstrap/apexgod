@@ -177,9 +177,14 @@ func runHeadless(exeDir, cfgPath string, target int) {
 		metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
 	}
 	metrics.OpenCL = r.ProbeOpenCL(context.Background())
+	// 与任务流一致:开跑前(空闲)实测 NVENC 会话余量,服务端按实时配额指派并发
+	if metrics.Encoder == "nvenc" {
+		metrics.NVENCSessions = r.ProbeEncodeSessions(
+			context.Background(), r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax)
+	}
 	taskInfo, _ := json.Marshal(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,
-		"hw":   sysinfo.TaskInfo(metrics),
+		"hw": sysinfo.TaskInfo(metrics),
 	})
 	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
 		fmt.Println("运行失败:", cardkey.Hint(err))

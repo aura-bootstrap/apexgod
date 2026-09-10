@@ -143,10 +143,9 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
 func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG string, hasText bool) []string {
-	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用。
-	// 分段模式(ffconcat + select)的滤镜图结构不同,暂只走 CPU 链。
+	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
-	if cfg.Encode.GPUChain && len(p.Segments) == 0 && GPUChainable(p) {
+	if cfg.Encode.GPUChain && GPUChainable(p) {
 		// 必须落在 workDir:ffmpeg 以该目录为工作目录,program_opencl 用相对文件名解析。
 		// 文件名必须纯 ASCII:直接用产物名会带中文(kernel_捕蟹王-0-001.cl),
 		// ffmpeg 解析滤镜参数时报 "No such file or directory"(真机实测踩到)。
@@ -159,6 +158,9 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 		}
 	}
 	if gpuKernel != "" {
+		if len(p.Segments) > 0 {
+			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
+		}
 		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
 	}
 	vfStr := BuildVideoChain(p)
@@ -188,17 +190,21 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 			}
 		}
 	}
+	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
+}
+
+// encodeTail 编码尾段(CPU 链与两条 GPU 链共用):编码器/码控/pix_fmt/音频/容器。
+func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath string) []string {
 	spec := cfg.Spec
-	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
-	head = append(head,
+	tail := ffmpeg.VideoEncoderArgs(codec, preset)
+	tail = append(tail,
 		"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize)
 	if ffmpeg.SupportsCRF(codec) {
-		head = append(head, "-crf", strconv.Itoa(p.CRF))
+		tail = append(tail, "-crf", strconv.Itoa(p.CRF))
 	}
-	head = append(head,
+	return append(tail,
 		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
 		"-movflags", "+faststart", ffpath(outPath))
-	return head
 }
 
 // serialSegmentsHead 通过 concat demuxer 顺序读取分段区间，只建立一条音视频解码/滤镜链。

@@ -216,6 +216,41 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	}
 }
 
+// 分段模式 + GPU 链:select 先行接 GPU 视频链,音频 aselect,不用 -hwaccel cuda。
+func TestBuildArgsSegmentsGPUChain(t *testing.T) {
+	p := baseParams()
+	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
+	p.ColorTemp = true // 触发 GPUChainable
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Encode.GPUChain = true
+	workDir := t.TempDir()
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"program_opencl=source=", ":kernel=dedup_full",
+		"[0:v]select=concatdec_select,crop=", "hwupload",
+		"[gout]hwdownload,format=rgba",
+		"[0:a]aselect=concatdec_select", "-map [aud]",
+		"-f concat", "-copyts",
+		"-init_hw_device opencl=ocl", "-filter_hw_device ocl",
+		"-c:a aac", "+faststart",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+	for _, forbidden := range []string{"-hwaccel cuda", "trim=", "concat=n="} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("segments GPU chain should not contain %q: %s", forbidden, joined)
+		}
+	}
+	// kernel 源文件应已落盘在 workDir 且内容可解析
+	entries, err := filepath.Glob(filepath.Join(workDir, "kernel_*.cl"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("kernel 应落盘 1 个: %v %v", entries, err)
+	}
+}
+
 func TestWriteSegmentList(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "segments.ffconcat")
 	err := writeSegmentList(path, `W:\media\master's.mp4`, []dedup.Segment{

@@ -22,7 +22,6 @@ import (
 
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
-	"fengshen-slicer/internal/ffmpeg"
 )
 
 // parseBarColor 色带颜色 → 0..1 的 RGB。支持 0xRRGGBB/#RRGGBB 与常见英文色名。
@@ -322,17 +321,58 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	}
 	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]")
 	head = append(head, audioArgs...)
+	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
+}
 
-	spec := cfg.Spec
-	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
-	head = append(head, "-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize)
-	if ffmpeg.SupportsCRF(codec) {
-		head = append(head, "-crf", strconv.Itoa(p.CRF))
+// buildGPUSegmentsArgs 分段模式(shuffle)的 GPU 流水线参数。
+// 与 buildGPUArgs 的差异:
+//   - 输入走 concat demuxer(-copyts + concatdec_select),且不用 -hwaccel cuda:
+//     硬解的时间戳处理与 concat demuxer 的 -copyts 改写叠加,在分段边界有
+//     兼容风险;分段模式解码留 CPU(色彩 kernel 才是大头,解码不是瓶颈)。
+//   - 音频分支必须 aselect=concatdec_select 过滤分段边界,与 serialSegmentsHead 同构。
+//
+// 视频段:select 先行(与 CPU 链位置一致)→ 几何/eq → 上传 → kernel → 下载 → 文字叠加。
+func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
+	listPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
+	head := []string{"-y",
+		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
+		"-copyts", "-vsync", "0", "-segment_time_metadata", "1",
+		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
+	if hasText {
+		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
 	}
-	head = append(head,
-		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
-		"-movflags", "+faststart", ffpath(outPath))
-	return head
+
+	// 色带已并入 kernel;仅颜色解析不了时用 CPU drawbox 兜底(与 buildGPUArgs 同口径)
+	var post []string
+	if _, _, _, ok := parseBarColor(p.BarColor); !ok && p.BarHeight > 0 {
+		post = append(post, buildBarParts(p)...)
+	}
+	postStr := ""
+	if len(post) > 0 {
+		postStr = "," + strings.Join(post, ",")
+	}
+
+	gpuSeg := fmt.Sprintf("[0:v]select=concatdec_select,%s[gin];[gin]program_opencl=source=%s:kernel=dedup_full[gout];"+
+		"[gout]hwdownload,format=rgba%s",
+		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
+
+	var parts []string
+	if hasText {
+		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
+		parts = append(parts,
+			gpuSeg+"[vimg]",
+			"[vimg][1:v]overlay=4:2[vt]",
+			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+	} else {
+		parts = append(parts, gpuSeg+"[vout]")
+	}
+	audio := "[0:a]aselect=concatdec_select"
+	if af := BuildAudioChain(p); af != "" {
+		audio += "," + af
+	}
+	parts = append(parts, audio+"[aud]")
+	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "[aud]")
+	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
 }
 
 // BuildGPUVideoChain GPU 流水线版视频滤镜链。

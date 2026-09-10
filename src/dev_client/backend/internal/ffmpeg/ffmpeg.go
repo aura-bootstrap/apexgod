@@ -27,10 +27,12 @@ type Runner struct {
 	Source  string // 自检通过的来源:"内置" | "系统 PATH"(未自检为空)
 	binDir  string // 内置对所在目录(exe 旁 bin\),重检时始终先查内置
 
-	mu            sync.Mutex      // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
-	codecCap      map[string]bool // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
+	mu            sync.Mutex           // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
+	codecCap      map[string]bool      // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
+	codecFailAt   map[string]time.Time // 失败标记写入时刻:超过 failCooldown 过期重探测(配额挤占是暂时现象)
 	codecProbe    map[string]*codecProbeCall
 	resolvedCodec map[string]string
+	failCooldown  time.Duration // NewRunner 给默认值;测试可改小
 	usageMu       sync.Mutex
 	usage         *resourceSampler
 
@@ -38,16 +40,18 @@ type Runner struct {
 	OnModeChange func(codec string)
 
 	// 测试缝:非 nil 时代替真实进程行为(见 fallback_test.go)
-	probeFn func(ctx context.Context, codec string) bool
-	runFn   func(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error
+	probeFn        func(ctx context.Context, codec string) bool
+	runFn          func(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error
+	sessionProbeFn func(ctx context.Context, codec string, max int) int
 }
 
 // NewRunner 解析路径：优先 binDir（exe 旁 bin/），兜底给定目录。
 func NewRunner(binDir string) *Runner {
 	return &Runner{
-		FFmpeg:  filepath.Join(binDir, "ffmpeg.exe"),
-		FFprobe: filepath.Join(binDir, "ffprobe.exe"),
-		binDir:  binDir,
+		FFmpeg:       filepath.Join(binDir, "ffmpeg.exe"),
+		FFprobe:      filepath.Join(binDir, "ffprobe.exe"),
+		binDir:       binDir,
+		failCooldown: defaultFailCooldown,
 	}
 }
 

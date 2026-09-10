@@ -45,6 +45,14 @@ const (
 	LevelError = "error"
 )
 
+// versionStartStagger 版本 worker 启动错峰间隔。消费卡 NVENC 并发会话有硬上限,
+// 12 路同毫秒建会话实测会撞配额(incompatible client key);错开后逐个建立。
+const versionStartStagger = 700 * time.Millisecond
+
+// nvencSessionProbeMax 会话余量探测的并发路数,与 autoconc consumerNVENCSessionCap
+// 口径一致(测满即"余量≥上限",不再收缩)。
+const nvencSessionProbeMax = 12
+
 type Event struct {
 	Type   EventType
 	Level  string // 仅 EvLog/EvError 有意义(EvError 恒 error)
@@ -185,6 +193,11 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			h.Encoder = encoderTier(r, cfg.Encode.Codec)
 		}
 		h.OpenCL = r.ProbeOpenCL(ctx)
+		// NVENC 会话余量:消费卡上限被常驻程序挤占,开跑前(引擎空闲)实测,
+		// 本地指派按实时配额收缩版本并发,避免 burst 建会话超限
+		if h.Encoder == autoconc.EncoderNVENC {
+			h.NVENCSessions = r.ProbeEncodeSessions(ctx, r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax)
+		}
 		c := *cfg
 		conc, plan := autoconc.Assign(h, cfg.Params.BandEnable)
 		if autoConc {
@@ -385,8 +398,18 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	var workers sync.WaitGroup
 	workers.Add(workerCount)
 	for i := 0; i < workerCount; i++ {
-		go func() {
+		go func(idx int) {
 			defer workers.Done()
+			// 错峰启动:全部 worker 同毫秒建 NVENC 会话会撞消费卡并发配额上限
+			// (OpenEncodeSessionEx: incompatible client key),逐个错开让会话有序建立。
+			// 每路仅延迟一次、亚秒级,相对每版分钟级的出片耗时可忽略。
+			if idx > 0 {
+				select {
+				case <-time.After(time.Duration(idx) * versionStartStagger):
+				case <-ctx.Done():
+					return
+				}
+			}
 			for {
 				v, ok := nextVersion()
 				if !ok {
@@ -443,7 +466,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				doneCnt++
 				doneMu.Unlock()
 			}
-		}()
+		}(i)
 	}
 	workers.Wait()
 	authMu.Lock()

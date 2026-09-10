@@ -34,7 +34,7 @@ func TestAssignMatchesServerPolicy(t *testing.T) {
 	for name, got := range map[string]int{
 		"消费级 NVENC": strongNVENC.VersionWorkers,
 		"专业卡 NVENC": strongPro.VersionWorkers,
-		"软编":       strongCPU.VersionWorkers,
+		"软编":        strongCPU.VersionWorkers,
 	} {
 		if got != maxVersionWorkers {
 			t.Fatalf("强机 %s 应达到全局上限 %d, got %d", name, maxVersionWorkers, got)
@@ -66,6 +66,27 @@ func TestAssignMatchesServerPolicy(t *testing.T) {
 		if got.FFmpegDecoderThreads < got.FFmpegFilterThreads {
 			t.Fatalf("%s 解码线程不应低于滤镜线程: %+v", name, got)
 		}
+	}
+}
+
+// 实测会话余量优先于内置上限(对应服务端 TestAssignConcurrencyNVENCSessionsCap)。
+func TestAssignNVENCSessionsCap(t *testing.T) {
+	base := sysinfo.Metrics{
+		GPUModel: "NVIDIA GeForce RTX 4060 Ti", CPUThreads: 32,
+		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
+		Encoder: EncoderNVENC,
+	}
+	if got := assignConc(base, false).VersionWorkers; got != consumerNVENCSessionCap {
+		t.Fatalf("未上报会话数应按内置上限 %d: %d", consumerNVENCSessionCap, got)
+	}
+	h := base
+	h.NVENCSessions = 9
+	if got := assignConc(h, false).VersionWorkers; got != 9 {
+		t.Fatalf("实测余量 9 应收缩到 9 路: %d", got)
+	}
+	h.NVENCSessions = 20
+	if got := assignConc(h, false).VersionWorkers; got != consumerNVENCSessionCap {
+		t.Fatalf("上报 20 不应放大,仍按内置上限 %d: %d", consumerNVENCSessionCap, got)
 	}
 }
 
