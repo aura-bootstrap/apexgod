@@ -431,7 +431,6 @@ type EnvCfg struct {
 	Font      string `json:"font"`
 	Proxy     string `json:"proxy"`
 	FFmpegURL string `json:"ffmpeg_url"`
-	TempRoot  string `json:"temp_root"`
 }
 
 // FFmpegBuilds 界面可选的 ffmpeg 构建（驱动要求注明）。
@@ -488,7 +487,6 @@ func Default() *Config {
 			Font:      `C:\Windows\Fonts\msyh.ttc`,
 			Proxy:     "http://127.0.0.1:7897",
 			FFmpegURL: FFmpegBuilds[0].URL,
-			TempRoot:  "workspace",
 		},
 	}
 }
