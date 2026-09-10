@@ -37,10 +37,6 @@ class ConfigPageView extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 18),
-          if (p.navId == 'encode') ...[
-            _FFmpegStatus(state: st),
-            const SizedBox(height: 16),
-          ],
           for (final g in p.groups) ...[
             _GroupCard(group: g, state: st),
             const SizedBox(height: 16),
@@ -135,49 +131,6 @@ class _GroupCard extends StatelessWidget {
           }),
         ),
       ]),
-    );
-  }
-}
-
-/// 编码页扩展:ffmpeg 内置状态徽标(ffmpeg 随安装包内置,无下载入口)。
-class _FFmpegStatus extends StatelessWidget {
-  final AppState state;
-  const _FFmpegStatus({required this.state});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final ok = state.ffmpegReady;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: ok ? t.successSoft : t.dangerSoft,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(ok ? Icons.check_circle : Icons.error_outline,
-                  size: 13, color: ok ? t.success : t.danger),
-              const SizedBox(width: 5),
-              Text(ok ? 'ffmpeg 内置就绪' : 'ffmpeg 未就绪',
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: ok ? t.success : t.danger)),
-            ]),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-                ok ? state.ffmpegInfo : '${state.ffmpegInfo}(请重新安装或检查 bin 目录)',
-                style: TextStyle(fontSize: 11.5, color: t.faint),
-                overflow: TextOverflow.ellipsis),
-          ),
-        ]),
-      ),
     );
   }
 }

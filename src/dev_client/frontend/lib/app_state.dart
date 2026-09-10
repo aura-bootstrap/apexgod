@@ -57,6 +57,7 @@ class AppState extends ChangeNotifier {
   String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
   String ffmpegError = ''; // failed 时的错误细节
   String ffmpegInfo = 'ffmpeg 检查中…';
+  bool ffmpegOpenCL = false; // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
   // 编码能力判定 + 本引擎 ffmpeg/ffprobe 子进程实时资源占用。
   String encodeMode = '';
   String encodeCodec = '';
@@ -375,6 +376,7 @@ class AppState extends ChangeNotifier {
       ffmpegError = j['error'] as String? ?? '';
       encodeMode = j['encode_mode'] as String? ?? '';
       encodeCodec = j['encode_codec'] as String? ?? '';
+      ffmpegOpenCL = j['opencl'] as bool? ?? false;
       _applyResourceUsage(j);
       ffmpegInfo = switch (ffmpegPhase) {
         'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
