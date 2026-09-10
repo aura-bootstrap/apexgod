@@ -52,12 +52,14 @@ func (v *prefetchedVerifier) zeroize(local *config.Config) {
 
 // taskRunState 隔离每个并发任务的取消、进度与并发上限。
 type taskRunState struct {
-	cancel         context.CancelFunc
-	stage          string
-	done           int
-	total          int
-	stopped        bool
-	taskWorkers    int
+	cancel      context.CancelFunc
+	stage       string
+	done        int
+	total       int
+	stopped     bool
+	taskWorkers int
+	// versionWorkers 引擎出片阶段实际上报的生效版本并发(EvStage.Workers);
+	// 0=引擎尚未上报(扫描/母带阶段),运行页徽章显示占位而非配置值。
 	versionWorkers int
 }
 
@@ -414,8 +416,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	s.runs[tk.ID] = &taskRunState{
 		cancel: cancel, total: tk.Target,
-		taskWorkers:    cfg.Concurrency.TaskWorkers,
-		versionWorkers: cfg.Concurrency.VersionWorkers,
+		taskWorkers: cfg.Concurrency.TaskWorkers,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {

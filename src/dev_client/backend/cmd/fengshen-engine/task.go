@@ -30,6 +30,9 @@ type taskRunState struct {
 	total       int
 	stopped     bool
 	taskWorkers int
+	// versionWorkers 引擎出片阶段实际上报的生效版本并发(EvStage.Workers);
+	// 0=引擎尚未上报(扫描/母带阶段),运行页徽章显示占位而非配置值。
+	versionWorkers int
 }
 
 func taskWorkerLimit(c config.ConcurrencyCfg) int {

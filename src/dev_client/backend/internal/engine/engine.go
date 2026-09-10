@@ -61,6 +61,9 @@ type Event struct {
 	Pct    float64
 	Msg    string
 	Ts     time.Time
+	// Workers 实际生效的版本 worker 数,仅出片阶段的 EvStage 携带(0=未携带);
+	// 可能小于配置版本并发:续跑剩余版本更少时按剩余数收缩。
+	Workers int
 }
 
 func emit(events chan<- Event, ev Event) {
@@ -382,6 +385,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	if workerCount > len(pending) {
 		workerCount = len(pending)
 	}
+	// 实际生效并发上报:运行页「并发数」徽章按此显示而非配置值
+	// (续跑剩余版本 < 配置并发时会收缩;自动并发指派值也经此到达界面)。
+	emit(events, Event{Type: EvStage, Msg: "出片", Workers: workerCount})
 	// NVENC 会话槽位定容:此刻母带刚完成、编码空闲,实测余量最准。
 	// 余量小于版本并发时超出版本在 RunEncode 入口排队等槽,不再同毫秒抢会话
 	// 撞 incompatible client key 降级软编(软编一版十几分钟,拖垮整轮吞吐)。

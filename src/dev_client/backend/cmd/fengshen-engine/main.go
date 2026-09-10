@@ -424,6 +424,9 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 			switch ev.Type {
 			case engine.EvStage:
 				run.stage = ev.Msg
+				if ev.Workers > 0 {
+					run.versionWorkers = ev.Workers
+				}
 			case engine.EvTaskDone:
 				if ev.Msg != "中断" {
 					run.done++
@@ -497,6 +500,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	active := make([]int64, 0, len(s.runs))
 	done, total := 0, 0
 	stage := ""
+	versionWorkers := 0
 	var taskID int64
 	for id, run := range s.runs {
 		active = append(active, id)
@@ -504,6 +508,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 		total += run.total
 		if taskID == 0 || id < taskID {
 			taskID, stage = id, run.stage
+			versionWorkers = run.versionWorkers
 		}
 	}
 	running := len(s.runs) > 0
@@ -511,6 +516,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": running, "done": done, "total": total, "stage": stage,
 		"task_id": taskID, "active_task_ids": active, "queued": queued,
+		"version_workers": versionWorkers,
 	})
 }
 

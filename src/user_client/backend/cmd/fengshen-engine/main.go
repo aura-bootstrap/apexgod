@@ -448,6 +448,9 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 			switch ev.Type {
 			case engine.EvStage:
 				run.stage = ev.Msg
+				if ev.Workers > 0 {
+					run.versionWorkers = ev.Workers
+				}
 			case engine.EvTaskDone:
 				if ev.Msg != "中断" {
 					run.done++

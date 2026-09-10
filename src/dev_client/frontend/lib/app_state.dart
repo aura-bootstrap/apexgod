@@ -139,6 +139,11 @@ class AppState extends ChangeNotifier {
   /// 引擎正在运行的任务 id(来自 /api/run/state,0=空闲)。
   int runningTaskId = 0;
 
+  /// 引擎出片阶段实际上报的生效版本并发(来自 /api/run/state 的 version_workers,
+  /// 0=引擎尚未上报或空闲)。运行页「并发数」徽章按此显示,不读本地配置值:
+  /// 续跑剩余版本更少、自动并发本地指派都会让实际值与配置不同。
+  int versionWorkers = 0;
+
   /// 窗口外的选中/运行中任务快照(窗口滑动裁掉后,运行页头部仍能显示名字/目标)。
   TaskInfo? _selectedTaskCache, _runningTaskCache;
 
@@ -439,6 +444,7 @@ class AppState extends ChangeNotifier {
       _syncResourceUsagePolling();
       doneCount = (j['done'] as num?)?.toInt() ?? 0;
       targetTotal = (j['total'] as num?)?.toInt() ?? 0;
+      versionWorkers = (j['version_workers'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
       queuedCount = (j['queued'] as num?)?.toInt() ?? 0;
@@ -586,6 +592,8 @@ class AppState extends ChangeNotifier {
         // (外部 API 调用/引擎重启后遗留),补对运行状态与任务跟随
         // (先拉任务列表,runningTask 才能解析出名字/目标)
         if (!running) refreshTasks().then((_) => refreshRunState());
+        // 出片阶段引擎上报实际生效并发(version_workers),及时刷新「并发数」徽章
+        if (running) refreshRunState();
       case 'stage_progress':
         stagePct = ev.pct;
       case 'task_start':

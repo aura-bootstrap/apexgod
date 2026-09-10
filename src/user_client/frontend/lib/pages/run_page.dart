@@ -173,7 +173,7 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 只读胶囊:左并发数(服务端下发的实际版本并发)、右目标数(任务快照)。
+      // 只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发)、右目标数(任务快照)。
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
         decoration: BoxDecoration(

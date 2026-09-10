@@ -50,7 +50,7 @@ void main() {
     expect(find.byType(OutlinedButton), findsNothing);
   });
 
-  testWidgets('运行页头部:空闲时已选已完成任务,主键禁用且显示任务/版本并发', (t) async {
+  testWidgets('运行页头部:空闲时已选已完成任务,主键禁用且并发数不读配置', (t) async {
     final state = makeState();
     state.taskList = [demoTask(id: 5)];
     state.selectedTaskId = 5;
@@ -64,7 +64,8 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('队列中'), findsNothing);
     expect(find.text('并发数'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
+    // 空闲/未上报时并发数显示占位,不回落配置值(3 只能来自配置,出现即泄漏)
+    expect(find.text('3'), findsNothing);
     expect(find.text('处理模式'), findsNothing);
     expect(find.text('串行'), findsNothing);
     expect(find.text('目标数'), findsOneWidget);
@@ -107,17 +108,35 @@ void main() {
       'versions_per_process': 30,
     };
     await pump(t, state);
-    // 目标数胶囊显示任务快照 3 而非全局默认 30;并发数显示当前配置版本并发 2
+    // 目标数胶囊显示任务快照 3 而非全局默认 30;并发数显示引擎实际上报值而非配置 2
     expect(find.text('3'), findsOneWidget);
     expect(find.text('30'), findsNothing);
     expect(find.text('并发数'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('2'), findsNothing);
     expect(find.text('目标数'), findsOneWidget);
     // 主按钮固定 132x40:切换 开始/暂停/已完成 状态时大小位置不变
     final btn = find.ancestor(
         of: find.text('续跑任务'),
         matching: find.byWidgetPredicate((w) => w is FilledButton));
     expect(t.getSize(btn), const Size(132, 40));
+  });
+
+  testWidgets('运行页头部:并发数显示引擎上报的实际生效并发', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 8, status: 'running')];
+    state.running = true;
+    state.runningTaskId = 8;
+    state.selectedTaskId = 8;
+    state.ffmpegReady = true;
+    state.versionWorkers = 7;
+    state.config = {
+      'concurrency': {'task_workers': 4, 'version_workers': 2},
+      'versions_per_process': 30,
+    };
+    await pump(t, state);
+    // 徽章显示引擎上报 7,不是配置 2
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('2'), findsNothing);
   });
 
   testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {

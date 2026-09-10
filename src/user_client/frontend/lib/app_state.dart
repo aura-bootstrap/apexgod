@@ -567,6 +567,8 @@ class AppState extends ChangeNotifier {
         // (外部 API 调用/引擎重启后遗留),补对运行状态与任务跟随
         // (先拉任务列表,runningTask 才能解析出名字/目标)
         if (!running) refreshTasks().then((_) => refreshRunState());
+        // 出片阶段引擎上报实际生效并发(version_workers),及时刷新「并发数」徽章
+        if (running) refreshRunState();
       case 'stage_progress':
         stagePct = ev.pct;
       case 'task_start':

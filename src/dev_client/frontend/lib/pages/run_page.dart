@@ -173,13 +173,13 @@ class _RunPageState extends State<RunPage> {
           subtitle,
         ]),
       ),
-      // 运行参数只读胶囊:左并发数(版本并发)、右目标数(优先任务快照)。
+      // 运行参数只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发,
+      // 未上报/空闲显示占位,不读配置值)、右目标数(优先任务快照)。
       Builder(builder: (context) {
         final showTk = st.running ? rt : tk;
         final target = showTk != null && showTk.target > 0
             ? '${showTk.target}'
             : '${getPath(st.config, runFields[0].key) ?? '—'}';
-        final versionWorkers = getPath(st.config, 'concurrency.version_workers') ?? '—';
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
           decoration: BoxDecoration(
@@ -188,7 +188,7 @@ class _RunPageState extends State<RunPage> {
             borderRadius: BorderRadius.circular(99),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('并发数', '$versionWorkers'),
+            _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
             Container(
                 width: 1,
                 height: 26,
