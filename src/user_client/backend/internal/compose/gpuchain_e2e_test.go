@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
+	"fengshen-slicer/internal/ffmpeg"
 )
 
 func TestGPUChainEndToEnd(t *testing.T) {
@@ -99,5 +101,44 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			t.Fatalf("产物无效: %v", err)
 		}
 		t.Logf("分段出片成功: %.2fMB", float64(st.Size())/1024/1024)
+	})
+	t.Run("分段进度帧数口径", func(t *testing.T) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		p := newParams()
+		p.Segments = []dedup.Segment{{Start: 5, Dur: 6}, {Start: 20, Dur: 4}}
+		listPath := filepath.Join(dir, "segments.ffconcat")
+		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.Encode.GPUChain = true
+		cfg.Encode.Codec = "h264_nvenc"
+		cfg.Encode.Preset = "p4"
+		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		build := func(codec, preset string) []string {
+			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, "", "", false)
+		}
+		var pcts []float64
+		err := r.RunEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset, build,
+			float64(p.TargetDuration), segmentTotalFrames(p),
+			func(pct float64) { pcts = append(pcts, pct) },
+			filepath.Join(dir, "progress.log"), out, nil)
+		if err != nil {
+			t.Fatalf("出片失败: %v", err)
+		}
+		t.Logf("进度序列: %v", pcts)
+		if len(pcts) < 3 {
+			t.Fatalf("进度回调次数 %d 过少(copyts 下 out_time 口径会长期无回调)", len(pcts))
+		}
+		for i := 1; i < len(pcts); i++ {
+			if pcts[i] < pcts[i-1] {
+				t.Fatalf("进度回退: %v", pcts)
+			}
+		}
+		if pcts[0] >= 0.7 || pcts[len(pcts)-1] != 1 {
+			t.Fatalf("进度应从低位爬到 1: 首=%v 末=%v(out_time 口径首值即 0.5 起步并提前撞 1)",
+				pcts[0], pcts[len(pcts)-1])
+		}
 	})
 }

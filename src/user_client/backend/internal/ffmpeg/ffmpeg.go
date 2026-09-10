@@ -35,13 +35,17 @@ type Runner struct {
 	failCooldown  time.Duration // NewRunner 给默认值;测试可改小
 	usageMu       sync.Mutex
 	usage         *resourceSampler
+	// gpuSlots NVENC 并发会话槽位(出片前按实测余量定容;nil=不限)。
+	// 消费卡会话硬上限会被桌面合成/Overlay 挤占,超出余量的版本在此排队,
+	// 而不是同毫秒抢会话撞 incompatible client key 后降级软编拖慢整轮。
+	gpuSlots chan struct{}
 
 	// OnModeChange 实际编码模式变化时回调(可空;引擎接线为广播状态刷新)
 	OnModeChange func(codec string)
 
 	// 测试缝:非 nil 时代替真实进程行为(见 fallback_test.go)
 	probeFn        func(ctx context.Context, codec string) bool
-	runFn          func(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error
+	runFn          func(ctx context.Context, args []string, totalSec float64, totalFrames int64, cb func(pct float64), stderrFile string, cpuLimited bool) error
 	sessionProbeFn func(ctx context.Context, codec string, max int) int
 }
 
@@ -52,6 +56,49 @@ func NewRunner(binDir string) *Runner {
 		FFprobe:      filepath.Join(binDir, "ffprobe.exe"),
 		binDir:       binDir,
 		failCooldown: defaultFailCooldown,
+	}
+}
+
+// SetHardwareEncodeSlots 设定 NVENC 并发会话槽位数;<=0 表示不限(未探测/探测失败)。
+func (r *Runner) SetHardwareEncodeSlots(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n <= 0 {
+		r.gpuSlots = nil
+		return
+	}
+	r.gpuSlots = make(chan struct{}, n)
+}
+
+// acquireGPUSlot 占一个 NVENC 会话槽位,返回所占通道(供 releaseGPUSlot 按原通道释放:
+// 续跑重定容换通道后,旧持槽者不能往新通道里还出幽灵槽位);nil 通道=未限直接放行。
+// 已满时先经 onLog 告知排队再阻塞等待;ctx 取消返回 ok=false。
+func (r *Runner) acquireGPUSlot(ctx context.Context, onLog func(msg string)) (chan struct{}, bool) {
+	r.mu.Lock()
+	ch := r.gpuSlots
+	r.mu.Unlock()
+	if ch == nil {
+		return nil, true
+	}
+	select {
+	case ch <- struct{}{}:
+		return ch, true
+	default:
+	}
+	if onLog != nil {
+		onLog("GPU 编码槽位已满(NVENC 会话余量限制),排队等待中")
+	}
+	select {
+	case ch <- struct{}{}:
+		return ch, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+func (r *Runner) releaseGPUSlot(ch chan struct{}) {
+	if ch != nil {
+		<-ch
 	}
 }
 
@@ -344,10 +391,13 @@ func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, f
 // RunWithProgress 执行 ffmpeg 并按 out_time 回调进度（-progress pipe:1）。
 // totalSec 为目标总时长；cb 收到 0~1 的估算百分比。
 func (r *Runner) RunWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string) error {
-	return r.runWithProgress(ctx, args, totalSec, cb, stderrFile, false)
+	return r.runWithProgress(ctx, args, totalSec, 0, cb, stderrFile, false)
 }
 
-func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
+// runWithProgress totalFrames>0 时按 frame= 行回调进度(帧数口径):
+// 分段 -copyts 模式的 out_time 沿用母带原始时间轴(负起点+跳段),不能当进度;
+// totalFrames=0 时保持 out_time_us ÷ totalSec 口径。
+func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec float64, totalFrames int64, cb func(pct float64), stderrFile string, cpuLimited bool) error {
 	full := append([]string{"-progress", "pipe:1", "-nostats"}, ThreadArgs(ctx, args)...)
 	if stderrFile != "" {
 		os.MkdirAll(filepath.Dir(stderrFile), 0o755)
@@ -381,8 +431,20 @@ func (r *Runner) runWithProgress(ctx context.Context, args []string, totalSec fl
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64*1024), 64*1024)
 	for sc.Scan() {
-		seconds, ok := ParseProgressLine(sc.Text())
-		if ok && totalSec > 0 && cb != nil {
+		if cb == nil {
+			continue
+		}
+		if totalFrames > 0 {
+			if frame, ok := ParseFrameLine(sc.Text()); ok {
+				pct := float64(frame) / float64(totalFrames)
+				if pct > 1 {
+					pct = 1
+				}
+				cb(pct)
+			}
+			continue
+		}
+		if seconds, ok := ParseProgressLine(sc.Text()); ok && totalSec > 0 {
 			pct := seconds / totalSec
 			if pct > 1 {
 				pct = 1
@@ -414,6 +476,18 @@ func ParseProgressLine(line string) (float64, bool) {
 		return 0, false
 	}
 	return float64(us) / 1e6, true
+}
+
+// ParseFrameLine 解析 -progress 的 frame= 行(已写出视频帧数)。返回 (帧数, ok)。
+func ParseFrameLine(line string) (int64, bool) {
+	if !strings.HasPrefix(line, "frame=") {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(line, "frame=")), 10, 64)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // Downloader 带代理的下载器。

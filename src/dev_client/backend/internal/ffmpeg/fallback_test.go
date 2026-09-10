@@ -35,6 +35,7 @@ type fakeEnv struct {
 	probes  []string
 	probeOK map[string]bool
 	runOK   map[string]bool
+	frames  int64
 }
 
 func newFake(t *testing.T, probeOK, runOK map[string]bool) *fakeEnv {
@@ -47,7 +48,8 @@ func newFake(t *testing.T, probeOK, runOK map[string]bool) *fakeEnv {
 		e.probes = append(e.probes, codec)
 		return e.probeOK[codec]
 	}
-	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, cpuLimited bool) error {
+	e.r.runFn = func(_ context.Context, args []string, _ float64, frames int64, _ func(float64), _ string, cpuLimited bool) error {
+		e.frames = frames
 		codec := argAfter(args, "-c:v")
 		e.calls = append(e.calls, recCall{codec, argAfter(args, "-preset"), argAfter(args, "-hw_encoding"), cpuLimited})
 		if e.runOK[codec] {
@@ -67,7 +69,7 @@ func (e *fakeEnv) build(codec, preset string) []string {
 
 func (e *fakeEnv) run(t *testing.T, codec string) error {
 	t.Helper()
-	return e.r.RunEncode(context.Background(), codec, "p6", e.build, 10, nil,
+	return e.r.RunEncode(context.Background(), codec, "p6", e.build, 10, 765, nil,
 		filepath.Join(t.TempDir(), "encode.log"), e.out,
 		func(message string) { e.logs = append(e.logs, message) })
 }
@@ -194,7 +196,7 @@ func TestRunEncodeCancelDoesNotFallbackOrPoisonCache(t *testing.T) {
 	e := newFake(t, map[string]bool{"h264_nvenc": true}, map[string]bool{})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := e.r.RunEncode(ctx, "h264_nvenc", "p6", e.build, 10, nil,
+	err := e.r.RunEncode(ctx, "h264_nvenc", "p6", e.build, 10, 0, nil,
 		filepath.Join(t.TempDir(), "encode.log"), e.out, nil)
 	if err == nil || len(e.calls) != 1 || e.calls[0].codec != "h264_nvenc" {
 		t.Fatalf("err=%v calls=%v", err, e.calls)
@@ -222,14 +224,14 @@ func TestRunEncodeCancelDuringMFProbeStopsFallback(t *testing.T) {
 		return true
 	}
 	var calls []string
-	r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, _ bool) error {
+	r.runFn = func(_ context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
 		calls = append(calls, argAfter(args, "-c:v"))
 		return errors.New("encode failed")
 	}
 
 	err := r.RunEncode(ctx, GPUCodec, GPUPreset,
 		func(codec, preset string) []string { return VideoEncoderArgs(codec, preset) },
-		10, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
+		10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
 	if !errors.Is(err, context.Canceled) || strings.Join(probes, ",") != "h264_nvenc,h264_mf" ||
 		len(calls) != 1 || calls[0] != GPUCodec || r.ActualCodec(GPUCodec) != GPUCodec {
 		t.Fatalf("err=%v probes=%v calls=%v actual=%q", err, probes, calls, r.ActualCodec(GPUCodec))
@@ -433,7 +435,7 @@ func TestRunEncodeSessionLimitRetriesSameCodec(t *testing.T) {
 		map[string]bool{"h264_nvenc": true, MFCodec: true})
 	// 前两次建会话被拒(配额占满),第三次成功:全程不降级
 	fails := 2
-	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, _ bool) error {
+	e.r.runFn = func(_ context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
 		codec := argAfter(args, "-c:v")
 		e.calls = append(e.calls, recCall{codec, argAfter(args, "-preset"), argAfter(args, "-hw_encoding"), false})
 		if codec == "h264_nvenc" && fails > 0 {
@@ -473,7 +475,7 @@ func TestRunEncodeSessionLimitExhaustedDegradesWithDetail(t *testing.T) {
 	e := newFake(t,
 		map[string]bool{"h264_nvenc": true, MFCodec: true},
 		map[string]bool{MFCodec: true})
-	e.r.runFn = func(_ context.Context, args []string, _ float64, _ func(float64), _ string, _ bool) error {
+	e.r.runFn = func(_ context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
 		codec := argAfter(args, "-c:v")
 		e.calls = append(e.calls, recCall{codec, "", "", false})
 		if codec == "h264_nvenc" {
@@ -543,4 +545,108 @@ func TestBriefErr(t *testing.T) {
 	if len(got) > 320 {
 		t.Fatalf("摘要过长: %d", len(got))
 	}
+}
+
+// NVENC 槽位信号量:1 个槽位时两路并发 RunEncode 必须串行(排队而非抢会话)。
+func TestRunEncodeGPUSlotSerializesNVENC(t *testing.T) {
+	r := NewRunner(t.TempDir())
+	r.probeFn = func(context.Context, string) bool { return true }
+	r.SetHardwareEncodeSlots(1)
+	var cur, maxSeen atomic.Int32
+	r.runFn = func(ctx context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
+		n := cur.Add(1)
+		if n > maxSeen.Load() {
+			maxSeen.Store(n)
+		}
+		time.Sleep(50 * time.Millisecond)
+		cur.Add(-1)
+		return nil
+	}
+	run := func(errs chan<- error) {
+		errs <- r.RunEncode(context.Background(), GPUCodec, GPUPreset,
+			func(codec, preset string) []string { return VideoEncoderArgs(codec, preset) },
+			10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
+	}
+	errs := make(chan error, 2)
+	go run(errs)
+	go run(errs)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if maxSeen.Load() != 1 {
+		t.Fatalf("槽位=1 时并发峰值=%d,应为 1", maxSeen.Load())
+	}
+}
+
+// 降级 CPU 软编必须提前释放 NVENC 槽位,让排队版本上位。
+func TestRunEncodeCPUFallbackReleasesGPUSlot(t *testing.T) {
+	e := newFake(t,
+		map[string]bool{"h264_nvenc": true, MFCodec: true},
+		map[string]bool{CPUCodec: true})
+	e.r.SetHardwareEncodeSlots(1)
+	if err := e.run(t, "h264_nvenc"); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 3 || e.calls[2].codec != CPUCodec {
+		t.Fatalf("calls=%v", e.calls)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	ch, ok := e.r.acquireGPUSlot(ctx, nil)
+	if !ok || ch == nil {
+		t.Fatal("降级 CPU 后槽位应已释放,可立即获取")
+	}
+	e.r.releaseGPUSlot(ch)
+}
+
+// totalFrames 透传:分段帧数口径一路传到 runFn/runWithProgress。
+func TestRunEncodeForwardsTotalFrames(t *testing.T) {
+	e := newFake(t, nil, map[string]bool{CPUCodec: true})
+	if err := e.run(t, CPUCodec); err != nil {
+		t.Fatal(err)
+	}
+	if e.frames != 765 {
+		t.Fatalf("runFn 收到 totalFrames=%d, want 765", e.frames)
+	}
+}
+
+func TestParseFrameLine(t *testing.T) {
+	for line, want := range map[string]int64{
+		"frame=0":    0,
+		"frame= 123": 123,
+		"frame=9999": 9999,
+	} {
+		if got, ok := ParseFrameLine(line); !ok || got != want {
+			t.Errorf("ParseFrameLine(%q)=(%d,%v), want (%d,true)", line, got, ok, want)
+		}
+	}
+	for _, line := range []string{"out_time_us=12", "drop_frames=3", "frame=", "frame=-1", "frame=abc"} {
+		if _, ok := ParseFrameLine(line); ok {
+			t.Errorf("ParseFrameLine(%q) 应失败", line)
+		}
+	}
+}
+
+// SetHardwareEncodeSlots <=0 解除限制;续跑重定容后旧通道释放不出幽灵槽位。
+func TestGPUSlotResizeNoGhostSlot(t *testing.T) {
+	r := NewRunner(t.TempDir())
+	r.SetHardwareEncodeSlots(1)
+	ch1, ok := r.acquireGPUSlot(context.Background(), nil)
+	if !ok || ch1 == nil {
+		t.Fatal("首次占槽失败")
+	}
+	r.SetHardwareEncodeSlots(1) // 续跑重定容:换通道
+	r.releaseGPUSlot(ch1)       // 旧持槽者释放进旧通道,新通道不得多出席位
+	ch2, ok := r.acquireGPUSlot(context.Background(), nil)
+	if !ok || ch2 == nil {
+		t.Fatal("重定容后占槽失败")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, ok := r.acquireGPUSlot(ctx, nil); ok {
+		t.Fatal("新通道满员时不应再占到槽(幽灵槽位)")
+	}
+	r.releaseGPUSlot(ch2)
 }

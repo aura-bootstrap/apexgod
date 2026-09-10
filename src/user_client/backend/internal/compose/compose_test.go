@@ -292,3 +292,25 @@ func TestTrimFloat(t *testing.T) {
 		}
 	}
 }
+
+// 分段(copyts)模式进度按帧数:out_time 沿用母带原始时间轴不可用。
+func TestSegmentTotalFrames(t *testing.T) {
+	p := &dedup.Params{FPS: "25", TargetDuration: 100,
+		Segments: []dedup.Segment{{Start: 5, Dur: 60}, {Start: 300, Dur: 40}}}
+	if got := segmentTotalFrames(p); got != 2500 {
+		t.Fatalf("segmentTotalFrames=%d, want 2500", got)
+	}
+	p.FPS = "29.97"
+	if got := segmentTotalFrames(p); got != 2997 {
+		t.Fatalf("segmentTotalFrames=%d, want 2997", got)
+	}
+	// 非分段:0(out_time 口径)
+	if got := segmentTotalFrames(&dedup.Params{FPS: "25", TargetDuration: 100}); got != 0 {
+		t.Fatalf("非分段应返回 0, got %d", got)
+	}
+	// FPS 不可解析:0 兜底
+	p.FPS = ""
+	if got := segmentTotalFrames(p); got != 0 {
+		t.Fatalf("FPS 空应返回 0, got %d", got)
+	}
+}

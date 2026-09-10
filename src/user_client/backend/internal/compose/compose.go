@@ -251,6 +251,20 @@ func writeSegmentList(path, masterPath string, segments []dedup.Segment) error {
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
+// segmentTotalFrames 分段(-copyts)模式的进度总帧数:out_time 沿用母带原始时间轴
+// (负起点+跳段)不能当进度,改按帧数 = 目标时长 × fps(fps 滤镜已把输出拉成恒定帧率)。
+// 非分段或 FPS 不可解析时返回 0,保持 out_time 口径。
+func segmentTotalFrames(p *dedup.Params) int64 {
+	if len(p.Segments) == 0 {
+		return 0
+	}
+	fps, err := strconv.ParseFloat(p.FPS, 64)
+	if err != nil || fps <= 0 {
+		return 0
+	}
+	return int64(float64(p.TargetDuration)*fps + 0.5)
+}
+
 func trimFloat(v float64, digits int) string {
 	s := strconv.FormatFloat(v, 'f', digits, 64)
 	s = strings.TrimRight(s, "0")
@@ -330,7 +344,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
 	// 硬编两级保底(探测+失败回退软编)在 RunEncode 内;失败仍清产物(双保险)
 	if err := r.RunEncode(tctx, cfg.Encode.Codec, cfg.Encode.Preset, build,
-		float64(p.TargetDuration), onProgress, stderrFile, outPath, onLog); err != nil {
+		float64(p.TargetDuration), segmentTotalFrames(p), onProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)
 		return "", err
 	}

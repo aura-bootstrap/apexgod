@@ -385,15 +385,15 @@ func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int)
 }
 
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
-	build func(codec, preset string) []string, totalSec float64, cb func(pct float64),
+	build func(codec, preset string) []string, totalSec float64, totalFrames int64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
 
 	run := func(actualCodec string, args []string, logPath string) error {
 		cpuLimited := !IsHardwareCodec(actualCodec)
 		if r.runFn != nil {
-			return r.runFn(ctx, args, totalSec, cb, logPath, cpuLimited)
+			return r.runFn(ctx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
 		}
-		return r.runWithProgress(ctx, args, totalSec, cb, logPath, cpuLimited)
+		return r.runWithProgress(ctx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
 	}
 	cleanup := func() {
 		if outPath != "" {
@@ -409,6 +409,18 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 			onLog(fmt.Sprintf("GPU 编码器不可用,改用 %s 软编", CPUCodec))
 		}
 	}
+	// NVENC 会话槽位:占用期间其他版本排队(引擎空闲期已按实测余量定容),
+	// 降级 MF/CPU 后立即释放。MF 不走 NVENC 客户端密钥配额,不占槽。
+	var slotCh chan struct{}
+	if strings.HasSuffix(actualCodec, "_nvenc") {
+		ch, ok := r.acquireGPUSlot(ctx, onLog)
+		if !ok {
+			return ctx.Err()
+		}
+		slotCh = ch
+	}
+	// 闭包延迟取 slotCh 当前值:降级 MF/CPU 时已提前释放并置 nil,不能二次释放
+	defer func() { r.releaseGPUSlot(slotCh) }()
 	var failures []string
 	var failedHardware []string
 	attempt := 0
@@ -466,6 +478,10 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 			}
 		} else {
 			actualCodec, actualPreset = CPUCodec, CPUPreset
+		}
+		if slotCh != nil && !strings.HasSuffix(actualCodec, "_nvenc") {
+			r.releaseGPUSlot(slotCh)
+			slotCh = nil
 		}
 		attempt++
 	}

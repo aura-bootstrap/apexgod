@@ -68,24 +68,47 @@ func Filter(r, g, b float64) string {
 }
 
 var (
-	mu    sync.Mutex
-	cache = map[string]RGB{}
+	mu       sync.Mutex
+	cache    = map[string]RGB{}
+	inflight = map[string]*analyzeCall{}
 )
 
+// analyzeFn 测试缝:默认 Analyze。
+var analyzeFn = Analyze
+
+type analyzeCall struct {
+	done chan struct{}
+	v    RGB
+	err  error
+}
+
 // Cached 返回源的平均色(带进程内缓存)。
+// 同路径并发 singleflight:出片开始时全部版本 worker 同时取同一母带的色偏,
+// 各自跑一遍全片抽帧解码会白烧十几倍 CPU(进度为 0 的启动墙)——首调用算,
+// 其余等同一份结果。
 func Cached(ctx context.Context, r *ffmpeg.Runner, file string) (RGB, error) {
 	mu.Lock()
 	if v, ok := cache[file]; ok {
 		mu.Unlock()
 		return v, nil
 	}
-	mu.Unlock()
-	v, err := Analyze(ctx, r, file)
-	if err != nil {
-		return RGB{}, err
+	if c := inflight[file]; c != nil {
+		mu.Unlock()
+		<-c.done
+		return c.v, c.err
 	}
-	mu.Lock()
-	cache[file] = v
+	c := &analyzeCall{done: make(chan struct{})}
+	inflight[file] = c
 	mu.Unlock()
-	return v, nil
+
+	v, err := analyzeFn(ctx, r, file)
+	mu.Lock()
+	if err == nil {
+		cache[file] = v
+	}
+	c.v, c.err = v, err
+	delete(inflight, file)
+	close(c.done)
+	mu.Unlock()
+	return v, err
 }

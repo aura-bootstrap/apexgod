@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -380,6 +381,17 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	workerCount := cfg.Concurrency.VersionWorkers
 	if workerCount > len(pending) {
 		workerCount = len(pending)
+	}
+	// NVENC 会话槽位定容:此刻母带刚完成、编码空闲,实测余量最准。
+	// 余量小于版本并发时超出版本在 RunEncode 入口排队等槽,不再同毫秒抢会话
+	// 撞 incompatible client key 降级软编(软编一版十几分钟,拖垮整轮吞吐)。
+	if strings.HasSuffix(cfg.Encode.Codec, "_nvenc") && workerCount > 0 {
+		if slots := r.ProbeEncodeSessions(ctx, cfg.Encode.Codec, workerCount); slots > 0 {
+			if slots < workerCount {
+				logEv(events, "NVENC 会话余量 %d 路 < 版本并发 %d:超出版本排队等 GPU 槽位,不降级软编", slots, workerCount)
+			}
+			r.SetHardwareEncodeSlots(slots)
+		}
 	}
 	var nextMu sync.Mutex
 	next := 0
