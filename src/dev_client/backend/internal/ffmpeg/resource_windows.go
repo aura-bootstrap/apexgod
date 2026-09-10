@@ -113,8 +113,8 @@ func (r *Runner) ResourceUsage() ResourceUsage {
 func (s *resourceSampler) sample() ResourceUsage {
 	now := time.Now()
 	self := uint32(os.Getpid())
-	children := ffmpegChildPIDs(self)
-	// 三项口径统一:引擎自身 + 全部子任务进程(Processes 仍只报子任务进程数)
+	children := descendantPIDs(self)
+	// 三项口径统一:引擎自身 + 进程树全部后代子进程(Processes 仍只报后代进程数)
 	pids := withSelf(children, self)
 	usage := ResourceUsage{Processes: len(children)}
 	usage.Memory = memoryUsagePercent(pids, totalPhysicalMemoryBytes(), processWorkingSetBytes)
@@ -144,25 +144,36 @@ func (s *resourceSampler) sample() ResourceUsage {
 	return usage
 }
 
-func ffmpegChildPIDs(parent uint32) map[uint32]bool {
+// descendantPIDs 引擎进程树的全部后代子进程(不限层级与进程名,一次快照 BFS)。
+// 引擎只起 ffmpeg/ffprobe,但按进程树口径统计,后代再拉起的进程也计入。
+func descendantPIDs(root uint32) map[uint32]bool {
 	result := map[uint32]bool{}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return result
 	}
 	defer windows.CloseHandle(snapshot)
+	childrenOf := map[uint32][]uint32{}
 	var entry windows.ProcessEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
 	if windows.Process32First(snapshot, &entry) != nil {
 		return result
 	}
 	for {
-		name := strings.ToLower(windows.UTF16ToString(entry.ExeFile[:]))
-		if entry.ParentProcessID == parent && (name == "ffmpeg.exe" || name == "ffprobe.exe") {
-			result[entry.ProcessID] = true
-		}
+		childrenOf[entry.ParentProcessID] = append(childrenOf[entry.ParentProcessID], entry.ProcessID)
 		if windows.Process32Next(snapshot, &entry) != nil {
 			break
+		}
+	}
+	queue := []uint32{root}
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		for _, child := range childrenOf[pid] {
+			if !result[child] {
+				result[child] = true
+				queue = append(queue, child)
+			}
 		}
 	}
 	return result
