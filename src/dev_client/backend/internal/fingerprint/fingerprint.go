@@ -41,27 +41,34 @@ func AHash(gray []byte) uint64 {
 // Hamming 两个 64 位哈希的汉明距离。
 func Hamming(a, b uint64) int { return bits.OnesCount64(a ^ b) }
 
-// Align 找最长 k：tail 的末尾 k 帧与 head 的开头 k 帧逐帧汉明距离 ≤ maxHamming。
-// 返回重叠帧数（0=无重叠）。
+// Align 评分对齐:候选 k=尾 k 帧 vs 头 k 帧,匹配率(逐帧汉明 ≤ maxHamming 的占比)
+// ≥0.9 者中取平均汉明距离最小者,并列取更长 k。
+// 不能取"全过阈的最长 k":低信息量画面(静帧/黑场/合成图)错位帧也能全过阈,
+// 会把重叠虚报数倍;真重叠帧近似同源,平均距离显著更低,评分制稳定锁定真重叠。
 func Align(tail, head []uint64, maxHamming int) int {
 	kmax := len(tail)
 	if len(head) < kmax {
 		kmax = len(head)
 	}
-	for k := kmax; k > 0; k-- {
-		ok := true
+	bestK, bestSum := 0, 0
+	for k := 1; k <= kmax; k++ {
 		off := len(tail) - k
+		matches, sum := 0, 0
 		for i := 0; i < k; i++ {
-			if Hamming(tail[off+i], head[i]) > maxHamming {
-				ok = false
-				break
+			d := Hamming(tail[off+i], head[i])
+			sum += d
+			if d <= maxHamming {
+				matches++
 			}
 		}
-		if ok {
-			return k
+		if matches*10 < k*9 {
+			continue
+		}
+		if bestK == 0 || sum*bestK <= bestSum*k { // 平均距离更小,或持平取更长 k
+			bestK, bestSum = k, sum
 		}
 	}
-	return 0
+	return bestK
 }
 
 // ExtractFrames 用 ffmpeg 抽 span 秒灰度小图帧（每帧 hashSize² 字节）。

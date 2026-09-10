@@ -72,4 +72,11 @@ func TestAlign(t *testing.T) {
 	if k := Align(periodTail, periodHead, 0); k != 4 {
 		t.Fatalf("periodic k = %d, want 4", k)
 	}
+	// 低信息量回归:错位帧汉明 8 也在阈值 10 内,贪心最长会过延伸到 6;
+	// 真重叠 4 帧距离 0,评分制应锁定 4
+	lowTail := []uint64{0xFF, 0xFF, 0, 0, 0, 0}
+	lowHead := []uint64{0, 0, 0, 0, 0xFF, 0xFF}
+	if k := Align(lowTail, lowHead, 10); k != 4 {
+		t.Fatalf("low-entropy k = %d, want 4", k)
+	}
 }
