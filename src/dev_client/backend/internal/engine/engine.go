@@ -467,8 +467,12 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 						func(msg string) {
 							logEv(events, "[%d] %s", v, msg)
 							// 相位消息:Pct=-1 约定为只更新版本卡状态文本(等 GPU 槽/
-							// 色偏分析/会话重试/时长改写等静默段),不动进度条;
+							// CPU 辅助/会话重试等静默段),不动进度条;
 							// 下一个正常进度事件(Pct>=0)由前端顺带清除。
+							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
+						},
+						func(msg string) {
+							// 无进度相位(色偏分析/时长改写):只上版本卡,不进运行日志
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
 						},
 						func(pct float64) {

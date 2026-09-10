@@ -430,6 +430,9 @@ class _RunPageState extends State<RunPage> {
         'stopped' => ('已暂停', t.warn, t.primarySoft),
         _ => ('进行中', t.primaryInk, t.primarySoft),
       };
+      // 运行中且带相位文本 = 无进度静默段(色偏分析/时长改写/等槽位等):
+      // 阶段名上卡,进度条转伪进度
+      final phasing = t2.status == 'running' && t2.msg.isNotEmpty;
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -452,7 +455,7 @@ class _RunPageState extends State<RunPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
-                value: t2.pct,
+                value: phasing ? null : t2.pct,
                 minHeight: 6,
                 valueColor: AlwaysStoppedAnimation(
                     t2.status == 'done' ? t.success : t.primary),

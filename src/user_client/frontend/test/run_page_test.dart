@@ -173,4 +173,31 @@ void main() {
     st.versionWorkers = 0;
     expect(st.etaSeconds, closeTo(4800, 1));
   });
+
+  testWidgets('版本卡:相位段转伪进度条并显示阶段文本', (t) async {
+    t.view.physicalSize = const Size(1280, 860);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final state = makeState();
+    state.tasks[3] = TaskState(3)
+      ..pct = 0.4
+      ..msg = '源色偏分析中(抽帧计算平均色)…';
+    state.tasks[4] = TaskState(4)..pct = 0.4; // 正常进度对照
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: RunPage(state: state)),
+    ));
+    // 伪进度条是不确定动画,永不 settle,只能单帧 pump
+    await t.pump();
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is LinearProgressIndicator && w.value == null),
+        findsOneWidget);
+    expect(find.textContaining('色偏分析'), findsOneWidget);
+    // 无相位文本的卡仍是确定进度
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is LinearProgressIndicator && w.value == 0.4),
+        findsOneWidget);
+  });
 }
