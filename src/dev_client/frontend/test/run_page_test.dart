@@ -178,4 +178,23 @@ void main() {
     expect(st.tasks[7]!.pct, 0.55);
     expect(st.tasks[7]!.msg, '');
   });
+
+  test('预计剩余:按引擎实际生效并发折算,并发未知时不折算', () {
+    final st = makeState();
+    final now = DateTime.now();
+    for (final id in [1, 2]) {
+      final task = TaskState(id);
+      task.startedAt = now.subtract(const Duration(seconds: 600));
+      task.finishedAt = now;
+      st.tasks[id] = task;
+    }
+    st.targetTotal = 10;
+    st.doneCount = 2;
+    // 平均 600s × 剩余 8 ÷ 并发 4 = 1200s
+    st.versionWorkers = 4;
+    expect(st.etaSeconds, closeTo(1200, 1));
+    // 并发未知(0)按 1 兜底:600 × 8 = 4800s
+    st.versionWorkers = 0;
+    expect(st.etaSeconds, closeTo(4800, 1));
+  });
 }

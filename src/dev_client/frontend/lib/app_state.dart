@@ -684,13 +684,14 @@ class AppState extends ChangeNotifier {
     return sum / finished.length;
   }
 
-  /// 预计剩余(秒)。
+  /// 预计剩余(秒):平均单版本耗时是单版本墙钟时长,须按实际生效并发折算。
   double? get etaSeconds {
     final avg = avgSeconds;
     if (avg == null || targetTotal == 0) return null;
     final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
-    return remaining * avg;
+    final par = versionWorkers > 0 ? versionWorkers : 1;
+    return remaining * avg / par;
   }
 
   @override
