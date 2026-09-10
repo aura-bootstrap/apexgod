@@ -563,8 +563,7 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true;
-	// 并发本地管理:旧快照缺 concurrency 段则沿用出厂默认(自动并发),顶层 workers 不采信
+	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true,并发值归一为串行
 	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
@@ -572,8 +571,8 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if !cfg.CoreEmpty() || !cfg.Params.BandEnable {
 		t.Fatalf("cfgFromTask 应清空秘方并保留默认色带开关: %+v", cfg.Params)
 	}
-	if cfg.Concurrency != config.Default().Concurrency {
-		t.Fatalf("旧快照并发应沿用出厂默认: %+v", cfg.Concurrency)
+	if cfg.Concurrency != (config.ConcurrencyCfg{}) {
+		t.Fatalf("本地旧任务不应保留并发配置: %+v", cfg.Concurrency)
 	}
 }
 

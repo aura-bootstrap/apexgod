@@ -42,13 +42,13 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 30 个可见字段,裁剪页仅截取区间', () {
+  test('字段定义覆盖:四个配置页 21 个可见字段,裁剪页仅截取区间', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 30);
+    expect(total, 21);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'texts', 'encode', 'concurrency']);
+        ['concat', 'clip', 'texts', 'encode']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.serverManaged, isFalse);
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key),
@@ -56,31 +56,7 @@ void main() {
     final texts = configPages.singleWhere((p) => p.navId == 'texts');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         contains('params.band_enable'));
-    expect(kEnabledConfigNavIds, {'clip', 'texts', 'encode', 'concurrency'});
-    final enc = configPages.singleWhere((p) => p.navId == 'encode');
-    expect(enc.groups.expand((g) => g.fields).map((f) => f.key), [
-      'encode.auto_encode',
-      'encode.codec',
-      'encode.preset',
-      'encode.bitrate',
-      'encode.maxrate',
-      'encode.bufsize',
-      'encode.audio_bitrate',
-      'encode.audio_sample_rate',
-      'encode.timeout',
-      'encode.min_size_mb',
-      'encode.gpu_chain',
-    ]);
-    final conc = configPages.singleWhere((p) => p.navId == 'concurrency');
-    expect(conc.groups.expand((g) => g.fields).map((f) => f.key), [
-      'concurrency.auto_concurrency',
-      'concurrency.task_workers',
-      'concurrency.version_workers',
-      'concurrency.ffmpeg_decoder_threads',
-      'concurrency.ffmpeg_filter_threads',
-      'concurrency.ffmpeg_filter_complex_threads',
-      'concurrency.ffmpeg_encoder_threads',
-    ]);
+    expect(kEnabledConfigNavIds, {'clip', 'texts'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

@@ -51,14 +51,6 @@ func DefaultConcurrency() ConcurrencyCfg {
 	}
 }
 
-// defaultLocalConcurrency 本地并发出厂默认:自动并发开启(六项取服务端下发值);
-// 固化值为全 1 兜底,关闭自动并发后界面上看到的即这组保守值,用户可自行调高。
-func defaultLocalConcurrency() ConcurrencyCfg {
-	c := DefaultConcurrency()
-	c.AutoConcurrency = true
-	return c
-}
-
 // CoreProfile 授权码服务端下发的配置节。
 // concat/clip/params 为秘方:不落盘、不进 config.json/任务快照,仅 verify-task 后内存合并。
 // encode/colors/texts 为远端托管的普通配置(非秘方):服务端全配置下发,但按界面开启机制,
@@ -105,8 +97,7 @@ func (c *CoreProfile) IsZero() bool {
 // 切片先逐元素置零再释放引用;诚实边界:GC 中间副本不可尽清,承诺限于字段主动置零。
 // 本地界面开启的核心节(LocalOverrideSections)和本地色带开关不是秘方,不清零。
 func (c *Config) ZeroizeCore() {
-	// 并发六项数值在自动并发下来自服务端下发,一并清零;开关本身是本地配置,保留。
-	c.Concurrency = ConcurrencyCfg{AutoConcurrency: c.Concurrency.AutoConcurrency}
+	c.Concurrency = ConcurrencyCfg{}
 	if !localOverride("params") {
 		bandEnable := c.Params.BandEnable
 		for i := range c.Params.FPSChoices {
@@ -129,16 +120,13 @@ func (c *Config) ZeroizeCore() {
 // LocalOverrideSections 本地界面开启(UI 左侧栏可见)的配置节:
 // MergeCore 合并时这些节以本地配置为准,覆盖服务端下发的同名字段;远端仍保留全配置。
 // 界面关闭的秘方节(concat/clip/params)= 服务端托管:本地不存(Load/StripCore 归零剥离)、
-// 不编、合并时被下发值覆盖;普通节(colors/texts/encode)= 落盘保留,取值见下。
+// 不编、合并时被下发值覆盖;界面关闭的普通节(encode)= 下发覆盖本地(本地值仅作激活前兜底)。
+// 并发节同为服务端托管:本地不存不编,合并时一律取下发的六项(自动/固定由参数库决定)。
 // 与前端 lib/models.dart 的 kEnabledConfigNavIds 保持一致(texts 页 = colors + texts 两节)。
-// 当前 concurrency/colors/texts/encode 本地管理;要本地接管其他节,在此与前端同步加项。
-// concurrency/encode 特例:界面开启(落盘、可编辑),但合并取值由本地开关决定
-// (自动并发/自动编码开=服务端下发值,关=本地固化值),见 MergeCore。
+// 当前仅 colors/texts 本地管理;要本地接管其他节,在此与前端同步加项。
 var LocalOverrideSections = map[string]bool{
-	"concurrency": true,
-	"colors":      true,
-	"texts":       true,
-	"encode":      true,
+	"colors": true,
+	"texts":  true,
 }
 
 // localOverride 该核心节是否本地界面开启(开启则合并时保留本地值、不剥离)。
@@ -149,24 +137,16 @@ func localOverride(section string) bool { return LocalOverrideSections[section] 
 //
 //	界面开启(LocalOverrideSections)= 保留本地值覆盖远端。
 //
-// 普通下发节(colors/texts,非秘方):界面开启=本地值为准;
+// 普通下发节(encode/colors/texts,非秘方):界面开启=本地值为准;
 //
 //	界面关闭且下发非零=下发覆盖本地(本地 config.json 的值作激活前探测/兜底用,如 ffmpeg 启动检查);
 //	下发为零值(旧版三段 payload 未含该节)= 保留本地,防升级窗口期拿到空配置。
 //
-// 开关节(concurrency/encode):界面常开,取值来源由本地 auto_* 开关决定(开=下发,关=本地)。
-//
 // env 与顶层任务字段不并(机器/任务范畴)。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
-	// 并发节:开关本地管理,取值来源由开关决定。
-	// 自动并发开启=服务端按上报硬件指派的下发值;关闭=本地界面固化的六项值。
-	if local.Concurrency.AutoConcurrency {
-		out.Concurrency = normalizeConcurrency(core.Concurrency)
-		out.Concurrency.AutoConcurrency = true
-	} else {
-		out.Concurrency = normalizeConcurrency(local.Concurrency)
-	}
+	// 并发节服务端托管:一律取下发的六项(是否按硬件指派由参数库 auto_concurrency 决定)
+	out.Concurrency = normalizeConcurrency(core.Concurrency)
 	if !localOverride("concat") {
 		out.Concat = core.Concat
 	}
@@ -182,14 +162,8 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 		out.Params = core.Params
 		out.Params.BandEnable = bandEnable
 	}
-	// 编码节:开关本地管理,取值来源由开关决定(与并发节同构)。
-	// 自动编码开启=服务端按上报硬件下发的 codec/preset/timeout/gpu_chain 等;
-	// 下发为零值(旧版 payload 未含该节)时保留本地兜底;关闭=本地界面固化值。
-	if local.Encode.AutoEncode {
-		if !reflect.ValueOf(core.Encode).IsZero() {
-			out.Encode = core.Encode
-		}
-		out.Encode.AutoEncode = true
+	if !localOverride("encode") && !reflect.ValueOf(core.Encode).IsZero() {
+		out.Encode = core.Encode
 	}
 	if !localOverride("colors") && !reflect.ValueOf(core.Colors).IsZero() {
 		out.Colors = core.Colors
@@ -303,10 +277,8 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
+	delete(m, "concurrency")
 	delete(m, "workers") // 历史遗留键,一律不采信
-	if !localOverride("concurrency") {
-		delete(m, "concurrency")
-	}
 	for _, k := range []string{"concat"} {
 		if !localOverride(k) {
 			delete(m, k)
@@ -386,9 +358,6 @@ type EncodeCfg struct {
 	// (色温/饱和度/曲线/色彩平衡/旋转/噪点)合成一个 OpenCL kernel 在 GPU 上
 	// 一次算完,CPU 只留解码与编码调度。纯性能项,不改产出规格。
 	GPUChain bool `json:"gpu_chain"`
-	// AutoEncode 本地开关(随本地配置落盘,服务端不下发):开启=编码段取值
-	// 来自服务端按硬件下发的 EncodePlan;关闭=用本地界面固化值。
-	AutoEncode bool `json:"auto_encode"`
 }
 
 type RangeF struct {
@@ -468,17 +437,14 @@ func Default() *Config {
 		EpisodeRegex:       `^第(\d+)集\.mp4$`,
 		OutName:            "捕蟹王-{task}-{seq:03d}.mp4",
 		VersionsPerProcess: 30,
-		// Concat 与 Params 只由授权码服务端 verify-task 下发;
-		// Concurrency、BandEnable 与 Clip 截取区间(target_min/target_max)是
-		// 落盘的本地字段。出厂默认开启自动并发与自动编码(取值来自服务端按
-		// 上报硬件指派/下发的值,关闭则用本地固化值)。
-		Concurrency: defaultLocalConcurrency(),
-		Clip:        ClipCfg{TargetMin: 600, TargetMax: 720},
+		// Concat、Params 与 Concurrency 只由授权码服务端 verify-task 下发;
+		// BandEnable 与 Clip 截取区间(target_min/target_max)是落盘并覆盖远端的本地字段。
+		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
 		Params: ParamsCfg{BandEnable: true},
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
-			Timeout: 1800, MinSizeMB: 5, AutoEncode: true,
+			Timeout: 1800, MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
@@ -528,11 +494,7 @@ func Load(path string) (*Config, error) {
 	}
 	// 服务端托管核心节不读本地产物:剥除归零(等 verify-task 下发后 MergeCore);
 	// 本地界面开启的核心节保留本地值(合并时覆盖远端下发)
-	if localOverride("concurrency") {
-		merged.Concurrency = normalizeConcurrency(merged.Concurrency)
-	} else {
-		merged.Concurrency = ConcurrencyCfg{}
-	}
+	merged.Concurrency = ConcurrencyCfg{}
 	if !localOverride("concat") {
 		merged.Concat = ConcatCfg{}
 	}

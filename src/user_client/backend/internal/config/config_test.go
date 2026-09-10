@@ -24,12 +24,8 @@ func TestDefaultRoundTrip(t *testing.T) {
 	}
 }
 
-// 并发节本地管理:六项与开关落盘并原样读回(取值来源由开关决定,见 MergeCore)。
-func TestConcurrencyPersistsLocally(t *testing.T) {
+func TestConcurrencyIsServerManaged(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
-	if !Default().Concurrency.AutoConcurrency {
-		t.Fatal("出厂默认应开启自动并发")
-	}
 	cfg := Default()
 	cfg.Concurrency = ConcurrencyCfg{
 		TaskWorkers: 9, VersionWorkers: 8,
@@ -46,10 +42,9 @@ func TestConcurrencyPersistsLocally(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Concurrency != cfg.Concurrency {
-		t.Fatalf("本地 concurrency 应原样读回: got %+v want %+v", loaded.Concurrency, cfg.Concurrency)
+	if loaded.Concurrency != (ConcurrencyCfg{}) {
+		t.Fatalf("本地 concurrency 应剥离: %+v", loaded.Concurrency)
 	}
-	// 历史遗留顶层 workers 键不采信,且不影响并发字段(缺 concurrency 段时取出厂默认)
 	if err := os.WriteFile(p, []byte(`{"workers":4}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -57,26 +52,8 @@ func TestConcurrencyPersistsLocally(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Concurrency != Default().Concurrency {
+	if loaded.Concurrency != (ConcurrencyCfg{}) {
 		t.Fatalf("旧本地 workers 不应采信: %+v", loaded.Concurrency)
-	}
-}
-
-// 关闭自动并发:MergeCore 用本地固化的六项,不取服务端下发值。
-func TestMergeCoreManualConcurrencyKeepsLocal(t *testing.T) {
-	local := Default()
-	local.Concurrency = ConcurrencyCfg{
-		AutoConcurrency: false,
-		TaskWorkers:     2, VersionWorkers: 6,
-		FFmpegDecoderThreads: 5, FFmpegFilterThreads: 4,
-		FFmpegFilterComplexThreads: 3, FFmpegEncoderThreads: 2,
-	}
-	core := DefaultCoreProfile()
-	core.Concurrency.TaskWorkers = 64
-	core.Concurrency.VersionWorkers = 64
-	m := MergeCore(local, core)
-	if m.Concurrency != local.Concurrency {
-		t.Fatalf("手动并发应保留本地值: got %+v want %+v", m.Concurrency, local.Concurrency)
 	}
 }
 
@@ -239,7 +216,6 @@ func TestMergeCorePriority(t *testing.T) {
 	local := Default()
 	local.Project = "本地项目"
 	local.Concurrency = DefaultConcurrency()
-	local.Concurrency.AutoConcurrency = true // 自动并发:六项取服务端下发值
 	local.Concurrency.TaskWorkers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
@@ -255,10 +231,8 @@ func TestMergeCorePriority(t *testing.T) {
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
 	}
-	wantConc := core.Concurrency
-	wantConc.AutoConcurrency = true
-	if m.Concurrency != wantConc {
-		t.Fatalf("自动并发下六项应由服务器覆盖: got %+v, want %+v", m.Concurrency, wantConc)
+	if m.Concurrency != core.Concurrency {
+		t.Fatalf("并发参数应由服务器覆盖: got %+v, want %+v", m.Concurrency, core.Concurrency)
 	}
 	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.HeadTrimMax != 1.5 {
 		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
@@ -384,18 +358,17 @@ func TestBandEnablePersistence(t *testing.T) {
 	}
 }
 
-// 普通下发节(colors/texts,非秘方):界面开启=本地为准。
-// 编码节由本地 auto_encode 开关决定取值来源:开=下发覆盖(零值下发保留本地兜底),
-// 关=本地固化值,下发不覆盖。
+// 普通下发节(encode/colors/texts,非秘方):界面关闭=下发覆盖本地;界面开启(colors/texts)
+// =本地为准;下发零值(旧版三段 payload 未含该节)=保留本地兜底。
 func TestMergeCoreDeliveredSections(t *testing.T) {
-	local := Default() // 本地 encode/colors/texts 均有默认值,出厂自动编码开启
+	local := Default() // 本地 encode/colors/texts 均有默认值
 	core := DefaultCoreProfile()
 	core.Encode.Codec = "libx264"          // 远端改编码器
 	core.Colors.Bar = []string{"0x123456"} // 远端改色带(本地界面开启,应被忽略)
 	core.Texts.Top = []string{"远端文案"}      // 同上
 	m := MergeCore(local, core)
-	if m.Encode.Codec != "libx264" || !m.Encode.AutoEncode {
-		t.Fatalf("自动编码开启,下发应覆盖本地且开关保留: %+v", m.Encode)
+	if m.Encode.Codec != "libx264" {
+		t.Fatalf("encode 界面关闭,下发应覆盖本地: %+v", m.Encode)
 	}
 	if m.Colors.Bar[0] != "0x00FF00" || m.Texts.Top[0] != "[爆] 高能名场面" {
 		t.Fatalf("colors/texts 界面开启,本地应覆盖下发: %+v", m.Colors)
@@ -408,11 +381,12 @@ func TestMergeCoreDeliveredSections(t *testing.T) {
 		t.Fatalf("下发零值节应保留本地: %+v", m2.Encode)
 	}
 
-	// 关闭自动编码:本地固化值为准,下发不覆盖,开关保持 false
-	local.Encode.AutoEncode = false
+	// 若将来 encode 页开启(本地管理),下发非零也不覆盖
+	LocalOverrideSections["encode"] = true
+	defer delete(LocalOverrideSections, "encode")
 	m3 := MergeCore(local, core)
-	if m3.Encode.Codec != "h264_nvenc" || m3.Encode.AutoEncode {
-		t.Fatalf("自动编码关闭,本地值应保留且开关为 false: %+v", m3.Encode)
+	if m3.Encode.Codec != "h264_nvenc" {
+		t.Fatalf("encode 本地管理时应保留本地值: %+v", m3.Encode)
 	}
 }
 
