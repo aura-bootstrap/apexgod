@@ -405,12 +405,12 @@ final configPages = <ConfigPage>[
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求(全网统一)', [
     FieldGroup('产出规格', '码率与体积要求,全网统一', [
-      FieldDef('encode.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
-      FieldDef('encode.maxrate', '峰值码率', FieldKind.text),
-      FieldDef('encode.bufsize', '缓冲', FieldKind.text),
-      FieldDef('encode.audio_bitrate', '音频码率', FieldKind.text),
-      FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
-      FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
+      FieldDef('spec.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
+      FieldDef('spec.maxrate', '峰值码率', FieldKind.text),
+      FieldDef('spec.bufsize', '缓冲', FieldKind.text),
+      FieldDef('spec.audio_bitrate', '音频码率', FieldKind.text),
+      FieldDef('spec.audio_sample_rate', '音频采样率', FieldKind.integer),
+      FieldDef('spec.min_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)', [

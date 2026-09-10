@@ -255,7 +255,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}
 
 		emit(events, Event{Type: EvStage, Msg: "母带构建"})
-		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encode, workDir,
+		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encode, cfg.Spec, workDir,
 			func(msg string) { logEv(events, "%s", msg) },
 			func(pct float64) { stageProgress(events, pct) })
 		if err != nil {

@@ -323,14 +323,14 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]")
 	head = append(head, audioArgs...)
 
-	enc := cfg.Encode
+	spec := cfg.Spec
 	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
-	head = append(head, "-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize)
+	head = append(head, "-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize)
 	if ffmpeg.SupportsCRF(codec) {
 		head = append(head, "-crf", strconv.Itoa(p.CRF))
 	}
 	head = append(head,
-		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
+		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
 		"-movflags", "+faststart", ffpath(outPath))
 	return head
 }

@@ -27,6 +27,7 @@ type Config struct {
 	Concat      ConcatCfg      `json:"concat"`
 	Clip        ClipCfg        `json:"clip"`
 	Encode      EncodeCfg      `json:"encode"`
+	Spec        SpecCfg        `json:"spec"`
 	Params      ParamsCfg      `json:"params"`
 	Colors      ColorsCfg      `json:"colors"`
 	Texts       TextsCfg       `json:"texts"`
@@ -62,6 +63,7 @@ type CoreProfile struct {
 	Clip        ClipCfg        `json:"clip"`
 	Params      ParamsCfg      `json:"params"`
 	Encode      EncodeCfg      `json:"encode"`
+	Spec        SpecCfg        `json:"spec"`
 	Colors      ColorsCfg      `json:"colors"`
 	Texts       TextsCfg       `json:"texts"`
 }
@@ -165,6 +167,9 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	if !localOverride("encode") && !reflect.ValueOf(core.Encode).IsZero() {
 		out.Encode = core.Encode
 	}
+	if !localOverride("spec") && !reflect.ValueOf(core.Spec).IsZero() {
+		out.Spec = core.Spec
+	}
 	if !localOverride("colors") && !reflect.ValueOf(core.Colors).IsZero() {
 		out.Colors = core.Colors
 	}
@@ -233,9 +238,13 @@ func DefaultCoreProfile() *CoreProfile {
 		},
 		// 普通下发节默认值(与 Default() 对齐;界面开启的 colors/texts 以本地为准,此处供测试/播种)
 		Encode: EncodeCfg{
-			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
+			Codec: "h264_nvenc", Preset: "p6",
+			Timeout: 1800,
+		},
+		Spec: SpecCfg{
+			Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
-			Timeout: 1800, MinSizeMB: 5,
+			MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
@@ -345,19 +354,23 @@ type ClipCfg struct {
 }
 
 type EncodeCfg struct {
-	Codec           string `json:"codec"`
-	Preset          string `json:"preset"`
+	Codec   string `json:"codec"`
+	Preset  string `json:"preset"`
+	Timeout int    `json:"timeout"`
+	// GPUChain 由服务端按上报的 OpenCL 可用性下发:开启后把去重的逐像素变换
+	// (色温/饱和度/曲线/色彩平衡/旋转/噪点)合成一个 OpenCL kernel 在 GPU 上
+	// 一次算完,CPU 只留解码与编码调度。纯性能项,不改产出规格。
+	GPUChain bool `json:"gpu_chain"`
+}
+
+// SpecCfg 产出规格:码率与体积要求(独立 spec 子项,与「规格」配置页一一对应)。
+type SpecCfg struct {
 	Bitrate         string `json:"bitrate"`
 	Maxrate         string `json:"maxrate"`
 	Bufsize         string `json:"bufsize"`
 	AudioBitrate    string `json:"audio_bitrate"`
 	AudioSampleRate int    `json:"audio_sample_rate"`
-	Timeout         int    `json:"timeout"`
 	MinSizeMB       int    `json:"min_size_mb"`
-	// GPUChain 由服务端按上报的 OpenCL 可用性下发:开启后把去重的逐像素变换
-	// (色温/饱和度/曲线/色彩平衡/旋转/噪点)合成一个 OpenCL kernel 在 GPU 上
-	// 一次算完,CPU 只留解码与编码调度。纯性能项,不改产出规格。
-	GPUChain bool `json:"gpu_chain"`
 }
 
 type RangeF struct {
@@ -442,9 +455,13 @@ func Default() *Config {
 		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
 		Params: ParamsCfg{BandEnable: true},
 		Encode: EncodeCfg{
-			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
+			Codec: "h264_nvenc", Preset: "p6",
+			Timeout: 1800,
+		},
+		Spec: SpecCfg{
+			Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
-			Timeout: 1800, MinSizeMB: 5,
+			MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},

@@ -42,13 +42,25 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:四个配置页 21 个可见字段,裁剪页仅截取区间', () {
+  test('字段定义覆盖:五个配置页 21 个可见字段,裁剪页仅截取区间', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 21);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'texts', 'encode']);
+        ['concat', 'clip', 'texts', 'encode', 'spec']);
+    final encode = configPages.singleWhere((p) => p.navId == 'encode');
+    expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
+        ['encode.codec', 'encode.preset', 'encode.timeout']);
+    final spec = configPages.singleWhere((p) => p.navId == 'spec');
+    expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
+      'spec.bitrate',
+      'spec.maxrate',
+      'spec.bufsize',
+      'spec.audio_bitrate',
+      'spec.audio_sample_rate',
+      'spec.min_size_mb',
+    ]);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.serverManaged, isFalse);
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key),

@@ -188,15 +188,15 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 			}
 		}
 	}
-	enc := cfg.Encode
+	spec := cfg.Spec
 	head = append(head, ffmpeg.VideoEncoderArgs(codec, preset)...)
 	head = append(head,
-		"-b:v", enc.Bitrate, "-maxrate:v", enc.Maxrate, "-bufsize:v", enc.Bufsize)
+		"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize)
 	if ffmpeg.SupportsCRF(codec) {
 		head = append(head, "-crf", strconv.Itoa(p.CRF))
 	}
 	head = append(head,
-		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", enc.AudioBitrate,
+		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
 		"-movflags", "+faststart", ffpath(outPath))
 	return head
 }
@@ -333,9 +333,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物缺失: %v", err)
 	}
 	sizeMB := float64(st.Size()) / 1024 / 1024
-	if sizeMB < float64(cfg.Encode.MinSizeMB) {
+	if sizeMB < float64(cfg.Spec.MinSizeMB) {
 		os.Remove(outPath)
-		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Encode.MinSizeMB)
+		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Spec.MinSizeMB)
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
 	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;

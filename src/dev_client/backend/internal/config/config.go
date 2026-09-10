@@ -25,6 +25,7 @@ type Config struct {
 	Concat      ConcatCfg      `json:"concat"`
 	Clip        ClipCfg        `json:"clip"`
 	Encode      EncodeCfg      `json:"encode"`
+	Spec        SpecCfg        `json:"spec"`
 	Params      ParamsCfg      `json:"params"`
 	Colors      ColorsCfg      `json:"colors"`
 	Texts       TextsCfg       `json:"texts"`
@@ -162,17 +163,21 @@ type ClipCfg struct {
 }
 
 type EncodeCfg struct {
-	AutoEncode      bool   `json:"auto_encode"` // 自动编码:按本机硬件指派 codec/preset/timeout/gpu_chain;关闭则使用固化值
-	Codec           string `json:"codec"`
-	Preset          string `json:"preset"`
+	AutoEncode bool   `json:"auto_encode"` // 自动编码:按本机硬件指派 codec/preset/timeout/gpu_chain;关闭则使用固化值
+	Codec      string `json:"codec"`
+	Preset     string `json:"preset"`
+	Timeout    int    `json:"timeout"`
+	GPUChain   bool   `json:"gpu_chain"`
+}
+
+// SpecCfg 产出规格:码率与体积要求(独立 spec 子项,与「规格」配置页一一对应)。
+type SpecCfg struct {
 	Bitrate         string `json:"bitrate"`
 	Maxrate         string `json:"maxrate"`
 	Bufsize         string `json:"bufsize"`
 	AudioBitrate    string `json:"audio_bitrate"`
 	AudioSampleRate int    `json:"audio_sample_rate"`
-	Timeout         int    `json:"timeout"`
 	MinSizeMB       int    `json:"min_size_mb"`
-	GPUChain        bool   `json:"gpu_chain"`
 }
 
 type RangeF struct {
@@ -259,9 +264,13 @@ func Default() *Config {
 		Clip:   core.Clip,
 		Params: core.Params,
 		Encode: EncodeCfg{
-			Codec: "h264_nvenc", Preset: "p6", Bitrate: "4000k", Maxrate: "4500k",
+			Codec: "h264_nvenc", Preset: "p6",
+			Timeout: 1800,
+		},
+		Spec: SpecCfg{
+			Bitrate: "4000k", Maxrate: "4500k",
 			Bufsize: "8000k", AudioBitrate: "128k", AudioSampleRate: 44100,
-			Timeout: 1800, MinSizeMB: 5,
+			MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
 			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},

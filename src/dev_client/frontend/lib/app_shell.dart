@@ -30,6 +30,7 @@ const navConfig = [
   NavItem('dedup', '去重', Icons.tune),
   NavItem('texts', '色带', Icons.palette_outlined),
   NavItem('encode', '编码', Icons.memory),
+  NavItem('spec', '规格', Icons.straighten),
   NavItem('concurrency', '并发', Icons.account_tree_outlined),
   NavItem('versions', '版本管理', Icons.history),
 ];

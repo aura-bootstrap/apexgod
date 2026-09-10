@@ -24,7 +24,7 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:六个配置页 62 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 62 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 62);
@@ -32,7 +32,7 @@ void main() {
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'dedup', 'texts', 'encode', 'concurrency']);
+        ['concat', 'clip', 'dedup', 'texts', 'encode', 'spec', 'concurrency']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
       'clip.mode',
@@ -59,12 +59,15 @@ void main() {
       'encode.preset',
       'encode.timeout',
       'encode.gpu_chain',
-      'encode.bitrate',
-      'encode.maxrate',
-      'encode.bufsize',
-      'encode.audio_bitrate',
-      'encode.audio_sample_rate',
-      'encode.min_size_mb',
+    ]);
+    final spec = configPages.singleWhere((p) => p.navId == 'spec');
+    expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
+      'spec.bitrate',
+      'spec.maxrate',
+      'spec.bufsize',
+      'spec.audio_bitrate',
+      'spec.audio_sample_rate',
+      'spec.min_size_mb',
     ]);
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
     expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
