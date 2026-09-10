@@ -21,6 +21,18 @@ func TestAHash(t *testing.T) {
 	if h>>32 != 0xFFFFFFFF || h<<32 != 0 {
 		t.Fatalf("half frame hash = %x", h)
 	}
+	// 100 像素(hash_size=10)截断回归:像素 50 的回绕落点无碰撞,
+	// 其明暗变化必须体现在哈希里(旧实现前 36 像素被移出丢失)
+	full := make([]byte, 100)
+	for i := range full {
+		full[i] = 100
+	}
+	dark := make([]byte, 100)
+	copy(dark, full)
+	dark[50] = 0
+	if AHash(full) == AHash(dark) {
+		t.Fatal("100-pixel hash ignores pixel 50 (fold broken)")
+	}
 }
 
 func TestHamming(t *testing.T) {

@@ -22,6 +22,8 @@ type Opts struct {
 }
 
 // AHash 计算 hash_size×hash_size 灰度帧的均值感知哈希。
+// 循环移位折叠:像素超过 64 个(hash_size>8)时前部像素回绕仍参与哈希;
+// ≤64 像素与纯左移位级等价(第 64 步才首次有位到达 bit63,此前回绕恒为 0)。
 func AHash(gray []byte) uint64 {
 	var sum int
 	for _, b := range gray {
@@ -30,7 +32,7 @@ func AHash(gray []byte) uint64 {
 	mean := sum / len(gray)
 	var h uint64
 	for _, b := range gray {
-		h <<= 1
+		h = h<<1 | h>>63
 		if int(b) >= mean {
 			h |= 1
 		}
