@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/internal/autoconc"
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/compose"
 	"fengshen-slicer/internal/config"
@@ -18,7 +17,6 @@ import (
 	"fengshen-slicer/internal/fingerprint"
 	"fengshen-slicer/internal/master"
 	"fengshen-slicer/internal/scan"
-	"fengshen-slicer/internal/sysinfo"
 )
 
 // EventType 事件类型。
@@ -86,45 +84,10 @@ func logWarn(events chan<- Event, format string, args ...any) {
 	emit(events, Event{Type: EvLog, Level: LevelWarn, Msg: fmt.Sprintf(format, args...)})
 }
 
-// encoderTier 把已判定的编码器映射为 autoconc 的档位枚举。
-// 服务端/本地策略据此定版本并发上限,取代"按 GPU 型号猜 NVENC"——型号是 4090
-// 但 NVENC 探测不可用时实际走软编,按型号派高并发会让多路软编抢 CPU。
-// 空串=未判定,策略回退 GPU 型号表。
-func encoderTier(r *ffmpeg.Runner, codec string) string {
-	actual := r.ActualCodec(codec)
-	if actual == "" {
-		return ""
-	}
-	if !ffmpeg.IsHardwareCodec(actual) {
-		return autoconc.EncoderCPU
-	}
-	if actual == ffmpeg.MFCodec {
-		return autoconc.EncoderMF
-	}
-	return autoconc.EncoderNVENC
-}
-
-// encoderLabel 编码器档位的日志文案。
-func encoderLabel(tier string) string {
-	switch tier {
-	case autoconc.EncoderNVENC:
-		return "GPU 硬编"
-	case autoconc.EncoderMF:
-		return "兼容 GPU 硬编"
-	case autoconc.EncoderCPU:
-		return "CPU 软编"
-	default:
-		return "未判定(按显卡型号)"
-	}
-}
-
-func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg) {
-	mode := "固定"
-	if automatic {
-		mode = "自动"
-	}
-	logEv(events, "启动并发参数[%s]: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
-		mode, c.TaskWorkers, c.VersionWorkers, c.FFmpegDecoderThreads,
+// logConcurrency 启动日志打印最终生效的六项并发(内部版全部来自本地配置)。
+func logConcurrency(events chan<- Event, c config.ConcurrencyCfg) {
+	logEv(events, "启动并发参数: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
+		c.TaskWorkers, c.VersionWorkers, c.FFmpegDecoderThreads,
 		c.FFmpegFilterThreads, c.FFmpegFilterComplexThreads, c.FFmpegEncoderThreads)
 }
 
@@ -167,38 +130,16 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		emit(events, Event{Type: EvError, Msg: err.Error()})
 		return err
 	}
-	autoConcurrency := cfg.Concurrency.AutoConcurrency
-	if autoConcurrency {
-		h := sysinfo.Collect(ctx)
-		// 编码器档位:优先用启动自检的结果;若未判定(headless 路径不跑自检)就
-		// 就地探测一次——否则 ActualCodec 恒为空串,退化到 GPU 型号表,
-		// 4060 Ti 这类中端卡只会拿到 3 路而非 12 路,GPU 加速也不会启用。
-		// ResolveEncode 的结果会缓存进 Runner,后续版本零成本。
-		h.Encoder = encoderTier(r, cfg.Encode.Codec)
-		if h.Encoder == "" {
-			r.ResolveEncode(ctx, cfg.Encode.Codec, cfg.Encode.Preset)
-			h.Encoder = encoderTier(r, cfg.Encode.Codec)
-		}
-		// 开发版不连服务器,OpenCL 可用性自己探测(用户版由服务端按上报值决定)
-		h.OpenCL = r.ProbeOpenCL(ctx)
+	// GPU 色彩流水线是本地开关:开着就先探测一次 OpenCL,探测失败回退 CPU
+	// 滤镜链(否则 program_opencl 运行期才报错,整批版本失败)。探测结果
+	// 缓存在 Runner 里,后续版本零成本。
+	if cfg.Encode.GPUChain && !r.ProbeOpenCL(ctx) {
+		logWarn(events, "GPU 色彩流水线已开启但 OpenCL 不可用,本次回退 CPU 滤镜链")
 		c := *cfg
-		conc, plan := autoconc.Assign(h, cfg.Params.BandEnable)
-		c.Concurrency = conc
-		// 开发版不连服务器,编码计划也在本地生效(codec 为空=未判定,保留原配置)
-		if plan.Timeout > 0 {
-			c.Encode.Timeout = plan.Timeout
-		}
-		if plan.Codec != "" {
-			c.Encode.Codec = plan.Codec
-			c.Encode.Preset = plan.Preset // 空串(h264_mf)也要清掉原 pN,避免残留
-		}
-		c.Encode.GPUChain = plan.GPUChain
+		c.Encode.GPUChain = false
 		cfg = &c
-		logEv(events, "自动并发硬件: CPU=%s %.0f%%(中位 %.0f%%) GPU=%s %.0f%% 剩余内存=%dMB 编码器=%s",
-			h.CPUModel, h.CPUUsage, h.CPUUsageAvg, h.GPUModel, h.GPUUsage, h.MemFreeMB,
-			encoderLabel(h.Encoder))
 	}
-	logConcurrency(events, autoConcurrency, cfg.Concurrency)
+	logConcurrency(events, cfg.Concurrency)
 	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{
 		Decoder:       cfg.Concurrency.FFmpegDecoderThreads,
 		Filter:        cfg.Concurrency.FFmpegFilterThreads,

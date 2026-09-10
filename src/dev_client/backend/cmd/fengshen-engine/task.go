@@ -33,9 +33,6 @@ type taskRunState struct {
 }
 
 func taskWorkerLimit(c config.ConcurrencyCfg) int {
-	if c.AutoConcurrency {
-		return 1 // 本地自动并发算法的任务并发恒为 1
-	}
 	return c.TaskWorkers
 }
 

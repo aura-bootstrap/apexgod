@@ -209,10 +209,6 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,随任务快照固化)', [
-    FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
-      FieldDef('concurrency.auto_concurrency', '自动并发', FieldKind.bool,
-          hint: '开启后按本机 CPU/GPU/内存实时指派并发;关闭则使用本页固化值'),
-    ]),
     FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
       FieldDef('concurrency.task_workers', '任务并发数', FieldKind.integer,
           hint: '1–64;同时运行的任务上限'),
