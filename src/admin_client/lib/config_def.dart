@@ -400,7 +400,8 @@ final configPages = <ConfigPage>[
         FieldKind.bool,
         hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;客户端 OpenCL 不可用时自动回退 CPU 滤镜链',
       ),
-      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
+      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer,
+          hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求(全网统一)', [
