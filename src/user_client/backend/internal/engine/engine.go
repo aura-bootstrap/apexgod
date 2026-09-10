@@ -301,7 +301,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}
 	}
 
-	emit(events, Event{Type: EvStage, Msg: "出片"})
+	emit(events, Event{Type: EvStage, Msg: "出片准备"})
 	st, err := dedup.OpenStore(filepath.Join(workDir, "store"))
 	if err != nil {
 		emit(events, Event{Type: EvError, Msg: "去重库打开失败: " + err.Error()})
@@ -318,14 +318,13 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	if workerCount > len(pending) {
 		workerCount = len(pending)
 	}
-	// 实际生效并发上报:运行页「并发数」徽章按此显示而非配置值
-	// (续跑剩余版本 < 配置并发时会收缩;自动并发指派值也经此到达界面)。
-	emit(events, Event{Type: EvStage, Msg: "出片", Workers: workerCount})
 	// NVENC 会话槽位定容:此刻母带刚完成、编码空闲,实测余量最准。
 	// 余量小于版本并发时超出版本在 RunEncode 入口排队等槽,不再同毫秒抢会话
 	// 撞 incompatible client key 降级软编(软编一版十几分钟,拖垮整轮吞吐)。
+	// 探测本身秒级静默,接进「出片准备」阶段进度条,不再表现为出片开头卡 0%。
 	if strings.HasSuffix(cfg.Encode.Codec, "_nvenc") && workerCount > 0 {
-		if slots := r.ProbeEncodeSessions(ctx, cfg.Encode.Codec, workerCount); slots > 0 {
+		if slots := r.ProbeEncodeSessions(ctx, cfg.Encode.Codec, workerCount,
+			func(done, total int) { stageProgress(events, float64(done)/float64(total)) }); slots > 0 {
 			if slots < workerCount {
 				logEv(events, "NVENC 会话余量 %d 路 < 版本并发 %d:超出版本排队等 GPU 槽位,不降级软编", slots, workerCount)
 			}
@@ -335,6 +334,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		// 等槽版本直接改 CPU 软编帮忙出片,不空等。
 		r.SetCPUIdleProbe(func() bool { return sysinfo.CPUUsageOnce() < 80 })
 	}
+	// 实际生效并发上报:运行页「并发数」徽章按此显示而非配置值
+	// (续跑剩余版本 < 配置并发时会收缩;自动并发指派值也经此到达界面)。
+	emit(events, Event{Type: EvStage, Msg: "出片", Workers: workerCount})
 	var nextMu sync.Mutex
 	next := 0
 	nextVersion := func() (int, bool) {
@@ -396,7 +398,13 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				started := time.Now()
 				err = ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
 					_, attemptErr := compose.Version(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
-						func(msg string) { logEv(events, "[%d] %s", v, msg) },
+						func(msg string) {
+							logEv(events, "[%d] %s", v, msg)
+							// 相位消息:Pct=-1 约定为只更新版本卡状态文本(等 GPU 槽/
+							// 色偏分析/会话重试/时长改写等静默段),不动进度条;
+							// 下一个正常进度事件(Pct>=0)由前端顺带清除。
+							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
+						},
 						func(pct float64) {
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
 						})

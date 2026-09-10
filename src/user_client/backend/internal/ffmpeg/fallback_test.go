@@ -749,3 +749,24 @@ func TestRunEncodeWaitsForSlotWhenCPUBusy(t *testing.T) {
 		t.Fatalf("等到槽后应继续 GPU: calls=%v", e.calls)
 	}
 }
+
+// ProbeEncodeSessions 进度回调:fake 探测瞬时完成也应收尾回调 (max,max),
+// 非硬编/非法 max 直接返回不回调——「出片准备」阶段进度条靠这个语义收尾。
+func TestProbeEncodeSessionsProgressCallback(t *testing.T) {
+	r := &Runner{sessionProbeFn: func(context.Context, string, int) int { return 3 }}
+	calls, lastDone, lastTotal := 0, 0, 0
+	cb := func(done, total int) { calls++; lastDone, lastTotal = done, total }
+	if n := r.ProbeEncodeSessions(context.Background(), GPUCodec, 4, cb); n != 3 {
+		t.Fatalf("fake 探测路数不符: %d", n)
+	}
+	if calls != 1 || lastDone != 4 || lastTotal != 4 {
+		t.Fatalf("cb 应以 (max,max) 收尾: calls=%d last=%d/%d", calls, lastDone, lastTotal)
+	}
+	calls = 0
+	if n := r.ProbeEncodeSessions(context.Background(), CPUCodec, 4, cb); n != 0 || calls != 0 {
+		t.Fatalf("非硬编不应探测/回调: n=%d calls=%d", n, calls)
+	}
+	if n := r.ProbeEncodeSessions(context.Background(), GPUCodec, 0, cb); n != 0 || calls != 0 {
+		t.Fatalf("非法 max 不应探测/回调: n=%d calls=%d", n, calls)
+	}
+}

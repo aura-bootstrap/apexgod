@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
+import 'package:fengshen_dev_client/models.dart';
 import 'package:fengshen_dev_client/pages/run_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
@@ -160,5 +161,21 @@ void main() {
     expect(find.text('已复制 2 行日志'), findsOneWidget);
     // 排空 TopToast 的 2.4s 自动消失定时器,否则测试收尾报 pending timer
     await t.pump(const Duration(seconds: 3));
+  });
+
+  test('版本卡相位消息:pct<0 只更新状态文本,正常进度顺带清除', () {
+    final st = makeState();
+    st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));
+    st.handleEvent(EngineEvent('task_progress', '', 7, 0.4, '', ''));
+    expect(st.tasks[7]!.pct, 0.4);
+    // 相位消息(等 GPU 槽/色偏分析/会话重试/时长改写等静默段):pct 不动
+    st.handleEvent(
+        EngineEvent('task_progress', '', 7, -1, '源色偏分析中(抽帧计算平均色)…', ''));
+    expect(st.tasks[7]!.pct, 0.4);
+    expect(st.tasks[7]!.msg, contains('色偏分析'));
+    // 正常进度事件的空 msg 顺带清除相位文本
+    st.handleEvent(EngineEvent('task_progress', '', 7, 0.55, '', ''));
+    expect(st.tasks[7]!.pct, 0.55);
+    expect(st.tasks[7]!.msg, '');
   });
 }

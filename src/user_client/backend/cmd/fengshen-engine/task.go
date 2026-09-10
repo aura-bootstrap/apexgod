@@ -379,8 +379,10 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		// NVENC 会话余量:消费卡并发上限会被 Overlay/串流等常驻程序挤占,
 		// 任务开跑前(引擎空闲)实测上报,服务端按实时配额收缩版本并发。
 		if metrics.Encoder == "nvenc" {
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: "NVENC 会话余量探测中(任务启动前,需 1~3 秒)…"})
 			metrics.NVENCSessions = s.runner.ProbeEncodeSessions(
-				context.Background(), s.runner.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax)
+				context.Background(), s.runner.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
 		}
@@ -388,6 +390,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			"band": cfg.Params.BandEnable, "target": tk.Target,
 			"hw": sysinfo.TaskInfo(metrics),
 		})
+		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "授权参数下发请求中…"})
 		core, version, err := s.guard.Fetch(context.Background(), taskInfo)
 		if err != nil {
 			return fmt.Errorf("授权参数下发失败: %s", cardkey.Hint(err))

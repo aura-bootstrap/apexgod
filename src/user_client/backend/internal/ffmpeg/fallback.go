@@ -368,16 +368,23 @@ func (r *Runner) ClearHardwareFailureMark(codec string) {
 // 服务端按实时配额收缩版本并发,避免 12 路 burst 建会话超限失败。
 // 必须在引擎空闲时探测(任务开跑前):运行期探测会把自己在制的会话也算成占用。
 // ctx 取消返回 0(调用方视为未上报)。
-func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int) int {
+// cb 非 nil 时每路探测结束(无论成败)回调一次,done 单调递增——探测本身
+// 秒级静默,调用方据此把这段等待接进进度条(「出片准备」阶段)。
+func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int, cb func(done, total int)) int {
 	if !IsHardwareCodec(codec) || max <= 0 {
 		return 0
 	}
 	if r.sessionProbeFn != nil {
-		return r.sessionProbeFn(ctx, codec, max)
+		n := r.sessionProbeFn(ctx, codec, max)
+		if cb != nil {
+			cb(max, max)
+		}
+		return n
 	}
 	tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var okCount atomic.Int32
+	var doneCount atomic.Int32
 	var wg sync.WaitGroup
 	for range max {
 		wg.Add(1)
@@ -389,6 +396,9 @@ func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int)
 			args = append(args, "-pix_fmt", VideoPixelFormat(codec), "-f", "null", "-")
 			if HiddenCommand(tctx, r.FFmpeg, args...).Run() == nil {
 				okCount.Add(1)
+			}
+			if cb != nil {
+				cb(int(doneCount.Add(1)), max)
 			}
 		}()
 	}

@@ -180,7 +180,7 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	// 与任务流一致:开跑前(空闲)实测 NVENC 会话余量,服务端按实时配额指派并发
 	if metrics.Encoder == "nvenc" {
 		metrics.NVENCSessions = r.ProbeEncodeSessions(
-			context.Background(), r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax)
+			context.Background(), r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
 	}
 	taskInfo, _ := json.Marshal(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,

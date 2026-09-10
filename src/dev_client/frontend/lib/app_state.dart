@@ -599,7 +599,13 @@ class AppState extends ChangeNotifier {
       case 'task_start':
         tasks[ev.taskId] = TaskState(ev.taskId);
       case 'task_progress':
-        tasks[ev.taskId]?.pct = ev.pct;
+        final t = tasks[ev.taskId];
+        if (t != null) {
+          // pct<0 = 相位消息(等 GPU 槽/色偏分析/会话重试/时长改写等静默段),
+          // 只更新版本卡状态文本;正常进度事件的空 msg 顺带清除相位
+          if (ev.pct >= 0) t.pct = ev.pct;
+          t.msg = ev.msg;
+        }
       case 'task_done':
         final t = tasks[ev.taskId];
         if (t != null) {

@@ -313,6 +313,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 
 	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
 	if cfg.Params.ColorbalanceEnable && p.ColorbalanceStrength > 0 {
+		if onLog != nil {
+			onLog("源色偏分析中(抽帧计算平均色)…")
+		}
 		if rgb, err := colorstat.Cached(ctx, r, masterPath); err == nil {
 			p.CBR, p.CBG, p.CBB = rgb.Compensation(p.ColorbalanceStrength)
 		} else if onLog != nil {
@@ -365,6 +368,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		if err != nil {
 			os.Remove(outPath)
 			return "", fmt.Errorf("声明时长区间无效: %v", err)
+		}
+		if onLog != nil {
+			onLog("声明时长改写中(整文件重写)…")
 		}
 		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
 			os.Remove(outPath)
