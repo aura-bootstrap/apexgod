@@ -303,7 +303,12 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求体读取失败")
 		return
 	}
-	cfg := config.Default()
+	// 合并语义:以当前磁盘配置为底,请求体只覆盖显式提交的字段;
+	// 读不到当前配置时回退默认(与 GET 一致)
+	cfg, err := s.loadConfig()
+	if err != nil {
+		cfg = config.Default()
+	}
 	if err := json.Unmarshal(body, cfg); err != nil {
 		writeErr(w, http.StatusBadRequest, "JSON 解析失败: "+err.Error())
 		return
