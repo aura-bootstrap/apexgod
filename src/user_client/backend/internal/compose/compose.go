@@ -202,6 +202,9 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 	if ffmpeg.SupportsCRF(codec) {
 		tail = append(tail, "-crf", strconv.Itoa(p.CRF))
 	}
+	if spec.AudioSampleRate > 0 {
+		tail = append(tail, "-ar", strconv.Itoa(spec.AudioSampleRate))
+	}
 	return append(tail,
 		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
 		"-movflags", "+faststart", ffpath(outPath))

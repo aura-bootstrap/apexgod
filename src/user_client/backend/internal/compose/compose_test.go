@@ -130,6 +130,20 @@ func TestBuildArgsStructure(t *testing.T) {
 	if !strings.Contains(joined, "-crf 27") || !strings.Contains(joined, "h264_nvenc") {
 		t.Fatalf("encode args missing: %s", joined)
 	}
+	if !strings.Contains(joined, "-ar 44100") {
+		t.Fatalf("audio sample rate arg missing: %s", joined)
+	}
+}
+
+func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
+	p := baseParams()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Spec.AudioSampleRate = 0
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "-ar") {
+		t.Fatalf("zero sample rate must skip -ar: %s", joined)
+	}
 }
 
 func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
