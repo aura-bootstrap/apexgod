@@ -14,7 +14,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.12.11';
+const kAppVersion = '2.12.12';
 
 /// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
 const kAppEdition = '用户版';
