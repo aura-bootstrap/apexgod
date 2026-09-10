@@ -89,9 +89,17 @@ class _GroupCard extends StatelessWidget {
               children: [
                 for (final def in group.fields)
                   Builder(builder: (context) {
-                    final disabled = (group.title == '颜色库' ||
+                    final bandOff = (group.title == '颜色库' ||
                             group.title == '文案库') &&
                         getPath(state.config, 'params.band_enable') == false;
+                    final concOff = (group.title == '任务调度' ||
+                            group.title == 'FFmpeg 线程') &&
+                        getPath(state.config, 'concurrency.auto_concurrency') ==
+                            true;
+                    final encOff = (group.title == '编码器' ||
+                            group.title == 'GPU 色彩流水线') &&
+                        getPath(state.config, 'encode.auto_encode') == true;
+                    final disabled = bandOff || concOff || encOff;
                     final ctl = buildFieldControl(
                       def: def,
                       value: def.rangeMaxKey == null

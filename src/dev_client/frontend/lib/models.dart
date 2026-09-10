@@ -191,24 +191,35 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('encode', '编码', '编码参数与产物体积要求(ffmpeg 已内置)', [
-    FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
+    FieldGroup('自动编码', '开启后按本机硬件实时指派编码器/档位/GPU 色彩流水线与超时,编码器组参数只读', [
+      FieldDef('encode.auto_encode', '自动编码', FieldKind.bool,
+          hint: '开启后按本机实测编码器与 OpenCL 可用性指派;关闭则使用本页固化值'),
+    ]),
+    FieldGroup('编码器', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
       FieldDef('encode.codec', '视频编码器', FieldKind.dropdown,
-          options: ['h264_nvenc', 'libx264']),
+          options: ['h264_nvenc', 'h264_mf', 'libx264']),
       FieldDef('encode.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
-      FieldDef('encode.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
-      FieldDef('encode.maxrate', '峰值码率', FieldKind.text),
-      FieldDef('encode.bufsize', '缓冲', FieldKind.text),
-      FieldDef('encode.audio_bitrate', '音频码率', FieldKind.text),
-      FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
-      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
-      FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
+      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer,
+          hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
     FieldGroup('GPU 色彩流水线', '把去重的逐像素色彩变换合成单个 OpenCL kernel 在 GPU 上一次算完', [
       FieldDef('encode.gpu_chain', '启用 GPU 色彩流水线', FieldKind.bool,
           hint: '前提:本机探测到可用 OpenCL;探测失败自动回退 CPU 滤镜链'),
     ]),
+    FieldGroup('产出规格', '码率与体积要求', [
+      FieldDef('encode.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
+      FieldDef('encode.maxrate', '峰值码率', FieldKind.text),
+      FieldDef('encode.bufsize', '缓冲', FieldKind.text),
+      FieldDef('encode.audio_bitrate', '音频码率', FieldKind.text),
+      FieldDef('encode.audio_sample_rate', '音频采样率', FieldKind.integer),
+      FieldDef('encode.min_size_mb', '最小产物(MB)', FieldKind.integer),
+    ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,随任务快照固化)', [
+    FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
+      FieldDef('concurrency.auto_concurrency', '自动并发', FieldKind.bool,
+          hint: '开启后按本机 CPU/GPU/内存实时指派并发;关闭则使用本页固化值'),
+    ]),
     FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
       FieldDef('concurrency.task_workers', '任务并发数', FieldKind.integer,
           hint: '1–64;同时运行的任务上限'),

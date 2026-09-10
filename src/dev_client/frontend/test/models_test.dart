@@ -24,10 +24,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:六个配置页 60 个字段,并发六项全本地配置', () {
+  test('字段定义覆盖:六个配置页 62 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 60);
+    expect(total, 62);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
@@ -52,8 +52,23 @@ void main() {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     expect(dedup.groups.expand((g) => g.fields).map((f) => f.key),
         isNot(contains('params.band_enable')));
+    final encode = configPages.singleWhere((p) => p.navId == 'encode');
+    expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
+      'encode.auto_encode',
+      'encode.codec',
+      'encode.preset',
+      'encode.timeout',
+      'encode.gpu_chain',
+      'encode.bitrate',
+      'encode.maxrate',
+      'encode.bufsize',
+      'encode.audio_bitrate',
+      'encode.audio_sample_rate',
+      'encode.min_size_mb',
+    ]);
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
     expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
+      'concurrency.auto_concurrency',
       'concurrency.task_workers',
       'concurrency.version_workers',
       'concurrency.ffmpeg_decoder_threads',
