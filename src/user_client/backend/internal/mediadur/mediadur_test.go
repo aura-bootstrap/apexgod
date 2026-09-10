@@ -199,8 +199,92 @@ func TestPatchInvalidTarget(t *testing.T) {
 	}
 }
 
-// ---- 区间随机 ----
+// ---- 编辑列表(elst)同步 ----
 
+// elstV0 构造 version 0 编辑列表:每项 [segDur, mediaTime],rate 恒 1.0。
+func elstV0(entries ...[2]int64) []byte {
+	p := make([]byte, 8)
+	binary.BigEndian.PutUint32(p[4:], uint32(len(entries)))
+	for _, e := range entries {
+		b := make([]byte, 12)
+		binary.BigEndian.PutUint32(b, uint32(e[0]))
+		binary.BigEndian.PutUint32(b[4:], uint32(int32(e[1])))
+		binary.BigEndian.PutUint32(b[8:], 0x00010000)
+		p = append(p, b...)
+	}
+	return box("elst", p)
+}
+
+// sampleMP4Elst 模拟 ffmpeg 产物:视频轨带 空编辑72+内容108763 的 elst。
+func sampleMP4Elst() []byte {
+	mdia := box("mdia", mdhdV0(90000, 90000*109))
+	edts := box("edts", elstV0([2]int64{72, -1}, [2]int64{108763, 0}))
+	trak := box("trak", append(append(tkhdV0(108763), edts...), mdia...))
+	moov := box("moov", append(mvhdV0(1000, 108763), trak...))
+	return append(box("ftyp", []byte("isom0000")), moov...)
+}
+
+func TestPatchSyncsEditList(t *testing.T) {
+	data := sampleMP4Elst()
+	changes, err := PatchDurationInPlace(data, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var elstChange *DurationChange
+	for i := range changes {
+		if changes[i].Kind == "elst" {
+			elstChange = &changes[i]
+		}
+	}
+	if elstChange == nil {
+		t.Fatal("want elst change, got none")
+	}
+	if elstChange.NewValue != 3600*1000-72 {
+		t.Fatalf("elst content = %d, want %d(目标-间隙)", elstChange.NewValue, 3600*1000-72)
+	}
+	if err := VerifyDuration(data, 3600, changes); err != nil {
+		t.Fatal(err)
+	}
+	_, edits, err := parseAll(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edits) != 1 || len(edits[0]) != 2 {
+		t.Fatalf("edits = %v", edits)
+	}
+	if edits[0][0].SegDur != 72 {
+		t.Fatalf("空编辑间隙被改动: %d", edits[0][0].SegDur)
+	}
+	if total := edits[0][0].SegDur + edits[0][1].SegDur; total != 3600*1000 {
+		t.Fatalf("编辑列表总时长 = %d, want %d", total, 3600*1000)
+	}
+}
+
+func TestPatchRejectsMultiContentElst(t *testing.T) {
+	mdia := box("mdia", mdhdV0(90000, 90000*109))
+	edts := box("edts", elstV0([2]int64{5000, 0}, [2]int64{6000, 0}))
+	trak := box("trak", append(append(tkhdV0(11000), edts...), mdia...))
+	moov := box("moov", append(mvhdV0(1000, 11000), trak...))
+	data := append(box("ftyp", []byte("isom0000")), moov...)
+	if _, err := PatchDurationInPlace(data, 3600); err == nil ||
+		!strings.Contains(err.Error(), "多段内容条目") {
+		t.Fatalf("want multi-content elst error, got %v", err)
+	}
+}
+
+func TestPatchRejectsMisplacedElst(t *testing.T) {
+	// elst 直接挂在 trak 下(缺 edts 层级)→ 拒绝误改
+	mdia := box("mdia", mdhdV0(44100, 44100*120))
+	trak := box("trak", append(tkhdV0(120000), append(elstV0([2]int64{120000, 0}), mdia...)...))
+	moov := box("moov", append(mvhdV0(1000, 120000), trak...))
+	data := append(box("ftyp", []byte("isom0000")), moov...)
+	if _, err := PatchDurationInPlace(data, 60); err == nil ||
+		!strings.Contains(err.Error(), "不支持的容器层级") {
+		t.Fatalf("want hierarchy error, got %v", err)
+	}
+}
+
+// ---- 区间随机 ----
 func TestChooseSecondsFixedRange(t *testing.T) {
 	v, err := ChooseSeconds(180, 180)
 	if err != nil || v != 180 {

@@ -1,8 +1,10 @@
 // Package mediadur 严格解析 MP4/MOV box 结构并改写容器声明时长
-// (mvhd/tkhd/mdhd 的 duration 字段;采样表与媒体内容不动)。
+// (mvhd/tkhd/mdhd 的 duration 字段,并同步 elst 内容条目段时长使
+// 编辑列表总时长跟随 tkhd;采样表与媒体内容不动)。
 // 移植自窜天猴媒体时长工具 media_boxes.py,语义逐条对齐:
 // 只认 moov→mvhd、trak→tkhd、trak→mdia→mdhd 合法层级路径,
 // 同名 box 出现在其它层级一律拒绝(防止用无关 timescale 误改)。
+// elst 为移植版扩展:ffmpeg 产物带编辑列表,只改三头 ffprobe 仍显示真实时长。
 package mediadur
 
 import (
@@ -177,11 +179,109 @@ func trackField(data []byte, item Box, movieScale uint64) (DurationField, error)
 	return DurationField{"tkhd", durationOffset, durationSize, movieScale, value}, nil
 }
 
+// editEntry elst 的一个条目(segment_duration 以电影 timescale 计)。
+type editEntry struct {
+	Offset    int   // segment_duration 字节偏移
+	Size      int   // 4 或 8 字节
+	MediaTime int64 // -1=空编辑(前置间隙,保持不动)
+	SegDur    uint64
+}
+
+// elstEntries 解析 trak→edts→elst 的条目(至多一个 edts、一个 elst,否则拒绝)。
+// 无编辑列表返回 (nil,-1,nil);条目数必须与 box 长度严格吻合。
+func elstEntries(data []byte, track Box) ([]editEntry, int, error) {
+	trackChildren, err := IterBoxes(data, track.Start+track.HeaderSize, track.End)
+	if err != nil {
+		return nil, -1, err
+	}
+	var editsBoxes []Box
+	for _, item := range trackChildren {
+		if item.Kind == "edts" {
+			editsBoxes = append(editsBoxes, item)
+		}
+	}
+	if len(editsBoxes) > 1 {
+		return nil, -1, fmt.Errorf("trak 包含多个直接子级 edts box")
+	}
+	if len(editsBoxes) == 0 {
+		return nil, -1, nil
+	}
+	editsChildren, err := IterBoxes(data, editsBoxes[0].Start+editsBoxes[0].HeaderSize, editsBoxes[0].End)
+	if err != nil {
+		return nil, -1, err
+	}
+	var elsts []Box
+	for _, item := range editsChildren {
+		if item.Kind == "elst" {
+			elsts = append(elsts, item)
+		}
+	}
+	if len(elsts) > 1 {
+		return nil, -1, fmt.Errorf("edts 包含多个直接子级 elst box")
+	}
+	if len(elsts) == 0 {
+		return nil, -1, nil
+	}
+	elst := elsts[0]
+	payload := elst.Start + elst.HeaderSize
+	if payload+8 > elst.End {
+		return nil, -1, fmt.Errorf("elst box 内容不完整")
+	}
+	var entrySize int
+	switch data[payload] {
+	case 0:
+		entrySize = 12
+	case 1:
+		entrySize = 20
+	default:
+		return nil, -1, fmt.Errorf("不支持的 elst 版本: %d", data[payload])
+	}
+	count, err := readUint(data, payload+4, 4)
+	if err != nil {
+		return nil, -1, err
+	}
+	if payload+8+int(count)*entrySize != elst.End {
+		return nil, -1, fmt.Errorf("elst 条目数与 box 长度不一致")
+	}
+	entries := make([]editEntry, 0, count)
+	pos := payload + 8
+	for i := uint64(0); i < count; i++ {
+		size := 4
+		if entrySize == 20 {
+			size = 8
+		}
+		segDur, err := readUint(data, pos, size)
+		if err != nil {
+			return nil, -1, err
+		}
+		mt, err := readUint(data, pos+size, size)
+		if err != nil {
+			return nil, -1, err
+		}
+		mediaTime := int64(mt)
+		if size == 4 {
+			mediaTime = int64(int32(mt))
+		}
+		if mediaTime < -1 {
+			return nil, -1, fmt.Errorf("elst media_time 非法: %d", mediaTime)
+		}
+		entries = append(entries, editEntry{Offset: pos, Size: size, MediaTime: mediaTime, SegDur: segDur})
+		pos += entrySize
+	}
+	return entries, elst.Start, nil
+}
+
 // FindDurationFields 只在合法 ISO BMFF 层级路径上定位时长字段。
 func FindDurationFields(data []byte) ([]DurationField, error) {
+	fields, _, err := parseAll(data)
+	return fields, err
+}
+
+// parseAll 定位全部时长字段,并按 trak 分组解析编辑列表(供同步改写)。
+func parseAll(data []byte) ([]DurationField, [][]editEntry, error) {
 	top, err := IterBoxes(data, 0, len(data))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var movies []Box
 	for _, item := range top {
@@ -190,16 +290,17 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 		}
 	}
 	if len(movies) > 1 {
-		return nil, fmt.Errorf("文件包含多个 moov box,无法确定唯一电影时长")
+		return nil, nil, fmt.Errorf("文件包含多个 moov box,无法确定唯一电影时长")
 	}
 
 	var fields []DurationField
+	var edits [][]editEntry
 	accepted := map[int]bool{}
 	if len(movies) == 1 {
 		movie := movies[0]
 		movieChildren, err := IterBoxes(data, movie.Start+movie.HeaderSize, movie.End)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var movieHeaders []Box
 		for _, item := range movieChildren {
@@ -208,11 +309,11 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 			}
 		}
 		if len(movieHeaders) != 1 {
-			return nil, fmt.Errorf("moov 必须包含且只能包含一个直接子级 mvhd box")
+			return nil, nil, fmt.Errorf("moov 必须包含且只能包含一个直接子级 mvhd box")
 		}
 		movieField, err := movieOrMediaField(data, movieHeaders[0])
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		fields = append(fields, movieField)
 		accepted[movieHeaders[0].Start] = true
@@ -223,7 +324,7 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 			}
 			trackChildren, err := IterBoxes(data, track.Start+track.HeaderSize, track.End)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			var trackHeaders []Box
 			for _, item := range trackChildren {
@@ -232,15 +333,26 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 				}
 			}
 			if len(trackHeaders) > 1 {
-				return nil, fmt.Errorf("trak 包含多个直接子级 tkhd box")
+				return nil, nil, fmt.Errorf("trak 包含多个直接子级 tkhd box")
 			}
 			if len(trackHeaders) == 1 {
 				f, err := trackField(data, trackHeaders[0], movieField.Scale)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				fields = append(fields, f)
 				accepted[trackHeaders[0].Start] = true
+			}
+
+			entries, elstStart, err := elstEntries(data, track)
+			if err != nil {
+				return nil, nil, err
+			}
+			if elstStart >= 0 {
+				accepted[elstStart] = true
+			}
+			if len(entries) > 0 {
+				edits = append(edits, entries)
 			}
 
 			var mediaBoxes []Box
@@ -250,12 +362,12 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 				}
 			}
 			if len(mediaBoxes) > 1 {
-				return nil, fmt.Errorf("trak 包含多个直接子级 mdia box")
+				return nil, nil, fmt.Errorf("trak 包含多个直接子级 mdia box")
 			}
 			if len(mediaBoxes) == 1 {
 				mediaChildren, err := IterBoxes(data, mediaBoxes[0].Start+mediaBoxes[0].HeaderSize, mediaBoxes[0].End)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				var mediaHeaders []Box
 				for _, item := range mediaChildren {
@@ -264,12 +376,12 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 					}
 				}
 				if len(mediaHeaders) > 1 {
-					return nil, fmt.Errorf("mdia 包含多个直接子级 mdhd box")
+					return nil, nil, fmt.Errorf("mdia 包含多个直接子级 mdhd box")
 				}
 				if len(mediaHeaders) == 1 {
 					f, err := movieOrMediaField(data, mediaHeaders[0])
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 					fields = append(fields, f)
 					accepted[mediaHeaders[0].Start] = true
@@ -281,23 +393,24 @@ func FindDurationFields(data []byte) ([]DurationField, error) {
 	// 同名 box 出现在其它层级 = 歧义,拒绝修改(防用错 timescale)。
 	all, err := WalkBoxes(data, 0, len(data))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, item := range all {
-		if (item.Kind == "mvhd" || item.Kind == "tkhd" || item.Kind == "mdhd") && !accepted[item.Start] {
-			return nil, fmt.Errorf("%s box 位于不支持的容器层级", item.Kind)
+		if (item.Kind == "mvhd" || item.Kind == "tkhd" || item.Kind == "mdhd" || item.Kind == "elst") && !accepted[item.Start] {
+			return nil, nil, fmt.Errorf("%s box 位于不支持的容器层级", item.Kind)
 		}
 	}
-	return fields, nil
+	return fields, edits, nil
 }
 
 // PatchDurationInPlace 把全部时长字段改写为 targetSeconds(先全量校验再统一写,
-// 失败不留半成品)。返回改写记录。
+// 失败不留半成品)。elst 同步:内容条目=目标-前置间隙,使轨道编辑列表总时长
+// 等于 tkhd,ffprobe/平台按编辑列表口径也能读到伪装时长。返回改写记录。
 func PatchDurationInPlace(data []byte, targetSeconds int64) ([]DurationChange, error) {
 	if targetSeconds <= 0 {
 		return nil, fmt.Errorf("目标时长必须是大于零的整数秒数")
 	}
-	fields, err := FindDurationFields(data)
+	fields, edits, err := parseAll(data)
 	if err != nil {
 		return nil, err
 	}
@@ -316,6 +429,37 @@ func PatchDurationInPlace(data []byte, targetSeconds int64) ([]DurationChange, e
 			OldValue: f.Value, NewValue: target,
 		})
 	}
+	movieScale := fields[0].Scale // fields[0] 恒为 mvhd
+	for _, entries := range edits {
+		var gaps uint64
+		content := -1
+		for i, e := range entries {
+			if e.MediaTime < 0 {
+				gaps += e.SegDur
+				continue
+			}
+			if content >= 0 {
+				return nil, fmt.Errorf("elst 包含多段内容条目,不支持同步改写")
+			}
+			content = i
+		}
+		if content < 0 {
+			return nil, fmt.Errorf("elst 没有内容条目,无法同步时长")
+		}
+		total := uint64(targetSeconds) * movieScale
+		if total <= gaps {
+			return nil, fmt.Errorf("目标时长无法容纳 elst 前置间隙")
+		}
+		e := entries[content]
+		newValue := total - gaps
+		if maximum := uint64(1)<<(e.Size*8) - 1; newValue > maximum {
+			return nil, fmt.Errorf("目标时长无法写入 elst 的 %d 位字段", e.Size*8)
+		}
+		changes = append(changes, DurationChange{
+			Kind: "elst", Offset: e.Offset, Size: e.Size, Scale: movieScale,
+			OldValue: e.SegDur, NewValue: newValue,
+		})
+	}
 	for _, ch := range changes {
 		v := ch.NewValue
 		for i := ch.Size - 1; i >= 0; i-- {
@@ -326,9 +470,9 @@ func PatchDurationInPlace(data []byte, targetSeconds int64) ([]DurationChange, e
 	return changes, nil
 }
 
-// VerifyDuration 重新解析,校验全部字段都已写成 targetSeconds。
+// VerifyDuration 重新解析,校验全部字段都已写成目标值(elst 按其改写值)。
 func VerifyDuration(data []byte, targetSeconds int64, expected []DurationChange) error {
-	fields, err := FindDurationFields(data)
+	fields, edits, err := parseAll(data)
 	if err != nil {
 		return err
 	}
@@ -341,12 +485,20 @@ func VerifyDuration(data []byte, targetSeconds int64, expected []DurationChange)
 	for _, f := range fields {
 		actual[key{f.Kind, f.Offset, f.Size}] = f
 	}
-	if len(actual) != len(expected) {
-		return fmt.Errorf("写入后的媒体时长字段数量与预期不一致")
+	for _, entries := range edits {
+		for _, e := range entries {
+			actual[key{"elst", e.Offset, e.Size}] = DurationField{
+				Kind: "elst", Offset: e.Offset, Size: e.Size,
+				Scale: fields[0].Scale, Value: e.SegDur,
+			}
+		}
 	}
 	for _, ch := range expected {
 		f, ok := actual[key{ch.Kind, ch.Offset, ch.Size}]
-		if !ok || f.Scale != ch.Scale || f.Value != uint64(targetSeconds)*f.Scale {
+		if !ok || f.Scale != ch.Scale || f.Value != ch.NewValue {
+			return fmt.Errorf("写入后的 %s 时长校验失败", ch.Kind)
+		}
+		if ch.Kind != "elst" && f.Value != uint64(targetSeconds)*f.Scale {
 			return fmt.Errorf("写入后的 %s 时长校验失败", ch.Kind)
 		}
 	}
