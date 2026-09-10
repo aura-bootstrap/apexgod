@@ -18,6 +18,7 @@ import (
 	"fengshen-slicer/internal/fingerprint"
 	"fengshen-slicer/internal/master"
 	"fengshen-slicer/internal/scan"
+	"fengshen-slicer/internal/sysinfo"
 )
 
 // EventType 事件类型。
@@ -324,6 +325,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			}
 			r.SetHardwareEncodeSlots(slots)
 		}
+		// CPU 辅助(2026-09-10 拍板②):GPU 槽位占满且机器 CPU 闲置(<80%)时,
+		// 等槽版本直接改 CPU 软编帮忙出片,不空等。
+		r.SetCPUIdleProbe(func() bool { return sysinfo.CPUUsageOnce() < 80 })
 	}
 	var nextMu sync.Mutex
 	next := 0

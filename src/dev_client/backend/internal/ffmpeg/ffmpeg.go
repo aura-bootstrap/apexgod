@@ -39,6 +39,9 @@ type Runner struct {
 	// 消费卡会话硬上限会被桌面合成/Overlay 挤占,超出余量的版本在此排队,
 	// 而不是同毫秒抢会话撞 incompatible client key 后降级软编拖慢整轮。
 	gpuSlots chan struct{}
+	// cpuIdleFn 机器 CPU 是否闲置判定(GPU 槽满时据此决定本版改 CPU 软编辅助
+	// 还是排队等槽;nil=不辅助,始终等槽)。引擎接线为 sysinfo 单次采样 <80%。
+	cpuIdleFn func() bool
 
 	// OnModeChange 实际编码模式变化时回调(可空;引擎接线为广播状态刷新)
 	OnModeChange func(codec string)
@@ -70,29 +73,44 @@ func (r *Runner) SetHardwareEncodeSlots(n int) {
 	r.gpuSlots = make(chan struct{}, n)
 }
 
+// SetCPUIdleProbe 接线"机器 CPU 是否闲置"判定;nil 表示不启用 CPU 辅助。
+func (r *Runner) SetCPUIdleProbe(fn func() bool) {
+	r.mu.Lock()
+	r.cpuIdleFn = fn
+	r.mu.Unlock()
+}
+
 // acquireGPUSlot 占一个 NVENC 会话槽位,返回所占通道(供 releaseGPUSlot 按原通道释放:
 // 续跑重定容换通道后,旧持槽者不能往新通道里还出幽灵槽位);nil 通道=未限直接放行。
-// 已满时先经 onLog 告知排队再阻塞等待;ctx 取消返回 ok=false。
-func (r *Runner) acquireGPUSlot(ctx context.Context, onLog func(msg string)) (chan struct{}, bool) {
+// 已满时:CPU 闲置(2026-09-10 拍板②)则返回 cpuAssist=true 不排队(调用方改 CPU 软编辅助);
+// 否则经 onLog 告知排队再阻塞等待;ctx 取消返回 ok=false。
+func (r *Runner) acquireGPUSlot(ctx context.Context, onLog func(msg string)) (ch chan struct{}, cpuAssist, ok bool) {
 	r.mu.Lock()
-	ch := r.gpuSlots
+	slots := r.gpuSlots
+	idleFn := r.cpuIdleFn
 	r.mu.Unlock()
-	if ch == nil {
-		return nil, true
+	if slots == nil {
+		return nil, false, true
 	}
 	select {
-	case ch <- struct{}{}:
-		return ch, true
+	case slots <- struct{}{}:
+		return slots, false, true
 	default:
+	}
+	if idleFn != nil && idleFn() {
+		if onLog != nil {
+			onLog(fmt.Sprintf("GPU 编码槽位已满且 CPU 闲置,本版改用 %s 软编辅助执行", CPUCodec))
+		}
+		return nil, true, true
 	}
 	if onLog != nil {
 		onLog("GPU 编码槽位已满(NVENC 会话余量限制),排队等待中")
 	}
 	select {
-	case ch <- struct{}{}:
-		return ch, true
+	case slots <- struct{}{}:
+		return slots, false, true
 	case <-ctx.Done():
-		return nil, false
+		return nil, false, false
 	}
 }
 
@@ -302,14 +320,31 @@ func MinConcurrencyCtx(ctx context.Context) context.Context {
 	return WithThreadConfig(ctx, ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
 }
 
+type encodeAttemptKey struct{}
+
+// WithEncodeAttempt 标记当前是第几次尝试(重试梯子,2026-09-10 拍板①):
+// 1=正常参数;2=继续用 GPU(清上次失败的冷却标记);3=CPU 软编辅助。
+func WithEncodeAttempt(ctx context.Context, n int) context.Context {
+	return context.WithValue(ctx, encodeAttemptKey{}, n)
+}
+
+// EncodeAttempt 读当前尝试次数;未标记(直接调用 RunEncode)按 1 处理。
+func EncodeAttempt(ctx context.Context) int {
+	n, _ := ctx.Value(encodeAttemptKey{}).(int)
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
 // RunWithMinRetry 全流程子任务统一重试:attempt 收到当次实际生效的 ctx;
 // 第 2/3 次强制最低并发;ctx 取消即停(不重试);三次全败返回最后一次错误。
 func RunWithMinRetry(ctx context.Context, attempt func(ctx context.Context) error, onRetry func(n int, err error)) error {
 	var last error
 	for n := 1; n <= StepAttempts; n++ {
-		actx := ctx
+		actx := WithEncodeAttempt(ctx, n)
 		if n > 1 {
-			actx = MinConcurrencyCtx(ctx)
+			actx = MinConcurrencyCtx(actx)
 		}
 		last = attempt(actx)
 		if last == nil || ctx.Err() != nil {

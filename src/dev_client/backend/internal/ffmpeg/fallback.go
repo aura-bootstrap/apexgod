@@ -347,6 +347,21 @@ func (r *Runner) markHardwareUnavailable(codec string) {
 	r.mu.Unlock()
 }
 
+// ClearHardwareFailureMark 摘除硬编失败冷却标记(重试梯子第二次专用,
+// 2026-09-10 拍板①):上次失败留下的 3 分钟冷却会让 ResolveEncode 跳过 GPU
+// 直走 MF/CPU,与"第二次继续用 GPU"冲突;只摘失败项,成功/未探测不受影响。
+func (r *Runner) ClearHardwareFailureMark(codec string) {
+	if !IsHardwareCodec(codec) {
+		return
+	}
+	r.mu.Lock()
+	if ok, hit := r.codecCap[codec]; hit && !ok {
+		delete(r.codecCap, codec)
+		delete(r.codecFailAt, codec)
+	}
+	r.mu.Unlock()
+}
+
 // ProbeEncodeSessions 并发起 max 路最小编码,返回成功路数 = 当前硬编会话余量。
 // 消费级 GeForce 的 NVENC 有并发会话硬上限(实测 4060 Ti = 12),且被桌面合成、
 // 显卡 Overlay 即时重放等常驻程序挤占(空闲机器实测被占 1 路)——上报该余量,
@@ -401,6 +416,19 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 		}
 	}
 
+	// 重试梯子(2026-09-10 拍板①):第二次摘除上次失败的冷却标记继续用 GPU;
+	// 第三次直接从 CPU 软编起跑(跳过硬编探测与槽位占用)。
+	switch EncodeAttempt(ctx) {
+	case 2:
+		r.ClearHardwareFailureMark(codec)
+	case 3:
+		if IsHardwareCodec(codec) {
+			if onLog != nil {
+				onLog(fmt.Sprintf("重试第三次:改用 %s 软编辅助执行", CPUCodec))
+			}
+			codec, preset = CPUCodec, CPUPreset
+		}
+	}
 	actualCodec, actualPreset, fellBack := r.ResolveEncode(ctx, codec, preset)
 	if fellBack && onLog != nil {
 		if actualCodec == MFCodec {
@@ -411,13 +439,18 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	}
 	// NVENC 会话槽位:占用期间其他版本排队(引擎空闲期已按实测余量定容),
 	// 降级 MF/CPU 后立即释放。MF 不走 NVENC 客户端密钥配额,不占槽。
+	// 槽满且 CPU 闲置时(拍板②)不排队,本版直接改 CPU 软编辅助执行。
 	var slotCh chan struct{}
 	if strings.HasSuffix(actualCodec, "_nvenc") {
-		ch, ok := r.acquireGPUSlot(ctx, onLog)
+		ch, cpuAssist, ok := r.acquireGPUSlot(ctx, onLog)
 		if !ok {
 			return ctx.Err()
 		}
-		slotCh = ch
+		if cpuAssist {
+			actualCodec, actualPreset = CPUCodec, CPUPreset
+		} else {
+			slotCh = ch
+		}
 	}
 	// 闭包延迟取 slotCh 当前值:降级 MF/CPU 时已提前释放并置 nil,不能二次释放
 	defer func() { r.releaseGPUSlot(slotCh) }()

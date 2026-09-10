@@ -113,6 +113,13 @@ func cpuUsage() float64 {
 	return busy
 }
 
+// CPUUsageOnce 单次采样机器整体 CPU 占用(约 300ms):运行期"CPU 是否闲置"
+// 判定用(GPU 编码槽满时决定本版是否改 CPU 软编辅助),不走 Collect 的多采样
+// 与 GPU 查询,避免在出片热路径上引入秒级停顿与外部命令。
+func CPUUsageOnce() float64 {
+	return cpuUsage()
+}
+
 func memory() (freeMB, totalMB int64) {
 	var msx memoryStatusEx
 	msx.Length = uint32(unsafe.Sizeof(msx))

@@ -69,7 +69,12 @@ func (e *fakeEnv) build(codec, preset string) []string {
 
 func (e *fakeEnv) run(t *testing.T, codec string) error {
 	t.Helper()
-	return e.r.RunEncode(context.Background(), codec, "p6", e.build, 10, 765, nil,
+	return e.runCtx(t, context.Background(), codec)
+}
+
+func (e *fakeEnv) runCtx(t *testing.T, ctx context.Context, codec string) error {
+	t.Helper()
+	return e.r.RunEncode(ctx, codec, "p6", e.build, 10, 765, nil,
 		filepath.Join(t.TempDir(), "encode.log"), e.out,
 		func(message string) { e.logs = append(e.logs, message) })
 }
@@ -594,7 +599,7 @@ func TestRunEncodeCPUFallbackReleasesGPUSlot(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	ch, ok := e.r.acquireGPUSlot(ctx, nil)
+	ch, _, ok := e.r.acquireGPUSlot(ctx, nil)
 	if !ok || ch == nil {
 		t.Fatal("降级 CPU 后槽位应已释放,可立即获取")
 	}
@@ -633,20 +638,114 @@ func TestParseFrameLine(t *testing.T) {
 func TestGPUSlotResizeNoGhostSlot(t *testing.T) {
 	r := NewRunner(t.TempDir())
 	r.SetHardwareEncodeSlots(1)
-	ch1, ok := r.acquireGPUSlot(context.Background(), nil)
+	ch1, _, ok := r.acquireGPUSlot(context.Background(), nil)
 	if !ok || ch1 == nil {
 		t.Fatal("首次占槽失败")
 	}
 	r.SetHardwareEncodeSlots(1) // 续跑重定容:换通道
 	r.releaseGPUSlot(ch1)       // 旧持槽者释放进旧通道,新通道不得多出席位
-	ch2, ok := r.acquireGPUSlot(context.Background(), nil)
+	ch2, _, ok := r.acquireGPUSlot(context.Background(), nil)
 	if !ok || ch2 == nil {
 		t.Fatal("重定容后占槽失败")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, ok := r.acquireGPUSlot(ctx, nil); ok {
+	if _, _, ok := r.acquireGPUSlot(ctx, nil); ok {
 		t.Fatal("新通道满员时不应再占到槽(幽灵槽位)")
 	}
 	r.releaseGPUSlot(ch2)
+}
+
+// 重试梯子(2026-09-10 拍板①):第二次清除失败冷却标记继续用 GPU。
+func TestRunEncodeAttempt2ClearsFailureMark(t *testing.T) {
+	e := newFake(t,
+		map[string]bool{GPUCodec: true},
+		map[string]bool{GPUCodec: true, CPUCodec: true})
+	// 上次失败留下的冷却标记:第一次吃冷却,跳过 GPU 直走 CPU
+	e.r.markHardwareUnavailable(GPUCodec)
+	if err := e.run(t, GPUCodec); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.calls[len(e.calls)-1].codec; got != CPUCodec {
+		t.Fatalf("冷却期内应走 CPU,实际 %q", got)
+	}
+	// 第二次尝试:清标记后重新探测并用上 GPU
+	e.calls = nil
+	if err := e.runCtx(t, WithEncodeAttempt(context.Background(), 2), GPUCodec); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != GPUCodec {
+		t.Fatalf("第二次应继续用 GPU: calls=%v", e.calls)
+	}
+}
+
+// 重试梯子(2026-09-10 拍板①):第三次直接从 CPU 软编起跑,不探测硬编。
+func TestRunEncodeAttempt3ForcesCPU(t *testing.T) {
+	e := newFake(t,
+		map[string]bool{GPUCodec: true, MFCodec: true},
+		map[string]bool{CPUCodec: true})
+	if err := e.runCtx(t, WithEncodeAttempt(context.Background(), 3), GPUCodec); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != CPUCodec {
+		t.Fatalf("第三次应直接 CPU 软编: calls=%v", e.calls)
+	}
+	if len(e.probes) != 0 {
+		t.Fatalf("第三次不应探测硬编: probes=%v", e.probes)
+	}
+}
+
+// 拍板②:GPU 槽位占满且 CPU 闲置时不排队,本版直接改 CPU 软编辅助。
+func TestRunEncodeCPUAssistWhenSlotFullAndCPUIdle(t *testing.T) {
+	e := newFake(t,
+		map[string]bool{GPUCodec: true},
+		map[string]bool{GPUCodec: true, CPUCodec: true})
+	e.r.SetHardwareEncodeSlots(1)
+	e.r.SetCPUIdleProbe(func() bool { return true })
+	holder, _, ok := e.r.acquireGPUSlot(context.Background(), nil)
+	if !ok || holder == nil {
+		t.Fatal("占槽失败")
+	}
+	defer e.r.releaseGPUSlot(holder)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := e.runCtx(t, ctx, GPUCodec); err != nil {
+		t.Fatalf("槽满+CPU 闲置不应阻塞等槽: %v", err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != CPUCodec {
+		t.Fatalf("应改 CPU 软编辅助: calls=%v", e.calls)
+	}
+	if !strings.Contains(strings.Join(e.logs, "\n"), "CPU 闲置") {
+		t.Fatalf("日志应说明 CPU 辅助: %v", e.logs)
+	}
+}
+
+// 拍板②反面:槽满但 CPU 也忙时仍排队等槽,等到后继续 GPU。
+func TestRunEncodeWaitsForSlotWhenCPUBusy(t *testing.T) {
+	e := newFake(t,
+		map[string]bool{GPUCodec: true},
+		map[string]bool{GPUCodec: true})
+	e.r.SetHardwareEncodeSlots(1)
+	e.r.SetCPUIdleProbe(func() bool { return false })
+	holder, _, ok := e.r.acquireGPUSlot(context.Background(), nil)
+	if !ok || holder == nil {
+		t.Fatal("占槽失败")
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- e.r.RunEncode(context.Background(), GPUCodec, GPUPreset, e.build,
+			10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), e.out, nil)
+	}()
+	select {
+	case <-done:
+		t.Fatal("CPU 忙时应排队等槽,不应立即开跑")
+	case <-time.After(200 * time.Millisecond):
+	}
+	e.r.releaseGPUSlot(holder)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(e.calls) != 1 || e.calls[0].codec != GPUCodec {
+		t.Fatalf("等到槽后应继续 GPU: calls=%v", e.calls)
+	}
 }

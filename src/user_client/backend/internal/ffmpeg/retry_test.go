@@ -60,4 +60,20 @@ func TestRunWithMinRetry(t *testing.T) {
 			t.Fatalf("err=%v calls=%d retries=%d", err, calls, retries)
 		}
 	})
+
+	t.Run("每次尝试带次数标记", func(t *testing.T) {
+		var attempts []int
+		err := RunWithMinRetry(context.Background(), func(actx context.Context) error {
+			attempts = append(attempts, EncodeAttempt(actx))
+			return errors.New("生成失败")
+		}, nil)
+		if err == nil || len(attempts) != 3 {
+			t.Fatalf("err=%v attempts=%v", err, attempts)
+		}
+		for i, want := range []int{1, 2, 3} {
+			if attempts[i] != want {
+				t.Fatalf("attempts=%v, 第 %d 次应为 %d", attempts, i+1, want)
+			}
+		}
+	})
 }
