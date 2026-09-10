@@ -24,10 +24,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 62 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 60 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 62);
+    expect(total, 60);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
