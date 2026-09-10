@@ -169,6 +169,12 @@ class _AdminShellState extends State<AdminShell> {
         () => ConfigFormPage(state: st, page: _cfg('encode')),
       ),
       _NavItem(
+        'spec',
+        Icons.straighten,
+        '规格',
+        () => ConfigFormPage(state: st, page: _cfg('spec')),
+      ),
+      _NavItem(
         'concurrency',
         Icons.account_tree_outlined,
         '并发',

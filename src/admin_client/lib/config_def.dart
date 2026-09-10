@@ -377,7 +377,7 @@ final configPages = <ConfigPage>[
       FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),
-  ConfigPage('encode', '编码', '编码参数与产物体积要求(ffmpeg 已内置)', [
+  ConfigPage('encode', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [
     FieldGroup('自动编码', '开启后服务器按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
       FieldDef(
         'encode.auto_encode',
@@ -402,6 +402,8 @@ final configPages = <ConfigPage>[
       ),
       FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
     ]),
+  ]),
+  ConfigPage('spec', '规格', '产出码率与体积要求(全网统一)', [
     FieldGroup('产出规格', '码率与体积要求,全网统一', [
       FieldDef('encode.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
       FieldDef('encode.maxrate', '峰值码率', FieldKind.text),
