@@ -297,12 +297,6 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('曲线与自然饱和度', '三点曲线调色 + 自然饱和度(与色彩抖动叠加)', [
       FieldDef(
-        'params.curves_enable',
-        '曲线调色',
-        FieldKind.bool,
-        hint: '开启后暗/中/亮三控制点全随机',
-      ),
-      FieldDef(
         'params.curves_y0',
         '暗部控制点 y',
         FieldKind.range,
@@ -333,12 +327,6 @@ final configPages = <ConfigPage>[
       ),
     ]),
     FieldGroup('色彩平衡', '按源色偏自动补偿(抽帧分析平均色)', [
-      FieldDef(
-        'params.colorbalance_enable',
-        '色彩平衡',
-        FieldKind.bool,
-        hint: '逐源分析色偏,补偿值=偏差×强度',
-      ),
       FieldDef(
         'params.colorbalance_strength',
         '补偿强度',

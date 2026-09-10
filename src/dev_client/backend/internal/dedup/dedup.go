@@ -112,15 +112,11 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.BassGain = round(rf(rng, pc.AudioGain), 1)
 	p.TrebleGain = round(rf(rng, pc.AudioGain), 1)
 	p.CRF = pc.CRFChoices[rng.Intn(len(pc.CRFChoices))]
-	if pc.CurvesEnable {
-		p.CurvesY0 = round(rf(rng, pc.CurvesY0), 3)
-		p.CurvesMid = round(rf(rng, pc.CurvesMid), 3)
-		p.CurvesY1 = round(rf(rng, pc.CurvesY1), 3)
-	}
+	p.CurvesY0 = round(rf(rng, pc.CurvesY0), 3)
+	p.CurvesMid = round(rf(rng, pc.CurvesMid), 3)
+	p.CurvesY1 = round(rf(rng, pc.CurvesY1), 3)
 	p.Vibrance = round(rf(rng, pc.Vibrance), 3)
-	if pc.ColorbalanceEnable {
-		p.ColorbalanceStrength = round(rf(rng, pc.ColorbalanceStrength), 2)
-	}
+	p.ColorbalanceStrength = round(rf(rng, pc.ColorbalanceStrength), 2)
 
 	switch {
 	case c.Clip.Mode == "shuffle":

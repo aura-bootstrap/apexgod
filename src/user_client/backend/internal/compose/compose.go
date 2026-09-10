@@ -316,7 +316,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	}
 
 	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
-	if cfg.Params.ColorbalanceEnable && p.ColorbalanceStrength > 0 {
+	if p.ColorbalanceStrength > 0 {
 		if onPhase != nil {
 			onPhase("源色偏分析中(抽帧计算平均色)…")
 		}

@@ -228,12 +228,10 @@ func DefaultCoreProfile() *CoreProfile {
 			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
 			DeclaredDuration: RangeF{10800, 25200},
 			// AA 移植:三点曲线(全随机)+ 自然饱和度 + 逐源色彩平衡
-			CurvesEnable:         true,
 			CurvesY0:             RangeF{0.001, 0.10},
 			CurvesMid:            RangeF{0.40, 0.60},
 			CurvesY1:             RangeF{0.90, 0.999},
 			Vibrance:             RangeF{-0.5, 0.5},
-			ColorbalanceEnable:   true,
 			ColorbalanceStrength: RangeF{0.3, 0.8},
 		},
 		// 普通下发节默认值(与 Default() 对齐;界面开启的 colors/texts 以本地为准,此处供测试/播种)
@@ -404,15 +402,12 @@ type ParamsCfg struct {
 	// DeclaredDuration 容器声明时长改写(秒):Min<=0 关闭;
 	// 开启后每个版本在 [Min,Max] 内独立随机,改写 mvhd/tkhd/mdhd(不动内容)。
 	DeclaredDuration RangeF `json:"declared_duration"`
-	// CurvesEnable 三点曲线调色开关(与 eq 叠加);开启后三控制点 y 值在各自区间全随机。
-	CurvesEnable bool   `json:"curves_enable"`
-	CurvesY0     RangeF `json:"curves_y0"`  // 暗部控制点(x=0)
-	CurvesMid    RangeF `json:"curves_mid"` // 中间调控制点(x=0.5)
-	CurvesY1     RangeF `json:"curves_y1"`  // 亮部控制点(x=1)
+	CurvesY0         RangeF `json:"curves_y0"`  // 暗部控制点(x=0)
+	CurvesMid        RangeF `json:"curves_mid"` // 中间调控制点(x=0.5)
+	CurvesY1         RangeF `json:"curves_y1"`  // 亮部控制点(x=1)
 	// Vibrance 自然饱和度 intensity 区间(保护肤色,与 eq=saturation 叠加)。
 	Vibrance RangeF `json:"vibrance"`
-	// ColorbalanceEnable 分通道色彩平衡开关;补偿值由源色偏分析×Strength 得出(逐源自动)。
-	ColorbalanceEnable   bool   `json:"colorbalance_enable"`
+	// 色彩平衡补偿值由源色偏分析×Strength 得出(逐源自动)。
 	ColorbalanceStrength RangeF `json:"colorbalance_strength"` // 0..1 补偿强度
 }
 
