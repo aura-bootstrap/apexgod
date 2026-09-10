@@ -3,7 +3,7 @@
 ; 产物: installer\dev_client\output\峰神引擎-切片生成器-内部版-Setup-2.13.2.exe
 
 #define MyAppName "峰神引擎-切片生成器(内部版)"
-#define MyAppVersion "2.13.7"
+#define MyAppVersion "2.13.8"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 
