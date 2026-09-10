@@ -144,11 +144,11 @@ void main() {
     st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));
     st.handleEvent(EngineEvent('task_progress', '', 7, 0.4, '', ''));
     expect(st.tasks[7]!.pct, 0.4);
-    // 相位消息(等 GPU 槽/色偏分析/会话重试/时长改写等静默段):pct 不动
+    // 相位消息(预处理中/后处理中/等 GPU 槽/会话重试等静默段):pct 不动
     st.handleEvent(
-        EngineEvent('task_progress', '', 7, -1, '源色偏分析中(抽帧计算平均色)…', ''));
+        EngineEvent('task_progress', '', 7, -1, '预处理中…', ''));
     expect(st.tasks[7]!.pct, 0.4);
-    expect(st.tasks[7]!.msg, contains('色偏分析'));
+    expect(st.tasks[7]!.msg, contains('预处理中'));
     // 正常进度事件的空 msg 顺带清除相位文本
     st.handleEvent(EngineEvent('task_progress', '', 7, 0.55, '', ''));
     expect(st.tasks[7]!.pct, 0.55);
@@ -181,7 +181,7 @@ void main() {
     final state = makeState();
     state.tasks[3] = TaskState(3)
       ..pct = 0.4
-      ..msg = '源色偏分析中(抽帧计算平均色)…';
+      ..msg = '后处理中…';
     state.tasks[4] = TaskState(4)..pct = 0.4; // 正常进度对照
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
@@ -193,7 +193,10 @@ void main() {
         find.byWidgetPredicate(
             (w) => w is LinearProgressIndicator && w.value == null),
         findsOneWidget);
-    expect(find.textContaining('色偏分析'), findsOneWidget);
+    expect(find.text('后处理中…'), findsOneWidget);
+    // 伪进度段不显示百分比数字;处理段显示「处理中…」+真实百分比
+    expect(find.text('40%'), findsOneWidget);
+    expect(find.text('处理中…'), findsOneWidget);
     // 无相位文本的卡仍是确定进度
     expect(
         find.byWidgetPredicate(

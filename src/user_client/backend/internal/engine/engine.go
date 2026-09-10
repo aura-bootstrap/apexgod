@@ -406,7 +406,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
 						},
 						func(msg string) {
-							// 无进度相位(色偏分析/时长改写):只上版本卡,不进运行日志
+							// 无进度相位(预处理中/后处理中):只上版本卡,不进运行日志
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
 						},
 						func(pct float64) {

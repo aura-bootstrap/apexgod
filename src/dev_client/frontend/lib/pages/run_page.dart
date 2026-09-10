@@ -430,8 +430,8 @@ class _RunPageState extends State<RunPage> {
         'stopped' => ('已暂停', t.warn, t.primarySoft),
         _ => ('进行中', t.primaryInk, t.primarySoft),
       };
-      // 运行中且带相位文本 = 无进度静默段(色偏分析/时长改写/等槽位等):
-      // 阶段名上卡,进度条转伪进度
+      // 运行中且带相位文本 = 无进度静默段(预处理中/后处理中/等槽位等):
+      // 阶段名上卡,进度条转伪进度;无相位文本的处理段走真实百分比
       final phasing = t2.status == 'running' && t2.msg.isNotEmpty;
       return Card(
         child: Padding(
@@ -464,15 +464,19 @@ class _RunPageState extends State<RunPage> {
             const SizedBox(height: 8),
             Row(children: [
               Expanded(
-                child: Text(t2.msg,
+                child: Text(
+                    t2.status == 'running' && t2.msg.isEmpty
+                        ? '处理中…'
+                        : t2.msg,
                     style: TextStyle(fontSize: 11, color: t.faint),
                     overflow: TextOverflow.ellipsis),
               ),
-              Text('${(t2.pct * 100).round()}%',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: t.dim)),
+              if (!phasing)
+                Text('${(t2.pct * 100).round()}%',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: t.dim)),
             ]),
           ]),
         ),

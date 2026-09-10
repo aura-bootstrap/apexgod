@@ -280,7 +280,7 @@ func trimFloat(v float64, digits int) string {
 
 // Version 生成一个版本成片。返回输出路径。
 // batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
-// onLog 进运行日志;onPhase 是无进度相位(色偏分析/时长改写),只上版本卡不进日志。
+// onLog 进运行日志;onPhase 是无进度相位(预处理中/后处理中),只上版本卡不进日志、不露操作手法。
 func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64)) (string, error) {
 	name, err := config.RenderOutName(cfg.OutName, prefix, batch, seq)
 	if err != nil {
@@ -298,6 +298,11 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", err
 	}
 	outPath := filepath.Join(outDir, name)
+
+	// 预处理段(文字渲染/色偏分析等):只报统一相位,不露具体手法
+	if onPhase != nil {
+		onPhase("预处理中…")
+	}
 
 	// 文字渲染（失败回退无文字版）
 	hasText := true
@@ -317,9 +322,6 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 
 	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
 	if p.ColorbalanceStrength > 0 {
-		if onPhase != nil {
-			onPhase("源色偏分析中(抽帧计算平均色)…")
-		}
 		if rgb, err := colorstat.Cached(ctx, r, masterPath); err == nil {
 			p.CBR, p.CBG, p.CBB = rgb.Compensation(p.ColorbalanceStrength)
 		} else if onLog != nil {
@@ -374,7 +376,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			return "", fmt.Errorf("声明时长区间无效: %v", err)
 		}
 		if onPhase != nil {
-			onPhase("声明时长改写中(整文件重写)…")
+			onPhase("后处理中…")
 		}
 		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
 			os.Remove(outPath)
