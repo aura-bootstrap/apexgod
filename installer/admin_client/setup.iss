@@ -3,7 +3,7 @@
 ; 产物: installer\admin_client\output\峰神授权码管理端-Setup-1.2.4.exe
 
 #define MyAppName "峰神授权码管理端"
-#define MyAppVersion "1.2.11"
+#define MyAppVersion "1.2.12"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 
