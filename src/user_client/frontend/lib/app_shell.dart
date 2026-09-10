@@ -469,6 +469,13 @@ class _StatusBar extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: t.dim),
                   overflow: TextOverflow.ellipsis,
                 ),
+          // OpenCL(GPU 色彩流水线)可用性:引擎就绪时一次性真跑探测的结果
+          if (st.ffmpegReady) ...[
+            const SizedBox(width: 18),
+            _Dot(ok: st.ffmpegOpenCL),
+            Text(st.ffmpegOpenCL ? 'OpenCL 可用' : 'OpenCL 不可用',
+                style: TextStyle(fontSize: 11.5, color: t.dim)),
+          ],
           // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe
           // 子任务进程(MEM 为工作集之和占总物理内存)。
           if (st.ffmpegReady) ...[

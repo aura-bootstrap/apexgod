@@ -201,10 +201,11 @@ type server struct {
 	dispatchMu sync.Mutex
 
 	// ffmpeg 就绪状态机(见 ffmpeg_state.go):启动后后台静默推进,不阻塞 UI
-	ffMu    sync.Mutex
-	ffPhase string // checking | downloading | ready | failed
-	ffErr   string
-	ffPct   float64
+	ffMu     sync.Mutex
+	ffPhase  string // checking | downloading | ready | failed
+	ffErr    string
+	ffPct    float64
+	ffOpenCL bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
 
 	// OpenCL 可用性:机器能力固定,只探测一次(见 openclAvailable);
 	// 随 hw 上报,服务端据此决定是否下发 GPU 色彩流水线

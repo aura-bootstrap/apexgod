@@ -83,6 +83,17 @@ func (s *server) ffSet(phase, errStr string) {
 // 让首批任务直接按记录的模式走,不必各自再赔一次探测。
 func (s *server) ffReadyNow() {
 	s.ffSet(ffReady, "")
+	// OpenCL 一次性探测(once 缓存,与 hw 上报共用同一次真跑):结果记忆在
+	// ffOpenCL 供状态栏轮询,不能放在 /api/ffmpeg/status 快照路径上
+	ocl := s.openclAvailable()
+	s.ffMu.Lock()
+	s.ffOpenCL = ocl
+	s.ffMu.Unlock()
+	if ocl {
+		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "OpenCL 探测: 可用(GPU 色彩流水线可开)"})
+	} else {
+		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "OpenCL 探测: 不可用(GPU 色彩流水线将回退 CPU)"})
+	}
 	s.resolveEncodeMode()
 	s.startNextQueued()
 }
@@ -216,10 +227,10 @@ func (s *server) ffInstall(ctx context.Context, build int, cb func(float64)) err
 // ready 兼容字段保持旧前端可用;last 为 sqlite 里的上次连接记忆。
 func (s *server) ffSnapshot() map[string]any {
 	s.ffMu.Lock()
-	phase, errStr, pct := s.ffPhase, s.ffErr, s.ffPct
+	phase, errStr, pct, opencl := s.ffPhase, s.ffErr, s.ffPct, s.ffOpenCL
 	s.ffMu.Unlock()
 
-	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct}
+	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct, "opencl": opencl}
 	usage := s.runner.ResourceUsage()
 	resp["cpu_usage"] = usage.CPU
 	resp["gpu_usage"] = usage.GPU
