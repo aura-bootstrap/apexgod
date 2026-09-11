@@ -569,131 +569,268 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
+  /// 信息格:上小灰标签、下取值;mono 用于码类/时间类取值。
+  Widget _cell(AppTokens t, String label, String value, {bool mono = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: t.faint,
+              ),
+            ),
+            const SizedBox(height: 3),
+            SelectableText(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                color: t.ink,
+                fontFamily: mono ? AppConst.fontMono : null,
+                fontWeight: mono ? FontWeight.w600 : null,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// 两列信息网格:奇数项末行右列留空。
+  Widget _grid(List<Widget> cells) {
+    final rows = <Widget>[];
+    for (var i = 0; i < cells.length; i += 2) {
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: cells[i]),
+            Expanded(child: i + 1 < cells.length ? cells[i + 1] : const SizedBox()),
+          ],
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+
+  /// 分组标题:文字 + 发丝分隔线。
+  Widget _section(AppTokens t, String title) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 10),
+    child: Row(
+      children: [
+        Text(
+          title,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.dim),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Container(height: 1, color: t.border.withValues(alpha: .55))),
+      ],
+    ),
+  );
+
+  Color _auditDot(AppTokens t, String action) => switch (action) {
+    'activate' || 'verify' || 'unban' => t.success,
+    'ban' => t.danger,
+    'unbind' => t.warn,
+    _ => t.faint,
+  };
+
+  /// 审计时间线单条:圆点 + 连线,右列动作/时间一行、原因与明细次行。
+  Widget _auditItem(AppTokens t, AuditRow a, bool last) {
+    final detail = [a.reason, _auditDetail(a.detail)]
+        .where((s) => s.isNotEmpty)
+        .join(' · ');
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 10,
+            child: Column(
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 4),
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: _auditDot(t, a.action),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                if (!last)
+                  Expanded(
+                    child: Container(
+                      width: 1.5,
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      color: t.border.withValues(alpha: .6),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: last ? 0 : 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        a.action,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: t.ink,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        fmtTs(a.ts),
+                        style: TextStyle(fontSize: 11, color: t.faint),
+                      ),
+                    ],
+                  ),
+                  if (detail.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        detail,
+                        style: TextStyle(fontSize: 12, color: t.dim),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget row(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 90,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: t.dim,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: TextStyle(fontSize: 12.5, color: t.ink),
-            ),
-          ),
-        ],
-      ),
-    );
-    Widget caption(String text) => Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 2),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: t.faint,
-        ),
-      ),
-    );
     final (fg, bg) = _statusStyle(t, c);
     return AlertDialog(
       backgroundColor: t.surface,
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              c.pk,
-              style: TextStyle(
-                fontSize: 15,
-                fontFamily: AppConst.fontMono,
-                color: t.ink,
-              ),
-            ),
-          ),
-          _CopyCodeBtn(c.pk),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(
-              statusLabel(c.status, expired: c.expired),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: fg,
-              ),
-            ),
-          ),
-        ],
-      ),
       content: SizedBox(
-        width: 520,
+        width: 560,
         child: ListView(
           shrinkWrap: true,
           children: [
-            row('批次', c.batch.isEmpty ? '-' : c.batch),
-            row('备注', c.note.isEmpty ? '-' : c.note),
-            row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
-            // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
-            if (c.degraded || c.vmHint)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 90),
-                    if (c.degraded) _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
-                    if (c.vmHint) _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
-                  ],
-                ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(AppConst.radiusCard),
+                border: Border.all(color: fg.withValues(alpha: .25)),
               ),
-            row('有效天数', '${c.validDays} 天'),
-            caption('时间'),
-            row('创建', fmtTs(c.createdAt)),
-            row('激活', fmtTs(c.activatedAt)),
-            row('到期', fmtTs(c.expiresAt)),
-            caption('验证'),
-            row('次数', '${c.verifyCount} 次'),
-            row('首次', fmtTs(c.firstVerifyAt)),
-            row('最近', fmtTs(c.lastVerifyAt)),
-            row('解绑次数', '${c.unbindCount} 次'),
-            caption('操作'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          statusLabel(c.status, expired: c.expired),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: fg,
+                          ),
+                        ),
+                      ),
+                      // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
+                      if (c.degraded)
+                        _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
+                      if (c.vmHint)
+                        _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
+                      const Spacer(),
+                      _CopyCodeBtn(c.pk),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    c.pk,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: AppConst.fontMono,
+                      letterSpacing: .5,
+                      color: t.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _section(t, '基本信息'),
+            _grid([
+              _cell(t, '批次', c.batch.isEmpty ? '-' : c.batch),
+              _cell(t, '有效天数', '${c.validDays} 天'),
+              _cell(t, '备注', c.note.isEmpty ? '-' : c.note),
+              _cell(
+                t,
+                '机器码',
+                c.machineMasked.isEmpty ? '未绑定' : c.machineMasked,
+                mono: true,
+              ),
+            ]),
+            _section(t, '时间'),
+            _grid([
+              _cell(t, '创建', fmtTs(c.createdAt), mono: true),
+              _cell(t, '激活', fmtTs(c.activatedAt), mono: true),
+              _cell(t, '到期', fmtTs(c.expiresAt), mono: true),
+            ]),
+            _section(t, '验证'),
+            _grid([
+              _cell(t, '次数', '${c.verifyCount} 次'),
+              _cell(t, '解绑次数', '${c.unbindCount} 次'),
+              _cell(t, '首次', fmtTs(c.firstVerifyAt), mono: true),
+              _cell(t, '最近', fmtTs(c.lastVerifyAt), mono: true),
+            ]),
+            _section(t, '操作'),
             Wrap(
               spacing: 8,
               children: [
                 if (c.status != 'banned')
-                  OutlinedButton(
+                  FilledButton.icon(
                     onPressed: _busy ? null : () => _op('ban', '封禁'),
-                    style: OutlinedButton.styleFrom(foregroundColor: t.danger),
-                    child: const Text('封禁'),
+                    icon: const Icon(Icons.block, size: 15),
+                    label: const Text('封禁'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.dangerSoft,
+                      foregroundColor: t.danger,
+                    ),
                   ),
                 if (c.status == 'banned')
-                  OutlinedButton(
+                  OutlinedButton.icon(
                     onPressed: _busy ? null : () => _op('unban', '解封'),
-                    child: const Text('解封'),
+                    icon: const Icon(Icons.lock_open, size: 15),
+                    label: const Text('解封'),
                   ),
                 if (c.machineHash.isNotEmpty)
-                  OutlinedButton(
+                  OutlinedButton.icon(
                     onPressed: _busy ? null : () => _op('unbind', '解绑'),
-                    child: const Text('解绑'),
+                    icon: const Icon(Icons.link_off, size: 15),
+                    label: const Text('解绑'),
                   ),
               ],
             ),
-            caption('审计'),
+            const SizedBox(height: 6),
+            _section(t, '审计'),
             if (_audit == null)
               const Padding(
                 padding: EdgeInsets.all(12),
@@ -702,42 +839,8 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             else if (_audit!.isEmpty)
               Text('暂无审计记录', style: TextStyle(fontSize: 12, color: t.faint))
             else
-              for (final a in _audit!)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 118,
-                        child: Text(
-                          fmtTs(a.ts),
-                          style: TextStyle(fontSize: 11.5, color: t.faint),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 92,
-                        child: Text(
-                          a.action,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: t.ink,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          [
-                            a.reason,
-                            _auditDetail(a.detail),
-                          ].where((s) => s.isNotEmpty).join(' · '),
-                          style: TextStyle(fontSize: 12, color: t.dim),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              for (var i = 0; i < _audit!.length; i++)
+                _auditItem(t, _audit![i], i == _audit!.length - 1),
           ],
         ),
       ),
