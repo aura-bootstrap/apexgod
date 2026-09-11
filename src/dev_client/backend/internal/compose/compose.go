@@ -159,14 +159,14 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 	}
 	if gpuKernel != "" {
 		if len(p.Segments) > 0 {
-			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
+			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
 		}
 		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
 	}
 	vfStr := BuildVideoChain(p)
 	var head []string
 	if len(p.Segments) > 0 {
-		head = serialSegmentsHead(p, vfStr, inputPath, topPNG, scrollPNG, hasText)
+		head = serialSegmentsHead(p, vfStr, inputPath, masterPath, topPNG, scrollPNG, hasText)
 	} else {
 		fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
 		head = []string{"-y",
@@ -210,29 +210,62 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 		"-movflags", "+faststart", ffpath(outPath))
 }
 
-// serialSegmentsHead 通过 concat demuxer 顺序读取分段区间，只建立一条音视频解码/滤镜链。
-func serialSegmentsHead(p *dedup.Params, vfStr, listPath, topPNG, scrollPNG string, hasText bool) []string {
+// serialSegmentsHead 视频走 concat demuxer 单链顺序读分段;音频每段独立 -ss/-t 输入。
+func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath, topPNG, scrollPNG string, hasText bool) []string {
+	// 输入索引:0=分段清单 1..N=分段音频(仅音频) N+1/N+2=文字 PNG
+	n := len(p.Segments)
 	fc := []string{}
 	if hasText {
 		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
 		fc = append(fc,
 			fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr),
-			"[vimg][1:v]overlay=4:2[vt]",
-			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+			fmt.Sprintf("[vimg][%d:v]overlay=4:2[vt]", n+1),
+			fmt.Sprintf("[vt][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", n+2, p.ScrollSpeed, scrollY))
 	} else {
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
-	audio := "[0:a]aselect=concatdec_select"
-	if af := BuildAudioChain(p); af != "" {
-		audio += "," + af
-	}
-	fc = append(fc, audio+"[aud]")
+	fc = append(fc, segmentsAudioChain(p)+"[aud]")
 	args := []string{"-y", "-copyts", "-vsync", "0", "-segment_time_metadata", "1",
 		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
+	args = append(args, segmentsAudioInputs(p, masterPath)...)
 	if hasText {
 		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
 	}
 	return append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", "[aud]")
+}
+
+// segmentsAudioInputs 每段一个 -ss/-t 独立输入(只取音频,视频流不解码不占资源)。
+//
+// 为什么不用 [0:a]aselect=concatdec_select:内置 ffmpeg(n8.0 快照)实测 aselect
+// 表达式整体失效(eq(n,0) 也全放通),且 concat demuxer 不给包打 concatdec_select
+// 元数据;demuxer 为视频关键帧对齐会把每段 ≤1 个 GOP 的预卷音频一并吐出,无任何
+// 滤镜拦截即漏进链。atempo 把泄漏量摊进连续时间轴,产物音长多出 段数×~0.6s,
+// 听感为每段边界重复/渐进音画不同步。独立输入由 demuxer 精确裁剪(±1 采样)。
+func segmentsAudioInputs(p *dedup.Params, masterPath string) []string {
+	var args []string
+	for _, seg := range p.Segments {
+		args = append(args, "-ss", trimFloat(seg.Start, 2), "-t", trimFloat(seg.Dur, 2),
+			"-i", ffpath(masterPath))
+	}
+	return args
+}
+
+// segmentsAudioChain 音频分支:N 路分段输入各自 asetpts 归零后由 concat 滤镜拼成连续流,
+// 再接 atempo 等。asetpts 不可省:-copyts 会保留 -ss 输入的原始时间轴,concat 在其上
+// 叠加偏移会把段间空隙计入时长(实测 10s 内容产出 30s 时间轴)。
+func segmentsAudioChain(p *dedup.Params) string {
+	var parts []string
+	var cats strings.Builder
+	for i := range p.Segments {
+		parts = append(parts, fmt.Sprintf("[%d:a]asetpts=PTS-STARTPTS[a%d]", i+1, i))
+		fmt.Fprintf(&cats, "[a%d]", i)
+	}
+	chain := fmt.Sprintf("%sconcat=n=%d:v=0:a=1", cats.String(), len(p.Segments))
+	if af := BuildAudioChain(p); af != "" {
+		chain += "," + af
+	}
+	parts = append(parts, chain)
+	return strings.Join(parts, ";")
 }
 
 func writeSegmentList(path, masterPath string, segments []dedup.Segment) error {

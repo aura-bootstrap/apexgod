@@ -2,9 +2,11 @@ package compose
 
 import (
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,6 +14,22 @@ import (
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/ffmpeg"
 )
+
+// probeDuration ffprobe 取指定流(v:0/a:0)时长(秒)。
+func probeDuration(t *testing.T, path, sel string) float64 {
+	t.Helper()
+	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+		"-v", "error", "-select_streams", sel, "-show_entries", "stream=duration",
+		"-of", "csv=p=0", path).Output()
+	if err != nil {
+		t.Fatalf("ffprobe %s: %v", sel, err)
+	}
+	d, err := strconv.ParseFloat(strings.TrimSpace(string(outp)), 64)
+	if err != nil {
+		t.Fatalf("解析时长失败 %q: %v", outp, err)
+	}
+	return d
+}
 
 func TestGPUChainEndToEnd(t *testing.T) {
 	// 无母带即跳过:CI 环境没有测试素材,本用例只在有真实素材的机器上跑
@@ -83,10 +101,13 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, "", "", false)
 		joined := strings.Join(args, " ")
-		for _, want := range []string{"program_opencl", "select=concatdec_select", "aselect=concatdec_select"} {
+		for _, want := range []string{"program_opencl", "select=concatdec_select", "concat=n=2:v=0:a=1"} {
 			if !strings.Contains(joined, want) {
 				t.Fatalf("参数应含 %q: %s", want, joined)
 			}
+		}
+		if strings.Contains(joined, "aselect") {
+			t.Fatalf("aselect 在内置 ffmpeg 上失效,不应再用: %s", joined)
 		}
 		if strings.Contains(joined, "-hwaccel cuda") {
 			t.Fatalf("分段模式不应开 CUDA 硬解: %s", joined)
@@ -101,6 +122,12 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			t.Fatalf("产物无效: %v", err)
 		}
 		t.Logf("分段出片成功: %.2fMB", float64(st.Size())/1024/1024)
+		// 音画时长一致(±0.3s):aselect 失效期 audio 会比 video 长 段数×~0.6s;
+		// 容差下限是 video 侧 fps 帧量化的固有偏移(短素材上实测 +0.16s)
+		vd, ad := probeDuration(t, out, "v:0"), probeDuration(t, out, "a:0")
+		if math.Abs(vd-ad) > 0.3 {
+			t.Fatalf("音画时长不一致: video=%.3f audio=%.3f", vd, ad)
+		}
 	})
 	t.Run("分段进度帧数口径", func(t *testing.T) {
 		dir := t.TempDir()

@@ -326,18 +326,22 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 
 // buildGPUSegmentsArgs 分段模式(shuffle)的 GPU 流水线参数。
 // 与 buildGPUArgs 的差异:
-//   - 输入走 concat demuxer(-copyts + concatdec_select),且不用 -hwaccel cuda:
+//   - 视频输入走 concat demuxer(-copyts + concatdec_select),且不用 -hwaccel cuda:
 //     硬解的时间戳处理与 concat demuxer 的 -copyts 改写叠加,在分段边界有
 //     兼容风险;分段模式解码留 CPU(色彩 kernel 才是大头,解码不是瓶颈)。
-//   - 音频分支必须 aselect=concatdec_select 过滤分段边界,与 serialSegmentsHead 同构。
+//   - 音频分支用每段独立 -ss/-t 输入 + concat 滤镜,与 serialSegmentsHead 同构
+//     (aselect 在内置 ffmpeg 上失效,见 segmentsAudioInputs 注释)。
 //
 // 视频段:select 先行(与 CPU 链位置一致)→ 几何/eq → 上传 → kernel → 下载 → 文字叠加。
 func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
-	listPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
+	listPath, masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
 	head := []string{"-y",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-copyts", "-vsync", "0", "-segment_time_metadata", "1",
 		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
+	head = append(head, segmentsAudioInputs(p, masterPath)...)
+	// 输入索引:0=分段清单 1..N=分段音频 N+1/N+2=文字 PNG
+	n := len(p.Segments)
 	if hasText {
 		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
 	}
@@ -361,16 +365,12 @@ func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
 		parts = append(parts,
 			gpuSeg+"[vimg]",
-			"[vimg][1:v]overlay=4:2[vt]",
-			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+			fmt.Sprintf("[vimg][%d:v]overlay=4:2[vt]", n+1),
+			fmt.Sprintf("[vt][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", n+2, p.ScrollSpeed, scrollY))
 	} else {
 		parts = append(parts, gpuSeg+"[vout]")
 	}
-	audio := "[0:a]aselect=concatdec_select"
-	if af := BuildAudioChain(p); af != "" {
-		audio += "," + af
-	}
-	parts = append(parts, audio+"[aud]")
+	parts = append(parts, segmentsAudioChain(p)+"[aud]")
 	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "[aud]")
 	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
 }

@@ -209,6 +209,7 @@ func TestBuildVideoChainColorExtrasOff(t *testing.T) {
 func TestBuildArgsSerialSegments(t *testing.T) {
 	p := baseParams()
 	p.HeadCut, p.TargetDuration = 0, 0
+	p.Atempo = 1.0007
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true)
@@ -216,14 +217,18 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
 		"-i W:/w/master.mp4.ffconcat", "[0:v]select=concatdec_select,",
-		"[0:a]aselect=concatdec_select[aud]", "[vimg][1:v]overlay=4:2[vt]",
+		// 音频:每段独立 -ss/-t 输入,asetpts 归零后 concat 拼接,再接 atempo
+		"-ss 10 -t 60 -i W:/w/master.mp4", "-ss 200 -t 70 -i W:/w/master.mp4",
+		"[1:a]asetpts=PTS-STARTPTS[a0];[2:a]asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1,atempo=1.0007[aud]",
+		// 文字 PNG 输入索引随 2 个音频输入后移
+		"[vimg][3:v]overlay=4:2[vt]", "[vt][4:v]overlay=",
 		"-map [vout]", "-map [aud]",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in %s", want, joined)
 		}
 	}
-	for _, forbidden := range []string{"trim=", "atrim=", "concat=n=", "setpts=", "asetpts="} {
+	for _, forbidden := range []string{"trim=", "atrim=", "aselect"} {
 		if strings.Contains(joined, forbidden) {
 			t.Fatalf("serial segments should not contain %q: %s", forbidden, joined)
 		}
@@ -244,7 +249,7 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 		"program_opencl=source=", ":kernel=dedup_full",
 		"[0:v]select=concatdec_select,crop=", "hwupload",
 		"[gout]hwdownload,format=rgba",
-		"[0:a]aselect=concatdec_select", "-map [aud]",
+		"[1:a]asetpts=PTS-STARTPTS[a0];[2:a]asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1[aud]", "-map [aud]",
 		"-f concat", "-copyts",
 		"-init_hw_device opencl=ocl", "-filter_hw_device ocl",
 		"-c:a aac", "+faststart",
@@ -253,7 +258,7 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 			t.Fatalf("missing %q in %s", want, joined)
 		}
 	}
-	for _, forbidden := range []string{"-hwaccel cuda", "trim=", "concat=n="} {
+	for _, forbidden := range []string{"-hwaccel cuda", "trim=", "aselect"} {
 		if strings.Contains(joined, forbidden) {
 			t.Fatalf("segments GPU chain should not contain %q: %s", forbidden, joined)
 		}
