@@ -145,8 +145,9 @@ final configPages = <ConfigPage>[
           sliderMin: 20, sliderMax: 300, unit: 'px/s'),
     ]),
     FieldGroup('音频微调', '微变速 · 增益 · CRF', [
-      FieldDef('params.atempo_jitter', '音频微变速 ±', FieldKind.slider,
-          sliderMin: 0, sliderMax: 0.01),
+      FieldDef('params.atempo_jitter', '音画同步微变速 ±', FieldKind.slider,
+          sliderMin: 0, sliderMax: 0.01,
+          hint: '音频变速时画面时间轴同系数缩放,音画保持同步'),
       FieldDef('params.audio_gain', '低/高音增益', FieldKind.range,
           sliderMin: -6, sliderMax: 6, unit: 'dB'),
       FieldDef('params.crf_choices', 'CRF 选项', FieldKind.chips,
