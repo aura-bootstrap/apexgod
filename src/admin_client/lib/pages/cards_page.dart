@@ -596,7 +596,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               label,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
                 color: t.faint,
               ),
             ),
@@ -604,10 +604,10 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             SelectableText(
               value,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 color: t.ink,
                 fontFamily: mono ? AppConst.fontMono : null,
-                fontWeight: mono ? FontWeight.w600 : null,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
