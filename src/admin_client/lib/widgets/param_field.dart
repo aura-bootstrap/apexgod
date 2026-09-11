@@ -146,7 +146,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   @override
   void initState() {
     super.initState();
-    _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
+    _v = widget.value;
     _c = TextEditingController(text: _fmtNum(widget.value));
     _focus = FocusNode()..addListener(() {
       if (!_focus.hasFocus) _commit();
@@ -158,7 +158,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     super.didUpdateWidget(old);
     // 文本输入期间不回写,避免吃掉小数中间态("0."→"0")与光标
     if (!_dragging && !_focus.hasFocus && old.value != widget.value) {
-      _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
+      _v = widget.value;
       _c.text = _fmtNum(widget.value);
     }
   }
@@ -170,21 +170,19 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     super.dispose();
   }
 
-  /// 失焦/回车规范化:无法解析则还原;越界则 clamp 回显并补发。
+  /// 失焦/回车规范化:无法解析则还原为当前值;合法数值(含超程)原样保留。
   void _commit() {
     final parsed = double.tryParse(_c.text);
     if (parsed == null) {
       _c.text = _fmtNum(_v);
       return;
     }
-    final v = parsed.clamp(widget.def.sliderMin, widget.def.sliderMax);
-    // 输入阶段 emit 的是原值而 _v 已 clamp,补发与否以父级持有值为准
-    final changed = v != widget.value;
+    final changed = parsed != widget.value;
     setState(() {
-      _v = v;
-      _c.text = _fmtNum(v);
+      _v = parsed;
+      _c.text = _fmtNum(parsed);
     });
-    if (changed) widget.onChanged(v);
+    if (changed) widget.onChanged(parsed);
   }
 
   @override
@@ -194,7 +192,8 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     return Row(children: [
       Expanded(
         child: Slider(
-          value: _v,
+          // 编辑框自由输入,仅滑块显示钳在行程内(超程顶到端点)
+          value: _v.clamp(d.sliderMin, d.sliderMax),
           min: d.sliderMin,
           max: d.sliderMax,
           onChanged: (v) {
@@ -223,7 +222,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           onChanged: (s) {
             final v = double.tryParse(s);
             if (v != null) {
-              setState(() => _v = v.clamp(d.sliderMin, d.sliderMax));
+              setState(() => _v = v);
               widget.onChanged(v);
             }
           },
@@ -264,8 +263,8 @@ class _RangeFieldState extends State<RangeField> {
         ? [d.sliderMax, rawLo ?? d.sliderMin, rawHi ?? d.sliderMax]
             .reduce((a, b) => a > b ? a : b)
         : d.sliderMax;
-    _lo = (rawLo ?? d.sliderMin).clamp(d.sliderMin, _sliderMax);
-    _hi = (rawHi ?? d.sliderMax).clamp(d.sliderMin, _sliderMax);
+    _lo = rawLo ?? d.sliderMin;
+    _hi = rawHi ?? d.sliderMax;
     if (_lo > _hi) _hi = _lo;
     _min = TextEditingController(text: _fmtNum(_lo));
     _max = TextEditingController(text: _fmtNum(_hi));
@@ -290,8 +289,8 @@ class _RangeFieldState extends State<RangeField> {
         final requested = rawLo > rawHi ? rawLo : rawHi;
         if (requested > _sliderMax) _sliderMax = requested;
       }
-      _lo = rawLo.clamp(d.sliderMin, _sliderMax);
-      _hi = rawHi.clamp(d.sliderMin, _sliderMax);
+      _lo = rawLo;
+      _hi = rawHi;
       if (_lo > _hi) _hi = _lo;
       _min.text = _fmtNum(_lo);
       _max.text = _fmtNum(_hi);
@@ -332,8 +331,8 @@ class _RangeFieldState extends State<RangeField> {
             [parsedLo ?? _lo, parsedHi ?? _hi].reduce((a, b) => a > b ? a : b);
         if (requested > _sliderMax) _sliderMax = _normalize(requested);
       }
-      _lo = _normalize((parsedLo ?? _lo).clamp(d.sliderMin, _sliderMax));
-      _hi = _normalize((parsedHi ?? _hi).clamp(d.sliderMin, _sliderMax));
+      _lo = _normalize(parsedLo ?? _lo);
+      _hi = _normalize(parsedHi ?? _hi);
       // min>max 时以正在编辑的一侧为准推高/压低另一侧
       if (_lo > _hi) {
         if (edge == 'min') {
@@ -358,7 +357,7 @@ class _RangeFieldState extends State<RangeField> {
     _commit(edge);
   }
 
-  /// 失焦/回车规范化本框:无法解析则还原;越界/取整后回显,有变化则补发。
+  /// 失焦/回车规范化本框:无法解析则还原;取整后回显,合法超程值原样保留。
   void _commit(String edge) {
     final c = edge == 'min' ? _min : _max;
     final cur = edge == 'min' ? _lo : _hi;
@@ -369,7 +368,7 @@ class _RangeFieldState extends State<RangeField> {
     }
     final oldLo = _lo, oldHi = _hi;
     setState(() {
-      final v = _normalize(parsed.clamp(d.sliderMin, _sliderMax));
+      final v = _normalize(parsed);
       if (edge == 'min') {
         _lo = v;
         if (_lo > _hi) _hi = _lo;
@@ -409,7 +408,11 @@ class _RangeFieldState extends State<RangeField> {
       Expanded(
         child: RangeSlider(
           key: ValueKey('range-${d.key}'),
-          values: RangeValues(_lo, _hi),
+          // 编辑框自由输入,仅滑块显示钳在行程内(超程顶到端点)
+          values: RangeValues(
+            _lo.clamp(d.sliderMin, _sliderMax),
+            _hi.clamp(d.sliderMin, _sliderMax),
+          ),
           min: d.sliderMin,
           max: _sliderMax,
           onChanged: _fromSlider,

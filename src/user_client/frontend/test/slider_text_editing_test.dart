@@ -5,10 +5,10 @@ import 'package:fengshen_user_client/models.dart';
 import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/param_field.dart';
 
-/// 数值编辑框输入体验回归:输入中不重写焦点框(保住 "0." 中间态与光标),
-/// 失焦才 clamp/取整规范化并补发修正值。
+/// 数值编辑框输入体验回归:输入中不重写焦点框(保住 "0." 中间态与光标);
+/// 编辑框自由输入,超程值原样保存(仅滑块显示顶到端点),失焦只还原无法解析的输入。
 void main() {
-  testWidgets('单滑杆编辑框:小数中间态保留,失焦规范化越界值', (t) async {
+  testWidgets('单滑杆编辑框:小数中间态保留,超程值原样保留仅滑块顶到端点', (t) async {
     final def = FieldDef(
       'params.hue_max',
       '色调幅度',
@@ -58,14 +58,23 @@ void main() {
     expect(emitted.last, 0.5);
     expect(t.widget<TextField>(field).controller!.text, '0.5');
 
-    // 越界值失焦后 clamp 回显并补发
+    // 超程值原样保留并上报,失焦不改写,仅滑块显示顶到端点
     await t.enterText(field, '99');
     await t.pump();
     expect(emitted.last, 99.0);
     FocusManager.instance.primaryFocus?.unfocus();
     await t.pump();
-    expect(t.widget<TextField>(field).controller!.text, '5');
-    expect(emitted.last, 5.0);
+    expect(t.widget<TextField>(field).controller!.text, '99');
+    expect(emitted.last, 99.0);
+    expect(t.widget<Slider>(find.byType(Slider)).value, 5.0);
+
+    // 无法解析的输入失焦时还原为当前值
+    await t.enterText(field, '-');
+    await t.pump();
+    expect(emitted.last, 99.0);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pump();
+    expect(t.widget<TextField>(field).controller!.text, '99');
   });
 
   testWidgets('范围编辑框:焦点框原文保留,对侧框联动,失焦取整', (t) async {
@@ -123,6 +132,14 @@ void main() {
     await t.pump();
     expect(emitted.last, const RangeValues(15, 15));
     expect(t.widget<TextField>(maxBox).controller!.text, '15');
+
+    // 非 expandable 字段超程输入:原样保存,滑块显示顶到端点
+    await t.enterText(maxBox, '25');
+    await t.pump();
+    expect(emitted.last, const RangeValues(15, 25));
+    expect(t.widget<TextField>(maxBox).controller!.text, '25');
+    expect(t.widget<RangeSlider>(find.byType(RangeSlider)).values,
+        const RangeValues(15, 18));
   });
 
   testWidgets('范围编辑框:外部改值(回滚)同步进控件', (t) async {
