@@ -141,6 +141,10 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   late final FocusNode _focus;
   bool _dragging = false;
 
+  // 编辑框极限保护:未显式给 hardMin/hardMax 时用滑杆行程
+  double get _hardLo => widget.def.hardMin ?? widget.def.sliderMin;
+  double get _hardHi => widget.def.hardMax ?? widget.def.sliderMax;
+
   @override
   void initState() {
     super.initState();
@@ -168,19 +172,20 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     super.dispose();
   }
 
-  /// 失焦/回车规范化:无法解析则还原为当前值;合法数值(含超程)原样保留。
+  /// 失焦/回车规范化:无法解析则还原为当前值;超极限取极限值回显。
   void _commit() {
     final parsed = double.tryParse(_c.text);
     if (parsed == null) {
       _c.text = _fmtNum(_v);
       return;
     }
-    final changed = parsed != widget.value;
+    final v = parsed.clamp(_hardLo, _hardHi);
+    final changed = v != widget.value;
     setState(() {
-      _v = parsed;
-      _c.text = _fmtNum(parsed);
+      _v = v;
+      _c.text = _fmtNum(v);
     });
-    if (changed) widget.onChanged(parsed);
+    if (changed) widget.onChanged(v);
   }
 
   @override
@@ -190,7 +195,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     return Row(children: [
       Expanded(
         child: Slider(
-          // 编辑框自由输入,仅滑块显示钳在行程内(超程顶到端点)
+          // 滑块显示钳在滑杆行程内(超程顶到端点),输入保护用极限区间
           value: _v.clamp(d.sliderMin, d.sliderMax),
           min: d.sliderMin,
           max: d.sliderMax,
@@ -220,8 +225,9 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           onChanged: (s) {
             final v = double.tryParse(s);
             if (v != null) {
-              setState(() => _v = v);
-              widget.onChanged(v);
+              final c = v.clamp(_hardLo, _hardHi);
+              setState(() => _v = c);
+              widget.onChanged(c);
             }
           },
           onSubmitted: (_) => _commit(),
@@ -250,6 +256,12 @@ class _RangeFieldState extends State<RangeField> {
   late final FocusNode _minFocus, _maxFocus;
 
   FieldDef get d => widget.def;
+
+  // 编辑框极限保护:未显式给 hardMin/hardMax 时用滑杆行程;
+  // expandableRange 未给 hardMax 则上限不限(保持可扩程)
+  double get _hardLo => d.hardMin ?? d.sliderMin;
+  double get _hardHi =>
+      d.hardMax ?? (d.expandableRange ? double.infinity : d.sliderMax);
 
   @override
   void initState() {
@@ -324,13 +336,14 @@ class _RangeFieldState extends State<RangeField> {
     final parsedHi = double.tryParse(_max.text);
     if (parsedLo == null && parsedHi == null) return;
     setState(() {
+      final wantLo = (parsedLo ?? _lo).clamp(_hardLo, _hardHi);
+      final wantHi = (parsedHi ?? _hi).clamp(_hardLo, _hardHi);
       if (d.expandableRange) {
-        final requested =
-            [parsedLo ?? _lo, parsedHi ?? _hi].reduce((a, b) => a > b ? a : b);
+        final requested = wantLo > wantHi ? wantLo : wantHi;
         if (requested > _sliderMax) _sliderMax = _normalize(requested);
       }
-      _lo = _normalize(parsedLo ?? _lo);
-      _hi = _normalize(parsedHi ?? _hi);
+      _lo = _normalize(wantLo);
+      _hi = _normalize(wantHi);
       // min>max 时以正在编辑的一侧为准推高/压低另一侧
       if (_lo > _hi) {
         if (edge == 'min') {
@@ -355,7 +368,7 @@ class _RangeFieldState extends State<RangeField> {
     _commit(edge);
   }
 
-  /// 失焦/回车规范化本框:无法解析则还原;取整后回显,合法超程值原样保留。
+  /// 失焦/回车规范化本框:无法解析则还原;超极限取极限值,取整后回显。
   void _commit(String edge) {
     final c = edge == 'min' ? _min : _max;
     final cur = edge == 'min' ? _lo : _hi;
@@ -366,7 +379,7 @@ class _RangeFieldState extends State<RangeField> {
     }
     final oldLo = _lo, oldHi = _hi;
     setState(() {
-      final v = _normalize(parsed);
+      final v = _normalize(parsed.clamp(_hardLo, _hardHi));
       if (edge == 'min') {
         _lo = v;
         if (_lo > _hi) _hi = _lo;
@@ -406,7 +419,7 @@ class _RangeFieldState extends State<RangeField> {
       Expanded(
         child: RangeSlider(
           key: ValueKey('range-${d.key}'),
-          // 编辑框自由输入,仅滑块显示钳在行程内(超程顶到端点)
+          // 滑块显示钳在滑杆行程内(超程顶到端点),输入保护用极限区间
           values: RangeValues(
             _lo.clamp(d.sliderMin, _sliderMax),
             _hi.clamp(d.sliderMin, _sliderMax),

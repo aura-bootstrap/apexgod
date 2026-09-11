@@ -6,14 +6,16 @@ import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/widgets/param_field.dart';
 
 /// 数值编辑框输入体验回归:输入中不重写焦点框(保住 "0." 中间态与光标);
-/// 编辑框自由输入,超程值原样保存(仅滑块显示顶到端点),失焦只还原无法解析的输入。
+/// 编辑框输入受 hardMin/hardMax 极限保护(超极限取极限值),
+/// 极限内可超滑杆行程(仅滑块显示顶到端点),失焦只还原无法解析的输入。
 void main() {
-  testWidgets('单滑杆编辑框:小数中间态保留,超程值原样保留仅滑块顶到端点', (t) async {
+  testWidgets('单滑杆编辑框:小数中间态保留,极限内自由超极限取极限值', (t) async {
     final def = FieldDef(
       'params.hue_max',
       '色调幅度',
       FieldKind.slider,
       sliderMax: 5,
+      hardMax: 180,
     );
     var value = 1.0;
     final emitted = <double>[];
@@ -58,7 +60,7 @@ void main() {
     expect(emitted.last, 0.5);
     expect(t.widget<TextField>(field).controller!.text, '0.5');
 
-    // 超程值原样保留并上报,失焦不改写,仅滑块显示顶到端点
+    // 极限内超程值原样保留并上报,失焦不改写,仅滑块显示顶到端点
     await t.enterText(field, '99');
     await t.pump();
     expect(emitted.last, 99.0);
@@ -68,13 +70,22 @@ void main() {
     expect(emitted.last, 99.0);
     expect(t.widget<Slider>(find.byType(Slider)).value, 5.0);
 
+    // 超极限值取极限值(180),失焦回显钳后值
+    await t.enterText(field, '999');
+    await t.pump();
+    expect(emitted.last, 180.0);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pump();
+    expect(t.widget<TextField>(field).controller!.text, '180');
+    expect(emitted.last, 180.0);
+
     // 无法解析的输入失焦时还原为当前值
     await t.enterText(field, '-');
     await t.pump();
-    expect(emitted.last, 99.0);
+    expect(emitted.last, 180.0);
     FocusManager.instance.primaryFocus?.unfocus();
     await t.pump();
-    expect(t.widget<TextField>(field).controller!.text, '99');
+    expect(t.widget<TextField>(field).controller!.text, '180');
   });
 
   testWidgets('范围编辑框:焦点框原文保留,对侧框联动,失焦取整', (t) async {
@@ -86,6 +97,7 @@ void main() {
       sliderMax: 18,
       unit: 'px',
       rangeInteger: true,
+      hardMax: 64,
     );
     Map<String, double> value = {'min': 4, 'max': 12};
     final emitted = <RangeValues>[];
@@ -133,13 +145,22 @@ void main() {
     expect(emitted.last, const RangeValues(15, 15));
     expect(t.widget<TextField>(maxBox).controller!.text, '15');
 
-    // 非 expandable 字段超程输入:原样保存,滑块显示顶到端点
+    // 极限内超程输入:原样保存,滑块显示顶到端点
     await t.enterText(maxBox, '25');
     await t.pump();
     expect(emitted.last, const RangeValues(15, 25));
     expect(t.widget<TextField>(maxBox).controller!.text, '25');
     expect(t.widget<RangeSlider>(find.byType(RangeSlider)).values,
         const RangeValues(15, 18));
+
+    // 超极限输入取极限值(64),失焦回显钳后值
+    await t.enterText(maxBox, '99');
+    await t.pump();
+    expect(emitted.last, const RangeValues(15, 64));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pump();
+    expect(t.widget<TextField>(maxBox).controller!.text, '64');
+    expect(emitted.last, const RangeValues(15, 64));
   });
 
   testWidgets('范围编辑框:外部改值(回滚)同步进控件', (t) async {

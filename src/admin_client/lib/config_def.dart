@@ -59,6 +59,7 @@ class FieldDef {
   final String? rangeMaxKey;
   final bool rangeInteger;
   final bool expandableRange;
+  final double? hardMin, hardMax; // 编辑框极限保护(空=用滑杆行程)
   const FieldDef(
     this.key,
     this.label,
@@ -71,6 +72,8 @@ class FieldDef {
     this.rangeMaxKey,
     this.rangeInteger = false,
     this.expandableRange = false,
+    this.hardMin,
+    this.hardMax,
   });
 }
 
@@ -137,6 +140,7 @@ final configPages = <ConfigPage>[
         rangeMaxKey: 'clip.target_max',
         rangeInteger: true,
         expandableRange: true,
+        hardMax: 86400,
       ),
       FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
       FieldDef(
@@ -145,6 +149,7 @@ final configPages = <ConfigPage>[
         FieldKind.range,
         sliderMin: 2,
         sliderMax: 20,
+        hardMax: 100,
         hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机',
       ),
     ]),
@@ -158,6 +163,7 @@ final configPages = <ConfigPage>[
         sliderMin: 0,
         sliderMax: 18,
         unit: 'px',
+        hardMax: 64,
       ),
       FieldDef(
         'params.scale_jitter',
@@ -165,6 +171,7 @@ final configPages = <ConfigPage>[
         FieldKind.slider,
         sliderMin: 0,
         sliderMax: 0.05,
+        hardMax: 0.5,
       ),
       FieldDef(
         'params.fps_choices',
@@ -188,6 +195,7 @@ final configPages = <ConfigPage>[
         FieldKind.slider,
         sliderMin: 0,
         sliderMax: 0.1,
+        hardMax: 1,
       ),
       FieldDef(
         'params.hue_max',
@@ -195,6 +203,7 @@ final configPages = <ConfigPage>[
         FieldKind.slider,
         sliderMin: 0,
         sliderMax: 5,
+        hardMax: 180,
       ),
       FieldDef('params.hue_prob', '色调启用概率', FieldKind.slider),
       FieldDef('params.color_temp_prob', '色温启用概率', FieldKind.slider),
@@ -205,6 +214,7 @@ final configPages = <ConfigPage>[
         sliderMin: 1000,
         sliderMax: 10000,
         unit: 'K',
+        hardMax: 40000,
       ),
       FieldDef(
         'params.ct_mix',
@@ -221,6 +231,7 @@ final configPages = <ConfigPage>[
         sliderMin: 0,
         sliderMax: 2,
         unit: '°',
+        hardMax: 180,
       ),
       FieldDef('params.rotate_prob', '旋转启用概率', FieldKind.slider),
     ]),
@@ -239,6 +250,8 @@ final configPages = <ConfigPage>[
         sliderMin: 10,
         sliderMax: 50,
         unit: 'px',
+        hardMin: 0,
+        hardMax: 200,
       ),
       FieldDef(
         'params.bar_width',
@@ -247,6 +260,7 @@ final configPages = <ConfigPage>[
         sliderMin: 50,
         sliderMax: 100,
         unit: '%',
+        hardMin: 0,
       ),
       FieldDef(
         'params.top_font_size',
@@ -254,6 +268,8 @@ final configPages = <ConfigPage>[
         FieldKind.range,
         sliderMin: 12,
         sliderMax: 36,
+        hardMin: 1,
+        hardMax: 200,
       ),
       FieldDef(
         'params.scroll_font_size',
@@ -261,6 +277,8 @@ final configPages = <ConfigPage>[
         FieldKind.range,
         sliderMin: 12,
         sliderMax: 40,
+        hardMin: 1,
+        hardMax: 200,
       ),
       FieldDef(
         'params.scroll_speed',
@@ -269,6 +287,8 @@ final configPages = <ConfigPage>[
         sliderMin: 20,
         sliderMax: 300,
         unit: 'px/s',
+        hardMin: 0,
+        hardMax: 5000,
       ),
     ]),
     FieldGroup('音频微调', '微变速 · 增益 · CRF', [
@@ -278,6 +298,7 @@ final configPages = <ConfigPage>[
         FieldKind.slider,
         sliderMin: 0,
         sliderMax: 0.01,
+        hardMax: 0.1,
         hint: '音频变速时画面时间轴同系数缩放,音画保持同步',
       ),
       FieldDef(
@@ -287,6 +308,8 @@ final configPages = <ConfigPage>[
         sliderMin: -6,
         sliderMax: 6,
         unit: 'dB',
+        hardMin: -30,
+        hardMax: 30,
       ),
       FieldDef(
         'params.crf_choices',
@@ -344,6 +367,7 @@ final configPages = <ConfigPage>[
         sliderMin: 0,
         sliderMax: 25200,
         unit: '秒',
+        hardMax: 86400,
         hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机',
       ),
     ]),

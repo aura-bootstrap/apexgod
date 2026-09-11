@@ -48,6 +48,7 @@ class FieldDef {
   final String? rangeMaxKey; // 非空=与上限键配对渲染双向滑条
   final bool rangeInteger; // 双向滑条取整回写
   final bool expandableRange; // 上限可随输入扩展超出 sliderMax
+  final double? hardMin, hardMax; // 编辑框极限保护(空=用滑杆行程)
   const FieldDef(this.key, this.label, this.kind,
       {this.hint,
       this.options = const [],
@@ -56,7 +57,9 @@ class FieldDef {
       this.unit,
       this.rangeMaxKey,
       this.rangeInteger = false,
-      this.expandableRange = false});
+      this.expandableRange = false,
+      this.hardMin,
+      this.hardMax});
 }
 
 class FieldGroup {
