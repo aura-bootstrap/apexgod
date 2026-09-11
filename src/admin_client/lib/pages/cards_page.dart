@@ -312,14 +312,17 @@ class _CardsPageState extends State<CardsPage> {
     ),
   );
 
-  Widget _cardRow(AppTokens t, AdminCard c) {
-    final expired = c.expired;
-    final (label, fg, bg) = switch (c.status) {
-      'bound' when expired => ('已过期', t.warn, t.warn.withValues(alpha: .12)),
-      'bound' => ('已激活', t.success, t.successSoft),
-      'banned' => ('已封禁', t.danger, t.dangerSoft),
-      _ => ('未激活', t.dim, t.bg),
+/// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
+(Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
+      'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
+      'bound' => (t.success, t.successSoft),
+      'banned' => (t.danger, t.dangerSoft),
+      _ => (t.dim, t.bg),
     };
+
+  Widget _cardRow(AppTokens t, AdminCard c) {
+    final (fg, bg) = _statusStyle(t, c);
+    final label = statusLabel(c.status, expired: c.expired);
     return DefaultTextStyle.merge(
       style: const TextStyle(fontFamily: 'Consolas'),
       child: Card(
@@ -437,6 +440,14 @@ class _CardsPageState extends State<CardsPage> {
   }
 }
 
+/// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
+(Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
+      'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
+      'bound' => (t.success, t.successSoft),
+      'banned' => (t.danger, t.dangerSoft),
+      _ => (t.dim, t.bg),
+    };
+
 /// 授权码详情抽屉(宽屏对话框形态):全字段脱敏 + 操作 + 审计链。
 class CardDetailDialog extends StatefulWidget {
   final AdminState state;
@@ -470,29 +481,38 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   }
 
   String _auditDetail(String detail) {
-    if (c.machineHash.length <= 8) return detail;
-    final machine = c.machineHash.toUpperCase();
-    final masked = '${machine.substring(0, 4)}…${machine.substring(machine.length - 4)}';
-    return detail.replaceAllMapped(
-      RegExp(
-        r'(^|\s)machine=([0-9a-fA-F]{4})([0-9a-fA-F]{4})?\.\.\.([0-9a-fA-F]{4})?(?=\s|$)',
-      ),
-      (match) {
-        final prefix = match.group(2)!.toUpperCase();
-        final legacySuffix = match.group(3)?.toUpperCase();
-        final suffix = match.group(4)?.toUpperCase();
-        final legacyMatches = legacySuffix != null &&
-            suffix == null &&
-            '$prefix$legacySuffix' == machine.substring(0, 8);
-        final currentMatches = legacySuffix == null &&
-            suffix != null &&
-            prefix == machine.substring(0, 4) &&
-            suffix == machine.substring(machine.length - 4);
-        return legacyMatches || currentMatches
-            ? '${match.group(1)}machine=$masked'
-            : match.group(0)!;
-      },
-    );
+    var out = detail;
+    // device= 与 machine= 同值属同机重复(激活审计两字段),在原文层去重,
+    // 先于下方 machine= 脱敏改写,否则改写后格式与 device 段对不上
+    final dup = RegExp(r'machine=(\S+)\s+device=\1(?=\s|$)').firstMatch(out);
+    if (dup != null) {
+      out = out.replaceFirst(' device=${dup.group(1)}', '');
+    }
+    if (c.machineHash.length > 8) {
+      final machine = c.machineHash.toUpperCase();
+      final masked = '${machine.substring(0, 4)}…${machine.substring(machine.length - 4)}';
+      out = out.replaceAllMapped(
+        RegExp(
+          r'(^|\s)machine=([0-9a-fA-F]{4})([0-9a-fA-F]{4})?\.\.\.([0-9a-fA-F]{4})?(?=\s|$)',
+        ),
+        (match) {
+          final prefix = match.group(2)!.toUpperCase();
+          final legacySuffix = match.group(3)?.toUpperCase();
+          final suffix = match.group(4)?.toUpperCase();
+          final legacyMatches = legacySuffix != null &&
+              suffix == null &&
+              '$prefix$legacySuffix' == machine.substring(0, 8);
+          final currentMatches = legacySuffix == null &&
+              suffix != null &&
+              prefix == machine.substring(0, 4) &&
+              suffix == machine.substring(machine.length - 4);
+          return legacyMatches || currentMatches
+              ? '${match.group(1)}machine=$masked'
+              : match.group(0)!;
+        },
+      );
+    }
+    return out;
   }
 
   /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
@@ -577,6 +597,18 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
         ],
       ),
     );
+    Widget caption(String text) => Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 2),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: t.faint,
+        ),
+      ),
+    );
+    final (fg, bg) = _statusStyle(t, c);
     return AlertDialog(
       backgroundColor: t.surface,
       title: Row(
@@ -592,9 +624,20 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             ),
           ),
           _CopyCodeBtn(c.pk),
-          Text(
-            statusLabel(c.status, expired: c.expired),
-            style: TextStyle(fontSize: 12, color: t.dim),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              statusLabel(c.status, expired: c.expired),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
           ),
         ],
       ),
@@ -603,7 +646,6 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            row('状态', statusLabel(c.status, expired: c.expired)),
             row('批次', c.batch.isEmpty ? '-' : c.batch),
             row('备注', c.note.isEmpty ? '-' : c.note),
             row('机器码', c.machineMasked.isEmpty ? '未绑定' : c.machineMasked),
@@ -620,24 +662,16 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 ),
               ),
             row('有效天数', '${c.validDays} 天'),
-            row('创建时间', fmtTs(c.createdAt)),
-            row('激活时间', fmtTs(c.activatedAt)),
-            row('到期时间', fmtTs(c.expiresAt)),
-            row('验证次数', '${c.verifyCount} 次'),
-            row('首次验证', fmtTs(c.firstVerifyAt)),
-            row('最近验证', fmtTs(c.lastVerifyAt)),
+            caption('时间'),
+            row('创建', fmtTs(c.createdAt)),
+            row('激活', fmtTs(c.activatedAt)),
+            row('到期', fmtTs(c.expiresAt)),
+            caption('验证'),
+            row('次数', '${c.verifyCount} 次'),
+            row('首次', fmtTs(c.firstVerifyAt)),
+            row('最近', fmtTs(c.lastVerifyAt)),
             row('解绑次数', '${c.unbindCount} 次'),
-            row('代际 gen', '${c.gen}'),
-            const SizedBox(height: 10),
-            Text(
-              '操作与审计',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: t.ink,
-              ),
-            ),
-            const SizedBox(height: 8),
+            caption('操作'),
             Wrap(
               spacing: 8,
               children: [
@@ -659,7 +693,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            caption('审计'),
             if (_audit == null)
               const Padding(
                 padding: EdgeInsets.all(12),

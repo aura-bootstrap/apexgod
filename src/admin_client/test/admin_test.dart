@@ -480,7 +480,7 @@ void main() {
           'system',
           'activate',
           '',
-          'machine=cda717b2... degraded=true',
+          'machine=cda717b2... device=cda717b2... degraded=true',
           1756800000,
         ),
         AuditRow('system', 'activate', '', 'machine=deadbeef...', 1756800001),
@@ -532,8 +532,8 @@ void main() {
     // 详情抽屉:全字段 + 操作入口，机器码与列表显示同一稳定设备 ID。
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
-    expect(find.text('操作与审计'), findsOneWidget);
-    expect(find.text('验证次数'), findsOneWidget);
+    expect(find.text('操作'), findsOneWidget);
+    expect(find.text('次数'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsNothing);
     expect(find.text('F70E…392C'), findsNWidgets(2));
@@ -642,7 +642,7 @@ void main() {
     await t.tap(find.byTooltip('复制授权码'));
     await t.pump();
     expect(copied, 'AAAA-BBBB-CCCC-DDDD');
-    expect(find.text('操作与审计'), findsNothing);
+    expect(find.text('操作'), findsNothing);
 
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD'));
     await t.pumpAndSettle();
@@ -650,7 +650,7 @@ void main() {
     await t.tap(find.byTooltip('复制授权码').last);
     await t.pump();
     expect(copied, 'AAAA-BBBB-CCCC-DDDD');
-    expect(find.text('操作与审计'), findsOneWidget);
+    expect(find.text('操作'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
   });
 
