@@ -239,42 +239,106 @@ func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string
 	if index == "gsi2" {
 		part = f.Batch
 	}
-	in := &dynamodb.QueryInput{
-		TableName: aws.String(s.TableCards), IndexName: aws.String(index),
-		KeyConditionExpression: aws.String(cond),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":p": &types.AttributeValueMemberS{Value: part},
-		},
-		ScanIndexForward: aws.Bool(false), // 新→旧
-		Limit:            aws.Int32(int32(f.Limit)),
+	fetch := func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error) {
+		in := &dynamodb.QueryInput{
+			TableName: aws.String(s.TableCards), IndexName: aws.String(index),
+			KeyConditionExpression: aws.String(cond),
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":p": &types.AttributeValueMemberS{Value: part},
+			},
+			ScanIndexForward: aws.Bool(false), // 新→旧
+			Limit:            aws.Int32(int32(f.Limit)),
+		}
+		if err := s.setCursor(in, cursor); err != nil {
+			return nil, nil, err
+		}
+		res, err := s.DB.Query(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return res.Items, res.LastEvaluatedKey, nil
 	}
-	if err := s.setCursor(in, f.Cursor); err != nil {
-		return nil, err
-	}
-	res, err := s.DB.Query(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	return s.pageOut(res.Items, res.LastEvaluatedKey, f)
+	return s.listPaged(ctx, f, fetch)
 }
 
 func (s *Server) listScan(ctx context.Context, f CardFilter) (*CardList, error) {
-	in := &dynamodb.ScanInput{
-		TableName: aws.String(s.TableCards),
-		// 去 project 重构后 pk 扁平(卡行 pk=裸授权码):同表 nonce/params/rl 行均无 status 属性,
-		// 故用 attribute_exists(#st) 正向筛出卡行(替代原 begins_with(project#)+多路排除)。
-		FilterExpression:         aws.String("attribute_exists(#st)"),
-		ExpressionAttributeNames: map[string]string{"#st": "status"},
-		Limit:                    aws.Int32(int32(f.Limit)),
+	fetch := func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error) {
+		in := &dynamodb.ScanInput{
+			TableName: aws.String(s.TableCards),
+			// 去 project 重构后 pk 扁平(卡行 pk=裸授权码):同表 nonce/params/rl 行均无 status 属性,
+			// 故用 attribute_exists(#st) 正向筛出卡行(替代原 begins_with(project#)+多路排除)。
+			FilterExpression:         aws.String("attribute_exists(#st)"),
+			ExpressionAttributeNames: map[string]string{"#st": "status"},
+			Limit:                    aws.Int32(int32(f.Limit)),
+		}
+		if err := s.setCursor(in, cursor); err != nil {
+			return nil, nil, err
+		}
+		res, err := s.DB.Scan(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return res.Items, res.LastEvaluatedKey, nil
 	}
-	if err := s.setCursor(in, f.Cursor); err != nil {
-		return nil, err
+	return s.listPaged(ctx, f, fetch)
+}
+
+// pageFetch 单页读取(Query/Scan 统一);返回(本页元素, LastEvaluatedKey)。
+type pageFetch func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error)
+
+// listPaged 循环攒页:DynamoDB 单次响应受 1MB 硬限制,卡行携参数快照体积大,
+// 单页实际只得数条;只读一页会把存储分页边界漏到 UI(短页+同批卡被劈到两页)。
+// 每页元素全部消费、游标始终对齐存储页边界,故返回条数可能略超 f.Limit,但不会丢卡。
+func (s *Server) listPaged(ctx context.Context, f CardFilter, fetch pageFetch) (*CardList, error) {
+	out := &CardList{}
+	cursor := f.Cursor
+	for pages := 0; pages < 8; pages++ { // 重过滤组合下空转兜底,限制单请求扫描深度
+		items, last, err := fetch(ctx, cursor)
+		if err != nil {
+			return nil, err
+		}
+		for _, av := range items {
+			var c Card
+			if err := attributevalue.UnmarshalMap(av, &c); err != nil {
+				return nil, err
+			}
+			if f.skip(&c) {
+				continue
+			}
+			out.Cards = append(out.Cards, c)
+		}
+		if len(last) == 0 {
+			return out, nil
+		}
+		cur, err := encodeCursor(last)
+		if err != nil {
+			return nil, err
+		}
+		if len(out.Cards) >= f.Limit {
+			out.NextCursor = cur
+			return out, nil
+		}
+		cursor = cur
 	}
-	res, err := s.DB.Scan(ctx, in)
-	if err != nil {
-		return nil, err
+	out.NextCursor = cursor
+	return out, nil
+}
+
+// skip 管理端列表的后置过滤(KeyPrefix/Machine/日期范围,存储层筛不了的在这里剔)。
+func (f CardFilter) skip(c *Card) bool {
+	if f.KeyPrefix != "" && !strings.HasPrefix(c.PK, f.KeyPrefix) {
+		return true
 	}
-	return s.pageOut(res.Items, res.LastEvaluatedKey, f)
+	if f.Machine != "" && !strings.EqualFold(c.MachineHash, f.Machine) {
+		return true
+	}
+	if f.From > 0 && c.CreatedAt < f.From {
+		return true
+	}
+	if f.To > 0 && c.CreatedAt > f.To {
+		return true
+	}
+	return false
 }
 
 func (s *Server) setCursor(in any, cursor string) error {
@@ -292,37 +356,6 @@ func (s *Server) setCursor(in any, cursor string) error {
 		v.ExclusiveStartKey = key
 	}
 	return nil
-}
-
-func (s *Server) pageOut(items []map[string]types.AttributeValue, last map[string]types.AttributeValue, f CardFilter) (*CardList, error) {
-	out := &CardList{}
-	for _, av := range items {
-		var c Card
-		if err := attributevalue.UnmarshalMap(av, &c); err != nil {
-			return nil, err
-		}
-		if f.KeyPrefix != "" && !strings.HasPrefix(c.PK, f.KeyPrefix) {
-			continue
-		}
-		if f.Machine != "" && !strings.EqualFold(c.MachineHash, f.Machine) {
-			continue
-		}
-		if f.From > 0 && c.CreatedAt < f.From {
-			continue
-		}
-		if f.To > 0 && c.CreatedAt > f.To {
-			continue
-		}
-		out.Cards = append(out.Cards, c)
-	}
-	if len(last) > 0 {
-		cur, err := encodeCursor(last)
-		if err != nil {
-			return nil, err
-		}
-		out.NextCursor = cur
-	}
-	return out, nil
 }
 
 // GetCard 单授权码详情(管理端;机器码原样返回,展示层脱敏)。一致性读:操作后立刻刷新不见旧态。
