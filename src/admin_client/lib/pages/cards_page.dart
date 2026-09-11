@@ -569,10 +569,26 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 信息格:上小灰标签、下取值;mono 用于码类/时间类取值。
-  Widget _cell(AppTokens t, String label, String value, {bool mono = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 10),
+  /// 信息小卡:描边白底卡,上小灰标签下取值;hl 关键字段浅蓝高亮;mono 用于码类/时间类取值。
+  Widget _cell(
+    AppTokens t,
+    String label,
+    String value, {
+    bool mono = false,
+    bool hl = false,
+  }) =>
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(11, 7, 11, 8),
+        decoration: BoxDecoration(
+          color: hl ? t.primarySoft.withValues(alpha: .4) : t.surface,
+          border: Border.all(
+            color: hl
+                ? t.primary.withValues(alpha: .3)
+                : t.border.withValues(alpha: .45),
+          ),
+          borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -584,7 +600,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 color: t.faint,
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             SelectableText(
               value,
               style: TextStyle(
@@ -598,17 +614,27 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
         ),
       );
 
-  /// 两列信息网格:奇数项末行右列留空。
+  /// 两列信息网格:列距/行距 8;奇数项末行右列留空。
   Widget _grid(List<Widget> cells) {
     final rows = <Widget>[];
     for (var i = 0; i < cells.length; i += 2) {
       rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: cells[i]),
-            Expanded(child: i + 1 < cells.length ? cells[i + 1] : const SizedBox()),
-          ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: cells[i],
+                ),
+              ),
+              Expanded(
+                child: i + 1 < cells.length ? cells[i + 1] : const SizedBox(),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -617,7 +643,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 
   /// 分组标题:文字 + 发丝分隔线。
   Widget _section(AppTokens t, String title) => Padding(
-    padding: const EdgeInsets.only(top: 4, bottom: 10),
+    padding: const EdgeInsets.only(top: 2, bottom: 8),
     child: Row(
       children: [
         Text(
@@ -637,73 +663,60 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     _ => t.faint,
   };
 
-  /// 审计时间线单条:圆点 + 连线,右列动作/时间一行、原因与明细次行。
+  /// 审计单条:左色条卡(色随动作),动作/时间一行、原因与明细次行。
+  /// 色条走 Stack 裁剪而非 Border.left:Flutter 禁止 borderRadius 配非均匀色 Border。
   Widget _auditItem(AppTokens t, AuditRow a, bool last) {
     final detail = [a.reason, _auditDetail(a.detail)]
         .where((s) => s.isNotEmpty)
         .join(' · ');
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Container(
+      margin: EdgeInsets.only(bottom: last ? 0 : 8),
+      decoration: BoxDecoration(
+        color: t.bg.withValues(alpha: .55),
+        border: Border.all(color: t.border.withValues(alpha: .45)),
+        borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
         children: [
-          SizedBox(
-            width: 10,
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3,
+            child: ColoredBox(color: _auditDot(t, a.action)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 8, 12, 8),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 4),
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _auditDot(t, a.action),
-                    shape: BoxShape.circle,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      a.action,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.ink,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      fmtTs(a.ts),
+                      style: TextStyle(fontSize: 11, color: t.faint),
+                    ),
+                  ],
                 ),
-                if (!last)
-                  Expanded(
-                    child: Container(
-                      width: 1.5,
-                      margin: const EdgeInsets.symmetric(vertical: 3),
-                      color: t.border.withValues(alpha: .6),
+                if (detail.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      detail,
+                      style: TextStyle(fontSize: 12, color: t.dim),
                     ),
                   ),
               ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: last ? 0 : 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        a.action,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: t.ink,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        fmtTs(a.ts),
-                        style: TextStyle(fontSize: 11, color: t.faint),
-                      ),
-                    ],
-                  ),
-                  if (detail.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        detail,
-                        style: TextStyle(fontSize: 12, color: t.dim),
-                      ),
-                    ),
-                ],
-              ),
             ),
           ),
         ],
@@ -719,11 +732,13 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       backgroundColor: t.surface,
       content: SizedBox(
         width: 560,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
+        // 不用 ListView:懒构建会让滚出视口的审计条目不进树(测试/无障碍都找不到)
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(AppConst.radiusCard),
@@ -775,7 +790,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             _section(t, '基本信息'),
             _grid([
               _cell(t, '批次', c.batch.isEmpty ? '-' : c.batch),
@@ -786,6 +801,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 '机器码',
                 c.machineMasked.isEmpty ? '未绑定' : c.machineMasked,
                 mono: true,
+                hl: c.machineMasked.isNotEmpty,
               ),
             ]),
             _section(t, '时间'),
@@ -796,7 +812,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             ]),
             _section(t, '验证'),
             _grid([
-              _cell(t, '次数', '${c.verifyCount} 次'),
+              _cell(t, '次数', '${c.verifyCount} 次', hl: c.verifyCount > 0),
               _cell(t, '解绑次数', '${c.unbindCount} 次'),
               _cell(t, '首次', fmtTs(c.firstVerifyAt), mono: true),
               _cell(t, '最近', fmtTs(c.lastVerifyAt), mono: true),
@@ -841,7 +857,8 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             else
               for (var i = 0; i < _audit!.length; i++)
                 _auditItem(t, _audit![i], i == _audit!.length - 1),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
