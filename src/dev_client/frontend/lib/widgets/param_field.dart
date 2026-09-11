@@ -138,19 +138,24 @@ class SliderNumberField extends StatefulWidget {
 class _SliderNumberFieldState extends State<SliderNumberField> {
   late double _v;
   late final TextEditingController _c;
-  bool _editing = false;
+  late final FocusNode _focus;
+  bool _dragging = false;
 
   @override
   void initState() {
     super.initState();
     _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
     _c = TextEditingController(text: _fmtNum(widget.value));
+    _focus = FocusNode()..addListener(() {
+      if (!_focus.hasFocus) _commit();
+    });
   }
 
   @override
   void didUpdateWidget(SliderNumberField old) {
     super.didUpdateWidget(old);
-    if (!_editing && old.value != widget.value) {
+    // 文本输入期间不回写,避免吃掉小数中间态("0."→"0")与光标
+    if (!_dragging && !_focus.hasFocus && old.value != widget.value) {
       _v = widget.value.clamp(widget.def.sliderMin, widget.def.sliderMax);
       _c.text = _fmtNum(widget.value);
     }
@@ -158,8 +163,26 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _c.dispose();
     super.dispose();
+  }
+
+  /// 失焦/回车规范化:无法解析则还原;越界则 clamp 回显并补发。
+  void _commit() {
+    final parsed = double.tryParse(_c.text);
+    if (parsed == null) {
+      _c.text = _fmtNum(_v);
+      return;
+    }
+    final v = parsed.clamp(widget.def.sliderMin, widget.def.sliderMax);
+    // 输入阶段 emit 的是原值而 _v 已 clamp,补发与否以父级持有值为准
+    final changed = v != widget.value;
+    setState(() {
+      _v = v;
+      _c.text = _fmtNum(v);
+    });
+    if (changed) widget.onChanged(v);
   }
 
   @override
@@ -175,18 +198,19 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           onChanged: (v) {
             setState(() {
               _v = v;
-              _editing = true;
+              _dragging = true;
               _c.text = _fmtNum(v);
             });
             widget.onChanged(v);
           },
-          onChangeEnd: (_) => _editing = false,
+          onChangeEnd: (_) => _dragging = false,
         ),
       ),
       SizedBox(
         width: 92,
         child: TextField(
           controller: _c,
+          focusNode: _focus,
           textAlign: TextAlign.center,
           style: TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
@@ -201,6 +225,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
               widget.onChanged(v);
             }
           },
+          onSubmitted: (_) => _commit(),
         ),
       ),
     ]);
@@ -223,6 +248,7 @@ class RangeField extends StatefulWidget {
 class _RangeFieldState extends State<RangeField> {
   late double _lo, _hi, _sliderMax;
   late final TextEditingController _min, _max;
+  late final FocusNode _minFocus, _maxFocus;
 
   FieldDef get d => widget.def;
 
@@ -241,10 +267,39 @@ class _RangeFieldState extends State<RangeField> {
     if (_lo > _hi) _hi = _lo;
     _min = TextEditingController(text: _fmtNum(_lo));
     _max = TextEditingController(text: _fmtNum(_hi));
+    _minFocus = FocusNode()..addListener(() => _onFocus('min'));
+    _maxFocus = FocusNode()..addListener(() => _onFocus('max'));
+  }
+
+  @override
+  void didUpdateWidget(RangeField old) {
+    super.didUpdateWidget(old);
+    // 编辑中不回写;外部改值(回滚/粘贴新建)同步进控件
+    if (_minFocus.hasFocus || _maxFocus.hasFocus) return;
+    final v = widget.value;
+    if (v is! Map) return;
+    final rawLo = asDouble(v['min']);
+    final rawHi = asDouble(v['max']);
+    if (rawLo == null || rawHi == null || (rawLo == _lo && rawHi == _hi)) {
+      return;
+    }
+    setState(() {
+      if (d.expandableRange) {
+        final requested = rawLo > rawHi ? rawLo : rawHi;
+        if (requested > _sliderMax) _sliderMax = requested;
+      }
+      _lo = rawLo.clamp(d.sliderMin, _sliderMax);
+      _hi = rawHi.clamp(d.sliderMin, _sliderMax);
+      if (_lo > _hi) _hi = _lo;
+      _min.text = _fmtNum(_lo);
+      _max.text = _fmtNum(_hi);
+    });
   }
 
   @override
   void dispose() {
+    _minFocus.dispose();
+    _maxFocus.dispose();
     _min.dispose();
     _max.dispose();
     super.dispose();
@@ -265,34 +320,77 @@ class _RangeFieldState extends State<RangeField> {
     _emit();
   }
 
-  void _fromText() {
+  void _fromText(String edge) {
     final parsedLo = double.tryParse(_min.text);
     final parsedHi = double.tryParse(_max.text);
-    if (parsedLo == null || parsedHi == null) return;
+    if (parsedLo == null && parsedHi == null) return;
     setState(() {
       if (d.expandableRange) {
-        final requestedMax = parsedLo > parsedHi ? parsedLo : parsedHi;
-        if (requestedMax > _sliderMax) {
-          _sliderMax = _normalize(requestedMax);
+        final requested =
+            [parsedLo ?? _lo, parsedHi ?? _hi].reduce((a, b) => a > b ? a : b);
+        if (requested > _sliderMax) _sliderMax = _normalize(requested);
+      }
+      _lo = _normalize((parsedLo ?? _lo).clamp(d.sliderMin, _sliderMax));
+      _hi = _normalize((parsedHi ?? _hi).clamp(d.sliderMin, _sliderMax));
+      // min>max 时以正在编辑的一侧为准推高/压低另一侧
+      if (_lo > _hi) {
+        if (edge == 'min') {
+          _hi = _lo;
+        } else {
+          _lo = _hi;
         }
       }
-      _lo = _normalize(parsedLo.clamp(d.sliderMin, _sliderMax));
-      _hi = _normalize(parsedHi.clamp(d.sliderMin, _sliderMax));
-      if (_lo > _hi) _hi = _lo;
+      // 只重写未在输入的对侧框,焦点框保留原文(保住 "0." 中间态与光标)
+      if (edge == 'min') {
+        _max.text = _fmtNum(_hi);
+      } else {
+        _min.text = _fmtNum(_lo);
+      }
+    });
+    _emit();
+  }
+
+  void _onFocus(String edge) {
+    final focused = edge == 'min' ? _minFocus.hasFocus : _maxFocus.hasFocus;
+    if (focused) return;
+    _commit(edge);
+  }
+
+  /// 失焦/回车规范化本框:无法解析则还原;越界/取整后回显,有变化则补发。
+  void _commit(String edge) {
+    final c = edge == 'min' ? _min : _max;
+    final cur = edge == 'min' ? _lo : _hi;
+    final parsed = double.tryParse(c.text);
+    if (parsed == null) {
+      c.text = _fmtNum(cur);
+      return;
+    }
+    final oldLo = _lo, oldHi = _hi;
+    setState(() {
+      final v = _normalize(parsed.clamp(d.sliderMin, _sliderMax));
+      if (edge == 'min') {
+        _lo = v;
+        if (_lo > _hi) _hi = _lo;
+      } else {
+        _hi = v;
+        if (_hi < _lo) _lo = _hi;
+      }
       _min.text = _fmtNum(_lo);
       _max.text = _fmtNum(_hi);
     });
-    _emit();
+    if (_lo != oldLo || _hi != oldHi) _emit();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget box(TextEditingController c, String edge) => SizedBox(
+    Widget box(TextEditingController c, FocusNode focus, String edge) =>
+        SizedBox(
           width: 76,
           child: TextField(
             key: ValueKey('range-${d.key}-$edge'),
             controller: c,
+            focusNode: focus,
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w700, color: t.primaryInk),
@@ -300,11 +398,12 @@ class _RangeFieldState extends State<RangeField> {
               FilteringTextInputFormatter.allow(RegExp(r'[\d.\-]'))
             ],
             decoration: const InputDecoration(),
-            onChanged: (_) => _fromText(),
+            onChanged: (_) => _fromText(edge),
+            onSubmitted: (_) => _commit(edge),
           ),
         );
     return Row(children: [
-      box(_min, 'min'),
+      box(_min, _minFocus, 'min'),
       Expanded(
         child: RangeSlider(
           key: ValueKey('range-${d.key}'),
@@ -314,7 +413,7 @@ class _RangeFieldState extends State<RangeField> {
           onChanged: _fromSlider,
         ),
       ),
-      box(_max, 'max'),
+      box(_max, _maxFocus, 'max'),
     ]);
   }
 }
