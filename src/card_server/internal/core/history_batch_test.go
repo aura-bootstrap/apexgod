@@ -3,8 +3,13 @@ package core_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/cardserver/internal/core"
 	"fengshen-slicer/cardserver/internal/testutil"
@@ -133,5 +138,74 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	// 不存在的历史版本即拒
 	if _, err := s.RollbackParams(ctx(), 99, "root"); err == nil {
 		t.Fatal("回滚不存在版本应报错")
+	}
+}
+
+// ---- 版本生成剔除已下线键 ----
+
+func TestParamsPruneRetiredKeys(t *testing.T) {
+	s := testutil.NewServer(t)
+	// ①携带已下线开关(曲线调色/色彩平衡,b0d6403 下线)写版本 → 主行与历史行均剔除,存活键保留
+	v1, err := s.PutParams(ctx(), json.RawMessage(
+		`{"concat":{"target_length":900},"params":{"curves_enable":true,"colorbalance_enable":false,"noise":{"min":1,"max":3}}}`),
+		"admin", 0)
+	if err != nil {
+		t.Fatalf("写版本失败: %v", err)
+	}
+	row, err := s.GetParams(ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dead := range []string{"curves_enable", "colorbalance_enable"} {
+		if strings.Contains(string(row.Payload), dead) {
+			t.Fatalf("主行应剔除已下线键 %s,得 %s", dead, row.Payload)
+		}
+	}
+	if !strings.Contains(string(row.Payload), `"noise"`) || !strings.Contains(string(row.Payload), `"target_length":900`) {
+		t.Fatalf("存活键应原样保留,得 %s", row.Payload)
+	}
+	d, err := s.GetParamsHistoryDetail(ctx(), v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(d.Payload), "curves_enable") {
+		t.Fatalf("历史行应同步剔除已下线键,得 %s", d.Payload)
+	}
+	// ②无残留时 payload 字节不变(回归历史详情精确匹配语义)
+	v2, err := s.PutParams(ctx(), json.RawMessage(`{"a":1}`), "admin", v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := s.GetParamsHistoryDetail(ctx(), v2)
+	if err != nil || string(d2.Payload) != `{"a":1}` {
+		t.Fatalf("无残留 payload 应字节不变,得 %s (%v)", d2.Payload, err)
+	}
+	// ③直接落一条下线前的脏历史行(模拟 b0d6403 之前写入),回滚产生的新版本同样剔除
+	dirty := `{"params":{"curves_enable":true,"noise":{"min":1,"max":3}}}`
+	now := s.Now().Unix()
+	_, err = s.DB.PutItem(ctx(), &dynamodb.PutItemInput{
+		TableName: aws.String(s.TableParamsHist),
+		Item: map[string]types.AttributeValue{
+			"pk":       &types.AttributeValueMemberS{Value: "__params__"},
+			"sk":       &types.AttributeValueMemberS{Value: fmt.Sprintf("%020d", 9)},
+			"payload":  &types.AttributeValueMemberS{Value: dirty},
+			"version":  &types.AttributeValueMemberN{Value: "9"},
+			"saved_at": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", now)},
+			"actor":    &types.AttributeValueMemberS{Value: "admin"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("落脏历史行失败: %v", err)
+	}
+	v3, err := s.RollbackParams(ctx(), 9, "root")
+	if err != nil {
+		t.Fatalf("回滚脏版本失败: %v", err)
+	}
+	row, err = s.GetParams(ctx())
+	if err != nil || row.Version != v3 {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(row.Payload), "curves_enable") || !strings.Contains(string(row.Payload), `"noise"`) {
+		t.Fatalf("回滚新版本应剔除已下线键且保留存活键,得 %s", row.Payload)
 	}
 }

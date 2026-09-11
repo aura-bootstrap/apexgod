@@ -70,6 +70,8 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
 	}
+	// 每次生成新版本前剔除已下线配置键:历史版本里的残留不得借回滚/客户端回显永续透传
+	payload = pruneRetiredParamKeys(payload)
 	cur, err := s.GetParams(ctx)
 	version := int64(1)
 	cond := "attribute_not_exists(pk)"
@@ -193,4 +195,47 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 		return 0, err
 	}
 	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
+}
+
+// retiredParamKeys 已下线配置键(点路径):每次写新版本前从 payload 剔除。
+// 删配置字段时在此登记(b0d6403 下线曲线调色/色彩平衡两开关)。
+var retiredParamKeys = [][]string{
+	{"params", "curves_enable"},
+	{"params", "colorbalance_enable"},
+}
+
+// pruneRetiredParamKeys 剔除已下线键;无残留时原样返回(保持字节不变),解析失败也
+// 原样返回(合法性由调用方 json.Valid 把关)。
+func pruneRetiredParamKeys(payload json.RawMessage) json.RawMessage {
+	var doc map[string]any
+	if err := json.Unmarshal(payload, &doc); err != nil {
+		return payload
+	}
+	pruned := false
+	for _, path := range retiredParamKeys {
+		m := doc
+		for _, k := range path[:len(path)-1] {
+			next, ok := m[k].(map[string]any)
+			if !ok {
+				m = nil
+				break
+			}
+			m = next
+		}
+		if m == nil {
+			continue
+		}
+		if _, ok := m[path[len(path)-1]]; ok {
+			delete(m, path[len(path)-1])
+			pruned = true
+		}
+	}
+	if !pruned {
+		return payload
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return payload
+	}
+	return out
 }
