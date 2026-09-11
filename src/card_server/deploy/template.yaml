@@ -34,7 +34,10 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: dynamo_fengshen_cardkey
-      BillingMode: PAY_PER_REQUEST
+      # 预置模式吃满 DDB 永久免费额度:四表+2 GSI 合计恰 25 RCU/25 WCU
+      # (本表 20/20 + 两 GSI 各 1/1 + 其余三表各 1/1)。热路径容量集中在主表。
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 20, WriteCapacityUnits: 20 }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -50,10 +53,12 @@ Resources:
             - { AttributeName: gsi1pk, KeyType: HASH }
             - { AttributeName: gsi1sk, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
+          ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
         - IndexName: gsi2
           KeySchema:
             - { AttributeName: gsi2pk, KeyType: HASH }
           Projection: { ProjectionType: ALL }
+          ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
       TimeToLiveSpecification:
         AttributeName: ttl
         Enabled: true
@@ -62,7 +67,8 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: dynamo_fengshen_cardkey_audit
-      BillingMode: PAY_PER_REQUEST
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -76,7 +82,8 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: dynamo_fengshen_params_hist
-      BillingMode: PAY_PER_REQUEST
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -93,7 +100,8 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: dynamo_fengshen_admin_user
-      BillingMode: PAY_PER_REQUEST
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:

@@ -59,17 +59,21 @@ func main() {
 					{AttributeName: aws.String("gsi1pk"), KeyType: types.KeyTypeHash},
 					{AttributeName: aws.String("gsi1sk"), KeyType: types.KeyTypeRange},
 				},
-				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				Projection:            &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1)},
 			},
 			{
 				IndexName: aws.String("gsi2"),
 				KeySchema: []types.KeySchemaElement{
 					{AttributeName: aws.String("gsi2pk"), KeyType: types.KeyTypeHash},
 				},
-				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				Projection:            &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1)},
 			},
 		},
-		BillingMode: types.BillingModePayPerRequest,
+		// 预置 20/20,与 template.yaml 同步:四表 + 2 GSI 合计恰 25 RCU/25 WCU(DDB 永久免费额度)。
+		BillingMode:           types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(20), WriteCapacityUnits: aws.Int64(20)},
 	})
 	if err != nil && !inUse(err) {
 		log.Fatalf("建授权码表: %v", err)
@@ -94,7 +98,8 @@ func main() {
 			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
 			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
 		},
-		BillingMode: types.BillingModePayPerRequest,
+		BillingMode:           types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1)},
 	})
 	if err != nil && !inUse(err) {
 		log.Fatalf("建审计表: %v", err)
@@ -108,7 +113,8 @@ func main() {
 		KeySchema: []types.KeySchemaElement{
 			{AttributeName: aws.String("username"), KeyType: types.KeyTypeHash},
 		},
-		BillingMode: types.BillingModePayPerRequest,
+		BillingMode:           types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1)},
 	})
 	if err != nil && !inUse(err) {
 		log.Fatalf("建管理员表: %v", err)
@@ -124,7 +130,8 @@ func main() {
 			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
 			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
 		},
-		BillingMode: types.BillingModePayPerRequest,
+		BillingMode:           types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1)},
 	})
 	if err != nil && !inUse(err) {
 		log.Fatalf("建参数历史表: %v", err)
