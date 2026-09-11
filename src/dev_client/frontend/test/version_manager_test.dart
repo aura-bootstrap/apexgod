@@ -123,28 +123,28 @@ Future<ThemeData> _uiTheme(WidgetTester t) async {
 
 /// 版本管理页单页宿主(与管理版同构页的页面级用例)。
 Widget _page(AppState st, ThemeData theme) => MaterialApp(
-      theme: theme,
-      home: Scaffold(body: VersionsPage(state: st)),
-    );
+  theme: theme,
+  home: Scaffold(body: VersionsPage(state: st)),
+);
 
 /// 外壳回归宿主:验证开发版侧栏版本管理与已移除入口。
 Widget _app(AppState st, ThemeData theme) => MaterialApp(
-      theme: theme,
-      home: AnimatedBuilder(
-        animation: st,
-        builder: (context, _) => AppShell(
-          state: st,
-          currentNav: 'versions',
-          onNav: (_) {},
-          themeMode: ThemeMode.light,
-          onCycleTheme: () {},
-          child: const SizedBox(),
-        ),
-      ),
-    );
+  theme: theme,
+  home: AnimatedBuilder(
+    animation: st,
+    builder: (context, _) => AppShell(
+      state: st,
+      currentNav: 'versions',
+      onNav: (_) {},
+      themeMode: ThemeMode.light,
+      onCycleTheme: () {},
+      child: const SizedBox(),
+    ),
+  ),
+);
 
-AppState _state(_FakeClient c) => AppState(c)
-  ..config = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
+AppState _state(_FakeClient c) =>
+    AppState(c)..config = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
 
 void main() {
   testWidgets('版本管理页:当前版本徽章 + 历史新→旧 + 默认单选最新的只读 JSON 视图', (t) async {
@@ -163,7 +163,10 @@ void main() {
     expect(find.byKey(const Key('current-version-chip-2')), findsOneWidget);
     expect(find.byKey(const Key('current-version-chip-1')), findsNothing);
     expect(find.text('使用中'), findsOneWidget);
-    expect(t.getTopLeft(find.text('v2')).dy, lessThan(t.getTopLeft(find.text('v1')).dy));
+    expect(
+      t.getTopLeft(find.text('v2')).dy,
+      lessThan(t.getTopLeft(find.text('v1')).dy),
+    );
     // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
     expect(find.textContaining('"target_length": 900'), findsOneWidget);
     expect(find.textContaining('"target_length": 600'), findsNothing);
@@ -176,7 +179,10 @@ void main() {
     expect(find.text('        "version_workers": 3,'), findsOneWidget);
     expect(find.text('        "ffmpeg_decoder_threads": 2,'), findsOneWidget);
     expect(find.text('        "ffmpeg_filter_threads": 5,'), findsOneWidget);
-    expect(find.text('        "ffmpeg_filter_complex_threads": 6,'), findsOneWidget);
+    expect(
+      find.text('        "ffmpeg_filter_complex_threads": 6,'),
+      findsOneWidget,
+    );
     expect(find.text('        "ffmpeg_encoder_threads": 7'), findsOneWidget);
     expect(find.text('    "concat": {'), findsOneWidget);
     expect(find.text('        "target_length": 900'), findsOneWidget);
@@ -265,6 +271,60 @@ void main() {
     expect(find.byKey(const Key('current-version-chip-3')), findsOneWidget);
     expect(find.byKey(const Key('current-version-chip-2')), findsNothing);
     expect(find.text('使用中'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:粘贴新建版本——弹框校验与顶层合并立即落盘', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('paste-create-btn')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('paste-json-field')), findsOneWidget);
+
+    // 语法错误:弹框内红字、不关闭、不落盘
+    await t.enterText(find.byKey(const Key('paste-json-field')), '{"concat"');
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(find.text('JSON 语法错误'), findsOneWidget);
+    expect(c.putCalls, 0);
+    // 顶层不是 object
+    await t.enterText(find.byKey(const Key('paste-json-field')), '["x"]');
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(find.text('JSON 顶层不是 object'), findsOneWidget);
+    expect(c.putCalls, 0);
+    // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键(project/src_dir)保留,立即落盘不等防抖
+    await t.enterText(
+      find.byKey(const Key('paste-json-field')),
+      '{"concat":{"target_length":700},"concurrency":{'
+      '"task_workers":2,"version_workers":3,'
+      '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
+      '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
+    );
+    await t.tap(find.byKey(const Key('paste-create-confirm')));
+    await t.pumpAndSettle();
+    expect(c.putCalls, 1);
+    expect(c.lastPut, {
+      'project': '传奇',
+      'src_dir': 'W:\\素材',
+      'concurrency': {
+        'task_workers': 2,
+        'version_workers': 3,
+        'ffmpeg_decoder_threads': 4,
+        'ffmpeg_filter_threads': 5,
+        'ffmpeg_filter_complex_threads': 6,
+        'ffmpeg_encoder_threads': 7,
+      },
+      'concat': {'target_length': 700},
+    });
+    // 落盘即新版本 v3:列表刷新、徽章与 Toast 同步
+    expect(find.text('已新建版本 v3'), findsOneWidget);
+    expect(find.text('当前版本 3'), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-3')), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
     await t.pumpAndSettle();
   });

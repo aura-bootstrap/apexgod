@@ -21,10 +21,10 @@ class TaskState {
   DateTime startedAt;
   DateTime? finishedAt;
   TaskState(this.id)
-      : pct = 0,
-        status = 'running',
-        msg = '',
-        startedAt = DateTime.now();
+    : pct = 0,
+      status = 'running',
+      msg = '',
+      startedAt = DateTime.now();
 }
 
 class LogLine {
@@ -109,15 +109,18 @@ class AppState extends ChangeNotifier {
         attempts >= 60) {
       return;
     }
-    _ffmpegStartupReconcile = Timer(const Duration(milliseconds: 500), () async {
-      if (generation != _ffmpegStartupGeneration ||
-          ffmpegPhase == 'ready' ||
-          ffmpegPhase == 'failed') {
-        return;
-      }
-      await refreshFFmpeg();
-      _scheduleFFmpegStartupReconcile(generation, attempts + 1);
-    });
+    _ffmpegStartupReconcile = Timer(
+      const Duration(milliseconds: 500),
+      () async {
+        if (generation != _ffmpegStartupGeneration ||
+            ffmpegPhase == 'ready' ||
+            ffmpegPhase == 'failed') {
+          return;
+        }
+        await refreshFFmpeg();
+        _scheduleFFmpegStartupReconcile(generation, attempts + 1);
+      },
+    );
   }
 
   // ---- 任务 ----
@@ -158,8 +161,9 @@ class AppState extends ChangeNotifier {
   Future<void> refreshTasks({bool toLatest = false}) async {
     try {
       final w = await client.tasks(
-          beforeId: (toLatest || taskList.isEmpty) ? 0 : taskList.first.id + 1,
-          limit: taskWindowSize);
+        beforeId: (toLatest || taskList.isEmpty) ? 0 : taskList.first.id + 1,
+        limit: taskWindowSize,
+      );
       taskList = w.tasks;
       taskTotal = w.total;
       hasNewerTasks = w.hasNewer;
@@ -181,7 +185,9 @@ class AppState extends ChangeNotifier {
     _loadingOlder = true;
     try {
       final w = await client.tasks(
-          beforeId: taskList.last.id, limit: _taskPageStep);
+        beforeId: taskList.last.id,
+        limit: _taskPageStep,
+      );
       taskTotal = w.total;
       hasOlderTasks = w.hasOlder;
       if (w.tasks.isNotEmpty) {
@@ -205,7 +211,9 @@ class AppState extends ChangeNotifier {
     _loadingNewer = true;
     try {
       final w = await client.tasks(
-          afterId: taskList.first.id, limit: _taskPageStep);
+        afterId: taskList.first.id,
+        limit: _taskPageStep,
+      );
       taskTotal = w.total;
       hasNewerTasks = w.hasNewer;
       if (w.tasks.isNotEmpty) {
@@ -257,10 +265,13 @@ class AppState extends ChangeNotifier {
     }
     if (!found) {
       // 窗口外(理论上卡片点击必在窗口内;防御):拉详情补快照
-      client.taskDetail(id).then((t) {
-        _selectedTaskCache = t;
-        notifyListeners();
-      }).catchError((_) {});
+      client
+          .taskDetail(id)
+          .then((t) {
+            _selectedTaskCache = t;
+            notifyListeners();
+          })
+          .catchError((_) {});
     }
     notifyListeners();
     onOpenTask?.call(id);
@@ -322,13 +333,16 @@ class AppState extends ChangeNotifier {
       _runningTaskCache = hit;
       if (hit == null) {
         // 窗口外启动(理论罕见):拉详情补目标数与快照
-        client.taskDetail(id).then((t) {
-          if (runningTaskId == id) {
-            targetTotal = t.target;
-            _runningTaskCache = t;
-            notifyListeners();
-          }
-        }).catchError((_) {});
+        client
+            .taskDetail(id)
+            .then((t) {
+              if (runningTaskId == id) {
+                targetTotal = t.target;
+                _runningTaskCache = t;
+                notifyListeners();
+              }
+            })
+            .catchError((_) {});
       }
     } else {
       // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
@@ -373,7 +387,8 @@ class AppState extends ChangeNotifier {
   Future<void> refreshFFmpeg() async {
     try {
       final j = await client.ffmpegStatus();
-      ffmpegPhase = j['phase'] as String? ??
+      ffmpegPhase =
+          j['phase'] as String? ??
           ((j['ready'] as bool? ?? false) ? 'ready' : 'failed');
       ffmpegReady = j['ready'] as bool? ?? ffmpegPhase == 'ready';
       ffmpegPct = (j['pct'] as num?)?.toDouble() ?? 0;
@@ -384,7 +399,8 @@ class AppState extends ChangeNotifier {
       ffmpegOpenCL = j['opencl'] as bool? ?? false;
       _applyResourceUsage(j);
       ffmpegInfo = switch (ffmpegPhase) {
-        'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
+        'ready' =>
+          ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
         'checking' => 'ffmpeg 检查中…',
         'downloading' => 'ffmpeg 安装中 ${(ffmpegPct * 100).round()}%',
         _ => 'ffmpeg 未就绪',
@@ -397,12 +413,15 @@ class AppState extends ChangeNotifier {
   }
 
   void _applyResourceUsage(Map<String, dynamic> j) {
-    ffmpegCpuUsage =
-        ((j['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
-    ffmpegGpuUsage =
-        ((j['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
-    ffmpegMemUsage =
-        ((j['mem_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegCpuUsage = ((j['cpu_usage'] as num?)?.toDouble() ?? 0)
+        .clamp(0, 100)
+        .toDouble();
+    ffmpegGpuUsage = ((j['gpu_usage'] as num?)?.toDouble() ?? 0)
+        .clamp(0, 100)
+        .toDouble();
+    ffmpegMemUsage = ((j['mem_usage'] as num?)?.toDouble() ?? 0)
+        .clamp(0, 100)
+        .toDouble();
     ffmpegProcessCount = (j['process_count'] as num?)?.toInt() ?? 0;
   }
 
@@ -461,12 +480,15 @@ class AppState extends ChangeNotifier {
       if (runningTaskId > 0 &&
           !taskList.any((t) => t.id == runningTaskId) &&
           _runningTaskCache?.id != runningTaskId) {
-        client.taskDetail(runningTaskId).then((t) {
-          if (runningTaskId == t.id) {
-            _runningTaskCache = t;
-            notifyListeners();
-          }
-        }).catchError((_) {});
+        client
+            .taskDetail(runningTaskId)
+            .then((t) {
+              if (runningTaskId == t.id) {
+                _runningTaskCache = t;
+                notifyListeners();
+              }
+            })
+            .catchError((_) {});
       }
     } catch (_) {}
   }
@@ -496,6 +518,19 @@ class AppState extends ChangeNotifier {
       jsonError = 'JSON 语法错误,未写回';
       notifyListeners();
     }
+  }
+
+  /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),非配置顶层键保留;写回后立即落盘。
+  Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    config = {
+      for (final e in config.entries)
+        if (!configTopKeys.contains(e.key)) e.key: e.value,
+    }..addAll(m);
+    lastOrigin = EditOrigin.json;
+    jsonError = '';
+    _cfgDebounce?.cancel();
+    _cfgPending = false;
+    await _saveConfig();
   }
 
   /// JSON 编辑页投影文本(四空格缩进)。
@@ -557,7 +592,11 @@ class AppState extends ChangeNotifier {
 
   void _connectEvents() {
     _sseSub?.cancel();
-    _sseSub = client.events().listen(_onEvent, onError: (_) {}, onDone: _reconnect);
+    _sseSub = client.events().listen(
+      _onEvent,
+      onError: (_) {},
+      onDone: _reconnect,
+    );
   }
 
   void _reconnect() {
@@ -623,10 +662,13 @@ class AppState extends ChangeNotifier {
             doneCount++;
           }
         }
-        _appendLog(ev.ts, '版本 ${ev.taskId}: ${ev.msg}',
-            ev.msg == '成功'
-                ? LogKind.ok
-                : (ev.msg == '中断' ? LogKind.plain : LogKind.err));
+        _appendLog(
+          ev.ts,
+          '版本 ${ev.taskId}: ${ev.msg}',
+          ev.msg == '成功'
+              ? LogKind.ok
+              : (ev.msg == '中断' ? LogKind.plain : LogKind.err),
+        );
         // 版本完成计数已落库:刷新任务窗口,任务页卡片进度条实时跟随
         // (引擎 SSE 广播先于 AddCounts 执行,稍延迟避开读写竞态)
         Future.delayed(const Duration(milliseconds: 150), refreshTasks);
@@ -656,8 +698,9 @@ class AppState extends ChangeNotifier {
   /// 队列非空时引擎会立即自动开跑下一个,运行页跟随切换。
   void _afterRunEnd() {
     _syncResourceUsagePolling();
-    refreshTasks().then((_) => Future.delayed(
-        const Duration(milliseconds: 300), refreshRunState));
+    refreshTasks().then(
+      (_) => Future.delayed(const Duration(milliseconds: 300), refreshRunState),
+    );
   }
 
   void _appendLog(String ts, String text, LogKind kind) {
@@ -676,11 +719,12 @@ class AppState extends ChangeNotifier {
 
   /// 平均单版本耗时(秒)。
   double? get avgSeconds {
-    final finished =
-        tasks.values.where((t) => t.finishedAt != null).toList();
+    final finished = tasks.values.where((t) => t.finishedAt != null).toList();
     if (finished.isEmpty) return null;
     final sum = finished.fold<double>(
-        0, (s, t) => s + t.finishedAt!.difference(t.startedAt).inSeconds);
+      0,
+      (s, t) => s + t.finishedAt!.difference(t.startedAt).inSeconds,
+    );
     return sum / finished.length;
   }
 

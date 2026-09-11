@@ -263,7 +263,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         key: const Key('paste-create-btn'),
                         onPressed: store.loading ? null : _pasteCreate,
                         icon: const Icon(Icons.content_paste_go, size: 15),
-                        label: const Text('粘贴以新建版本'),
+                        label: const Text('粘贴新建版本'),
                       ),
                       FilledButton.icon(
                         key: const Key('rollback-btn'),
@@ -279,7 +279,7 @@ class _VersionsPageState extends State<VersionsPage> {
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
                 '回滚仅针对单选版本;表单页改动防抖 1s 自动保存并产生新版本;'
-                '粘贴以新建版本顶层合并配置键(任务/引擎键保留)',
+                '粘贴新建版本顶层合并配置键(任务/引擎键保留)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
@@ -677,7 +677,7 @@ class _VersionsPageState extends State<VersionsPage> {
   }
 }
 
-/// 粘贴以新建版本弹框:校验通过 pop 出顶层 map,失败弹框内红字且不关闭。
+/// 粘贴新建版本弹框:校验通过 pop 出顶层 map,失败弹框内红字且不关闭。
 class _PasteCreateDialog extends StatefulWidget {
   const _PasteCreateDialog();
 
@@ -712,7 +712,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return AlertDialog(
-      title: const Text('粘贴以新建版本'),
+      title: const Text('粘贴新建版本'),
       content: SizedBox(
         width: 520,
         child: Column(

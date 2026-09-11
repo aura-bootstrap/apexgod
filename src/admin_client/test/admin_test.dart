@@ -341,8 +341,11 @@ void main() {
       '0123…6789',
     );
     expect(
-      const AdminCard(pk: 'SHORT', status: 'bound', machineHash: 'ab12cd34')
-          .machineMasked,
+      const AdminCard(
+        pk: 'SHORT',
+        status: 'bound',
+        machineHash: 'ab12cd34',
+      ).machineMasked,
       'AB12CD34',
     );
     expect(
@@ -480,19 +483,10 @@ void main() {
           'machine=cda717b2... degraded=true',
           1756800000,
         ),
-        AuditRow(
-          'system',
-          'activate',
-          '',
-          'machine=deadbeef...',
-          1756800001,
-        ),
+        AuditRow('system', 'activate', '', 'machine=deadbeef...', 1756800001),
       ]
       ..cardsPage = CardPage([
-        demoCard(
-          deviceId: 'f70e111122223333444455556666392c',
-          note: '渠道测试',
-        ),
+        demoCard(deviceId: 'f70e111122223333444455556666392c', note: '渠道测试'),
         demoCard(key: 'WXYZ-0000-0000-0000', status: 'inactive', machine: ''),
         demoCard(key: 'BBBB-1111-2222-3333', status: 'banned', machine: ''),
       ], '');
@@ -769,7 +763,14 @@ void main() {
     await t.tap(find.text('并发'));
     await t.pumpAndSettle();
     expect(find.text('任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)'), findsOneWidget);
-    for (final label in ['任务并发数', '版本并发数', '解码线程数', '普通滤镜线程数', '复杂滤镜线程数', '编码线程数']) {
+    for (final label in [
+      '任务并发数',
+      '版本并发数',
+      '解码线程数',
+      '普通滤镜线程数',
+      '复杂滤镜线程数',
+      '编码线程数',
+    ]) {
       expect(find.text(label, findRichText: true), findsOneWidget);
       final field = find.descendant(
         of: find.ancestor(
@@ -792,7 +793,10 @@ void main() {
     await t.pump();
     expect(api.putBaseVersion, 1);
     expect(getPath(api.lastPutPayload!, 'concurrency.task_workers'), 4);
-    expect(getPath(api.lastPutPayload!, 'concurrency.ffmpeg_encoder_threads'), 1);
+    expect(
+      getPath(api.lastPutPayload!, 'concurrency.ffmpeg_encoder_threads'),
+      1,
+    );
     expect(api.lastPutPayload!, isNot(contains('workers')));
 
     // 版本管理页:只读对比 + 拷贝当前配置 + 显式回滚按钮;无历史时给提示
@@ -820,29 +824,26 @@ void main() {
 
     await t.tap(find.text('裁剪'));
     await t.pumpAndSettle();
-    expect(
-      find.text('窗口模式截取区间（秒）', findRichText: true),
-      findsOneWidget,
-    );
-    expect(
-      find.text('窗口模式截取下限(秒)', findRichText: true),
-      findsNothing,
-    );
-    expect(
-      find.text('窗口模式截取上限(秒)', findRichText: true),
-      findsNothing,
-    );
+    expect(find.text('窗口模式截取区间（秒）', findRichText: true), findsOneWidget);
+    expect(find.text('窗口模式截取下限(秒)', findRichText: true), findsNothing);
+    expect(find.text('窗口模式截取上限(秒)', findRichText: true), findsNothing);
     expect(find.byKey(const ValueKey('range-clip.target_min')), findsOneWidget);
     expect(
-      t.widget<TextField>(
-        find.byKey(const ValueKey('range-clip.target_min-min')),
-      ).controller!.text,
+      t
+          .widget<TextField>(
+            find.byKey(const ValueKey('range-clip.target_min-min')),
+          )
+          .controller!
+          .text,
       '600',
     );
     expect(
-      t.widget<TextField>(
-        find.byKey(const ValueKey('range-clip.target_min-max')),
-      ).controller!.text,
+      t
+          .widget<TextField>(
+            find.byKey(const ValueKey('range-clip.target_min-max')),
+          )
+          .controller!
+          .text,
       '720',
     );
 
@@ -1038,7 +1039,7 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理:粘贴以新建版本——弹框校验与顶层合并落盘', (t) async {
+  testWidgets('版本管理:粘贴新建版本——弹框校验与顶层合并落盘', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (
@@ -1090,9 +1091,9 @@ void main() {
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
       '{"concat":{"target_length":700},"concurrency":{'
-          '"task_workers":2,"version_workers":3,'
-          '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
-          '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
+      '"task_workers":2,"version_workers":3,'
+      '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
+      '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
     );
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
