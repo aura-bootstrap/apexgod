@@ -219,6 +219,30 @@ type CardList struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
+// cardListAttrs 管理端列表/UI 展示与后置过滤用到的字段;详情字段(device_public_key/
+// hardware_fingerprints/param_key_enc 等)由 GetCard 全行读,列表不取。
+var cardListAttrs = []string{
+	"pk", "status", "machine_hash", "device_id", "gen", "valid_days",
+	"activated_at", "expires_at", "batch", "note", "created_at",
+	"verify_count", "first_verify_at", "last_verify_at", "unbind_count",
+	"degraded", "vm_hint",
+}
+
+// listProjection 列表投影表达式与属性名映射。卡行携参数快照体积大(实测 1MB
+// 存储页仅回 7 条),投影后行宽降到 ~1KB:单请求即可攒满一页,RCU 按投影后
+// 字节计同步下降;Scan 路径的 nonce/rl/__params__ 行无被投影属性,近零字节,
+// 全表扫的白读浪费一并压掉。全属性走别名,规避 status 等保留字。
+func listProjection() (string, map[string]string) {
+	names := make(map[string]string, len(cardListAttrs))
+	refs := make([]string, len(cardListAttrs))
+	for i, a := range cardListAttrs {
+		alias := "#la" + itoa(int64(i))
+		names[alias] = a
+		refs[i] = alias
+	}
+	return strings.Join(refs, ","), names
+}
+
 // ListCards 有 status/batch 走 GSI,其余组合 Scan+filter(授权码量级小,design 已注明)。
 func (s *Server) ListCards(ctx context.Context, f CardFilter) (*CardList, error) {
 	if f.Limit <= 0 || f.Limit > 200 {
@@ -239,10 +263,13 @@ func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string
 	if index == "gsi2" {
 		part = f.Batch
 	}
+	proj, pnames := listProjection()
 	fetch := func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error) {
 		in := &dynamodb.QueryInput{
 			TableName: aws.String(s.TableCards), IndexName: aws.String(index),
 			KeyConditionExpression: aws.String(cond),
+			ProjectionExpression:   aws.String(proj),
+			ExpressionAttributeNames: pnames,
 			ExpressionAttributeValues: map[string]types.AttributeValue{
 				":p": &types.AttributeValueMemberS{Value: part},
 			},
@@ -262,13 +289,16 @@ func (s *Server) listByGSI(ctx context.Context, f CardFilter, index, cond string
 }
 
 func (s *Server) listScan(ctx context.Context, f CardFilter) (*CardList, error) {
+	proj, pnames := listProjection()
+	pnames["#st"] = "status"
 	fetch := func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error) {
 		in := &dynamodb.ScanInput{
 			TableName: aws.String(s.TableCards),
 			// 去 project 重构后 pk 扁平(卡行 pk=裸授权码):同表 nonce/params/rl 行均无 status 属性,
 			// 故用 attribute_exists(#st) 正向筛出卡行(替代原 begins_with(project#)+多路排除)。
 			FilterExpression:         aws.String("attribute_exists(#st)"),
-			ExpressionAttributeNames: map[string]string{"#st": "status"},
+			ProjectionExpression:     aws.String(proj),
+			ExpressionAttributeNames: pnames,
 			Limit:                    aws.Int32(int32(f.Limit)),
 		}
 		if err := s.setCursor(in, cursor); err != nil {
@@ -286,8 +316,9 @@ func (s *Server) listScan(ctx context.Context, f CardFilter) (*CardList, error) 
 // pageFetch 单页读取(Query/Scan 统一);返回(本页元素, LastEvaluatedKey)。
 type pageFetch func(ctx context.Context, cursor string) ([]map[string]types.AttributeValue, map[string]types.AttributeValue, error)
 
-// listPaged 循环攒页:DynamoDB 单次响应受 1MB 硬限制,卡行携参数快照体积大,
-// 单页实际只得数条;只读一页会把存储分页边界漏到 UI(短页+同批卡被劈到两页)。
+// listPaged 循环攒页:投影后卡行 ~1KB,1MB 硬限制已基本不触顶;但 Limit 按
+// 评估条数截页(滤前计数)、后置过滤(KeyPrefix/Machine/日期)会剔条,短页
+// 仍可能出现——只读一页会把存储分页边界漏到 UI(短页+同批卡被劈到两页)。
 // 每页元素全部消费、游标始终对齐存储页边界,故返回条数可能略超 f.Limit,但不会丢卡。
 func (s *Server) listPaged(ctx context.Context, f CardFilter, fetch pageFetch) (*CardList, error) {
 	out := &CardList{}
