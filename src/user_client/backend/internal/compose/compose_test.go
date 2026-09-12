@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"math"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +16,9 @@ func baseParams() *dedup.Params {
 	return &dedup.Params{
 		PixelShift: 2, ScaleFactor: 1.0015, FPS: "25",
 		Saturation: 1.01, Contrast: 1.0, Brightness: 0.0, Gamma: 1.02,
-		Hue: 0.0, ColorTemp: false, Noise: false, Rotate: 0.0,
-		BarColor: "0x00FF00", BarAlpha: 0.40, BarHeight: 28, BarWidth: 100,
+		Hue: 0.0, ColorTemp: false, NoiseStrength: 0, Rotate: 0.0,
+		BarColor: "0x00FF00", BarTopAlpha: 0.40, BarTopHeight: 28,
+		BarBottomAlpha: 0.40, BarBottomHeight: 28, BarWidth: 100,
 		TopText: "[爆] 高能名场面", TopFontSize: 22, TopFontColor: "white",
 		ScrollText: "细节控狂喜", ScrollFontSize: 24, ScrollFontColor: "0xFFFFAA",
 		ScrollSpeed: 150, Atempo: 1.0, BassGain: 0.0, TrebleGain: 0.0,
@@ -51,10 +54,10 @@ func TestBuildVideoChainAllOn(t *testing.T) {
 	p.CtTemperature = 5000
 	p.CtMix = 0.55
 	p.Hue = 1.2
-	p.Noise = true
+	p.NoiseStrength = 2
 	p.Rotate = 0.25
 	got := BuildVideoChain(p)
-	for _, want := range []string{"colortemperature=temperature=5000:mix=0.55", "hue=h=1.2", "noise=alls=1:allf=t", "rotate="} {
+	for _, want := range []string{"colortemperature=temperature=5000:mix=0.55", "hue=h=1.2", "noise=alls=2:allf=t+a", "rotate="} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
@@ -74,9 +77,110 @@ func TestBuildVideoChainAtempoSync(t *testing.T) {
 	}
 }
 
+func TestBuildGPUKernelNoise(t *testing.T) {
+	p := baseParams()
+	p.NoiseStrength = 2
+	src := BuildGPUKernel(p)
+	if !strings.Contains(src, "NOISE_AMP = 0.007843") { // 2/255
+		t.Fatalf("NOISE_AMP 应为 2/255: %s", src)
+	}
+	// 种子确定性:同参数同种子
+	if again := BuildGPUKernel(p); again != src {
+		t.Fatal("同参数两次生成 kernel 应完全一致")
+	}
+	// 不同参数指纹 → 不同噪点种子(防两版本逐帧做差抵消)
+	q := baseParams()
+	q.NoiseStrength = 2
+	q.Hue = 0.8
+	src2 := BuildGPUKernel(q)
+	seedOf := func(s string) string {
+		i := strings.Index(s, "NOISE_SX = ")
+		if i < 0 {
+			t.Fatalf("kernel 缺 NOISE_SX: %s", s)
+		}
+		return s[i : i+50]
+	}
+	if seedOf(src) == seedOf(src2) {
+		t.Fatalf("不同参数不应共用噪点种子: %s", seedOf(src))
+	}
+	// 关闭噪点:振幅与种子全零
+	p.NoiseStrength = 0
+	off := BuildGPUKernel(p)
+	if !strings.Contains(off, "NOISE_AMP = 0.000000") || !strings.Contains(off, "NOISE_SX = 0.0") {
+		t.Fatalf("关闭噪点时振幅/种子应为零: %s", off)
+	}
+	// 三成分时域相关模型 helper 应在 kernel 源中
+	for _, fn := range []string{"noise_fine", "noise_low", "noise_hot"} {
+		if !strings.Contains(src, fn) {
+			t.Fatalf("kernel 应含 %s: %s", fn, src)
+		}
+	}
+}
+
+// hash13go/noiseFineGo 是 kernel 内 hash13/noise_fine 的 Go 镜像(float64),
+// 用于统计验证时间桶交叉淡化方案的相邻帧相关性(统计性质与哈希精度无关)。
+func hash13go(x, y, z float64) float64 {
+	h := math.Sin(x*127.1+y*311.7+z*74.7) * 43758.5453
+	return h - math.Floor(h)
+}
+
+func noiseFineGo(x, y, index float64) float64 {
+	t := index / 2.0
+	t0 := math.Floor(t)
+	f := t - t0
+	h0 := hash13go(x, y, t0)
+	h1 := hash13go(x, y, t0+1)
+	return h0*(1-f) + h1*f - 0.5
+}
+
+func TestNoiseTemporalCorrelation(t *testing.T) {
+	// 相邻帧噪点相关系数目标 0.55~0.75(对齐竞品 AR(1) rho 0.58~0.70)
+	rng := rand.New(rand.NewSource(7))
+	var sumR float64
+	const pairs = 12
+	for i := 0; i < pairs; i++ {
+		var sx, sy, sxx, syy, sxy float64
+		const n = 4000
+		for j := 0; j < n; j++ {
+			x, y := rng.Float64()*1919, rng.Float64()*1079
+			a := noiseFineGo(x, y, float64(i))
+			b := noiseFineGo(x, y, float64(i+1))
+			sx += a
+			sy += b
+			sxx += a * a
+			syy += b * b
+			sxy += a * b
+		}
+		cov := sxy/n - (sx/n)*(sy/n)
+		r := cov / math.Sqrt((sxx/n-(sx/n)*(sx/n))*(syy/n-(sy/n)*(sy/n)))
+		sumR += r
+	}
+	avg := sumR / pairs
+	if avg < 0.55 || avg > 0.75 {
+		t.Fatalf("相邻帧相关系数 %.3f 超出 [0.55,0.75]", avg)
+	}
+	// 跨桶远处帧(间隔≥3)应近似无关
+	var sxy, sx, sy, sxx, syy float64
+	const n = 4000
+	for j := 0; j < n; j++ {
+		x, y := rng.Float64()*1919, rng.Float64()*1079
+		a := noiseFineGo(x, y, 0)
+		b := noiseFineGo(x, y, 10)
+		sx += a
+		sy += b
+		sxx += a * a
+		syy += b * b
+		sxy += a * b
+	}
+	r := (sxy/n - (sx/n)*(sy/n)) / math.Sqrt((sxx/n-(sx/n)*(sx/n))*(syy/n-(sy/n)*(sy/n)))
+	if math.Abs(r) > 0.1 {
+		t.Fatalf("间隔 10 帧应近似无关,得 %.3f", r)
+	}
+}
+
 func TestBuildFilterComplexWithText(t *testing.T) {
 	p := baseParams()
-	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true)
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true, true)
 	if audioFiltered {
 		t.Fatal("no audio filters expected for base params")
 	}
@@ -96,7 +200,7 @@ func TestBuildFilterComplexAudioChain(t *testing.T) {
 	p.Atempo = 1.0007
 	p.BassGain = 2.0
 	p.TrebleGain = -1.5
-	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true)
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true, true)
 	if !audioFiltered {
 		t.Fatal("audio should be filtered")
 	}
@@ -105,10 +209,56 @@ func TestBuildFilterComplexAudioChain(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainBandIndependent(t *testing.T) {
+	p := baseParams()
+	p.BarBottomHeight = 0 // 下色带关闭
+	got := BuildVideoChain(p)
+	if !strings.Contains(got, "drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill") {
+		t.Fatalf("上色带缺失: %s", got)
+	}
+	if strings.Contains(got, "y=ih-") {
+		t.Fatalf("下色带不应生成: %s", got)
+	}
+	p2 := baseParams()
+	p2.BarTopAlpha = 0 // 上色带透明度 0 = 不绘制
+	got2 := BuildVideoChain(p2)
+	if strings.Contains(got2, "y=0:w=") {
+		t.Fatalf("上色带透明度 0 不应生成: %s", got2)
+	}
+	if !strings.Contains(got2, "y=ih-28") {
+		t.Fatalf("下色带应保留: %s", got2)
+	}
+}
+
+func TestBuildFilterComplexTopOnly(t *testing.T) {
+	p := baseParams()
+	fc, _ := BuildFilterComplex(p, "fps=25", true, false)
+	if !strings.Contains(fc, "[vimg][1:v]overlay=4:2[vt]") {
+		t.Fatalf("顶部 overlay 错误: %s", fc)
+	}
+	if strings.Contains(fc, "W-mod") {
+		t.Fatalf("不应含滚动 overlay: %s", fc)
+	}
+	if !strings.Contains(fc, "[vt]null[vout]") {
+		t.Fatalf("单路文字应以 null 收口: %s", fc)
+	}
+}
+
+func TestBuildFilterComplexScrollOnly(t *testing.T) {
+	p := baseParams()
+	fc, _ := BuildFilterComplex(p, "fps=25", false, true)
+	if strings.Contains(fc, "overlay=4:2") {
+		t.Fatalf("不应含顶部 overlay: %s", fc)
+	}
+	if !strings.Contains(fc, "[vimg][1:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
+		t.Fatalf("滚动 overlay 应直接用输入 1: %s", fc)
+	}
+}
+
 func TestBuildArgsStructure(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
 	joined := strings.Join(args, " ")
 	// -ss/-t 在 -i 前（音画同点裁剪）
 	iSS := strings.Index(joined, "-ss 1.234")
@@ -139,7 +289,7 @@ func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Spec.AudioSampleRate = 0
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "-ar") {
 		t.Fatalf("zero sample rate must skip -ar: %s", joined)
@@ -151,7 +301,7 @@ func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encode.Codec = "h264_mf"
 	cfg.Encode.Preset = "p6"
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "-c:v h264_mf -hw_encoding 1") || !strings.Contains(joined, "-pix_fmt nv12") {
 		t.Fatalf("MF hardware encoding args missing: %s", joined)
@@ -165,7 +315,7 @@ func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "top.png") {
 		t.Fatal("no-text fallback should not reference png inputs")
@@ -212,7 +362,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	p.Atempo = 1.0007
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
@@ -243,7 +393,7 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encode.GPUChain = true
 	workDir := t.TempDir()
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, `W:\t\top.png`, `W:\t\scroll.png`, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"program_opencl=source=", ":kernel=dedup_full",

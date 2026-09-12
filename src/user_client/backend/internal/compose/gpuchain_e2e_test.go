@@ -45,8 +45,8 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			Vibrance: 0.2, CurvesY0: 0.02, CurvesMid: 0.52, CurvesY1: 0.98,
 			ColorbalanceStrength: 0.5, CBR: 0.03, CBG: -0.02, CBB: 0.01,
 			ColorTemp: true, CtTemperature: 6800, CtMix: 0.3,
-			Hue: 2, Noise: true, Rotate: 0.5,
-			BarWidth: 100, BarHeight: 40, BarColor: "green", BarAlpha: 0.5,
+			Hue: 2, NoiseStrength: 2, Rotate: 0.5,
+			BarWidth: 100, BarTopHeight: 40, BarBottomHeight: 40, BarColor: "green", BarTopAlpha: 0.5, BarBottomAlpha: 0.5,
 			Atempo: 1.0,
 		}
 	}
@@ -57,7 +57,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.GPUChain = gpuChain
 		cfg.Encode.Codec = "h264_nvenc"
 		cfg.Encode.Preset = "p4"
-		args := buildArgs(newParams(), cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, "", "", false)
+		args := buildArgs(newParams(), cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, "", "", false, false)
 		joined := strings.Join(args, " ")
 		for _, want := range wantMarkers {
 			if !strings.Contains(joined, want) {
@@ -99,7 +99,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.GPUChain = true
 		cfg.Encode.Codec = "h264_nvenc"
 		cfg.Encode.Preset = "p4"
-		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, "", "", false)
+		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, "", "", false, false)
 		joined := strings.Join(args, " ")
 		for _, want := range []string{"program_opencl", "select=concatdec_select", "concat=n=2:v=0:a=1"} {
 			if !strings.Contains(joined, want) {
@@ -144,7 +144,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.Preset = "p4"
 		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
 		build := func(codec, preset string) []string {
-			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, "", "", false)
+			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, "", "", false, false)
 		}
 		var pcts []float64
 		err := r.RunEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset, build,

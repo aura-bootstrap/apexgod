@@ -141,7 +141,7 @@ P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(
 echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
-PAYLOAD='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_alpha":{"min":30,"max":60},"bar_height":{"min":2,"max":5},"noise":{"min":1,"max":3}}}'
+PAYLOAD='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_alpha":{"min":30,"max":60},"bar_height":{"min":2,"max":5},"noise_strength":{"min":1,"max":3}}}'
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi
 echo "   当前版本 V=$V"
@@ -203,7 +203,11 @@ d = json.load(sys.stdin)
 assert d['concat']['target_length'] == 3600, d
 assert d['params']['bar_alpha']  == {'min':0,'max':0}, d
 assert d['params']['bar_height'] == {'min':0,'max':0}, d
-n = d['params']['noise']
+assert d['params']['band_top_enable'] is False, d
+assert d['params']['band_bottom_enable'] is False, d
+for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height'):
+    assert d['params'][k] == {'min':0,'max':0}, (k, d)
+n = d['params']['noise_strength']
 assert 1 <= n['min'] < n['max'] <= 3, d   # 水印:区间收窄但不越界
 print('   band=false 色带已置零,其余参数水印收窄(在配置区间内)')
 "

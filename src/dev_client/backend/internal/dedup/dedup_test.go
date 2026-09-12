@@ -34,10 +34,48 @@ func TestGenParamsFullMode(t *testing.T) {
 
 func TestGenParamsBandDisabled(t *testing.T) {
 	cfg := config.Default()
-	cfg.Params.BandEnable = false
+	cfg.Params.BandTopEnable = false
+	cfg.Params.BandBottomEnable = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
-	if p.BarAlpha != 0 || p.BarHeight != 0 {
-		t.Fatalf("关闭色带后参数应为零: alpha=%v height=%d", p.BarAlpha, p.BarHeight)
+	if p.BarTopAlpha != 0 || p.BarTopHeight != 0 || p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 {
+		t.Fatalf("关闭色带后参数应为零: %+v", p)
+	}
+	if p.TopText != "" || p.ScrollText != "" {
+		t.Fatal("关闭色带后文字应为空")
+	}
+}
+
+func TestGenParamsBandIndependent(t *testing.T) {
+	cfg := config.Default()
+	cfg.Params.BandBottomEnable = false
+	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
+	if p.BarTopHeight == 0 || p.TopText == "" {
+		t.Fatal("上色带应正常抽取")
+	}
+	if p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 || p.ScrollText != "" {
+		t.Fatal("下色带关闭后参数应为零、滚动文字应为空")
+	}
+}
+
+func TestGenParamsAutoBarHeight(t *testing.T) {
+	cfg := config.Default()
+	cfg.Params.BarTopHeightAuto = true
+	cfg.Params.BarBottomHeightAuto = true
+	rng := rand.New(rand.NewSource(5))
+	for i := 0; i < 200; i++ {
+		p := GenParams(rng, cfg, 981.4)
+		if p.BarTopHeight < 8 || p.BarTopHeight > 200 {
+			t.Fatalf("auto 上厚度 %d 越界", p.BarTopHeight)
+		}
+		if p.BarBottomHeight < 8 || p.BarBottomHeight > 200 {
+			t.Fatalf("auto 下厚度 %d 越界", p.BarBottomHeight)
+		}
+		// 厚度 = 字号 × [1.3,1.8](±1 取整容差)
+		lo := int(float64(p.TopFontSize)*1.3) - 1
+		hi := int(float64(p.TopFontSize)*1.8) + 2
+		if p.BarTopHeight < lo || p.BarTopHeight > hi {
+			t.Fatalf("auto 上厚度 %d 与字号 %d 不成比例", p.BarTopHeight, p.TopFontSize)
+		}
 	}
 }
 
@@ -67,8 +105,8 @@ func TestGenParamsBounds(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 100; i++ {
 		p := GenParams(rng, cfg, 1000)
-		if !p.ColorTemp || !p.Noise {
-			t.Fatal("prob=1 should always enable")
+		if !p.ColorTemp || p.NoiseStrength < 1 || p.NoiseStrength > 3 {
+			t.Fatalf("prob=1 should always enable; noise strength %d out of [1,3]", p.NoiseStrength)
 		}
 		if p.Hue < -1.5 || p.Hue > 1.5 {
 			t.Fatalf("hue %v out of range", p.Hue)
@@ -79,9 +117,26 @@ func TestGenParamsBounds(t *testing.T) {
 		if p.CtTemperature < 3000 || p.CtTemperature > 8000 {
 			t.Fatalf("ct temp %d out of range", p.CtTemperature)
 		}
-		if p.BarAlpha < 0.05 || p.BarAlpha > 0.12 {
-			t.Fatalf("bar alpha %v out of range", p.BarAlpha)
+		if p.BarTopAlpha < 0.05 || p.BarTopAlpha > 0.12 {
+			t.Fatalf("bar top alpha %v out of range", p.BarTopAlpha)
 		}
+	}
+}
+
+func TestGenParamsNoiseLegacyFallback(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Params.NoiseProb = 1
+	cfg.Params.NoiseStrength = config.RangeF{} // 旧 payload 无此键
+	rng := rand.New(rand.NewSource(5))
+	for i := 0; i < 20; i++ {
+		if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 1 {
+			t.Fatalf("旧 payload 兜底应为强度 1: %d", p.NoiseStrength)
+		}
+	}
+	// Max=0 显式关闭:概率再高也不启用
+	cfg.Params.NoiseProb = 0
+	if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 0 {
+		t.Fatalf("noise_prob=0 不应启用噪点: %d", p.NoiseStrength)
 	}
 }
 

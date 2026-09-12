@@ -142,7 +142,7 @@ func TestParamsPruneRetiredKeys(t *testing.T) {
 	s := testutil.NewServer(t)
 	// ①携带已下线开关(曲线调色/色彩平衡,b0d6403 下线)写版本 → 主行与历史行均剔除,存活键保留
 	v1, err := s.PutParams(ctx(), json.RawMessage(
-		`{"concat":{"target_length":900},"params":{"curves_enable":true,"colorbalance_enable":false,"noise":{"min":1,"max":3}}}`),
+		`{"concat":{"target_length":900},"params":{"curves_enable":true,"colorbalance_enable":false,"noise_strength":{"min":1,"max":3}}}`),
 		"admin", 0)
 	if err != nil {
 		t.Fatalf("写版本失败: %v", err)
@@ -156,7 +156,7 @@ func TestParamsPruneRetiredKeys(t *testing.T) {
 			t.Fatalf("主行应剔除已下线键 %s,得 %s", dead, row.Payload)
 		}
 	}
-	if !strings.Contains(string(row.Payload), `"noise"`) || !strings.Contains(string(row.Payload), `"target_length":900`) {
+	if !strings.Contains(string(row.Payload), `"noise_strength"`) || !strings.Contains(string(row.Payload), `"target_length":900`) {
 		t.Fatalf("存活键应原样保留,得 %s", row.Payload)
 	}
 	d, err := s.GetParamsHistoryDetail(ctx(), v1)
@@ -176,7 +176,7 @@ func TestParamsPruneRetiredKeys(t *testing.T) {
 		t.Fatalf("无残留 payload 应字节不变,得 %s (%v)", d2.Payload, err)
 	}
 	// ③直接落一条下线前的脏历史行(模拟 b0d6403 之前写入),回滚产生的新版本同样剔除
-	dirty := `{"params":{"curves_enable":true,"noise":{"min":1,"max":3}}}`
+	dirty := `{"params":{"curves_enable":true,"noise_strength":{"min":1,"max":3}}}`
 	testutil.SeedParamsHist(t, s, 9, dirty, "admin")
 	v3, err := s.RollbackParams(ctx(), 9, "root")
 	if err != nil {
@@ -186,7 +186,7 @@ func TestParamsPruneRetiredKeys(t *testing.T) {
 	if err != nil || row.Version != v3 {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(row.Payload), "curves_enable") || !strings.Contains(string(row.Payload), `"noise"`) {
+	if strings.Contains(string(row.Payload), "curves_enable") || !strings.Contains(string(row.Payload), `"noise_strength"`) {
 		t.Fatalf("回滚新版本应剔除已下线键且保留存活键,得 %s", row.Payload)
 	}
 }

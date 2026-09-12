@@ -170,7 +170,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandEnable,
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {

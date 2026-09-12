@@ -115,7 +115,7 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("target_length=0 should be valid: %v", errs)
 	}
 	bad4 := full()
-	bad4.Params.BarAlpha = RangeF{0.6, 0.3}
+	bad4.Params.BarTopAlpha = RangeF{0.6, 0.3}
 	if errs := bad4.Validate(); len(errs) == 0 {
 		t.Fatal("min>max should fail")
 	}
@@ -140,6 +140,23 @@ func TestValidate(t *testing.T) {
 	d.Params.DeclaredDuration = RangeF{60, 99999}
 	if errs := d.Validate(); len(errs) == 0 {
 		t.Fatal("declared_duration 上限过大 should fail")
+	}
+	// 噪点强度:默认 1~3;min>max 报错;上限硬顶 8;{0,0} 合法(全局关闭)
+	n := full()
+	if n.Params.NoiseStrength != (RangeF{1, 3}) {
+		t.Fatalf("noise_strength 默认应为 1~3: %v", n.Params.NoiseStrength)
+	}
+	n.Params.NoiseStrength = RangeF{5, 2}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_strength min>max should fail")
+	}
+	n.Params.NoiseStrength = RangeF{1, 9}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_strength 超硬顶 8 should fail")
+	}
+	n.Params.NoiseStrength = RangeF{0, 0}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("noise_strength {0,0} 关闭应合法: %v", errs)
 	}
 	// 三组核心参数全零(如手工清空)时跳过核心校验:非核心字段仍照常校验
 	bare := Default()
@@ -243,5 +260,98 @@ func TestDefaultHasCore(t *testing.T) {
 	}
 	if reflect.ValueOf(*DefaultCoreProfile()).IsZero() {
 		t.Fatal("DefaultCoreProfile() 不应全零")
+	}
+}
+
+// 旧色带字段(band_enable/bar_alpha/bar_height)迁移为上下独立字段,幂等
+func TestMigrateLegacyBandParams(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(p, []byte(`{"params":{"band_enable":false,"bar_alpha":{"min":0.2,"max":0.4},"bar_height":{"min":20,"max":30}}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable {
+		t.Fatal("band_enable=false 应迁移为上下开关均 false")
+	}
+	if cfg.Params.BarTopAlpha != (RangeF{0.2, 0.4}) || cfg.Params.BarBottomAlpha != (RangeF{0.2, 0.4}) {
+		t.Fatalf("bar_alpha 应迁移为上下同值: %+v %+v", cfg.Params.BarTopAlpha, cfg.Params.BarBottomAlpha)
+	}
+	if cfg.Params.BarTopHeight != (RangeF{20, 30}) || cfg.Params.BarBottomHeight != (RangeF{20, 30}) {
+		t.Fatalf("bar_height 应迁移为上下同值: %+v %+v", cfg.Params.BarTopHeight, cfg.Params.BarBottomHeight)
+	}
+	if cfg.Params.BarTopHeightAuto || cfg.Params.BarBottomHeightAuto {
+		t.Fatal("迁移后厚度模式应为手动")
+	}
+	// 幂等:再 Load 一次结果一致
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, cfg2) {
+		t.Fatal("迁移应幂等")
+	}
+	// 新字段优先:新旧并存时不覆盖新值
+	os.WriteFile(p, []byte(`{"params":{"band_enable":false,"band_top_enable":true}}`), 0o644)
+	cfg3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg3.Params.BandTopEnable || cfg3.Params.BandBottomEnable {
+		t.Fatalf("新旧并存时新字段优先: top=%v bottom=%v", cfg3.Params.BandTopEnable, cfg3.Params.BandBottomEnable)
+	}
+}
+
+func TestValidateBandFields(t *testing.T) {
+	// 手动厚度越界报错;自动模式跳过厚度边界;关闭的色带不校验
+	c := Default()
+	c.Params.BarTopHeight = RangeF{2, 500}
+	if errs := c.Validate(); len(errs) == 0 {
+		t.Fatal("手动厚度越界应报错")
+	}
+	c.Params.BarTopHeightAuto = true
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("自动厚度模式应跳过手动边界: %v", errs)
+	}
+	c.Params.BarTopHeightAuto = false
+	c.Params.BandTopEnable = false
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("色带关闭后不再校验其区间: %v", errs)
+	}
+	// 透明度越界
+	c2 := Default()
+	c2.Params.BarBottomAlpha = RangeF{0.1, 1.5}
+	if errs := c2.Validate(); len(errs) == 0 {
+		t.Fatal("透明度越界应报错")
+	}
+	// 描边越界
+	c3 := Default()
+	c3.Params.TopFontStroke = RangeF{0, 9}
+	if errs := c3.Validate(); len(errs) == 0 {
+		t.Fatal("描边越界应报错")
+	}
+	// 字体文件名含路径
+	c4 := Default()
+	c4.Params.TopFontFile = `..\evil.ttf`
+	if errs := c4.Validate(); len(errs) == 0 {
+		t.Fatal("字体文件名含路径应报错")
+	}
+	c4.Params.TopFontFile = "simhei.ttf"
+	if errs := c4.Validate(); len(errs) != 0 {
+		t.Fatalf("合法字体文件名应通过: %v", errs)
+	}
+	// 色带全关:颜色库/文案库允许为空
+	c5 := Default()
+	c5.Params.BandTopEnable = false
+	c5.Params.BandBottomEnable = false
+	c5.Colors.Bar = nil
+	c5.Colors.TopFont = nil
+	c5.Texts.Top = nil
+	c5.Texts.Scroll = nil
+	if errs := c5.Validate(); len(errs) != 0 {
+		t.Fatalf("色带全关时库可为空: %v", errs)
 	}
 }

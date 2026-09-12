@@ -511,7 +511,7 @@ func TestConsumePauseNotFailed(t *testing.T) {
 	}
 }
 
-// 任务快照剥除 concat/clip 和 params 其余秘方,仅保留本地 band_enable;
+// 任务快照剥除 concat/clip 和 params 其余秘方,仅保留本地上下色带开关;
 // 旧 band 请求字段被忽略,兼容数据库列同步配置值;param_version 初始 0(待 verify-task 回填)
 func TestTaskSnapshotNoCore(t *testing.T) {
 	root := t.TempDir()
@@ -551,8 +551,8 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		strings.Contains(snap, `"head_trim_max"`) {
 		t.Fatalf("快照 clip 应仅保留本地截取区间: %s", snap)
 	}
-	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("快照 params 应只保留 band_enable: %s", snap)
+	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("快照 params 应只保留上下色带开关: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
 	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
@@ -563,13 +563,21 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// cfgFromTask 清空服务器秘方,旧快照缺 band_enable 时沿用默认 true,并发值归一为串行
+	// cfgFromTask 清空服务器秘方,旧快照缺色带开关时沿用默认 true,并发值归一为串行
 	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.CoreEmpty() || !cfg.Params.BandEnable {
+	if !cfg.CoreEmpty() || !cfg.Params.BandTopEnable || !cfg.Params.BandBottomEnable {
 		t.Fatalf("cfgFromTask 应清空秘方并保留默认色带开关: %+v", cfg.Params)
+	}
+	// 旧快照的 band_enable=false 迁移为上下开关均 false
+	cfgOld, err := cfgFromTask(&store.Task{ID: 10, ParamsJSON: `{"params":{"band_enable":false}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgOld.Params.BandTopEnable || cfgOld.Params.BandBottomEnable {
+		t.Fatalf("旧快照 band_enable=false 应迁移为上下开关均 false: %+v", cfgOld.Params)
 	}
 	if cfg.Concurrency != (config.ConcurrencyCfg{}) {
 		t.Fatalf("本地旧任务不应保留并发配置: %+v", cfg.Concurrency)
@@ -637,8 +645,8 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 		strings.Contains(snap, `"head_trim_max"`) {
 		t.Fatalf("自定义母版快照 clip 应仅保留本地截取区间: %s", snap)
 	}
-	if !strings.Contains(snap, `"params":{"band_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("自定义母版快照 params 应只保留 band_enable: %s", snap)
+	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("自定义母版快照 params 应只保留上下色带开关: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
 		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])

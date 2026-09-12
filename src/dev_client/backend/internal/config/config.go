@@ -106,30 +106,34 @@ func DefaultCoreProfile() *CoreProfile {
 		},
 		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5, ShuffleSegments: RangeF{6, 12}},
 		Params: ParamsCfg{
-			BandEnable: true,
+			BandTopEnable:    true,
+			BandBottomEnable: true,
 			// AA 对齐:功能完全匹配项采用 AA 参数值(裁边 10~18、缩放抖动 ±5%、噪点 0.70、
 			// 色带极淡 0.05~0.12/12~18px、小字号 12~16/13~17)
-			PixelShift:     RangeF{10, 18},
-			ScaleJitter:    0.05,
-			FPSChoices:     []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
-			EqJitter:       0.02,
-			HueMax:         1.5,
-			HueProb:        0.7,
-			ColorTempProb:  0.4,
-			CtTemperature:  RangeF{3000, 8000},
-			CtMix:          RangeF{0.3, 0.7},
-			NoiseProb:      0.70,
-			RotateMax:      0.3,
-			RotateProb:     0.7,
-			BarAlpha:       RangeF{0.05, 0.12},
-			BarHeight:      RangeF{12, 18},
-			BarWidth:       RangeF{100, 100},
-			TopFontSize:    RangeF{12, 16},
-			ScrollFontSize: RangeF{13, 17},
-			ScrollSpeed:    RangeF{100, 180},
-			AtempoJitter:   0.001,
-			AudioGain:      RangeF{-2, 3},
-			CRFChoices:     []int{27, 28},
+			PixelShift:      RangeF{10, 18},
+			ScaleJitter:     0.05,
+			FPSChoices:      []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
+			EqJitter:        0.02,
+			HueMax:          1.5,
+			HueProb:         0.7,
+			ColorTempProb:   0.4,
+			CtTemperature:   RangeF{3000, 8000},
+			CtMix:           RangeF{0.3, 0.7},
+			NoiseProb:       0.70,
+			NoiseStrength:   RangeF{1, 3},
+			RotateMax:       0.3,
+			RotateProb:      0.7,
+			BarTopAlpha:     RangeF{0.05, 0.12},
+			BarBottomAlpha:  RangeF{0.05, 0.12},
+			BarTopHeight:    RangeF{12, 18},
+			BarBottomHeight: RangeF{12, 18},
+			BarWidth:        RangeF{100, 100},
+			TopFontSize:     RangeF{12, 16},
+			ScrollFontSize:  RangeF{13, 17},
+			ScrollSpeed:     RangeF{100, 180},
+			AtempoJitter:    0.001,
+			AudioGain:       RangeF{-2, 3},
+			CRFChoices:      []int{27, 28},
 			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
 			DeclaredDuration: RangeF{10800, 25200},
 			// AA 移植:三点曲线(全随机)+ 自然饱和度 + 逐源色彩平衡
@@ -184,28 +188,45 @@ type RangeF struct {
 }
 
 type ParamsCfg struct {
-	BandEnable     bool     `json:"band_enable"`
-	PixelShift     RangeF   `json:"pixel_shift"`
-	ScaleJitter    float64  `json:"scale_jitter"`
-	FPSChoices     []string `json:"fps_choices"` // 以字符串存，输出时直用
-	EqJitter       float64  `json:"eq_jitter"`
-	HueMax         float64  `json:"hue_max"`
-	HueProb        float64  `json:"hue_prob"`
-	ColorTempProb  float64  `json:"color_temp_prob"`
-	CtTemperature  RangeF   `json:"ct_temperature"`
-	CtMix          RangeF   `json:"ct_mix"`
-	NoiseProb      float64  `json:"noise_prob"`
-	RotateMax      float64  `json:"rotate_max"`
-	RotateProb     float64  `json:"rotate_prob"`
-	BarAlpha       RangeF   `json:"bar_alpha"`
-	BarHeight      RangeF   `json:"bar_height"`
-	BarWidth       RangeF   `json:"bar_width"` // 色带宽度占画面百分比
-	TopFontSize    RangeF   `json:"top_font_size"`
-	ScrollFontSize RangeF   `json:"scroll_font_size"`
-	ScrollSpeed    RangeF   `json:"scroll_speed"`
-	AtempoJitter   float64  `json:"atempo_jitter"`
-	AudioGain      RangeF   `json:"audio_gain"`
-	CRFChoices     []int    `json:"crf_choices"`
+	BandTopEnable    bool     `json:"band_top_enable"`    // 上色带开关(关=不绘色带也不渲染顶部文字)
+	BandBottomEnable bool     `json:"band_bottom_enable"` // 下色带开关(关=不绘色带也不渲染滚动字幕)
+	PixelShift       RangeF   `json:"pixel_shift"`
+	ScaleJitter      float64  `json:"scale_jitter"`
+	FPSChoices       []string `json:"fps_choices"` // 以字符串存，输出时直用
+	EqJitter         float64  `json:"eq_jitter"`
+	HueMax           float64  `json:"hue_max"`
+	HueProb          float64  `json:"hue_prob"`
+	ColorTempProb    float64  `json:"color_temp_prob"`
+	CtTemperature    RangeF   `json:"ct_temperature"`
+	CtMix            RangeF   `json:"ct_mix"`
+	NoiseProb        float64  `json:"noise_prob"`
+	// 噪点强度区间(ffmpeg noise=alls 值,掷中 noise_prob 后在区间内取整);
+	// 上限硬顶 8(观感安全线),Max=0 等价全局关闭噪点
+	NoiseStrength    RangeF   `json:"noise_strength"`
+	RotateMax        float64  `json:"rotate_max"`
+	RotateProb       float64  `json:"rotate_prob"`
+	BarTopAlpha      RangeF   `json:"bar_top_alpha"`
+	BarBottomAlpha   RangeF   `json:"bar_bottom_alpha"`
+	BarTopHeight     RangeF   `json:"bar_top_height"`    // 手动模式厚度 px 区间
+	BarBottomHeight  RangeF   `json:"bar_bottom_height"` // 手动模式厚度 px 区间
+	// 自动厚度模式:厚度=当版本抽取文字字号×随机系数[1.3,1.8],钳制[8,200];
+	// 开启时对应手动厚度区间不生效。
+	BarTopHeightAuto    bool   `json:"bar_top_height_auto"`
+	BarBottomHeightAuto bool   `json:"bar_bottom_height_auto"`
+	BarWidth            RangeF `json:"bar_width"` // 色带宽度占画面百分比
+	TopFontSize         RangeF `json:"top_font_size"`
+	ScrollFontSize      RangeF `json:"scroll_font_size"`
+	ScrollSpeed         RangeF `json:"scroll_speed"`
+	// 字体文件名(引擎目录 fonts/ 下,空=跟随 env.font);加粗/描边为开关与 px 区间。
+	TopFontFile      string  `json:"top_font_file"`
+	ScrollFontFile   string  `json:"scroll_font_file"`
+	TopFontBold      bool    `json:"top_font_bold"`
+	ScrollFontBold   bool    `json:"scroll_font_bold"`
+	TopFontStroke    RangeF  `json:"top_font_stroke"`    // 描边宽度 px,0=关
+	ScrollFontStroke RangeF  `json:"scroll_font_stroke"` // 描边宽度 px,0=关
+	AtempoJitter     float64 `json:"atempo_jitter"`
+	AudioGain        RangeF  `json:"audio_gain"`
+	CRFChoices       []int   `json:"crf_choices"`
 	// DeclaredDuration 容器声明时长改写(秒):Min<=0 关闭;
 	// 开启后每个版本在 [Min,Max] 内独立随机,改写 mvhd/tkhd/mdhd(不动内容)。
 	DeclaredDuration RangeF `json:"declared_duration"`
@@ -312,12 +333,38 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	delete(data, "workers")
+	MigrateBandParams(data)
 	// 经 map 中转做"缺字段补默认"
 	merged, err := mergeJSON(cfg, data)
 	if err != nil {
 		return cfg, fmt.Errorf("配置 %s 字段非法: %v", path, err)
 	}
 	return merged, nil
+}
+
+// MigrateBandParams 旧色带字段(band_enable/bar_alpha/bar_height)迁移为上下独立字段:
+// 旧字段存在且对应新字段缺失时拷贝同值,随后删除旧字段。幂等。
+func MigrateBandParams(data map[string]any) {
+	params, ok := data["params"].(map[string]any)
+	if !ok {
+		return
+	}
+	migrate := func(oldKey, newTop, newBottom string) {
+		v, ok := params[oldKey]
+		if !ok {
+			return
+		}
+		if _, has := params[newTop]; !has {
+			params[newTop] = v
+		}
+		if _, has := params[newBottom]; !has {
+			params[newBottom] = v
+		}
+		delete(params, oldKey)
+	}
+	migrate("band_enable", "band_top_enable", "band_bottom_enable")
+	migrate("bar_alpha", "bar_top_alpha", "bar_bottom_alpha")
+	migrate("bar_height", "bar_top_height", "bar_bottom_height")
 }
 
 func mergeJSON(base *Config, override map[string]any) (*Config, error) {
@@ -410,11 +457,49 @@ func (c *Config) Validate() []FieldError {
 		checkRange("params.pixel_shift", c.Params.PixelShift)
 		checkRange("params.ct_temperature", c.Params.CtTemperature)
 		checkRange("params.ct_mix", c.Params.CtMix)
-		checkRange("params.bar_alpha", c.Params.BarAlpha)
-		checkRange("params.bar_height", c.Params.BarHeight)
+		checkRange("params.bar_top_alpha", c.Params.BarTopAlpha)
+		checkRange("params.bar_bottom_alpha", c.Params.BarBottomAlpha)
+		checkRange("params.bar_top_height", c.Params.BarTopHeight)
+		checkRange("params.bar_bottom_height", c.Params.BarBottomHeight)
 		checkRange("params.bar_width", c.Params.BarWidth)
 		if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
 			add("params.bar_width", "色带宽度须在 10~100% 之间")
+		}
+		bandRanges := []struct {
+			enable   bool
+			auto     bool
+			alphaFld string
+			alpha    RangeF
+			hFld     string
+			height   RangeF
+		}{
+			{c.Params.BandTopEnable, c.Params.BarTopHeightAuto, "params.bar_top_alpha", c.Params.BarTopAlpha, "params.bar_top_height", c.Params.BarTopHeight},
+			{c.Params.BandBottomEnable, c.Params.BarBottomHeightAuto, "params.bar_bottom_alpha", c.Params.BarBottomAlpha, "params.bar_bottom_height", c.Params.BarBottomHeight},
+		}
+		for _, b := range bandRanges {
+			if !b.enable {
+				continue
+			}
+			if b.alpha.Min < 0 || b.alpha.Max > 1 {
+				add(b.alphaFld, "色带透明度须在 0~1 之间")
+			}
+			if !b.auto && (b.height.Min < 8 || b.height.Max > 200) {
+				add(b.hFld, "手动色带厚度须在 8~200px 之间(或改用自动厚度)")
+			}
+		}
+		checkRange("params.top_font_stroke", c.Params.TopFontStroke)
+		checkRange("params.scroll_font_stroke", c.Params.ScrollFontStroke)
+		if c.Params.TopFontStroke.Min < 0 || c.Params.TopFontStroke.Max > 6 {
+			add("params.top_font_stroke", "描边宽度须在 0~6px 之间")
+		}
+		if c.Params.ScrollFontStroke.Min < 0 || c.Params.ScrollFontStroke.Max > 6 {
+			add("params.scroll_font_stroke", "描边宽度须在 0~6px 之间")
+		}
+		if strings.ContainsAny(c.Params.TopFontFile, `/\`) {
+			add("params.top_font_file", "字体只能填 fonts/ 目录下的文件名,不能含路径")
+		}
+		if strings.ContainsAny(c.Params.ScrollFontFile, `/\`) {
+			add("params.scroll_font_file", "字体只能填 fonts/ 目录下的文件名,不能含路径")
 		}
 		checkRange("params.top_font_size", c.Params.TopFontSize)
 		checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
@@ -443,6 +528,10 @@ func (c *Config) Validate() []FieldError {
 		prob("params.hue_prob", c.Params.HueProb)
 		prob("params.color_temp_prob", c.Params.ColorTempProb)
 		prob("params.noise_prob", c.Params.NoiseProb)
+		checkRange("params.noise_strength", c.Params.NoiseStrength)
+		if c.Params.NoiseStrength.Min < 0 || c.Params.NoiseStrength.Max > 8 {
+			add("params.noise_strength", "噪点强度须在 0~8 之间")
+		}
 		prob("params.rotate_prob", c.Params.RotateProb)
 		if len(c.Params.FPSChoices) == 0 {
 			add("params.fps_choices", "帧率选项不能为空")
@@ -457,16 +546,16 @@ func (c *Config) Validate() []FieldError {
 			add("clip.target_min", "裁剪下限不得大于上限")
 		}
 	} // end if !coreEmpty(三组秘方校验)
-	if len(c.Colors.Bar) == 0 {
+	if (c.Params.BandTopEnable || c.Params.BandBottomEnable) && len(c.Colors.Bar) == 0 {
 		add("colors.bar", "色带颜色库不能为空")
 	}
-	if len(c.Colors.TopFont) == 0 {
+	if c.Params.BandTopEnable && len(c.Colors.TopFont) == 0 {
 		add("colors.top_font", "顶部文字颜色库不能为空")
 	}
-	if len(c.Texts.Top) == 0 {
+	if c.Params.BandTopEnable && len(c.Texts.Top) == 0 {
 		add("texts.top", "顶部文案库不能为空")
 	}
-	if len(c.Texts.Scroll) == 0 {
+	if c.Params.BandBottomEnable && len(c.Texts.Scroll) == 0 {
 		add("texts.scroll", "滚动文案库不能为空")
 	}
 	return errs

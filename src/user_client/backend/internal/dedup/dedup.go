@@ -34,18 +34,26 @@ type Params struct {
 	ColorTemp            bool
 	CtTemperature        int
 	CtMix                float64
-	Noise                bool
+	NoiseStrength        int // 噪点强度(ffmpeg noise=alls 值),0=关闭
 	Rotate               float64
 	BarColor             string
-	BarAlpha             float64
-	BarHeight            int
+	BarTopAlpha          float64
+	BarTopHeight         int
+	BarBottomAlpha       float64
+	BarBottomHeight      int
 	BarWidth             int // 色带宽度占画面百分比(100=全宽)
 	TopText              string
 	TopFontSize          int
 	TopFontColor         string
+	TopFontFile          string
+	TopFontBold          bool
+	TopFontStroke        float64
 	ScrollText           string
 	ScrollFontSize       int
 	ScrollFontColor      string
+	ScrollFontFile       string
+	ScrollFontBold       bool
+	ScrollFontStroke     float64
 	ScrollSpeed          int
 	Atempo               float64
 	BassGain             float64
@@ -66,6 +74,22 @@ type Params struct {
 func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
 func rf(rng *rand.Rand, r config.RangeF) float64 {
 	return r.Min + rng.Float64()*(r.Max-r.Min)
+}
+
+// pickBarHeight 色带厚度:auto 模式=当次抽取字号×随机系数[1.3,1.8]取整并钳制[8,200];
+// 手动模式在 px 区间内抽取。
+func pickBarHeight(rng *rand.Rand, auto bool, r config.RangeF, fontSize int) int {
+	if !auto {
+		return ri(rng, r)
+	}
+	h := int(float64(fontSize)*(1.3+rng.Float64()*0.5) + 0.5)
+	if h < 8 {
+		return 8
+	}
+	if h > 200 {
+		return 200
+	}
+	return h
 }
 
 // GenParams 按配置随机生成参数。裁剪按 clip.mode 分支。
@@ -89,25 +113,48 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		p.CtTemperature = ri(rng, pc.CtTemperature)
 		p.CtMix = round(rf(rng, pc.CtMix), 2)
 	}
-	p.Noise = rng.Float64() < pc.NoiseProb
+	if rng.Float64() < pc.NoiseProb {
+		ns := pc.NoiseStrength
+		if ns.Max <= 0 && ns.Min <= 0 {
+			// 升级窗口兜底:旧 payload 无 noise_strength 键时按旧行为 alls=1;全网迁移后可删
+			ns = config.RangeF{Min: 1, Max: 1}
+		}
+		p.NoiseStrength = ri(rng, ns)
+	}
 	if rng.Float64() < pc.RotateProb {
 		p.Rotate = round((rng.Float64()*2-1)*pc.RotateMax, 3)
 	}
 	p.BarColor = c.Colors.Bar[rng.Intn(len(c.Colors.Bar))]
-	if pc.BandEnable {
-		p.BarAlpha = round(rf(rng, pc.BarAlpha), 2)
-		p.BarHeight = ri(rng, pc.BarHeight)
-	}
 	p.BarWidth = ri(rng, pc.BarWidth)
 	p.TopFontSize = ri(rng, pc.TopFontSize)
 	p.TopFontColor = c.Colors.TopFont[rng.Intn(len(c.Colors.TopFont))]
-	p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+	p.TopFontFile = pc.TopFontFile
+	p.TopFontBold = pc.TopFontBold
+	p.TopFontStroke = round(rf(rng, pc.TopFontStroke), 1)
 	p.ScrollFontSize = ri(rng, pc.ScrollFontSize)
+	p.ScrollFontFile = pc.ScrollFontFile
+	p.ScrollFontBold = pc.ScrollFontBold
+	p.ScrollFontStroke = round(rf(rng, pc.ScrollFontStroke), 1)
 	// 滚动文字颜色 = 顶部6色 + 当前色带颜色 共7选1
 	pool := append(append([]string{}, c.Colors.TopFont...), p.BarColor)
 	p.ScrollFontColor = pool[rng.Intn(len(pool))]
 	p.ScrollSpeed = ri(rng, pc.ScrollSpeed)
-	p.ScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+	// 上下色带独立:开关关闭时该条厚度/透明度留零(不绘制)、文字留空(不渲染)。
+	// 厚度在字号之后抽取:auto 模式以当次字号为基准。
+	if pc.BandTopEnable {
+		p.BarTopAlpha = round(rf(rng, pc.BarTopAlpha), 2)
+		p.BarTopHeight = pickBarHeight(rng, pc.BarTopHeightAuto, pc.BarTopHeight, p.TopFontSize)
+		if len(c.Texts.Top) > 0 {
+			p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+		}
+	}
+	if pc.BandBottomEnable {
+		p.BarBottomAlpha = round(rf(rng, pc.BarBottomAlpha), 2)
+		p.BarBottomHeight = pickBarHeight(rng, pc.BarBottomHeightAuto, pc.BarBottomHeight, p.ScrollFontSize)
+		if len(c.Texts.Scroll) > 0 {
+			p.ScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+		}
+	}
 	p.Atempo = round(1.0+(rng.Float64()*2-1)*pc.AtempoJitter, 6)
 	p.BassGain = round(rf(rng, pc.AudioGain), 1)
 	p.TrebleGain = round(rf(rng, pc.AudioGain), 1)
@@ -220,14 +267,18 @@ func PHash(p *Params) string {
 		strconv.FormatFloat(p.Brightness, 'f', -1, 64), strconv.FormatFloat(p.Gamma, 'f', -1, 64),
 		strconv.FormatFloat(p.Hue, 'f', -1, 64), strconv.FormatBool(p.ColorTemp),
 		strconv.Itoa(p.CtTemperature), strconv.FormatFloat(p.CtMix, 'f', -1, 64),
-		strconv.FormatBool(p.Noise), strconv.FormatFloat(p.Rotate, 'f', -1, 64),
+		strconv.Itoa(p.NoiseStrength), strconv.FormatFloat(p.Rotate, 'f', -1, 64),
 		strconv.FormatFloat(p.BassGain, 'f', -1, 64), strconv.FormatFloat(p.TrebleGain, 'f', -1, 64),
 		strconv.FormatFloat(p.Atempo, 'f', -1, 64),
-		p.BarColor, strconv.FormatFloat(p.BarAlpha, 'f', -1, 64), strconv.Itoa(p.BarHeight),
+		p.BarColor,
+		strconv.FormatFloat(p.BarTopAlpha, 'f', -1, 64), strconv.Itoa(p.BarTopHeight),
+		strconv.FormatFloat(p.BarBottomAlpha, 'f', -1, 64), strconv.Itoa(p.BarBottomHeight),
 		strconv.Itoa(p.BarWidth),
 		strconv.Itoa(p.CRF),
 		p.TopText, strconv.Itoa(p.TopFontSize), p.TopFontColor,
+		p.TopFontFile, strconv.FormatBool(p.TopFontBold), strconv.FormatFloat(p.TopFontStroke, 'f', -1, 64),
 		strconv.Itoa(p.ScrollFontSize), p.ScrollFontColor,
+		p.ScrollFontFile, strconv.FormatBool(p.ScrollFontBold), strconv.FormatFloat(p.ScrollFontStroke, 'f', -1, 64),
 		strconv.Itoa(p.ScrollSpeed), p.ScrollText,
 		strconv.FormatFloat(p.CurvesY0, 'f', -1, 64), strconv.FormatFloat(p.CurvesMid, 'f', -1, 64), strconv.FormatFloat(p.CurvesY1, 'f', -1, 64),
 		strconv.FormatFloat(p.Vibrance, 'f', -1, 64), strconv.FormatFloat(p.ColorbalanceStrength, 'f', -1, 64),

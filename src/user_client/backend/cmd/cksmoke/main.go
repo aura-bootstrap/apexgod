@@ -65,7 +65,7 @@ func main() {
 	// 5) FetchCore:verify-task + 解包,band 两档
 	cp, ver, err := g.FetchCore(ctx, json.RawMessage(`{"band":true,"target":100}`))
 	check("FetchCore band=true", err)
-	if cp.Concat.TargetLength == 0 || cp.Params.BarAlpha.Max == 0 {
+	if cp.Concat.TargetLength == 0 || cp.Params.BarTopAlpha.Max == 0 {
 		fmt.Fprintln(os.Stderr, "!! band=true 色带参数应非零")
 		os.Exit(1)
 	}
@@ -79,7 +79,8 @@ func main() {
 
 	cp2, _, err := g.FetchCore(ctx, json.RawMessage(`{"band":false,"target":100}`))
 	check("FetchCore band=false", err)
-	if cp2.Params.BarAlpha.Min != 0 || cp2.Params.BarAlpha.Max != 0 || cp2.Params.BarHeight.Max != 0 {
+	if cp2.Params.BarTopAlpha.Min != 0 || cp2.Params.BarTopAlpha.Max != 0 || cp2.Params.BarTopHeight.Max != 0 ||
+		cp2.Params.BarBottomAlpha.Min != 0 || cp2.Params.BarBottomAlpha.Max != 0 || cp2.Params.BarBottomHeight.Max != 0 {
 		fmt.Fprintln(os.Stderr, "!! band=false 色带参数应置零")
 		os.Exit(1)
 	}

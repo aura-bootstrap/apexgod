@@ -115,9 +115,14 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		}
 	}
 	if band, _ := ti["band"].(bool); !band {
-		// 无色带:色带叠加层参数置零(需求 10.2);文字参数不动(文字独立于色带)
-		pm["bar_alpha"] = map[string]any{"min": 0, "max": 0}
-		pm["bar_height"] = map[string]any{"min": 0, "max": 0}
+		// 无色带:上下色带开关置否 + 叠加层参数置零(需求 10.2);文字参数不动(文字独立于色带)
+		// 旧共享字段 bar_alpha/bar_height 同步置零:老客户端只读旧键
+		pm["band_top_enable"] = false
+		pm["band_bottom_enable"] = false
+		for _, k := range []string{"bar_alpha", "bar_height",
+			"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height"} {
+			pm[k] = map[string]any{"min": 0, "max": 0}
+		}
 	}
 	narrowRanges(pm, cardKey)
 	// 自动开关两枚独立:concurrency.auto_concurrency 控并发六项;encode.auto_encode 控

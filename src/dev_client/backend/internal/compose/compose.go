@@ -73,8 +73,10 @@ func BuildVideoChain(p *dedup.Params) string {
 	if math.Abs(p.Hue) > 0.2 {
 		vf = append(vf, "hue=h="+trimFloat(p.Hue, 3))
 	}
-	if p.Noise {
-		vf = append(vf, "noise=alls=1:allf=t")
+	if p.NoiseStrength > 0 {
+		// allf=t+a:时域平均噪点,近似 GPU kernel 的三成分时域相关模型;
+		// 低频场/热像素仅 GPU 链有(兜底链允许简化,等价性原则见 gpuchain.go 头注)
+		vf = append(vf, fmt.Sprintf("noise=alls=%d:allf=t+a", p.NoiseStrength))
 	}
 	if math.Abs(p.Rotate) > 0.01 {
 		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
@@ -83,18 +85,22 @@ func BuildVideoChain(p *dedup.Params) string {
 	return strings.Join(vf, ",")
 }
 
-// buildBarParts 上下色带的两条 drawbox 半透明填充(宽度=画面宽 × bar_width%);
-// CPU 链与 GPU 链共用。
+// buildBarParts 上下色带的 drawbox 半透明填充(宽度=画面宽 × bar_width%);
+// 每条色带仅在其厚度>0 且透明度>0 时生成,CPU 链与 GPU 兜底链共用。
 func buildBarParts(p *dedup.Params) []string {
 	bw := trimFloat(float64(p.BarWidth)/100, 2)
 	barx := fmt.Sprintf("(iw-iw*%s)/2", bw)
 	barw := fmt.Sprintf("iw*%s", bw)
-	return []string{
-		fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill",
-			barx, barw, p.BarHeight, p.BarColor, p.BarAlpha),
-		fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill",
-			barx, p.BarHeight, barw, p.BarHeight, p.BarColor, p.BarAlpha),
+	var out []string
+	if p.BarTopHeight > 0 && p.BarTopAlpha > 0 {
+		out = append(out, fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill",
+			barx, barw, p.BarTopHeight, p.BarColor, p.BarTopAlpha))
 	}
+	if p.BarBottomHeight > 0 && p.BarBottomAlpha > 0 {
+		out = append(out, fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill",
+			barx, p.BarBottomHeight, barw, p.BarBottomHeight, p.BarColor, p.BarBottomAlpha))
+	}
+	return out
 }
 
 // BuildAudioChain 音频滤镜链（空则返回 ""）。
@@ -112,19 +118,26 @@ func BuildAudioChain(p *dedup.Params) string {
 	return strings.Join(af, ",")
 }
 
-// BuildFilterComplex 完整 filter_complex（hasText=false 时回退为纯 vf 链）。
-func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string, audioMapped bool) {
+// BuildFilterComplex 完整 filter_complex（topText/scrollText 皆 false 时回退为纯 vf 链）。
+// 文字 PNG 输入只传实际启用的:[0:v]=母带,其后依次是顶部、滚动 PNG。
+func BuildFilterComplex(p *dedup.Params, vfStr string, topText, scrollText bool) (fc string, audioMapped bool) {
 	afStr := BuildAudioChain(p)
-	if !hasText {
+	if !topText && !scrollText {
 		fc = fmt.Sprintf("[0:v]%s[vout]", vfStr)
 		return fc, afStr != ""
 	}
-	// 输入索引：[0:v]=母带 [1:v]=顶部文字 [2:v]=滚动文字
-	scrollY := fmt.Sprintf("H-%d+2", p.BarHeight) // 下色带上沿+2
-	parts := []string{
-		fmt.Sprintf("[0:v]%s[vimg]", vfStr),
-		"[vimg][1:v]overlay=4:2[vt]",
-		fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY),
+	parts := []string{fmt.Sprintf("[0:v]%s[vimg]", vfStr)}
+	cur, idx := "vimg", 1
+	if topText {
+		parts = append(parts, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+		cur, idx = "vt", idx+1
+	}
+	if scrollText {
+		scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight) // 下色带上沿+2
+		parts = append(parts,
+			fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
+	} else {
+		parts = append(parts, fmt.Sprintf("[%s]null[vout]", cur))
 	}
 	if afStr != "" {
 		parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
@@ -133,16 +146,16 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, hasText bool) (fc string,
 }
 
 // BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
-func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir, topPNG, scrollPNG string, hasText bool) []string {
+func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir, topPNG, scrollPNG string, topText, scrollText bool) []string {
 	inputPath := masterPath
 	if len(p.Segments) > 0 {
 		inputPath += ".ffconcat"
 	}
-	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, hasText)
+	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, topText, scrollText)
 }
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
-func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG string, hasText bool) []string {
+func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG string, topText, scrollText bool) []string {
 	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
 	if cfg.Encode.GPUChain && GPUChainable(p) {
@@ -159,25 +172,28 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 	}
 	if gpuKernel != "" {
 		if len(p.Segments) > 0 {
-			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
+			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, masterPath, outPath, topPNG, scrollPNG, topText, scrollText, gpuKernel)
 		}
-		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, hasText, gpuKernel)
+		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, topPNG, scrollPNG, topText, scrollText, gpuKernel)
 	}
 	vfStr := BuildVideoChain(p)
 	var head []string
 	if len(p.Segments) > 0 {
-		head = serialSegmentsHead(p, vfStr, inputPath, masterPath, topPNG, scrollPNG, hasText)
+		head = serialSegmentsHead(p, vfStr, inputPath, masterPath, topPNG, scrollPNG, topText, scrollText)
 	} else {
-		fc, audioFiltered := BuildFilterComplex(p, vfStr, hasText)
+		fc, audioFiltered := BuildFilterComplex(p, vfStr, topText, scrollText)
 		head = []string{"-y",
 			"-ss", trimFloat(p.HeadCut, 3),
 			"-t", strconv.Itoa(p.TargetDuration),
 			"-i", ffpath(masterPath)}
-		if hasText {
-			head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+		if topText {
+			head = append(head, "-i", ffpath(topPNG))
+		}
+		if scrollText {
+			head = append(head, "-i", ffpath(scrollPNG))
 		}
 		head = append(head, "-filter_complex", fc, "-map", "[vout]")
-		if hasText {
+		if topText || scrollText {
 			if audioFiltered {
 				head = append(head, "-map", "[aud]")
 			} else {
@@ -211,16 +227,24 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 }
 
 // serialSegmentsHead 视频走 concat demuxer 单链顺序读分段;音频每段独立 -ss/-t 输入。
-func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath, topPNG, scrollPNG string, hasText bool) []string {
-	// 输入索引:0=分段清单 1..N=分段音频(仅音频) N+1/N+2=文字 PNG
+// 输入索引:0=分段清单 1..N=分段音频(仅音频),其后依次是顶部、滚动文字 PNG(只传实际启用的)。
+func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath, topPNG, scrollPNG string, topText, scrollText bool) []string {
 	n := len(p.Segments)
 	fc := []string{}
-	if hasText {
-		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
-		fc = append(fc,
-			fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr),
-			fmt.Sprintf("[vimg][%d:v]overlay=4:2[vt]", n+1),
-			fmt.Sprintf("[vt][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", n+2, p.ScrollSpeed, scrollY))
+	if topText || scrollText {
+		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr))
+		cur, idx := "vimg", n+1
+		if topText {
+			fc = append(fc, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+			cur, idx = "vt", idx+1
+		}
+		if scrollText {
+			scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight)
+			fc = append(fc,
+				fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
+		} else {
+			fc = append(fc, fmt.Sprintf("[%s]null[vout]", cur))
+		}
 	} else {
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
@@ -228,8 +252,11 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath, topPNG, sc
 	args := []string{"-y", "-copyts", "-vsync", "0", "-segment_time_metadata", "1",
 		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 	args = append(args, segmentsAudioInputs(p, masterPath)...)
-	if hasText {
-		args = append(args, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	if topText {
+		args = append(args, "-i", ffpath(topPNG))
+	}
+	if scrollText {
+		args = append(args, "-i", ffpath(scrollPNG))
 	}
 	return append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", "[aud]")
 }
@@ -311,6 +338,25 @@ func trimFloat(v float64, digits int) string {
 	return s
 }
 
+// resolveFont 解析色带字体:fontFile 非空时取引擎目录 fonts/<fontFile>;
+// 文件不存在时回退全局字体并告警(渲染期兜底,配置期由 validate 拒绝路径分隔符)。
+func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) string {
+	if fontFile == "" {
+		return cfg.Env.Font
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		p := filepath.Join(filepath.Dir(exe), "fonts", fontFile)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if onLog != nil {
+		onLog(fmt.Sprintf("字体 %s 不存在，回退全局字体", fontFile))
+	}
+	return cfg.Env.Font
+}
+
 // Version 生成一个版本成片。返回输出路径。
 // batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
 // onLog 进运行日志;onPhase 是无进度相位(预处理中/后处理中),只上版本卡不进日志、不露操作手法。
@@ -337,20 +383,30 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		onPhase("预处理中…")
 	}
 
-	// 文字渲染（失败回退无文字版）
-	hasText := true
+	// 文字渲染:色带开关关闭时对应文字已抽为空串,直接跳过;
+	// 渲染失败只降级该条文字(另一条不受影响)。
+	topText, scrollText := false, false
 	topPNG := filepath.Join(workDir, fmt.Sprintf("text_top_%d.png", seq))
 	scrollPNG := filepath.Join(workDir, fmt.Sprintf("text_scroll_%d.png", seq))
-	if _, _, err := textimg.Render(p.TopText, p.TopFontSize, textimg.ParseColor(p.TopFontColor), cfg.Env.Font, topPNG); err != nil {
-		if onLog != nil {
-			onLog(fmt.Sprintf("文字渲染失败(%v)，回退无文字版", err))
+	if p.TopText != "" {
+		fontPath := resolveFont(cfg, p.TopFontFile, onLog)
+		if _, _, err := textimg.Render(p.TopText, p.TopFontSize, textimg.ParseColor(p.TopFontColor), fontPath, topPNG, p.TopFontBold, p.TopFontStroke); err != nil {
+			if onLog != nil {
+				onLog(fmt.Sprintf("顶部文字渲染失败(%v)，本版本不叠加顶部文字", err))
+			}
+		} else {
+			topText = true
 		}
-		hasText = false
-	} else if _, _, err := textimg.Render(p.ScrollText, p.ScrollFontSize, textimg.ParseColor(p.ScrollFontColor), cfg.Env.Font, scrollPNG); err != nil {
-		if onLog != nil {
-			onLog(fmt.Sprintf("滚动文字渲染失败(%v)，回退无文字版", err))
+	}
+	if p.ScrollText != "" {
+		fontPath := resolveFont(cfg, p.ScrollFontFile, onLog)
+		if _, _, err := textimg.Render(p.ScrollText, p.ScrollFontSize, textimg.ParseColor(p.ScrollFontColor), fontPath, scrollPNG, p.ScrollFontBold, p.ScrollFontStroke); err != nil {
+			if onLog != nil {
+				onLog(fmt.Sprintf("滚动文字渲染失败(%v)，本版本不叠加滚动字幕", err))
+			}
+		} else {
+			scrollText = true
 		}
-		hasText = false
 	}
 
 	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
@@ -373,7 +429,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 
 	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
 	build := func(codec, preset string) []string {
-		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, hasText)
+		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, topPNG, scrollPNG, topText, scrollText)
 	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推

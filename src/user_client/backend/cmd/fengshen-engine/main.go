@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -274,6 +275,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleTaskStop)
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
+	mux.HandleFunc("GET /api/fonts", s.handleFonts)
 	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
 	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
@@ -403,6 +405,26 @@ func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
 }
+
+// handleFonts GET /api/fonts — 列出引擎 fonts/ 目录的字体文件(色带文字字体下拉用);
+// 目录不存在时返回空列表(跟随 env.font 全局字体)。
+func (s *server) handleFonts(w http.ResponseWriter, r *http.Request) {
+	fonts := []string{}
+	if entries, err := os.ReadDir(filepath.Join(s.exeDir, "fonts")); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			switch strings.ToLower(filepath.Ext(e.Name())) {
+			case ".ttf", ".ttc", ".otf":
+				fonts = append(fonts, e.Name())
+			}
+		}
+	}
+	sort.Strings(fonts)
+	writeJSON(w, http.StatusOK, map[string]any{"fonts": fonts})
+}
+
 func (s *server) handleSmartScan(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Dir string `json:"dir"`

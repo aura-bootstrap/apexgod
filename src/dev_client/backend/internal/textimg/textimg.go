@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -82,8 +83,13 @@ func ExtractTTF(ttc []byte, index int) ([]byte, error) {
 
 func pad4(n int) int { return (n + 3) &^ 3 }
 
-// LoadFace 加载字体文件（TTF 或 TTC 第 0 子字体）并创建指定字号的 Face。
-func LoadFace(fontPath string, size float64) (font.Face, error) {
+// parsedFonts 按路径缓存解析后的字体(渲染每版本一次,并发版本共享)。
+var parsedFonts sync.Map // map[string]*opentype.Font
+
+func parseFont(fontPath string) (*opentype.Font, error) {
+	if f, ok := parsedFonts.Load(fontPath); ok {
+		return f.(*opentype.Font), nil
+	}
 	data, err := os.ReadFile(fontPath)
 	if err != nil {
 		return nil, err
@@ -95,6 +101,16 @@ func LoadFace(fontPath string, size float64) (font.Face, error) {
 		}
 	}
 	f, err := opentype.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	parsedFonts.Store(fontPath, f)
+	return f, nil
+}
+
+// LoadFace 加载字体文件（TTF 或 TTC 第 0 子字体）并创建指定字号的 Face。
+func LoadFace(fontPath string, size float64) (font.Face, error) {
+	f, err := parseFont(fontPath)
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +136,20 @@ func ParseColor(s string) color.RGBA {
 	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}
 }
 
-// Render 渲染文字为透明 PNG（含 1px 偏移阴影），语义对齐 PIL 版：
-// 画布 = 文字墨迹宽高 + 6px padding ×2；阴影 (0,0,0,140) 在 (pad+1,pad+1)。
-func Render(text string, size int, fg color.RGBA, fontPath, outPath string) (int, int, error) {
+// contrastColor 按填充色亮度选高对比描边色(亮字配黑边,暗字配白边)。
+func contrastColor(fg color.RGBA) color.RGBA {
+	lum := 0.299*float64(fg.R) + 0.587*float64(fg.G) + 0.114*float64(fg.B)
+	if lum > 140 {
+		return color.RGBA{0, 0, 0, 255}
+	}
+	return color.RGBA{255, 255, 255, 255}
+}
+
+// Render 渲染文字为透明 PNG,语义对齐 PIL 版:
+// 画布 = 文字墨迹宽高 + 6px padding ×2。
+// stroke>0 时以对比色全方向偏移绘底(替代阴影);bold 时填充色十字叠绘加粗;
+// 两者皆无时保留 1px 偏移阴影 (0,0,0,140) 在 (pad+1,pad+1)。
+func Render(text string, size int, fg color.RGBA, fontPath, outPath string, bold bool, stroke float64) (int, int, error) {
 	face, err := LoadFace(fontPath, float64(size))
 	if err != nil {
 		return 0, 0, err
@@ -133,6 +160,13 @@ func Render(text string, size int, fg color.RGBA, fontPath, outPath string) (int
 	th := (bounds.Max.Y - bounds.Min.Y).Ceil()
 	if tw <= 0 || th <= 0 {
 		return 0, 0, fmt.Errorf("文本测量为空")
+	}
+	sw := int(stroke + 0.5)
+	if sw < 0 {
+		sw = 0
+	}
+	if sw > 6 {
+		sw = 6
 	}
 	const pad = 6
 	img := image.NewRGBA(image.Rect(0, 0, tw+pad*2, th+pad*2))
@@ -148,8 +182,24 @@ func Render(text string, size int, fg color.RGBA, fontPath, outPath string) (int
 		}
 		d.DrawString(text)
 	}
-	draw(1, 1, color.RGBA{0, 0, 0, 140}) // 阴影
+	if sw > 0 {
+		sc := contrastColor(fg)
+		for dx := -sw; dx <= sw; dx++ {
+			for dy := -sw; dy <= sw; dy++ {
+				if dx == 0 && dy == 0 {
+					continue
+				}
+				draw(dx, dy, sc)
+			}
+		}
+	} else {
+		draw(1, 1, color.RGBA{0, 0, 0, 140}) // 阴影
+	}
 	draw(0, 0, fg)
+	if bold {
+		draw(1, 0, fg)
+		draw(0, 1, fg)
+	}
 	f, err := os.Create(outPath)
 	if err != nil {
 		return 0, 0, err

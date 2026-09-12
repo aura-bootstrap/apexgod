@@ -194,7 +194,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandEnable,
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
@@ -278,7 +278,14 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if tk.ParamsJSON == "" {
 		return cfg, nil
 	}
-	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
+	// 旧快照 params 只含 band_enable:map 层迁移为上下独立开关后再解码
+	var m map[string]any
+	if err := json.Unmarshal([]byte(tk.ParamsJSON), &m); err != nil {
+		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+	}
+	config.MigrateBandParams(m)
+	raw, _ := json.Marshal(m)
+	if err := json.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
 	// 服务端托管节不信任本地快照;续跑时重新 verify-task 下发。
@@ -286,8 +293,8 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg.Concat = config.ConcatCfg{}
 	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
 	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
-	bandEnable := cfg.Params.BandEnable
-	cfg.Params = config.ParamsCfg{BandEnable: bandEnable}
+	bandTop, bandBottom := cfg.Params.BandTopEnable, cfg.Params.BandBottomEnable
+	cfg.Params = config.ParamsCfg{BandTopEnable: bandTop, BandBottomEnable: bandBottom}
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
 	}
@@ -387,7 +394,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
 		}
 		taskInfo, _ = json.Marshal(map[string]any{
-			"band": cfg.Params.BandEnable, "target": tk.Target,
+			"band": cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable, "target": tk.Target,
 			"hw": sysinfo.TaskInfo(metrics),
 		})
 		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "授权参数下发请求中…"})

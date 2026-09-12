@@ -35,7 +35,7 @@ double? asDouble(Object? v) {
   return null;
 }
 
-enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path, bool }
+enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, colorlist, fontfile, path, bool }
 
 class FieldDef {
   final String key; // json 路径
@@ -81,6 +81,52 @@ class ConfigPage {
       {this.serverManaged = false});
 }
 
+/// 字段联动置灰规则(配置页逐字段求值):
+/// 色带关→该条全部控件与对应文案库置灰;自动厚度开→厚度滑杆置灰;
+/// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
+bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  final topOn = getPath(cfg, 'params.band_top_enable') != false;
+  final bottomOn = getPath(cfg, 'params.band_bottom_enable') != false;
+  const topKeys = {
+    'params.bar_top_height_auto', 'params.bar_top_height',
+    'params.bar_top_alpha', 'params.top_font_size', 'params.top_font_file',
+    'params.top_font_bold', 'params.top_font_stroke', 'colors.top_font',
+    'texts.top',
+  };
+  const bottomKeys = {
+    'params.bar_bottom_height_auto', 'params.bar_bottom_height',
+    'params.bar_bottom_alpha', 'params.scroll_font_size',
+    'params.scroll_font_file', 'params.scroll_font_bold',
+    'params.scroll_font_stroke', 'params.scroll_speed', 'texts.scroll',
+  };
+  if (!topOn && topKeys.contains(key)) return true;
+  if (!bottomOn && bottomKeys.contains(key)) return true;
+  // 双色带全关:共享的色带颜色库与色带宽度失去意义
+  if (!topOn && !bottomOn &&
+      (key == 'colors.bar' || key == 'params.bar_width')) {
+    return true;
+  }
+  if (key == 'params.bar_top_height' &&
+      getPath(cfg, 'params.bar_top_height_auto') == true) {
+    return true;
+  }
+  if (key == 'params.bar_bottom_height' &&
+      getPath(cfg, 'params.bar_bottom_height_auto') == true) {
+    return true;
+  }
+  if (key.startsWith('concurrency.') &&
+      key != 'concurrency.auto_concurrency' &&
+      getPath(cfg, 'concurrency.auto_concurrency') == true) {
+    return true;
+  }
+  if (key.startsWith('encode.') &&
+      key != 'encode.auto_encode' &&
+      getPath(cfg, 'encode.auto_encode') == true) {
+    return true;
+  }
+  return false;
+}
+
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
@@ -114,17 +160,54 @@ final configPages = <ConfigPage>[
           expandableRange: true),
     ]),
   ]),
-  ConfigPage('texts', '色带', '色带开关由本地配置优先;颜色/文案库每行一条', [
-    FieldGroup('色带', '本地配置优先于服务器下发', [
-      FieldDef('params.band_enable', '启用色带', FieldKind.bool,
-          hint: '关闭后不显示上下色带'),
+  ConfigPage('texts', '色带', '本地配置优先;上下色带独立配置,厚度/透明度/字号按区间每版本随机', [
+    FieldGroup('上色带', '顶部色带与标题文字;关闭后不绘色带也不渲染标题', [
+      FieldDef('params.band_top_enable', '启用上色带', FieldKind.bool),
+      FieldDef('params.bar_top_height_auto', '自动厚度', FieldKind.bool,
+          hint: '厚度=当版本标题字号×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
+      FieldDef('params.bar_top_height', '色带厚度', FieldKind.range,
+          sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
+          rangeInteger: true),
+      FieldDef('params.bar_top_alpha', '色带透明度', FieldKind.range,
+          sliderMin: 0, sliderMax: 1, hint: '0=不绘色带(只留标题文字)'),
+      FieldDef('params.top_font_size', '标题字号', FieldKind.range,
+          sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
+          rangeInteger: true),
+      FieldDef('params.top_font_file', '标题字体', FieldKind.fontfile,
+          hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
+      FieldDef('params.top_font_bold', '标题加粗', FieldKind.bool),
+      FieldDef('params.top_font_stroke', '标题描边', FieldKind.range,
+          sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
+          hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
+      FieldDef('colors.bar', '色带颜色库', FieldKind.colorlist,
+          hint: '上下色带共用;点色块编辑,悬停 × 删除'),
+      FieldDef('colors.top_font', '标题颜色库', FieldKind.colorlist),
     ]),
-    FieldGroup('颜色库', '支持英文色名或 0xRRGGBB', [
-      FieldDef('colors.bar', '色带颜色库(每行一个)', FieldKind.multiline),
-      FieldDef('colors.top_font', '顶部文字颜色库(每行一个)', FieldKind.multiline),
+    FieldGroup('下色带', '底部色带与滚动字幕;关闭后不绘色带也不渲染滚动字幕', [
+      FieldDef('params.band_bottom_enable', '启用下色带', FieldKind.bool),
+      FieldDef('params.bar_bottom_height_auto', '自动厚度', FieldKind.bool,
+          hint: '厚度=当版本滚动字号×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
+      FieldDef('params.bar_bottom_height', '色带厚度', FieldKind.range,
+          sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
+          rangeInteger: true),
+      FieldDef('params.bar_bottom_alpha', '色带透明度', FieldKind.range,
+          sliderMin: 0, sliderMax: 1, hint: '0=不绘色带(只留滚动字幕)'),
+      FieldDef('params.scroll_font_size', '滚动字幕字号', FieldKind.range,
+          sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
+          rangeInteger: true),
+      FieldDef('params.scroll_font_file', '滚动字幕字体', FieldKind.fontfile,
+          hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
+      FieldDef('params.scroll_font_bold', '滚动字幕加粗', FieldKind.bool),
+      FieldDef('params.scroll_font_stroke', '滚动字幕描边', FieldKind.range,
+          sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
+          hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
+      FieldDef('params.scroll_speed', '滚动速度', FieldKind.range,
+          sliderMin: 20, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000),
     ]),
-    FieldGroup('文案库', '每个版本随机抽取', [
-      FieldDef('texts.top', '顶部文案库(每行一条)', FieldKind.multiline),
+    FieldGroup('公共', '滚动字幕颜色=标题颜色库+当次色带颜色 共 7 选 1(运行时组合)', [
+      FieldDef('params.bar_width', '色带宽度', FieldKind.range,
+          sliderMin: 50, sliderMax: 100, unit: '%', hardMin: 0),
+      FieldDef('texts.top', '标题文案库(每行一条)', FieldKind.multiline),
       FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),

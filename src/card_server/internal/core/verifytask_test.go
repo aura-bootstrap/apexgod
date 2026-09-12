@@ -32,7 +32,7 @@ const (
 const vtPayload = `{
 	"concat": {"target_length": 3600},
 	"clip":   {"min_sec": 1},
-	"params": {"bar_alpha": {"min": 30, "max": 60}, "bar_height": {"min": 2, "max": 5}, "noise": {"min": 1, "max": 3}}
+	"params": {"bar_alpha": {"min": 30, "max": 60}, "bar_height": {"min": 2, "max": 5}, "noise_strength": {"min": 1, "max": 3}}
 }`
 
 // TestVerifyTaskRoundTrip activate→verify-task→客户端侧 unpack 回环(任务 4.7):
@@ -84,10 +84,20 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 		pm["bar_height"].(map[string]any)["max"].(float64) != 0 {
 		t.Fatalf("band=false 色带应置零: %v", pm)
 	}
-	// noise 按卡收窄:仍在 [1,3] 内且 min<max
-	nz := pm["noise"].(map[string]any)
+	if pm["bar_top_alpha"].(map[string]any)["max"].(float64) != 0 ||
+		pm["bar_bottom_height"].(map[string]any)["max"].(float64) != 0 {
+		t.Fatalf("band=false 上下色带新区间应置零: %v", pm)
+	}
+	if v, _ := pm["band_top_enable"].(bool); v {
+		t.Fatalf("band=false band_top_enable 应为 false: %v", pm)
+	}
+	if v, _ := pm["band_bottom_enable"].(bool); v {
+		t.Fatalf("band=false band_bottom_enable 应为 false: %v", pm)
+	}
+	// noise_strength 按卡收窄:仍在 [1,3] 内且 min<max
+	nz := pm["noise_strength"].(map[string]any)
 	if nz["max"].(float64) > 3 || nz["min"].(float64) < 1 || nz["min"].(float64) >= nz["max"].(float64) {
-		t.Fatalf("noise 应在原区间内收窄: %v", nz)
+		t.Fatalf("noise_strength 应在原区间内收窄: %v", nz)
 	}
 
 	// band=true:色带保留但收窄(在 [30,60] 内)

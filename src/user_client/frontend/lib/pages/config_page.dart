@@ -130,9 +130,7 @@ class _GroupCard extends StatelessWidget {
               children: [
                 for (final def in group.fields)
                   Builder(builder: (context) {
-                    final bandOff = (group.title == '颜色库' ||
-                            group.title == '文案库') &&
-                        getPath(state.config, 'params.band_enable') == false;
+                    final disabled = fieldDisabled(state.config, def.key);
                     final ctl = buildFieldControl(
                       def: def,
                       value: def.rangeMaxKey == null
@@ -154,10 +152,11 @@ class _GroupCard extends StatelessWidget {
                           state.editConfig(key, value);
                         }
                       },
+                      fontsLoader: state.loadFonts,
                     );
                     return SizedBox(
                       width: w,
-                      child: bandOff
+                      child: disabled
                           ? IgnorePointer(
                               child: Opacity(opacity: 0.45, child: ctl))
                           : ctl,

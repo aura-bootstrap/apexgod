@@ -49,7 +49,7 @@ const testPayload = `{
 	"params": {
 		"bar_alpha":  {"min": 30, "max": 60},
 		"bar_height": {"min": 2, "max": 5},
-		"noise":      {"min": 1, "max": 2}
+		"noise_strength": {"min": 1, "max": 3}
 	}
 }`
 
@@ -114,23 +114,30 @@ func TestGenerateParams(t *testing.T) {
 		t.Fatal("异授权码下发区间应可区分(水印粒度不足)")
 	}
 
-	// band=false:bar_alpha/bar_height 置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
+	// band=false:上下开关置否 + 新旧 alpha/height 区间置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
 	out, err = GenerateParams(map[string]any{"band": false, "target": 100.0}, paramsRow(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pm := out["params"].(map[string]any)
-	for _, k := range []string{"bar_alpha", "bar_height"} {
+	for _, k := range []string{"bar_alpha", "bar_height",
+		"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height"} {
 		m := pm[k].(map[string]any)
 		// 置零值是服务端构造的 Go int(非 JSON 反序列化的 float64)
 		if m["min"] != 0 || m["max"] != 0 {
 			t.Fatalf("band=false %s 应置零: %v", k, m)
 		}
 	}
-	noise := pm["noise"].(map[string]any)
-	nlo, nhi := noise["min"].(float64), noise["max"].(float64)
-	if nlo < 1 || nhi > 2 || nlo >= nhi {
-		t.Fatalf("noise 应在 [1,2] 内收窄: %v", noise)
+	if v, ok := pm["band_top_enable"].(bool); !ok || v {
+		t.Fatalf("band=false band_top_enable 应为 false: %v", pm["band_top_enable"])
+	}
+	if v, ok := pm["band_bottom_enable"].(bool); !ok || v {
+		t.Fatalf("band=false band_bottom_enable 应为 false: %v", pm["band_bottom_enable"])
+	}
+	ns := pm["noise_strength"].(map[string]any)
+	nlo, nhi := ns["min"].(float64), ns["max"].(float64)
+	if nlo < 1 || nhi > 3 || nlo >= nhi {
+		t.Fatalf("noise_strength 应在 [1,3] 内收窄: %v", ns)
 	}
 	if !strings.Contains(string(paramsRow(t, testPayload).Payload), "bar_alpha") {
 		t.Fatal("自检:payload 应含 bar_alpha")

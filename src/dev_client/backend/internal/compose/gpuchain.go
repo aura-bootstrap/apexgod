@@ -107,8 +107,14 @@ func BuildGPUKernel(p *dedup.Params) string {
 		rot = p.Rotate * math.Pi / 180
 	}
 	noise := 0.0
-	if p.Noise {
-		noise = 1.0 / 255.0 // 与 CPU 侧 noise=alls=1 对齐
+	noiseSX, noiseSY := 0.0, 0.0
+	if p.NoiseStrength > 0 {
+		noise = float64(p.NoiseStrength) / 255.0 // 与 CPU 侧 noise=alls=N 对齐
+		// 每版本独立噪点图案:种子取自参数指纹,否则所有版本共用同一图案,
+		// 两版本逐帧做差即可把噪点完全抵消
+		seed, _ := strconv.ParseUint(dedup.PHash(p)[:8], 16, 32)
+		noiseSX = float64(seed % 7919)
+		noiseSY = float64((seed / 7919) % 7919)
 	}
 	// hue 与色带也并进 kernel:它们原本在 hwdownload 之后由 CPU 再遍历一遍整帧,
 	// 并入后实测单路 6186→5294ms(快 14%)。
@@ -117,9 +123,12 @@ func BuildGPUKernel(p *dedup.Params) string {
 		hue = p.Hue * math.Pi / 180
 	}
 	barR, barG, barB, ok := parseBarColor(p.BarColor)
-	barA := p.BarAlpha
-	if !ok || p.BarHeight <= 0 {
-		barA = 0 // 解析不了或无色带:kernel 跳过,由 CPU 侧兜底
+	barTopA, barBotA := p.BarTopAlpha, p.BarBottomAlpha
+	if !ok || p.BarTopHeight <= 0 {
+		barTopA = 0 // 解析不了或无此色带:kernel 跳过,由 CPU 侧兜底
+	}
+	if !ok || p.BarBottomHeight <= 0 {
+		barBotA = 0
 	}
 	// 色带横向范围(bar_width 是占画面宽的百分比,居中)
 	barInset := (1 - float64(p.BarWidth)/100) / 2
@@ -138,15 +147,19 @@ __constant float CV_MID = %.6ff;
 __constant float CV_Y1 = %.6ff;
 __constant float ROT = %.8ff;
 __constant float NOISE_AMP = %.6ff;
+__constant float NOISE_SX = %.1ff;
+__constant float NOISE_SY = %.1ff;
 __constant float HUE_RAD = %.8ff;
 __constant float BAR_R = %.6ff;
 __constant float BAR_G = %.6ff;
 __constant float BAR_B = %.6ff;
-__constant float BAR_A = %.4ff;
-__constant int BAR_H = %d;
+__constant float BAR_TOP_A = %.4ff;
+__constant int BAR_TOP_H = %d;
+__constant float BAR_BOT_A = %.4ff;
+__constant int BAR_BOT_H = %d;
 __constant float BAR_INSET = %.6ff;
-`, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise,
-		hue, barR, barG, barB, barA, p.BarHeight, barInset)
+`, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise, noiseSX, noiseSY,
+		hue, barR, barG, barB, barTopA, p.BarTopHeight, barBotA, p.BarBottomHeight, barInset)
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -168,6 +181,39 @@ static float cb_weight(float lum) {
 static float hash13(float3 v) {
     float x = sin(dot(v, (float3)(127.1f, 311.7f, 74.7f))) * 43758.5453f;
     return x - floor(x);
+}
+
+// 噪点三成分(kernel 逐帧无状态,AR(1) 递推做不了,用时间量化哈希+交叉淡化近似时域相关,
+// 对齐竞品深度去重模型的统计特征):
+// ①细噪:2 帧时间桶交叉淡化,相邻帧相关系数≈0.71(对齐 AR(1) rho 0.58~0.70)
+static float noise_fine(float2 px, float index) {
+    float t = index * 0.5f;
+    float t0 = floor(t);
+    float h0 = hash13((float3)(px.x, px.y, t0));
+    float h1 = hash13((float3)(px.x, px.y, t0 + 1.0f));
+    return mix(h0, h1, t - t0) - 0.5f;
+}
+
+// ②低频大尺度场:32px 粗网格四角哈希双线性插值,24 帧时间桶交叉淡化(相关≈0.96)
+static float noise_low(float2 px, float index) {
+    float2 g = px * (1.0f / 32.0f);
+    float2 g0 = floor(g);
+    float2 fr = g - g0;
+    float t = index * (1.0f / 24.0f);
+    float t0 = floor(t);
+    float tf = t - t0;
+    float2 g1 = g0 + 1.0f;
+    float v00 = mix(hash13((float3)(g0.x, g0.y, t0)), hash13((float3)(g0.x, g0.y, t0 + 1.0f)), tf);
+    float v10 = mix(hash13((float3)(g1.x, g0.y, t0)), hash13((float3)(g1.x, g0.y, t0 + 1.0f)), tf);
+    float v01 = mix(hash13((float3)(g0.x, g1.y, t0)), hash13((float3)(g0.x, g1.y, t0 + 1.0f)), tf);
+    float v11 = mix(hash13((float3)(g1.x, g1.y, t0)), hash13((float3)(g1.x, g1.y, t0 + 1.0f)), tf);
+    return mix(mix(v00, v10, fr.x), mix(v01, v11, fr.x), fr.y) - 0.5f;
+}
+
+// ③热像素:密度 2e-4 的稀疏 ±1 脉冲(幅值由调用方按强度 ×1.5 缩放)
+static float noise_hot(float2 px, float index) {
+    float h = hash13((float3)(px.x + 900.0f, px.y, index * 7.0f + 313.0f));
+    return step(0.9998f, h) * ((h - 0.9998f) * 10000.0f - 1.0f);
 }
 
 // program_opencl 约定签名:(dst, 帧序号, src...)
@@ -205,8 +251,11 @@ __kernel void dedup_full(__write_only image2d_t dst,
     float w = cb_weight(0.299f * c.x + 0.587f * c.y + 0.114f * c.z);
     c.x += CB_R * w; c.y += CB_G * w; c.z += CB_B * w;
 
-    // 噪点(index 保证每帧不同)
-    c.xyz += (hash13((float3)(p.x, p.y, (float)index)) - 0.5f) * NOISE_AMP;
+    // 噪点三成分合成(NOISE_SX/SY 保证每版本图案不同;低频场占比 13% 对齐竞品 10~16%)
+    float2 npx = (float2)(p.x + NOISE_SX, p.y + NOISE_SY);
+    float nz = noise_fine(npx, (float)index) * 0.87f
+             + noise_low(npx, (float)index) * 0.13f;
+    c.xyz += nz * NOISE_AMP + noise_hot(npx, (float)index) * NOISE_AMP * 1.5f;
 
     // hue 色调旋转(YIQ 域,等价 ffmpeg hue 滤镜)
     if (HUE_RAD != 0.0f) {
@@ -220,12 +269,15 @@ __kernel void dedup_full(__write_only image2d_t dst,
         c.z = lu - 1.106f * i2 + 1.703f * q2;
     }
 
-    // 上下色带(取代两条 CPU drawbox);BAR_A=0 表示交给 CPU 侧兜底
-    if (BAR_A > 0.0f && (p.y < BAR_H || p.y >= dim.y - BAR_H)) {
-        float x0 = (float)dim.x * BAR_INSET;
-        float x1 = (float)dim.x * (1.0f - BAR_INSET);
-        if ((float)p.x >= x0 && (float)p.x < x1) {
-            c.xyz = mix(c.xyz, (float3)(BAR_R, BAR_G, BAR_B), BAR_A);
+    // 上下色带各自独立(取代两条 CPU drawbox);某条 alpha=0 表示交给 CPU 侧兜底
+    float x0 = (float)dim.x * BAR_INSET;
+    float x1 = (float)dim.x * (1.0f - BAR_INSET);
+    if ((float)p.x >= x0 && (float)p.x < x1) {
+        if (BAR_TOP_A > 0.0f && p.y < BAR_TOP_H) {
+            c.xyz = mix(c.xyz, (float3)(BAR_R, BAR_G, BAR_B), BAR_TOP_A);
+        }
+        if (BAR_BOT_A > 0.0f && p.y >= dim.y - BAR_BOT_H) {
+            c.xyz = mix(c.xyz, (float3)(BAR_R, BAR_G, BAR_B), BAR_BOT_A);
         }
     }
 
@@ -265,7 +317,7 @@ __kernel void dedup_full(__write_only image2d_t dst,
 // 上下色带对称性(UV 半高)与色度精度都需重新逐项验证;当前 40 秒已达标,
 // 收益风险比不划算。若日后目标压到 30 秒以内,这是首选方向。
 func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
-	masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
+	masterPath, outPath, topPNG, scrollPNG string, topText, scrollText bool, kernelPath string) []string {
 	head := []string{"-y",
 		// CUDA 硬解:解码也交给 GPU,是 CPU/GPU 均衡的关键一环。
 		// 实测 12 路:CPU 76%→45%、GPU 60%→75%。无 CUDA 设备时自动回退软解。
@@ -274,14 +326,17 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		"-ss", trimFloat(p.HeadCut, 3),
 		"-t", strconv.Itoa(p.TargetDuration),
 		"-i", ffpath(masterPath)}
-	if hasText {
-		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	if topText {
+		head = append(head, "-i", ffpath(topPNG))
+	}
+	if scrollText {
+		head = append(head, "-i", ffpath(scrollPNG))
 	}
 
 	// hue 与色带已并入 kernel(省掉下载后再遍历整帧,实测单路快 14%),
 	// 此处不再重复;仅色带颜色解析不了时用 CPU drawbox 兜底。
 	var post []string
-	if _, _, _, ok := parseBarColor(p.BarColor); !ok && p.BarHeight > 0 {
+	if _, _, _, ok := parseBarColor(p.BarColor); !ok {
 		post = append(post, buildBarParts(p)...)
 	}
 	postStr := ""
@@ -299,12 +354,20 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	// 又同时 -map 0:a?,音频流冲突导致 aac 编码器打不开、整批版本失败。
 	var parts []string
 	var audioArgs []string
-	if hasText {
-		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
-		parts = append(parts,
-			gpuSeg+"[vimg]",
-			"[vimg][1:v]overlay=4:2[vt]",
-			fmt.Sprintf("[vt][2:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", p.ScrollSpeed, scrollY))
+	if topText || scrollText {
+		parts = append(parts, gpuSeg+"[vimg]")
+		cur, idx := "vimg", 1
+		if topText {
+			parts = append(parts, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+			cur, idx = "vt", idx+1
+		}
+		if scrollText {
+			scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight)
+			parts = append(parts,
+				fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
+		} else {
+			parts = append(parts, fmt.Sprintf("[%s]null[vout]", cur))
+		}
 		if afStr != "" {
 			parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
 			audioArgs = []string{"-map", "[aud]"}
@@ -334,21 +397,24 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 //
 // 视频段:select 先行(与 CPU 链位置一致)→ 几何/eq → 上传 → kernel → 下载 → 文字叠加。
 func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
-	listPath, masterPath, outPath, topPNG, scrollPNG string, hasText bool, kernelPath string) []string {
+	listPath, masterPath, outPath, topPNG, scrollPNG string, topText, scrollText bool, kernelPath string) []string {
 	head := []string{"-y",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-copyts", "-vsync", "0", "-segment_time_metadata", "1",
 		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 	head = append(head, segmentsAudioInputs(p, masterPath)...)
-	// 输入索引:0=分段清单 1..N=分段音频 N+1/N+2=文字 PNG
+	// 输入索引:0=分段清单 1..N=分段音频,其后依次是顶部、滚动文字 PNG(只传实际启用的)
 	n := len(p.Segments)
-	if hasText {
-		head = append(head, "-i", ffpath(topPNG), "-i", ffpath(scrollPNG))
+	if topText {
+		head = append(head, "-i", ffpath(topPNG))
+	}
+	if scrollText {
+		head = append(head, "-i", ffpath(scrollPNG))
 	}
 
 	// 色带已并入 kernel;仅颜色解析不了时用 CPU drawbox 兜底(与 buildGPUArgs 同口径)
 	var post []string
-	if _, _, _, ok := parseBarColor(p.BarColor); !ok && p.BarHeight > 0 {
+	if _, _, _, ok := parseBarColor(p.BarColor); !ok {
 		post = append(post, buildBarParts(p)...)
 	}
 	postStr := ""
@@ -361,12 +427,20 @@ func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
 
 	var parts []string
-	if hasText {
-		scrollY := fmt.Sprintf("H-%d+2", p.BarHeight)
-		parts = append(parts,
-			gpuSeg+"[vimg]",
-			fmt.Sprintf("[vimg][%d:v]overlay=4:2[vt]", n+1),
-			fmt.Sprintf("[vt][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", n+2, p.ScrollSpeed, scrollY))
+	if topText || scrollText {
+		parts = append(parts, gpuSeg+"[vimg]")
+		cur, idx := "vimg", n+1
+		if topText {
+			parts = append(parts, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+			cur, idx = "vt", idx+1
+		}
+		if scrollText {
+			scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight)
+			parts = append(parts,
+				fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
+		} else {
+			parts = append(parts, fmt.Sprintf("[%s]null[vout]", cur))
+		}
 	} else {
 		parts = append(parts, gpuSeg+"[vout]")
 	}

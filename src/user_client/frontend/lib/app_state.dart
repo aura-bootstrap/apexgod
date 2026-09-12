@@ -55,6 +55,12 @@ class AppState extends ChangeNotifier {
   int ffmpegProcessCount = 0;
   bool engineConnected = false;
 
+  // 引擎 fonts/ 目录字体列表缓存(色带页字体下拉;一次会话扫描一次)
+  List<String>? fontsCache;
+
+  Future<List<String>> loadFonts() async =>
+      fontsCache ??= await client.fonts();
+
   // 运行状态
   bool running = false;
   String stage = '';

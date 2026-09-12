@@ -183,6 +183,12 @@ class EngineClient {
   Future<Map<String, dynamic>> ffmpegStatus() async =>
       decodeJsonObject(await _get('/api/ffmpeg/status'));
 
+  /// 引擎 fonts/ 目录的字体文件名列表(色带文字字体下拉用;无目录返回空)。
+  Future<List<String>> fonts() async {
+    final j = decodeJsonObject(await _get('/api/fonts'));
+    return (j['fonts'] as List? ?? []).map((e) => e.toString()).toList();
+  }
+
   /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
   Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../config_def.dart';
 import '../theme.dart';
+import 'color_swatch.dart';
 
 /// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
 /// 颜色一律经 context.tokens 取(明暗主题自适应)。
@@ -821,6 +822,18 @@ Widget buildFieldControl({
             def: def, value: value, multiline: true,
             onChanged: (s) => onChanged(def.key,
                 s.split('\n').where((l) => l.trim().isNotEmpty).toList())),
+      );
+    case FieldKind.colorlist:
+      final list = value is List
+          ? value.map((e) => e.toString()).toList()
+          : <String>[];
+      return FieldShell(
+        def: def,
+        child: ColorSwatchList(
+          def: def,
+          colors: list,
+          onChanged: (next) => onChanged(def.key, next),
+        ),
       );
     case FieldKind.path:
       return FieldShell(

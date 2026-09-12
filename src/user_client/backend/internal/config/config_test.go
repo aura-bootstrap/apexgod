@@ -120,7 +120,7 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("target_length=0 should be valid: %v", errs)
 	}
 	bad4 := full()
-	bad4.Params.BarAlpha = RangeF{0.6, 0.3}
+	bad4.Params.BarTopAlpha = RangeF{0.6, 0.3}
 	if errs := bad4.Validate(); len(errs) == 0 {
 		t.Fatal("min>max should fail")
 	}
@@ -145,6 +145,23 @@ func TestValidate(t *testing.T) {
 	d.Params.DeclaredDuration = RangeF{60, 99999}
 	if errs := d.Validate(); len(errs) == 0 {
 		t.Fatal("declared_duration 上限过大 should fail")
+	}
+	// 噪点强度:默认 1~3;min>max 报错;上限硬顶 8;{0,0} 合法(全局关闭)
+	n := full()
+	if n.Params.NoiseStrength != (RangeF{1, 3}) {
+		t.Fatalf("noise_strength 默认应为 1~3: %v", n.Params.NoiseStrength)
+	}
+	n.Params.NoiseStrength = RangeF{5, 2}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_strength min>max should fail")
+	}
+	n.Params.NoiseStrength = RangeF{1, 9}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_strength 超硬顶 8 should fail")
+	}
+	n.Params.NoiseStrength = RangeF{0, 0}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("noise_strength {0,0} 关闭应合法: %v", errs)
 	}
 	// 三组秘方全零(未 verify-task 的本地配置)时跳过秘方校验:非秘方字段仍照常校验
 	bare := Default()
@@ -219,14 +236,16 @@ func TestMergeCorePriority(t *testing.T) {
 	local.Concurrency.TaskWorkers = 7
 	// 模拟残留(正常路径为零值):core 必须整体覆盖,不是逐字段合并
 	local.Concat.TargetLength = 12345
-	local.Params.BandEnable = false
+	local.Params.BandTopEnable = false
+	local.Params.BandBottomEnable = false
 	local.Params.HueMax = 99
 	local.Clip.TargetMin, local.Clip.TargetMax = 300, 400
 	core := DefaultCoreProfile()
 	core.Concurrency.TaskWorkers = 5
 	core.Concurrency.VersionWorkers = 3
 	core.Concat.TargetLength = 1500
-	core.Params.BandEnable = true
+	core.Params.BandTopEnable = true
+	core.Params.BandBottomEnable = true
 	m := MergeCore(local, core)
 	if m.Concat.TargetLength != 1500 || m.Clip.Mode != "full" {
 		t.Fatalf("core 未覆盖: %+v", m.Concat)
@@ -237,8 +256,8 @@ func TestMergeCorePriority(t *testing.T) {
 	if m.Clip.TargetMin != 300 || m.Clip.TargetMax != 400 || m.Clip.HeadTrimMax != 1.5 {
 		t.Fatalf("截取区间应本地优先,其余 clip 字段取服务器值: %+v", m.Clip)
 	}
-	if m.Params.BandEnable || m.Params.HueMax != core.Params.HueMax {
-		t.Fatalf("params 应仅保留本地 band_enable,其余采用服务器值: %+v", m.Params)
+	if m.Params.BandTopEnable || m.Params.BandBottomEnable || m.Params.HueMax != core.Params.HueMax {
+		t.Fatalf("params 应仅保留本地上下色带开关,其余采用服务器值: %+v", m.Params)
 	}
 	if m.Project != "本地项目" || m.Encode.Codec != "h264_nvenc" {
 		t.Fatal("非托管字段应原样保留")
@@ -277,8 +296,8 @@ func TestLocalOverrideSections(t *testing.T) {
 	if !strings.Contains(string(out), `"concat"`) {
 		t.Fatalf("本地管理节不应剥离: %s", out)
 	}
-	if !strings.Contains(string(out), `"params":{"band_enable":true}`) || strings.Contains(string(out), `"hue_max"`) {
-		t.Fatalf("params 应只保留默认开启的 band_enable: %s", out)
+	if !strings.Contains(string(out), `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(string(out), `"hue_max"`) {
+		t.Fatalf("params 应只保留默认开启的上下色带开关: %s", out)
 	}
 
 	// Load 不归零本地管理节,params 只保留本地色带开关
@@ -292,8 +311,8 @@ func TestLocalOverrideSections(t *testing.T) {
 	if cfg.Concat.TargetLength != 1200 {
 		t.Fatalf("本地管理节应从 config.json 读入: %+v", cfg.Concat)
 	}
-	if !reflect.DeepEqual(cfg.Params, ParamsCfg{BandEnable: true}) {
-		t.Fatalf("params 应只保留默认开启的 band_enable: %+v", cfg.Params)
+	if !reflect.DeepEqual(cfg.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true}) {
+		t.Fatalf("params 应只保留默认开启的上下色带开关: %+v", cfg.Params)
 	}
 
 	// ZeroizeCore 不清本地管理节和本地色带开关
@@ -301,7 +320,7 @@ func TestLocalOverrideSections(t *testing.T) {
 	if m.Concat.TargetLength != 12345 {
 		t.Fatal("本地管理节不应清零")
 	}
-	if !reflect.DeepEqual(m.Params, ParamsCfg{BandEnable: true}) ||
+	if !reflect.DeepEqual(m.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true}) ||
 		m.Clip.TargetMin != 600 || m.Clip.TargetMax != 720 || m.Clip.Mode != "" {
 		t.Fatal("托管秘方应清零,本地色带开关与截取区间应保留")
 	}
@@ -336,7 +355,7 @@ func TestClipRangeLocalPriority(t *testing.T) {
 
 func TestBandEnablePersistence(t *testing.T) {
 	cfg := MergeCore(Default(), DefaultCoreProfile())
-	cfg.Params.BandEnable = false
+	cfg.Params.BandBottomEnable = false
 	p := filepath.Join(t.TempDir(), "config.json")
 	if err := cfg.Save(p); err != nil {
 		t.Fatal(err)
@@ -346,15 +365,108 @@ func TestBandEnablePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, `"params":{"band_enable":false}`) || strings.Contains(text, `"hue_max"`) {
-		t.Fatalf("落盘 params 应只含显式关闭的 band_enable: %s", text)
+	if !strings.Contains(text, `"params":{"band_bottom_enable":false,"band_top_enable":true}`) || strings.Contains(text, `"hue_max"`) {
+		t.Fatalf("落盘 params 应只含上下色带开关: %s", text)
 	}
 	loaded, err := Load(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Params.BandEnable || !loaded.CoreEmpty() {
-		t.Fatalf("显式 false 应往返且不应被视为已加载服务端秘方: %+v", loaded.Params)
+	if loaded.Params.BandBottomEnable || !loaded.Params.BandTopEnable || !loaded.CoreEmpty() {
+		t.Fatalf("开关应往返且不应被视为已加载服务端秘方: %+v", loaded.Params)
+	}
+}
+
+// 旧字段迁移:config.json/快照里的 band_enable 拆为上下开关同值;新字段并存时优先。
+func TestMigrateLegacyBandParams(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(p, []byte(`{"params":{"band_enable":false}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable {
+		t.Fatal("band_enable=false 应迁移为上下开关均 false")
+	}
+	// 幂等:再 Save+Load 一次结果一致
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, cfg2) {
+		t.Fatal("迁移应幂等")
+	}
+	// 新字段优先:新旧并存时不覆盖新值
+	os.WriteFile(p, []byte(`{"params":{"band_enable":false,"band_top_enable":true}}`), 0o644)
+	cfg3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg3.Params.BandTopEnable || cfg3.Params.BandBottomEnable {
+		t.Fatalf("新旧并存时新字段优先: top=%v bottom=%v", cfg3.Params.BandTopEnable, cfg3.Params.BandBottomEnable)
+	}
+	// StripCoreJSON(快照路径)同样迁移旧键
+	out, err := StripCoreJSON([]byte(`{"params":{"band_enable":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"band_bottom_enable":false`) || strings.Contains(string(out), `"band_enable"`) {
+		t.Fatalf("快照应迁移旧 band_enable 键: %s", out)
+	}
+}
+
+func TestValidateBandFields(t *testing.T) {
+	full := func() *Config { return MergeCore(Default(), DefaultCoreProfile()) }
+	// 手动厚度越界报错;自动模式跳过厚度边界;关闭的色带不校验
+	c := full()
+	c.Params.BarTopHeight = RangeF{2, 500}
+	if errs := c.Validate(); len(errs) == 0 {
+		t.Fatal("手动厚度越界应报错")
+	}
+	c.Params.BarTopHeightAuto = true
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("自动厚度模式应跳过手动边界: %v", errs)
+	}
+	c.Params.BarTopHeightAuto = false
+	c.Params.BandTopEnable = false
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("色带关闭后不再校验其区间: %v", errs)
+	}
+	// 透明度越界
+	c2 := full()
+	c2.Params.BarBottomAlpha = RangeF{0.1, 1.5}
+	if errs := c2.Validate(); len(errs) == 0 {
+		t.Fatal("透明度越界应报错")
+	}
+	// 描边越界
+	c3 := full()
+	c3.Params.TopFontStroke = RangeF{0, 9}
+	if errs := c3.Validate(); len(errs) == 0 {
+		t.Fatal("描边越界应报错")
+	}
+	// 字体文件名含路径
+	c4 := full()
+	c4.Params.TopFontFile = `..\evil.ttf`
+	if errs := c4.Validate(); len(errs) == 0 {
+		t.Fatal("字体文件名含路径应报错")
+	}
+	c4.Params.TopFontFile = "simhei.ttf"
+	if errs := c4.Validate(); len(errs) != 0 {
+		t.Fatalf("合法字体文件名应通过: %v", errs)
+	}
+	// 色带全关:颜色库/文案库允许为空
+	c5 := full()
+	c5.Params.BandTopEnable = false
+	c5.Params.BandBottomEnable = false
+	c5.Colors.Bar = nil
+	c5.Colors.TopFont = nil
+	c5.Texts.Top = nil
+	c5.Texts.Scroll = nil
+	if errs := c5.Validate(); len(errs) != 0 {
+		t.Fatalf("色带全关时库可为空: %v", errs)
 	}
 }
 
@@ -418,8 +530,8 @@ func TestStripCoreSections(t *testing.T) {
 	if !strings.Contains(string(raw), `"clip":{"target_max":720,"target_min":600}`) {
 		t.Fatalf("迁移后应保留出厂截取区间: %s", raw)
 	}
-	if !strings.Contains(string(raw), `"params":{"band_enable":true}`) {
-		t.Fatalf("迁移后应保留默认开启的 band_enable: %s", raw)
+	if !strings.Contains(string(raw), `"params":{"band_bottom_enable":true,"band_top_enable":true}`) {
+		t.Fatalf("迁移后应保留默认开启的上下色带开关: %s", raw)
 	}
 	cfg, err := Load(p)
 	if err != nil || cfg.Project != "x" || cfg.Encode.Codec != "h264_nvenc" {
@@ -429,12 +541,12 @@ func TestStripCoreSections(t *testing.T) {
 	if err != nil || changed {
 		t.Fatalf("二次运行应幂等: changed=%v err=%v", changed, err)
 	}
-	// 旧文件缺 band_enable:首次补默认值,第二次幂等
+	// 旧文件缺色带开关:首次补默认值,第二次幂等
 	p2 := filepath.Join(dir, "clean.json")
 	os.WriteFile(p2, []byte(`{"project":"y"}`), 0o644)
 	changed, err = StripCoreSections(p2)
 	if err != nil || !changed {
-		t.Fatalf("旧文件应补默认 band_enable: changed=%v err=%v", changed, err)
+		t.Fatalf("旧文件应补默认色带开关: changed=%v err=%v", changed, err)
 	}
 	changed, err = StripCoreSections(p2)
 	if err != nil || changed {

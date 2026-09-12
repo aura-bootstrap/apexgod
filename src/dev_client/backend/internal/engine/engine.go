@@ -203,7 +203,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			h.NVENCSessions = r.ProbeEncodeSessions(ctx, r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
 		}
 		c := *cfg
-		conc, plan := autoconc.Assign(h, cfg.Params.BandEnable)
+		conc, plan := autoconc.Assign(h, cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable)
 		if autoConc {
 			c.Concurrency = conc
 			c.Concurrency.AutoConcurrency = true
