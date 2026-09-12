@@ -20,24 +20,28 @@ func TestGenParamsFullMode(t *testing.T) {
 	if p.TargetDuration != want {
 		t.Fatalf("target %d, want %d", p.TargetDuration, want)
 	}
-	// 滚动颜色池 = 顶部6色 + 色带颜色
-	ok := p.ScrollFontColor == p.BarColor
-	for _, c := range cfg.Colors.TopFont {
-		if p.ScrollFontColor == c {
-			ok = true
+	// 文字颜色对称规则:本侧文字颜色库 + 本侧当次色带颜色
+	inPool := func(c string, pool []string, barColor string) bool {
+		if c == barColor {
+			return true
 		}
+		for _, x := range pool {
+			if c == x {
+				return true
+			}
+		}
+		return false
 	}
-	if !ok {
+	if !inPool(p.ScrollFontColor, cfg.Colors.ScrollFont, p.BarBottomColor) {
 		t.Fatalf("scroll color %q not in pool", p.ScrollFontColor)
+	}
+	if !inPool(p.TopFontColor, cfg.Colors.TopFont, p.BarTopColor) {
+		t.Fatalf("top color %q not in pool", p.TopFontColor)
 	}
 }
 
 func TestGenParamsBandDisabled(t *testing.T) {
-	// 用户版 Default() 三组秘方为零值,需叠参考配方模拟 verify-task 下发
-	local := config.Default()
-	local.Params.BandTopEnable = false
-	local.Params.BandBottomEnable = false
-	cfg := config.MergeCore(local, config.DefaultCoreProfile())
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Params.BandTopEnable = false
 	cfg.Params.BandBottomEnable = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
@@ -50,9 +54,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 }
 
 func TestGenParamsBandIndependent(t *testing.T) {
-	local := config.Default()
-	local.Params.BandBottomEnable = false
-	cfg := config.MergeCore(local, config.DefaultCoreProfile())
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Params.BandBottomEnable = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
 	if p.BarTopHeight == 0 || p.TopText == "" {
@@ -132,17 +134,42 @@ func TestGenParamsBounds(t *testing.T) {
 func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Params.NoiseProb = 1
-	cfg.Params.NoiseStrength = config.RangeF{} // 旧 payload 无此键
+	cfg.Params.NoiseStrength = config.RangeF{}      // 旧 payload 无此键
+	cfg.Params.NoiseTemporalBucket = config.RangeF{} // 三成分参数同样无键
+	cfg.Params.NoiseLowfreqShare = config.RangeF{}
+	cfg.Params.NoiseHotDensity = config.RangeF{}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 20; i++ {
-		if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 1 {
+		p := GenParams(rng, cfg, 1000)
+		if p.NoiseStrength != 1 {
 			t.Fatalf("旧 payload 兜底应为强度 1: %d", p.NoiseStrength)
+		}
+		if p.NoiseTemporalBucket != 2 || p.NoiseLowfreqShare != 0.13 || p.NoiseHotDensity != 2e-4 {
+			t.Fatalf("三成分兜底应为 2/0.13/2e-4: %d/%v/%v",
+				p.NoiseTemporalBucket, p.NoiseLowfreqShare, p.NoiseHotDensity)
+		}
+	}
+	// 显式区间:抽取值须在区间内
+	cfg.Params.NoiseTemporalBucket = config.RangeF{Min: 1, Max: 4}
+	cfg.Params.NoiseLowfreqShare = config.RangeF{Min: 0.10, Max: 0.16}
+	cfg.Params.NoiseHotDensity = config.RangeF{Min: 0.0001, Max: 0.0003}
+	for i := 0; i < 50; i++ {
+		p := GenParams(rng, cfg, 1000)
+		if p.NoiseTemporalBucket < 1 || p.NoiseTemporalBucket > 4 {
+			t.Fatalf("时间桶 %d 超出 [1,4]", p.NoiseTemporalBucket)
+		}
+		if p.NoiseLowfreqShare < 0.10 || p.NoiseLowfreqShare > 0.16 {
+			t.Fatalf("低频占比 %v 超出 [0.10,0.16]", p.NoiseLowfreqShare)
+		}
+		if p.NoiseHotDensity < 0.0001 || p.NoiseHotDensity > 0.0003 {
+			t.Fatalf("热像素密度 %v 超出 [1e-4,3e-4]", p.NoiseHotDensity)
 		}
 	}
 	// Max=0 显式关闭:概率再高也不启用
 	cfg.Params.NoiseProb = 0
-	if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 0 {
-		t.Fatalf("noise_prob=0 不应启用噪点: %d", p.NoiseStrength)
+	if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 0 ||
+		p.NoiseTemporalBucket != 0 || p.NoiseLowfreqShare != 0 || p.NoiseHotDensity != 0 {
+		t.Fatalf("noise_prob=0 不应启用噪点: %+v", p)
 	}
 }
 

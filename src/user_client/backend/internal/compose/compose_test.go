@@ -17,8 +17,8 @@ func baseParams() *dedup.Params {
 		PixelShift: 2, ScaleFactor: 1.0015, FPS: "25",
 		Saturation: 1.01, Contrast: 1.0, Brightness: 0.0, Gamma: 1.02,
 		Hue: 0.0, ColorTemp: false, NoiseStrength: 0, Rotate: 0.0,
-		BarColor: "0x00FF00", BarTopAlpha: 0.40, BarTopHeight: 28,
-		BarBottomAlpha: 0.40, BarBottomHeight: 28, BarWidth: 100,
+		BarTopColor: "0x00FF00", BarTopAlpha: 0.40, BarTopHeight: 28, BarTopWidth: 100,
+		BarBottomColor: "0x00FF00", BarBottomAlpha: 0.40, BarBottomHeight: 28, BarBottomWidth: 100,
 		TopText: "[爆] 高能名场面", TopFontSize: 22, TopFontColor: "white",
 		ScrollText: "细节控狂喜", ScrollFontSize: 24, ScrollFontColor: "0xFFFFAA",
 		ScrollSpeed: 150, Atempo: 1.0, BassGain: 0.0, TrebleGain: 0.0,
@@ -115,6 +115,29 @@ func TestBuildGPUKernelNoise(t *testing.T) {
 			t.Fatalf("kernel 应含 %s: %s", fn, src)
 		}
 	}
+	// 三成分参数零值(未走 GenParams)时落回内置默认:桶 2/占比 0.13/密度 2e-4
+	for _, want := range []string{"NOISE_TB = 2.0", "NOISE_LF_SHARE = 0.1300", "NOISE_HOT_D = 0.00020000"} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("kernel 应含默认 %s: %s", want, src)
+		}
+	}
+	// 显式配置应原样内联
+	p.NoiseStrength = 2
+	p.NoiseTemporalBucket = 3
+	p.NoiseLowfreqShare = 0.2
+	p.NoiseHotDensity = 0.0005
+	custom := BuildGPUKernel(p)
+	for _, want := range []string{"NOISE_TB = 3.0", "NOISE_LF_SHARE = 0.2000", "NOISE_HOT_D = 0.00050000"} {
+		if !strings.Contains(custom, want) {
+			t.Fatalf("kernel 应含配置值 %s: %s", want, custom)
+		}
+	}
+	// 关闭噪点时桶置 1、占比/密度置 0(常量不得残留上次值)
+	for _, want := range []string{"NOISE_TB = 1.0", "NOISE_LF_SHARE = 0.0000", "NOISE_HOT_D = 0.00000000"} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("关闭噪点时应含 %s: %s", want, off)
+		}
+	}
 }
 
 // hash13go/noiseFineGo 是 kernel 内 hash13/noise_fine 的 Go 镜像(float64),
@@ -124,8 +147,8 @@ func hash13go(x, y, z float64) float64 {
 	return h - math.Floor(h)
 }
 
-func noiseFineGo(x, y, index float64) float64 {
-	t := index / 2.0
+func noiseFineGo(x, y, index, k float64) float64 {
+	t := index / k
 	t0 := math.Floor(t)
 	f := t - t0
 	h0 := hash13go(x, y, t0)
@@ -133,48 +156,43 @@ func noiseFineGo(x, y, index float64) float64 {
 	return h0*(1-f) + h1*f - 0.5
 }
 
-func TestNoiseTemporalCorrelation(t *testing.T) {
-	// 相邻帧噪点相关系数目标 0.55~0.75(对齐竞品 AR(1) rho 0.58~0.70)
-	rng := rand.New(rand.NewSource(7))
-	var sumR float64
-	const pairs = 12
-	for i := 0; i < pairs; i++ {
-		var sx, sy, sxx, syy, sxy float64
-		const n = 4000
-		for j := 0; j < n; j++ {
-			x, y := rng.Float64()*1919, rng.Float64()*1079
-			a := noiseFineGo(x, y, float64(i))
-			b := noiseFineGo(x, y, float64(i+1))
-			sx += a
-			sy += b
-			sxx += a * a
-			syy += b * b
-			sxy += a * b
-		}
-		cov := sxy/n - (sx/n)*(sy/n)
-		r := cov / math.Sqrt((sxx/n-(sx/n)*(sx/n))*(syy/n-(sy/n)*(sy/n)))
-		sumR += r
-	}
-	avg := sumR / pairs
-	if avg < 0.55 || avg > 0.75 {
-		t.Fatalf("相邻帧相关系数 %.3f 超出 [0.55,0.75]", avg)
-	}
-	// 跨桶远处帧(间隔≥3)应近似无关
-	var sxy, sx, sy, sxx, syy float64
+// corrNoiseFine 统计相邻两帧(间隔 gap)细噪的皮尔逊相关系数
+func corrNoiseFine(rng *rand.Rand, k float64, i, gap int) float64 {
+	var sx, sy, sxx, syy, sxy float64
 	const n = 4000
 	for j := 0; j < n; j++ {
 		x, y := rng.Float64()*1919, rng.Float64()*1079
-		a := noiseFineGo(x, y, 0)
-		b := noiseFineGo(x, y, 10)
+		a := noiseFineGo(x, y, float64(i), k)
+		b := noiseFineGo(x, y, float64(i+gap), k)
 		sx += a
 		sy += b
 		sxx += a * a
 		syy += b * b
 		sxy += a * b
 	}
-	r := (sxy/n - (sx/n)*(sy/n)) / math.Sqrt((sxx/n-(sx/n)*(sx/n))*(syy/n-(sy/n)*(sy/n)))
-	if math.Abs(r) > 0.1 {
+	cov := sxy/n - (sx/n)*(sy/n)
+	return cov / math.Sqrt((sxx/n-(sx/n)*(sx/n))*(syy/n-(sy/n)*(sy/n)))
+}
+
+func TestNoiseTemporalCorrelation(t *testing.T) {
+	// 相邻帧噪点相关系数目标 0.55~0.75(K=2,对齐竞品 AR(1) rho 0.58~0.70)
+	rng := rand.New(rand.NewSource(7))
+	var sumR float64
+	const pairs = 12
+	for i := 0; i < pairs; i++ {
+		sumR += corrNoiseFine(rng, 2, i, 1)
+	}
+	avg := sumR / pairs
+	if avg < 0.55 || avg > 0.75 {
+		t.Fatalf("相邻帧相关系数 %.3f 超出 [0.55,0.75]", avg)
+	}
+	// 跨桶远处帧(间隔≥3)应近似无关
+	if r := corrNoiseFine(rng, 2, 0, 10); math.Abs(r) > 0.1 {
 		t.Fatalf("间隔 10 帧应近似无关,得 %.3f", r)
+	}
+	// K=1(时间桶=1 帧)时相邻帧应近似无关
+	if r := corrNoiseFine(rng, 1, 0, 1); math.Abs(r) > 0.1 {
+		t.Fatalf("K=1 相邻帧应近似无关,得 %.3f", r)
 	}
 }
 

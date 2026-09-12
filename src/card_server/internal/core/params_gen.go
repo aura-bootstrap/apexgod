@@ -120,7 +120,8 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		pm["band_top_enable"] = false
 		pm["band_bottom_enable"] = false
 		for _, k := range []string{"bar_alpha", "bar_height",
-			"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height"} {
+			"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height",
+			"bar_top_width", "bar_bottom_width"} {
 			pm[k] = map[string]any{"min": 0, "max": 0}
 		}
 	}

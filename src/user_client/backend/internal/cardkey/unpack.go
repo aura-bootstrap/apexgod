@@ -105,8 +105,10 @@ func Zeroize(cp *config.CoreProfile) {
 	}
 	zeroSlice(cp.Params.FPSChoices)
 	zeroSlice(cp.Params.CRFChoices)
-	zeroSlice(cp.Colors.Bar)
+	zeroSlice(cp.Colors.BarTop)
+	zeroSlice(cp.Colors.BarBottom)
 	zeroSlice(cp.Colors.TopFont)
+	zeroSlice(cp.Colors.ScrollFont)
 	zeroSlice(cp.Texts.Top)
 	zeroSlice(cp.Texts.Scroll)
 	*cp = config.CoreProfile{}

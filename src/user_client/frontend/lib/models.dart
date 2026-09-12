@@ -89,23 +89,20 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   final bottomOn = getPath(cfg, 'params.band_bottom_enable') != false;
   const topKeys = {
     'params.bar_top_height_auto', 'params.bar_top_height',
-    'params.bar_top_alpha', 'params.top_font_size', 'params.top_font_file',
+    'params.bar_top_alpha', 'params.bar_top_width', 'colors.bar_top',
+    'params.top_font_size', 'params.top_font_file',
     'params.top_font_bold', 'params.top_font_stroke', 'colors.top_font',
-    'texts.top',
+    'params.top_scroll_speed', 'texts.top',
   };
   const bottomKeys = {
     'params.bar_bottom_height_auto', 'params.bar_bottom_height',
-    'params.bar_bottom_alpha', 'params.scroll_font_size',
-    'params.scroll_font_file', 'params.scroll_font_bold',
-    'params.scroll_font_stroke', 'params.scroll_speed', 'texts.scroll',
+    'params.bar_bottom_alpha', 'params.bar_bottom_width', 'colors.bar_bottom',
+    'params.scroll_font_size', 'params.scroll_font_file',
+    'params.scroll_font_bold', 'params.scroll_font_stroke',
+    'colors.scroll_font', 'params.scroll_speed', 'texts.scroll',
   };
   if (!topOn && topKeys.contains(key)) return true;
   if (!bottomOn && bottomKeys.contains(key)) return true;
-  // 双色带全关:共享的色带颜色库与色带宽度失去意义
-  if (!topOn && !bottomOn &&
-      (key == 'colors.bar' || key == 'params.bar_width')) {
-    return true;
-  }
   if (key == 'params.bar_top_height' &&
       getPath(cfg, 'params.bar_top_height_auto') == true) {
     return true;
@@ -170,6 +167,11 @@ final configPages = <ConfigPage>[
           rangeInteger: true),
       FieldDef('params.bar_top_alpha', '色带透明度', FieldKind.range,
           sliderMin: 0, sliderMax: 1, hint: '0=不绘色带(只留标题文字)'),
+      FieldDef('params.bar_top_width', '色带宽度', FieldKind.range,
+          sliderMin: 50, sliderMax: 100, unit: '%', hardMin: 10, hardMax: 100,
+          hint: '占画面宽度百分比'),
+      FieldDef('colors.bar_top', '色带颜色库', FieldKind.colorlist,
+          hint: '点色块编辑,悬停 × 删除'),
       FieldDef('params.top_font_size', '标题字号', FieldKind.range,
           sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
           rangeInteger: true),
@@ -179,9 +181,12 @@ final configPages = <ConfigPage>[
       FieldDef('params.top_font_stroke', '标题描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
           hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
-      FieldDef('colors.bar', '色带颜色库', FieldKind.colorlist,
-          hint: '上下色带共用;点色块编辑,悬停 × 删除'),
-      FieldDef('colors.top_font', '标题颜色库', FieldKind.colorlist),
+      FieldDef('colors.top_font', '标题颜色库', FieldKind.colorlist,
+          hint: '标题文字颜色=本库+当次色带颜色 共 N+1 选 1'),
+      FieldDef('params.top_scroll_speed', '滚动速度', FieldKind.range,
+          sliderMin: 0, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000,
+          hint: '上限 0=静止(标题固定于左上角)'),
+      FieldDef('texts.top', '标题文案库(每行一条)', FieldKind.multiline),
     ]),
     FieldGroup('下色带', '底部色带与滚动字幕;关闭后不绘色带也不渲染滚动字幕', [
       FieldDef('params.band_bottom_enable', '启用下色带', FieldKind.bool),
@@ -192,6 +197,11 @@ final configPages = <ConfigPage>[
           rangeInteger: true),
       FieldDef('params.bar_bottom_alpha', '色带透明度', FieldKind.range,
           sliderMin: 0, sliderMax: 1, hint: '0=不绘色带(只留滚动字幕)'),
+      FieldDef('params.bar_bottom_width', '色带宽度', FieldKind.range,
+          sliderMin: 50, sliderMax: 100, unit: '%', hardMin: 10, hardMax: 100,
+          hint: '占画面宽度百分比'),
+      FieldDef('colors.bar_bottom', '色带颜色库', FieldKind.colorlist,
+          hint: '点色块编辑,悬停 × 删除'),
       FieldDef('params.scroll_font_size', '滚动字幕字号', FieldKind.range,
           sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
           rangeInteger: true),
@@ -201,13 +211,10 @@ final configPages = <ConfigPage>[
       FieldDef('params.scroll_font_stroke', '滚动字幕描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
           hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
+      FieldDef('colors.scroll_font', '滚动字幕颜色库', FieldKind.colorlist,
+          hint: '滚动文字颜色=本库+当次色带颜色 共 N+1 选 1'),
       FieldDef('params.scroll_speed', '滚动速度', FieldKind.range,
           sliderMin: 20, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000),
-    ]),
-    FieldGroup('公共', '滚动字幕颜色=标题颜色库+当次色带颜色 共 7 选 1(运行时组合)', [
-      FieldDef('params.bar_width', '色带宽度', FieldKind.range,
-          sliderMin: 50, sliderMax: 100, unit: '%', hardMin: 0),
-      FieldDef('texts.top', '标题文案库(每行一条)', FieldKind.multiline),
       FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),

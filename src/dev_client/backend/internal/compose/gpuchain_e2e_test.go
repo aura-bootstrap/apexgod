@@ -46,7 +46,8 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			ColorbalanceStrength: 0.5, CBR: 0.03, CBG: -0.02, CBB: 0.01,
 			ColorTemp: true, CtTemperature: 6800, CtMix: 0.3,
 			Hue: 2, NoiseStrength: 2, Rotate: 0.5,
-			BarWidth: 100, BarTopHeight: 40, BarBottomHeight: 40, BarColor: "green", BarTopAlpha: 0.5, BarBottomAlpha: 0.5,
+			BarTopWidth: 100, BarTopHeight: 40, BarTopColor: "green", BarTopAlpha: 0.5,
+			BarBottomWidth: 100, BarBottomHeight: 40, BarBottomColor: "green", BarBottomAlpha: 0.5,
 			Atempo: 1.0,
 		}
 	}

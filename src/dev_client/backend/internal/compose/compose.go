@@ -85,22 +85,30 @@ func BuildVideoChain(p *dedup.Params) string {
 	return strings.Join(vf, ",")
 }
 
-// buildBarParts 上下色带的 drawbox 半透明填充(宽度=画面宽 × bar_width%);
+// buildBarParts 上下色带的 drawbox 半透明填充(宽度各自=画面宽 × 本侧宽度%);
 // 每条色带仅在其厚度>0 且透明度>0 时生成,CPU 链与 GPU 兜底链共用。
 func buildBarParts(p *dedup.Params) []string {
-	bw := trimFloat(float64(p.BarWidth)/100, 2)
-	barx := fmt.Sprintf("(iw-iw*%s)/2", bw)
-	barw := fmt.Sprintf("iw*%s", bw)
 	var out []string
 	if p.BarTopHeight > 0 && p.BarTopAlpha > 0 {
-		out = append(out, fmt.Sprintf("drawbox=x=%s:y=0:w=%s:h=%d:color=%s@%.2f:t=fill",
-			barx, barw, p.BarTopHeight, p.BarColor, p.BarTopAlpha))
+		bw := trimFloat(float64(p.BarTopWidth)/100, 2)
+		out = append(out, fmt.Sprintf("drawbox=x=(iw-iw*%s)/2:y=0:w=iw*%s:h=%d:color=%s@%.2f:t=fill",
+			bw, bw, p.BarTopHeight, p.BarTopColor, p.BarTopAlpha))
 	}
 	if p.BarBottomHeight > 0 && p.BarBottomAlpha > 0 {
-		out = append(out, fmt.Sprintf("drawbox=x=%s:y=ih-%d:w=%s:h=%d:color=%s@%.2f:t=fill",
-			barx, p.BarBottomHeight, barw, p.BarBottomHeight, p.BarColor, p.BarBottomAlpha))
+		bw := trimFloat(float64(p.BarBottomWidth)/100, 2)
+		out = append(out, fmt.Sprintf("drawbox=x=(iw-iw*%s)/2:y=ih-%d:w=iw*%s:h=%d:color=%s@%.2f:t=fill",
+			bw, p.BarBottomHeight, bw, p.BarBottomHeight, p.BarBottomColor, p.BarBottomAlpha))
 	}
 	return out
+}
+
+// topOverlay 顶部标题 overlay 片段:TopScrollSpeed>0 时按滚动字幕同式滚动(y=2),
+// 否则静态贴左上角(x=4:y=2)。
+func topOverlay(p *dedup.Params, cur string, idx int, out string) string {
+	if p.TopScrollSpeed > 0 {
+		return fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=2[%s]", cur, idx, p.TopScrollSpeed, out)
+	}
+	return fmt.Sprintf("[%s][%d:v]overlay=4:2[%s]", cur, idx, out)
 }
 
 // BuildAudioChain 音频滤镜链（空则返回 ""）。
@@ -129,7 +137,7 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, topText, scrollText bool)
 	parts := []string{fmt.Sprintf("[0:v]%s[vimg]", vfStr)}
 	cur, idx := "vimg", 1
 	if topText {
-		parts = append(parts, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+		parts = append(parts, topOverlay(p, cur, idx, "vt"))
 		cur, idx = "vt", idx+1
 	}
 	if scrollText {
@@ -235,7 +243,7 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath, topPNG, sc
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr))
 		cur, idx := "vimg", n+1
 		if topText {
-			fc = append(fc, fmt.Sprintf("[%s][%d:v]overlay=4:2[vt]", cur, idx))
+			fc = append(fc, topOverlay(p, cur, idx, "vt"))
 			cur, idx = "vt", idx+1
 		}
 		if scrollText {

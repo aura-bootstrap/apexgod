@@ -158,6 +158,41 @@ func TestValidate(t *testing.T) {
 	if errs := n.Validate(); len(errs) != 0 {
 		t.Fatalf("noise_strength {0,0} 关闭应合法: %v", errs)
 	}
+	// 噪点三成分:默认 1~4/0.10~0.16/1e-4~3e-4;{0,0} 合法(内置默认兜底);越界报错
+	if n.Params.NoiseTemporalBucket != (RangeF{1, 4}) ||
+		n.Params.NoiseLowfreqShare != (RangeF{0.10, 0.16}) ||
+		n.Params.NoiseHotDensity != (RangeF{0.0001, 0.0003}) {
+		t.Fatalf("三成分默认应为 1~4/0.10~0.16/1e-4~3e-4: %v %v %v",
+			n.Params.NoiseTemporalBucket, n.Params.NoiseLowfreqShare, n.Params.NoiseHotDensity)
+	}
+	n.Params.NoiseTemporalBucket = RangeF{0, 0}
+	n.Params.NoiseLowfreqShare = RangeF{0, 0}
+	n.Params.NoiseHotDensity = RangeF{0, 0}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("三成分 {0,0} 兜底应合法: %v", errs)
+	}
+	n.Params.NoiseTemporalBucket = RangeF{1, 9}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_temporal_bucket 超硬顶 8 should fail")
+	}
+	n.Params.NoiseTemporalBucket = RangeF{3, 1}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_temporal_bucket min>max should fail")
+	}
+	n.Params.NoiseTemporalBucket = RangeF{1, 4}
+	n.Params.NoiseLowfreqShare = RangeF{0, 0.6}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_lowfreq_share 超 0.5 should fail")
+	}
+	n.Params.NoiseLowfreqShare = RangeF{0.10, 0.16}
+	n.Params.NoiseHotDensity = RangeF{0, 0.002}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_hot_density 超 0.001 should fail")
+	}
+	n.Params.NoiseHotDensity = RangeF{0.0001, 0.0003}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("恢复合法值后应通过: %v", errs)
+	}
 	// 三组核心参数全零(如手工清空)时跳过核心校验:非核心字段仍照常校验
 	bare := Default()
 	bare.Concat = ConcatCfg{}
@@ -347,8 +382,10 @@ func TestValidateBandFields(t *testing.T) {
 	c5 := Default()
 	c5.Params.BandTopEnable = false
 	c5.Params.BandBottomEnable = false
-	c5.Colors.Bar = nil
+	c5.Colors.BarTop = nil
+	c5.Colors.BarBottom = nil
 	c5.Colors.TopFont = nil
+	c5.Colors.ScrollFont = nil
 	c5.Texts.Top = nil
 	c5.Texts.Scroll = nil
 	if errs := c5.Validate(); len(errs) != 0 {

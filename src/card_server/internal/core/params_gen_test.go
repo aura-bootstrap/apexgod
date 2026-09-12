@@ -121,7 +121,8 @@ func TestGenerateParams(t *testing.T) {
 	}
 	pm := out["params"].(map[string]any)
 	for _, k := range []string{"bar_alpha", "bar_height",
-		"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height"} {
+		"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height",
+		"bar_top_width", "bar_bottom_width"} {
 		m := pm[k].(map[string]any)
 		// 置零值是服务端构造的 Go int(非 JSON 反序列化的 float64)
 		if m["min"] != 0 || m["max"] != 0 {

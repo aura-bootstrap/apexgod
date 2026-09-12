@@ -88,6 +88,10 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 		pm["bar_bottom_height"].(map[string]any)["max"].(float64) != 0 {
 		t.Fatalf("band=false 上下色带新区间应置零: %v", pm)
 	}
+	if pm["bar_top_width"].(map[string]any)["max"].(float64) != 0 ||
+		pm["bar_bottom_width"].(map[string]any)["max"].(float64) != 0 {
+		t.Fatalf("band=false 双侧宽度应置零: %v", pm)
+	}
 	if v, _ := pm["band_top_enable"].(bool); v {
 		t.Fatalf("band=false band_top_enable 应为 false: %v", pm)
 	}

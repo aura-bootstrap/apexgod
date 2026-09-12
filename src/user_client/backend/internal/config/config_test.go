@@ -163,6 +163,41 @@ func TestValidate(t *testing.T) {
 	if errs := n.Validate(); len(errs) != 0 {
 		t.Fatalf("noise_strength {0,0} 关闭应合法: %v", errs)
 	}
+	// 噪点三成分:默认 1~4/0.10~0.16/1e-4~3e-4;{0,0} 合法(内置默认兜底);越界报错
+	if n.Params.NoiseTemporalBucket != (RangeF{1, 4}) ||
+		n.Params.NoiseLowfreqShare != (RangeF{0.10, 0.16}) ||
+		n.Params.NoiseHotDensity != (RangeF{0.0001, 0.0003}) {
+		t.Fatalf("三成分默认应为 1~4/0.10~0.16/1e-4~3e-4: %v %v %v",
+			n.Params.NoiseTemporalBucket, n.Params.NoiseLowfreqShare, n.Params.NoiseHotDensity)
+	}
+	n.Params.NoiseTemporalBucket = RangeF{0, 0}
+	n.Params.NoiseLowfreqShare = RangeF{0, 0}
+	n.Params.NoiseHotDensity = RangeF{0, 0}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("三成分 {0,0} 兜底应合法: %v", errs)
+	}
+	n.Params.NoiseTemporalBucket = RangeF{1, 9}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_temporal_bucket 超硬顶 8 should fail")
+	}
+	n.Params.NoiseTemporalBucket = RangeF{3, 1}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_temporal_bucket min>max should fail")
+	}
+	n.Params.NoiseTemporalBucket = RangeF{1, 4}
+	n.Params.NoiseLowfreqShare = RangeF{0, 0.6}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_lowfreq_share 超 0.5 should fail")
+	}
+	n.Params.NoiseLowfreqShare = RangeF{0.10, 0.16}
+	n.Params.NoiseHotDensity = RangeF{0, 0.002}
+	if errs := n.Validate(); len(errs) == 0 {
+		t.Fatal("noise_hot_density 超 0.001 should fail")
+	}
+	n.Params.NoiseHotDensity = RangeF{0.0001, 0.0003}
+	if errs := n.Validate(); len(errs) != 0 {
+		t.Fatalf("恢复合法值后应通过: %v", errs)
+	}
 	// 三组秘方全零(未 verify-task 的本地配置)时跳过秘方校验:非秘方字段仍照常校验
 	bare := Default()
 	if !bare.CoreEmpty() {
@@ -461,8 +496,10 @@ func TestValidateBandFields(t *testing.T) {
 	c5 := full()
 	c5.Params.BandTopEnable = false
 	c5.Params.BandBottomEnable = false
-	c5.Colors.Bar = nil
+	c5.Colors.BarTop = nil
+	c5.Colors.BarBottom = nil
 	c5.Colors.TopFont = nil
+	c5.Colors.ScrollFont = nil
 	c5.Texts.Top = nil
 	c5.Texts.Scroll = nil
 	if errs := c5.Validate(); len(errs) != 0 {
@@ -475,21 +512,22 @@ func TestValidateBandFields(t *testing.T) {
 func TestMergeCoreDeliveredSections(t *testing.T) {
 	local := Default() // 本地 encode/colors/texts 均有默认值
 	core := DefaultCoreProfile()
-	core.Encode.Codec = "libx264"          // 远端改编码器
-	core.Colors.Bar = []string{"0x123456"} // 远端改色带(本地界面开启,应被忽略)
-	core.Texts.Top = []string{"远端文案"}      // 同上
+	core.Encode.Codec = "libx264"              // 远端改编码器
+	core.Colors.BarTop = []string{"0x123456"}  // 远端改色带(本地界面开启,应被忽略)
+	core.Colors.BarBottom = []string{"0x654321"} // 同上
+	core.Texts.Top = []string{"远端文案"}          // 同上
 	m := MergeCore(local, core)
 	if m.Encode.Codec != "libx264" {
 		t.Fatalf("encode 界面关闭,下发应覆盖本地: %+v", m.Encode)
 	}
-	if m.Colors.Bar[0] != "0x00FF00" || m.Texts.Top[0] != "[爆] 高能名场面" {
+	if m.Colors.BarTop[0] != "0x00FF00" || m.Colors.BarBottom[0] != "0x00FF00" || m.Texts.Top[0] != "[爆] 高能名场面" {
 		t.Fatalf("colors/texts 界面开启,本地应覆盖下发: %+v", m.Colors)
 	}
 
 	// 旧版三段 payload(无 encode/colors/texts 节,零值)→ 保留本地兜底
 	core2 := &CoreProfile{Concat: core.Concat, Clip: core.Clip, Params: core.Params}
 	m2 := MergeCore(local, core2)
-	if m2.Encode.Codec != "h264_nvenc" || len(m2.Colors.Bar) != 6 || len(m2.Texts.Top) != 15 {
+	if m2.Encode.Codec != "h264_nvenc" || len(m2.Colors.BarTop) != 6 || len(m2.Colors.BarBottom) != 6 || len(m2.Texts.Top) != 15 {
 		t.Fatalf("下发零值节应保留本地: %+v", m2.Encode)
 	}
 

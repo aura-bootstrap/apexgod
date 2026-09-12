@@ -217,15 +217,20 @@ func DefaultCoreProfile() *CoreProfile {
 			CtMix:            RangeF{0.3, 0.7},
 			NoiseProb:        0.4,
 			NoiseStrength:    RangeF{1, 3},
+			NoiseTemporalBucket: RangeF{1, 4},
+			NoiseLowfreqShare:   RangeF{0.10, 0.16},
+			NoiseHotDensity:     RangeF{0.0001, 0.0003},
 			RotateMax:        0.3,
 			RotateProb:       0.7,
 			BarTopAlpha:      RangeF{0.30, 0.50},
 			BarBottomAlpha:   RangeF{0.30, 0.50},
 			BarTopHeight:     RangeF{20, 35},
 			BarBottomHeight:  RangeF{20, 35},
-			BarWidth:         RangeF{100, 100},
+			BarTopWidth:      RangeF{100, 100},
+			BarBottomWidth:   RangeF{100, 100},
 			TopFontSize:      RangeF{18, 24},
 			ScrollFontSize:   RangeF{20, 26},
+			TopScrollSpeed:   RangeF{0, 0},
 			ScrollSpeed:      RangeF{100, 180},
 			AtempoJitter:     0.001,
 			AudioGain:        RangeF{-2, 3},
@@ -250,8 +255,10 @@ func DefaultCoreProfile() *CoreProfile {
 			MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
-			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
-			TopFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+			BarTop:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			BarBottom:  []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			TopFont:    []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+			ScrollFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
 		},
 		Texts: TextsCfg{
 			Top: []string{
@@ -403,6 +410,11 @@ type ParamsCfg struct {
 	// 噪点强度区间(ffmpeg noise=alls 值,掷中 noise_prob 后在区间内取整);
 	// 上限硬顶 8(观感安全线),Max=0 等价全局关闭噪点
 	NoiseStrength    RangeF   `json:"noise_strength"`
+	// 噪点三成分模型参数(仅 GPU 链生效,CPU 兜底链只用强度,等价性原则见 gpuchain.go 头注);
+	// 上下限均 0=用内置默认(时间桶 2 帧/低频占比 0.13/热像素密度 2e-4)
+	NoiseTemporalBucket RangeF `json:"noise_temporal_bucket"` // 时间桶帧数 K,区间内取整;K=1=帧间独立
+	NoiseLowfreqShare   RangeF `json:"noise_lowfreq_share"`   // 低频场占比(细颗粒份额=1-占比)
+	NoiseHotDensity     RangeF `json:"noise_hot_density"`     // 热像素密度(每像素每帧概率)
 	RotateMax        float64  `json:"rotate_max"`
 	RotateProb       float64  `json:"rotate_prob"`
 	BarTopAlpha      RangeF   `json:"bar_top_alpha"`
@@ -413,9 +425,11 @@ type ParamsCfg struct {
 	// 开启时对应手动厚度区间不生效。
 	BarTopHeightAuto    bool   `json:"bar_top_height_auto"`
 	BarBottomHeightAuto bool   `json:"bar_bottom_height_auto"`
-	BarWidth            RangeF `json:"bar_width"` // 色带宽度占画面百分比
+	BarTopWidth         RangeF `json:"bar_top_width"`    // 上色带宽度占画面百分比(100=全宽)
+	BarBottomWidth      RangeF `json:"bar_bottom_width"` // 下色带宽度占画面百分比
 	TopFontSize         RangeF `json:"top_font_size"`
 	ScrollFontSize      RangeF `json:"scroll_font_size"`
+	TopScrollSpeed      RangeF `json:"top_scroll_speed"` // 标题滚动速度 px/s,上限 0=静止
 	ScrollSpeed         RangeF `json:"scroll_speed"`
 	// 字体文件名(引擎目录 fonts/ 下,空=跟随 env.font);加粗/描边为开关与 px 区间。
 	TopFontFile      string  `json:"top_font_file"`
@@ -440,9 +454,11 @@ type ParamsCfg struct {
 }
 
 type ColorsCfg struct {
-	Bar     []string `json:"bar"`
-	TopFont []string `json:"top_font"`
-	// 滚动文字颜色 = 顶部6色 + 当前色带颜色 共7选1（运行时动态组合，无需配置）
+	BarTop     []string `json:"bar_top"`     // 上色带颜色库
+	BarBottom  []string `json:"bar_bottom"`  // 下色带颜色库
+	TopFont    []string `json:"top_font"`    // 标题文字颜色库
+	ScrollFont []string `json:"scroll_font"` // 滚动字幕颜色库
+	// 文字颜色 = 本侧文字颜色库 + 本侧当次色带颜色 共 N+1 选 1(运行时动态组合)
 }
 
 type TextsCfg struct {
@@ -486,8 +502,10 @@ func Default() *Config {
 			MinSizeMB: 5,
 		},
 		Colors: ColorsCfg{
-			Bar:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
-			TopFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+			BarTop:     []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			BarBottom:  []string{"0x00FF00", "0x33FF33", "0x00DD00", "0x22FF22", "0x00CC00", "0x44FF44"},
+			TopFont:    []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
+			ScrollFont: []string{"white", "0xFFFFAA", "0xAAFFAA", "0xAAAAFF", "0xFFCCAA", "0xFFAAFF"},
 		},
 		Texts: TextsCfg{
 			Top: []string{
@@ -548,29 +566,47 @@ func Load(path string) (*Config, error) {
 	return merged, nil
 }
 
-// MigrateBandParams 旧色带字段(band_enable/bar_alpha/bar_height)迁移为上下独立字段:
-// 旧字段存在且对应新字段缺失时拷贝同值,随后删除旧字段。幂等。
+// MigrateBandParams 旧色带字段迁移为上下独立字段:旧字段存在且对应新字段缺失时拷贝同值,
+// 随后删除旧字段。幂等。params 段:band_enable/bar_alpha/bar_height/bar_width;
+// colors 段:bar→bar_top/bar_bottom,scroll_font 缺失时复制 top_font(旧 7选1 池的等价默认)。
 func MigrateBandParams(data map[string]any) {
-	params, ok := data["params"].(map[string]any)
+	if params, ok := data["params"].(map[string]any); ok {
+		migrate := func(oldKey, newTop, newBottom string) {
+			v, ok := params[oldKey]
+			if !ok {
+				return
+			}
+			if _, has := params[newTop]; !has {
+				params[newTop] = v
+			}
+			if _, has := params[newBottom]; !has {
+				params[newBottom] = v
+			}
+			delete(params, oldKey)
+		}
+		migrate("band_enable", "band_top_enable", "band_bottom_enable")
+		migrate("bar_alpha", "bar_top_alpha", "bar_bottom_alpha")
+		migrate("bar_height", "bar_top_height", "bar_bottom_height")
+		migrate("bar_width", "bar_top_width", "bar_bottom_width")
+	}
+	colors, ok := data["colors"].(map[string]any)
 	if !ok {
 		return
 	}
-	migrate := func(oldKey, newTop, newBottom string) {
-		v, ok := params[oldKey]
-		if !ok {
-			return
+	if v, has := colors["bar"]; has {
+		if _, ok := colors["bar_top"]; !ok {
+			colors["bar_top"] = v
 		}
-		if _, has := params[newTop]; !has {
-			params[newTop] = v
+		if _, ok := colors["bar_bottom"]; !ok {
+			colors["bar_bottom"] = v
 		}
-		if _, has := params[newBottom]; !has {
-			params[newBottom] = v
-		}
-		delete(params, oldKey)
+		delete(colors, "bar")
 	}
-	migrate("band_enable", "band_top_enable", "band_bottom_enable")
-	migrate("bar_alpha", "bar_top_alpha", "bar_bottom_alpha")
-	migrate("bar_height", "bar_top_height", "bar_bottom_height")
+	if _, has := colors["scroll_font"]; !has {
+		if v, ok := colors["top_font"]; ok {
+			colors["scroll_font"] = v
+		}
+	}
 }
 
 func mergeJSON(base *Config, override map[string]any) (*Config, error) {
@@ -682,9 +718,19 @@ func (c *Config) Validate() []FieldError {
 		checkRange("params.bar_bottom_alpha", c.Params.BarBottomAlpha)
 		checkRange("params.bar_top_height", c.Params.BarTopHeight)
 		checkRange("params.bar_bottom_height", c.Params.BarBottomHeight)
-		checkRange("params.bar_width", c.Params.BarWidth)
-		if c.Params.BarWidth.Min < 10 || c.Params.BarWidth.Max > 100 {
-			add("params.bar_width", "色带宽度须在 10~100% 之间")
+		checkRange("params.bar_top_width", c.Params.BarTopWidth)
+		checkRange("params.bar_bottom_width", c.Params.BarBottomWidth)
+		for _, w := range []struct {
+			enable bool
+			field  string
+			r      RangeF
+		}{
+			{c.Params.BandTopEnable, "params.bar_top_width", c.Params.BarTopWidth},
+			{c.Params.BandBottomEnable, "params.bar_bottom_width", c.Params.BarBottomWidth},
+		} {
+			if w.enable && (w.r.Min < 10 || w.r.Max > 100) {
+				add(w.field, "色带宽度须在 10~100% 之间")
+			}
 		}
 		bandRanges := []struct {
 			enable   bool
@@ -724,6 +770,7 @@ func (c *Config) Validate() []FieldError {
 		}
 		checkRange("params.top_font_size", c.Params.TopFontSize)
 		checkRange("params.scroll_font_size", c.Params.ScrollFontSize)
+		checkRange("params.top_scroll_speed", c.Params.TopScrollSpeed)
 		checkRange("params.scroll_speed", c.Params.ScrollSpeed)
 		checkRange("params.audio_gain", c.Params.AudioGain)
 		checkRange("params.declared_duration", c.Params.DeclaredDuration)
@@ -753,6 +800,18 @@ func (c *Config) Validate() []FieldError {
 		if c.Params.NoiseStrength.Min < 0 || c.Params.NoiseStrength.Max > 8 {
 			add("params.noise_strength", "噪点强度须在 0~8 之间")
 		}
+		checkRange("params.noise_temporal_bucket", c.Params.NoiseTemporalBucket)
+		if c.Params.NoiseTemporalBucket.Min < 0 || c.Params.NoiseTemporalBucket.Max > 8 {
+			add("params.noise_temporal_bucket", "噪点时间桶须在 0~8 帧之间")
+		}
+		checkRange("params.noise_lowfreq_share", c.Params.NoiseLowfreqShare)
+		if c.Params.NoiseLowfreqShare.Min < 0 || c.Params.NoiseLowfreqShare.Max > 0.5 {
+			add("params.noise_lowfreq_share", "噪点低频占比须在 0~0.5 之间")
+		}
+		checkRange("params.noise_hot_density", c.Params.NoiseHotDensity)
+		if c.Params.NoiseHotDensity.Min < 0 || c.Params.NoiseHotDensity.Max > 0.001 {
+			add("params.noise_hot_density", "噪点热像素密度须在 0~0.001 之间")
+		}
 		prob("params.rotate_prob", c.Params.RotateProb)
 		if len(c.Params.FPSChoices) == 0 {
 			add("params.fps_choices", "帧率选项不能为空")
@@ -767,17 +826,27 @@ func (c *Config) Validate() []FieldError {
 			add("clip.target_min", "裁剪下限不得大于上限")
 		}
 	} // end if !coreEmpty(三组秘方校验)
-	if (c.Params.BandTopEnable || c.Params.BandBottomEnable) && len(c.Colors.Bar) == 0 {
-		add("colors.bar", "色带颜色库不能为空")
+	if c.Params.BandTopEnable {
+		if len(c.Colors.BarTop) == 0 {
+			add("colors.bar_top", "上色带颜色库不能为空")
+		}
+		if len(c.Colors.TopFont) == 0 {
+			add("colors.top_font", "标题文字颜色库不能为空")
+		}
+		if len(c.Texts.Top) == 0 {
+			add("texts.top", "顶部文案库不能为空")
+		}
 	}
-	if c.Params.BandTopEnable && len(c.Colors.TopFont) == 0 {
-		add("colors.top_font", "顶部文字颜色库不能为空")
-	}
-	if c.Params.BandTopEnable && len(c.Texts.Top) == 0 {
-		add("texts.top", "顶部文案库不能为空")
-	}
-	if c.Params.BandBottomEnable && len(c.Texts.Scroll) == 0 {
-		add("texts.scroll", "滚动文案库不能为空")
+	if c.Params.BandBottomEnable {
+		if len(c.Colors.BarBottom) == 0 {
+			add("colors.bar_bottom", "下色带颜色库不能为空")
+		}
+		if len(c.Colors.ScrollFont) == 0 {
+			add("colors.scroll_font", "滚动字幕颜色库不能为空")
+		}
+		if len(c.Texts.Scroll) == 0 {
+			add("texts.scroll", "滚动文案库不能为空")
+		}
 	}
 	return errs
 }

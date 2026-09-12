@@ -205,7 +205,7 @@ assert d['params']['bar_alpha']  == {'min':0,'max':0}, d
 assert d['params']['bar_height'] == {'min':0,'max':0}, d
 assert d['params']['band_top_enable'] is False, d
 assert d['params']['band_bottom_enable'] is False, d
-for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height'):
+for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height','bar_top_width','bar_bottom_width'):
     assert d['params'][k] == {'min':0,'max':0}, (k, d)
 n = d['params']['noise_strength']
 assert 1 <= n['min'] < n['max'] <= 3, d   # 水印:区间收窄但不越界
