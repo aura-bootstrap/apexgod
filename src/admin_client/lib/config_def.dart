@@ -199,7 +199,7 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
-    FieldGroup('画面微调', '像素 / 缩放 / 帧率 / 色彩', [
+    FieldGroup('几何变换', '像素 / 缩放 / 旋转 / 帧率', [
       FieldDef(
         'params.pixel_shift',
         '像素偏移',
@@ -218,6 +218,16 @@ final configPages = <ConfigPage>[
         hardMax: 0.5,
       ),
       FieldDef(
+        'params.rotate_max',
+        '旋转幅度 ±',
+        FieldKind.slider,
+        sliderMin: 0,
+        sliderMax: 2,
+        unit: '°',
+        hardMax: 180,
+      ),
+      FieldDef('params.rotate_prob', '旋转启用概率', FieldKind.slider),
+      FieldDef(
         'params.fps_choices',
         '帧率选项',
         FieldKind.chips,
@@ -233,6 +243,8 @@ final configPages = <ConfigPage>[
         ],
         hint: '每个版本随机抽选(非标准帧率)',
       ),
+    ]),
+    FieldGroup('色彩微调', '色彩抖动 / 色调 / 色温', [
       FieldDef(
         'params.eq_jitter',
         '色彩抖动 ±(饱和/对比/亮度/伽马)',
@@ -267,6 +279,8 @@ final configPages = <ConfigPage>[
         sliderMin: 0,
         sliderMax: 1,
       ),
+    ]),
+    FieldGroup('噪点扰动', '三成分时域相关模型(细噪+低频场+热像素)', [
       FieldDef('params.noise_prob', '噪点启用概率', FieldKind.slider),
       FieldDef(
         'params.noise_strength',
@@ -279,15 +293,34 @@ final configPages = <ConfigPage>[
         hint: '掷中启用概率后在区间内取整;上限 0 等价全局关闭噪点',
       ),
       FieldDef(
-        'params.rotate_max',
-        '旋转幅度 ±',
-        FieldKind.slider,
-        sliderMin: 0,
-        sliderMax: 2,
-        unit: '°',
-        hardMax: 180,
+        'params.noise_temporal_bucket',
+        '细噪时间桶',
+        FieldKind.range,
+        sliderMin: 1,
+        sliderMax: 4,
+        rangeInteger: true,
+        hardMax: 8,
+        unit: '帧',
+        hint: 'K 帧一桶交叉淡化,K=1=帧间独立;上下限均 0=内置默认 2 帧',
       ),
-      FieldDef('params.rotate_prob', '旋转启用概率', FieldKind.slider),
+      FieldDef(
+        'params.noise_lowfreq_share',
+        '低频场占比',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 0.3,
+        hardMax: 0.5,
+        hint: '大尺度低频噪点在总噪点中的占比;上下限均 0=内置默认 0.13',
+      ),
+      FieldDef(
+        'params.noise_hot_density',
+        '热像素密度',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 0.0005,
+        hardMax: 0.001,
+        hint: '每像素每帧出现热像素的概率;上下限均 0=内置默认 2e-4',
+      ),
     ]),
     FieldGroup('音频微调', '微变速 · 增益 · CRF', [
       FieldDef(

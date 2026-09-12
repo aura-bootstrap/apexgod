@@ -204,37 +204,37 @@ func DefaultCoreProfile() *CoreProfile {
 		},
 		Clip: ClipCfg{Mode: "full", TargetMin: 600, TargetMax: 720, HeadTrimMax: 1.5, ShuffleSegments: RangeF{6, 12}},
 		Params: ParamsCfg{
-			BandTopEnable:    true,
-			BandBottomEnable: true,
-			PixelShift:       RangeF{6, 14},
-			ScaleJitter:      0.03,
-			FPSChoices:       []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
-			EqJitter:         0.02,
-			HueMax:           1.5,
-			HueProb:          0.7,
-			ColorTempProb:    0.4,
-			CtTemperature:    RangeF{3000, 8000},
-			CtMix:            RangeF{0.3, 0.7},
-			NoiseProb:        0.4,
-			NoiseStrength:    RangeF{1, 3},
+			BandTopEnable:       true,
+			BandBottomEnable:    true,
+			PixelShift:          RangeF{6, 14},
+			ScaleJitter:         0.03,
+			FPSChoices:          []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
+			EqJitter:            0.02,
+			HueMax:              1.5,
+			HueProb:             0.7,
+			ColorTempProb:       0.4,
+			CtTemperature:       RangeF{3000, 8000},
+			CtMix:               RangeF{0.3, 0.7},
+			NoiseProb:           0.4,
+			NoiseStrength:       RangeF{1, 3},
 			NoiseTemporalBucket: RangeF{1, 4},
 			NoiseLowfreqShare:   RangeF{0.10, 0.16},
 			NoiseHotDensity:     RangeF{0.0001, 0.0003},
-			RotateMax:        0.3,
-			RotateProb:       0.7,
-			BarTopAlpha:      RangeF{0.30, 0.50},
-			BarBottomAlpha:   RangeF{0.30, 0.50},
-			BarTopHeight:     RangeF{20, 35},
-			BarBottomHeight:  RangeF{20, 35},
-			BarTopWidth:      RangeF{100, 100},
-			BarBottomWidth:   RangeF{100, 100},
-			TopFontSize:      RangeF{18, 24},
-			ScrollFontSize:   RangeF{20, 26},
-			TopScrollSpeed:   RangeF{0, 0},
-			ScrollSpeed:      RangeF{100, 180},
-			AtempoJitter:     0.001,
-			AudioGain:        RangeF{-2, 3},
-			CRFChoices:       []int{27, 28},
+			RotateMax:           0.3,
+			RotateProb:          0.7,
+			BarTopAlpha:         RangeF{0.30, 0.50},
+			BarBottomAlpha:      RangeF{0.30, 0.50},
+			BarTopHeight:        RangeF{20, 35},
+			BarBottomHeight:     RangeF{20, 35},
+			BarTopWidth:         RangeF{100, 100},
+			BarBottomWidth:      RangeF{100, 100},
+			TopFontSize:         RangeF{18, 24},
+			ScrollFontSize:      RangeF{20, 26},
+			TopScrollSpeed:      RangeF{0, 0},
+			ScrollSpeed:         RangeF{100, 180},
+			AtempoJitter:        0.001,
+			AudioGain:           RangeF{-2, 3},
+			CRFChoices:          []int{27, 28},
 			// 默认开启:伪装声明时长 3~7 小时随机(下限拖到 ≤0 即关闭)
 			DeclaredDuration: RangeF{10800, 25200},
 			// AA 移植:三点曲线(全随机)+ 自然饱和度 + 逐源色彩平衡
@@ -409,18 +409,18 @@ type ParamsCfg struct {
 	NoiseProb        float64  `json:"noise_prob"`
 	// 噪点强度区间(ffmpeg noise=alls 值,掷中 noise_prob 后在区间内取整);
 	// 上限硬顶 8(观感安全线),Max=0 等价全局关闭噪点
-	NoiseStrength    RangeF   `json:"noise_strength"`
+	NoiseStrength RangeF `json:"noise_strength"`
 	// 噪点三成分模型参数(仅 GPU 链生效,CPU 兜底链只用强度,等价性原则见 gpuchain.go 头注);
 	// 上下限均 0=用内置默认(时间桶 2 帧/低频占比 0.13/热像素密度 2e-4)
-	NoiseTemporalBucket RangeF `json:"noise_temporal_bucket"` // 时间桶帧数 K,区间内取整;K=1=帧间独立
-	NoiseLowfreqShare   RangeF `json:"noise_lowfreq_share"`   // 低频场占比(细颗粒份额=1-占比)
-	NoiseHotDensity     RangeF `json:"noise_hot_density"`     // 热像素密度(每像素每帧概率)
-	RotateMax        float64  `json:"rotate_max"`
-	RotateProb       float64  `json:"rotate_prob"`
-	BarTopAlpha      RangeF   `json:"bar_top_alpha"`
-	BarBottomAlpha   RangeF   `json:"bar_bottom_alpha"`
-	BarTopHeight     RangeF   `json:"bar_top_height"`    // 手动模式厚度 px 区间
-	BarBottomHeight  RangeF   `json:"bar_bottom_height"` // 手动模式厚度 px 区间
+	NoiseTemporalBucket RangeF  `json:"noise_temporal_bucket"` // 时间桶帧数 K,区间内取整;K=1=帧间独立
+	NoiseLowfreqShare   RangeF  `json:"noise_lowfreq_share"`   // 低频场占比(细颗粒份额=1-占比)
+	NoiseHotDensity     RangeF  `json:"noise_hot_density"`     // 热像素密度(每像素每帧概率)
+	RotateMax           float64 `json:"rotate_max"`
+	RotateProb          float64 `json:"rotate_prob"`
+	BarTopAlpha         RangeF  `json:"bar_top_alpha"`
+	BarBottomAlpha      RangeF  `json:"bar_bottom_alpha"`
+	BarTopHeight        RangeF  `json:"bar_top_height"`    // 手动模式厚度 px 区间
+	BarBottomHeight     RangeF  `json:"bar_bottom_height"` // 手动模式厚度 px 区间
 	// 自动厚度模式:厚度=当版本抽取文字字号×随机系数[1.3,1.8],钳制[8,200];
 	// 开启时对应手动厚度区间不生效。
 	BarTopHeightAuto    bool   `json:"bar_top_height_auto"`

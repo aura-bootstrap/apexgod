@@ -134,7 +134,7 @@ func TestGenParamsBounds(t *testing.T) {
 func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Params.NoiseProb = 1
-	cfg.Params.NoiseStrength = config.RangeF{}      // 旧 payload 无此键
+	cfg.Params.NoiseStrength = config.RangeF{}       // 旧 payload 无此键
 	cfg.Params.NoiseTemporalBucket = config.RangeF{} // 三成分参数同样无键
 	cfg.Params.NoiseLowfreqShare = config.RangeF{}
 	cfg.Params.NoiseHotDensity = config.RangeF{}

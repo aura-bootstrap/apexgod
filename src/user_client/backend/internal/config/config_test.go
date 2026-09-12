@@ -512,10 +512,10 @@ func TestValidateBandFields(t *testing.T) {
 func TestMergeCoreDeliveredSections(t *testing.T) {
 	local := Default() // 本地 encode/colors/texts 均有默认值
 	core := DefaultCoreProfile()
-	core.Encode.Codec = "libx264"              // 远端改编码器
-	core.Colors.BarTop = []string{"0x123456"}  // 远端改色带(本地界面开启,应被忽略)
+	core.Encode.Codec = "libx264"                // 远端改编码器
+	core.Colors.BarTop = []string{"0x123456"}    // 远端改色带(本地界面开启,应被忽略)
 	core.Colors.BarBottom = []string{"0x654321"} // 同上
-	core.Texts.Top = []string{"远端文案"}          // 同上
+	core.Texts.Top = []string{"远端文案"}            // 同上
 	m := MergeCore(local, core)
 	if m.Encode.Codec != "libx264" {
 		t.Fatalf("encode 界面关闭,下发应覆盖本地: %+v", m.Encode)
