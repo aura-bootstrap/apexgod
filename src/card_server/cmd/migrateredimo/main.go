@@ -50,14 +50,14 @@ const (
 	oldRLPrefix    = "rl#"
 )
 
-// 新表键前缀(与 core/store_redimo.go 一致;迁移工具不反向依赖未导出常量,刻意显式重复)。
+// 新表键前缀(与 core/store_redimo.go 一致,含 fengshen-slicer: 项目命名空间;迁移工具不反向依赖未导出常量,刻意显式重复)。
 const (
-	keyCard       = "card:"
-	keyParams     = "params:current"
-	keyBatchSeq   = "batch:seq"
-	keyUser       = "user:"
-	keyAudit      = "audit:"
-	keyParamsHist = "params:hist:"
+	keyCard       = "fengshen-slicer:card:"
+	keyParams     = "fengshen-slicer:params:current"
+	keyBatchSeq   = "fengshen-slicer:batch:seq"
+	keyUser       = "fengshen-slicer:user:"
+	keyAudit      = "fengshen-slicer:audit:"
+	keyParamsHist = "fengshen-slicer:params:hist:"
 )
 
 // Report 迁移统计与自校验结果(main 打印、测试断言用)。

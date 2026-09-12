@@ -99,7 +99,7 @@ func SeedUser(t *testing.T, s *core.Server, username, pw, role string) {
 		t.Fatal(err)
 	}
 	cli := redimoClient(s)
-	key := "user:" + username
+	key := "fengshen-slicer:user:" + username
 	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func SeedParamsHist(t *testing.T, s *core.Server, version int64, payload string,
 		t.Fatal(err)
 	}
 	cli := redimoClient(s)
-	key := "params:hist:" + itoa(version)
+	key := "fengshen-slicer:params:hist:" + itoa(version)
 	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
 		t.Fatal(err)
 	}
