@@ -530,7 +530,9 @@ class StyledDropdown extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
         elevation: 6,
         icon: Icon(Icons.unfold_more, size: 16, color: t.faint),
-        style: TextStyle(fontSize: 13, color: t.ink),
+        // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
+        style: TextStyle(
+            fontSize: 13, color: t.ink, fontFamily: AppConst.fontFamily),
         menuMaxHeight: 360,
         isExpanded: true,
         selectedItemBuilder: (ctx) => [
@@ -539,7 +541,10 @@ class StyledDropdown extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(_label(o),
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: t.ink)),
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: t.ink,
+                      fontFamily: AppConst.fontFamily)),
             ),
         ],
         items: [
@@ -547,7 +552,11 @@ class StyledDropdown extends StatelessWidget {
             DropdownMenuItem(
               value: o,
               child: Row(children: [
-                Text(_label(o), style: TextStyle(fontSize: 13, color: t.ink)),
+                Text(_label(o),
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: t.ink,
+                        fontFamily: AppConst.fontFamily)),
                 const Spacer(),
                 if (o == value) Icon(Icons.check, size: 16, color: t.primary),
               ]),

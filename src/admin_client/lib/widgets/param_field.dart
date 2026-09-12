@@ -498,9 +498,9 @@ class _Chip extends StatelessWidget {
 
 // ---- 下拉 ----
 
-/// 与主界面风格统一的下拉:复用输入框外壳(支持 labelText 浮标),
-/// 菜单为 surface 圆角卡片,悬停/选中用品牌浅色,选中项带对勾。
-class StyledDropdown extends StatelessWidget {
+/// 与主界面风格统一的下拉:复用输入框外壳(labelText 首次点击后才浮到框缘,
+/// 与文本框行为对齐),菜单为 surface 圆角卡片,悬停/选中用品牌浅色,选中项带对勾。
+class StyledDropdown extends StatefulWidget {
   final String? value;
   final List<String> options;
   final ValueChanged<String?> onChanged;
@@ -514,11 +514,28 @@ class StyledDropdown extends StatelessWidget {
       this.decoration,
       this.labelOf});
 
-  String _label(String o) => labelOf == null ? o : labelOf!(o);
+  @override
+  State<StyledDropdown> createState() => _StyledDropdownState();
+}
+
+class _StyledDropdownState extends State<StyledDropdown> {
+  // 下拉恒有选中值,label 一旦挂上就会永久浮在框缘;改为首次点击/选中后才挂。
+  bool _activated = false;
+
+  String _label(String o) => widget.labelOf == null ? o : widget.labelOf!(o);
+
+  void _activate() {
+    if (!_activated) setState(() => _activated = true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // 摘 label 时仅保留 isDense:当前带 label 的调用点只传了 labelText+isDense
+    final d = widget.decoration ?? const InputDecoration();
+    final decoration = d.labelText != null && !_activated
+        ? InputDecoration(isDense: d.isDense)
+        : d;
     return Theme(
       data: Theme.of(context).copyWith(
         // 选中态自绘内缩圆角色块,这里只留 hover 淡色,避免默认整行灰底
@@ -529,17 +546,19 @@ class StyledDropdown extends StatelessWidget {
         visualDensity: VisualDensity.compact,
       ),
       child: DropdownButtonFormField<String>(
-        initialValue: value,
-        decoration: decoration ?? const InputDecoration(),
+        initialValue: widget.value,
+        decoration: decoration,
         dropdownColor: t.surface,
         borderRadius: BorderRadius.circular(12),
         elevation: 6,
         icon: Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
-        style: TextStyle(fontSize: 13, color: t.ink),
+        // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
+        style: TextStyle(
+            fontSize: 13, color: t.ink, fontFamily: AppConst.fontFamily),
         menuMaxHeight: 360,
         isExpanded: true,
         selectedItemBuilder: (ctx) => [
-          for (final o in options)
+          for (final o in widget.options)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(_label(o),
@@ -548,18 +567,19 @@ class StyledDropdown extends StatelessWidget {
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: t.ink,
+                    fontFamily: AppConst.fontFamily,
                   )),
             ),
         ],
         items: [
-          for (final o in options)
+          for (final o in widget.options)
             DropdownMenuItem(
               value: o,
               child: Container(
                 height: 34,
                 margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: o == value
+                decoration: o == widget.value
                     ? BoxDecoration(
                         color: t.primarySoft,
                         borderRadius: BorderRadius.circular(8),
@@ -571,18 +591,25 @@ class StyledDropdown extends StatelessWidget {
                       _label(o),
                       style: TextStyle(
                         fontSize: 13,
-                        color: o == value ? t.primaryInk : t.ink,
-                        fontWeight: o == value ? FontWeight.w600 : null,
+                        color: o == widget.value ? t.primaryInk : t.ink,
+                        fontWeight:
+                            o == widget.value ? FontWeight.w600 : null,
+                        fontFamily: AppConst.fontFamily,
                       ),
                     ),
                     const Spacer(),
-                    if (o == value) Icon(Icons.check, size: 15, color: t.primary),
+                    if (o == widget.value)
+                      Icon(Icons.check, size: 15, color: t.primary),
                   ],
                 ),
               ),
             ),
         ],
-        onChanged: onChanged,
+        onTap: _activate,
+        onChanged: (v) {
+          _activate();
+          widget.onChanged(v);
+        },
       ),
     );
   }
