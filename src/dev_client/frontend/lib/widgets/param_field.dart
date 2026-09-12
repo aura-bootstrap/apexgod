@@ -674,11 +674,12 @@ class _StyledDropdownState extends State<StyledDropdown> {
             // 定高:值显隐切换时盒子不缩;字号与筛选输入框正文一致(13)
             child: SizedBox(
               height: 19,
-              child: !showContent
-                  ? null
-                  : Row(children: [
-                      Expanded(
-                        child: Text(
+              // 箭头常驻(含占位态);只值文本按态显隐
+              child: Row(children: [
+                Expanded(
+                  child: !showContent
+                      ? const SizedBox.shrink()
+                      : Text(
                           current == null ? '' : _label(current),
                           overflow: TextOverflow.ellipsis,
                           // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
@@ -687,9 +688,9 @@ class _StyledDropdownState extends State<StyledDropdown> {
                               color: t.ink,
                               fontFamily: AppConst.fontFamily),
                         ),
-                      ),
-                      Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
-                    ]),
+                ),
+                Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+              ]),
             ),
           ),
         ),
