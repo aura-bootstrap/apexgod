@@ -360,33 +360,24 @@ void main() {
     expect(c.note, '');
   });
 
-  // design.md §3.3 真值表:两条规则的行为必须与 Go 侧 MaskMachine / hashMask 逐字节一致。
-  test('groupMachine16 / maskMachine16 真值表', () {
-    const cases = <(String, String, String)>[
-      // (输入, groupMachine16, maskMachine16)
+  // design.md §3.3 真值表:groupMachine16 的行为必须与 Go 侧 core.MachineLabel
+  // 及用户版引擎 hashMask 逐字节一致(三处显示同一串)。
+  test('groupMachine16 真值表', () {
+    const cases = <(String, String)>[
       ('1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF',
-          '1234-5678-90AB-CDEF', '1234-****-****-CDEF'),
-      ('22FD51223344556677889900AABBEE5D', '22FD-5122-3344-5566', '22FD-****-****-5566'),
-      ('cda717b2e3f4a5b6c7d8e9f0', 'CDA7-17B2-E3F4-A5B6', 'CDA7-****-****-A5B6'),
-      ('f70e111122223333444455556666392c', 'F70E-1111-2222-3333', 'F70E-****-****-3333'),
-      ('0123456789abcdef0123456789abcdef', '0123-4567-89AB-CDEF', '0123-****-****-CDEF'),
-      ('12345678', '1234-5678', '****'),
-      ('AB1', 'AB1', '****'),
-      ('', '', '****'),
-      ('  ab12cd34ef56  ', 'AB12-CD34-EF56', '****'),
+          '1234-5678-90AB-CDEF'),
+      ('22FD51223344556677889900AABBEE5D', '22FD-5122-3344-5566'),
+      ('cda717b2e3f4a5b6c7d8e9f0', 'CDA7-17B2-E3F4-A5B6'),
+      ('f70e111122223333444455556666392c', 'F70E-1111-2222-3333'),
+      ('0123456789abcdef0123456789abcdef', '0123-4567-89AB-CDEF'),
+      ('12345678', '1234-5678'),
+      ('AB1', 'AB1'),
+      ('', ''),
+      ('  ab12cd34ef56  ', 'AB12-CD34-EF56'),
     ];
-    for (final (input, wantGroup, wantMask) in cases) {
-      expect(groupMachine16(input), wantGroup, reason: 'groupMachine16($input)');
-      expect(maskMachine16(input), wantMask, reason: 'maskMachine16($input)');
+    for (final (input, want) in cases) {
+      expect(groupMachine16(input), want, reason: 'groupMachine16($input)');
     }
-    // 分组明文的首末段必须与打码形态逐字对照(管理员↔用户口述比对的基础)
-    const full = 'F70E111122223333444455556666392C';
-    final g = groupMachine16(full).split('-');
-    final m = maskMachine16(full).split('-');
-    expect(m[0], g[0]);
-    expect(m[3], g[3]);
-    expect(m[1], '****');
-    expect(m[2], '****');
   });
 
   test('AdminUser 解析 + 派生属性', () {
@@ -518,13 +509,21 @@ void main() {
         ),
         // 前 4 位不属于本卡 → 保留原文,不猜
         AuditRow('system', 'activate', '', 'machine=deadbeef...', 1756800001),
-        // 服务端新形态 → 原样透传,不二次改写
+        // 线上曾部署过的分组打码形态 → 改写为分组明文
         AuditRow(
           'system',
           'verify',
           '',
           'machine=CDA7-****-****-A5B6 newform',
           1756800002,
+        ),
+        // 服务端新形态(分组明文)→ 原样透传,不二次改写
+        AuditRow(
+          'system',
+          'verify',
+          '',
+          'machine=CDA7-17B2-E3F4-A5B6 plaintext',
+          1756800005,
         ),
         // 旧「前4...后4」形态 → 改写为新形态
         AuditRow(
@@ -592,26 +591,32 @@ void main() {
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsNothing);
     expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
-    // 审计四态:旧「前8」+同值去重 → 新形态
+    // 审计四态:旧「前8」+同值去重 → 分组明文
     expect(
-      find.text('machine=CDA7-****-****-A5B6 degraded=true'),
+      find.text('machine=CDA7-17B2-E3F4-A5B6 degraded=true'),
       findsOneWidget,
     );
     // 前 4 位不属于本卡 → 保留原文
     expect(find.text('machine=deadbeef...'), findsOneWidget);
-    // 服务端新形态 → 原样透传,不二次改写
+    // 线上曾部署的分组打码形态 → 改写为分组明文
     expect(
-      find.text('machine=CDA7-****-****-A5B6 newform'),
+      find.text('machine=CDA7-17B2-E3F4-A5B6 newform'),
       findsOneWidget,
     );
-    // 旧「前4...后4」形态 → 改写为新形态
+    // 服务端新形态(分组明文)→ 原样透传
     expect(
-      find.text('machine=CDA7-****-****-A5B6 legacy44'),
+      find.text('machine=CDA7-17B2-E3F4-A5B6 plaintext'),
       findsOneWidget,
     );
-    // device= 同样纳入改写,且取 device_id 全长(第 13-16 位是 3333,非 machine_hash 的 A5B6)
-    expect(find.text('device=F70E-****-****-3333 devfield'), findsOneWidget);
-    // 旧 ASCII 形态与小写原文一律不再出现
+    // 旧「前4...后4」形态 → 改写为分组明文
+    expect(
+      find.text('machine=CDA7-17B2-E3F4-A5B6 legacy44'),
+      findsOneWidget,
+    );
+    // device= 同样纳入改写,且取 device_id 全长(前 16 位是 F70E-1111-2222-3333)
+    expect(find.text('device=F70E-1111-2222-3333 devfield'), findsOneWidget);
+    // 打码形态与旧 ASCII 形态、小写原文一律不再出现
+    expect(find.textContaining('machine=CDA7-****-****-A5B6'), findsNothing);
     expect(find.textContaining('machine=cda717b2...'), findsNothing);
     expect(find.textContaining('machine=CDA7...E9F0'), findsNothing);
     expect(find.textContaining('device=F70E...392C'), findsNothing);

@@ -481,9 +481,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 审计明细兼容改写:服务端新行已是 XXXX-****-****-XXXX 分组形态,正则不含
-  /// ASCII 三点故天然不命中、原样透传;历史行残留旧「前4...后4」(或更旧的「前8」)
-  /// 形态,用本卡全长机器码重算为新形态,使新旧行视觉一致。
+  /// 审计明细兼容改写:服务端新行已是 XXXX-XXXX-XXXX-XXXX 分组明文,原样透传;
+  /// 历史行有两种旧形态需重算——旧 ASCII「前4...后4」与线上曾部署过的分组打码
+  /// 「XXXX-****-****-XXXX」——均用本卡全长机器码重算为分组明文,使新旧行一致。
   String _auditDetail(String detail) {
     var out = detail;
     // device= 与 machine= 同值属同机重复(激活审计两字段),在原文层去重,
@@ -492,9 +492,8 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     if (dup != null) {
       out = out.replaceFirst(' device=${dup.group(1)}', '');
     }
-    // group(3) 有值而 group(4) 缺失 = 更旧的「前8」形态。两种旧形态的可见信息里
-    // 只有前 4 位可靠(「前8」的后 4 位是第 5-8 位,不是末 4 位),故守卫只校验
-    // 前 4 位归属;前 4 位不符说明不是本卡的机器码,保留原文不猜。
+    // 旧 ASCII 形态:group(3) 有值而 group(4) 缺失 = 更旧的「前8」。两种 ASCII
+    // 变体的可见信息里只有前 4 位可靠,故只校验前 4 位归属;不符则保留原文不猜。
     out = out.replaceAllMapped(
       RegExp(
         r'(^|\s)(machine|device)=([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})?\.\.\.([0-9A-Fa-f]{4})?(?=\s|$)',
@@ -507,7 +506,24 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             !full.startsWith(match.group(3)!.toUpperCase())) {
           return match.group(0)!;
         }
-        return '${match.group(1)}$field=${maskMachine16(full)}';
+        return '${match.group(1)}$field=${groupMachine16(full)}';
+      },
+    );
+    // 分组打码形态:可见信息是首 4 位与第 13-16 位,两者共同校验归属后重算。
+    out = out.replaceAllMapped(
+      RegExp(
+        r'(^|\s)(machine|device)=([0-9A-Fa-f]{4})-\*\*\*\*-\*\*\*\*-([0-9A-Fa-f]{4})(?=\s|$)',
+      ),
+      (match) {
+        final field = match.group(2)!;
+        final full =
+            (field == 'device' ? c.deviceId : c.machineHash).toUpperCase();
+        if (full.length < 16 ||
+            !full.startsWith(match.group(3)!.toUpperCase()) ||
+            full.substring(12, 16) != match.group(4)!.toUpperCase()) {
+          return match.group(0)!;
+        }
+        return '${match.group(1)}$field=${groupMachine16(full)}';
       },
     );
     return out;

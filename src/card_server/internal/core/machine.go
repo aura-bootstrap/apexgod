@@ -211,7 +211,7 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 	}
 	s.appendAuditLog(ctx, c.PK, auditEntry{
 		Actor: actor, Action: "migrate-device", CardKey: c.PK,
-		Detail: "machine=" + MaskMachine(c.MachineHash) + " device=" + MaskMachine(a.DeviceID),
+		Detail: "machine=" + MachineLabel(c.MachineHash) + " device=" + MachineLabel(a.DeviceID),
 	})
 	c.DeviceID = a.DeviceID
 	c.DevicePublicKey = a.DevicePublicKey
@@ -225,7 +225,7 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 // casActivate 激活写:整值 CAS(读到的 c 为基线,并发双击仅一胜,封禁竞态不漂移)+ 审计随后追加。
 // 分支前置状态(bound=幂等 / inactive=新激活)由调用方在读后校验,落库前任何并发变更即 CAS 失败。
 func (s *Server) casActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc string, now, expiresAt int64, actor, action string) error {
-	detail := "machine=" + MaskMachine(a.MachineHash)
+	detail := "machine=" + MachineLabel(a.MachineHash)
 	if a.Degraded {
 		detail += " degraded=true"
 	}
@@ -256,7 +256,7 @@ func (s *Server) casActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc s
 		return cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 	}
 	if a.DeviceVersion == 1 {
-		detail += " device=" + MaskMachine(a.DeviceID)
+		detail += " device=" + MachineLabel(a.DeviceID)
 	}
 	s.appendAuditLog(ctx, c.PK, auditEntry{
 		Actor: actor, Action: action, CardKey: c.PK, Detail: detail,

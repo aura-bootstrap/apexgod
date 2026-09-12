@@ -26,20 +26,20 @@ func fp(typ, value string) core.HardwareFingerprint {
 	return core.HardwareFingerprint{Type: typ, Hash: strings.Repeat(value, 64)}
 }
 
-// TestMaskMachineGroupsFirstSixteen 机器码审计脱敏:取前 16 位按授权码同构形态打码,
-// 首末段与管理端卡页面的 16 位分组明文逐字对照;短于 16 位无从支撑首末段,统一 ****。
-func TestMaskMachineGroupsFirstSixteen(t *testing.T) {
+// TestMachineLabelGroupsFirstSixteen 机器码审计展示值:取前 16 位分组明文、不打码,
+// 与两端前端显示同一串;不足 16 位按实际长度分组。
+func TestMachineLabelGroupsFirstSixteen(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"22FD51223344556677889900AABBEE5D", "22FD-****-****-5566"},
-		{strings.Repeat("22FD512233445566", 4), "22FD-****-****-5566"},
-		{"  0123456789abcdef0123456789abcdef  ", "0123-****-****-CDEF"},
-		{"12345678", "****"},
-		{"AB1", "****"},
-		{"", "****"},
+		{"22FD51223344556677889900AABBEE5D", "22FD-5122-3344-5566"},
+		{strings.Repeat("22FD512233445566", 4), "22FD-5122-3344-5566"},
+		{"  0123456789abcdef0123456789abcdef  ", "0123-4567-89AB-CDEF"},
+		{"12345678", "1234-5678"},
+		{"AB1", "AB1"},
+		{"", ""},
 	}
 	for _, c := range cases {
-		if got := core.MaskMachine(c.in); got != c.want {
-			t.Fatalf("MaskMachine(%q) = %q, want %q", c.in, got, c.want)
+		if got := core.MachineLabel(c.in); got != c.want {
+			t.Fatalf("MachineLabel(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

@@ -105,8 +105,8 @@ func (e *codedError) Error() string { return e.code + ": " + e.msg }
 
 func cerr(code, msg string) error { return &codedError{code: code, msg: msg} }
 
-// 脱敏:授权码保留前4后4(需求 13.4),机器码取前 16 位按授权码同构形态分组打码,
-// 使审计里的机器码与管理端卡页面的 16 位分组明文首末段可逐字对照。
+// 授权码保留前4后4脱敏(需求 13.4);机器码按用户拍板三处统一(两端前端 + 审计)
+// 显示前 16 位分组明文 XXXX-XXXX-XXXX-XXXX,不打码。
 func MaskCard(k string) string {
 	if len(k) <= 9 {
 		return "****"
@@ -114,10 +114,20 @@ func MaskCard(k string) string {
 	return k[:4] + "..." + k[len(k)-4:]
 }
 
-func MaskMachine(h string) string {
+// MachineLabel 机器码审计展示值:取前 16 位四位一分组明文,与两端前端同则、
+// 不打码,便于与用户在授权卡上看到的串逐字核对。仅作用于审计 Detail 展示;
+// 协议信封与存储仍为全长 64 位。不足 16 位按实际长度分组、末组可短。
+func MachineLabel(h string) string {
 	s := strings.ToUpper(strings.TrimSpace(h))
-	if len(s) < 16 {
-		return "****"
+	if len(s) > 16 {
+		s = s[:16]
 	}
-	return s[:4] + "-****-****-" + s[12:16]
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
