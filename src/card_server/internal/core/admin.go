@@ -247,7 +247,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		b, _ := json.Marshal(list)
 		return Resp{OK: true, Message: string(b)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "locks" && req.Method == "POST":
-		e, err := s.CreateParamLock(ctx, body.MaxClientVersion, actor)
+		e, err := s.CreateParamLock(ctx, body.Version, body.MaxClientVersion, actor)
 		if err != nil {
 			return toResp(err)
 		}

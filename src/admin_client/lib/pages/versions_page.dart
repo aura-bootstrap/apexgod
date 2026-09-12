@@ -32,12 +32,24 @@ class _VersionsPageState extends State<VersionsPage> {
   final Set<int> _loading = {};
   final Map<int, String> _errs = {};
   SavePhase _lastPhase = SavePhase.idle;
+  List<ParamLockEntry> _locks = const []; // 锁定线(快照来源版本 → 客户端版本阈值)
+  String _locksErr = '';
+  bool _busy = false; // 锁定/解锁请求进行中,防重复点击
 
   ParamsStore get store => widget.state.params;
 
   bool get _comparing => _picked.length == 2;
   int get _base => _comparing ? math.min(_picked[0], _picked[1]) : -1;
   int get _target => _comparing ? math.max(_picked[0], _picked[1]) : -1;
+
+  /// 选中且仅选中一个版本时锁定/解锁按钮才可用(对比模式下「当前版本」无定义)。
+  bool get _singlePicked => _picked.length == 1;
+  ParamLockEntry? _lockOf(int v) {
+    for (final l in _locks) {
+      if (l.version == v) return l;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -48,6 +60,8 @@ class _VersionsPageState extends State<VersionsPage> {
     store.ensureLoaded();
     // ignore: discarded_futures
     _loadHist();
+    // ignore: discarded_futures
+    _loadLocks();
   }
 
   @override
@@ -84,6 +98,22 @@ class _VersionsPageState extends State<VersionsPage> {
       if (mounted) setState(() => _histErr = e.message);
     } catch (e) {
       if (mounted) setState(() => _histErr = '$e');
+    }
+  }
+
+  Future<void> _loadLocks() async {
+    if (!widget.state.loggedIn) return;
+    try {
+      final items = await widget.state.api.paramLocks();
+      if (!mounted) return;
+      setState(() {
+        _locks = items;
+        _locksErr = '';
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _locksErr = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _locksErr = '$e');
     }
   }
 
@@ -199,6 +229,107 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
+  /// 锁定当前(选中)版本:对话框问客户端版本阈值,确定后服务端做规则检查
+  /// (被锁版本须大于已锁定版本、阈值不得重复),失败回显服务端消息。
+  Future<void> _lockPicked() async {
+    final v = _picked.single;
+    final max = await showDialog<String>(
+      context: context,
+      builder: (c) => _LockDialog(version: v),
+    );
+    if (max == null || max.isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final e = await widget.state.api.createParamLock(v, max);
+      if (!mounted) return;
+      TopToast.show(
+        context,
+        '已锁定 v${e.version}:客户端 ≤ ${e.maxClientVersion} 固定读此快照',
+      );
+      await _loadLocks();
+    } on ApiException catch (e) {
+      if (mounted) {
+        TopToast.show(context, '锁定失败[${e.code}]: ${e.message}', error: true);
+      }
+    } catch (e) {
+      if (mounted) TopToast.show(context, '锁定失败:$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 解锁当前(选中)版本:二次确认即可,任意位置可解;删除后该阈值区间回落最新配置。
+  Future<void> _unlockPicked() async {
+    final v = _picked.single;
+    final lock = _lockOf(v);
+    if (lock == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('解锁 v$v'),
+        content: Text(
+          '解锁后,客户端版本 ≤ ${lock.maxClientVersion} 的请求会回落读取最新配置。\n'
+          '若该区间仍有存量客户端在用旧配置 schema,它们会立刻读不到自己认识的键'
+          '(色带等参数静默失效)。确认这批客户端已淘汰再解锁。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('unlock-confirm-button'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('解锁'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.state.api.deleteParamLock(lock.id);
+      if (!mounted) return;
+      TopToast.show(context, '已解锁 v$v');
+      await _loadLocks();
+    } on ApiException catch (e) {
+      if (mounted) {
+        TopToast.show(context, '解锁失败[${e.code}]: ${e.message}', error: true);
+      }
+    } catch (e) {
+      if (mounted) TopToast.show(context, '解锁失败:$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 历史版本行上的锁定标记:描边小胶囊 + 锁图标 + 阈值。
+  Widget _lockChip(AppTokens t, ParamLockEntry l) {
+    return Container(
+      key: Key('lock-chip-${l.version}'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: t.warn),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lock, size: 10, color: t.warn),
+          const SizedBox(width: 3),
+          Text(
+            '≤ ${l.maxClientVersion}',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: t.warn,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   static String _fmtFull(int ts) {
     if (ts <= 0) return '';
     final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
@@ -271,6 +402,22 @@ class _VersionsPageState extends State<VersionsPage> {
                         icon: const Icon(Icons.history, size: 15),
                         label: const Text('回滚到此版本'),
                       ),
+                      FilledButton.tonalIcon(
+                        key: const Key('lock-version-button'),
+                        onPressed: (_singlePicked && !_busy) ? _lockPicked : null,
+                        icon: const Icon(Icons.lock_outline, size: 15),
+                        label: const Text('锁定此版本'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('unlock-version-button'),
+                        onPressed: (_singlePicked &&
+                                !_busy &&
+                                _lockOf(_picked.single) != null)
+                            ? _unlockPicked
+                            : null,
+                        icon: const Icon(Icons.lock_open, size: 15),
+                        label: const Text('解锁'),
+                      ),
                     ],
                   ),
                 ],
@@ -278,7 +425,8 @@ class _VersionsPageState extends State<VersionsPage> {
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '回滚仅针对单选版本;表单页改动防抖 1s 自动保存并产生新版本;'
+                '回滚/锁定/解锁仅针对单选版本;锁定后客户端版本不高于阈值的请求固定读该快照,'
+                '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
                 '粘贴新建版本顶层合并配置键(任务/引擎键保留)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
@@ -331,6 +479,14 @@ class _VersionsPageState extends State<VersionsPage> {
     return ListView(
       padding: const EdgeInsets.all(8),
       children: [
+        if (_locksErr.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              '锁定线加载失败:$_locksErr',
+              style: TextStyle(fontSize: 11, color: t.danger),
+            ),
+          ),
         for (final e in _hist)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 1),
@@ -348,47 +504,56 @@ class _VersionsPageState extends State<VersionsPage> {
                   color: _rowBg(t, e.version),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_comparing && _picked.contains(e.version)) ...[
-                      _signChip(t, e.version),
-                      const SizedBox(width: 6),
+                    Row(
+                      children: [
+                        if (_comparing && _picked.contains(e.version)) ...[
+                          _signChip(t, e.version),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          'v${e.version}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _picked.contains(e.version)
+                                ? t.primaryInk
+                                : t.ink,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (e.actor.isNotEmpty) ...[
+                          Flexible(
+                            child: Text(
+                              e.actor,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: t.faint),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ] else
+                          const Spacer(),
+                        SizedBox(
+                          width: 108,
+                          child: Text(
+                            _fmtFull(e.savedAt),
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: AppConst.fontMono,
+                              color: t.faint,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_lockOf(e.version) != null) ...[
+                      const SizedBox(height: 4),
+                      _lockChip(t, _lockOf(e.version)!),
                     ],
-                    Text(
-                      'v${e.version}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: _picked.contains(e.version)
-                            ? t.primaryInk
-                            : t.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (e.actor.isNotEmpty) ...[
-                      Flexible(
-                        child: Text(
-                          e.actor,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: t.faint),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ] else
-                      const Spacer(),
-                    SizedBox(
-                      width: 108,
-                      child: Text(
-                        _fmtFull(e.savedAt),
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontFamily: AppConst.fontMono,
-                          color: t.faint,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -448,7 +613,16 @@ class _VersionsPageState extends State<VersionsPage> {
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
               key: Key('version-item-${e.version}'),
-              label: Text('v${e.version}'),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_lockOf(e.version) != null) ...[
+                    Icon(Icons.lock, size: 12, color: t.warn),
+                    const SizedBox(width: 4),
+                  ],
+                  Text('v${e.version}'),
+                ],
+              ),
               selected: _picked.contains(e.version),
               onSelected: (_) =>
                   _pick(e.version, HardwareKeyboard.instance.isControlPressed),
@@ -755,6 +929,91 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           key: const Key('paste-create-confirm'),
           onPressed: _confirm,
           child: const Text('新建版本'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 锁定弹框:问客户端版本阈值。格式校验在弹框内做(不关闭),
+/// 版本递增/阈值重复等业务规则由服务端校验并回显。
+class _LockDialog extends StatefulWidget {
+  const _LockDialog({required this.version});
+
+  final int version;
+
+  @override
+  State<_LockDialog> createState() => _LockDialogState();
+}
+
+class _LockDialogState extends State<_LockDialog> {
+  final _ctrl = TextEditingController();
+  String _err = '';
+
+  static final _verRe = RegExp(r'^\d+(\.\d+){0,3}$');
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final v = _ctrl.text.trim();
+    if (!_verRe.hasMatch(v)) {
+      setState(() => _err = '阈值须为点分非负整数,如 2.12.16');
+      return;
+    }
+    Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AlertDialog(
+      title: Text('锁定 v${widget.version}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '锁定后,客户端版本不高于所填阈值的请求将固定读取 v${widget.version} '
+              '的配置快照(用于旧客户端仍在用旧 schema 的过渡期)。'
+              '被锁版本须大于已锁定的版本,解锁前该区间不会读最新配置。',
+              style: TextStyle(fontSize: 12, color: t.dim),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('lock-max-version-field'),
+              controller: _ctrl,
+              autofocus: true,
+              style: const TextStyle(
+                fontSize: 12,
+                fontFamily: AppConst.fontMono,
+              ),
+              decoration: const InputDecoration(
+                hintText: '客户端版本阈值,如 2.12.16',
+                isDense: true,
+              ),
+            ),
+            if (_err.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(_err, style: TextStyle(fontSize: 12, color: t.danger)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('lock-confirm-button'),
+          onPressed: _confirm,
+          child: const Text('锁定'),
         ),
       ],
     );

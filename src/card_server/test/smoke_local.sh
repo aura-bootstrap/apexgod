@@ -232,17 +232,22 @@ say "task_info 缺 band → TASK_INFO_INVALID"
 r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
 assert "$r" TASK_INFO_INVALID
 
-say "配置版本锁定:锁当前配置 → 老客户端拿快照,新客户端拿最新"
+say "配置版本锁定:锁指定历史版本 → 老客户端拿快照,新客户端拿最新"
+CV=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params" | jget "d['param_version']")
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
-  -d '{"max_client_version":"2.12.16"}'); assert "$r" OK
+  -d "{\"version\":$CV,\"max_client_version\":\"2.12.16\"}"); assert "$r" OK
 LOCK_ID=$(echo "$r" | jget "json.loads(d['message'])['id']")
 LOCK_VER=$(echo "$r" | jget "d['param_version']")
 echo "   已锁定:id=$LOCK_ID 快照自 v$LOCK_VER"
-# 同阈值再锁 → CONFLICT(写法不同但规范化后相同也算重复);阈值非法 → BAD_REQUEST
+# 规则:被锁版本不得小于等于已锁定的版本(同版本再锁/锁更老的都拒);来源不存在拒;阈值非法拒
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
-  -d '{"max_client_version":"2.012.16"}'); assert "$r" CONFLICT
+  -d "{\"version\":$CV,\"max_client_version\":\"2.13.0\"}"); assert "$r" BAD_REQUEST
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
-  -d '{"max_client_version":"abc"}'); assert "$r" BAD_REQUEST
+  -d '{"version":1,"max_client_version":"2.13.0"}'); assert "$r" BAD_REQUEST
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d '{"version":99,"max_client_version":"2.13.0"}'); assert "$r" BAD_REQUEST
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d "{\"version\":$CV,\"max_client_version\":\"abc\"}"); assert "$r" BAD_REQUEST
 # 列表 + 只读详情(带快照 payload)+ 不存在的 ID
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks"); assert "$r" OK
 echo "$r" | grep -q '"max_client_version":"2.12.16"' || fail "锁定线列表异常: $r"
@@ -252,11 +257,13 @@ r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/999"); assert "$r" BAD_RE
 
 # 当前配置换成拆双侧后的新 schema(旧键 bar_alpha/bar_height 消失)——模拟真实发版
 NEWP='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_top_alpha":{"min":30,"max":60},"bar_top_height":{"min":20,"max":35}}}'
-CV=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params" | jget "d['param_version']")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
   -d "{\"payload\":$NEWP,\"base_version\":$CV}"); assert "$r" OK
 NEWVER=$(echo "$r" | jget "d['param_version']")
 echo "   最新配置 → v$NEWVER(新 schema,已无旧键)"
+# 阈值重复 → CONFLICT(来源版本合法,阈值撞车;写法不同但规范化后相同也算重复)
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d "{\"version\":$NEWVER,\"max_client_version\":\"2.012.16\"}"); assert "$r" CONFLICT
 
 # 按客户端版本路由:无 ver(存量老客户端)→ 锁定快照
 vt() { # vt <nonce> <task_info-json>

@@ -167,22 +167,36 @@ func (s *Server) GetParamLock(ctx context.Context, id int64) (*ParamLockDetail, 
 	return d, nil
 }
 
-// CreateParamLock 把当前参数 payload 快照成锁定线,服务客户端版本 <= 阈值的请求。
-// 阈值不得与既有锁定线重复(重复会让路由歧义);参数库尚未配置时无从快照,直接拒。
-func (s *Server) CreateParamLock(ctx context.Context, maxClientVersion, actor string) (*ParamLockEntry, error) {
+// CreateParamLock 把指定参数历史版本的 payload 快照成锁定线,服务客户端版本 <= 阈值的请求。
+// 来源版本由管理端「版本管理」页选中的历史版本给出。规则检查:
+//  1. 被锁的参数版本必须大于所有已锁定的参数版本(不得小于等于已锁定的版本);
+//  2. 阈值不得与既有锁定线重复(重复会让路由歧义)。
+//
+// 来源版本不存在(已被 TTL 清理或填错)返回 CodeBadRequest。
+func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxClientVersion, actor string) (*ParamLockEntry, error) {
+	if sourceVersion < 1 {
+		return nil, cerr(CodeBadRequest, "须指定要锁定的参数版本")
+	}
 	threshold, err := normalizeClientVersion(maxClientVersion)
 	if err != nil {
 		return nil, cerr(CodeBadRequest, err.Error())
 	}
-	cur, err := s.GetParams(ctx)
+	src, found, err := s.store.getParamsHistDetail(ctx, sourceVersion)
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, cerr(CodeBadRequest, "参数版本 "+itoa(sourceVersion)+" 不存在(或已过 180 天清理)")
 	}
 	locks, err := s.store.paramLocks(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, l := range locks {
+		if l.Version >= sourceVersion {
+			return nil, cerr(CodeBadRequest,
+				"不得小于等于已锁定的版本:已有锁定线取自 v"+itoa(l.Version))
+		}
 		if l.MaxClientVersion == threshold {
 			return nil, cerr(CodeConflict,
 				"已有锁定配置服务客户端 ≤ "+threshold+",请先删除它或改用其他阈值")
@@ -191,17 +205,17 @@ func (s *Server) CreateParamLock(ctx context.Context, maxClientVersion, actor st
 	entry := ParamLockEntry{
 		ID:               nextParamLockID(locks),
 		MaxClientVersion: threshold,
-		Version:          cur.Version,
+		Version:          sourceVersion,
 		CreatedAt:        s.Now().Unix(),
 		Actor:            actor,
 	}
-	if err := s.store.putParamLock(ctx, entry, cur.Payload); err != nil {
+	if err := s.store.putParamLock(ctx, entry, src.Payload); err != nil {
 		return nil, err
 	}
 	s.appendAuditLog(ctx, "__params__", auditEntry{
 		Actor: actor, Action: "params_lock", CardKey: "__params__",
 		Detail: "lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
-			" snapshot_version=" + itoa(cur.Version),
+			" snapshot_version=" + itoa(sourceVersion),
 	})
 	return &entry, nil
 }

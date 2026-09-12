@@ -443,13 +443,13 @@ class AdminApi {
         .toList();
   }
 
-  /// 锁定当前配置:把当前 payload 快照成锁定线,服务客户端版本 <= [maxClientVersion]
-  /// 的请求。阈值重复 → 服务端 CONFLICT;参数库未配置 → NO_PARAMS。
-  Future<ParamLockEntry> createParamLock(String maxClientVersion) async {
+  /// 锁定指定参数历史版本:把该版本 payload 快照成锁定线,服务客户端版本
+  /// <= [maxClientVersion] 的请求。服务端规则:被锁版本须大于已锁定版本、阈值不得重复。
+  Future<ParamLockEntry> createParamLock(int version, String maxClientVersion) async {
     final j = await _req(
       'POST',
       '/admin/params/locks',
-      body: {'max_client_version': maxClientVersion},
+      body: {'version': version, 'max_client_version': maxClientVersion},
     );
     return ParamLockEntry.fromJson(
       (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>(),

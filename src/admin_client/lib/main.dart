@@ -8,7 +8,6 @@ import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
 import 'pages/config_form_page.dart';
 import 'pages/login_page.dart';
-import 'pages/param_locks_page.dart';
 import 'pages/users_page.dart';
 import 'pages/versions_page.dart';
 import 'remember_store.dart';
@@ -189,12 +188,6 @@ class _AdminShellState extends State<AdminShell> {
         Icons.history,
         '版本管理',
         () => VersionsPage(state: st),
-      ),
-      _NavItem(
-        'locks',
-        Icons.lock_outline,
-        '版本控制',
-        () => ParamLocksPage(state: st),
       ),
     ]),
   ];
