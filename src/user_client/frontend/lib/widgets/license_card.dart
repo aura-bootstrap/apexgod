@@ -76,16 +76,24 @@ class LicenseCard extends StatelessWidget {
         ] else ...[
           if (ck.isActive) ...[
             Text('授权码 ${ck.cardKey}',
-                style: TextStyle(fontSize: 11, color: t.dim)),
+                style: TextStyle(fontSize: 11, color: t.dim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
+            // 机器码与授权码同构:XXXX-****-****-XXXX(引擎出口已脱敏并大写,
+            // toUpperCase 幂等,保留以显式表达「界面统一大写」约定)
             Text('机器码 ${ck.machineHash.toUpperCase()}',
-                style: TextStyle(fontSize: 11, color: t.dim)),
+                style: TextStyle(fontSize: 11, color: t.dim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
             Text(
                 ck.expiresLabel.isEmpty
                     ? '有效期 未知'
                     : '有效期 ${ck.expiresLabel} 到期',
-                style: TextStyle(fontSize: 11, color: t.dim)),
+                style: TextStyle(fontSize: 11, color: t.dim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
           ] else
             Text('激活授权码后才能创建与运行任务',
                 style: TextStyle(fontSize: 11, color: t.dim)),

@@ -207,7 +207,7 @@ type CardFilter struct {
 	Status    string // 可选
 	Batch     string // 可选
 	KeyPrefix string // 可选(Scan+filter)
-	Machine   string // 可选(绑定机器码精确)
+	Machine   string // 可选(绑定机器码前缀:16 位分组串或 64 位全长)
 	From, To  int64  // created_at 范围,0=不限
 	Limit     int
 	Cursor    string // 上一页游标
@@ -355,12 +355,36 @@ func (s *Server) listPaged(ctx context.Context, f CardFilter, fetch pageFetch) (
 	return out, nil
 }
 
+// machineFilterSep 剥离分组横杠与空白。提为包级 var:normalizeMachineFilter 在
+// ListCards 的 Scan 后置过滤里逐卡调用,不该每次都重新构造 Replacer。
+var machineFilterSep = strings.NewReplacer("-", "", " ", "", "\t", "", "\r", "", "\n", "")
+
+// normalizeMachineFilter 归一化管理端机器码筛选值:去空白与分组横杠、转大写。
+// 界面展示的是 XXXX-XXXX-XXXX-XXXX 分组串,管理员直接复制粘贴是主路径。
+func normalizeMachineFilter(v string) string {
+	return strings.ToUpper(machineFilterSep.Replace(v))
+}
+
+// machineHit 机器码筛选按前缀匹配:16 位分组串能筛出同机全部卡,64 位全长的前缀匹配
+// 等价于精确匹配。device_id 与 machine_hash 任一命中即通过——展示优先 device_id、
+// 回退 machine_hash,筛选必须同则,否则有 device_id 的卡永远筛不出来。
+// 刻意不复用 NormalizeMachineHash:那道 64 位形态闸只服务信封入口,套到这里会把
+// 合法的 16 位分组串判为 BAD_REQUEST。非法/非 hex 输入自然匹配不到任何行,不报错。
+func machineHit(c *Card, filter string) bool {
+	f := normalizeMachineFilter(filter)
+	if f == "" {
+		return true
+	}
+	return strings.HasPrefix(strings.ToUpper(c.DeviceID), f) ||
+		strings.HasPrefix(strings.ToUpper(c.MachineHash), f)
+}
+
 // skip 管理端列表的后置过滤(KeyPrefix/Machine/日期范围,存储层筛不了的在这里剔)。
 func (f CardFilter) skip(c *Card) bool {
 	if f.KeyPrefix != "" && !strings.HasPrefix(c.PK, f.KeyPrefix) {
 		return true
 	}
-	if f.Machine != "" && !strings.EqualFold(c.MachineHash, f.Machine) {
+	if f.Machine != "" && !machineHit(c, f.Machine) {
 		return true
 	}
 	if f.From > 0 && c.CreatedAt < f.From {

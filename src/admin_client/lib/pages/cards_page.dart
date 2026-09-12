@@ -185,7 +185,7 @@ class _CardsPageState extends State<CardsPage> {
             ),
             _filterField(_batch, '批次', 130),
             _filterField(_prefix, '授权码前缀', 150),
-            _filterField(_machine, '机器码', 170),
+            _filterField(_machine, '机器码', 190),
             OutlinedButton(
               onPressed: () => _pickDate(true),
               child: Text('始于 ${_dayLabel(_from)}'),
@@ -300,7 +300,8 @@ class _CardsPageState extends State<CardsPage> {
           SizedBox(width: 94, child: Text('状态', textAlign: TextAlign.center)),
           SizedBox(width: 12),
           Expanded(child: Text('批次', textAlign: TextAlign.center)),
-          Expanded(flex: 2, child: Text('机器码', textAlign: TextAlign.center)),
+          // 机器码是定长 19 字符分组串,flex 3 保证全屏限宽(1100)下仍有约 166px
+          Expanded(flex: 3, child: Text('机器码', textAlign: TextAlign.center)),
           Expanded(flex: 2, child: Text('备注', textAlign: TextAlign.center)),
           SizedBox(
             width: 150,
@@ -369,9 +370,9 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ),
                 Expanded(
-                  flex: 2,
+                  flex: 3,
                   child: Text(
-                    c.machineMasked,
+                    c.machineLabel,
                     style: TextStyle(fontSize: 12, color: t.faint),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -480,38 +481,35 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
+  /// 审计明细兼容改写:服务端新行已是 XXXX-****-****-XXXX 分组形态,正则不含
+  /// ASCII 三点故天然不命中、原样透传;历史行残留旧「前4...后4」(或更旧的「前8」)
+  /// 形态,用本卡全长机器码重算为新形态,使新旧行视觉一致。
   String _auditDetail(String detail) {
     var out = detail;
     // device= 与 machine= 同值属同机重复(激活审计两字段),在原文层去重,
-    // 先于下方 machine= 脱敏改写,否则改写后格式与 device 段对不上
+    // 先于下方改写,否则改写后两段格式对不上
     final dup = RegExp(r'machine=(\S+)\s+device=\1(?=\s|$)').firstMatch(out);
     if (dup != null) {
       out = out.replaceFirst(' device=${dup.group(1)}', '');
     }
-    if (c.machineHash.length > 8) {
-      final machine = c.machineHash.toUpperCase();
-      final masked = '${machine.substring(0, 4)}…${machine.substring(machine.length - 4)}';
-      out = out.replaceAllMapped(
-        RegExp(
-          r'(^|\s)machine=([0-9a-fA-F]{4})([0-9a-fA-F]{4})?\.\.\.([0-9a-fA-F]{4})?(?=\s|$)',
-        ),
-        (match) {
-          final prefix = match.group(2)!.toUpperCase();
-          final legacySuffix = match.group(3)?.toUpperCase();
-          final suffix = match.group(4)?.toUpperCase();
-          final legacyMatches = legacySuffix != null &&
-              suffix == null &&
-              '$prefix$legacySuffix' == machine.substring(0, 8);
-          final currentMatches = legacySuffix == null &&
-              suffix != null &&
-              prefix == machine.substring(0, 4) &&
-              suffix == machine.substring(machine.length - 4);
-          return legacyMatches || currentMatches
-              ? '${match.group(1)}machine=$masked'
-              : match.group(0)!;
-        },
-      );
-    }
+    // group(3) 有值而 group(4) 缺失 = 更旧的「前8」形态。两种旧形态的可见信息里
+    // 只有前 4 位可靠(「前8」的后 4 位是第 5-8 位,不是末 4 位),故守卫只校验
+    // 前 4 位归属;前 4 位不符说明不是本卡的机器码,保留原文不猜。
+    out = out.replaceAllMapped(
+      RegExp(
+        r'(^|\s)(machine|device)=([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})?\.\.\.([0-9A-Fa-f]{4})?(?=\s|$)',
+      ),
+      (match) {
+        final field = match.group(2)!;
+        final full =
+            (field == 'device' ? c.deviceId : c.machineHash).toUpperCase();
+        if (full.length < 16 ||
+            !full.startsWith(match.group(3)!.toUpperCase())) {
+          return match.group(0)!;
+        }
+        return '${match.group(1)}$field=${maskMachine16(full)}';
+      },
+    );
     return out;
   }
 
@@ -799,9 +797,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               _cell(
                 t,
                 '机器码',
-                c.machineMasked.isEmpty ? '未绑定' : c.machineMasked,
+                c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
                 mono: true,
-                hl: c.machineMasked.isNotEmpty,
+                hl: c.machineLabel.isNotEmpty,
               ),
             ]),
             _section(t, '时间'),

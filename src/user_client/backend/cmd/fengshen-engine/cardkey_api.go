@@ -1,7 +1,7 @@
 package main
 
 // /api/cardkey 本地授权端点:Flutter 壳激活对话框与 LicenseCard 经此驱动。
-// 授权码/机器码出参一律脱敏(授权码前4后4、机器码前8),param_key 永不出此面。
+// 授权码/机器码出参一律脱敏(授权码前4后4、机器码取前 16 位分组打码),param_key 永不出此面。
 
 import (
 	"encoding/json"
@@ -24,12 +24,15 @@ func cardKeyMask(k string) string {
 	return "****"
 }
 
-// hashMask 机器码脱敏:前4…后4(源头已大写,不再重复转)。
+// hashMask 机器码脱敏:取前 16 位按授权码同构形态打码 → XXXX-****-****-XXXX,
+// 与 cardKeyMask 同构,首末段可与管理端卡页面的 16 位分组明文逐字对照。
+// 短于 16 位无从支撑首末段,统一 ****(与服务端 core.MaskMachine 同则)。
 func hashMask(h string) string {
-	if len(h) > 8 {
-		return h[:4] + "…" + h[len(h)-4:]
+	s := strings.ToUpper(strings.TrimSpace(h))
+	if len(s) < 16 {
+		return "****"
 	}
-	return h
+	return s[:4] + "-****-****-" + s[12:16]
 }
 
 // cardkeyActiveJSON renders an already-loaded KeyFile without another Status call.

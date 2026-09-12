@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'util.dart';
+
 /// 管理 API 异常:status=HTTP 状态码,code=服务端错误码(如 UNAUTHORIZED)。
 class ApiException implements Exception {
   final int status;
@@ -108,11 +110,11 @@ class AdminCard {
       expiresAt > 0 &&
       expiresAt <= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-  String get machineMasked {
-    final value = (deviceId.isNotEmpty ? deviceId : machineHash).toUpperCase();
-    if (value.length <= 8) return value;
-    return '${value.substring(0, 4)}…${value.substring(value.length - 4)}';
-  }
+  /// 机器码展示值:优先稳定 device_id、回退 machine_hash(与用户版同则),
+  /// 取前 16 位分组明文 XXXX-XXXX-XXXX-XXXX;未绑定返回空串。
+  /// 全长 64 位值仅用于审计历史行改写与筛选上行,不外显。
+  String get machineLabel =>
+      groupMachine16(deviceId.isNotEmpty ? deviceId : machineHash);
 
   factory AdminCard.fromJson(Map<String, dynamic> j) => AdminCard(
     pk: j['pk'] as String? ?? '',

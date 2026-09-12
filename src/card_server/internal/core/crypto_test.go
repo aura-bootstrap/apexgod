@@ -176,7 +176,8 @@ func TestNormalizeMachineHash(t *testing.T) {
 	if h, err := NormalizeMachineHash(up); err != nil || h != up {
 		t.Fatalf("合法机器码: %v", err)
 	}
-	for _, bad := range []string{"", "shared01", strings.Repeat("ab", 32) + "ff", strings.Repeat("gh", 32)} {
+	// 展示层的 16 位分组串不得回流协议:形态闸照旧拒绝(分组只属展示与审计,不属 wire)
+	for _, bad := range []string{"", "shared01", strings.Repeat("ab", 32) + "ff", strings.Repeat("gh", 32), "1234-5678-90AB-CDEF", "1234567890ABCDEF"} {
 		if _, err := NormalizeMachineHash(bad); err == nil {
 			t.Fatalf("%q 应拒", bad)
 		}

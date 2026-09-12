@@ -322,7 +322,7 @@ void main() {
     );
   });
 
-  test('AdminCard 解析 + 脱敏 + 惰性过期', () {
+  test('AdminCard 解析 + 机器码分组 + 惰性过期', () {
     final c = AdminCard.fromJson({
       'pk': 'AAAA-BBBB-CCCC-DDDD',
       'status': 'bound',
@@ -331,30 +331,62 @@ void main() {
       'expires_at': 1, // 远古时间 → 已过期
     });
     expect(c.pk, 'AAAA-BBBB-CCCC-DDDD');
-    expect(c.machineMasked, 'AB12…CD34');
+    // 优先稳定 device_id,取前 16 位分组明文
+    expect(c.machineLabel, 'AB12-FFFF-EEEE-EEEE');
+    // 历史卡无 device_id → 回退 machine_hash,同则分组
     expect(
       const AdminCard(
         pk: 'LEGACY',
         status: 'bound',
         machineHash: '0123456789abcdef0123456789',
-      ).machineMasked,
-      '0123…6789',
+      ).machineLabel,
+      '0123-4567-89AB-CDEF',
     );
+    // 短于 16 位按实际长度分组,不补零
     expect(
       const AdminCard(
         pk: 'SHORT',
         status: 'bound',
         machineHash: 'ab12cd34',
-      ).machineMasked,
-      'AB12CD34',
+      ).machineLabel,
+      'AB12-CD34',
     );
     expect(
-      const AdminCard(pk: 'EMPTY', status: 'inactive').machineMasked,
+      const AdminCard(pk: 'EMPTY', status: 'inactive').machineLabel,
       isEmpty,
     );
     expect(c.expired, isTrue);
     // 服务端 json 不含 param_key_enc/GSI 内部字段(fromJson 不读也不崩)
     expect(c.note, '');
+  });
+
+  // design.md §3.3 真值表:两条规则的行为必须与 Go 侧 MaskMachine / hashMask 逐字节一致。
+  test('groupMachine16 / maskMachine16 真值表', () {
+    const cases = <(String, String, String)>[
+      // (输入, groupMachine16, maskMachine16)
+      ('1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF',
+          '1234-5678-90AB-CDEF', '1234-****-****-CDEF'),
+      ('22FD51223344556677889900AABBEE5D', '22FD-5122-3344-5566', '22FD-****-****-5566'),
+      ('cda717b2e3f4a5b6c7d8e9f0', 'CDA7-17B2-E3F4-A5B6', 'CDA7-****-****-A5B6'),
+      ('f70e111122223333444455556666392c', 'F70E-1111-2222-3333', 'F70E-****-****-3333'),
+      ('0123456789abcdef0123456789abcdef', '0123-4567-89AB-CDEF', '0123-****-****-CDEF'),
+      ('12345678', '1234-5678', '****'),
+      ('AB1', 'AB1', '****'),
+      ('', '', '****'),
+      ('  ab12cd34ef56  ', 'AB12-CD34-EF56', '****'),
+    ];
+    for (final (input, wantGroup, wantMask) in cases) {
+      expect(groupMachine16(input), wantGroup, reason: 'groupMachine16($input)');
+      expect(maskMachine16(input), wantMask, reason: 'maskMachine16($input)');
+    }
+    // 分组明文的首末段必须与打码形态逐字对照(管理员↔用户口述比对的基础)
+    const full = 'F70E111122223333444455556666392C';
+    final g = groupMachine16(full).split('-');
+    final m = maskMachine16(full).split('-');
+    expect(m[0], g[0]);
+    expect(m[3], g[3]);
+    expect(m[1], '****');
+    expect(m[2], '****');
   });
 
   test('AdminUser 解析 + 派生属性', () {
@@ -476,6 +508,7 @@ void main() {
     _wide(t);
     final api = _FakeApi()
       ..auditRows = const [
+        // 旧「前8」形态 + machine=/device= 同值去重
         AuditRow(
           'system',
           'activate',
@@ -483,11 +516,30 @@ void main() {
           'machine=cda717b2... device=cda717b2... degraded=true',
           1756800000,
         ),
+        // 前 4 位不属于本卡 → 保留原文,不猜
         AuditRow('system', 'activate', '', 'machine=deadbeef...', 1756800001),
+        // 服务端新形态 → 原样透传,不二次改写
+        AuditRow(
+          'system',
+          'verify',
+          '',
+          'machine=CDA7-****-****-A5B6 newform',
+          1756800002,
+        ),
+        // 旧「前4...后4」形态 → 改写为新形态
+        AuditRow(
+          'system',
+          'migrate-device',
+          '',
+          'machine=CDA7...E9F0 legacy44',
+          1756800003,
+        ),
+        // device= 同样纳入改写,且取 device_id 全长而非 machine_hash
+        AuditRow('system', 'activate', '', 'device=F70E...392C devfield', 1756800004),
       ]
       ..cardsPage = CardPage([
         demoCard(deviceId: 'f70e111122223333444455556666392c', note: '渠道测试'),
-        demoCard(key: 'WXYZ-0000-0000-0000', status: 'inactive', machine: ''),
+        demoCard(key: 'WXYZ-0000-0000-0000', status: 'inactive'),
         demoCard(key: 'BBBB-1111-2222-3333', status: 'banned', machine: ''),
       ], '');
     final st = _stateWith(api);
@@ -512,10 +564,13 @@ void main() {
     expect(find.text('已激活'), findsOneWidget);
     expect(find.text('未激活'), findsOneWidget);
     expect(find.text('已封禁'), findsOneWidget);
-    // 机器码与用户版授权界面一致:优先稳定设备 ID,显示大写前4位…后4位。
-    expect(find.text('F70E…392C'), findsOneWidget);
-    expect(find.text('CDA7…E9F0'), findsNothing);
+    // 机器码与授权码同构:优先稳定 device_id、回退 machine_hash,取前 16 位分组明文。
+    expect(find.text('F70E-1111-2222-3333'), findsOneWidget);
+    expect(find.text('CDA7-17B2-E3F4-A5B6'), findsOneWidget);
+    // 未分组裸串、旧省略号形态、小写全长前缀一律不得外显
     expect(find.text('CDA717B2E3F4A5B6'), findsNothing);
+    expect(find.text('F70E…392C'), findsNothing);
+    expect(find.text('CDA7…E9F0'), findsNothing);
     expect(find.text('未绑定'), findsNothing);
     expect(find.textContaining('cda717b2'), findsNothing);
 
@@ -536,10 +591,30 @@ void main() {
     expect(find.text('次数'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsNothing);
-    expect(find.text('F70E…392C'), findsNWidgets(2));
-    expect(find.text('machine=CDA7…E9F0 degraded=true'), findsOneWidget);
-    expect(find.textContaining('machine=cda717b2...'), findsNothing);
+    expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
+    // 审计四态:旧「前8」+同值去重 → 新形态
+    expect(
+      find.text('machine=CDA7-****-****-A5B6 degraded=true'),
+      findsOneWidget,
+    );
+    // 前 4 位不属于本卡 → 保留原文
     expect(find.text('machine=deadbeef...'), findsOneWidget);
+    // 服务端新形态 → 原样透传,不二次改写
+    expect(
+      find.text('machine=CDA7-****-****-A5B6 newform'),
+      findsOneWidget,
+    );
+    // 旧「前4...后4」形态 → 改写为新形态
+    expect(
+      find.text('machine=CDA7-****-****-A5B6 legacy44'),
+      findsOneWidget,
+    );
+    // device= 同样纳入改写,且取 device_id 全长(第 13-16 位是 3333,非 machine_hash 的 A5B6)
+    expect(find.text('device=F70E-****-****-3333 devfield'), findsOneWidget);
+    // 旧 ASCII 形态与小写原文一律不再出现
+    expect(find.textContaining('machine=cda717b2...'), findsNothing);
+    expect(find.textContaining('machine=CDA7...E9F0'), findsNothing);
+    expect(find.textContaining('device=F70E...392C'), findsNothing);
     expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
   });

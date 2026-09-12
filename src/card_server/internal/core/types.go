@@ -3,7 +3,10 @@
 // 参数生成逻辑塔缩为包级函数(见 params_gen.go)。
 package core
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Envelope 客户端统一请求信封(activate / verify / verify-task)。
 // Project 为历史多租户字段,去 project 重构后服务端一律忽略(仅保留 omitempty 兼容老客户端上行)。
@@ -102,7 +105,8 @@ func (e *codedError) Error() string { return e.code + ": " + e.msg }
 
 func cerr(code, msg string) error { return &codedError{code: code, msg: msg} }
 
-// 脱敏:授权码与机器码均只保留前4后4(需求 13.4 / 6.3)。
+// 脱敏:授权码保留前4后4(需求 13.4),机器码取前 16 位按授权码同构形态分组打码,
+// 使审计里的机器码与管理端卡页面的 16 位分组明文首末段可逐字对照。
 func MaskCard(k string) string {
 	if len(k) <= 9 {
 		return "****"
@@ -111,8 +115,9 @@ func MaskCard(k string) string {
 }
 
 func MaskMachine(h string) string {
-	if len(h) <= 8 {
-		return "********"
+	s := strings.ToUpper(strings.TrimSpace(h))
+	if len(s) < 16 {
+		return "****"
 	}
-	return h[:4] + "..." + h[len(h)-4:]
+	return s[:4] + "-****-****-" + s[12:16]
 }

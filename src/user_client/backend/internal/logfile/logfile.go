@@ -3,7 +3,7 @@
 //
 // 脱敏规则(requirements 13.4):
 //   - 授权码 XXXX-XXXX-XXXX-XXXX → 前4后4(XXXX-****-****-XXXX)
-//   - 机器码等 64 位 hex → 前8 + …
+//   - 机器码等 64 位 hex(源头 ToUpper,故大小写都要认)→ 前8 + …
 //   - 任意 ≥40 字符的 base64 串(param_key/参数包 iv/ct/tag)→ [b64]
 //
 // user flavor 不写 debug 行(引擎 emit 已在源头丢弃,此处双保险);
@@ -29,7 +29,7 @@ var maxSize int64 = 4 << 20
 
 var (
 	reCardKey = regexp.MustCompile(`\b([A-Z0-9]{4})-[A-Z0-9]{4}-[A-Z0-9]{4}-([A-Z0-9]{4})\b`)
-	reHash    = regexp.MustCompile(`\b([0-9a-f]{8})[0-9a-f]{56}\b`)
+	reHash    = regexp.MustCompile(`\b([0-9a-fA-F]{8})[0-9a-fA-F]{56}\b`)
 	reB64     = regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`)
 )
 
