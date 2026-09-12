@@ -599,35 +599,39 @@ class _StyledDropdownState extends State<StyledDropdown> {
 
   Widget _item(AppTokens t, String o) {
     final sel = o == widget.value;
+    // 上下各 2px 空隙:相邻选中/悬停色块不互贴
     return SizedBox(
-      height: 34,
-      child: InkResponse(
-        borderRadius: BorderRadius.circular(8),
-        highlightShape: BoxShape.rectangle,
-        hoverColor: t.primarySoft,
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        onTap: () {
-          _close();
-          widget.onChanged(o);
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: sel
-              ? BoxDecoration(
-                  color: t.primarySoft, borderRadius: BorderRadius.circular(8))
-              : null,
-          child: Row(children: [
-            Text(_label(o),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: sel ? t.primaryInk : t.ink,
-                  fontWeight: sel ? FontWeight.w600 : null,
-                  fontFamily: AppConst.fontFamily,
-                )),
-            const Spacer(),
-            if (sel) Icon(Icons.check, size: 15, color: t.primary),
-          ]),
+      height: 38,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: InkResponse(
+          borderRadius: BorderRadius.circular(8),
+          highlightShape: BoxShape.rectangle,
+          hoverColor: t.primarySoft,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          onTap: () {
+            _close();
+            widget.onChanged(o);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: sel
+                ? BoxDecoration(
+                    color: t.primarySoft, borderRadius: BorderRadius.circular(8))
+                : null,
+            child: Row(children: [
+              Text(_label(o),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: sel ? t.primaryInk : t.ink,
+                    fontWeight: sel ? FontWeight.w600 : null,
+                    fontFamily: AppConst.fontFamily,
+                  )),
+              const Spacer(),
+              if (sel) Icon(Icons.check, size: 15, color: t.primary),
+            ]),
+          ),
         ),
       ),
     );
