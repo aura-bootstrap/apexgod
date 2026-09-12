@@ -548,7 +548,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   /// 每卡独立强调色(蓝/绿/紫/琥珀),避免整带同一色相的深浅变化。
   Widget _metric(AppTokens t, String value, String label, Color accent) =>
       Container(
-    padding: const EdgeInsets.symmetric(vertical: 7),
+    padding: const EdgeInsets.symmetric(vertical: 11),
     decoration: BoxDecoration(
       color: accent.withValues(alpha: .07),
       borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
@@ -563,7 +563,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             color: _shade(t, accent, .30),
           ),
         ),
-        const SizedBox(height: 1),
+        const SizedBox(height: 3),
         Text(label, style: TextStyle(fontSize: 11, color: t.faint)),
       ],
     ),
@@ -591,7 +591,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               style: TextStyle(fontSize: 12, color: t.faint),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: SelectableText(
               v,
@@ -607,12 +607,12 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.only(bottom: 13),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           pair(k1, v1, mono1),
-          const SizedBox(width: 16),
+          const SizedBox(width: 24),
           pair(k2, v2, mono2),
         ],
       ),
@@ -621,7 +621,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 
   /// 分组标题:文字 + 发丝分隔线。
   Widget _section(AppTokens t, String title) => Padding(
-    padding: const EdgeInsets.only(top: 2, bottom: 8),
+    padding: const EdgeInsets.only(top: 22, bottom: 14),
     child: Row(
       children: [
         Text(
@@ -746,15 +746,16 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     final (fg, _) = _statusStyle(t, c);
     return AlertDialog(
       backgroundColor: t.surface,
+      contentPadding: const EdgeInsets.fromLTRB(28, 24, 28, 8),
       content: SizedBox(
-        width: 560,
+        width: 600,
         // 不用 ListView:懒构建会让滚出视口的审计条目不进树(测试/无障碍都找不到)
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -808,7 +809,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                       _CopyCodeBtn(c.pk, color: _shade(t, fg, .24)),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   SelectableText(
                     c.pk,
                     style: TextStyle(
@@ -822,20 +823,20 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             Row(
               children: [
                 Expanded(
                   child:
                       _metric(t, c.batch.isEmpty ? '-' : c.batch, '批次', t.primary),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 Expanded(
                     child: _metric(t, '${c.validDays} 天', '有效天数', t.success)),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 Expanded(
                     child: _metric(t, '${c.verifyCount} 次', '验证', t.violet)),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 Expanded(
                     child: _metric(t, '${c.unbindCount} 次', '解绑', t.warn)),
               ],
@@ -869,7 +870,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             ),
             _section(t, '操作'),
             Wrap(
-              spacing: 8,
+              spacing: 12,
               children: [
                 if (c.status != 'banned')
                   FilledButton.icon(
@@ -895,7 +896,6 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                   ),
               ],
             ),
-            const SizedBox(height: 6),
             _section(t, '审计'),
             if (_audit == null)
               const Padding(
