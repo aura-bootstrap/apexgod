@@ -278,10 +278,13 @@ __kernel void dedup_full(__write_only image2d_t dst,
     c.x += CB_R * w; c.y += CB_G * w; c.z += CB_B * w;
 
     // 噪点三成分合成(NOISE_SX/SY 保证每版本图案不同;低频场占比 NOISE_LF_SHARE,竞品区间 10~16%)
-    float2 npx = (float2)(p.x + NOISE_SX, p.y + NOISE_SY);
-    float nz = noise_fine(npx, (float)index) * (1.0f - NOISE_LF_SHARE)
-             + noise_low(npx, (float)index) * NOISE_LF_SHARE;
-    c.xyz += nz * NOISE_AMP + noise_hot(npx, (float)index) * NOISE_AMP * 1.5f;
+    // 关闭时必须整段跳过:noise_hot 内除以 NOISE_HOT_D(关闭=0),0*Inf=NaN 会黑掉整帧
+    if (NOISE_AMP != 0.0f) {
+        float2 npx = (float2)(p.x + NOISE_SX, p.y + NOISE_SY);
+        float nz = noise_fine(npx, (float)index) * (1.0f - NOISE_LF_SHARE)
+                 + noise_low(npx, (float)index) * NOISE_LF_SHARE;
+        c.xyz += nz * NOISE_AMP + noise_hot(npx, (float)index) * NOISE_AMP * 1.5f;
+    }
 
     // hue 色调旋转(YIQ 域,等价 ffmpeg hue 滤镜)
     if (HUE_RAD != 0.0f) {

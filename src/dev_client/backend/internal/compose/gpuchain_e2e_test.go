@@ -87,6 +87,32 @@ func TestGPUChainEndToEnd(t *testing.T) {
 	t.Run("GPU链关", func(t *testing.T) {
 		run(t, false, nil, []string{"program_opencl", "-hwaccel cuda"})
 	})
+	t.Run("噪点关闭画面不黑", func(t *testing.T) {
+		// 回归:噪点关闭时 kernel 常量 NOISE_HOT_D=0,noise_hot 内除零产生 NaN(0*Inf),
+		// 曾导致整帧写 NaN 成全黑;合成段必须有 NOISE_AMP 守卫
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		p := newParams()
+		p.NoiseStrength = 0
+		cfg := config.Default()
+		cfg.Encode.GPUChain = true
+		cfg.Encode.Codec = "h264_nvenc"
+		cfg.Encode.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, "", "", false, false)
+		if !strings.Contains(strings.Join(args, " "), "program_opencl") {
+			t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
+		}
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", out, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-f", "null", "-").CombinedOutput()
+		if strings.Contains(string(bd), "black_start") {
+			t.Fatalf("噪点关闭产物出现 ≥0.5s 黑屏:\n%s", bd)
+		}
+	})
 	t.Run("分段GPU链", func(t *testing.T) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")

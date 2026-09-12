@@ -138,6 +138,10 @@ func TestBuildGPUKernelNoise(t *testing.T) {
 			t.Fatalf("关闭噪点时应含 %s: %s", want, off)
 		}
 	}
+	// 关闭时噪点合成必须整段跳过:noise_hot 内除以 NOISE_HOT_D(=0),0*Inf=NaN 会黑掉整帧
+	if !strings.Contains(off, "if (NOISE_AMP != 0.0f)") {
+		t.Fatalf("关闭噪点时合成段必须有 NOISE_AMP 守卫: %s", off)
+	}
 }
 
 // hash13go/noiseFineGo 是 kernel 内 hash13/noise_fine 的 Go 镜像(float64),
