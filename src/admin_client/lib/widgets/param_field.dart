@@ -499,7 +499,8 @@ class _Chip extends StatelessWidget {
 
 // ---- 下拉 ----
 
-/// 与主界面风格统一的自绘下拉:触发器复用输入框外壳(labelText 首次点击后才浮到框缘),
+/// 与主界面风格统一的自绘下拉:触发器复用输入框外壳(labelText 与 TextField 同款
+/// 浮动 label:showValue=false 时占位显示在框内,打开菜单或选中子项后浮到框缘),
 /// 菜单落在触发器正下方(间距 6,不遮挡触发器),白底 radius 12 + 1px 浅描边 + 投影,
 /// 内缩 primarySoft 圆角 8 选中块 + primaryInk 加粗 + 主色 check(对齐 dd_a/dd_b mockup)。
 class StyledDropdown extends StatefulWidget {
@@ -508,29 +509,25 @@ class StyledDropdown extends StatefulWidget {
   final ValueChanged<String?> onChanged;
   final InputDecoration? decoration;
   final String Function(String)? labelOf;
+  // false=未选占位态:框内显示 label,值隐藏;true=显示值,label 浮在框缘
+  final bool showValue;
   const StyledDropdown(
       {super.key,
       required this.value,
       required this.options,
       required this.onChanged,
       this.decoration,
-      this.labelOf});
+      this.labelOf,
+      this.showValue = true});
 
   @override
   State<StyledDropdown> createState() => _StyledDropdownState();
 }
 
-class _StyledDropdownState extends State<StyledDropdown>
-    with SingleTickerProviderStateMixin {
+class _StyledDropdownState extends State<StyledDropdown> {
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
   OverlayEntry? _entry;
-  // 浮标/值字号动画与 InputDecorator 浮动 label 同参数(167ms fastOutSlowIn);
-  // 边框过渡由 InputDecorator 内部 _BorderContainer 自带,无需重复实现
-  late final AnimationController _labelCtrl = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 167));
-  late final CurvedAnimation _labelAnim =
-      CurvedAnimation(parent: _labelCtrl, curve: Curves.fastOutSlowIn);
 
   String _label(String o) => widget.labelOf == null ? o : widget.labelOf!(o);
 
@@ -597,8 +594,7 @@ class _StyledDropdownState extends State<StyledDropdown>
       ]),
     );
     Overlay.of(context).insert(_entry!);
-    setState(() {}); // _open 转真:聚焦描边(InputDecorator 自带过渡)
-    _labelCtrl.forward(); // 浮标自框内浮上框缘,值同步缩到正文字号
+    setState(() {}); // _open 转真:聚焦描边与浮标(InputDecorator 自带过渡)
   }
 
   Widget _item(AppTokens t, String o) {
@@ -641,15 +637,13 @@ class _StyledDropdownState extends State<StyledDropdown>
     if (_entry == null) return;
     _entry!.remove();
     _entry = null;
-    setState(() {}); // 触发器聚焦描边随菜单开合还原
-    _labelCtrl.reverse(); // 浮标沉回框内淡出,值弹回 16
+    setState(() {}); // 触发器聚焦描边与浮标随菜单开合还原
   }
 
   @override
   void dispose() {
     _entry?.remove();
     _entry = null;
-    _labelCtrl.dispose();
     super.dispose();
   }
 
@@ -657,11 +651,10 @@ class _StyledDropdownState extends State<StyledDropdown>
   Widget build(BuildContext context) {
     final t = context.tokens;
     final d = widget.decoration ?? const InputDecoration();
-    // label 不走 InputDecorator.labelText:即便透明也会在上边框啃出缺口,
-    // 浮起预留高度还把盒子撑得比右侧输入框高。装饰器恒无 label(与「批次」
-    // 同高同位),仅焦点态在框缘叠一个底色小标签盖住边框
-    final decoration =
-        d.labelText != null ? InputDecoration(isDense: d.isDense) : d;
+    // label 交给 InputDecorator 原生浮动(与「批次」TextField 同机制:字号/居中/
+    // 缺口/高度全自动一致)。showValue=false 视为空(占位 label 在框内);打开菜单
+    // (isFocused)或已选子项(showValue=true)时浮到框缘
+    final showContent = widget.showValue || _open;
     final current = widget.value;
     return CompositedTransformTarget(
       link: _link,
@@ -671,59 +664,30 @@ class _StyledDropdownState extends State<StyledDropdown>
           key: _triggerKey,
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
-          child: AnimatedBuilder(
-            animation: _labelAnim,
-            builder: (context, _) {
-              final la = _labelAnim.value;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  InputDecorator(
-                    decoration: decoration,
-                    isEmpty: current == null,
-                    isFocused: _open,
-                    // 定高:值在 16(失焦)/13(焦点)间动画时盒子不缩
-                    child: SizedBox(
-                      height: 19,
-                      child: Row(children: [
-                        Expanded(
-                          child: Text(
-                            current == null ? '' : _label(current),
-                            overflow: TextOverflow.ellipsis,
-                            // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
-                            // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦动画缩到 13
-                            style: TextStyle(
-                                fontSize: 16 + (13 - 16) * la,
-                                color: t.ink,
-                                fontFamily: AppConst.fontFamily),
-                          ),
-                        ),
-                        Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
-                      ]),
-                    ),
-                  ),
-                  // 手工浮标复刻浮动 label 动画:框内中位(16/dim)→框缘(12/primary);
-                  // la=0 不渲染,失焦即无「状态」二字
-                  if (la > 0 && d.labelText != null)
-                    Positioned(
-                      left: 9,
-                      top: 11 + (-7 - 11) * la,
-                      child: Opacity(
-                        opacity: la,
-                        child: Container(
-                          color: t.surface,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(d.labelText!,
-                              style: TextStyle(
-                                  fontSize: 16 + (12 - 16) * la,
-                                  color: Color.lerp(t.dim, t.primary, la),
-                                  fontFamily: AppConst.fontFamily)),
+          child: InputDecorator(
+            decoration: d,
+            isEmpty: !widget.showValue,
+            isFocused: _open,
+            // 定高:值显隐切换时盒子不缩;字号与筛选输入框正文一致(13)
+            child: SizedBox(
+              height: 19,
+              child: !showContent
+                  ? null
+                  : Row(children: [
+                      Expanded(
+                        child: Text(
+                          current == null ? '' : _label(current),
+                          overflow: TextOverflow.ellipsis,
+                          // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: t.ink,
+                              fontFamily: AppConst.fontFamily),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
+                      Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+                    ]),
+            ),
           ),
         ),
       ),
