@@ -219,6 +219,16 @@ class _FakeApi extends AdminApi {
   @override
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async =>
       auditRows;
+
+  // ---- 单卡详情(审计页明文改写用)----
+  AdminCard? cardDetail; // null → 抛 NOT_FOUND,模拟卡记录拿不到
+
+  @override
+  Future<AdminCard> card(String key) async {
+    final c = cardDetail;
+    if (c == null) throw const ApiException(404, 'NOT_FOUND', '授权码不存在');
+    return c;
+  }
 }
 
 AdminState _stateWith(_FakeApi api) {
@@ -622,6 +632,93 @@ void main() {
     expect(find.textContaining('device=F70E...392C'), findsNothing);
     expect(find.text('封禁'), findsOneWidget);
     expect(find.text('解绑'), findsOneWidget);
+  });
+
+  testWidgets('审计页:表格化展示 + 历史打码行按卡记录改写为明文', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..auditRows = const [
+        // 线上曾部署的分组打码形态 → 改写为分组明文
+        AuditRow('root', 'ban', '违规操作', 'machine=CDA7-****-****-A5B6', 1756800002),
+        // 旧「前8」形态 + machine=/device= 同值去重 → 分组明文
+        AuditRow(
+          'system',
+          'activate',
+          '',
+          'machine=cda717b2... device=cda717b2... degraded=true',
+          1756800000,
+        ),
+        // 服务端新形态(分组明文)→ 原样透传
+        AuditRow(
+          'system',
+          'verify',
+          '',
+          'machine=CDA7-17B2-E3F4-A5B6 plaintext',
+          1756800005,
+        ),
+      ]
+      ..cardDetail = demoCard(deviceId: 'f70e111122223333444455556666392c');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('审计'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('授权码'), 'AAAA-BBBB-CCCC-DDDD');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+
+    // 表头五列
+    expect(find.text('时间'), findsOneWidget);
+    expect(find.text('动作'), findsOneWidget);
+    expect(find.text('操作者'), findsOneWidget);
+    expect(find.text('原因'), findsOneWidget);
+    expect(find.text('明细'), findsOneWidget);
+    // 动作徽标中文化 + 操作者/原因分栏
+    expect(find.text('封禁'), findsOneWidget);
+    expect(find.text('激活'), findsOneWidget);
+    expect(find.text('验证'), findsOneWidget);
+    expect(find.text('root'), findsOneWidget);
+    expect(find.text('违规操作'), findsOneWidget);
+    // 分组打码形态 → 改写为分组明文
+    expect(find.text('machine=CDA7-17B2-E3F4-A5B6'), findsOneWidget);
+    // 旧「前8」+ 同值去重 → 分组明文
+    expect(
+      find.text('machine=CDA7-17B2-E3F4-A5B6 degraded=true'),
+      findsOneWidget,
+    );
+    // 新形态原样透传
+    expect(
+      find.text('machine=CDA7-17B2-E3F4-A5B6 plaintext'),
+      findsOneWidget,
+    );
+    // 打码与旧 ASCII 形态一律不再出现
+    expect(find.textContaining('****'), findsNothing);
+    expect(find.textContaining('cda717b2...'), findsNothing);
+  });
+
+  testWidgets('审计页:卡记录拿不到时审计行按原文展示不报错', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..auditRows = const [
+        AuditRow('root', 'ban', '', 'machine=CDA7-****-****-A5B6', 1756800002),
+      ];
+    // cardDetail 不注入 → card() 抛 NOT_FOUND
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('审计'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('授权码'), 'AAAA-BBBB-CCCC-DDDD');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+
+    expect(find.text('machine=CDA7-****-****-A5B6'), findsOneWidget);
+    expect(find.text('封禁'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('授权码页:默认按创建时间戳倒序排列', (t) async {

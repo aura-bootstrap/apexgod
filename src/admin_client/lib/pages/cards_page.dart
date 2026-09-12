@@ -482,53 +482,12 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 审计明细兼容改写:服务端新行已是 XXXX-XXXX-XXXX-XXXX 分组明文,原样透传;
-  /// 历史行有两种旧形态需重算——旧 ASCII「前4...后4」与线上曾部署过的分组打码
-  /// 「XXXX-****-****-XXXX」——均用本卡全长机器码重算为分组明文,使新旧行一致。
-  String _auditDetail(String detail) {
-    var out = detail;
-    // device= 与 machine= 同值属同机重复(激活审计两字段),在原文层去重,
-    // 先于下方改写,否则改写后两段格式对不上
-    final dup = RegExp(r'machine=(\S+)\s+device=\1(?=\s|$)').firstMatch(out);
-    if (dup != null) {
-      out = out.replaceFirst(' device=${dup.group(1)}', '');
-    }
-    // 旧 ASCII 形态:group(3) 有值而 group(4) 缺失 = 更旧的「前8」。两种 ASCII
-    // 变体的可见信息里只有前 4 位可靠,故只校验前 4 位归属;不符则保留原文不猜。
-    out = out.replaceAllMapped(
-      RegExp(
-        r'(^|\s)(machine|device)=([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})?\.\.\.([0-9A-Fa-f]{4})?(?=\s|$)',
-      ),
-      (match) {
-        final field = match.group(2)!;
-        final full =
-            (field == 'device' ? c.deviceId : c.machineHash).toUpperCase();
-        if (full.length < 16 ||
-            !full.startsWith(match.group(3)!.toUpperCase())) {
-          return match.group(0)!;
-        }
-        return '${match.group(1)}$field=${groupMachine16(full)}';
-      },
-    );
-    // 分组打码形态:可见信息是首 4 位与第 13-16 位,两者共同校验归属后重算。
-    out = out.replaceAllMapped(
-      RegExp(
-        r'(^|\s)(machine|device)=([0-9A-Fa-f]{4})-\*\*\*\*-\*\*\*\*-([0-9A-Fa-f]{4})(?=\s|$)',
-      ),
-      (match) {
-        final field = match.group(2)!;
-        final full =
-            (field == 'device' ? c.deviceId : c.machineHash).toUpperCase();
-        if (full.length < 16 ||
-            !full.startsWith(match.group(3)!.toUpperCase()) ||
-            full.substring(12, 16) != match.group(4)!.toUpperCase()) {
-          return match.group(0)!;
-        }
-        return '${match.group(1)}$field=${groupMachine16(full)}';
-      },
-    );
-    return out;
-  }
+  /// 审计明细明文改写走共享实现(util.auditDetailPlain),本卡全长机器码作重算依据。
+  String _auditDetail(String detail) => auditDetailPlain(
+    detail,
+    deviceId: c.deviceId,
+    machineHash: c.machineHash,
+  );
 
   /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
   Widget _flag(AppTokens t, String label, String tip) => Padding(
