@@ -1,51 +1,31 @@
-// 列表投影集成测试(DDB Local):胖行的详情字段不被 ListCards 取回,
-// Scan(无筛选)与 GSI(status 筛选)两路一致;详情 GetCard 仍全行读。
+// 列表与密文边界集成测试(DDB Local,单表 redimo):ListCards 整卡 JSON 存储后无投影可言,
+// 但 param_key_enc 在 HTTP 响应层(json:"-")仍不得外泄;GetCard 详情全量回读。
 package core_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/cardserver/internal/core"
 	"fengshen-slicer/cardserver/internal/testutil"
 )
 
-func TestListCardsProjectionSlimsRows(t *testing.T) {
+func TestListCardsFullRowAndSecretBoundary(t *testing.T) {
 	s := testutil.NewServer(t)
 	key := newCard(t, s)
 
-	// 模拟绑定后的胖行:设备公钥/指纹/param_key 密文等列表不该取的字段
-	fat := strings.Repeat("A", 100*1024) // 单字段 100KB(UpdateItem 上限 400KB),复刻线上胖卡行体量
-	fps, err := attributevalue.Marshal([]core.HardwareFingerprint{
-		{Type: "disk", Hash: strings.Repeat("ab", 32)},
-		{Type: "mac", Hash: strings.Repeat("cd", 32)},
-	})
+	// 激活产生胖行:设备公钥/指纹/param_key 密文全量落库(整卡 JSON,单值项)
+	res, err := s.Activate(ctx(), auth(key, strings.Repeat("ef", 32)), "user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.DB.UpdateItem(ctx(), &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.TableCards),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: key}},
-		UpdateExpression: aws.String("SET device_public_key = :dpk, hardware_fingerprints = :fps, " +
-			"param_key_enc = :pke, machine_hash = :mh"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":dpk": &types.AttributeValueMemberS{Value: fat},
-			":fps": fps,
-			":pke": &types.AttributeValueMemberS{Value: fat},
-			":mh":  &types.AttributeValueMemberS{Value: strings.Repeat("ef", 32)},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	if res.ParamKey == "" {
+		t.Fatal("激活应回传 param_key")
 	}
 
-	// Scan(无筛选)与 GSI(status)两路:投影字段保留,详情字段一律不回
-	for _, f := range []core.CardFilter{{Limit: 50}, {Status: core.StatusInactive, Limit: 50}} {
+	// 无筛选与 status 筛选两路都命中,列表字段完整
+	for _, f := range []core.CardFilter{{Limit: 50}, {Status: core.StatusBound, Limit: 50}} {
 		list, err := s.ListCards(ctx(), f)
 		if err != nil {
 			t.Fatalf("filter %+v: %v", f, err)
@@ -55,21 +35,32 @@ func TestListCardsProjectionSlimsRows(t *testing.T) {
 		}
 		c := list.Cards[0]
 		if c.PK != key || c.MachineHash == "" || c.Batch != "b1" || c.ValidDays != 30 {
-			t.Fatalf("filter %+v 投影字段缺失: %+v", f, c)
+			t.Fatalf("filter %+v 列表字段缺失: %+v", f, c)
 		}
-		if c.DevicePublicKey != "" || c.ParamKeyEnc != "" || len(c.HardwareFingerprints) != 0 {
-			t.Fatalf("filter %+v 详情字段不应被列表取回: dpk=%dB pke=%dB fps=%d",
-				f, len(c.DevicePublicKey), len(c.ParamKeyEnc), len(c.HardwareFingerprints))
+		// 密文边界:序列化下发(管理端响应)不得带 param_key_enc
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "param_key_enc") {
+			t.Fatalf("列表下发不得含 param_key_enc: %s", b)
 		}
 	}
 
-	// 详情路径不受影响:全行读仍拿得到胖字段
+	// status+batch 同给取交集(原 GSI 互斥缺陷修复):命中与不命中两例
+	if list, err := s.ListCards(ctx(), core.CardFilter{Status: core.StatusBound, Batch: "b1", Limit: 50}); err != nil || len(list.Cards) != 1 {
+		t.Fatalf("status+batch 交集应命中 1 张: %v %d", err, len(list.Cards))
+	}
+	if list, err := s.ListCards(ctx(), core.CardFilter{Status: core.StatusBound, Batch: "nope", Limit: 50}); err != nil || len(list.Cards) != 0 {
+		t.Fatalf("status+batch 交集应命中 0 张: %v %d", err, len(list.Cards))
+	}
+
+	// 详情路径:全量回读含密文(服务端内部可用,响应层拦截)
 	c, err := s.GetCard(ctx(), key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.DevicePublicKey) != len(fat) || len(c.ParamKeyEnc) != len(fat) || len(c.HardwareFingerprints) != 2 {
-		t.Fatalf("GetCard 应全行读: dpk=%dB pke=%dB fps=%d",
-			len(c.DevicePublicKey), len(c.ParamKeyEnc), len(c.HardwareFingerprints))
+	if c.ParamKeyEnc == "" {
+		t.Fatal("GetCard 应全量回读(含 param_key_enc)")
 	}
 }

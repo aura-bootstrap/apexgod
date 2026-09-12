@@ -58,8 +58,8 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		return toResp(err)
 	}
 
-	// 卡存在性预读:不存在的卡直接拒,限频行/nonce 行一个字节都不写
-	pre, err := s.getCard(ctx, key, true)
+	// 卡存在性预读:不存在的卡直接拒,限频键/nonce 键一个字节都不写
+	pre, err := s.store.getCard(ctx, key)
 	if err != nil {
 		return errResp(CodeServerBusy, "服务端繁忙,请稍后重试")
 	}
@@ -90,7 +90,7 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 }
 
 // envelopeRateLimit 信封限频闸门。返回 (Resp, true) 表示被限/异常,调用方直接回。
-// fail-closed:DDB 抖动时限频不可信,宁可拒绝也不静默放行(与 CheckReplay 同策略;
+// fail-closed:DDB 抖动时限频不可信,宁可拒绝也不静默放行(与 CheckNonce 同策略;
 // 这些路径反正离不开 DDB,拒绝不扩大故障面)。
 func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) (Resp, bool) {
 	busy := func(err error) (Resp, bool) {

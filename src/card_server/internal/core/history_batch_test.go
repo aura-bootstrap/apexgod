@@ -3,13 +3,8 @@ package core_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/cardserver/internal/core"
 	"fengshen-slicer/cardserver/internal/testutil"
@@ -182,21 +177,7 @@ func TestParamsPruneRetiredKeys(t *testing.T) {
 	}
 	// ③直接落一条下线前的脏历史行(模拟 b0d6403 之前写入),回滚产生的新版本同样剔除
 	dirty := `{"params":{"curves_enable":true,"noise":{"min":1,"max":3}}}`
-	now := s.Now().Unix()
-	_, err = s.DB.PutItem(ctx(), &dynamodb.PutItemInput{
-		TableName: aws.String(s.TableParamsHist),
-		Item: map[string]types.AttributeValue{
-			"pk":       &types.AttributeValueMemberS{Value: "__params__"},
-			"sk":       &types.AttributeValueMemberS{Value: fmt.Sprintf("%020d", 9)},
-			"payload":  &types.AttributeValueMemberS{Value: dirty},
-			"version":  &types.AttributeValueMemberN{Value: "9"},
-			"saved_at": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", now)},
-			"actor":    &types.AttributeValueMemberS{Value: "admin"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("落脏历史行失败: %v", err)
-	}
+	testutil.SeedParamsHist(t, s, 9, dirty, "admin")
 	v3, err := s.RollbackParams(ctx(), 9, "root")
 	if err != nil {
 		t.Fatalf("回滚脏版本失败: %v", err)

@@ -1,29 +1,25 @@
-// Package testutil DynamoDB Local 容器测试基建:三表建表/teardown/固定时钟。
+// Package testutil DynamoDB Local 容器测试基建:单表 redimo 建表/teardown/固定时钟。
 // 环境:DDB_ENDPOINT 指向容器(默认 http://127.0.0.1:8000),
 // 容器由测试脚本负责拉起(docker run -p 8000 amazon/dynamodb-local)。
 package testutil
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	redimo "github.com/aura-studio/redimo/v2"
 
 	"fengshen-slicer/cardserver/internal/core"
 )
 
-const (
-	TableCards = "test_cardkey"
-	TableAudit = "test_cardkey_audit"
-	TableUsers = "test_admin_user"
-	TableParamsHist = "test_params_hist"
-)
+const TableRedimo = "test_redimo"
 
 // NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
 func NewServer(t *testing.T) *core.Server {
@@ -46,29 +42,44 @@ func NewServer(t *testing.T) *core.Server {
 	}
 	suffix := time.Now().UnixNano()
 	s := &core.Server{
-		DB:         dynamodb.NewFromConfig(cfg),
-		TableCards: TableCards + "_" + itoa(suffix),
-		TableAudit: TableAudit + "_" + itoa(suffix),
-		TableUsers: TableUsers + "_" + itoa(suffix),
-		TableParamsHist: TableParamsHist + "_" + itoa(suffix),
 		SessionKey: []byte("fedcba9876543210fedcba9876543210"),
 		MasterKey:  []byte("0123456789abcdef0123456789abcdef"),
 		Now:        time.Now,
 	}
-	createTables(t, s)
-	t.Cleanup(func() { dropTables(s) })
+	s.AttachStore(dynamodb.NewFromConfig(cfg), TableRedimo+"_"+itoa(suffix))
+	createTable(t, s)
+	t.Cleanup(func() { dropTable(s) })
 	return s
 }
 
-// FixNow 固定时钟(返回推进函数,测试时间旅行用)。
+// FixNow 固定时钟(返回推进函数,测试时间旅行用)。store 时钟经闭包跟随 s.Now,一并冻结。
 func FixNow(s *core.Server, base time.Time) func(d time.Duration) {
 	cur := base
 	s.Now = func() time.Time { return cur }
 	return func(d time.Duration) { cur = cur.Add(d) }
 }
 
+// redimoClient 测试种子直写用(绕过 Server 业务方法,精确控制落库形态)。
+func redimoClient(s *core.Server) redimo.Client {
+	return redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+}
+
+// userSeed 与 core 的 userStored 落库契约逐字段同序(map 序列化按字母序排键,
+// 与 struct 声明序字节不同,会让整值 CAS 基线永不匹配——种子必须同字节)。
+type userSeed struct {
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	PassHash  string `json:"pass_hash"`
+	Status    string `json:"status"`
+	PassEpoch int64  `json:"pass_epoch"`
+	Version   int64  `json:"version"`
+	CreatedAt int64  `json:"created_at"`
+	CreatedBy string `json:"created_by,omitempty"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
+}
+
 // SeedUser 直接落一个管理员账户(绕过 CreateAdmin),用于测试登录/角色闸/乐观锁。
-// role 取 core.RoleRoot / core.RoleAdmin。
+// role 取 core.RoleRoot / core.RoleAdmin。JSON 形态与 store 的 userStored 落库契约一致。
 func SeedUser(t *testing.T, s *core.Server, username, pw, role string) {
 	t.Helper()
 	salt, err := core.GenSalt()
@@ -80,17 +91,48 @@ func SeedUser(t *testing.T, s *core.Server, username, pw, role string) {
 		t.Fatal(err)
 	}
 	now := s.Now().Unix()
-	u := core.User{
+	body, err := json.Marshal(userSeed{
 		Username: username, Role: role, PassHash: hash, Status: core.UserActive,
 		PassEpoch: 1, Version: 1, CreatedAt: now, CreatedBy: "test", UpdatedAt: now,
-	}
-	av, err := attributevalue.MarshalMap(u)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.PutItem(context.Background(), &dynamodb.PutItemInput{
-		TableName: aws.String(s.TableUsers), Item: av,
-	}); err != nil {
+	cli := redimoClient(s)
+	key := "user:" + username
+	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SET(key, string(body)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// paramsHistSeed 与 core 的 paramsHistStored 落库契约逐字段同序。
+type paramsHistSeed struct {
+	Version int64           `json:"version"`
+	Payload json.RawMessage `json:"payload"`
+	SavedAt int64           `json:"saved_at"`
+	Actor   string          `json:"actor"`
+}
+
+// SeedParamsHist 直接落一条参数历史行(模拟老版本写入的脏数据,回滚剔除测试用)。
+// JSON 形态与 store 的 paramsHistStored 落库契约一致。
+func SeedParamsHist(t *testing.T, s *core.Server, version int64, payload string, actor string) {
+	t.Helper()
+	now := s.Now().Unix()
+	body, err := json.Marshal(paramsHistSeed{
+		Version: version, Payload: json.RawMessage(payload), SavedAt: now, Actor: actor,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := redimoClient(s)
+	key := "params:hist:" + itoa(version)
+	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SET(key, string(body)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -109,113 +151,40 @@ func LoginToken(t *testing.T, s *core.Server, username, pw string) string {
 	return tok
 }
 
-func createTables(t *testing.T, s *core.Server) {
+// createTable 建 redimo 单表:pk(B)+sk(B),无 GSI/LSI,TTL on exp。
+func createTable(t *testing.T, s *core.Server) {
 	t.Helper()
 	ctx := context.Background()
-	ttl := true
 	_, err := s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(s.TableCards),
+		TableName: aws.String(s.TableRedimo),
 		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("gsi1pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("gsi1sk"), AttributeType: types.ScalarAttributeTypeN},
-			{AttributeName: aws.String("gsi2pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeB},
+			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeB},
 		},
 		KeySchema: []types.KeySchemaElement{
 			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
-			{
-				IndexName: aws.String("gsi1"),
-				KeySchema: []types.KeySchemaElement{
-					{AttributeName: aws.String("gsi1pk"), KeyType: types.KeyTypeHash},
-					{AttributeName: aws.String("gsi1sk"), KeyType: types.KeyTypeRange},
-				},
-				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
-			},
-			{
-				IndexName: aws.String("gsi2"),
-				KeySchema: []types.KeySchemaElement{
-					{AttributeName: aws.String("gsi2pk"), KeyType: types.KeyTypeHash},
-				},
-				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
-			},
+			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
 		},
 		BillingMode: types.BillingModePayPerRequest,
 	})
 	if err != nil {
-		t.Fatalf("建授权码表: %v", err)
+		t.Fatalf("建 redimo 表: %v", err)
 	}
-	_, err = s.DB.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
-		TableName: aws.String(s.TableCards),
+	ttl := true
+	if _, err := s.DB.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+		TableName: aws.String(s.TableRedimo),
 		TimeToLiveSpecification: &types.TimeToLiveSpecification{
-			AttributeName: aws.String("ttl"), Enabled: &ttl,
+			AttributeName: aws.String("exp"), Enabled: &ttl,
 		},
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatalf("开 TTL: %v", err)
-	}
-	_, err = s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(s.TableAudit),
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("建审计表: %v", err)
-	}
-	_, err = s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(s.TableUsers),
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("username"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("username"), KeyType: types.KeyTypeHash},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("建管理员表: %v", err)
-	}
-	_, err = s.DB.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(s.TableParamsHist),
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("建参数历史表: %v", err)
-	}
-	_, err = s.DB.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
-		TableName: aws.String(s.TableParamsHist),
-		TimeToLiveSpecification: &types.TimeToLiveSpecification{
-			AttributeName: aws.String("ttl"), Enabled: &ttl,
-		},
-	})
-	if err != nil {
-		t.Fatalf("开历史表 TTL: %v", err)
 	}
 }
 
-func dropTables(s *core.Server) {
+func dropTable(s *core.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableCards)})
-	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableAudit)})
-	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableUsers)})
-	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableParamsHist)})
+	_, _ = s.DB.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(s.TableRedimo)})
 }
 
 func itoa(v int64) string {

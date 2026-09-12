@@ -36,27 +36,33 @@ func TestCheckReplay(t *testing.T) {
 	s := testutil.NewServer(t)
 	base := time.Now()
 	advance := testutil.FixNow(s, base)
+	check := func(a core.Auth) error {
+		if err := s.CheckTS(a); err != nil {
+			return err
+		}
+		return s.CheckNonce(ctx(), a)
+	}
 	a := core.Auth{CardKey: "AAAA-BBBB-CCCC-DDDD", MachineHash: "mh", TS: base.Unix(), Nonce: "n1"}
-	if err := s.CheckReplay(ctx(), a); err != nil {
+	if err := check(a); err != nil {
 		t.Fatalf("首次应通过: %v", err)
 	}
-	if err := s.CheckReplay(ctx(), a); err == nil {
+	if err := check(a); err == nil {
 		t.Fatal("nonce 重放应拒")
 	}
 	a.Nonce = "n2"
 	a.TS = base.Unix() - 300
-	if err := s.CheckReplay(ctx(), a); err != nil {
+	if err := check(a); err != nil {
 		t.Fatalf("-300s 边界应通过: %v", err)
 	}
 	a.Nonce = "n3"
 	a.TS = base.Unix() - 301
-	if err := s.CheckReplay(ctx(), a); err == nil {
+	if err := check(a); err == nil {
 		t.Fatal("-301s 应拒")
 	}
 	advance(400 * time.Second)
 	a.Nonce = "n4"
 	a.TS = base.Unix()
-	if err := s.CheckReplay(ctx(), a); err == nil {
+	if err := check(a); err == nil {
 		t.Fatal("服务器钟前进后旧 ts 应拒")
 	}
 }

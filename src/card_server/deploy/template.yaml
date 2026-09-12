@@ -1,9 +1,15 @@
 # cardserver SAM 模板:
 #   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Lambda Function URL(公网 HTTPS,CORS 给管理端 Web)
-#   + DynamoDB 三表(授权码/审计/管理员账户,按需计费 + TTL)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
+#   + DynamoDB 单表 redimo(redimo/v2 Redis-API 单表存储,pk(B)+sk(B),TTL on exp)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
 #   全球账号(ap-east-1 香港);Function URL 事件为 payload v2(LambdaFunctionURLRequest)。
 #   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值存同区 SSM SecureString
 #   (/fengshen-cardkey/*,见 installer/card_server/ssm_seed.ps1),部署时读出传给 sam deploy,不进 git。
+#
+# redimo 单表化两阶段(redimo-single-table spec,drift 红线:表生命周期只经本模板,绝不手动 delete/create-table):
+#   阶段 1(当前):新增 RedimoTable(PAY_PER_REQUEST,利迁移吞吐),旧四表暂留;部署后跑 migrateredimo --apply。
+#   阶段 2(迁移验收后):删除 CardkeyTable/CardkeyAuditTable/CardkeyParamsHistTable/AdminUserTable 四个资源块,
+#     RedimoTable 改 PROVISIONED 25/25(恰吃满永久免费额度),Lambda 环境变量只留 TABLE_REDIMO,
+#     IAM 收敛为 RedimoTable 一条 DynamoDBCrudPolicy + TransactWriteItems(旧三表 CRUD/审计 append-only 语句随删)。
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: 授权码鉴权与参数下发平台 cardserver(cardkey-platform)
@@ -109,6 +115,26 @@ Resources:
       KeySchema:
         - { AttributeName: username, KeyType: HASH }
 
+  # redimo 单表:redimo/v2 Redis-API 存储全部业务(卡/账户/审计/参数/限频/nonce)。
+  # pk(B)=Redis key、sk(B)=值/成员/meta 类型前缀;无 GSI/LSI(列表走 ScanMetaKeys 分页);TTL 在 meta 的 exp。
+  # 迁移期 PAY_PER_REQUEST(吞吐不计费担心);阶段 2 改 PROVISIONED 25/25 吃满永久免费额度。
+  RedimoTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: redimo
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: B }
+        - { AttributeName: sk, AttributeType: B }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: exp
+        Enabled: true
+
   CardServerFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -121,6 +147,8 @@ Resources:
       Timeout: 10
       Environment:
         Variables:
+          TABLE_REDIMO: !Ref RedimoTable
+          # 以下四个旧表变量阶段 1 暂留(新二进制已不读);阶段 2 随旧表资源一并删除
           TABLE_CARDS: !Ref CardkeyTable
           TABLE_AUDIT: !Ref CardkeyAuditTable
           TABLE_USERS: !Ref AdminUserTable
@@ -140,6 +168,16 @@ Resources:
           AllowHeaders:
             - '*'
       Policies:
+        # redimo 单表:运行期全部读写走这里(redimo/v2 用 Scan/Query/Get/Put/Update/Delete/BatchGet)
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RedimoTable
+        - Statement:
+            - Sid: RedimoTransactWrite
+              Effect: Allow
+              Action:
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt RedimoTable.Arn
+        # ---- 以下为旧四表语句,阶段 2 随旧表资源一并删除 ----
         - DynamoDBCrudPolicy:
             TableName: !Ref CardkeyTable
         - DynamoDBCrudPolicy:

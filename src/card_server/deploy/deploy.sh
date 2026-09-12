@@ -53,10 +53,10 @@ if [ "${1:-}" = "--first" ]; then
     sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
       --capabilities CAPABILITY_IAM --region "$REGION"
   fi
-  say "部署后核验:授权码表 TTL 须为 ENABLED"
-  ttl=$(aws dynamodb describe-time-to-live --table-name dynamo_fengshen_cardkey --region "$REGION" \
+  say "部署后核验:redimo 表 TTL 须为 ENABLED"
+  ttl=$(aws dynamodb describe-time-to-live --table-name redimo --region "$REGION" \
         --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text)
-  [[ "$ttl" == *ENABLED* ]] || { echo "!! 授权码表 TTL 未生效(实际: $ttl)" >&2; exit 1; }
+  [[ "$ttl" == *ENABLED* ]] || { echo "!! redimo 表 TTL 未生效(实际: $ttl)" >&2; exit 1; }
   say "TTL 核验通过: $ttl;Function URL 入口见 stack 输出(FunctionUrl)"
   exit 0
 fi

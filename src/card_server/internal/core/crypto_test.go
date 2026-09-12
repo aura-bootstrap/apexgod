@@ -132,37 +132,40 @@ func TestDecodeKey(t *testing.T) {
 	}
 }
 
-// TestCursorRoundTrip 游标:无填充编码 + 兼容旧带填充解码(审计发现 #7)。
+// TestCursorRoundTrip 单表 redimo 列表游标:pk/sk 二进制 base64 + URL 安全无填充编码;
+// 旧四表格式(GSI/Scan 的 {attr:{S:...}} JSON)一律判非法。
 func TestCursorRoundTrip(t *testing.T) {
 	key := map[string]types.AttributeValue{
-		"pk": &types.AttributeValueMemberS{Value: "fengshen#AAAA-BBBB-CCCC-DDDD"},
-		"sk": &types.AttributeValueMemberN{Value: "1756800000"},
+		"pk": &types.AttributeValueMemberB{Value: []byte("card:AAAA-BBBB-CCCC-DDDD")},
+		"sk": &types.AttributeValueMemberB{Value: []byte{0x02, 0x00}},
 	}
-	cur, err := encodeCursor(key)
+	cur, err := encodeListCursor(key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.ContainsAny(cur, "=+/") {
 		t.Fatalf("游标须 URL 安全无填充: %q", cur)
 	}
-	back, err := decodeCursor(cur)
+	back, err := decodeListCursor(cur)
 	if err != nil {
 		t.Fatalf("无填充解码: %v", err)
 	}
-	if back["pk"].(*types.AttributeValueMemberS).Value != "fengshen#AAAA-BBBB-CCCC-DDDD" ||
-		back["sk"].(*types.AttributeValueMemberN).Value != "1756800000" {
+	if string(back["pk"].(*types.AttributeValueMemberB).Value) != "card:AAAA-BBBB-CCCC-DDDD" {
 		t.Fatalf("round-trip 不一致: %v", back)
 	}
-	// 旧格式(带 '=' 填充)仍能解:存量链接/书签不炸
-	flat := `{"pk":{"S":"fengshen#AAAA-BBBB-CCCC-DDDD"}}`
-	old := base64.URLEncoding.EncodeToString([]byte(flat))
-	if !strings.HasSuffix(old, "=") {
-		t.Fatalf("自检:用例应带填充,得 %q", old)
+	if _, ok := back["sk"].(*types.AttributeValueMemberB); !ok {
+		t.Fatalf("sk 应为二进制属性: %v", back)
 	}
-	if _, err := decodeCursor(old); err != nil {
-		t.Fatalf("旧带填充游标应兼容: %v", err)
+	// 空游标 = 首页
+	if k, err := decodeListCursor(""); err != nil || k != nil {
+		t.Fatalf("空游标应解为 nil: %v %v", k, err)
 	}
-	if _, err := decodeCursor("!!!not-base64!!!"); err == nil {
+	// 旧四表格式(带类型标签的 S/N 属性 JSON)不再兼容:老游标指向已删表结构,判非法
+	old := base64.RawURLEncoding.EncodeToString([]byte(`{"pk":{"S":"AAAA-BBBB-CCCC-DDDD"},"gsi1sk":{"N":"1756800000"}}`))
+	if _, err := decodeListCursor(old); err == nil {
+		t.Fatal("旧格式游标应判非法")
+	}
+	if _, err := decodeListCursor("!!!not-base64!!!"); err == nil {
 		t.Fatal("垃圾游标应报错")
 	}
 }

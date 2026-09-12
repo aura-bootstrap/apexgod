@@ -10,13 +10,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
 
-// Server 承载内核全部依赖:DynamoDB 客户端、表名、环境密钥、时钟(可注入)。
+// Server 承载内核全部依赖:DynamoDB 客户端(仅迁移/建表工具用)、单表 redimo 存储、环境密钥、时钟(可注入)。
 type Server struct {
-	DB         *dynamodb.Client
-	TableCards string // 默认 dynamo_fengshen_cardkey
-	TableAudit string // 默认 dynamo_fengshen_cardkey_audit
-	TableUsers string // 默认 dynamo_fengshen_admin_user(管理员账户表)
-	TableParamsHist string // 默认 dynamo_fengshen_params_hist(参数历史表,TTL 180 天)
+	DB          *dynamodb.Client // 业务读写全走 store;DB 仅留給迁移/建表 CLI
+	TableRedimo string           // 默认 redimo(单表:pk(B)+sk(B),TTL on exp)
+
+	store *store // 业务存储入口(强一致 redimo 客户端 + 跟随 Now 的时钟)
 
 	SessionKey   []byte // 32 字节,会话令牌 HMAC 签名密钥(与 MASTER_KEY 职责分离)
 	RootPassword string // 部署期种入 root 的初始密码(仅 EnsureRoot 用,不留存于账户表明文)
@@ -25,8 +24,8 @@ type Server struct {
 	Now func() time.Time // 时钟注入点(测试固定时钟)
 }
 
-// NewServerFromEnv 按环境变量构建:TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST/SESSION_KEY/
-// ADMIN_ROOT_PASSWORD/MASTER_KEY,DDB_ENDPOINT 非空走本地(开发/测试),AWS_REGION 缺省 us-east-1。
+// NewServerFromEnv 按环境变量构建:TABLE_REDIMO/SESSION_KEY/ADMIN_ROOT_PASSWORD/MASTER_KEY,
+// DDB_ENDPOINT 非空走本地(开发/测试),AWS_REGION 缺省 us-east-1。
 func NewServerFromEnv(ctx context.Context) (*Server, error) {
 	mk, err := DecodeKey("MASTER_KEY", os.Getenv("MASTER_KEY"))
 	if err != nil {
@@ -55,17 +54,24 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		DB:           dynamodb.NewFromConfig(cfg),
-		TableCards:   envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
-		TableAudit:   envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit"),
-		TableUsers:   envOr("TABLE_USERS", "dynamo_fengshen_admin_user"),
-		TableParamsHist: envOr("TABLE_PARAMS_HIST", "dynamo_fengshen_params_hist"),
 		SessionKey:   sk,
 		RootPassword: os.Getenv("ADMIN_ROOT_PASSWORD"),
 		MasterKey:    mk,
 		Now:          time.Now,
 	}
+	s.AttachStore(dynamodb.NewFromConfig(cfg), envOr("TABLE_REDIMO", "redimo"))
 	return s, nil
+}
+
+// AttachStore 装配单表存储(NewServerFromEnv 与测试基座共用)。
+// store 时钟经闭包跟随 s.Now,FixNow 固定时钟后存储层时间语义同步冻结。
+func (s *Server) AttachStore(db *dynamodb.Client, table string) {
+	if s.Now == nil {
+		s.Now = time.Now
+	}
+	s.DB = db
+	s.TableRedimo = table
+	s.store = newStore(db, table, func() time.Time { return s.Now() })
 }
 
 func envOr(k, def string) string {

@@ -3,18 +3,13 @@ package core
 import (
 	"context"
 	"crypto/hmac"
-	"errors"
 	"strings"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// machine.go 绑定关系与 gen fencing:activate / verify / ban / unban / unbind。
-// gen 仅服务端内部使用——activate/unbind/ban/unban 在事务里推进并条件断言旧值,
-// 防并发双击/并发激活漂移/封禁竞态;verify 按协议校验旧 machine_hash 或设备身份。
+// machine.go 绑定关系与整值 CAS:activate / verify / ban / unban / unbind。
+// 单表 redimo 后不再有事务与 gen 条件断言:所有状态迁移先读后写,
+// 任何并发改动都会改变整值字节使 SETCAS 陈旧写失败(等价/强于原 gen 多属性条件),
+// 前置条件(状态/机器码/device 匹配)在读后于应用侧校验;gen 仍随迁移推进,供观测与审计对照。
 
 // ActivateResult 激活出参。ParamKey 为本次签发的 param_key(base64):
 // Wrapped=false 明文(新激活,经 HTTPS 回传一次);
@@ -25,12 +20,12 @@ type ActivateResult struct {
 	ExpiresAt int64
 }
 
-// Activate 激活:状态机 + 事务条件写 + 每次重签 param_key。
+// Activate 激活:状态机 + 整值 CAS + 每次重签 param_key。
 // 同机幂等重激活必须持有当前 param_key 出证明(Proof):无证明/证明不符一律 CARD_BOUND_OTHER
 // 且不轮换(防 DoS)——仅凭授权码+机器码既夺不了号也换不掉别人的 key;
 // 本地授权文件丢失的恢复路径 = 管理端解绑后按新授权码激活。
 func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateResult, error) {
-	c, err := s.getCard(ctx, a.CardKey, true)
+	c, err := s.store.getCard(ctx, a.CardKey)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +82,7 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 		if err != nil {
 			return nil, err
 		}
-		if err := s.txActivate(ctx, c, a, enc, now, c.ExpiresAt, actor, "activate-idempotent", StatusBound); err != nil {
+		if err := s.casActivate(ctx, c, a, enc, now, c.ExpiresAt, actor, "activate-idempotent"); err != nil {
 			return nil, err
 		}
 		return &ActivateResult{ParamKey: wrapped, Wrapped: true, ExpiresAt: c.ExpiresAt}, nil
@@ -107,7 +102,7 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 			return nil, err
 		}
 		expires := now + c.ValidDays*86400
-		if err := s.txActivate(ctx, c, a, enc, now, expires, actor, "activate", StatusInactive); err != nil {
+		if err := s.casActivate(ctx, c, a, enc, now, expires, actor, "activate"); err != nil {
 			ZeroizeBytes(pk)
 			return nil, err
 		}
@@ -129,10 +124,10 @@ func (s *Server) reissueParamKey() (plain []byte, enc string, err error) {
 	return plain, enc, nil
 }
 
-// MigrateDevice 为已绑定旧卡原位补充稳定设备身份。该事务不修改现有 param_key、
+// MigrateDevice 为已绑定旧卡原位补充稳定设备身份。不修改现有 param_key、
 // 到期时间、激活时间或 legacy machine_hash。
 func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card, error) {
-	c, err := s.getCard(ctx, a.CardKey, true)
+	c, err := s.store.getCard(ctx, a.CardKey)
 	if err != nil {
 		return nil, err
 	}
@@ -199,39 +194,25 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 	if alreadyMigrated {
 		return c, nil
 	}
-	fingerprints, err := attributevalue.Marshal(a.HardwareFingerprints)
+	now := s.Now().Unix()
+	ok, err := s.store.casCard(ctx, c, func(n *Card) {
+		n.DeviceID = a.DeviceID
+		n.DevicePublicKey = a.DevicePublicKey
+		n.DeviceVersion = 1
+		n.HardwareFingerprints = a.HardwareFingerprints
+		n.HardwareUpdatedAt = now
+		n.DeviceMigratedAt = now
+	})
 	if err != nil {
 		return nil, err
 	}
-	now := s.Now().Unix()
-	upd := types.TransactWriteItem{Update: &types.Update{
-		TableName:                aws.String(s.TableCards),
-		Key:                      map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
-		UpdateExpression:         aws.String("SET device_id = :did, device_public_key = :dpk, device_version = :dv, hardware_fingerprints = :hfp, hardware_updated_at = :now, device_migrated_at = :now"),
-		ConditionExpression:      aws.String("gen = :gen AND #st = :bound AND machine_hash = :mh AND attribute_not_exists(device_id)"),
-		ExpressionAttributeNames: map[string]string{"#st": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":did":   &types.AttributeValueMemberS{Value: a.DeviceID},
-			":dpk":   &types.AttributeValueMemberS{Value: a.DevicePublicKey},
-			":dv":    &types.AttributeValueMemberN{Value: "1"},
-			":hfp":   fingerprints,
-			":now":   &types.AttributeValueMemberN{Value: itoa(now)},
-			":gen":   &types.AttributeValueMemberN{Value: itoa(c.Gen)},
-			":bound": &types.AttributeValueMemberS{Value: StatusBound},
-			":mh":    &types.AttributeValueMemberS{Value: c.MachineHash},
-		},
-	}}
-	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
+	if !ok {
+		return nil, cerr(CodeDeviceMigrationConflict, "设备迁移与其他状态变更冲突,请重试")
+	}
+	s.appendAuditLog(ctx, c.PK, auditEntry{
 		Actor: actor, Action: "migrate-device", CardKey: c.PK,
 		Detail: "machine=" + MaskMachine(c.MachineHash) + " device=" + MaskMachine(a.DeviceID),
-	}, now)
-	_, err = s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
-	if err != nil {
-		if _, ok := asCondFail(err); ok {
-			return nil, cerr(CodeDeviceMigrationConflict, "设备迁移与其他状态变更冲突,请重试")
-		}
-		return nil, err
-	}
+	})
 	c.DeviceID = a.DeviceID
 	c.DevicePublicKey = a.DevicePublicKey
 	c.DeviceVersion = 1
@@ -241,9 +222,9 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 	return c, nil
 }
 
-// txActivate 事务:条件断言旧 gen + 旧状态(并发双击仅一胜,封禁竞态不漂移)+ 审计同事务。
-// expectStatus 为进入分支时读到的状态(bound=幂等 / inactive=新激活),落库前被并发变更即拒。
-func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc string, now, expiresAt int64, actor, action, expectStatus string) error {
+// casActivate 激活写:整值 CAS(读到的 c 为基线,并发双击仅一胜,封禁竞态不漂移)+ 审计随后追加。
+// 分支前置状态(bound=幂等 / inactive=新激活)由调用方在读后校验,落库前任何并发变更即 CAS 失败。
+func (s *Server) casActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc string, now, expiresAt int64, actor, action string) error {
 	detail := "machine=" + MaskMachine(a.MachineHash)
 	if a.Degraded {
 		detail += " degraded=true"
@@ -251,59 +232,35 @@ func (s *Server) txActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc st
 	if a.VMHint {
 		detail += " vm_hint=true"
 	}
-	update := "SET #st = :bound, machine_hash = :mh, gen = :newgen, activated_at = :t, expires_at = :e, " +
-		"param_key_enc = :enc, gsi1pk = :g1, degraded = :deg, vm_hint = :vmh"
-	condition := "gen = :oldgen AND #st = :expect"
-	values := map[string]types.AttributeValue{
-		":bound":  &types.AttributeValueMemberS{Value: StatusBound},
-		":expect": &types.AttributeValueMemberS{Value: expectStatus},
-		":mh":     &types.AttributeValueMemberS{Value: a.MachineHash},
-		":newgen": &types.AttributeValueMemberN{Value: itoa(c.Gen + 1)},
-		":oldgen": &types.AttributeValueMemberN{Value: itoa(c.Gen)},
-		":t":      &types.AttributeValueMemberN{Value: itoa(now)},
-		":e":      &types.AttributeValueMemberN{Value: itoa(expiresAt)},
-		":enc":    &types.AttributeValueMemberS{Value: paramKeyEnc},
-		":g1":     &types.AttributeValueMemberS{Value: StatusBound},
-		":deg":    &types.AttributeValueMemberBOOL{Value: a.Degraded},
-		":vmh":    &types.AttributeValueMemberBOOL{Value: a.VMHint},
-	}
-	if a.DeviceVersion == 1 {
-		fingerprints, err := attributevalue.Marshal(a.HardwareFingerprints)
-		if err != nil {
-			return err
+	ok, err := s.store.casCard(ctx, c, func(n *Card) {
+		n.Status = StatusBound
+		n.MachineHash = a.MachineHash
+		n.Gen++
+		n.ActivatedAt = now
+		n.ExpiresAt = expiresAt
+		n.ParamKeyEnc = paramKeyEnc
+		n.Degraded = a.Degraded
+		n.VMHint = a.VMHint
+		if a.DeviceVersion == 1 {
+			n.DeviceID = a.DeviceID
+			n.DevicePublicKey = a.DevicePublicKey
+			n.DeviceVersion = 1
+			n.HardwareFingerprints = a.HardwareFingerprints
+			n.HardwareUpdatedAt = now
 		}
-		update += ", device_id = :did, device_public_key = :dpk, device_version = :dv, hardware_fingerprints = :hfp, hardware_updated_at = :t"
-		values[":did"] = &types.AttributeValueMemberS{Value: a.DeviceID}
-		values[":dpk"] = &types.AttributeValueMemberS{Value: a.DevicePublicKey}
-		values[":dv"] = &types.AttributeValueMemberN{Value: "1"}
-		values[":hfp"] = fingerprints
-		detail += " device=" + MaskMachine(a.DeviceID)
-		if expectStatus == StatusBound {
-			condition += " AND device_id = :did"
-		} else {
-			condition += " AND attribute_not_exists(device_id)"
-		}
-	}
-	upd := types.TransactWriteItem{Update: &types.Update{
-		TableName:                 aws.String(s.TableCards),
-		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
-		UpdateExpression:          aws.String(update),
-		ConditionExpression:       aws.String(condition),
-		ExpressionAttributeNames:  map[string]string{"#st": "status"},
-		ExpressionAttributeValues: values,
-	}}
-	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, CardKey: c.PK, Detail: detail,
-	}, now)
-	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
+	})
 	if err != nil {
-		var tce *types.TransactionCanceledException
-		var ccf *types.ConditionalCheckFailedException
-		if errors.As(err, &tce) || errors.As(err, &ccf) {
-			return cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
-		}
 		return err
 	}
+	if !ok {
+		return cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
+	}
+	if a.DeviceVersion == 1 {
+		detail += " device=" + MaskMachine(a.DeviceID)
+	}
+	s.appendAuditLog(ctx, c.PK, auditEntry{
+		Actor: actor, Action: action, CardKey: c.PK, Detail: detail,
+	})
 	return nil
 }
 
@@ -313,7 +270,7 @@ func (s *Server) Verify(ctx context.Context, a Auth) (*Card, error) {
 }
 
 func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskInfo []byte) (*Card, error) {
-	c, err := s.getCard(ctx, a.CardKey, true)
+	c, err := s.store.getCard(ctx, a.CardKey)
 	if err != nil {
 		return nil, err
 	}
@@ -331,16 +288,10 @@ func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskIn
 	}
 
 	now := s.Now().Unix()
-	update := "ADD verify_count :one SET last_verify_at = :t, first_verify_at = if_not_exists(first_verify_at, :t)"
-	condition := "#st = :bound AND gen = :gen"
-	values := map[string]types.AttributeValue{
-		":one":   &types.AttributeValueMemberN{Value: "1"},
-		":t":     &types.AttributeValueMemberN{Value: itoa(now)},
-		":bound": &types.AttributeValueMemberS{Value: StatusBound},
-		":gen":   &types.AttributeValueMemberN{Value: itoa(c.Gen)},
-	}
+	var fps []HardwareFingerprint
 	if c.DeviceVersion == 1 {
-		fps, err := verifyDeviceProof(a, action, taskInfo, c.DevicePublicKey, false)
+		var err error
+		fps, err = verifyDeviceProof(a, action, taskInfo, c.DevicePublicKey, false)
 		if err != nil {
 			return nil, err
 		}
@@ -350,118 +301,110 @@ func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskIn
 		if !hardwareIntersects(c.HardwareFingerprints, fps) {
 			return nil, cerr(CodeHardwareMismatch, "当前硬件与历史硬件无同类型匹配")
 		}
-		fingerprints, err := attributevalue.Marshal(fps)
-		if err != nil {
-			return nil, err
-		}
-		update += ", hardware_fingerprints = :hfp, hardware_updated_at = :t"
-		condition += " AND device_id = :did"
-		values[":did"] = &types.AttributeValueMemberS{Value: c.DeviceID}
-		values[":hfp"] = fingerprints
 	} else {
 		if !strings.EqualFold(c.MachineHash, a.MachineHash) {
 			return nil, cerr(CodeCardBoundOther, "该授权码已绑定其他电脑,请先在管理端解绑")
 		}
-		condition += " AND machine_hash = :mh"
-		values[":mh"] = &types.AttributeValueMemberS{Value: c.MachineHash}
 	}
-	_, err = s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName:                 aws.String(s.TableCards),
-		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: c.PK}},
-		UpdateExpression:          aws.String(update),
-		ConditionExpression:       aws.String(condition),
-		ExpressionAttributeNames:  map[string]string{"#st": "status"},
-		ExpressionAttributeValues: values,
+	ok, err := s.store.casCard(ctx, c, func(n *Card) {
+		n.VerifyCount++
+		n.LastVerifyAt = now
+		if n.FirstVerifyAt == 0 {
+			n.FirstVerifyAt = now
+		}
+		if c.DeviceVersion == 1 {
+			n.HardwareFingerprints = fps
+			n.HardwareUpdatedAt = now
+		}
 	})
 	if err != nil {
-		if _, ok := asCondFail(err); ok {
-			return nil, cerr(CodeDeviceMigrationConflict, "授权状态已被并发变更,请重试")
-		}
 		return nil, err
+	}
+	if !ok {
+		return nil, cerr(CodeDeviceMigrationConflict, "授权状态已被并发变更,请重试")
 	}
 	return c, nil
 }
 
 // Ban 封禁:任意状态可封;保留 machine_hash 供解封重算(需求 3.2)。
-// 推进 gen:封禁后并发的 activate 事务(基于旧 gen 读出)必然条件失败,不得静默写回 bound。
+// 推进 gen:封禁后并发的 activate(基于旧值读出)必然 CAS 失败,不得静默写回 bound。
 func (s *Server) Ban(ctx context.Context, key, reason, actor string) error {
-	return s.cardOp(ctx, key, reason, actor, "ban",
-		"#st <> :banned", // 幂等:已封再封拒绝
-		"SET #st = :banned, gsi1pk = :g1 ADD gen :one",
-		map[string]types.AttributeValue{
-			":banned": &types.AttributeValueMemberS{Value: StatusBanned},
-			":g1":     &types.AttributeValueMemberS{Value: StatusBanned},
-			":one":    &types.AttributeValueMemberN{Value: "1"},
-		})
+	return s.cardOp(ctx, key, reason, actor, "ban", func(c *Card, n *Card) error {
+		if c.Status == StatusBanned { // 幂等:已封再封拒绝
+			return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
+		}
+		n.Status = StatusBanned
+		n.Gen++
+		return nil
+	})
 }
 
 // Unban 解封:按当前字段重算状态(有绑定→bound,无绑定→inactive;过期惰性判定不动字段)。
 // 同样推进 gen(gen 不复用,读旧值的并发写永远失败)。
 func (s *Server) Unban(ctx context.Context, key, reason, actor string) error {
-	c, err := s.GetCard(ctx, key)
-	if err != nil {
-		return err
-	}
-	if c.Status != StatusBanned {
-		return cerr(CodeBadRequest, "授权码未处于封禁状态")
-	}
-	next := StatusInactive
-	if c.MachineHash != "" || c.DeviceID != "" {
-		next = StatusBound
-	}
-	return s.cardOp(ctx, key, reason, actor, "unban",
-		"#st = :banned",
-		"SET #st = :next, gsi1pk = :g1 ADD gen :one",
-		map[string]types.AttributeValue{
-			":banned": &types.AttributeValueMemberS{Value: StatusBanned},
-			":next":   &types.AttributeValueMemberS{Value: next},
-			":g1":     &types.AttributeValueMemberS{Value: next},
-			":one":    &types.AttributeValueMemberN{Value: "1"},
-		})
+	return s.cardOp(ctx, key, reason, actor, "unban", func(c *Card, n *Card) error {
+		if c.Status != StatusBanned {
+			return cerr(CodeBadRequest, "授权码未处于封禁状态")
+		}
+		if c.MachineHash != "" || c.DeviceID != "" {
+			n.Status = StatusBound
+		} else {
+			n.Status = StatusInactive
+		}
+		n.Gen++
+		return nil
+	})
 }
 
-// Unbind 解绑:清 machine_hash + gen ADD 1 + unbind_count+1,回未激活(需求 3.3)。
+// Unbind 解绑:清 machine_hash + gen+1 + unbind_count+1,回未激活(需求 3.3)。
 // 下次激活走 inactive 分支重签 param_key,旧机 key 作废。
 func (s *Server) Unbind(ctx context.Context, key, reason, actor string) error {
-	return s.cardOp(ctx, key, reason, actor, "unbind",
-		"#st = :bound",
-		"SET #st = :inactive, gsi1pk = :g1 ADD gen :one, unbind_count :one REMOVE machine_hash, expires_at, activated_at, param_key_enc, device_id, device_public_key, device_version, hardware_fingerprints, hardware_updated_at, device_migrated_at",
-		map[string]types.AttributeValue{
-			":bound":    &types.AttributeValueMemberS{Value: StatusBound},
-			":inactive": &types.AttributeValueMemberS{Value: StatusInactive},
-			":g1":       &types.AttributeValueMemberS{Value: StatusInactive},
-			":one":      &types.AttributeValueMemberN{Value: "1"},
-		})
+	return s.cardOp(ctx, key, reason, actor, "unbind", func(c *Card, n *Card) error {
+		if c.Status != StatusBound {
+			return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
+		}
+		n.Status = StatusInactive
+		n.Gen++
+		n.UnbindCount++
+		n.MachineHash = ""
+		n.ExpiresAt = 0
+		n.ActivatedAt = 0
+		n.ParamKeyEnc = ""
+		n.DeviceID = ""
+		n.DevicePublicKey = ""
+		n.DeviceVersion = 0
+		n.HardwareFingerprints = nil
+		n.HardwareUpdatedAt = 0
+		n.DeviceMigratedAt = 0
+		return nil
+	})
 }
 
-// cardOp ban/unban/unbind 共用骨架:原因必填 + 条件写(防并发双击)+ 审计同事务。
-// 统一断言 attribute_exists(pk):Update 对不存在的键会凭空建行,先拒为敬。
-func (s *Server) cardOp(ctx context.Context, key, reason, actor, action, cond, update string, vals map[string]types.AttributeValue) error {
+// cardOp ban/unban/unbind 共用骨架:原因必填 + 读卡 + 应用侧前置校验(mutate 检查旧态 c 并构造新态 n)
+// + 整值 CAS(任何并发改动都会改变基线字节,陈旧写失败)+ 审计随后追加(D1=A)。
+// 不存在/前置不符/CAS 冲突统一 CodeBadRequest,与原条件失败语义一致。
+func (s *Server) cardOp(ctx context.Context, key, reason, actor, action string, mutate func(c, n *Card) error) error {
 	if reason == "" {
 		return cerr(CodeBadRequest, "必须填写原因 reason")
 	}
-	aud := s.auditTx(types.TransactWriteItem{}, auditEntry{
-		Actor: actor, Action: action, CardKey: key, Reason: reason,
-	}, s.Now().Unix())
-	upd := types.TransactWriteItem{Update: &types.Update{
-		TableName:                 aws.String(s.TableCards),
-		Key:                       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: key}},
-		UpdateExpression:          aws.String(update),
-		ConditionExpression:       aws.String("attribute_exists(pk) AND (" + cond + ")"),
-		ExpressionAttributeNames:  map[string]string{"#st": "status"},
-		ExpressionAttributeValues: vals,
-	}}
-	_, err := s.DB.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{upd, aud}})
+	c, err := s.store.getCard(ctx, key)
 	if err != nil {
-		if _, ok := asCondFail(err); ok {
-			return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
-		}
 		return err
 	}
+	if c == nil {
+		return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
+	}
+	next := *c
+	if err := mutate(c, &next); err != nil {
+		return err
+	}
+	ok, err := s.store.casCard(ctx, c, func(n *Card) { *n = next })
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return cerr(CodeBadRequest, "授权码不存在或当前状态不允许该操作(可能已被并发变更)")
+	}
+	s.appendAuditLog(ctx, key, auditEntry{Actor: actor, Action: action, CardKey: key, Reason: reason})
 	return nil
-}
-
-func itoa(v int64) string {
-	av, _ := attributevalue.Marshal(v)
-	return av.(*types.AttributeValueMemberN).Value
 }

@@ -3,6 +3,7 @@ module fengshen-slicer/cardserver
 go 1.25
 
 require (
+	github.com/aura-studio/redimo/v2 v2.11.0
 	github.com/aws/aws-lambda-go v1.50.0
 	github.com/aws/aws-sdk-go-v2 v1.45.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.2

@@ -33,3 +33,4 @@ installer/card_server/deploy.env
 tmp_msg.txt
 tmp_admin*.ps1
 zz_*.ps1
+.kiro/
