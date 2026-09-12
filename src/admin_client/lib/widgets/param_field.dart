@@ -640,14 +640,12 @@ class _StyledDropdownState extends State<StyledDropdown> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // 下拉恒有值,label 永远处于浮起态;失焦时用透明 labelStyle 藏起来,
-    // 只留它撑起的高度——与右侧输入框同高,值与「批次」label 同位同大
     final d = widget.decoration ?? const InputDecoration();
-    final decoration = !_open && d.labelText != null
-        ? d.copyWith(
-            labelStyle: (d.labelStyle ?? const TextStyle())
-                .copyWith(color: Colors.transparent))
-        : d;
+    // label 不走 InputDecorator.labelText:即便透明也会在上边框啃出缺口,
+    // 浮起预留高度还把盒子撑得比右侧输入框高。装饰器恒无 label(与「批次」
+    // 同高同位),仅焦点态在框缘叠一个底色小标签盖住边框
+    final decoration =
+        d.labelText != null ? InputDecoration(isDense: d.isDense) : d;
     final current = widget.value;
     return CompositedTransformTarget(
       link: _link,
@@ -657,25 +655,48 @@ class _StyledDropdownState extends State<StyledDropdown> {
           key: _triggerKey,
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
-          child: InputDecorator(
-            decoration: decoration,
-            isEmpty: current == null,
-            isFocused: _open,
-            child: Row(children: [
-              Expanded(
-                child: Text(
-                  current == null ? '' : _label(current),
-                  overflow: TextOverflow.ellipsis,
-                  // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
-                  // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦缩到正文字号
-                  style: TextStyle(
-                      fontSize: _open ? 13 : 16,
-                      color: t.ink,
-                      fontFamily: AppConst.fontFamily),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              InputDecorator(
+                decoration: decoration,
+                isEmpty: current == null,
+                isFocused: _open,
+                // 定高:值在 16(失焦)/13(焦点)切换时盒子不缩
+                child: SizedBox(
+                  height: 19,
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(
+                        current == null ? '' : _label(current),
+                        overflow: TextOverflow.ellipsis,
+                        // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
+                        // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦缩到正文字号
+                        style: TextStyle(
+                            fontSize: _open ? 13 : 16,
+                            color: t.ink,
+                            fontFamily: AppConst.fontFamily),
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+                  ]),
                 ),
               ),
-              Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
-            ]),
+              if (_open && d.labelText != null)
+                Positioned(
+                  left: 9,
+                  top: -7,
+                  child: Container(
+                    color: t.surface,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(d.labelText!,
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: t.primary,
+                            fontFamily: AppConst.fontFamily)),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
