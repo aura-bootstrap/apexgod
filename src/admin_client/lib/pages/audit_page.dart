@@ -70,19 +70,7 @@ class _AuditPageState extends State<AuditPage> {
     }
   }
 
-  /// 动作徽标文案:英文动作码 → 中文;未知动作原样显示。
-  String _actionLabel(String action) => switch (action) {
-    'generate' => '生成',
-    'activate' => '激活',
-    'verify' => '验证',
-    'ban' => '封禁',
-    'unban' => '解封',
-    'unbind' => '解绑',
-    'params_update' => '参数更新',
-    _ => action,
-  };
-
-  /// 动作徽标配色:与详情弹窗审计条目色则一致。
+  /// 动作徽标文案走共享实现(util.auditActionLabel),配色与详情弹窗审计条目色则一致。
   (Color, Color) _actionStyle(AppTokens t, String action) => switch (action) {
     'activate' || 'verify' || 'unban' => (t.success, t.successSoft),
     'ban' => (t.danger, t.dangerSoft),
@@ -125,11 +113,11 @@ class _AuditPageState extends State<AuditPage> {
 
   Widget _row(AppTokens t, AuditRow a) {
     final (fg, bg) = _actionStyle(t, a.action);
-    final detail = auditDetailPlain(
+    final detail = auditDetailZh(auditDetailPlain(
       a.detail,
       deviceId: _card?.deviceId ?? '',
       machineHash: _card?.machineHash ?? '',
-    );
+    ));
     return DefaultTextStyle.merge(
       style: const TextStyle(fontFamily: 'Consolas'),
       child: Card(
@@ -148,7 +136,7 @@ class _AuditPageState extends State<AuditPage> {
               ),
               SizedBox(
                 width: 108,
-                child: Center(child: _badge(_actionLabel(a.action), fg, bg)),
+                child: Center(child: _badge(auditActionLabel(a.action), fg, bg)),
               ),
               SizedBox(
                 width: 84,

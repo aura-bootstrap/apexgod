@@ -583,8 +583,8 @@ void main() {
     expect(find.text('未绑定'), findsNothing);
     expect(find.textContaining('cda717b2'), findsNothing);
 
-    // 筛选:状态=已激活 + 前缀 → 查询
-    await t.tap(find.byType(DropdownButtonFormField<String>));
+    // 筛选:状态=已激活 + 前缀 → 查询(下拉为自绘 StyledDropdown)
+    await t.tap(find.byType(StyledDropdown));
     await t.pumpAndSettle();
     await t.tap(find.text('已激活').last);
     await t.pumpAndSettle();
@@ -597,41 +597,42 @@ void main() {
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
     expect(find.text('操作'), findsOneWidget);
-    expect(find.text('验证'), findsOneWidget);
+    // 「验证」:指标带标签 + 审计动作中文徽标(条数随审计数据变)
+    expect(find.text('验证'), findsWidgets);
     expect(find.text('有效天数'), findsOneWidget);
     expect(find.text('最近验证'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
-    // 审计四态:旧「前8」+同值去重 → 分组明文
+    // 审计四态:旧「前8」+同值去重 → 分组明文(键中文化、标志译为中文短语)
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 degraded=true'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 降级采集'),
       findsOneWidget,
     );
     // 前 4 位不属于本卡 → 保留原文
-    expect(find.text('machine=deadbeef...'), findsOneWidget);
+    expect(find.text('机器码=deadbeef...'), findsOneWidget);
     // 线上曾部署的分组打码形态 → 改写为分组明文
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 newform'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 newform'),
       findsOneWidget,
     );
     // 服务端新形态(分组明文)→ 原样透传
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 plaintext'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 plaintext'),
       findsOneWidget,
     );
     // 旧「前4...后4」形态 → 改写为分组明文
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 legacy44'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 legacy44'),
       findsOneWidget,
     );
     // device= 同样纳入改写,且取 device_id 全长(前 16 位是 F70E-1111-2222-3333)
-    expect(find.text('device=F70E-1111-2222-3333 devfield'), findsOneWidget);
+    expect(find.text('设备码=F70E-1111-2222-3333 devfield'), findsOneWidget);
     // 打码形态与旧 ASCII 形态、小写原文一律不再出现
-    expect(find.textContaining('machine=CDA7-****-****-A5B6'), findsNothing);
-    expect(find.textContaining('machine=cda717b2...'), findsNothing);
-    expect(find.textContaining('machine=CDA7...E9F0'), findsNothing);
-    expect(find.textContaining('device=F70E...392C'), findsNothing);
+    expect(find.textContaining('机器码=CDA7-****-****-A5B6'), findsNothing);
+    expect(find.textContaining('机器码=cda717b2...'), findsNothing);
+    expect(find.textContaining('机器码=CDA7...E9F0'), findsNothing);
+    expect(find.textContaining('设备码=F70E...392C'), findsNothing);
     expect(find.text('封禁'), findsOneWidget);
     // 指标横带标签「解绑」+ 操作按钮「解绑」
     expect(find.text('解绑'), findsNWidgets(2));
@@ -684,16 +685,16 @@ void main() {
     expect(find.text('验证'), findsOneWidget);
     expect(find.text('root'), findsOneWidget);
     expect(find.text('违规操作'), findsOneWidget);
-    // 分组打码形态 → 改写为分组明文
-    expect(find.text('machine=CDA7-17B2-E3F4-A5B6'), findsOneWidget);
-    // 旧「前8」+ 同值去重 → 分组明文
+    // 分组打码形态 → 改写为分组明文(键中文化)
+    expect(find.text('机器码=CDA7-17B2-E3F4-A5B6'), findsOneWidget);
+    // 旧「前8」+ 同值去重 → 分组明文(标志译为中文短语)
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 degraded=true'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 降级采集'),
       findsOneWidget,
     );
     // 新形态原样透传
     expect(
-      find.text('machine=CDA7-17B2-E3F4-A5B6 plaintext'),
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 plaintext'),
       findsOneWidget,
     );
     // 打码与旧 ASCII 形态一律不再出现
@@ -719,7 +720,8 @@ void main() {
     await t.tap(find.text('查询'));
     await t.pumpAndSettle();
 
-    expect(find.text('machine=CDA7-****-****-A5B6'), findsOneWidget);
+    // 无卡记录:打码值保留原文不重算,键仍中文化
+    expect(find.text('机器码=CDA7-****-****-A5B6'), findsOneWidget);
     expect(find.text('封禁'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

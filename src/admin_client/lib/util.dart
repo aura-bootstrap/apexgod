@@ -89,3 +89,49 @@ String auditDetailPlain(
   );
   return out;
 }
+
+/// 审计动作中文化(展示层):覆盖服务端全部动作码,未知动作原样透传。
+String auditActionLabel(String action) => switch (action) {
+  'generate' => '生成',
+  'activate' => '激活',
+  'verify' => '验证',
+  'ban' => '封禁',
+  'unban' => '解封',
+  'unbind' => '解绑',
+  'migrate-device' => '迁移设备',
+  'params_update' => '参数更新',
+  'params_rollback' => '参数回滚',
+  'logout' => '登出',
+  'user_create' => '创建账号',
+  'user_enable' => '启用账号',
+  'user_disable' => '禁用账号',
+  'user_resetpw' => '重置密码',
+  'user_delete' => '删除账号',
+  'password_change' => '修改密码',
+  _ => action,
+};
+
+/// 审计明细键中文化(展示层):必须在 auditDetailPlain 之后调用——明文改写
+/// 正则只认英文键。值原样保留(机器码分组明文/版本号/批次名);
+/// degraded/vm_hint 两个 true 标志整体译为中文短语。
+String auditDetailZh(String detail) {
+  var out = detail.replaceAll('degraded=true', '降级采集');
+  out = out.replaceAll('vm_hint=true', '疑似虚拟机');
+  const keys = {
+    'machine': '机器码',
+    'device': '设备码',
+    'count': '数量',
+    'batch': '批次',
+    'days': '有效天数',
+    'from_version': '回滚自版本',
+    'version': '版本',
+    'role': '角色',
+  };
+  for (final e in keys.entries) {
+    out = out.replaceAllMapped(
+      RegExp('(^|\\s)${e.key}='),
+      (m) => '${m.group(1)}${e.value}=',
+    );
+  }
+  return out;
+}

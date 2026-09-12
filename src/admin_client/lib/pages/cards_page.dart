@@ -482,12 +482,13 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 审计明细明文改写走共享实现(util.auditDetailPlain),本卡全长机器码作重算依据。
-  String _auditDetail(String detail) => auditDetailPlain(
+  /// 审计明细明文改写走共享实现(util.auditDetailPlain),本卡全长机器码作重算依据;
+  /// 展示前再过 auditDetailZh 把 machine=/device= 等键中文化。
+  String _auditDetail(String detail) => auditDetailZh(auditDetailPlain(
     detail,
     deviceId: c.deviceId,
     machineHash: c.machineHash,
-  );
+  ));
 
   /// 激活环境提示小徽标(降级采集/疑似虚拟机)。
   Widget _flag(AppTokens t, String label, String tip) => Padding(
@@ -543,11 +544,11 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 指标块:灰底圆角,上大数字下小标签,居中;四个一排做指标横带。
+  /// 指标块:淡绿底圆角,上深绿大数字下小标签,居中;四个一排做指标横带。
   Widget _metric(AppTokens t, String value, String label) => Container(
     padding: const EdgeInsets.symmetric(vertical: 7),
     decoration: BoxDecoration(
-      color: t.bg,
+      color: t.success.withValues(alpha: .07),
       borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
     ),
     child: Column(
@@ -557,7 +558,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: t.ink,
+            color: _shade(t, t.success, .30),
           ),
         ),
         const SizedBox(height: 1),
@@ -595,7 +596,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
-                color: t.ink,
+                color: _shade(t, t.success, .15),
                 fontFamily: mono ? AppConst.fontMono : null,
               ),
             ),
@@ -638,6 +639,12 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     _ => t.faint,
   };
 
+  /// 定亮度强调色:浅色主题把颜色压到指定 HSL 亮度(深调),深色主题原样返回。
+  Color _shade(AppTokens t, Color c, double lightness) {
+    if (HSLColor.fromColor(t.bg).lightness < .3) return c;
+    return HSLColor.fromColor(c).withLightness(lightness).toColor();
+  }
+
   /// 审计单条:时间线形态——左侧圆点(色随动作)+连接竖线(末条不画),
   /// 右侧动作/时间一行、原因与明细各占一行。
   Widget _auditItem(AppTokens t, AuditRow a, bool last) {
@@ -668,7 +675,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                   Expanded(
                     child: Container(
                       width: 2,
-                      color: t.border.withValues(alpha: .45),
+                      color: t.success.withValues(alpha: .18),
                     ),
                   ),
               ],
@@ -684,7 +691,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                   Row(
                     children: [
                       Text(
-                        a.action,
+                        auditActionLabel(a.action),
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -734,7 +741,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final (fg, bg) = _statusStyle(t, c);
+    final (fg, _) = _statusStyle(t, c);
     return AlertDialog(
       backgroundColor: t.surface,
       content: SizedBox(
@@ -747,9 +754,16 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             Container(
               padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
               decoration: BoxDecoration(
-                color: bg,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    fg.withValues(alpha: .16),
+                    fg.withValues(alpha: .26),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(AppConst.radiusCard),
-                border: Border.all(color: fg.withValues(alpha: .25)),
+                border: Border.all(color: fg.withValues(alpha: .35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -761,7 +775,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: fg,
+                          color: _shade(t, fg, .24),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -771,7 +785,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: t.surface,
+                          color: fg,
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
@@ -779,7 +793,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: fg,
+                            color: t.surface,
                           ),
                         ),
                       ),
@@ -789,7 +803,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                       if (c.vmHint)
                         _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
                       const Spacer(),
-                      _CopyCodeBtn(c.pk),
+                      _CopyCodeBtn(c.pk, color: _shade(t, fg, .24)),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -800,7 +814,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                       fontWeight: FontWeight.w700,
                       fontFamily: AppConst.fontMono,
                       letterSpacing: .5,
-                      color: t.ink,
+                      color: _shade(t, fg, .15),
                     ),
                   ),
                 ],
@@ -1226,7 +1240,8 @@ class GenerateResultDialog extends StatelessWidget {
 /// 授权码复制小按钮(列表行与详情标题共用);内层手势拦截,不误触整行开详情。
 class _CopyCodeBtn extends StatelessWidget {
   final String code;
-  const _CopyCodeBtn(this.code);
+  final Color? color;
+  const _CopyCodeBtn(this.code, {this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -1241,7 +1256,7 @@ class _CopyCodeBtn extends StatelessWidget {
         },
         child: Padding(
           padding: const EdgeInsets.all(4),
-          child: Icon(Icons.copy_all, size: 14, color: t.faint),
+          child: Icon(Icons.copy_all, size: 14, color: color ?? t.faint),
         ),
       ),
     );
