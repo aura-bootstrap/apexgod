@@ -1,16 +1,16 @@
 /// 授权码状态模型 + 错误码→中文自救提示映射(与 Go 侧 internal/cardkey 同表)。
 ///
 /// 本地 API(引擎 -serve 提供):
-///   GET  /api/cardkey/status     → CardkeyStatus(授权码与机器码均为分组打码,无明文)
+///   GET  /api/cardkey/status     → CardkeyStatus(授权码打码;机器码前 16 位分组明文)
 ///   POST /api/cardkey/activate   {card_key} → 409 时 error 已是中文提示
 ///   POST /api/cardkey/deactivate → 清除本地激活(换绑须管理端解绑)
 library;
 
-/// 授权状态(出参已脱敏,cardKey/machineHash 不可用于再请求)。
+/// 授权状态(cardKey 已脱敏不可用于再请求;machineHash 为前 16 位分组明文)。
 class CardkeyStatus {
   final bool activated;
   final String cardKey; // ABCD-****-****-NPQR
-  final String machineHash; // XXXX-****-****-XXXX(前 16 位;首末段与管理端卡页面明文可对照)
+  final String machineHash; // XXXX-XXXX-XXXX-XXXX(前 16 位分组明文,与管理端同串)
   final int activatedAt, expiresAt; // 秒级 epoch(0=未知)
   final int paramVersion;
   final String status;

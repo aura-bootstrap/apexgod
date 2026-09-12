@@ -32,13 +32,13 @@ void main() {
     final ck = CardkeyStatus.fromJson({
       'activated': true,
       'card_key': 'ABCD-****-****-NPQR',
-      'machine_hash': '0123-****-****-CDEF',
+      'machine_hash': '0123-4567-89AB-CDEF',
       'expires_at': 1893456000, // 2030-01-01
       'param_version': 4,
     });
     expect(ck.activated, isTrue);
     expect(ck.cardKey, 'ABCD-****-****-NPQR');
-    expect(ck.machineHash, '0123-****-****-CDEF');
+    expect(ck.machineHash, '0123-4567-89AB-CDEF');
     expect(ck.expiresLabel, '2030-01-01');
     expect(ck.paramVersion, 4);
   });

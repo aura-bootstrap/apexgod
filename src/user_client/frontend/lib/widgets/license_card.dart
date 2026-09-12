@@ -80,8 +80,8 @@ class LicenseCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
-            // 机器码与授权码同构:XXXX-****-****-XXXX(引擎出口已脱敏并大写,
-            // toUpperCase 幂等,保留以显式表达「界面统一大写」约定)
+            // 机器码为前 16 位分组明文 XXXX-XXXX-XXXX-XXXX(不打码,引擎出口已大写,
+            // toUpperCase 幂等)。19 字符 @11px ≈ 125px < 208px 内容宽,单行放得下。
             Text('机器码 ${ck.machineHash.toUpperCase()}',
                 style: TextStyle(fontSize: 11, color: t.dim),
                 maxLines: 1,

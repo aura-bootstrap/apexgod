@@ -40,7 +40,7 @@ class _FakeClient extends EngineClient {
     if (response != null) return response;
     return activated
         ? const CardkeyStatus(true, 'ABCD-****-****-NPQR',
-            '0123-****-****-CDEF', 0, 1893456000, 4, 'active')
+            '0123-4567-89AB-CDEF', 0, 1893456000, 4, 'active')
         : CardkeyStatus.inactive;
   }
 
@@ -180,7 +180,7 @@ void main() {
       });
     final st = AppState(c)
       ..cardkey = const CardkeyStatus(
-          true, 'OLD-****-****-CARD', '1234-****-****-5678', 0, 0, 1, 'active');
+          true, 'OLD-****-****-CARD', '1234-5678-90AB-CDEF', 0, 0, 1, 'active');
 
     await expectLater(
         st.activateCard('AAAA-BBBB-CCCC-DDDD'),
@@ -190,7 +190,7 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
 
     c.activateResponse = const CardkeyStatus(
-        true, 'NEW-****-****-CARD', '1234-****-****-5678', 0, 0, 2, 'active');
+        true, 'NEW-****-****-CARD', '1234-5678-90AB-CDEF', 0, 0, 2, 'active');
     await st.activateCard('AAAA-BBBB-CCCC-DDDD');
     expect(st.cardkey.cardKey, 'NEW-****-****-CARD');
     expect(st.cardkey.isActive, isTrue);
@@ -314,7 +314,7 @@ void main() {
 
     // 明确 active 才成功 pop(true) 且状态翻转
     c.activateResponse = const CardkeyStatus(
-        true, 'EEEE-****-****-1111', '0123-****-****-CDEF', 0, 1893456000,
+        true, 'EEEE-****-****-1111', '0123-4567-89AB-CDEF', 0, 1893456000,
         4, 'active');
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();

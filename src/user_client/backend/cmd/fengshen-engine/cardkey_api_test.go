@@ -15,13 +15,13 @@ func TestCardKeyMask(t *testing.T) {
 	if got := cardKeyMask("ABCD-EFGH-JKLM-NPQR"); got != "ABCD-****-****-NPQR" {
 		t.Fatalf("授权码脱敏错: %s", got)
 	}
-	// 机器码取前 16 位分组打码,与服务端 core.MaskMachine 及管理端 maskMachine16 同则
+	// 机器码取前 16 位分组明文,不打码(与管理端 groupMachine16 同则)
 	for _, c := range []struct{ in, want string }{
-		{"0123456789abcdef0123456789abcdef", "0123-****-****-CDEF"},
-		{strings.Repeat("CDA717B2E3F4A5B6", 4), "CDA7-****-****-A5B6"},
-		{"  22fd51223344556677889900aabbee5d  ", "22FD-****-****-5566"},
-		{"legacy-machine", "****"},
-		{"", "****"},
+		{"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0123-4567-89AB-CDEF"},
+		{strings.Repeat("cda717b2e3f4a5b6", 4), "CDA7-17B2-E3F4-A5B6"},
+		{"  22fd512233445566  ", "22FD-5122-3344-5566"},
+		{"22fd5122334455", "22FD-5122-3344-55"},
+		{"", ""},
 	} {
 		if got := hashMask(c.in); got != c.want {
 			t.Fatalf("hashMask(%q) = %q, want %q", c.in, got, c.want)
@@ -52,11 +52,11 @@ func TestCardkeyStatusStatesAndDeviceMask(t *testing.T) {
 		ActivatedAt: 1, ExpiresAt: 2,
 	}
 	active := cardkeyActiveJSON(kf)
-	if active["status"] != "active" || active["machine_hash"] != "F70E-****-****-3333" {
-		t.Fatalf("新卡应优先显示脱敏 device_id: %+v", active)
+	if active["status"] != "active" || active["machine_hash"] != "F70E-1111-2222-3333" {
+		t.Fatalf("新卡应优先显示 device_id 前 16 位分组: %+v", active)
 	}
 	kf.DeviceID = ""
-	if got := cardkeyActiveJSON(kf)["machine_hash"]; got != "CDA7-****-****-A5B6" {
-		t.Fatalf("旧卡应回退 machine_hash: %v", got)
+	if got := cardkeyActiveJSON(kf)["machine_hash"]; got != "CDA7-17B2-E3F4-A5B6" {
+		t.Fatalf("旧卡应回退 machine_hash 前 16 位分组: %v", got)
 	}
 }

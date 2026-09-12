@@ -55,7 +55,7 @@ void main() {
     final state = makeState();
     // 授权闸门:未激活时「创建任务」禁用,本用例先置为已激活
     state.cardkey = const CardkeyStatus(
-        true, 'ABCD-****-****-NPQR', '0123-****-****-CDEF', 0, 1893456000, 4);
+        true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4);
     await pump(t, state);
     expect(t.takeException(), isNull);
     expect(find.text('还没有任务'), findsOneWidget);
