@@ -24,8 +24,6 @@ class _CardsPageState extends State<CardsPage> {
   final _prefix = TextEditingController();
   final _machine = TextEditingController();
   String _status = ''; // '' | inactive | bound | banned
-  // 用户是否显式选过状态子项(含「全部」):未选时触发器占位显示「状态」,值藏起
-  bool _statusPicked = false;
   DateTime? _from, _to;
 
   List<AdminCard> _cards = [];
@@ -183,11 +181,9 @@ class _CardsPageState extends State<CardsPage> {
                 // 触发器用描边输入框式(方案A);图标保留方案B的小三角(StyledDropdown 内)
                 decoration:
                     const InputDecoration(labelText: '状态', isDense: true),
-                showValue: _statusPicked,
-                onChanged: (v) => setState(() {
-                  _status = v ?? '';
-                  _statusPicked = true;
-                }),
+                // 选具体子项才显值;「全部」(空值)回到占位态,label 沉回框内
+                showValue: _status.isNotEmpty,
+                onChanged: (v) => setState(() => _status = v ?? ''),
               ),
             ),
             _filterField(_batch, '批次', 130),
@@ -205,7 +201,6 @@ class _CardsPageState extends State<CardsPage> {
             TextButton(
               onPressed: () => setState(() {
                 _status = '';
-                _statusPicked = false;
                 _batch.clear();
                 _prefix.clear();
                 _machine.clear();
