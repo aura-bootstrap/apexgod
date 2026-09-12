@@ -558,31 +558,36 @@ class _StyledDropdownState extends State<StyledDropdown>
           offset: Offset(0, box.size.height + 6),
           child: Align(
             alignment: Alignment.topLeft,
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: box.size.width,
-                constraints: const BoxConstraints(maxHeight: 360),
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: dark ? t.border : const Color(0xFFE3E7EE)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: dark
-                          ? Colors.black54
-                          : const Color.fromRGBO(20, 30, 60, .16),
-                      blurRadius: 24,
-                      offset: const Offset(0, 6),
+            // 底色必须画在 Material 上:InkWell 的 hover 墨水绘在最近 Material 层,
+            // 若底色由子级 Container 画会盖住墨水,悬停永远不可见
+            child: Container(
+              width: box.size.width,
+              constraints: const BoxConstraints(maxHeight: 360),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: dark ? t.border : const Color(0xFFE3E7EE)),
+                boxShadow: [
+                  BoxShadow(
+                    color: dark
+                        ? Colors.black54
+                        : const Color.fromRGBO(20, 30, 60, .16),
+                    blurRadius: 24,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [for (final o in widget.options) _item(t, o)],
                     ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [for (final o in widget.options) _item(t, o)],
                   ),
                 ),
               ),
@@ -600,8 +605,9 @@ class _StyledDropdownState extends State<StyledDropdown>
     final sel = o == widget.value;
     return SizedBox(
       height: 34,
-      child: InkWell(
+      child: InkResponse(
         borderRadius: BorderRadius.circular(8),
+        highlightShape: BoxShape.rectangle,
         hoverColor: t.primarySoft,
         splashColor: Colors.transparent,
         highlightColor: Colors.transparent,
