@@ -403,9 +403,9 @@ func TestStoreNonceReplayAndExpiry(t *testing.T) {
 		t.Fatalf("首烧应成功: burned=%v err=%v", burned, err)
 	}
 	if burned, _ := st.burnNonce(ctx, "nonce-1"); burned {
-		t.Fatal("600s 内复用同 nonce 应判重放(created=false)")
+		t.Fatal("7200s 内复用同 nonce 应判重放(created=false)")
 	}
-	adv(601 * time.Second) // 超过 nonceTTLSec → 可重用
+	adv(7201 * time.Second) // 超过 nonceTTLSec → 可重用
 	if burned, _ := st.burnNonce(ctx, "nonce-1"); !burned {
 		t.Fatal("过期后同 nonce 应可重新接受")
 	}

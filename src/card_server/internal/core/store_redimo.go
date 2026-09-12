@@ -18,17 +18,20 @@ import (
 // 上层 machine/cardkey/params/user/audit/replay/ratelimit 只调 store 的红语义方法，
 // 不再直接拼 dynamodb.*Input。设计见 .kiro/specs/redimo-single-table/design.md。
 
-// 键族前缀(命名空间互不相交;卡号本体 Crockford base32 含 "-",不含 ":",天然不撞前缀)。
+// 键族前缀(keyNS 项目命名空间隔离多项目共表;各键族互不相交;卡号本体 Crockford base32
+// 含 "-",不含 ":",天然不撞前缀)。
+const keyNS = "fengshen-slicer:"
+
 const (
-	keyCard       = "card:"        // card:<KEY>        整张授权码 JSON(String+meta,可枚举)
-	keyParams     = "params:current" // 参数当前态单例 {version,payload}
-	keyBatchSeq   = "batch:seq"    // 批次计数器(N)
-	keyNonce      = "nonce:"       // nonce:<n>         meta-only,存在即已烧,TTL 600s
-	keyRate       = "rl:"          // rl:<scope>:<id>:<win> 窗口计数(N)
-	keyRateFail   = "rl:fail:"     // rl:fail:<scope>:<id> {fails,locked_until}
-	keyUser       = "user:"        // user:<username>   整条账户 JSON(String+meta,可枚举)
-	keyAudit      = "audit:"       // audit:<pk>        审计链(List,RPUSH 追加/LRANGE 读)
-	keyParamsHist = "params:hist:" // params:hist:<version> {version,payload,saved_at,actor}
+	keyCard       = keyNS + "card:"        // fengshen-slicer:card:<KEY>  整张授权码 JSON(String+meta,可枚举)
+	keyParams     = keyNS + "params:current" // 参数当前态单例 {version,payload}
+	keyBatchSeq   = keyNS + "batch:seq"    // 批次计数器(N)
+	keyNonce      = keyNS + "nonce:"       // nonce:<n>         meta-only,存在即已烧,TTL 7200s
+	keyRate       = keyNS + "rl:"          // rl:<scope>:<id>:<win> 窗口计数(N)
+	keyRateFail   = keyNS + "rl:fail:"     // rl:fail:<scope>:<id> {fails,locked_until}
+	keyUser       = keyNS + "user:"        // user:<username>   整条账户 JSON(String+meta,可枚举)
+	keyAudit      = keyNS + "audit:"       // audit:<pk>        审计链(List,RPUSH 追加/LRANGE 读)
+	keyParamsHist = keyNS + "params:hist:" // params:hist:<version> {version,payload,saved_at,actor}
 )
 
 // store 持有强一致 redimo.Client 与可注入时钟。
@@ -627,7 +630,7 @@ func (st *store) resetFail(ctx context.Context, scope, id string) error {
 	return err
 }
 
-// burnNonce 烧 nonce:CreateTypeIfAbsent 的存在性即「已烧」标记(600s 过期后同 nonce 可重用)。
+// burnNonce 烧 nonce:CreateTypeIfAbsent 的存在性即「已烧」标记(7200s 过期后同 nonce 可重用)。
 // 返回 created=false 表示已存在(未过期)→ 调用方判 REPLAY。过期不变量:nonceTTLSec ≥ 2×tsSkewSec。
 func (st *store) burnNonce(ctx context.Context, nonce string) (bool, error) {
 	now := st.now().Unix()

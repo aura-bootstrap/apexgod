@@ -202,7 +202,7 @@ func TestEnvelopeGates(t *testing.T) {
 	// ts 超窗 → TS_SKEW(在存在性预读之前,零 DDB 读写)
 	r = call(t, s, core.Envelope{
 		Action: "verify",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts - 301, Nonce: "eg-5"},
+		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts - 3601, Nonce: "eg-5"},
 	}, "10.4.0.1")
 	if r.OK || r.Code != core.CodeTSSkew {
 		t.Fatalf("ts 超窗应 TS_SKEW: %+v", r)

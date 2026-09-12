@@ -50,16 +50,16 @@ func TestCheckReplay(t *testing.T) {
 		t.Fatal("nonce 重放应拒")
 	}
 	a.Nonce = "n2"
-	a.TS = base.Unix() - 300
+	a.TS = base.Unix() - 3600
 	if err := check(a); err != nil {
-		t.Fatalf("-300s 边界应通过: %v", err)
+		t.Fatalf("-3600s 边界应通过: %v", err)
 	}
 	a.Nonce = "n3"
-	a.TS = base.Unix() - 301
+	a.TS = base.Unix() - 3601
 	if err := check(a); err == nil {
-		t.Fatal("-301s 应拒")
+		t.Fatal("-3601s 应拒")
 	}
-	advance(400 * time.Second)
+	advance(3700 * time.Second)
 	a.Nonce = "n4"
 	a.TS = base.Unix()
 	if err := check(a); err == nil {
