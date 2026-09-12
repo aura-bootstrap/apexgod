@@ -519,10 +519,17 @@ class StyledDropdown extends StatefulWidget {
   State<StyledDropdown> createState() => _StyledDropdownState();
 }
 
-class _StyledDropdownState extends State<StyledDropdown> {
+class _StyledDropdownState extends State<StyledDropdown>
+    with SingleTickerProviderStateMixin {
   final LayerLink _link = LayerLink();
   final GlobalKey _triggerKey = GlobalKey();
   OverlayEntry? _entry;
+  // 浮标/值字号动画与 InputDecorator 浮动 label 同参数(167ms fastOutSlowIn);
+  // 边框过渡由 InputDecorator 内部 _BorderContainer 自带,无需重复实现
+  late final AnimationController _labelCtrl = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 167));
+  late final CurvedAnimation _labelAnim =
+      CurvedAnimation(parent: _labelCtrl, curve: Curves.fastOutSlowIn);
 
   String _label(String o) => widget.labelOf == null ? o : widget.labelOf!(o);
 
@@ -584,7 +591,8 @@ class _StyledDropdownState extends State<StyledDropdown> {
       ]),
     );
     Overlay.of(context).insert(_entry!);
-    setState(() {}); // _open 转真:浮标显现、聚焦描边、值缩到正文字号
+    setState(() {}); // _open 转真:聚焦描边(InputDecorator 自带过渡)
+    _labelCtrl.forward(); // 浮标自框内浮上框缘,值同步缩到正文字号
   }
 
   Widget _item(AppTokens t, String o) {
@@ -627,12 +635,14 @@ class _StyledDropdownState extends State<StyledDropdown> {
     _entry!.remove();
     _entry = null;
     setState(() {}); // 触发器聚焦描边随菜单开合还原
+    _labelCtrl.reverse(); // 浮标沉回框内淡出,值弹回 16
   }
 
   @override
   void dispose() {
     _entry?.remove();
     _entry = null;
+    _labelCtrl.dispose();
     super.dispose();
   }
 
@@ -654,48 +664,59 @@ class _StyledDropdownState extends State<StyledDropdown> {
           key: _triggerKey,
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              InputDecorator(
-                decoration: decoration,
-                isEmpty: current == null,
-                isFocused: _open,
-                // 定高:值在 16(失焦)/13(焦点)切换时盒子不缩
-                child: SizedBox(
-                  height: 19,
-                  child: Row(children: [
-                    Expanded(
-                      child: Text(
-                        current == null ? '' : _label(current),
-                        overflow: TextOverflow.ellipsis,
-                        // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
-                        // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦缩到正文字号
-                        style: TextStyle(
-                            fontSize: _open ? 13 : 16,
-                            color: t.ink,
-                            fontFamily: AppConst.fontFamily),
+          child: AnimatedBuilder(
+            animation: _labelAnim,
+            builder: (context, _) {
+              final la = _labelAnim.value;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  InputDecorator(
+                    decoration: decoration,
+                    isEmpty: current == null,
+                    isFocused: _open,
+                    // 定高:值在 16(失焦)/13(焦点)间动画时盒子不缩
+                    child: SizedBox(
+                      height: 19,
+                      child: Row(children: [
+                        Expanded(
+                          child: Text(
+                            current == null ? '' : _label(current),
+                            overflow: TextOverflow.ellipsis,
+                            // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
+                            // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦动画缩到 13
+                            style: TextStyle(
+                                fontSize: 16 + (13 - 16) * la,
+                                color: t.ink,
+                                fontFamily: AppConst.fontFamily),
+                          ),
+                        ),
+                        Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+                      ]),
+                    ),
+                  ),
+                  // 手工浮标复刻浮动 label 动画:框内中位(16/dim)→框缘(12/primary);
+                  // la=0 不渲染,失焦即无「状态」二字
+                  if (la > 0 && d.labelText != null)
+                    Positioned(
+                      left: 9,
+                      top: 11 + (-7 - 11) * la,
+                      child: Opacity(
+                        opacity: la,
+                        child: Container(
+                          color: t.surface,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(d.labelText!,
+                              style: TextStyle(
+                                  fontSize: 16 + (12 - 16) * la,
+                                  color: Color.lerp(t.dim, t.primary, la),
+                                  fontFamily: AppConst.fontFamily)),
+                        ),
                       ),
                     ),
-                    Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
-                  ]),
-                ),
-              ),
-              if (_open && d.labelText != null)
-                Positioned(
-                  left: 9,
-                  top: -7,
-                  child: Container(
-                    color: t.surface,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(d.labelText!,
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: t.primary,
-                            fontFamily: AppConst.fontFamily)),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ),
       ),
