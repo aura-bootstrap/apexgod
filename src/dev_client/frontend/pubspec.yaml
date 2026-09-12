@@ -1,7 +1,7 @@
 name: fengshen_dev_client
 description: 峰神引擎·切片生成器 Flutter 商用桌面壳
 publish_to: "none"
-version: 2.13.14+15
+version: 2.13.15+16
 
 environment:
   sdk: ^3.9.0
