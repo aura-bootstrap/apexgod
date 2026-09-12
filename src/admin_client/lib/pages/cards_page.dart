@@ -584,24 +584,19 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 信息小卡:描边白底卡,上小灰标签下取值;hl 关键字段浅蓝高亮;mono 用于码类/时间类取值。
+  /// 信息小卡:描边白底卡,上小灰标签下取值;mono 用于码类/时间类取值。
   Widget _cell(
     AppTokens t,
     String label,
     String value, {
     bool mono = false,
-    bool hl = false,
   }) =>
       Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(11, 7, 11, 8),
         decoration: BoxDecoration(
-          color: hl ? t.primarySoft.withValues(alpha: .4) : t.surface,
-          border: Border.all(
-            color: hl
-                ? t.primary.withValues(alpha: .3)
-                : t.border.withValues(alpha: .45),
-          ),
+          color: t.surface,
+          border: Border.all(color: t.border.withValues(alpha: .45)),
           borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
         ),
         child: Column(
@@ -678,12 +673,10 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     _ => t.faint,
   };
 
-  /// 审计单条:左色条卡(色随动作),动作/时间一行、原因与明细次行。
+  /// 审计单条:左色条卡(色随动作),动作/时间一行、原因与明细各占一行。
   /// 色条走 Stack 裁剪而非 Border.left:Flutter 禁止 borderRadius 配非均匀色 Border。
   Widget _auditItem(AppTokens t, AuditRow a, bool last) {
-    final detail = [a.reason, _auditDetail(a.detail)]
-        .where((s) => s.isNotEmpty)
-        .join(' · ');
+    final detail = _auditDetail(a.detail);
     return Container(
       margin: EdgeInsets.only(bottom: last ? 0 : 8),
       decoration: BoxDecoration(
@@ -712,23 +705,39 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                       a.action,
                       style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.ink,
+                        fontWeight: FontWeight.w700,
+                        color: _auditDot(t, a.action),
                       ),
                     ),
                     const Spacer(),
                     Text(
                       fmtTs(a.ts),
-                      style: TextStyle(fontSize: 11, color: t.faint),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: t.faint,
+                        fontFamily: AppConst.fontMono,
+                      ),
                     ),
                   ],
                 ),
+                if (a.reason.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      a.reason,
+                      style: TextStyle(fontSize: 12, color: t.dim),
+                    ),
+                  ),
                 if (detail.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       detail,
-                      style: TextStyle(fontSize: 12, color: t.dim),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: t.faint,
+                        fontFamily: AppConst.fontMono,
+                      ),
                     ),
                   ),
               ],
@@ -764,6 +773,15 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 children: [
                   Row(
                     children: [
+                      Text(
+                        '激活码',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
@@ -816,7 +834,6 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 '机器码',
                 c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
                 mono: true,
-                hl: c.machineLabel.isNotEmpty,
               ),
             ]),
             _section(t, '时间'),
@@ -827,7 +844,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             ]),
             _section(t, '验证'),
             _grid([
-              _cell(t, '次数', '${c.verifyCount} 次', hl: c.verifyCount > 0),
+              _cell(t, '次数', '${c.verifyCount} 次'),
               _cell(t, '解绑次数', '${c.unbindCount} 次'),
               _cell(t, '首次', fmtTs(c.firstVerifyAt), mono: true),
               _cell(t, '最近', fmtTs(c.lastVerifyAt), mono: true),
