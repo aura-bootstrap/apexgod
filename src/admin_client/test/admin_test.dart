@@ -597,7 +597,9 @@ void main() {
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
     expect(find.text('操作'), findsOneWidget);
-    expect(find.text('次数'), findsOneWidget);
+    expect(find.text('验证'), findsOneWidget);
+    expect(find.text('有效天数'), findsOneWidget);
+    expect(find.text('最近验证'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
@@ -631,7 +633,8 @@ void main() {
     expect(find.textContaining('machine=CDA7...E9F0'), findsNothing);
     expect(find.textContaining('device=F70E...392C'), findsNothing);
     expect(find.text('封禁'), findsOneWidget);
-    expect(find.text('解绑'), findsOneWidget);
+    // 指标横带标签「解绑」+ 操作按钮「解绑」
+    expect(find.text('解绑'), findsNWidgets(2));
   });
 
   testWidgets('审计页:表格化展示 + 历史打码行按卡记录改写为明文', (t) async {

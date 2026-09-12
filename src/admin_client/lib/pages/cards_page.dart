@@ -543,71 +543,77 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 信息小卡:描边白底卡,上小灰标签下取值;mono 用于码类/时间类取值。
-  Widget _cell(
-    AppTokens t,
-    String label,
-    String value, {
-    bool mono = false,
-  }) =>
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(11, 7, 11, 8),
-        decoration: BoxDecoration(
-          color: t.surface,
-          border: Border.all(color: t.border.withValues(alpha: .45)),
-          borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: t.faint,
-              ),
-            ),
-            const SizedBox(height: 2),
-            SelectableText(
-              value,
-              style: TextStyle(
-                fontSize: 14,
-                color: t.ink,
-                fontFamily: mono ? AppConst.fontMono : null,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      );
-
-  /// 两列信息网格:列距/行距 8;奇数项末行右列留空。
-  Widget _grid(List<Widget> cells) {
-    final rows = <Widget>[];
-    for (var i = 0; i < cells.length; i += 2) {
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: cells[i],
-                ),
-              ),
-              Expanded(
-                child: i + 1 < cells.length ? cells[i + 1] : const SizedBox(),
-              ),
-            ],
+  /// 指标块:灰底圆角,上大数字下小标签,居中;四个一排做指标横带。
+  Widget _metric(AppTokens t, String value, String label) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    decoration: BoxDecoration(
+      color: t.bg,
+      borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+    ),
+    child: Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: t.ink,
           ),
         ),
-      );
-    }
-    return Column(children: rows);
+        const SizedBox(height: 1),
+        Text(label, style: TextStyle(fontSize: 11, color: t.faint)),
+      ],
+    ),
+  );
+
+  /// 键值行:一行两对,标签右对齐灰字定宽,取值加粗可选中;mono 用于码类/时间类。
+  Widget _kv(
+    AppTokens t,
+    String k1,
+    String v1,
+    String k2,
+    String v2, {
+    bool mono1 = false,
+    bool mono2 = false,
+  }) {
+    Widget pair(String k, String v, bool mono) => Expanded(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 64,
+            child: Text(
+              k,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12, color: t.faint),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SelectableText(
+              v,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: t.ink,
+                fontFamily: mono ? AppConst.fontMono : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          pair(k1, v1, mono1),
+          const SizedBox(width: 16),
+          pair(k2, v2, mono2),
+        ],
+      ),
+    );
   }
 
   /// 分组标题:文字 + 发丝分隔线。
@@ -632,74 +638,92 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     _ => t.faint,
   };
 
-  /// 审计单条:左色条卡(色随动作),动作/时间一行、原因与明细各占一行。
-  /// 色条走 Stack 裁剪而非 Border.left:Flutter 禁止 borderRadius 配非均匀色 Border。
+  /// 审计单条:时间线形态——左侧圆点(色随动作)+连接竖线(末条不画),
+  /// 右侧动作/时间一行、原因与明细各占一行。
   Widget _auditItem(AppTokens t, AuditRow a, bool last) {
     final detail = _auditDetail(a.detail);
-    return Container(
-      margin: EdgeInsets.only(bottom: last ? 0 : 8),
-      decoration: BoxDecoration(
-        color: t.bg.withValues(alpha: .55),
-        border: Border.all(color: t.border.withValues(alpha: .45)),
-        borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
+    final dot = _auditDot(t, a.action);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 3,
-            child: ColoredBox(color: _auditDot(t, a.action)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15, 8, 12, 8),
+          SizedBox(
+            width: 12,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      a.action,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: _auditDot(t, a.action),
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      fmtTs(a.ts),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: t.faint,
-                        fontFamily: AppConst.fontMono,
-                      ),
-                    ),
-                  ],
-                ),
-                if (a.reason.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      a.reason,
-                      style: TextStyle(fontSize: 12, color: t.dim),
+                Container(
+                  width: 8,
+                  height: 8,
+                  margin: const EdgeInsets.only(top: 5),
+                  decoration: BoxDecoration(
+                    color: dot,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: dot.withValues(alpha: .2),
+                      width: 2,
                     ),
                   ),
-                if (detail.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      detail,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: t.faint,
-                        fontFamily: AppConst.fontMono,
-                      ),
+                ),
+                if (!last)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      color: t.border.withValues(alpha: .45),
                     ),
                   ),
               ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: last ? 0 : 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        a.action,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: dot,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        fmtTs(a.ts),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: t.faint,
+                          fontFamily: AppConst.fontMono,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (a.reason.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        a.reason,
+                        style: TextStyle(fontSize: 12, color: t.dim),
+                      ),
+                    ),
+                  if (detail.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        detail,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: t.faint,
+                          fontFamily: AppConst.fontMono,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -782,32 +806,47 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
-            _section(t, '基本信息'),
-            _grid([
-              _cell(t, '批次', c.batch.isEmpty ? '-' : c.batch),
-              _cell(t, '有效天数', '${c.validDays} 天'),
-              _cell(t, '备注', c.note.isEmpty ? '-' : c.note),
-              _cell(
-                t,
-                '机器码',
-                c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
-                mono: true,
-              ),
-            ]),
-            _section(t, '时间'),
-            _grid([
-              _cell(t, '创建', fmtTs(c.createdAt), mono: true),
-              _cell(t, '激活', fmtTs(c.activatedAt), mono: true),
-              _cell(t, '到期', fmtTs(c.expiresAt), mono: true),
-            ]),
-            _section(t, '验证'),
-            _grid([
-              _cell(t, '次数', '${c.verifyCount} 次'),
-              _cell(t, '解绑次数', '${c.unbindCount} 次'),
-              _cell(t, '首次', fmtTs(c.firstVerifyAt), mono: true),
-              _cell(t, '最近', fmtTs(c.lastVerifyAt), mono: true),
-            ]),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _metric(t, c.batch.isEmpty ? '-' : c.batch, '批次'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: _metric(t, '${c.validDays} 天', '有效天数')),
+                const SizedBox(width: 8),
+                Expanded(child: _metric(t, '${c.verifyCount} 次', '验证')),
+                const SizedBox(width: 8),
+                Expanded(child: _metric(t, '${c.unbindCount} 次', '解绑')),
+              ],
+            ),
+            _section(t, '详情'),
+            _kv(
+              t,
+              '备注',
+              c.note.isEmpty ? '-' : c.note,
+              '机器码',
+              c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
+              mono2: true,
+            ),
+            _kv(
+              t,
+              '创建',
+              fmtTs(c.createdAt),
+              '激活',
+              fmtTs(c.activatedAt),
+              mono1: true,
+              mono2: true,
+            ),
+            _kv(
+              t,
+              '到期',
+              fmtTs(c.expiresAt),
+              '最近验证',
+              fmtTs(c.lastVerifyAt),
+              mono1: true,
+              mono2: true,
+            ),
             _section(t, '操作'),
             Wrap(
               spacing: 8,
