@@ -75,6 +75,13 @@ func TestBuildVideoChainAtempoSync(t *testing.T) {
 	if strings.Contains(BuildVideoChain(p), "setpts=") {
 		t.Fatal("atempo=1 时不应注入 setpts")
 	}
+	p.Atempo = 0 // 未设置:不得拼 setpts=PTS/0(除零),音频侧同样不得拼 atempo=0
+	if strings.Contains(BuildVideoChain(p), "setpts=") {
+		t.Fatal("atempo=0 时不应注入 setpts")
+	}
+	if strings.Contains(BuildAudioChain(p), "atempo=") {
+		t.Fatal("atempo=0 时不应注入 atempo")
+	}
 }
 
 func TestBuildGPUKernelNoise(t *testing.T) {

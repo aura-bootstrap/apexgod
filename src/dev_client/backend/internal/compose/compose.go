@@ -46,7 +46,8 @@ func buildEqPart(p *dedup.Params) string {
 func BuildVideoChain(p *dedup.Params) string {
 	var vf []string
 	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
-	if math.Abs(p.Atempo-1) >= 0.0001 {
+	// Atempo 未设置时为 0,不能拼 setpts=PTS/0(除零,与 gpuchain 同款守卫)
+	if p.Atempo > 0 && math.Abs(p.Atempo-1) >= 0.0001 {
 		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
 	}
 	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
@@ -114,7 +115,8 @@ func topOverlay(p *dedup.Params, cur string, idx int, out string) string {
 // BuildAudioChain 音频滤镜链（空则返回 ""）。
 func BuildAudioChain(p *dedup.Params) string {
 	var af []string
-	if math.Abs(p.Atempo-1) >= 0.0001 {
+	// Atempo 未设置时为 0,atempo 合法域 0.5~100,不能拼 atempo=0(与视频链同口径守卫)
+	if p.Atempo > 0 && math.Abs(p.Atempo-1) >= 0.0001 {
 		af = append(af, "atempo="+trimFloat(p.Atempo, 6))
 	}
 	if math.Abs(p.BassGain) >= 0.5 {
