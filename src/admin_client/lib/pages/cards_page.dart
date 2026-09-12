@@ -600,8 +600,8 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   );
 
   /// 分组标题:文字 + 发丝分隔线。
-  Widget _section(AppTokens t, String title) => Padding(
-    padding: const EdgeInsets.only(top: 22, bottom: 14),
+  Widget _section(AppTokens t, String title, {double top = 22}) => Padding(
+    padding: EdgeInsets.only(top: top, bottom: 14),
     child: Row(
       children: [
         Text(
@@ -895,7 +895,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _section(t, '详情'),
+                  _section(t, '详情', top: 0),
                   _kv1(t, '备注', c.note.isEmpty ? '-' : c.note),
                   _kv1(
                     t,
