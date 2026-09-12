@@ -123,10 +123,12 @@
 
 ## Phase 6 · 提交与部署
 
-- [ ] **T19 单一功能单一提交并推送**
+- [x] **T19 单一功能单一提交并推送**
       仅暂存本功能相关文件（含 `.kiro/specs/machine-code-grouped-display/`），整理为一个新提交；提交信息中文，末尾带 `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`；`git push origin HEAD:main` 直连推送，失败再用 `git -c http.proxy=http://127.0.0.1:7897 push origin HEAD:main`。不为补 trailer amend/rebase 已推送历史。
+      **实际结果**：`359f5d6`，24 文件 +964/−102，直连推送成功（`4cff5b4..359f5d6 HEAD -> main`）。未暂存无关的既有未跟踪目录 `.kiro/specs/redimo-single-table/`。
       _Requirements: 1.1, 2.1, 3.2, 4.1, 6.1_
 
 - [ ] **T20 部署 card_server 到 Lambda（须先取得用户确认）**
       部署是影响线上共享环境的不可逆操作，**执行前必须单独征求用户同意**，不随 T19 自动进行。用户确认后按既有发版流水线部署（`deploy -First` 仅在需要堆栈更新时用，本次无新表/无新 env，走函数代码热更即可），部署后跑线上 smoke 并复验 T17 的管理端筛选与审计形态。
+      **顺序约束**：本任务须**先于** T17 的「筛选框粘 16 位分组串筛出同机全部卡」子项——该子项依赖服务端前缀匹配，部署前线上仍是旧的全串精确匹配，粘 16 位必然查不到。与 design §7「服务端先行」的上线时序一致。部署同时应补跑 T15 遗留的 DDB 集成测试（含 `TestMachineCaseInterop`）。
       _Requirements: 4.1, 3.2, 5.5_
