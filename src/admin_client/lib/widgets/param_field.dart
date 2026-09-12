@@ -602,7 +602,7 @@ class _StyledDropdownState extends State<StyledDropdown>
       height: 34,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        hoverColor: t.primarySoft.withValues(alpha: .45),
+        hoverColor: t.primarySoft,
         splashColor: Colors.transparent,
         highlightColor: Colors.transparent,
         onTap: () {
