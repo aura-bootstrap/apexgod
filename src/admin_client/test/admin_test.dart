@@ -596,7 +596,8 @@ void main() {
     // 详情抽屉:全字段 + 操作入口，机器码与列表显示同一稳定设备 ID。
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
-    expect(find.text('操作'), findsOneWidget);
+    // 双栏布局(方案C):操作按钮在左栏底部,无「操作」小标题
+    expect(find.text('操作'), findsNothing);
     // 「验证」:指标带标签 + 审计动作中文徽标(条数随审计数据变)
     expect(find.text('验证'), findsWidgets);
     expect(find.text('有效天数'), findsOneWidget);
@@ -824,7 +825,8 @@ void main() {
     await t.tap(find.byTooltip('复制授权码'));
     await t.pump();
     expect(copied, 'AAAA-BBBB-CCCC-DDDD');
-    expect(find.text('操作'), findsNothing);
+    // 弹窗标志用「有效天数」(双栏布局无「操作」小标题)
+    expect(find.text('有效天数'), findsNothing);
 
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD'));
     await t.pumpAndSettle();
@@ -832,7 +834,7 @@ void main() {
     await t.tap(find.byTooltip('复制授权码').last);
     await t.pump();
     expect(copied, 'AAAA-BBBB-CCCC-DDDD');
-    expect(find.text('操作'), findsOneWidget);
+    expect(find.text('有效天数'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
   });
 

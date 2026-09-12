@@ -569,55 +569,35 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     ),
   );
 
-  /// 键值行:一行两对,标签右对齐灰字定宽,取值加粗可选中;mono 用于码类/时间类。
-  Widget _kv(
-    AppTokens t,
-    String k1,
-    String v1,
-    String k2,
-    String v2, {
-    bool mono1 = false,
-    bool mono2 = false,
-  }) {
-    Widget pair(String k, String v, bool mono) => Expanded(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(
-              k,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 12, color: t.faint),
+  /// 单对键值行:双栏布局右栏用,一行一对;样式与 _kv 一致。
+  Widget _kv1(AppTokens t, String k, String v, {bool mono = false}) => Padding(
+    padding: const EdgeInsets.only(bottom: 13),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 64,
+          child: Text(
+            k,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 12, color: t.faint),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: SelectableText(
+            v,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: _shade(t, t.success, .15),
+              fontFamily: mono ? AppConst.fontMono : null,
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: SelectableText(
-              v,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: _shade(t, t.success, .15),
-                fontFamily: mono ? AppConst.fontMono : null,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 13),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          pair(k1, v1, mono1),
-          const SizedBox(width: 24),
-          pair(k2, v2, mono2),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 
   /// 分组标题:文字 + 发丝分隔线。
   Widget _section(AppTokens t, String title) => Padding(
@@ -748,165 +728,197 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       backgroundColor: t.surface,
       contentPadding: const EdgeInsets.fromLTRB(28, 24, 28, 8),
       content: SizedBox(
-        width: 600,
+        width: 780,
         // 不用 ListView:懒构建会让滚出视口的审计条目不进树(测试/无障碍都找不到)
         child: SingleChildScrollView(
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    fg.withValues(alpha: .16),
-                    fg.withValues(alpha: .26),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(AppConst.radiusCard),
-                border: Border.all(color: fg.withValues(alpha: .35)),
-              ),
+            SizedBox(
+              width: 300,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        '激活码',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _shade(t, fg, .24),
-                        ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          fg.withValues(alpha: .16),
+                          fg.withValues(alpha: .26),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
+                      borderRadius: BorderRadius.circular(AppConst.radiusCard),
+                      border: Border.all(color: fg.withValues(alpha: .35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              '激活码',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _shade(t, fg, .24),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: fg,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                statusLabel(c.status, expired: c.expired),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.surface,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            _CopyCodeBtn(c.pk, color: _shade(t, fg, .24)),
+                          ],
                         ),
-                        decoration: BoxDecoration(
-                          color: fg,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          statusLabel(c.status, expired: c.expired),
+                        // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
+                        // 窄栏标题行放不下,标志 chip 单独一行
+                        if (c.degraded || c.vmHint)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (c.degraded)
+                                  _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
+                                if (c.vmHint)
+                                  _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 10),
+                        SelectableText(
+                          c.pk,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 15.5,
                             fontWeight: FontWeight.w700,
-                            color: t.surface,
+                            fontFamily: AppConst.fontMono,
+                            letterSpacing: .5,
+                            color: _shade(t, fg, .15),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _metric(
+                            t, c.batch.isEmpty ? '-' : c.batch, '批次', t.primary),
                       ),
-                      // 激活环境提示(服务端在激活时落卡记录;仅运营可见性,不作裁决)
-                      if (c.degraded)
-                        _flag(t, '降级采集', '激活时磁盘序列号缺失,机器码仅按网卡计算'),
-                      if (c.vmHint)
-                        _flag(t, '疑似虚拟机', '激活时检测到虚拟化网卡特征'),
-                      const Spacer(),
-                      _CopyCodeBtn(c.pk, color: _shade(t, fg, .24)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _metric(
+                            t, '${c.validDays} 天', '有效天数', t.success),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    c.pk,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: AppConst.fontMono,
-                      letterSpacing: .5,
-                      color: _shade(t, fg, .15),
-                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _metric(
+                            t, '${c.verifyCount} 次', '验证', t.violet),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child:
+                            _metric(t, '${c.unbindCount} 次', '解绑', t.warn),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      if (c.status != 'banned') ...[
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _busy ? null : () => _op('ban', '封禁'),
+                            icon: const Icon(Icons.block, size: 15),
+                            label: const Text('封禁'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: t.dangerSoft,
+                              foregroundColor: t.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (c.status == 'banned') ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : () => _op('unban', '解封'),
+                            icon: const Icon(Icons.lock_open, size: 15),
+                            label: const Text('解封'),
+                          ),
+                        ),
+                      ],
+                      if (c.machineHash.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : () => _op('unbind', '解绑'),
+                            icon: const Icon(Icons.link_off, size: 15),
+                            label: const Text('解绑'),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child:
-                      _metric(t, c.batch.isEmpty ? '-' : c.batch, '批次', t.primary),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: _metric(t, '${c.validDays} 天', '有效天数', t.success)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: _metric(t, '${c.verifyCount} 次', '验证', t.violet)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: _metric(t, '${c.unbindCount} 次', '解绑', t.warn)),
-              ],
-            ),
-            _section(t, '详情'),
-            _kv(
-              t,
-              '备注',
-              c.note.isEmpty ? '-' : c.note,
-              '机器码',
-              c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
-              mono2: true,
-            ),
-            _kv(
-              t,
-              '创建',
-              fmtTs(c.createdAt),
-              '激活',
-              fmtTs(c.activatedAt),
-              mono1: true,
-              mono2: true,
-            ),
-            _kv(
-              t,
-              '到期',
-              fmtTs(c.expiresAt),
-              '最近验证',
-              fmtTs(c.lastVerifyAt),
-              mono1: true,
-              mono2: true,
-            ),
-            _section(t, '操作'),
-            Wrap(
-              spacing: 12,
-              children: [
-                if (c.status != 'banned')
-                  FilledButton.icon(
-                    onPressed: _busy ? null : () => _op('ban', '封禁'),
-                    icon: const Icon(Icons.block, size: 15),
-                    label: const Text('封禁'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.dangerSoft,
-                      foregroundColor: t.danger,
-                    ),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _section(t, '详情'),
+                  _kv1(t, '备注', c.note.isEmpty ? '-' : c.note),
+                  _kv1(
+                    t,
+                    '机器码',
+                    c.machineLabel.isEmpty ? '未绑定' : c.machineLabel,
+                    mono: true,
                   ),
-                if (c.status == 'banned')
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _op('unban', '解封'),
-                    icon: const Icon(Icons.lock_open, size: 15),
-                    label: const Text('解封'),
-                  ),
-                if (c.machineHash.isNotEmpty)
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _op('unbind', '解绑'),
-                    icon: const Icon(Icons.link_off, size: 15),
-                    label: const Text('解绑'),
-                  ),
-              ],
+                  _kv1(t, '创建', fmtTs(c.createdAt), mono: true),
+                  _kv1(t, '激活', fmtTs(c.activatedAt), mono: true),
+                  _kv1(t, '到期', fmtTs(c.expiresAt), mono: true),
+                  _kv1(t, '最近验证', fmtTs(c.lastVerifyAt), mono: true),
+                  _section(t, '审计'),
+                  if (_audit == null)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_audit!.isEmpty)
+                    Text('暂无审计记录',
+                        style: TextStyle(fontSize: 12, color: t.faint))
+                  else
+                    for (var i = 0; i < _audit!.length; i++)
+                      _auditItem(t, _audit![i], i == _audit!.length - 1),
+                ],
+              ),
             ),
-            _section(t, '审计'),
-            if (_audit == null)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_audit!.isEmpty)
-              Text('暂无审计记录', style: TextStyle(fontSize: 12, color: t.faint))
-            else
-              for (var i = 0; i < _audit!.length; i++)
-                _auditItem(t, _audit![i], i == _audit!.length - 1),
             ],
           ),
         ),
