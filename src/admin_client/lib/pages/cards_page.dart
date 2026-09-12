@@ -730,10 +730,12 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       content: SizedBox(
         width: 780,
         // 不用 ListView:懒构建会让滚出视口的审计条目不进树(测试/无障碍都找不到)
+        // IntrinsicHeight+stretch:左右栏同高,左栏操作按钮靠 Spacer 钉底对齐样例
         child: SingleChildScrollView(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             SizedBox(
               width: 300,
               child: Column(
@@ -847,6 +849,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                       ),
                     ],
                   ),
+                  const Spacer(),
                   const SizedBox(height: 14),
                   Row(
                     children: [
@@ -919,7 +922,8 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                 ],
               ),
             ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
