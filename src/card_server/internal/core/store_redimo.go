@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
-	redimo "github.com/aura-studio/redimo/v2"
 )
 
 // store_redimo.go 单表 redimo 存储封装层：把 JSON 序列化、键拼接、整值 CAS、过期判断全部收敛到这里。
@@ -23,15 +23,19 @@ import (
 const keyNS = "fengshen-slicer:"
 
 const (
-	keyCard       = keyNS + "card:"        // fengshen-slicer:card:<KEY>  整张授权码 JSON(String+meta,可枚举)
+	keyCard       = keyNS + "card:"          // fengshen-slicer:card:<KEY>  整张授权码 JSON(String+meta,可枚举)
 	keyParams     = keyNS + "params:current" // 参数当前态单例 {version,payload}
-	keyBatchSeq   = keyNS + "batch:seq"    // 批次计数器(N)
-	keyNonce      = keyNS + "nonce:"       // nonce:<n>         meta-only,存在即已烧,TTL 7200s
-	keyRate       = keyNS + "rl:"          // rl:<scope>:<id>:<win> 窗口计数(N)
-	keyRateFail   = keyNS + "rl:fail:"     // rl:fail:<scope>:<id> {fails,locked_until}
-	keyUser       = keyNS + "user:"        // user:<username>   整条账户 JSON(String+meta,可枚举)
-	keyAudit      = keyNS + "audit:"       // audit:<pk>        审计链(List,RPUSH 追加/LRANGE 读)
-	keyParamsHist = keyNS + "params:hist:" // params:hist:<version> {version,payload,saved_at,actor}
+	keyBatchSeq   = keyNS + "batch:seq"      // 批次计数器(N)
+	keyNonce      = keyNS + "nonce:"         // nonce:<n>         meta-only,存在即已烧,TTL 7200s
+	keyRate       = keyNS + "rl:"            // rl:<scope>:<id>:<win> 窗口计数(N)
+	keyRateFail   = keyNS + "rl:fail:"       // rl:fail:<scope>:<id> {fails,locked_until}
+	keyUser       = keyNS + "user:"          // user:<username>   整条账户 JSON(String+meta,可枚举)
+	keyAudit      = keyNS + "audit:"         // audit:<pk>        审计链(List,RPUSH 追加/LRANGE 读)
+	keyParamsHist = keyNS + "params:hist:"   // params:hist:<version> {version,payload,saved_at,actor}
+	// 配置版本锁定(见 paramlock.go):索引单行 + 每线一行 payload。索引单独成行是为了
+	// verify-task 热路径只多一次 GET,不用 scanKeys 全表扫描。
+	keyParamsLockIdx = keyNS + "params:locks" // 锁定线索引 []ParamLockEntry(小 JSON,按阈值升序)
+	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
 )
 
 // store 持有强一致 redimo.Client 与可注入时钟。
@@ -340,6 +344,138 @@ func (st *store) getParamsHistDetail(ctx context.Context, version int64) (*Param
 		ParamsHistoryEntry: ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor},
 		Payload:            h.Payload,
 	}, true, nil
+}
+
+// ---- 参数锁定线(配置版本锁定,见 paramlock.go) ----
+
+// paramLockStored 锁定线快照落库形态;payload 紧凑。无 TTL——锁定线要长期服务存量老客户端,
+// 让它过期等于把那批客户端打死。
+type paramLockStored struct {
+	ID               int64           `json:"id"`
+	MaxClientVersion string          `json:"max_client_version"`
+	Payload          json.RawMessage `json:"payload"`
+	Version          int64           `json:"version"`
+	CreatedAt        int64           `json:"created_at"`
+	Actor            string          `json:"actor"`
+}
+
+// sortParamLocks 索引按阈值升序(同阈值按 ID);路由取「阈值 >= 客户端版本」中最小者,
+// 排好序也让管理端列表天然按客户端版本从老到新排列。
+func sortParamLocks(idx []ParamLockEntry) {
+	sort.Slice(idx, func(i, j int) bool {
+		if c := compareVersion(idx[i].MaxClientVersion, idx[j].MaxClientVersion); c != 0 {
+			return c < 0
+		}
+		return idx[i].ID < idx[j].ID
+	})
+}
+
+// readParamLockIdx 读索引;exists 区分「行不存在」与「行存在但为空表」——删除最后一条锁定线
+// 后行仍在(值为 []),CAS 基线语义与首建不同,必须分清。
+func (st *store) readParamLockIdx(ctx context.Context) (entries []ParamLockEntry, exists bool, err error) {
+	rv, err := st.cli.GET(keyParamsLockIdx)
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return []ParamLockEntry{}, false, nil
+	}
+	if err := json.Unmarshal([]byte(rv.String()), &entries); err != nil {
+		return nil, false, err
+	}
+	sortParamLocks(entries)
+	return entries, true, nil
+}
+
+// paramLocks 锁定线列表(按阈值升序,不含 payload)。
+func (st *store) paramLocks(ctx context.Context) ([]ParamLockEntry, error) {
+	entries, _, err := st.readParamLockIdx(ctx)
+	return entries, err
+}
+
+// paramLock 读单条锁定线详情(含 payload);不存在返回 (nil, false, nil)。
+func (st *store) paramLock(ctx context.Context, id int64) (*ParamLockDetail, bool, error) {
+	rv, err := st.cli.GET(keyParamsLock + strconv.FormatInt(id, 10))
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	var ls paramLockStored
+	if err := json.Unmarshal([]byte(rv.String()), &ls); err != nil {
+		return nil, false, err
+	}
+	return &ParamLockDetail{
+		ParamLockEntry: ParamLockEntry{
+			ID: ls.ID, MaxClientVersion: ls.MaxClientVersion, Version: ls.Version,
+			CreatedAt: ls.CreatedAt, Actor: ls.Actor,
+		},
+		Payload: ls.Payload,
+	}, true, nil
+}
+
+// mutateParamLockIdx 读索引 → mutate → 整值 CAS 写回。行不存在走 attribute_not_exists 语义,
+// 否则以读到的整值为基线;并发失败映射 SERVER_BUSY(管理端重试即可)。
+func (st *store) mutateParamLockIdx(ctx context.Context, mutate func([]ParamLockEntry) []ParamLockEntry) error {
+	cur, exists, err := st.readParamLockIdx(ctx)
+	if err != nil {
+		return err
+	}
+	next := mutate(cur)
+	sortParamLocks(next)
+	newJSON := mustMarshal(next)
+	var ok bool
+	if exists {
+		ok, err = st.cli.SETCAS(keyParamsLockIdx, redimo.StringValue{S: newJSON},
+			redimo.StringValue{S: mustMarshal(cur)}, true)
+	} else {
+		ok, err = st.cli.SETCAS(keyParamsLockIdx, redimo.StringValue{S: newJSON}, nil, false)
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return cerr(CodeServerBusy, "锁定配置索引被并发修改,请重试")
+	}
+	return nil
+}
+
+// putParamLock 新建锁定线:先写 payload 行(CreateTypeIfAbsent 建 meta),再 CAS 推索引。
+// 顺序保证「索引里的 ID 必有 payload」;反向残留(有 payload 无索引)不参与路由,无害。
+func (st *store) putParamLock(ctx context.Context, e ParamLockEntry, payload json.RawMessage) error {
+	key := keyParamsLock + strconv.FormatInt(e.ID, 10)
+	if _, err := st.cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, st.now().Unix()); err != nil {
+		return err
+	}
+	if _, err := st.cli.SET(key, mustMarshal(paramLockStored{
+		ID: e.ID, MaxClientVersion: e.MaxClientVersion, Payload: compactRaw(payload),
+		Version: e.Version, CreatedAt: e.CreatedAt, Actor: e.Actor,
+	})); err != nil {
+		return err
+	}
+	return st.mutateParamLockIdx(ctx, func(cur []ParamLockEntry) []ParamLockEntry {
+		out := make([]ParamLockEntry, 0, len(cur)+1)
+		out = append(out, cur...)
+		return append(out, e)
+	})
+}
+
+// deleteParamLock 先摘索引再删 payload 行:摘完路由立刻不再命中该行。
+func (st *store) deleteParamLock(ctx context.Context, id int64) error {
+	if err := st.mutateParamLockIdx(ctx, func(cur []ParamLockEntry) []ParamLockEntry {
+		out := make([]ParamLockEntry, 0, len(cur))
+		for _, l := range cur {
+			if l.ID != id {
+				out = append(out, l)
+			}
+		}
+		return out
+	}); err != nil {
+		return err
+	}
+	_, err := st.cli.WithContext(ctx).DEL(keyParamsLock + strconv.FormatInt(id, 10))
+	return err
 }
 
 // itoa 十进制格式化(存储层与业务层共用)。

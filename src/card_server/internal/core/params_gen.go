@@ -12,7 +12,8 @@ import (
 // 去 project 重构(remove-project-concept):本管理器与数据库为峰神单项目专用,插件注册表
 // Strategy 只有一个 entry,故塌缩为直接调用——ValidateTaskInfo/GenerateParams/narrowRanges
 // 逻辑一字未改(band=false 置零、concat/clip/params 三段必需、P2 剧名 "project" 原样透传、水印 sha256 收窄)。
-// task_info schema(design D 节):{ band: bool(必填), target: int 1..9999(必填,对齐向导门禁) }。
+// task_info schema(design D 节):{ band: bool(必填), target: int 1..9999(必填,对齐向导门禁),
+// ver: string(可选,客户端版本号;缺失按 0.0.0,见 paramlock.go 配置版本锁定路由) }。
 
 // ValidateTaskInfo 校验任务必要信息;不通过即拒绝验证(需求 9.2)。
 func ValidateTaskInfo(ti map[string]any) error {
@@ -31,6 +32,13 @@ func ValidateTaskInfo(ti map[string]any) error {
 	f, ok := tv.(float64) // encoding/json 数字一律 float64
 	if !ok || f != float64(int64(f)) || f < 1 || f > 9999 {
 		return fmt.Errorf("task_info.target 须为 1..9999 的整数")
+	}
+	// ver 可选:客户端版本号,用于配置版本锁定路由(见 paramlock.go)。
+	// 缺失合法——存量老客户端不上报,路由时一律按 0.0.0 命中最早的锁定线。
+	if v, present := ti["ver"]; present {
+		if _, isStr := v.(string); !isStr {
+			return fmt.Errorf("task_info.ver 须为字符串")
+		}
 	}
 	if raw, present := ti["hw"]; present {
 		hw, isMap := raw.(map[string]any)

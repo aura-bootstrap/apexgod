@@ -393,7 +393,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
 		}
-		taskInfo, _ = json.Marshal(map[string]any{
+		taskInfo = withClientVer(map[string]any{
 			"band": cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable, "target": tk.Target,
 			"hw": sysinfo.TaskInfo(metrics),
 		})

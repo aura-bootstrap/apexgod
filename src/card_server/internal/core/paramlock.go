@@ -1,0 +1,245 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"strconv"
+	"strings"
+)
+
+// paramlock.go 配置版本锁定:把当前参数 payload 冻结成「锁定线」,按客户端上报版本路由下发。
+//
+// 背景:配置 schema 演进会删旧键(色带拆双侧删掉 bar_alpha/bar_height/bar_width),而 params 节
+// 在客户端是服务端托管、整体接管且无零值兜底 → 老客户端读到零值,色带静默消失。锁定线让老客户端
+// 继续拿它发布时那套 schema,新客户端拿最新线,两边互不干扰。
+//
+// 路由(闭区间上界):客户端版本 V 命中 max_client_version >= V 中阈值最小的锁定线;
+// 一条都不命中 → 当前线(未锁定即最新)。不上报版本的老客户端一律按 0.0.0 → 命中最早的锁定线。
+//
+// 锁定线是只读快照:可看、可拷贝,不能改、不能回滚——改它等于把新 schema 写回给老客户端,
+// 正是本机制要防的事。要变更就删掉重锁一条。
+
+// ParamLockEntry 锁定线索引条目(不含 payload,列表与路由用)。
+type ParamLockEntry struct {
+	ID               int64  `json:"id"`
+	MaxClientVersion string `json:"max_client_version"` // 闭区间上界:客户端版本 <= 此值命中本线
+	Version          int64  `json:"version"`            // 快照来源的参数版本号
+	CreatedAt        int64  `json:"created_at"`
+	Actor            string `json:"actor"`
+}
+
+// ParamLockDetail 单条锁定线详情(含 payload;管理端只读查看/拷贝用)。
+type ParamLockDetail struct {
+	ParamLockEntry
+	Payload json.RawMessage `json:"payload"`
+}
+
+// unknownClientVersion 客户端未上报版本时的统一取值:比任何真实版本都小 → 命中最早的锁定线。
+const unknownClientVersion = "0.0.0"
+
+// compareVersion 比较点分版本号:逐段按整数比,段数不等以 0 补齐(缺段与空段都算 0);
+// 某段两侧不都是纯数字时退回字符串比较(容忍 "2.12.16-beta" 这类尾缀)。返回 -1/0/1。
+func compareVersion(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	n := len(as)
+	if len(bs) > n {
+		n = len(bs)
+	}
+	seg := func(parts []string, i int) (int, bool) {
+		if i >= len(parts) || parts[i] == "" {
+			return 0, true // 缺段/空段按 0,使 "1.2" == "1.2.0"
+		}
+		v, err := strconv.Atoi(parts[i])
+		return v, err == nil
+	}
+	for i := 0; i < n; i++ {
+		ai, aNum := seg(as, i)
+		bi, bNum := seg(bs, i)
+		if aNum && bNum {
+			switch {
+			case ai < bi:
+				return -1
+			case ai > bi:
+				return 1
+			}
+			continue
+		}
+		var av, bv string
+		if i < len(as) {
+			av = as[i]
+		}
+		if i < len(bs) {
+			bv = bs[i]
+		}
+		if c := strings.Compare(av, bv); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+// clientVersionFrom 取 task_info.ver;缺失/空/非字符串一律按 0.0.0(存量老客户端不上报版本)。
+func clientVersionFrom(ti map[string]any) string {
+	if v, ok := ti["ver"].(string); ok {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return unknownClientVersion
+}
+
+// normalizeClientVersion 校验并规范化管理员填写的阈值:点分非负整数,最多 4 段。
+// 规范化去掉前导零与空白("2.012.3 " → "2.12.3"),保证同阈值不因写法不同而绕过唯一性检查。
+func normalizeClientVersion(v string) (string, error) {
+	s := strings.TrimSpace(v)
+	if s == "" {
+		return "", fmt.Errorf("客户端版本阈值必填")
+	}
+	segs := strings.Split(s, ".")
+	if len(segs) > 4 {
+		return "", fmt.Errorf("客户端版本阈值最多 4 段")
+	}
+	out := make([]string, 0, len(segs))
+	for _, seg := range segs {
+		n, err := strconv.Atoi(seg)
+		if err != nil || n < 0 {
+			return "", fmt.Errorf("客户端版本阈值须为点分非负整数(如 2.12.16)")
+		}
+		out = append(out, strconv.Itoa(n))
+	}
+	return strings.Join(out, "."), nil
+}
+
+// pickLock 路由决策:在阈值 >= clientVer 的锁定线里取阈值最小的一条。纯函数,便于单测。
+func pickLock(locks []ParamLockEntry, clientVer string) (int64, bool) {
+	var (
+		bestID  int64
+		bestVer string
+		found   bool
+	)
+	for _, l := range locks {
+		if compareVersion(l.MaxClientVersion, clientVer) < 0 {
+			continue // 阈值低于客户端版本:该线服务更老的客户端
+		}
+		if !found || compareVersion(l.MaxClientVersion, bestVer) < 0 {
+			bestID, bestVer, found = l.ID, l.MaxClientVersion, true
+		}
+	}
+	return bestID, found
+}
+
+// GetParamsForClient 按客户端版本取配置:命中锁定线则返回其快照,否则返回当前线(最新)。
+func (s *Server) GetParamsForClient(ctx context.Context, clientVer string) (*ParamsRow, error) {
+	locks, err := s.store.paramLocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id, ok := pickLock(locks, clientVer); ok {
+		d, found, err := s.store.paramLock(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return &ParamsRow{Version: d.Version, Payload: d.Payload}, nil
+		}
+		// 索引在而 payload 行缺失(删除中途失败的残留):退回当前线,不能让用户拿不到配置
+		log.Printf("cardkey: 锁定配置 %d 索引存在但 payload 缺失,回退当前线 client=%s", id, clientVer)
+	}
+	return s.GetParams(ctx)
+}
+
+// ParamLocks 锁定线列表(按阈值升序;不含 payload)。
+func (s *Server) ParamLocks(ctx context.Context) ([]ParamLockEntry, error) {
+	return s.store.paramLocks(ctx)
+}
+
+// GetParamLock 单条锁定线详情(含 payload);不存在返回 CodeBadRequest。
+func (s *Server) GetParamLock(ctx context.Context, id int64) (*ParamLockDetail, error) {
+	d, found, err := s.store.paramLock(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, cerr(CodeBadRequest, "锁定配置 "+itoa(id)+" 不存在")
+	}
+	return d, nil
+}
+
+// CreateParamLock 把当前参数 payload 快照成锁定线,服务客户端版本 <= 阈值的请求。
+// 阈值不得与既有锁定线重复(重复会让路由歧义);参数库尚未配置时无从快照,直接拒。
+func (s *Server) CreateParamLock(ctx context.Context, maxClientVersion, actor string) (*ParamLockEntry, error) {
+	threshold, err := normalizeClientVersion(maxClientVersion)
+	if err != nil {
+		return nil, cerr(CodeBadRequest, err.Error())
+	}
+	cur, err := s.GetParams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	locks, err := s.store.paramLocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range locks {
+		if l.MaxClientVersion == threshold {
+			return nil, cerr(CodeConflict,
+				"已有锁定配置服务客户端 ≤ "+threshold+",请先删除它或改用其他阈值")
+		}
+	}
+	entry := ParamLockEntry{
+		ID:               nextParamLockID(locks),
+		MaxClientVersion: threshold,
+		Version:          cur.Version,
+		CreatedAt:        s.Now().Unix(),
+		Actor:            actor,
+	}
+	if err := s.store.putParamLock(ctx, entry, cur.Payload); err != nil {
+		return nil, err
+	}
+	s.appendAuditLog(ctx, "__params__", auditEntry{
+		Actor: actor, Action: "params_lock", CardKey: "__params__",
+		Detail: "lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
+			" snapshot_version=" + itoa(cur.Version),
+	})
+	return &entry, nil
+}
+
+// DeleteParamLock 删除锁定线:先摘索引(CAS)再删 payload 行——顺序保证路由不会读到半态。
+// 删除后该阈值区间的客户端回落当前线,故管理端须确认已无存量客户端依赖此线。
+func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string) error {
+	locks, err := s.store.paramLocks(ctx)
+	if err != nil {
+		return err
+	}
+	var target *ParamLockEntry
+	for i := range locks {
+		if locks[i].ID == id {
+			target = &locks[i]
+			break
+		}
+	}
+	if target == nil {
+		return cerr(CodeBadRequest, "锁定配置 "+itoa(id)+" 不存在")
+	}
+	if err := s.store.deleteParamLock(ctx, id); err != nil {
+		return err
+	}
+	s.appendAuditLog(ctx, "__params__", auditEntry{
+		Actor: actor, Action: "params_unlock", CardKey: "__params__",
+		Detail: "lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion,
+	})
+	return nil
+}
+
+// nextParamLockID 取既有最大 ID + 1(从 1 起;锁定线数量极少,线性扫足够)。
+func nextParamLockID(locks []ParamLockEntry) int64 {
+	var max int64
+	for _, l := range locks {
+		if l.ID > max {
+			max = l.ID
+		}
+	}
+	return max + 1
+}

@@ -7,6 +7,7 @@ import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
 import 'pages/config_form_page.dart';
 import 'pages/login_page.dart';
+import 'pages/param_locks_page.dart';
 import 'pages/users_page.dart';
 import 'pages/versions_page.dart';
 import 'remember_store.dart';
@@ -122,8 +123,9 @@ class _AdminShellState extends State<AdminShell> {
   ConfigPage _cfg(String navId) =>
       configPages.firstWhere((p) => p.navId == navId);
 
-  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root]/修改密码;配置=5 表单页+版本管理
-  /// (历史版本二级侧栏 + 左右 JSON 对比,页内见 VersionsPage)。
+  /// 导航分组(FR-1):工作区=授权码/审计/账号管理[root]/修改密码;配置=表单页+版本管理
+  /// (历史版本二级侧栏 + 左右 JSON 对比,页内见 VersionsPage)+版本控制
+  /// (配置版本锁定线:按客户端版本路由下发,见 ParamLocksPage)。
   List<_NavGroup> get _groups => [
     _NavGroup('工作区', [
       _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
@@ -185,6 +187,12 @@ class _AdminShellState extends State<AdminShell> {
         Icons.history,
         '版本管理',
         () => VersionsPage(state: st),
+      ),
+      _NavItem(
+        'locks',
+        Icons.lock_outline,
+        '版本控制',
+        () => ParamLocksPage(state: st),
       ),
     ]),
   ];

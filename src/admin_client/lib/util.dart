@@ -101,6 +101,8 @@ String auditActionLabel(String action) => switch (action) {
   'migrate-device' => '迁移设备',
   'params_update' => '参数更新',
   'params_rollback' => '参数回滚',
+  'params_lock' => '锁定配置',
+  'params_unlock' => '解除锁定',
   'logout' => '登出',
   'user_create' => '创建账号',
   'user_enable' => '启用账号',
@@ -126,6 +128,9 @@ String auditDetailZh(String detail) {
     'from_version': '回滚自版本',
     'version': '版本',
     'role': '角色',
+    'lock_id': '锁定线',
+    'max_client_version': '客户端版本上限',
+    'snapshot_version': '快照自版本',
   };
   for (final e in keys.entries) {
     out = out.replaceAllMapped(

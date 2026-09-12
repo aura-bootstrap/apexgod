@@ -5,6 +5,8 @@
 #   留痕到人:审计 actor=真实用户名。改密/禁用即时令旧会话失效(401)。
 #   删号:root delete 路由全链(自删拒/越权拒/版本冲突)+ 删后会话 401,顺带清场冒烟账号。
 #   客户端:activate/verify/verify-task(band 两档解包核对)+ 同机 proof 重激活 + 解绑重激活 + 封/解封。
+#   配置版本锁定:锁定当前配置成只读快照 → 老客户端(不上报版本按 0.0.0)拿旧 schema、
+#   新客户端拿最新配置;解锁后即时回落。
 #   加固:64 位 hex 机器码闸;方法闸;按卡参数水印(区间收窄);游标翻页 URL 安全。
 # 前置:docker run -d --name ddb-local-cardkey -p 8000:8000 amazon/dynamodb-local
 set -euo pipefail
@@ -230,6 +232,74 @@ say "task_info 缺 band → TASK_INFO_INVALID"
 r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
 assert "$r" TASK_INFO_INVALID
 
+say "配置版本锁定:锁当前配置 → 老客户端拿快照,新客户端拿最新"
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d '{"max_client_version":"2.12.16"}'); assert "$r" OK
+LOCK_ID=$(echo "$r" | jget "json.loads(d['message'])['id']")
+LOCK_VER=$(echo "$r" | jget "d['param_version']")
+echo "   已锁定:id=$LOCK_ID 快照自 v$LOCK_VER"
+# 同阈值再锁 → CONFLICT(写法不同但规范化后相同也算重复);阈值非法 → BAD_REQUEST
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d '{"max_client_version":"2.012.16"}'); assert "$r" CONFLICT
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d '{"max_client_version":"abc"}'); assert "$r" BAD_REQUEST
+# 列表 + 只读详情(带快照 payload)+ 不存在的 ID
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks"); assert "$r" OK
+echo "$r" | grep -q '"max_client_version":"2.12.16"' || fail "锁定线列表异常: $r"
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID"); assert "$r" OK
+echo "$r" | grep -q bar_alpha || fail "锁定线详情应含快照 payload: $r"
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/999"); assert "$r" BAD_REQUEST
+
+# 当前配置换成拆双侧后的新 schema(旧键 bar_alpha/bar_height 消失)——模拟真实发版
+NEWP='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_top_alpha":{"min":30,"max":60},"bar_top_height":{"min":20,"max":35}}}'
+CV=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params" | jget "d['param_version']")
+r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
+  -d "{\"payload\":$NEWP,\"base_version\":$CV}"); assert "$r" OK
+NEWVER=$(echo "$r" | jget "d['param_version']")
+echo "   最新配置 → v$NEWVER(新 schema,已无旧键)"
+
+# 按客户端版本路由:无 ver(存量老客户端)→ 锁定快照
+vt() { # vt <nonce> <task_info-json>
+  curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":$2,\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$1\"}}"
+}
+N4=$(nonce); r=$(vt "$N4" '{"band":true,"target":100}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$LOCK_VER" ] || fail "无 ver 应命中锁定线 v$LOCK_VER: $r"
+echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N4" "$LOCK_VER" | python -c "
+import sys, json
+p = json.load(sys.stdin)['params']
+assert 'bar_alpha' in p, p          # 旧 schema 键完好:老客户端读得到,色带不会静默消失
+assert 'bar_top_alpha' not in p, p  # 新键不下发给老客户端
+print('   老客户端(无 ver)拿到旧 schema 快照:', sorted(p))
+"
+# ver=阈值本身(闭区间)→ 仍是锁定快照
+N5=$(nonce); r=$(vt "$N5" '{"band":true,"target":100,"ver":"2.12.16"}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$LOCK_VER" ] || fail "ver=2.12.16 应命中锁定线: $r"
+# ver 越过阈值 → 最新配置(新 schema)
+N6=$(nonce); r=$(vt "$N6" '{"band":true,"target":100,"ver":"2.13.16"}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$NEWVER" ] || fail "ver=2.13.16 应拿最新配置 v$NEWVER: $r"
+echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N6" "$NEWVER" | python -c "
+import sys, json
+p = json.load(sys.stdin)['params']
+assert 'bar_top_alpha' in p, p
+assert 'bar_alpha' not in p, p
+print('   新客户端拿到最新 schema:', sorted(p))
+"
+# ver 类型不对 → TASK_INFO_INVALID(不静默当 0.0.0)
+r=$(vt "$(nonce)" '{"band":true,"target":100,"ver":212}'); assert "$r" TASK_INFO_INVALID
+
+say "解除锁定 → 该区间客户端回落最新配置"
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID/delete"); assert "$r" OK
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks"); assert "$r" OK
+[ "$(echo "$r" | jget "d['message']")" = "[]" ] || fail "删后列表应为空表: $r"
+r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID"); assert "$r" BAD_REQUEST
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID/delete"); assert "$r" BAD_REQUEST
+N7=$(nonce); r=$(vt "$N7" '{"band":true,"target":100}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$NEWVER" ] || fail "删锁后老客户端应回落最新配置: $r"
+echo "   删锁即时生效:无 ver 请求已回落到 v$NEWVER"
+r=$(curl -s -H "$AUTH_ROOT" "$BASE/admin/audit?card_key=__params__"); assert "$r" OK
+for a in params_lock params_unlock; do echo "$r" | grep -q "$a" || fail "审计缺 $a: $r"; done
+echo "   审计含 params_lock/params_unlock"
+
 say "解绑 → 他机重激活 → 封 → verify 拒 → 解封 → verify 通"
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/cards/$KEY/unbind" -d '{"reason":"换机"}'); assert "$r" OK
 MH=$(printf 'B%.0s' $(seq 1 64))
@@ -297,4 +367,4 @@ UNAMES=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);print(' '
 echo "$UNAMES" | grep -qw "$ADMIN_USER" && fail "删除后列表仍含 $ADMIN_USER: $r" || true
 echo "   删除成功:旧会话 401 + 列表清场(user_delete 审计断言见单测 TestAdminUserDeleteRoute)"
 
-say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 删号清场 + 客户端全链 + proof 重激活 + 水印 + 游标翻页 + 方法闸)"
+say "全部通过(两级管理员 + 角色闸 + 乐观锁 + 留痕到人 + 删号清场 + 客户端全链 + proof 重激活 + 水印 + 游标翻页 + 方法闸 + 配置版本锁定路由)"

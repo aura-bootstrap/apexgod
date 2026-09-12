@@ -102,7 +102,7 @@ class _RootState extends State<Root> {
       // 引擎 exe 与 Flutter exe 同目录(发布包结构)
       final engineExe =
           '${File(Platform.resolvedExecutable).parent.path}\\fengshen-engine.exe';
-      await client.start(engineExe);
+      await client.start(engineExe, appVersion: kAppVersion);
       // ffmpeg 检查/安装由引擎后台静默推进(状态条呈现),启动不再阻塞
       await state.init();
     } catch (e) {

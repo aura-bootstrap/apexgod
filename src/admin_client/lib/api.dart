@@ -195,6 +195,58 @@ class ParamHistDetail {
   );
 }
 
+/// 配置版本锁定线索引条目(不含 payload)。锁定线 = 某次参数 payload 的只读快照,
+/// 服务客户端版本 <= [maxClientVersion] 的请求;不上报版本的老客户端按 0.0.0 命中最早一条。
+class ParamLockEntry {
+  final int id;
+  final String maxClientVersion;
+  final int version; // 快照来源的参数版本号
+  final int createdAt;
+  final String actor;
+  const ParamLockEntry(
+    this.id,
+    this.maxClientVersion,
+    this.version,
+    this.createdAt,
+    this.actor,
+  );
+
+  factory ParamLockEntry.fromJson(Map<String, dynamic> j) => ParamLockEntry(
+    (j['id'] as num?)?.toInt() ?? 0,
+    j['max_client_version'] as String? ?? '',
+    (j['version'] as num?)?.toInt() ?? 0,
+    (j['created_at'] as num?)?.toInt() ?? 0,
+    j['actor'] as String? ?? '',
+  );
+}
+
+/// 单条锁定线详情(含完整 payload;只读查看与拷贝用,不可编辑、不可回滚)。
+class ParamLockDetail {
+  final int id;
+  final String maxClientVersion;
+  final int version;
+  final int createdAt;
+  final String actor;
+  final Map<String, dynamic> payload;
+  const ParamLockDetail(
+    this.id,
+    this.maxClientVersion,
+    this.version,
+    this.createdAt,
+    this.actor,
+    this.payload,
+  );
+
+  factory ParamLockDetail.fromJson(Map<String, dynamic> j) => ParamLockDetail(
+    (j['id'] as num?)?.toInt() ?? 0,
+    j['max_client_version'] as String? ?? '',
+    (j['version'] as num?)?.toInt() ?? 0,
+    (j['created_at'] as num?)?.toInt() ?? 0,
+    j['actor'] as String? ?? '',
+    ((j['payload'] as Map?) ?? const {}).cast<String, dynamic>(),
+  );
+}
+
 /// 列表筛选(空=不限)。
 class CardFilter {
   String status;
@@ -382,6 +434,39 @@ class AdminApi {
     );
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
+
+  /// 配置版本锁定线列表(阈值升序;不含 payload)。
+  Future<List<ParamLockEntry>> paramLocks() async {
+    final j = await _req('GET', '/admin/params/locks');
+    return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
+        .map((e) => ParamLockEntry.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// 锁定当前配置:把当前 payload 快照成锁定线,服务客户端版本 <= [maxClientVersion]
+  /// 的请求。阈值重复 → 服务端 CONFLICT;参数库未配置 → NO_PARAMS。
+  Future<ParamLockEntry> createParamLock(String maxClientVersion) async {
+    final j = await _req(
+      'POST',
+      '/admin/params/locks',
+      body: {'max_client_version': maxClientVersion},
+    );
+    return ParamLockEntry.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>(),
+    );
+  }
+
+  /// 单条锁定线详情(含完整 payload;只读)。
+  Future<ParamLockDetail> paramLockDetail(int id) async {
+    final j = await _req('GET', '/admin/params/locks/$id');
+    return ParamLockDetail.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>(),
+    );
+  }
+
+  /// 删除锁定线:该阈值区间的客户端回落到最新配置,故须确认已无存量客户端依赖。
+  Future<void> deleteParamLock(int id) =>
+      _req('POST', '/admin/params/locks/$id/delete');
 
   /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。
   /// 服务端要求二者且仅其一(都缺 → BAD_REQUEST),故 account 非空时只发 account。

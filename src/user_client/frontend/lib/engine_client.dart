@@ -18,13 +18,20 @@ class EngineClient {
 
   /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n 与 TOKEN=hex 完成握手;
   /// 此后全部请求(含 SSE)携带 X-Fengshen-Token 头。
-  Future<void> start(String engineExe) async {
+  ///
+  /// [appVersion] 由调用方传 kAppVersion:引擎随 verify-task 上报,服务端据此路由
+  /// 配置版本锁定线(老 schema 只发给老客户端)。留空则引擎不上报,服务端按 0.0.0 处理。
+  Future<void> start(String engineExe, {String appVersion = ''}) async {
     if (_proc != null) return;
     // 引擎以 windowsgui 子系统构建(见 build.ps1),本身无控制台窗口;
     // dart:io 在 Windows 上没有 windowHidden 参数,无需也不能再传。
+    final args = ['-serve', '-port', '0'];
+    if (appVersion.isNotEmpty) {
+      args.addAll(['-app-version', appVersion]);
+    }
     _proc = await Process.start(
       engineExe,
-      ['-serve', '-port', '0'],
+      args,
       mode: ProcessStartMode.normal,
       workingDirectory: File(engineExe).parent.absolute.path,
     );

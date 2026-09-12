@@ -35,11 +35,27 @@ import (
 	"fengshen-slicer/internal/sysinfo"
 )
 
+// appVersion 客户端版本号,由 Flutter 壳经 -app-version 传入。真源是前端 kAppVersion
+// (app_shell.dart),Go 侧不另立常量——版本号发版常改,多一处同步点就会漏改。
+var appVersion string
+
+// withClientVer 序列化 verify-task 的 task_info,并补上客户端版本字段。
+// 版本为空(独立跑引擎、非壳拉起)时省略该字段:服务端按 0.0.0 处理,路由到最早的
+// 锁定配置线,与存量老客户端同档。task_info 的 SHA256 已进设备签名 transcript,版本防篡改。
+func withClientVer(ti map[string]any) json.RawMessage {
+	if appVersion != "" {
+		ti["ver"] = appVersion
+	}
+	raw, _ := json.Marshal(ti)
+	return raw
+}
+
 func main() {
 	serve := flag.Bool("serve", false, "本地服务模式(供 Flutter 壳调用)")
 	port := flag.Int("port", 0, "监听端口(0=随机,stdout 输出 PORT=n)")
 	headless := flag.Bool("headless", false, "无界面跑一轮(调试用)")
 	target := flag.Int("target", 0, "覆盖生成目标数")
+	flag.StringVar(&appVersion, "app-version", "", "客户端版本号(壳传入,随 verify-task 上报)")
 	flag.Parse()
 
 	exe, _ := os.Executable()
@@ -183,7 +199,7 @@ func runHeadless(exeDir, cfgPath string, target int) {
 		metrics.NVENCSessions = r.ProbeEncodeSessions(
 			context.Background(), r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
 	}
-	taskInfo, _ := json.Marshal(map[string]any{
+	taskInfo := withClientVer(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,
 		"hw": sysinfo.TaskInfo(metrics),
 	})

@@ -32,6 +32,9 @@ type AdminReq struct {
 	Status          string `json:"status"`           // 禁用/启用:active|disabled
 	Version         int64  `json:"version"`          // 账号乐观锁版本
 	BaseVersion     int64  `json:"base_version"`     // 参数乐观锁:加载时的版本
+
+	// 配置版本锁定(见 paramlock.go)
+	MaxClientVersion string `json:"max_client_version"` // 新建锁定线:服务的客户端版本上界(闭区间)
 }
 
 // handleAdmin 鉴权 + 角色闸 + 路由。login 免认证;其余先 ResolveSession 得 *User。
@@ -235,6 +238,41 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toResp(err)
 		}
 		return Resp{OK: true, ParamVersion: v}
+	// ---- 配置版本锁定(见 paramlock.go):锁定线只读,不提供编辑与回滚 ----
+	case seg == "params" && len(parts) == 2 && parts[1] == "locks" && req.Method == "GET":
+		list, err := s.ParamLocks(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(list)
+		return Resp{OK: true, Message: string(b)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "locks" && req.Method == "POST":
+		e, err := s.CreateParamLock(ctx, body.MaxClientVersion, actor)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(e)
+		return Resp{OK: true, ParamVersion: e.Version, Message: string(b)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "locks" && req.Method == "GET":
+		id, perr := strconv.ParseInt(parts[2], 10, 64)
+		if perr != nil || id < 1 {
+			return errResp(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2])
+		}
+		d, err := s.GetParamLock(ctx, id)
+		if err != nil {
+			return toResp(err)
+		}
+		b, _ := json.Marshal(d)
+		return Resp{OK: true, ParamVersion: d.Version, Message: string(b)}
+	case seg == "params" && len(parts) == 4 && parts[1] == "locks" && parts[3] == "delete" && req.Method == "POST":
+		id, perr := strconv.ParseInt(parts[2], 10, 64)
+		if perr != nil || id < 1 {
+			return errResp(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2])
+		}
+		if err := s.DeleteParamLock(ctx, id, actor); err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true}
 	case seg == "audit" && len(parts) == 1 && req.Method == "GET":
 		// 去 project 重构后审计按 pk 查询,两个互斥维度:
 		//   ?card_key=<KEY>  业务卡审计(pk=裸授权码;"*"/"__"前缀为生成/参数占位,跳归一化)

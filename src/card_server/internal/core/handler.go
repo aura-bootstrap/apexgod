@@ -183,7 +183,8 @@ func (s *Server) handleVerifyTask(ctx context.Context, env Envelope) Resp {
 	if err := ValidateTaskInfo(ti); err != nil {
 		return errResp(CodeTaskInfoInvalid, err.Error())
 	}
-	row, err := s.GetParams(ctx)
+	clientVer := clientVersionFrom(ti)
+	row, err := s.GetParamsForClient(ctx, clientVer)
 	if err != nil {
 		return toResp(err)
 	}
