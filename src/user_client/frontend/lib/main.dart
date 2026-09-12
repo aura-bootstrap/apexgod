@@ -7,6 +7,7 @@ import 'app_shell.dart';
 import 'app_state.dart';
 import 'cardkey.dart';
 import 'engine_client.dart';
+import 'error_widget_capture.dart';
 import 'models.dart';
 import 'pages/config_page.dart';
 import 'pages/run_page.dart';
@@ -18,6 +19,7 @@ import 'widgets/top_toast.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorWidgetCapture();
   await windowManager.ensureInitialized();
   // 隐藏原生标题栏(主题融合由 AppShell 的自定义标题栏接管)
   await windowManager.setTitleBarStyle(

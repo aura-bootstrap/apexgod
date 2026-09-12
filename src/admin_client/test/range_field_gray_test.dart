@@ -1,0 +1,320 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_admin_client/api.dart';
+import 'package:fengshen_admin_client/config_def.dart';
+import 'package:fengshen_admin_client/pages/config_form_page.dart';
+import 'package:fengshen_admin_client/state.dart';
+import 'package:fengshen_admin_client/theme.dart';
+
+/// 去重页「色温温度」RangeField 灰块(ErrorWidget)回归 fuzz:
+/// 值形态 / 焦点竞态 / 远端接管 / 回流 / 卸载 全组合下不得抛异常或装 ErrorWidget。
+class _FakeApi extends AdminApi {
+  _FakeApi() : super('', '');
+
+  int version = 7;
+  Completer<void>? gate; // 非空时 params 挂起,模拟加载在途
+  Map<String, dynamic> payload = {
+    'params': {
+      'ct_temperature': {'min': 3000, 'max': 8000},
+      'ct_mix': {'min': 0.3, 'max': 0.7},
+    },
+  };
+
+  @override
+  Future<(int, String)> params() async {
+    final g = gate;
+    if (g != null) await g.future;
+    return (version, jsonEncode(payload));
+  }
+
+  @override
+  Future<int> putParams(
+    Map<String, dynamic> p, {
+    required int baseVersion,
+  }) async {
+    if (baseVersion != version) {
+      throw const ApiException(409, 'CONFLICT', '冲突');
+    }
+    payload = jsonDecode(jsonEncode(p)) as Map<String, dynamic>;
+    return ++version;
+  }
+}
+
+const _ctMin = Key('range-params.ct_temperature-min');
+const _ctMax = Key('range-params.ct_temperature-max');
+const _ctSlider = Key('range-params.ct_temperature');
+
+Widget _harness(AdminState st) => MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: ConfigFormPage(
+          state: st,
+          page: configPages.firstWhere((p) => p.navId == 'dedup'),
+        ),
+      ),
+    );
+
+AdminState _state(_FakeApi api) {
+  final st = AdminState(baseUrl: 'http://dev.local');
+  st.apiFactory = (_, _) => api;
+  return st;
+}
+
+void _checkClean(WidgetTester t) {
+  expect(t.takeException(), isNull);
+  expect(find.byType(ErrorWidget), findsNothing);
+}
+
+void _setRemote(_FakeApi api, AdminState st, Object? ct) {
+  final params = Map<String, dynamic>.from(
+      (api.payload['params'] as Map).cast<String, dynamic>());
+  if (ct == null) {
+    params.remove('ct_temperature');
+  } else {
+    params['ct_temperature'] = ct;
+  }
+  api.payload = {'params': params};
+  st.params.applyRemote(jsonDecode(jsonEncode(api.payload)) as Map<String, dynamic>,
+      version: ++api.version);
+}
+
+Future<void> _pumpPage(WidgetTester t, AdminState st) async {
+  t.view.physicalSize = const Size(1280, 2400);
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  await t.pumpWidget(_harness(st));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    _checkClean(t);
+    final shapes = <Object?>[
+      null,
+      5000,
+      [3000, 8000],
+      {'min': 3000},
+      {'min': '3000', 'max': '8000'},
+      {'min': 8000, 'max': 3000},
+      {'min': 40000, 'max': 40000},
+      {'min': -100, 'max': -10},
+      {'min': 0, 'max': 0},
+    ];
+    for (final s in shapes) {
+      _setRemote(api, st, s);
+      await t.pumpAndSettle();
+      _checkClean(t);
+    }
+  });
+
+  testWidgets('逐键入 max 再失焦 + 远端回显同值', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    for (final s in ['4', '40', '400', '4000', '40000']) {
+      await t.enterText(find.byKey(_ctMax), s);
+      await t.pump();
+      _checkClean(t);
+    }
+    await t.tap(find.text('去重'));
+    await t.pumpAndSettle();
+    _checkClean(t);
+    _setRemote(api, st, {
+      'min': 3000,
+      'max': 40000,
+    });
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('焦点在 max 时远端接管改值,随后失焦提交', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    await t.tap(find.byKey(_ctMax));
+    await t.pump();
+    await t.enterText(find.byKey(_ctMax), '400');
+    await t.pump();
+    _setRemote(api, st, {
+      'min': 2000,
+      'max': 9000,
+    });
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.tap(find.text('去重'));
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('失焦与远端接管同一同步块(焦点竞态)', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    await t.tap(find.byKey(_ctMin));
+    await t.pump();
+    await t.enterText(find.byKey(_ctMin), '2500');
+    await t.pump();
+    // 同一步:点别处(触发失焦 commit)与远端接管(触发 didUpdateWidget)交织
+    await t.tap(find.text('去重'));
+    _setRemote(api, st, {
+      'min': 4000,
+      'max': 7000,
+    });
+    await t.pump();
+    _checkClean(t);
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('拖滑杆中途远端接管', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    final g = TesterGesture(t);
+    await g.startDrag(find.byKey(_ctSlider));
+    _setRemote(api, st, {
+      'min': 1000,
+      'max': 10000,
+    });
+    await t.pump();
+    _checkClean(t);
+    await g.endDrag();
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('焦点在框内时窗口宽窄回流(列数切换)', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    await t.tap(find.byKey(_ctMax));
+    await t.pump();
+    t.view.physicalSize = const Size(700, 860);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpAndSettle();
+    _checkClean(t);
+    t.view.physicalSize = const Size(1280, 860);
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('焦点在框内时整页卸载', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    await t.tap(find.byKey(_ctMax));
+    await t.pump();
+    await t.enterText(find.byKey(_ctMax), '5555');
+    await t.pump();
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 2)); // store 活得比页久,防抖 Timer 需跑完
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('一帧内连续两次远端接管', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    _setRemote(api, st, {
+      'min': 2000,
+      'max': 6000,
+    });
+    _setRemote(api, st, {
+      'min': 5000,
+      'max': 9000,
+    });
+    await t.pump();
+    _checkClean(t);
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('加载未完成时操作控件,随后加载完成接管', (t) async {
+    final api = _FakeApi()..gate = Completer<void>();
+    final st = _state(api);
+    t.view.physicalSize = const Size(1280, 2400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(st));
+    await t.pump(); // 加载在途:spinner 态
+    api.gate!.complete();
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.tap(find.byKey(_ctMax));
+    await t.pump();
+    await t.enterText(find.byKey(_ctMax), '6000');
+    await t.pump();
+    _checkClean(t);
+    await t.tap(find.text('去重'));
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+
+  testWidgets('按住滑杆期间远端接管,再松手', (t) async {
+    final api = _FakeApi();
+    final st = _state(api);
+    await _pumpPage(t, st);
+    final g = TesterGesture(t);
+    await g.startDrag(find.byKey(_ctSlider));
+    await g.moveMore(const Offset(40, 0));
+    _setRemote(api, st, {
+      'min': 2000,
+      'max': 9000,
+    });
+    await t.pump();
+    _checkClean(t);
+    await g.moveMore(const Offset(-20, 0));
+    await g.endDrag();
+    await t.pumpAndSettle();
+    _checkClean(t);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    _checkClean(t);
+  });
+}
+
+class TesterGesture {
+  TesterGesture(this.t);
+  final WidgetTester t;
+  TestGesture? _g;
+
+  Future<void> startDrag(Finder f) async {
+    final c = t.getCenter(f);
+    _g = await t.startGesture(c);
+    await _g!.moveBy(const Offset(30, 0));
+    await t.pump();
+  }
+
+  Future<void> moveMore(Offset d) async {
+    await _g!.moveBy(d);
+    await t.pump();
+  }
+
+  Future<void> endDrag() async {
+    await _g!.up();
+    _g = null;
+  }
+}

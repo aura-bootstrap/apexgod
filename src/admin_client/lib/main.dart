@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config_def.dart';
+import 'error_widget_capture.dart';
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
@@ -24,6 +25,7 @@ const kAppEdition = '管理版';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorWidgetCapture();
   await initAdminWindow();
   // 先初始化记住令牌存储(解析私有目录 + 读回缓存),再构造 AdminState(据缓存定 booting 初值)。
   // Web 下 rememberInit 为 no-op;内部全路径降级,绝不阻断启动。
