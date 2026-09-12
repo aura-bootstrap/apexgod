@@ -521,9 +521,12 @@ class StyledDropdown extends StatelessWidget {
     final t = context.tokens;
     return Theme(
       data: Theme.of(context).copyWith(
-        highlightColor: t.primarySoft,
-        hoverColor: t.primarySoft,
+        // 选中态自绘内缩圆角色块,这里只留 hover 淡色,避免默认整行灰底
+        highlightColor: Colors.transparent,
         splashColor: Colors.transparent,
+        focusColor: Colors.transparent,
+        hoverColor: t.primarySoft.withValues(alpha: .45),
+        visualDensity: VisualDensity.compact,
       ),
       child: DropdownButtonFormField<String>(
         initialValue: value,
@@ -548,11 +551,31 @@ class StyledDropdown extends StatelessWidget {
           for (final o in options)
             DropdownMenuItem(
               value: o,
-              child: Row(children: [
-                Text(_label(o), style: TextStyle(fontSize: 13, color: t.ink)),
-                const Spacer(),
-                if (o == value) Icon(Icons.check, size: 16, color: t.primary),
-              ]),
+              child: Container(
+                height: 34,
+                margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: o == value
+                    ? BoxDecoration(
+                        color: t.primarySoft,
+                        borderRadius: BorderRadius.circular(6),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Text(
+                      _label(o),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: o == value ? t.primaryInk : t.ink,
+                        fontWeight: o == value ? FontWeight.w600 : null,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (o == value) Icon(Icons.check, size: 15, color: t.primary),
+                  ],
+                ),
+              ),
             ),
         ],
         onChanged: onChanged,
