@@ -548,9 +548,9 @@ void main() {
 
     // 表头与 50 条单页上限
     expect(find.text('批次'), findsWidgets);
-    // 筛选框占位符与表头同名,共两处。
-    expect(find.text('机器码'), findsNWidgets(2));
-    expect(find.text('机器码前缀'), findsNothing);
+    // 筛选框标签为机器码前缀(服务端前缀匹配),表头仍叫机器码。
+    expect(find.text('机器码'), findsOneWidget);
+    expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('备注'), findsOneWidget);
     expect(find.text('渠道测试'), findsOneWidget);
     expect(find.text('创建时间'), findsOneWidget);
@@ -589,7 +589,7 @@ void main() {
     expect(find.text('操作'), findsOneWidget);
     expect(find.text('次数'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
-    expect(find.text('机器码前缀'), findsNothing);
+    expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
     // 审计四态:旧「前8」+同值去重 → 分组明文
     expect(

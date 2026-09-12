@@ -186,7 +186,7 @@ class _CardsPageState extends State<CardsPage> {
             ),
             _filterField(_batch, '批次', 130),
             _filterField(_prefix, '授权码前缀', 150),
-            _filterField(_machine, '机器码', 190),
+            _filterField(_machine, '机器码前缀', 190),
             OutlinedButton(
               onPressed: () => _pickDate(true),
               child: Text('始于 ${_dayLabel(_from)}'),
