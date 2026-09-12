@@ -385,6 +385,22 @@ class _VersionsPageState extends State<VersionsPage> {
                     runSpacing: 8,
                     alignment: WrapAlignment.end,
                     children: [
+                      FilledButton.tonalIcon(
+                        key: const Key('lock-version-button'),
+                        onPressed: (_singlePicked && !_busy) ? _lockPicked : null,
+                        icon: const Icon(Icons.lock_outline, size: 15),
+                        label: const Text('锁定当前版本'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('unlock-version-button'),
+                        onPressed: (_singlePicked &&
+                                !_busy &&
+                                _lockOf(_picked.single) != null)
+                            ? _unlockPicked
+                            : null,
+                        icon: const Icon(Icons.lock_open, size: 15),
+                        label: const Text('解锁当前版本'),
+                      ),
                       OutlinedButton.icon(
                         onPressed: store.loading ? null : _copyCurrent,
                         icon: const Icon(Icons.copy_all, size: 15),
@@ -401,22 +417,6 @@ class _VersionsPageState extends State<VersionsPage> {
                         onPressed: _picked.length == 1 ? _rollback : null,
                         icon: const Icon(Icons.history, size: 15),
                         label: const Text('回滚到此版本'),
-                      ),
-                      FilledButton.tonalIcon(
-                        key: const Key('lock-version-button'),
-                        onPressed: (_singlePicked && !_busy) ? _lockPicked : null,
-                        icon: const Icon(Icons.lock_outline, size: 15),
-                        label: const Text('锁定此版本'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('unlock-version-button'),
-                        onPressed: (_singlePicked &&
-                                !_busy &&
-                                _lockOf(_picked.single) != null)
-                            ? _unlockPicked
-                            : null,
-                        icon: const Icon(Icons.lock_open, size: 15),
-                        label: const Text('解锁'),
                       ),
                     ],
                   ),
@@ -443,7 +443,8 @@ class _VersionsPageState extends State<VersionsPage> {
                     : Row(
                         children: [
                           Container(
-                            width: 240,
+                            // 320:单行条目需容纳锁定徽章(vN+徽章+操作人+时间戳),240 会溢出
+                            width: 320,
                             decoration: BoxDecoration(
                               color: t.surface,
                               border: Border.all(color: t.border),
@@ -504,56 +505,51 @@ class _VersionsPageState extends State<VersionsPage> {
                   color: _rowBg(t, e.version),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        if (_comparing && _picked.contains(e.version)) ...[
-                          _signChip(t, e.version),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          'v${e.version}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: _picked.contains(e.version)
-                                ? t.primaryInk
-                                : t.ink,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (e.actor.isNotEmpty) ...[
-                          Flexible(
-                            child: Text(
-                              e.actor,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: t.faint),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ] else
-                          const Spacer(),
-                        SizedBox(
-                          width: 108,
-                          child: Text(
-                            _fmtFull(e.savedAt),
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontFamily: AppConst.fontMono,
-                              color: t.faint,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_lockOf(e.version) != null) ...[
-                      const SizedBox(height: 4),
-                      _lockChip(t, _lockOf(e.version)!),
+                    if (_comparing && _picked.contains(e.version)) ...[
+                      _signChip(t, e.version),
+                      const SizedBox(width: 6),
                     ],
+                    Text(
+                      'v${e.version}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _picked.contains(e.version)
+                            ? t.primaryInk
+                            : t.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_lockOf(e.version) != null) ...[
+                      _lockChip(t, _lockOf(e.version)!),
+                      const SizedBox(width: 8),
+                    ],
+                    if (e.actor.isNotEmpty) ...[
+                      Flexible(
+                        child: Text(
+                          e.actor,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: t.faint),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ] else
+                      const Spacer(),
+                    SizedBox(
+                      width: 108,
+                      child: Text(
+                        _fmtFull(e.savedAt),
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: AppConst.fontMono,
+                          color: t.faint,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
