@@ -73,20 +73,28 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			report(0)
 			continue
 		}
+		audioDelta, avFix := 0.0, false
+		if vStart, aStart, hasAudio, perr := streamStarts(ctx, r, ep.Path); perr == nil {
+			if audioDelta, avFix = avOffsetFix(vStart, aStart, hasAudio); avFix {
+				if onLog != nil {
+					onLog(fmt.Sprintf("第%d集音画偏差 %.2fs,分段转码已纠偏", ep.Num, audioDelta))
+				}
+			}
+		}
 		build := func(codec, preset string) []string {
 			args := []string{"-y"}
-			if trim > 0 {
-				args = append(args, "-ss", strconv.FormatFloat(trim, 'f', 2, 64))
-			}
+			args = append(args, segmentInputArgs(ep.Path, trim, audioDelta, avFix)...)
 			args = append(args,
-				"-i", ffpath(ep.Path),
 				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps))
 			args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
-			return append(args,
+			args = append(args,
 				"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize,
 				"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
-				"-ar", strconv.Itoa(spec.AudioSampleRate), "-ac", "2",
-				"-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
+				"-ar", strconv.Itoa(spec.AudioSampleRate), "-ac", "2")
+			if avFix {
+				return append(args, "-map", "0:v:0", "-map", "1:a:0", ffpath(seg))
+			}
+			return append(args, "-map", "0:v:0", "-map", "0:a:0?", ffpath(seg))
 		}
 		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片);
 		// 子任务统一重试:三次尝试,第 2/3 次最低并发
@@ -212,4 +220,76 @@ func streamDurations(ctx context.Context, r *ffmpeg.Runner, file string) (video,
 		}
 	}
 	return video, audio, nil
+}
+
+// avOffsetFixThreshold 音/视频流起始差超过该值即判定源片音画错位,分段转码时纠偏。
+// 正常文件的 AAC 起始偏移约 0.02~0.05s,阈值取 0.08s 容忍。
+const avOffsetFixThreshold = 0.08
+
+// avOffsetFix 返回源片音频相对视频的起始偏移(正=音频偏晚)及是否纠偏。
+// 源片内部音画错位会被单输入转码原样带进母带(实测 ep 音频 +1.5s → 母带该集区间
+// 音频晚 1.5s),而 ValidateMaster 的总时长差口径对"时长相等但内容错位"失明,
+// 必须在分段转码时逐集纠偏。
+func avOffsetFix(vStart, aStart float64, hasAudio bool) (float64, bool) {
+	if !hasAudio {
+		return 0, false
+	}
+	delta := aStart - vStart
+	abs := delta
+	if abs < 0 {
+		abs = -abs
+	}
+	if abs < avOffsetFixThreshold {
+		return 0, false
+	}
+	return delta, true
+}
+
+// segmentInputArgs 分段转码的输入段参数。fix 时音/视频各自 -ss 独立输入:
+// 视频在 trim 处裁,音频在 trim+delta 处裁(同一内容点),消除源片音画起始偏移;
+// 此时输入 0=视频、输入 1=音频,map 须用 1:a。
+func segmentInputArgs(epPath string, trim, delta float64, fix bool) []string {
+	if !fix {
+		if trim > 0 {
+			return []string{"-ss", strconv.FormatFloat(trim, 'f', 2, 64), "-i", ffpath(epPath)}
+		}
+		return []string{"-i", ffpath(epPath)}
+	}
+	aSeek := trim + delta
+	if aSeek < 0 {
+		aSeek = 0
+	}
+	return []string{
+		"-ss", strconv.FormatFloat(trim, 'f', 2, 64), "-i", ffpath(epPath),
+		"-ss", strconv.FormatFloat(aSeek, 'f', 2, 64), "-i", ffpath(epPath),
+	}
+}
+
+// streamStarts 探测源片音/视频流起始时间与音轨存在性(纠偏依据)。
+func streamStarts(ctx context.Context, r *ffmpeg.Runner, file string) (video, audio float64, hasAudio bool, err error) {
+	out, err := execOutput(ctx, r.FFprobe,
+		"-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "json", file)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	var res struct {
+		Streams []struct {
+			Type  string `json:"codec_type"`
+			Start string `json:"start_time"`
+		} `json:"streams"`
+	}
+	if err := jsonUnmarshal(out, &res); err != nil {
+		return 0, 0, false, err
+	}
+	for _, s := range res.Streams {
+		d, _ := strconv.ParseFloat(s.Start, 64)
+		switch s.Type {
+		case "video":
+			video = d
+		case "audio":
+			audio = d
+			hasAudio = true
+		}
+	}
+	return video, audio, hasAudio, nil
 }

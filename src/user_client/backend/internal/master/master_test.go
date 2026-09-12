@@ -64,3 +64,48 @@ func TestValidateExternalKeepsUserFile(t *testing.T) {
 		t.Fatal("ValidateMaster 应删除不合格的拼接产物")
 	}
 }
+
+func TestAVOffsetFix(t *testing.T) {
+	// 正常 AAC 起始偏移(0.02~0.05s)不纠偏
+	if _, ok := avOffsetFix(0, 0.046, true); ok {
+		t.Fatal("0.046s 起始差应视为正常,不纠偏")
+	}
+	// 音频偏晚 1.476s:纠偏量原样返回
+	d, ok := avOffsetFix(0, 1.476, true)
+	if !ok || d != 1.476 {
+		t.Fatalf("音频偏晚应纠偏: d=%v ok=%v", d, ok)
+	}
+	// 音频偏早(负向):纠偏量为负
+	d, ok = avOffsetFix(0.5, 0, true)
+	if !ok || d != -0.5 {
+		t.Fatalf("音频偏早应纠偏: d=%v ok=%v", d, ok)
+	}
+	// 无音轨不纠偏
+	if _, ok := avOffsetFix(0, 9, false); ok {
+		t.Fatal("无音轨不应纠偏")
+	}
+}
+
+func TestSegmentInputArgs(t *testing.T) {
+	eq := func(got []string, want ...string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("got %v want %v", got, want)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("got %v want %v", got, want)
+			}
+		}
+	}
+	// 无纠偏+无裁头:单输入直给
+	eq(segmentInputArgs(`W:\a\ep1.mp4`, 0, 0, false), "-i", "W:/a/ep1.mp4")
+	// 无纠偏+裁头:单 -ss
+	eq(segmentInputArgs("ep.mp4", 1.25, 0, false), "-ss", "1.25", "-i", "ep.mp4")
+	// 纠偏:双 -ss 双输入,音频在 trim+delta 处裁
+	eq(segmentInputArgs("ep.mp4", 2, 1.476, true),
+		"-ss", "2.00", "-i", "ep.mp4", "-ss", "3.48", "-i", "ep.mp4")
+	// 负向纠偏导致音频 seek<0 时钳 0
+	eq(segmentInputArgs("ep.mp4", 0.1, -0.5, true),
+		"-ss", "0.10", "-i", "ep.mp4", "-ss", "0.00", "-i", "ep.mp4")
+}
