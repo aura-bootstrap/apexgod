@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import 'color_swatch.dart';
+import 'font_file_field.dart';
 
 /// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
 /// 颜色一律经 context.tokens 取(明暗主题自适应)。
@@ -496,9 +498,10 @@ class _Chip extends StatelessWidget {
 
 // ---- 下拉 ----
 
-/// 与主界面风格统一的下拉:复用输入框外壳(支持 labelText 浮标),
-/// 菜单为 surface 圆角卡片,悬停/选中用品牌浅色,选中项带对勾。
-class StyledDropdown extends StatelessWidget {
+/// 与主界面风格统一的自绘下拉:触发器复用输入框外壳(labelText 首次点击后才浮到框缘),
+/// 菜单落在触发器正下方(间距 6,不遮挡触发器),白底 radius 12 + 1px 浅描边 + 投影,
+/// 内缩 primarySoft 圆角 8 选中块 + primaryInk 加粗 + 主色 check(对齐 dd_a/dd_b mockup)。
+class StyledDropdown extends StatefulWidget {
   final String? value;
   final List<String> options;
   final ValueChanged<String?> onChanged;
@@ -512,57 +515,167 @@ class StyledDropdown extends StatelessWidget {
       this.decoration,
       this.labelOf});
 
-  String _label(String o) => labelOf == null ? o : labelOf!(o);
+  @override
+  State<StyledDropdown> createState() => _StyledDropdownState();
+}
+
+class _StyledDropdownState extends State<StyledDropdown> {
+  final LayerLink _link = LayerLink();
+  final GlobalKey _triggerKey = GlobalKey();
+  OverlayEntry? _entry;
+
+  // 下拉恒有选中值,label 一旦挂上就会永久浮在框缘;改为首次点击后才挂
+  bool _activated = false;
+
+  String _label(String o) => widget.labelOf == null ? o : widget.labelOf!(o);
+
+  bool get _open => _entry != null;
+
+  void _toggle() => _open ? _close() : _show();
+
+  void _show() {
+    setState(() => _activated = true);
+    final box = _triggerKey.currentContext!.findRenderObject() as RenderBox;
+    final t = context.tokens;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    _entry = OverlayEntry(
+      builder: (_) => Stack(children: [
+        // 透明屏障:点外部收菜单
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: _close,
+            behavior: HitTestBehavior.translucent,
+            child: const SizedBox.expand(),
+          ),
+        ),
+        CompositedTransformFollower(
+          link: _link,
+          showWhenUnlinked: false,
+          offset: Offset(0, box.size.height + 6),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                width: box.size.width,
+                constraints: const BoxConstraints(maxHeight: 360),
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: dark ? t.border : const Color(0xFFE3E7EE)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: dark
+                          ? Colors.black54
+                          : const Color.fromRGBO(20, 30, 60, .16),
+                      blurRadius: 24,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [for (final o in widget.options) _item(t, o)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+    Overlay.of(context).insert(_entry!);
+  }
+
+  Widget _item(AppTokens t, String o) {
+    final sel = o == widget.value;
+    return SizedBox(
+      height: 34,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: t.primarySoft.withValues(alpha: .45),
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        onTap: () {
+          _close();
+          widget.onChanged(o);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: sel
+              ? BoxDecoration(
+                  color: t.primarySoft, borderRadius: BorderRadius.circular(8))
+              : null,
+          child: Row(children: [
+            Text(_label(o),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: sel ? t.primaryInk : t.ink,
+                  fontWeight: sel ? FontWeight.w600 : null,
+                  fontFamily: AppConst.fontFamily,
+                )),
+            const Spacer(),
+            if (sel) Icon(Icons.check, size: 15, color: t.primary),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _close() {
+    if (_entry == null) return;
+    _entry!.remove();
+    _entry = null;
+    setState(() {}); // 触发器聚焦描边随菜单开合还原
+  }
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Theme(
-      data: Theme.of(context).copyWith(
-        highlightColor: t.primarySoft,
-        hoverColor: t.primarySoft,
-        splashColor: Colors.transparent,
-      ),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        decoration: decoration ?? const InputDecoration(),
-        dropdownColor: t.surface,
-        borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
-        elevation: 6,
-        icon: Icon(Icons.unfold_more, size: 16, color: t.faint),
-        // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
-        style: TextStyle(
-            fontSize: 13, color: t.ink, fontFamily: AppConst.fontFamily),
-        menuMaxHeight: 360,
-        isExpanded: true,
-        selectedItemBuilder: (ctx) => [
-          for (final o in options)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(_label(o),
+    // 摘 label 时仅保留 isDense:当前带 label 的调用点只传了 labelText+isDense
+    final d = widget.decoration ?? const InputDecoration();
+    final decoration = d.labelText != null && !_activated
+        ? InputDecoration(isDense: d.isDense)
+        : d;
+    final current = widget.value;
+    return CompositedTransformTarget(
+      link: _link,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: _triggerKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggle,
+          child: InputDecorator(
+            decoration: decoration,
+            isEmpty: current == null,
+            isFocused: _open,
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  current == null ? '' : _label(current),
                   overflow: TextOverflow.ellipsis,
+                  // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
                   style: TextStyle(
                       fontSize: 13,
                       color: t.ink,
-                      fontFamily: AppConst.fontFamily)),
-            ),
-        ],
-        items: [
-          for (final o in options)
-            DropdownMenuItem(
-              value: o,
-              child: Row(children: [
-                Text(_label(o),
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: t.ink,
-                        fontFamily: AppConst.fontFamily)),
-                const Spacer(),
-                if (o == value) Icon(Icons.check, size: 16, color: t.primary),
-              ]),
-            ),
-        ],
-        onChanged: onChanged,
+                      fontFamily: AppConst.fontFamily),
+                ),
+              ),
+              Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -641,6 +754,7 @@ Widget buildFieldControl({
   required Object? value,
   required void Function(String key, Object? value) onChanged,
   VoidCallback? onBrowse,
+  Future<List<String>> Function()? fontsLoader,
 }) {
   switch (def.kind) {
     case FieldKind.bool:
@@ -707,6 +821,28 @@ Widget buildFieldControl({
             def: def, value: value, multiline: true,
             onChanged: (s) => onChanged(def.key,
                 s.split('\n').where((l) => l.trim().isNotEmpty).toList())),
+      );
+    case FieldKind.colorlist:
+      final list = value is List
+          ? value.map((e) => e.toString()).toList()
+          : <String>[];
+      return FieldShell(
+        def: def,
+        child: ColorSwatchList(
+          def: def,
+          colors: list,
+          onChanged: (next) => onChanged(def.key, next),
+        ),
+      );
+    case FieldKind.fontfile:
+      return FieldShell(
+        def: def,
+        child: FontFileDropdown(
+          def: def,
+          value: value?.toString() ?? '',
+          fontsLoader: fontsLoader ?? () async => const [],
+          onChanged: (v) => onChanged(def.key, v),
+        ),
       );
     case FieldKind.path:
       return FieldShell(
