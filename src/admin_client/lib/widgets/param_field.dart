@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../config_def.dart';
 import '../theme.dart';
+import 'color_swatch.dart';
 
 /// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
 /// 颜色一律经 context.tokens 取(明暗主题自适应)。
@@ -524,9 +525,6 @@ class _StyledDropdownState extends State<StyledDropdown> {
   final GlobalKey _triggerKey = GlobalKey();
   OverlayEntry? _entry;
 
-  // 下拉恒有选中值,label 一旦挂上就会永久浮在框缘;改为首次点击后才挂
-  bool _activated = false;
-
   String _label(String o) => widget.labelOf == null ? o : widget.labelOf!(o);
 
   bool get _open => _entry != null;
@@ -534,7 +532,6 @@ class _StyledDropdownState extends State<StyledDropdown> {
   void _toggle() => _open ? _close() : _show();
 
   void _show() {
-    setState(() => _activated = true);
     final box = _triggerKey.currentContext!.findRenderObject() as RenderBox;
     final t = context.tokens;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -588,6 +585,7 @@ class _StyledDropdownState extends State<StyledDropdown> {
       ]),
     );
     Overlay.of(context).insert(_entry!);
+    setState(() {}); // _open 转真:浮标显现、聚焦描边、值缩到正文字号
   }
 
   Widget _item(AppTokens t, String o) {
@@ -642,10 +640,13 @@ class _StyledDropdownState extends State<StyledDropdown> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // 摘 label 时仅保留 isDense:当前带 label 的调用点只传了 labelText+isDense
+    // 下拉恒有值,label 永远处于浮起态;失焦时用透明 labelStyle 藏起来,
+    // 只留它撑起的高度——与右侧输入框同高,值与「批次」label 同位同大
     final d = widget.decoration ?? const InputDecoration();
-    final decoration = d.labelText != null && !_activated
-        ? InputDecoration(isDense: d.isDense)
+    final decoration = !_open && d.labelText != null
+        ? d.copyWith(
+            labelStyle: (d.labelStyle ?? const TextStyle())
+                .copyWith(color: Colors.transparent))
         : d;
     final current = widget.value;
     return CompositedTransformTarget(
@@ -665,9 +666,10 @@ class _StyledDropdownState extends State<StyledDropdown> {
                 child: Text(
                   current == null ? '' : _label(current),
                   overflow: TextOverflow.ellipsis,
-                  // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
+                  // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑;
+                  // 失焦与「批次」label 同大(默认 bodyLarge 16),聚焦缩到正文字号
                   style: TextStyle(
-                      fontSize: 13,
+                      fontSize: _open ? 13 : 16,
                       color: t.ink,
                       fontFamily: AppConst.fontFamily),
                 ),
@@ -820,6 +822,18 @@ Widget buildFieldControl({
             def: def, value: value, multiline: true,
             onChanged: (s) => onChanged(def.key,
                 s.split('\n').where((l) => l.trim().isNotEmpty).toList())),
+      );
+    case FieldKind.colorlist:
+      final list = value is List
+          ? value.map((e) => e.toString()).toList()
+          : <String>[];
+      return FieldShell(
+        def: def,
+        child: ColorSwatchList(
+          def: def,
+          colors: list,
+          onChanged: (next) => onChanged(def.key, next),
+        ),
       );
     case FieldKind.path:
       return FieldShell(
