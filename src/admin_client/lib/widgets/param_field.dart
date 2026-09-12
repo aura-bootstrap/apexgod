@@ -532,9 +532,9 @@ class StyledDropdown extends StatelessWidget {
         initialValue: value,
         decoration: decoration ?? const InputDecoration(),
         dropdownColor: t.surface,
-        borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
+        borderRadius: BorderRadius.circular(12),
         elevation: 6,
-        icon: Icon(Icons.unfold_more, size: 16, color: t.faint),
+        icon: Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
         style: TextStyle(fontSize: 13, color: t.ink),
         menuMaxHeight: 360,
         isExpanded: true,
@@ -544,7 +544,11 @@ class StyledDropdown extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(_label(o),
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: t.ink)),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: t.ink,
+                  )),
             ),
         ],
         items: [
@@ -558,7 +562,7 @@ class StyledDropdown extends StatelessWidget {
                 decoration: o == value
                     ? BoxDecoration(
                         color: t.primarySoft,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(8),
                       )
                     : null,
                 child: Row(

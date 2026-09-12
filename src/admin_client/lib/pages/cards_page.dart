@@ -178,8 +178,30 @@ class _CardsPageState extends State<CardsPage> {
                   'banned' => '已封禁',
                   _ => v,
                 },
-                decoration:
-                    const InputDecoration(labelText: '状态', isDense: true),
+                // 胶囊触发(选定方案B):无边框白底圆头,与筛选输入框区分;仅本页生效
+                // fillColor 不能用 t.bg:筛选条就躺在 t.bg 页底上,同色会隐形
+                decoration: InputDecoration(
+                  labelText: '状态',
+                  isDense: true,
+                  filled: true,
+                  fillColor: t.surface,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: t.primary),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
                 onChanged: (v) => setState(() => _status = v ?? ''),
               ),
             ),
