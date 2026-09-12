@@ -215,13 +215,14 @@ func migrate(ctx context.Context, db *dynamodb.Client, names tableNames, apply b
 				return nil, fmt.Errorf("写参数当前态: %w", err)
 			}
 		}
-		// 批次计数器:已存在不覆盖(幂等)
+		// 批次计数器:store 以 rv.Int() 读(N 类型),故必须写 IntValue;
+		// 「已存在」判定要求类型与值都对——误写成 S 的旧值会被重写修复(幂等)。
 		if rep.BatchSeq {
 			if rv, err := cli.GET(keyBatchSeq); err != nil {
 				return nil, err
-			} else if !rv.Empty() {
+			} else if !rv.Empty() && rv.Int() == rep.BatchSeqValue {
 				rep.BatchSeqAlready = true
-			} else if _, err := cli.SET(keyBatchSeq, strconv.FormatInt(rep.BatchSeqValue, 10)); err != nil {
+			} else if _, err := cli.SET(keyBatchSeq, redimo.IntValue{I: rep.BatchSeqValue}); err != nil {
 				return nil, fmt.Errorf("写批次计数器: %w", err)
 			}
 		}

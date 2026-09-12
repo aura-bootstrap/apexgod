@@ -328,10 +328,12 @@ func TestMigrateRedimoIntegration(t *testing.T) {
 	if err != nil || string(d6.Payload) != `{"v":6}` {
 		t.Errorf("GetParamsHistoryDetail(6): %+v err=%v", d6, err)
 	}
-	// 批次计数器:迁移值 41 → 下批 42
-	// (经 ListCards 间接验证不如直接读键;此处直接断言存储值)
-	if rv, _ := cli.GET(keyBatchSeq); rv.String() != "41" {
-		t.Errorf("batch:seq=%q want 41", rv.String())
+	// 批次计数器:迁移值 41(须为 N 类型,S 会被 store 的 rv.Int() 读成 0)→ 下批 42
+	if rv, _ := cli.GET(keyBatchSeq); rv.Int() != 41 {
+		t.Errorf("batch:seq Int()=%d want 41", rv.Int())
+	}
+	if n, err := srv.BatchNext(ctx); err != nil || n != 42 {
+		t.Errorf("BatchNext=%d,%v want 42(迁移值 41 +1)", n, err)
 	}
 	// 账户:迁移用户可读全(含 pass_hash),且经 SetUserStatus 的 version 校验 + CAS 写
 	users, err := srv.ListUsers(ctx)

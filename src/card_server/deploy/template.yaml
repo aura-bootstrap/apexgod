@@ -1,15 +1,14 @@
 # cardserver SAM 模板:
 #   Lambda provided.al2023 arm64(唯一静态二进制 bootstrap)+ Lambda Function URL(公网 HTTPS,CORS 给管理端 Web)
-#   + DynamoDB 单表 redimo(redimo/v2 Redis-API 单表存储,pk(B)+sk(B),TTL on exp)+ 最小 IAM。仅 Lambda + DDB,无 API Gateway。
+#   + DynamoDB 单表 redimo(redimo/v2 Redis-API 单表存储,pk(B)+sk(B),TTL on exp,PROVISIONED 25/25 恰吃满永久免费额度)
+#   + 最小 IAM。仅 Lambda + DDB,无 API Gateway。
 #   全球账号(ap-east-1 香港);Function URL 事件为 payload v2(LambdaFunctionURLRequest)。
 #   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值存同区 SSM SecureString
 #   (/fengshen-cardkey/*,见 installer/card_server/ssm_seed.ps1),部署时读出传给 sam deploy,不进 git。
 #
-# redimo 单表化两阶段(redimo-single-table spec,drift 红线:表生命周期只经本模板,绝不手动 delete/create-table):
-#   阶段 1(当前):新增 RedimoTable(PAY_PER_REQUEST,利迁移吞吐),旧四表暂留;部署后跑 migrateredimo --apply。
-#   阶段 2(迁移验收后):删除 CardkeyTable/CardkeyAuditTable/CardkeyParamsHistTable/AdminUserTable 四个资源块,
-#     RedimoTable 改 PROVISIONED 25/25(恰吃满永久免费额度),Lambda 环境变量只留 TABLE_REDIMO,
-#     IAM 收敛为 RedimoTable 一条 DynamoDBCrudPolicy + TransactWriteItems(旧三表 CRUD/审计 append-only 语句随删)。
+# 2026-09-12 单表化(redimo-single-table spec):旧四表(cardkey/audit/admin_user/params_hist)数据已迁入
+# redimo 并从本模板删除(备份落 W:\QoderCN\fs-accept\redimo_mig_backup_20260912\);drift 红线:
+# 表生命周期只经本模板,绝不在 CFN 之外手动 delete/create-table。
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: 授权码鉴权与参数下发平台 cardserver(cardkey-platform)
@@ -36,93 +35,15 @@ Parameters:
     Description: 管理端 Web 托管源(CORS AllowOrigins;未定托管先 *)
 
 Resources:
-  CardkeyTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      TableName: dynamo_fengshen_cardkey
-      # 预置模式吃满 DDB 永久免费额度:四表+2 GSI 合计恰 25 RCU/25 WCU
-      # (本表 20/20 + 两 GSI 各 1/1 + 其余三表各 1/1)。热路径容量集中在主表。
-      BillingMode: PROVISIONED
-      ProvisionedThroughput: { ReadCapacityUnits: 20, WriteCapacityUnits: 20 }
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      AttributeDefinitions:
-        - { AttributeName: pk,     AttributeType: S }
-        - { AttributeName: gsi1pk, AttributeType: S }
-        - { AttributeName: gsi1sk, AttributeType: N }
-        - { AttributeName: gsi2pk, AttributeType: S }
-      KeySchema:
-        - { AttributeName: pk, KeyType: HASH }
-      GlobalSecondaryIndexes:
-        - IndexName: gsi1
-          KeySchema:
-            - { AttributeName: gsi1pk, KeyType: HASH }
-            - { AttributeName: gsi1sk, KeyType: RANGE }
-          Projection: { ProjectionType: ALL }
-          ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
-        - IndexName: gsi2
-          KeySchema:
-            - { AttributeName: gsi2pk, KeyType: HASH }
-          Projection: { ProjectionType: ALL }
-          ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
-      TimeToLiveSpecification:
-        AttributeName: ttl
-        Enabled: true
-
-  CardkeyAuditTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      TableName: dynamo_fengshen_cardkey_audit
-      BillingMode: PROVISIONED
-      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      AttributeDefinitions:
-        - { AttributeName: pk, AttributeType: S }
-        - { AttributeName: sk, AttributeType: S }
-      KeySchema:
-        - { AttributeName: pk, KeyType: HASH }
-        - { AttributeName: sk, KeyType: RANGE }
-
-  CardkeyParamsHistTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      TableName: dynamo_fengshen_params_hist
-      BillingMode: PROVISIONED
-      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      AttributeDefinitions:
-        - { AttributeName: pk, AttributeType: S }
-        - { AttributeName: sk, AttributeType: S }
-      KeySchema:
-        - { AttributeName: pk, KeyType: HASH }
-        - { AttributeName: sk, KeyType: RANGE }
-      TimeToLiveSpecification:
-        AttributeName: ttl
-        Enabled: true
-
-  AdminUserTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      TableName: dynamo_fengshen_admin_user
-      BillingMode: PROVISIONED
-      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      AttributeDefinitions:
-        - { AttributeName: username, AttributeType: S }
-      KeySchema:
-        - { AttributeName: username, KeyType: HASH }
-
   # redimo 单表:redimo/v2 Redis-API 存储全部业务(卡/账户/审计/参数/限频/nonce)。
   # pk(B)=Redis key、sk(B)=值/成员/meta 类型前缀;无 GSI/LSI(列表走 ScanMetaKeys 分页);TTL 在 meta 的 exp。
-  # 迁移期 PAY_PER_REQUEST(吞吐不计费担心);阶段 2 改 PROVISIONED 25/25 吃满永久免费额度。
+  # PROVISIONED 25/25 恰吃满 DDB 永久免费额度;热路径(激活/校验/预读)为 1 读 + 1~3 写,远低于配额。
   RedimoTable:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: redimo
-      BillingMode: PAY_PER_REQUEST
+      BillingMode: PROVISIONED
+      ProvisionedThroughput: { ReadCapacityUnits: 25, WriteCapacityUnits: 25 }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -148,11 +69,6 @@ Resources:
       Environment:
         Variables:
           TABLE_REDIMO: !Ref RedimoTable
-          # 以下四个旧表变量阶段 1 暂留(新二进制已不读);阶段 2 随旧表资源一并删除
-          TABLE_CARDS: !Ref CardkeyTable
-          TABLE_AUDIT: !Ref CardkeyAuditTable
-          TABLE_USERS: !Ref AdminUserTable
-          TABLE_PARAMS_HIST: !Ref CardkeyParamsHistTable
           ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
@@ -171,39 +87,13 @@ Resources:
         # redimo 单表:运行期全部读写走这里(redimo/v2 用 Scan/Query/Get/Put/Update/Delete/BatchGet)
         - DynamoDBCrudPolicy:
             TableName: !Ref RedimoTable
+        # DynamoDBCrudPolicy 模板不含 TransactWriteItems(已核对 SAM policy_templates),单独补
         - Statement:
             - Sid: RedimoTransactWrite
               Effect: Allow
               Action:
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt RedimoTable.Arn
-        # ---- 以下为旧四表语句,阶段 2 随旧表资源一并删除 ----
-        - DynamoDBCrudPolicy:
-            TableName: !Ref CardkeyTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref AdminUserTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref CardkeyParamsHistTable
-        # DynamoDBCrudPolicy 模板不含 TransactWriteItems(已核对 SAM policy_templates),
-        # 而全部业务写都是跨表事务(业务项+审计项同事务),三张表逐一补该动作,缺一即整体 AccessDenied。
-        - Statement:
-            - Sid: TransactWriteAllTables
-              Effect: Allow
-              Action:
-                - dynamodb:TransactWriteItems
-              Resource:
-                - !GetAtt CardkeyTable.Arn
-                - !GetAtt AdminUserTable.Arn
-                - !GetAtt CardkeyParamsHistTable.Arn
-        # 审计表 IAM 层只追加不可改:仅 Put/TransactWrite/Query,无 Update/DeleteItem。
-        - Statement:
-            - Sid: AuditAppendOnly
-              Effect: Allow
-              Action:
-                - dynamodb:PutItem
-                - dynamodb:TransactWriteItems
-                - dynamodb:Query
-              Resource: !GetAtt CardkeyAuditTable.Arn
 
 Outputs:
   FunctionUrl:

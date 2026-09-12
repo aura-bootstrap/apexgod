@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
   card_server 一键部署到 AWS 香港(ap-east-1,全球账号),仅 Lambda + DynamoDB:
-  Lambda provided.al2023 / arm64 + Lambda Function URL(公网 HTTPS,无 API Gateway)+ DynamoDB 按需计费 + zip 直传。
+  Lambda provided.al2023 / arm64 + Lambda Function URL(公网 HTTPS,无 API Gateway)+ DynamoDB 单表 redimo(PROVISIONED 25/25)+ zip 直传。
 
 .DESCRIPTION
   流程:交叉编译唯一静态二进制 bootstrap(linux/arm64)→ 打成只含 bootstrap 的 function.zip
         (强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建三表(授权码/审计/管理员账户)+ 函数 + IAM 角色 + Function URL(需要机密参数)
+    -First     首次:sam deploy 建 redimo 单表 + 函数 + IAM 角色 + Function URL(需要机密参数)
     (默认)     日常:aws lambda update-function-code 仅换代码,最快,不动机密/表
     -BuildOnly 只编译打包自检,不碰云资源
 
@@ -131,7 +131,7 @@ if ($First) {
   if (-not (Test-Key32 $sessionKey)) { throw 'SessionKey 须为 32 字节原文或 base64(32字节)' }
   if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
 
-  Write-Host "== sam deploy(首次:建三表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
+  Write-Host "== sam deploy(建/更新 redimo 单表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
   $samArgs = @(
     'deploy',
     '--template-file', $templatePath,
@@ -146,10 +146,10 @@ if ($First) {
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
 
-  # 部署后核验:授权码表 TTL 必须为 ENABLED(失效授权码靠 TTL 回收;漏配会无限堆积)
-  $ttl = & aws dynamodb describe-time-to-live --table-name dynamo_fengshen_cardkey @awsBase `
+  # 部署后核验:redimo 表 TTL 必须为 ENABLED(nonce/限频/历史靠 exp 回收;漏配会无限堆积)
+  $ttl = & aws dynamodb describe-time-to-live --table-name redimo @awsBase `
         --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text
-  if ($ttl -notmatch 'ENABLED') { throw "授权码表 TTL 未生效(实际: $ttl);检查 deploy\template.yaml 的 TimeToLiveSpecification" }
+  if ($ttl -notmatch 'ENABLED') { throw "redimo 表 TTL 未生效(实际: $ttl);检查 deploy\template.yaml 的 TimeToLiveSpecification" }
   Write-Host "== TTL 核验通过: $ttl" -ForegroundColor Green
 
   $url = & aws cloudformation describe-stacks --stack-name $StackName @awsBase `
