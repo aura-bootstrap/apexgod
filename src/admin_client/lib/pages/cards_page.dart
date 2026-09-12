@@ -544,11 +544,13 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
     }
   }
 
-  /// 指标块:淡绿底圆角,上深绿大数字下小标签,居中;四个一排做指标横带。
-  Widget _metric(AppTokens t, String value, String label) => Container(
+  /// 指标块:淡彩底圆角,上深色大数字下小标签,居中;四个一排做指标横带,
+  /// 每卡独立强调色(蓝/绿/紫/琥珀),避免整带同一色相的深浅变化。
+  Widget _metric(AppTokens t, String value, String label, Color accent) =>
+      Container(
     padding: const EdgeInsets.symmetric(vertical: 7),
     decoration: BoxDecoration(
-      color: t.success.withValues(alpha: .07),
+      color: accent.withValues(alpha: .07),
       borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
     ),
     child: Column(
@@ -558,7 +560,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: _shade(t, t.success, .30),
+            color: _shade(t, accent, .30),
           ),
         ),
         const SizedBox(height: 1),
@@ -824,14 +826,18 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
             Row(
               children: [
                 Expanded(
-                  child: _metric(t, c.batch.isEmpty ? '-' : c.batch, '批次'),
+                  child:
+                      _metric(t, c.batch.isEmpty ? '-' : c.batch, '批次', t.primary),
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: _metric(t, '${c.validDays} 天', '有效天数')),
+                Expanded(
+                    child: _metric(t, '${c.validDays} 天', '有效天数', t.success)),
                 const SizedBox(width: 8),
-                Expanded(child: _metric(t, '${c.verifyCount} 次', '验证')),
+                Expanded(
+                    child: _metric(t, '${c.verifyCount} 次', '验证', t.violet)),
                 const SizedBox(width: 8),
-                Expanded(child: _metric(t, '${c.unbindCount} 次', '解绑')),
+                Expanded(
+                    child: _metric(t, '${c.unbindCount} 次', '解绑', t.warn)),
               ],
             ),
             _section(t, '详情'),

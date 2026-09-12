@@ -15,6 +15,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg, surface, border, ink, dim, faint;
   final Color primary, primaryInk, primarySoft;
   final Color success, successSoft, warn, danger, dangerSoft;
+  final Color violet;
   final Color consoleBg;
   final Color brandA, brandB; // 品牌 logo 渐变起止
 
@@ -33,6 +34,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.warn,
     required this.danger,
     required this.dangerSoft,
+    required this.violet,
     required this.consoleBg,
     required this.brandA,
     required this.brandB,
@@ -54,6 +56,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     warn: Color(0xFFC98A0B),
     danger: Color(0xFFC03535),
     dangerSoft: Color(0xFFFBEAEA),
+    violet: Color(0xFF7A5AF8),
     consoleBg: Color(0xFF101623),
     brandA: Color(0xFF3B5BFD),
     brandB: Color(0xFF2E49D6),
@@ -75,6 +78,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     warn: Color(0xFFE0A83C),
     danger: Color(0xFFE26868),
     dangerSoft: Color(0xFF3D2020),
+    violet: Color(0xFF9E8CFC),
     consoleBg: Color(0xFF0A0F17),
     brandA: Color(0xFF5E79F0),
     brandB: Color(0xFF3B5BFD),
