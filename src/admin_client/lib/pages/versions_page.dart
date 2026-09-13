@@ -303,26 +303,71 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
-  /// 历史版本行上的锁定标记:描边小胶囊 + 锁图标 + 阈值。
+  /// 操作人头像调色板:饱和色,浅/深底都可读。
+  static const _avatarPalette = <Color>[
+    Color(0xFF7A5AF8),
+    Color(0xFF3B5BFD),
+    Color(0xFF1E9E62),
+    Color(0xFFC98A0B),
+    Color(0xFFC03535),
+    Color(0xFF0EA5E9),
+    Color(0xFFEC4899),
+    Color(0xFF14B8A6),
+  ];
+
+  /// 同一用户名永远映射到同一颜色:对码元做 31 进制累加哈希再取模,不依赖 String.hashCode。
+  static Color _avatarColor(String name) {
+    var h = 0;
+    for (final cu in name.codeUnits) {
+      h = (h * 31 + cu) & 0x7FFFFFFF;
+    }
+    return _avatarPalette[h % _avatarPalette.length];
+  }
+
+  /// 行首圆形首字母头像;悬停(或长按)浮出完整用户名。
+  Widget _actorAvatar(AppTokens t, String actor) {
+    final color = _avatarColor(actor);
+    return Tooltip(
+      message: actor,
+      waitDuration: const Duration(milliseconds: 300),
+      child: Container(
+        width: 20,
+        height: 20,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        child: Text(
+          actor.substring(0, 1).toUpperCase(),
+          style: const TextStyle(
+            fontSize: 10,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 历史版本行上的锁定标记:紫色低透明度实底胶囊(锁图标+阈值),不用描边框。
   Widget _lockChip(AppTokens t, ParamLockEntry l) {
     return Container(
       key: Key('lock-chip-${l.version}'),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        border: Border.all(color: t.warn),
+        color: t.violet.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(99),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock, size: 10, color: t.warn),
+          Icon(Icons.lock_outline, size: 11, color: t.violet),
           const SizedBox(width: 3),
           Text(
             '≤ ${l.maxClientVersion}',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              color: t.warn,
+              color: t.violet,
             ),
           ),
         ],
@@ -443,8 +488,8 @@ class _VersionsPageState extends State<VersionsPage> {
                     : Row(
                         children: [
                           Container(
-                            // 320:单行条目需容纳锁定徽章(vN+徽章+操作人+时间戳),240 会溢出
-                            width: 320,
+                            // 292:头像20+vN+锁定徽章+时间戳单行约290;240 放不下徽章,352 过宽
+                            width: 292,
                             decoration: BoxDecoration(
                               color: t.surface,
                               border: Border.all(color: t.border),
@@ -507,6 +552,10 @@ class _VersionsPageState extends State<VersionsPage> {
                 ),
                 child: Row(
                   children: [
+                    if (e.actor.isNotEmpty) ...[
+                      _actorAvatar(t, e.actor),
+                      const SizedBox(width: 8),
+                    ],
                     if (_comparing && _picked.contains(e.version)) ...[
                       _signChip(t, e.version),
                       const SizedBox(width: 6),
@@ -526,17 +575,7 @@ class _VersionsPageState extends State<VersionsPage> {
                       _lockChip(t, _lockOf(e.version)!),
                       const SizedBox(width: 8),
                     ],
-                    if (e.actor.isNotEmpty) ...[
-                      Flexible(
-                        child: Text(
-                          e.actor,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: t.faint),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ] else
-                      const Spacer(),
+                    const Spacer(),
                     SizedBox(
                       width: 108,
                       child: Text(
@@ -613,7 +652,7 @@ class _VersionsPageState extends State<VersionsPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_lockOf(e.version) != null) ...[
-                    Icon(Icons.lock, size: 12, color: t.warn),
+                    Icon(Icons.lock_outline, size: 12, color: t.violet),
                     const SizedBox(width: 4),
                   ],
                   Text('v${e.version}'),
