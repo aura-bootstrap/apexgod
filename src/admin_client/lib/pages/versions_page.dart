@@ -348,26 +348,27 @@ class _VersionsPageState extends State<VersionsPage> {
     );
   }
 
-  /// 历史版本行上的锁定标记:紫色低透明度实底胶囊(锁图标+阈值),不用描边框。
+  /// 历史版本行上的锁定标记:琥珀色低透明度实底胶囊(锁图标+阈值),不用描边框。
+  /// 不用紫色:与同行首字母头像及选中底色太接近,分不清。
   Widget _lockChip(AppTokens t, ParamLockEntry l) {
     return Container(
       key: Key('lock-chip-${l.version}'),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: t.violet.withValues(alpha: 0.12),
+        color: t.warn.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(99),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock_outline, size: 11, color: t.violet),
+          Icon(Icons.lock_outline, size: 11, color: t.warn),
           const SizedBox(width: 3),
           Text(
             '≤ ${l.maxClientVersion}',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              color: t.violet,
+              color: t.warn,
             ),
           ),
         ],
@@ -652,7 +653,7 @@ class _VersionsPageState extends State<VersionsPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_lockOf(e.version) != null) ...[
-                    Icon(Icons.lock_outline, size: 12, color: t.violet),
+                    Icon(Icons.lock_outline, size: 12, color: t.warn),
                     const SizedBox(width: 4),
                   ],
                   Text('v${e.version}'),
