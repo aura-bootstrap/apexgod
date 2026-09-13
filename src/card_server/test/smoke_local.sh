@@ -13,6 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export DDB_ENDPOINT=${DDB_ENDPOINT:-http://127.0.0.1:8000}
+export PYTHONUTF8=1
 # 会话签名密钥与主密钥:32 字节原文或 base64(见 DecodeKey)。本地固定值即可。
 export SESSION_KEY=${SESSION_KEY:-smoke-session-key-0123456789abcd}
 export MASTER_KEY=${MASTER_KEY:-0123456789abcdef0123456789abcdef}
@@ -146,7 +147,7 @@ P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(
 echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
-PAYLOAD='{"master":{"assembly":{"target_duration_sec":3600}},"clip":{"window":{"duration_sec":{"min":600,"max":720}}},"dedup":{"noise":{"strength":{"min":1,"max":3}}},"overlay":{"bands":{"top":{"enabled":true,"opacity":{"min":0.05,"max":0.12}},"bottom":{"enabled":true,"opacity":{"min":0.05,"max":0.12}}},"title":{"top_enabled":true,"bottom_enabled":false},"scrolling_text":{"top_enabled":false,"bottom_enabled":true}},"encoding":{"automatic_selection_enabled":false,"video":{"codec":"libx264","preset":"medium"},"gpu":{"color_pipeline_enabled":false},"timeout_sec":900},"spec":{},"concurrency":{"automatic_sizing_enabled":false,"tasks":{"worker_count":1,"versions_per_task":1},"ffmpeg":{"decoder_threads":1,"filter_threads":1,"complex_filter_threads":1,"encoder_threads":1}}}'
+PAYLOAD=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));d['master']['assembly']['target_duration_sec']=3600;print(json.dumps(d,separators=(',',':'),ensure_ascii=False))" ../../fengshen-config-v2.example.json)
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi
 echo "   当前版本 V=$V"
@@ -161,7 +162,7 @@ r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
   -d "{\"payload\":$PAYLOAD,\"base_version\":$VA}"); assert "$r" CONFLICT
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params"); assert "$r" OK
 [ "$(echo "$r" | jget "d['param_version']")" = "$VB" ] || fail "冲突写竟改动了版本: $r"
-echo "$r" | grep -q target_length || fail "参数读回异常: $r"
+echo "$r" | grep -q target_duration_sec || fail "参数读回异常: $r"
 echo "   冲突未覆盖,版本仍为 $VB"
 
 env_json() { # env_json <action> [task_info]
@@ -205,20 +206,17 @@ VER=$(echo "$r" | jget "d['param_version']")
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N1" "$VER" | python -c "
 import sys, json
 d = json.load(sys.stdin)
-assert d['concat']['target_length'] == 3600, d
-assert d['params']['bar_alpha']  == {'min':0,'max':0}, d
-assert d['params']['bar_height'] == {'min':0,'max':0}, d
-for k in ('band_top_enable','band_bottom_enable','top_title_enable','top_scroll_enable','bottom_scroll_enable','bottom_title_enable'):
-    assert d['params'][k] is False, (k, d)
-for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height','bar_top_width','bar_bottom_width',
-          'top_font_size','scroll_font_size','top_scroll_speed','scroll_speed','top_font_stroke','scroll_font_stroke'):
-    assert d['params'][k] == {'min':0,'max':0}, (k, d)
-n = d['params']['noise_strength']
-assert 1 <= n['min'] < n['max'] <= 3, d   # 水印:区间收窄但不越界
-print('   band=false 叠加层全置零(六开关+色带/文字区间),其余参数水印收窄(在配置区间内)')
+assert d['master']['assembly']['target_duration_sec'] == 3600, d
+o = d['overlay']
+assert o['top_band']['enabled'] is False and o['bottom_band']['enabled'] is False, o
+for k in ('title','scrolling_text'):
+    assert o[k]['top_enabled'] is False and o[k]['bottom_enabled'] is False, (k, o[k])
+n = d['dedup']['noise_disturbance']['strength']
+assert 1 <= n['min'] < n['max'] <= 3, d
+print('   band=false 叠加层全关闭,其余参数水印收窄(在配置区间内)')
 "
 
-say "verify-task band=true → 色带保留(水印:收窄至原区间内)"
+say "verify-task band=true → 色带保留且区间不越界"
 N3=$(nonce)
 r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"band\":true,\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$N3\"}}")
 assert "$r" OK
@@ -226,10 +224,11 @@ VER=$(echo "$r" | jget "d['param_version']")
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N3" "$VER" | python -c "
 import sys, json
 d = json.load(sys.stdin)
-ba = d['params']['bar_alpha']
-assert 30 <= ba['min'] < ba['max'] <= 60, ba                       # 仍在配置区间
-assert not (ba['min'] == 30 and ba['max'] == 60), ba               # 且确已收窄(水印生效)
-print('   band=true 色带保留,水印区间', ba)
+top = d['overlay']['top_band']
+ba = top['opacity']
+assert top['enabled'] is True, top
+assert 0.05 <= ba['min'] < ba['max'] <= 0.12, ba
+print('   band=true 色带保留,透明度区间', ba)
 "
 
 say "task_info 缺 band → TASK_INFO_INVALID"
@@ -254,13 +253,14 @@ r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
   -d "{\"version\":$CV,\"max_client_version\":\"abc\"}"); assert "$r" BAD_REQUEST
 # 列表 + 只读详情(带快照 payload)+ 不存在的 ID
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks"); assert "$r" OK
-echo "$r" | grep -q '"max_client_version":"2.12.16"' || fail "锁定线列表异常: $r"
+LOCK_MAX=$(echo "$r" | jget "json.loads(d['message'])[0]['max_client_version']")
+[ "$LOCK_MAX" = "2.12.16" ] || fail "锁定线列表异常: $r"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID"); assert "$r" OK
 echo "$r" | grep -q target_duration_sec || fail "锁定线详情应含快照 payload: $r"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/999"); assert "$r" BAD_REQUEST
 
-# 当前配置换成拆双侧后的新 schema(旧键 bar_alpha/bar_height 消失)——模拟真实发版
-NEWP='{"master":{"assembly":{"target_duration_sec":4200}},"clip":{"window":{"duration_sec":{"min":600,"max":720}}},"dedup":{"noise":{"strength":{"min":1,"max":3}}},"overlay":{"bands":{"top":{"enabled":true,"opacity":{"min":0.06,"max":0.11}},"bottom":{"enabled":true,"opacity":{"min":0.06,"max":0.11}}},"title":{"top_enabled":true,"bottom_enabled":false},"scrolling_text":{"top_enabled":false,"bottom_enabled":true}},"encoding":{"automatic_selection_enabled":false,"video":{"codec":"libx264","preset":"medium"},"gpu":{"color_pipeline_enabled":false},"timeout_sec":900},"spec":{},"concurrency":{"automatic_sizing_enabled":false,"tasks":{"worker_count":1,"versions_per_task":1},"ffmpeg":{"decoder_threads":1,"filter_threads":1,"complex_filter_threads":1,"encoder_threads":1}}}'
+# 当前配置换成可区分的新七域版本,验证锁定快照不随当前线变化
+NEWP=$(python -c "import json,sys;d=json.loads(sys.argv[1]);d['master']['assembly']['target_duration_sec']=4200;print(json.dumps(d,separators=(',',':'),ensure_ascii=False))" "$PAYLOAD")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
   -d "{\"payload\":$NEWP,\"base_version\":$CV}"); assert "$r" OK
 NEWVER=$(echo "$r" | jget "d['param_version']")
@@ -277,10 +277,9 @@ N4=$(nonce); r=$(vt "$N4" '{"band":true,"target":100}'); assert "$r" OK
 [ "$(echo "$r" | jget "d['param_version']")" = "$LOCK_VER" ] || fail "无 ver 应命中锁定线 v$LOCK_VER: $r"
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N4" "$LOCK_VER" | python -c "
 import sys, json
-p = json.load(sys.stdin)['params']
-assert 'bar_alpha' in p, p          # 旧 schema 键完好:老客户端读得到,色带不会静默消失
-assert 'bar_top_alpha' not in p, p  # 新键不下发给老客户端
-print('   老客户端(无 ver)拿到旧 schema 快照:', sorted(p))
+d = json.load(sys.stdin)
+assert d['master']['assembly']['target_duration_sec'] == 3600, d
+print('   老客户端(无 ver)拿到锁定快照 target_duration_sec=3600')
 "
 # ver=阈值本身(闭区间)→ 仍是锁定快照
 N5=$(nonce); r=$(vt "$N5" '{"band":true,"target":100,"ver":"2.12.16"}'); assert "$r" OK
@@ -290,10 +289,9 @@ N6=$(nonce); r=$(vt "$N6" '{"band":true,"target":100,"ver":"2.13.16"}'); assert 
 [ "$(echo "$r" | jget "d['param_version']")" = "$NEWVER" ] || fail "ver=2.13.16 应拿最新配置 v$NEWVER: $r"
 echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N6" "$NEWVER" | python -c "
 import sys, json
-p = json.load(sys.stdin)['params']
-assert 'bar_top_alpha' in p, p
-assert 'bar_alpha' not in p, p
-print('   新客户端拿到最新 schema:', sorted(p))
+d = json.load(sys.stdin)
+assert d['master']['assembly']['target_duration_sec'] == 4200, d
+print('   新客户端拿到最新配置 target_duration_sec=4200')
 "
 # ver 类型不对 → TASK_INFO_INVALID(不静默当 0.0.0)
 r=$(vt "$(nonce)" '{"band":true,"target":100,"ver":212}'); assert "$r" TASK_INFO_INVALID

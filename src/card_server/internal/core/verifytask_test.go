@@ -29,18 +29,12 @@ const (
 	mhB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 )
 
-const vtPayload = `{
-	"concat": {"target_length": 3600},
-	"clip":   {"min_sec": 1},
-	"params": {"bar_alpha": {"min": 30, "max": 60}, "bar_height": {"min": 2, "max": 5}, "noise_strength": {"min": 1, "max": 3}}
-}`
-
 // TestVerifyTaskRoundTrip activate→verify-task→客户端侧 unpack 回环(任务 4.7):
 // 断言传下字段与参数库一致、band=false 色带置零、AAD 绑 nonce 防串包。
 // params 段区间按卡收窄(泄露溯源水印):仍在配置区间内,窄于等于原区间。
 func TestVerifyTaskRoundTrip(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), []byte(vtPayload), "admin", 0); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s)
@@ -76,35 +70,28 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 	if err := core.UnpackParams(paramKey, r.ParamPack, aad, &got); err != nil {
 		t.Fatalf("客户端侧解包失败: %v", err)
 	}
-	if got["concat"].(map[string]any)["target_length"].(float64) != 3600 {
-		t.Fatalf("concat 段与参数库不一致: %v", got["concat"])
+	if got["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"].(float64) != 3600 {
+		t.Fatalf("master 段与参数库不一致: %v", got["master"])
 	}
-	pm := got["params"].(map[string]any)
-	if pm["bar_alpha"].(map[string]any)["max"].(float64) != 0 ||
-		pm["bar_height"].(map[string]any)["max"].(float64) != 0 {
-		t.Fatalf("band=false 色带应置零: %v", pm)
+	overlay := got["overlay"].(map[string]any)
+	for _, group := range []string{"top_band", "bottom_band"} {
+		if overlay[group].(map[string]any)["enabled"] != false {
+			t.Fatalf("band=false 应关闭 %s: %v", group, overlay[group])
+		}
 	}
-	if pm["bar_top_alpha"].(map[string]any)["max"].(float64) != 0 ||
-		pm["bar_bottom_height"].(map[string]any)["max"].(float64) != 0 {
-		t.Fatalf("band=false 上下色带新区间应置零: %v", pm)
+	for _, layer := range []string{"title", "scrolling_text"} {
+		m := overlay[layer].(map[string]any)
+		if m["top_enabled"] != false || m["bottom_enabled"] != false {
+			t.Fatalf("band=false 应关闭 %s: %v", layer, m)
+		}
 	}
-	if pm["bar_top_width"].(map[string]any)["max"].(float64) != 0 ||
-		pm["bar_bottom_width"].(map[string]any)["max"].(float64) != 0 {
-		t.Fatalf("band=false 双侧宽度应置零: %v", pm)
-	}
-	if v, _ := pm["band_top_enable"].(bool); v {
-		t.Fatalf("band=false band_top_enable 应为 false: %v", pm)
-	}
-	if v, _ := pm["band_bottom_enable"].(bool); v {
-		t.Fatalf("band=false band_bottom_enable 应为 false: %v", pm)
-	}
-	// noise_strength 按卡收窄:仍在 [1,3] 内且 min<max
-	nz := pm["noise_strength"].(map[string]any)
-	if nz["max"].(float64) > 3 || nz["min"].(float64) < 1 || nz["min"].(float64) >= nz["max"].(float64) {
-		t.Fatalf("noise_strength 应在原区间内收窄: %v", nz)
+	// dedup 区间按卡收窄:仍在 [1,3] 内且严格窄于原区间。
+	nz := got["dedup"].(map[string]any)["noise_disturbance"].(map[string]any)["strength"].(map[string]any)
+	if nz["max"].(float64) > 3 || nz["min"].(float64) < 1 || nz["min"].(float64) >= nz["max"].(float64) || nz["min"] == 1.0 && nz["max"] == 3.0 {
+		t.Fatalf("dedup strength 应在原区间内按卡收窄: %v", nz)
 	}
 
-	// band=true:色带保留但收窄(在 [30,60] 内)
+	// band=true:色带开关保留，同时水印收窄仍确定落在配置区间。
 	r = verifyTask(true, "vt-t2")
 	if !r.OK {
 		t.Fatalf("band=true verify-task: %+v", r)
@@ -113,9 +100,13 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 	if err := core.UnpackParams(paramKey, r.ParamPack, core.ParamAAD(key, "vt-t2", 1), &got); err != nil {
 		t.Fatal(err)
 	}
-	ba := got["params"].(map[string]any)["bar_alpha"].(map[string]any)
-	if ba["max"].(float64) > 60 || ba["min"].(float64) < 30 || ba["min"].(float64) >= ba["max"].(float64) {
-		t.Fatalf("band=true 色带应在原区间内收窄: %v", ba)
+	overlay = got["overlay"].(map[string]any)
+	if overlay["top_band"].(map[string]any)["enabled"] != true || overlay["bottom_band"].(map[string]any)["enabled"] != true {
+		t.Fatalf("band=true 应保留双侧色带开关: %v", overlay)
+	}
+	nz = got["dedup"].(map[string]any)["noise_disturbance"].(map[string]any)["strength"].(map[string]any)
+	if nz["max"].(float64) > 3 || nz["min"].(float64) < 1 || nz["min"].(float64) >= nz["max"].(float64) {
+		t.Fatalf("band=true 水印区间异常: %v", nz)
 	}
 
 	// AAD 绑 nonce:拿别 nonce 解同包必失败(防串包)
@@ -226,7 +217,7 @@ func TestEnvelopeGates(t *testing.T) {
 // TestVerifyTaskRateLimitSplit verify 与 verify-task 分桶:轻量校验刷满不挤占参数下发。
 func TestVerifyTaskRateLimitSplit(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), []byte(vtPayload), "admin", 0); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s)

@@ -411,27 +411,27 @@ func TestParamsVersioning(t *testing.T) {
 	if _, err := s.GetParams(ctx()); err == nil {
 		t.Fatal("未配置应 CodeNoParams")
 	}
-	v1, err := s.PutParams(ctx(), []byte(`{"concat":{},"clip":{},"params":{}}`), "admin", 0)
+	v1, err := s.PutParams(ctx(), currentParamsJSON(t, 900), "admin", 0)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配 version=1: %d %v", v1, err)
 	}
-	v2, err := s.PutParams(ctx(), []byte(`{"concat":{"x":1},"clip":{},"params":{}}`), "admin", 1)
+	v2, err := s.PutParams(ctx(), currentParamsJSON(t, 1000), "admin", 1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二配 version=2: %d %v", v2, err)
 	}
 	// base_version=0 无豁免:行已存在时按陈旧处理(管理端加载失败路径不得静默覆盖)
-	if _, err := s.PutParams(ctx(), []byte(`{"concat":{"zero":0},"clip":{},"params":{}}`), "admin", 0); err == nil ||
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 1100), "admin", 0); err == nil ||
 		!strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("已存在行 base_version=0 应 CONFLICT: %v", err)
 	}
 	// 乐观锁:base_version 落后于当前(2)→ CONFLICT,不写
-	if _, err := s.PutParams(ctx(), []byte(`{"concat":{"y":2},"clip":{},"params":{}}`), "admin", 1); err == nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 1200), "admin", 1); err == nil {
 		t.Fatal("base_version 落后应 CONFLICT")
 	} else if !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("应为 CONFLICT,实得: %v", err)
 	}
 	row, _ := s.GetParams(ctx())
-	if row.Version != 2 || !strings.Contains(string(row.Payload), `"x":1`) {
+	if row.Version != 2 || !strings.Contains(string(row.Payload), `"target_duration_sec":1000`) {
 		t.Fatalf("读回异常: %+v", row)
 	}
 	audit, _ := s.AuditList(ctx(), "__params__")

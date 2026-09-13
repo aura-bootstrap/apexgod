@@ -13,14 +13,16 @@ import (
 	"fengshen-slicer/cardserver/internal/testutil"
 )
 
-// 三份互相可区分的 payload:旧 schema(拆双侧前单套 bar_alpha)、中间标记、新 schema(拆双侧后
-// bar_top_alpha)。靠 params 段独有键判定命中了哪条线。三份都带 concat/clip/params——
-// GenerateParams 的硬性要求。
-const (
-	lockOldPayload = `{"concat":{"target_length":900},"clip":{},"params":{"bar_alpha":{"min":10,"max":20}}}`
-	lockMidPayload = `{"concat":{"target_length":1000},"clip":{},"params":{"bar_mid_alpha":{"min":20,"max":30}}}`
-	lockNewPayload = `{"concat":{"target_length":1200},"clip":{},"params":{"bar_top_alpha":{"min":30,"max":60}}}`
-)
+// 三份合法七域 payload 以 target_duration_sec 区分，用来证明锁定路由命中历史快照，
+// 而不是依赖已断代的旧 schema 字段。
+func lockPayload(t *testing.T, targetDuration float64) json.RawMessage {
+	t.Helper()
+	return currentParamsJSON(t, targetDuration)
+}
+
+func targetDuration(payload map[string]any) float64 {
+	return payload["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"].(float64)
+}
 
 // lockCall 走管理端建锁路由:<version> 取历史版本快照,<max> 为客户端版本阈值。
 func lockCall(t *testing.T, s *core.Server, token string, version int64, max string) core.Resp {
@@ -39,8 +41,8 @@ func TestParamLockAdminAPI(t *testing.T) {
 	}
 
 	if r := adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"payload":`+lockOldPayload+`}`)); !r.OK || r.ParamVersion != 1 {
-		t.Fatalf("首配旧 schema: %+v", r)
+		map[string]any{"payload": currentParamsPayload(900)}); !r.OK || r.ParamVersion != 1 {
+		t.Fatalf("首配七域 v1: %+v", r)
 	}
 
 	// 锁定历史 v1(旧 schema)服务 <= 2.12.9
@@ -77,8 +79,8 @@ func TestParamLockAdminAPI(t *testing.T) {
 
 	// 第二版(中间标记)→ 锁 v2 服务 <= 2.12.16
 	if r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":1,"payload":`+lockMidPayload+`}`)); !r.OK || r.ParamVersion != 2 {
-		t.Fatalf("写中间态: %+v", r)
+		map[string]any{"base_version": 1, "payload": currentParamsPayload(1000)}); !r.OK || r.ParamVersion != 2 {
+		t.Fatalf("写七域 v2: %+v", r)
 	}
 	if r = lockCall(t, s, admin, 2, "2.12.16"); !r.OK {
 		t.Fatalf("锁 v2: %+v", r)
@@ -95,25 +97,25 @@ func TestParamLockAdminAPI(t *testing.T) {
 		t.Fatalf("列表内容: %+v", list)
 	}
 
-	// 详情:payload 为锁定来源版本的原文(v1 = 旧 schema)
+	// 详情:payload 为锁定来源版本的原文(v1 target_duration_sec=900)
 	r = adminCall(t, s, "GET", "/admin/params/locks/1", admin, nil)
-	if !r.OK || !strings.Contains(r.Message, "bar_alpha") {
-		t.Fatalf("锁定线详情应含旧 schema payload: %+v", r)
+	if !r.OK || !strings.Contains(r.Message, `"target_duration_sec":900`) {
+		t.Fatalf("锁定线详情应含 v1 payload: %+v", r)
 	}
 	r = adminCall(t, s, "GET", "/admin/params/locks/999", admin, nil)
 	assertBadRequest(t, r)
 
 	// 当前线换成新 schema(v3);锁定线快照必须不受影响
 	if r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":2,"payload":`+lockNewPayload+`}`)); !r.OK || r.ParamVersion != 3 {
-		t.Fatalf("换新 schema: %+v", r)
+		map[string]any{"base_version": 2, "payload": currentParamsPayload(1200)}); !r.OK || r.ParamVersion != 3 {
+		t.Fatalf("写七域 v3: %+v", r)
 	}
 	// 规则 2:阈值重复 → CONFLICT(v3 未被锁定,故先过版本规则再撞阈值)
 	if r = lockCall(t, s, admin, 3, "2.12.16"); r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("重复阈值应 CONFLICT: %+v", r)
 	}
 	r = adminCall(t, s, "GET", "/admin/params/locks/1", admin, nil)
-	if !r.OK || !strings.Contains(r.Message, "bar_alpha") || strings.Contains(r.Message, "bar_top_alpha") {
+	if !r.OK || !strings.Contains(r.Message, `"target_duration_sec":900`) || strings.Contains(r.Message, `"target_duration_sec":1200`) {
 		t.Fatalf("锁定线应仍是 v1 快照: %+v", r)
 	}
 
@@ -149,23 +151,23 @@ func TestParamLockAdminAPI(t *testing.T) {
 	}
 	// 无 ver(存量老客户端)→ 0.0.0 → 阈值最小的锁定线(v1 快照)
 	ver, got := verify("pl-t1", map[string]any{"band": true, "target": 100})
-	if pm := got["params"].(map[string]any); ver != 1 || pm["bar_alpha"] == nil || pm["bar_top_alpha"] != nil {
-		t.Fatalf("无 ver 应拿 v1 旧 schema 快照: ver=%d params=%v", ver, pm)
+	if duration := targetDuration(got); ver != 1 || duration != 900 {
+		t.Fatalf("无 ver 应拿 v1 快照: ver=%d target_duration_sec=%v", ver, duration)
 	}
 	// ver=2.12.9(闭区间边界)→ 仍是 v1
-	ver, _ = verify("pl-t2", map[string]any{"band": true, "target": 100, "ver": "2.12.9"})
-	if ver != 1 {
-		t.Fatalf("ver=2.12.9 应命中第一条锁定线: ver=%d", ver)
+	ver, got = verify("pl-t2", map[string]any{"band": true, "target": 100, "ver": "2.12.9"})
+	if duration := targetDuration(got); ver != 1 || duration != 900 {
+		t.Fatalf("ver=2.12.9 应命中第一条锁定线: ver=%d target_duration_sec=%v", ver, duration)
 	}
 	// ver=2.12.16 → 第二条锁定线(v2 快照)
 	ver, got = verify("pl-t3", map[string]any{"band": true, "target": 100, "ver": "2.12.16"})
-	if pm := got["params"].(map[string]any); ver != 2 || pm["bar_mid_alpha"] == nil {
-		t.Fatalf("ver=2.12.16 应拿 v2 快照: ver=%d params=%v", ver, pm)
+	if duration := targetDuration(got); ver != 2 || duration != 1000 {
+		t.Fatalf("ver=2.12.16 应拿 v2 快照: ver=%d target_duration_sec=%v", ver, duration)
 	}
-	// ver 越过全部阈值 → 当前线(v3 新 schema)
+	// ver 越过全部阈值 → 当前线(v3)
 	ver, got = verify("pl-t4", map[string]any{"band": true, "target": 100, "ver": "2.13.16"})
-	if pm := got["params"].(map[string]any); ver != 3 || pm["bar_top_alpha"] == nil || pm["bar_alpha"] != nil {
-		t.Fatalf("ver=2.13.16 应拿新 schema 当前线: ver=%d params=%v", ver, pm)
+	if duration := targetDuration(got); ver != 3 || duration != 1200 {
+		t.Fatalf("ver=2.13.16 应拿当前线: ver=%d target_duration_sec=%v", ver, duration)
 	}
 	// ver 类型不对 → TASK_INFO_INVALID(不静默当 0.0.0)
 	raw, _ := json.Marshal(map[string]any{"band": true, "target": 100, "ver": 212})
@@ -186,8 +188,8 @@ func TestParamLockAdminAPI(t *testing.T) {
 	}
 	// 删掉的区间回落:无 ver 现在命中剩下一条(v2 快照)
 	ver, got = verify("pl-t6", map[string]any{"band": true, "target": 100})
-	if pm := got["params"].(map[string]any); ver != 2 || pm["bar_mid_alpha"] == nil {
-		t.Fatalf("删锁后无 ver 应回落剩下一条: ver=%d params=%v", ver, pm)
+	if duration := targetDuration(got); ver != 2 || duration != 1000 {
+		t.Fatalf("删锁后无 ver 应回落剩下一条: ver=%d target_duration_sec=%v", ver, duration)
 	}
 	if r = adminCall(t, s, "GET", "/admin/params/locks/1", admin, nil); r.OK || r.Code != core.CodeBadRequest {
 		t.Fatalf("删后详情应 BAD_REQUEST: %+v", r)
@@ -215,7 +217,7 @@ func assertBadRequest(t *testing.T, r core.Resp) {
 // TestParamLockSurvivesCurrentEdits 锁定线取历史版本快照,不随当前线后续编辑/回滚漂移。
 func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), []byte(lockOldPayload), "admin", 0); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 900), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	admin := seedAdmin(t, s)
@@ -223,10 +225,10 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 		t.Fatalf("锁 v1: %+v", r)
 	}
 	// 当前线连续改两版,再回滚到版本 1
-	if _, err := s.PutParams(ctx(), []byte(lockMidPayload), "admin", 1); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 1000), "admin", 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutParams(ctx(), []byte(lockNewPayload), "admin", 2); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 1200), "admin", 2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RollbackParams(ctx(), 1, "admin"); err != nil {
@@ -236,12 +238,22 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(d.Payload), "bar_alpha") ||
-		strings.Contains(string(d.Payload), "bar_mid_alpha") ||
-		strings.Contains(string(d.Payload), "bar_top_alpha") {
-		t.Fatalf("锁定线快照被污染: %s", d.Payload)
+	var locked map[string]any
+	if err := json.Unmarshal(d.Payload, &locked); err != nil {
+		t.Fatal(err)
 	}
-	if row, err := s.GetParamsForClient(ctx(), "0.0.0"); err != nil || !strings.Contains(string(row.Payload), "bar_alpha") {
-		t.Fatalf("老客户端仍应拿旧 schema: %v %s", err, row.Payload)
+	if duration := targetDuration(locked); duration != 900 {
+		t.Fatalf("锁定线快照被污染: target_duration_sec=%v payload=%s", duration, d.Payload)
+	}
+	row, err := s.GetParamsForClient(ctx(), "0.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routed map[string]any
+	if err := json.Unmarshal(row.Payload, &routed); err != nil {
+		t.Fatal(err)
+	}
+	if row.Version != 1 || targetDuration(routed) != 900 {
+		t.Fatalf("老客户端仍应拿 v1 锁定快照: version=%d payload=%s", row.Version, row.Payload)
 	}
 }

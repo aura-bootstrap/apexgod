@@ -36,6 +36,37 @@ const (
 	seedRootPass  = "root-pass-123"
 )
 
+func currentParamsPayload(targetDuration float64) map[string]any {
+	return map[string]any{
+		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": targetDuration, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}},
+		"clip":   map[string]any{"cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}}},
+		"dedup": map[string]any{
+			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7},
+			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear"},
+			"color_adjustment":    map[string]any{"eq_jitter_ratio": 0.02, "hue_max_degrees": 3.28, "hue_probability": 0.7, "temperature_probability": 0.4, "temperature_kelvin": map[string]any{"min": 3000.0, "max": 8000.0}, "temperature_mix_ratio": map[string]any{"min": 0.3, "max": 0.7}},
+			"noise_disturbance":   map[string]any{"probability": 0.7, "strength": map[string]any{"min": 1.0, "max": 3.0}, "temporal_bucket_frames": map[string]any{"min": 1.0, "max": 4.0}, "low_frequency_share": map[string]any{"min": 0.1, "max": 0.16}, "hot_pixel_density": map[string]any{"min": 0.0001, "max": 0.0003}},
+			"audio_adjustment":    map[string]any{"tempo_jitter_ratio": 0.001, "gain_db": map[string]any{"min": -2.0, "max": 3.0}}, "encoding_variation": map[string]any{"crf_candidates": []any{27.0, 28.0}}, "curves_and_vibrance": map[string]any{"shadows_y": map[string]any{"min": 0.001, "max": 0.1}, "midtones_y": map[string]any{"min": 0.4, "max": 0.6}, "highlights_y": map[string]any{"min": 0.9, "max": 0.999}, "vibrance": map[string]any{"min": -0.5, "max": 0.5}}, "color_balance": map[string]any{"strength": map[string]any{"min": 0.3, "max": 0.8}}, "container_duration": map[string]any{"declared_duration_sec": map[string]any{"min": 10800.0, "max": 25200.0}},
+		},
+		"overlay": map[string]any{
+			"top_band":    map[string]any{"enabled": true, "automatic_height": false, "height_px": map[string]any{"min": 12.0, "max": 18.0}, "opacity": map[string]any{"min": 0.05, "max": 0.12}, "colors": []any{"green"}},
+			"bottom_band": map[string]any{"enabled": true, "automatic_height": false, "height_px": map[string]any{"min": 12.0, "max": 18.0}, "opacity": map[string]any{"min": 0.05, "max": 0.12}, "colors": []any{"green"}},
+			"title":       map[string]any{"top_enabled": true, "bottom_enabled": false, "font_size_px": map[string]any{"min": 12.0, "max": 16.0}, "font_file": "", "font_bold": false, "font_stroke_px": map[string]any{"min": 0.0, "max": 0.0}, "font_colors": []any{"white"}, "scroll_speed_px_per_sec": map[string]any{"min": 0.0, "max": 0.0}, "texts": []any{"title"}}, "scrolling_text": map[string]any{"top_enabled": false, "bottom_enabled": true, "font_size_px": map[string]any{"min": 13.0, "max": 17.0}, "font_file": "", "font_bold": false, "font_stroke_px": map[string]any{"min": 0.0, "max": 0.0}, "font_colors": []any{"white"}, "speed_px_per_sec": map[string]any{"min": 100.0, "max": 180.0}, "texts": []any{"scroll"}},
+		},
+		"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": false}, "encoder": map[string]any{"codec": "libx264", "preset": "medium", "timeout_sec": 900.0}, "gpu_color_pipeline": map[string]any{"enabled": false}},
+		"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": "4000k", "video_max_bitrate": "4500k", "video_buffer_size": "8000k", "audio_bitrate": "128k", "audio_sample_rate_hz": 44100, "minimum_file_size_mb": 5}},
+		"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": false}, "task_scheduling": map[string]any{"worker_count": 1.0, "versions_per_task": 3.0}, "ffmpeg_threads": map[string]any{"decoder_threads": 4.0, "filter_threads": 5.0, "complex_filter_threads": 5.0, "encoder_threads": 2.0}},
+	}
+}
+
+func currentParamsJSON(t *testing.T, targetDuration float64) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(currentParamsPayload(targetDuration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 // seedAdmin 种一个 admin 账户并返回其会话令牌(业务端点用)。
 func seedAdmin(t *testing.T, s *core.Server) string {
 	t.Helper()
@@ -210,25 +241,25 @@ func TestAdminParamsAndAudit(t *testing.T) {
 	}
 	// 首配(无 base_version)→ version=1
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"payload":{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
+		map[string]any{"payload": currentParamsPayload(900)})
 	if !r.OK || r.ParamVersion != 1 {
 		t.Fatalf("PUT params: %+v", r)
 	}
 	// 带 base_version=1(匹配当前)→ version=2
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":1,"payload":{"master":{"x":1},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
+		map[string]any{"base_version": 1, "payload": currentParamsPayload(1000)})
 	if !r.OK || r.ParamVersion != 2 {
 		t.Fatalf("base_version 匹配应放行: %+v", r)
 	}
 	// 带 stale base_version=1(当前=2)→ CONFLICT,不写
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":1,"payload":{"master":{"y":2},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
+		map[string]any{"base_version": 1, "payload": currentParamsPayload(1200)})
 	if r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("base_version 落后应 CONFLICT: %+v", r)
 	}
 	// GET 读回 version=2(冲突写未生效)
 	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
-	if !r.OK || r.ParamVersion != 2 || !strings.Contains(r.Message, "master") {
+	if !r.OK || r.ParamVersion != 2 || !strings.Contains(r.Message, `"target_duration_sec":1000`) {
 		t.Fatalf("GET params: %+v", r)
 	}
 	// 审计可查:params_update + actor 为真实用户名(操作留痕到人)

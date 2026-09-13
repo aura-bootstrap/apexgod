@@ -87,11 +87,13 @@ func TestMachineCaseInterop(t *testing.T) {
 
 func TestParamsHistoryAndRollback(t *testing.T) {
 	s := testutil.NewServer(t)
-	v1, err := s.PutParams(ctx(), json.RawMessage(`{"a":1}`), "admin", 0)
+	p1 := currentParamsJSON(t, 900)
+	v1, err := s.PutParams(ctx(), p1, "admin", 0)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配应 v1,得 %d (%v)", v1, err)
 	}
-	v2, err := s.PutParams(ctx(), json.RawMessage(`{"a":2}`), "root", v1)
+	p2 := currentParamsJSON(t, 1000)
+	v2, err := s.PutParams(ctx(), p2, "root", v1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二版应 v2,得 %d (%v)", v2, err)
 	}
@@ -104,7 +106,7 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	}
 	// 历史详情:完整 payload + 元数据
 	d, err := s.GetParamsHistoryDetail(ctx(), 2)
-	if err != nil || d.Version != 2 || d.Actor != "root" || string(d.Payload) != `{"a":2}` {
+	if err != nil || d.Version != 2 || d.Actor != "root" || string(d.Payload) != string(p2) {
 		t.Fatalf("详情应带完整 payload 与 actor,得 %+v (%v)", d, err)
 	}
 	if d.SavedAt <= 0 {
@@ -123,7 +125,7 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 		t.Fatalf("回滚应产生 v3,得 %d (%v)", v3, err)
 	}
 	row, err := s.GetParams(ctx())
-	if err != nil || string(row.Payload) != `{"a":1}` {
+	if err != nil || string(row.Payload) != string(p1) {
 		t.Fatalf("回滚后 payload 应复原,得 %s (%v)", row.Payload, err)
 	}
 	hist, _ = s.ParamsHistory(ctx())
@@ -136,57 +138,44 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	}
 }
 
-// ---- 版本生成剔除已下线键 ----
+// ---- 当前 Schema 拒绝已下线键 ----
 
 func TestParamsPruneRetiredKeys(t *testing.T) {
 	s := testutil.NewServer(t)
-	// ①携带已下线开关(曲线调色/色彩平衡,b0d6403 下线)写版本 → 主行与历史行均剔除,存活键保留
-	v1, err := s.PutParams(ctx(), json.RawMessage(
-		`{"concat":{"target_length":900},"params":{"curves_enable":true,"colorbalance_enable":false,"noise_strength":{"min":1,"max":3}}}`),
-		"admin", 0)
-	if err != nil {
-		t.Fatalf("写版本失败: %v", err)
+	payload := currentParamsPayload(900)
+	payload["dedup"].(map[string]any)["curves_enable"] = true
+	if _, err := s.PutParams(ctx(), mustJSON(t, payload), "admin", 0); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
+		t.Fatalf("携带已下线键应拒绝且不生成版本: %v", err)
 	}
-	row, err := s.GetParams(ctx())
-	if err != nil {
-		t.Fatal(err)
+	if _, err := s.GetParams(ctx()); err == nil {
+		t.Fatal("非法首配不得留下当前参数行")
 	}
-	for _, dead := range []string{"curves_enable", "colorbalance_enable"} {
-		if strings.Contains(string(row.Payload), dead) {
-			t.Fatalf("主行应剔除已下线键 %s,得 %s", dead, row.Payload)
-		}
-	}
-	if !strings.Contains(string(row.Payload), `"noise_strength"`) || !strings.Contains(string(row.Payload), `"target_length":900`) {
-		t.Fatalf("存活键应原样保留,得 %s", row.Payload)
+	clean := currentParamsJSON(t, 900)
+	v1, err := s.PutParams(ctx(), clean, "admin", 0)
+	if err != nil || v1 != 1 {
+		t.Fatalf("合法七域首配失败: version=%d err=%v", v1, err)
 	}
 	d, err := s.GetParamsHistoryDetail(ctx(), v1)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || string(d.Payload) != string(clean) {
+		t.Fatalf("合法 payload 历史字节应保持不变,得 %s (%v)", d.Payload, err)
 	}
-	if strings.Contains(string(d.Payload), "curves_enable") {
-		t.Fatalf("历史行应同步剔除已下线键,得 %s", d.Payload)
-	}
-	// ②无残留时 payload 字节不变(回归历史详情精确匹配语义)
-	v2, err := s.PutParams(ctx(), json.RawMessage(`{"a":1}`), "admin", v1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d2, err := s.GetParamsHistoryDetail(ctx(), v2)
-	if err != nil || string(d2.Payload) != `{"a":1}` {
-		t.Fatalf("无残留 payload 应字节不变,得 %s (%v)", d2.Payload, err)
-	}
-	// ③直接落一条下线前的脏历史行(模拟 b0d6403 之前写入),回滚产生的新版本同样剔除
+	// 七域断代后，旧 schema 脏历史仍可查，但不能通过回滚重新成为当前配置。
 	dirty := `{"params":{"curves_enable":true,"noise_strength":{"min":1,"max":3}}}`
 	testutil.SeedParamsHist(t, s, 9, dirty, "admin")
-	v3, err := s.RollbackParams(ctx(), 9, "root")
-	if err != nil {
-		t.Fatalf("回滚脏版本失败: %v", err)
+	if _, err := s.RollbackParams(ctx(), 9, "root"); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
+		t.Fatalf("旧 schema 历史回滚应被当前 Schema 拒绝: %v", err)
 	}
-	row, err = s.GetParams(ctx())
-	if err != nil || row.Version != v3 {
+	row, err := s.GetParams(ctx())
+	if err != nil || row.Version != 1 || string(row.Payload) != string(clean) {
+		t.Fatalf("失败回滚不得改变当前参数: row=%+v err=%v", row, err)
+	}
+}
+
+func mustJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(row.Payload), "curves_enable") || !strings.Contains(string(row.Payload), `"noise_strength"`) {
-		t.Fatalf("回滚新版本应剔除已下线键且保留存活键,得 %s", row.Payload)
-	}
+	return raw
 }
