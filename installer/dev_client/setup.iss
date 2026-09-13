@@ -2,7 +2,7 @@
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
 ; 产物: installer\dev_client\output\峰神引擎-切片生成器-内部版-Setup-2.13.2.exe
 
-#define MyAppName "峰神引擎-切片生成器(内部版)"
+#define MyAppName "峰神引擎-切片生成器(开发版)"
 #define MyAppVersion "2.13.17"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
@@ -20,7 +20,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=installer\dev_client\output
-OutputBaseFilename=峰神引擎-切片生成器-内部版-v{#MyAppVersion}-installer
+OutputBaseFilename=峰神引擎-切片生成器-开发版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
