@@ -398,9 +398,11 @@ void main() {
       }
       if (p.navId == 'texts') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),
-            contains('params.band_enable'));
-        expect(find.text('启用色带', findRichText: true), findsOneWidget);
-        expect(find.byType(Switch), findsOneWidget);
+            containsAll(
+                ['params.band_top_enable', 'params.band_bottom_enable']));
+        // 下色带区块在视口外(ListView 懒构建不进树),只断言可见的上色带开关
+        expect(find.text('启用上色带', findRichText: true), findsOneWidget);
+        expect(find.byType(Switch), findsWidgets);
       }
     }
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),

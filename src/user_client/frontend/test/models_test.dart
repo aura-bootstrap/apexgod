@@ -43,10 +43,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 21 个可见字段,裁剪页仅截取区间', () {
+  test('字段定义覆盖:五个配置页 42 个可见字段,裁剪页仅截取区间', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 21);
+    expect(total, 42);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'texts', 'encode', 'spec']);
@@ -68,7 +68,7 @@ void main() {
         ['clip.target_min']);
     final texts = configPages.singleWhere((p) => p.navId == 'texts');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
-        contains('params.band_enable'));
+        containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
     expect(kEnabledConfigNavIds, {'clip', 'texts'});
   });
 
