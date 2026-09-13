@@ -35,11 +35,17 @@ class FieldShell extends StatelessWidget {
               TextSpan(
                   text: def.label,
                   style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: t.ink,
+                      fontFamily: AppConst.fontFamily)),
               if (def.unit != null)
                 TextSpan(
                     text: '（${def.unit}）',
-                    style: TextStyle(fontSize: 12, color: t.faint)),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: t.faint,
+                        fontFamily: AppConst.fontFamily)),
             ]),
           ),
         ),
