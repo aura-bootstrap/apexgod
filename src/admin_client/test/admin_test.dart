@@ -859,6 +859,10 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
+    final keyPrefixSize = t.getSize(_field('授权码前缀'));
+    final machineSize = t.getSize(_field('机器码前缀'));
+    expect(machineSize.width, keyPrefixSize.width);
+
     final machinePosition = t.getTopLeft(_field('机器码前缀'));
     final statusPosition = t.getTopLeft(find.byType(StyledDropdown));
     expect(
@@ -866,6 +870,10 @@ void main() {
           (statusPosition.dy == machinePosition.dy &&
               statusPosition.dx > machinePosition.dx),
       isTrue,
+    );
+    expect(
+      t.getCenter(find.text('重置')).dy,
+      t.getCenter(find.text('查询')).dy,
     );
 
     await t.enterText(_field('授权码前缀'), 'ABC');
@@ -1121,7 +1129,7 @@ void main() {
     await t.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('日期选择器固定显示中文', (t) async {
+  testWidgets('日期选择器固定显示中文且已选日期隐藏始止前缀', (t) async {
     _wide(t);
     final api = _FakeApi();
     final st = _stateWith(api);
@@ -1129,11 +1137,92 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
+    expect(find.text('始于 不限'), findsOneWidget);
+    expect(find.text('止于 不限'), findsOneWidget);
+    final initialFromSize = t.getSize(
+      find.ancestor(
+        of: find.text('始于 不限'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    final initialToSize = t.getSize(
+      find.ancestor(
+        of: find.text('止于 不限'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+
     await t.tap(find.text('始于 不限'));
     await t.pumpAndSettle();
     expect(find.byType(DatePickerDialog), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('确定'), findsOneWidget);
+    final picked =
+        t.widget<DatePickerDialog>(find.byType(DatePickerDialog)).initialDate!;
+    final selected =
+        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+
+    expect(find.text(selected), findsOneWidget);
+    expect(find.textContaining('始于 '), findsNothing);
+    expect(find.text('止于 不限'), findsOneWidget);
+    expect(
+      t.getSize(
+        find.ancestor(
+          of: find.text(selected),
+          matching: find.byType(OutlinedButton),
+        ),
+      ),
+      initialFromSize,
+    );
+    expect(
+      t.getSize(
+        find.ancestor(
+          of: find.text('止于 不限'),
+          matching: find.byType(OutlinedButton),
+        ),
+      ),
+      initialToSize,
+    );
+
+    await t.tap(find.text('止于 不限'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+
+    expect(find.text(selected), findsNWidgets(2));
+    expect(find.textContaining('始于 '), findsNothing);
+    expect(find.textContaining('止于 '), findsNothing);
+    final selectedButtons = find.ancestor(
+      of: find.text(selected),
+      matching: find.byType(OutlinedButton),
+    );
+    expect(t.getSize(selectedButtons.at(0)), initialFromSize);
+    expect(t.getSize(selectedButtons.at(1)), initialToSize);
+
+    await t.tap(find.text('重置'));
+    await t.pumpAndSettle();
+    expect(find.text('始于 不限'), findsOneWidget);
+    expect(find.text('止于 不限'), findsOneWidget);
+    expect(
+      t.getSize(
+        find.ancestor(
+          of: find.text('始于 不限'),
+          matching: find.byType(OutlinedButton),
+        ),
+      ),
+      initialFromSize,
+    );
+    expect(
+      t.getSize(
+        find.ancestor(
+          of: find.text('止于 不限'),
+          matching: find.byType(OutlinedButton),
+        ),
+      ),
+      initialToSize,
+    );
   });
 
   testWidgets('封禁二次确认:原因必填,确认后带原因上行', (t) async {

@@ -229,7 +229,7 @@ class _CardsPageState extends State<CardsPage> {
             _filterField(
               _machine,
               '机器码前缀',
-              190,
+              150,
               errorText: _machineError,
             ),
             SizedBox(
@@ -254,11 +254,33 @@ class _CardsPageState extends State<CardsPage> {
             ),
             OutlinedButton(
               onPressed: () => _pickDate(true),
-              child: Text('始于 ${_dayLabel(_from)}'),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const ExcludeSemantics(
+                    child: Opacity(
+                      opacity: 0,
+                      child: Text('0000-00-00'),
+                    ),
+                  ),
+                  Text(_from == null ? '始于 不限' : _dayLabel(_from)),
+                ],
+              ),
             ),
             OutlinedButton(
               onPressed: () => _pickDate(false),
-              child: Text('止于 ${_dayLabel(_to)}'),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const ExcludeSemantics(
+                    child: Opacity(
+                      opacity: 0,
+                      child: Text('0000-00-00'),
+                    ),
+                  ),
+                  Text(_to == null ? '止于 不限' : _dayLabel(_to)),
+                ],
+              ),
             ),
             FilledButton(onPressed: _query, child: const Text('查询')),
             TextButton(
