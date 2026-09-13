@@ -50,6 +50,32 @@ func TestEpisodesFromFilesAllUnparsable(t *testing.T) {
 	}
 }
 
+func TestListVideoFilesNaturalSort(t *testing.T) {
+	dir := t.TempDir()
+	// 字符串序会得到 第100集<第10集<第1集<第2集,自然序应为 1<2<10<100
+	names := []string{"第100集.mp4", "第10集.mp4", "第2集.mp4", "第1集.mp4", "说明.txt"}
+	for _, n := range names {
+		os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644)
+	}
+	files, err := ListVideoFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range files {
+		got = append(got, f.Name)
+	}
+	want := []string{"第1集.mp4", "第2集.mp4", "第10集.mp4", "第100集.mp4"}
+	if len(got) != len(want) {
+		t.Fatalf("got=%v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got=%v want=%v", got, want)
+		}
+	}
+}
+
 func TestParseEpisodeNum(t *testing.T) {
 	if n, ok := ParseEpisodeNum("捕蟹王第三季-第01集.mp4"); !ok || n != 1 {
 		t.Fatalf("got %d %v", n, ok)

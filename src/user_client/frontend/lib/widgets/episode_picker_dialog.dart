@@ -74,9 +74,11 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     : Column(crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                         Row(children: [
-                          Text('${widget.dir} 下共 ${_files.length} 个视频',
-                              style: TextStyle(fontSize: 12, color: t.dim)),
-                          const Spacer(),
+                          Expanded(
+                            child: Text('${widget.dir} 下共 ${_files.length} 个视频',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: t.dim)),
+                          ),
                           TextButton(
                             onPressed: () => setState(() => _selected
                                 .addAll(List.generate(_files.length, (i) => i))),

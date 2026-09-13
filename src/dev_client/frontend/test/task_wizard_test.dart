@@ -210,6 +210,27 @@ void main() {
     expect(r.episodeRegex, isEmpty);
   });
 
+  testWidgets('向导:手动选取长路径目录头部不溢出(全不选在框内)', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    await t.enterText(find.byType(TextField).first,
+        r'F:\视频号\downloads\重返高三奔向你\刚上大学，就和校花老婆同居了');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('手动选取'));
+    await t.pumpAndSettle();
+    expect(find.text('手动指定剧集'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    final dialog = t.getRect(find.byType(AlertDialog).last);
+    final btn = t.getRect(find.widgetWithText(TextButton, '全不选'));
+    expect(btn.right, lessThanOrEqualTo(dialog.right));
+  });
+
   testWidgets('向导:第三步总切片数(预填30/可改/门禁)', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;

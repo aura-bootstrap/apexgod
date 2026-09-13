@@ -40,9 +40,43 @@ func ListVideoFiles(dir string) ([]VideoFile, error) {
 			Size: size,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool { return naturalLess(out[i].Name, out[j].Name) })
 	return out, nil
 }
+
+// naturalLess 自然序:连续数字段按数值比,其余按字节比("第2集" < "第10集")。
+// 数字段去前导零后先比长度再比字典序即数值序;数值相等继续比后续,保证确定性。
+func naturalLess(a, b string) bool {
+	ia, ib := 0, 0
+	for ia < len(a) && ib < len(b) {
+		if isASCIIDigit(a[ia]) && isASCIIDigit(b[ib]) {
+			sa, sb := ia, ib
+			for ia < len(a) && isASCIIDigit(a[ia]) {
+				ia++
+			}
+			for ib < len(b) && isASCIIDigit(b[ib]) {
+				ib++
+			}
+			na := strings.TrimLeft(a[sa:ia], "0")
+			nb := strings.TrimLeft(b[sb:ib], "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			continue
+		}
+		if a[ia] != b[ib] {
+			return a[ia] < b[ib]
+		}
+		ia++
+		ib++
+	}
+	return len(a)-ia < len(b)-ib
+}
+
+func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // ParseEpisodeNum 从文件名解析集号(复用智能扫描的全部规则)。
 func ParseEpisodeNum(name string) (int, bool) {
