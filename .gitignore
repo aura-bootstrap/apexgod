@@ -34,3 +34,8 @@ tmp_msg.txt
 tmp_admin*.ps1
 zz_*.ps1
 .kiro/
+
+# 预植字体二进制:体积大,由 installer/fetch_fonts.ps1 按 fonts/manifest.json 拉取
+fonts/*.ttf
+fonts/*.otf
+fonts/*.ttc

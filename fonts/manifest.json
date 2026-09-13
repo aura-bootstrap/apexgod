@@ -1,0 +1,95 @@
+{
+  "comment": "预植字体清单(色带标题/滚动字幕可选字体)。唯一数据源:installer/fetch_fonts.ps1 按本表下载;admin_client config_def.dart 的 bundledFontFiles 与 file 列表逐字一致;make.ps1 把 fonts/ 拷进 release/<client>/fonts/ 随安装包分发。全部免费可商用;许可原文见 source 仓库 README 与各字体官网。",
+  "source": {
+    "repo": "wordshub/free-font",
+    "commit": "8de624069342f03a78e83e81636126e37c9c7ac9",
+    "cdn": "https://cdn.jsdelivr.net/gh/wordshub/free-font@8de624069342f03a78e83e81636126e37c9c7ac9",
+    "raw": "https://raw.githubusercontent.com/wordshub/free-font/8de624069342f03a78e83e81636126e37c9c7ac9"
+  },
+  "fonts": [
+    {
+      "file": "SourceHanSansCN-Regular.otf",
+      "name": "思源黑体 Regular",
+      "path": "assets/font/中文/思源字体系列/思源黑体/SourceHanSansCN-Regular.otf",
+      "size": 8364840,
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "file": "SourceHanSansCN-Bold.otf",
+      "name": "思源黑体 Bold",
+      "path": "assets/font/中文/思源字体系列/思源黑体/SourceHanSansCN-Bold.otf",
+      "size": 8608184,
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "file": "SourceHanSerifCN-Regular.ttf",
+      "name": "思源宋体 Regular",
+      "path": "assets/font/中文/思源字体系列/思源宋体/SourceHanSerifCN-Regular.ttf",
+      "size": 14495132,
+      "license": "SIL OFL 1.1"
+    },
+    {
+      "file": "站酷高端黑.ttf",
+      "name": "站酷高端黑",
+      "path": "assets/font/中文/站酷字体系列/ 站酷高端黑.ttf",
+      "size": 3952284,
+      "license": "站酷免费字体授权(免费商用)"
+    },
+    {
+      "file": "站酷酷黑体.ttf",
+      "name": "站酷酷黑体",
+      "path": "assets/font/中文/站酷字体系列/站酷酷黑体.ttf",
+      "size": 2144072,
+      "license": "站酷免费字体授权(免费商用)"
+    },
+    {
+      "file": "站酷快乐体.ttf",
+      "name": "站酷快乐体",
+      "path": "assets/font/中文/站酷字体系列/站酷快乐体.ttf",
+      "size": 1669784,
+      "license": "站酷免费字体授权(免费商用)"
+    },
+    {
+      "file": "站酷文艺体.ttf",
+      "name": "站酷文艺体",
+      "path": "assets/font/中文/站酷字体系列/站酷文艺体.ttf",
+      "size": 3973176,
+      "license": "站酷免费字体授权(免费商用)"
+    },
+    {
+      "file": "庞门正道标题体.ttf",
+      "name": "庞门正道标题体",
+      "path": "assets/font/中文/庞门正道字体系列/庞门正道标题体.ttf",
+      "size": 3066528,
+      "license": "庞门正道免费商用授权"
+    },
+    {
+      "file": "庞门正道粗书体.ttf",
+      "name": "庞门正道粗书体",
+      "path": "assets/font/中文/庞门正道字体系列/庞门正道粗书体.ttf",
+      "size": 11094836,
+      "license": "庞门正道免费商用授权"
+    },
+    {
+      "file": "优设标题黑.ttf",
+      "name": "优设标题黑",
+      "path": "assets/font/中文/其他字体/优设标题黑.ttf",
+      "size": 1414784,
+      "license": "优设免费商用授权"
+    },
+    {
+      "file": "演示悠然小楷.ttf",
+      "name": "演示悠然小楷",
+      "path": "assets/font/中文/其他字体/演示悠然小楷.ttf",
+      "size": 12639808,
+      "license": "演示字体免费商用授权"
+    },
+    {
+      "file": "钟齐志莽行书.ttf",
+      "name": "钟齐志莽行书",
+      "path": "assets/font/中文/其他字体/钟齐志莽行书.ttf",
+      "size": 4063532,
+      "license": "钟齐字库免费商用授权"
+    }
+  ]
+}

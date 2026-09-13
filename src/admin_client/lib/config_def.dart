@@ -55,6 +55,7 @@ class FieldDef {
   final FieldKind kind;
   final String? hint;
   final List<String> options; // chips / dropdown
+  final Map<String, String> optionLabels; // dropdown 选项显示名(空=显示原值)
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
   final String? rangeMaxKey;
@@ -67,6 +68,7 @@ class FieldDef {
     this.kind, {
     this.hint,
     this.options = const [],
+    this.optionLabels = const {},
     this.sliderMin = 0,
     this.sliderMax = 1,
     this.unit,
@@ -84,6 +86,40 @@ class FieldGroup {
   final List<FieldDef> fields;
   const FieldGroup(this.title, this.caption, this.fields);
 }
+
+/// 预植字体(随安装包进引擎 fonts/ 目录)。与仓根 fonts/manifest.json 的 file
+/// 列表逐字一致;增删字体须两侧同步,并重跑 installer/fetch_fonts.ps1 与发版。
+const bundledFontFiles = [
+  'SourceHanSansCN-Regular.otf',
+  'SourceHanSansCN-Bold.otf',
+  'SourceHanSerifCN-Regular.ttf',
+  '站酷高端黑.ttf',
+  '站酷酷黑体.ttf',
+  '站酷快乐体.ttf',
+  '站酷文艺体.ttf',
+  '庞门正道标题体.ttf',
+  '庞门正道粗书体.ttf',
+  '优设标题黑.ttf',
+  '演示悠然小楷.ttf',
+  '钟齐志莽行书.ttf',
+];
+
+/// 字体下拉选项值 → 显示名;'' 是「留空跟随全局字体」。
+const bundledFontLabels = {
+  '': '默认(全局字体)',
+  'SourceHanSansCN-Regular.otf': '思源黑体 Regular',
+  'SourceHanSansCN-Bold.otf': '思源黑体 Bold',
+  'SourceHanSerifCN-Regular.ttf': '思源宋体 Regular',
+  '站酷高端黑.ttf': '站酷高端黑',
+  '站酷酷黑体.ttf': '站酷酷黑体',
+  '站酷快乐体.ttf': '站酷快乐体',
+  '站酷文艺体.ttf': '站酷文艺体',
+  '庞门正道标题体.ttf': '庞门正道标题体',
+  '庞门正道粗书体.ttf': '庞门正道粗书体',
+  '优设标题黑.ttf': '优设标题黑',
+  '演示悠然小楷.ttf': '演示悠然小楷',
+  '钟齐志莽行书.ttf': '钟齐志莽行书',
+};
 
 class ConfigPage {
   final String navId;
@@ -461,8 +497,10 @@ final configPages = <ConfigPage>[
       FieldDef(
         'params.top_font_file',
         '标题字体',
-        FieldKind.text,
-        hint: '引擎 fonts/ 目录下的字体文件名;留空跟随全局字体',
+        FieldKind.dropdown,
+        options: ['', ...bundledFontFiles],
+        optionLabels: bundledFontLabels,
+        hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
       ),
       FieldDef('params.top_font_bold', '标题加粗', FieldKind.bool),
       FieldDef(
@@ -552,8 +590,10 @@ final configPages = <ConfigPage>[
       FieldDef(
         'params.scroll_font_file',
         '滚动字幕字体',
-        FieldKind.text,
-        hint: '引擎 fonts/ 目录下的字体文件名;留空跟随全局字体',
+        FieldKind.dropdown,
+        options: ['', ...bundledFontFiles],
+        optionLabels: bundledFontLabels,
+        hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
       ),
       FieldDef('params.scroll_font_bold', '滚动字幕加粗', FieldKind.bool),
       FieldDef(

@@ -712,6 +712,9 @@ class DropdownField extends StatelessWidget {
     return StyledDropdown(
       value: def.options.contains(value) ? value : null,
       options: def.options,
+      labelOf: def.optionLabels.isEmpty
+          ? null
+          : (o) => def.optionLabels[o] ?? o,
       onChanged: (v) {
         if (v != null) onChanged(v);
       },

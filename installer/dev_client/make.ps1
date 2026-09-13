@@ -1,7 +1,24 @@
-# Compile the Inno installer for dev_client from release\dev_client\ (assemble the release folder first).
+﻿# Compile the Inno installer for dev_client from release\dev_client\ (assemble the release folder first).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\dev_client
 Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
+
+# 预植字体:仓根 fonts\ → release\dev_client\fonts\(引擎 resolveFont 读 exeDir/fonts)。
+# 缺字体只告警不阻断:先跑 installer\fetch_fonts.ps1 补齐(清单 fonts\manifest.json)。
+$rel = 'release\dev_client'
+$dstFonts = Join-Path $rel 'fonts'
+$fontFiles = Get-ChildItem 'fonts' -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.Extension -in '.ttf', '.otf', '.ttc' }
+if ($fontFiles) {
+  New-Item -ItemType Directory -Force $dstFonts | Out-Null
+  Get-ChildItem $dstFonts -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in '.ttf', '.otf', '.ttc' } |
+    ForEach-Object { Remove-Item $_.FullName -Force }
+  foreach ($f in $fontFiles) { Copy-Item $f.FullName $dstFonts -Force }
+  Write-Host "fonts: $($fontFiles.Count) 款 -> $dstFonts" -ForegroundColor Green
+} else {
+  Write-Host "WARN: fonts\ 无字体,安装包将不含预植字体(跑 installer\fetch_fonts.ps1)" -ForegroundColor Yellow
+}
 
 $iscc = 'W:\localhost\tools\InnoSetup6\ISCC.exe'
 if (-not (Test-Path $iscc)) {

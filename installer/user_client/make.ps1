@@ -18,6 +18,22 @@ foreach ($d in 'logs', 'workspace', 'output') {
   if (Test-Path $p) { Remove-Item $p -Recurse -Force; Write-Host "clean $p\" -ForegroundColor DarkYellow }
 }
 
+# 预植字体:仓根 fonts\ → release\user_client\fonts\(引擎 resolveFont 读 exeDir/fonts)。
+# 缺字体只告警不阻断:先跑 installer\fetch_fonts.ps1 补齐(清单 fonts\manifest.json)。
+$dstFonts = Join-Path $rel 'fonts'
+$fontFiles = Get-ChildItem 'fonts' -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.Extension -in '.ttf', '.otf', '.ttc' }
+if ($fontFiles) {
+  New-Item -ItemType Directory -Force $dstFonts | Out-Null
+  Get-ChildItem $dstFonts -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in '.ttf', '.otf', '.ttc' } |
+    ForEach-Object { Remove-Item $_.FullName -Force }
+  foreach ($f in $fontFiles) { Copy-Item $f.FullName $dstFonts -Force }
+  Write-Host "fonts: $($fontFiles.Count) 款 -> $dstFonts" -ForegroundColor Green
+} else {
+  Write-Host "WARN: fonts\ 无字体,安装包将不含预植字体(跑 installer\fetch_fonts.ps1)" -ForegroundColor Yellow
+}
+
 $iscc = 'W:\localhost\tools\InnoSetup6\ISCC.exe'
 if (-not (Test-Path $iscc)) {
     $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
