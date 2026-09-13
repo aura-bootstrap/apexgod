@@ -8,9 +8,8 @@ import 'package:fengshen_dev_client/widgets/param_field.dart';
 /// 裁剪页双向滑条与管理版同构:整数取整回写 + 上限可随输入扩展超出预设滑程。
 void main() {
   testWidgets('双向滑条:整数回写 + 上限扩展', (t) async {
-    final def = FieldDef('clip.target_min', '窗口模式截取区间', FieldKind.range,
-        sliderMin: 0, sliderMax: 900, unit: '秒',
-        rangeMaxKey: 'clip.target_max', rangeInteger: true,
+    final def = FieldDef('clip.cropping.window_duration_sec', '窗口模式截取区间', FieldKind.range,
+        sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
         expandableRange: true);
     final emitted = <RangeValues>[];
     await t.pumpWidget(MaterialApp(
@@ -36,7 +35,7 @@ void main() {
     expect(emitted.last, const RangeValues(540, 781));
 
     await t.enterText(
-        find.byKey(const ValueKey('range-clip.target_min-max')), '1200');
+        find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-max')), '1200');
     await t.pump();
     expect(emitted.last, const RangeValues(540, 1200));
     expect(t.widget<RangeSlider>(find.byType(RangeSlider)).max, 1200);

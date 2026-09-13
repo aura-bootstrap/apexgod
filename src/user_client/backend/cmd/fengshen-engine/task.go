@@ -181,10 +181,10 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
 	}
-	snap, _ := json.Marshal(cfg)
-	// 快照剥除三组秘方(秘方不落盘、不进快照;续跑须重新 verify-task 下发合并)
-	if stripped, err := config.StripCoreJSON(snap); err == nil {
-		snap = stripped
+	snap, err := config.MarshalLocal(cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
 
@@ -194,7 +194,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable,
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
@@ -275,30 +275,14 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 // cfgFromTask 从任务快照还原运行配置。
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg := config.Default()
-	if tk.ParamsJSON == "" {
-		return cfg, nil
-	}
-	// 旧快照 params 只含 band_enable:map 层迁移为上下独立开关后再解码
-	var m map[string]any
-	if err := json.Unmarshal([]byte(tk.ParamsJSON), &m); err != nil {
-		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-	}
-	config.MigrateBandParams(m)
-	config.MigrateLayerToggles(m)
-	raw, _ := json.Marshal(m)
-	if err := json.Unmarshal(raw, cfg); err != nil {
-		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-	}
-	// 服务端托管节不信任本地快照;续跑时重新 verify-task 下发。
-	cfg.Concurrency = config.ConcurrencyCfg{}
-	cfg.Concat = config.ConcatCfg{}
-	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
-	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
-	p := cfg.Params
-	cfg.Params = config.ParamsCfg{
-		BandTopEnable: p.BandTopEnable, BandBottomEnable: p.BandBottomEnable,
-		TopTitleEnable: p.TopTitleEnable, TopScrollEnable: p.TopScrollEnable,
-		BottomScrollEnable: p.BottomScrollEnable, BottomTitleEnable: p.BottomTitleEnable,
+	if tk.ParamsJSON != "" {
+		var err error
+		cfg, err = config.DecodeLocal([]byte(tk.ParamsJSON))
+		if err != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+		}
+	} else {
+		cfg.ZeroizeCore()
 	}
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
@@ -358,9 +342,6 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	if err != nil {
 		return err
 	}
-	if errs := cfg.Validate(); len(errs) > 0 {
-		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
-	}
 
 	s.ffMu.Lock()
 	phase, ffErr, pct := s.ffPhase, s.ffErr, s.ffPct
@@ -386,7 +367,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			return fmt.Errorf("授权校验未通过: %s", cardkey.Hint(err))
 		}
 		metrics := sysinfo.Collect(context.Background())
-		metrics.Encoder = encoderTier(s.runner, cfg.Encode.Codec)
+		metrics.Encoder = encoderTier(s.runner, cfg.Encoding.Encoder.Codec)
 		metrics.OpenCL = s.openclAvailable()
 		// NVENC 会话余量:消费卡并发上限会被 Overlay/串流等常驻程序挤占,
 		// 任务开跑前(引擎空闲)实测上报,服务端按实时配额收缩版本并发。
@@ -394,16 +375,16 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: "NVENC 会话余量探测中(任务启动前,需 1~3 秒)…"})
 			metrics.NVENCSessions = s.runner.ProbeEncodeSessions(
-				context.Background(), s.runner.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
+				context.Background(), s.runner.ActualCodec(cfg.Encoding.Encoder.Codec), nvencSessionProbeMax, nil)
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
 		}
 		// 上报口径:六开关(双色带+四文字层)任一开启即 band=true——服务端 band=false 会把
 		// 字号/速度区间一并置零,仅开文字层的任务必须报 true,否则托管区间被零化。
 		// (store 的 Band 字段保持「是否带色带」原义,仅作展示)
-		overlayOn := cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable ||
-			cfg.Params.TopTitleEnable || cfg.Params.TopScrollEnable ||
-			cfg.Params.BottomScrollEnable || cfg.Params.BottomTitleEnable
+		overlayOn := cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled ||
+			cfg.Overlay.Title.TopEnabled || cfg.Overlay.ScrollingText.TopEnabled ||
+			cfg.Overlay.ScrollingText.BottomEnabled || cfg.Overlay.Title.BottomEnabled
 		taskInfo = withClientVer(map[string]any{
 			"band": overlayOn, "target": tk.Target,
 			"hw": sysinfo.TaskInfo(metrics),
@@ -427,7 +408,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
-	if !s.canStartTaskLocked(tk.ID, cfg.Concurrency.TaskWorkers) {
+	if !s.canStartTaskLocked(tk.ID, cfg.Concurrency.TaskScheduling.WorkerCount) {
 		s.mu.Unlock()
 		cancel()
 		if prefetched, ok := vf.(*prefetchedVerifier); ok {
@@ -437,7 +418,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	s.runs[tk.ID] = &taskRunState{
 		cancel: cancel, total: tk.Target,
-		taskWorkers: cfg.Concurrency.TaskWorkers,
+		taskWorkers: cfg.Concurrency.TaskScheduling.WorkerCount,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {

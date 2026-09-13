@@ -45,6 +45,9 @@ tokof() { echo "$1" | jget "json.loads(d['message'])['token']"; }
 say "建表(幂等,含 dynamo_fengshen_admin_user)"
 go run ./cmd/mktables
 
+say "回填并验证授权码查询索引"
+go run ./cmd/backfillcardindex --apply
+
 say "起 devlocal(EnsureRoot 种入 root)"
 BIN="$(mktemp -u --suffix=.exe)"
 go build -o "$BIN" ./cmd/devlocal
@@ -143,7 +146,7 @@ P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(
 echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
-PAYLOAD='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_alpha":{"min":30,"max":60},"bar_height":{"min":2,"max":5},"noise_strength":{"min":1,"max":3}}}'
+PAYLOAD='{"master":{"assembly":{"target_duration_sec":3600}},"clip":{"window":{"duration_sec":{"min":600,"max":720}}},"dedup":{"noise":{"strength":{"min":1,"max":3}}},"overlay":{"bands":{"top":{"enabled":true,"opacity":{"min":0.05,"max":0.12}},"bottom":{"enabled":true,"opacity":{"min":0.05,"max":0.12}}},"title":{"top_enabled":true,"bottom_enabled":false},"scrolling_text":{"top_enabled":false,"bottom_enabled":true}},"encoding":{"automatic_selection_enabled":false,"video":{"codec":"libx264","preset":"medium"},"gpu":{"color_pipeline_enabled":false},"timeout_sec":900},"spec":{},"concurrency":{"automatic_sizing_enabled":false,"tasks":{"worker_count":1,"versions_per_task":1},"ffmpeg":{"decoder_threads":1,"filter_threads":1,"complex_filter_threads":1,"encoder_threads":1}}}'
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi
 echo "   当前版本 V=$V"
@@ -253,11 +256,11 @@ r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks"); assert "$r" OK
 echo "$r" | grep -q '"max_client_version":"2.12.16"' || fail "锁定线列表异常: $r"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID"); assert "$r" OK
-echo "$r" | grep -q bar_alpha || fail "锁定线详情应含快照 payload: $r"
+echo "$r" | grep -q target_duration_sec || fail "锁定线详情应含快照 payload: $r"
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/999"); assert "$r" BAD_REQUEST
 
 # 当前配置换成拆双侧后的新 schema(旧键 bar_alpha/bar_height 消失)——模拟真实发版
-NEWP='{"concat":{"target_length":3600},"clip":{"min_sec":1},"params":{"bar_top_alpha":{"min":30,"max":60},"bar_top_height":{"min":20,"max":35}}}'
+NEWP='{"master":{"assembly":{"target_duration_sec":4200}},"clip":{"window":{"duration_sec":{"min":600,"max":720}}},"dedup":{"noise":{"strength":{"min":1,"max":3}}},"overlay":{"bands":{"top":{"enabled":true,"opacity":{"min":0.06,"max":0.11}},"bottom":{"enabled":true,"opacity":{"min":0.06,"max":0.11}}},"title":{"top_enabled":true,"bottom_enabled":false},"scrolling_text":{"top_enabled":false,"bottom_enabled":true}},"encoding":{"automatic_selection_enabled":false,"video":{"codec":"libx264","preset":"medium"},"gpu":{"color_pipeline_enabled":false},"timeout_sec":900},"spec":{},"concurrency":{"automatic_sizing_enabled":false,"tasks":{"worker_count":1,"versions_per_task":1},"ffmpeg":{"decoder_threads":1,"filter_threads":1,"complex_filter_threads":1,"encoder_threads":1}}}'
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
   -d "{\"payload\":$NEWP,\"base_version\":$CV}"); assert "$r" OK
 NEWVER=$(echo "$r" | jget "d['param_version']")

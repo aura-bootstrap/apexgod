@@ -4,16 +4,23 @@ import 'package:fengshen_dev_client/models.dart';
 void main() {
   test('getPath/setPath 嵌套读写', () {
     final cfg = <String, dynamic>{
-      'concat': {'target_length': 900.0},
-      'params': {'pixel_shift': {'min': 1.0, 'max': 2.0}},
+      'master': {'assembly': {'target_duration_sec': 900.0}},
+      'dedup': {
+        'geometry_transform': {
+          'pixel_shift_px': {'min': 1.0, 'max': 2.0},
+        },
+      },
     };
-    expect(getPath(cfg, 'concat.target_length'), 900.0);
-    expect(getPath(cfg, 'params.pixel_shift.min'), 1.0);
+    expect(getPath(cfg, 'master.assembly.target_duration_sec'), 900.0);
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 1.0, 'max': 2.0});
     expect(getPath(cfg, 'missing.path'), isNull);
-    setPath(cfg, 'encode.codec', 'libx264');
-    expect(getPath(cfg, 'encode.codec'), 'libx264');
-    setPath(cfg, 'params.pixel_shift.max', 3.0);
-    expect(getPath(cfg, 'params.pixel_shift.max'), 3.0);
+    setPath(cfg, 'encoding.encoder.codec', 'libx264');
+    expect(getPath(cfg, 'encoding.encoder.codec'), 'libx264');
+    setPath(cfg, 'dedup.geometry_transform.pixel_shift_px',
+        {'min': 2.0, 'max': 3.0});
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 2.0, 'max': 3.0});
   });
 
   test('EngineEvent 反序列化', () {
@@ -24,71 +31,90 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 81 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 83 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 81);
+    expect(total, 83);
+    final fields = configPages
+        .expand((page) => page.groups)
+        .expand((group) => group.fields)
+        .toList();
+    expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
+    expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
+    expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'dedup', 'texts', 'encode', 'spec', 'concurrency']);
+        ['master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
-      'clip.mode',
-      'clip.target_min',
-      'clip.head_trim_max',
-      'clip.shuffle_segments'
+      'clip.cropping.mode',
+      'clip.cropping.window_duration_sec',
+      'clip.cropping.max_head_trim_sec',
+      'clip.cropping.shuffle_segment_count',
     ]);
     final range = clip.groups
         .expand((g) => g.fields)
-        .singleWhere((f) => f.key == 'clip.target_min');
-    expect(range.rangeMaxKey, 'clip.target_max');
+        .singleWhere((f) => f.key == 'clip.cropping.window_duration_sec');
+    expect(range.kind, FieldKind.range);
     expect(range.rangeInteger, isTrue);
     expect(range.expandableRange, isTrue);
-    final texts = configPages.singleWhere((p) => p.navId == 'texts');
+    final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     final textKeys = texts.groups.expand((g) => g.fields).map((f) => f.key);
     expect(textKeys,
-        containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
+        containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
     // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
     expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
     expect(
         textKeys,
         containsAll([
-          'params.top_title_enable',
-          'params.bottom_title_enable',
-          'params.top_scroll_enable',
-          'params.bottom_scroll_enable',
+          'overlay.title.top_enabled',
+          'overlay.title.bottom_enabled',
+          'overlay.scrolling_text.top_enabled',
+          'overlay.scrolling_text.bottom_enabled',
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
-    expect(dedup.groups.expand((g) => g.fields).map((f) => f.key),
-        isNot(contains('params.band_top_enable')));
-    final encode = configPages.singleWhere((p) => p.navId == 'encode');
+    final dedupFields = dedup.groups.expand((g) => g.fields).toList();
+    expect(dedupFields.length, 27);
+    expect(dedupFields.map((f) => f.key),
+        isNot(contains('overlay.top_band.enabled')));
+    final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
+    expect(dedupFields.sublist(fps + 1, fps + 3).map((f) => f.key), [
+      'dedup.temporal_processing.interpolation_probability',
+      'dedup.temporal_processing.interpolation_mode',
+    ]);
+    final mode = dedupFields
+        .singleWhere((f) => f.key == 'dedup.temporal_processing.interpolation_mode');
+    expect(mode.kind, FieldKind.dropdown);
+    expect(mode.options, ['linear', 'blend']);
+    expect(mode.optionLabels, {'linear': '线性插值', 'blend': '帧混合插值'});
+    final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
-      'encode.auto_encode',
-      'encode.codec',
-      'encode.preset',
-      'encode.timeout',
-      'encode.gpu_chain',
+      'encoding.automatic_encoding.enabled',
+      'encoding.encoder.codec',
+      'encoding.encoder.preset',
+      'encoding.encoder.timeout_sec',
+      'encoding.gpu_color_pipeline.enabled',
     ]);
     final spec = configPages.singleWhere((p) => p.navId == 'spec');
     expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
-      'spec.bitrate',
-      'spec.maxrate',
-      'spec.bufsize',
-      'spec.audio_bitrate',
-      'spec.audio_sample_rate',
-      'spec.min_size_mb',
+      'spec.output_spec.video_target_bitrate',
+      'spec.output_spec.video_max_bitrate',
+      'spec.output_spec.video_buffer_size',
+      'spec.output_spec.audio_bitrate',
+      'spec.output_spec.audio_sample_rate_hz',
+      'spec.output_spec.minimum_file_size_mb',
     ]);
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
     expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
-      'concurrency.auto_concurrency',
-      'concurrency.task_workers',
-      'concurrency.version_workers',
-      'concurrency.ffmpeg_decoder_threads',
-      'concurrency.ffmpeg_filter_threads',
-      'concurrency.ffmpeg_filter_complex_threads',
-      'concurrency.ffmpeg_encoder_threads',
+      'concurrency.automatic_concurrency.enabled',
+      'concurrency.task_scheduling.worker_count',
+      'concurrency.task_scheduling.versions_per_task',
+      'concurrency.ffmpeg_threads.decoder_threads',
+      'concurrency.ffmpeg_threads.filter_threads',
+      'concurrency.ffmpeg_threads.complex_filter_threads',
+      'concurrency.ffmpeg_threads.encoder_threads',
     ]);
   });
 

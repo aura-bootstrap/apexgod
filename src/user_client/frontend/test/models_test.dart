@@ -5,16 +5,23 @@ import 'package:fengshen_user_client/models.dart';
 void main() {
   test('getPath/setPath 嵌套读写', () {
     final cfg = <String, dynamic>{
-      'concat': {'target_length': 900.0},
-      'params': {'pixel_shift': {'min': 1.0, 'max': 2.0}},
+      'master': {'assembly': {'target_duration_sec': 900.0}},
+      'dedup': {
+        'geometry_transform': {
+          'pixel_shift_px': {'min': 1.0, 'max': 2.0},
+        },
+      },
     };
-    expect(getPath(cfg, 'concat.target_length'), 900.0);
-    expect(getPath(cfg, 'params.pixel_shift.min'), 1.0);
+    expect(getPath(cfg, 'master.assembly.target_duration_sec'), 900.0);
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 1.0, 'max': 2.0});
     expect(getPath(cfg, 'missing.path'), isNull);
-    setPath(cfg, 'encode.codec', 'libx264');
-    expect(getPath(cfg, 'encode.codec'), 'libx264');
-    setPath(cfg, 'params.pixel_shift.max', 3.0);
-    expect(getPath(cfg, 'params.pixel_shift.max'), 3.0);
+    setPath(cfg, 'encoding.encoder.codec', 'libx264');
+    expect(getPath(cfg, 'encoding.encoder.codec'), 'libx264');
+    setPath(cfg, 'dedup.geometry_transform.pixel_shift_px',
+        {'min': 2.0, 'max': 3.0});
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 2.0, 'max': 3.0});
   });
 
   test('EngineEvent 反序列化', () {
@@ -49,37 +56,37 @@ void main() {
     expect(total, 44);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['concat', 'clip', 'texts', 'encode', 'spec']);
-    final encode = configPages.singleWhere((p) => p.navId == 'encode');
+        ['master', 'clip', 'overlay', 'encoding', 'spec']);
+    final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
-        ['encode.codec', 'encode.preset', 'encode.timeout']);
+        ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
     final spec = configPages.singleWhere((p) => p.navId == 'spec');
     expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
-      'spec.bitrate',
-      'spec.maxrate',
-      'spec.bufsize',
-      'spec.audio_bitrate',
-      'spec.audio_sample_rate',
-      'spec.min_size_mb',
+      'spec.output_spec.video_target_bitrate',
+      'spec.output_spec.video_max_bitrate',
+      'spec.output_spec.video_buffer_size',
+      'spec.output_spec.audio_bitrate',
+      'spec.output_spec.audio_sample_rate_hz',
+      'spec.output_spec.minimum_file_size_mb',
     ]);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.serverManaged, isFalse);
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key),
-        ['clip.target_min']);
-    final texts = configPages.singleWhere((p) => p.navId == 'texts');
+        ['clip.cropping.window_duration_sec']);
+    final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
-        containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
+        containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
     // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
     expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
     expect(
         texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll([
-          'params.top_title_enable',
-          'params.bottom_title_enable',
-          'params.top_scroll_enable',
-          'params.bottom_scroll_enable',
+          'overlay.title.top_enabled',
+          'overlay.title.bottom_enabled',
+          'overlay.scrolling_text.top_enabled',
+          'overlay.scrolling_text.bottom_enabled',
         ]));
-    expect(kEnabledConfigNavIds, {'clip', 'texts'});
+    expect(kEnabledConfigNavIds, {'clip', 'overlay'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

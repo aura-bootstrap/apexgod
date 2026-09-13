@@ -280,13 +280,11 @@ func toInt(v any) int {
 }
 
 func TestGenerateParamsAutoConcurrency(t *testing.T) {
-	payload := map[string]any{
-		"concat": map[string]any{}, "clip": map[string]any{}, "params": map[string]any{},
-		"concurrency": map[string]any{
-			"auto_concurrency": true, "task_workers": 3, "version_workers": 4,
-			"ffmpeg_decoder_threads": 5, "ffmpeg_filter_threads": 5,
-			"ffmpeg_filter_complex_threads": 5, "ffmpeg_encoder_threads": 5,
-		},
+	payload := testParamsPayload()
+	payload["concurrency"] = map[string]any{
+		"automatic_concurrency": map[string]any{"enabled": true},
+		"task_scheduling":       map[string]any{"worker_count": 3, "versions_per_task": 4},
+		"ffmpeg_threads":        map[string]any{"decoder_threads": 5, "filter_threads": 5, "complex_filter_threads": 5, "encoder_threads": 5},
 	}
 	raw, _ := json.Marshal(payload)
 	row := &ParamsRow{Payload: raw}
@@ -299,31 +297,34 @@ func TestGenerateParamsAutoConcurrency(t *testing.T) {
 		t.Fatalf("GenerateParams: %v", err)
 	}
 	cm := out["concurrency"].(map[string]any)
-	if toInt(cm["version_workers"]) != 2 || toInt(cm["task_workers"]) != 1 {
+	tasks := cm["task_scheduling"].(map[string]any)
+	if toInt(tasks["versions_per_task"]) != 2 || toInt(tasks["worker_count"]) != 1 {
 		t.Fatalf("自动并发应指派 RTX3060/16线程档: %v", cm)
 	}
 
 	// 关闭开关:所有人共用固化值
-	payload["concurrency"].(map[string]any)["auto_concurrency"] = false
+	payload["concurrency"].(map[string]any)["automatic_concurrency"].(map[string]any)["enabled"] = false
 	raw, _ = json.Marshal(payload)
 	out, err = GenerateParams(ti, &ParamsRow{Payload: raw}, "CARD-0001")
 	if err != nil {
 		t.Fatalf("GenerateParams(off): %v", err)
 	}
 	cm = out["concurrency"].(map[string]any)
-	if toInt(cm["version_workers"]) != 4 || toInt(cm["task_workers"]) != 3 {
+	tasks = cm["task_scheduling"].(map[string]any)
+	if toInt(tasks["versions_per_task"]) != 4 || toInt(tasks["worker_count"]) != 3 {
 		t.Fatalf("关闭自动并发应原样下发固化值: %v", cm)
 	}
 
 	// 开启但旧客户端未上报 hw:回退固化值
-	payload["concurrency"].(map[string]any)["auto_concurrency"] = true
+	payload["concurrency"].(map[string]any)["automatic_concurrency"].(map[string]any)["enabled"] = true
 	raw, _ = json.Marshal(payload)
 	out, err = GenerateParams(map[string]any{"band": true, "target": float64(30)}, &ParamsRow{Payload: raw}, "CARD-0001")
 	if err != nil {
 		t.Fatalf("GenerateParams(no hw): %v", err)
 	}
 	cm = out["concurrency"].(map[string]any)
-	if toInt(cm["version_workers"]) != 4 {
+	tasks = cm["task_scheduling"].(map[string]any)
+	if toInt(tasks["versions_per_task"]) != 4 {
 		t.Fatalf("缺 hw 应回退固化值: %v", cm)
 	}
 }
@@ -354,6 +355,12 @@ func TestValidateTaskInfoHardware(t *testing.T) {
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"cpu_usage_avg":150}}`)); err == nil {
 		t.Fatal("cpu_usage_avg=150 应拒绝")
 	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"gpu_usage":150}}`)); err == nil {
+		t.Fatal("gpu_usage=150 应拒绝")
+	}
+	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"gpu_model":7}}`)); err == nil {
+		t.Fatal("gpu_model 非字符串应拒绝")
+	}
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,"hw":{"encoder":7}}`)); err == nil {
 		t.Fatal("encoder 非字符串应拒绝")
 	}
@@ -367,6 +374,16 @@ func TestValidateTaskInfoHardware(t *testing.T) {
 	if err := ValidateTaskInfo(mk(`{"band":true,"target":30,
 		"hw":{"encoder":"nvenc","cpu_usage_avg":42.5,"nvenc_sessions":9}}`)); err != nil {
 		t.Fatalf("encoder/cpu_usage_avg/nvenc_sessions 合法值应通过: %v", err)
+	}
+}
+
+func TestApplyEncodePlanKeepsPresetField(t *testing.T) {
+	out := testParamsPayload()
+	applyEncodePlan(out, EncodePlan{Codec: "h264_nvenc", Timeout: 1800})
+	encoder := out["encoding"].(map[string]any)["encoder"].(map[string]any)
+	preset, ok := encoder["preset"]
+	if !ok || preset != "" {
+		t.Fatalf("最终 Schema 必须保留空 preset 字段: %v", encoder)
 	}
 }
 
@@ -412,12 +429,13 @@ func TestGPUChainPlan(t *testing.T) {
 	if !plan.GPUChain {
 		t.Fatalf("上报 opencl 应启用 GPU 链: %+v", plan)
 	}
-	// 下发到 encode 段
-	out := map[string]any{}
+	// 下发到 encoding.gpu_color_pipeline 段
+	out := map[string]any{"encoding": map[string]any{"gpu_color_pipeline": map[string]any{"enabled": false}}}
 	applyGPUChain(out, plan)
-	em := out["encode"].(map[string]any)
-	if em["gpu_chain"] != true {
-		t.Fatalf("gpu_chain 应下发 true: %v", em)
+	em := out["encoding"].(map[string]any)
+	gpu := em["gpu_color_pipeline"].(map[string]any)
+	if gpu["enabled"] != true {
+		t.Fatalf("GPU 色彩链开关应下发 true: %v", em)
 	}
 }
 

@@ -48,7 +48,7 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 
 	act := call(t, s, core.Envelope{
 		Action: "activate",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "vt-a1"},
+		Auth:   core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "vt-a1"},
 	}, "10.1.0.1")
 	if !act.OK || act.ParamKey == "" || act.ParamKeyWrapped || act.ExpiresAt == 0 {
 		t.Fatalf("activate: %+v", act)
@@ -144,7 +144,7 @@ func TestVerifyTaskErrors(t *testing.T) {
 	// 激活后:无参数行 → NO_PARAMS
 	act := call(t, s, core.Envelope{
 		Action: "activate",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "ve-2"},
+		Auth:   core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "ve-2"},
 	}, "10.2.0.1")
 	if !act.OK {
 		t.Fatalf("activate: %+v", act)
@@ -159,7 +159,7 @@ func TestVerifyTaskErrors(t *testing.T) {
 
 	// task_info 非法(缺 band)→ TASK_INFO_INVALID(在授权码校验通过之后才可见)
 	r = call(t, s, core.Envelope{
-		Action: "verify-task",
+		Action:   "verify-task",
 		TaskInfo: json.RawMessage(`{"target":100}`),
 		Auth:     core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "ve-4"},
 	}, "10.2.0.1")
@@ -177,7 +177,7 @@ func TestEnvelopeGates(t *testing.T) {
 	// 机器码非 64 位十六进制 → BAD_REQUEST(共享占位符 "shared01" 这类伪造直接拒)
 	r := call(t, s, core.Envelope{
 		Action: "activate",
-		Auth: core.Auth{CardKey: key, MachineHash: "shared01", TS: ts, Nonce: "eg-1"},
+		Auth:   core.Auth{CardKey: key, MachineHash: "shared01", TS: ts, Nonce: "eg-1"},
 	}, "10.4.0.1")
 	if r.OK || r.Code != core.CodeBadRequest {
 		t.Fatalf("机器码形态非法应 BAD_REQUEST: %+v", r)
@@ -185,7 +185,7 @@ func TestEnvelopeGates(t *testing.T) {
 	// 大写十六进制归一化为小写,可正常激活
 	r = call(t, s, core.Envelope{
 		Action: "activate",
-		Auth: core.Auth{CardKey: key, MachineHash: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", TS: ts, Nonce: "eg-2"},
+		Auth:   core.Auth{CardKey: key, MachineHash: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", TS: ts, Nonce: "eg-2"},
 	}, "10.4.0.1")
 	if !r.OK {
 		t.Fatalf("大写机器码应归一化通过: %+v", r)
@@ -193,14 +193,14 @@ func TestEnvelopeGates(t *testing.T) {
 	// 未知 action → BAD_REQUEST,且不消耗 nonce(同 nonce 换合法 action 仍可用)
 	r = call(t, s, core.Envelope{
 		Action: "rm-rf",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "eg-3"},
+		Auth:   core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "eg-3"},
 	}, "10.4.0.1")
 	if r.OK || r.Code != core.CodeBadRequest {
 		t.Fatalf("未知 action 应 BAD_REQUEST: %+v", r)
 	}
 	r = call(t, s, core.Envelope{
 		Action: "verify",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "eg-3"},
+		Auth:   core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "eg-3"},
 	}, "10.4.0.1")
 	if r.Code == core.CodeReplay {
 		t.Fatalf("未知 action 不应消耗 nonce: %+v", r)
@@ -208,7 +208,7 @@ func TestEnvelopeGates(t *testing.T) {
 	// 不存在卡 → CARD_NOT_FOUND,nonce 不烧(换项目同 nonce 仍可用)
 	r = call(t, s, core.Envelope{
 		Action: "verify",
-		Auth: core.Auth{CardKey: "ZZZZ-ZZZZ-ZZZZ-ZZZ0", MachineHash: mhA, TS: ts, Nonce: "eg-4"},
+		Auth:   core.Auth{CardKey: "ZZZZ-ZZZZ-ZZZZ-ZZZ0", MachineHash: mhA, TS: ts, Nonce: "eg-4"},
 	}, "10.4.0.1")
 	if r.OK || r.Code != core.CodeCardNotFound {
 		t.Fatalf("不存在卡应 CARD_NOT_FOUND: %+v", r)
@@ -216,7 +216,7 @@ func TestEnvelopeGates(t *testing.T) {
 	// ts 超窗 → TS_SKEW(在存在性预读之前,零 DDB 读写)
 	r = call(t, s, core.Envelope{
 		Action: "verify",
-		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts - 3601, Nonce: "eg-5"},
+		Auth:   core.Auth{CardKey: key, MachineHash: mhA, TS: ts - 3601, Nonce: "eg-5"},
 	}, "10.4.0.1")
 	if r.OK || r.Code != core.CodeTSSkew {
 		t.Fatalf("ts 超窗应 TS_SKEW: %+v", r)

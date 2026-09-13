@@ -111,7 +111,7 @@ func (s *server) resolveEncodeMode() {
 		return
 	}
 	defer s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
-	codec, preset := cfg.Encode.Codec, cfg.Encode.Preset
+	codec, preset := cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset
 	if !ffmpeg.IsHardwareCodec(codec) {
 		s.hub.publish(engine.Event{Type: engine.EvLog,
 			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)", codec)})
@@ -244,9 +244,9 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["ffprobe"] = fp
 		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
 		if cfg, err := s.loadConfig(); err == nil && cfg != nil {
-			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encode.Codec)
-			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encode.Codec)
-			resp["encode_requested_codec"] = cfg.Encode.Codec
+			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
+			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
+			resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec
 		}
 	}
 	if errStr != "" {

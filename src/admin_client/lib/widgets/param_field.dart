@@ -263,6 +263,9 @@ class _RangeFieldState extends State<RangeField> {
   late double _lo, _hi, _sliderMax;
   late final TextEditingController _min, _max;
   late final FocusNode _minFocus, _maxFocus;
+  bool _dragging = false;
+  bool _remoteTakeoverDuringDrag = false;
+  Widget? _activeSlider;
 
   FieldDef get d => widget.def;
 
@@ -303,6 +306,10 @@ class _RangeFieldState extends State<RangeField> {
     if (rawLo == null || rawHi == null || (rawLo == _lo && rawHi == _hi)) {
       return;
     }
+    if (_dragging) {
+      _remoteTakeoverDuringDrag = true;
+      return;
+    }
     setState(() {
       if (d.expandableRange) {
         final requested = rawLo > rawHi ? rawLo : rawHi;
@@ -331,6 +338,7 @@ class _RangeFieldState extends State<RangeField> {
   void _emit() => widget.onChanged(_lo, _hi);
 
   void _fromSlider(RangeValues v) {
+    if (_remoteTakeoverDuringDrag) return;
     setState(() {
       _lo = _normalize(v.start);
       _hi = _normalize(v.end);
@@ -338,6 +346,38 @@ class _RangeFieldState extends State<RangeField> {
       _max.text = _fmtNum(_hi);
     });
     _emit();
+  }
+
+  void _onSliderStart(RangeValues _) {
+    _dragging = true;
+    _remoteTakeoverDuringDrag = false;
+    _activeSlider ??= _buildSlider();
+  }
+
+  void _onSliderEnd(RangeValues _) {
+    _dragging = false;
+    _activeSlider = null;
+    if (!_remoteTakeoverDuringDrag) return;
+    _remoteTakeoverDuringDrag = false;
+    Future<void>.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted || _dragging) return;
+      final v = widget.value;
+      if (v is! Map) return;
+      final rawLo = asDouble(v['min']);
+      final rawHi = asDouble(v['max']);
+      if (rawLo == null || rawHi == null) return;
+      setState(() {
+        if (d.expandableRange) {
+          final requested = rawLo > rawHi ? rawLo : rawHi;
+          if (requested > _sliderMax) _sliderMax = requested;
+        }
+        _lo = rawLo;
+        _hi = rawHi;
+        if (_lo > _hi) _hi = _lo;
+        _min.text = _fmtNum(_lo);
+        _max.text = _fmtNum(_hi);
+      });
+    });
   }
 
   void _fromText(String edge) {
@@ -402,6 +442,19 @@ class _RangeFieldState extends State<RangeField> {
     if (_lo != oldLo || _hi != oldHi) _emit();
   }
 
+  Widget _buildSlider() => RangeSlider(
+        key: ValueKey('range-${d.key}'),
+        values: RangeValues(
+          _lo.clamp(d.sliderMin, _sliderMax),
+          _hi.clamp(d.sliderMin, _sliderMax),
+        ),
+        min: d.sliderMin,
+        max: _sliderMax,
+        onChangeStart: _onSliderStart,
+        onChanged: _fromSlider,
+        onChangeEnd: _onSliderEnd,
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -426,17 +479,9 @@ class _RangeFieldState extends State<RangeField> {
     return Row(children: [
       box(_min, _minFocus, 'min'),
       Expanded(
-        child: RangeSlider(
-          key: ValueKey('range-${d.key}'),
-          // 滑块显示钳在滑杆行程内(超程顶到端点),输入保护用极限区间
-          values: RangeValues(
-            _lo.clamp(d.sliderMin, _sliderMax),
-            _hi.clamp(d.sliderMin, _sliderMax),
-          ),
-          min: d.sliderMin,
-          max: _sliderMax,
-          onChanged: _fromSlider,
-        ),
+        // 拖动期间复用同一 widget 实例，避免远端接管触发父级重建时
+        // RangeSlider 内部 AnimationController 被销毁后仍收到手势结束回调。
+        child: _activeSlider ?? _buildSlider(),
       ),
       box(_max, _maxFocus, 'max'),
     ]);

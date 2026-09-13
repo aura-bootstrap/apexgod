@@ -26,6 +26,8 @@ type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
 	FPS                  string
+	FPSInterp            bool
+	FPSInterpMode        string
 	Saturation           float64
 	Contrast             float64
 	Brightness           float64
@@ -106,32 +108,33 @@ func pickBarHeight(rng *rand.Rand, auto bool, r config.RangeF, fontSize int) int
 func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	c := cfg
 	p := &Params{}
-	pc := c.Params
-	p.PixelShift = ri(rng, pc.PixelShift)
-	p.ScaleFactor = 1.0 + (rng.Float64()*2-1)*pc.ScaleJitter
+	dc := c.Dedup
+	ov := c.Overlay
+	p.PixelShift = ri(rng, dc.GeometryTransform.PixelShiftPX)
+	p.ScaleFactor = 1.0 + (rng.Float64()*2-1)*dc.GeometryTransform.ScaleJitterRatio
 	p.ScaleFactor = round(p.ScaleFactor, 6)
-	p.FPS = pc.FPSChoices[rng.Intn(len(pc.FPSChoices))]
-	p.Saturation = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
-	p.Contrast = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
-	p.Brightness = round((rng.Float64()*2-1)*pc.EqJitter, 4)
-	p.Gamma = round(1.0+(rng.Float64()*2-1)*pc.EqJitter, 4)
-	if rng.Float64() < pc.HueProb {
-		p.Hue = round((rng.Float64()*2-1)*pc.HueMax, 3)
+	p.FPS = dc.TemporalProcessing.FrameRateCandidatesFPS[rng.Intn(len(dc.TemporalProcessing.FrameRateCandidatesFPS))]
+	p.Saturation = round(1.0+(rng.Float64()*2-1)*dc.ColorAdjustment.EQJitterRatio, 4)
+	p.Contrast = round(1.0+(rng.Float64()*2-1)*dc.ColorAdjustment.EQJitterRatio, 4)
+	p.Brightness = round((rng.Float64()*2-1)*dc.ColorAdjustment.EQJitterRatio, 4)
+	p.Gamma = round(1.0+(rng.Float64()*2-1)*dc.ColorAdjustment.EQJitterRatio, 4)
+	if rng.Float64() < dc.ColorAdjustment.HueProbability {
+		p.Hue = round((rng.Float64()*2-1)*dc.ColorAdjustment.HueMaxDegrees, 3)
 	}
-	p.ColorTemp = rng.Float64() < pc.ColorTempProb
+	p.ColorTemp = rng.Float64() < dc.ColorAdjustment.TemperatureProbability
 	if p.ColorTemp {
-		p.CtTemperature = ri(rng, pc.CtTemperature)
-		p.CtMix = round(rf(rng, pc.CtMix), 2)
+		p.CtTemperature = ri(rng, dc.ColorAdjustment.TemperatureKelvin)
+		p.CtMix = round(rf(rng, dc.ColorAdjustment.TemperatureMixRatio), 2)
 	}
-	if rng.Float64() < pc.NoiseProb {
-		ns := pc.NoiseStrength
+	if rng.Float64() < dc.NoiseDisturbance.Probability {
+		ns := dc.NoiseDisturbance.Strength
 		if ns.Max <= 0 && ns.Min <= 0 {
 			// 升级窗口兜底:旧 payload 无 noise_strength 键时按旧行为 alls=1;全网迁移后可删
 			ns = config.RangeF{Min: 1, Max: 1}
 		}
 		p.NoiseStrength = ri(rng, ns)
 		// 三成分模型参数:上下限均 0(旧 payload 无键)时落回内置默认
-		ntb := pc.NoiseTemporalBucket
+		ntb := dc.NoiseDisturbance.TemporalBucketFrames
 		if ntb.Max <= 0 && ntb.Min <= 0 {
 			ntb = config.RangeF{Min: 2, Max: 2}
 		}
@@ -139,19 +142,19 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		if p.NoiseTemporalBucket < 1 {
 			p.NoiseTemporalBucket = 1
 		}
-		nls := pc.NoiseLowfreqShare
+		nls := dc.NoiseDisturbance.LowFrequencyShare
 		if nls.Max <= 0 && nls.Min <= 0 {
 			nls = config.RangeF{Min: 0.13, Max: 0.13}
 		}
 		p.NoiseLowfreqShare = round(rf(rng, nls), 4)
-		nhd := pc.NoiseHotDensity
+		nhd := dc.NoiseDisturbance.HotPixelDensity
 		if nhd.Max <= 0 && nhd.Min <= 0 {
 			nhd = config.RangeF{Min: 2e-4, Max: 2e-4}
 		}
 		p.NoiseHotDensity = rf(rng, nhd)
 	}
-	if rng.Float64() < pc.RotateProb {
-		p.Rotate = round((rng.Float64()*2-1)*pc.RotateMax, 3)
+	if rng.Float64() < dc.GeometryTransform.RotationProbability {
+		p.Rotate = round((rng.Float64()*2-1)*dc.GeometryTransform.RotationMaxDegrees, 3)
 	}
 	// 上下色带各自独立抽颜色;库为空则留空串(Validate 已把关开启侧非空,此处防御)
 	pickColor := func(pool []string) string {
@@ -160,90 +163,90 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		}
 		return pool[rng.Intn(len(pool))]
 	}
-	p.BarTopColor = pickColor(c.Colors.BarTop)
-	p.BarBottomColor = pickColor(c.Colors.BarBottom)
+	p.BarTopColor = pickColor(c.Overlay.TopBand.Colors)
+	p.BarBottomColor = pickColor(c.Overlay.BottomBand.Colors)
 	// 色带水平方向恒铺满:宽度随机化会周期性产出左右留空的版本(缺陷)。
 	// 配置里的宽度区间保留读取/校验(旧配置与锁定快照兼容)但不再参与抽参。
 	p.BarTopWidth = 100
 	p.BarBottomWidth = 100
-	p.TopFontSize = ri(rng, pc.TopFontSize)
-	p.TopFontFile = pc.TopFontFile
-	p.TopFontBold = pc.TopFontBold
-	p.TopFontStroke = round(rf(rng, pc.TopFontStroke), 1)
-	p.TopScrollSpeed = ri(rng, pc.TopScrollSpeed)
-	p.ScrollFontSize = ri(rng, pc.ScrollFontSize)
-	p.ScrollFontFile = pc.ScrollFontFile
-	p.ScrollFontBold = pc.ScrollFontBold
-	p.ScrollFontStroke = round(rf(rng, pc.ScrollFontStroke), 1)
-	p.ScrollSpeed = ri(rng, pc.ScrollSpeed)
+	p.TopFontSize = ri(rng, ov.Title.FontSizePX)
+	p.TopFontFile = ov.Title.FontFile
+	p.TopFontBold = ov.Title.FontBold
+	p.TopFontStroke = round(rf(rng, ov.Title.FontStrokePX), 1)
+	p.TopScrollSpeed = ri(rng, ov.Title.ScrollSpeedPXPerSec)
+	p.ScrollFontSize = ri(rng, ov.ScrollingText.FontSizePX)
+	p.ScrollFontFile = ov.ScrollingText.FontFile
+	p.ScrollFontBold = ov.ScrollingText.FontBold
+	p.ScrollFontStroke = round(rf(rng, ov.ScrollingText.FontStrokePX), 1)
+	p.ScrollSpeed = ri(rng, ov.ScrollingText.SpeedPXPerSec)
 	// 四个文本层独立开关,与色带开关解耦:层开且对应文案库非空时抽文案(空串=不渲染)。
 	// 文字颜色对称规则:本层文字颜色库 + 本侧当次色带颜色 共 N+1 选 1(每层独立抽取)。
-	if pc.TopTitleEnable {
-		p.TopFontColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarTopColor))
-		if len(c.Texts.Top) > 0 {
-			p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+	if ov.Title.TopEnabled {
+		p.TopFontColor = pickColor(append(append([]string{}, c.Overlay.Title.FontColors...), p.BarTopColor))
+		if len(c.Overlay.Title.Texts) > 0 {
+			p.TopText = c.Overlay.Title.Texts[rng.Intn(len(c.Overlay.Title.Texts))]
 		}
 	}
-	if pc.TopScrollEnable {
-		p.TopScrollColor = pickColor(append(append([]string{}, c.Colors.ScrollFont...), p.BarTopColor))
-		if len(c.Texts.Scroll) > 0 {
-			p.TopScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+	if ov.ScrollingText.TopEnabled {
+		p.TopScrollColor = pickColor(append(append([]string{}, c.Overlay.ScrollingText.FontColors...), p.BarTopColor))
+		if len(c.Overlay.ScrollingText.Texts) > 0 {
+			p.TopScrollText = c.Overlay.ScrollingText.Texts[rng.Intn(len(c.Overlay.ScrollingText.Texts))]
 		}
 	}
-	if pc.BottomScrollEnable {
-		p.ScrollFontColor = pickColor(append(append([]string{}, c.Colors.ScrollFont...), p.BarBottomColor))
-		if len(c.Texts.Scroll) > 0 {
-			p.ScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+	if ov.ScrollingText.BottomEnabled {
+		p.ScrollFontColor = pickColor(append(append([]string{}, c.Overlay.ScrollingText.FontColors...), p.BarBottomColor))
+		if len(c.Overlay.ScrollingText.Texts) > 0 {
+			p.ScrollText = c.Overlay.ScrollingText.Texts[rng.Intn(len(c.Overlay.ScrollingText.Texts))]
 		}
 	}
-	if pc.BottomTitleEnable {
-		p.BottomTitleColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarBottomColor))
-		if len(c.Texts.Top) > 0 {
-			p.BottomTitleText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+	if ov.Title.BottomEnabled {
+		p.BottomTitleColor = pickColor(append(append([]string{}, c.Overlay.Title.FontColors...), p.BarBottomColor))
+		if len(c.Overlay.Title.Texts) > 0 {
+			p.BottomTitleText = c.Overlay.Title.Texts[rng.Intn(len(c.Overlay.Title.Texts))]
 		}
 	}
 	// 色带只由 band 开关控制:开关关闭时厚度/透明度留零(不绘制)。
 	// 自动厚度=该端启用文字层字号合计×随机系数[1.3,1.8];该端无文字层时沿用旧字号基准(纯色带)。
-	if pc.BandTopEnable {
-		p.BarTopAlpha = round(rf(rng, pc.BarTopAlpha), 2)
+	if ov.TopBand.Enabled {
+		p.BarTopAlpha = round(rf(rng, ov.TopBand.Opacity), 2)
 		topSum := 0
-		if pc.TopTitleEnable {
+		if ov.Title.TopEnabled {
 			topSum += p.TopFontSize
 		}
-		if pc.TopScrollEnable {
+		if ov.ScrollingText.TopEnabled {
 			topSum += p.ScrollFontSize
 		}
 		if topSum == 0 {
 			topSum = p.TopFontSize
 		}
-		p.BarTopHeight = pickBarHeight(rng, pc.BarTopHeightAuto, pc.BarTopHeight, topSum)
+		p.BarTopHeight = pickBarHeight(rng, ov.TopBand.AutomaticHeight, ov.TopBand.HeightPX, topSum)
 	}
-	if pc.BandBottomEnable {
-		p.BarBottomAlpha = round(rf(rng, pc.BarBottomAlpha), 2)
+	if ov.BottomBand.Enabled {
+		p.BarBottomAlpha = round(rf(rng, ov.BottomBand.Opacity), 2)
 		bottomSum := 0
-		if pc.BottomScrollEnable {
+		if ov.ScrollingText.BottomEnabled {
 			bottomSum += p.ScrollFontSize
 		}
-		if pc.BottomTitleEnable {
+		if ov.Title.BottomEnabled {
 			bottomSum += p.TopFontSize
 		}
 		if bottomSum == 0 {
 			bottomSum = p.ScrollFontSize
 		}
-		p.BarBottomHeight = pickBarHeight(rng, pc.BarBottomHeightAuto, pc.BarBottomHeight, bottomSum)
+		p.BarBottomHeight = pickBarHeight(rng, ov.BottomBand.AutomaticHeight, ov.BottomBand.HeightPX, bottomSum)
 	}
-	p.Atempo = round(1.0+(rng.Float64()*2-1)*pc.AtempoJitter, 6)
-	p.BassGain = round(rf(rng, pc.AudioGain), 1)
-	p.TrebleGain = round(rf(rng, pc.AudioGain), 1)
-	p.CRF = pc.CRFChoices[rng.Intn(len(pc.CRFChoices))]
-	p.CurvesY0 = round(rf(rng, pc.CurvesY0), 3)
-	p.CurvesMid = round(rf(rng, pc.CurvesMid), 3)
-	p.CurvesY1 = round(rf(rng, pc.CurvesY1), 3)
-	p.Vibrance = round(rf(rng, pc.Vibrance), 3)
-	p.ColorbalanceStrength = round(rf(rng, pc.ColorbalanceStrength), 2)
+	p.Atempo = round(1.0+(rng.Float64()*2-1)*dc.AudioAdjustment.TempoJitterRatio, 6)
+	p.BassGain = round(rf(rng, dc.AudioAdjustment.GainDB), 1)
+	p.TrebleGain = round(rf(rng, dc.AudioAdjustment.GainDB), 1)
+	p.CRF = dc.EncodingVariation.CRFCandidates[rng.Intn(len(dc.EncodingVariation.CRFCandidates))]
+	p.CurvesY0 = round(rf(rng, dc.CurvesAndVibrance.ShadowsY), 3)
+	p.CurvesMid = round(rf(rng, dc.CurvesAndVibrance.MidtonesY), 3)
+	p.CurvesY1 = round(rf(rng, dc.CurvesAndVibrance.HighlightsY), 3)
+	p.Vibrance = round(rf(rng, dc.CurvesAndVibrance.Vibrance), 3)
+	p.ColorbalanceStrength = round(rf(rng, dc.ColorBalance.Strength), 2)
 
 	switch {
-	case c.Clip.Mode == "shuffle":
+	case c.Clip.Cropping.Mode == "shuffle":
 		p.Segments = genSegments(rng, c, masterDur)
 		p.HeadCut = 0
 		total := 0
@@ -254,22 +257,22 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		if p.TargetDuration < 1 {
 			p.TargetDuration = 1
 		}
-	case c.Clip.Mode == "window" && masterDur > float64(c.Clip.TargetMax):
-		maxS := masterDur - float64(c.Clip.TargetMin)
+	case c.Clip.Cropping.Mode == "window" && masterDur > float64(c.Clip.Cropping.WindowDurationSec.Max):
+		maxS := masterDur - float64(c.Clip.Cropping.WindowDurationSec.Min)
 		p.HeadCut = round(rng.Float64()*maxS, 2)
-		upper := c.Clip.TargetMax
+		upper := int(c.Clip.Cropping.WindowDurationSec.Max)
 		if rest := int(masterDur - p.HeadCut); rest < upper {
 			upper = rest
 		}
-		p.TargetDuration = c.Clip.TargetMin
-		if upper > c.Clip.TargetMin {
-			p.TargetDuration += rng.Intn(upper - c.Clip.TargetMin + 1)
+		p.TargetDuration = int(c.Clip.Cropping.WindowDurationSec.Min)
+		if upper > int(c.Clip.Cropping.WindowDurationSec.Min) {
+			p.TargetDuration += rng.Intn(upper - int(c.Clip.Cropping.WindowDurationSec.Min) + 1)
 		}
 	default:
 		// full 模式：保留近全长，片头随机裁 0~min(head_trim_max, dur×5%)
 		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
 		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
-		trim := c.Clip.HeadTrimMax
+		trim := c.Clip.Cropping.MaxHeadTrimSec
 		if m := masterDur * 0.05; m < trim {
 			trim = m
 		}
@@ -282,6 +285,11 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 			p.TargetDuration = 1
 		}
 	}
+	p.FPSInterp = rng.Float64() < dc.TemporalProcessing.InterpolationProbability
+	p.FPSInterpMode = dc.TemporalProcessing.InterpolationMode
+	if p.FPSInterpMode == "" {
+		p.FPSInterpMode = "linear"
+	}
 	return p
 }
 
@@ -289,11 +297,11 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 // 各段起点独立均匀随机(叙事乱序),片头尾各避让 3~15s。
 // 修复 AA 的提前 break 缺陷:先定总长再按均值±30% 抖动分配,末段吃掉剩余,保证总长达标。
 func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment {
-	n := ri(rng, c.Clip.ShuffleSegments)
+	n := ri(rng, c.Clip.Cropping.ShuffleSegmentCount)
 	if n < 2 {
 		n = 2
 	}
-	target := float64(ri(rng, config.RangeF{Min: float64(c.Clip.TargetMin), Max: float64(c.Clip.TargetMax)}))
+	target := float64(ri(rng, config.RangeF{Min: float64(c.Clip.Cropping.WindowDurationSec.Min), Max: float64(c.Clip.Cropping.WindowDurationSec.Max)}))
 	if target > masterDur {
 		target = masterDur
 	}
@@ -335,9 +343,8 @@ func round(v float64, digits int) float64 {
 	return float64(int(v*p+0.5)) / p
 }
 
-// PHash 参数哈希：34 键固定顺序拼接取 md5。
-func PHash(p *Params) string {
-	parts := []string{
+func pHashV1Parts(p *Params) []string {
+	return []string{
 		strconv.Itoa(p.PixelShift), strconv.FormatFloat(p.ScaleFactor, 'f', -1, 64),
 		p.FPS,
 		strconv.FormatFloat(p.Saturation, 'f', -1, 64), strconv.FormatFloat(p.Contrast, 'f', -1, 64),
@@ -369,19 +376,47 @@ func PHash(p *Params) string {
 		strconv.FormatFloat(p.Vibrance, 'f', -1, 64), strconv.FormatFloat(p.ColorbalanceStrength, 'f', -1, 64),
 		strconv.FormatFloat(p.HeadCut, 'f', -1, 64), strconv.Itoa(p.TargetDuration),
 	}
+}
+
+// PHashV1 冻结升级前的 34 键参数哈希，历史无前缀 Store 与噪点种子依赖此算法。
+func PHashV1(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV1Parts(p), "|"))))
+}
+
+// PHashV2 在 V1 键表末尾追加帧率插值开关与模式，共 36 键。
+func PHashV2(p *Params) string {
+	parts := append(pHashV1Parts(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode)
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-// CHash 内容哈希:shuffle 模式对 Segments 序列化取 md5;否则裁剪起点+时长(head_cut 3 位小数)。
-func CHash(p *Params) string {
+func PHash(p *Params) string { return PHashV2(p) }
+
+func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
 		var b strings.Builder
 		for _, s := range p.Segments {
 			fmt.Fprintf(&b, "%.2f_%.2f;", s.Start, s.Dur)
 		}
-		return fmt.Sprintf("%x", md5.Sum([]byte(b.String())))
+		return b.String()
 	}
-	return fmt.Sprintf("%x", md5.Sum([]byte(fmt.Sprintf("%.3f_%d", p.HeadCut, p.TargetDuration))))
+	return fmt.Sprintf("%.3f_%d", p.HeadCut, p.TargetDuration)
+}
+
+// CHashV1 冻结升级前的内容哈希。
+func CHashV1(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV1Material(p))))
+}
+
+func CHashV2(p *Params) string {
+	material := strings.Join([]string{cHashV1Material(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode}, "|")
+	return fmt.Sprintf("%x", md5.Sum([]byte(material)))
+}
+
+func CHash(p *Params) string { return CHashV2(p) }
+
+func NoiseSeed(p *Params) uint32 {
+	seed, _ := strconv.ParseUint(PHashV1(p)[:8], 16, 32)
+	return uint32(seed)
 }
 
 // Store 去重库（进程内并发安全 + JSON 原子落盘）。
@@ -412,35 +447,56 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}) {
+	v1 := map[string]struct{}{}
+	v2 := map[string]struct{}{}
+	for _, value := range values {
+		if strings.HasPrefix(value, "v2:") {
+			v2[strings.TrimPrefix(value, "v2:")] = struct{}{}
+		} else {
+			v1[value] = struct{}{}
+		}
+	}
+	return v1, v2
+}
+
+func hashesConflict(
+	p *Params,
+	paramsV1, paramsV2, contentV1, contentV2 map[string]struct{},
+) bool {
+	if _, exists := paramsV1[PHashV1(p)]; exists {
+		return true
+	}
+	if _, exists := paramsV2[PHashV2(p)]; exists {
+		return true
+	}
+	if _, exists := contentV1[CHashV1(p)]; exists {
+		return true
+	}
+	_, exists := contentV2[CHashV2(p)]
+	return exists
+}
+
 // Reserve 锁内查重预约：100 次内找到不冲突的参数并落盘。
 func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP := map[string]struct{}{}
-	for _, h := range s.params {
-		existingP[h] = struct{}{}
-	}
-	existingC := map[string]struct{}{}
-	for _, h := range s.content {
-		existingC[h] = struct{}{}
-	}
+	existingP1, existingP2 := splitHashVersions(s.params)
+	existingC1, existingC2 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph, ch := PHash(p), CHash(p)
-		if _, dup := existingP[ph]; dup {
+		ph2, ch2 := PHashV2(p), CHashV2(p)
+		if hashesConflict(p, existingP1, existingP2, existingC1, existingC2) {
 			continue
 		}
-		if _, dup := existingC[ch]; dup {
-			continue
-		}
-		s.params[key] = ph
-		s.content[key] = ch
-		existingP[ph] = struct{}{}
-		existingC[ch] = struct{}{}
+		s.params[key] = "v2:" + ph2
+		s.content[key] = "v2:" + ch2
+		existingP2[ph2] = struct{}{}
+		existingC2[ch2] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

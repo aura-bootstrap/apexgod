@@ -711,7 +711,13 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         setState(() => _err = 'JSON 顶层不是 object');
         return;
       }
-      Navigator.pop(context, v.cast<String, dynamic>());
+      final value = v.cast<String, dynamic>();
+      final schemaError = validateSevenDomainConfig(value);
+      if (schemaError != null) {
+        setState(() => _err = schemaError);
+        return;
+      }
+      Navigator.pop(context, value);
     } catch (_) {
       setState(() => _err = 'JSON 语法错误');
     }

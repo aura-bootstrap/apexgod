@@ -2,15 +2,20 @@ package dedup
 
 import (
 	"math/rand"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
 	"fengshen-slicer/internal/config"
+	jsonstore "fengshen-slicer/internal/store"
 )
 
 func TestGenParamsFullMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Mode = "full"
+	cfg.Clip.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4)
 	if p.HeadCut < 0 || p.HeadCut > 1.5 {
@@ -32,18 +37,42 @@ func TestGenParamsFullMode(t *testing.T) {
 		}
 		return false
 	}
-	if !inPool(p.ScrollFontColor, cfg.Colors.ScrollFont, p.BarBottomColor) {
+	if !inPool(p.ScrollFontColor, cfg.Overlay.ScrollingText.FontColors, p.BarBottomColor) {
 		t.Fatalf("scroll color %q not in pool", p.ScrollFontColor)
 	}
-	if !inPool(p.TopFontColor, cfg.Colors.TopFont, p.BarTopColor) {
+	if !inPool(p.TopFontColor, cfg.Overlay.Title.FontColors, p.BarTopColor) {
 		t.Fatalf("top color %q not in pool", p.TopFontColor)
+	}
+}
+
+func TestGenParamsFPSInterp(t *testing.T) {
+	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	offCfg := *base
+	offCfg.Dedup.TemporalProcessing.InterpolationProbability = 0
+	offCfg.Dedup.TemporalProcessing.InterpolationMode = ""
+	onCfg := *base
+	onCfg.Dedup.TemporalProcessing.InterpolationProbability = 1
+	onCfg.Dedup.TemporalProcessing.InterpolationMode = "blend"
+
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	if off.FPSInterp || off.FPSInterpMode != "linear" {
+		t.Fatalf("disabled interp = %v/%q, want false/linear", off.FPSInterp, off.FPSInterpMode)
+	}
+	if !on.FPSInterp || on.FPSInterpMode != "blend" {
+		t.Fatalf("enabled interp = %v/%q, want true/blend", on.FPSInterp, on.FPSInterpMode)
+	}
+	off.FPSInterp, on.FPSInterp = false, false
+	off.FPSInterpMode, on.FPSInterpMode = "", ""
+	if !reflect.DeepEqual(off, on) {
+		t.Fatalf("tail interp draw changed existing params:\noff=%+v\non=%+v", off, on)
 	}
 }
 
 func TestGenParamsBandDisabled(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Params.BandTopEnable = false
-	cfg.Params.BandBottomEnable = false
+	cfg.Overlay.TopBand.Enabled = false
+	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
 	if p.BarTopAlpha != 0 || p.BarTopHeight != 0 || p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 {
 		t.Fatalf("关闭色带后色带参数应为零: %+v", p)
@@ -56,7 +85,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 
 func TestGenParamsBandIndependent(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Params.BandBottomEnable = false
+	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
 	if p.BarTopHeight == 0 || p.TopText == "" {
 		t.Fatal("上色带应正常抽取")
@@ -74,26 +103,26 @@ func TestGenParamsLayerCombos(t *testing.T) {
 	// 16 种层开关组合:层开且文案库非空→该层抽文案;层关→空串
 	for mask := 0; mask < 16; mask++ {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Params.TopTitleEnable = mask&1 != 0
-		cfg.Params.TopScrollEnable = mask&2 != 0
-		cfg.Params.BottomScrollEnable = mask&4 != 0
-		cfg.Params.BottomTitleEnable = mask&8 != 0
+		cfg.Overlay.Title.TopEnabled = mask&1 != 0
+		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
+		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
+		cfg.Overlay.Title.BottomEnabled = mask&8 != 0
 		p := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
-		if (p.TopText != "") != cfg.Params.TopTitleEnable {
+		if (p.TopText != "") != cfg.Overlay.Title.TopEnabled {
 			t.Fatalf("mask=%04b 上标题文案与开关不符: %+v", mask, p)
 		}
-		if (p.TopScrollText != "") != cfg.Params.TopScrollEnable {
+		if (p.TopScrollText != "") != cfg.Overlay.ScrollingText.TopEnabled {
 			t.Fatalf("mask=%04b 上滚动文案与开关不符", mask)
 		}
-		if (p.ScrollText != "") != cfg.Params.BottomScrollEnable {
+		if (p.ScrollText != "") != cfg.Overlay.ScrollingText.BottomEnabled {
 			t.Fatalf("mask=%04b 下滚动文案与开关不符", mask)
 		}
-		if (p.BottomTitleText != "") != cfg.Params.BottomTitleEnable {
+		if (p.BottomTitleText != "") != cfg.Overlay.Title.BottomEnabled {
 			t.Fatalf("mask=%04b 下标题文案与开关不符", mask)
 		}
 		// 文案库为空:层开也抽不出文案(空串=不渲染)
-		cfg.Texts.Top = nil
-		cfg.Texts.Scroll = nil
+		cfg.Overlay.Title.Texts = nil
+		cfg.Overlay.ScrollingText.Texts = nil
 		p2 := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
 		if p2.TopText != "" || p2.TopScrollText != "" || p2.ScrollText != "" || p2.BottomTitleText != "" {
 			t.Fatalf("mask=%04b 空文案库应全空串", mask)
@@ -102,10 +131,10 @@ func TestGenParamsLayerCombos(t *testing.T) {
 	// 仅文字层组合不同的版本指纹必须不同(同种子同文案库)
 	hashOf := func(mask int) string {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Params.TopTitleEnable = mask&1 != 0
-		cfg.Params.TopScrollEnable = mask&2 != 0
-		cfg.Params.BottomScrollEnable = mask&4 != 0
-		cfg.Params.BottomTitleEnable = mask&8 != 0
+		cfg.Overlay.Title.TopEnabled = mask&1 != 0
+		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
+		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
+		cfg.Overlay.Title.BottomEnabled = mask&8 != 0
 		return PHash(GenParams(rand.New(rand.NewSource(7)), cfg, 981.4))
 	}
 	if hashOf(0b0101) == hashOf(0b0111) {
@@ -116,10 +145,10 @@ func TestGenParamsLayerCombos(t *testing.T) {
 func TestGenParamsStackedBarHeight(t *testing.T) {
 	// 顶部两层(标题+滚动)自动厚度=(标题字号+滚动字号)×[1.3,1.8]
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Params.TopScrollEnable = true
-	cfg.Params.BarTopHeightAuto = true
-	cfg.Params.TopFontSize = config.RangeF{Min: 20, Max: 20}
-	cfg.Params.ScrollFontSize = config.RangeF{Min: 30, Max: 30}
+	cfg.Overlay.ScrollingText.TopEnabled = true
+	cfg.Overlay.TopBand.AutomaticHeight = true
+	cfg.Overlay.Title.FontSizePX = config.RangeF{Min: 20, Max: 20}
+	cfg.Overlay.ScrollingText.FontSizePX = config.RangeF{Min: 30, Max: 30}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 200; i++ {
 		p := GenParams(rng, cfg, 981.4)
@@ -128,8 +157,8 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 		}
 	}
 	// 无文字层纯色带:沿用旧字号基准(上=标题字号)
-	cfg.Params.TopTitleEnable = false
-	cfg.Params.TopScrollEnable = false
+	cfg.Overlay.Title.TopEnabled = false
+	cfg.Overlay.ScrollingText.TopEnabled = false
 	p := GenParams(rand.New(rand.NewSource(5)), cfg, 981.4)
 	if p.BarTopHeight < 26 || p.BarTopHeight > 37 {
 		t.Fatalf("纯色带自动厚度 %d 应在 [26,37](20×1.3~1.8)", p.BarTopHeight)
@@ -138,8 +167,8 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 
 func TestGenParamsAutoBarHeight(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Params.BarTopHeightAuto = true
-	cfg.Params.BarBottomHeightAuto = true
+	cfg.Overlay.TopBand.AutomaticHeight = true
+	cfg.Overlay.BottomBand.AutomaticHeight = true
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 200; i++ {
 		p := GenParams(rng, cfg, 981.4)
@@ -160,7 +189,7 @@ func TestGenParamsAutoBarHeight(t *testing.T) {
 
 func TestGenParamsWindowMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Mode = "window"
+	cfg.Clip.Cropping.Mode = "window"
 	rng := rand.New(rand.NewSource(7))
 	p := GenParams(rng, cfg, 3900)
 	if p.HeadCut < 0 || p.HeadCut > 3900-600 {
@@ -177,10 +206,10 @@ func TestGenParamsWindowMode(t *testing.T) {
 func TestGenParamsBounds(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	// 极端：概率全 1
-	cfg.Params.HueProb = 1
-	cfg.Params.ColorTempProb = 1
-	cfg.Params.NoiseProb = 1
-	cfg.Params.RotateProb = 1
+	cfg.Dedup.ColorAdjustment.HueProbability = 1
+	cfg.Dedup.ColorAdjustment.TemperatureProbability = 1
+	cfg.Dedup.NoiseDisturbance.Probability = 1
+	cfg.Dedup.GeometryTransform.RotationProbability = 1
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 100; i++ {
 		p := GenParams(rng, cfg, 1000)
@@ -196,7 +225,7 @@ func TestGenParamsBounds(t *testing.T) {
 		if p.CtTemperature < 3000 || p.CtTemperature > 8000 {
 			t.Fatalf("ct temp %d out of range", p.CtTemperature)
 		}
-		if p.BarTopAlpha < 0.30 || p.BarTopAlpha > 0.50 {
+		if p.BarTopAlpha < 0.05 || p.BarTopAlpha > 0.12 {
 			t.Fatalf("bar top alpha %v out of range", p.BarTopAlpha)
 		}
 	}
@@ -204,11 +233,11 @@ func TestGenParamsBounds(t *testing.T) {
 
 func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Params.NoiseProb = 1
-	cfg.Params.NoiseStrength = config.RangeF{}       // 旧 payload 无此键
-	cfg.Params.NoiseTemporalBucket = config.RangeF{} // 三成分参数同样无键
-	cfg.Params.NoiseLowfreqShare = config.RangeF{}
-	cfg.Params.NoiseHotDensity = config.RangeF{}
+	cfg.Dedup.NoiseDisturbance.Probability = 1
+	cfg.Dedup.NoiseDisturbance.Strength = config.RangeF{}             // 旧 payload 无此键
+	cfg.Dedup.NoiseDisturbance.TemporalBucketFrames = config.RangeF{} // 三成分参数同样无键
+	cfg.Dedup.NoiseDisturbance.LowFrequencyShare = config.RangeF{}
+	cfg.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 20; i++ {
 		p := GenParams(rng, cfg, 1000)
@@ -221,9 +250,9 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 		}
 	}
 	// 显式区间:抽取值须在区间内
-	cfg.Params.NoiseTemporalBucket = config.RangeF{Min: 1, Max: 4}
-	cfg.Params.NoiseLowfreqShare = config.RangeF{Min: 0.10, Max: 0.16}
-	cfg.Params.NoiseHotDensity = config.RangeF{Min: 0.0001, Max: 0.0003}
+	cfg.Dedup.NoiseDisturbance.TemporalBucketFrames = config.RangeF{Min: 1, Max: 4}
+	cfg.Dedup.NoiseDisturbance.LowFrequencyShare = config.RangeF{Min: 0.10, Max: 0.16}
+	cfg.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{Min: 0.0001, Max: 0.0003}
 	for i := 0; i < 50; i++ {
 		p := GenParams(rng, cfg, 1000)
 		if p.NoiseTemporalBucket < 1 || p.NoiseTemporalBucket > 4 {
@@ -237,7 +266,7 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 		}
 	}
 	// Max=0 显式关闭:概率再高也不启用
-	cfg.Params.NoiseProb = 0
+	cfg.Dedup.NoiseDisturbance.Probability = 0
 	if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 0 ||
 		p.NoiseTemporalBucket != 0 || p.NoiseLowfreqShare != 0 || p.NoiseHotDensity != 0 {
 		t.Fatalf("noise_prob=0 不应启用噪点: %+v", p)
@@ -260,7 +289,7 @@ func TestPHashUniqueness(t *testing.T) {
 
 func TestGenParamsShuffleMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Mode = "shuffle"
+	cfg.Clip.Cropping.Mode = "shuffle"
 	rng := rand.New(rand.NewSource(3))
 	total := 0.0
 	for i := 0; i < 50; i++ {
@@ -279,8 +308,8 @@ func TestGenParamsShuffleMode(t *testing.T) {
 			total += s.Dur
 		}
 		// 段长按 0.01s 量化,允许 ±0.1s 舍入漂移
-		if total < float64(cfg.Clip.TargetMin)-0.1 || total > float64(cfg.Clip.TargetMax)+0.1 {
-			t.Fatalf("total %v out of [%d,%d]", total, cfg.Clip.TargetMin, cfg.Clip.TargetMax)
+		if total < float64(cfg.Clip.Cropping.WindowDurationSec.Min)-0.1 || total > float64(cfg.Clip.Cropping.WindowDurationSec.Max)+0.1 {
+			t.Fatalf("total %v out of [%v,%v]", total, cfg.Clip.Cropping.WindowDurationSec.Min, cfg.Clip.Cropping.WindowDurationSec.Max)
 		}
 	}
 }
@@ -307,6 +336,135 @@ func TestCHash(t *testing.T) {
 	}
 	if CHash(s1) == a {
 		t.Fatal("shuffle hash should differ from full-mode hash")
+	}
+}
+
+func hashFixture() *Params {
+	return &Params{
+		PixelShift: 3, ScaleFactor: 1.00125, FPS: "29.97",
+		FPSInterp: true, FPSInterpMode: "blend",
+		Saturation: 1.01, Contrast: 0.99, Brightness: 0.001, Gamma: 1.02,
+		Hue: -0.5, ColorTemp: true, CtTemperature: 5200, CtMix: 0.35,
+		NoiseStrength: 2, NoiseTemporalBucket: 3, NoiseLowfreqShare: 0.13, NoiseHotDensity: 0.0002,
+		Rotate: 0.15, BassGain: 0.5, TrebleGain: -0.5, Atempo: 1.0005,
+		BarTopColor: "0x112233", BarTopAlpha: 0.4, BarTopHeight: 31, BarTopWidth: 100,
+		BarBottomColor: "0x445566", BarBottomAlpha: 0.35, BarBottomHeight: 29, BarBottomWidth: 100,
+		CRF: 27, TopText: "top", TopFontSize: 22, TopFontColor: "white",
+		TopFontFile: "font-a.ttf", TopFontBold: true, TopFontStroke: 1.5, TopScrollSpeed: 90,
+		ScrollFontSize: 24, ScrollFontColor: "yellow", ScrollFontFile: "font-b.ttf",
+		ScrollFontBold: false, ScrollFontStroke: 1, ScrollSpeed: 120, ScrollText: "scroll",
+		TopScrollText: "top-scroll", TopScrollColor: "cyan", BottomTitleText: "bottom", BottomTitleColor: "lime",
+		CurvesY0: 0.01, CurvesMid: 0.51, CurvesY1: 0.99, Vibrance: 0.02, ColorbalanceStrength: 0.03,
+		HeadCut: 1.234, TargetDuration: 980,
+	}
+}
+
+func TestHashVersions(t *testing.T) {
+	p := hashFixture()
+	if got, want := PHashV1(p), "2e3a39959e303910481d540f5a8bc803"; got != want {
+		t.Fatalf("PHashV1 golden changed: got %s want %s", got, want)
+	}
+	if got, want := CHashV1(p), "aae41828c5104ab35b9586d32a425316"; got != want {
+		t.Fatalf("CHashV1 golden changed: got %s want %s", got, want)
+	}
+	p1, c1, seed := PHashV1(p), CHashV1(p), NoiseSeed(p)
+	p2, c2 := PHashV2(p), CHashV2(p)
+	if PHash(p) != p2 || CHash(p) != c2 {
+		t.Fatal("current hashes must use V2")
+	}
+	p.FPSInterp = false
+	p.FPSInterpMode = "linear"
+	if PHashV1(p) != p1 || CHashV1(p) != c1 {
+		t.Fatal("V1 hashes must ignore interpolation fields")
+	}
+	if PHashV2(p) == p2 || CHashV2(p) == c2 {
+		t.Fatal("V2 hashes must include interpolation fields")
+	}
+	if NoiseSeed(p) != seed {
+		t.Fatal("interpolation fields must not change the GPU noise seed")
+	}
+	parsed, err := strconv.ParseUint(p1[:8], 16, 32)
+	if err != nil || NoiseSeed(p) != uint32(parsed) {
+		t.Fatalf("noise seed must equal PHashV1 prefix: %v/%d", err, parsed)
+	}
+}
+
+func TestHashVersionCollisionDomains(t *testing.T) {
+	p := hashFixture()
+	legacy, current := splitHashVersions(map[string]string{
+		"1": PHashV1(p),
+		"2": "v2:" + PHashV2(p),
+	})
+	if _, ok := legacy[PHashV1(p)]; !ok {
+		t.Fatal("legacy unprefixed hash not classified as V1")
+	}
+	if _, ok := current[PHashV2(p)]; !ok {
+		t.Fatal("v2-prefixed hash not classified as V2")
+	}
+	empty := map[string]struct{}{}
+	cases := []struct {
+		name                 string
+		paramsV1, paramsV2   map[string]struct{}
+		contentV1, contentV2 map[string]struct{}
+	}{
+		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty},
+		{"current params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty},
+		{"legacy content", empty, empty, map[string]struct{}{CHashV1(p): {}}, empty},
+		{"current content", empty, empty, empty, map[string]struct{}{CHashV2(p): {}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.contentV1, tc.contentV2) {
+				t.Fatal("matching hash generation must conflict")
+			}
+		})
+	}
+	if hashesConflict(p, empty, empty, empty, empty) {
+		t.Fatal("empty hash sets must not conflict")
+	}
+}
+
+func TestStoreHashVersionPersistence(t *testing.T) {
+	dir := t.TempDir()
+	legacyParams := "legacy-params"
+	legacyContent := "legacy-content"
+	if err := jsonstore.SaveJSON(filepath.Join(dir, "params_db.json"), map[string]string{"old": legacyParams}); err != nil {
+		t.Fatal(err)
+	}
+	if err := jsonstore.SaveJSON(filepath.Join(dir, "content_db.json"), map[string]string{"old": legacyContent}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	p, err := s.Reserve(2, 981.4, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.params["old"] != legacyParams || s.content["old"] != legacyContent {
+		t.Fatal("legacy Store records must remain unmodified")
+	}
+	if s.params["2"] != "v2:"+PHashV2(p) || s.content["2"] != "v2:"+CHashV2(p) {
+		t.Fatalf("new Store records must use v2 prefixes: %q/%q", s.params["2"], s.content["2"])
+	}
+	for _, file := range []string{"params_db.json", "content_db.json"} {
+		values, err := jsonstore.LoadJSON(filepath.Join(dir, file), map[string]string{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(values["2"], "v2:") || values["old"] == "" {
+			t.Fatalf("mixed-generation persistence failed for %s: %#v", file, values)
+		}
+	}
+	reloaded, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.params["old"] != legacyParams || reloaded.params["2"] != s.params["2"] ||
+		reloaded.content["old"] != legacyContent || reloaded.content["2"] != s.content["2"] {
+		t.Fatal("Store reload must preserve legacy and V2 records")
 	}
 }
 

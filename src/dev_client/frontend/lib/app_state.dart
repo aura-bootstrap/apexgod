@@ -93,7 +93,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    config = await client.getConfig();
+    final loadedConfig = await client.getConfig();
+    final schemaError = validateSevenDomainConfig(loadedConfig);
+    if (schemaError != null) throw FormatException(schemaError);
+    config = loadedConfig;
     lastOrigin = EditOrigin.remote;
     await Future.wait([refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
@@ -516,7 +519,14 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      config = v.cast<String, dynamic>();
+      final next = v.cast<String, dynamic>();
+      final schemaError = validateSevenDomainConfig(next);
+      if (schemaError != null) {
+        jsonError = '$schemaError,未写回';
+        notifyListeners();
+        return;
+      }
+      config = next;
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touchConfig();
@@ -528,6 +538,14 @@ class AppState extends ChangeNotifier {
 
   /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),非配置顶层键保留;写回后立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    final schemaError = validateSevenDomainConfig(m);
+    if (schemaError != null) {
+      jsonError = schemaError;
+      savePhase = SavePhase.failed;
+      saveError = schemaError;
+      notifyListeners();
+      return;
+    }
     config = {
       for (final e in config.entries)
         if (!configTopKeys.contains(e.key)) e.key: e.value,

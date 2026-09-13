@@ -16,7 +16,7 @@ void main() {
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.resetPhysicalSize);
       final state = AppState(EngineClient());
-      final page = configPages.firstWhere((p) => p.navId == 'texts');
+      final page = configPages.firstWhere((p) => p.navId == 'overlay');
       final theme = brightness == Brightness.light
           ? buildAppTheme()
           : buildAppDarkTheme();

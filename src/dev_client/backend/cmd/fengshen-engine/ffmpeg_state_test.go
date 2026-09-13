@@ -31,8 +31,8 @@ func newFFTestServer(t *testing.T) *server {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Env.FFmpegURL = "http://127.0.0.1:1/ffmpeg-test.zip"
 	cfg.Env.Proxy = ""
-	cfg.Encode.Codec = ffmpeg.GPUCodec
-	cfg.Encode.Preset = ffmpeg.GPUPreset
+	cfg.Encoding.Encoder.Codec = ffmpeg.GPUCodec
+	cfg.Encoding.Encoder.Preset = ffmpeg.GPUPreset
 	if err := cfg.Save(cfgPath); err != nil {
 		t.Fatal(err)
 	}

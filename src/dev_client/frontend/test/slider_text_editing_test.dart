@@ -11,7 +11,7 @@ import 'package:fengshen_dev_client/widgets/param_field.dart';
 void main() {
   testWidgets('单滑杆编辑框:小数中间态保留,极限内自由超极限取极限值', (t) async {
     final def = FieldDef(
-      'params.hue_max',
+      'dedup.color_adjustment.hue_max_degrees',
       '色调幅度',
       FieldKind.slider,
       sliderMax: 5,
@@ -90,7 +90,7 @@ void main() {
 
   testWidgets('范围编辑框:焦点框原文保留,对侧框联动,失焦取整', (t) async {
     final def = FieldDef(
-      'params.pixel_shift',
+      'dedup.geometry_transform.pixel_shift_px',
       '像素偏移',
       FieldKind.range,
       sliderMin: 0,
@@ -125,8 +125,8 @@ void main() {
       ),
     );
 
-    final minBox = find.byKey(const ValueKey('range-params.pixel_shift-min'));
-    final maxBox = find.byKey(const ValueKey('range-params.pixel_shift-max'));
+    final minBox = find.byKey(const ValueKey('range-dedup.geometry_transform.pixel_shift_px-min'));
+    final maxBox = find.byKey(const ValueKey('range-dedup.geometry_transform.pixel_shift_px-max'));
 
     // 整数范围输入 "10.5":数值立即取整为 11,焦点框原文保留
     await t.enterText(minBox, '10.5');
@@ -165,7 +165,7 @@ void main() {
 
   testWidgets('范围编辑框:外部改值(回滚)同步进控件', (t) async {
     final def = FieldDef(
-      'clip.target_min',
+      'clip.cropping.window_duration_sec',
       '窗口模式截取区间',
       FieldKind.range,
       sliderMin: 0,
@@ -205,7 +205,7 @@ void main() {
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.target_min-min')),
+            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-min')),
           )
           .controller!
           .text,
@@ -214,7 +214,7 @@ void main() {
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.target_min-max')),
+            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-max')),
           )
           .controller!
           .text,

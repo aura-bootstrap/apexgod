@@ -19,43 +19,82 @@ class _FakeClient extends EngineClient {
   Map<String, dynamic> cfg = {
     'project': '传奇',
     'src_dir': 'W:\\素材',
-    'concurrency': {
-      'task_workers': 4,
-      'version_workers': 3,
-      'ffmpeg_decoder_threads': 2,
-      'ffmpeg_filter_threads': 5,
-      'ffmpeg_filter_complex_threads': 6,
-      'ffmpeg_encoder_threads': 7,
+    'master': {
+        'assembly': {
+            'target_duration_sec': 900
+        }
     },
-    'concat': {'target_length': 900},
-  };
+    'clip': {},
+    'dedup': {},
+    'overlay': {},
+    'encoding': {},
+    'spec': {},
+    'concurrency': {
+        'task_scheduling': {
+            'worker_count': 4,
+            'versions_per_task': 3
+        },
+        'ffmpeg_threads': {
+            'decoder_threads': 2,
+            'filter_threads': 5,
+            'complex_filter_threads': 6,
+            'encoder_threads': 7
+        }
+    }
+};
   final Map<int, Map<String, dynamic>> hist = {
     1: {
-      'project': '传奇',
-      'src_dir': 'W:\\素材',
-      'concurrency': {
-        'task_workers': 1,
-        'version_workers': 1,
-        'ffmpeg_decoder_threads': 1,
-        'ffmpeg_filter_threads': 1,
-        'ffmpeg_filter_complex_threads': 1,
-        'ffmpeg_encoder_threads': 1,
-      },
-      'concat': {'target_length': 600},
+    'project': '传奇',
+    'src_dir': 'W:\\素材',
+    'master': {
+        'assembly': {
+            'target_duration_sec': 600
+        }
     },
+    'clip': {},
+    'dedup': {},
+    'overlay': {},
+    'encoding': {},
+    'spec': {},
+    'concurrency': {
+        'task_scheduling': {
+            'worker_count': 1,
+            'versions_per_task': 1
+        },
+        'ffmpeg_threads': {
+            'decoder_threads': 1,
+            'filter_threads': 1,
+            'complex_filter_threads': 1,
+            'encoder_threads': 1
+        }
+    }
+},
     2: {
-      'project': '传奇',
-      'src_dir': 'W:\\素材',
-      'concurrency': {
-        'task_workers': 4,
-        'version_workers': 3,
-        'ffmpeg_decoder_threads': 2,
-        'ffmpeg_filter_threads': 5,
-        'ffmpeg_filter_complex_threads': 6,
-        'ffmpeg_encoder_threads': 7,
-      },
-      'concat': {'target_length': 900},
+    'project': '传奇',
+    'src_dir': 'W:\\素材',
+    'master': {
+        'assembly': {
+            'target_duration_sec': 900
+        }
     },
+    'clip': {},
+    'dedup': {},
+    'overlay': {},
+    'encoding': {},
+    'spec': {},
+    'concurrency': {
+        'task_scheduling': {
+            'worker_count': 4,
+            'versions_per_task': 3
+        },
+        'ffmpeg_threads': {
+            'decoder_threads': 2,
+            'filter_threads': 5,
+            'complex_filter_threads': 6,
+            'encoder_threads': 7
+        }
+    }
+},
   };
   int putCalls = 0;
   Map<String, dynamic>? lastPut;
@@ -168,24 +207,24 @@ void main() {
       lessThan(t.getTopLeft(find.text('v1')).dy),
     );
     // 默认单选最新 v2:单版本只读视图,只有 900 没有 600
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
-    expect(find.textContaining('"target_length": 600'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
     // 任务字段与旧 workers 不属于当前配置参数,不展示;六项并发完整展示
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
     expect(find.textContaining('"workers"'), findsNothing);
     expect(find.text('    "concurrency": {'), findsOneWidget);
-    expect(find.text('        "task_workers": 4,'), findsOneWidget);
-    expect(find.text('        "version_workers": 3,'), findsOneWidget);
-    expect(find.text('        "ffmpeg_decoder_threads": 2,'), findsOneWidget);
-    expect(find.text('        "ffmpeg_filter_threads": 5,'), findsOneWidget);
+    expect(find.text('            "worker_count": 4,'), findsOneWidget);
+    expect(find.text('            "versions_per_task": 3'), findsOneWidget);
+    expect(find.text('            "decoder_threads": 2,'), findsOneWidget);
+    expect(find.text('            "filter_threads": 5,'), findsOneWidget);
     expect(
-      find.text('        "ffmpeg_filter_complex_threads": 6,'),
+      find.text('            "complex_filter_threads": 6,'),
       findsOneWidget,
     );
-    expect(find.text('        "ffmpeg_encoder_threads": 7'), findsOneWidget);
-    expect(find.text('    "concat": {'), findsOneWidget);
-    expect(find.text('        "target_length": 900'), findsOneWidget);
+    expect(find.text('            "encoder_threads": 7'), findsOneWidget);
+    expect(find.text('    "master": {'), findsOneWidget);
+    expect(find.text('            "target_duration_sec": 900'), findsOneWidget);
   });
 
   testWidgets('版本管理页:单击单看;Ctrl+单击两版本 → sign-chip 与红−/绿+对比;对比态回滚禁用', (t) async {
@@ -203,8 +242,8 @@ void main() {
     await t.tap(find.byKey(const Key('version-item-1')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v1'), findsNothing);
-    expect(find.textContaining('"target_length": 600'), findsOneWidget);
-    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     // Ctrl+单击 v2 → 两版本对比:基线 v1 红 −(600),目标 v2 绿 +(900)
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.tap(find.byKey(const Key('version-item-2')));
@@ -212,12 +251,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('sign-chip-1')), findsOneWidget);
     expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
-    expect(find.textContaining('"target_length": 600'), findsOneWidget);
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
-    expect(find.textContaining('"task_workers": 1'), findsOneWidget);
-    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
-    expect(find.textContaining('"ffmpeg_encoder_threads": 1'), findsOneWidget);
-    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"worker_count": 1'), findsOneWidget);
+    expect(find.textContaining('"worker_count": 4'), findsOneWidget);
+    expect(find.textContaining('"encoder_threads": 1'), findsOneWidget);
+    expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     expect(find.textContaining('"project"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
@@ -227,7 +266,7 @@ void main() {
     // 再单击 v1 → 退出对比回单看,回滚按钮恢复可用
     await t.tap(find.byKey(const Key('version-item-1')));
     await t.pumpAndSettle();
-    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
       t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
@@ -252,19 +291,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 1200));
     await t.pumpAndSettle();
     expect(c.putCalls, 1);
-    expect(c.lastPut, {
-      'project': '传奇',
-      'src_dir': 'W:\\素材',
-      'concurrency': {
-        'task_workers': 1,
-        'version_workers': 1,
-        'ffmpeg_decoder_threads': 1,
-        'ffmpeg_filter_threads': 1,
-        'ffmpeg_filter_complex_threads': 1,
-        'ffmpeg_encoder_threads': 1,
-      },
-      'concat': {'target_length': 600},
-    });
+    expect(c.lastPut, c.hist[1]);
     // 落盘完成后列表刷新:回滚本身产生新版本 v3,徽章与使用中标记同步
     expect(find.text('v3'), findsOneWidget);
     expect(find.text('当前版本 3'), findsOneWidget);
@@ -286,7 +313,7 @@ void main() {
     expect(find.byKey(const Key('paste-json-field')), findsOneWidget);
 
     // 语法错误:弹框内红字、不关闭、不落盘
-    await t.enterText(find.byKey(const Key('paste-json-field')), '{"concat"');
+    await t.enterText(find.byKey(const Key('paste-json-field')), '{"master"');
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
     expect(find.text('JSON 语法错误'), findsOneWidget);
@@ -300,27 +327,20 @@ void main() {
     // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键(project/src_dir)保留,立即落盘不等防抖
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
-      '{"concat":{"target_length":700},"concurrency":{'
-      '"task_workers":2,"version_workers":3,'
-      '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
-      '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
+      '{"master":{"assembly":{"target_duration_sec":700}},'
+      '"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},'
+      '"concurrency":{"task_scheduling":{"worker_count":2,"versions_per_task":3},'
+      '"ffmpeg_threads":{"decoder_threads":4,"filter_threads":5,'
+      '"complex_filter_threads":6,"encoder_threads":7}}}',
     );
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
     expect(c.putCalls, 1);
-    expect(c.lastPut, {
-      'project': '传奇',
-      'src_dir': 'W:\\素材',
-      'concurrency': {
-        'task_workers': 2,
-        'version_workers': 3,
-        'ffmpeg_decoder_threads': 4,
-        'ffmpeg_filter_threads': 5,
-        'ffmpeg_filter_complex_threads': 6,
-        'ffmpeg_encoder_threads': 7,
-      },
-      'concat': {'target_length': 700},
-    });
+    expect(getPath(c.lastPut!, 'master.assembly.target_duration_sec'), 700);
+    expect(getPath(c.lastPut!, 'concurrency.task_scheduling.worker_count'), 2);
+    expect(getPath(c.lastPut!, 'concurrency.ffmpeg_threads.encoder_threads'), 7);
+    expect(c.lastPut?['project'], '传奇');
+    expect(c.lastPut?['src_dir'], r'W:\素材');
     // 落盘即新版本 v3:列表刷新、徽章与 Toast 同步
     expect(find.text('已新建版本 v3'), findsOneWidget);
     expect(find.text('当前版本 3'), findsOneWidget);
@@ -355,7 +375,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('历史版本加载失败'), findsNothing);
     expect(find.text('v2'), findsOneWidget);
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
   });
 
   testWidgets('版本管理页:历史详情加载失败 → 错误盒与重试恢复', (t) async {
@@ -369,7 +389,7 @@ void main() {
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
     expect(find.textContaining('加载失败'), findsNothing);
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
   });
 
   testWidgets('外壳回归:版本管理保留为配置组末项,文本配置入口已移除', (t) async {

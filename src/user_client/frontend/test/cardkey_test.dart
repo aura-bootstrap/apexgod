@@ -370,7 +370,7 @@ void main() {
     expect(box.single, isNotNull);
   });
 
-  testWidgets('配置页:concat/clip 只读,色带开关在颜色与文案页', (t) async {
+  testWidgets('配置页:服务器托管页只读,裁剪区间与色带页开放', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -393,20 +393,20 @@ void main() {
       }
       if (p.navId == 'clip') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),
-            ['clip.target_min']);
+            ['clip.cropping.window_duration_sec']);
         expect(find.byType(RangeSlider), findsOneWidget);
       }
-      if (p.navId == 'texts') {
+      if (p.navId == 'overlay') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),
             containsAll(
-                ['params.band_top_enable', 'params.band_bottom_enable']));
+                ['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
         // 下色带区块在视口外(ListView 懒构建不进树),只断言可见的上色带开关
         expect(find.text('启用上色带', findRichText: true), findsOneWidget);
         expect(find.byType(Switch), findsWidgets);
       }
     }
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
-        ['concat']);
+        ['master']);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

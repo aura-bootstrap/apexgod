@@ -57,7 +57,9 @@ void main() {
     state.selectedTaskId = 5;
     state.ffmpegReady = true;
     state.config = {
-      'concurrency': {'task_workers': 4, 'version_workers': 3},
+      'concurrency': {
+        'tasks': {'worker_count': 4, 'versions_per_task': 3},
+      },
       'versions_per_process': 30,
     };
     await pump(t, state);
@@ -105,7 +107,9 @@ void main() {
     state.selectedTaskId = 7;
     state.ffmpegReady = true;
     state.config = {
-      'concurrency': {'task_workers': 4, 'version_workers': 2},
+      'concurrency': {
+        'tasks': {'worker_count': 4, 'versions_per_task': 2},
+      },
       'versions_per_process': 30,
     };
     await pump(t, state);
@@ -131,7 +135,9 @@ void main() {
     state.ffmpegReady = true;
     state.versionWorkers = 7;
     state.config = {
-      'concurrency': {'task_workers': 4, 'version_workers': 2},
+      'concurrency': {
+        'tasks': {'worker_count': 4, 'versions_per_task': 2},
+      },
       'versions_per_process': 30,
     };
     await pump(t, state);

@@ -19,7 +19,7 @@ class ConfigPageView extends StatelessWidget {
     final p = page;
     final st = state;
     final t = context.tokens;
-    // 内部版:全部参数面板可调(含 concat/clip/params 核心组),无只读页
+    // 开发版:最终七域配置全部可调,无服务器托管只读页。
     return CenteredContent(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
@@ -89,21 +89,16 @@ class _GroupCard extends StatelessWidget {
                     final ctl = buildFieldControl(
                       def: def,
                       fontsLoader: state.loadFonts,
-                      value: def.rangeMaxKey == null
-                          ? getPath(state.config, def.key)
-                          : {
-                              'min': getPath(state.config, def.key),
-                              'max': getPath(state.config, def.rangeMaxKey!),
-                            },
+                      value: getPath(state.config, def.key),
                       onChanged: (key, value) {
-                        if (def.rangeMaxKey != null && value is Map) {
+                        if (def.kind == FieldKind.range && value is Map) {
                           final lo = asDouble(value['min']);
                           final hi = asDouble(value['max']);
                           if (lo == null || hi == null) return;
-                          state.editConfig(
-                              def.key, def.rangeInteger ? lo.round() : lo);
-                          state.editConfig(def.rangeMaxKey!,
-                              def.rangeInteger ? hi.round() : hi);
+                          state.editConfig(key, {
+                            'min': def.rangeInteger ? lo.round() : lo,
+                            'max': def.rangeInteger ? hi.round() : hi,
+                          });
                         } else {
                           state.editConfig(key, value);
                         }

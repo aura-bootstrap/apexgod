@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"math/bits"
+	"sort"
 	"strconv"
 
 	"fengshen-slicer/internal/ffmpeg"
@@ -12,7 +14,7 @@ import (
 	"fengshen-slicer/internal/store"
 )
 
-// Opts 重叠检测参数（对应 config.ConcatCfg）。
+// Opts 重叠检测参数（对应 config.OverlapDetectionCfg）。
 type Opts struct {
 	Window     int     // 检测窗口（秒）
 	SampleFPS  int     // 采样帧率
@@ -38,6 +40,59 @@ func AHash(gray []byte) uint64 {
 		}
 	}
 	return h
+}
+
+// PHash 计算正方形灰度帧的 32×32 DCT 感知哈希。
+func PHash(gray []byte) uint64 {
+	side := int(math.Sqrt(float64(len(gray))))
+	if side == 0 || side*side != len(gray) {
+		return 0
+	}
+	pixels := resizeGray(gray, side, 32)
+	var total float64
+	for _, pixel := range pixels {
+		total += float64(pixel)
+	}
+	mean := total / float64(len(pixels))
+	var coeff [64]float64
+	for v := 0; v < 8; v++ {
+		for u := 0; u < 8; u++ {
+			var sum float64
+			for y := 0; y < 32; y++ {
+				cy := math.Cos(float64((2*y+1)*v) * math.Pi / 64)
+				for x := 0; x < 32; x++ {
+					cx := math.Cos(float64((2*x+1)*u) * math.Pi / 64)
+					sum += (float64(pixels[y*32+x]) - mean) * cx * cy
+				}
+			}
+			coeff[v*8+u] = sum
+		}
+	}
+	values := append([]float64(nil), coeff[1:]...)
+	sort.Float64s(values)
+	median := values[len(values)/2]
+	var hash uint64
+	for i, value := range coeff {
+		if i > 0 && value >= median {
+			hash |= uint64(1) << i
+		}
+	}
+	return hash
+}
+
+func resizeGray(src []byte, srcSide, dstSide int) []byte {
+	if srcSide == dstSide {
+		return append([]byte(nil), src...)
+	}
+	dst := make([]byte, dstSide*dstSide)
+	for y := 0; y < dstSide; y++ {
+		sy := y * srcSide / dstSide
+		for x := 0; x < dstSide; x++ {
+			sx := x * srcSide / dstSide
+			dst[y*dstSide+x] = src[sy*srcSide+sx]
+		}
+	}
+	return dst
 }
 
 // Hamming 两个 64 位哈希的汉明距离。
@@ -73,13 +128,19 @@ func Align(tail, head []uint64, maxHamming int) int {
 	return bestK
 }
 
-// ExtractFrames 用 ffmpeg 抽 span 秒灰度小图帧（每帧 hashSize² 字节）。
-func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, span float64, opts Opts) ([]uint64, error) {
+// ExtractRawFrames 用重叠检测的同一 ffmpeg 通路抽取定长原始小图帧。
+func ExtractRawFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, span float64, fps, size int, pixelFormat string) ([][]byte, error) {
+	channels := 1
+	if pixelFormat == "rgb24" {
+		channels = 3
+	} else if pixelFormat != "gray" {
+		return nil, fmt.Errorf("不支持的抽帧像素格式: %s", pixelFormat)
+	}
 	args := []string{
 		"-v", "error", "-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-t", strconv.FormatFloat(span, 'f', 3, 64),
 		"-i", file,
-		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=gray", opts.SampleFPS, opts.HashSize, opts.HashSize),
+		"-vf", fmt.Sprintf("fps=%d,scale=%d:%d,format=%s", fps, size, size, pixelFormat),
 		"-f", "rawvideo", "-",
 	}
 	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, ffmpeg.ThreadArgs(ctx, args)...)
@@ -89,10 +150,23 @@ func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, sp
 	if err != nil {
 		return nil, fmt.Errorf("抽帧失败: %v %.200s", err, stderr.Bytes())
 	}
-	fb := opts.HashSize * opts.HashSize
-	var hashes []uint64
-	for i := 0; i+fb <= len(out); i += fb {
-		hashes = append(hashes, AHash(out[i:i+fb]))
+	frameBytes := size * size * channels
+	frames := make([][]byte, 0, len(out)/frameBytes)
+	for i := 0; i+frameBytes <= len(out); i += frameBytes {
+		frames = append(frames, append([]byte(nil), out[i:i+frameBytes]...))
+	}
+	return frames, nil
+}
+
+// ExtractFrames 用 ffmpeg 抽 span 秒灰度小图帧（每帧 hashSize² 字节）。
+func ExtractFrames(ctx context.Context, r *ffmpeg.Runner, file string, start, span float64, opts Opts) ([]uint64, error) {
+	frames, err := ExtractRawFrames(ctx, r, file, start, span, opts.SampleFPS, opts.HashSize, "gray")
+	if err != nil {
+		return nil, err
+	}
+	hashes := make([]uint64, len(frames))
+	for i, frame := range frames {
+		hashes[i] = AHash(frame)
 	}
 	return hashes, nil
 }

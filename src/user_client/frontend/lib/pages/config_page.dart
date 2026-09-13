@@ -53,7 +53,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget build(BuildContext context) {
     final p = widget.page;
     final t = context.tokens;
-    // 核心参数组(concat/clip/params):授权码服务端按任务下发,本地只读说明页
+    // 服务器托管配置页只读;本地仅开放裁剪区间与色带/文案配置。
     if (p.serverManaged) return _ServerManagedPage(page: p);
     return CenteredContent(
       child: ListView(
@@ -78,7 +78,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
             ),
           ]),
           const SizedBox(height: 18),
-          if (p.navId == 'encode') ...[
+          if (p.navId == 'encoding') ...[
             _FFmpegStatus(state: st),
             const SizedBox(height: 16),
           ],
@@ -133,21 +133,16 @@ class _GroupCard extends StatelessWidget {
                     final disabled = fieldDisabled(state.config, def.key);
                     final ctl = buildFieldControl(
                       def: def,
-                      value: def.rangeMaxKey == null
-                          ? getPath(state.config, def.key)
-                          : {
-                              'min': getPath(state.config, def.key),
-                              'max': getPath(state.config, def.rangeMaxKey!),
-                            },
+                      value: getPath(state.config, def.key),
                       onChanged: (key, value) {
-                        if (def.rangeMaxKey != null && value is Map) {
+                        if (def.kind == FieldKind.range && value is Map) {
                           final lo = asDouble(value['min']);
                           final hi = asDouble(value['max']);
                           if (lo == null || hi == null) return;
-                          state.editConfig(
-                              def.key, def.rangeInteger ? lo.round() : lo);
-                          state.editConfig(def.rangeMaxKey!,
-                              def.rangeInteger ? hi.round() : hi);
+                          state.editConfig(key, {
+                            'min': def.rangeInteger ? lo.round() : lo,
+                            'max': def.rangeInteger ? hi.round() : hi,
+                          });
                         } else {
                           state.editConfig(key, value);
                         }
@@ -171,7 +166,7 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
-/// 服务器托管参数页(当前仅 concat):只读说明,不渲染编辑控件、不提供保存。
+/// 服务器托管配置页:只读说明,不渲染编辑控件、不提供保存。
 /// 说明卡列出本页包含的托管项,避免用户误以为配置丢失。
 class _ServerManagedPage extends StatelessWidget {
   final ConfigPage page;

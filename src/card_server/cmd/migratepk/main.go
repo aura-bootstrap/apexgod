@@ -228,8 +228,8 @@ func migrateAudit(ctx context.Context, db *dynamodb.Client, table string, items 
 			continue
 		}
 		_, err := db.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName:         aws.String(table),
-			Item:              newItem,
+			TableName:           aws.String(table),
+			Item:                newItem,
 			ConditionExpression: aws.String("attribute_not_exists(pk)"),
 		})
 		switch {
@@ -252,13 +252,13 @@ func transactMigrate(ctx context.Context, db *dynamodb.Client, table string, new
 	_, err := db.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{
 			{Put: &types.Put{
-				TableName:         aws.String(table),
-				Item:              newItem,
+				TableName:           aws.String(table),
+				Item:                newItem,
 				ConditionExpression: aws.String("attribute_not_exists(pk)"),
 			}},
 			{Delete: &types.Delete{
-				TableName:         aws.String(table),
-				Key:               map[string]types.AttributeValue{"pk": oldPK},
+				TableName:           aws.String(table),
+				Key:                 map[string]types.AttributeValue{"pk": oldPK},
 				ConditionExpression: aws.String("attribute_exists(pk)"),
 			}},
 		},

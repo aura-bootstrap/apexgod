@@ -9,7 +9,7 @@ import '../widgets/param_field.dart';
 
 /// 配置区通用表单页(dev ConfigPageView 移植版,config-zone-dual-view T3):
 /// 页头(标题/副标题/自动保存状态)+ 分组卡片 + 响应式字段网格。
-/// 无保存/重置按钮——任一改动经 ParamsStore 防抖 1s 自动落盘(FR-5/FR-6)。
+/// 无保存/重置按钮——任一改动经 ConfigStore 防抖 1s 自动落盘(FR-5/FR-6)。
 class ConfigFormPage extends StatefulWidget {
   final AdminState state;
   final ConfigPage page;
@@ -20,7 +20,7 @@ class ConfigFormPage extends StatefulWidget {
 }
 
 class _ConfigFormPageState extends State<ConfigFormPage> {
-  ParamsStore get store => widget.state.params;
+  ConfigStore get store => widget.state.params;
 
   @override
   void initState() {
@@ -91,7 +91,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
 /// 自动保存状态文本(页头右侧):saving=『自动保存…』、saved=『已自动保存 · 版本 N』、
 /// failed=『● 保存失败』。表单页与 JSON 页共用(FR-5 可见性)。
 class SaveStateText extends StatelessWidget {
-  final ParamsStore store;
+  final ConfigStore store;
   const SaveStateText({super.key, required this.store});
 
   @override
@@ -115,7 +115,7 @@ class SaveStateText extends StatelessWidget {
 
 class _GroupCard extends StatelessWidget {
   final FieldGroup group;
-  final ParamsStore store;
+  final ConfigStore store;
   const _GroupCard({required this.group, required this.store});
 
   @override
@@ -154,21 +154,15 @@ class _GroupCard extends StatelessWidget {
                     final disabled = fieldDisabled(store.data, def.key);
                     final ctl = buildFieldControl(
                       def: def,
-                      value: def.rangeMaxKey == null
-                          ? getPath(store.data, def.key)
-                          : {
-                              'min': getPath(store.data, def.key),
-                              'max': getPath(store.data, def.rangeMaxKey!),
-                            },
+                      value: getPath(store.data, def.key),
                       onChanged: (key, value) {
-                        if (def.rangeMaxKey != null && value is Map) {
+                        if (def.kind == FieldKind.range && value is Map) {
                           final lo = asDouble(value['min']);
                           final hi = asDouble(value['max']);
                           if (lo == null || hi == null) return;
-                          store.editManyFromForm({
-                            def.key: def.rangeInteger ? lo.round() : lo,
-                            def.rangeMaxKey!:
-                                def.rangeInteger ? hi.round() : hi,
+                          store.editFromForm(key, {
+                            'min': def.rangeInteger ? lo.round() : lo,
+                            'max': def.rangeInteger ? hi.round() : hi,
                           });
                         } else {
                           store.editFromForm(key, value);

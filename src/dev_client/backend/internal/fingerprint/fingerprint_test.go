@@ -35,6 +35,52 @@ func TestAHash(t *testing.T) {
 	}
 }
 
+func TestPHash(t *testing.T) {
+	if PHash(nil) != 0 || PHash(make([]byte, 1000)) != 0 {
+		t.Fatal("invalid grayscale frame should hash to zero")
+	}
+	horizontal := make([]byte, 32*32)
+	bright := make([]byte, 32*32)
+	vertical := make([]byte, 32*32)
+	large := make([]byte, 64*64)
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			v := byte(40)
+			if y >= 16 {
+				v = 180
+			}
+			horizontal[y*32+x] = v
+			bright[y*32+x] = v + 20
+			if x >= 16 {
+				vertical[y*32+x] = 180
+			} else {
+				vertical[y*32+x] = 40
+			}
+		}
+	}
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			large[y*64+x] = horizontal[(y/2)*32+x/2]
+		}
+	}
+	base := PHash(horizontal)
+	if base == 0 {
+		t.Fatal("structured frame should produce non-zero hash")
+	}
+	if got := PHash(horizontal); got != base {
+		t.Fatalf("same frame hash changed: %x != %x", got, base)
+	}
+	if got := PHash(bright); got != base {
+		t.Fatalf("brightness shift changed hash: %x != %x", got, base)
+	}
+	if got := PHash(large); got != base {
+		t.Fatalf("proportional resize changed hash: %x != %x", got, base)
+	}
+	if got := PHash(vertical); got == base {
+		t.Fatalf("different structure produced same hash: %x", got)
+	}
+}
+
 func TestHamming(t *testing.T) {
 	if Hamming(0, 0) != 0 {
 		t.Fatal("same hash distance should be 0")

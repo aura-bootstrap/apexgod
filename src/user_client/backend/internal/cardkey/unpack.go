@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -52,8 +51,11 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 	if err != nil {
 		return nil, errors.New("参数包校验失败") // 密钥失配/篡改/AAD 错同此
 	}
+	if err := config.RequireFullSchema(pt); err != nil {
+		return nil, errors.New("参数包内容不符合当前 Schema")
+	}
 	var cp config.CoreProfile
-	if err := json.Unmarshal(pt, &cp); err != nil {
+	if err := config.DecodeStrict(pt, &cp); err != nil {
 		return nil, errors.New("参数包内容非法")
 	}
 	return &cp, nil
@@ -103,14 +105,14 @@ func Zeroize(cp *config.CoreProfile) {
 	if cp == nil {
 		return
 	}
-	zeroSlice(cp.Params.FPSChoices)
-	zeroSlice(cp.Params.CRFChoices)
-	zeroSlice(cp.Colors.BarTop)
-	zeroSlice(cp.Colors.BarBottom)
-	zeroSlice(cp.Colors.TopFont)
-	zeroSlice(cp.Colors.ScrollFont)
-	zeroSlice(cp.Texts.Top)
-	zeroSlice(cp.Texts.Scroll)
+	zeroSlice(cp.Dedup.TemporalProcessing.FrameRateCandidatesFPS)
+	zeroSlice(cp.Dedup.EncodingVariation.CRFCandidates)
+	zeroSlice(cp.Overlay.TopBand.Colors)
+	zeroSlice(cp.Overlay.BottomBand.Colors)
+	zeroSlice(cp.Overlay.Title.FontColors)
+	zeroSlice(cp.Overlay.ScrollingText.FontColors)
+	zeroSlice(cp.Overlay.Title.Texts)
+	zeroSlice(cp.Overlay.ScrollingText.Texts)
 	*cp = config.CoreProfile{}
 }
 

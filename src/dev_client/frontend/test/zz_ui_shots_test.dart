@@ -87,6 +87,13 @@ void main() {
       ),
     ));
     await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await precacheImage(
+        const AssetImage('assets/logo.png'),
+        t.element(find.byType(AppShell)),
+      );
+    });
+    await t.pumpAndSettle();
     await expectLater(
       find.byType(AppShell),
       matchesGoldenFile('../ui_shots/shell_dedup.png'),

@@ -111,9 +111,8 @@ func BuildGPUKernel(p *dedup.Params) string {
 	noiseTB, noiseLFShare, noiseHotD := 1.0, 0.0, 0.0
 	if p.NoiseStrength > 0 {
 		noise = float64(p.NoiseStrength) / 255.0 // 与 CPU 侧 noise=alls=N 对齐
-		// 每版本独立噪点图案:种子取自参数指纹,否则所有版本共用同一图案,
-		// 两版本逐帧做差即可把噪点完全抵消
-		seed, _ := strconv.ParseUint(dedup.PHash(p)[:8], 16, 32)
+		// 每版本独立噪点图案:种子独立冻结,防撞哈希扩键不得改变既有噪点图案
+		seed := dedup.NoiseSeed(p)
 		noiseSX = float64(seed % 7919)
 		noiseSY = float64((seed / 7919) % 7919)
 		// 三成分模型参数:dedup.GenParams 已按 {0,0}→默认 解析;此处再防御一层
@@ -471,7 +470,14 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 		p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
 	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%.6f/2)*2:trunc(ih*%.6f/2)*2",
 		p.ScaleFactor, p.ScaleFactor))
-	vf = append(vf, "fps="+p.FPS)
+	fpsFilter := "fps=" + p.FPS
+	if p.FPSInterp {
+		fpsFilter = "framerate=fps=" + p.FPS
+		if p.FPSInterpMode == "blend" {
+			fpsFilter = "minterpolate=mi_mode=blend:fps=" + p.FPS
+		}
+	}
+	vf = append(vf, fpsFilter)
 	// eq 是 yuv 域轻量滤镜(实测仅 +0.4s),留在 CPU 比上传显存更划算
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)

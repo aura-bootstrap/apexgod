@@ -18,7 +18,7 @@ func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 // Build 构建母带：分段（裁重叠、统一重编码）→ concat 重编码合成。
 // 分段/母带已存在且有效则复用。返回母带路径。
 // onPct 上报整体进度 0~1（分段数 + concat 共 len(plan)+1 步），可为 nil。
-func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps map[string]float64, enc config.EncodeCfg, spec config.SpecCfg, workDir string, onLog func(msg string), onPct func(pct float64)) (string, error) {
+func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps map[string]float64, enc config.EncodingCfg, spec config.SpecCfg, workDir string, onLog func(msg string), onPct func(pct float64)) (string, error) {
 	segDir := filepath.Join(workDir, "segments")
 	masterPath := filepath.Join(workDir, "master.mp4")
 	if d, err := r.ProbeDuration(ctx, masterPath); err == nil && d > 0 {
@@ -88,9 +88,9 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps))
 			args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
 			args = append(args,
-				"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize,
-				"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
-				"-ar", strconv.Itoa(spec.AudioSampleRate), "-ac", "2")
+				"-b:v", spec.OutputSpec.VideoTargetBitrate, "-maxrate:v", spec.OutputSpec.VideoMaxBitrate, "-bufsize:v", spec.OutputSpec.VideoBufferSize,
+				"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.OutputSpec.AudioBitrate,
+				"-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz), "-ac", "2")
 			if avFix {
 				return append(args, "-map", "0:v:0", "-map", "1:a:0", ffpath(seg))
 			}
@@ -99,7 +99,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片);
 		// 子任务统一重试:三次尝试,第 2/3 次最低并发
 		if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
-			return r.RunEncode(actx, enc.Codec, enc.Preset, build, segDur, 0, report,
+			return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, segDur, 0, report,
 				filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num)), seg, onLog)
 		}, func(n int, e error) {
 			if onLog != nil {
@@ -129,13 +129,13 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		args := []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 		args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
 		return append(args,
-			"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize,
-			"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
-			"-ar", strconv.Itoa(spec.AudioSampleRate), "-ac", "2", ffpath(masterPath))
+			"-b:v", spec.OutputSpec.VideoTargetBitrate, "-maxrate:v", spec.OutputSpec.VideoMaxBitrate, "-bufsize:v", spec.OutputSpec.VideoBufferSize,
+			"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.OutputSpec.AudioBitrate,
+			"-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz), "-ac", "2", ffpath(masterPath))
 	}
 	// 硬编失败自动回退软编(半成品 master 一并清理,防复用);子任务统一重试:三次,第 2/3 次最低并发
 	if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
-		return r.RunEncode(actx, enc.Codec, enc.Preset, build, totalDur, 0, report,
+		return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, totalDur, 0, report,
 			filepath.Join(segDir, "concat.log"), masterPath, onLog)
 	}, func(n int, e error) {
 		if onLog != nil {

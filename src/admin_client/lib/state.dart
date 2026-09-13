@@ -35,7 +35,7 @@ class AdminState extends ChangeNotifier {
 
   /// 参数存储状态机(config-zone-dual-view):配置区表单页与 JSON 页的唯一数据源,
   /// 惰性建立;经 [api] getter 取当前会话客户端(测试的 apiFactory 注入同样生效)。
-  late final ParamsStore params = ParamsStore(this);
+  late final ConfigStore params = ConfigStore(this);
 
   AdminState({String? baseUrl})
       : baseUrl = baseUrl ??

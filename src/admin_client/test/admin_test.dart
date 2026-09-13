@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -14,6 +17,85 @@ import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
 import 'package:fengshen_admin_client/util.dart';
 import 'package:fengshen_admin_client/widgets/param_field.dart';
+
+Map<String, dynamic> _sevenDomainConfig({
+  int targetDuration = 900,
+  String? note,
+  int clipMin = 600,
+  int clipMax = 720,
+  bool includeClipDetails = true,
+  int workerCount = 1,
+  int versionsPerTask = 1,
+  int decoderThreads = 1,
+  int filterThreads = 1,
+  int complexFilterThreads = 1,
+  int encoderThreads = 1,
+  bool includeTaskMetadata = false,
+}) {
+  final master = <String, dynamic>{
+    'assembly': {'target_duration_sec': targetDuration},
+  };
+  if (note != null) master['note'] = note;
+  return {
+    if (includeTaskMetadata) 'project': '传奇',
+    if (includeTaskMetadata) 'src_dir': r'W:\x',
+    'master': master,
+    'clip': includeClipDetails
+        ? {
+            'cropping': {
+              'mode': 'shuffle',
+              'window_duration_sec': {'min': clipMin, 'max': clipMax},
+              'max_head_trim_sec': 1.5,
+              'shuffle_segment_count': {'min': 6, 'max': 12},
+            },
+          }
+        : <String, dynamic>{},
+    'dedup': <String, dynamic>{},
+    'overlay': <String, dynamic>{},
+    'encoding': <String, dynamic>{},
+    'spec': <String, dynamic>{},
+    'concurrency': {
+      'task_scheduling': {
+        'worker_count': workerCount,
+        'versions_per_task': versionsPerTask,
+      },
+      'ffmpeg_threads': {
+        'decoder_threads': decoderThreads,
+        'filter_threads': filterThreads,
+        'complex_filter_threads': complexFilterThreads,
+        'encoder_threads': encoderThreads,
+      },
+    },
+  };
+}
+
+String _sevenDomainJson({
+  int targetDuration = 900,
+  String? note,
+  int clipMin = 600,
+  int clipMax = 720,
+  bool includeClipDetails = true,
+  int workerCount = 1,
+  int versionsPerTask = 1,
+  int decoderThreads = 1,
+  int filterThreads = 1,
+  int complexFilterThreads = 1,
+  int encoderThreads = 1,
+  bool includeTaskMetadata = false,
+}) => jsonEncode(_sevenDomainConfig(
+  targetDuration: targetDuration,
+  note: note,
+  clipMin: clipMin,
+  clipMax: clipMax,
+  includeClipDetails: includeClipDetails,
+  workerCount: workerCount,
+  versionsPerTask: versionsPerTask,
+  decoderThreads: decoderThreads,
+  filterThreads: filterThreads,
+  complexFilterThreads: complexFilterThreads,
+  encoderThreads: encoderThreads,
+  includeTaskMetadata: includeTaskMetadata,
+));
 
 /// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
@@ -46,11 +128,12 @@ class _FakeApi extends AdminApi {
   List<String> generated = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-0000-1111'];
   CardPage cardsPage = const CardPage([], '');
   final cardPages = <String, CardPage>{};
+  final pendingCardPages = <Completer<CardPage>>[];
   final cardRequests = <({String cursor, int limit})>[];
   ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   List<AuditRow> auditRows = [];
-  (int, String) paramsValue = (3, '{"concat":{}}');
+  (int, String) paramsValue = (3, _sevenDomainJson());
   Object? paramsError; // 注入 NO_PARAMS/500 等,模拟加载失败
   int? putBaseVersion;
   Map<String, dynamic>? lastPutPayload;
@@ -142,6 +225,9 @@ class _FakeApi extends AdminApi {
   }) async {
     lastCardsQuery = f.toQuery();
     cardRequests.add((cursor: cursor, limit: limit));
+    if (pendingCardPages.isNotEmpty) {
+      return pendingCardPages.removeAt(0).future;
+    }
     return cardPages[cursor] ?? cardsPage;
   }
 
@@ -289,6 +375,24 @@ void main() {
   setUp(() async {
     clearAuth();
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
+  });
+
+  test('配置 Schema 审计:83 字段/最多三级/范围单键/插帧归时域处理', () {
+    final fields = configPages
+        .expand((page) => page.groups)
+        .expand((group) => group.fields)
+        .toList();
+    expect(fields, hasLength(83));
+    expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
+    expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
+    expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
+
+    final dedup = configPages.singleWhere((page) => page.navId == 'dedup');
+    final temporal = dedup.groups.singleWhere((group) => group.title == '时域处理');
+    expect(temporal.fields.map((field) => field.key), containsAll([
+      'dedup.temporal_processing.interpolation_probability',
+      'dedup.temporal_processing.interpolation_mode',
+    ]));
   });
 
   test('秒级时间戳显示完整本地时间', () {
@@ -747,6 +851,185 @@ void main() {
     expect(middleY, lessThan(oldestY));
   });
 
+  testWidgets('授权码筛选:前缀边界、控件顺序与状态时间组合校验', (t) async {
+    _wide(t);
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    final machinePosition = t.getTopLeft(_field('机器码前缀'));
+    final statusPosition = t.getTopLeft(find.byType(StyledDropdown));
+    expect(
+      statusPosition.dy > machinePosition.dy ||
+          (statusPosition.dy == machinePosition.dy &&
+              statusPosition.dx > machinePosition.dx),
+      isTrue,
+    );
+
+    await t.enterText(_field('授权码前缀'), 'ABC');
+    await t.tap(find.text('查询'));
+    await t.pump();
+    expect(api.cardRequests, hasLength(1));
+    expect(
+      t.widget<TextField>(_field('授权码前缀')).decoration?.errorText,
+      '至少输入 4 位',
+    );
+
+    await t.enterText(_field('授权码前缀'), '');
+    await t.enterText(_field('机器码前缀'), 'A-B C');
+    await t.tap(find.text('查询'));
+    await t.pump();
+    expect(api.cardRequests, hasLength(1));
+    expect(
+      t.widget<TextField>(_field('机器码前缀')).decoration?.errorText,
+      '至少输入 4 位',
+    );
+
+    await t.enterText(_field('机器码前缀'), 'A-B C-D');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests, hasLength(2));
+    expect(api.lastCardsQuery, {'machine': 'A-B C-D'});
+
+    await t.tap(find.text('重置'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests, hasLength(3));
+    expect(
+      t.widget<TextField>(_field('授权码前缀')).decoration?.errorText,
+      isNull,
+    );
+    expect(
+      t.widget<TextField>(_field('机器码前缀')).decoration?.errorText,
+      isNull,
+    );
+
+    await t.tap(find.byType(StyledDropdown));
+    await t.pumpAndSettle();
+    await t.tap(find.text('已激活').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('始于 不限'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('查询'));
+    await t.pump();
+    expect(api.cardRequests, hasLength(3));
+    expect(
+      find.text('状态与时间不可单独组合查询，请添加授权码前缀、机器码前缀或批次'),
+      findsOneWidget,
+    );
+
+    await t.enterText(_field('批次'), 'located');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+    expect(api.cardRequests, hasLength(4));
+    expect(api.lastCardsQuery?['status'], 'bound');
+    expect(api.lastCardsQuery?['batch'], 'located');
+    expect(api.lastCardsQuery, contains('from'));
+    expect(find.textContaining('状态与时间不可单独组合查询'), findsNothing);
+  });
+
+  testWidgets('授权码筛选:完整条件提交并在重新查询时清空分页栈', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..cardPages.addAll({
+        '': CardPage([demoCard(key: 'PAGE-ONE-0000-0000')], 'cursor-2'),
+        'cursor-2': CardPage([demoCard(key: 'PAGE-TWO-0000-0000')], ''),
+      });
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('下一页'));
+    await t.pumpAndSettle();
+    expect(find.text('第 2 页'), findsOneWidget);
+
+    await t.enterText(_field('批次'), 'batch-1');
+    await t.enterText(_field('授权码前缀'), 'AAAA');
+    await t.enterText(_field('机器码前缀'), 'ABCD-1234');
+    await t.tap(find.byType(StyledDropdown));
+    await t.pumpAndSettle();
+    await t.tap(find.text('已激活').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('始于 不限'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('止于 不限'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确定'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+
+    expect(find.text('第 1 页'), findsOneWidget);
+    expect(api.cardRequests.last, (cursor: '', limit: 50));
+    expect(api.lastCardsQuery?['status'], 'bound');
+    expect(api.lastCardsQuery?['batch'], 'batch-1');
+    expect(api.lastCardsQuery?['key_prefix'], 'AAAA');
+    expect(api.lastCardsQuery?['machine'], 'ABCD-1234');
+    expect(api.lastCardsQuery, contains('from'));
+    expect(api.lastCardsQuery, contains('to'));
+  });
+
+  testWidgets('授权码分页:加载中禁翻页', (t) async {
+    _wide(t);
+    final pending = Completer<CardPage>();
+    final api = _FakeApi()
+      ..cardsPage = CardPage([demoCard()], 'cursor-2');
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    api.pendingCardPages.add(pending);
+    await t.tap(find.text('刷新'));
+    await t.pump();
+    final next = t.widget<OutlinedButton>(
+      find.ancestor(of: find.text('下一页'), matching: find.byType(OutlinedButton)),
+    );
+    expect(next.onPressed, isNull);
+    expect(api.cardRequests, hasLength(2));
+
+    pending.complete(CardPage([demoCard()], 'cursor-2'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('授权码查询:过期响应不覆盖后发结果', (t) async {
+    _wide(t);
+    final oldResponse = Completer<CardPage>();
+    final newResponse = Completer<CardPage>();
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    api.pendingCardPages.addAll([oldResponse, newResponse]);
+    await t.enterText(_field('授权码前缀'), 'AAAA');
+    await t.tap(find.text('查询'));
+    await t.pump();
+    await t.enterText(_field('授权码前缀'), 'BBBB');
+    await t.tap(find.text('查询'));
+    await t.pump();
+
+    newResponse.complete(
+      CardPage([demoCard(key: 'BBBB-NEW0-0000-0000')], ''),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('BBBB-NEW0-0000-0000'), findsOneWidget);
+
+    oldResponse.complete(
+      CardPage([demoCard(key: 'AAAA-OLD0-0000-0000')], ''),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('BBBB-NEW0-0000-0000'), findsOneWidget);
+    expect(find.text('AAAA-OLD0-0000-0000'), findsNothing);
+  });
+
   testWidgets('授权码分页:每页最多 50 条且可连续回退', (t) async {
     _wide(t);
     final api = _FakeApi()
@@ -921,18 +1204,18 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置区导航:两分区 + 6 表单页全可达;并发编辑自动保存', (t) async {
+  testWidgets('配置区导航:两分区 + 7 表单页全可达;并发编辑自动保存', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (1, '{"concat":{"target_length":900}}');
+      ..paramsValue = (1, _sevenDomainJson());
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 两分区节标题 + 配置区 7 项全在侧栏(六个表单页 + 版本管理)
+    // 两分区节标题 + 配置区 8 项全在侧栏(七个表单页 + 版本管理)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    for (final label in ['母版', '裁剪', '去重', '色带', '编码', '并发', '版本管理']) {
+    for (final label in ['母版', '裁剪', '去重', '色带', '编码', '规格', '并发', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮
@@ -976,9 +1259,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 1200));
     await t.pump();
     expect(api.putBaseVersion, 1);
-    expect(getPath(api.lastPutPayload!, 'concurrency.task_workers'), 4);
+    expect(getPath(api.lastPutPayload!, 'concurrency.task_scheduling.worker_count'), 4);
     expect(
-      getPath(api.lastPutPayload!, 'concurrency.ffmpeg_encoder_threads'),
+      getPath(api.lastPutPayload!, 'concurrency.ffmpeg_threads.encoder_threads'),
       1,
     );
     expect(api.lastPutPayload!, isNot(contains('workers')));
@@ -995,12 +1278,7 @@ void main() {
   testWidgets('裁剪页:窗口截取上下限合并为双向滑条并写回两个整数键', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (
-        1,
-        '{"concat":{"target_length":900},"clip":{'
-            '"mode":"shuffle","target_min":600,"target_max":720,'
-            '"head_trim_max":1.5,"shuffle_segments":{"min":6,"max":12}}}',
-      );
+      ..paramsValue = (1, _sevenDomainJson(clipMin: 600, clipMax: 720));
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
@@ -1011,11 +1289,11 @@ void main() {
     expect(find.text('窗口模式截取区间（秒）', findRichText: true), findsOneWidget);
     expect(find.text('窗口模式截取下限(秒)', findRichText: true), findsNothing);
     expect(find.text('窗口模式截取上限(秒)', findRichText: true), findsNothing);
-    expect(find.byKey(const ValueKey('range-clip.target_min')), findsOneWidget);
+    expect(find.byKey(const ValueKey('range-clip.cropping.window_duration_sec')), findsOneWidget);
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.target_min-min')),
+            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-min')),
           )
           .controller!
           .text,
@@ -1024,7 +1302,7 @@ void main() {
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.target_min-max')),
+            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-max')),
           )
           .controller!
           .text,
@@ -1032,23 +1310,27 @@ void main() {
     );
 
     final slider = t.widget<RangeSlider>(
-      find.byKey(const ValueKey('range-clip.target_min')),
+      find.byKey(const ValueKey('range-clip.cropping.window_duration_sec')),
     );
     slider.onChanged!(const RangeValues(540, 780));
     await t.pump();
-    expect(getPath(st.params.data, 'clip.target_min'), 540);
-    expect(getPath(st.params.data, 'clip.target_max'), 780);
+    expect(getPath(st.params.data, 'clip.cropping.window_duration_sec'), {
+      'min': 540,
+      'max': 780,
+    });
     await t.pump(const Duration(milliseconds: 1200));
     await t.pump();
-    expect(api.lastPutPayload?['clip'], containsPair('target_min', 540));
-    expect(api.lastPutPayload?['clip'], containsPair('target_max', 780));
+    expect(getPath(api.lastPutPayload!, 'clip.cropping.window_duration_sec'), {
+      'min': 540,
+      'max': 780,
+    });
   });
 
   testWidgets('版本管理页:当前版本徽标;防抖自动保存回传 base_version;冲突 → 自动接管 + Toast', (
     t,
   ) async {
     _wide(t);
-    final api = _FakeApi()..paramsValue = (3, '{"concat":{}}');
+    final api = _FakeApi()..paramsValue = (3, _sevenDomainJson());
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
@@ -1060,7 +1342,7 @@ void main() {
     expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
-    st.params.editFromJsonText('{"concat":{"x":1}}');
+    st.params.editFromJsonText(_sevenDomainJson(targetDuration: 1));
     await t.pump(const Duration(milliseconds: 500));
     expect(api.putBaseVersion, isNull);
     await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
@@ -1070,13 +1352,13 @@ void main() {
     expect(find.text('当前版本 4'), findsOneWidget);
 
     // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
-    api.paramsValue = (9, '{"concat":{"x":9}}');
+    api.paramsValue = (9, _sevenDomainJson(targetDuration: 9));
     api.putParamsError = const ApiException(
       409,
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
     );
-    st.params.editFromJsonText('{"concat":{"x":2}}');
+    st.params.editFromJsonText(_sevenDomainJson(targetDuration: 2));
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
     await t.pump();
@@ -1091,43 +1373,49 @@ void main() {
     final api = _FakeApi()
       ..paramsValue = (
         3,
-        '{"concat":{"target_length":900},"project":"传奇",'
-            '"src_dir":"W:\\\\x","concurrency":{'
-            '"task_workers":4,"version_workers":3,'
-            '"ffmpeg_decoder_threads":2,"ffmpeg_filter_threads":5,'
-            '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
+        _sevenDomainJson(
+          targetDuration: 900,
+          includeClipDetails: false,
+          workerCount: 4,
+          versionsPerTask: 3,
+          decoderThreads: 2,
+          filterThreads: 5,
+          complexFilterThreads: 6,
+          encoderThreads: 7,
+          includeTaskMetadata: true,
+        ),
       )
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', {
-          'project': '传奇',
-          'src_dir': 'W:\\x',
-          'concurrency': {
-            'task_workers': 4,
-            'version_workers': 3,
-            'ffmpeg_decoder_threads': 2,
-            'ffmpeg_filter_threads': 5,
-            'ffmpeg_filter_complex_threads': 6,
-            'ffmpeg_encoder_threads': 7,
-          },
-          'concat': {'target_length': 900},
-        }),
-        2: ParamHistDetail(2, 1759651200, 'admin1', {
-          'project': '传奇',
-          'src_dir': 'W:\\x',
-          'concurrency': {
-            'task_workers': 1,
-            'version_workers': 1,
-            'ffmpeg_decoder_threads': 1,
-            'ffmpeg_filter_threads': 1,
-            'ffmpeg_filter_complex_threads': 1,
-            'ffmpeg_encoder_threads': 1,
-          },
-          'concat': {'target_length': 600},
-        }),
+        3: ParamHistDetail(
+          3,
+          1759737600,
+          'root',
+          _sevenDomainConfig(
+            targetDuration: 900,
+            includeClipDetails: false,
+            workerCount: 4,
+            versionsPerTask: 3,
+            decoderThreads: 2,
+            filterThreads: 5,
+            complexFilterThreads: 6,
+            encoderThreads: 7,
+            includeTaskMetadata: true,
+          ),
+        ),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(
+            targetDuration: 600,
+            includeClipDetails: false,
+            includeTaskMetadata: true,
+          ),
+        ),
       };
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
@@ -1139,21 +1427,21 @@ void main() {
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
     // 默认单选最新 v3:单版本只读视图,仅一份 900
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
-    expect(find.textContaining('"target_length": 600'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
     // 任务/引擎字段不属于配置参数,不展示
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
     expect(find.textContaining('"workers"'), findsNothing);
     expect(find.textContaining('"concurrency"'), findsOneWidget);
-    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
-    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
+    expect(find.textContaining('"worker_count": 4'), findsOneWidget);
+    expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
     expect(api.histDetailRequests, contains(2));
-    expect(find.textContaining('"target_length": 600'), findsOneWidget);
-    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     // Ctrl+单击 v3 → 两版本对比:基线 v2 红 −(600),目标 v3 绿 +(900)
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.tap(find.byKey(const Key('version-item-3')));
@@ -1161,12 +1449,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
     expect(find.byKey(const Key('sign-chip-3')), findsOneWidget);
-    expect(find.textContaining('"target_length": 600'), findsOneWidget);
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
-    expect(find.textContaining('"task_workers": 1'), findsOneWidget);
-    expect(find.textContaining('"task_workers": 4'), findsOneWidget);
-    expect(find.textContaining('"ffmpeg_encoder_threads": 1'), findsOneWidget);
-    expect(find.textContaining('"ffmpeg_encoder_threads": 7'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"worker_count": 1'), findsOneWidget);
+    expect(find.textContaining('"worker_count": 4'), findsOneWidget);
+    expect(find.textContaining('"encoder_threads": 1'), findsOneWidget);
+    expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     expect(find.textContaining('"project"'), findsNothing);
     expect(find.textContaining('"src_dir"'), findsNothing);
     expect(find.textContaining('"workers"'), findsNothing);
@@ -1178,7 +1466,7 @@ void main() {
     // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
-    expect(find.textContaining('"target_length": 900'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
       t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
@@ -1188,14 +1476,19 @@ void main() {
   testWidgets('版本管理:点击版本行仅切换查看,显式按钮确认回滚 → rollbackParams + Toast', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{}}')
+      ..paramsValue = (3, _sevenDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', {'concat': {}}),
-        2: ParamHistDetail(2, 1759651200, 'admin1', {'concat': {}}),
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
       }
       ..rollbackResult = 4;
     final st = _stateWith(api);
@@ -1228,25 +1521,16 @@ void main() {
     final api = _FakeApi()
       ..paramsValue = (
         3,
-        '{"concat":{"target_length":900},"project":"传奇",'
-            '"src_dir":"W:\\\\x","concurrency":{'
-            '"task_workers":1,"version_workers":1,'
-            '"ffmpeg_decoder_threads":1,"ffmpeg_filter_threads":1,'
-            '"ffmpeg_filter_complex_threads":1,"ffmpeg_encoder_threads":1}}',
+        _sevenDomainJson(includeTaskMetadata: true),
       )
       ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', {
-          'concat': {'target_length': 900},
-          'concurrency': {
-            'task_workers': 1,
-            'version_workers': 1,
-            'ffmpeg_decoder_threads': 1,
-            'ffmpeg_filter_threads': 1,
-            'ffmpeg_filter_complex_threads': 1,
-            'ffmpeg_encoder_threads': 1,
-          },
-        }),
+        3: ParamHistDetail(
+          3,
+          1759737600,
+          'root',
+          _sevenDomainConfig(includeTaskMetadata: true),
+        ),
       };
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
@@ -1274,26 +1558,31 @@ void main() {
     // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键保留,立即落盘
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
-      '{"concat":{"target_length":700},"concurrency":{'
-      '"task_workers":2,"version_workers":3,'
-      '"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,'
-      '"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7}}',
+      _sevenDomainJson(
+        targetDuration: 700,
+        workerCount: 2,
+        versionsPerTask: 3,
+        decoderThreads: 4,
+        filterThreads: 5,
+        complexFilterThreads: 6,
+        encoderThreads: 7,
+      ),
     );
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
     expect(api.putBaseVersion, 3);
     expect(api.lastPutPayload, {
+      ..._sevenDomainConfig(
+        targetDuration: 700,
+        workerCount: 2,
+        versionsPerTask: 3,
+        decoderThreads: 4,
+        filterThreads: 5,
+        complexFilterThreads: 6,
+        encoderThreads: 7,
+      ),
       'project': '传奇',
-      'src_dir': 'W:\\x',
-      'concat': {'target_length': 700},
-      'concurrency': {
-        'task_workers': 2,
-        'version_workers': 3,
-        'ffmpeg_decoder_threads': 4,
-        'ffmpeg_filter_threads': 5,
-        'ffmpeg_filter_complex_threads': 6,
-        'ffmpeg_encoder_threads': 7,
-      },
+      'src_dir': r'W:\x',
     });
     expect(find.textContaining('已新建版本 v4'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
@@ -1303,18 +1592,24 @@ void main() {
   testWidgets('版本管理:快速切换版本时旧详情响应被丢弃(防陈旧覆盖)', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{"note":"current"}}')
+      ..paramsValue = (3, _sevenDomainJson(note: 'current'))
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', {
-          'concat': {'note': 'new'},
-        }),
-        2: ParamHistDetail(2, 1759651200, 'admin1', {
-          'concat': {'note': 'old'},
-        }),
+        3: ParamHistDetail(
+          3,
+          1759737600,
+          'root',
+          _sevenDomainConfig(note: 'new'),
+        ),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(note: 'old'),
+        ),
       };
     // v2 的详情响应延迟 500ms,模拟慢请求
     api.histDetailHook = (v) async {
@@ -1344,7 +1639,7 @@ void main() {
   testWidgets('版本管理:历史详情加载失败 → 错误提示与重试恢复', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, '{"concat":{}}')
+      ..paramsValue = (3, _sevenDomainJson())
       ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
       ..histDetailError = const ApiException(500, 'INTERNAL', 'db down');
     final st = _stateWith(api);
@@ -1357,12 +1652,12 @@ void main() {
 
     api.histDetailError = null;
     api.histDetails = {
-      3: ParamHistDetail(3, 1759737600, 'root', {'concat': {}}),
+      3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
     };
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
     expect(find.textContaining('历史版本加载失败'), findsNothing);
-    expect(find.textContaining('"concat"'), findsWidgets);
+    expect(find.textContaining('"master"'), findsWidgets);
   });
 
   test('diffLines 统一内联对齐:增/删/改/行号/空文本', () {
@@ -1420,65 +1715,76 @@ void main() {
   });
 
   test(
-    'ParamsStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管',
+    'ConfigStore 状态机:双向同步/非法 JSON 不写回/NO_PARAMS 首配/loadFailed 禁存/冲突接管',
     () async {
       // —— 双向同步 + 防抖自动保存 ——
       final api = _FakeApi()
-        ..paramsValue = (3, '{"concat":{"target_length":900}}');
+        ..paramsValue = (3, _sevenDomainJson());
       final st = _stateWith(api);
       await st.login('admin1', 'pw');
       final store = st.params;
       await store.ensureLoaded();
       expect(store.version, 3);
       expect(store.lastOrigin, EditOrigin.remote);
-      expect(store.prettyJson, contains('"target_length": 900'));
-      expect(store.prettyJson, contains('\n    "concat": {'));
-      expect(store.prettyJson, contains('\n        "target_length": 900'));
+      expect(store.prettyJson, contains('"target_duration_sec": 900'));
+      expect(store.prettyJson, contains('\n    "master": {'));
+      expect(store.prettyJson, contains('\n            "target_duration_sec": 900'));
       for (final key in const [
-        'task_workers',
-        'version_workers',
-        'ffmpeg_decoder_threads',
-        'ffmpeg_filter_threads',
-        'ffmpeg_filter_complex_threads',
-        'ffmpeg_encoder_threads',
+        'concurrency.task_scheduling.worker_count',
+        'concurrency.task_scheduling.versions_per_task',
+        'concurrency.ffmpeg_threads.decoder_threads',
+        'concurrency.ffmpeg_threads.filter_threads',
+        'concurrency.ffmpeg_threads.complex_filter_threads',
+        'concurrency.ffmpeg_threads.encoder_threads',
       ]) {
-        expect(getPath(store.data, 'concurrency.$key'), 1);
+        expect(getPath(store.data, key), 1);
       }
       store.applyRemote({
-        'concurrency': {'task_workers': 4},
+        'concurrency': {
+          'task_scheduling': {'worker_count': 4},
+        },
       });
-      expect(getPath(store.data, 'concurrency.task_workers'), 4);
-      expect(getPath(store.data, 'concurrency.version_workers'), 1);
+      expect(getPath(store.data, 'concurrency.task_scheduling.worker_count'), 4);
+      expect(getPath(store.data, 'concurrency.task_scheduling.versions_per_task'), 1);
 
-      store.editFromForm('concat.target_length', 1200);
+      store.editFromForm('master.assembly.target_duration_sec', 1200);
       expect(store.lastOrigin, EditOrigin.form);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api.putBaseVersion, 3);
       expect(store.version, 4); // fake 回传 putResultVersion=4
       expect(store.savePhase, SavePhase.saved);
 
-      store.editFromJsonText('{"concat":{"target_length":60}}');
+      store.editFromJsonText(_sevenDomainJson(targetDuration: 60));
       expect(store.lastOrigin, EditOrigin.json);
-      expect(getPath(store.data, 'concat.target_length'), 60);
+      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api.putBaseVersion, 4); // 第二发自动保存 base=上次版本
+
+      // —— 七域断代:缺域与旧顶层键均拒绝,不替换当前配置 ——
+      store.editFromJsonText('{"master":{}}');
+      expect(store.jsonError, contains('配置缺少七域'));
+      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
+      final legacyConfig = _sevenDomainConfig()..['concat'] = <String, dynamic>{};
+      store.editFromJsonText(jsonEncode(legacyConfig));
+      expect(store.jsonError, contains('不支持旧配置顶层键:concat'));
+      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
 
       // —— 非法 JSON:仅置 jsonError,data 不变、不触发新保存 ——
       store.editFromJsonText('{broken');
       expect(store.jsonError, isNotEmpty);
-      expect(getPath(store.data, 'concat.target_length'), 60);
+      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api.putBaseVersion, 4); // 无新保存
 
       // —— 冲突接管:409 → 重载最新 + Toast(FR-5) ——
       final toasts = <String>[];
       store.onToast = toasts.add;
-      api.paramsValue = (9, '{"concat":{"target_length":999}}');
+      api.paramsValue = (9, _sevenDomainJson(targetDuration: 999));
       api.putParamsError = const ApiException(409, 'CONFLICT', '参数已被他人修改');
-      store.editFromForm('concat.target_length', 555);
+      store.editFromForm('master.assembly.target_duration_sec', 555);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(store.version, 9);
-      expect(getPath(store.data, 'concat.target_length'), 999); // 本地编辑已丢弃
+      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 999); // 本地编辑已丢弃
       expect(store.lastOrigin, EditOrigin.remote);
       expect(toasts, contains('参数已被他人修改,已加载最新版本'));
 
@@ -1490,7 +1796,9 @@ void main() {
       await st2.params.ensureLoaded();
       expect(st2.params.version, 0);
       expect(st2.params.loadFailed, isFalse);
-      st2.params.editFromJsonText('{"encode":{"codec":"libx264"}}');
+      final firstConfig = _sevenDomainConfig();
+      setPath(firstConfig, 'encoding.encoder.codec', 'libx264');
+      st2.params.editFromJsonText(jsonEncode(firstConfig));
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api2.putBaseVersion, 0); // 首配保存
       expect(st2.params.savePhase, SavePhase.saved);
@@ -1500,7 +1808,7 @@ void main() {
       await st2.params.load();
       expect(st2.params.loadFailed, isTrue);
       api2.putBaseVersion = null;
-      st2.params.editFromForm('encode.codec', 'h264_nvenc');
+      st2.params.editFromForm('encoding.encoder.codec', 'h264_nvenc');
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api2.putBaseVersion, isNull); // 禁存:防覆盖线上版本
     },

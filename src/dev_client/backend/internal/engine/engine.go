@@ -137,8 +137,8 @@ func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg
 		mode = "自动"
 	}
 	logEv(events, "启动并发参数[%s]: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
-		mode, c.TaskWorkers, c.VersionWorkers, c.FFmpegDecoderThreads,
-		c.FFmpegFilterThreads, c.FFmpegFilterComplexThreads, c.FFmpegEncoderThreads)
+		mode, c.TaskScheduling.WorkerCount, c.TaskScheduling.VersionsPerTask, c.FFmpegThreads.DecoderThreads,
+		c.FFmpegThreads.FilterThreads, c.FFmpegThreads.ComplexFilterThreads, c.FFmpegThreads.EncoderThreads)
 }
 
 // stageProgress 上报阶段内进度（0~1）。
@@ -183,39 +183,39 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	// 自动并发/自动编码两开关独立:任一开启就采集本机硬件快照并本地指派
 	// (内部版不连服务器);都关闭则全部用本地固化值。timeout 始终跟随
 	// 实际生效的版本并发数,与开关组合无关。
-	autoConc := cfg.Concurrency.AutoConcurrency
-	autoEnc := cfg.Encode.AutoEncode
+	autoConc := cfg.Concurrency.AutomaticConcurrency.Enabled
+	autoEnc := cfg.Encoding.AutomaticEncoding.Enabled
 	if autoConc || autoEnc {
 		h := sysinfo.Collect(ctx)
 		// 编码器档位:优先用启动自检的结果;若未判定(headless 路径不跑自检)就
 		// 就地探测一次——否则 ActualCodec 恒为空串,退化到 GPU 型号表,
 		// 4060 Ti 这类中端卡只会拿到 3 路而非 12 路,GPU 加速也不会启用。
 		// ResolveEncode 的结果会缓存进 Runner,后续版本零成本。
-		h.Encoder = encoderTier(r, cfg.Encode.Codec)
+		h.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
 		if h.Encoder == "" {
-			r.ResolveEncode(ctx, cfg.Encode.Codec, cfg.Encode.Preset)
-			h.Encoder = encoderTier(r, cfg.Encode.Codec)
+			r.ResolveEncode(ctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset)
+			h.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
 		}
 		h.OpenCL = r.ProbeOpenCL(ctx)
 		// NVENC 会话余量:消费卡上限被常驻程序挤占,开跑前(引擎空闲)实测,
 		// 本地指派按实时配额收缩版本并发,避免 burst 建会话超限
 		if h.Encoder == autoconc.EncoderNVENC {
-			h.NVENCSessions = r.ProbeEncodeSessions(ctx, r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
+			h.NVENCSessions = r.ProbeEncodeSessions(ctx, r.ActualCodec(cfg.Encoding.Encoder.Codec), nvencSessionProbeMax, nil)
 		}
 		c := *cfg
-		conc, plan := autoconc.Assign(h, cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable)
+		conc, plan := autoconc.Assign(h, cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled)
 		if autoConc {
 			c.Concurrency = conc
-			c.Concurrency.AutoConcurrency = true
+			c.Concurrency.AutomaticConcurrency.Enabled = true
 		}
 		if autoEnc && plan.Codec != "" {
-			c.Encode.Codec = plan.Codec
-			c.Encode.Preset = plan.Preset // 空串(h264_mf)也要清掉原 pN,避免残留
+			c.Encoding.Encoder.Codec = plan.Codec
+			c.Encoding.Encoder.Preset = plan.Preset // 空串(h264_mf)也要清掉原 pN,避免残留
 		}
 		if autoEnc {
-			c.Encode.GPUChain = plan.GPUChain
+			c.Encoding.GPUColorPipeline.Enabled = plan.GPUChain
 		}
-		c.Encode.Timeout = autoconc.TimeoutForWorkers(c.Concurrency.VersionWorkers)
+		c.Encoding.Encoder.TimeoutSec = autoconc.TimeoutForWorkers(c.Concurrency.TaskScheduling.VersionsPerTask)
 		cfg = &c
 		logEv(events, "自动指派硬件: CPU=%s %.0f%%(中位 %.0f%%) GPU=%s %.0f%% 剩余内存=%dMB 编码器=%s 自动并发=%v 自动编码=%v",
 			h.CPUModel, h.CPUUsage, h.CPUUsageAvg, h.GPUModel, h.GPUUsage, h.MemFreeMB,
@@ -223,18 +223,18 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 	// GPU 色彩流水线固定路径兜底:手动开着但探测失败就告警回退 CPU 滤镜链
 	// (自动编码已按探测结果决策,不会走到这里)。探测结果缓存在 Runner 里。
-	if cfg.Encode.GPUChain && !r.ProbeOpenCL(ctx) {
+	if cfg.Encoding.GPUColorPipeline.Enabled && !r.ProbeOpenCL(ctx) {
 		logWarn(events, "GPU 色彩流水线已开启但 OpenCL 不可用,本次回退 CPU 滤镜链")
 		c := *cfg
-		c.Encode.GPUChain = false
+		c.Encoding.GPUColorPipeline.Enabled = false
 		cfg = &c
 	}
 	logConcurrency(events, autoConc, cfg.Concurrency)
 	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{
-		Decoder:       cfg.Concurrency.FFmpegDecoderThreads,
-		Filter:        cfg.Concurrency.FFmpegFilterThreads,
-		FilterComplex: cfg.Concurrency.FFmpegFilterComplexThreads,
-		Encoder:       cfg.Concurrency.FFmpegEncoderThreads,
+		Decoder:       cfg.Concurrency.FFmpegThreads.DecoderThreads,
+		Filter:        cfg.Concurrency.FFmpegThreads.FilterThreads,
+		FilterComplex: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
+		Encoder:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 	})
 	// 授权中止用内部 cancel:任一挂钩点失败即掐断全部在制版本(断点保留,可续跑)
 	ctx, authCancel := context.WithCancel(ctx)
@@ -255,7 +255,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 
 	logEv(events, "项目=%s 任务并发=%d 版本并发=%d 目标=%d", cfg.Project,
-		cfg.Concurrency.TaskWorkers, cfg.Concurrency.VersionWorkers, cfg.VersionsPerProcess)
+		cfg.Concurrency.TaskScheduling.WorkerCount, cfg.Concurrency.TaskScheduling.VersionsPerTask, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	var masterPath string
 	if cfg.MasterFile != "" {
@@ -303,7 +303,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 
-		plan := scan.Plan(eps, durs, cfg.Concat.TargetLength)
+		plan := scan.Plan(eps, durs, cfg.Master.Assembly.TargetDurationSec)
 		if len(plan) == 0 {
 			err := fmt.Errorf("拼接计划为空")
 			emit(events, Event{Type: EvError, Msg: err.Error()})
@@ -317,9 +317,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 
 		emit(events, Event{Type: EvStage, Msg: "重叠检测"})
 		opts := fingerprint.Opts{
-			Window: cfg.Concat.DetectWindow, SampleFPS: cfg.Concat.SampleFPS,
-			HashSize: cfg.Concat.HashSize, HammingMax: cfg.Concat.HammingMax,
-			MinOverlap: cfg.Concat.MinOverlap,
+			Window: cfg.Master.OverlapDetection.WindowSec, SampleFPS: cfg.Master.OverlapDetection.SampleFPS,
+			HashSize: cfg.Master.OverlapDetection.HashSize, HammingMax: cfg.Master.OverlapDetection.MaxHammingDistance,
+			MinOverlap: cfg.Master.Assembly.MinimumOverlapSec,
 		}
 		overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
 			filepath.Join(workDir, "overlap_cache.json"),
@@ -331,7 +331,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}
 
 		emit(events, Event{Type: EvStage, Msg: "母带构建"})
-		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encode, cfg.Spec, workDir,
+		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encoding, cfg.Spec, workDir,
 			func(msg string) { logEv(events, "%s", msg) },
 			func(pct float64) { stageProgress(events, pct) })
 		if err != nil {
@@ -339,9 +339,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 	}
-	minDur := cfg.Clip.HeadTrimMax + 1
-	if cfg.Clip.Mode == "window" {
-		minDur = float64(cfg.Clip.TargetMax)
+	minDur := cfg.Clip.Cropping.MaxHeadTrimSec + 1
+	if cfg.Clip.Cropping.Mode == "window" {
+		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Max)
 	}
 	if cfg.MasterFile != "" {
 		// 用户原文件:校验不合格只报错,绝不删除
@@ -381,7 +381,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		return nil
 	}
 
-	workerCount := cfg.Concurrency.VersionWorkers
+	workerCount := cfg.Concurrency.TaskScheduling.VersionsPerTask
 	if workerCount > len(pending) {
 		workerCount = len(pending)
 	}
@@ -389,8 +389,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	// 余量小于版本并发时超出版本在 RunEncode 入口排队等槽,不再同毫秒抢会话
 	// 撞 incompatible client key 降级软编(软编一版十几分钟,拖垮整轮吞吐)。
 	// 探测本身秒级静默,接进「出片准备」阶段进度条,不再表现为出片开头卡 0%。
-	if strings.HasSuffix(cfg.Encode.Codec, "_nvenc") && workerCount > 0 {
-		if slots := r.ProbeEncodeSessions(ctx, cfg.Encode.Codec, workerCount,
+	if strings.HasSuffix(cfg.Encoding.Encoder.Codec, "_nvenc") && workerCount > 0 {
+		if slots := r.ProbeEncodeSessions(ctx, cfg.Encoding.Encoder.Codec, workerCount,
 			func(done, total int) { stageProgress(events, float64(done)/float64(total)) }); slots > 0 {
 			if slots < workerCount {
 				logEv(events, "NVENC 会话余量 %d 路 < 版本并发 %d:超出版本排队等 GPU 槽位,不降级软编", slots, workerCount)

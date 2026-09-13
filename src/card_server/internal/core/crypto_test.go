@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 func TestGenerateCardKeyFormat(t *testing.T) {
@@ -57,7 +55,7 @@ func TestNormalizeCardKey(t *testing.T) {
 
 func TestParamPackRoundTrip(t *testing.T) {
 	key, _ := IssueParamKey()
-	obj := map[string]any{"concat": map[string]any{"target_length": 3600}}
+	obj := map[string]any{"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600}}}
 	aad := ParamAAD("AAAA-BBBB-CCCC-DDDD", "nonce1", 7)
 	p1, err := PackParams(key, obj, aad)
 	if err != nil {
@@ -67,7 +65,7 @@ func TestParamPackRoundTrip(t *testing.T) {
 	if err := UnpackParams(key, p1, aad, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out["concat"].(map[string]any)["target_length"].(float64) != 3600 {
+	if out["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"].(float64) != 3600 {
 		t.Fatalf("round-trip 不一致: %v", out)
 	}
 	// IV 随机性:同明文 100 次密文两两不同
@@ -132,40 +130,40 @@ func TestDecodeKey(t *testing.T) {
 	}
 }
 
-// TestCursorRoundTrip 单表 redimo 列表游标:pk/sk 二进制 base64 + URL 安全无填充编码;
-// 旧四表格式(GSI/Scan 的 {attr:{S:...}} JSON)一律判非法。
+// TestCursorRoundTrip 验证 v1 索引游标绑定查询计划与规范化筛选，但不绑定页容量。
 func TestCursorRoundTrip(t *testing.T) {
-	key := map[string]types.AttributeValue{
-		"pk": &types.AttributeValueMemberB{Value: []byte("card:AAAA-BBBB-CCCC-DDDD")},
-		"sk": &types.AttributeValueMemberB{Value: []byte{0x02, 0x00}},
+	filter := CardFilter{Status: StatusBound, Batch: "b1", Machine: "aa-bb", From: 10, To: 20, Limit: 2}
+	query, valid := planCardIndexQuery(filter)
+	if !valid {
+		t.Fatal("合法筛选应产生查询计划")
 	}
-	cur, err := encodeListCursor(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	card := Card{PK: "AAAA-BBBB-CCCC-DDDD", CreatedAt: 15}
+	cur := encodeCardListCursor(query, filter, card)
 	if strings.ContainsAny(cur, "=+/") {
 		t.Fatalf("游标须 URL 安全无填充: %q", cur)
 	}
-	back, err := decodeListCursor(cur)
-	if err != nil {
-		t.Fatalf("无填充解码: %v", err)
+	back, err := decodeCardListCursor(cur, query, filter)
+	if err != nil || back.CreatedAt != card.CreatedAt || back.CardKey != card.PK {
+		t.Fatalf("round-trip 不一致: back=%+v err=%v", back, err)
 	}
-	if string(back["pk"].(*types.AttributeValueMemberB).Value) != "card:AAAA-BBBB-CCCC-DDDD" {
-		t.Fatalf("round-trip 不一致: %v", back)
+	filter.Limit = 50
+	if _, err := decodeCardListCursor(cur, query, filter); err != nil {
+		t.Fatalf("limit 变化不应使游标失效: %v", err)
 	}
-	if _, ok := back["sk"].(*types.AttributeValueMemberB); !ok {
-		t.Fatalf("sk 应为二进制属性: %v", back)
+	if back, err := decodeCardListCursor("", query, filter); err != nil || back != nil {
+		t.Fatalf("空游标应解为 nil: %v %v", back, err)
 	}
-	// 空游标 = 首页
-	if k, err := decodeListCursor(""); err != nil || k != nil {
-		t.Fatalf("空游标应解为 nil: %v %v", k, err)
+	otherFilter := filter
+	otherFilter.Batch = "b2"
+	otherQuery, _ := planCardIndexQuery(otherFilter)
+	if _, err := decodeCardListCursor(cur, otherQuery, otherFilter); err == nil {
+		t.Fatal("跨筛选游标应判非法")
 	}
-	// 旧四表格式(带类型标签的 S/N 属性 JSON)不再兼容:老游标指向已删表结构,判非法
-	old := base64.RawURLEncoding.EncodeToString([]byte(`{"pk":{"S":"AAAA-BBBB-CCCC-DDDD"},"gsi1sk":{"N":"1756800000"}}`))
-	if _, err := decodeListCursor(old); err == nil {
-		t.Fatal("旧格式游标应判非法")
+	old := base64.RawURLEncoding.EncodeToString([]byte(`{"v":"v0","p":"status-batch","f":"x","c":15,"k":"AAAA-BBBB-CCCC-DDDD"}`))
+	if _, err := decodeCardListCursor(old, query, filter); err == nil {
+		t.Fatal("旧版本游标应判非法")
 	}
-	if _, err := decodeListCursor("!!!not-base64!!!"); err == nil {
+	if _, err := decodeCardListCursor("!!!not-base64!!!", query, filter); err == nil {
 		t.Fatal("垃圾游标应报错")
 	}
 }

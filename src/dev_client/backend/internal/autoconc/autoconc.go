@@ -454,8 +454,7 @@ func solveThreads(v, encoderThreads, threads int) concRow {
 
 func concurrencyCfg(r concRow) config.ConcurrencyCfg {
 	return config.ConcurrencyCfg{
-		TaskWorkers: 1, VersionWorkers: r.version,
-		FFmpegDecoderThreads: r.decoder, FFmpegFilterThreads: r.filter,
-		FFmpegFilterComplexThreads: r.complex, FFmpegEncoderThreads: r.encoder,
+		TaskScheduling: config.TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: r.version},
+		FFmpegThreads:  config.FFmpegThreadsCfg{DecoderThreads: r.decoder, FilterThreads: r.filter, ComplexFilterThreads: r.complex, EncoderThreads: r.encoder},
 	}
 }

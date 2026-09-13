@@ -142,10 +142,10 @@ class _AdminShellState extends State<AdminShell> {
     ]),
     _NavGroup('配置', [
       _NavItem(
-        'concat',
+        'master',
         Icons.link,
         '母版',
-        () => ConfigFormPage(state: st, page: _cfg('concat')),
+        () => ConfigFormPage(state: st, page: _cfg('master')),
       ),
       _NavItem(
         'clip',
@@ -160,16 +160,16 @@ class _AdminShellState extends State<AdminShell> {
         () => ConfigFormPage(state: st, page: _cfg('dedup')),
       ),
       _NavItem(
-        'texts',
+        'overlay',
         Icons.palette_outlined,
         '色带',
-        () => ConfigFormPage(state: st, page: _cfg('texts')),
+        () => ConfigFormPage(state: st, page: _cfg('overlay')),
       ),
       _NavItem(
-        'encode',
+        'encoding',
         Icons.memory,
         '编码',
-        () => ConfigFormPage(state: st, page: _cfg('encode')),
+        () => ConfigFormPage(state: st, page: _cfg('encoding')),
       ),
       _NavItem(
         'spec',

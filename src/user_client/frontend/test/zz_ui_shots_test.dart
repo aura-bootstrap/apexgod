@@ -73,13 +73,13 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final state = AppState(EngineClient());
-    final page = configPages.firstWhere((p) => p.navId == 'texts');
+    final page = configPages.firstWhere((p) => p.navId == 'overlay');
     await _loadCjkFont();
     await t.pumpWidget(MaterialApp(
       theme: _cjkTheme(),
       home: AppShell(
         state: state,
-        currentNav: 'texts',
+        currentNav: 'overlay',
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},

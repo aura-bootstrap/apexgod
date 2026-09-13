@@ -21,6 +21,7 @@ import (
 
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/diag"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/logfile"
@@ -193,6 +194,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("GET /api/config/history", s.handleConfigHistory)
 	mux.HandleFunc("GET /api/config/history/{version}", s.handleConfigHistoryGet)
+	mux.HandleFunc("POST /api/diag", s.handleDiag)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
 	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
@@ -217,6 +219,29 @@ func (s *server) routes() http.Handler {
 
 func (s *server) loadConfig() (*config.Config, error) {
 	return config.Load(s.cfgPath)
+}
+
+type diagRequest struct {
+	MasterPath string `json:"master_path"`
+	OutputPath string `json:"output_path"`
+}
+
+func (s *server) handleDiag(w http.ResponseWriter, r *http.Request) {
+	var req diagRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求解析失败")
+		return
+	}
+	if req.MasterPath == "" || req.OutputPath == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "母带路径和输出路径不能为空")
+		return
+	}
+	report, err := diag.Compare(r.Context(), s.runner, req.MasterPath, req.OutputPath)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "诊断失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {

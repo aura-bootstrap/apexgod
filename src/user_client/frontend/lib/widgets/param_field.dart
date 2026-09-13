@@ -262,6 +262,8 @@ class _RangeFieldState extends State<RangeField> {
   late double _lo, _hi, _sliderMax;
   late final TextEditingController _min, _max;
   late final FocusNode _minFocus, _maxFocus;
+  bool _dragging = false;
+  bool _remoteTakeoverDuringDrag = false;
 
   FieldDef get d => widget.def;
 
@@ -302,6 +304,10 @@ class _RangeFieldState extends State<RangeField> {
     if (rawLo == null || rawHi == null || (rawLo == _lo && rawHi == _hi)) {
       return;
     }
+    if (_dragging) {
+      _remoteTakeoverDuringDrag = true;
+      return;
+    }
     setState(() {
       if (d.expandableRange) {
         final requested = rawLo > rawHi ? rawLo : rawHi;
@@ -330,6 +336,7 @@ class _RangeFieldState extends State<RangeField> {
   void _emit() => widget.onChanged(_lo, _hi);
 
   void _fromSlider(RangeValues v) {
+    if (_remoteTakeoverDuringDrag) return;
     setState(() {
       _lo = _normalize(v.start);
       _hi = _normalize(v.end);
@@ -337,6 +344,36 @@ class _RangeFieldState extends State<RangeField> {
       _max.text = _fmtNum(_hi);
     });
     _emit();
+  }
+
+  void _onSliderStart(RangeValues _) {
+    _dragging = true;
+    _remoteTakeoverDuringDrag = false;
+  }
+
+  void _onSliderEnd(RangeValues _) {
+    _dragging = false;
+    if (!_remoteTakeoverDuringDrag) return;
+    _remoteTakeoverDuringDrag = false;
+    Future<void>.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted || _dragging) return;
+      final v = widget.value;
+      if (v is! Map) return;
+      final rawLo = asDouble(v['min']);
+      final rawHi = asDouble(v['max']);
+      if (rawLo == null || rawHi == null) return;
+      setState(() {
+        if (d.expandableRange) {
+          final requested = rawLo > rawHi ? rawLo : rawHi;
+          if (requested > _sliderMax) _sliderMax = requested;
+        }
+        _lo = rawLo;
+        _hi = rawHi;
+        if (_lo > _hi) _hi = _lo;
+        _min.text = _fmtNum(_lo);
+        _max.text = _fmtNum(_hi);
+      });
+    });
   }
 
   void _fromText(String edge) {
@@ -434,7 +471,9 @@ class _RangeFieldState extends State<RangeField> {
           ),
           min: d.sliderMin,
           max: _sliderMax,
+          onChangeStart: _onSliderStart,
           onChanged: _fromSlider,
+          onChangeEnd: _onSliderEnd,
         ),
       ),
       box(_max, _maxFocus, 'max'),
@@ -717,6 +756,9 @@ class DropdownField extends StatelessWidget {
     return StyledDropdown(
       value: def.options.contains(value) ? value : null,
       options: def.options,
+      labelOf: def.optionLabels.isEmpty
+          ? null
+          : (o) => def.optionLabels[o] ?? o,
       onChanged: (v) {
         if (v != null) onChanged(v);
       },

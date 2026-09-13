@@ -48,6 +48,41 @@ func TestBuildVideoChainMinimal(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainFPSInterp(t *testing.T) {
+	p := baseParams()
+	for _, build := range []struct {
+		name string
+		fn   func() string
+	}{
+		{"cpu", func() string { return BuildVideoChain(p) }},
+		{"gpu", func() string { return BuildGPUVideoChain(p, "kernel.cl") }},
+	} {
+		t.Run(build.name+"-off", func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",fps=25,") || strings.Contains(got, "framerate=") || strings.Contains(got, "minterpolate=") {
+				t.Fatalf("off chain = %s", got)
+			}
+		})
+		p.FPSInterp = true
+		p.FPSInterpMode = "linear"
+		t.Run(build.name+"-linear", func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",framerate=fps=25,") || strings.Contains(got, ",fps=25,") || strings.Contains(got, "minterpolate=") {
+				t.Fatalf("linear chain = %s", got)
+			}
+		})
+		p.FPSInterpMode = "blend"
+		t.Run(build.name+"-blend", func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",minterpolate=mi_mode=blend:fps=25,") || strings.Contains(got, "framerate=") || strings.Contains(got, ",fps=25,") {
+				t.Fatalf("blend chain = %s", got)
+			}
+		})
+		p.FPSInterp = false
+		p.FPSInterpMode = ""
+	}
+}
+
 func TestBuildVideoChainAllOn(t *testing.T) {
 	p := baseParams()
 	p.ColorTemp = true
@@ -61,6 +96,20 @@ func TestBuildVideoChainAllOn(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
+	}
+}
+
+func TestBuildVideoChainFPSInterpOffGolden(t *testing.T) {
+	p := baseParams()
+	p.FPSInterp = false
+	p.FPSInterpMode = ""
+	wantCPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*1.001500/2)*2:trunc(ih*1.001500/2)*2,fps=25,eq=saturation=1.01:gamma=1.02,drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill,drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill"
+	if got := BuildVideoChain(p); got != wantCPU {
+		t.Fatalf("disabled interpolation changed CPU chain:\ngot  %s\nwant %s", got, wantCPU)
+	}
+	wantGPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*1.001500/2)*2:trunc(ih*1.001500/2)*2,fps=25,eq=saturation=1.01:gamma=1.02,format=rgba,hwupload"
+	if got := BuildGPUVideoChain(p, "kernel.cl"); got != wantGPU {
+		t.Fatalf("disabled interpolation changed GPU chain:\ngot  %s\nwant %s", got, wantGPU)
 	}
 }
 
@@ -94,6 +143,11 @@ func TestBuildGPUKernelNoise(t *testing.T) {
 	// 种子确定性:同参数同种子
 	if again := BuildGPUKernel(p); again != src {
 		t.Fatal("同参数两次生成 kernel 应完全一致")
+	}
+	p.FPSInterp = true
+	p.FPSInterpMode = "blend"
+	if changed := BuildGPUKernel(p); changed != src {
+		t.Fatal("插值字段不得改变 GPU 噪点种子或 kernel")
 	}
 	// 不同参数指纹 → 不同噪点种子(防两版本逐帧做差抵消)
 	q := baseParams()
@@ -317,7 +371,7 @@ func TestBuildArgsStructure(t *testing.T) {
 func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Spec.AudioSampleRate = 0
+	cfg.Spec.OutputSpec.AudioSampleRateHz = 0
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "-ar") {
@@ -328,8 +382,8 @@ func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Encode.Codec = "h264_mf"
-	cfg.Encode.Preset = "p6"
+	cfg.Encoding.Encoder.Codec = "h264_mf"
+	cfg.Encoding.Encoder.Preset = "p6"
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "-c:v h264_mf -hw_encoding 1") || !strings.Contains(joined, "-pix_fmt nv12") {
@@ -490,7 +544,7 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	p.ColorTemp = true // 触发 GPUChainable
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Encode.GPUChain = true
+	cfg.Encoding.GPUColorPipeline.Enabled = true
 	workDir := t.TempDir()
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir,
 		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})

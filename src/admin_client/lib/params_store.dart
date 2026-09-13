@@ -18,8 +18,8 @@ enum SavePhase { idle, saving, saved, failed }
 /// 编辑(表单/JSON)→ data 变更 → 防抖 1s → putParams(乐观锁 base=version)自动落盘;
 /// CONFLICT → 自动接管:重载最新版本 + applyRemote + Toast(FR-5,本地未保存编辑丢弃);
 /// 加载失败(非 NO_PARAMS)→ loadFailed 禁存保护(防覆盖线上版本,继承原 params_page 语义)。
-class ParamsStore extends ChangeNotifier {
-  ParamsStore(this._st);
+class ConfigStore extends ChangeNotifier {
+  ConfigStore(this._st);
 
   final AdminState _st;
 
@@ -70,7 +70,10 @@ class ParamsStore extends ChangeNotifier {
     notifyListeners();
     try {
       final (v, payload) = await _st.api.params();
-      applyRemote(_decodeObject(payload), version: v);
+      final decoded = _decodeObject(payload);
+      final schemaError = decoded.isEmpty ? null : validateSevenDomainConfig(decoded);
+      if (schemaError != null) throw FormatException(schemaError);
+      applyRemote(decoded, version: v);
     } on ApiException catch (e) {
       if (_st.handleUnauthorized(e)) {
         // 401 自愈中:保持现状,恢复后页面重建可重试
@@ -117,7 +120,14 @@ class ParamsStore extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      data = v.cast<String, dynamic>();
+      final next = v.cast<String, dynamic>();
+      final schemaError = validateSevenDomainConfig(next);
+      if (schemaError != null) {
+        jsonError = '$schemaError,未写回';
+        notifyListeners();
+        return;
+      }
+      data = next;
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touch();
@@ -129,6 +139,14 @@ class ParamsStore extends ChangeNotifier {
 
   /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),任务/引擎顶层键保留;写回后立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    final schemaError = validateSevenDomainConfig(m);
+    if (schemaError != null) {
+      jsonError = schemaError;
+      savePhase = SavePhase.failed;
+      saveError = schemaError;
+      notifyListeners();
+      return;
+    }
     data = {
       for (final e in data.entries)
         if (!configTopKeys.contains(e.key)) e.key: e.value,
@@ -162,19 +180,29 @@ class ParamsStore extends ChangeNotifier {
     final concurrency = raw is Map
         ? Map<String, dynamic>.from(raw.cast<String, dynamic>())
         : <String, dynamic>{};
-    for (final key in const [
-      'task_workers',
-      'version_workers',
-      'ffmpeg_decoder_threads',
-      'ffmpeg_filter_threads',
-      'ffmpeg_filter_complex_threads',
-      'ffmpeg_encoder_threads',
-    ]) {
-      final value = concurrency[key];
-      if (value is! int || value < 1 || value > 64) {
-        concurrency[key] = 1;
-      }
+    final rawScheduling = concurrency['task_scheduling'];
+    final scheduling = rawScheduling is Map
+        ? Map<String, dynamic>.from(rawScheduling.cast<String, dynamic>())
+        : <String, dynamic>{};
+    final rawFfmpeg = concurrency['ffmpeg_threads'];
+    final ffmpeg = rawFfmpeg is Map
+        ? Map<String, dynamic>.from(rawFfmpeg.cast<String, dynamic>())
+        : <String, dynamic>{};
+    for (final key in const ['worker_count', 'versions_per_task']) {
+      final value = scheduling[key];
+      if (value is! int || value < 1 || value > 64) scheduling[key] = 1;
     }
+    for (final key in const [
+      'decoder_threads',
+      'filter_threads',
+      'complex_filter_threads',
+      'encoder_threads',
+    ]) {
+      final value = ffmpeg[key];
+      if (value is! int || value < 1 || value > 64) ffmpeg[key] = 1;
+    }
+    concurrency['task_scheduling'] = scheduling;
+    concurrency['ffmpeg_threads'] = ffmpeg;
     data['concurrency'] = concurrency;
     return data;
   }

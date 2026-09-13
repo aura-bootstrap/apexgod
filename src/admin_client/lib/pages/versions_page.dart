@@ -15,7 +15,7 @@ import '../widgets/top_toast.dart';
 /// 版本管理页:二级侧栏列历史版本。单击版本行单独查看该版本(只读);
 /// Ctrl+单击点选两个版本做统一内联对比(红 − 删除 / 绿 + 新增,基线=较旧版本)。
 /// 回滚为显式按钮且仅针对单选版本,确认后走服务端乐观锁写新版本并写审计。
-/// 历史 payload 只作本页本地状态,绝不写入 ParamsStore。
+/// 历史 payload 只作本页本地状态,绝不写入 ConfigStore。
 class VersionsPage extends StatefulWidget {
   final AdminState state;
   const VersionsPage({super.key, required this.state});
@@ -36,7 +36,7 @@ class _VersionsPageState extends State<VersionsPage> {
   String _locksErr = '';
   bool _busy = false; // 锁定/解锁请求进行中,防重复点击
 
-  ParamsStore get store => widget.state.params;
+  ConfigStore get store => widget.state.params;
 
   bool get _comparing => _picked.length == 2;
   int get _base => _comparing ? math.min(_picked[0], _picked[1]) : -1;
@@ -912,7 +912,13 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         setState(() => _err = 'JSON 顶层不是 object');
         return;
       }
-      Navigator.pop(context, v.cast<String, dynamic>());
+      final value = v.cast<String, dynamic>();
+      final schemaError = validateSevenDomainConfig(value);
+      if (schemaError != null) {
+        setState(() => _err = schemaError);
+        return;
+      }
+      Navigator.pop(context, value);
     } catch (_) {
       setState(() => _err = 'JSON 语法错误');
     }

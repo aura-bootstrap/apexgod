@@ -74,7 +74,7 @@ func TestAuthGate(t *testing.T) {
 	os.MkdirAll(wd, 0o755)
 	id, err := s.taskDB.CreateTask(&store.Task{
 		Name: "t", SrcDir: filepath.Join(s.exeDir, "素材"), EpisodeRegex: `^第(\d+)集\.mp4$`,
-		OutName: "a-{seq}.mp4", Target: 1, ParamsJSON: "{}", WorkDir: wd,
+		OutName: "a-{seq}.mp4", Target: 1, WorkDir: wd,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestAuthGateNotActivated(t *testing.T) {
 	os.MkdirAll(wd, 0o755)
 	id, _ := s.taskDB.CreateTask(&store.Task{
 		Name: "t", SrcDir: src, EpisodeRegex: `^第(\d+)集\.mp4$`,
-		OutName: "a-{seq}.mp4", Target: 1, ParamsJSON: "{}", WorkDir: wd,
+		OutName: "a-{seq}.mp4", Target: 1, WorkDir: wd,
 	})
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks/"+itoa(id)+"/run", nil))

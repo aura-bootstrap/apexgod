@@ -45,9 +45,9 @@ func TestStripFengshen(t *testing.T) {
 		{"fengshen#" + keyA, keyA},
 		{"fengshen#__params__", "__params__"},
 		{"fengshen#bound", "bound"},
-		{keyA, keyA},                       // 无前缀原样
+		{keyA, keyA},                         // 无前缀原样
 		{"__admin__#root", "__admin__#root"}, // 非 fengshen# 前缀不动
-		{"fengshen#nonce#n1", "nonce#n1"},  // 只剥一层(nonce 行实际不进此分支)
+		{"fengshen#nonce#n1", "nonce#n1"},    // 只剥一层(nonce 行实际不进此分支)
 	}
 	for _, c := range cases {
 		got := stripFengshen(mkS(c.in))
@@ -96,12 +96,12 @@ func TestCollectParamKeyHashes(t *testing.T) {
 
 func TestCountResidualFengshen(t *testing.T) {
 	items := []map[string]types.AttributeValue{
-		{"pk": mkS("fengshen#" + keyA)},   // 计入
+		{"pk": mkS("fengshen#" + keyA)},    // 计入
 		{"pk": mkS("fengshen#__params__")}, // 计入
-		{"pk": mkS("fengshen#nonce#n")},   // 排除(nonce,TTL 自然过期)
-		{"pk": mkS(keyB)},                 // 排除(裸)
-		{"pk": mkS("rl#x")},               // 排除
-		{"pk": mkS("__admin__#root")},     // 排除
+		{"pk": mkS("fengshen#nonce#n")},    // 排除(nonce,TTL 自然过期)
+		{"pk": mkS(keyB)},                  // 排除(裸)
+		{"pk": mkS("rl#x")},                // 排除
+		{"pk": mkS("__admin__#root")},      // 排除
 	}
 	if got := countResidualFengshen(items); got != 2 {
 		t.Errorf("countResidualFengshen=%d want 2", got)
@@ -194,7 +194,7 @@ func createMigrateTables(t *testing.T, db *dynamodb.Client, cards, audit string)
 		t.Fatalf("建授权码表: %v", err)
 	}
 	if _, err = db.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
-		TableName:           aws.String(cards),
+		TableName:               aws.String(cards),
 		TimeToLiveSpecification: &types.TimeToLiveSpecification{AttributeName: aws.String("ttl"), Enabled: &ttl},
 	}); err != nil {
 		t.Fatalf("开 TTL: %v", err)
@@ -266,7 +266,7 @@ func seedCards(t *testing.T, db *dynamodb.Client, table string) {
 			"param_key_enc": mkS(pke), "verify_count": mkN("5"),
 			"first_verify_at": mkN("1700000100"), "last_verify_at": mkN("1700000200"),
 			"unbind_count": mkN("0"),
-			"gsi1pk": mkS("fengshen#bound"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("fengshen#" + batch),
+			"gsi1pk":       mkS("fengshen#bound"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("fengshen#" + batch),
 			"legacy_note": mkS("keepme-" + key), // 未知属性:验证 raw-map 迁移不丢字段
 		}
 	}

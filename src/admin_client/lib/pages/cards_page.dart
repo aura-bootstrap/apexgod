@@ -31,6 +31,9 @@ class _CardsPageState extends State<CardsPage> {
   final _cursorStack = <String>[]; // 上一页游标栈
   bool _loading = false;
   String _error = '';
+  String? _prefixError;
+  String? _machineError;
+  String _filterError = '';
   // 加载序号:过期响应(连续点击查询/翻页期间的旧请求)一律丢弃(审计发现:响应乱序覆盖新数据)
   int _loadSeq = 0;
 
@@ -70,6 +73,50 @@ class _CardsPageState extends State<CardsPage> {
               1000,
   );
 
+  bool _validateFilters() {
+    final prefix = _prefix.text.trim();
+    final rawMachine = _machine.text.trim();
+    final machine = rawMachine.replaceAll(RegExp(r'[-\s]'), '');
+    final prefixError = prefix.isNotEmpty && prefix.length < 4
+        ? '至少输入 4 位'
+        : null;
+    final machineError = rawMachine.isNotEmpty && machine.length < 4
+        ? '至少输入 4 位'
+        : null;
+    final hasDate = _from != null || _to != null;
+    final hasLocator =
+        prefix.isNotEmpty || machine.isNotEmpty || _batch.text.trim().isNotEmpty;
+    final filterError = _status.isNotEmpty && hasDate && !hasLocator
+        ? '状态与时间不可单独组合查询，请添加授权码前缀、机器码前缀或批次'
+        : '';
+    setState(() {
+      _prefixError = prefixError;
+      _machineError = machineError;
+      _filterError = filterError;
+    });
+    return prefixError == null &&
+        machineError == null &&
+        filterError.isEmpty;
+  }
+
+  Future<void> _query() async {
+    if (_validateFilters()) await _reload();
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _status = '';
+      _batch.clear();
+      _prefix.clear();
+      _machine.clear();
+      _from = _to = null;
+      _prefixError = null;
+      _machineError = null;
+      _filterError = '';
+    });
+    _reload();
+  }
+
   Future<void> _load({String cursor = '', List<String>? cursorStack}) async {
     final seq = ++_loadSeq;
     setState(() {
@@ -104,14 +151,20 @@ class _CardsPageState extends State<CardsPage> {
 
   Future<void> _reload() => _load(cursorStack: const []);
 
-  Future<void> _nextPage() {
-    final stack = [..._cursorStack, _nextCursor];
-    return _load(cursor: _nextCursor, cursorStack: stack);
+  Future<void> _refresh() async {
+    if (_validateFilters()) await _reload();
   }
 
-  Future<void> _previousPage() {
+  Future<void> _nextPage() async {
+    if (!_validateFilters()) return;
+    final stack = [..._cursorStack, _nextCursor];
+    await _load(cursor: _nextCursor, cursorStack: stack);
+  }
+
+  Future<void> _previousPage() async {
+    if (!_validateFilters()) return;
     final stack = _cursorStack.take(_cursorStack.length - 1).toList();
-    return _load(cursor: stack.isEmpty ? '' : stack.last, cursorStack: stack);
+    await _load(cursor: stack.isEmpty ? '' : stack.last, cursorStack: stack);
   }
 
   Future<void> _pickDate(bool isFrom) async {
@@ -147,7 +200,7 @@ class _CardsPageState extends State<CardsPage> {
             ),
             const Spacer(),
             OutlinedButton.icon(
-              onPressed: _loading ? null : _reload,
+              onPressed: _loading ? null : _refresh,
               icon: const Icon(Icons.refresh, size: 15),
               label: const Text('刷新'),
             ),
@@ -166,6 +219,19 @@ class _CardsPageState extends State<CardsPage> {
           runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            _filterField(_batch, '批次', 130),
+            _filterField(
+              _prefix,
+              '授权码前缀',
+              150,
+              errorText: _prefixError,
+            ),
+            _filterField(
+              _machine,
+              '机器码前缀',
+              190,
+              errorText: _machineError,
+            ),
             SizedBox(
               width: 130,
               child: StyledDropdown(
@@ -186,9 +252,6 @@ class _CardsPageState extends State<CardsPage> {
                 onChanged: (v) => setState(() => _status = v ?? ''),
               ),
             ),
-            _filterField(_batch, '批次', 130),
-            _filterField(_prefix, '授权码前缀', 150),
-            _filterField(_machine, '机器码前缀', 190),
             OutlinedButton(
               onPressed: () => _pickDate(true),
               child: Text('始于 ${_dayLabel(_from)}'),
@@ -197,21 +260,27 @@ class _CardsPageState extends State<CardsPage> {
               onPressed: () => _pickDate(false),
               child: Text('止于 ${_dayLabel(_to)}'),
             ),
-            FilledButton(onPressed: _reload, child: const Text('查询')),
+            FilledButton(onPressed: _query, child: const Text('查询')),
             TextButton(
-              onPressed: () => setState(() {
-                _status = '';
-                _batch.clear();
-                _prefix.clear();
-                _machine.clear();
-                _from = _to = null;
-                _reload();
-              }),
+              onPressed: _resetFilters,
               child: const Text('重置'),
             ),
           ],
         ),
         const SizedBox(height: 14),
+        if (_filterError.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: t.dangerSoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _filterError,
+              style: TextStyle(fontSize: 12.5, color: t.danger),
+            ),
+          ),
         if (_error.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -277,16 +346,24 @@ class _CardsPageState extends State<CardsPage> {
     );
   }
 
-  Widget _filterField(TextEditingController c, String label, double w) =>
-      SizedBox(
-        width: w,
-        child: TextField(
-          controller: c,
-          style: const TextStyle(fontSize: 13),
-          decoration: InputDecoration(labelText: label, isDense: true),
-          onSubmitted: (_) => _reload(),
-        ),
-      );
+  Widget _filterField(
+    TextEditingController c,
+    String label,
+    double w, {
+    String? errorText,
+  }) => SizedBox(
+    width: w,
+    child: TextField(
+      controller: c,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        errorText: errorText,
+      ),
+      onSubmitted: (_) => _query(),
+    ),
+  );
 
   Widget _cardHeader(AppTokens t) => DefaultTextStyle.merge(
     style: TextStyle(

@@ -175,6 +175,19 @@ func TestAdminCardsQuery(t *testing.T) {
 	if !r.OK || !strings.Contains(r.Message, keys[0]) {
 		t.Fatalf("cards 列表: %+v", r)
 	}
+	for _, path := range []string{
+		"/admin/cards?key_prefix=ABC",
+		"/admin/cards?machine=A-BC",
+		"/admin/cards?status=bound&from=1",
+	} {
+		if r := adminCall(t, s, "GET", path, admin, nil); r.OK || r.Code != core.CodeBadRequest {
+			t.Fatalf("非法筛选应 BAD_REQUEST: path=%s resp=%+v", path, r)
+		}
+	}
+	if r := adminCall(t, s, "GET", "/admin/cards?status=inactive&from=1&batch=q1", admin, nil); !r.OK {
+		t.Fatalf("带批次的状态时间组合应放行: %+v", r)
+	}
+
 	// 单授权码(去 project 后无需项目号即可命中)
 	r = adminCall(t, s, "GET", "/admin/cards/"+keys[0], admin, nil)
 	if !r.OK || !strings.Contains(r.Message, keys[0]) {
@@ -197,25 +210,25 @@ func TestAdminParamsAndAudit(t *testing.T) {
 	}
 	// 首配(无 base_version)→ version=1
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"payload":{"concat":{},"clip":{},"params":{}}}`))
+		json.RawMessage(`{"payload":{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
 	if !r.OK || r.ParamVersion != 1 {
 		t.Fatalf("PUT params: %+v", r)
 	}
 	// 带 base_version=1(匹配当前)→ version=2
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":1,"payload":{"concat":{"x":1},"clip":{},"params":{}}}`))
+		json.RawMessage(`{"base_version":1,"payload":{"master":{"x":1},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
 	if !r.OK || r.ParamVersion != 2 {
 		t.Fatalf("base_version 匹配应放行: %+v", r)
 	}
 	// 带 stale base_version=1(当前=2)→ CONFLICT,不写
 	r = adminCall(t, s, "PUT", "/admin/params", admin,
-		json.RawMessage(`{"base_version":1,"payload":{"concat":{"y":2},"clip":{},"params":{}}}`))
+		json.RawMessage(`{"base_version":1,"payload":{"master":{"y":2},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}}`))
 	if r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("base_version 落后应 CONFLICT: %+v", r)
 	}
 	// GET 读回 version=2(冲突写未生效)
 	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
-	if !r.OK || r.ParamVersion != 2 || !strings.Contains(r.Message, "concat") {
+	if !r.OK || r.ParamVersion != 2 || !strings.Contains(r.Message, "master") {
 		t.Fatalf("GET params: %+v", r)
 	}
 	// 审计可查:params_update + actor 为真实用户名(操作留痕到人)

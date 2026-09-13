@@ -37,13 +37,17 @@ func TestListCardsFullRowAndSecretBoundary(t *testing.T) {
 		if c.PK != key || c.MachineHash == "" || c.Batch != "b1" || c.ValidDays != 30 {
 			t.Fatalf("filter %+v 列表字段缺失: %+v", f, c)
 		}
-		// 密文边界:序列化下发(管理端响应)不得带 param_key_enc
+		if c.DevicePublicKey != "" || len(c.HardwareFingerprints) != 0 {
+			t.Fatalf("filter %+v 列表不得返回设备公钥或硬件指纹: %+v", f, c)
+		}
 		b, err := json.Marshal(c)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), "param_key_enc") {
-			t.Fatalf("列表下发不得含 param_key_enc: %s", b)
+		for _, field := range []string{"param_key_enc", "device_public_key", "hardware_fingerprints"} {
+			if strings.Contains(string(b), field) {
+				t.Fatalf("列表下发不得含 %s: %s", field, b)
+			}
 		}
 	}
 

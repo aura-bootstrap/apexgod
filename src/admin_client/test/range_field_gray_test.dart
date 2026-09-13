@@ -17,9 +17,11 @@ class _FakeApi extends AdminApi {
   int version = 7;
   Completer<void>? gate; // 非空时 params 挂起,模拟加载在途
   Map<String, dynamic> payload = {
-    'params': {
-      'ct_temperature': {'min': 3000, 'max': 8000},
-      'ct_mix': {'min': 0.3, 'max': 0.7},
+    'dedup': {
+      'color_adjustment': {
+        'temperature_kelvin': {'min': 3000, 'max': 8000},
+        'temperature_mix_ratio': {'min': 0.3, 'max': 0.7},
+      },
     },
   };
 
@@ -43,9 +45,9 @@ class _FakeApi extends AdminApi {
   }
 }
 
-const _ctMin = Key('range-params.ct_temperature-min');
-const _ctMax = Key('range-params.ct_temperature-max');
-const _ctSlider = Key('range-params.ct_temperature');
+const _ctMin = Key('range-dedup.color_adjustment.temperature_kelvin-min');
+const _ctMax = Key('range-dedup.color_adjustment.temperature_kelvin-max');
+const _ctSlider = Key('range-dedup.color_adjustment.temperature_kelvin');
 
 Widget _harness(AdminState st) => MaterialApp(
       theme: buildAppTheme(),
@@ -69,14 +71,15 @@ void _checkClean(WidgetTester t) {
 }
 
 void _setRemote(_FakeApi api, AdminState st, Object? ct) {
-  final params = Map<String, dynamic>.from(
-      (api.payload['params'] as Map).cast<String, dynamic>());
+  final payload = jsonDecode(jsonEncode(api.payload)) as Map<String, dynamic>;
+  final colorAdjustment =
+      (payload['dedup'] as Map)['color_adjustment'] as Map;
   if (ct == null) {
-    params.remove('ct_temperature');
+    colorAdjustment.remove('temperature_kelvin');
   } else {
-    params['ct_temperature'] = ct;
+    colorAdjustment['temperature_kelvin'] = ct;
   }
-  api.payload = {'params': params};
+  api.payload = payload;
   st.params.applyRemote(jsonDecode(jsonEncode(api.payload)) as Map<String, dynamic>,
       version: ++api.version);
 }
@@ -90,6 +93,23 @@ Future<void> _pumpPage(WidgetTester t, AdminState st) async {
 }
 
 void main() {
+  test('去重页帧率插值字段定义完整', () {
+    final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
+    final fields = dedup.groups.expand((g) => g.fields).toList();
+    expect(fields.length, 27);
+    final temporal = dedup.groups.singleWhere((g) => g.title == '时域处理');
+    expect(temporal.fields.map((f) => f.key), [
+      'dedup.temporal_processing.frame_rate_candidates_fps',
+      'dedup.temporal_processing.interpolation_probability',
+      'dedup.temporal_processing.interpolation_mode',
+    ]);
+    final mode = fields.singleWhere(
+        (f) => f.key == 'dedup.temporal_processing.interpolation_mode');
+    expect(mode.kind, FieldKind.dropdown);
+    expect(mode.options, ['linear', 'blend']);
+    expect(mode.optionLabels, {'linear': '线性插值', 'blend': '帧混合插值'});
+  });
+
   testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {
     final api = _FakeApi();
     final st = _state(api);
@@ -302,8 +322,13 @@ class TesterGesture {
   TestGesture? _g;
 
   Future<void> startDrag(Finder f) async {
-    final c = t.getCenter(f);
-    _g = await t.startGesture(c);
+    final rect = t.getRect(f);
+    final thumb = Offset(
+      rect.left + 24 + (rect.width - 48) * (2 / 9),
+      rect.center.dy,
+    );
+    _g = await t.startGesture(thumb);
+    await t.pump();
     await _g!.moveBy(const Offset(30, 0));
     await t.pump();
   }

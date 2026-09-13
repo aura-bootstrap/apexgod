@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
-	redimo "github.com/aura-studio/redimo/v2"
 
 	"fengshen-slicer/cardserver/internal/core"
 )
@@ -48,6 +48,9 @@ func NewServer(t *testing.T) *core.Server {
 	}
 	s.AttachStore(dynamodb.NewFromConfig(cfg), TableRedimo+"_"+itoa(suffix))
 	createTable(t, s)
+	if err := s.SetCardIndexReady(ctx); err != nil {
+		t.Fatalf("设置授权码索引 ready: %v", err)
+	}
 	t.Cleanup(func() { dropTable(s) })
 	return s
 }

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
@@ -544,15 +543,20 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
 	}
 	snap := tk["params_json"].(string)
-	if strings.Contains(snap, `"concat"`) {
-		t.Fatalf("快照不应含 concat 秘方段: %s", snap)
+	var snapshotTop map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(snap), &snapshotTop); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(snap, `"clip":{"target_max":720,"target_min":600}`) ||
-		strings.Contains(snap, `"head_trim_max"`) {
-		t.Fatalf("快照 clip 应仅保留本地截取区间: %s", snap)
+	for _, forbidden := range []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
+		if _, ok := snapshotTop[forbidden]; ok {
+			t.Fatalf("本地快照不得含服务端或旧顶层键 %q: %s", forbidden, snap)
+		}
 	}
-	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true,"bottom_scroll_enable":true,"bottom_title_enable":false,"top_scroll_enable":false,"top_title_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("快照 params 应只保留色带与文本层开关: %s", snap)
+	if !strings.Contains(snap, `"clip":{"cropping":{"window_duration_sec":{"min":600,"max":720}}}`) {
+		t.Fatalf("快照 clip 应仅保留本地窗口: %s", snap)
+	}
+	if !strings.Contains(snap, `"overlay":{"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
+		t.Fatalf("快照 overlay 应保留完整本地页面: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
 	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
@@ -563,24 +567,14 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// cfgFromTask 清空服务器秘方,旧快照缺色带开关时沿用默认 true,并发值归一为串行
-	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.CoreEmpty() || !cfg.Params.BandTopEnable || !cfg.Params.BandBottomEnable {
-		t.Fatalf("cfgFromTask 应清空秘方并保留默认色带开关: %+v", cfg.Params)
-	}
-	// 旧快照的 band_enable=false 迁移为上下开关均 false
-	cfgOld, err := cfgFromTask(&store.Task{ID: 10, ParamsJSON: `{"params":{"band_enable":false}}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfgOld.Params.BandTopEnable || cfgOld.Params.BandBottomEnable {
-		t.Fatalf("旧快照 band_enable=false 应迁移为上下开关均 false: %+v", cfgOld.Params)
-	}
-	if cfg.Concurrency != (config.ConcurrencyCfg{}) {
-		t.Fatalf("本地旧任务不应保留并发配置: %+v", cfg.Concurrency)
+	// Schema 断代门禁:旧 concat/params 快照必须拒绝,不得迁移。
+	for _, legacy := range []string{
+		`{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`,
+		`{"params":{"band_enable":false}}`,
+	} {
+		if _, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: legacy}); err == nil {
+			t.Fatalf("旧任务快照应被拒绝: %s", legacy)
+		}
 	}
 }
 
@@ -638,17 +632,11 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	if strings.Contains(snap, `"concat"`) {
-		t.Fatalf("自定义母版快照不应含 concat 秘方段: %s", snap)
+	if !strings.Contains(snap, `"clip":{"cropping":{"window_duration_sec":{"min":600,"max":720}}}`) {
+		t.Fatalf("自定义母版快照 clip 应仅保留本地窗口: %s", snap)
 	}
-	if !strings.Contains(snap, `"clip":{"target_max":720,"target_min":600}`) ||
-		strings.Contains(snap, `"head_trim_max"`) {
-		t.Fatalf("自定义母版快照 clip 应仅保留本地截取区间: %s", snap)
-	}
-	if !strings.Contains(snap, `"band_bottom_enable":true,"band_top_enable":true`) ||
-		!strings.Contains(snap, `"top_title_enable":true`) || !strings.Contains(snap, `"bottom_scroll_enable":true`) ||
-		strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("自定义母版快照 params 应只保留色带与文本层开关: %s", snap)
+	if !strings.Contains(snap, `"overlay":{"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
+		t.Fatalf("自定义母版快照 overlay 应保留完整本地页面: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
 		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])
@@ -663,7 +651,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	}
 
 	// cfgFromTask:列权威回填母版,秘方仍归零(等 verify-task 下发)
-	cfg, err := cfgFromTask(&store.Task{ID: 1, MasterFile: mf, ParamsJSON: `{}`})
+	cfg, err := cfgFromTask(&store.Task{ID: 1, MasterFile: mf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,10 +659,10 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
 	}
 	if !cfg.CoreEmpty() {
-		t.Fatalf("自定义母版任务同样不应带秘方: %+v", cfg.Concat)
+		t.Fatalf("自定义母版任务同样不应带服务端核心参数: %+v", cfg)
 	}
 	// 旧任务无母版:仍走拼接流程
-	cfg2, err := cfgFromTask(&store.Task{ID: 2, ParamsJSON: `{}`})
+	cfg2, err := cfgFromTask(&store.Task{ID: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,7 +53,14 @@ func BuildVideoChain(p *dedup.Params) string {
 	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
 	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
 		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
-	vf = append(vf, "fps="+p.FPS)
+	fpsFilter := "fps=" + p.FPS
+	if p.FPSInterp {
+		fpsFilter = "framerate=fps=" + p.FPS
+		if p.FPSInterpMode == "blend" {
+			fpsFilter = "minterpolate=mi_mode=blend:fps=" + p.FPS
+		}
+	}
+	vf = append(vf, fpsFilter)
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)
 	}
@@ -234,14 +241,14 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir
 	if len(p.Segments) > 0 {
 		inputPath += ".ffconcat"
 	}
-	return buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, masterPath, inputPath, outPath, workDir, layers)
+	return buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, masterPath, inputPath, outPath, workDir, layers)
 }
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
 func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers) []string {
 	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
-	if cfg.Encode.GPUChain && GPUChainable(p) {
+	if cfg.Encoding.GPUColorPipeline.Enabled && GPUChainable(p) {
 		// 必须落在 workDir:ffmpeg 以该目录为工作目录,program_opencl 用相对文件名解析。
 		// 文件名必须纯 ASCII:直接用产物名会带中文(kernel_捕蟹王-0-001.cl),
 		// ffmpeg 解析滤镜参数时报 "No such file or directory"(真机实测踩到)。
@@ -294,15 +301,15 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 	spec := cfg.Spec
 	tail := ffmpeg.VideoEncoderArgs(codec, preset)
 	tail = append(tail,
-		"-b:v", spec.Bitrate, "-maxrate:v", spec.Maxrate, "-bufsize:v", spec.Bufsize)
+		"-b:v", spec.OutputSpec.VideoTargetBitrate, "-maxrate:v", spec.OutputSpec.VideoMaxBitrate, "-bufsize:v", spec.OutputSpec.VideoBufferSize)
 	if ffmpeg.SupportsCRF(codec) {
 		tail = append(tail, "-crf", strconv.Itoa(p.CRF))
 	}
-	if spec.AudioSampleRate > 0 {
-		tail = append(tail, "-ar", strconv.Itoa(spec.AudioSampleRate))
+	if spec.OutputSpec.AudioSampleRateHz > 0 {
+		tail = append(tail, "-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz))
 	}
 	return append(tail,
-		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.AudioBitrate,
+		"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.OutputSpec.AudioBitrate,
 		"-movflags", "+faststart", ffpath(outPath))
 }
 
@@ -510,7 +517,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推
-	timeout := cfg.Encode.Timeout
+	timeout := cfg.Encoding.Encoder.TimeoutSec
 	if timeout <= 0 {
 		timeout = 1800
 	}
@@ -518,7 +525,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	defer cancel()
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
 	// 硬编两级保底(探测+失败回退软编)在 RunEncode 内;失败仍清产物(双保险)
-	if err := r.RunEncode(tctx, cfg.Encode.Codec, cfg.Encode.Preset, build,
+	if err := r.RunEncode(tctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
 		float64(p.TargetDuration), segmentTotalFrames(p), onProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)
 		return "", err
@@ -528,14 +535,14 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物缺失: %v", err)
 	}
 	sizeMB := float64(st.Size()) / 1024 / 1024
-	if sizeMB < float64(cfg.Spec.MinSizeMB) {
+	if sizeMB < float64(cfg.Spec.OutputSpec.MinimumFileSizeMB) {
 		os.Remove(outPath)
-		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Spec.MinSizeMB)
+		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Spec.OutputSpec.MinimumFileSizeMB)
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
 	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;
 	// 具体秒数不进日志(去敏,声明时长属配置参数)
-	if d := cfg.Params.DeclaredDuration; d.Min > 0 {
+	if d := cfg.Dedup.ContainerDuration.DeclaredDurationSec; d.Min > 0 {
 		sec, err := mediadur.ChooseSeconds(int64(d.Min), int64(d.Max))
 		if err != nil {
 			os.Remove(outPath)

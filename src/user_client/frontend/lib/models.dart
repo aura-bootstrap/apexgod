@@ -43,19 +43,19 @@ class FieldDef {
   final FieldKind kind;
   final String? hint;
   final List<String> options; // chips / dropdown
+  final Map<String, String> optionLabels; // dropdown 选项显示名(空=显示原值)
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
-  final String? rangeMaxKey; // 非空=与上限键配对渲染双向滑条
   final bool rangeInteger; // 双向滑条取整回写
   final bool expandableRange; // 上限可随输入扩展超出 sliderMax
   final double? hardMin, hardMax; // 编辑框极限保护(空=用滑杆行程)
   const FieldDef(this.key, this.label, this.kind,
       {this.hint,
       this.options = const [],
+      this.optionLabels = const {},
       this.sliderMin = 0,
       this.sliderMax = 1,
       this.unit,
-      this.rangeMaxKey,
       this.rangeInteger = false,
       this.expandableRange = false,
       this.hardMin,
@@ -74,8 +74,8 @@ class ConfigPage {
   final String title;
   final String subtitle;
   final List<FieldGroup> groups;
-  // serverManaged=true:核心参数组(concat/clip/params),由授权码服务端按任务下发,
-  // 配置页改只读说明页(不落盘、不可编辑)。
+  // serverManaged=true:该最终 Schema 配置页由授权码服务端按任务下发,
+  // 用户版展示只读说明(不落盘、不可编辑)。
   final bool serverManaged;
   const ConfigPage(this.navId, this.title, this.subtitle, this.groups,
       {this.serverManaged = false});
@@ -86,50 +86,50 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
-  final topOn = getPath(cfg, 'params.band_top_enable') != false;
-  final bottomOn = getPath(cfg, 'params.band_bottom_enable') != false;
-  final titleOn = getPath(cfg, 'params.top_title_enable') != false ||
-      getPath(cfg, 'params.bottom_title_enable') != false;
-  final scrollOn = getPath(cfg, 'params.top_scroll_enable') != false ||
-      getPath(cfg, 'params.bottom_scroll_enable') != false;
+  final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
+  final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
+  final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
+      getPath(cfg, 'overlay.title.bottom_enabled') != false;
+  final scrollOn = getPath(cfg, 'overlay.scrolling_text.top_enabled') != false ||
+      getPath(cfg, 'overlay.scrolling_text.bottom_enabled') != false;
   const topKeys = {
-    'params.bar_top_height_auto', 'params.bar_top_height',
-    'params.bar_top_alpha', 'colors.bar_top',
+    'overlay.top_band.automatic_height', 'overlay.top_band.height_px',
+    'overlay.top_band.opacity', 'overlay.top_band.colors',
   };
   const bottomKeys = {
-    'params.bar_bottom_height_auto', 'params.bar_bottom_height',
-    'params.bar_bottom_alpha', 'colors.bar_bottom',
+    'overlay.bottom_band.automatic_height', 'overlay.bottom_band.height_px',
+    'overlay.bottom_band.opacity', 'overlay.bottom_band.colors',
   };
   const titleKeys = {
-    'params.top_font_size', 'params.top_font_file',
-    'params.top_font_bold', 'params.top_font_stroke', 'colors.top_font',
-    'params.top_scroll_speed', 'texts.top',
+    'overlay.title.font_size_px', 'overlay.title.font_file',
+    'overlay.title.font_bold', 'overlay.title.font_stroke_px', 'overlay.title.font_colors',
+    'overlay.title.scroll_speed_px_per_sec', 'overlay.title.texts',
   };
   const scrollKeys = {
-    'params.scroll_font_size', 'params.scroll_font_file',
-    'params.scroll_font_bold', 'params.scroll_font_stroke',
-    'colors.scroll_font', 'params.scroll_speed', 'texts.scroll',
+    'overlay.scrolling_text.font_size_px', 'overlay.scrolling_text.font_file',
+    'overlay.scrolling_text.font_bold', 'overlay.scrolling_text.font_stroke_px',
+    'overlay.scrolling_text.font_colors', 'overlay.scrolling_text.speed_px_per_sec', 'overlay.scrolling_text.texts',
   };
   if (!topOn && topKeys.contains(key)) return true;
   if (!bottomOn && bottomKeys.contains(key)) return true;
   if (!titleOn && titleKeys.contains(key)) return true;
   if (!scrollOn && scrollKeys.contains(key)) return true;
-  if (key == 'params.bar_top_height' &&
-      getPath(cfg, 'params.bar_top_height_auto') == true) {
+  if (key == 'overlay.top_band.height_px' &&
+      getPath(cfg, 'overlay.top_band.automatic_height') == true) {
     return true;
   }
-  if (key == 'params.bar_bottom_height' &&
-      getPath(cfg, 'params.bar_bottom_height_auto') == true) {
+  if (key == 'overlay.bottom_band.height_px' &&
+      getPath(cfg, 'overlay.bottom_band.automatic_height') == true) {
     return true;
   }
   if (key.startsWith('concurrency.') &&
-      key != 'concurrency.auto_concurrency' &&
-      getPath(cfg, 'concurrency.auto_concurrency') == true) {
+      key != 'concurrency.automatic_concurrency.enabled' &&
+      getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
     return true;
   }
-  if (key.startsWith('encode.') &&
-      key != 'encode.auto_encode' &&
-      getPath(cfg, 'encode.auto_encode') == true) {
+  if (key.startsWith('encoding.') &&
+      key != 'encoding.automatic_encoding.enabled' &&
+      getPath(cfg, 'encoding.automatic_encoding.enabled') == true) {
     return true;
   }
   return false;
@@ -144,113 +144,112 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
 /// 当前开放「裁剪」中的窗口截取区间和「颜色与文案」(含色带开关);
 /// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
-const kEnabledConfigNavIds = <String>{'clip', 'texts'};
+const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '母版', '核心参数由服务器按任务下发(只读)', [
+  ConfigPage('master', '母版', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
-      FieldDef('concat.target_length', '拼接目标长度(秒)', FieldKind.decimal,
+      FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
-      FieldDef('concat.min_overlap', '最小重叠(秒)', FieldKind.decimal),
+      FieldDef('master.assembly.minimum_overlap_sec', '最小重叠(秒)', FieldKind.decimal),
     ]),
     FieldGroup('重叠检测', '抽帧 aHash + 后缀=前缀对齐', [
-      FieldDef('concat.detect_window', '检测窗口(秒)', FieldKind.integer),
-      FieldDef('concat.sample_fps', '采样帧率', FieldKind.integer),
-      FieldDef('concat.hash_size', '哈希图尺寸', FieldKind.integer),
-      FieldDef('concat.hamming_max', '汉明距离阈值', FieldKind.integer),
+      FieldDef('master.overlap_detection.window_sec', '检测窗口(秒)', FieldKind.integer),
+      FieldDef('master.overlap_detection.sample_fps', '采样帧率', FieldKind.integer),
+      FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
+      FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ], serverManaged: true),
   ConfigPage('clip', '裁剪', '窗口截取区间由本地配置优先,其余裁剪参数由服务器按任务下发', [
     FieldGroup('裁剪', '本地配置优先于服务器下发', [
-      FieldDef('clip.target_min', '窗口模式截取区间', FieldKind.range,
-          sliderMin: 0, sliderMax: 900, unit: '秒',
-          rangeMaxKey: 'clip.target_max', rangeInteger: true,
+      FieldDef('clip.cropping.window_duration_sec', '窗口模式截取区间', FieldKind.range,
+          sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true),
     ]),
   ]),
-  ConfigPage('texts', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
+  ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('params.band_top_enable', '启用上色带', FieldKind.bool),
-      FieldDef('params.bar_top_height_auto', '自动厚度', FieldKind.bool,
+      FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
+      FieldDef('overlay.top_band.automatic_height', '自动厚度', FieldKind.bool,
           hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
-      FieldDef('params.bar_top_height', '色带厚度', FieldKind.range,
+      FieldDef('overlay.top_band.height_px', '色带厚度', FieldKind.range,
           sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
           rangeInteger: true),
-      FieldDef('params.bar_top_alpha', '色带透明度', FieldKind.range,
+      FieldDef('overlay.top_band.opacity', '色带透明度', FieldKind.range,
           sliderMin: 0, sliderMax: 1, hint: '0=不绘色带'),
-      FieldDef('colors.bar_top', '色带颜色库', FieldKind.colorlist,
+      FieldDef('overlay.top_band.colors', '色带颜色库', FieldKind.colorlist,
           hint: '点色块编辑,悬停 × 删除'),
     ]),
     FieldGroup('下色带', '底部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('params.band_bottom_enable', '启用下色带', FieldKind.bool),
-      FieldDef('params.bar_bottom_height_auto', '自动厚度', FieldKind.bool,
+      FieldDef('overlay.bottom_band.enabled', '启用下色带', FieldKind.bool),
+      FieldDef('overlay.bottom_band.automatic_height', '自动厚度', FieldKind.bool,
           hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
-      FieldDef('params.bar_bottom_height', '色带厚度', FieldKind.range,
+      FieldDef('overlay.bottom_band.height_px', '色带厚度', FieldKind.range,
           sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
           rangeInteger: true),
-      FieldDef('params.bar_bottom_alpha', '色带透明度', FieldKind.range,
+      FieldDef('overlay.bottom_band.opacity', '色带透明度', FieldKind.range,
           sliderMin: 0, sliderMax: 1, hint: '0=不绘色带'),
-      FieldDef('colors.bar_bottom', '色带颜色库', FieldKind.colorlist,
+      FieldDef('overlay.bottom_band.colors', '色带颜色库', FieldKind.colorlist,
           hint: '点色块编辑,悬停 × 删除'),
     ]),
     FieldGroup('标题', '上/下标题独立开关;样式与文案库两类共享(此组为标题类)', [
-      FieldDef('params.top_title_enable', '启用上标题', FieldKind.bool,
+      FieldDef('overlay.title.top_enabled', '启用上标题', FieldKind.bool,
           hint: '顶部区域标题在上、滚动在下'),
-      FieldDef('params.bottom_title_enable', '启用下标题', FieldKind.bool,
+      FieldDef('overlay.title.bottom_enabled', '启用下标题', FieldKind.bool,
           hint: '底部区域滚动在上、标题在下'),
-      FieldDef('params.top_font_size', '标题字号', FieldKind.range,
+      FieldDef('overlay.title.font_size_px', '标题字号', FieldKind.range,
           sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('params.top_font_file', '标题字体', FieldKind.fontfile,
+      FieldDef('overlay.title.font_file', '标题字体', FieldKind.fontfile,
           hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
-      FieldDef('params.top_font_bold', '标题加粗', FieldKind.bool),
-      FieldDef('params.top_font_stroke', '标题描边', FieldKind.range,
+      FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
+      FieldDef('overlay.title.font_stroke_px', '标题描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
           hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
-      FieldDef('colors.top_font', '标题颜色库', FieldKind.colorlist,
+      FieldDef('overlay.title.font_colors', '标题颜色库', FieldKind.colorlist,
           hint: '标题文字颜色=本库+当次本侧色带颜色 共 N+1 选 1'),
-      FieldDef('params.top_scroll_speed', '标题滚动速度', FieldKind.range,
+      FieldDef('overlay.title.scroll_speed_px_per_sec', '标题滚动速度', FieldKind.range,
           sliderMin: 0, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000,
           hint: '上限 0=静止(标题固定于左上角)'),
-      FieldDef('texts.top', '标题文案库(每行一条)', FieldKind.multiline),
+      FieldDef('overlay.title.texts', '标题文案库(每行一条)', FieldKind.multiline),
     ]),
     FieldGroup('滚动字幕', '上/下滚动独立开关;样式与文案库两类共享(此组为滚动类)', [
-      FieldDef('params.top_scroll_enable', '启用上滚动', FieldKind.bool,
+      FieldDef('overlay.scrolling_text.top_enabled', '启用上滚动', FieldKind.bool,
           hint: '顶部区域标题在上、滚动在下'),
-      FieldDef('params.bottom_scroll_enable', '启用下滚动', FieldKind.bool,
+      FieldDef('overlay.scrolling_text.bottom_enabled', '启用下滚动', FieldKind.bool,
           hint: '底部区域滚动在上、标题在下'),
-      FieldDef('params.scroll_font_size', '滚动字幕字号', FieldKind.range,
+      FieldDef('overlay.scrolling_text.font_size_px', '滚动字幕字号', FieldKind.range,
           sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('params.scroll_font_file', '滚动字幕字体', FieldKind.fontfile,
+      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.fontfile,
           hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
-      FieldDef('params.scroll_font_bold', '滚动字幕加粗', FieldKind.bool),
-      FieldDef('params.scroll_font_stroke', '滚动字幕描边', FieldKind.range,
+      FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
+      FieldDef('overlay.scrolling_text.font_stroke_px', '滚动字幕描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
           hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
-      FieldDef('colors.scroll_font', '滚动字幕颜色库', FieldKind.colorlist,
+      FieldDef('overlay.scrolling_text.font_colors', '滚动字幕颜色库', FieldKind.colorlist,
           hint: '滚动文字颜色=本库+当次本侧色带颜色 共 N+1 选 1'),
-      FieldDef('params.scroll_speed', '滚动速度', FieldKind.range,
+      FieldDef('overlay.scrolling_text.speed_px_per_sec', '滚动速度', FieldKind.range,
           sliderMin: 20, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000),
-      FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
+      FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),
-  ConfigPage('encode', '编码', '编码器参数(ffmpeg 已内置)', [
+  ConfigPage('encoding', '编码', '编码器参数(ffmpeg 已内置)', [
     FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
-      FieldDef('encode.codec', '视频编码器', FieldKind.dropdown,
+      FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
           options: ['h264_nvenc', 'libx264']),
-      FieldDef('encode.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
-      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer),
+      FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
+      FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer),
     ]),
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求', [
     FieldGroup('产出规格', '码率与体积要求', [
-      FieldDef('spec.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
-      FieldDef('spec.maxrate', '峰值码率', FieldKind.text),
-      FieldDef('spec.bufsize', '缓冲', FieldKind.text),
-      FieldDef('spec.audio_bitrate', '音频码率', FieldKind.text),
-      FieldDef('spec.audio_sample_rate', '音频采样率', FieldKind.integer),
-      FieldDef('spec.min_size_mb', '最小产物(MB)', FieldKind.integer),
+      FieldDef('spec.output_spec.video_target_bitrate', '码率', FieldKind.text, hint: '如 4000k'),
+      FieldDef('spec.output_spec.video_max_bitrate', '峰值码率', FieldKind.text),
+      FieldDef('spec.output_spec.video_buffer_size', '缓冲', FieldKind.text),
+      FieldDef('spec.output_spec.audio_bitrate', '音频码率', FieldKind.text),
+      FieldDef('spec.output_spec.audio_sample_rate_hz', '音频采样率', FieldKind.integer),
+      FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
 ];
@@ -316,7 +315,12 @@ class TaskInfo {
     if (v is String && v.isNotEmpty) {
       try {
         final d = jsonDecode(v);
-        if (d is Map) return (d['workers'] as num?)?.toInt() ?? 0;
+        if (d is Map) {
+          final cfg = d.cast<String, dynamic>();
+          return (getPath(cfg, 'concurrency.task_scheduling.worker_count') as num?)
+                  ?.toInt() ??
+              0;
+        }
       } catch (_) {}
     }
     return 0;

@@ -58,7 +58,6 @@ class FieldDef {
   final Map<String, String> optionLabels; // dropdown 选项显示名(空=显示原值)
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
-  final String? rangeMaxKey;
   final bool rangeInteger;
   final bool expandableRange;
   final double? hardMin, hardMax; // 编辑框极限保护(空=用滑杆行程)
@@ -72,7 +71,6 @@ class FieldDef {
     this.sliderMin = 0,
     this.sliderMax = 1,
     this.unit,
-    this.rangeMaxKey,
     this.rangeInteger = false,
     this.expandableRange = false,
     this.hardMin,
@@ -134,53 +132,70 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
-  final topOn = getPath(cfg, 'params.band_top_enable') != false;
-  final bottomOn = getPath(cfg, 'params.band_bottom_enable') != false;
-  final titleOn = getPath(cfg, 'params.top_title_enable') != false ||
-      getPath(cfg, 'params.bottom_title_enable') != false;
-  final scrollOn = getPath(cfg, 'params.top_scroll_enable') != false ||
-      getPath(cfg, 'params.bottom_scroll_enable') != false;
+  final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
+  final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
+  final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
+      getPath(cfg, 'overlay.title.bottom_enabled') != false;
+  final scrollOn = getPath(cfg, 'overlay.scrolling_text.top_enabled') != false ||
+      getPath(cfg, 'overlay.scrolling_text.bottom_enabled') != false;
   const topKeys = {
-    'params.bar_top_height_auto', 'params.bar_top_height',
-    'params.bar_top_alpha', 'colors.bar_top',
+    'overlay.top_band.automatic_height', 'overlay.top_band.height_px',
+    'overlay.top_band.opacity', 'overlay.top_band.colors',
   };
   const bottomKeys = {
-    'params.bar_bottom_height_auto', 'params.bar_bottom_height',
-    'params.bar_bottom_alpha', 'colors.bar_bottom',
+    'overlay.bottom_band.automatic_height', 'overlay.bottom_band.height_px',
+    'overlay.bottom_band.opacity', 'overlay.bottom_band.colors',
   };
   const titleKeys = {
-    'params.top_font_size', 'params.top_font_file',
-    'params.top_font_bold', 'params.top_font_stroke', 'colors.top_font',
-    'params.top_scroll_speed', 'texts.top',
+    'overlay.title.font_size_px', 'overlay.title.font_file',
+    'overlay.title.font_bold', 'overlay.title.font_stroke_px', 'overlay.title.font_colors',
+    'overlay.title.scroll_speed_px_per_sec', 'overlay.title.texts',
   };
   const scrollKeys = {
-    'params.scroll_font_size', 'params.scroll_font_file',
-    'params.scroll_font_bold', 'params.scroll_font_stroke',
-    'colors.scroll_font', 'params.scroll_speed', 'texts.scroll',
+    'overlay.scrolling_text.font_size_px', 'overlay.scrolling_text.font_file',
+    'overlay.scrolling_text.font_bold', 'overlay.scrolling_text.font_stroke_px',
+    'overlay.scrolling_text.font_colors', 'overlay.scrolling_text.speed_px_per_sec', 'overlay.scrolling_text.texts',
   };
   if (!topOn && topKeys.contains(key)) return true;
   if (!bottomOn && bottomKeys.contains(key)) return true;
   if (!titleOn && titleKeys.contains(key)) return true;
   if (!scrollOn && scrollKeys.contains(key)) return true;
-  if (key == 'params.bar_top_height' &&
-      getPath(cfg, 'params.bar_top_height_auto') == true) {
+  if (key == 'overlay.top_band.height_px' &&
+      getPath(cfg, 'overlay.top_band.automatic_height') == true) {
     return true;
   }
-  if (key == 'params.bar_bottom_height' &&
-      getPath(cfg, 'params.bar_bottom_height_auto') == true) {
+  if (key == 'overlay.bottom_band.height_px' &&
+      getPath(cfg, 'overlay.bottom_band.automatic_height') == true) {
     return true;
   }
   if (key.startsWith('concurrency.') &&
-      key != 'concurrency.auto_concurrency' &&
-      getPath(cfg, 'concurrency.auto_concurrency') == true) {
+      key != 'concurrency.automatic_concurrency.enabled' &&
+      getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
     return true;
   }
-  if (key.startsWith('encode.') &&
-      key != 'encode.auto_encode' &&
-      getPath(cfg, 'encode.auto_encode') == true) {
+  if (key.startsWith('encoding.') &&
+      key != 'encoding.automatic_encoding.enabled' &&
+      getPath(cfg, 'encoding.automatic_encoding.enabled') == true) {
     return true;
   }
   return false;
+}
+
+const configSchemaDomains = <String>{
+  'master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency',
+};
+const legacyConfigTopKeys = <String>{
+  'concat', 'params', 'colors', 'texts', 'encode', 'output',
+};
+
+String? validateSevenDomainConfig(Map<String, dynamic> value) {
+  final legacy = value.keys.where(legacyConfigTopKeys.contains).toList();
+  if (legacy.isNotEmpty) return '不支持旧配置顶层键:${legacy.join(', ')}';
+  final missing = configSchemaDomains.where((key) => !value.containsKey(key)).toList();
+  if (missing.isNotEmpty) return '配置缺少七域:${missing.join(', ')}';
+  final invalid = configSchemaDomains.where((key) => value[key] is! Map).toList();
+  if (invalid.isNotEmpty) return '配置域必须是 object:${invalid.join(', ')}';
+  return null;
 }
 
 /// 配置页可编辑的顶层键集合(payload 其余顶层键为任务/引擎字段,非配置参数)。
@@ -195,47 +210,46 @@ final Set<String> configTopKeys = {
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 /// 管理端编辑的是服务端 params payload(与 dev config.json 同构),顶层任务字段/env 由 JSON 页管理。
 final configPages = <ConfigPage>[
-  ConfigPage('concat', '母版', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
+  ConfigPage('master', '母版', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef(
-        'concat.target_length',
+        'master.assembly.target_duration_sec',
         '拼接目标长度(秒)',
         FieldKind.decimal,
         hint: '≤0 拼全剧',
       ),
-      FieldDef('concat.min_overlap', '最小重叠(秒)', FieldKind.decimal),
+      FieldDef('master.assembly.minimum_overlap_sec', '最小重叠(秒)', FieldKind.decimal),
     ]),
     FieldGroup('重叠检测', '抽帧 aHash + 后缀=前缀对齐', [
-      FieldDef('concat.detect_window', '检测窗口(秒)', FieldKind.integer),
-      FieldDef('concat.sample_fps', '采样帧率', FieldKind.integer),
-      FieldDef('concat.hash_size', '哈希图尺寸', FieldKind.integer),
-      FieldDef('concat.hamming_max', '汉明距离阈值', FieldKind.integer),
+      FieldDef('master.overlap_detection.window_sec', '检测窗口(秒)', FieldKind.integer),
+      FieldDef('master.overlap_detection.sample_fps', '采样帧率', FieldKind.integer),
+      FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
+      FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
   ConfigPage('clip', '裁剪', '母带裁剪区间与模式(本机可调,随任务快照固化)', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef(
-        'clip.mode',
+        'clip.cropping.mode',
         '裁剪模式',
         FieldKind.dropdown,
         options: ['full', 'window', 'shuffle'],
         hint: 'full=全长 / window=窗口 / shuffle=乱序重组',
       ),
       FieldDef(
-        'clip.target_min',
+        'clip.cropping.window_duration_sec',
         '窗口模式截取区间',
         FieldKind.range,
         sliderMin: 0,
         sliderMax: 900,
         unit: '秒',
-        rangeMaxKey: 'clip.target_max',
         rangeInteger: true,
         expandableRange: true,
         hardMax: 86400,
       ),
-      FieldDef('clip.head_trim_max', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
+      FieldDef('clip.cropping.max_head_trim_sec', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
       FieldDef(
-        'clip.shuffle_segments',
+        'clip.cropping.shuffle_segment_count',
         '乱序重组段数',
         FieldKind.range,
         sliderMin: 2,
@@ -246,9 +260,9 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
-    FieldGroup('几何变换', '像素 / 缩放 / 旋转 / 帧率', [
+    FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转', [
       FieldDef(
-        'params.pixel_shift',
+        'dedup.geometry_transform.pixel_shift_px',
         '像素偏移',
         FieldKind.range,
         sliderMin: 0,
@@ -257,7 +271,7 @@ final configPages = <ConfigPage>[
         hardMax: 64,
       ),
       FieldDef(
-        'params.scale_jitter',
+        'dedup.geometry_transform.scale_jitter_ratio',
         '缩放抖动 ±',
         FieldKind.slider,
         sliderMin: 0,
@@ -265,7 +279,7 @@ final configPages = <ConfigPage>[
         hardMax: 0.5,
       ),
       FieldDef(
-        'params.rotate_max',
+        'dedup.geometry_transform.rotation_max_degrees',
         '旋转幅度 ±',
         FieldKind.slider,
         sliderMin: 0,
@@ -273,9 +287,11 @@ final configPages = <ConfigPage>[
         unit: '°',
         hardMax: 180,
       ),
-      FieldDef('params.rotate_prob', '旋转启用概率', FieldKind.slider),
+      FieldDef('dedup.geometry_transform.rotation_probability', '旋转启用概率', FieldKind.slider),
+    ]),
+    FieldGroup('时域处理', '帧率候选与视频查重插帧', [
       FieldDef(
-        'params.fps_choices',
+        'dedup.temporal_processing.frame_rate_candidates_fps',
         '帧率选项',
         FieldKind.chips,
         options: [
@@ -290,10 +306,24 @@ final configPages = <ConfigPage>[
         ],
         hint: '每个版本随机抽选(非标准帧率)',
       ),
+      FieldDef(
+        'dedup.temporal_processing.interpolation_probability',
+        '帧率插值启用概率',
+        FieldKind.slider,
+        hint: '0=关闭;抽中后按插值模式生成目标帧率',
+      ),
+      FieldDef(
+        'dedup.temporal_processing.interpolation_mode',
+        '帧率插值模式',
+        FieldKind.dropdown,
+        options: ['linear', 'blend'],
+        optionLabels: {'linear': '线性插值', 'blend': '帧混合插值'},
+        hint: '线性插值更快;帧混合插值更慢且仅建议小概率使用',
+      ),
     ]),
     FieldGroup('色彩微调', '色彩抖动 / 色调 / 色温', [
       FieldDef(
-        'params.eq_jitter',
+        'dedup.color_adjustment.eq_jitter_ratio',
         '色彩抖动 ±(饱和/对比/亮度/伽马)',
         FieldKind.slider,
         sliderMin: 0,
@@ -301,17 +331,17 @@ final configPages = <ConfigPage>[
         hardMax: 1,
       ),
       FieldDef(
-        'params.hue_max',
+        'dedup.color_adjustment.hue_max_degrees',
         '色调幅度 ±',
         FieldKind.slider,
         sliderMin: 0,
         sliderMax: 5,
         hardMax: 180,
       ),
-      FieldDef('params.hue_prob', '色调启用概率', FieldKind.slider),
-      FieldDef('params.color_temp_prob', '色温启用概率', FieldKind.slider),
+      FieldDef('dedup.color_adjustment.hue_probability', '色调启用概率', FieldKind.slider),
+      FieldDef('dedup.color_adjustment.temperature_probability', '色温启用概率', FieldKind.slider),
       FieldDef(
-        'params.ct_temperature',
+        'dedup.color_adjustment.temperature_kelvin',
         '色温温度',
         FieldKind.range,
         sliderMin: 1000,
@@ -320,7 +350,7 @@ final configPages = <ConfigPage>[
         hardMax: 40000,
       ),
       FieldDef(
-        'params.ct_mix',
+        'dedup.color_adjustment.temperature_mix_ratio',
         '色温混合',
         FieldKind.range,
         sliderMin: 0,
@@ -328,9 +358,9 @@ final configPages = <ConfigPage>[
       ),
     ]),
     FieldGroup('噪点扰动', '三成分时域相关模型(细噪+低频场+热像素)', [
-      FieldDef('params.noise_prob', '噪点启用概率', FieldKind.slider),
+      FieldDef('dedup.noise_disturbance.probability', '噪点启用概率', FieldKind.slider),
       FieldDef(
-        'params.noise_strength',
+        'dedup.noise_disturbance.strength',
         '噪点强度',
         FieldKind.range,
         sliderMin: 0,
@@ -340,7 +370,7 @@ final configPages = <ConfigPage>[
         hint: '掷中启用概率后在区间内取整;上限 0 等价全局关闭噪点',
       ),
       FieldDef(
-        'params.noise_temporal_bucket',
+        'dedup.noise_disturbance.temporal_bucket_frames',
         '细噪时间桶',
         FieldKind.range,
         sliderMin: 1,
@@ -351,7 +381,7 @@ final configPages = <ConfigPage>[
         hint: 'K 帧一桶交叉淡化,K=1=帧间独立;上下限均 0=内置默认 2 帧',
       ),
       FieldDef(
-        'params.noise_lowfreq_share',
+        'dedup.noise_disturbance.low_frequency_share',
         '低频场占比',
         FieldKind.range,
         sliderMin: 0,
@@ -360,7 +390,7 @@ final configPages = <ConfigPage>[
         hint: '大尺度低频噪点在总噪点中的占比;上下限均 0=内置默认 0.13',
       ),
       FieldDef(
-        'params.noise_hot_density',
+        'dedup.noise_disturbance.hot_pixel_density',
         '热像素密度',
         FieldKind.range,
         sliderMin: 0,
@@ -371,7 +401,7 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('音频微调', '微变速 · 增益 · CRF', [
       FieldDef(
-        'params.atempo_jitter',
+        'dedup.audio_adjustment.tempo_jitter_ratio',
         '音画同步微变速 ±',
         FieldKind.slider,
         sliderMin: 0,
@@ -380,7 +410,7 @@ final configPages = <ConfigPage>[
         hint: '音频变速时画面时间轴同系数缩放,音画保持同步',
       ),
       FieldDef(
-        'params.audio_gain',
+        'dedup.audio_adjustment.gain_db',
         '低/高音增益',
         FieldKind.range,
         sliderMin: -6,
@@ -389,8 +419,10 @@ final configPages = <ConfigPage>[
         hardMin: -30,
         hardMax: 30,
       ),
+    ]),
+    FieldGroup('编码扰动', '编码参数随机扰动', [
       FieldDef(
-        'params.crf_choices',
+        'dedup.encoding_variation.crf_candidates',
         'CRF 选项',
         FieldKind.chips,
         options: ['26', '27', '28', '29', '30'],
@@ -399,28 +431,28 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('曲线与自然饱和度', '三点曲线调色 + 自然饱和度(与色彩抖动叠加)', [
       FieldDef(
-        'params.curves_y0',
+        'dedup.curves_and_vibrance.shadows_y',
         '暗部控制点 y',
         FieldKind.range,
         sliderMin: 0,
         sliderMax: 1,
       ),
       FieldDef(
-        'params.curves_mid',
+        'dedup.curves_and_vibrance.midtones_y',
         '中间调控制点 y',
         FieldKind.range,
         sliderMin: 0,
         sliderMax: 1,
       ),
       FieldDef(
-        'params.curves_y1',
+        'dedup.curves_and_vibrance.highlights_y',
         '亮部控制点 y',
         FieldKind.range,
         sliderMin: 0,
         sliderMax: 1,
       ),
       FieldDef(
-        'params.vibrance',
+        'dedup.curves_and_vibrance.vibrance',
         '自然饱和度',
         FieldKind.range,
         sliderMin: -1,
@@ -430,7 +462,7 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('色彩平衡', '按源色偏自动补偿(抽帧分析平均色)', [
       FieldDef(
-        'params.colorbalance_strength',
+        'dedup.color_balance.strength',
         '补偿强度',
         FieldKind.range,
         sliderMin: 0,
@@ -439,7 +471,7 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('容器时长改写', '只改声明时长(mvhd/tkhd/mdhd),不动画面与文件内容', [
       FieldDef(
-        'params.declared_duration',
+        'dedup.container_duration.declared_duration_sec',
         '随机声明时长',
         FieldKind.range,
         sliderMin: 0,
@@ -450,17 +482,17 @@ final configPages = <ConfigPage>[
       ),
     ]),
   ]),
-  ConfigPage('texts', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
+  ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('params.band_top_enable', '启用上色带', FieldKind.bool),
+      FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
       FieldDef(
-        'params.bar_top_height_auto',
+        'overlay.top_band.automatic_height',
         '自动厚度',
         FieldKind.bool,
         hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效',
       ),
       FieldDef(
-        'params.bar_top_height',
+        'overlay.top_band.height_px',
         '色带厚度',
         FieldKind.range,
         sliderMin: 8,
@@ -471,7 +503,7 @@ final configPages = <ConfigPage>[
         rangeInteger: true,
       ),
       FieldDef(
-        'params.bar_top_alpha',
+        'overlay.top_band.opacity',
         '色带透明度',
         FieldKind.range,
         sliderMin: 0,
@@ -479,22 +511,22 @@ final configPages = <ConfigPage>[
         hint: '0=不绘色带',
       ),
       FieldDef(
-        'colors.bar_top',
+        'overlay.top_band.colors',
         '色带颜色库',
         FieldKind.colorlist,
         hint: '点色块编辑,悬停 × 删除',
       ),
     ]),
     FieldGroup('下色带', '底部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('params.band_bottom_enable', '启用下色带', FieldKind.bool),
+      FieldDef('overlay.bottom_band.enabled', '启用下色带', FieldKind.bool),
       FieldDef(
-        'params.bar_bottom_height_auto',
+        'overlay.bottom_band.automatic_height',
         '自动厚度',
         FieldKind.bool,
         hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效',
       ),
       FieldDef(
-        'params.bar_bottom_height',
+        'overlay.bottom_band.height_px',
         '色带厚度',
         FieldKind.range,
         sliderMin: 8,
@@ -505,7 +537,7 @@ final configPages = <ConfigPage>[
         rangeInteger: true,
       ),
       FieldDef(
-        'params.bar_bottom_alpha',
+        'overlay.bottom_band.opacity',
         '色带透明度',
         FieldKind.range,
         sliderMin: 0,
@@ -513,7 +545,7 @@ final configPages = <ConfigPage>[
         hint: '0=不绘色带',
       ),
       FieldDef(
-        'colors.bar_bottom',
+        'overlay.bottom_band.colors',
         '色带颜色库',
         FieldKind.colorlist,
         hint: '点色块编辑,悬停 × 删除',
@@ -521,19 +553,19 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('标题', '上/下标题独立开关;样式与文案库两类共享(此组为标题类)', [
       FieldDef(
-        'params.top_title_enable',
+        'overlay.title.top_enabled',
         '启用上标题',
         FieldKind.bool,
         hint: '顶部区域标题在上、滚动在下',
       ),
       FieldDef(
-        'params.bottom_title_enable',
+        'overlay.title.bottom_enabled',
         '启用下标题',
         FieldKind.bool,
         hint: '底部区域滚动在上、标题在下',
       ),
       FieldDef(
-        'params.top_font_size',
+        'overlay.title.font_size_px',
         '标题字号',
         FieldKind.range,
         sliderMin: 12,
@@ -543,16 +575,16 @@ final configPages = <ConfigPage>[
         rangeInteger: true,
       ),
       FieldDef(
-        'params.top_font_file',
+        'overlay.title.font_file',
         '标题字体',
         FieldKind.dropdown,
         options: ['', ...bundledFontFiles],
         optionLabels: bundledFontLabels,
         hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
       ),
-      FieldDef('params.top_font_bold', '标题加粗', FieldKind.bool),
+      FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
       FieldDef(
-        'params.top_font_stroke',
+        'overlay.title.font_stroke_px',
         '标题描边',
         FieldKind.range,
         sliderMin: 0,
@@ -563,13 +595,13 @@ final configPages = <ConfigPage>[
         hint: '按文字亮度自动选黑/白对比色;下限 0=关闭',
       ),
       FieldDef(
-        'colors.top_font',
+        'overlay.title.font_colors',
         '标题颜色库',
         FieldKind.colorlist,
         hint: '标题文字颜色=本库+当次本侧色带颜色 共 N+1 选 1',
       ),
       FieldDef(
-        'params.top_scroll_speed',
+        'overlay.title.scroll_speed_px_per_sec',
         '标题滚动速度',
         FieldKind.range,
         sliderMin: 0,
@@ -579,23 +611,23 @@ final configPages = <ConfigPage>[
         hardMax: 5000,
         hint: '上限 0=静止(标题固定于左上角)',
       ),
-      FieldDef('texts.top', '标题文案库(每行一条)', FieldKind.multiline),
+      FieldDef('overlay.title.texts', '标题文案库(每行一条)', FieldKind.multiline),
     ]),
     FieldGroup('滚动字幕', '上/下滚动独立开关;样式与文案库两类共享(此组为滚动类)', [
       FieldDef(
-        'params.top_scroll_enable',
+        'overlay.scrolling_text.top_enabled',
         '启用上滚动',
         FieldKind.bool,
         hint: '顶部区域标题在上、滚动在下',
       ),
       FieldDef(
-        'params.bottom_scroll_enable',
+        'overlay.scrolling_text.bottom_enabled',
         '启用下滚动',
         FieldKind.bool,
         hint: '底部区域滚动在上、标题在下',
       ),
       FieldDef(
-        'params.scroll_font_size',
+        'overlay.scrolling_text.font_size_px',
         '滚动字幕字号',
         FieldKind.range,
         sliderMin: 12,
@@ -605,16 +637,16 @@ final configPages = <ConfigPage>[
         rangeInteger: true,
       ),
       FieldDef(
-        'params.scroll_font_file',
+        'overlay.scrolling_text.font_file',
         '滚动字幕字体',
         FieldKind.dropdown,
         options: ['', ...bundledFontFiles],
         optionLabels: bundledFontLabels,
         hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
       ),
-      FieldDef('params.scroll_font_bold', '滚动字幕加粗', FieldKind.bool),
+      FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
       FieldDef(
-        'params.scroll_font_stroke',
+        'overlay.scrolling_text.font_stroke_px',
         '滚动字幕描边',
         FieldKind.range,
         sliderMin: 0,
@@ -625,13 +657,13 @@ final configPages = <ConfigPage>[
         hint: '按文字亮度自动选黑/白对比色;下限 0=关闭',
       ),
       FieldDef(
-        'colors.scroll_font',
+        'overlay.scrolling_text.font_colors',
         '滚动字幕颜色库',
         FieldKind.colorlist,
         hint: '滚动文字颜色=本库+当次本侧色带颜色 共 N+1 选 1',
       ),
       FieldDef(
-        'params.scroll_speed',
+        'overlay.scrolling_text.speed_px_per_sec',
         '滚动速度',
         FieldKind.range,
         sliderMin: 20,
@@ -640,13 +672,13 @@ final configPages = <ConfigPage>[
         hardMin: 0,
         hardMax: 5000,
       ),
-      FieldDef('texts.scroll', '滚动文案库(每行一条)', FieldKind.multiline),
+      FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),
-  ConfigPage('encode', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [
+  ConfigPage('encoding', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [
     FieldGroup('自动编码', '开启后服务器按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
       FieldDef(
-        'encode.auto_encode',
+        'encoding.automatic_encoding.enabled',
         '自动编码',
         FieldKind.bool,
         hint: '开启后按各机实测编码器与 OpenCL 可用性动态指派;关闭则所有客户端共用下方固化值',
@@ -654,36 +686,36 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('编码器', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
       FieldDef(
-        'encode.codec',
+        'encoding.encoder.codec',
         '视频编码器',
         FieldKind.dropdown,
         options: ['h264_nvenc', 'h264_mf', 'libx264'],
       ),
-      FieldDef('encode.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
+      FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
       FieldDef(
-        'encode.gpu_chain',
+        'encoding.gpu_color_pipeline.enabled',
         'GPU 色彩流水线',
         FieldKind.bool,
         hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;客户端 OpenCL 不可用时自动回退 CPU 滤镜链',
       ),
-      FieldDef('encode.timeout', '单条超时(秒)', FieldKind.integer,
+      FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
           hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求(全网统一)', [
     FieldGroup('产出规格', '码率与体积要求,全网统一', [
-      FieldDef('spec.bitrate', '码率', FieldKind.text, hint: '如 4000k'),
-      FieldDef('spec.maxrate', '峰值码率', FieldKind.text),
-      FieldDef('spec.bufsize', '缓冲', FieldKind.text),
-      FieldDef('spec.audio_bitrate', '音频码率', FieldKind.text),
-      FieldDef('spec.audio_sample_rate', '音频采样率', FieldKind.integer),
-      FieldDef('spec.min_size_mb', '最小产物(MB)', FieldKind.integer),
+      FieldDef('spec.output_spec.video_target_bitrate', '码率', FieldKind.text, hint: '如 4000k'),
+      FieldDef('spec.output_spec.video_max_bitrate', '峰值码率', FieldKind.text),
+      FieldDef('spec.output_spec.video_buffer_size', '缓冲', FieldKind.text),
+      FieldDef('spec.output_spec.audio_bitrate', '音频码率', FieldKind.text),
+      FieldDef('spec.output_spec.audio_sample_rate_hz', '音频采样率', FieldKind.integer),
+      FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)', [
     FieldGroup('自动并发', '开启后服务器按各机上报硬件指派并发,本页其余参数只读', [
       FieldDef(
-        'concurrency.auto_concurrency',
+        'concurrency.automatic_concurrency.enabled',
         '自动并发',
         FieldKind.bool,
         hint: '开启后服务器按各机上报的 CPU/GPU/内存指派并发;关闭则所有客户端共用本页固化值',
@@ -691,13 +723,13 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
       FieldDef(
-        'concurrency.task_workers',
+        'concurrency.task_scheduling.worker_count',
         '任务并发数',
         FieldKind.integer,
         hint: '1–64;同时运行的任务上限',
       ),
       FieldDef(
-        'concurrency.version_workers',
+        'concurrency.task_scheduling.versions_per_task',
         '版本并发数',
         FieldKind.integer,
         hint: '1–64;单个任务同时生成的版本上限',
@@ -705,25 +737,25 @@ final configPages = <ConfigPage>[
     ]),
     FieldGroup('FFmpeg 线程', '每个 FFmpeg 进程的解码、滤镜与编码线程上限', [
       FieldDef(
-        'concurrency.ffmpeg_decoder_threads',
+        'concurrency.ffmpeg_threads.decoder_threads',
         '解码线程数',
         FieldKind.integer,
         hint: '1–64;应用于每个输入',
       ),
       FieldDef(
-        'concurrency.ffmpeg_filter_threads',
+        'concurrency.ffmpeg_threads.filter_threads',
         '普通滤镜线程数',
         FieldKind.integer,
         hint: '1–64;对应 -filter_threads',
       ),
       FieldDef(
-        'concurrency.ffmpeg_filter_complex_threads',
+        'concurrency.ffmpeg_threads.complex_filter_threads',
         '复杂滤镜线程数',
         FieldKind.integer,
         hint: '1–64;对应 -filter_complex_threads',
       ),
       FieldDef(
-        'concurrency.ffmpeg_encoder_threads',
+        'concurrency.ffmpeg_threads.encoder_threads',
         '编码线程数',
         FieldKind.integer,
         hint: '1–64;应用于输出编码器',

@@ -18,12 +18,12 @@ func TestRunPreservesConcurrency(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.Concurrency = config.DefaultConcurrency()
-	cfg.Concurrency.TaskWorkers = 7
-	cfg.Concurrency.VersionWorkers = 3
-	cfg.Concurrency.FFmpegDecoderThreads = 4
-	cfg.Concurrency.FFmpegFilterThreads = 5
-	cfg.Concurrency.FFmpegFilterComplexThreads = 6
-	cfg.Concurrency.FFmpegEncoderThreads = 2
+	cfg.Concurrency.TaskScheduling.WorkerCount = 7
+	cfg.Concurrency.TaskScheduling.VersionsPerTask = 3
+	cfg.Concurrency.FFmpegThreads.DecoderThreads = 4
+	cfg.Concurrency.FFmpegThreads.FilterThreads = 5
+	cfg.Concurrency.FFmpegThreads.ComplexFilterThreads = 6
+	cfg.Concurrency.FFmpegThreads.EncoderThreads = 2
 	before := cfg.Concurrency
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
 	events := make(chan Event, 64)
@@ -154,13 +154,14 @@ func TestRunVerifierGate(t *testing.T) {
 	// 态② Fetch 成功(扫描阶段因无素材失败,但 MergeCore+Zeroize 可断言)
 	core := config.DefaultCoreProfile()
 	core.Concurrency = config.ConcurrencyCfg{
-		AutoConcurrency: true, TaskWorkers: 2, VersionWorkers: 3,
-		FFmpegDecoderThreads: 4, FFmpegFilterThreads: 5,
-		FFmpegFilterComplexThreads: 6, FFmpegEncoderThreads: 7,
+		AutomaticConcurrency: config.AutomaticConcurrencyCfg{Enabled: true},
+		TaskScheduling:       config.TaskSchedulingCfg{WorkerCount: 2, VersionsPerTask: 3},
+		FFmpegThreads:        config.FFmpegThreadsCfg{DecoderThreads: 4, FilterThreads: 5, ComplexFilterThreads: 6, EncoderThreads: 7},
 	}
-	core.Params.FPSChoices = []string{"a", "b", "c"}
+	core.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"a", "b", "c"}
 	fv2 := &fakeVerifier{core: core}
-	cfg2 := config.Default() // 空核
+	cfg2 := config.Default()
+	cfg2.ZeroizeCore() // 本地投影为空核
 	cfg2.SrcDir = filepath.Join(dir, "无素材")
 	cfg2.EpisodeRegex = `^x(\d+)\.mp4$`
 	events2 := make(chan Event, 64)
@@ -177,9 +178,9 @@ func TestRunVerifierGate(t *testing.T) {
 		t.Fatal("MergeCore 不应改动调用方 cfg")
 	}
 	// Run 返回后秘方清零(切片共享底层数组,元素被置零)
-	for _, s := range core.Params.FPSChoices {
+	for _, s := range core.Dedup.TemporalProcessing.FrameRateCandidatesFPS {
 		if s != "" {
-			t.Fatalf("Zeroize 后 FPSChoices 应清零: %v", core.Params.FPSChoices)
+			t.Fatalf("Zeroize 后 FPSChoices 应清零: %v", core.Dedup.TemporalProcessing.FrameRateCandidatesFPS)
 		}
 	}
 	wantConcurrency := "启动并发参数[自动]: 任务并发=2 版本并发=3 解码线程=4 普通滤镜线程=5 复杂滤镜线程=6 编码线程=7"

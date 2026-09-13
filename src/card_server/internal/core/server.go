@@ -74,6 +74,14 @@ func (s *Server) AttachStore(db *dynamodb.Client, table string) {
 	s.store = newStore(db, table, func() time.Time { return s.Now() })
 }
 
+func (s *Server) SetCardIndexReady(ctx context.Context) error {
+	return s.store.setCardIndexReady(ctx)
+}
+
+func (s *Server) ClearCardIndexReady(ctx context.Context) error {
+	return s.store.clearCardIndexReady(ctx)
+}
+
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v

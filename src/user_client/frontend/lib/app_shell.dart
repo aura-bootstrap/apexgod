@@ -29,11 +29,11 @@ const navWorkspace = [
 /// 开启=本地管理、合并时本地覆盖服务端下发;关闭=服务端托管,侧栏不可见。
 /// navConfig 全量表保留作页元数据(图标/标签),渲染时按启用集过滤。
 const navConfig = [
-  NavItem('concat', '母版', Icons.link),
+  NavItem('master', '母版', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
-  NavItem('texts', '色带', Icons.palette_outlined),
-  NavItem('encode', '编码', Icons.memory),
+  NavItem('overlay', '色带', Icons.palette_outlined),
+  NavItem('encoding', '编码', Icons.memory),
 ];
 
 /// 侧栏实际可见的配置页(= 界面开启的页)。

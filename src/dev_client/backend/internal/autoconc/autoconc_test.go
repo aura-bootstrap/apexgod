@@ -32,9 +32,9 @@ func TestAssignMatchesServerPolicy(t *testing.T) {
 	strongPro := assignConc(idle("NVIDIA RTX A6000", 32, 48000, 65536, EncoderNVENC), false)
 	strongCPU := assignConc(idle("NVIDIA GeForce RTX 4090", 32, 48000, 65536, EncoderCPU), false)
 	for name, got := range map[string]int{
-		"消费级 NVENC": strongNVENC.VersionWorkers,
-		"专业卡 NVENC": strongPro.VersionWorkers,
-		"软编":        strongCPU.VersionWorkers,
+		"消费级 NVENC": strongNVENC.TaskScheduling.VersionsPerTask,
+		"专业卡 NVENC": strongPro.TaskScheduling.VersionsPerTask,
+		"软编":        strongCPU.TaskScheduling.VersionsPerTask,
 	} {
 		if got != maxVersionWorkers {
 			t.Fatalf("强机 %s 应达到全局上限 %d, got %d", name, maxVersionWorkers, got)
@@ -42,28 +42,28 @@ func TestAssignMatchesServerPolicy(t *testing.T) {
 	}
 	// mf 吞吐弱:封顶 mfVersionCap 且低于 NVENC
 	mf := assignConc(idle("AMD Radeon RX 7900 XTX", 32, 48000, 65536, EncoderMF), false)
-	if mf.VersionWorkers != mfVersionCap || mf.FFmpegEncoderThreads != 2 {
+	if mf.TaskScheduling.VersionsPerTask != mfVersionCap || mf.FFmpegThreads.EncoderThreads != 2 {
 		t.Fatalf("mf 应封顶 %d 且编码线程 2: %+v", mfVersionCap, mf)
 	}
-	if mf.VersionWorkers >= strongNVENC.VersionWorkers {
-		t.Fatalf("mf 并发应低于 NVENC: mf=%d nvenc=%d", mf.VersionWorkers, strongNVENC.VersionWorkers)
+	if mf.TaskScheduling.VersionsPerTask >= strongNVENC.TaskScheduling.VersionsPerTask {
+		t.Fatalf("mf 并发应低于 NVENC: mf=%d nvenc=%d", mf.TaskScheduling.VersionsPerTask, strongNVENC.TaskScheduling.VersionsPerTask)
 	}
 	// 低配机被压制,且随硬件单调有序
 	weak := assignConc(idle("NVIDIA GeForce GTX 1050 Ti", 8, 12000, 16384, EncoderNVENC), false)
 	mid := assignConc(idle("NVIDIA GeForce RTX 3060", 16, 24000, 32768, EncoderNVENC), false)
-	if !(weak.VersionWorkers < mid.VersionWorkers &&
-		mid.VersionWorkers < strongNVENC.VersionWorkers) {
+	if !(weak.TaskScheduling.VersionsPerTask < mid.TaskScheduling.VersionsPerTask &&
+		mid.TaskScheduling.VersionsPerTask < strongNVENC.TaskScheduling.VersionsPerTask) {
 		t.Fatalf("并发应随硬件单调递增: weak=%d mid=%d strong=%d",
-			weak.VersionWorkers, mid.VersionWorkers, strongNVENC.VersionWorkers)
+			weak.TaskScheduling.VersionsPerTask, mid.TaskScheduling.VersionsPerTask, strongNVENC.TaskScheduling.VersionsPerTask)
 	}
 	// 每路至少 2 线程(解码 1 + 滤镜 1);高并发不该把线程压到 1
 	for name, got := range map[string]config.ConcurrencyCfg{
 		"strongNVENC": strongNVENC, "strongCPU": strongCPU, "mid": mid, "weak": weak,
 	} {
-		if got.FFmpegDecoderThreads+got.FFmpegFilterThreads < 2 {
+		if got.FFmpegThreads.DecoderThreads+got.FFmpegThreads.FilterThreads < 2 {
 			t.Fatalf("%s 每路至少 2 线程: %+v", name, got)
 		}
-		if got.FFmpegDecoderThreads < got.FFmpegFilterThreads {
+		if got.FFmpegThreads.DecoderThreads < got.FFmpegThreads.FilterThreads {
 			t.Fatalf("%s 解码线程不应低于滤镜线程: %+v", name, got)
 		}
 	}
@@ -76,16 +76,16 @@ func TestAssignNVENCSessionsCap(t *testing.T) {
 		CPUUsage: 5, GPUUsage: 5, MemFreeMB: 48000, MemTotalMB: 64000,
 		Encoder: EncoderNVENC,
 	}
-	if got := assignConc(base, false).VersionWorkers; got != consumerNVENCSessionCap {
+	if got := assignConc(base, false).TaskScheduling.VersionsPerTask; got != consumerNVENCSessionCap {
 		t.Fatalf("未上报会话数应按内置上限 %d: %d", consumerNVENCSessionCap, got)
 	}
 	h := base
 	h.NVENCSessions = 9
-	if got := assignConc(h, false).VersionWorkers; got != 9 {
+	if got := assignConc(h, false).TaskScheduling.VersionsPerTask; got != 9 {
 		t.Fatalf("实测余量 9 应收缩到 9 路: %d", got)
 	}
 	h.NVENCSessions = 20
-	if got := assignConc(h, false).VersionWorkers; got != consumerNVENCSessionCap {
+	if got := assignConc(h, false).TaskScheduling.VersionsPerTask; got != consumerNVENCSessionCap {
 		t.Fatalf("上报 20 不应放大,仍按内置上限 %d: %d", consumerNVENCSessionCap, got)
 	}
 }
@@ -100,18 +100,18 @@ func TestAssignThreadBudget(t *testing.T) {
 				CPUUsage: 5, GPUUsage: 5, MemFreeMB: 96000, MemTotalMB: 128000,
 				Encoder: enc,
 			}, false)
-			perVersion := got.FFmpegDecoderThreads + got.FFmpegFilterThreads
+			perVersion := got.FFmpegThreads.DecoderThreads + got.FFmpegThreads.FilterThreads
 			if perVersion < 2 {
 				t.Fatalf("threads=%d encoder=%q 每路至少 2 线程: %+v", threads, enc, got)
 			}
 			// +2 容差:perVersion 按整数除法取整,末档可能略超
 			budget := int(float64(threads)*threadBudgetRatio*threadOversubscribe) +
-				2*got.VersionWorkers
-			if got.VersionWorkers*perVersion > budget {
+				2*got.TaskScheduling.VersionsPerTask
+			if got.TaskScheduling.VersionsPerTask*perVersion > budget {
 				t.Fatalf("threads=%d encoder=%q 超出超订预算: %d×%d > %d",
-					threads, enc, got.VersionWorkers, perVersion, budget)
+					threads, enc, got.TaskScheduling.VersionsPerTask, perVersion, budget)
 			}
-			if got.FFmpegDecoderThreads < got.FFmpegFilterThreads {
+			if got.FFmpegThreads.DecoderThreads < got.FFmpegThreads.FilterThreads {
 				t.Fatalf("threads=%d encoder=%q 解码线程不应低于滤镜线程: %+v", threads, enc, got)
 			}
 		}
@@ -124,16 +124,16 @@ func TestAssignLoadShrink(t *testing.T) {
 		GPUModel: "RTX 4090", CPUThreads: 32, CPUUsage: 85, GPUUsage: 10,
 		MemFreeMB: 24000, MemTotalMB: 32000, Encoder: EncoderNVENC,
 	}
-	if got := assignConc(busy, false); got.VersionWorkers != 1 {
+	if got := assignConc(busy, false); got.TaskScheduling.VersionsPerTask != 1 {
 		t.Fatalf("CPU 85%% 应收缩到 v1: %+v", got)
-	} else if got.FFmpegDecoderThreads != 2 {
+	} else if got.FFmpegThreads.DecoderThreads != 2 {
 		t.Fatalf("收缩到 v1 仍应给档位线程,不是全 1 退化: %+v", got)
 	}
 	floor := sysinfo.Metrics{
 		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32, CPUUsage: 5, GPUUsage: 5,
 		MemFreeMB: 800, MemTotalMB: 32000, Encoder: EncoderNVENC,
 	}
-	if got := assignConc(floor, false); got.VersionWorkers != 1 {
+	if got := assignConc(floor, false); got.TaskScheduling.VersionsPerTask != 1 {
 		t.Fatalf("可用内存不足单版本估值应强制 v1: %+v", got)
 	}
 }
@@ -145,9 +145,9 @@ func TestAssignPrefersAvgUsage(t *testing.T) {
 		CPUUsage: 95, CPUUsageAvg: 10, GPUUsage: 5,
 		MemFreeMB: 48000, MemTotalMB: 64000, Encoder: EncoderNVENC,
 	}
-	withAvg := assignConc(h, false).VersionWorkers
+	withAvg := assignConc(h, false).TaskScheduling.VersionsPerTask
 	h.CPUUsageAvg = 0
-	spikeOnly := assignConc(h, false).VersionWorkers
+	spikeOnly := assignConc(h, false).TaskScheduling.VersionsPerTask
 	if withAvg <= spikeOnly {
 		t.Fatalf("中位数应压过瞬时峰值: avg=%d spike=%d", withAvg, spikeOnly)
 	}
@@ -159,7 +159,7 @@ func TestAssignBandRaisesMemoryCost(t *testing.T) {
 		GPUModel: "NVIDIA RTX A6000", CPUThreads: 32, CPUUsage: 5, GPUUsage: 5,
 		MemFreeMB: 9000, MemTotalMB: 32000, Encoder: EncoderNVENC,
 	}
-	if assignConc(h, true).VersionWorkers > assignConc(h, false).VersionWorkers {
+	if assignConc(h, true).TaskScheduling.VersionsPerTask > assignConc(h, false).TaskScheduling.VersionsPerTask {
 		t.Fatal("色带开启不应得到更高并发")
 	}
 }

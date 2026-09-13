@@ -317,6 +317,22 @@ func TestErrorHintCoverage(t *testing.T) {
 
 // ---- unpack / Zeroize ----
 
+func coreForTest(t *testing.T, mutate func(map[string]any)) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(config.DefaultCoreProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var core map[string]any
+	if err := json.Unmarshal(raw, &core); err != nil {
+		t.Fatal(err)
+	}
+	if mutate != nil {
+		mutate(core)
+	}
+	return core
+}
+
 func packForTest(t *testing.T, key []byte, obj any, aad string) *ParamPack {
 	t.Helper()
 	pt, _ := json.Marshal(obj)
@@ -342,7 +358,7 @@ func packForTest(t *testing.T, key []byte, obj any, aad string) *ParamPack {
 
 func TestUnpackAndZeroize(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
-	core := map[string]any{"concat": map[string]any{"target_length": 900}, "clip": map[string]any{"mode": "full"}}
+	core := coreForTest(t, nil)
 	aad := ParamAAD("AAAA-BBBB-CCCC-DDDD", "nonce-1", 3)
 	pack := packForTest(t, key, core, aad)
 
@@ -350,8 +366,28 @@ func TestUnpackAndZeroize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.Concat.TargetLength != 900 || cp.Clip.Mode != "full" {
+	if cp.Master.Assembly.TargetDurationSec != 900 || cp.Clip.Cropping.Mode != "full" {
 		t.Fatalf("解包内容错: %+v", cp)
+	}
+	if cp.Dedup.TemporalProcessing.InterpolationProbability != 0.6 || cp.Dedup.TemporalProcessing.InterpolationMode != "linear" {
+		t.Fatalf("参数包插值默认值错: %v/%q", cp.Dedup.TemporalProcessing.InterpolationProbability, cp.Dedup.TemporalProcessing.InterpolationMode)
+	}
+	explicit := coreForTest(t, func(core map[string]any) {
+		temporalProcessing := core["dedup"].(map[string]any)["temporal_processing"].(map[string]any)
+		temporalProcessing["interpolation_probability"] = 0
+		temporalProcessing["interpolation_mode"] = "blend"
+	})
+	explicitPack := packForTest(t, key, explicit, aad)
+	explicitCP, err := UnpackCoreProfile(key, explicitPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if explicitCP.Dedup.TemporalProcessing.InterpolationProbability != 0 || explicitCP.Dedup.TemporalProcessing.InterpolationMode != "blend" {
+		t.Fatalf("显式插值配置不应被兜底覆盖: %v/%q", explicitCP.Dedup.TemporalProcessing.InterpolationProbability, explicitCP.Dedup.TemporalProcessing.InterpolationMode)
+	}
+	legacyPack := packForTest(t, key, map[string]any{"concat": map[string]any{}, "clip": map[string]any{}, "params": map[string]any{}}, aad)
+	if _, err := UnpackCoreProfile(key, legacyPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
+		t.Fatal("旧 Schema 参数包应被拒绝")
 	}
 	// AAD 不匹配(nonce/版本/授权码任一错)必失败
 	for _, bad := range [][3]string{
@@ -402,7 +438,9 @@ func TestGuardLifecycle(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"ok": true, "param_key": base64.StdEncoding.EncodeToString(serverKey), "expires_at": 999})
 		case "verify-task":
-			core := map[string]any{"concat": map[string]any{"target_length": 1200}}
+			core := coreForTest(t, func(core map[string]any) {
+				core["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"] = 1200
+			})
 			pack := packForTest(t, serverKey, core, ParamAAD(a["card_key"].(string), lastNonce, 5))
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "param_pack": pack, "param_version": 5})
 		default:
@@ -438,7 +476,7 @@ func TestGuardLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.Concat.TargetLength != 1200 || ver != 5 {
+	if cp.Master.Assembly.TargetDurationSec != 1200 || ver != 5 {
 		t.Fatalf("FetchCore: %+v ver=%d", cp, ver)
 	}
 	back, _ := LoadKeyFile(dir)
@@ -551,8 +589,10 @@ func TestGuardReactivateWrapped(t *testing.T) {
 				"param_key_wrapped": true, "expires_at": 999})
 		case "verify-task":
 			// 用当前 key2 打包(验客户端确已轮换)
-			pack := packForTest(t, key2, map[string]any{"concat": map[string]any{"target_length": 777}},
-				ParamAAD(a["card_key"].(string), nonce, 9))
+			core := coreForTest(t, func(core map[string]any) {
+				core["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"] = 777
+			})
+			pack := packForTest(t, key2, core, ParamAAD(a["card_key"].(string), nonce, 9))
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "param_pack": pack, "param_version": 9})
 		default:
 			json.NewEncoder(w).Encode(map[string]any{"ok": true})
@@ -585,7 +625,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.Concat.TargetLength != 777 || ver != 9 {
+	if cp.Master.Assembly.TargetDurationSec != 777 || ver != 9 {
 		t.Fatalf("轮换后 FetchCore: %+v ver=%d", cp, ver)
 	}
 	// 篡改场景:proof 错(第三方无旧 key)→ CARD_BOUND_OTHER

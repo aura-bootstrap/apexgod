@@ -513,7 +513,6 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveConfig() async {
-    config['workers'] = 1;
     await client.putConfig(config);
     dirty = false;
     notifyListeners();

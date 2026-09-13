@@ -18,14 +18,21 @@ class _FakeClient extends EngineClient {
   _FakeClient() : super();
 
   Map<String, dynamic> cfg = {
-    'concat': {
-      'target_length': 900,
-      'min_overlap': 1,
-      'detect_window': 120,
-      'sample_fps': 2,
-      'hash_size': 8,
-      'hamming_max': 10,
+    'master': {
+      'assembly': {'target_duration_sec': 900, 'minimum_overlap_sec': 1},
+      'overlap_detection': {
+        'window_sec': 120,
+        'sample_fps': 2,
+        'hash_size': 8,
+        'max_hamming_distance': 10,
+      },
     },
+    'clip': <String, dynamic>{},
+    'dedup': <String, dynamic>{},
+    'overlay': <String, dynamic>{},
+    'encoding': <String, dynamic>{},
+    'spec': <String, dynamic>{},
+    'concurrency': <String, dynamic>{},
   };
   int putCalls = 0;
   Map<String, dynamic>? lastPut;
@@ -107,14 +114,14 @@ void main() {
     await t.pumpWidget(_app(st, () => JsonPageView(state: st), theme));
     await t.pump();
     // 初始投影 pretty(config)
-    expect(find.textContaining('"target_length": 900'), findsOneWidget);
-    expect(st.configPrettyJson, contains('\n    "concat": {'));
-    expect(st.configPrettyJson, contains('\n        "target_length": 900'));
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(st.configPrettyJson, contains('\n    "master": {'));
+    expect(st.configPrettyJson, contains('\n            "target_duration_sec": 900'));
 
     // 表单侧改动(等价控件 onChanged)→ JSON 文本跟随(lastOrigin=form → 允许重写)
-    st.editConfig('concat.target_length', 1200);
+    st.editConfig('master.assembly.target_duration_sec', 1200);
     await t.pump();
-    expect(find.textContaining('"target_length": 1200'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 1200'), findsOneWidget);
 
     // 防抖:中途不发,1s 到点自动保存(FR-8/C-1)
     await t.pump(const Duration(milliseconds: 500));
@@ -123,7 +130,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(c.putCalls, 1);
-    expect(getPath(c.lastPut!, 'concat.target_length'), 1200);
+    expect(getPath(c.lastPut!, 'master.assembly.target_duration_sec'), 1200);
     expect(find.text('已自动保存'), findsOneWidget); // 状态栏 saved 相位
   });
 
@@ -131,7 +138,7 @@ void main() {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
     final st = _stateWith(c);
-    final page = configPages.firstWhere((p) => p.navId == 'concat');
+    final page = configPages.firstWhere((p) => p.navId == 'master');
     await t.pumpWidget(
         _app(st, () => ConfigPageView(state: st, page: page), theme));
     await t.pump();
@@ -139,20 +146,20 @@ void main() {
 
     // 合法 JSON → 整体替换 → 表单控件同步;六项并发配置无损保存
     st.setConfigJson(
-        '{"concurrency":{"task_workers":2,"version_workers":3,"ffmpeg_decoder_threads":4,"ffmpeg_filter_threads":5,"ffmpeg_filter_complex_threads":6,"ffmpeg_encoder_threads":7},"concat":{"target_length":66,"min_overlap":1,"detect_window":120,"sample_fps":2,"hash_size":8,"hamming_max":10}}');
+        '{"master":{"assembly":{"target_duration_sec":66,"minimum_overlap_sec":1},"overlap_detection":{"window_sec":120,"sample_fps":2,"hash_size":8,"max_hamming_distance":10}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{"task_scheduling":{"worker_count":2,"versions_per_task":3},"ffmpeg_threads":{"decoder_threads":4,"filter_threads":5,"complex_filter_threads":6,"encoder_threads":7}}}');
     await t.pump();
     expect(find.text('66'), findsOneWidget);
-    expect(getPath(st.config, 'concat.target_length'), 66);
-    expect(getPath(st.config, 'concurrency.task_workers'), 2);
-    expect(getPath(st.config, 'concurrency.ffmpeg_encoder_threads'), 7);
+    expect(getPath(st.config, 'master.assembly.target_duration_sec'), 66);
+    expect(getPath(st.config, 'concurrency.task_scheduling.worker_count'), 2);
+    expect(getPath(st.config, 'concurrency.ffmpeg_threads.encoder_threads'), 7);
     expect(st.config, isNot(contains('workers')));
 
     await t.pump(const Duration(milliseconds: 1200)); // 放完防抖保存
     await t.pump();
     await t.pump();
     expect(c.putCalls, 1);
-    expect(getPath(c.lastPut!, 'concurrency.version_workers'), 3);
-    expect(getPath(c.lastPut!, 'concurrency.ffmpeg_filter_complex_threads'), 6);
+    expect(getPath(c.lastPut!, 'concurrency.task_scheduling.versions_per_task'), 3);
+    expect(getPath(c.lastPut!, 'concurrency.ffmpeg_threads.complex_filter_threads'), 6);
     expect(c.lastPut!, isNot(contains('workers')));
   });
 
@@ -180,20 +187,20 @@ void main() {
     st.setConfigJson('{broken');
     await t.pump();
     expect(find.textContaining('JSON 语法错误'), findsOneWidget);
-    expect(getPath(st.config, 'concat.target_length'), 900);
+    expect(getPath(st.config, 'master.assembly.target_duration_sec'), 900);
 
     // 修正 → 错误行消失,data 整体替换
-    st.setConfigJson('{"concat":{"target_length":77}}');
+    st.setConfigJson('{"master":{"assembly":{"target_duration_sec":77}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}');
     await t.pump();
     expect(find.textContaining('JSON 语法错误'), findsNothing);
-    expect(getPath(st.config, 'concat.target_length'), 77);
+    expect(getPath(st.config, 'master.assembly.target_duration_sec'), 77);
 
     // 拷贝 → Clipboard 得到 pretty(config)
     await t.tap(find.text('拷贝'));
     await t.pump();
     await t.pump();
     expect(copied, st.configPrettyJson);
-    expect(copied, contains('"target_length": 77'));
+    expect(copied, contains('"target_duration_sec": 77'));
     expect(find.text('已拷贝最终 JSON'), findsOneWidget); // Toast
 
     await t.pump(const Duration(milliseconds: 1200)); // 放完挂起的防抖保存
@@ -208,29 +215,29 @@ void main() {
 
     // 校验失败:引擎 422 → 相位 failed + saveError 呈现问题串 + 未落盘(C-4)
     c.putError = ConfigValidationException(
-        [const FieldIssue('concat.target_length', '必须大于 0')]);
-    st.editConfig('concat.target_length', -1);
+        [const FieldIssue('master.assembly.target_duration_sec', '必须大于 0')]);
+    st.editConfig('master.assembly.target_duration_sec', -1);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(st.savePhase, SavePhase.failed);
     expect(st.saveError, contains('必须大于 0'));
-    expect(getPath(c.cfg, 'concat.target_length'), 900); // 引擎未落盘
+    expect(getPath(c.cfg, 'master.assembly.target_duration_sec'), 900); // 引擎未落盘
 
     // 恢复:清错后编辑 → 自动保存成功
     c.putError = null;
-    st.editConfig('concat.target_length', 800);
+    st.editConfig('master.assembly.target_duration_sec', 800);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(st.savePhase, SavePhase.saved);
-    expect(getPath(c.cfg, 'concat.target_length'), 800);
+    expect(getPath(c.cfg, 'master.assembly.target_duration_sec'), 800);
 
     // 防抖合并:连续快改只发一发保存(C-1)
     final before = c.putCalls;
     for (var i = 0; i < 5; i++) {
-      st.editConfig('concat.target_length', 100 + i);
+      st.editConfig('master.assembly.target_duration_sec', 100 + i);
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(c.putCalls, before + 1);
-    expect(getPath(c.cfg, 'concat.target_length'), 104);
+    expect(getPath(c.cfg, 'master.assembly.target_duration_sec'), 104);
     st.dispose();
   });
 }

@@ -31,6 +31,21 @@ func probeDuration(t *testing.T, path, sel string) float64 {
 	return d
 }
 
+func probeFrameRates(t *testing.T, path string) (string, string) {
+	t.Helper()
+	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate",
+		"-of", "csv=p=0", path).Output()
+	if err != nil {
+		t.Fatalf("ffprobe frame rates: %v", err)
+	}
+	parts := strings.Split(strings.TrimSpace(string(outp)), ",")
+	if len(parts) != 2 {
+		t.Fatalf("解析帧率失败 %q", outp)
+	}
+	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+}
+
 func TestGPUChainEndToEnd(t *testing.T) {
 	// 无母带即跳过:CI 环境没有测试素材,本用例只在有真实素材的机器上跑
 	master := `W:\QoderCN\fs-build\clip45.mp4`
@@ -55,10 +70,10 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
 		cfg := config.Default()
-		cfg.Encode.GPUChain = gpuChain
-		cfg.Encode.Codec = "h264_nvenc"
-		cfg.Encode.Preset = "p4"
-		args := buildArgs(newParams(), cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, TextLayers{})
+		cfg.Encoding.GPUColorPipeline.Enabled = gpuChain
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(newParams(), cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
 		joined := strings.Join(args, " ")
 		for _, want := range wantMarkers {
 			if !strings.Contains(joined, want) {
@@ -95,10 +110,10 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		p := newParams()
 		p.NoiseStrength = 0
 		cfg := config.Default()
-		cfg.Encode.GPUChain = true
-		cfg.Encode.Codec = "h264_nvenc"
-		cfg.Encode.Preset = "p4"
-		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, TextLayers{})
+		cfg.Encoding.GPUColorPipeline.Enabled = true
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
 		if !strings.Contains(strings.Join(args, " "), "program_opencl") {
 			t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
 		}
@@ -113,22 +128,61 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			t.Fatalf("噪点关闭产物出现 ≥0.5s 黑屏:\n%s", bd)
 		}
 	})
-	t.Run("分段GPU链", func(t *testing.T) {
+	t.Run("分段CPU插值精确CFR", func(t *testing.T) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
 		p := newParams()
+		p.FPS = "29.8"
+		p.FPSInterp = true
+		p.FPSInterpMode = "linear"
 		p.Segments = []dedup.Segment{{Start: 5, Dur: 6}, {Start: 20, Dur: 4}}
 		listPath := filepath.Join(dir, "segments.ffconcat")
 		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
 			t.Fatal(err)
 		}
 		cfg := config.Default()
-		cfg.Encode.GPUChain = true
-		cfg.Encode.Codec = "h264_nvenc"
-		cfg.Encode.Preset = "p4"
-		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, TextLayers{})
+		cfg.Encoding.GPUColorPipeline.Enabled = false
+		cfg.Encoding.Encoder.Codec = "libx264"
+		cfg.Encoding.Encoder.Preset = "veryfast"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, listPath, out, dir, TextLayers{})
 		joined := strings.Join(args, " ")
-		for _, want := range []string{"program_opencl", "select=concatdec_select", "concat=n=2:v=0:a=1"} {
+		for _, want := range []string{"select=concatdec_select", "framerate=fps=29.8"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("参数应含 %q: %s", want, joined)
+			}
+		}
+		if strings.Contains(joined, "program_opencl") {
+			t.Fatalf("CPU 分段链不应含 program_opencl: %s", joined)
+		}
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("CPU 分段插值出片失败: %v\n%s", err, string(outp))
+		}
+		r, avg := probeFrameRates(t, out)
+		if r != "149/5" || avg != "149/5" {
+			t.Fatalf("CPU 分段插值非精确 CFR: r=%s avg=%s", r, avg)
+		}
+	})
+	t.Run("分段GPU链", func(t *testing.T) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		p := newParams()
+		p.FPS = "29.8"
+		p.FPSInterp = true
+		p.FPSInterpMode = "linear"
+		p.Segments = []dedup.Segment{{Start: 5, Dur: 6}, {Start: 20, Dur: 4}}
+		listPath := filepath.Join(dir, "segments.ffconcat")
+		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		cfg.Encoding.GPUColorPipeline.Enabled = true
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, listPath, out, dir, TextLayers{})
+		joined := strings.Join(args, " ")
+		for _, want := range []string{"program_opencl", "select=concatdec_select", "framerate=fps=29.8", "concat=n=2:v=0:a=1"} {
 			if !strings.Contains(joined, want) {
 				t.Fatalf("参数应含 %q: %s", want, joined)
 			}
@@ -155,6 +209,10 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if math.Abs(vd-ad) > 0.3 {
 			t.Fatalf("音画时长不一致: video=%.3f audio=%.3f", vd, ad)
 		}
+		r, avg := probeFrameRates(t, out)
+		if r != "149/5" || avg != "149/5" {
+			t.Fatalf("GPU 分段插值非精确 CFR: r=%s avg=%s", r, avg)
+		}
 	})
 	t.Run("分段进度帧数口径", func(t *testing.T) {
 		dir := t.TempDir()
@@ -166,15 +224,15 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := config.Default()
-		cfg.Encode.GPUChain = true
-		cfg.Encode.Codec = "h264_nvenc"
-		cfg.Encode.Preset = "p4"
+		cfg.Encoding.GPUColorPipeline.Enabled = true
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
 		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
 		build := func(codec, preset string) []string {
 			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{})
 		}
 		var pcts []float64
-		err := r.RunEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset, build,
+		err := r.RunEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
 			float64(p.TargetDuration), segmentTotalFrames(p),
 			func(pct float64) { pcts = append(pcts, pct) },
 			filepath.Join(dir, "progress.log"), out, nil)

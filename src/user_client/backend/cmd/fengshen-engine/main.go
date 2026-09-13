@@ -87,9 +87,6 @@ func main() {
 	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
 	migrateOutNamePrefix(cfgPath)
 	// 秘方迁移:config.json 残留的 concat/clip/params 段剥除落盘(秘方只由授权码服务端下发)
-	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
-		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由授权码服务端下发)")
-	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -155,9 +152,6 @@ func migrateOutNamePrefix(cfgPath string) {
 
 func runHeadless(exeDir, cfgPath string, target int) {
 	migrateOutNamePrefix(cfgPath)
-	if changed, err := config.StripCoreSections(cfgPath); err == nil && changed {
-		fmt.Println("配置已迁移:剥除本地 concat/clip/params 秘方段(改由授权码服务端下发)")
-	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		fmt.Println("配置读取失败(使用默认配置):", err)
@@ -188,16 +182,16 @@ func runHeadless(exeDir, cfgPath string, target int) {
 	metrics := sysinfo.Collect(context.Background())
 	// headless 不跑启动自检:此处就地探测一次,否则 Encoder 恒为空串,
 	// 服务端会退化到 GPU 型号表(中端卡只给 3 路)且不下发 GPU 链
-	metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
+	metrics.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
 	if metrics.Encoder == "" {
-		r.ResolveEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset)
-		metrics.Encoder = encoderTier(r, cfg.Encode.Codec)
+		r.ResolveEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset)
+		metrics.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
 	}
 	metrics.OpenCL = r.ProbeOpenCL(context.Background())
 	// 与任务流一致:开跑前(空闲)实测 NVENC 会话余量,服务端按实时配额指派并发
 	if metrics.Encoder == "nvenc" {
 		metrics.NVENCSessions = r.ProbeEncodeSessions(
-			context.Background(), r.ActualCodec(cfg.Encode.Codec), nvencSessionProbeMax, nil)
+			context.Background(), r.ActualCodec(cfg.Encoding.Encoder.Codec), nvencSessionProbeMax, nil)
 	}
 	taskInfo := withClientVer(map[string]any{
 		"band": true, "target": cfg.VersionsPerProcess,

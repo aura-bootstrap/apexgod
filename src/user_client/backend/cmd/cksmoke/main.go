@@ -65,11 +65,11 @@ func main() {
 	// 5) FetchCore:verify-task + 解包,band 两档
 	cp, ver, err := g.FetchCore(ctx, json.RawMessage(`{"band":true,"target":100}`))
 	check("FetchCore band=true", err)
-	if cp.Concat.TargetLength == 0 || cp.Params.BarTopAlpha.Max == 0 {
+	if cp.Master.Assembly.TargetDurationSec == 0 || cp.Overlay.TopBand.Opacity.Max == 0 {
 		fmt.Fprintln(os.Stderr, "!! band=true 色带参数应非零")
 		os.Exit(1)
 	}
-	fmt.Printf("== FetchCore band=true 解包成功(param_version=%d, target_length=%v)\n", ver, cp.Concat.TargetLength)
+	fmt.Printf("== FetchCore band=true 解包成功(param_version=%d, target_length=%v)\n", ver, cp.Master.Assembly.TargetDurationSec)
 	cardkey.Zeroize(cp)
 	if !cp.IsZero() {
 		fmt.Fprintln(os.Stderr, "!! Zeroize 后应全零")
@@ -79,8 +79,8 @@ func main() {
 
 	cp2, _, err := g.FetchCore(ctx, json.RawMessage(`{"band":false,"target":100}`))
 	check("FetchCore band=false", err)
-	if cp2.Params.BarTopAlpha.Min != 0 || cp2.Params.BarTopAlpha.Max != 0 || cp2.Params.BarTopHeight.Max != 0 ||
-		cp2.Params.BarBottomAlpha.Min != 0 || cp2.Params.BarBottomAlpha.Max != 0 || cp2.Params.BarBottomHeight.Max != 0 {
+	if cp2.Overlay.TopBand.Opacity.Min != 0 || cp2.Overlay.TopBand.Opacity.Max != 0 || cp2.Overlay.TopBand.HeightPX.Max != 0 ||
+		cp2.Overlay.BottomBand.Opacity.Min != 0 || cp2.Overlay.BottomBand.Opacity.Max != 0 || cp2.Overlay.BottomBand.HeightPX.Max != 0 {
 		fmt.Fprintln(os.Stderr, "!! band=false 色带参数应置零")
 		os.Exit(1)
 	}

@@ -38,10 +38,12 @@ const (
 	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
 )
 
-// store 持有强一致 redimo.Client 与可注入时钟。
+// store 持有强一致 redimo.Client、原生 DynamoDB 句柄与可注入时钟。
 type store struct {
-	cli redimo.Client
-	now func() time.Time
+	cli       redimo.Client
+	ddb       *dynamodb.Client
+	tableName string
+	now       func() time.Time
 }
 
 // newStore 以默认属性名(pk/sk/skN)+ 强一致读装配 redimo 客户端,指向 tableName。
@@ -50,7 +52,7 @@ func newStore(ddb *dynamodb.Client, tableName string, now func() time.Time) *sto
 	if now == nil {
 		now = time.Now
 	}
-	return &store{cli: cli, now: now}
+	return &store{cli: cli, ddb: ddb, tableName: tableName, now: now}
 }
 
 // ---- 序列化 ----
@@ -171,31 +173,23 @@ func (st *store) getCard(ctx context.Context, key string) (*Card, error) {
 	return storedToCard(&cs), nil
 }
 
-// createCard 新建卡:CreateTypeIfAbsent 建 meta 兼作 attribute_not_exists 幂等闸
-// (键已存在 → created=false,调用方换钥重试),随后 SET 写整卡 JSON。返回 created。
+// createCard 新建卡:meta/value/查询索引同一事务写入;live 键碰撞返回 created=false。
 func (st *store) createCard(ctx context.Context, c *Card) (bool, error) {
-	created, err := st.cli.CreateTypeIfAbsent(keyCard+c.PK, redimo.TypeString, 0, st.now().Unix())
-	if err != nil {
-		return false, err
-	}
-	if !created {
-		return false, nil
-	}
-	if _, err := st.cli.SET(keyCard+c.PK, mustMarshal(cardToStored(c))); err != nil {
-		return false, err
-	}
-	return true, nil
+	return st.createCardWithIndexes(ctx, c)
 }
 
-// casCard 整值 CAS:以读到的 old 为基线,经 mutate 得新态,SETCAS 原子写入。
+// casCard 整值 CAS:查询索引集合变化时与主值同一事务更新;其余字段沿用轻量 SETCAS。
 // 任何并发改动(含非条件字段)都会改变整值字节使陈旧写失败 → 等价/强于原 gen 多属性条件。
-// 前置条件(状态/机器码/device 匹配)由调用方在读后于应用侧校验。返回 ok 表示 CAS 是否成功。
 func (st *store) casCard(ctx context.Context, old *Card, mutate func(*Card)) (bool, error) {
 	oldJSON := mustMarshal(cardToStored(old))
 	next := *old
 	mutate(&next)
 	newJSON := mustMarshal(cardToStored(&next))
-	return st.cli.SETCAS(keyCard+old.PK, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
+	remove, add := cardIndexDiff(old, &next)
+	if len(remove) == 0 && len(add) == 0 {
+		return st.cli.SETCAS(keyCard+old.PK, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
+	}
+	return st.casCardWithIndexes(ctx, old, &next, remove, add)
 }
 
 // ---- 字节稳定性:json.RawMessage 需统一 compact ----

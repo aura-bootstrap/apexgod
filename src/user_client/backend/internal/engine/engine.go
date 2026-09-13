@@ -117,8 +117,8 @@ func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg
 		mode = "自动"
 	}
 	logEv(events, "启动并发参数[%s]: 任务并发=%d 版本并发=%d 解码线程=%d 普通滤镜线程=%d 复杂滤镜线程=%d 编码线程=%d",
-		mode, c.TaskWorkers, c.VersionWorkers, c.FFmpegDecoderThreads,
-		c.FFmpegFilterThreads, c.FFmpegFilterComplexThreads, c.FFmpegEncoderThreads)
+		mode, c.TaskScheduling.WorkerCount, c.TaskScheduling.VersionsPerTask, c.FFmpegThreads.DecoderThreads,
+		c.FFmpegThreads.FilterThreads, c.FFmpegThreads.ComplexFilterThreads, c.FFmpegThreads.EncoderThreads)
 }
 
 // stageProgress 上报阶段内进度（0~1）。
@@ -162,12 +162,12 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		emit(events, Event{Type: EvError, Msg: msg})
 		return err
 	}
-	logConcurrency(events, cfg.Concurrency.AutoConcurrency, cfg.Concurrency)
+	logConcurrency(events, cfg.Concurrency.AutomaticConcurrency.Enabled, cfg.Concurrency)
 	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{
-		Decoder:       cfg.Concurrency.FFmpegDecoderThreads,
-		Filter:        cfg.Concurrency.FFmpegFilterThreads,
-		FilterComplex: cfg.Concurrency.FFmpegFilterComplexThreads,
-		Encoder:       cfg.Concurrency.FFmpegEncoderThreads,
+		Decoder:       cfg.Concurrency.FFmpegThreads.DecoderThreads,
+		Filter:        cfg.Concurrency.FFmpegThreads.FilterThreads,
+		FilterComplex: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
+		Encoder:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 	})
 	// 授权中止用内部 cancel:任一挂钩点失败即掐断全部在制版本(断点保留,可续跑)
 	ctx, authCancel := context.WithCancel(ctx)
@@ -188,7 +188,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 
 	logEv(events, "项目=%s 任务并发=%d 版本并发=%d 目标=%d", cfg.Project,
-		cfg.Concurrency.TaskWorkers, cfg.Concurrency.VersionWorkers, cfg.VersionsPerProcess)
+		cfg.Concurrency.TaskScheduling.WorkerCount, cfg.Concurrency.TaskScheduling.VersionsPerTask, cfg.VersionsPerProcess)
 	logEv(events, "输出目录: %s (相对路径按素材目录为根)", cfg.OutDir)
 	var masterPath string
 	if cfg.MasterFile != "" {
@@ -236,7 +236,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 
-		plan := scan.Plan(eps, durs, cfg.Concat.TargetLength)
+		plan := scan.Plan(eps, durs, cfg.Master.Assembly.TargetDurationSec)
 		if len(plan) == 0 {
 			err := fmt.Errorf("拼接计划为空")
 			emit(events, Event{Type: EvError, Msg: err.Error()})
@@ -250,9 +250,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 
 		emit(events, Event{Type: EvStage, Msg: "重叠检测"})
 		opts := fingerprint.Opts{
-			Window: cfg.Concat.DetectWindow, SampleFPS: cfg.Concat.SampleFPS,
-			HashSize: cfg.Concat.HashSize, HammingMax: cfg.Concat.HammingMax,
-			MinOverlap: cfg.Concat.MinOverlap,
+			Window: cfg.Master.OverlapDetection.WindowSec, SampleFPS: cfg.Master.OverlapDetection.SampleFPS,
+			HashSize: cfg.Master.OverlapDetection.HashSize, HammingMax: cfg.Master.OverlapDetection.MaxHammingDistance,
+			MinOverlap: cfg.Master.Assembly.MinimumOverlapSec,
 		}
 		overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
 			filepath.Join(workDir, "overlap_cache.json"),
@@ -264,7 +264,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}
 
 		emit(events, Event{Type: EvStage, Msg: "母带构建"})
-		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encode, cfg.Spec, workDir,
+		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encoding, cfg.Spec, workDir,
 			func(msg string) { logEv(events, "%s", msg) },
 			func(pct float64) { stageProgress(events, pct) })
 		if err != nil {
@@ -272,9 +272,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 	}
-	minDur := cfg.Clip.HeadTrimMax + 1
-	if cfg.Clip.Mode == "window" {
-		minDur = float64(cfg.Clip.TargetMax)
+	minDur := cfg.Clip.Cropping.MaxHeadTrimSec + 1
+	if cfg.Clip.Cropping.Mode == "window" {
+		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Max)
 	}
 	if cfg.MasterFile != "" {
 		// 用户原文件:校验不合格只报错,绝不删除
@@ -314,7 +314,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		return nil
 	}
 
-	workerCount := cfg.Concurrency.VersionWorkers
+	workerCount := cfg.Concurrency.TaskScheduling.VersionsPerTask
 	if workerCount > len(pending) {
 		workerCount = len(pending)
 	}
@@ -322,8 +322,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	// 余量小于版本并发时超出版本在 RunEncode 入口排队等槽,不再同毫秒抢会话
 	// 撞 incompatible client key 降级软编(软编一版十几分钟,拖垮整轮吞吐)。
 	// 探测本身秒级静默,接进「出片准备」阶段进度条,不再表现为出片开头卡 0%。
-	if strings.HasSuffix(cfg.Encode.Codec, "_nvenc") && workerCount > 0 {
-		if slots := r.ProbeEncodeSessions(ctx, cfg.Encode.Codec, workerCount,
+	if strings.HasSuffix(cfg.Encoding.Encoder.Codec, "_nvenc") && workerCount > 0 {
+		if slots := r.ProbeEncodeSessions(ctx, cfg.Encoding.Encoder.Codec, workerCount,
 			func(done, total int) { stageProgress(events, float64(done)/float64(total)) }); slots > 0 {
 			if slots < workerCount {
 				logEv(events, "NVENC 会话余量 %d 路 < 版本并发 %d:超出版本排队等 GPU 槽位,不降级软编", slots, workerCount)
@@ -419,12 +419,12 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				// 出片形态快照:供策略按实测吞吐选并发(中断不记,墙钟不代表真实耗时)
 				stat := func(ok bool) *VersionStat {
 					return &VersionStat{
-						Seq: v, Codec: r.ActualCodec(cfg.Encode.Codec),
-						VersionWorkers:       cfg.Concurrency.VersionWorkers,
-						DecoderThreads:       cfg.Concurrency.FFmpegDecoderThreads,
-						FilterThreads:        cfg.Concurrency.FFmpegFilterThreads,
-						FilterComplexThreads: cfg.Concurrency.FFmpegFilterComplexThreads,
-						EncoderThreads:       cfg.Concurrency.FFmpegEncoderThreads,
+						Seq: v, Codec: r.ActualCodec(cfg.Encoding.Encoder.Codec),
+						VersionWorkers:       cfg.Concurrency.TaskScheduling.VersionsPerTask,
+						DecoderThreads:       cfg.Concurrency.FFmpegThreads.DecoderThreads,
+						FilterThreads:        cfg.Concurrency.FFmpegThreads.FilterThreads,
+						FilterComplexThreads: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
+						EncoderThreads:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 						TargetSec:            int(p.TargetDuration),
 						ElapsedMS:            time.Since(started).Milliseconds(),
 						OK:                   ok,

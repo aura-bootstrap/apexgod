@@ -36,10 +36,10 @@ type taskRunState struct {
 }
 
 func taskWorkerLimit(c config.ConcurrencyCfg) int {
-	if c.AutoConcurrency {
+	if c.AutomaticConcurrency.Enabled {
 		return 1 // 本地自动并发算法的任务并发恒为 1
 	}
-	return c.TaskWorkers
+	return c.TaskScheduling.WorkerCount
 }
 
 func (s *server) canStartTaskLocked(taskID int64, limit int) bool {
@@ -170,7 +170,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	tk := &store.Task{
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
-		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable,
+		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled,
 	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
@@ -251,20 +251,16 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 // cfgFromTask 从任务快照还原运行配置。
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg := config.Default()
-	if tk.ParamsJSON == "" {
-		return cfg, nil
+	if tk.ParamsJSON != "" {
+		raw := []byte(tk.ParamsJSON)
+		if err := config.RequireFullSchema(raw); err != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+		}
+		if err := config.DecodeStrict(raw, cfg); err != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+		}
 	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(tk.ParamsJSON), &m); err != nil {
-		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-	}
-	config.MigrateBandParams(m)
-	config.MigrateLayerToggles(m)
-	raw, _ := json.Marshal(m)
-	if err := json.Unmarshal(raw, cfg); err != nil {
-		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-	}
-	// 内部版:快照即完整参数(含 concurrency/concat/clip/params),续跑直接用,不连服务器
+	// 开发版:快照即完整七域参数,续跑直接使用且不连接服务器。
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
 	}

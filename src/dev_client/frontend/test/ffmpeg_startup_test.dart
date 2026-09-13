@@ -21,7 +21,15 @@ class _StartupClient extends EngineClient {
   @override
   Future<Map<String, dynamic>> getConfig() async {
     order.add('config');
-    return {};
+    return {
+      'master': <String, dynamic>{},
+      'clip': <String, dynamic>{},
+      'dedup': <String, dynamic>{},
+      'overlay': <String, dynamic>{},
+      'encoding': <String, dynamic>{},
+      'spec': <String, dynamic>{},
+      'concurrency': <String, dynamic>{},
+    };
   }
 
   @override

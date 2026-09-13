@@ -2,15 +2,11 @@ package core
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // 授权码状态(过期不落库,由 expires_at<now 惰性判定)。
@@ -167,74 +163,96 @@ type CardFilter struct {
 	Cursor    string // 上一页游标
 }
 
+func validateCardFilter(f CardFilter) error {
+	switch f.Status {
+	case "", StatusInactive, StatusBound, StatusBanned:
+	default:
+		return cerr(CodeBadRequest, "授权码状态筛选值非法")
+	}
+	keyPrefix := strings.TrimSpace(f.KeyPrefix)
+	if keyPrefix != "" && len(keyPrefix) < 4 {
+		return cerr(CodeBadRequest, "授权码前缀至少输入 4 位")
+	}
+	machine := normalizeMachineFilter(f.Machine)
+	if strings.TrimSpace(f.Machine) != "" && len(machine) < 4 {
+		return cerr(CodeBadRequest, "机器码前缀至少输入 4 位")
+	}
+	hasDate := f.From > 0 || f.To > 0
+	hasLocator := keyPrefix != "" || machine != "" || strings.TrimSpace(f.Batch) != ""
+	if f.Status != "" && hasDate && !hasLocator {
+		return cerr(CodeBadRequest, "状态与时间不可单独组合查询，请添加授权码前缀、机器码前缀或批次")
+	}
+	return nil
+}
+
 // CardList 一页结果。
 type CardList struct {
 	Cards      []Card `json:"cards"`
 	NextCursor string `json:"next_cursor,omitempty"`
 }
 
-// ListCards 无 GSI 列表:ScanMetaKeys 逐页扫 meta 键(游标=其 LastEvaluatedKey),
-// 每页 BatchGET 卡值后做全部应用侧过滤(status/batch/key_prefix/machine/日期)。
-// status+batch 同给时两者都按后置过滤取交集(修正原 GSI 互斥缺陷)。
+// ListCards 从物化索引 Query 候选主键，读取当前主卡后完成组合条件交集与稳定分页。
 func (s *Server) ListCards(ctx context.Context, f CardFilter) (*CardList, error) {
+	if err := validateCardFilter(f); err != nil {
+		return nil, err
+	}
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	start, err := decodeListCursor(f.Cursor)
+	ready, err := s.store.cardIndexReady(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ready {
+		return nil, cerr(CodeServerBusy, "授权码查询索引尚未就绪")
+	}
+	query, valid := planCardIndexQuery(f)
+	if !valid {
+		return &CardList{Cards: []Card{}}, nil
+	}
+	cursor, err := decodeCardListCursor(f.Cursor, query, f)
 	if err != nil {
 		return nil, cerr(CodeBadRequest, "游标非法")
 	}
-	out := &CardList{}
-	for pages := 0; pages < 8; pages++ { // 重过滤组合下空转兜底,限制单请求扫描深度
-		keys, last, err := s.store.scanKeysPage(ctx, keyCard, start, int32(f.Limit))
-		if err != nil {
-			return nil, err
-		}
-		if len(keys) > 0 {
-			vals, err := s.store.cli.WithContext(ctx).BatchGET(keys...)
-			if err != nil {
-				return nil, err
-			}
-			pageCards := make([]Card, 0, len(keys))
-			for _, k := range keys {
-				rv, ok := vals[k]
-				if !ok {
-					continue
-				}
-				var cs cardStored
-				if err := json.Unmarshal([]byte(rv.String()), &cs); err != nil {
-					return nil, err
-				}
-				c := storedToCard(&cs)
-				if f.skip(c) {
-					continue
-				}
-				pageCards = append(pageCards, *c)
-			}
-			// 页内新→旧(扫描序本身无序,全表序保证不了;页内排序保 UI 基本体验)
-			sort.Slice(pageCards, func(i, j int) bool {
-				if pageCards[i].CreatedAt != pageCards[j].CreatedAt {
-					return pageCards[i].CreatedAt > pageCards[j].CreatedAt
-				}
-				return pageCards[i].PK < pageCards[j].PK
-			})
-			out.Cards = append(out.Cards, pageCards...)
-		}
-		if len(last) == 0 {
-			return out, nil
-		}
-		cur, err := encodeListCursor(last)
-		if err != nil {
-			return nil, err
-		}
-		if len(out.Cards) >= f.Limit {
-			out.NextCursor = cur
-			return out, nil
-		}
-		// 继续读下一存储页攒页;游标始终对齐存储页边界,不丢卡
-		start = last
+	keys, err := s.store.queryCardIndex(ctx, query)
+	if err != nil {
+		return nil, err
 	}
-	out.NextCursor, _ = encodeListCursor(start)
+	cards, err := s.store.cardsByIndexKeys(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	matched := cards[:0]
+	for i := range cards {
+		if !f.skip(&cards[i]) {
+			matched = append(matched, cards[i])
+		}
+	}
+	sort.Slice(matched, func(i, j int) bool {
+		if matched[i].CreatedAt != matched[j].CreatedAt {
+			return matched[i].CreatedAt > matched[j].CreatedAt
+		}
+		return matched[i].PK < matched[j].PK
+	})
+	start := 0
+	if cursor != nil {
+		start = sort.Search(len(matched), func(i int) bool {
+			return matched[i].CreatedAt < cursor.CreatedAt ||
+				(matched[i].CreatedAt == cursor.CreatedAt && matched[i].PK > cursor.CardKey)
+		})
+	}
+	end := start + f.Limit
+	if end > len(matched) {
+		end = len(matched)
+	}
+	out := &CardList{Cards: append([]Card(nil), matched[start:end]...)}
+	for i := range out.Cards {
+		out.Cards[i].DevicePublicKey = ""
+		out.Cards[i].HardwareFingerprints = nil
+	}
+	if end < len(matched) {
+		out.NextCursor = encodeCardListCursor(query, f, matched[end-1])
+	}
 	return out, nil
 }
 
@@ -295,56 +313,4 @@ func (s *Server) GetCard(ctx context.Context, key string) (*Card, error) {
 		return nil, cerr(CodeCardNotFound, "授权码不存在")
 	}
 	return c, nil
-}
-
-// ---- 列表游标(ScanMetaKeys LastEvaluatedKey 序列化;旧 GSI/Scan 格式一律判非法) ----
-
-// listCursor 游标线格式:redimo 表键为 pk(B)+sk(B),一律 base64 标准编码。
-type listCursor struct {
-	PK string `json:"pk"` // base64(pk 字节)
-	SK string `json:"sk,omitempty"`
-}
-
-func encodeListCursor(key map[string]types.AttributeValue) (string, error) {
-	var c listCursor
-	if v, ok := key["pk"].(*types.AttributeValueMemberB); ok {
-		c.PK = base64.StdEncoding.EncodeToString(v.Value)
-	} else {
-		return "", fmt.Errorf("游标缺 pk 或类型非法")
-	}
-	if v, ok := key["sk"].(*types.AttributeValueMemberB); ok {
-		c.SK = base64.StdEncoding.EncodeToString(v.Value)
-	}
-	b, err := json.Marshal(c)
-	if err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-func decodeListCursor(s string) (map[string]types.AttributeValue, error) {
-	if s == "" {
-		return nil, nil
-	}
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return nil, err
-	}
-	var c listCursor
-	if err := json.Unmarshal(b, &c); err != nil || c.PK == "" {
-		return nil, fmt.Errorf("游标格式非法")
-	}
-	pk, err := base64.StdEncoding.DecodeString(c.PK)
-	if err != nil {
-		return nil, err
-	}
-	key := map[string]types.AttributeValue{"pk": &types.AttributeValueMemberB{Value: pk}}
-	if c.SK != "" {
-		sk, err := base64.StdEncoding.DecodeString(c.SK)
-		if err != nil {
-			return nil, err
-		}
-		key["sk"] = &types.AttributeValueMemberB{Value: sk}
-	}
-	return key, nil
 }

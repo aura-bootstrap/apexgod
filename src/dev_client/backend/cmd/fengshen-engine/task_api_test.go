@@ -271,12 +271,12 @@ func TestTaskQueueAPI(t *testing.T) {
 
 func TestTaskWorkerLimitMatchesConcurrencyMode(t *testing.T) {
 	c := config.DefaultConcurrency()
-	c.TaskWorkers = 4
+	c.TaskScheduling.WorkerCount = 4
 	if got := taskWorkerLimit(c); got != 4 {
 		t.Fatalf("固定并发任务槽=%d, want 4", got)
 	}
-	c.AutoConcurrency = true
-	c.TaskWorkers = 9
+	c.AutomaticConcurrency.Enabled = true
+	c.TaskScheduling.WorkerCount = 9
 	if got := taskWorkerLimit(c); got != 1 {
 		t.Fatalf("自动并发任务槽=%d, want 1", got)
 	}
@@ -557,14 +557,23 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
 	}
 	snap := tk["params_json"].(string)
-	// 内部版:快照含全量核心参数(面板参数随任务固化)
-	for _, k := range []string{`"concat"`, `"clip"`, `"params"`} {
+	// 开发版:快照含完整七域,面板参数随任务固化。
+	for _, k := range []string{`"master"`, `"clip"`, `"dedup"`, `"overlay"`, `"encoding"`, `"spec"`, `"concurrency"`} {
 		if !strings.Contains(snap, k) {
-			t.Fatalf("快照应含参数段 %s: %s", k, snap)
+			t.Fatalf("快照应含参数域 %s: %s", k, snap)
 		}
 	}
-	if !strings.Contains(snap, `"target_length"`) {
-		t.Fatalf("快照应含拼接参数: %s", snap)
+	var snapshotTop map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(snap), &snapshotTop); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []string{"concat", "params", "colors", "texts", "encode"} {
+		if _, ok := snapshotTop[old]; ok {
+			t.Fatalf("新版快照不得含旧顶层键 %q: %s", old, snap)
+		}
+	}
+	if !strings.Contains(snap, `"target_duration_sec"`) {
+		t.Fatalf("快照应含母版时长参数: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,配置 params.band_enable 才是权威值
 	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
@@ -575,16 +584,9 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if created["task"].(map[string]any)["band"] != true {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
-	// 内部版:cfgFromTask 从快照还原全量参数,旧并发值归一为串行
-	cfg, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Concat.TargetLength != 1200 || cfg.Clip.Mode != "full" || cfg.Params.HueMax != 9 {
-		t.Fatalf("cfgFromTask 应从快照还原核心参数: %+v", cfg.Concat)
-	}
-	if cfg.Concurrency != config.DefaultConcurrency() {
-		t.Fatalf("旧任务并发配置 = %+v, want %+v", cfg.Concurrency, config.DefaultConcurrency())
+	// Schema 断代门禁:旧 concat/params 快照必须明确拒绝,不得迁移。
+	if _, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`}); err == nil {
+		t.Fatal("旧 concat/params 任务快照应被拒绝")
 	}
 }
 
@@ -655,7 +657,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	}
 
 	// cfgFromTask:列权威回填(快照被剥也带着母版走)
-	cfg, err := cfgFromTask(&store.Task{ID: 1, MasterFile: mf, ParamsJSON: `{}`})
+	cfg, err := cfgFromTask(&store.Task{ID: 1, MasterFile: mf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,7 +665,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
 	}
 	// 旧任务无母版:仍走拼接流程
-	cfg2, err := cfgFromTask(&store.Task{ID: 2, ParamsJSON: `{}`})
+	cfg2, err := cfgFromTask(&store.Task{ID: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

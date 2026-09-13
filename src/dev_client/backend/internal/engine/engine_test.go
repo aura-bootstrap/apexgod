@@ -18,12 +18,12 @@ import (
 func TestRunPreservesConcurrency(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
-	cfg.Concurrency.TaskWorkers = 7
-	cfg.Concurrency.VersionWorkers = 3
-	cfg.Concurrency.FFmpegDecoderThreads = 4
-	cfg.Concurrency.FFmpegFilterThreads = 5
-	cfg.Concurrency.FFmpegFilterComplexThreads = 6
-	cfg.Concurrency.FFmpegEncoderThreads = 2
+	cfg.Concurrency.TaskScheduling.WorkerCount = 7
+	cfg.Concurrency.TaskScheduling.VersionsPerTask = 3
+	cfg.Concurrency.FFmpegThreads.DecoderThreads = 4
+	cfg.Concurrency.FFmpegThreads.FilterThreads = 5
+	cfg.Concurrency.FFmpegThreads.ComplexFilterThreads = 6
+	cfg.Concurrency.FFmpegThreads.EncoderThreads = 2
 	before := cfg.Concurrency
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
 	events := make(chan Event, 64)
@@ -46,8 +46,8 @@ func TestRunPreservesConcurrency(t *testing.T) {
 func TestRunLogsAutomaticConcurrency(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
-	cfg.Concurrency.AutoConcurrency = true
-	cfg.Concurrency.TaskWorkers = 9 // 应被自动指派覆盖为 1
+	cfg.Concurrency.AutomaticConcurrency.Enabled = true
+	cfg.Concurrency.TaskScheduling.WorkerCount = 9 // 应被自动指派覆盖为 1
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
 	events := make(chan Event, 64)
 	_ = Run(context.Background(), cfg, ffmpeg.NewRunner(filepath.Join(dir, "bin")), filepath.Join(dir, "work"), "1", nil, nil, events)
@@ -181,7 +181,7 @@ func TestRunVerifierGate(t *testing.T) {
 
 	// 态② Fetch 成功(扫描阶段因无素材失败,但 MergeCore+Zeroize 可断言)
 	core := config.DefaultCoreProfile()
-	core.Params.FPSChoices = []string{"a", "b", "c"}
+	core.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"a", "b", "c"}
 	fv2 := &fakeVerifier{core: core}
 	cfg2 := config.Default() // 空核
 	cfg2.SrcDir = filepath.Join(dir, "无素材")
@@ -196,13 +196,13 @@ func TestRunVerifierGate(t *testing.T) {
 		t.Fatalf("taskInfo 应透传: %s", fv2.lastTaskInfo)
 	}
 	// 调用方 cfg2 应保持原值(MergeCore 产新对象,不污染入参)
-	if cfg2.Params.FPSChoices[0] == "a" {
+	if cfg2.Dedup.TemporalProcessing.FrameRateCandidatesFPS[0] == "a" {
 		t.Fatal("MergeCore 不应改动调用方 cfg")
 	}
 	// Run 返回后秘方清零(切片共享底层数组,元素被置零)
-	for _, s := range core.Params.FPSChoices {
+	for _, s := range core.Dedup.TemporalProcessing.FrameRateCandidatesFPS {
 		if s != "" {
-			t.Fatalf("Zeroize 后 FPSChoices 应清零: %v", core.Params.FPSChoices)
+			t.Fatalf("Zeroize 后 FPSChoices 应清零: %v", core.Dedup.TemporalProcessing.FrameRateCandidatesFPS)
 		}
 	}
 }

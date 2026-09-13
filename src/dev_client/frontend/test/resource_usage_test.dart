@@ -16,7 +16,7 @@ class _ResourceClient extends EngineClient {
         'running': isRunning,
         'done': 0,
         'total': 1,
-        'stage': isRunning ? 'encode' : '',
+        'stage': isRunning ? 'encoding' : '',
       };
 
   @override

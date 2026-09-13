@@ -168,7 +168,7 @@ class _RootState extends State<Root> {
               // 兜底:nav 落在界面未开启(侧栏不可见)的配置页时,回到色带页
               page: configPages.firstWhere((p) => p.navId == nav,
                   orElse: () => configPages
-                      .firstWhere((p) => p.navId == 'texts')),
+                      .firstWhere((p) => p.navId == 'overlay')),
             ),
         };
         return AppShell(
