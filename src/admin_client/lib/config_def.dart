@@ -137,14 +137,14 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   final bottomOn = getPath(cfg, 'params.band_bottom_enable') != false;
   const topKeys = {
     'params.bar_top_height_auto', 'params.bar_top_height',
-    'params.bar_top_alpha', 'params.bar_top_width', 'colors.bar_top',
+    'params.bar_top_alpha', 'colors.bar_top',
     'params.top_font_size', 'params.top_font_file',
     'params.top_font_bold', 'params.top_font_stroke', 'colors.top_font',
     'params.top_scroll_speed', 'texts.top',
   };
   const bottomKeys = {
     'params.bar_bottom_height_auto', 'params.bar_bottom_height',
-    'params.bar_bottom_alpha', 'params.bar_bottom_width', 'colors.bar_bottom',
+    'params.bar_bottom_alpha', 'colors.bar_bottom',
     'params.scroll_font_size', 'params.scroll_font_file',
     'params.scroll_font_bold', 'params.scroll_font_stroke',
     'colors.scroll_font', 'params.scroll_speed', 'texts.scroll',
@@ -468,17 +468,6 @@ final configPages = <ConfigPage>[
         hint: '0=不绘色带(只留标题文字)',
       ),
       FieldDef(
-        'params.bar_top_width',
-        '色带宽度',
-        FieldKind.range,
-        sliderMin: 50,
-        sliderMax: 100,
-        unit: '%',
-        hardMin: 10,
-        hardMax: 100,
-        hint: '占画面宽度百分比',
-      ),
-      FieldDef(
         'colors.bar_top',
         '色带颜色库',
         FieldKind.colorlist,
@@ -559,17 +548,6 @@ final configPages = <ConfigPage>[
         sliderMin: 0,
         sliderMax: 1,
         hint: '0=不绘色带(只留滚动字幕)',
-      ),
-      FieldDef(
-        'params.bar_bottom_width',
-        '色带宽度',
-        FieldKind.range,
-        sliderMin: 50,
-        sliderMax: 100,
-        unit: '%',
-        hardMin: 10,
-        hardMax: 100,
-        hint: '占画面宽度百分比',
       ),
       FieldDef(
         'colors.bar_bottom',

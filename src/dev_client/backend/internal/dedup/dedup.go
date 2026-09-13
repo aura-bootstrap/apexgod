@@ -149,7 +149,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	if rng.Float64() < pc.RotateProb {
 		p.Rotate = round((rng.Float64()*2-1)*pc.RotateMax, 3)
 	}
-	// 上下色带各自独立抽颜色/宽度;库为空则留空串(Validate 已把关开启侧非空,此处防御)
+	// 上下色带各自独立抽颜色;库为空则留空串(Validate 已把关开启侧非空,此处防御)
 	pickColor := func(pool []string) string {
 		if len(pool) == 0 {
 			return ""
@@ -158,8 +158,10 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	}
 	p.BarTopColor = pickColor(c.Colors.BarTop)
 	p.BarBottomColor = pickColor(c.Colors.BarBottom)
-	p.BarTopWidth = ri(rng, pc.BarTopWidth)
-	p.BarBottomWidth = ri(rng, pc.BarBottomWidth)
+	// 色带水平方向恒铺满:宽度随机化会周期性产出左右留空的版本(缺陷)。
+	// 配置里的宽度区间保留读取/校验(旧配置与锁定快照兼容)但不再参与抽参。
+	p.BarTopWidth = 100
+	p.BarBottomWidth = 100
 	p.TopFontSize = ri(rng, pc.TopFontSize)
 	// 文字颜色对称规则:本侧文字颜色库 + 本侧当次色带颜色 共 N+1 选 1
 	p.TopFontColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarTopColor))
