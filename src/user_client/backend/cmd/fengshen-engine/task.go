@@ -284,6 +284,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
 	config.MigrateBandParams(m)
+	config.MigrateLayerToggles(m)
 	raw, _ := json.Marshal(m)
 	if err := json.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
@@ -293,8 +294,12 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg.Concat = config.ConcatCfg{}
 	lo, hi := cfg.Clip.TargetMin, cfg.Clip.TargetMax
 	cfg.Clip = config.ClipCfg{TargetMin: lo, TargetMax: hi}
-	bandTop, bandBottom := cfg.Params.BandTopEnable, cfg.Params.BandBottomEnable
-	cfg.Params = config.ParamsCfg{BandTopEnable: bandTop, BandBottomEnable: bandBottom}
+	p := cfg.Params
+	cfg.Params = config.ParamsCfg{
+		BandTopEnable: p.BandTopEnable, BandBottomEnable: p.BandBottomEnable,
+		TopTitleEnable: p.TopTitleEnable, TopScrollEnable: p.TopScrollEnable,
+		BottomScrollEnable: p.BottomScrollEnable, BottomTitleEnable: p.BottomTitleEnable,
+	}
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
 	}
@@ -393,8 +398,14 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			s.hub.publish(engine.Event{Type: engine.EvLog,
 				Msg: fmt.Sprintf("NVENC 会话余量探测: 当前可用 %d 路", metrics.NVENCSessions)})
 		}
+		// 上报口径:六开关(双色带+四文字层)任一开启即 band=true——服务端 band=false 会把
+		// 字号/速度区间一并置零,仅开文字层的任务必须报 true,否则托管区间被零化。
+		// (store 的 Band 字段保持「是否带色带」原义,仅作展示)
+		overlayOn := cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable ||
+			cfg.Params.TopTitleEnable || cfg.Params.TopScrollEnable ||
+			cfg.Params.BottomScrollEnable || cfg.Params.BottomTitleEnable
 		taskInfo = withClientVer(map[string]any{
-			"band": cfg.Params.BandTopEnable || cfg.Params.BandBottomEnable, "target": tk.Target,
+			"band": overlayOn, "target": tk.Target,
 			"hw": sysinfo.TaskInfo(metrics),
 		})
 		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "授权参数下发请求中…"})

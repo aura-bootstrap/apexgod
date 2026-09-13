@@ -108,6 +108,8 @@ func DefaultCoreProfile() *CoreProfile {
 		Params: ParamsCfg{
 			BandTopEnable:    true,
 			BandBottomEnable: true,
+			TopTitleEnable:   true,
+			BottomScrollEnable: true,
 			// AA 对齐:功能完全匹配项采用 AA 参数值(裁边 10~18、缩放抖动 ±5%、噪点 0.70、
 			// 色带极淡 0.05~0.12/12~18px、小字号 12~16/13~17)
 			PixelShift:          RangeF{10, 18},
@@ -193,9 +195,15 @@ type RangeF struct {
 }
 
 type ParamsCfg struct {
-	BandTopEnable    bool     `json:"band_top_enable"`    // 上色带开关(关=不绘色带也不渲染顶部文字)
-	BandBottomEnable bool     `json:"band_bottom_enable"` // 下色带开关(关=不绘色带也不渲染滚动字幕)
-	PixelShift       RangeF   `json:"pixel_shift"`
+	BandTopEnable    bool     `json:"band_top_enable"`    // 上色带开关(只控色带绘制,文字层由独立开关控制)
+	BandBottomEnable bool     `json:"band_bottom_enable"` // 下色带开关(只控色带绘制)
+	// 文本层开关:标题/滚动位置自由组合(顶部=标题在上滚动在下,底部=滚动在上标题在下)。
+	// 旧配置缺省时由 MigrateLayerToggles 从 band_*_enable 派生(上标题/下滚动),上滚动/下标题默认关。
+	TopTitleEnable     bool `json:"top_title_enable"`
+	TopScrollEnable    bool `json:"top_scroll_enable"`
+	BottomScrollEnable bool `json:"bottom_scroll_enable"`
+	BottomTitleEnable  bool `json:"bottom_title_enable"`
+	PixelShift         RangeF   `json:"pixel_shift"`
 	ScaleJitter      float64  `json:"scale_jitter"`
 	FPSChoices       []string `json:"fps_choices"` // 以字符串存，输出时直用
 	EqJitter         float64  `json:"eq_jitter"`
@@ -350,6 +358,7 @@ func Load(path string) (*Config, error) {
 	}
 	delete(data, "workers")
 	MigrateBandParams(data)
+	MigrateLayerToggles(data)
 	// 经 map 中转做"缺字段补默认"
 	merged, err := mergeJSON(cfg, data)
 	if err != nil {
@@ -398,6 +407,27 @@ func MigrateBandParams(data map[string]any) {
 		if v, ok := colors["top_font"]; ok {
 			colors["scroll_font"] = v
 		}
+	}
+}
+
+// MigrateLayerToggles 文本层开关迁移:四个新开关全缺省时由色带开关派生
+// (上标题=band_top_enable、下滚动=band_bottom_enable;上滚动/下标题缺省=false,
+// 由 Default 兜底),任一新开关已存在则不插手。band_*_enable 保留(收窄为只控色带)。幂等。
+func MigrateLayerToggles(data map[string]any) {
+	params, ok := data["params"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, k := range []string{"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+		if _, has := params[k]; has {
+			return
+		}
+	}
+	if v, ok := params["band_top_enable"].(bool); ok {
+		params["top_title_enable"] = v
+	}
+	if v, ok := params["band_bottom_enable"].(bool); ok {
+		params["bottom_scroll_enable"] = v
 	}
 }
 

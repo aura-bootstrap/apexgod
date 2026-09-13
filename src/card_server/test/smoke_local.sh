@@ -205,13 +205,14 @@ d = json.load(sys.stdin)
 assert d['concat']['target_length'] == 3600, d
 assert d['params']['bar_alpha']  == {'min':0,'max':0}, d
 assert d['params']['bar_height'] == {'min':0,'max':0}, d
-assert d['params']['band_top_enable'] is False, d
-assert d['params']['band_bottom_enable'] is False, d
-for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height','bar_top_width','bar_bottom_width'):
+for k in ('band_top_enable','band_bottom_enable','top_title_enable','top_scroll_enable','bottom_scroll_enable','bottom_title_enable'):
+    assert d['params'][k] is False, (k, d)
+for k in ('bar_top_alpha','bar_top_height','bar_bottom_alpha','bar_bottom_height','bar_top_width','bar_bottom_width',
+          'top_font_size','scroll_font_size','top_scroll_speed','scroll_speed','top_font_stroke','scroll_font_stroke'):
     assert d['params'][k] == {'min':0,'max':0}, (k, d)
 n = d['params']['noise_strength']
 assert 1 <= n['min'] < n['max'] <= 3, d   # 水印:区间收窄但不越界
-print('   band=false 色带已置零,其余参数水印收窄(在配置区间内)')
+print('   band=false 叠加层全置零(六开关+色带/文字区间),其余参数水印收窄(在配置区间内)')
 "
 
 say "verify-task band=true → 色带保留(水印:收窄至原区间内)"

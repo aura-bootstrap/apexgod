@@ -122,14 +122,22 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 			pm = m
 		}
 	}
+	// 旧 payload/锁定快照无四个文字层开关:按色带开关派生(与引擎 MigrateLayerToggles 同口径),
+	// 保证历史锁定线复现一致;已有任一新键的 payload 不动(显式 false 不被覆盖)。
+	migrateLayerToggles(pm)
 	if band, _ := ti["band"].(bool); !band {
-		// 无色带:上下色带开关置否 + 叠加层参数置零(需求 10.2);文字参数不动(文字独立于色带)
+		// 无任何叠加层:六开关置否 + 色带/文字区间置零(需求 10.2)。
+		// 客户端上报口径:六开关(双色带+四文字层)任一开启即 band=true,故这里可以安全全零。
 		// 旧共享字段 bar_alpha/bar_height 同步置零:老客户端只读旧键
-		pm["band_top_enable"] = false
-		pm["band_bottom_enable"] = false
+		for _, k := range []string{"band_top_enable", "band_bottom_enable",
+			"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+			pm[k] = false
+		}
 		for _, k := range []string{"bar_alpha", "bar_height",
 			"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height",
-			"bar_top_width", "bar_bottom_width"} {
+			"bar_top_width", "bar_bottom_width",
+			"top_font_size", "scroll_font_size", "top_scroll_speed", "scroll_speed",
+			"top_font_stroke", "scroll_font_stroke"} {
 			pm[k] = map[string]any{"min": 0, "max": 0}
 		}
 	}
@@ -185,6 +193,24 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 	}
 	logAssignment(cardKey, h, band, out, autoConc, autoEnc)
 	return out, nil
+}
+
+// migrateLayerToggles 旧 payload 迁移:四个文字层开关全部缺失时按色带开关派生
+// (上标题=上色带、下滚动=下色带,其余 false);已有任一新键则不派生(显式 false 保留)。
+// 与引擎 config.MigrateLayerToggles 同口径,锁定的历史快照经此派生后参数生成等价。
+func migrateLayerToggles(pm map[string]any) {
+	keys := []string{"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"}
+	for _, k := range keys {
+		if _, ok := pm[k]; ok {
+			return
+		}
+	}
+	top, _ := pm["band_top_enable"].(bool)
+	bottom, _ := pm["band_bottom_enable"].(bool)
+	pm["top_title_enable"] = top
+	pm["top_scroll_enable"] = false
+	pm["bottom_scroll_enable"] = bottom
+	pm["bottom_title_enable"] = false
 }
 
 // applyEncodePlan 把服务端按硬件决定的编码参数覆盖进下发的 encode 段。

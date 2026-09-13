@@ -331,8 +331,8 @@ func TestLocalOverrideSections(t *testing.T) {
 	if !strings.Contains(string(out), `"concat"`) {
 		t.Fatalf("本地管理节不应剥离: %s", out)
 	}
-	if !strings.Contains(string(out), `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(string(out), `"hue_max"`) {
-		t.Fatalf("params 应只保留默认开启的上下色带开关: %s", out)
+	if !strings.Contains(string(out), `"params":{"band_bottom_enable":true,"band_top_enable":true,"bottom_scroll_enable":true,"bottom_title_enable":false,"top_scroll_enable":false,"top_title_enable":true}`) || strings.Contains(string(out), `"hue_max"`) {
+		t.Fatalf("params 应只保留默认开启的色带与文本层开关: %s", out)
 	}
 
 	// Load 不归零本地管理节,params 只保留本地色带开关
@@ -346,8 +346,8 @@ func TestLocalOverrideSections(t *testing.T) {
 	if cfg.Concat.TargetLength != 1200 {
 		t.Fatalf("本地管理节应从 config.json 读入: %+v", cfg.Concat)
 	}
-	if !reflect.DeepEqual(cfg.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true}) {
-		t.Fatalf("params 应只保留默认开启的上下色带开关: %+v", cfg.Params)
+	if !reflect.DeepEqual(cfg.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true, TopTitleEnable: true, BottomScrollEnable: true}) {
+		t.Fatalf("params 应只保留默认开启的色带与文本层开关: %+v", cfg.Params)
 	}
 
 	// ZeroizeCore 不清本地管理节和本地色带开关
@@ -355,9 +355,9 @@ func TestLocalOverrideSections(t *testing.T) {
 	if m.Concat.TargetLength != 12345 {
 		t.Fatal("本地管理节不应清零")
 	}
-	if !reflect.DeepEqual(m.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true}) ||
+	if !reflect.DeepEqual(m.Params, ParamsCfg{BandTopEnable: true, BandBottomEnable: true, TopTitleEnable: true, BottomScrollEnable: true}) ||
 		m.Clip.TargetMin != 600 || m.Clip.TargetMax != 720 || m.Clip.Mode != "" {
-		t.Fatal("托管秘方应清零,本地色带开关与截取区间应保留")
+		t.Fatal("托管秘方应清零,本地色带/文本层开关与截取区间应保留")
 	}
 }
 
@@ -400,8 +400,8 @@ func TestBandEnablePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, `"params":{"band_bottom_enable":false,"band_top_enable":true}`) || strings.Contains(text, `"hue_max"`) {
-		t.Fatalf("落盘 params 应只含上下色带开关: %s", text)
+	if !strings.Contains(text, `"params":{"band_bottom_enable":false,"band_top_enable":true,"bottom_scroll_enable":true,"bottom_title_enable":false,"top_scroll_enable":false,"top_title_enable":true}`) || strings.Contains(text, `"hue_max"`) {
+		t.Fatalf("落盘 params 应只含色带与文本层开关: %s", text)
 	}
 	loaded, err := Load(p)
 	if err != nil {
@@ -450,6 +450,49 @@ func TestMigrateLegacyBandParams(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `"band_bottom_enable":false`) || strings.Contains(string(out), `"band_enable"`) {
 		t.Fatalf("快照应迁移旧 band_enable 键: %s", out)
+	}
+}
+
+func TestMigrateLayerToggles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	// 旧配置(无层开关):上标题=上色带、下滚动=下色带,上滚动/下标题默认关
+	os.WriteFile(p, []byte(`{"params":{"band_top_enable":false,"band_bottom_enable":true}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Params.TopTitleEnable || !cfg.Params.BottomScrollEnable ||
+		cfg.Params.TopScrollEnable || cfg.Params.BottomTitleEnable {
+		t.Fatalf("旧配置应派生 上标题=false/下滚动=true/其余关: %+v", cfg.Params)
+	}
+	// 幂等:Save+Load 结果一致
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, cfg2) {
+		t.Fatal("层开关迁移应幂等")
+	}
+	// 任一新开关已存在则不派生:显式 false 不被 band 值覆盖
+	os.WriteFile(p, []byte(`{"params":{"band_top_enable":true,"top_title_enable":false}}`), 0o644)
+	cfg3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg3.Params.TopTitleEnable {
+		t.Fatal("新开关显式 false 不应被 band_top_enable=true 派生覆盖")
+	}
+	// StripCoreJSON(快照路径)同样派生层开关键
+	out, err := StripCoreJSON([]byte(`{"params":{"band_top_enable":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"top_title_enable":false`) ||
+		!strings.Contains(string(out), `"bottom_scroll_enable":true`) {
+		t.Fatalf("快照应派生层开关键: %s", out)
 	}
 }
 
@@ -568,8 +611,8 @@ func TestStripCoreSections(t *testing.T) {
 	if !strings.Contains(string(raw), `"clip":{"target_max":720,"target_min":600}`) {
 		t.Fatalf("迁移后应保留出厂截取区间: %s", raw)
 	}
-	if !strings.Contains(string(raw), `"params":{"band_bottom_enable":true,"band_top_enable":true}`) {
-		t.Fatalf("迁移后应保留默认开启的上下色带开关: %s", raw)
+	if !strings.Contains(string(raw), `"params":{"band_bottom_enable":true,"band_top_enable":true,"bottom_scroll_enable":true,"bottom_title_enable":false,"top_scroll_enable":false,"top_title_enable":true}`) {
+		t.Fatalf("迁移后应保留默认开启的色带与文本层开关: %s", raw)
 	}
 	cfg, err := Load(p)
 	if err != nil || cfg.Project != "x" || cfg.Encode.Codec != "h264_nvenc" {

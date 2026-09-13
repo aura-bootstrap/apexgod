@@ -254,7 +254,14 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	if tk.ParamsJSON == "" {
 		return cfg, nil
 	}
-	if err := json.Unmarshal([]byte(tk.ParamsJSON), cfg); err != nil {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(tk.ParamsJSON), &m); err != nil {
+		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+	}
+	config.MigrateBandParams(m)
+	config.MigrateLayerToggles(m)
+	raw, _ := json.Marshal(m)
+	if err := json.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 	}
 	// 内部版:快照即完整参数(含 concurrency/concat/clip/params),续跑直接用,不连服务器

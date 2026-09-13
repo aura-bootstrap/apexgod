@@ -358,7 +358,7 @@ func cpuBarFallback(p *dedup.Params) []string {
 // 上下色带对称性(UV 半高)与色度精度都需重新逐项验证;当前 40 秒已达标,
 // 收益风险比不划算。若日后目标压到 30 秒以内,这是首选方向。
 func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
-	masterPath, outPath, topPNG, scrollPNG string, topText, scrollText bool, kernelPath string) []string {
+	masterPath, outPath string, layers TextLayers, kernelPath string) []string {
 	head := []string{"-y",
 		// CUDA 硬解:解码也交给 GPU,是 CPU/GPU 均衡的关键一环。
 		// 实测 12 路:CPU 76%→45%、GPU 60%→75%。无 CUDA 设备时自动回退软解。
@@ -367,11 +367,9 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		"-ss", trimFloat(p.HeadCut, 3),
 		"-t", strconv.Itoa(p.TargetDuration),
 		"-i", ffpath(masterPath)}
-	if topText {
-		head = append(head, "-i", ffpath(topPNG))
-	}
-	if scrollText {
-		head = append(head, "-i", ffpath(scrollPNG))
+	// 输入索引:0=母带 1..=文字 PNG(只传实际启用的层,顺序与 overlayChain 一致)
+	for _, png := range layers.PNGs() {
+		head = append(head, "-i", ffpath(png))
 	}
 
 	// hue 与色带已并入 kernel(省掉下载后再遍历整帧,实测单路快 14%),
@@ -392,20 +390,9 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	// 又同时 -map 0:a?,音频流冲突导致 aac 编码器打不开、整批版本失败。
 	var parts []string
 	var audioArgs []string
-	if topText || scrollText {
+	if layers.Any() {
 		parts = append(parts, gpuSeg+"[vimg]")
-		cur, idx := "vimg", 1
-		if topText {
-			parts = append(parts, topOverlay(p, cur, idx, "vt"))
-			cur, idx = "vt", idx+1
-		}
-		if scrollText {
-			scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight)
-			parts = append(parts,
-				fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
-		} else {
-			parts = append(parts, fmt.Sprintf("[%s]null[vout]", cur))
-		}
+		parts = append(parts, overlayChain(p, layers, "vimg", 1)...)
 		if afStr != "" {
 			parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
 			audioArgs = []string{"-map", "[aud]"}
@@ -435,19 +422,16 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 //
 // 视频段:select 先行(与 CPU 链位置一致)→ 几何/eq → 上传 → kernel → 下载 → 文字叠加。
 func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
-	listPath, masterPath, outPath, topPNG, scrollPNG string, topText, scrollText bool, kernelPath string) []string {
+	listPath, masterPath, outPath string, layers TextLayers, kernelPath string) []string {
 	head := []string{"-y",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-copyts", "-vsync", "0", "-segment_time_metadata", "1",
 		"-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 	head = append(head, segmentsAudioInputs(p, masterPath)...)
-	// 输入索引:0=分段清单 1..N=分段音频,其后依次是顶部、滚动文字 PNG(只传实际启用的)
+	// 输入索引:0=分段清单 1..N=分段音频,其后是文字 PNG(只传实际启用的层)
 	n := len(p.Segments)
-	if topText {
-		head = append(head, "-i", ffpath(topPNG))
-	}
-	if scrollText {
-		head = append(head, "-i", ffpath(scrollPNG))
+	for _, png := range layers.PNGs() {
+		head = append(head, "-i", ffpath(png))
 	}
 
 	// 色带已并入 kernel;仅某一侧颜色解析不了时该侧用 CPU drawbox 兜底(与 buildGPUArgs 同口径)
@@ -462,20 +446,9 @@ func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
 
 	var parts []string
-	if topText || scrollText {
+	if layers.Any() {
 		parts = append(parts, gpuSeg+"[vimg]")
-		cur, idx := "vimg", n+1
-		if topText {
-			parts = append(parts, topOverlay(p, cur, idx, "vt"))
-			cur, idx = "vt", idx+1
-		}
-		if scrollText {
-			scrollY := fmt.Sprintf("H-%d+2", p.BarBottomHeight)
-			parts = append(parts,
-				fmt.Sprintf("[%s][%d:v]overlay=x='W-mod(t*%d,W+w)':y=%s[vout]", cur, idx, p.ScrollSpeed, scrollY))
-		} else {
-			parts = append(parts, fmt.Sprintf("[%s]null[vout]", cur))
-		}
+		parts = append(parts, overlayChain(p, layers, "vimg", n+1)...)
 	} else {
 		parts = append(parts, gpuSeg+"[vout]")
 	}

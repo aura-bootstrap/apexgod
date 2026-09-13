@@ -46,10 +46,11 @@ func TestGenParamsBandDisabled(t *testing.T) {
 	cfg.Params.BandBottomEnable = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
 	if p.BarTopAlpha != 0 || p.BarTopHeight != 0 || p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 {
-		t.Fatalf("关闭色带后参数应为零: %+v", p)
+		t.Fatalf("关闭色带后色带参数应为零: %+v", p)
 	}
-	if p.TopText != "" || p.ScrollText != "" {
-		t.Fatal("关闭色带后文字应为空")
+	// 色带开关不再联动文字层:层开关仍开则照常抽文案
+	if p.TopText == "" || p.ScrollText == "" {
+		t.Fatal("色带关闭不应影响文本层抽取")
 	}
 }
 
@@ -60,8 +61,78 @@ func TestGenParamsBandIndependent(t *testing.T) {
 	if p.BarTopHeight == 0 || p.TopText == "" {
 		t.Fatal("上色带应正常抽取")
 	}
-	if p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 || p.ScrollText != "" {
-		t.Fatal("下色带关闭后参数应为零、滚动文字应为空")
+	if p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 {
+		t.Fatal("下色带关闭后色带参数应为零")
+	}
+	// 文字层与色带解耦:下滚动层开关仍开,滚动文字照常抽取
+	if p.ScrollText == "" {
+		t.Fatal("下滚动层不受色带开关影响")
+	}
+}
+
+func TestGenParamsLayerCombos(t *testing.T) {
+	// 16 种层开关组合:层开且文案库非空→该层抽文案;层关→空串
+	for mask := 0; mask < 16; mask++ {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Params.TopTitleEnable = mask&1 != 0
+		cfg.Params.TopScrollEnable = mask&2 != 0
+		cfg.Params.BottomScrollEnable = mask&4 != 0
+		cfg.Params.BottomTitleEnable = mask&8 != 0
+		p := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
+		if (p.TopText != "") != cfg.Params.TopTitleEnable {
+			t.Fatalf("mask=%04b 上标题文案与开关不符: %+v", mask, p)
+		}
+		if (p.TopScrollText != "") != cfg.Params.TopScrollEnable {
+			t.Fatalf("mask=%04b 上滚动文案与开关不符", mask)
+		}
+		if (p.ScrollText != "") != cfg.Params.BottomScrollEnable {
+			t.Fatalf("mask=%04b 下滚动文案与开关不符", mask)
+		}
+		if (p.BottomTitleText != "") != cfg.Params.BottomTitleEnable {
+			t.Fatalf("mask=%04b 下标题文案与开关不符", mask)
+		}
+		// 文案库为空:层开也抽不出文案(空串=不渲染)
+		cfg.Texts.Top = nil
+		cfg.Texts.Scroll = nil
+		p2 := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
+		if p2.TopText != "" || p2.TopScrollText != "" || p2.ScrollText != "" || p2.BottomTitleText != "" {
+			t.Fatalf("mask=%04b 空文案库应全空串", mask)
+		}
+	}
+	// 仅文字层组合不同的版本指纹必须不同(同种子同文案库)
+	hashOf := func(mask int) string {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Params.TopTitleEnable = mask&1 != 0
+		cfg.Params.TopScrollEnable = mask&2 != 0
+		cfg.Params.BottomScrollEnable = mask&4 != 0
+		cfg.Params.BottomTitleEnable = mask&8 != 0
+		return PHash(GenParams(rand.New(rand.NewSource(7)), cfg, 981.4))
+	}
+	if hashOf(0b0101) == hashOf(0b0111) {
+		t.Fatal("上标题+下滚动 与 上标题+上滚动+下滚动 的指纹应不同")
+	}
+}
+
+func TestGenParamsStackedBarHeight(t *testing.T) {
+	// 顶部两层(标题+滚动)自动厚度=(标题字号+滚动字号)×[1.3,1.8]
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Params.TopScrollEnable = true
+	cfg.Params.BarTopHeightAuto = true
+	cfg.Params.TopFontSize = config.RangeF{Min: 20, Max: 20}
+	cfg.Params.ScrollFontSize = config.RangeF{Min: 30, Max: 30}
+	rng := rand.New(rand.NewSource(5))
+	for i := 0; i < 200; i++ {
+		p := GenParams(rng, cfg, 981.4)
+		if p.BarTopHeight < 65 || p.BarTopHeight > 91 {
+			t.Fatalf("叠层自动厚度 %d 应在 [65,91](50×1.3~1.8)", p.BarTopHeight)
+		}
+	}
+	// 无文字层纯色带:沿用旧字号基准(上=标题字号)
+	cfg.Params.TopTitleEnable = false
+	cfg.Params.TopScrollEnable = false
+	p := GenParams(rand.New(rand.NewSource(5)), cfg, 981.4)
+	if p.BarTopHeight < 26 || p.BarTopHeight > 37 {
+		t.Fatalf("纯色带自动厚度 %d 应在 [26,37](20×1.3~1.8)", p.BarTopHeight)
 	}
 }
 

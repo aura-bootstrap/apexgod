@@ -53,7 +53,9 @@ type Params struct {
 	TopFontFile          string
 	TopFontBold          bool
 	TopFontStroke        float64
-	TopScrollSpeed       int // 标题滚动速度 px/s,0=静止
+	TopScrollSpeed       int // 标题滚动速度 px/s,0=静止(上/下标题层共用)
+	TopScrollText        string
+	TopScrollColor       string
 	ScrollText           string
 	ScrollFontSize       int
 	ScrollFontColor      string
@@ -61,6 +63,8 @@ type Params struct {
 	ScrollFontBold       bool
 	ScrollFontStroke     float64
 	ScrollSpeed          int
+	BottomTitleText      string
+	BottomTitleColor     string
 	Atempo               float64
 	BassGain             float64
 	TrebleGain           float64
@@ -163,8 +167,6 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.BarTopWidth = 100
 	p.BarBottomWidth = 100
 	p.TopFontSize = ri(rng, pc.TopFontSize)
-	// 文字颜色对称规则:本侧文字颜色库 + 本侧当次色带颜色 共 N+1 选 1
-	p.TopFontColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarTopColor))
 	p.TopFontFile = pc.TopFontFile
 	p.TopFontBold = pc.TopFontBold
 	p.TopFontStroke = round(rf(rng, pc.TopFontStroke), 1)
@@ -173,23 +175,62 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.ScrollFontFile = pc.ScrollFontFile
 	p.ScrollFontBold = pc.ScrollFontBold
 	p.ScrollFontStroke = round(rf(rng, pc.ScrollFontStroke), 1)
-	p.ScrollFontColor = pickColor(append(append([]string{}, c.Colors.ScrollFont...), p.BarBottomColor))
 	p.ScrollSpeed = ri(rng, pc.ScrollSpeed)
-	// 上下色带独立:开关关闭时该条厚度/透明度留零(不绘制)、文字留空(不渲染)。
-	// 厚度在字号之后抽取:auto 模式以当次字号为基准。
-	if pc.BandTopEnable {
-		p.BarTopAlpha = round(rf(rng, pc.BarTopAlpha), 2)
-		p.BarTopHeight = pickBarHeight(rng, pc.BarTopHeightAuto, pc.BarTopHeight, p.TopFontSize)
+	// 四个文本层独立开关,与色带开关解耦:层开且对应文案库非空时抽文案(空串=不渲染)。
+	// 文字颜色对称规则:本层文字颜色库 + 本侧当次色带颜色 共 N+1 选 1(每层独立抽取)。
+	if pc.TopTitleEnable {
+		p.TopFontColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarTopColor))
 		if len(c.Texts.Top) > 0 {
 			p.TopText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
 		}
 	}
-	if pc.BandBottomEnable {
-		p.BarBottomAlpha = round(rf(rng, pc.BarBottomAlpha), 2)
-		p.BarBottomHeight = pickBarHeight(rng, pc.BarBottomHeightAuto, pc.BarBottomHeight, p.ScrollFontSize)
+	if pc.TopScrollEnable {
+		p.TopScrollColor = pickColor(append(append([]string{}, c.Colors.ScrollFont...), p.BarTopColor))
+		if len(c.Texts.Scroll) > 0 {
+			p.TopScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
+		}
+	}
+	if pc.BottomScrollEnable {
+		p.ScrollFontColor = pickColor(append(append([]string{}, c.Colors.ScrollFont...), p.BarBottomColor))
 		if len(c.Texts.Scroll) > 0 {
 			p.ScrollText = c.Texts.Scroll[rng.Intn(len(c.Texts.Scroll))]
 		}
+	}
+	if pc.BottomTitleEnable {
+		p.BottomTitleColor = pickColor(append(append([]string{}, c.Colors.TopFont...), p.BarBottomColor))
+		if len(c.Texts.Top) > 0 {
+			p.BottomTitleText = c.Texts.Top[rng.Intn(len(c.Texts.Top))]
+		}
+	}
+	// 色带只由 band 开关控制:开关关闭时厚度/透明度留零(不绘制)。
+	// 自动厚度=该端启用文字层字号合计×随机系数[1.3,1.8];该端无文字层时沿用旧字号基准(纯色带)。
+	if pc.BandTopEnable {
+		p.BarTopAlpha = round(rf(rng, pc.BarTopAlpha), 2)
+		topSum := 0
+		if pc.TopTitleEnable {
+			topSum += p.TopFontSize
+		}
+		if pc.TopScrollEnable {
+			topSum += p.ScrollFontSize
+		}
+		if topSum == 0 {
+			topSum = p.TopFontSize
+		}
+		p.BarTopHeight = pickBarHeight(rng, pc.BarTopHeightAuto, pc.BarTopHeight, topSum)
+	}
+	if pc.BandBottomEnable {
+		p.BarBottomAlpha = round(rf(rng, pc.BarBottomAlpha), 2)
+		bottomSum := 0
+		if pc.BottomScrollEnable {
+			bottomSum += p.ScrollFontSize
+		}
+		if pc.BottomTitleEnable {
+			bottomSum += p.TopFontSize
+		}
+		if bottomSum == 0 {
+			bottomSum = p.ScrollFontSize
+		}
+		p.BarBottomHeight = pickBarHeight(rng, pc.BarBottomHeightAuto, pc.BarBottomHeight, bottomSum)
 	}
 	p.Atempo = round(1.0+(rng.Float64()*2-1)*pc.AtempoJitter, 6)
 	p.BassGain = round(rf(rng, pc.AudioGain), 1)
@@ -323,6 +364,7 @@ func PHash(p *Params) string {
 		strconv.Itoa(p.ScrollFontSize), p.ScrollFontColor,
 		p.ScrollFontFile, strconv.FormatBool(p.ScrollFontBold), strconv.FormatFloat(p.ScrollFontStroke, 'f', -1, 64),
 		strconv.Itoa(p.ScrollSpeed), p.ScrollText,
+		p.TopScrollText, p.TopScrollColor, p.BottomTitleText, p.BottomTitleColor,
 		strconv.FormatFloat(p.CurvesY0, 'f', -1, 64), strconv.FormatFloat(p.CurvesMid, 'f', -1, 64), strconv.FormatFloat(p.CurvesY1, 'f', -1, 64),
 		strconv.FormatFloat(p.Vibrance, 'f', -1, 64), strconv.FormatFloat(p.ColorbalanceStrength, 'f', -1, 64),
 		strconv.FormatFloat(p.HeadCut, 'f', -1, 64), strconv.Itoa(p.TargetDuration),

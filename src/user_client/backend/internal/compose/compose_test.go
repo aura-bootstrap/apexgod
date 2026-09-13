@@ -209,17 +209,18 @@ func TestNoiseTemporalCorrelation(t *testing.T) {
 
 func TestBuildFilterComplexWithText(t *testing.T) {
 	p := baseParams()
-	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true, true)
+	layers := TextLayers{TopTitle: TextLayer{PNG: "top.png"}, BottomScroll: TextLayer{PNG: "scroll.png"}}
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25", layers)
 	if audioFiltered {
 		t.Fatal("no audio filters expected for base params")
 	}
 	if !strings.Contains(fc, "[0:v]fps=25[vimg]") {
 		t.Fatalf("chain label wrong: %s", fc)
 	}
-	if !strings.Contains(fc, "[vimg][1:v]overlay=4:2[vt]") {
+	if !strings.Contains(fc, "[vimg][1:v]overlay=x='4':y=2[vt0]") {
 		t.Fatalf("top overlay wrong: %s", fc)
 	}
-	if !strings.Contains(fc, "overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
+	if !strings.Contains(fc, "[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
 		t.Fatalf("scroll overlay wrong: %s", fc)
 	}
 }
@@ -229,7 +230,8 @@ func TestBuildFilterComplexAudioChain(t *testing.T) {
 	p.Atempo = 1.0007
 	p.BassGain = 2.0
 	p.TrebleGain = -1.5
-	fc, audioFiltered := BuildFilterComplex(p, "fps=25", true, true)
+	fc, audioFiltered := BuildFilterComplex(p, "fps=25",
+		TextLayers{TopTitle: TextLayer{PNG: "top.png"}, BottomScroll: TextLayer{PNG: "scroll.png"}})
 	if !audioFiltered {
 		t.Fatal("audio should be filtered")
 	}
@@ -261,22 +263,19 @@ func TestBuildVideoChainBandIndependent(t *testing.T) {
 
 func TestBuildFilterComplexTopOnly(t *testing.T) {
 	p := baseParams()
-	fc, _ := BuildFilterComplex(p, "fps=25", true, false)
-	if !strings.Contains(fc, "[vimg][1:v]overlay=4:2[vt]") {
+	fc, _ := BuildFilterComplex(p, "fps=25", TextLayers{TopTitle: TextLayer{PNG: "top.png"}})
+	if !strings.Contains(fc, "[vimg][1:v]overlay=x='4':y=2[vout]") {
 		t.Fatalf("顶部 overlay 错误: %s", fc)
 	}
 	if strings.Contains(fc, "W-mod") {
 		t.Fatalf("不应含滚动 overlay: %s", fc)
 	}
-	if !strings.Contains(fc, "[vt]null[vout]") {
-		t.Fatalf("单路文字应以 null 收口: %s", fc)
-	}
 }
 
 func TestBuildFilterComplexScrollOnly(t *testing.T) {
 	p := baseParams()
-	fc, _ := BuildFilterComplex(p, "fps=25", false, true)
-	if strings.Contains(fc, "overlay=4:2") {
+	fc, _ := BuildFilterComplex(p, "fps=25", TextLayers{BottomScroll: TextLayer{PNG: "scroll.png"}})
+	if strings.Contains(fc, "overlay=x='4'") {
 		t.Fatalf("不应含顶部 overlay: %s", fc)
 	}
 	if !strings.Contains(fc, "[vimg][1:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
@@ -287,7 +286,8 @@ func TestBuildFilterComplexScrollOnly(t *testing.T) {
 func TestBuildArgsStructure(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
+		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
 	// -ss/-t 在 -i 前（音画同点裁剪）
 	iSS := strings.Index(joined, "-ss 1.234")
@@ -318,7 +318,7 @@ func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Spec.AudioSampleRate = 0
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "-ar") {
 		t.Fatalf("zero sample rate must skip -ar: %s", joined)
@@ -330,7 +330,7 @@ func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encode.Codec = "h264_mf"
 	cfg.Encode.Preset = "p6"
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "-c:v h264_mf -hw_encoding 1") || !strings.Contains(joined, "-pix_fmt nv12") {
 		t.Fatalf("MF hardware encoding args missing: %s", joined)
@@ -344,7 +344,7 @@ func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, "", "", false, false)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "top.png") {
 		t.Fatal("no-text fallback should not reference png inputs")
@@ -385,13 +385,83 @@ func TestBuildVideoChainColorExtrasOff(t *testing.T) {
 	}
 }
 
+// 四层叠放定位:顶部=标题在上滚动在下,底部=滚动在上标题在下;仅有滚动贴边。
+func TestOverlayChainLayerCombos(t *testing.T) {
+	p := baseParams() // ScrollSpeed=150, BarBottomHeight=28
+	fc, _ := BuildFilterComplex(p, "fps=25", TextLayers{
+		TopTitle:     TextLayer{PNG: "tt.png", Height: 30},
+		TopScroll:    TextLayer{PNG: "ts.png", Height: 32},
+		BottomScroll: TextLayer{PNG: "bs.png", Height: 34},
+		BottomTitle:  TextLayer{PNG: "bt.png", Height: 30},
+	})
+	for _, want := range []string{
+		// 输入索引 1..4 按 上标题/上滚动/下滚动/下标题 顺序
+		"[vimg][1:v]overlay=x='4':y=2[vt0]",
+		// 上滚动贴上标题下方:30+4=34
+		"[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=34[vt1]",
+		// 下滚动贴下色带上沿(旧版一致)
+		"[vt1][3:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vt2]",
+		// 下标题贴底
+		"[vt2][4:v]overlay=x='4':y=H-32[vout]",
+	} {
+		if !strings.Contains(fc, want) {
+			t.Fatalf("missing %q in %s", want, fc)
+		}
+	}
+
+	// 仅上滚动且无标题:贴上色带下沿
+	fc2, _ := BuildFilterComplex(p, "fps=25", TextLayers{TopScroll: TextLayer{PNG: "ts.png", Height: 24}})
+	if !strings.Contains(fc2, "[vimg][1:v]overlay=x='W-mod(t*150,W+w)':y=2[vout]") {
+		t.Fatalf("仅上滚动应贴带下沿(y=2): %s", fc2)
+	}
+
+	// 下滚动+下标题且无色带:下滚动叠在下标题上方
+	p2 := baseParams()
+	p2.BarBottomHeight = 0
+	fc3, _ := BuildFilterComplex(p2, "fps=25", TextLayers{
+		BottomScroll: TextLayer{PNG: "bs.png", Height: 34},
+		BottomTitle:  TextLayer{PNG: "bt.png", Height: 30},
+	})
+	for _, want := range []string{
+		"[vimg][1:v]overlay=x='W-mod(t*150,W+w)':y=H-70[vt0]",
+		"[vt0][2:v]overlay=x='4':y=H-32[vout]",
+	} {
+		if !strings.Contains(fc3, want) {
+			t.Fatalf("missing %q in %s", want, fc3)
+		}
+	}
+
+	// 旧配置迁移等价组合(上标题+下滚动):像素位与旧版完全一致
+	fc4, _ := BuildFilterComplex(p, "fps=25", TextLayers{
+		TopTitle:     TextLayer{PNG: "top.png", Height: 28},
+		BottomScroll: TextLayer{PNG: "scroll.png", Height: 28},
+	})
+	if !strings.Contains(fc4, "[vimg][1:v]overlay=x='4':y=2[vt0]") ||
+		!strings.Contains(fc4, "[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vout]") {
+		t.Fatalf("迁移等价组合定位漂移: %s", fc4)
+	}
+}
+
+// 无文字层时滤镜图直出 vout,不产生 overlay 段。
+func TestOverlayChainNoLayers(t *testing.T) {
+	p := baseParams()
+	fc, _ := BuildFilterComplex(p, "fps=25", TextLayers{})
+	if !strings.Contains(fc, "[0:v]fps=25[vout]") {
+		t.Fatalf("无层应直出 vout: %s", fc)
+	}
+	if strings.Contains(fc, "overlay") {
+		t.Fatalf("无层不应含 overlay: %s", fc)
+	}
+}
+
 func TestBuildArgsSerialSegments(t *testing.T) {
 	p := baseParams()
 	p.HeadCut, p.TargetDuration = 0, 0
 	p.Atempo = 1.0007
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
+		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-copyts", "-segment_time_metadata 1", "-f concat", "-safe 0",
@@ -400,7 +470,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 		"-ss 10 -t 60 -i W:/w/master.mp4", "-ss 200 -t 70 -i W:/w/master.mp4",
 		"[1:a]asetpts=PTS-STARTPTS[a0];[2:a]asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1,atempo=1.0007[aud]",
 		// 文字 PNG 输入索引随 2 个音频输入后移
-		"[vimg][3:v]overlay=4:2[vt]", "[vt][4:v]overlay=",
+		"[vimg][3:v]overlay=x='4':y=2[vt0]", "[vt0][4:v]overlay=",
 		"-map [vout]", "-map [aud]",
 	} {
 		if !strings.Contains(joined, want) {
@@ -422,7 +492,8 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encode.GPUChain = true
 	workDir := t.TempDir()
-	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, `W:\t\top.png`, `W:\t\scroll.png`, true, true)
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir,
+		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"program_opencl=source=", ":kernel=dedup_full",

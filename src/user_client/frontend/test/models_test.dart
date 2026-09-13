@@ -43,10 +43,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 40 个可见字段,裁剪页仅截取区间', () {
+  test('字段定义覆盖:五个配置页 44 个可见字段,裁剪页仅截取区间', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 40);
+    expect(total, 44);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['concat', 'clip', 'texts', 'encode', 'spec']);
@@ -69,6 +69,16 @@ void main() {
     final texts = configPages.singleWhere((p) => p.navId == 'texts');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
+    // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
+    expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
+    expect(
+        texts.groups.expand((g) => g.fields).map((f) => f.key),
+        containsAll([
+          'params.top_title_enable',
+          'params.bottom_title_enable',
+          'params.top_scroll_enable',
+          'params.bottom_scroll_enable',
+        ]));
     expect(kEnabledConfigNavIds, {'clip', 'texts'});
   });
 

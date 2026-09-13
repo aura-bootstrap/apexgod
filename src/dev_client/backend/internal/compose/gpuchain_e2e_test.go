@@ -58,7 +58,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.GPUChain = gpuChain
 		cfg.Encode.Codec = "h264_nvenc"
 		cfg.Encode.Preset = "p4"
-		args := buildArgs(newParams(), cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, "", "", false, false)
+		args := buildArgs(newParams(), cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, TextLayers{})
 		joined := strings.Join(args, " ")
 		for _, want := range wantMarkers {
 			if !strings.Contains(joined, want) {
@@ -98,7 +98,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.GPUChain = true
 		cfg.Encode.Codec = "h264_nvenc"
 		cfg.Encode.Preset = "p4"
-		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, "", "", false, false)
+		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, master, out, dir, TextLayers{})
 		if !strings.Contains(strings.Join(args, " "), "program_opencl") {
 			t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
 		}
@@ -126,7 +126,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.GPUChain = true
 		cfg.Encode.Codec = "h264_nvenc"
 		cfg.Encode.Preset = "p4"
-		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, "", "", false, false)
+		args := buildArgs(p, cfg, cfg.Encode.Codec, cfg.Encode.Preset, master, listPath, out, dir, TextLayers{})
 		joined := strings.Join(args, " ")
 		for _, want := range []string{"program_opencl", "select=concatdec_select", "concat=n=2:v=0:a=1"} {
 			if !strings.Contains(joined, want) {
@@ -171,7 +171,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encode.Preset = "p4"
 		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
 		build := func(codec, preset string) []string {
-			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, "", "", false, false)
+			return buildArgs(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{})
 		}
 		var pcts []float64
 		err := r.RunEncode(context.Background(), cfg.Encode.Codec, cfg.Encode.Preset, build,

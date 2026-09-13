@@ -551,8 +551,8 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		strings.Contains(snap, `"head_trim_max"`) {
 		t.Fatalf("快照 clip 应仅保留本地截取区间: %s", snap)
 	}
-	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("快照 params 应只保留上下色带开关: %s", snap)
+	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true,"bottom_scroll_enable":true,"bottom_title_enable":false,"top_scroll_enable":false,"top_title_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("快照 params 应只保留色带与文本层开关: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
 	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
@@ -645,8 +645,10 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 		strings.Contains(snap, `"head_trim_max"`) {
 		t.Fatalf("自定义母版快照 clip 应仅保留本地截取区间: %s", snap)
 	}
-	if !strings.Contains(snap, `"params":{"band_bottom_enable":true,"band_top_enable":true}`) || strings.Contains(snap, `"hue_max"`) {
-		t.Fatalf("自定义母版快照 params 应只保留上下色带开关: %s", snap)
+	if !strings.Contains(snap, `"band_bottom_enable":true,"band_top_enable":true`) ||
+		!strings.Contains(snap, `"top_title_enable":true`) || !strings.Contains(snap, `"bottom_scroll_enable":true`) ||
+		strings.Contains(snap, `"hue_max"`) {
+		t.Fatalf("自定义母版快照 params 应只保留色带与文本层开关: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
 		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])

@@ -340,6 +340,40 @@ func TestMigrateLegacyBandParams(t *testing.T) {
 	}
 }
 
+func TestMigrateLayerToggles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	// 旧配置(无层开关):上标题=上色带、下滚动=下色带,上滚动/下标题默认关
+	os.WriteFile(p, []byte(`{"params":{"band_top_enable":false,"band_bottom_enable":true}}`), 0o644)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Params.TopTitleEnable || !cfg.Params.BottomScrollEnable ||
+		cfg.Params.TopScrollEnable || cfg.Params.BottomTitleEnable {
+		t.Fatalf("旧配置应派生 上标题=false/下滚动=true/其余关: %+v", cfg.Params)
+	}
+	// 幂等:Save+Load 结果一致
+	if err := cfg.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, cfg2) {
+		t.Fatal("层开关迁移应幂等")
+	}
+	// 任一新开关已存在则不派生:显式 false 不被 band 值覆盖
+	os.WriteFile(p, []byte(`{"params":{"band_top_enable":true,"top_title_enable":false}}`), 0o644)
+	cfg3, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg3.Params.TopTitleEnable {
+		t.Fatal("新开关显式 false 不应被 band_top_enable=true 派生覆盖")
+	}
+}
+
 func TestValidateBandFields(t *testing.T) {
 	// 手动厚度越界报错;自动模式跳过厚度边界;关闭的色带不校验
 	c := Default()

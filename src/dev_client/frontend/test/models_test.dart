@@ -24,10 +24,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 77 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 81 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 77);
+    expect(total, 81);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
@@ -48,7 +48,18 @@ void main() {
     expect(range.expandableRange, isTrue);
     final texts = configPages.singleWhere((p) => p.navId == 'texts');
     final textKeys = texts.groups.expand((g) => g.fields).map((f) => f.key);
-    expect(textKeys, containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
+    expect(textKeys,
+        containsAll(['params.band_top_enable', 'params.band_bottom_enable']));
+    // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
+    expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
+    expect(
+        textKeys,
+        containsAll([
+          'params.top_title_enable',
+          'params.bottom_title_enable',
+          'params.top_scroll_enable',
+          'params.bottom_scroll_enable',
+        ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     expect(dedup.groups.expand((g) => g.fields).map((f) => f.key),
         isNot(contains('params.band_top_enable')));

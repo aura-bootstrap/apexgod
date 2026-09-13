@@ -114,7 +114,7 @@ func TestGenerateParams(t *testing.T) {
 		t.Fatal("异授权码下发区间应可区分(水印粒度不足)")
 	}
 
-	// band=false:上下开关置否 + 新旧 alpha/height 区间置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
+	// band=false:六开关置否 + 色带/文字区间置零(置零后 max<=min,水印跳过不动),其余参数仍收窄
 	out, err = GenerateParams(map[string]any{"band": false, "target": 100.0}, paramsRow(t, testPayload), cardA)
 	if err != nil {
 		t.Fatal(err)
@@ -122,18 +122,20 @@ func TestGenerateParams(t *testing.T) {
 	pm := out["params"].(map[string]any)
 	for _, k := range []string{"bar_alpha", "bar_height",
 		"bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height",
-		"bar_top_width", "bar_bottom_width"} {
+		"bar_top_width", "bar_bottom_width",
+		"top_font_size", "scroll_font_size", "top_scroll_speed", "scroll_speed",
+		"top_font_stroke", "scroll_font_stroke"} {
 		m := pm[k].(map[string]any)
 		// 置零值是服务端构造的 Go int(非 JSON 反序列化的 float64)
 		if m["min"] != 0 || m["max"] != 0 {
 			t.Fatalf("band=false %s 应置零: %v", k, m)
 		}
 	}
-	if v, ok := pm["band_top_enable"].(bool); !ok || v {
-		t.Fatalf("band=false band_top_enable 应为 false: %v", pm["band_top_enable"])
-	}
-	if v, ok := pm["band_bottom_enable"].(bool); !ok || v {
-		t.Fatalf("band=false band_bottom_enable 应为 false: %v", pm["band_bottom_enable"])
+	for _, k := range []string{"band_top_enable", "band_bottom_enable",
+		"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+		if v, ok := pm[k].(bool); !ok || v {
+			t.Fatalf("band=false %s 应为 false: %v", k, pm[k])
+		}
 	}
 	ns := pm["noise_strength"].(map[string]any)
 	nlo, nhi := ns["min"].(float64), ns["max"].(float64)
@@ -309,3 +311,69 @@ func boolStr(b bool) string {
 	return "false"
 }
 
+// TestGenerateParamsLayerToggles 四文字层开关:透传 / 旧 payload 派生 / 显式 false 不覆盖。
+func TestGenerateParamsLayerToggles(t *testing.T) {
+	ti := map[string]any{"band": true, "target": 100.0}
+
+	// 新 payload 带四开关:原样透传(含显式 false)
+	const newPayload = `{
+		"concat": {"target_length": 3600}, "clip": {"min_sec": 1},
+		"params": {
+			"band_top_enable": true, "band_bottom_enable": false,
+			"top_title_enable": true, "top_scroll_enable": true,
+			"bottom_scroll_enable": false, "bottom_title_enable": true,
+			"noise_strength": {"min": 1, "max": 3}
+		}
+	}`
+	out, err := GenerateParams(ti, paramsRow(t, newPayload), "AAAA-0000-0000-0000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := out["params"].(map[string]any)
+	want := map[string]bool{
+		"band_top_enable": true, "band_bottom_enable": false,
+		"top_title_enable": true, "top_scroll_enable": true,
+		"bottom_scroll_enable": false, "bottom_title_enable": true,
+	}
+	for k, w := range want {
+		if v, ok := pm[k].(bool); !ok || v != w {
+			t.Fatalf("%s 透传错: got %v want %v", k, pm[k], w)
+		}
+	}
+
+	// 旧 payload(锁定快照口径,无四开关):按色带开关派生——上标题=上色带、下滚动=下色带
+	const legacy = `{
+		"concat": {"target_length": 3600}, "clip": {"min_sec": 1},
+		"params": {"band_top_enable": true, "band_bottom_enable": false,
+			"noise_strength": {"min": 1, "max": 3}}
+	}`
+	out, err = GenerateParams(ti, paramsRow(t, legacy), "AAAA-0000-0000-0000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm = out["params"].(map[string]any)
+	derived := map[string]bool{
+		"top_title_enable": true, "top_scroll_enable": false,
+		"bottom_scroll_enable": false, "bottom_title_enable": false,
+	}
+	for k, w := range derived {
+		if v, ok := pm[k].(bool); !ok || v != w {
+			t.Fatalf("旧 payload %s 派生错: got %v want %v", k, pm[k], w)
+		}
+	}
+
+	// 任一新键存在即不派生:显式全 false 不被迁移改写
+	const explicitFalse = `{
+		"concat": {"target_length": 3600}, "clip": {"min_sec": 1},
+		"params": {"band_top_enable": true, "band_bottom_enable": true,
+			"top_scroll_enable": false, "noise_strength": {"min": 1, "max": 3}}
+	}`
+	out, err = GenerateParams(ti, paramsRow(t, explicitFalse), "AAAA-0000-0000-0000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm = out["params"].(map[string]any)
+	if _, ok := pm["top_title_enable"]; ok {
+		t.Fatalf("已有新键的 payload 不应派生补键: %v", pm)
+	}
+}

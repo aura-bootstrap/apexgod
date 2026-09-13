@@ -102,13 +102,19 @@ func (c *Config) ZeroizeCore() {
 	c.Concurrency = ConcurrencyCfg{}
 	if !localOverride("params") {
 		bandTop, bandBottom := c.Params.BandTopEnable, c.Params.BandBottomEnable
+		tt, ts := c.Params.TopTitleEnable, c.Params.TopScrollEnable
+		bs, bt := c.Params.BottomScrollEnable, c.Params.BottomTitleEnable
 		for i := range c.Params.FPSChoices {
 			c.Params.FPSChoices[i] = ""
 		}
 		for i := range c.Params.CRFChoices {
 			c.Params.CRFChoices[i] = 0
 		}
-		c.Params = ParamsCfg{BandTopEnable: bandTop, BandBottomEnable: bandBottom}
+		c.Params = ParamsCfg{
+			BandTopEnable: bandTop, BandBottomEnable: bandBottom,
+			TopTitleEnable: tt, TopScrollEnable: ts,
+			BottomScrollEnable: bs, BottomTitleEnable: bt,
+		}
 	}
 	if !localOverride("concat") {
 		c.Concat = ConcatCfg{}
@@ -160,10 +166,14 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 		}
 	}
 	if !localOverride("params") {
-		bandTop, bandBottom := local.Params.BandTopEnable, local.Params.BandBottomEnable
+		lp := local.Params
 		out.Params = core.Params
-		out.Params.BandTopEnable = bandTop
-		out.Params.BandBottomEnable = bandBottom
+		out.Params.BandTopEnable = lp.BandTopEnable
+		out.Params.BandBottomEnable = lp.BandBottomEnable
+		out.Params.TopTitleEnable = lp.TopTitleEnable
+		out.Params.TopScrollEnable = lp.TopScrollEnable
+		out.Params.BottomScrollEnable = lp.BottomScrollEnable
+		out.Params.BottomTitleEnable = lp.BottomTitleEnable
 	}
 	if !localOverride("encode") && !reflect.ValueOf(core.Encode).IsZero() {
 		out.Encode = core.Encode
@@ -184,6 +194,8 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 func (c *Config) CoreEmpty() bool {
 	params := c.Params
 	params.BandTopEnable, params.BandBottomEnable = false, false
+	params.TopTitleEnable, params.TopScrollEnable = false, false
+	params.BottomScrollEnable, params.BottomTitleEnable = false, false
 	clip := c.Clip
 	clip.TargetMin, clip.TargetMax = 0, 0
 	return reflect.ValueOf(c.Concat).IsZero() &&
@@ -206,6 +218,8 @@ func DefaultCoreProfile() *CoreProfile {
 		Params: ParamsCfg{
 			BandTopEnable:       true,
 			BandBottomEnable:    true,
+			TopTitleEnable:      true,
+			BottomScrollEnable:  true,
 			PixelShift:          RangeF{6, 14},
 			ScaleJitter:         0.03,
 			FPSChoices:          []string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"},
@@ -317,6 +331,7 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 	}
 	if !localOverride("params") {
 		bandTop, bandBottom := true, true
+		layer := map[string]any{}
 		if params, ok := m["params"].(map[string]any); ok {
 			if value, ok := params["band_enable"].(bool); ok {
 				bandTop, bandBottom = value, value
@@ -327,8 +342,28 @@ func StripCoreJSON(b []byte) ([]byte, error) {
 			if value, ok := params["band_bottom_enable"].(bool); ok {
 				bandBottom = value
 			}
+			for _, k := range []string{"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+				if value, ok := params[k].(bool); ok {
+					layer[k] = value
+				}
+			}
 		}
-		m["params"] = map[string]any{"band_top_enable": bandTop, "band_bottom_enable": bandBottom}
+		// 层开关缺省时按迁移规则派生(上标题=上色带、下滚动=下色带,其余关),六个开关恒全量写出
+		if _, has := layer["top_title_enable"]; !has {
+			layer["top_title_enable"] = bandTop
+		}
+		if _, has := layer["bottom_scroll_enable"]; !has {
+			layer["bottom_scroll_enable"] = bandBottom
+		}
+		if _, has := layer["top_scroll_enable"]; !has {
+			layer["top_scroll_enable"] = false
+		}
+		if _, has := layer["bottom_title_enable"]; !has {
+			layer["bottom_title_enable"] = false
+		}
+		layer["band_top_enable"] = bandTop
+		layer["band_bottom_enable"] = bandBottom
+		m["params"] = layer
 	}
 	return json.Marshal(m)
 }
@@ -395,9 +430,15 @@ type RangeF struct {
 }
 
 type ParamsCfg struct {
-	BandTopEnable    bool     `json:"band_top_enable"`    // 上色带开关(关=不绘色带也不渲染顶部文字)
-	BandBottomEnable bool     `json:"band_bottom_enable"` // 下色带开关(关=不绘色带也不渲染滚动字幕)
-	PixelShift       RangeF   `json:"pixel_shift"`
+	BandTopEnable    bool     `json:"band_top_enable"`    // 上色带开关(只控色带绘制,文字层由独立开关控制)
+	BandBottomEnable bool     `json:"band_bottom_enable"` // 下色带开关(只控色带绘制)
+	// 文本层开关:标题/滚动位置自由组合(顶部=标题在上滚动在下,底部=滚动在上标题在下)。
+	// 旧配置缺省时由 MigrateLayerToggles 从 band_*_enable 派生(上标题/下滚动),上滚动/下标题默认关。
+	TopTitleEnable     bool `json:"top_title_enable"`
+	TopScrollEnable    bool `json:"top_scroll_enable"`
+	BottomScrollEnable bool `json:"bottom_scroll_enable"`
+	BottomTitleEnable  bool `json:"bottom_title_enable"`
+	PixelShift         RangeF   `json:"pixel_shift"`
 	ScaleJitter      float64  `json:"scale_jitter"`
 	FPSChoices       []string `json:"fps_choices"` // 以字符串存，输出时直用
 	EqJitter         float64  `json:"eq_jitter"`
@@ -491,7 +532,7 @@ func Default() *Config {
 		// Concat、Params 与 Concurrency 只由授权码服务端 verify-task 下发;
 		// 上下色带开关与 Clip 截取区间(target_min/target_max)是落盘并覆盖远端的本地字段。
 		Clip:   ClipCfg{TargetMin: 600, TargetMax: 720},
-		Params: ParamsCfg{BandTopEnable: true, BandBottomEnable: true},
+		Params: ParamsCfg{BandTopEnable: true, BandBottomEnable: true, TopTitleEnable: true, BottomScrollEnable: true},
 		Encode: EncodeCfg{
 			Codec: "h264_nvenc", Preset: "p6",
 			Timeout: 1800,
@@ -544,6 +585,7 @@ func Load(path string) (*Config, error) {
 		return cfg, nil
 	}
 	MigrateBandParams(data)
+	MigrateLayerToggles(data)
 	// 经 map 中转做"缺字段补默认"
 	merged, err := mergeJSON(cfg, data)
 	if err != nil {
@@ -560,8 +602,12 @@ func Load(path string) (*Config, error) {
 		merged.Clip = ClipCfg{TargetMin: lo, TargetMax: hi}
 	}
 	if !localOverride("params") {
-		bandTop, bandBottom := merged.Params.BandTopEnable, merged.Params.BandBottomEnable
-		merged.Params = ParamsCfg{BandTopEnable: bandTop, BandBottomEnable: bandBottom}
+		p := merged.Params
+		merged.Params = ParamsCfg{
+			BandTopEnable: p.BandTopEnable, BandBottomEnable: p.BandBottomEnable,
+			TopTitleEnable: p.TopTitleEnable, TopScrollEnable: p.TopScrollEnable,
+			BottomScrollEnable: p.BottomScrollEnable, BottomTitleEnable: p.BottomTitleEnable,
+		}
 	}
 	return merged, nil
 }
@@ -606,6 +652,27 @@ func MigrateBandParams(data map[string]any) {
 		if v, ok := colors["top_font"]; ok {
 			colors["scroll_font"] = v
 		}
+	}
+}
+
+// MigrateLayerToggles 文本层开关迁移:四个新开关全缺省时由色带开关派生
+// (上标题=band_top_enable、下滚动=band_bottom_enable;上滚动/下标题缺省=false,
+// 由 Default 兜底),任一新开关已存在则不插手。band_*_enable 保留(收窄为只控色带)。幂等。
+func MigrateLayerToggles(data map[string]any) {
+	params, ok := data["params"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, k := range []string{"top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+		if _, has := params[k]; has {
+			return
+		}
+	}
+	if v, ok := params["band_top_enable"].(bool); ok {
+		params["top_title_enable"] = v
+	}
+	if v, ok := params["band_bottom_enable"].(bool); ok {
+		params["bottom_scroll_enable"] = v
 	}
 }
 
