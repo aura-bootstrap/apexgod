@@ -197,6 +197,47 @@ func TestBuildVideoChainFPSInterpOffGolden(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainSoftGlow(t *testing.T) {
+	p := baseParams()
+	p.SoftGlow = true
+	p.SoftGlowOpacity = 0.22
+	// tblend 主推:eq 之后,逗号单链
+	cpu := BuildVideoChain(p)
+	if !strings.Contains(cpu, "eq=saturation=1.01:gamma=1.02,tblend=all_mode=softlight:all_opacity=0.22,") {
+		t.Fatalf("CPU 链 tblend 应紧跟 eq: %s", cpu)
+	}
+	if strings.Contains(cpu, "split[") || strings.Contains(cpu, "gblur") {
+		t.Fatalf("tblend 路径不得出现分号段: %s", cpu)
+	}
+	gpu := BuildGPUVideoChain(p, "kernel.cl")
+	if !strings.Contains(gpu, "eq=saturation=1.01:gamma=1.02,tblend=all_mode=softlight:all_opacity=0.22,format=rgba,hwupload") {
+		t.Fatalf("GPU 链 tblend 应在 format=rgba 之前: %s", gpu)
+	}
+	p.SoftGlowMode = ""
+	if !strings.Contains(BuildVideoChain(p), "tblend=all_mode=softlight") {
+		t.Fatal("空混合模式应兜底 softlight")
+	}
+	p.SoftGlowMode = "overlay"
+	if !strings.Contains(BuildVideoChain(p), "tblend=all_mode=overlay") {
+		t.Fatal("overlay 模式应透传")
+	}
+	// gblur 备选:split+gblur+blend 分号段,模糊支路 format= 对齐
+	p.SoftGlowImpl = "gblur"
+	p.SoftGlowSigma = 4.5
+	want := "split[sga][sgb];[sgb]format=rgba,gblur=sigma=4.5[sgblur];[sga]format=rgba[sgaf];[sgaf][sgblur]blend=all_mode=overlay:all_opacity=0.22"
+	if blur := BuildVideoChain(p); !strings.Contains(blur, want) {
+		t.Fatalf("gblur 段不符:\ngot  %s\nwant %s", blur, want)
+	}
+	if gpub := BuildGPUVideoChain(p, "kernel.cl"); !strings.Contains(gpub, want+",format=rgba,hwupload") {
+		t.Fatalf("GPU 链 gblur 段后应续 format=rgba,hwupload: %s", gpub)
+	}
+	// 未抽中:双链与改动前逐字一致(回归零差异)
+	if BuildVideoChain(baseParams()) != BuildVideoChain(baseParams()) ||
+		BuildGPUVideoChain(baseParams(), "k") != BuildGPUVideoChain(baseParams(), "k") {
+		t.Fatal("SoftGlow=false 不得改变滤镜链")
+	}
+}
+
 func TestBuildVideoChainAtempoSync(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 1.0007

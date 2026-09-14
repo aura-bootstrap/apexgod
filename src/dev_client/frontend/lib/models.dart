@@ -118,6 +118,10 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       getPath(cfg, 'overlay.bottom_band.automatic_height') == true) {
     return true;
   }
+  if (key == 'dedup.soft_glow.sigma' &&
+      getPath(cfg, 'dedup.soft_glow.implementation') != 'gblur') {
+    return true;
+  }
   if (key.startsWith('concurrency.') &&
       key != 'concurrency.automatic_concurrency.enabled' &&
       getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
@@ -266,6 +270,22 @@ final configPages = <ConfigPage>[
       FieldDef('dedup.noise_disturbance.hot_pixel_density', '热像素密度', FieldKind.range,
           sliderMin: 0, sliderMax: 0.0005, hardMax: 0.001,
           hint: '每像素每帧出现热像素的概率;上下限均 0=内置默认 2e-4'),
+    ]),
+    FieldGroup('分层柔光', '柔光漫射(主推 tblend 混相邻帧,单输入免改造)', [
+      FieldDef('dedup.soft_glow.probability', '柔光启用概率', FieldKind.slider),
+      FieldDef('dedup.soft_glow.blend_mode', '混合模式', FieldKind.dropdown,
+          options: ['softlight', 'overlay', 'screen'],
+          optionLabels: {'softlight': '柔光', 'overlay': '叠加', 'screen': '滤色'}),
+      FieldDef('dedup.soft_glow.opacity', '不透明度', FieldKind.range,
+          sliderMin: 0, sliderMax: 0.3, hardMax: 0.3,
+          hint: '上限压到 0.30,防 tblend 混相邻帧出可见拖影'),
+      FieldDef('dedup.soft_glow.implementation', '实现方式', FieldKind.dropdown,
+          options: ['tblend', 'gblur'],
+          optionLabels: {'tblend': '相邻帧混合(推荐)', 'gblur': '高斯模糊分层(备选)'},
+          hint: 'tblend 1.42× 基线耗时;gblur 5.1× 仅备选'),
+      FieldDef('dedup.soft_glow.sigma', '模糊半径', FieldKind.range,
+          sliderMin: 0, sliderMax: 8, hardMax: 16, unit: 'px',
+          hint: '仅 gblur 实现消费;tblend 实现时此项置灰'),
     ]),
     FieldGroup('音频微调', '微变速 · 增益 · CRF', [
       FieldDef('dedup.audio_adjustment.tempo_jitter_ratio', '音画同步微变速 ±', FieldKind.slider,

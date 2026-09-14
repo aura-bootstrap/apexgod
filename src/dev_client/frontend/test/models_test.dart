@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 91 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 96 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 91);
+    expect(total, 96);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -76,7 +76,7 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 35);
+    expect(dedupFields.length, 40);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
@@ -113,6 +113,22 @@ void main() {
         geometry.fields.singleWhere((f) => f.key == 'dedup.geometry_transform.zoom_ease');
     expect(zoomEase.kind, FieldKind.dropdown);
     expect(zoomEase.options, ['sine', 'linear', 'ease_in_out']);
+    final softGlow = dedup.groups.singleWhere((g) => g.title == '分层柔光');
+    expect(softGlow.fields.map((f) => f.key), [
+      'dedup.soft_glow.probability',
+      'dedup.soft_glow.blend_mode',
+      'dedup.soft_glow.opacity',
+      'dedup.soft_glow.implementation',
+      'dedup.soft_glow.sigma',
+    ]);
+    final blendMode =
+        softGlow.fields.singleWhere((f) => f.key == 'dedup.soft_glow.blend_mode');
+    expect(blendMode.kind, FieldKind.dropdown);
+    expect(blendMode.options, ['softlight', 'overlay', 'screen']);
+    final glowImpl =
+        softGlow.fields.singleWhere((f) => f.key == 'dedup.soft_glow.implementation');
+    expect(glowImpl.kind, FieldKind.dropdown);
+    expect(glowImpl.options, ['tblend', 'gblur']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
       'encoding.automatic_encoding.enabled',

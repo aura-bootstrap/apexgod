@@ -42,6 +42,26 @@ func buildEqPart(p *dedup.Params) string {
 	return "eq=" + strings.Join(eq, ":")
 }
 
+// buildSoftGlowPart 分层柔光(R4):tblend 主推(单输入混相邻帧,逗号单链直接插入);
+// gblur 备选(split+gblur+blend 分号段,模糊支路 format= 对齐;段内嵌「;」后
+// 调用方继续以「,」追加滤镜/以「[vout]」等收尾仍构成合法 filter_complex)。
+// 未抽中(SoftGlow=false)返回空串,链路与产物逐帧恒等(回归零差异)。
+func buildSoftGlowPart(p *dedup.Params) string {
+	if !p.SoftGlow {
+		return ""
+	}
+	mode := p.SoftGlowMode
+	if mode == "" {
+		mode = "softlight"
+	}
+	opacity := trimFloat(p.SoftGlowOpacity, 4)
+	if p.SoftGlowImpl == "gblur" {
+		return fmt.Sprintf("split[sga][sgb];[sgb]format=rgba,gblur=sigma=%s[sgblur];[sga]format=rgba[sgaf];[sgaf][sgblur]blend=all_mode=%s:all_opacity=%s",
+			trimFloat(p.SoftGlowSigma, 3), mode, opacity)
+	}
+	return fmt.Sprintf("tblend=all_mode=%s:all_opacity=%s", mode, opacity)
+}
+
 // BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
 func BuildVideoChain(p *dedup.Params) string {
 	var vf []string
@@ -69,6 +89,9 @@ func BuildVideoChain(p *dedup.Params) string {
 	vf = append(vf, fpsFilter)
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)
+	}
+	if glow := buildSoftGlowPart(p); glow != "" {
+		vf = append(vf, glow)
 	}
 	// AA 移植:自然饱和度 + 三点曲线(全随机) + 逐源色彩平衡(与 eq 叠加)
 	if math.Abs(p.Vibrance) >= 0.005 {

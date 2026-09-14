@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
@@ -327,6 +328,77 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			}
 		}
 		t.Logf("实窗复核产物: %s\\drift_base.mp4 / drift_prod.mp4", keep)
+	})
+	t.Run("柔光实跑耗时与观感代理", func(t *testing.T) {
+		// 5.8 耗时:tblend 与插值同在 CPU 前段,叠加须可加;tblend 本身 <2× 基线(实测口径 1.42×)。
+		// 5.9 观感代理:tblend 产物 SSIM/PSNR 留档+无黑帧,实窗复核(细节/肤色/拖影)由用户完成。
+		render := func(p *dedup.Params) (string, float64) {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			start := time.Now()
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			return out, time.Since(start).Seconds()
+		}
+		base, tBase := render(newParams())
+
+		glow := newParams()
+		glow.SoftGlow, glow.SoftGlowMode, glow.SoftGlowOpacity, glow.SoftGlowImpl = true, "softlight", 0.25, "tblend"
+		glowOut, tGlow := render(glow)
+
+		blur := newParams()
+		blur.SoftGlow, blur.SoftGlowMode, blur.SoftGlowOpacity, blur.SoftGlowImpl, blur.SoftGlowSigma = true, "overlay", 0.2, "gblur", 4
+		blurOut, tBlur := render(blur)
+
+		interp := newParams()
+		interp.FPS, interp.FPSInterp, interp.FPSInterpMode = "29.8", true, "blend"
+		_, tInterp := render(interp)
+		combo := newParams()
+		combo.FPS, combo.FPSInterp, combo.FPSInterpMode = "29.8", true, "blend"
+		combo.SoftGlow, combo.SoftGlowMode, combo.SoftGlowOpacity, combo.SoftGlowImpl = true, "softlight", 0.25, "tblend"
+		_, tCombo := render(combo)
+
+		t.Logf("耗时: 基线=%.2fs tblend=%.2fs gblur=%.2fs 插值=%.2fs 插值+tblend=%.2fs", tBase, tGlow, tBlur, tInterp, tCombo)
+		if tGlow > tBase*2 {
+			t.Fatalf("tblend 耗时 %.2fs 超基线 %.2fs 的 2 倍(口径 1.42×)", tGlow, tBase)
+		}
+		if tCombo > tInterp*2 {
+			t.Fatalf("tblend+插值叠加 %.2fs 超插值 %.2fs 的 2 倍(应近似可加)", tCombo, tInterp)
+		}
+
+		// 观感代理:留档 + 无黑帧
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", glowOut, "-i", base, "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-").CombinedOutput()
+		if err != nil {
+			t.Fatalf("ssim 失败: %v\n%s", err, outp)
+		}
+		if idx := strings.LastIndex(string(outp), "All:"); idx >= 0 {
+			t.Logf("tblend vs 基线: %s", strings.TrimSpace(string(outp)[idx:strings.IndexAny(string(outp)[idx:], "\n")+idx]))
+		}
+		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", glowOut, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-f", "null", "-").CombinedOutput()
+		if strings.Contains(string(bd), "black_start") {
+			t.Fatalf("tblend 产物出现黑屏:\n%s", bd)
+		}
+		keep := `W:\QoderCN\fs-build`
+		for _, pair := range [][2]string{{glowOut, "glow_tblend.mp4"}, {blurOut, "glow_gblur.mp4"}} {
+			data, err := os.ReadFile(pair[0])
+			if err != nil {
+				t.Fatalf("读 %s: %v", pair[0], err)
+			}
+			if err := os.WriteFile(filepath.Join(keep, pair[1]), data, 0o644); err != nil {
+				t.Fatalf("另存 %s: %v", pair[1], err)
+			}
+		}
+		t.Logf("实窗复核产物: %s\\glow_tblend.mp4 / glow_gblur.mp4", keep)
 	})
 	t.Run("分段CPU插值精确CFR", func(t *testing.T) {
 		dir := t.TempDir()

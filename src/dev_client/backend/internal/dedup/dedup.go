@@ -21,7 +21,7 @@ type Segment struct {
 	Dur   float64
 }
 
-// Params 去重参数(50 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
+// Params 去重参数(55 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
@@ -50,6 +50,11 @@ type Params struct {
 	DriftPhase           float64 // 轨迹初相 rad(每版本独立随机,不进配置)
 	ZoomKeyframe         float64 // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
 	ZoomEase             string  // 缩放缓动:sine/linear/ease_in_out
+	SoftGlow             bool    // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
+	SoftGlowMode         string  // 混合模式:softlight/overlay/screen
+	SoftGlowOpacity      float64 // 不透明度(上限 0.30,压 tblend 拖影风险)
+	SoftGlowImpl         string  // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
+	SoftGlowSigma        float64 // 高斯模糊半径(仅 gblur 路径消费)
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -330,6 +335,18 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	if p.ZoomEase == "" {
 		p.ZoomEase = "sine"
 	}
+	// 分层柔光:追加在末尾不动既有抽参顺序;枚举空值兜底,关闭档只落开关=false
+	p.SoftGlow = rng.Float64() < dc.SoftGlow.Probability
+	p.SoftGlowMode = dc.SoftGlow.BlendMode
+	if p.SoftGlowMode == "" {
+		p.SoftGlowMode = "softlight"
+	}
+	p.SoftGlowOpacity = round(rf(rng, dc.SoftGlow.Opacity), 4)
+	p.SoftGlowImpl = dc.SoftGlow.Implementation
+	if p.SoftGlowImpl == "" {
+		p.SoftGlowImpl = "tblend"
+	}
+	p.SoftGlowSigma = round(rf(rng, dc.SoftGlow.Sigma), 3)
 	return p
 }
 
@@ -444,16 +461,29 @@ func PHashV3(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV3Parts(p), "|"))))
 }
 
-// PHashV4 在 V3 键表末尾追加时变几何漂移六键(幅度/速度/轨迹/初相/缩放关键帧/缓动)，共 45 键。
-func PHashV4(p *Params) string {
-	parts := append(pHashV3Parts(p),
+// pHashV4Parts V4 键表 = V3 39 键 + 时变几何漂移六键(幅度/速度/轨迹/初相/缩放关键帧/缓动)，共 45 键。
+func pHashV4Parts(p *Params) []string {
+	return append(pHashV3Parts(p),
 		strconv.FormatFloat(p.DriftAmp, 'f', -1, 64), strconv.FormatFloat(p.DriftSpeed, 'f', -1, 64),
 		p.DriftPath, strconv.FormatFloat(p.DriftPhase, 'f', -1, 64),
 		strconv.FormatFloat(p.ZoomKeyframe, 'f', -1, 64), p.ZoomEase)
+}
+
+// PHashV4 冻结 45 键参数哈希，历史 "v4:" 前缀 Store 记录依赖此算法。
+func PHashV4(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV4Parts(p), "|"))))
+}
+
+// PHashV5 在 V4 键表末尾追加分层柔光五键(开关/模式/不透明度/实现/模糊半径)，共 50 键。
+func PHashV5(p *Params) string {
+	parts := append(pHashV4Parts(p),
+		strconv.FormatBool(p.SoftGlow), p.SoftGlowMode,
+		strconv.FormatFloat(p.SoftGlowOpacity, 'f', -1, 64), p.SoftGlowImpl,
+		strconv.FormatFloat(p.SoftGlowSigma, 'f', -1, 64))
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-func PHash(p *Params) string { return PHashV4(p) }
+func PHash(p *Params) string { return PHashV5(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -522,13 +552,16 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
 	v4 := map[string]struct{}{}
+	v5 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v5:"):
+			v5[strings.TrimPrefix(value, "v5:")] = struct{}{}
 		case strings.HasPrefix(value, "v4:"):
 			v4[strings.TrimPrefix(value, "v4:")] = struct{}{}
 		case strings.HasPrefix(value, "v3:"):
@@ -539,12 +572,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4
+	return v1, v2, v3, v4, v5
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, contentV1, contentV2, contentV3, contentV4 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, contentV1, contentV2, contentV3, contentV4, contentV5 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -558,6 +591,9 @@ func hashesConflict(
 	if _, exists := paramsV4[PHashV4(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV5[PHashV5(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -567,7 +603,10 @@ func hashesConflict(
 	if _, exists := contentV3[CHashV3(p)]; exists {
 		return true
 	}
-	_, exists := contentV4[CHashV3(p)]
+	if _, exists := contentV4[CHashV3(p)]; exists {
+		return true
+	}
+	_, exists := contentV5[CHashV3(p)]
 	return exists
 }
 
@@ -577,20 +616,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph4, ch3 := PHashV4(p), CHashV3(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingC1, existingC2, existingC3, existingC4) {
+		ph5, ch3 := PHashV5(p), CHashV3(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingC1, existingC2, existingC3, existingC4, existingC5) {
 			continue
 		}
-		s.params[key] = "v4:" + ph4
-		s.content[key] = "v4:" + ch3
-		existingP4[ph4] = struct{}{}
-		existingC4[ch3] = struct{}{}
+		s.params[key] = "v5:" + ph5
+		s.content[key] = "v5:" + ch3
+		existingP5[ph5] = struct{}{}
+		existingC5[ch3] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

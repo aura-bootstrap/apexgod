@@ -377,12 +377,12 @@ void main() {
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
-  test('配置 Schema 审计:91 字段/最多三级/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:96 字段/最多三级/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(91));
+    expect(fields, hasLength(96));
     expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
@@ -404,6 +404,14 @@ void main() {
       'dedup.geometry_transform.zoom_keyframe_ratio',
       'dedup.geometry_transform.zoom_ease',
     ]));
+    final softGlow = dedup.groups.singleWhere((group) => group.title == '分层柔光');
+    expect(softGlow.fields.map((field) => field.key), [
+      'dedup.soft_glow.probability',
+      'dedup.soft_glow.blend_mode',
+      'dedup.soft_glow.opacity',
+      'dedup.soft_glow.implementation',
+      'dedup.soft_glow.sigma',
+    ]);
   });
 
   test('秒级时间戳显示完整本地时间', () {

@@ -107,6 +107,19 @@
         "max": 0.0003
       }
     },
+    "soft_glow": {
+      "probability": 0.5,
+      "blend_mode": "softlight",
+      "opacity": {
+        "min": 0.15,
+        "max": 0.3
+      },
+      "implementation": "tblend",
+      "sigma": {
+        "min": 2,
+        "max": 8
+      }
+    },
     "audio_adjustment": {
       "tempo_jitter_ratio": 0.001,
       "gain_db": {

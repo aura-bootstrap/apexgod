@@ -613,6 +613,10 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)
 	}
+	// 柔光(tblend)同在 CPU 前段:单输入免 filter_complex 改造,gblur 段内嵌分号仍兼容
+	if glow := buildSoftGlowPart(p); glow != "" {
+		vf = append(vf, glow)
+	}
 	vf = append(vf, "format=rgba", "hwupload")
 	return strings.Join(vf, ",")
 }
