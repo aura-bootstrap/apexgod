@@ -15,6 +15,7 @@ import (
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/diag"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/mediadur"
 )
 
 // probeDuration ffprobe 取指定流(v:0/a:0)时长(秒)。
@@ -399,6 +400,136 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			}
 		}
 		t.Logf("实窗复核产物: %s\\glow_tblend.mp4 / glow_gblur.mp4", keep)
+	})
+	t.Run("GOP与元数据随机化", func(t *testing.T) {
+		// 6.8:R5 效果量化走关键帧维度(I 帧位置序列)。GOP=50 与 GOP=250 两版间距
+		// 分别≈2s/≈10s(25fps),diag 关键帧距离与数量差必须可测;零值跟随编码器默认。
+		render := func(p *dedup.Params) string {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			return out
+		}
+		keyPTS := func(path string) []float64 {
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+				"-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
+				"-show_entries", "frame=pts_time", "-of", "csv=p=0", path).Output()
+			if err != nil {
+				t.Fatalf("ffprobe keyframes: %v", err)
+			}
+			var pts []float64
+			for _, line := range strings.Split(strings.TrimSpace(string(outp)), "\n") {
+				if v, err := strconv.ParseFloat(strings.TrimSpace(line), 64); err == nil {
+					pts = append(pts, v)
+				}
+			}
+			return pts
+		}
+
+		gopA := newParams()
+		gopA.GopJitter = 50
+		outA := render(gopA)
+		gopB := newParams()
+		gopB.GopJitter = 250
+		outB := render(gopB)
+		ksA, ksB := keyPTS(outA), keyPTS(outB)
+		t.Logf("I 帧位置: GOP=50 → %v; GOP=250 → %v", ksA, ksB)
+		if len(ksA) < 4 || len(ksB) > 2 {
+			t.Fatalf("GOP 间距不符: GOP=50 应≈2s 一个 I 帧(≥4 个), GOP=250 应≈10s(≤2 个): %d/%d", len(ksA), len(ksB))
+		}
+		if len(ksA) >= 2 && math.Abs(ksA[1]-ksA[0]-2.0) > 0.2 {
+			t.Fatalf("GOP=50 的 I 帧间距应为 2s: %v", ksA)
+		}
+		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		report, err := diag.Compare(context.Background(), runner, outA, outB)
+		if err != nil {
+			t.Fatalf("关键帧诊断失败: %v", err)
+		}
+		t.Logf("关键帧维度: 距离=%.4f 平均PTS差=%.4f 数量差=%d(%d vs %d)",
+			report.Keyframe.Distance, report.Keyframe.MeanAbsPTS, report.Keyframe.CountDifference, report.Keyframe.MasterCount, report.Keyframe.OutputCount)
+		if report.Keyframe.Distance <= 0 || report.Keyframe.CountDifference <= 0 {
+			t.Fatal("GOP 不同必须产生 I 帧位置序列差异")
+		}
+		// 零值:跟随编码器默认,参数串不得出现 GOP 三参
+		zero := newParams()
+		cfgZero := config.Default()
+		cfgZero.Encoding.GPUColorPipeline.Enabled = true
+		zeroArgs := strings.Join(buildArgs(zero, cfgZero, "h264_nvenc", "p4", master, master, filepath.Join(t.TempDir(), "o.mp4"), t.TempDir(), TextLayers{}), " ")
+		if strings.Contains(zeroArgs, "-sc_threshold") || strings.Contains(zeroArgs, "-keyint_min") {
+			t.Fatalf("GopJitter=0 须完全跟随编码器默认: %s", zeroArgs)
+		}
+
+		// 6.5 元数据伪装:creation_time/comment 经 ffmpeg 落容器;encoder 被 n8.0 muxer
+		// 强制覆盖为 Lavf 串,须由出产后 PatchEncoder 等长改写(与 runRender 钩子同路径)
+		meta := newParams()
+		meta.MetadataJitter = true
+		meta.MetaEncoder = "DJI Pocket 3"
+		meta.MetaCreation = "2025-03-08T09:30:00.000000Z"
+		outM := render(meta)
+		tags := func(path string) string {
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+				"-v", "error", "-show_entries", "format_tags", "-of", "default=nw=1", path).Output()
+			if err != nil {
+				t.Fatalf("ffprobe tags: %v", err)
+			}
+			return string(outp)
+		}
+		tg := tags(outM)
+		for _, want := range []string{"TAG:creation_time=2025-03-08T09:30:00.000000Z", "TAG:comment=DJI Osmo Pocket 3"} {
+			if !strings.Contains(tg, want) {
+				t.Fatalf("容器元数据缺 %q:\n%s", want, tg)
+			}
+		}
+		if !strings.Contains(tg, "TAG:encoder=Lavf") {
+			t.Fatalf("改写出产前 encoder 应为 muxer 默认 Lavf 串(-metadata encoder= 已证实无效):\n%s", tg)
+		}
+		if err := mediadur.PatchEncoder(outM, "DJI Pocket 3"); err != nil {
+			t.Fatalf("encoder 标签改写失败: %v", err)
+		}
+		tg = tags(outM)
+		if !strings.Contains(tg, "TAG:encoder=DJI Pocket 3") || strings.Contains(tg, "Lavf") {
+			t.Fatalf("PatchEncoder 后默认 Lavf 串须被伪装覆盖且其余 tags 完好:\n%s", tg)
+		}
+		for _, want := range []string{"TAG:creation_time=2025-03-08T09:30:00.000000Z", "TAG:comment=DJI Osmo Pocket 3"} {
+			if !strings.Contains(tg, want) {
+				t.Fatalf("PatchEncoder 不得破坏 %q:\n%s", want, tg)
+			}
+		}
+		if zeroTags := tags(render(newParams())); !strings.Contains(zeroTags, "TAG:encoder=Lavf") {
+			t.Fatalf("关闭档应保留 ffmpeg 默认 Lavf 串(证明伪装确实改写):\n%s", zeroTags)
+		}
+
+		// 6.6 与 mediadur 共存:声明时长改写是出产后二进制补丁(mvhd/tkhd/mdhd),
+		// 不触碰 tags;改写后元数据须完好、容器声明时长字段须全部等于目标秒。
+		// (ffprobe 按 stts 推导真实时长,对元数据层声明改写无感,不作判据)
+		if _, err := mediadur.PatchFile(outM, 12345); err != nil {
+			t.Fatalf("声明时长改写失败: %v", err)
+		}
+		if tg2 := tags(outM); !strings.Contains(tg2, "TAG:encoder=DJI Pocket 3") || !strings.Contains(tg2, "TAG:comment=DJI Osmo Pocket 3") {
+			t.Fatalf("mediadur 改写不得破坏元数据 tags:\n%s", tg2)
+		}
+		patched, err := os.ReadFile(outM)
+		if err != nil {
+			t.Fatalf("回读产物: %v", err)
+		}
+		fields, err := mediadur.FindDurationFields(patched)
+		if err != nil || len(fields) == 0 {
+			t.Fatalf("声明时长字段解析失败: %v", err)
+		}
+		for _, f := range fields {
+			if sec := f.Seconds(); math.Abs(sec-12345) > 0.001 {
+				t.Fatalf("声明时长未改写到 12345 秒: %+v", f)
+			}
+		}
 	})
 	t.Run("分段CPU插值精确CFR", func(t *testing.T) {
 		dir := t.TempDir()

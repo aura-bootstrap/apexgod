@@ -131,7 +131,11 @@
       "crf_candidates": [
         27,
         28
-      ]
+      ],
+      "gop_jitter": {
+        "min": 0,
+        "max": 0
+      }
     },
     "curves_and_vibrance": {
       "shadows_y": {
@@ -162,6 +166,9 @@
         "min": 10800,
         "max": 25200
       }
+    },
+    "container_metadata": {
+      "metadata_jitter": true
     }
   },
   "overlay": {

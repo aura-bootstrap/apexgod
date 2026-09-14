@@ -546,6 +546,7 @@ func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
 		{"soft_glow", "opacity"},
 		{"soft_glow", "sigma"},
 		{"audio_adjustment", "gain_db"},
+		{"encoding_variation", "gop_jitter"},
 		{"curves_and_vibrance", "shadows_y"},
 		{"curves_and_vibrance", "midtones_y"},
 		{"curves_and_vibrance", "highlights_y"},

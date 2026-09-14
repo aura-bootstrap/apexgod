@@ -297,6 +297,9 @@ final configPages = <ConfigPage>[
     FieldGroup('编码扰动', '编码参数随机扰动', [
       FieldDef('dedup.encoding_variation.crf_candidates', 'CRF 选项', FieldKind.chips,
           options: ['26', '27', '28', '29', '30'], hint: '数值越小画质越高'),
+      FieldDef('dedup.encoding_variation.gop_jitter', 'GOP 帧数随机', FieldKind.range,
+          sliderMin: 0, sliderMax: 600, unit: '帧', rangeInteger: true, hardMax: 600,
+          hint: '{0,0}=跟随编码器默认;开启后 I 帧间距在区间内随机,需保留最小文件体积门槛'),
     ]),
     FieldGroup('曲线与自然饱和度', '三点曲线调色 + 自然饱和度(与色彩抖动叠加)', [
       FieldDef('dedup.curves_and_vibrance.shadows_y', '暗部控制点 y', FieldKind.range,
@@ -316,6 +319,10 @@ final configPages = <ConfigPage>[
       FieldDef('dedup.container_duration.declared_duration_sec', '随机声明时长', FieldKind.range,
           sliderMin: 0, sliderMax: 25200, unit: '秒', hardMax: 86400,
           hint: '下限拖到 0 = 关闭;开启后每个版本在 [下限,上限] 内独立随机'),
+    ]),
+    FieldGroup('容器元数据', '只改容器元数据字节(拍摄时间/编码器串),不动画面与文件内容', [
+      FieldDef('dedup.container_metadata.metadata_jitter', '随机化元数据', FieldKind.bool,
+          hint: '伪装成常见相机/编码器串与随机拍摄时间,不含本工具特征'),
     ]),
   ]),
   ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [

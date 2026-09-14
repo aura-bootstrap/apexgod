@@ -69,6 +69,7 @@ type DedupCfg struct {
 	CurvesAndVibrance  CurvesAndVibranceCfg  `json:"curves_and_vibrance"`
 	ColorBalance       ColorBalanceCfg       `json:"color_balance"`
 	ContainerDuration  ContainerDurationCfg  `json:"container_duration"`
+	ContainerMetadata  ContainerMetadataCfg  `json:"container_metadata"`
 }
 type GeometryTransformCfg struct {
 	PixelShiftPX        RangeF  `json:"pixel_shift_px"`
@@ -116,7 +117,8 @@ type AudioAdjustmentCfg struct {
 	GainDB           RangeF  `json:"gain_db"`
 }
 type EncodingVariationCfg struct {
-	CRFCandidates []int `json:"crf_candidates"`
+	CRFCandidates []int  `json:"crf_candidates"`
+	GopJitter     RangeF `json:"gop_jitter"`
 }
 type CurvesAndVibranceCfg struct {
 	ShadowsY    RangeF `json:"shadows_y"`
@@ -129,6 +131,9 @@ type ColorBalanceCfg struct {
 }
 type ContainerDurationCfg struct {
 	DeclaredDurationSec RangeF `json:"declared_duration_sec"`
+}
+type ContainerMetadataCfg struct {
+	MetadataJitter bool `json:"metadata_jitter"`
 }
 type OverlayCfg struct {
 	TopBand       BandCfg          `json:"top_band"`
@@ -262,7 +267,7 @@ func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master:   MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip:     ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}}},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine"}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine"}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -314,10 +319,11 @@ var coreShape = map[string]any{
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"soft_glow":           map[string]any{"probability": nil, "blend_mode": nil, "opacity": rangeShape, "implementation": nil, "sigma": rangeShape},
 		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape},
-		"encoding_variation":  map[string]any{"crf_candidates": nil},
+		"encoding_variation":  map[string]any{"crf_candidates": nil, "gop_jitter": rangeShape},
 		"curves_and_vibrance": map[string]any{"shadows_y": rangeShape, "midtones_y": rangeShape, "highlights_y": rangeShape, "vibrance": rangeShape},
 		"color_balance":       map[string]any{"strength": rangeShape},
 		"container_duration":  map[string]any{"declared_duration_sec": rangeShape},
+		"container_metadata":  map[string]any{"metadata_jitter": nil},
 	},
 	"overlay": map[string]any{
 		"top_band":       map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
@@ -520,6 +526,13 @@ func (c *Config) Validate() []FieldError {
 	checkRange("dedup.audio_adjustment.gain_db", c.Dedup.AudioAdjustment.GainDB)
 	if len(c.Dedup.EncodingVariation.CRFCandidates) == 0 {
 		add("dedup.encoding_variation.crf_candidates", "CRF 选项不能为空")
+	}
+	checkRange("dedup.encoding_variation.gop_jitter", c.Dedup.EncodingVariation.GopJitter)
+	if r := c.Dedup.EncodingVariation.GopJitter; r.Max > 600 {
+		add("dedup.encoding_variation.gop_jitter", "GOP 帧数上限须在 0..600 之间({0,0}=跟随编码器默认)")
+	}
+	if c.Dedup.EncodingVariation.GopJitter.Max > 0 && c.Spec.OutputSpec.MinimumFileSizeMB <= 0 {
+		add("dedup.encoding_variation.gop_jitter", "开启 GOP 随机化时必须保留最小文件体积门槛(spec.output_spec.minimum_file_size_mb>0),防止体积收缩时静默产出小文件")
 	}
 	checkRange("dedup.curves_and_vibrance.shadows_y", c.Dedup.CurvesAndVibrance.ShadowsY)
 	checkRange("dedup.curves_and_vibrance.midtones_y", c.Dedup.CurvesAndVibrance.MidtonesY)

@@ -359,6 +359,19 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 	if ffmpeg.SupportsCRF(codec) {
 		tail = append(tail, "-crf", strconv.Itoa(p.CRF))
 	}
+	// GOP 随机化:非零时固定本版 keyint 并关场景切换插 I 帧,否则 jitter 无效;零值完全跟随编码器默认
+	if p.GopJitter > 0 {
+		tail = append(tail, "-g", strconv.Itoa(p.GopJitter), "-keyint_min", strconv.Itoa(p.GopJitter), "-sc_threshold", "0")
+	}
+	// 容器元数据伪装:只写 tags 不动帧/样本;encoder 标签被 muxer 强制覆盖,
+	// 改由出产后 mediadur.PatchEncoder 等长二进制替换;mediadur 对 mvhd/tkhd/mdhd 的声明时长
+	// 改写同样不触碰 tags,三者互不冲突(R5.6)
+	if p.MetadataJitter && p.MetaEncoder != "" {
+		tail = append(tail, "-metadata", "creation_time="+p.MetaCreation)
+		if comment := dedup.MetaComment(p.MetaEncoder); comment != "" {
+			tail = append(tail, "-metadata", "comment="+comment)
+		}
+	}
 	if spec.OutputSpec.AudioSampleRateHz > 0 {
 		tail = append(tail, "-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz))
 	}
@@ -595,6 +608,15 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	if sizeMB < float64(cfg.Spec.OutputSpec.MinimumFileSizeMB) {
 		os.Remove(outPath)
 		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Spec.OutputSpec.MinimumFileSizeMB)
+	}
+	// 容器元数据伪装(R5.4):encoder 标签被 muxer 强制写成 Lavf 版本串,
+	// 出产后等长二进制替换;失败视同版本失败:删除产物,不把未伪装的视频遗留在输出目录。
+	// 与下方声明时长改写操作不同 box(tags vs mvhd/tkhd/mdhd),互不冲突(R5.6)。
+	if p.MetadataJitter && p.MetaEncoder != "" {
+		if err := mediadur.PatchEncoder(outPath, p.MetaEncoder); err != nil {
+			os.Remove(outPath)
+			return "", fmt.Errorf("encoder 标签改写失败: %v", err)
+		}
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
 	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;

@@ -561,6 +561,45 @@ func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	}
 }
 
+func TestBuildArgsGopAndMetadata(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	p := baseParams()
+	p.GopJitter = 120
+	p.MetadataJitter = true
+	p.MetaEncoder = "DJI Pocket 3"
+	p.MetaCreation = "2025-06-01T12:00:00.000000Z"
+	joined := strings.Join(BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{}), " ")
+	for _, want := range []string{"-g 120", "-keyint_min 120", "-sc_threshold 0",
+		"-metadata creation_time=2025-06-01T12:00:00.000000Z", "-metadata comment=DJI Osmo Pocket 3"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("编码尾段缺少 %q: %s", want, joined)
+		}
+	}
+	// encoder 标签被 n8.0 muxer 强制覆盖,不走 ffmpeg 参数,由出产后 PatchEncoder 改写
+	if strings.Contains(joined, "-metadata encoder=") {
+		t.Fatalf("不得经 ffmpeg 写 encoder 标签(会被 muxer 覆盖): %s", joined)
+	}
+	// 未知 encoder 不在伪装档案池:不写 comment,但仍写 creation_time
+	p.MetaEncoder = "Custom X"
+	unknown := strings.Join(BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{}), " ")
+	if strings.Contains(unknown, "-metadata comment=") || !strings.Contains(unknown, "-metadata creation_time=") {
+		t.Fatalf("未知 encoder 不得配 comment: %s", unknown)
+	}
+	// 零值/关闭:与改动前逐字一致,不出现任何 GOP/元数据参数
+	base := strings.Join(BuildArgs(baseParams(), cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{}), " ")
+	for _, banned := range []string{"-g ", "-keyint_min", "-sc_threshold", "-metadata"} {
+		if strings.Contains(base, banned) {
+			t.Fatalf("GOP/元数据关闭时不得出现 %q: %s", banned, base)
+		}
+	}
+	off := baseParams()
+	off.MetadataJitter = false
+	off.MetaEncoder = "DJI Pocket 3"
+	if strings.Contains(strings.Join(BuildArgs(off, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{}), " "), "-metadata") {
+		t.Fatal("MetadataJitter=false 时不得写元数据")
+	}
+}
+
 func TestBuildArgsRuntimeDisablesGPUColorOnly(t *testing.T) {
 	p := baseParams()
 	p.Vibrance = 0.2

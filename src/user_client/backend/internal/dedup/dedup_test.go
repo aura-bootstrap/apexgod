@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"fengshen-slicer/internal/config"
 	jsonstore "fengshen-slicer/internal/store"
@@ -189,6 +190,48 @@ func TestGenParamsSoftGlow(t *testing.T) {
 	clear(on)
 	if !reflect.DeepEqual(off, on) {
 		t.Fatalf("tail soft-glow draw changed existing params:\noff=%+v\non=%+v", off, on)
+	}
+}
+
+func TestGenParamsGopMeta(t *testing.T) {
+	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	offCfg := *base
+	offCfg.Dedup.ContainerMetadata.MetadataJitter = false
+	onCfg := *base
+	onCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
+
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	if off.GopJitter != 0 {
+		t.Fatalf("gop_jitter {0,0} 必须跟随编码器默认: %d", off.GopJitter)
+	}
+	if on.GopJitter < 48 || on.GopJitter > 96 {
+		t.Fatalf("GOP 帧数越界: %d", on.GopJitter)
+	}
+	if off.MetadataJitter || off.MetaEncoder != "" || off.MetaCreation != "" {
+		t.Fatalf("metadata_jitter 关闭时不得产生元数据串: %+v", off)
+	}
+	if !on.MetadataJitter {
+		t.Fatal("metadata_jitter 默认开启")
+	}
+	if !MetaKnown(on.MetaEncoder) {
+		t.Fatalf("encoder 串必须命中伪装档案池: %q", on.MetaEncoder)
+	}
+	if strings.Contains(strings.ToLower(on.MetaEncoder), "fengshen") || strings.Contains(strings.ToLower(MetaComment(on.MetaEncoder)), "fengshen") {
+		t.Fatal("元数据不得含工具特征串")
+	}
+	if _, err := time.Parse("2006-01-02T15:04:05.000000Z", on.MetaCreation); err != nil {
+		t.Fatalf("creation_time 须为 ISO8601: %q (%v)", on.MetaCreation, err)
+	}
+	clear := func(p *Params) {
+		p.GopJitter = 0
+		p.MetadataJitter = false
+		p.MetaEncoder, p.MetaCreation = "", ""
+	}
+	clear(off)
+	clear(on)
+	if !reflect.DeepEqual(off, on) {
+		t.Fatalf("tail gop/meta draw changed existing params:\noff=%+v\non=%+v", off, on)
 	}
 }
 
@@ -501,8 +544,9 @@ func TestHashVersions(t *testing.T) {
 	p3, c3 := PHashV3(p), CHashV3(p)
 	p4 := PHashV4(p)
 	p5 := PHashV5(p)
-	if PHash(p) != p5 || CHash(p) != c3 {
-		t.Fatal("current hashes must use V5/V3")
+	p6 := PHashV6(p)
+	if PHash(p) != p6 || CHash(p) != c3 {
+		t.Fatal("current hashes must use V6/V3")
 	}
 	legacy := hashFixture()
 	legacy.FPSInterp = false
@@ -557,6 +601,20 @@ func TestHashVersions(t *testing.T) {
 	if NoiseSeed(glow) != seed {
 		t.Fatal("soft-glow fields must not change the GPU noise seed")
 	}
+	gop := hashFixture()
+	gop.GopJitter = 120
+	gop.MetadataJitter = true
+	gop.MetaEncoder = "HandBrake 1.7.3"
+	gop.MetaCreation = "2025-06-01T12:00:00.000000Z"
+	if PHashV5(gop) != p5 {
+		t.Fatal("V5 hashes must ignore gop/meta fields")
+	}
+	if PHashV6(gop) == p6 {
+		t.Fatal("V6 hashes must include gop/meta fields")
+	}
+	if NoiseSeed(gop) != seed {
+		t.Fatal("gop/meta fields must not change the GPU noise seed")
+	}
 	if NoiseSeed(p) != seed {
 		t.Fatal("interpolation fields must not change the GPU noise seed")
 	}
@@ -568,12 +626,13 @@ func TestHashVersions(t *testing.T) {
 
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
-	legacy, mid, v3, v4, current := splitHashVersions(map[string]string{
+	legacy, mid, v3, v4, v5, current := splitHashVersions(map[string]string{
 		"1": PHashV1(p),
 		"2": "v2:" + PHashV2(p),
 		"3": "v3:" + PHashV3(p),
 		"4": "v4:" + PHashV4(p),
 		"5": "v5:" + PHashV5(p),
+		"6": "v6:" + PHashV6(p),
 	})
 	if _, ok := legacy[PHashV1(p)]; !ok {
 		t.Fatal("legacy unprefixed hash not classified as V1")
@@ -587,34 +646,39 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	if _, ok := v4[PHashV4(p)]; !ok {
 		t.Fatal("v4-prefixed hash not classified as V4")
 	}
-	if _, ok := current[PHashV5(p)]; !ok {
+	if _, ok := v5[PHashV5(p)]; !ok {
 		t.Fatal("v5-prefixed hash not classified as V5")
+	}
+	if _, ok := current[PHashV6(p)]; !ok {
+		t.Fatal("v6-prefixed hash not classified as V6")
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name                                                  string
-		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5      map[string]struct{}
-		contentV1, contentV2, contentV3, contentV4, contentV5 map[string]struct{}
+		name                                                             string
+		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6        map[string]struct{}
+		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6 map[string]struct{}
 	}{
-		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v3 params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty, empty, empty, empty, empty},
-		{"v4 params", empty, empty, empty, map[string]struct{}{PHashV4(p): {}}, empty, empty, empty, empty, empty, empty},
-		{"current params", empty, empty, empty, empty, map[string]struct{}{PHashV5(p): {}}, empty, empty, empty, empty, empty},
-		{"legacy content", empty, empty, empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty, empty, empty},
-		{"v2 content", empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty, empty, empty},
-		{"v3 content", empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty},
-		{"v4 content", empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty},
-		{"current content", empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}},
+		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v3 params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v4 params", empty, empty, empty, map[string]struct{}{PHashV4(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v5 params", empty, empty, empty, empty, map[string]struct{}{PHashV5(p): {}}, empty, empty, empty, empty, empty, empty, empty},
+		{"current params", empty, empty, empty, empty, empty, map[string]struct{}{PHashV6(p): {}}, empty, empty, empty, empty, empty, empty},
+		{"legacy content", empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty, empty, empty, empty},
+		{"v2 content", empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty, empty, empty, empty},
+		{"v3 content", empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty},
+		{"v4 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty},
+		{"v5 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty},
+		{"current content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.paramsV4, tc.paramsV5, tc.contentV1, tc.contentV2, tc.contentV3, tc.contentV4, tc.contentV5) {
+			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.paramsV4, tc.paramsV5, tc.paramsV6, tc.contentV1, tc.contentV2, tc.contentV3, tc.contentV4, tc.contentV5, tc.contentV6) {
 				t.Fatal("matching hash generation must conflict")
 			}
 		})
 	}
-	if hashesConflict(p, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty) {
+	if hashesConflict(p, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty) {
 		t.Fatal("empty hash sets must not conflict")
 	}
 }
@@ -641,15 +705,15 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 	if s.params["old"] != legacyParams || s.content["old"] != legacyContent {
 		t.Fatal("legacy Store records must remain unmodified")
 	}
-	if s.params["2"] != "v5:"+PHashV5(p) || s.content["2"] != "v5:"+CHashV3(p) {
-		t.Fatalf("new Store records must use v5 prefixes: %q/%q", s.params["2"], s.content["2"])
+	if s.params["2"] != "v6:"+PHashV6(p) || s.content["2"] != "v6:"+CHashV3(p) {
+		t.Fatalf("new Store records must use v6 prefixes: %q/%q", s.params["2"], s.content["2"])
 	}
 	for _, file := range []string{"params_db.json", "content_db.json"} {
 		values, err := jsonstore.LoadJSON(filepath.Join(dir, file), map[string]string{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(values["2"], "v5:") || values["old"] == "" {
+		if !strings.HasPrefix(values["2"], "v6:") || values["old"] == "" {
 			t.Fatalf("mixed-generation persistence failed for %s: %#v", file, values)
 		}
 	}

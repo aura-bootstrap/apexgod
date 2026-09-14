@@ -96,7 +96,7 @@ void main() {
   test('去重页帧率插值字段定义完整', () {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final fields = dedup.groups.expand((g) => g.fields).toList();
-    expect(fields.length, 40);
+    expect(fields.length, 42);
     final temporal = dedup.groups.singleWhere((g) => g.title == '时域处理');
     expect(temporal.fields.map((f) => f.key), [
       'dedup.temporal_processing.frame_rate_candidates_fps',
@@ -132,6 +132,20 @@ void main() {
       'dedup.soft_glow.implementation',
       'dedup.soft_glow.sigma',
     ]);
+    final encVar = dedup.groups.singleWhere((g) => g.title == '编码扰动');
+    expect(encVar.fields.map((f) => f.key), [
+      'dedup.encoding_variation.crf_candidates',
+      'dedup.encoding_variation.gop_jitter',
+    ]);
+    final gop = encVar.fields.singleWhere(
+        (f) => f.key == 'dedup.encoding_variation.gop_jitter');
+    expect(gop.kind, FieldKind.range);
+    expect(gop.rangeInteger, isTrue);
+    final containerMeta = dedup.groups.singleWhere((g) => g.title == '容器元数据');
+    expect(containerMeta.fields.map((f) => f.key), [
+      'dedup.container_metadata.metadata_jitter',
+    ]);
+    expect(containerMeta.fields.single.kind, FieldKind.bool);
   });
 
   testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {

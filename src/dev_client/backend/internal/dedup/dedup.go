@@ -21,7 +21,7 @@ type Segment struct {
 	Dur   float64
 }
 
-// Params 去重参数(55 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
+// Params 去重参数(59 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
@@ -55,6 +55,10 @@ type Params struct {
 	SoftGlowOpacity      float64 // 不透明度(上限 0.30,压 tblend 拖影风险)
 	SoftGlowImpl         string  // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
 	SoftGlowSigma        float64 // 高斯模糊半径(仅 gblur 路径消费)
+	GopJitter            int     // 本版 keyint;0=跟随编码器默认 GOP
+	MetadataJitter       bool    // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
+	MetaEncoder          string  // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
+	MetaCreation         string  // 随机化后的 creation_time(ISO8601)
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -347,7 +351,57 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		p.SoftGlowImpl = "tblend"
 	}
 	p.SoftGlowSigma = round(rf(rng, dc.SoftGlow.Sigma), 3)
+	// GOP/容器元数据:追加在末尾不动既有抽参顺序;{0,0}=跟随编码器默认 GOP
+	p.GopJitter = ri(rng, dc.EncodingVariation.GopJitter)
+	p.MetadataJitter = dc.ContainerMetadata.MetadataJitter
+	if p.MetadataJitter {
+		profile := metaProfiles[rng.Intn(len(metaProfiles))]
+		p.MetaEncoder = profile.encoder
+		p.MetaCreation = randomCreationTime(rng)
+	}
 	return p
+}
+
+// metaProfile 元数据伪装档案:encoder/comment 成对,均为常见编码器/相机串,不含本工具任何特征(R5.4)。
+// encoder 串统一 12 字符,与 muxer 强写的 "Lavf62.3.100" 等长,供 mediadur.PatchEncoder 出产后等长改写;
+// comment 由 ffmpeg -metadata 写入,Lavf 旧版本串条目 comment 为空(真实 ffmpeg 产物无 comment)。
+type metaProfile struct{ encoder, comment string }
+
+var metaProfiles = []metaProfile{
+	{"DJI Pocket 3", "DJI Osmo Pocket 3"},
+	{"GoPro HERO12", "GoPro HERO12 Black"},
+	{"Canon EOS R5", "Canon EOS R5 footage"},
+	{"Panasonic S5", "Panasonic DC-S5"},
+	{"Nikon Z6 III", "Nikon Z 6III"},
+	{"Insta360 GO3", "Insta360 GO 3"},
+	{"Lavf61.7.100", ""},
+	{"Lavf60.3.100", ""},
+}
+
+// MetaComment 与 MetaEncoder 成对的 comment 串;未知或无 comment 的档案返回空串(不写入)。
+func MetaComment(encoder string) string {
+	for _, mp := range metaProfiles {
+		if mp.encoder == encoder {
+			return mp.comment
+		}
+	}
+	return ""
+}
+
+// MetaKnown 判定 encoder 串是否出自伪装档案池。
+func MetaKnown(encoder string) bool {
+	for _, mp := range metaProfiles {
+		if mp.encoder == encoder {
+			return true
+		}
+	}
+	return false
+}
+
+// randomCreationTime 近 400 天内随机一秒,ISO8601 UTC。
+func randomCreationTime(rng *rand.Rand) string {
+	sec := time.Now().Add(-400*24*time.Hour).Unix() + rng.Int63n(400*24*3600)
+	return time.Unix(sec, 0).UTC().Format("2006-01-02T15:04:05.000000Z")
 }
 
 // genSegments 乱序重组:段数取自 ShuffleSegments,总长落在 [TargetMin,TargetMax],
@@ -474,16 +528,32 @@ func PHashV4(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV4Parts(p), "|"))))
 }
 
-// PHashV5 在 V4 键表末尾追加分层柔光五键(开关/模式/不透明度/实现/模糊半径)，共 50 键。
-func PHashV5(p *Params) string {
-	parts := append(pHashV4Parts(p),
+// pHashV5Parts V5 键表 = V4 45 键 + 分层柔光五键(开关/模式/不透明度/实现/模糊半径)，共 50 键。
+func pHashV5Parts(p *Params) []string {
+	return append(pHashV4Parts(p),
 		strconv.FormatBool(p.SoftGlow), p.SoftGlowMode,
 		strconv.FormatFloat(p.SoftGlowOpacity, 'f', -1, 64), p.SoftGlowImpl,
 		strconv.FormatFloat(p.SoftGlowSigma, 'f', -1, 64))
-	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-func PHash(p *Params) string { return PHashV5(p) }
+// PHashV5 冻结 50 键参数哈希，历史 "v5:" 前缀 Store 记录依赖此算法。
+func PHashV5(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV5Parts(p), "|"))))
+}
+
+// pHashV6Parts V6 键表 = V5 50 键 + GOP/容器元数据四键(keyint/元数据开关/encoder 串/creation_time)，共 54 键。
+func pHashV6Parts(p *Params) []string {
+	return append(pHashV5Parts(p),
+		strconv.Itoa(p.GopJitter), strconv.FormatBool(p.MetadataJitter),
+		p.MetaEncoder, p.MetaCreation)
+}
+
+// PHashV6 当前 54 键参数哈希，Store 新记录写 "v6:" 前缀。
+func PHashV6(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV6Parts(p), "|"))))
+}
+
+func PHash(p *Params) string { return PHashV6(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -552,14 +622,17 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
 	v4 := map[string]struct{}{}
 	v5 := map[string]struct{}{}
+	v6 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v6:"):
+			v6[strings.TrimPrefix(value, "v6:")] = struct{}{}
 		case strings.HasPrefix(value, "v5:"):
 			v5[strings.TrimPrefix(value, "v5:")] = struct{}{}
 		case strings.HasPrefix(value, "v4:"):
@@ -572,12 +645,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4, v5
+	return v1, v2, v3, v4, v5, v6
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, contentV1, contentV2, contentV3, contentV4, contentV5 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -594,6 +667,9 @@ func hashesConflict(
 	if _, exists := paramsV5[PHashV5(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV6[PHashV6(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -606,7 +682,10 @@ func hashesConflict(
 	if _, exists := contentV4[CHashV3(p)]; exists {
 		return true
 	}
-	_, exists := contentV5[CHashV3(p)]
+	if _, exists := contentV5[CHashV3(p)]; exists {
+		return true
+	}
+	_, exists := contentV6[CHashV3(p)]
 	return exists
 }
 
@@ -616,20 +695,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4, existingP5 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4, existingC5 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph5, ch3 := PHashV5(p), CHashV3(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingC1, existingC2, existingC3, existingC4, existingC5) {
+		ph6, ch3 := PHashV6(p), CHashV3(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6) {
 			continue
 		}
-		s.params[key] = "v5:" + ph5
-		s.content[key] = "v5:" + ch3
-		existingP5[ph5] = struct{}{}
-		existingC5[ch3] = struct{}{}
+		s.params[key] = "v6:" + ph6
+		s.content[key] = "v6:" + ch3
+		existingP6[ph6] = struct{}{}
+		existingC6[ch3] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}
