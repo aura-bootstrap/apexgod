@@ -147,7 +147,7 @@ func TestLegacyKeyFileMigratesBeforeVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	var actions []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env envelope
 		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
 			t.Error(err)
@@ -165,7 +165,7 @@ func TestLegacyKeyFileMigratesBeforeVerify(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	}))
 	defer srv.Close()
-	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
+	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
 	if err := g.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestDeviceRetryRegeneratesNonceAndSignature(t *testing.T) {
 	identity := vectorIdentity(t)
 	fps, _ := testHardware()
 	var auths []auth
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env envelope
 		json.NewDecoder(r.Body).Decode(&env)
 		auths = append(auths, env.Auth)
@@ -193,7 +193,7 @@ func TestDeviceRetryRegeneratesNonceAndSignature(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	}))
 	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}
 	if err := c.VerifyDevice(context.Background(), "AAAA-BBBB-CCCC-DDDD", strings.Repeat("A", 64), identity, fps); err != nil {
 		t.Fatal(err)
 	}
@@ -209,13 +209,13 @@ func TestMigrationFailurePreservesCredentials(t *testing.T) {
 	if err := SaveKeyFile(dir, kf); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"ok": false, "code": "DEVICE_MIGRATION_CONFLICT", "message": "already migrated",
 		})
 	}))
 	defer srv.Close()
-	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
+	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
 	err := g.Check(context.Background())
 	var coded *CodedError
 	if !errors.As(err, &coded) || coded.Code != "DEVICE_MIGRATION_CONFLICT" {
@@ -243,13 +243,13 @@ func TestHardwareMismatchPreservesCredentials(t *testing.T) {
 	if err := SaveKeyFile(dir, kf); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"ok": false, "code": "HARDWARE_MISMATCH", "message": "no intersection",
 		})
 	}))
 	defer srv.Close()
-	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
+	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
 	err = g.Check(context.Background())
 	var coded *CodedError
 	if !errors.As(err, &coded) || coded.Code != "HARDWARE_MISMATCH" {
@@ -271,7 +271,7 @@ func TestVerifyTaskSignsExactWireTaskInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	verified := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env envelope
 		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
 			t.Error(err)
@@ -289,7 +289,7 @@ func TestVerifyTaskSignsExactWireTaskInfo(t *testing.T) {
 	}))
 	defer srv.Close()
 	input := json.RawMessage(" { \n \"text\" : \"<tag>&\", \"band\" : true } ")
-	c := &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}
 	if _, _, _, err := c.FetchParamsDevice(context.Background(), "AAAA-BBBB-CCCC-DDDD", strings.Repeat("A", 64), identity, fps, input); err != nil {
 		t.Fatal(err)
 	}

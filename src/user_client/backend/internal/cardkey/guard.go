@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
-	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/config"
 )
 
@@ -30,16 +28,10 @@ var ErrReactivate = errors.New("本地授权密钥与服务端参数不匹配,�
 var ErrMachineChanged = errors.New("本机硬件与授权记录不匹配,请联系发行方处理")
 var ErrDeviceIdentity = errors.New("设备身份无法读取")
 
-var ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
+const ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
 func NewGuard(exeDir string) *Guard {
-	base := ServerURL
-	if build.IsInternal() {
-		if env := os.Getenv("CARDKEY_URL"); env != "" {
-			base = env
-		}
-	}
-	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: base}}
+	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: ServerURL}}
 }
 
 func (g *Guard) machineID() (string, bool, error) {
@@ -82,7 +74,7 @@ func (g *Guard) checkServer() error {
 	if base == "" {
 		return errNoServer
 	}
-	if !build.IsInternal() && !strings.HasPrefix(base, "https://") {
+	if !strings.HasPrefix(base, "https://") {
 		return errors.New("授权码服务端地址须为 https")
 	}
 	return nil

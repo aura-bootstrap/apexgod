@@ -318,7 +318,7 @@ class _FakeApi extends AdminApi {
 }
 
 AdminState _stateWith(_FakeApi api) {
-  final st = AdminState(baseUrl: 'http://dev.local');
+  final st = AdminState();
   st.apiFactory = (_, _) => api;
   return st;
 }
@@ -2073,7 +2073,6 @@ void main() {
       token: 'rt-seed',
       username: 'admin1',
       role: 'admin',
-      baseUrl: 'http://dev.local',
       savedAt: 1,
     ));
     final st = _stateWith(
@@ -2081,6 +2080,7 @@ void main() {
     ); // 构造读 loadRemembered → _rememberToken, booting=true
     expect(st.booting, isTrue); // 首帧据此显示 splash
     expect(st.loggedIn, isFalse);
+    expect(st.baseUrl, AdminState.onlineBaseUrl);
     await t.pumpWidget(AdminApp(state: st));
     await t.pumpAndSettle();
     expect(api.renewCalls, 1); // 用记住令牌换发一次
@@ -2099,7 +2099,6 @@ void main() {
       token: 'rt-dead',
       username: 'admin1',
       role: 'admin',
-      baseUrl: 'http://dev.local',
       savedAt: 1,
     ));
     final st = _stateWith(api);
@@ -2151,7 +2150,6 @@ void main() {
       token: 'rt-seed',
       username: 'admin1',
       role: 'admin',
-      baseUrl: 'http://dev.local',
       savedAt: 1,
     ));
     final st = _stateWith(api);

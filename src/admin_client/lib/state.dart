@@ -3,21 +3,18 @@ import 'package:flutter/foundation.dart';
 import 'api.dart';
 import 'params_store.dart';
 import 'remember_store.dart';
-import 'server_url.dart';
 import 'token_store.dart';
 
-/// 管理端全局状态:服务地址 + 会话(session/username/role)+ 记住令牌。
+/// 管理端全局状态:固定线上服务地址 + 会话(session/username/role)+ 记住令牌。
 /// 会话经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘;
 /// 记住令牌经 remember_store 持久化(桌面/移动=应用私有目录,Web=no-op),用于启动 renew 换发新会话。
 /// 二者皆不存密码。两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
 class AdminState extends ChangeNotifier {
-  /// 线上默认服务地址(Lambda Function URL,ap-east-1 香港;无阶段前缀,结尾不加斜杠,客户端拼 /admin/...)。
-  /// 地址优先级:调试构建的环境变量 CARDKEY_URL(发布版忽略,防劫持) > 上次登录地址(session)
-  ///   > 记住记录里的地址 > 此线上默认。
+  /// 固定线上服务地址(Lambda Function URL,ap-east-1 香港;无阶段前缀,结尾不加斜杠,客户端拼 /admin/...)。
   static const onlineBaseUrl =
       'https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws';
 
-  String baseUrl;
+  final String baseUrl = onlineBaseUrl;
   String? _session;
   String _username = '';
   String _role = '';
@@ -37,12 +34,7 @@ class AdminState extends ChangeNotifier {
   /// 惰性建立;经 [api] getter 取当前会话客户端(测试的 apiFactory 注入同样生效)。
   late final ConfigStore params = ConfigStore(this);
 
-  AdminState({String? baseUrl})
-      : baseUrl = baseUrl ??
-            envServerUrl() ??
-            loadBaseUrl() ??
-            loadRemembered()?.baseUrl ??
-            onlineBaseUrl {
+  AdminState() {
     final a = loadAuth();
     if (a != null) {
       _session = a.session;
@@ -91,7 +83,6 @@ class AdminState extends ChangeNotifier {
             token: s.rememberToken,
             username: _username,
             role: _role,
-            baseUrl: baseUrl,
             savedAt: DateTime.now().millisecondsSinceEpoch,
           ));
         } on ApiException catch (e) {
@@ -129,7 +120,6 @@ class AdminState extends ChangeNotifier {
     _role = s.role;
     _api = null;
     saveAuth(_session!, _username, _role);
-    saveBaseUrl(baseUrl);
     // 记住登录态:仅当服务端签发记住令牌才持久化(旧服务端/旧响应无此字段则跳过,行为同现状)。
     if (s.rememberToken.isNotEmpty) {
       _rememberToken = s.rememberToken;
@@ -137,7 +127,6 @@ class AdminState extends ChangeNotifier {
         token: s.rememberToken,
         username: _username,
         role: _role,
-        baseUrl: baseUrl,
         savedAt: DateTime.now().millisecondsSinceEpoch,
       ));
     }
@@ -162,7 +151,6 @@ class AdminState extends ChangeNotifier {
     _api = null;
     params.reset(); // 参数状态机随会话清空,防换账号残留
     clearAuth();
-    clearBaseUrl();
     if (!keepRemember) {
       _rememberToken = null;
       await clearRemembered();
@@ -211,7 +199,6 @@ class AdminState extends ChangeNotifier {
         token: s.rememberToken,
         username: _username,
         role: _role,
-        baseUrl: baseUrl,
         savedAt: DateTime.now().millisecondsSinceEpoch,
       ));
       notifyListeners(); // 自愈成功:会话已换,页面重建后可重试原操作

@@ -60,7 +60,7 @@ Widget _harness(AdminState st) => MaterialApp(
     );
 
 AdminState _state(_FakeApi api) {
-  final st = AdminState(baseUrl: 'http://dev.local');
+  final st = AdminState();
   st.apiFactory = (_, _) => api;
   return st;
 }

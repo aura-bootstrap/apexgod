@@ -17,12 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/config"
 )
-
-// 单测等同内部开发构建:允许 http httptest 服务端(checkServer 的 https 闸只卡 user 发布版)。
-func init() { build.Flavor = "internal" }
 
 // ---- 机器码 ----
 
@@ -202,7 +198,7 @@ func TestKeyFileV1Migration(t *testing.T) {
 func captureServer(t *testing.T, script func(attempt int, env map[string]any) (int, any)) (*httptest.Server, *[]map[string]any) {
 	t.Helper()
 	var got []map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
 		json.NewDecoder(r.Body).Decode(&env)
 		got = append(got, env)
@@ -218,7 +214,7 @@ func TestEnvelopeShape(t *testing.T) {
 	srv, got := captureServer(t, func(int, map[string]any) (int, any) {
 		return 200, map[string]any{"ok": true}
 	})
-	c := &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}}
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}
 	if err := c.Verify(context.Background(), "AAAA-BBBB-CCCC-DDDD", "mh"); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +253,7 @@ func TestRetryBackoff(t *testing.T) {
 		return 200, map[string]any{"ok": true}
 	})
 	var sleeps []time.Duration
-	c := &Client{BaseURL: srv.URL, Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
 	if err := c.Verify(context.Background(), "k", "m"); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +269,7 @@ func TestRetryBackoff(t *testing.T) {
 	srv2, _ := captureServer(t, func(int, map[string]any) (int, any) {
 		return 500, map[string]any{"ok": false}
 	})
-	c2 := &Client{BaseURL: srv2.URL, Sleep: func(time.Duration) {}}
+	c2 := &Client{BaseURL: srv2.URL, HTTP: srv2.Client(), Sleep: func(time.Duration) {}}
 	if err := c2.Verify(context.Background(), "k", "m"); err == nil {
 		t.Fatal("持续 500 应报错")
 	}
@@ -282,7 +278,7 @@ func TestRetryBackoff(t *testing.T) {
 	srv3, got3 := captureServer(t, func(int, map[string]any) (int, any) {
 		return 200, map[string]any{"ok": false, "code": "CARD_BANNED", "message": "已封禁"}
 	})
-	c3 := &Client{BaseURL: srv3.URL, Sleep: func(time.Duration) {}}
+	c3 := &Client{BaseURL: srv3.URL, HTTP: srv3.Client(), Sleep: func(time.Duration) {}}
 	err := c3.Verify(context.Background(), "k", "m")
 	var ce *CodedError
 	if !errors.As(err, &ce) || ce.Code != "CARD_BANNED" {
@@ -455,7 +451,7 @@ func TestGuardLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	serverKey := []byte("0123456789abcdef0123456789abcdef")
 	var lastNonce string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
 		json.NewDecoder(r.Body).Decode(&env)
 		a := env["auth"].(map[string]any)
@@ -479,7 +475,7 @@ func TestGuardLifecycle(t *testing.T) {
 	legacyMachineCalls := 0
 	g := &Guard{
 		ExeDir: dir,
-		Client: &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) {
 			legacyMachineCalls++
 			return "", false, errors.New("新设备激活不应采集旧机器码")
@@ -521,7 +517,7 @@ func TestGuardKeyMismatchPreservesCredentials(t *testing.T) {
 	dir := t.TempDir()
 	serverKey := []byte("0123456789abcdef0123456789abcdef")
 	newKey := []byte("99999999999999999999999999999999")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
 		json.NewDecoder(r.Body).Decode(&env)
 		a := env["auth"].(map[string]any)
@@ -538,7 +534,7 @@ func TestGuardKeyMismatchPreservesCredentials(t *testing.T) {
 
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
 		HardwareFunc:  testHardware,
 	}
@@ -581,7 +577,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 	const card = "AAAA-BBBB-CCCC-DDDD"
 	machineHash := ""
 	activations := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
 		json.NewDecoder(r.Body).Decode(&env)
 		a := env["auth"].(map[string]any)
@@ -629,7 +625,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 
 	g := &Guard{
 		ExeDir:       dir,
-		Client:       &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client:       &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		HardwareFunc: testHardware,
 	}
 	if _, err := g.Activate(context.Background(), card); err != nil {
@@ -666,7 +662,7 @@ func TestGuardReactivateWrapped(t *testing.T) {
 func TestGuardStatusDoesNotCollectAndHardwareFailurePreservesCredentials(t *testing.T) {
 	dir := t.TempDir()
 	serverKey := []byte("0123456789abcdef0123456789abcdef")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"ok": true, "param_key": base64.StdEncoding.EncodeToString(serverKey), "expires_at": 999})
 	}))
@@ -674,7 +670,7 @@ func TestGuardStatusDoesNotCollectAndHardwareFailurePreservesCredentials(t *test
 	calls := 0
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh-A", false, nil },
 		HardwareFunc: func() ([]HardwareFingerprint, error) {
 			calls++
@@ -769,7 +765,7 @@ func TestGuardActivateNormalizesCardKey(t *testing.T) {
 	const canonical = "AB00-1111-CCCC-DDDD"
 	serverKey := []byte("0123456789abcdef0123456789abcdef")
 	var seenCardKeys []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env map[string]any
 		json.NewDecoder(r.Body).Decode(&env)
 		a := env["auth"].(map[string]any)
@@ -780,7 +776,7 @@ func TestGuardActivateNormalizesCardKey(t *testing.T) {
 	defer srv.Close()
 	g := &Guard{
 		ExeDir:        dir,
-		Client:        &Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client:        &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		MachineIDFunc: func() (string, bool, error) { return "mh", false, nil },
 		HardwareFunc:  testHardware,
 	}
@@ -862,25 +858,13 @@ func TestSaveKeyFileAtomicOverwrite(t *testing.T) {
 	}
 }
 
-// checkServer:发布版强制 https + 忽略 CARDKEY_URL;内部版允许 http devlocal
+// checkServer 强制 https;NewGuard 固定使用线上地址。
 func TestCheckServerHTTPS(t *testing.T) {
-	g := &Guard{Client: &Client{BaseURL: "http://127.0.0.1:18090"}}
-	if err := g.checkServer(); err != nil {
-		t.Fatalf("内部版 http 应放行: %v", err)
-	}
-	old := build.Flavor
-	build.Flavor = "user"
-	defer func() { build.Flavor = old }()
+	g := &Guard{Client: &Client{BaseURL: "http://invalid.example"}}
 	if err := g.checkServer(); err == nil || !strings.Contains(err.Error(), "https") {
-		t.Fatalf("发布版 http 应拒: %v", err)
+		t.Fatalf("http 应拒: %v", err)
 	}
-	// 发布版忽略 CARDKEY_URL(防环境变量劫持),内部版读取
-	t.Setenv("CARDKEY_URL", "http://127.0.0.1:9999")
-	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL == "http://127.0.0.1:9999" {
-		t.Fatal("发布版不应读 CARDKEY_URL")
-	}
-	build.Flavor = "internal"
-	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != "http://127.0.0.1:9999" {
-		t.Fatalf("内部版应读 CARDKEY_URL: %s", gu.Client.BaseURL)
+	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != ServerURL {
+		t.Fatalf("服务地址=%s, want %s", gu.Client.BaseURL, ServerURL)
 	}
 }

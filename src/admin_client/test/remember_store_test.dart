@@ -21,23 +21,32 @@ void main() {
     if (await tmp.exists()) await tmp.delete(recursive: true);
   });
 
-  test('save→load 往返(重启后从盘读回)', () async {
+  test('save→load 往返且不持久化服务地址', () async {
     await saveRemembered((
       token: 'rt-abc',
       username: 'admin1',
       role: 'admin',
-      baseUrl: 'http://dev.local',
       savedAt: 1756800000,
     ));
-    // 重新 init 模拟进程重启:应从 remember.json 读回同一记录
+    final raw = await File('${tmp.path}/remember.json').readAsString();
+    expect(raw, isNot(contains('baseUrl')));
     await rememberInit(overrideDirPath: tmp.path);
     final r = loadRemembered();
     expect(r, isNotNull);
     expect(r!.token, 'rt-abc');
     expect(r.username, 'admin1');
     expect(r.role, 'admin');
-    expect(r.baseUrl, 'http://dev.local');
     expect(r.savedAt, 1756800000);
+  });
+
+  test('旧记录中的服务地址被忽略', () async {
+    await File('${tmp.path}/remember.json').writeAsString(
+      '{"token":"rt-old","username":"a","role":"admin",'
+      '"baseUrl":"https://legacy.invalid","savedAt":1}',
+    );
+    await rememberInit(overrideDirPath: tmp.path);
+    final r = loadRemembered();
+    expect(r?.token, 'rt-old');
   });
 
   test('clear→load null(内存与盘均清)', () async {
@@ -45,7 +54,6 @@ void main() {
       token: 'rt-abc',
       username: 'a',
       role: 'admin',
-      baseUrl: 'http://x',
       savedAt: 1,
     ));
     expect(loadRemembered(), isNotNull);

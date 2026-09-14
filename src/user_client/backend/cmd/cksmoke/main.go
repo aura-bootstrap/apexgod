@@ -1,7 +1,7 @@
-// cksmoke cardkey 客户端冒烟(tasks 8.7):对本地 dev 服务真跑一遍
+// cksmoke cardkey 客户端冒烟:对显式指定的隔离测试服务运行完整授权流程。
 // 生成授权码 → Guard.Activate → Check → FetchCore(verify-task+解包) → Zeroize。
 //
-//	用法: go run ./cmd/cksmoke -url http://127.0.0.1:18090 -token <会话令牌>
+//	用法: go run ./cmd/cksmoke -url <隔离测试服务地址> -token <会话令牌>
 //	(会话令牌:先 POST /admin/login {username,password} 取得,须为 admin 角色)
 package main
 
@@ -21,11 +21,11 @@ import (
 )
 
 func main() {
-	url := flag.String("url", "http://127.0.0.1:18090", "cardserver 地址")
+	url := flag.String("url", "", "隔离测试 cardserver 地址")
 	token := flag.String("token", "", "会话令牌(/admin/login 取得,须 admin 角色)")
 	flag.Parse()
-	if *token == "" {
-		fmt.Fprintln(os.Stderr, "须传 -token")
+	if *url == "" || *token == "" {
+		fmt.Fprintln(os.Stderr, "须传 -url 和 -token")
 		os.Exit(2)
 	}
 	ctx := context.Background()

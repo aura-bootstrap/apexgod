@@ -4,7 +4,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 
-/// 登录页:用户名 + 密码。服务地址由运行时环境变量/默认决定,不再手填。
+/// 登录页:用户名 + 密码。服务地址固定为线上服务,不允许运行时改写。
 /// 密码只对服务端发送一次换取会话令牌,之后存内存(Web=sessionStorage),不落盘。
 class LoginPage extends StatefulWidget {
   final AdminState state;

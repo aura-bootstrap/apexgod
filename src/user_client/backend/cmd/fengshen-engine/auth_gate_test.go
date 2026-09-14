@@ -21,7 +21,7 @@ import (
 // 带授权闸门的测试 server:fake cardserver 按脚本应答 verify;exeDir 落一张 cardkey.json。
 func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	t.Helper()
-	// 测试等同内部构建:允许 http httptest(checkServer 的 https 闸只卡 user 发布版);
+	// 测试使用隔离 TLS 服务；flavor 仅为同包其他内部行为保持原测试环境。
 	// 用 Cleanup 恢复,不影响同包 TestHubNormalize 对 user flavor 的断言
 	oldFlavor := build.Flavor
 	build.Flavor = "internal"
@@ -30,7 +30,7 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	src := filepath.Join(root, "素材")
 	os.MkdirAll(src, 0o755)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/admin/") {
 			w.WriteHeader(401)
 			return
@@ -55,7 +55,7 @@ func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	s.runner = ffmpeg.NewRunner(filepath.Join(root, "bin"))
 	s.guard = &cardkey.Guard{
 		ExeDir: root,
-		Client: &cardkey.Client{BaseURL: srv.URL, Sleep: func(time.Duration) {}},
+		Client: &cardkey.Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
 		// 注入机器码采集:与落盘的 mh-test 一致(否则机器指纹闸判定变更而擦除)
 		MachineIDFunc: func() (string, bool, error) { return "mh-test", false, nil },
 		HardwareFunc: func() ([]cardkey.HardwareFingerprint, error) {
@@ -102,7 +102,7 @@ func TestAuthGate(t *testing.T) {
 // 未激活(无 cardkey.json)→ 409 提示激活
 func TestAuthGateNotActivated(t *testing.T) {
 	oldFlavor := build.Flavor
-	build.Flavor = "internal" // 允许 http 假地址过 checkServer
+	build.Flavor = "internal"
 	t.Cleanup(func() { build.Flavor = oldFlavor })
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
@@ -114,7 +114,7 @@ func TestAuthGateNotActivated(t *testing.T) {
 	s.ffPhase = ffReady
 	// guard 指向假地址即可:未激活在本地 keyfile 处就拒,不发请求
 	s.guard = &cardkey.Guard{ExeDir: root,
-		Client: &cardkey.Client{BaseURL: "http://127.0.0.1:1", Sleep: func(time.Duration) {}}}
+		Client: &cardkey.Client{BaseURL: "https://invalid.example", Sleep: func(time.Duration) {}}}
 
 	wd := filepath.Join(root, "workspace", "tasks", "1")
 	os.MkdirAll(wd, 0o755)

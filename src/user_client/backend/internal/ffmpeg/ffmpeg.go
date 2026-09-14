@@ -527,7 +527,7 @@ func ParseFrameLine(line string) (int64, bool) {
 
 // Downloader 带代理的下载器。
 type Downloader struct {
-	Proxy string // 例: http://127.0.0.1:7897；空=直连
+	Proxy string // 空=直连
 }
 
 func (d *Downloader) client() *http.Client {

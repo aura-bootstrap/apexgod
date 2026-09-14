@@ -43,7 +43,6 @@ Future<void> saveRemembered(Remembered r) async {
         'token': r.token,
         'username': r.username,
         'role': r.role,
-        'baseUrl': r.baseUrl,
         'savedAt': r.savedAt,
       }),
       flush: true,
@@ -75,7 +74,6 @@ Future<Remembered?> _read() async {
       token: tok,
       username: m['username'] as String? ?? '',
       role: m['role'] as String? ?? '',
-      baseUrl: m['baseUrl'] as String? ?? '',
       savedAt: (m['savedAt'] as num?)?.toInt() ?? 0,
     );
   } catch (_) {

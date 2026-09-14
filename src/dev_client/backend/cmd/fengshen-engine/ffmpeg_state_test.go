@@ -27,7 +27,7 @@ func newFFTestServer(t *testing.T) *server {
 	binDir := filepath.Join(root, "bin")
 	cfgPath := filepath.Join(root, "config.json")
 	// 防真网络:流水线(若被触发)下载阶段指向不可达地址秒失败,绝不碰 GitHub;
-	// 代理也必须清空——Default 带 127.0.0.1:7897,本机代理活着时行为不可控
+	// 显式清空代理，避免调用方配置影响故障探测。
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Env.FFmpegURL = "http://127.0.0.1:1/ffmpeg-test.zip"
 	cfg.Env.Proxy = ""

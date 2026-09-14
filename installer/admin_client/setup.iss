@@ -1,9 +1,9 @@
 ; 峰神授权码管理端 Windows 安装包(Inno Setup 6)—— 管理端(授权码/参数/审计后台,连 card_server)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
-; 产物: installer\admin_client\output\峰神授权码管理端-Setup-1.2.4.exe
+; 产物: installer\admin_client\output\峰神引擎-切片生成器-管理版-v1.2.19-installer.exe
 
 #define MyAppName "峰神授权码管理端"
-#define MyAppVersion "1.2.18"
+#define MyAppVersion "1.2.19"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 
@@ -36,7 +36,7 @@ Name: "chinesesimplified"; MessagesFile: "installer\admin_client\ChineseSimplifi
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
-; 管理端运行时不落盘(会话令牌/用户名/角色/服务地址仅存内存,不存密码;导出走系统保存对话框),无需排除运行时产物
+; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落应用私有目录，不存密码
 Source: "release\admin_client\windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
