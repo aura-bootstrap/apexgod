@@ -81,7 +81,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 				}
 			}
 		}
-		build := func(codec, preset string) []string {
+		build := func(codec, preset string, _ bool) []string {
 			args := []string{"-y"}
 			args = append(args, segmentInputArgs(ep.Path, trim, audioDelta, avFix)...)
 			args = append(args,
@@ -125,7 +125,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		return "", err
 	}
 	// 拼接必须重编码重建时间轴（-c copy 会在接缝产生时间戳跳变，实测坑）
-	build := func(codec, preset string) []string {
+	build := func(codec, preset string, _ bool) []string {
 		args := []string{"-y", "-f", "concat", "-safe", "0", "-i", ffpath(listPath)}
 		args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
 		return append(args,

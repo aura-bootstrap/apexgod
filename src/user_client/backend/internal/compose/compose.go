@@ -246,9 +246,13 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
 func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers) []string {
+	return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, true)
+}
+
+func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers, allowGPUColor bool) []string {
 	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
-	if cfg.Encoding.GPUColorPipeline.Enabled && GPUChainable(p) {
+	if allowGPUColor && cfg.Encoding.GPUColorPipeline.Enabled && GPUChainable(p) {
 		// 必须落在 workDir:ffmpeg 以该目录为工作目录,program_opencl 用相对文件名解析。
 		// 文件名必须纯 ASCII:直接用产物名会带中文(kernel_捕蟹王-0-001.cl),
 		// ffmpeg 解析滤镜参数时报 "No such file or directory"(真机实测踩到)。
@@ -511,9 +515,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		defer os.Remove(inputPath)
 	}
 
-	// 参数组装走闭包:RunEncode 回退 CPU 软编时按新编码器/档位重组
-	build := func(codec, preset string) []string {
-		return buildArgs(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers)
+	// 参数组装走闭包:编码器回退与 OpenCL 色彩链回退均按当前状态重组。
+	build := func(codec, preset string, allowGPUColor bool) []string {
+		return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, allowGPUColor)
 	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推
@@ -524,7 +528,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	tctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
-	// 硬编两级保底(探测+失败回退软编)在 RunEncode 内;失败仍清产物(双保险)
+	// RunEncode 先在 GPU 色彩路径失败时关闭 OpenCL 链原编码器重试，再走硬编降级；失败仍清产物。
 	if err := r.RunEncode(tctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
 		float64(p.TargetDuration), segmentTotalFrames(p), onProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)

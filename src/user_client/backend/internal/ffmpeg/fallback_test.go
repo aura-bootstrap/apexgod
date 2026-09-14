@@ -61,7 +61,7 @@ func newFake(t *testing.T, probeOK, runOK map[string]bool) *fakeEnv {
 	return e
 }
 
-func (e *fakeEnv) build(codec, preset string) []string {
+func (e *fakeEnv) build(codec, preset string, _ bool) []string {
 	args := []string{"-y"}
 	args = append(args, VideoEncoderArgs(codec, preset)...)
 	return append(args, e.out)
@@ -162,6 +162,46 @@ func TestRunEncodeVendorFailureThenMFSuccess(t *testing.T) {
 	}
 }
 
+func TestRunEncodeGPUColorFailureRetriesSameCodecWithoutOpenCL(t *testing.T) {
+	r := NewRunner(t.TempDir())
+	out := filepath.Join(t.TempDir(), "out.mp4")
+	r.probeFn = func(_ context.Context, codec string) bool { return codec == GPUCodec }
+	var calls []string
+	r.runFn = func(_ context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
+		joined := strings.Join(args, " ")
+		calls = append(calls, joined)
+		if strings.Contains(joined, "program_opencl") {
+			return errors.New("program_opencl failed")
+		}
+		return os.WriteFile(out, []byte("ok"), 0o644)
+	}
+	var logs []string
+	build := func(codec, preset string, allowGPUColor bool) []string {
+		args := []string{"-y"}
+		if allowGPUColor {
+			args = append(args, "-filter_complex", "format=rgba,hwupload,program_opencl=source=kernel.cl:kernel=dedup_full,hwdownload")
+		}
+		args = append(args, VideoEncoderArgs(codec, preset)...)
+		return append(args, out)
+	}
+	if err := r.RunEncode(context.Background(), GPUCodec, GPUPreset, build, 10, 0, nil,
+		filepath.Join(t.TempDir(), "encode.log"), out, func(msg string) { logs = append(logs, msg) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || !strings.Contains(calls[0], "program_opencl") || strings.Contains(calls[1], "program_opencl") {
+		t.Fatalf("calls=%v", calls)
+	}
+	if argAfter(strings.Fields(calls[0]), "-c:v") != GPUCodec || argAfter(strings.Fields(calls[1]), "-c:v") != GPUCodec {
+		t.Fatalf("GPU encoder should be retained: %v", calls)
+	}
+	if r.ActualCodec(GPUCodec) != GPUCodec || r.EncodeMode(GPUCodec) != "gpu" {
+		t.Fatalf("actual=%q mode=%q", r.ActualCodec(GPUCodec), r.EncodeMode(GPUCodec))
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), "关闭该路径后保持编码器 h264_nvenc 重试") {
+		t.Fatalf("logs=%v", logs)
+	}
+}
+
 func TestRunEncodeVendorAndMFFailureThenCPUSuccess(t *testing.T) {
 	e := newFake(t,
 		map[string]bool{"h264_nvenc": true, MFCodec: true},
@@ -235,7 +275,7 @@ func TestRunEncodeCancelDuringMFProbeStopsFallback(t *testing.T) {
 	}
 
 	err := r.RunEncode(ctx, GPUCodec, GPUPreset,
-		func(codec, preset string) []string { return VideoEncoderArgs(codec, preset) },
+		func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) },
 		10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
 	if !errors.Is(err, context.Canceled) || strings.Join(probes, ",") != "h264_nvenc,h264_mf" ||
 		len(calls) != 1 || calls[0] != GPUCodec || r.ActualCodec(GPUCodec) != GPUCodec {
@@ -569,7 +609,7 @@ func TestRunEncodeGPUSlotSerializesNVENC(t *testing.T) {
 	}
 	run := func(errs chan<- error) {
 		errs <- r.RunEncode(context.Background(), GPUCodec, GPUPreset,
-			func(codec, preset string) []string { return VideoEncoderArgs(codec, preset) },
+			func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) },
 			10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
 	}
 	errs := make(chan error, 2)

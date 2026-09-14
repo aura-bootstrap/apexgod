@@ -409,8 +409,17 @@ func (r *Runner) ProbeEncodeSessions(ctx context.Context, codec string, max int,
 	return int(okCount.Load())
 }
 
+func usesOpenCLFilter(args []string) bool {
+	for _, arg := range args {
+		if strings.Contains(arg, "program_opencl") {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
-	build func(codec, preset string) []string, totalSec float64, totalFrames int64, cb func(pct float64),
+	build func(codec, preset string, allowGPUColor bool) []string, totalSec float64, totalFrames int64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
 
 	run := func(actualCodec string, args []string, logPath string) error {
@@ -468,12 +477,14 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	var failedHardware []string
 	attempt := 0
 	sessionRetries := 0
+	allowGPUColor := true
 	for {
 		logPath := stderrFile
 		if attempt > 0 {
 			logPath = fmt.Sprintf("%s.fallback%d", stderrFile, attempt)
 		}
-		err := run(actualCodec, build(actualCodec, actualPreset), logPath)
+		args := build(actualCodec, actualPreset, allowGPUColor)
+		err := run(actualCodec, args, logPath)
 		if err == nil {
 			for _, failedCodec := range failedHardware {
 				r.markHardwareUnavailable(failedCodec)
@@ -486,9 +497,6 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 			return err
 		}
 		failures = append(failures, fmt.Sprintf("%s 失败: %v", actualCodec, err))
-		if !IsHardwareCodec(codec) || !IsHardwareCodec(actualCodec) {
-			return fmt.Errorf("编码失败: %s", strings.Join(failures, "; "))
-		}
 		// 会话配额失败(消费卡 NVENC 并发上限被在制版本/其他程序挤占)是暂时现象:
 		// 等几秒原级重试,不降级——12 路并发下降级软编的代价是每版十几分钟,
 		// 而配额随任一版本完成即释放。
@@ -506,6 +514,17 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 			}
 			attempt++
 			continue
+		}
+		if allowGPUColor && usesOpenCLFilter(args) && !looksLikeSessionLimit(err) {
+			allowGPUColor = false
+			if onLog != nil {
+				onLog(fmt.Sprintf("GPU 色彩流水线路径转码失败: %s;关闭该路径后保持编码器 %s 重试", briefErr(err), actualCodec))
+			}
+			attempt++
+			continue
+		}
+		if !IsHardwareCodec(codec) || !IsHardwareCodec(actualCodec) {
+			return fmt.Errorf("编码失败: %s", strings.Join(failures, "; "))
 		}
 		failedHardware = append(failedHardware, actualCodec)
 		if onLog != nil {
