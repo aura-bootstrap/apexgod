@@ -21,7 +21,7 @@ type Segment struct {
 	Dur   float64
 }
 
-// Params 去重参数(44 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
+// Params 去重参数(50 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
@@ -44,6 +44,12 @@ type Params struct {
 	NoiseLowfreqShare    float64
 	NoiseHotDensity      float64
 	Rotate               float64
+	DriftAmp             float64 // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
+	DriftSpeed           float64 // 漂移速度 px/s
+	DriftPath            string  // 漂移轨迹:lissajous/random_walk/linear
+	DriftPhase           float64 // 轨迹初相 rad(每版本独立随机,不进配置)
+	ZoomKeyframe         float64 // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
+	ZoomEase             string  // 缩放缓动:sine/linear/ease_in_out
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -311,6 +317,19 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		// 减帧与插值同版互斥:目标帧率已低于源片,插值无意义;fps 滤镜丢帧保时长,不动音频
 		p.FPSInterp = false
 	}
+	// 时变几何漂移:追加在末尾不动既有抽参顺序;RangeF {0,0}=关闭,不做 NoiseStrength 式兜底
+	p.DriftAmp = round(rf(rng, dc.GeometryTransform.DriftAmplitudePX), 3)
+	p.DriftSpeed = round(rf(rng, dc.GeometryTransform.DriftSpeedPXPerSec), 3)
+	p.DriftPath = dc.GeometryTransform.DriftPath
+	if p.DriftPath == "" {
+		p.DriftPath = "lissajous"
+	}
+	p.DriftPhase = rng.Float64() * 2 * math.Pi
+	p.ZoomKeyframe = round(rf(rng, dc.GeometryTransform.ZoomKeyframeRatio), 4)
+	p.ZoomEase = dc.GeometryTransform.ZoomEase
+	if p.ZoomEase == "" {
+		p.ZoomEase = "sine"
+	}
 	return p
 }
 
@@ -414,14 +433,27 @@ func PHashV2(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV2Parts(p), "|"))))
 }
 
-// PHashV3 在 V2 键表末尾追加减帧开关与黑屏帧占比/落点种子，共 39 键。
-func PHashV3(p *Params) string {
-	parts := append(pHashV2Parts(p), strconv.FormatBool(p.FPSDrop),
+// pHashV3Parts V3 键表 = V2 36 键 + 减帧开关与黑屏帧占比/落点种子，共 39 键。
+func pHashV3Parts(p *Params) []string {
+	return append(pHashV2Parts(p), strconv.FormatBool(p.FPSDrop),
 		strconv.FormatFloat(p.BlackRatio, 'f', -1, 64), strconv.Itoa(p.BlackSeed))
+}
+
+// PHashV3 冻结 39 键参数哈希，历史 "v3:" 前缀 Store 记录依赖此算法。
+func PHashV3(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV3Parts(p), "|"))))
+}
+
+// PHashV4 在 V3 键表末尾追加时变几何漂移六键(幅度/速度/轨迹/初相/缩放关键帧/缓动)，共 45 键。
+func PHashV4(p *Params) string {
+	parts := append(pHashV3Parts(p),
+		strconv.FormatFloat(p.DriftAmp, 'f', -1, 64), strconv.FormatFloat(p.DriftSpeed, 'f', -1, 64),
+		p.DriftPath, strconv.FormatFloat(p.DriftPhase, 'f', -1, 64),
+		strconv.FormatFloat(p.ZoomKeyframe, 'f', -1, 64), p.ZoomEase)
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-func PHash(p *Params) string { return PHashV3(p) }
+func PHash(p *Params) string { return PHashV4(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -490,12 +522,15 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
+	v4 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v4:"):
+			v4[strings.TrimPrefix(value, "v4:")] = struct{}{}
 		case strings.HasPrefix(value, "v3:"):
 			v3[strings.TrimPrefix(value, "v3:")] = struct{}{}
 		case strings.HasPrefix(value, "v2:"):
@@ -504,12 +539,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3
+	return v1, v2, v3, v4
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, contentV1, contentV2, contentV3 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, contentV1, contentV2, contentV3, contentV4 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -520,13 +555,19 @@ func hashesConflict(
 	if _, exists := paramsV3[PHashV3(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV4[PHashV4(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
 	if _, exists := contentV2[CHashV2(p)]; exists {
 		return true
 	}
-	_, exists := contentV3[CHashV3(p)]
+	if _, exists := contentV3[CHashV3(p)]; exists {
+		return true
+	}
+	_, exists := contentV4[CHashV3(p)]
 	return exists
 }
 
@@ -536,20 +577,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph3, ch3 := PHashV3(p), CHashV3(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingC1, existingC2, existingC3) {
+		ph4, ch3 := PHashV4(p), CHashV3(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingC1, existingC2, existingC3, existingC4) {
 			continue
 		}
-		s.params[key] = "v3:" + ph3
-		s.content[key] = "v3:" + ch3
-		existingP3[ph3] = struct{}{}
-		existingC3[ch3] = struct{}{}
+		s.params[key] = "v4:" + ph4
+		s.content[key] = "v4:" + ch3
+		existingP4[ph4] = struct{}{}
+		existingC4[ch3] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

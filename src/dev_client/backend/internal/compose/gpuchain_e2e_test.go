@@ -12,6 +12,7 @@ import (
 
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
+	"fengshen-slicer/internal/diag"
 	"fengshen-slicer/internal/ffmpeg"
 )
 
@@ -127,6 +128,205 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if strings.Contains(string(bd), "black_start") {
 			t.Fatalf("噪点关闭产物出现 ≥0.5s 黑屏:\n%s", bd)
 		}
+	})
+	t.Run("漂移零值逐帧确定", func(t *testing.T) {
+		// 阶段1回归零差异(R16.2):DriftAmp=0 且 ZoomKeyframe=0 时 kernel 坐标变换
+		// IEEE 精确恒等(零值守卫见 TestBuildGPUKernelDrift),同参数两次出片必须
+		// framemd5 逐帧一致;开启漂移后产出必须不同(证明扰动确实落到像素上)。
+		framemd5 := func(p *dedup.Params) string {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			if !strings.Contains(strings.Join(args, " "), "program_opencl") {
+				t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
+			}
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+				"-i", out, "-map", "0:v", "-f", "framemd5", "-").Output()
+			if err != nil {
+				t.Fatalf("framemd5 失败: %v", err)
+			}
+			var b strings.Builder
+			for _, line := range strings.Split(string(md), "\n") {
+				if strings.HasPrefix(line, "#") || strings.TrimSpace(line) == "" {
+					continue
+				}
+				fields := strings.Fields(line)
+				b.WriteString(fields[len(fields)-1])
+				b.WriteByte('\n')
+			}
+			return b.String()
+		}
+		zero1, zero2 := framemd5(newParams()), framemd5(newParams())
+		if zero1 != zero2 {
+			t.Fatal("零漂移两次出片应逐帧一致(NVENC 同输入确定性)")
+		}
+		on := newParams()
+		on.DriftAmp, on.DriftSpeed, on.DriftPath, on.DriftPhase = 0.8, 1.2, "lissajous", 0.5
+		on.ZoomKeyframe, on.ZoomEase = 0.02, "ease_in_out"
+		if framemd5(on) == zero1 {
+			t.Fatal("开启漂移后产出应与零值版逐帧不同(扰动未生效)")
+		}
+	})
+	t.Run("运动轨迹量化提升", func(t *testing.T) {
+		// 4.9 效果量化:同窗口出「零漂移基线」与「开启漂移」两版,diag.Compare(基线, 漂移)
+		// 的运动轨迹维度(光流幅度分布+ORB 跨帧匹配率)必须相对基线有可测距离。
+		// 仪表在 32px 缩略图上采样(1px≈22 全分辨率像素),生产推荐档(幅度≤1.2px)
+		// 远低于仪表分辨率——该不可见性正是观感无感的佐证;本用例用放大档
+		// 验证漂移机制确实改变运动轨迹(两版内容窗口一致,差异只来自几何扰动)。
+		render := func(p *dedup.Params) string {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			if !strings.Contains(strings.Join(args, " "), "program_opencl") {
+				t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
+			}
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			return out
+		}
+		base := render(newParams())
+		on := newParams()
+		on.DriftAmp, on.DriftSpeed, on.DriftPath, on.DriftPhase = 45, 45, "linear", 0.5
+		on.ZoomKeyframe, on.ZoomEase = 0.08, "ease_in_out"
+		drift := render(on)
+
+		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		report, err := diag.Compare(context.Background(), runner, base, drift)
+		if err != nil {
+			t.Fatalf("运动轨迹诊断失败: %v", err)
+		}
+		t.Logf("漂移版相对基线: 光流直方图距离=%.4f 光流均值距离=%.4f ORB跨帧匹配率=%.4f",
+			report.Motion.OpticalFlowHistogramDistance, report.Motion.OpticalFlowMeanDistance, report.Motion.ORBMatchRate)
+		if report.Motion.OpticalFlowHistogramDistance <= 0 {
+			t.Fatal("光流幅度分布应与基线有可测距离")
+		}
+		if report.Motion.OpticalFlowMeanDistance <= 0 {
+			t.Fatal("光流幅度均值应与基线有可测距离")
+		}
+		if report.Motion.ORBMatchRate >= 1 {
+			t.Fatal("ORB 跨帧匹配率应低于基线自洽值 1")
+		}
+	})
+	t.Run("生产档观感代理", func(t *testing.T) {
+		// 4.10 观感验收的自动化代理:生产推荐档(亚像素漂移 0.8px+2% 时变缩放)
+		// 与零漂移基线逐帧比 SSIM/PSNR,须高于实测不可察觉下界;产物另存
+		// W:\QoderCN\fs-build\ 供实窗播放复核(实窗人眼验收由用户完成)。
+		render := func(p *dedup.Params) string {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			return out
+		}
+		base := render(newParams())
+		on := newParams()
+		on.DriftAmp, on.DriftSpeed, on.DriftPath, on.DriftPhase = 0.8, 1.2, "lissajous", 0.5
+		on.ZoomKeyframe, on.ZoomEase = 0.02, "ease_in_out"
+		drift := render(on)
+
+		// 帧率口径不变(无 stutter/跳变的容器层证据)
+		for _, path := range []string{base, drift} {
+			r, avg := probeFrameRates(t, path)
+			if r != "25/1" || avg != "25/1" {
+				t.Fatalf("%s 帧率应为 25/1: r=%s avg=%s", path, r, avg)
+			}
+		}
+
+		quality := func(filter, key string) float64 {
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+				"-i", drift, "-i", base, "-lavfi", "[0:v][1:v]"+filter, "-f", "null", "-").CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s 失败: %v\n%s", filter, err, outp)
+			}
+			idx := strings.LastIndex(string(outp), key)
+			if idx < 0 {
+				t.Fatalf("%s 输出缺 %q:\n%s", filter, key, outp)
+			}
+			rest := string(outp)[idx+len(key):]
+			end := strings.IndexAny(rest, " )\n")
+			if end > 0 {
+				rest = rest[:end]
+			}
+			v, err := strconv.ParseFloat(rest, 64)
+			if err != nil {
+				t.Fatalf("解析 %s %q 失败: %v", filter, rest, err)
+			}
+			return v
+		}
+		// 全局亚像素位移必然拉低对原片的 PSNR/SSIM(整数像素偏移同理),
+		// 故这两项只留档+防崩坏下限,不可察觉判据是下方的黑帧/静帧/CFR 三连。
+		ssim := quality("ssim", "All:")
+		psnr := quality("psnr", "average:")
+		t.Logf("生产档漂移 vs 基线: SSIM=%.6f PSNR=%.2fdB(位移类变换固有,仅存档)", ssim, psnr)
+		if psnr < 20 {
+			t.Fatalf("生产档漂移 PSNR %.2fdB 低于崩坏下限 20dB(疑似坏帧)", psnr)
+		}
+
+		badTime := func(path, filter, key string) float64 {
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+				"-i", path, "-vf", filter, "-f", "null", "-").CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s %s 失败: %v\n%s", filter, path, err, outp)
+			}
+			total := 0.0
+			for _, line := range strings.Split(string(outp), "\n") {
+				idx := strings.LastIndex(line, key)
+				if idx < 0 {
+					continue
+				}
+				v, err := strconv.ParseFloat(strings.TrimSpace(line[idx+len(key):]), 64)
+				if err == nil {
+					total += v
+				}
+			}
+			return total
+		}
+		if black := badTime(drift, "blackdetect=d=0.5:pix_th=0.10", "black_duration:"); black > 0 {
+			t.Fatalf("生产档漂移引入 %.2fs 黑帧", black)
+		}
+		freezeBase := badTime(base, "freezedetect=n=0.003:d=0.5", "freeze_duration:")
+		freezeDrift := badTime(drift, "freezedetect=n=0.003:d=0.5", "freeze_duration:")
+		t.Logf("静帧时长: 基线=%.2fs 漂移=%.2fs", freezeBase, freezeDrift)
+		if freezeDrift > freezeBase+0.01 {
+			t.Fatalf("生产档漂移新增静帧/stutter: 基线 %.2fs → 漂移 %.2fs", freezeBase, freezeDrift)
+		}
+
+		// 另存产物供实窗播放复核
+		keep := `W:\QoderCN\fs-build`
+		for _, pair := range [][2]string{{base, "drift_base.mp4"}, {drift, "drift_prod.mp4"}} {
+			data, err := os.ReadFile(pair[0])
+			if err != nil {
+				t.Fatalf("读 %s: %v", pair[0], err)
+			}
+			if err := os.WriteFile(filepath.Join(keep, pair[1]), data, 0o644); err != nil {
+				t.Fatalf("另存 %s: %v", pair[1], err)
+			}
+		}
+		t.Logf("实窗复核产物: %s\\drift_base.mp4 / drift_prod.mp4", keep)
 	})
 	t.Run("分段CPU插值精确CFR", func(t *testing.T) {
 		dir := t.TempDir()

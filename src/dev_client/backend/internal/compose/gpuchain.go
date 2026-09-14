@@ -12,6 +12,11 @@ package compose
 // 等价性:GPU 版相对原图的改动强度与 CPU 版一致(实测 PSNR 20.49 vs 20.19dB),
 // 两版互差 30.3dB——远小于去重扰动本身的量级。去重要的是"每版本不同的随机扰动",
 // 不要求特定数值,故业务上等效。
+//
+// 等价性例外登记(阶段1,2026-09-14 拍板):时变几何漂移(亚像素漂移+时变缩放)
+// 仅在 GPU kernel 内实现;CPU 兜底链关闭本项——zoompan 只能整数步进(任务 1.5
+// 实测判死),亚像素漂移在 CPU 滤镜体系无等价物。该例外经批准,验收口径为
+// 运动轨迹统计分布一致(diag 光流幅度/ORB 匹配率),非逐帧一致。
 
 import (
 	"fmt"
@@ -67,7 +72,7 @@ func kernelFileRef(p string) string {
 func GPUChainable(p *dedup.Params) bool {
 	return math.Abs(p.Vibrance) >= 0.005 || p.CurvesY1 > 0 ||
 		(p.ColorbalanceStrength > 0 && (p.CBR != 0 || p.CBG != 0 || p.CBB != 0)) ||
-		p.ColorTemp
+		p.ColorTemp || p.DriftAmp > 0 || p.ZoomKeyframe > 0
 }
 
 // colorTempGains 色温到 R/B 增益。ffmpeg colortemperature 以 6500K 为中性,
@@ -149,6 +154,52 @@ func BuildGPUKernel(p *dedup.Params) string {
 	barInsetTop := (1 - float64(p.BarTopWidth)/100) / 2
 	barInsetBot := (1 - float64(p.BarBottomWidth)/100) / 2
 
+	// 时变几何漂移:负值钳零;角频率/时间桶在 Go 侧预计算并守卫除零
+	// (amp 或 speed 为 0 时轨迹无意义,kernel 内走 DRIFT_AMP==0 短路,
+	// 与 ZOOM_KF==0 同为 IEEE 精确恒等,回归零差异)
+	driftAmp, driftSpeed := p.DriftAmp, p.DriftSpeed
+	if driftAmp < 0 {
+		driftAmp = 0
+	}
+	if driftSpeed < 0 {
+		driftSpeed = 0
+	}
+	driftFPS, fpsErr := strconv.ParseFloat(p.FPS, 64)
+	if fpsErr != nil || driftFPS <= 0 {
+		driftFPS = 25
+	}
+	driftWX, driftWY, driftRWFrames := 0.0, 0.0, 1.0
+	if driftAmp > 0 && driftSpeed > 0 {
+		driftWX = driftSpeed / driftAmp
+		driftWY = driftWX * 1.31
+		driftRWFrames = driftFPS * driftAmp / driftSpeed
+		if driftRWFrames < 1 {
+			driftRWFrames = 1
+		}
+	}
+	driftPathID := 0
+	switch p.DriftPath {
+	case "random_walk":
+		driftPathID = 1
+	case "linear":
+		driftPathID = 2
+	}
+	zoomKF := p.ZoomKeyframe
+	if zoomKF < 0 {
+		zoomKF = 0
+	}
+	zoomEaseID := 0
+	switch p.ZoomEase {
+	case "linear":
+		zoomEaseID = 1
+	case "ease_in_out":
+		zoomEaseID = 2
+	}
+	driftDur := float64(p.TargetDuration)
+	if driftDur < 1 {
+		driftDur = 1
+	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, `// 本文件由 compose.BuildGPUKernel 按版本参数生成,勿手工编辑。
 __constant float VIB = %.6ff;
@@ -181,10 +232,23 @@ __constant float BAR_BOT_B = %.6ff;
 __constant float BAR_BOT_A = %.4ff;
 __constant int BAR_BOT_H = %d;
 __constant float BAR_BOT_INSET = %.6ff;
+__constant float DRIFT_AMP = %.6ff;
+__constant float DRIFT_SPEED = %.6ff;
+__constant float DRIFT_WX = %.8ff;
+__constant float DRIFT_WY = %.8ff;
+__constant float DRIFT_PHASE = %.8ff;
+__constant int DRIFT_PATH = %d;
+__constant float DRIFT_RW_FRAMES = %.4ff;
+__constant float ZOOM_KF = %.6ff;
+__constant int ZOOM_EASE = %d;
+__constant float DRIFT_FPS = %.4ff;
+__constant float DRIFT_DUR = %.4ff;
 `, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise, noiseSX, noiseSY,
 		noiseTB, noiseLFShare, noiseHotD,
 		hue, barTopR, barTopG, barTopB, barTopA, p.BarTopHeight, barInsetTop,
-		barBotR, barBotG, barBotB, barBotA, p.BarBottomHeight, barInsetBot)
+		barBotR, barBotG, barBotB, barBotA, p.BarBottomHeight, barInsetBot,
+		driftAmp, driftSpeed, driftWX, driftWY, p.DriftPhase, driftPathID,
+		driftRWFrames, zoomKF, zoomEaseID, driftFPS, driftDur)
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -241,6 +305,51 @@ static float noise_hot(float2 px, float index) {
     return step(1.0f - NOISE_HOT_D, h) * ((h - (1.0f - NOISE_HOT_D)) / NOISE_HOT_D - 1.0f);
 }
 
+// 时变几何漂移:输出像素反向映射的采样偏移(亚像素,由 CLK_FILTER_LINEAR 兑现)。
+// DRIFT_AMP==0 短路返回精确零向量;DRIFT_PATH 为编译期常量,分支被常量折叠。
+static float2 drift_offset(float t, float index) {
+    if (DRIFT_AMP == 0.0f) {
+        return (float2)(0.0f, 0.0f);
+    }
+    if (DRIFT_PATH == 1) {
+        // random_walk:时间桶哈希+交叉淡化(同 noise_fine 模式),两轴独立、初相称盐
+        float u = index / DRIFT_RW_FRAMES;
+        float b0 = floor(u);
+        float bf = u - b0;
+        float x0 = hash13((float3)(DRIFT_PHASE, b0, 17.0f)) * 2.0f - 1.0f;
+        float x1 = hash13((float3)(DRIFT_PHASE, b0 + 1.0f, 17.0f)) * 2.0f - 1.0f;
+        float y0 = hash13((float3)(DRIFT_PHASE, b0, 43.0f)) * 2.0f - 1.0f;
+        float y1 = hash13((float3)(DRIFT_PHASE, b0 + 1.0f, 43.0f)) * 2.0f - 1.0f;
+        return (float2)(mix(x0, x1, bf), mix(y0, y1, bf)) * DRIFT_AMP;
+    }
+    if (DRIFT_PATH == 2) {
+        // linear:三角波限幅 ±amp(斜率=DRIFT_SPEED px/s),方向角取自初相
+        float s = t * DRIFT_SPEED;
+        float period = 4.0f * DRIFT_AMP;
+        float m = fmod(s, period);
+        float tri = m < 2.0f * DRIFT_AMP ? m - DRIFT_AMP : 3.0f * DRIFT_AMP - m;
+        return (float2)(cos(DRIFT_PHASE), sin(DRIFT_PHASE)) * tri;
+    }
+    // lissajous(默认):两轴异频正弦,角频率=速度/幅度(峰值速率≈DRIFT_SPEED)
+    return (float2)(DRIFT_AMP * sin(DRIFT_WX * t + DRIFT_PHASE),
+                    DRIFT_AMP * sin(DRIFT_WY * t + DRIFT_PHASE * 1.618f));
+}
+
+// 时变缩放:全片进度 u∈[0,1] 经缓动映射到 [1-KF, 1+KF];ZOOM_KF==0 精确返回 1.0f
+static float zoom_mul(float t) {
+    if (ZOOM_KF == 0.0f) {
+        return 1.0f;
+    }
+    float u = clamp(t / DRIFT_DUR, 0.0f, 1.0f);
+    float e = u; // linear
+    if (ZOOM_EASE == 0) {
+        e = 0.5f - 0.5f * cos(u * 3.14159265f); // sine 缓入缓出
+    } else if (ZOOM_EASE == 2) {
+        e = u * u * (3.0f - 2.0f * u); // ease_in_out(smoothstep)
+    }
+    return 1.0f - ZOOM_KF + 2.0f * ZOOM_KF * e;
+}
+
 // program_opencl 约定签名:(dst, 帧序号, src...)
 __kernel void dedup_full(__write_only image2d_t dst,
                          unsigned int index,
@@ -253,10 +362,14 @@ __kernel void dedup_full(__write_only image2d_t dst,
     int2 dim = get_image_dim(dst);
     float2 ctr = (float2)(dim.x, dim.y) * 0.5f;
 
-    // 旋转:反向映射采样坐标(GPU 上仅一次坐标变换)
+    // 旋转+时变缩放+漂移:反向映射采样坐标(GPU 上仅一次坐标变换、一次采样)。
+    // 零值恒等:ZOOM_KF=0 时 zoom_mul 返回精确 1.0f,DRIFT_AMP=0 时偏移精确为零向量。
+    float t = (float)index / DRIFT_FPS;
     float2 rel = (float2)(p.x, p.y) - ctr;
+    rel *= zoom_mul(t);
     float cs = cos(-ROT), sn = sin(-ROT);
-    float2 sp = (float2)(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + ctr;
+    float2 sp = (float2)(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + ctr
+              - drift_offset(t, (float)index);
     float4 c = read_imagef(src, smp, sp);
 
     // 色温

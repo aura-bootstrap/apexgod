@@ -22,7 +22,7 @@ func testParamsPayload() map[string]any {
 		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600.0, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}},
 		"clip":   map[string]any{"cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}}},
 		"dedup": map[string]any{
-			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7},
+			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7, "drift_amplitude_px": map[string]any{"min": 0.2, "max": 1.2}, "drift_speed_px_per_sec": map[string]any{"min": 0.3, "max": 2.0}, "drift_path": "lissajous", "zoom_keyframe_ratio": map[string]any{"min": 0.0, "max": 0.03}, "zoom_ease": "sine"},
 			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear", "black_frame_ratio": map[string]any{"min": 0.002, "max": 0.005}, "drop_probability": 0.25, "drop_candidates_fps": []any{"16.8", "18.5", "19.8", "21.5"}},
 			"color_adjustment":    map[string]any{"eq_jitter_ratio": 0.02, "hue_max_degrees": 3.28, "hue_probability": 0.7, "temperature_probability": 0.4, "temperature_kelvin": map[string]any{"min": 3000.0, "max": 8000.0}, "temperature_mix_ratio": map[string]any{"min": 0.3, "max": 0.7}},
 			"noise_disturbance":   map[string]any{"probability": 0.7, "strength": map[string]any{"min": 1.0, "max": 3.0}, "temporal_bucket_frames": map[string]any{"min": 1., "max": 4.}, "low_frequency_share": map[string]any{"min": .1, "max": .16}, "hot_pixel_density": map[string]any{"min": .0001, "max": .0003}},
@@ -339,11 +339,19 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		"dedup.curves_and_vibrance.vibrance.max",
 		"dedup.curves_and_vibrance.vibrance.min",
 		"dedup.encoding_variation.crf_candidates",
+		"dedup.geometry_transform.drift_amplitude_px.max",
+		"dedup.geometry_transform.drift_amplitude_px.min",
+		"dedup.geometry_transform.drift_path",
+		"dedup.geometry_transform.drift_speed_px_per_sec.max",
+		"dedup.geometry_transform.drift_speed_px_per_sec.min",
 		"dedup.geometry_transform.pixel_shift_px.max",
 		"dedup.geometry_transform.pixel_shift_px.min",
 		"dedup.geometry_transform.rotation_max_degrees",
 		"dedup.geometry_transform.rotation_probability",
 		"dedup.geometry_transform.scale_jitter_ratio",
+		"dedup.geometry_transform.zoom_ease",
+		"dedup.geometry_transform.zoom_keyframe_ratio.max",
+		"dedup.geometry_transform.zoom_keyframe_ratio.min",
 		"dedup.noise_disturbance.hot_pixel_density.max",
 		"dedup.noise_disturbance.hot_pixel_density.min",
 		"dedup.noise_disturbance.low_frequency_share.max",
@@ -450,7 +458,7 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 			t.Errorf("%s 字段在 current v23 响应中消失: %s", class, path)
 		}
 	}
-	if len(leaves) != 113 || len(leaves) != len(classified) {
+	if len(leaves) != 121 || len(leaves) != len(classified) {
 		t.Fatalf("current v23 响应叶字段契约不完整: leaves=%d classified=%d", len(leaves), len(classified))
 	}
 }

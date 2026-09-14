@@ -1,6 +1,7 @@
 package dedup
 
 import (
+	"math"
 	"math/rand"
 	"path/filepath"
 	"reflect"
@@ -102,6 +103,54 @@ func TestGenParamsFPSDrop(t *testing.T) {
 	on.FPSInterp = off.FPSInterp
 	if !reflect.DeepEqual(off, on) {
 		t.Fatalf("tail drop draw changed existing params:\noff=%+v\non=%+v", off, on)
+	}
+}
+
+func TestGenParamsDrift(t *testing.T) {
+	base := config.Default()
+	offCfg := *base
+	offCfg.Dedup.GeometryTransform.DriftAmplitudePX = config.RangeF{}
+	offCfg.Dedup.GeometryTransform.DriftSpeedPXPerSec = config.RangeF{}
+	offCfg.Dedup.GeometryTransform.DriftPath = ""
+	offCfg.Dedup.GeometryTransform.ZoomKeyframeRatio = config.RangeF{}
+	offCfg.Dedup.GeometryTransform.ZoomEase = ""
+	onCfg := *base
+
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	if off.DriftAmp != 0 || off.DriftSpeed != 0 || off.ZoomKeyframe != 0 {
+		t.Fatalf("关闭档应为零值: %+v", off)
+	}
+	if off.DriftPath != "lissajous" || off.ZoomEase != "sine" {
+		t.Fatalf("空枚举应兜底 lissajous/sine: %q/%q", off.DriftPath, off.ZoomEase)
+	}
+	if on.DriftAmp < 0.2 || on.DriftAmp > 1.2 || on.DriftSpeed < 0.3 || on.DriftSpeed > 2.0 {
+		t.Fatalf("开启档漂移幅度/速度越界: %v/%v", on.DriftAmp, on.DriftSpeed)
+	}
+	if on.ZoomKeyframe < 0 || on.ZoomKeyframe > 0.03 {
+		t.Fatalf("开启档缩放关键帧越界: %v", on.ZoomKeyframe)
+	}
+	if on.DriftPhase < 0 || on.DriftPhase >= 2*math.Pi {
+		t.Fatalf("初相须在 [0,2π): %v", on.DriftPhase)
+	}
+	// 初相每版本独立:不同种子序列相邻两次抽取不得恒等
+	rng := rand.New(rand.NewSource(7))
+	prev := GenParams(rng, &onCfg, 981.4).DriftPhase
+	for i := 0; i < 10; i++ {
+		if next := GenParams(rng, &onCfg, 981.4).DriftPhase; next == prev {
+			t.Fatal("相邻版本初相不得相同")
+		} else {
+			prev = next
+		}
+	}
+	clear := func(p *Params) {
+		p.DriftAmp, p.DriftSpeed, p.DriftPhase, p.ZoomKeyframe = 0, 0, 0, 0
+		p.DriftPath, p.ZoomEase = "", ""
+	}
+	clear(off)
+	clear(on)
+	if !reflect.DeepEqual(off, on) {
+		t.Fatalf("tail drift draw changed existing params:\noff=%+v\non=%+v", off, on)
 	}
 }
 
@@ -413,8 +462,9 @@ func TestHashVersions(t *testing.T) {
 	p1, c1, seed := PHashV1(p), CHashV1(p), NoiseSeed(p)
 	p2, c2 := PHashV2(p), CHashV2(p)
 	p3, c3 := PHashV3(p), CHashV3(p)
-	if PHash(p) != p3 || CHash(p) != c3 {
-		t.Fatal("current hashes must use V3")
+	p4 := PHashV4(p)
+	if PHash(p) != p4 || CHash(p) != c3 {
+		t.Fatal("current hashes must use V4/V3")
 	}
 	legacy := hashFixture()
 	legacy.FPSInterp = false
@@ -435,6 +485,22 @@ func TestHashVersions(t *testing.T) {
 	if PHashV3(drop) == p3 || CHashV3(drop) == c3 {
 		t.Fatal("V3 hashes must include drop/black fields")
 	}
+	drift := hashFixture()
+	drift.DriftAmp = 0.7
+	drift.DriftSpeed = 1.1
+	drift.DriftPath = "random_walk"
+	drift.DriftPhase = 1.234
+	drift.ZoomKeyframe = 0.02
+	drift.ZoomEase = "ease_in_out"
+	if PHashV3(drift) != p3 {
+		t.Fatal("V3 hashes must ignore drift fields")
+	}
+	if PHashV4(drift) == p4 {
+		t.Fatal("V4 hashes must include drift fields")
+	}
+	if NoiseSeed(drift) != seed {
+		t.Fatal("drift fields must not change the GPU noise seed")
+	}
 	if NoiseSeed(drop) != seed {
 		t.Fatal("drop/black fields must not change the GPU noise seed")
 	}
@@ -449,10 +515,11 @@ func TestHashVersions(t *testing.T) {
 
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
-	legacy, mid, current := splitHashVersions(map[string]string{
+	legacy, mid, v3, current := splitHashVersions(map[string]string{
 		"1": PHashV1(p),
 		"2": "v2:" + PHashV2(p),
 		"3": "v3:" + PHashV3(p),
+		"4": "v4:" + PHashV4(p),
 	})
 	if _, ok := legacy[PHashV1(p)]; !ok {
 		t.Fatal("legacy unprefixed hash not classified as V1")
@@ -460,30 +527,35 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	if _, ok := mid[PHashV2(p)]; !ok {
 		t.Fatal("v2-prefixed hash not classified as V2")
 	}
-	if _, ok := current[PHashV3(p)]; !ok {
+	if _, ok := v3[PHashV3(p)]; !ok {
 		t.Fatal("v3-prefixed hash not classified as V3")
+	}
+	if _, ok := current[PHashV4(p)]; !ok {
+		t.Fatal("v4-prefixed hash not classified as V4")
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name                            string
-		paramsV1, paramsV2, paramsV3    map[string]struct{}
-		contentV1, contentV2, contentV3 map[string]struct{}
+		name                                       string
+		paramsV1, paramsV2, paramsV3, paramsV4     map[string]struct{}
+		contentV1, contentV2, contentV3, contentV4 map[string]struct{}
 	}{
-		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty},
-		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty},
-		{"current params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty},
-		{"legacy content", empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty},
-		{"v2 content", empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty},
-		{"current content", empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}},
+		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty},
+		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty, empty, empty},
+		{"v3 params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty, empty, empty},
+		{"current params", empty, empty, empty, map[string]struct{}{PHashV4(p): {}}, empty, empty, empty, empty},
+		{"legacy content", empty, empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty, empty},
+		{"v2 content", empty, empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty, empty},
+		{"v3 content", empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty},
+		{"current content", empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.contentV1, tc.contentV2, tc.contentV3) {
+			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.paramsV4, tc.contentV1, tc.contentV2, tc.contentV3, tc.contentV4) {
 				t.Fatal("matching hash generation must conflict")
 			}
 		})
 	}
-	if hashesConflict(p, empty, empty, empty, empty, empty, empty) {
+	if hashesConflict(p, empty, empty, empty, empty, empty, empty, empty, empty) {
 		t.Fatal("empty hash sets must not conflict")
 	}
 }
@@ -510,15 +582,15 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 	if s.params["old"] != legacyParams || s.content["old"] != legacyContent {
 		t.Fatal("legacy Store records must remain unmodified")
 	}
-	if s.params["2"] != "v3:"+PHashV3(p) || s.content["2"] != "v3:"+CHashV3(p) {
-		t.Fatalf("new Store records must use v3 prefixes: %q/%q", s.params["2"], s.content["2"])
+	if s.params["2"] != "v4:"+PHashV4(p) || s.content["2"] != "v4:"+CHashV3(p) {
+		t.Fatalf("new Store records must use v4 prefixes: %q/%q", s.params["2"], s.content["2"])
 	}
 	for _, file := range []string{"params_db.json", "content_db.json"} {
 		values, err := jsonstore.LoadJSON(filepath.Join(dir, file), map[string]string{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(values["2"], "v3:") || values["old"] == "" {
+		if !strings.HasPrefix(values["2"], "v4:") || values["old"] == "" {
 			t.Fatalf("mixed-generation persistence failed for %s: %#v", file, values)
 		}
 	}

@@ -96,7 +96,7 @@ void main() {
   test('去重页帧率插值字段定义完整', () {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final fields = dedup.groups.expand((g) => g.fields).toList();
-    expect(fields.length, 30);
+    expect(fields.length, 35);
     final temporal = dedup.groups.singleWhere((g) => g.title == '时域处理');
     expect(temporal.fields.map((f) => f.key), [
       'dedup.temporal_processing.frame_rate_candidates_fps',
@@ -116,6 +116,14 @@ void main() {
       'duplicate': '重复帧插值',
       'black': '黑屏帧插值',
     });
+    final geometry = dedup.groups.singleWhere((g) => g.title == '几何变换');
+    expect(geometry.fields.map((f) => f.key), containsAll([
+      'dedup.geometry_transform.drift_amplitude_px',
+      'dedup.geometry_transform.drift_speed_px_per_sec',
+      'dedup.geometry_transform.drift_path',
+      'dedup.geometry_transform.zoom_keyframe_ratio',
+      'dedup.geometry_transform.zoom_ease',
+    ]));
   });
 
   testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {

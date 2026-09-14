@@ -74,6 +74,11 @@ type GeometryTransformCfg struct {
 	ScaleJitterRatio    float64 `json:"scale_jitter_ratio"`
 	RotationMaxDegrees  float64 `json:"rotation_max_degrees"`
 	RotationProbability float64 `json:"rotation_probability"`
+	DriftAmplitudePX    RangeF  `json:"drift_amplitude_px"`
+	DriftSpeedPXPerSec  RangeF  `json:"drift_speed_px_per_sec"`
+	DriftPath           string  `json:"drift_path"`
+	ZoomKeyframeRatio   RangeF  `json:"zoom_keyframe_ratio"`
+	ZoomEase            string  `json:"zoom_ease"`
 }
 type TemporalProcessingCfg struct {
 	FrameRateCandidatesFPS   []string `json:"frame_rate_candidates_fps"`
@@ -248,7 +253,7 @@ func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master:   MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip:     ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}}},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine"}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -294,7 +299,7 @@ var coreShape = map[string]any{
 	},
 	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape}},
 	"dedup": map[string]any{
-		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil},
+		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil},
 		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil, "black_frame_ratio": rangeShape, "drop_probability": nil, "drop_candidates_fps": nil},
 		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": rangeShape, "temperature_mix_ratio": rangeShape},
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
@@ -509,6 +514,15 @@ func (c *Config) Validate() []FieldError {
 
 		checkRange("dedup.geometry_transform.pixel_shift_px", c.Dedup.GeometryTransform.PixelShiftPX)
 		checkProbability("dedup.geometry_transform.rotation_probability", c.Dedup.GeometryTransform.RotationProbability)
+		checkRange("dedup.geometry_transform.drift_amplitude_px", c.Dedup.GeometryTransform.DriftAmplitudePX)
+		checkRange("dedup.geometry_transform.drift_speed_px_per_sec", c.Dedup.GeometryTransform.DriftSpeedPXPerSec)
+		if p := c.Dedup.GeometryTransform.DriftPath; p != "lissajous" && p != "random_walk" && p != "linear" {
+			add("dedup.geometry_transform.drift_path", "漂移轨迹只能是 lissajous、random_walk 或 linear")
+		}
+		checkRange("dedup.geometry_transform.zoom_keyframe_ratio", c.Dedup.GeometryTransform.ZoomKeyframeRatio)
+		if e := c.Dedup.GeometryTransform.ZoomEase; e != "sine" && e != "linear" && e != "ease_in_out" {
+			add("dedup.geometry_transform.zoom_ease", "缩放缓动只能是 sine、linear 或 ease_in_out")
+		}
 		if len(c.Dedup.TemporalProcessing.FrameRateCandidatesFPS) == 0 {
 			add("dedup.temporal_processing.frame_rate_candidates_fps", "帧率选项不能为空")
 		}

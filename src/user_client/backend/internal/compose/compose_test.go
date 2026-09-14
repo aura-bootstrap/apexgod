@@ -289,6 +289,63 @@ func TestBuildGPUKernelNoise(t *testing.T) {
 	}
 }
 
+func TestBuildGPUKernelDrift(t *testing.T) {
+	// 零值(未开启):常量全零且有短路守卫,保证与原式 IEEE 精确恒等(回归零差异)
+	off := BuildGPUKernel(baseParams())
+	for _, want := range []string{
+		"DRIFT_AMP = 0.000000", "ZOOM_KF = 0.000000",
+		"if (DRIFT_AMP == 0.0f)", "if (ZOOM_KF == 0.0f)",
+		"drift_offset", "zoom_mul",
+	} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("零值 kernel 应含 %s: %s", want, off)
+		}
+	}
+
+	p := baseParams()
+	p.DriftAmp, p.DriftSpeed, p.DriftPath, p.DriftPhase = 0.8, 1.2, "lissajous", 0.5
+	p.ZoomKeyframe, p.ZoomEase = 0.02, "ease_in_out"
+	src := BuildGPUKernel(p)
+	if again := BuildGPUKernel(p); again != src {
+		t.Fatal("同参数两次生成 kernel 应完全一致")
+	}
+	for _, want := range []string{
+		"DRIFT_AMP = 0.800000", "DRIFT_SPEED = 1.200000",
+		"DRIFT_WX = 1.50000000", // 1.2/0.8
+		"DRIFT_PATH = 0", "DRIFT_PHASE = 0.50000000",
+		"ZOOM_KF = 0.020000", "ZOOM_EASE = 2", "DRIFT_DUR = 980.0000",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("lissajous kernel 应含 %s: %s", want, src)
+		}
+	}
+
+	p.DriftPath = "random_walk"
+	rw := BuildGPUKernel(p)
+	// 时间桶 = fps*amp/speed = 25*0.8/1.2 ≈ 16.6667 帧
+	if !strings.Contains(rw, "DRIFT_PATH = 1") || !strings.Contains(rw, "DRIFT_RW_FRAMES = 16.6667") {
+		t.Fatalf("random_walk 常量不符: %s", rw)
+	}
+	p.DriftPath = "linear"
+	if lin := BuildGPUKernel(p); !strings.Contains(lin, "DRIFT_PATH = 2") {
+		t.Fatalf("linear 常量不符: %s", lin)
+	}
+	p.ZoomEase = "linear"
+	if lin := BuildGPUKernel(p); !strings.Contains(lin, "ZOOM_EASE = 1") {
+		t.Fatalf("linear 缓动常量不符: %s", lin)
+	}
+
+	// FPS 解析失败兜底 25;amp=0 时角频率/时间桶守卫除零
+	q := baseParams()
+	q.FPS, q.DriftAmp, q.DriftSpeed = "garbage", 0, 2.0
+	guarded := BuildGPUKernel(q)
+	for _, want := range []string{"DRIFT_FPS = 25.0000", "DRIFT_WX = 0.00000000", "DRIFT_RW_FRAMES = 1.0000"} {
+		if !strings.Contains(guarded, want) {
+			t.Fatalf("守卫 kernel 应含 %s: %s", want, guarded)
+		}
+	}
+}
+
 // hash13go/noiseFineGo 是 kernel 内 hash13/noise_fine 的 Go 镜像(float64),
 // 用于统计验证时间桶交叉淡化方案的相邻帧相关性(统计性质与哈希精度无关)。
 func hash13go(x, y, z float64) float64 {

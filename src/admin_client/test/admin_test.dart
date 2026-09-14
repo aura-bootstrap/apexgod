@@ -377,12 +377,12 @@ void main() {
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
-  test('配置 Schema 审计:86 字段/最多三级/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:91 字段/最多三级/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(86));
+    expect(fields, hasLength(91));
     expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
@@ -395,6 +395,14 @@ void main() {
       'dedup.temporal_processing.black_frame_ratio',
       'dedup.temporal_processing.drop_probability',
       'dedup.temporal_processing.drop_candidates_fps',
+    ]));
+    final geometry = dedup.groups.singleWhere((group) => group.title == '几何变换');
+    expect(geometry.fields.map((field) => field.key), containsAll([
+      'dedup.geometry_transform.drift_amplitude_px',
+      'dedup.geometry_transform.drift_speed_px_per_sec',
+      'dedup.geometry_transform.drift_path',
+      'dedup.geometry_transform.zoom_keyframe_ratio',
+      'dedup.geometry_transform.zoom_ease',
     ]));
   });
 

@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 86 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 91 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 86);
+    expect(total, 91);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -76,7 +76,7 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 30);
+    expect(dedupFields.length, 35);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
@@ -97,6 +97,22 @@ void main() {
       'duplicate': '重复帧插值',
       'black': '黑屏帧插值',
     });
+    final geometry = dedup.groups.singleWhere((g) => g.title == '几何变换');
+    expect(geometry.fields.map((f) => f.key), containsAll([
+      'dedup.geometry_transform.drift_amplitude_px',
+      'dedup.geometry_transform.drift_speed_px_per_sec',
+      'dedup.geometry_transform.drift_path',
+      'dedup.geometry_transform.zoom_keyframe_ratio',
+      'dedup.geometry_transform.zoom_ease',
+    ]));
+    final driftPath =
+        geometry.fields.singleWhere((f) => f.key == 'dedup.geometry_transform.drift_path');
+    expect(driftPath.kind, FieldKind.dropdown);
+    expect(driftPath.options, ['lissajous', 'random_walk', 'linear']);
+    final zoomEase =
+        geometry.fields.singleWhere((f) => f.key == 'dedup.geometry_transform.zoom_ease');
+    expect(zoomEase.kind, FieldKind.dropdown);
+    expect(zoomEase.options, ['sine', 'linear', 'ease_in_out']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
       'encoding.automatic_encoding.enabled',

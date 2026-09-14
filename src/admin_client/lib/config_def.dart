@@ -244,7 +244,7 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
-    FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转', [
+    FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [
       FieldDef(
         'dedup.geometry_transform.pixel_shift_px',
         '像素偏移',
@@ -272,6 +272,51 @@ final configPages = <ConfigPage>[
         hardMax: 180,
       ),
       FieldDef('dedup.geometry_transform.rotation_probability', '旋转启用概率', FieldKind.slider),
+      FieldDef(
+        'dedup.geometry_transform.drift_amplitude_px',
+        '漂移幅度',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 3,
+        unit: 'px',
+        hardMax: 10,
+        hint: '0=关闭;亚像素时变漂移幅度(仅 GPU 色彩流水线生效,CPU 兜底链自动跳过)',
+      ),
+      FieldDef(
+        'dedup.geometry_transform.drift_speed_px_per_sec',
+        '漂移速度',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 5,
+        unit: 'px/s',
+        hardMax: 20,
+        hint: '漂移轨迹的峰值移动速度;幅度为 0 时无效',
+      ),
+      FieldDef(
+        'dedup.geometry_transform.drift_path',
+        '漂移轨迹',
+        FieldKind.dropdown,
+        options: ['lissajous', 'random_walk', 'linear'],
+        optionLabels: {'lissajous': '利萨茹曲线', 'random_walk': '随机游走', 'linear': '直线往返'},
+        hint: '每个版本独立随机初相,避免同批版本轨迹同相',
+      ),
+      FieldDef(
+        'dedup.geometry_transform.zoom_keyframe_ratio',
+        '缩放关键帧 ±',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 0.05,
+        hardMax: 0.2,
+        hint: '0=关闭;全片从 1-幅度 缓变到 1+幅度 的时变缩放(仅 GPU 链生效)',
+      ),
+      FieldDef(
+        'dedup.geometry_transform.zoom_ease',
+        '缩放缓动',
+        FieldKind.dropdown,
+        options: ['sine', 'linear', 'ease_in_out'],
+        optionLabels: {'sine': '正弦缓动', 'linear': '线性', 'ease_in_out': '缓入缓出'},
+        hint: '缩放关键帧在全片时长上的插值曲线',
+      ),
     ]),
     FieldGroup('时域处理', '帧率候选与视频查重插帧', [
       FieldDef(
