@@ -138,36 +138,32 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	}
 }
 
-// ---- 当前 Schema 拒绝已下线键 ----
+// ---- 配置 JSON 由协议透明存储 ----
 
-func TestParamsPruneRetiredKeys(t *testing.T) {
+func TestParamsPreserveDynamicJSONAndRollbackLegacy(t *testing.T) {
 	s := testutil.NewServer(t)
 	payload := currentParamsPayload(900)
 	payload["dedup"].(map[string]any)["curves_enable"] = true
-	if _, err := s.PutParams(ctx(), mustJSON(t, payload), "admin", 0); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
-		t.Fatalf("携带已下线键应拒绝且不生成版本: %v", err)
-	}
-	if _, err := s.GetParams(ctx()); err == nil {
-		t.Fatal("非法首配不得留下当前参数行")
-	}
-	clean := currentParamsJSON(t, 900)
-	v1, err := s.PutParams(ctx(), clean, "admin", 0)
+	payload["future_domain"] = map[string]any{"arbitrary": []any{1.0, "two", true}}
+	raw := mustJSON(t, payload)
+	v1, err := s.PutParams(ctx(), raw, "admin", 0)
 	if err != nil || v1 != 1 {
-		t.Fatalf("合法七域首配失败: version=%d err=%v", v1, err)
+		t.Fatalf("动态配置首配失败: version=%d err=%v", v1, err)
 	}
 	d, err := s.GetParamsHistoryDetail(ctx(), v1)
-	if err != nil || string(d.Payload) != string(clean) {
-		t.Fatalf("合法 payload 历史字节应保持不变,得 %s (%v)", d.Payload, err)
+	if err != nil || string(d.Payload) != string(raw) {
+		t.Fatalf("动态 payload 历史字节应保持不变,得 %s (%v)", d.Payload, err)
 	}
-	// 七域断代后，旧 schema 脏历史仍可查，但不能通过回滚重新成为当前配置。
-	dirty := `{"params":{"curves_enable":true,"noise_strength":{"min":1,"max":3}}}`
-	testutil.SeedParamsHist(t, s, 9, dirty, "admin")
-	if _, err := s.RollbackParams(ctx(), 9, "root"); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
-		t.Fatalf("旧 schema 历史回滚应被当前 Schema 拒绝: %v", err)
+
+	legacy := `{"concat":{"target_length":900},"clip":{"mode":"shuffle"},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
+	testutil.SeedParamsHist(t, s, 9, legacy, "admin")
+	v2, err := s.RollbackParams(ctx(), 9, "root")
+	if err != nil || v2 != 2 {
+		t.Fatalf("旧结构历史应可回滚: version=%d err=%v", v2, err)
 	}
 	row, err := s.GetParams(ctx())
-	if err != nil || row.Version != 1 || string(row.Payload) != string(clean) {
-		t.Fatalf("失败回滚不得改变当前参数: row=%+v err=%v", row, err)
+	if err != nil || row.Version != 2 || string(row.Payload) != legacy {
+		t.Fatalf("旧结构回滚后应逐字节成为当前配置: row=%+v err=%v", row, err)
 	}
 }
 

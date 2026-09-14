@@ -1,11 +1,16 @@
 package core
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math"
+	"math/big"
+	"strconv"
+	"strings"
 )
 
 // params_gen.go 峰神切片器参数生成(原 internal/project/fengshen.go 塌缩为 core 包级函数)。
@@ -90,93 +95,351 @@ func ValidateTaskInfo(ti map[string]any) error {
 }
 
 // GenerateParams 基于参数库 payload + task_info 产出下发对象。
-// payload 必须完整包含 master/clip/dedup/overlay/encoding/spec/concurrency 七域。
-// cardKey 用于泄露溯源水印:dedup 域的 {min,max} 区间按授权码确定性收窄。
+// payload 作为动态 JSON 透传；仅在识别到已知新旧结构时做可选增强。
 func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[string]any, error) {
-	if err := validateParamsSchema(row.Payload); err != nil {
-		return nil, fmt.Errorf("参数库 payload 不符合当前配置 Schema: %v", err)
+	out, err := decodeDynamicObject(row.Payload)
+	if err != nil {
+		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
-	var out map[string]any
-	if err := json.Unmarshal(row.Payload, &out); err != nil {
-		return nil, fmt.Errorf("参数库 payload 非法: %v", err)
-	}
-	if band, _ := ti["band"].(bool); !band {
-		if overlay, ok := out["overlay"].(map[string]any); ok {
-			for _, group := range []string{"top_band", "bottom_band"} {
-				if b, ok := overlay[group].(map[string]any); ok {
-					b["enabled"] = false
-				}
-			}
-			for _, layer := range []string{"title", "scrolling_text"} {
-				if m, ok := overlay[layer].(map[string]any); ok {
-					m["top_enabled"] = false
-					m["bottom_enabled"] = false
-				}
-			}
-		}
-	}
-	narrowRanges(out["dedup"].(map[string]any), cardKey)
-	autoConc, autoEnc := false, false
-	if cm, ok := out["concurrency"].(map[string]any); ok {
-		if a, ok := cm["automatic_concurrency"].(map[string]any); ok {
-			autoConc, _ = a["enabled"].(bool)
-		}
-	}
-	if em, ok := out["encoding"].(map[string]any); ok {
-		if a, ok := em["automatic_encoding"].(map[string]any); ok {
-			autoEnc, _ = a["enabled"].(bool)
-		}
-	}
-	if !autoConc && !autoEnc {
-		return out, nil
-	}
-	h, hwOK := ParseHardwareMetrics(ti)
-	if !hwOK {
-		return out, nil
-	}
+
 	band, _ := ti["band"].(bool)
-	assigned, plan := AssignConcurrency(h, band)
-	workers := assigned["version_workers"]
-	if autoConc {
-		out["concurrency"] = map[string]any{"automatic_concurrency": map[string]any{"enabled": true}, "task_scheduling": map[string]any{"worker_count": assigned["task_workers"], "versions_per_task": assigned["version_workers"]}, "ffmpeg_threads": map[string]any{"decoder_threads": assigned["ffmpeg_decoder_threads"], "filter_threads": assigned["ffmpeg_filter_threads"], "complex_filter_threads": assigned["ffmpeg_filter_complex_threads"], "encoder_threads": assigned["ffmpeg_encoder_threads"]}}
-	} else if cm, ok := out["concurrency"].(map[string]any); ok {
-		if taskScheduling, ok := cm["task_scheduling"].(map[string]any); ok {
-			if vw, ok := taskScheduling["versions_per_task"].(float64); ok && vw >= 1 {
-				workers = int(vw)
+	if !band {
+		disableCurrentOverlay(out)
+		disableLegacyOverlay(out)
+	}
+	if dedup := objectAt(out, "dedup"); dedup != nil {
+		narrowCurrentDedupRanges(dedup, cardKey)
+	}
+	if legacy := objectAt(out, "params"); legacy != nil {
+		narrowLegacyRanges(legacy, cardKey)
+	}
+
+	currentConc := objectAt(out, "concurrency")
+	currentEncoding := objectAt(out, "encoding")
+	legacyEncoding := objectAt(out, "encode")
+	currentAutoConc := nestedBool(currentConc, "automatic_concurrency", "enabled")
+	legacyAutoConc := boolAt(currentConc, "auto_concurrency")
+	currentAutoEnc := nestedBool(currentEncoding, "automatic_encoding", "enabled")
+	legacyAutoEnc := boolAt(legacyEncoding, "auto_encode")
+	autoConc := currentAutoConc || legacyAutoConc
+	autoEnc := currentAutoEnc || legacyAutoEnc
+	if autoConc || autoEnc {
+		if h, hwOK := ParseHardwareMetrics(ti); hwOK {
+			assigned, plan := AssignConcurrency(h, band)
+			workers := positiveInt(assigned["version_workers"])
+			if currentAutoConc {
+				applyCurrentConcurrency(currentConc, assigned)
 			}
+			if legacyAutoConc {
+				applyLegacyConcurrency(currentConc, assigned)
+			}
+			if !autoConc {
+				if taskScheduling := objectAt(currentConc, "task_scheduling"); taskScheduling != nil {
+					workers = firstPositiveInt(taskScheduling["versions_per_task"], workers)
+				} else {
+					workers = firstPositiveInt(currentConc["version_workers"], workers)
+				}
+			}
+			if workers < 1 {
+				workers = 1
+			}
+			plan.Timeout = baseTimeoutSec * workers
+
+			if currentAutoEnc {
+				applyCurrentEncodePlan(currentEncoding, plan)
+			}
+			if legacyAutoEnc {
+				applyLegacyEncodePlan(legacyEncoding, plan)
+			}
+			if !autoEnc {
+				if currentEncoding != nil {
+					setCurrentTimeout(currentEncoding, plan.Timeout)
+				}
+				if legacyEncoding != nil {
+					legacyEncoding["timeout"] = plan.Timeout
+				}
+			}
+			logAssignment(cardKey, h, band, out, autoConc, autoEnc)
 		}
 	}
-	if n, ok := workers.(int); !ok || n < 1 {
-		workers = 1
+	adaptParamsForClient(out, clientVersionFrom(ti))
+	return out, nil
+}
+
+func decodeDynamicObject(payload json.RawMessage) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
 	}
-	plan.Timeout = baseTimeoutSec * workers.(int)
-	if autoEnc {
-		applyEncodePlan(out, plan)
-		applyGPUChain(out, plan)
-	} else if em, ok := out["encoding"].(map[string]any); ok {
-		em["encoder"].(map[string]any)["timeout_sec"] = plan.Timeout
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("包含多个 JSON 值")
+		}
+		return nil, err
+	}
+	out, ok := normalizeDynamicNumbers(value).(map[string]any)
+	if !ok || out == nil {
+		return nil, fmt.Errorf("顶层不是对象")
 	}
 	return out, nil
 }
 
-// applyEncodePlan 把服务端按硬件决定的编码参数覆盖进下发的 encoding 域。
-// 只动性能相关项;码率/体积等产出规格仍用参数库固化值,保证全网产出一致。
-func applyEncodePlan(out map[string]any, plan EncodePlan) {
-	em := out["encoding"].(map[string]any)
-	if plan.Timeout > 0 {
-		em["encoder"].(map[string]any)["timeout_sec"] = plan.Timeout
+func normalizeDynamicNumbers(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, item := range v {
+			v[key] = normalizeDynamicNumbers(item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = normalizeDynamicNumbers(item)
+		}
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return v
+		}
+		original, ok := new(big.Rat).SetString(v.String())
+		if !ok {
+			return v
+		}
+		rounded, ok := new(big.Rat).SetString(strconv.FormatFloat(f, 'g', -1, 64))
+		if !ok || original.Cmp(rounded) != 0 {
+			return v
+		}
+		return f
 	}
-	if plan.Codec == "" {
+	return value
+}
+
+func objectAt(m map[string]any, key string) map[string]any {
+	if m == nil {
+		return nil
+	}
+	v, _ := m[key].(map[string]any)
+	return v
+}
+
+func boolAt(m map[string]any, key string) bool {
+	v, _ := m[key].(bool)
+	return v
+}
+
+func nestedBool(m map[string]any, objectKey, boolKey string) bool {
+	return boolAt(objectAt(m, objectKey), boolKey)
+}
+
+func adaptParamsForClient(out map[string]any, clientVersion string) {
+	if compareVersion(clientVersion, "2.12.17") != 0 {
 		return
 	}
-	encoder := em["encoder"].(map[string]any)
-	encoder["codec"] = plan.Codec
-	encoder["preset"] = plan.Preset
+	delete(out, "versions_per_process")
+	delete(out, "workers")
+
+	params := objectAt(out, "params")
+	if params != nil {
+		if band, ok := params["band_enable"].(bool); ok {
+			if _, exists := params["band_top_enable"]; !exists {
+				params["band_top_enable"] = band
+			}
+			if _, exists := params["band_bottom_enable"]; !exists {
+				params["band_bottom_enable"] = band
+			}
+		}
+		delete(params, "band_enable")
+		for oldKey, newKeys := range map[string][2]string{
+			"bar_alpha":  {"bar_top_alpha", "bar_bottom_alpha"},
+			"bar_height": {"bar_top_height", "bar_bottom_height"},
+			"bar_width":  {"bar_top_width", "bar_bottom_width"},
+		} {
+			if value, exists := params[oldKey]; exists {
+				for _, newKey := range newKeys {
+					if _, present := params[newKey]; !present {
+						params[newKey] = value
+					}
+				}
+			}
+			delete(params, oldKey)
+		}
+	}
+
+	colors := objectAt(out, "colors")
+	if colors != nil {
+		if bar, exists := colors["bar"]; exists {
+			if _, present := colors["bar_top"]; !present {
+				colors["bar_top"] = bar
+			}
+			if _, present := colors["bar_bottom"]; !present {
+				colors["bar_bottom"] = bar
+			}
+		}
+		delete(colors, "bar")
+		if topFont, exists := colors["top_font"]; exists {
+			if _, present := colors["scroll_font"]; !present {
+				colors["scroll_font"] = topFont
+			}
+		}
+	}
+
+	encoding := objectAt(out, "encode")
+	if encoding == nil {
+		return
+	}
+	delete(encoding, "auto_encode")
+	spec := objectAt(out, "spec")
+	if spec == nil {
+		spec = map[string]any{}
+		out["spec"] = spec
+	}
+	for _, key := range []string{"bitrate", "maxrate", "bufsize", "audio_bitrate", "audio_sample_rate", "min_size_mb"} {
+		if value, exists := encoding[key]; exists {
+			if _, present := spec[key]; !present {
+				spec[key] = value
+			}
+		}
+		delete(encoding, key)
+	}
 }
-func applyGPUChain(out map[string]any, plan EncodePlan) {
-	em := out["encoding"].(map[string]any)
-	gpuColorPipeline := em["gpu_color_pipeline"].(map[string]any)
-	gpuColorPipeline["enabled"] = plan.GPUChain
+
+func positiveInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		if n > 0 {
+			return n
+		}
+	case float64:
+		if n >= 1 && n == float64(int(n)) {
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func firstPositiveInt(v any, fallback int) int {
+	if n := positiveInt(v); n > 0 {
+		return n
+	}
+	return fallback
+}
+
+func applyCurrentConcurrency(concurrency, assigned map[string]any) {
+	if concurrency == nil {
+		return
+	}
+	automatic := objectAt(concurrency, "automatic_concurrency")
+	if automatic == nil {
+		automatic = map[string]any{}
+		concurrency["automatic_concurrency"] = automatic
+	}
+	automatic["enabled"] = true
+	tasks := objectAt(concurrency, "task_scheduling")
+	if tasks == nil {
+		tasks = map[string]any{}
+		concurrency["task_scheduling"] = tasks
+	}
+	tasks["worker_count"] = assigned["task_workers"]
+	tasks["versions_per_task"] = assigned["version_workers"]
+	threads := objectAt(concurrency, "ffmpeg_threads")
+	if threads == nil {
+		threads = map[string]any{}
+		concurrency["ffmpeg_threads"] = threads
+	}
+	threads["decoder_threads"] = assigned["ffmpeg_decoder_threads"]
+	threads["filter_threads"] = assigned["ffmpeg_filter_threads"]
+	threads["complex_filter_threads"] = assigned["ffmpeg_filter_complex_threads"]
+	threads["encoder_threads"] = assigned["ffmpeg_encoder_threads"]
+}
+
+func applyLegacyConcurrency(concurrency, assigned map[string]any) {
+	if concurrency == nil {
+		return
+	}
+	concurrency["auto_concurrency"] = true
+	for _, key := range []string{"task_workers", "version_workers", "ffmpeg_decoder_threads", "ffmpeg_filter_threads", "ffmpeg_filter_complex_threads", "ffmpeg_encoder_threads"} {
+		concurrency[key] = assigned[key]
+	}
+}
+
+func disableCurrentOverlay(out map[string]any) {
+	overlay := objectAt(out, "overlay")
+	for _, group := range []string{"top_band", "bottom_band"} {
+		if b := objectAt(overlay, group); b != nil {
+			b["enabled"] = false
+		}
+	}
+	for _, layer := range []string{"title", "scrolling_text"} {
+		if m := objectAt(overlay, layer); m != nil {
+			m["top_enabled"] = false
+			m["bottom_enabled"] = false
+		}
+	}
+}
+
+func disableLegacyOverlay(out map[string]any) {
+	params := objectAt(out, "params")
+	if params == nil {
+		return
+	}
+	for _, key := range []string{"band_enable", "band_top_enable", "band_bottom_enable", "top_title_enable", "top_scroll_enable", "bottom_scroll_enable", "bottom_title_enable"} {
+		if _, exists := params[key]; exists {
+			params[key] = false
+		}
+	}
+	for _, key := range []string{"bar_alpha", "bar_height", "bar_top_alpha", "bar_top_height", "bar_bottom_alpha", "bar_bottom_height", "bar_top_width", "bar_bottom_width", "top_font_size", "scroll_font_size", "top_scroll_speed", "scroll_speed", "top_font_stroke", "scroll_font_stroke"} {
+		if value, exists := params[key]; exists {
+			if interval, ok := value.(map[string]any); ok {
+				interval["min"] = 0
+				interval["max"] = 0
+			} else {
+				params[key] = map[string]any{"min": 0, "max": 0}
+			}
+		}
+	}
+}
+
+func setCurrentTimeout(encoding map[string]any, timeout int) {
+	if encoder := objectAt(encoding, "encoder"); encoder != nil {
+		encoder["timeout_sec"] = timeout
+	}
+}
+
+func applyCurrentEncodePlan(encoding map[string]any, plan EncodePlan) {
+	encoder := objectAt(encoding, "encoder")
+	if encoder == nil {
+		encoder = map[string]any{}
+		encoding["encoder"] = encoder
+	}
+	if plan.Timeout > 0 {
+		encoder["timeout_sec"] = plan.Timeout
+	}
+	if plan.Codec != "" {
+		encoder["codec"] = plan.Codec
+		encoder["preset"] = plan.Preset
+	}
+	gpu := objectAt(encoding, "gpu_color_pipeline")
+	if gpu == nil {
+		gpu = map[string]any{}
+		encoding["gpu_color_pipeline"] = gpu
+	}
+	gpu["enabled"] = plan.GPUChain
+}
+
+func applyLegacyEncodePlan(encoding map[string]any, plan EncodePlan) {
+	if plan.Timeout > 0 {
+		encoding["timeout"] = plan.Timeout
+	}
+	if plan.Codec != "" {
+		encoding["codec"] = plan.Codec
+		if plan.Preset == "" {
+			delete(encoding, "preset")
+		} else {
+			encoding["preset"] = plan.Preset
+		}
+	}
+	encoding["gpu_chain"] = plan.GPUChain
 }
 
 // logAssignment 自动决策留痕(Lambda → CloudWatch)。成功路径此前完全不记录,用户报
@@ -228,30 +491,73 @@ func logAssignment(cardKey string, h HardwareMetrics, band bool, out map[string]
 		h.MemFreeMB, h.MemTotalMB, band, vw, dec, flt, cplx, enc, codec, preset, timeout, gpuColorPipelineEnabled)
 }
 
-// narrowRanges 泄露溯源水印:dedup 域每个 {min,max} 区间按授权码收窄为原区间内的
+// narrowRange 泄露溯源水印:已知 {min,max} 区间按授权码收窄为原区间内的
 // 确定性子区间(保 70% 宽度,起点由 sha256(cardKey|参数名) 决定)。
-// 同授权码每次下发一致、异授权码可区分:流出的参数包可反查来源授权码。仍在配置区间内,产出语义不变。
-// max<=min 不动。
-func narrowRanges(m map[string]any, cardKey string) { narrowRangesAt(m, cardKey, "dedup") }
-func narrowRangesAt(m map[string]any, cardKey, path string) {
-	for name, v := range m {
-		r, ok := v.(map[string]any)
-		if !ok {
-			continue
+// 同授权码每次下发一致、异授权码可区分;未知动态字段不参与改写。
+func narrowRange(root map[string]any, cardKey, namespace string, path ...string) {
+	current := root
+	for _, name := range path {
+		current = objectAt(current, name)
+		if current == nil {
+			return
 		}
-		lo, ok1 := r["min"].(float64)
-		hi, ok2 := r["max"].(float64)
-		if ok1 && ok2 {
-			if hi > lo {
-				h := sha256.Sum256([]byte("wm|" + cardKey + "|" + path + "." + name))
-				span := hi - lo
-				sub := span * .7
-				nlo := lo + float64(h[0])/255*(span-sub)
-				r["min"] = math.Round(nlo*10000) / 10000
-				r["max"] = math.Round((nlo+sub)*10000) / 10000
-			}
-			continue
-		}
-		narrowRangesAt(r, cardKey, path+"."+name)
+	}
+	lo, ok1 := current["min"].(float64)
+	hi, ok2 := current["max"].(float64)
+	if !ok1 || !ok2 || math.IsNaN(lo) || math.IsNaN(hi) || math.IsInf(lo, 0) || math.IsInf(hi, 0) || hi <= lo {
+		return
+	}
+	fullPath := namespace + "." + strings.Join(path, ".")
+	h := sha256.Sum256([]byte("wm|" + cardKey + "|" + fullPath))
+	span := hi - lo
+	sub := span * .7
+	nlo := lo + float64(h[0])/255*(span-sub)
+	nhi := nlo + sub
+	if math.IsInf(span, 0) || math.IsInf(sub, 0) || math.IsNaN(nlo) || math.IsInf(nlo, 0) || math.IsNaN(nhi) || math.IsInf(nhi, 0) {
+		return
+	}
+	scaledLo := nlo * 10000
+	scaledHi := nhi * 10000
+	if math.IsInf(scaledLo, 0) || math.IsInf(scaledHi, 0) {
+		return
+	}
+	narrowedLo := math.Round(scaledLo) / 10000
+	narrowedHi := math.Round(scaledHi) / 10000
+	if math.IsNaN(narrowedLo) || math.IsInf(narrowedLo, 0) || math.IsNaN(narrowedHi) || math.IsInf(narrowedHi, 0) || narrowedLo < lo || narrowedHi > hi || narrowedHi <= narrowedLo {
+		return
+	}
+	current["min"] = narrowedLo
+	current["max"] = narrowedHi
+}
+
+func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
+	for _, path := range [][]string{
+		{"geometry_transform", "pixel_shift_px"},
+		{"color_adjustment", "temperature_kelvin"},
+		{"color_adjustment", "temperature_mix_ratio"},
+		{"noise_disturbance", "strength"},
+		{"noise_disturbance", "temporal_bucket_frames"},
+		{"noise_disturbance", "low_frequency_share"},
+		{"noise_disturbance", "hot_pixel_density"},
+		{"audio_adjustment", "gain_db"},
+		{"curves_and_vibrance", "shadows_y"},
+		{"curves_and_vibrance", "midtones_y"},
+		{"curves_and_vibrance", "highlights_y"},
+		{"curves_and_vibrance", "vibrance"},
+		{"color_balance", "strength"},
+		{"container_duration", "declared_duration_sec"},
+	} {
+		narrowRange(dedup, cardKey, "dedup", path...)
+	}
+}
+
+func narrowLegacyRanges(params map[string]any, cardKey string) {
+	for _, key := range []string{
+		"pixel_shift", "ct_temperature", "ct_mix", "noise_strength",
+		"noise_temporal_bucket", "noise_lowfreq_share", "noise_hot_density",
+		"audio_gain", "declared_duration", "curves_y0", "curves_mid",
+		"curves_y1", "vibrance", "colorbalance_strength",
+	} {
+		narrowRange(params, cardKey, "params", key)
 	}
 }

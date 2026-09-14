@@ -335,7 +335,15 @@ func coreForTest(t *testing.T, mutate func(map[string]any)) map[string]any {
 
 func packForTest(t *testing.T, key []byte, obj any, aad string) *ParamPack {
 	t.Helper()
-	pt, _ := json.Marshal(obj)
+	pt, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return packRawForTest(t, key, pt, aad)
+}
+
+func packRawForTest(t *testing.T, key, pt []byte, aad string) *ParamPack {
+	t.Helper()
 	iv := make([]byte, 12)
 	for i := range iv {
 		iv[i] = byte(i)
@@ -385,9 +393,28 @@ func TestUnpackAndZeroize(t *testing.T) {
 	if explicitCP.Dedup.TemporalProcessing.InterpolationProbability != 0 || explicitCP.Dedup.TemporalProcessing.InterpolationMode != "blend" {
 		t.Fatalf("显式插值配置不应被兜底覆盖: %v/%q", explicitCP.Dedup.TemporalProcessing.InterpolationProbability, explicitCP.Dedup.TemporalProcessing.InterpolationMode)
 	}
-	legacyPack := packForTest(t, key, map[string]any{"concat": map[string]any{}, "clip": map[string]any{}, "params": map[string]any{}}, aad)
-	if _, err := UnpackCoreProfile(key, legacyPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
-		t.Fatal("旧 Schema 参数包应被拒绝")
+	dynamicPack := packForTest(t, key, map[string]any{
+		"concat":        map[string]any{"target_length": 900},
+		"params":        map[string]any{"future_switch": true},
+		"future_domain": map[string]any{"unknown": "ignored"},
+		"master":        map[string]any{"assembly": map[string]any{"target_duration_sec": 1234}},
+	}, aad)
+	dynamicCP, err := UnpackCoreProfile(key, dynamicPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3)
+	if err != nil {
+		t.Fatalf("动态/旧字段不应被协议层拒绝: %v", err)
+	}
+	if dynamicCP.Master.Assembly.TargetDurationSec != 1234 || dynamicCP.Clip.Cropping.Mode != "full" {
+		t.Fatalf("已知字段应覆盖、缺失字段应保留默认值: %+v", dynamicCP)
+	}
+	for _, invalid := range []any{[]any{"not-object"}, nil} {
+		invalidPack := packForTest(t, key, invalid, aad)
+		if _, err := UnpackCoreProfile(key, invalidPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
+			t.Fatalf("非对象参数包内容应拒绝: %#v", invalid)
+		}
+	}
+	multiplePack := packRawForTest(t, key, []byte(`{} {}`), aad)
+	if _, err := UnpackCoreProfile(key, multiplePack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
+		t.Fatal("对象后追加第二个 JSON 值应拒绝")
 	}
 	// AAD 不匹配(nonce/版本/授权码任一错)必失败
 	for _, bad := range [][3]string{

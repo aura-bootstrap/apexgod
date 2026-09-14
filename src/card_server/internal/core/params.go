@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 )
 
@@ -51,9 +50,6 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
-	}
-	if err := validateParamsSchema(trimmed); err != nil {
-		return 0, cerr(CodeBadRequest, "payload 不符合当前配置 Schema: "+err.Error())
 	}
 	payload = append(json.RawMessage(nil), trimmed...)
 	cur, found, err := s.store.getParams(ctx)
@@ -124,74 +120,4 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 		return 0, err
 	}
 	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
-}
-
-var paramsDomains = map[string]struct{}{
-	"master": {}, "clip": {}, "dedup": {}, "overlay": {},
-	"encoding": {}, "spec": {}, "concurrency": {},
-}
-
-var paramsRangeShape = map[string]any{"min": nil, "max": nil}
-var paramsShape = map[string]any{
-	"master": map[string]any{"assembly": map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil}, "overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil}},
-	"clip":   map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": paramsRangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": paramsRangeShape}},
-	"dedup": map[string]any{
-		"geometry_transform":  map[string]any{"pixel_shift_px": paramsRangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil},
-		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil},
-		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": paramsRangeShape, "temperature_mix_ratio": paramsRangeShape},
-		"noise_disturbance":   map[string]any{"probability": nil, "strength": paramsRangeShape, "temporal_bucket_frames": paramsRangeShape, "low_frequency_share": paramsRangeShape, "hot_pixel_density": paramsRangeShape},
-		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": paramsRangeShape}, "encoding_variation": map[string]any{"crf_candidates": nil},
-		"curves_and_vibrance": map[string]any{"shadows_y": paramsRangeShape, "midtones_y": paramsRangeShape, "highlights_y": paramsRangeShape, "vibrance": paramsRangeShape},
-		"color_balance":       map[string]any{"strength": paramsRangeShape}, "container_duration": map[string]any{"declared_duration_sec": paramsRangeShape},
-	},
-	"overlay": map[string]any{
-		"top_band": map[string]any{"enabled": nil, "automatic_height": nil, "height_px": paramsRangeShape, "opacity": paramsRangeShape, "colors": nil}, "bottom_band": map[string]any{"enabled": nil, "automatic_height": nil, "height_px": paramsRangeShape, "opacity": paramsRangeShape, "colors": nil},
-		"title":          map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": paramsRangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": paramsRangeShape, "font_colors": nil, "scroll_speed_px_per_sec": paramsRangeShape, "texts": nil},
-		"scrolling_text": map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": paramsRangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": paramsRangeShape, "font_colors": nil, "speed_px_per_sec": paramsRangeShape, "texts": nil},
-	},
-	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
-	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
-	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
-}
-
-func validateParamsShape(raw json.RawMessage, shape map[string]any, path string) error {
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
-		return fmt.Errorf("%s 须为对象", path)
-	}
-	if len(object) != len(shape) {
-		return fmt.Errorf("%s 字段不完整或包含旧字段", path)
-	}
-	for key, child := range shape {
-		value, ok := object[key]
-		if !ok {
-			return fmt.Errorf("缺少配置字段 %s.%s", path, key)
-		}
-		if childShape, ok := child.(map[string]any); ok {
-			if err := validateParamsShape(value, childShape, path+"."+key); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func validateParamsSchema(payload json.RawMessage) error {
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &doc); err != nil {
-		return err
-	}
-	if len(doc) != len(paramsDomains) {
-		return fmt.Errorf("顶层必须且只能包含 master/clip/dedup/overlay/encoding/spec/concurrency")
-	}
-	for key, shape := range paramsShape {
-		raw, ok := doc[key]
-		if !ok {
-			return fmt.Errorf("缺少配置域 %s", key)
-		}
-		if err := validateParamsShape(raw, shape.(map[string]any), key); err != nil {
-			return err
-		}
-	}
-	return nil
 }

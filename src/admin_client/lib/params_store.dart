@@ -71,8 +71,6 @@ class ConfigStore extends ChangeNotifier {
     try {
       final (v, payload) = await _st.api.params();
       final decoded = _decodeObject(payload);
-      final schemaError = decoded.isEmpty ? null : validateSevenDomainConfig(decoded);
-      if (schemaError != null) throw FormatException(schemaError);
       applyRemote(decoded, version: v);
     } on ApiException catch (e) {
       if (_st.handleUnauthorized(e)) {
@@ -121,12 +119,6 @@ class ConfigStore extends ChangeNotifier {
         return;
       }
       final next = v.cast<String, dynamic>();
-      final schemaError = validateSevenDomainConfig(next);
-      if (schemaError != null) {
-        jsonError = '$schemaError,未写回';
-        notifyListeners();
-        return;
-      }
       data = next;
       lastOrigin = EditOrigin.json;
       jsonError = '';
@@ -137,20 +129,9 @@ class ConfigStore extends ChangeNotifier {
     }
   }
 
-  /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),任务/引擎顶层键保留;写回后立即落盘。
+  /// 粘贴新建版本:完整替换动态配置对象并立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
-    final schemaError = validateSevenDomainConfig(m);
-    if (schemaError != null) {
-      jsonError = schemaError;
-      savePhase = SavePhase.failed;
-      saveError = schemaError;
-      notifyListeners();
-      return;
-    }
-    data = {
-      for (final e in data.entries)
-        if (!configTopKeys.contains(e.key)) e.key: e.value,
-    }..addAll(m);
+    data = Map<String, dynamic>.from(m);
     lastOrigin = EditOrigin.json;
     jsonError = '';
     _debounce?.cancel();
@@ -162,7 +143,7 @@ class ConfigStore extends ChangeNotifier {
   void applyRemote(Map<String, dynamic> m, {int? version}) {
     _debounce?.cancel();
     _pending = false;
-    data = _withConcurrencyDefaults(m);
+    data = Map<String, dynamic>.from(m);
     if (version != null) this.version = version;
     lastOrigin = EditOrigin.remote;
     jsonError = '';
@@ -170,41 +151,6 @@ class ConfigStore extends ChangeNotifier {
     saveError = '';
     loadFailed = false;
     notifyListeners();
-  }
-
-  static Map<String, dynamic> _withConcurrencyDefaults(
-    Map<String, dynamic> source,
-  ) {
-    final data = Map<String, dynamic>.from(source);
-    final raw = data['concurrency'];
-    final concurrency = raw is Map
-        ? Map<String, dynamic>.from(raw.cast<String, dynamic>())
-        : <String, dynamic>{};
-    final rawScheduling = concurrency['task_scheduling'];
-    final scheduling = rawScheduling is Map
-        ? Map<String, dynamic>.from(rawScheduling.cast<String, dynamic>())
-        : <String, dynamic>{};
-    final rawFfmpeg = concurrency['ffmpeg_threads'];
-    final ffmpeg = rawFfmpeg is Map
-        ? Map<String, dynamic>.from(rawFfmpeg.cast<String, dynamic>())
-        : <String, dynamic>{};
-    for (final key in const ['worker_count', 'versions_per_task']) {
-      final value = scheduling[key];
-      if (value is! int || value < 1 || value > 64) scheduling[key] = 1;
-    }
-    for (final key in const [
-      'decoder_threads',
-      'filter_threads',
-      'complex_filter_threads',
-      'encoder_threads',
-    ]) {
-      final value = ffmpeg[key];
-      if (value is! int || value < 1 || value > 64) ffmpeg[key] = 1;
-    }
-    concurrency['task_scheduling'] = scheduling;
-    concurrency['ffmpeg_threads'] = ffmpeg;
-    data['concurrency'] = concurrency;
-    return data;
   }
 
   void _touch() {
@@ -277,11 +223,16 @@ class ConfigStore extends ChangeNotifier {
   }
 
   static Map<String, dynamic> _decodeObject(String raw) {
+    dynamic value;
     try {
-      final v = jsonDecode(raw);
-      if (v is Map) return v.cast<String, dynamic>();
-    } catch (_) {/* 落空回空 object */}
-    return <String, dynamic>{};
+      value = jsonDecode(raw);
+    } catch (_) {
+      throw const FormatException('参数 payload 不是合法 JSON');
+    }
+    if (value is! Map) {
+      throw const FormatException('参数 payload 顶层不是 object');
+    }
+    return value.cast<String, dynamic>();
   }
 
   @override

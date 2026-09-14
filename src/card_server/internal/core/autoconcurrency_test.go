@@ -379,7 +379,7 @@ func TestValidateTaskInfoHardware(t *testing.T) {
 
 func TestApplyEncodePlanKeepsPresetField(t *testing.T) {
 	out := testParamsPayload()
-	applyEncodePlan(out, EncodePlan{Codec: "h264_nvenc", Timeout: 1800})
+	applyCurrentEncodePlan(out["encoding"].(map[string]any), EncodePlan{Codec: "h264_nvenc", Timeout: 1800})
 	encoder := out["encoding"].(map[string]any)["encoder"].(map[string]any)
 	preset, ok := encoder["preset"]
 	if !ok || preset != "" {
@@ -431,8 +431,8 @@ func TestGPUChainPlan(t *testing.T) {
 	}
 	// 下发到 encoding.gpu_color_pipeline 段
 	out := map[string]any{"encoding": map[string]any{"gpu_color_pipeline": map[string]any{"enabled": false}}}
-	applyGPUChain(out, plan)
 	em := out["encoding"].(map[string]any)
+	applyCurrentEncodePlan(em, plan)
 	gpu := em["gpu_color_pipeline"].(map[string]any)
 	if gpu["enabled"] != true {
 		t.Fatalf("GPU 色彩链开关应下发 true: %v", em)

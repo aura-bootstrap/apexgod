@@ -1515,12 +1515,11 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
-    // 默认单选最新 v3:单版本只读视图,仅一份 900
+    // 默认单选最新 v3:单版本只读视图,完整展示动态 JSON
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
-    // 任务/引擎字段不属于配置参数,不展示
-    expect(find.textContaining('"project"'), findsNothing);
-    expect(find.textContaining('"src_dir"'), findsNothing);
+    expect(find.textContaining('"project"'), findsOneWidget);
+    expect(find.textContaining('"src_dir"'), findsOneWidget);
     expect(find.textContaining('"workers"'), findsNothing);
     expect(find.textContaining('"concurrency"'), findsOneWidget);
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
@@ -1544,8 +1543,8 @@ void main() {
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
     expect(find.textContaining('"encoder_threads": 1'), findsOneWidget);
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
-    expect(find.textContaining('"project"'), findsNothing);
-    expect(find.textContaining('"src_dir"'), findsNothing);
+    expect(find.textContaining('"project"'), findsOneWidget);
+    expect(find.textContaining('"src_dir"'), findsOneWidget);
     expect(find.textContaining('"workers"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
@@ -1605,7 +1604,7 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理:粘贴新建版本——弹框校验与顶层合并落盘', (t) async {
+  testWidgets('版本管理:粘贴新建版本——仅校验 object 并完整替换落盘', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (
@@ -1644,35 +1643,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('JSON 顶层不是 object'), findsOneWidget);
     expect(api.lastPutPayload, isNull);
-    // 合法配置 JSON:配置顶层键以粘贴为准,任务/引擎键保留,立即落盘
+    // 合法动态 JSON object:完整替换当前 payload 并立即落盘
+    final pasted = _sevenDomainConfig(
+      targetDuration: 700,
+      workerCount: 2,
+      versionsPerTask: 3,
+      decoderThreads: 4,
+      filterThreads: 5,
+      complexFilterThreads: 6,
+      encoderThreads: 7,
+    )..['future_domain'] = {'new_field': true};
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
-      _sevenDomainJson(
-        targetDuration: 700,
-        workerCount: 2,
-        versionsPerTask: 3,
-        decoderThreads: 4,
-        filterThreads: 5,
-        complexFilterThreads: 6,
-        encoderThreads: 7,
-      ),
+      jsonEncode(pasted),
     );
     await t.tap(find.byKey(const Key('paste-create-confirm')));
     await t.pumpAndSettle();
     expect(api.putBaseVersion, 3);
-    expect(api.lastPutPayload, {
-      ..._sevenDomainConfig(
-        targetDuration: 700,
-        workerCount: 2,
-        versionsPerTask: 3,
-        decoderThreads: 4,
-        filterThreads: 5,
-        complexFilterThreads: 6,
-        encoderThreads: 7,
-      ),
-      'project': '传奇',
-      'src_dir': r'W:\x',
-    });
+    expect(api.lastPutPayload, pasted);
     expect(find.textContaining('已新建版本 v4'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
     await t.pumpAndSettle();
@@ -1818,23 +1806,40 @@ void main() {
       expect(store.prettyJson, contains('"target_duration_sec": 900'));
       expect(store.prettyJson, contains('\n    "master": {'));
       expect(store.prettyJson, contains('\n            "target_duration_sec": 900'));
-      for (final key in const [
-        'concurrency.task_scheduling.worker_count',
-        'concurrency.task_scheduling.versions_per_task',
-        'concurrency.ffmpeg_threads.decoder_threads',
-        'concurrency.ffmpeg_threads.filter_threads',
-        'concurrency.ffmpeg_threads.complex_filter_threads',
-        'concurrency.ffmpeg_threads.encoder_threads',
-      ]) {
-        expect(getPath(store.data, key), 1);
-      }
       store.applyRemote({
         'concurrency': {
           'task_scheduling': {'worker_count': 4},
+          'future_concurrency': {'mode': 'dynamic'},
         },
+        'future_domain': {'enabled': true},
       });
       expect(getPath(store.data, 'concurrency.task_scheduling.worker_count'), 4);
-      expect(getPath(store.data, 'concurrency.task_scheduling.versions_per_task'), 1);
+      expect(getPath(store.data, 'concurrency.task_scheduling.versions_per_task'), isNull);
+      expect(getPath(store.data, 'concurrency.future_concurrency.mode'), 'dynamic');
+      expect(getPath(store.data, 'future_domain.enabled'), isTrue);
+      store.data['dedup'] = <String, dynamic>{
+        'noise_disturbance': <String, dynamic>{
+          'strength': <String, dynamic>{
+            'min': 1,
+            'max': 3,
+            'future_mode': 'adaptive',
+          },
+        },
+      };
+      store.editFromForm('dedup.noise_disturbance.strength', {'min': 2, 'max': 4});
+      expect(getPath(store.data, 'dedup.noise_disturbance.strength.min'), 2);
+      expect(getPath(store.data, 'dedup.noise_disturbance.strength.max'), 4);
+      expect(getPath(store.data, 'dedup.noise_disturbance.strength.future_mode'), 'adaptive');
+
+      final invalidApi = _FakeApi()..paramsValue = (8, '[]');
+      final invalidState = _stateWith(invalidApi);
+      await invalidState.login('admin1', 'pw');
+      await invalidState.params.ensureLoaded();
+      expect(invalidState.params.loadFailed, isTrue);
+      expect(invalidState.params.data, isEmpty);
+      invalidApi.paramsValue = (8, '{broken');
+      await invalidState.params.load();
+      expect(invalidState.params.loadFailed, isTrue);
 
       store.editFromForm('master.assembly.target_duration_sec', 1200);
       expect(store.lastOrigin, EditOrigin.form);
@@ -1849,19 +1854,26 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api.putBaseVersion, 4); // 第二发自动保存 base=上次版本
 
-      // —— 七域断代:缺域与旧顶层键均拒绝,不替换当前配置 ——
-      store.editFromJsonText('{"master":{}}');
-      expect(store.jsonError, contains('配置缺少七域'));
-      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
-      final legacyConfig = _sevenDomainConfig()..['concat'] = <String, dynamic>{};
+      // —— 动态配置:缺少已知域、旧键与未来键均接受并完整保存 ——
+      store.editFromJsonText('{"master":{},"future_domain":{"enabled":true}}');
+      expect(store.jsonError, isEmpty);
+      expect(getPath(store.data, 'future_domain.enabled'), isTrue);
+      final legacyConfig = <String, dynamic>{
+        'concat': {'target_length': 900},
+        'params': {'future_switch': true},
+        'unknown': {'value': 7},
+      };
       store.editFromJsonText(jsonEncode(legacyConfig));
-      expect(store.jsonError, contains('不支持旧配置顶层键:concat'));
-      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
+      expect(store.jsonError, isEmpty);
+      expect(getPath(store.data, 'concat.target_length'), 900);
+      expect(getPath(store.data, 'unknown.value'), 7);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(api.putBaseVersion, 4);
 
       // —— 非法 JSON:仅置 jsonError,data 不变、不触发新保存 ——
       store.editFromJsonText('{broken');
       expect(store.jsonError, isNotEmpty);
-      expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
+      expect(getPath(store.data, 'concat.target_length'), 900);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api.putBaseVersion, 4); // 无新保存
 

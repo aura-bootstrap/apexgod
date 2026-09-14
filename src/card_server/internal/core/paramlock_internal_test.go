@@ -58,6 +58,27 @@ func TestPickLock(t *testing.T) {
 	}
 }
 
+func TestPickLockV22RoutingBoundary(t *testing.T) {
+	locks := []ParamLockEntry{
+		{ID: 1, MaxClientVersion: "2.12.13", Version: 22},
+	}
+	cases := []struct {
+		clientVer string
+		wantID    int64
+		wantOK    bool
+	}{
+		{unknownClientVersion, 1, true},
+		{"2.12.13", 1, true},
+		{"2.12.17", 0, false},
+	}
+	for _, c := range cases {
+		id, ok := pickLock(locks, c.clientVer)
+		if id != c.wantID || ok != c.wantOK {
+			t.Errorf("pickLock(%q) = (%d, %v), want (%d, %v)", c.clientVer, id, ok, c.wantID, c.wantOK)
+		}
+	}
+}
+
 func TestNormalizeClientVersion(t *testing.T) {
 	ok := map[string]string{
 		"2.12.16":    "2.12.16",

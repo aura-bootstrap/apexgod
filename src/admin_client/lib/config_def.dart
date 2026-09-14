@@ -25,7 +25,15 @@ void setPath(Map<String, dynamic> cfg, String path, Object? value) {
       node = created;
     }
   }
-  node[parts.last] = value;
+  final key = parts.last;
+  final current = node[key];
+  if (current is Map && value is Map) {
+    for (final entry in value.entries) {
+      current[entry.key] = entry.value;
+    }
+  } else {
+    node[key] = value;
+  }
 }
 
 /// 数值解析容错:int/double/string 互通。
@@ -180,30 +188,6 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   }
   return false;
 }
-
-const configSchemaDomains = <String>{
-  'master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency',
-};
-const legacyConfigTopKeys = <String>{
-  'concat', 'params', 'colors', 'texts', 'encode', 'output',
-};
-
-String? validateSevenDomainConfig(Map<String, dynamic> value) {
-  final legacy = value.keys.where(legacyConfigTopKeys.contains).toList();
-  if (legacy.isNotEmpty) return '不支持旧配置顶层键:${legacy.join(', ')}';
-  final missing = configSchemaDomains.where((key) => !value.containsKey(key)).toList();
-  if (missing.isNotEmpty) return '配置缺少七域:${missing.join(', ')}';
-  final invalid = configSchemaDomains.where((key) => value[key] is! Map).toList();
-  if (invalid.isNotEmpty) return '配置域必须是 object:${invalid.join(', ')}';
-  return null;
-}
-
-/// 配置页可编辑的顶层键集合(payload 其余顶层键为任务/引擎字段,非配置参数)。
-final Set<String> configTopKeys = {
-  for (final p in configPages)
-    for (final g in p.groups)
-      for (final f in g.fields) f.key.split('.').first,
-};
 
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
