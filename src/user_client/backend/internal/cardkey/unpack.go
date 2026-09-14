@@ -108,6 +108,7 @@ func Zeroize(cp *config.CoreProfile) {
 		return
 	}
 	zeroSlice(cp.Dedup.TemporalProcessing.FrameRateCandidatesFPS)
+	zeroSlice(cp.Dedup.TemporalProcessing.DropCandidatesFPS)
 	zeroSlice(cp.Dedup.EncodingVariation.CRFCandidates)
 	zeroSlice(cp.Overlay.TopBand.Colors)
 	zeroSlice(cp.Overlay.BottomBand.Colors)

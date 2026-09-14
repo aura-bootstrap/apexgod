@@ -78,8 +78,92 @@ func TestBuildVideoChainFPSInterp(t *testing.T) {
 				t.Fatalf("blend chain = %s", got)
 			}
 		})
+		p.FPSInterpMode = "duplicate"
+		t.Run(build.name+"-duplicate", func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",minterpolate=mi_mode=dup:fps=25,") || strings.Contains(got, "framerate=") || strings.Contains(got, ",fps=25,") {
+				t.Fatalf("duplicate chain = %s", got)
+			}
+		})
+		p.FPSInterpMode = "black"
+		p.BlackRatio = 0.003
+		p.BlackSeed = 777
+		t.Run(build.name+"-black", func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",fps=25,") || strings.Contains(got, "framerate=") || strings.Contains(got, "minterpolate=") {
+				t.Fatalf("black chain fps site = %s", got)
+			}
+			// 整帧刷黑已移到整链末尾(blackFrameFilter),fps 站点不再出 drawbox
+			if strings.Contains(got, "drawbox=x=0:y=0") {
+				t.Fatalf("black drawbox 不应在 fps 站点: %s", got)
+			}
+		})
+		p.BlackRatio = 0
+		p.BlackSeed = 0
 		p.FPSInterp = false
 		p.FPSInterpMode = ""
+	}
+}
+
+func TestBuildVideoChainFPSDrop(t *testing.T) {
+	p := baseParams()
+	p.FPS = "18.5"
+	p.FPSDrop = true
+	p.FPSInterp = false
+	p.FPSInterpMode = ""
+	for _, build := range []struct {
+		name string
+		fn   func() string
+	}{
+		{"cpu", func() string { return BuildVideoChain(p) }},
+		{"gpu", func() string { return BuildGPUVideoChain(p, "kernel.cl") }},
+	} {
+		t.Run(build.name, func(t *testing.T) {
+			got := build.fn()
+			if !strings.Contains(got, ",fps=18.5,") || strings.Contains(got, "framerate=") || strings.Contains(got, "minterpolate=") {
+				t.Fatalf("drop chain = %s", got)
+			}
+		})
+	}
+}
+
+// TestBlackFrameFilterPlacement 黑屏帧必须落在整条视频链末尾(色带与文字之后),抽中帧才严格全黑。
+func TestBlackFrameFilterPlacement(t *testing.T) {
+	p := baseParams()
+	p.FPSInterp = true
+	p.FPSInterpMode = "black"
+	p.BlackRatio = 0.003
+	p.BlackSeed = 777
+	want := "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='lt(random(n+777)\\,0.003)'"
+
+	// 无文字层:并到纯 vf 链末尾,在色带 drawbox 之后
+	fc, _ := BuildFilterComplex(p, BuildVideoChain(p), TextLayers{})
+	if !strings.Contains(fc, ","+want+"[vout]") {
+		t.Fatalf("无文字层黑帧不在链末: %s", fc)
+	}
+	if strings.Index(fc, want) < strings.Index(fc, "color=0x00FF00") {
+		t.Fatalf("黑帧必须盖过色带: %s", fc)
+	}
+
+	// 有文字层:黑帧段在最后,overlay 段全部改出中间标签
+	layers := TextLayers{TopTitle: TextLayer{PNG: "top.png", Height: 40}, BottomScroll: TextLayer{PNG: "bs.png", Height: 24}}
+	fc2, _ := BuildFilterComplex(p, BuildVideoChain(p), layers)
+	if !strings.Contains(fc2, ";[vt1]"+want+"[vout]") {
+		t.Fatalf("有文字层黑帧不在 overlay 之后: %s", fc2)
+	}
+	if strings.Count(fc2, "[vout]") != 1 {
+		t.Fatalf("overlay 段不应直出 vout: %s", fc2)
+	}
+
+	// 非 black 模式/占比为 0:任何路径都不出现
+	p.FPSInterpMode = "blend"
+	if blackFrameFilter(p) != "" {
+		t.Fatal("blend 模式不应生成黑帧滤镜")
+	}
+	p.FPSInterpMode = "black"
+	p.BlackRatio = 0
+	if blackFrameFilter(p) != "" {
+		t.Fatal("占比为 0 不应生成黑帧滤镜")
 	}
 }
 

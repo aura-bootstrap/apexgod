@@ -47,7 +47,18 @@
         "29.8"
       ],
       "interpolation_probability": 0.6,
-      "interpolation_mode": "linear"
+      "interpolation_mode": "linear",
+      "black_frame_ratio": {
+        "min": 0.002,
+        "max": 0.005
+      },
+      "drop_probability": 0.25,
+      "drop_candidates_fps": [
+        "16.8",
+        "18.5",
+        "19.8",
+        "21.5"
+      ]
     },
     "color_adjustment": {
       "eq_jitter_ratio": 0.02,

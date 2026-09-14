@@ -253,4 +253,79 @@ func TestGPUChainEndToEnd(t *testing.T) {
 				pcts[0], pcts[len(pcts)-1])
 		}
 	})
+	t.Run("插帧新档与减帧音画同步", func(t *testing.T) {
+		render := func(t *testing.T, p *dedup.Params, wantMarkers, notWant []string) string {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out_001.mp4")
+			cfg := config.Default()
+			cfg.Encoding.GPUColorPipeline.Enabled = true
+			cfg.Encoding.Encoder.Codec = "h264_nvenc"
+			cfg.Encoding.Encoder.Preset = "p4"
+			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+			joined := strings.Join(args, " ")
+			for _, want := range wantMarkers {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("参数应含 %q: %s", want, joined)
+				}
+			}
+			for _, nw := range notWant {
+				if strings.Contains(joined, nw) {
+					t.Fatalf("参数不应含 %q: %s", nw, joined)
+				}
+			}
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd.Dir = dir
+			if outp, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("出片失败: %v\n%s", err, string(outp))
+			}
+			return out
+		}
+		probe := func(t *testing.T, out, wantR string) {
+			// 音画同步:视频/音频时长差≤0.3s(帧量化固有偏移实测 +0.16s),总时长不漂移
+			vd, ad := probeDuration(t, out, "v:0"), probeDuration(t, out, "a:0")
+			if math.Abs(vd-ad) > 0.3 {
+				t.Fatalf("音画时长不一致: video=%.3f audio=%.3f", vd, ad)
+			}
+			if math.Abs(vd-10) > 0.5 {
+				t.Fatalf("时长漂移: video=%.3f want=10", vd)
+			}
+			r, avg := probeFrameRates(t, out)
+			if r != wantR || avg != wantR {
+				t.Fatalf("非精确 CFR %s: r=%s avg=%s", wantR, r, avg)
+			}
+		}
+		t.Run("重复帧", func(t *testing.T) {
+			p := newParams()
+			p.FPS = "29.8"
+			p.FPSInterp = true
+			p.FPSInterpMode = "duplicate"
+			out := render(t, p, []string{"minterpolate=mi_mode=dup:fps=29.8"}, []string{"framerate="})
+			probe(t, out, "149/5")
+		})
+		t.Run("黑屏帧", func(t *testing.T) {
+			p := newParams()
+			p.FPS = "25"
+			p.FPSInterp = true
+			p.FPSInterpMode = "black"
+			p.BlackRatio = 0.02
+			p.BlackSeed = 777
+			out := render(t, p,
+				[]string{"fps=25", "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='lt(random(n+777)"},
+				[]string{"framerate=", "minterpolate="})
+			probe(t, out, "25/1")
+			// 黑帧在整链末尾整帧刷黑(盖色带),blackdetect 默认阈值即可检出
+			bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+				"-i", out, "-vf", "blackdetect=d=0.02:pix_th=0.10", "-f", "null", "-").CombinedOutput()
+			if !strings.Contains(string(bd), "black_start") {
+				t.Fatalf("黑屏帧产物未检出黑帧:\n%s", bd)
+			}
+		})
+		t.Run("减帧", func(t *testing.T) {
+			p := newParams()
+			p.FPS = "18.5"
+			p.FPSDrop = true
+			out := render(t, p, []string{"fps=18.5"}, []string{"framerate=", "minterpolate="})
+			probe(t, out, "37/2")
+		})
+	})
 }

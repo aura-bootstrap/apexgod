@@ -378,6 +378,12 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	if len(post) > 0 {
 		postStr = "," + strings.Join(post, ",")
 	}
+	// 黑屏帧须在整链末尾:有文字层时由 overlayChain 收尾,无文字层时拼在这里
+	if !layers.Any() {
+		if black := blackFrameFilter(p); black != "" {
+			postStr += "," + black
+		}
+	}
 
 	afStr := BuildAudioChain(p)
 	// [0:v] → CPU 前段 → 上传显存 → kernel → 下载 → CPU 余项
@@ -439,6 +445,12 @@ func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	if len(post) > 0 {
 		postStr = "," + strings.Join(post, ",")
 	}
+	// 黑屏帧须在整链末尾:有文字层时由 overlayChain 收尾,无文字层时拼在这里
+	if !layers.Any() {
+		if black := blackFrameFilter(p); black != "" {
+			postStr += "," + black
+		}
+	}
 
 	gpuSeg := fmt.Sprintf("[0:v]select=concatdec_select,%s[gin];[gin]program_opencl=source=%s:kernel=dedup_full[gout];"+
 		"[gout]hwdownload,format=rgba%s",
@@ -472,9 +484,15 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 		p.ScaleFactor, p.ScaleFactor))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {
-		fpsFilter = "framerate=fps=" + p.FPS
-		if p.FPSInterpMode == "blend" {
+		switch p.FPSInterpMode {
+		case "blend":
 			fpsFilter = "minterpolate=mi_mode=blend:fps=" + p.FPS
+		case "duplicate":
+			fpsFilter = "minterpolate=mi_mode=dup:fps=" + p.FPS
+		case "black":
+			// 黑屏帧:目标帧率靠 fps= 复制达到,抽中帧由 blackFrameFilter 在整链末尾整帧刷黑
+		default: // linear 及空值兜底
+			fpsFilter = "framerate=fps=" + p.FPS
 		}
 	}
 	vf = append(vf, fpsFilter)

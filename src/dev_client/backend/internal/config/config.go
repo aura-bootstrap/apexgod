@@ -79,6 +79,9 @@ type TemporalProcessingCfg struct {
 	FrameRateCandidatesFPS   []string `json:"frame_rate_candidates_fps"`
 	InterpolationProbability float64  `json:"interpolation_probability"`
 	InterpolationMode        string   `json:"interpolation_mode"`
+	BlackFrameRatio          RangeF   `json:"black_frame_ratio"`
+	DropProbability          float64  `json:"drop_probability"`
+	DropCandidatesFPS        []string `json:"drop_candidates_fps"`
 }
 type ColorAdjustmentCfg struct {
 	EQJitterRatio          float64 `json:"eq_jitter_ratio"`
@@ -214,6 +217,9 @@ func (c *Config) ZeroizeCore() {
 	for i := range c.Dedup.TemporalProcessing.FrameRateCandidatesFPS {
 		c.Dedup.TemporalProcessing.FrameRateCandidatesFPS[i] = ""
 	}
+	for i := range c.Dedup.TemporalProcessing.DropCandidatesFPS {
+		c.Dedup.TemporalProcessing.DropCandidatesFPS[i] = ""
+	}
 	for i := range c.Dedup.EncodingVariation.CRFCandidates {
 		c.Dedup.EncodingVariation.CRFCandidates[i] = 0
 	}
@@ -243,7 +249,7 @@ func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master:   MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip:     ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}}},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear"}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -290,7 +296,7 @@ var coreShape = map[string]any{
 	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape}},
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil},
-		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil},
+		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil, "black_frame_ratio": rangeShape, "drop_probability": nil, "drop_candidates_fps": nil},
 		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": rangeShape, "temperature_mix_ratio": rangeShape},
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape},
@@ -444,8 +450,16 @@ func (c *Config) Validate() []FieldError {
 		add("dedup.temporal_processing.frame_rate_candidates_fps", "帧率选项不能为空")
 	}
 	checkProbability("dedup.temporal_processing.interpolation_probability", c.Dedup.TemporalProcessing.InterpolationProbability)
-	if mode := c.Dedup.TemporalProcessing.InterpolationMode; mode != "linear" && mode != "blend" {
-		add("dedup.temporal_processing.interpolation_mode", "插值模式只能是 linear 或 blend")
+	if mode := c.Dedup.TemporalProcessing.InterpolationMode; mode != "linear" && mode != "blend" && mode != "duplicate" && mode != "black" {
+		add("dedup.temporal_processing.interpolation_mode", "插值模式只能是 linear、blend、duplicate 或 black")
+	}
+	checkRange("dedup.temporal_processing.black_frame_ratio", c.Dedup.TemporalProcessing.BlackFrameRatio)
+	if r := c.Dedup.TemporalProcessing.BlackFrameRatio; r.Min < 0 || r.Max > 0.02 {
+		add("dedup.temporal_processing.black_frame_ratio", "黑屏帧占比须在 0..0.02 之间")
+	}
+	checkProbability("dedup.temporal_processing.drop_probability", c.Dedup.TemporalProcessing.DropProbability)
+	if c.Dedup.TemporalProcessing.DropProbability > 0 && len(c.Dedup.TemporalProcessing.DropCandidatesFPS) == 0 {
+		add("dedup.temporal_processing.drop_candidates_fps", "减帧概率大于 0 时减帧帧率选项不能为空")
 	}
 	checkProbability("dedup.color_adjustment.hue_probability", c.Dedup.ColorAdjustment.HueProbability)
 	checkProbability("dedup.color_adjustment.temperature_probability", c.Dedup.ColorAdjustment.TemperatureProbability)

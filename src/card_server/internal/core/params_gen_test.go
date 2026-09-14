@@ -23,7 +23,7 @@ func testParamsPayload() map[string]any {
 		"clip":   map[string]any{"cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}}},
 		"dedup": map[string]any{
 			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7},
-			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear"},
+			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear", "black_frame_ratio": map[string]any{"min": 0.002, "max": 0.005}, "drop_probability": 0.25, "drop_candidates_fps": []any{"16.8", "18.5", "19.8", "21.5"}},
 			"color_adjustment":    map[string]any{"eq_jitter_ratio": 0.02, "hue_max_degrees": 3.28, "hue_probability": 0.7, "temperature_probability": 0.4, "temperature_kelvin": map[string]any{"min": 3000.0, "max": 8000.0}, "temperature_mix_ratio": map[string]any{"min": 0.3, "max": 0.7}},
 			"noise_disturbance":   map[string]any{"probability": 0.7, "strength": map[string]any{"min": 1.0, "max": 3.0}, "temporal_bucket_frames": map[string]any{"min": 1., "max": 4.}, "low_frequency_share": map[string]any{"min": .1, "max": .16}, "hot_pixel_density": map[string]any{"min": .0001, "max": .0003}},
 			"audio_adjustment":    map[string]any{"tempo_jitter_ratio": .001, "gain_db": map[string]any{"min": -2., "max": 3.}}, "encoding_variation": map[string]any{"crf_candidates": []any{27., 28.}}, "curves_and_vibrance": map[string]any{"shadows_y": map[string]any{"min": .001, "max": .1}, "midtones_y": map[string]any{"min": .4, "max": .6}, "highlights_y": map[string]any{"min": .9, "max": .999}, "vibrance": map[string]any{"min": -.5, "max": .5}}, "color_balance": map[string]any{"strength": map[string]any{"min": .3, "max": .8}}, "container_duration": map[string]any{"declared_duration_sec": map[string]any{"min": 10800., "max": 25200.}},
@@ -353,6 +353,10 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		"dedup.noise_disturbance.strength.min",
 		"dedup.noise_disturbance.temporal_bucket_frames.max",
 		"dedup.noise_disturbance.temporal_bucket_frames.min",
+		"dedup.temporal_processing.black_frame_ratio.max",
+		"dedup.temporal_processing.black_frame_ratio.min",
+		"dedup.temporal_processing.drop_candidates_fps",
+		"dedup.temporal_processing.drop_probability",
 		"dedup.temporal_processing.frame_rate_candidates_fps",
 		"dedup.temporal_processing.interpolation_mode",
 		"dedup.temporal_processing.interpolation_probability",
@@ -446,7 +450,7 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 			t.Errorf("%s 字段在 current v23 响应中消失: %s", class, path)
 		}
 	}
-	if len(leaves) != 109 || len(leaves) != len(classified) {
+	if len(leaves) != 113 || len(leaves) != len(classified) {
 		t.Fatalf("current v23 响应叶字段契约不完整: leaves=%d classified=%d", len(leaves), len(classified))
 	}
 }

@@ -21,13 +21,16 @@ type Segment struct {
 	Dur   float64
 }
 
-// Params 去重参数(41 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
+// Params 去重参数(44 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
 	FPS                  string
 	FPSInterp            bool
 	FPSInterpMode        string
+	FPSDrop              bool    // 本版是否减帧(抽中后 FPS 取自减帧候选,插值强制关闭)
+	BlackRatio           float64 // 黑屏帧占输出帧比例(仅插值模式 black 生效)
+	BlackSeed            int     // 黑屏帧落点种子(进 drawbox enable 的 random(n+seed))
 	Saturation           float64
 	Contrast             float64
 	Brightness           float64
@@ -290,6 +293,24 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	if p.FPSInterpMode == "" {
 		p.FPSInterpMode = "linear"
 	}
+	p.BlackRatio = round(rf(rng, dc.TemporalProcessing.BlackFrameRatio), 4)
+	p.BlackSeed = rng.Intn(1 << 30)
+	p.FPSDrop = rng.Float64() < dc.TemporalProcessing.DropProbability
+	dropIdx := 0
+	if n := len(dc.TemporalProcessing.DropCandidatesFPS); n > 0 {
+		dropIdx = rng.Intn(n)
+	}
+	if p.FPSDrop {
+		if len(dc.TemporalProcessing.DropCandidatesFPS) > 0 {
+			p.FPS = dc.TemporalProcessing.DropCandidatesFPS[dropIdx]
+		} else {
+			p.FPSDrop = false
+		}
+	}
+	if p.FPSDrop {
+		// 减帧与插值同版互斥:目标帧率已低于源片,插值无意义;fps 滤镜丢帧保时长,不动音频
+		p.FPSInterp = false
+	}
 	return p
 }
 
@@ -383,13 +404,24 @@ func PHashV1(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV1Parts(p), "|"))))
 }
 
-// PHashV2 在 V1 键表末尾追加帧率插值开关与模式，共 36 键。
+// pHashV2Parts V2 键表 = V1 34 键 + 帧率插值开关与模式，共 36 键。
+func pHashV2Parts(p *Params) []string {
+	return append(pHashV1Parts(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode)
+}
+
+// PHashV2 冻结 36 键参数哈希，历史 "v2:" 前缀 Store 记录依赖此算法。
 func PHashV2(p *Params) string {
-	parts := append(pHashV1Parts(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode)
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV2Parts(p), "|"))))
+}
+
+// PHashV3 在 V2 键表末尾追加减帧开关与黑屏帧占比/落点种子，共 39 键。
+func PHashV3(p *Params) string {
+	parts := append(pHashV2Parts(p), strconv.FormatBool(p.FPSDrop),
+		strconv.FormatFloat(p.BlackRatio, 'f', -1, 64), strconv.Itoa(p.BlackSeed))
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(parts, "|"))))
 }
 
-func PHash(p *Params) string { return PHashV2(p) }
+func PHash(p *Params) string { return PHashV3(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -407,12 +439,23 @@ func CHashV1(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV1Material(p))))
 }
 
+func cHashV2Material(p *Params) string {
+	return strings.Join([]string{cHashV1Material(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode}, "|")
+}
+
+// CHashV2 冻结含帧率插值开关与模式的内容哈希，历史 "v2:" 前缀 Store 记录依赖此算法。
 func CHashV2(p *Params) string {
-	material := strings.Join([]string{cHashV1Material(p), strconv.FormatBool(p.FPSInterp), p.FPSInterpMode}, "|")
+	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV2Material(p))))
+}
+
+// CHashV3 在 V2 素材末尾追加减帧开关与黑屏帧占比/落点种子。
+func CHashV3(p *Params) string {
+	material := strings.Join([]string{cHashV2Material(p), strconv.FormatBool(p.FPSDrop),
+		strconv.FormatFloat(p.BlackRatio, 'f', -1, 64), strconv.Itoa(p.BlackSeed)}, "|")
 	return fmt.Sprintf("%x", md5.Sum([]byte(material)))
 }
 
-func CHash(p *Params) string { return CHashV2(p) }
+func CHash(p *Params) string { return CHashV3(p) }
 
 func NoiseSeed(p *Params) uint32 {
 	seed, _ := strconv.ParseUint(PHashV1(p)[:8], 16, 32)
@@ -447,22 +490,26 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
+	v3 := map[string]struct{}{}
 	for _, value := range values {
-		if strings.HasPrefix(value, "v2:") {
+		switch {
+		case strings.HasPrefix(value, "v3:"):
+			v3[strings.TrimPrefix(value, "v3:")] = struct{}{}
+		case strings.HasPrefix(value, "v2:"):
 			v2[strings.TrimPrefix(value, "v2:")] = struct{}{}
-		} else {
+		default:
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2
+	return v1, v2, v3
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, contentV1, contentV2 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, contentV1, contentV2, contentV3 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -470,10 +517,16 @@ func hashesConflict(
 	if _, exists := paramsV2[PHashV2(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV3[PHashV3(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
-	_, exists := contentV2[CHashV2(p)]
+	if _, exists := contentV2[CHashV2(p)]; exists {
+		return true
+	}
+	_, exists := contentV3[CHashV3(p)]
 	return exists
 }
 
@@ -483,20 +536,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2 := splitHashVersions(s.params)
-	existingC1, existingC2 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph2, ch2 := PHashV2(p), CHashV2(p)
-		if hashesConflict(p, existingP1, existingP2, existingC1, existingC2) {
+		ph3, ch3 := PHashV3(p), CHashV3(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingC1, existingC2, existingC3) {
 			continue
 		}
-		s.params[key] = "v2:" + ph2
-		s.content[key] = "v2:" + ch2
-		existingP2[ph2] = struct{}{}
-		existingC2[ch2] = struct{}{}
+		s.params[key] = "v3:" + ph3
+		s.content[key] = "v3:" + ch3
+		existingP3[ph3] = struct{}{}
+		existingC3[ch3] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

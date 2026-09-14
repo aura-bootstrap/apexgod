@@ -96,18 +96,26 @@ void main() {
   test('去重页帧率插值字段定义完整', () {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final fields = dedup.groups.expand((g) => g.fields).toList();
-    expect(fields.length, 27);
+    expect(fields.length, 30);
     final temporal = dedup.groups.singleWhere((g) => g.title == '时域处理');
     expect(temporal.fields.map((f) => f.key), [
       'dedup.temporal_processing.frame_rate_candidates_fps',
       'dedup.temporal_processing.interpolation_probability',
       'dedup.temporal_processing.interpolation_mode',
+      'dedup.temporal_processing.black_frame_ratio',
+      'dedup.temporal_processing.drop_probability',
+      'dedup.temporal_processing.drop_candidates_fps',
     ]);
     final mode = fields.singleWhere(
         (f) => f.key == 'dedup.temporal_processing.interpolation_mode');
     expect(mode.kind, FieldKind.dropdown);
-    expect(mode.options, ['linear', 'blend']);
-    expect(mode.optionLabels, {'linear': '线性插值', 'blend': '帧混合插值'});
+    expect(mode.options, ['linear', 'blend', 'duplicate', 'black']);
+    expect(mode.optionLabels, {
+      'linear': '线性插值',
+      'blend': '帧混合插值',
+      'duplicate': '重复帧插值',
+      'black': '黑屏帧插值',
+    });
   });
 
   testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {

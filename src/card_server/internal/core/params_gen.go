@@ -533,6 +533,7 @@ func narrowRange(root map[string]any, cardKey, namespace string, path ...string)
 func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
 	for _, path := range [][]string{
 		{"geometry_transform", "pixel_shift_px"},
+		{"temporal_processing", "black_frame_ratio"},
 		{"color_adjustment", "temperature_kelvin"},
 		{"color_adjustment", "temperature_mix_ratio"},
 		{"noise_disturbance", "strength"},

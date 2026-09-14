@@ -50,9 +50,11 @@ func TestGenParamsFPSInterp(t *testing.T) {
 	offCfg := *base
 	offCfg.Dedup.TemporalProcessing.InterpolationProbability = 0
 	offCfg.Dedup.TemporalProcessing.InterpolationMode = ""
+	offCfg.Dedup.TemporalProcessing.DropProbability = 0
 	onCfg := *base
 	onCfg.Dedup.TemporalProcessing.InterpolationProbability = 1
 	onCfg.Dedup.TemporalProcessing.InterpolationMode = "blend"
+	onCfg.Dedup.TemporalProcessing.DropProbability = 0
 
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
 	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
@@ -66,6 +68,40 @@ func TestGenParamsFPSInterp(t *testing.T) {
 	off.FPSInterpMode, on.FPSInterpMode = "", ""
 	if !reflect.DeepEqual(off, on) {
 		t.Fatalf("tail interp draw changed existing params:\noff=%+v\non=%+v", off, on)
+	}
+}
+
+func TestGenParamsFPSDrop(t *testing.T) {
+	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	offCfg := *base
+	offCfg.Dedup.TemporalProcessing.DropProbability = 0
+	onCfg := *base
+	onCfg.Dedup.TemporalProcessing.DropProbability = 1
+	onCfg.Dedup.TemporalProcessing.InterpolationProbability = 1
+
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	if off.FPSDrop {
+		t.Fatal("drop probability 0 must never drop")
+	}
+	if !on.FPSDrop {
+		t.Fatal("drop probability 1 must always drop")
+	}
+	candidates := map[string]bool{}
+	for _, c := range onCfg.Dedup.TemporalProcessing.DropCandidatesFPS {
+		candidates[c] = true
+	}
+	if !candidates[on.FPS] {
+		t.Fatalf("dropped fps %q not in drop candidates", on.FPS)
+	}
+	if on.FPSInterp {
+		t.Fatal("drop must force interpolation off for the same version")
+	}
+	off.FPSDrop, on.FPSDrop = false, false
+	off.FPS, on.FPS = "", ""
+	on.FPSInterp = off.FPSInterp
+	if !reflect.DeepEqual(off, on) {
+		t.Fatalf("tail drop draw changed existing params:\noff=%+v\non=%+v", off, on)
 	}
 }
 
@@ -367,18 +403,39 @@ func TestHashVersions(t *testing.T) {
 	if got, want := CHashV1(p), "aae41828c5104ab35b9586d32a425316"; got != want {
 		t.Fatalf("CHashV1 golden changed: got %s want %s", got, want)
 	}
+	if got, want := PHashV2(p), "36521209a1dc451493166c11ea839e86"; got != want {
+		t.Fatalf("PHashV2 golden changed: got %s want %s", got, want)
+	}
+	if got, want := CHashV2(p), "182094a3f8105447f791d76dc4fb727a"; got != want {
+		t.Fatalf("CHashV2 golden changed: got %s want %s", got, want)
+	}
 	p1, c1, seed := PHashV1(p), CHashV1(p), NoiseSeed(p)
 	p2, c2 := PHashV2(p), CHashV2(p)
-	if PHash(p) != p2 || CHash(p) != c2 {
-		t.Fatal("current hashes must use V2")
+	p3, c3 := PHashV3(p), CHashV3(p)
+	if PHash(p) != p3 || CHash(p) != c3 {
+		t.Fatal("current hashes must use V3")
 	}
-	p.FPSInterp = false
-	p.FPSInterpMode = "linear"
-	if PHashV1(p) != p1 || CHashV1(p) != c1 {
+	legacy := hashFixture()
+	legacy.FPSInterp = false
+	legacy.FPSInterpMode = "linear"
+	if PHashV1(legacy) != p1 || CHashV1(legacy) != c1 {
 		t.Fatal("V1 hashes must ignore interpolation fields")
 	}
-	if PHashV2(p) == p2 || CHashV2(p) == c2 {
+	if PHashV2(legacy) == p2 || CHashV2(legacy) == c2 {
 		t.Fatal("V2 hashes must include interpolation fields")
+	}
+	drop := hashFixture()
+	drop.FPSDrop = true
+	drop.BlackRatio = 0.003
+	drop.BlackSeed = 12345
+	if PHashV2(drop) != p2 || CHashV2(drop) != c2 {
+		t.Fatal("V2 hashes must ignore drop/black fields")
+	}
+	if PHashV3(drop) == p3 || CHashV3(drop) == c3 {
+		t.Fatal("V3 hashes must include drop/black fields")
+	}
+	if NoiseSeed(drop) != seed {
+		t.Fatal("drop/black fields must not change the GPU noise seed")
 	}
 	if NoiseSeed(p) != seed {
 		t.Fatal("interpolation fields must not change the GPU noise seed")
@@ -391,35 +448,41 @@ func TestHashVersions(t *testing.T) {
 
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
-	legacy, current := splitHashVersions(map[string]string{
+	legacy, mid, current := splitHashVersions(map[string]string{
 		"1": PHashV1(p),
 		"2": "v2:" + PHashV2(p),
+		"3": "v3:" + PHashV3(p),
 	})
 	if _, ok := legacy[PHashV1(p)]; !ok {
 		t.Fatal("legacy unprefixed hash not classified as V1")
 	}
-	if _, ok := current[PHashV2(p)]; !ok {
+	if _, ok := mid[PHashV2(p)]; !ok {
 		t.Fatal("v2-prefixed hash not classified as V2")
+	}
+	if _, ok := current[PHashV3(p)]; !ok {
+		t.Fatal("v3-prefixed hash not classified as V3")
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name                 string
-		paramsV1, paramsV2   map[string]struct{}
-		contentV1, contentV2 map[string]struct{}
+		name                            string
+		paramsV1, paramsV2, paramsV3    map[string]struct{}
+		contentV1, contentV2, contentV3 map[string]struct{}
 	}{
-		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty},
-		{"current params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty},
-		{"legacy content", empty, empty, map[string]struct{}{CHashV1(p): {}}, empty},
-		{"current content", empty, empty, empty, map[string]struct{}{CHashV2(p): {}}},
+		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty},
+		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty},
+		{"current params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty},
+		{"legacy content", empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty},
+		{"v2 content", empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty},
+		{"current content", empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.contentV1, tc.contentV2) {
+			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.contentV1, tc.contentV2, tc.contentV3) {
 				t.Fatal("matching hash generation must conflict")
 			}
 		})
 	}
-	if hashesConflict(p, empty, empty, empty, empty) {
+	if hashesConflict(p, empty, empty, empty, empty, empty, empty) {
 		t.Fatal("empty hash sets must not conflict")
 	}
 }
@@ -446,15 +509,15 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 	if s.params["old"] != legacyParams || s.content["old"] != legacyContent {
 		t.Fatal("legacy Store records must remain unmodified")
 	}
-	if s.params["2"] != "v2:"+PHashV2(p) || s.content["2"] != "v2:"+CHashV2(p) {
-		t.Fatalf("new Store records must use v2 prefixes: %q/%q", s.params["2"], s.content["2"])
+	if s.params["2"] != "v3:"+PHashV3(p) || s.content["2"] != "v3:"+CHashV3(p) {
+		t.Fatalf("new Store records must use v3 prefixes: %q/%q", s.params["2"], s.content["2"])
 	}
 	for _, file := range []string{"params_db.json", "content_db.json"} {
 		values, err := jsonstore.LoadJSON(filepath.Join(dir, file), map[string]string{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(values["2"], "v2:") || values["old"] == "" {
+		if !strings.HasPrefix(values["2"], "v3:") || values["old"] == "" {
 			t.Fatalf("mixed-generation persistence failed for %s: %#v", file, values)
 		}
 	}

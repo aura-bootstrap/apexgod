@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 83 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 86 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 83);
+    expect(total, 86);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -76,19 +76,27 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 27);
+    expect(dedupFields.length, 30);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
-    expect(dedupFields.sublist(fps + 1, fps + 3).map((f) => f.key), [
+    expect(dedupFields.sublist(fps + 1, fps + 6).map((f) => f.key), [
       'dedup.temporal_processing.interpolation_probability',
       'dedup.temporal_processing.interpolation_mode',
+      'dedup.temporal_processing.black_frame_ratio',
+      'dedup.temporal_processing.drop_probability',
+      'dedup.temporal_processing.drop_candidates_fps',
     ]);
     final mode = dedupFields
         .singleWhere((f) => f.key == 'dedup.temporal_processing.interpolation_mode');
     expect(mode.kind, FieldKind.dropdown);
-    expect(mode.options, ['linear', 'blend']);
-    expect(mode.optionLabels, {'linear': '线性插值', 'blend': '帧混合插值'});
+    expect(mode.options, ['linear', 'blend', 'duplicate', 'black']);
+    expect(mode.optionLabels, {
+      'linear': '线性插值',
+      'blend': '帧混合插值',
+      'duplicate': '重复帧插值',
+      'black': '黑屏帧插值',
+    });
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
       'encoding.automatic_encoding.enabled',

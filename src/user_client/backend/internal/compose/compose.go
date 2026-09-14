@@ -55,9 +55,15 @@ func BuildVideoChain(p *dedup.Params) string {
 		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {
-		fpsFilter = "framerate=fps=" + p.FPS
-		if p.FPSInterpMode == "blend" {
+		switch p.FPSInterpMode {
+		case "blend":
 			fpsFilter = "minterpolate=mi_mode=blend:fps=" + p.FPS
+		case "duplicate":
+			fpsFilter = "minterpolate=mi_mode=dup:fps=" + p.FPS
+		case "black":
+			// 黑屏帧:目标帧率靠 fps= 复制达到,抽中帧由 blackFrameFilter 在整链末尾整帧刷黑
+		default: // linear 及空值兜底
+			fpsFilter = "framerate=fps=" + p.FPS
 		}
 	}
 	vf = append(vf, fpsFilter)
@@ -108,6 +114,17 @@ func buildBarParts(p *dedup.Params) []string {
 			bw, p.BarBottomHeight, bw, p.BarBottomHeight, p.BarBottomColor, p.BarBottomAlpha))
 	}
 	return out
+}
+
+// blackFrameFilter 黑屏帧滤镜:仅插值模式 black 且占比>0 时生成。
+// 必须拼在整条视频链(含色带与文字叠加)末尾,抽中帧才是严格全黑;
+// random(n+seed) 逐帧定值:同版本落点可复现,异版本由种子错开;单帧刷黑不动时长与音频。
+func blackFrameFilter(p *dedup.Params) string {
+	if !p.FPSInterp || p.FPSInterpMode != "black" || p.BlackRatio <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='lt(random(n+%d)\\,%s)'",
+		p.BlackSeed, trimFloat(p.BlackRatio, 4))
 }
 
 // TextLayer 一条待叠加的文字层:渲染成功的 PNG 路径与像素高(堆叠定位用)。PNG 空=该层不叠加。
@@ -188,17 +205,24 @@ func overlayChain(p *dedup.Params, l TextLayers, cur string, baseIdx int) []stri
 	if l.BottomTitle.PNG != "" {
 		ovs = append(ovs, ov{titleX, l.bottomTitleY()})
 	}
+	black := blackFrameFilter(p)
 	if len(ovs) == 0 {
+		if black != "" {
+			return []string{fmt.Sprintf("[%s]null,%s[vout]", cur, black)}
+		}
 		return []string{fmt.Sprintf("[%s]null[vout]", cur)}
 	}
 	var parts []string
 	for i, o := range ovs {
 		out := "vout"
-		if i < len(ovs)-1 {
+		if i < len(ovs)-1 || black != "" {
 			out = fmt.Sprintf("vt%d", i)
 		}
 		parts = append(parts, fmt.Sprintf("[%s][%d:v]overlay=x='%s':y=%s[%s]", cur, baseIdx+i, o.x, o.y, out))
 		cur = out
+	}
+	if black != "" {
+		parts = append(parts, fmt.Sprintf("[%s]%s[vout]", cur, black))
 	}
 	return parts
 }
@@ -224,6 +248,9 @@ func BuildAudioChain(p *dedup.Params) string {
 func BuildFilterComplex(p *dedup.Params, vfStr string, layers TextLayers) (fc string, audioMapped bool) {
 	afStr := BuildAudioChain(p)
 	if !layers.Any() {
+		if black := blackFrameFilter(p); black != "" {
+			vfStr += "," + black
+		}
 		fc = fmt.Sprintf("[0:v]%s[vout]", vfStr)
 		return fc, afStr != ""
 	}
@@ -326,6 +353,9 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath string, lay
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vimg]", vfStr))
 		fc = append(fc, overlayChain(p, layers, "vimg", n+1)...)
 	} else {
+		if black := blackFrameFilter(p); black != "" {
+			vfStr += "," + black
+		}
 		fc = append(fc, fmt.Sprintf("[0:v]select=concatdec_select,%s[vout]", vfStr))
 	}
 	fc = append(fc, segmentsAudioChain(p)+"[aud]")
