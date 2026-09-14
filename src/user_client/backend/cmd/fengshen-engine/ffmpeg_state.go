@@ -86,9 +86,7 @@ func (s *server) ffReadyNow() {
 	// OpenCL 一次性探测(once 缓存,与 hw 上报共用同一次真跑):结果记忆在
 	// ffOpenCL 供状态栏轮询,不能放在 /api/ffmpeg/status 快照路径上
 	ocl := s.openclAvailable()
-	s.ffMu.Lock()
-	s.ffOpenCL = ocl
-	s.ffMu.Unlock()
+	s.ffSetOpenCL(ocl)
 	if ocl {
 		s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "OpenCL 探测: 可用(GPU 色彩流水线可开)"})
 	} else {
@@ -96,6 +94,13 @@ func (s *server) ffReadyNow() {
 	}
 	s.resolveEncodeMode()
 	s.startNextQueued()
+}
+
+func (s *server) ffSetOpenCL(available bool) {
+	s.ffMu.Lock()
+	s.ffOpenCL = available
+	s.ffMu.Unlock()
+	s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 }
 
 // resolveEncodeMode 编码模式判定(启动检查的一部分,--version 自检通过后调用):

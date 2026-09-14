@@ -119,6 +119,32 @@ func TestFFStateMachine(t *testing.T) {
 	}
 }
 
+func TestFFSetOpenCLPublishesUpdatedSnapshot(t *testing.T) {
+	s := newFFTestServer(t)
+	events := make(chan engine.Event, 1)
+	s.hub.mu.Lock()
+	s.hub.clients[events] = struct{}{}
+	s.hub.mu.Unlock()
+	defer func() {
+		s.hub.mu.Lock()
+		delete(s.hub.clients, events)
+		s.hub.mu.Unlock()
+	}()
+
+	s.ffSetOpenCL(true)
+	if snap := s.ffSnapshot(); snap["opencl"] != true {
+		t.Fatalf("opencl snapshot=%v", snap)
+	}
+	select {
+	case ev := <-events:
+		if ev.Type != engine.EvFfmpeg {
+			t.Fatalf("event=%v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing ffmpeg event after OpenCL probe")
+	}
+}
+
 func TestEncodeModeChangePersistsBeforeEvent(t *testing.T) {
 	s := newFFTestServer(t)
 	s.ffSet(ffReady, "")
