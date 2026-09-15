@@ -245,13 +245,23 @@ final configPages = <ConfigPage>[
         hardMax: 100,
         hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机',
       ),
+      FieldDef(
+        'clip.cropping.micro_segment_count',
+        '时间轴微裁段数',
+        FieldKind.range,
+        sliderMin: 1,
+        sliderMax: 4,
+        rangeInteger: true,
+        hardMax: 4,
+        hint: '{1,1}=关闭;仅 full/window 模式生效,交界处各删 1~5 帧,产物总时长不变',
+      ),
     ]),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef(
         'clip.transition.probability',
         '转场启用概率',
         FieldKind.slider,
-        hint: '0=关闭;仅 shuffle 多段模式生效,每个段间交界独立抽选',
+        hint: '0=关闭;仅 shuffle/微裁多段生效,每个段间交界独立抽选',
       ),
       FieldDef(
         'clip.transition.kind',

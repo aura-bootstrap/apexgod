@@ -612,6 +612,128 @@ func TestGenParamsShuffleMode(t *testing.T) {
 	}
 }
 
+// 微裁(R11):full/window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
+func TestGenParamsMicroCuts(t *testing.T) {
+	newCfg := func(mode string) *config.Config {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Clip.Cropping.Mode = mode
+		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 4}
+		return cfg
+	}
+	// 母带 3900.9:full 模式 HeadCut≤1.5 后余量 ≥0.4s 小数部,加 window 模式余量更大,
+	// 但仍可能放不下 totalCut(最多 3 处×5 帧≈0.63s)→允许放弃,只统计成功样本校验不变量
+	for _, mode := range []string{"full", "window"} {
+		cfg := newCfg(mode)
+		rng := rand.New(rand.NewSource(11))
+		ok := 0
+		for i := 0; i < 200; i++ {
+			p := GenParams(rng, cfg, 3900.9)
+			if len(p.Segments) == 0 {
+				continue
+			}
+			ok++
+			if len(p.Segments) < 2 || len(p.Segments) > 4 {
+				t.Fatalf("%s micro segments %d out of [2,4]", mode, len(p.Segments))
+			}
+			fps, _ := strconv.ParseFloat(p.FPS, 64)
+			total := 0.0
+			for j, s := range p.Segments {
+				if s.Dur <= 0 || s.Start < 0 {
+					t.Fatalf("%s bad micro segment %+v", mode, s)
+				}
+				if s.Start+s.Dur > 3900.9+1e-9 {
+					t.Fatalf("%s micro segment %+v exceeds master", mode, s)
+				}
+				total += s.Dur
+				if j == 0 {
+					continue
+				}
+				prev := p.Segments[j-1]
+				gap := s.Start - (prev.Start + prev.Dur)
+				// 交界处删 1~5 帧(按 0.01s 量化):gap∈[round(1/fps,2), round(5/fps,2)],减帧候选最低 16.8fps → 上限 0.30s
+				if gap < 0.02 || gap > 0.31 || gap*fps < 0.5 || gap*fps > 6.5 {
+					t.Fatalf("%s micro gap %v (fps %v) not 1~5 frames", mode, gap, fps)
+				}
+			}
+			// 时长守恒:段时长之和 = TargetDuration(±0.1s 舍入漂移)
+			if math.Abs(total-float64(p.TargetDuration)) > 0.1 {
+				t.Fatalf("%s micro total %v != TargetDuration %d", mode, total, p.TargetDuration)
+			}
+		}
+		if ok == 0 {
+			t.Fatalf("%s micro cut never engaged in 200 draws", mode)
+		}
+	}
+
+	// 放弃路径 1:full 模式 HeadCut=0 且母带时长整数 → 尾部零余量,必须整体放弃
+	cfg := newCfg("full")
+	cfg.Clip.Cropping.MaxHeadTrimSec = 0
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 2}
+	for i := 0; i < 20; i++ {
+		if p := GenParams(rand.New(rand.NewSource(int64(100+i))), cfg, 3900); len(p.Segments) != 0 {
+			t.Fatal("zero slack master must abandon micro cut")
+		}
+	}
+	// 放弃路径 2:段均值 <6s(TargetDuration 8 拆 4 段)→ 放弃
+	cfg = newCfg("window")
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{8, 8}
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
+	for i := 0; i < 20; i++ {
+		if p := GenParams(rand.New(rand.NewSource(int64(200+i))), cfg, 3900.9); len(p.Segments) != 0 {
+			t.Fatal("avg<6s must abandon micro cut")
+		}
+	}
+
+	// 关闭档 {1,1}:full/window 既不填 Segments 也不填 Transitions,零 rng 消耗
+	for _, mode := range []string{"full", "window"} {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Clip.Cropping.Mode = mode
+		p := GenParams(rand.New(rand.NewSource(7)), cfg, 3900.9)
+		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
+			t.Fatalf("%s disabled micro cut must leave Segments/Transitions nil", mode)
+		}
+	}
+
+	// 与转场合并(AC7):转场概率 1 时每个微裁交界处都抽到转场
+	cfg = newCfg("full")
+	cfg.Clip.Transition.Probability = 1
+	cfg.Clip.Transition.Kind = "fade"
+	cfg.Clip.Transition.Frames = config.RangeF{3, 3}
+	rng := rand.New(rand.NewSource(13))
+	merged := 0
+	for i := 0; i < 200; i++ {
+		p := GenParams(rng, cfg, 3900.9)
+		if len(p.Segments) == 0 {
+			continue
+		}
+		merged++
+		if len(p.Transitions) != len(p.Segments)-1 {
+			t.Fatalf("transitions %d != junctions %d", len(p.Transitions), len(p.Segments)-1)
+		}
+	}
+	if merged == 0 {
+		t.Fatal("micro+transition never engaged in 200 draws")
+	}
+}
+
+// 10.5:微裁 Segments 经既有 CHash 序列化自动纳入防撞库;PHash 不升代(HeadCut/TargetDuration 不变)。
+func TestMicroCutsHashInclusion(t *testing.T) {
+	base := hashFixture()
+	micro := hashFixture()
+	micro.Segments = []Segment{{1.234, 490}, {491.274, 490}}
+	micro2 := hashFixture()
+	micro2.Segments = []Segment{{1.234, 490}, {491.294, 490}}
+	if CHash(base) == CHash(micro) {
+		t.Fatal("micro segments must change CHash")
+	}
+	if CHash(micro) == CHash(micro2) {
+		t.Fatal("different micro cut points must give different CHash")
+	}
+	if PHash(base) != PHash(micro) {
+		t.Fatal("PHash must not include Segments (no hash generation bump for R11)")
+	}
+}
+
 func TestCHash(t *testing.T) {
 	a := CHash(&Params{HeadCut: 1.23, TargetDuration: 980})
 	b := CHash(&Params{HeadCut: 1.23, TargetDuration: 980})

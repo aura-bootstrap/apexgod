@@ -812,6 +812,86 @@ func TestTransitionEndToEnd(t *testing.T) {
 	}
 }
 
+// 10.6/10.7 微裁端到端:full 模式连续窗口拆 3 段、2 处各删 1~2 帧(25fps 0.04/0.08s),
+// 产物总时长守恒=TargetDuration。无转场走 concat demuxer(B 帧尾刷过读按段数×0.2s 给余量,
+// 音频独立 -ss/-t 精确);带转场走 xfade 精确路径,总时长贴合名义值且音画流时长差 <0.1s 红线。
+func TestMicroCutEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func(segs []dedup.Segment, transitions []dedup.Transition) *dedup.Params {
+		return &dedup.Params{
+			HeadCut: 5, TargetDuration: 24,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.02, Contrast: 1.0, Brightness: 0, Gamma: 1.0,
+			Atempo:      1.0,
+			Segments:    segs,
+			Transitions: transitions,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		input := master
+		if len(p.Segments) > 0 && len(p.Transitions) == 0 {
+			input = filepath.Join(dir, "segments.ffconcat")
+			if err := writeSegmentList(input, master, p.Segments); err != nil {
+				t.Fatal(err)
+			}
+		}
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, input, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	// 连续读窗口 [5, 29.12] 拆 3 段:交界各删 0.04s(1 帧)与 0.08s(2 帧),段时长之和=24
+	microSegs := []dedup.Segment{{Start: 5, Dur: 8}, {Start: 13.04, Dur: 8}, {Start: 21.12, Dur: 8}}
+
+	offOut, _ := render(t, newParams(nil, nil))
+	microOut, argsMicro := render(t, newParams(microSegs, nil))
+	// 参数级:微裁走分段 demuxer 通路;禁 select/aselect 丢帧(10.3)
+	if !strings.Contains(argsMicro, "concatdec_select") {
+		t.Fatalf("微裁应走 concat demuxer 分段通路: %s", argsMicro)
+	}
+	if strings.Contains(argsMicro, "aselect") {
+		t.Fatalf("aselect 在内置 ffmpeg 上失效,不应再用: %s", argsMicro)
+	}
+	dOffV, dOffA := probeDuration(t, offOut, "v:0"), probeDuration(t, offOut, "a:0")
+	dMicV, dMicA := probeDuration(t, microOut, "v:0"), probeDuration(t, microOut, "a:0")
+	t.Logf("无微裁 v=%.3f a=%.3f;微裁 v=%.3f a=%.3f", dOffV, dOffA, dMicV, dMicA)
+	// 时长守恒:微裁产物音频精确贴合 24s;视频侧 demuxer 过读余量 3 段×0.2s
+	if math.Abs(dMicA-24) > 0.05 {
+		t.Fatalf("微裁产物音频应精确贴合名义 24s: %.3f", dMicA)
+	}
+	if math.Abs(dMicV-dOffV) > 0.65 {
+		t.Fatalf("微裁引入的时长漂移超 demuxer 过读余量: off=%.3f micro=%.3f", dOffV, dMicV)
+	}
+
+	// 微裁+转场合并(AC7):xfade 精确路径,总时长贴合名义值,音画流时长差 <0.1s 红线
+	trOut, argsTr := render(t, newParams(microSegs, []dedup.Transition{
+		{AfterSeg: 0, Kind: "fade", Frames: 4},
+		{AfterSeg: 1, Kind: "fade", Frames: 4},
+	}))
+	if !strings.Contains(argsTr, "xfade=transition=fade") || !strings.Contains(argsTr, "acrossfade") {
+		t.Fatalf("微裁+转场应走 xfade/acrossfade 拼接: %s", argsTr)
+	}
+	dTrV, dTrA := probeDuration(t, trOut, "v:0"), probeDuration(t, trOut, "a:0")
+	t.Logf("微裁+转场 v=%.3f a=%.3f", dTrV, dTrA)
+	if math.Abs(dTrV-24) > 0.05 || math.Abs(dTrA-24) > 0.05 {
+		t.Fatalf("微裁+转场产物应贴合名义 24s: v=%.3f a=%.3f", dTrV, dTrA)
+	}
+	if math.Abs(dTrV-dTrA) > 0.1 {
+		t.Fatalf("微裁+转场产物音画流时长差超限: %.3f", dTrV-dTrA)
+	}
+}
+
 // 8.7 局部扰动回归零差异与窗口选择性:glitch 关闭两次出片逐帧一致(NVENC 同输入
 // 确定性 + GLITCH_N=0 常量折叠);开启后窗口前(B 帧参考窗余量外)逐帧一致、
 // 窗口内帧必须变化;帧数/时长/音画差不变(只改窗口内块像素,不动时长/帧率/音频)。

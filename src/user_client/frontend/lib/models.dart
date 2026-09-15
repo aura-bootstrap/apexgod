@@ -177,6 +177,10 @@ final configPages = <ConfigPage>[
       FieldDef('clip.transition.frames', '转场时长(帧)', FieldKind.range,
           rangeInteger: true),
     ], serverManaged: true),
+    FieldGroup('时间轴微裁', '服务器按任务下发;full/window 连续窗口拆多段,交界处各删 1~5 帧,产物总时长不变', [
+      FieldDef('clip.cropping.micro_segment_count', '微裁段数', FieldKind.range,
+          rangeInteger: true),
+    ], serverManaged: true),
   ]),
   ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [

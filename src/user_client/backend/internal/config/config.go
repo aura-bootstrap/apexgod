@@ -58,6 +58,7 @@ type CroppingCfg struct {
 	WindowDurationSec   RangeF  `json:"window_duration_sec"`
 	MaxHeadTrimSec      float64 `json:"max_head_trim_sec"`
 	ShuffleSegmentCount RangeF  `json:"shuffle_segment_count"`
+	MicroSegmentCount   RangeF  `json:"micro_segment_count"`
 }
 type TransitionCfg struct {
 	Probability float64 `json:"probability"`
@@ -287,7 +288,7 @@ var FFmpegBuilds = []struct{ Name, URL, Note string }{{"n8.0", "https://github.c
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
-		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}},
+		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}},
 		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
@@ -333,7 +334,7 @@ var coreShape = map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
 		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
 	},
-	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape},
+	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
 		"transition": map[string]any{"probability": nil, "kind": nil, "frames": rangeShape}},
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil, "mirror_probability": nil, "crop_offset_jitter_px": rangeShape, "rotation_overscan_ratio": nil},
@@ -552,6 +553,10 @@ func (c *Config) Validate() []FieldError {
 		}
 		checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
 		checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)
+		checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
+		if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
+			add("clip.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
+		}
 		checkProbability("clip.transition.probability", c.Clip.Transition.Probability)
 		if k := c.Clip.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {
 			add("clip.transition.kind", "转场手法只能是 fade、dissolve、slide 或 random")

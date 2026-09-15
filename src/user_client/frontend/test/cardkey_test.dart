@@ -397,6 +397,7 @@ void main() {
           'clip.transition.probability',
           'clip.transition.kind',
           'clip.transition.frames',
+          'clip.cropping.micro_segment_count',
         ]);
         // 托管转场组只读徽章,可编辑滑杆仍仅窗口截取区间一个
         expect(find.byType(RangeSlider), findsOneWidget);

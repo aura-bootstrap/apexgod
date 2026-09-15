@@ -77,7 +77,7 @@ type Params struct {
 	MetadataJitter       bool          // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
 	MetaEncoder          string        // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
 	MetaCreation         string        // 随机化后的 creation_time(ISO8601)
-	Transitions          []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle 多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
+	Transitions          []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle/微裁多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
 	BlockGlitches        []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
 	Mirror               bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
 	CropOffset           [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
@@ -122,7 +122,7 @@ type Params struct {
 	CBR, CBG, CBB  float64
 	HeadCut        float64
 	TargetDuration int
-	Segments       []Segment // mode="shuffle" 时的乱序段;full/window 为 nil
+	Segments       []Segment // mode="shuffle" 时的乱序段;full/window 默认 nil,微裁(R11)抽中多段时填连续拆分段
 }
 
 func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
@@ -351,6 +351,9 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 		// 减帧与插值同版互斥:目标帧率已低于源片,插值无意义;fps 滤镜丢帧保时长,不动音频
 		p.FPSInterp = false
 	}
+	// 时间轴微裁(R11):full/window 抽中多段时改走 Segments+.ffconcat 通路(禁 select/aselect);
+	// {1,1}=关闭,函数内零 rng 消耗,full/window 既有行为逐字不变
+	genMicroCuts(rng, c, p, masterDur)
 	// 时变几何漂移:追加在末尾不动既有抽参顺序;RangeF {0,0}=关闭,不做 NoiseStrength 式兜底
 	p.DriftAmp = round(rf(rng, dc.GeometryTransform.DriftAmplitudePX), 3)
 	p.DriftSpeed = round(rf(rng, dc.GeometryTransform.DriftSpeedPXPerSec), 3)
@@ -494,6 +497,82 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment 
 		remaining -= t
 	}
 	return segs
+}
+
+// genMicroCuts 时间轴微裁(R11):full/window 抽中多段时把连续读窗口拆成 n 段,
+// n-1 个交界处各删 1~5 帧,输出总时长守恒=TargetDuration(读窗口相应加长 totalCut)。
+// 母带尾部放不下加长窗口时从末尾减交界重试,一处都放不下则整体放弃(Segments 留 nil,
+// 行为与关闭一致)。段时长按均值±30% 抖动分配、末段吃剩余,与 genSegments 同一定式。
+func genMicroCuts(rng *rand.Rand, c *config.Config, p *Params, masterDur float64) {
+	if c.Clip.Cropping.Mode == "shuffle" {
+		return
+	}
+	mr := c.Clip.Cropping.MicroSegmentCount
+	if mr.Max < 2 {
+		return
+	}
+	n := ri(rng, mr)
+	if n < 2 {
+		return
+	}
+	if n > 4 {
+		n = 4 // 抽参钳制上限(R11.1):交界处最多 3 处
+	}
+	fps, err := strconv.ParseFloat(p.FPS, 64)
+	if err != nil || fps <= 0 {
+		return
+	}
+	cuts := make([]float64, n-1)
+	for i := range cuts {
+		cuts[i] = round(float64(1+rng.Intn(5))/fps, 2)
+	}
+	// 从全部交界递减到 1 处,取母带尾部放得下的最多交界数
+	m := 0
+	totalCut := 0.0
+	for k := len(cuts); k >= 1; k-- {
+		totalCut = 0
+		for i := 0; i < k; i++ {
+			totalCut += cuts[i]
+		}
+		if p.HeadCut+float64(p.TargetDuration)+totalCut <= masterDur {
+			m = k
+			break
+		}
+	}
+	if m == 0 {
+		return
+	}
+	n = m + 1
+	avg := float64(p.TargetDuration) / float64(n)
+	if avg < 6 {
+		return
+	}
+	segMin := math.Max(5, avg*0.7)
+	segMax := math.Max(segMin, avg*1.3)
+	segs := make([]Segment, 0, n)
+	start := p.HeadCut
+	remaining := float64(p.TargetDuration)
+	for i := 0; i < n && remaining > 0; i++ {
+		d := segMin + rng.Float64()*(segMax-segMin)
+		if i == n-1 || d > remaining {
+			d = remaining
+		}
+		d = round(d, 2)
+		if d <= 0 {
+			break
+		}
+		segs = append(segs, Segment{Start: round(start, 2), Dur: d})
+		start += d
+		if i < m {
+			start += cuts[i]
+		}
+		remaining -= d
+	}
+	if len(segs) < 2 {
+		return
+	}
+	p.Segments = segs
+	p.Transitions = genTransitions(rng, c, p)
 }
 
 // genTransitions 乱序多段的段间转场抽参:每个交界处独立按概率抽取。
