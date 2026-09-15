@@ -109,6 +109,9 @@ type ColorAdjustmentCfg struct {
 	TemperatureProbability float64 `json:"temperature_probability"`
 	TemperatureKelvin      RangeF  `json:"temperature_kelvin"`
 	TemperatureMixRatio    RangeF  `json:"temperature_mix_ratio"`
+	ExposureDrift          RangeF  `json:"exposure_drift"`
+	HueDriftDegrees        RangeF  `json:"hue_drift_degrees"`
+	DriftPeriodSec         RangeF  `json:"drift_period_sec"`
 }
 type NoiseDisturbanceCfg struct {
 	Probability          float64 `json:"probability"`
@@ -290,7 +293,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -339,7 +342,7 @@ var coreShape = map[string]any{
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil, "mirror_probability": nil, "crop_offset_jitter_px": rangeShape, "rotation_overscan_ratio": nil},
 		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil, "black_frame_ratio": rangeShape, "drop_probability": nil, "drop_candidates_fps": nil},
-		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": rangeShape, "temperature_mix_ratio": rangeShape},
+		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": rangeShape, "temperature_mix_ratio": rangeShape, "exposure_drift": rangeShape, "hue_drift_degrees": rangeShape, "drift_period_sec": rangeShape},
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"soft_glow":           map[string]any{"probability": nil, "blend_mode": nil, "opacity": rangeShape, "implementation": nil, "sigma": rangeShape},
 		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape},
@@ -609,6 +612,18 @@ func (c *Config) Validate() []FieldError {
 		checkProbability("dedup.color_adjustment.temperature_probability", c.Dedup.ColorAdjustment.TemperatureProbability)
 		checkRange("dedup.color_adjustment.temperature_kelvin", c.Dedup.ColorAdjustment.TemperatureKelvin)
 		checkRange("dedup.color_adjustment.temperature_mix_ratio", c.Dedup.ColorAdjustment.TemperatureMixRatio)
+		checkRange("dedup.color_adjustment.exposure_drift", c.Dedup.ColorAdjustment.ExposureDrift)
+		checkRange("dedup.color_adjustment.hue_drift_degrees", c.Dedup.ColorAdjustment.HueDriftDegrees)
+		checkRange("dedup.color_adjustment.drift_period_sec", c.Dedup.ColorAdjustment.DriftPeriodSec)
+		if r := c.Dedup.ColorAdjustment.ExposureDrift; r.Min < 0 || r.Max > 0.1 {
+			add("dedup.color_adjustment.exposure_drift", "亮度漂移幅度须在 0..0.1 之间(0=关闭)")
+		}
+		if r := c.Dedup.ColorAdjustment.HueDriftDegrees; r.Min < 0 || r.Max > 5 {
+			add("dedup.color_adjustment.hue_drift_degrees", "色调漂移幅度须在 0..5 度之间(0=关闭)")
+		}
+		if r := c.Dedup.ColorAdjustment.DriftPeriodSec; r.Max > 0 && (r.Min < 1 || r.Max > 120) {
+			add("dedup.color_adjustment.drift_period_sec", "漂移周期须在 1..120 秒之间")
+		}
 		checkProbability("dedup.noise_disturbance.probability", c.Dedup.NoiseDisturbance.Probability)
 		checkRange("dedup.noise_disturbance.strength", c.Dedup.NoiseDisturbance.Strength)
 		if r := c.Dedup.NoiseDisturbance.Strength; r.Min < 0 || r.Max > 8 {

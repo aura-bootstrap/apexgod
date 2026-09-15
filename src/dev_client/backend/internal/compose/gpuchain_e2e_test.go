@@ -1125,3 +1125,176 @@ func TestConstGeometryEndToEnd(t *testing.T) {
 		t.Fatalf("CPU 链 R8 产物音画流时长差超限: %.3f", dCpuV-dCpuA)
 	}
 }
+
+// 11.6/11.7/11.8 时变色彩漂移(R10)实证:零值两次出片逐帧一致;漂移开启后
+// 颜色统计维度(逐帧亮度均值 YAVG)呈时变振荡,显著大于恒定色彩偏移仅抬整体、
+// 不增时变方差的基线;CPU/GPU 两链均出片成功、帧数与音画时长差不变;耗时记录日志。
+func TestColorDriftEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func() *dedup.Params {
+		return &dedup.Params{
+			TargetDuration: 10, HeadCut: 5,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.0, Contrast: 1.0, Brightness: 0, Gamma: 1.0,
+			Vibrance: 0.2, // 保证 off 态也走 GPU 链
+			Atempo:   1.0,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string, time.Duration) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.GPUColorPipeline.Enabled = gpu
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+		start := time.Now()
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " "), time.Since(start)
+	}
+	framemd5 := func(t *testing.T, path string) []string {
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
+		if err != nil {
+			t.Fatalf("framemd5 失败: %v", err)
+		}
+		var frames []string
+		for _, line := range strings.Split(string(md), "\n") {
+			if strings.HasPrefix(line, "#") || strings.TrimSpace(line) == "" {
+				continue
+			}
+			fields := strings.Fields(line)
+			frames = append(frames, fields[len(fields)-1])
+		}
+		return frames
+	}
+	// 颜色统计维度:逐帧亮度均值(signalstats YAVG)
+	yavg := func(t *testing.T, path string) []float64 {
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-vf", "signalstats,metadata=mode=print", "-f", "null", "-").CombinedOutput()
+		if err != nil {
+			t.Fatalf("signalstats 失败: %v\n%s", err, string(outp))
+		}
+		var ys []float64
+		for _, line := range strings.Split(string(outp), "\n") {
+			i := strings.Index(line, "lavfi.signalstats.YAVG=")
+			if i < 0 {
+				continue
+			}
+			v, err := strconv.ParseFloat(strings.TrimSpace(line[i+len("lavfi.signalstats.YAVG="):]), 64)
+			if err != nil {
+				t.Fatalf("YAVG 解析失败: %q", line)
+			}
+			ys = append(ys, v)
+		}
+		return ys
+	}
+	std := func(xs []float64) float64 {
+		var m float64
+		for _, x := range xs {
+			m += x
+		}
+		m /= float64(len(xs))
+		var v float64
+		for _, x := range xs {
+			v += (x - m) * (x - m)
+		}
+		return math.Sqrt(v / float64(len(xs)))
+	}
+
+	// 11.6 零值回归:三字段全零 → 常量折叠,两次出片逐帧一致
+	offPath, offArgs, offCost := render(t, newParams(), true)
+	off2Path, _, _ := render(t, newParams(), true)
+	if !strings.Contains(offArgs, "program_opencl") {
+		t.Fatalf("应走 GPU 链: %s", offArgs)
+	}
+	offFrames, off2Frames := framemd5(t, offPath), framemd5(t, off2Path)
+	if len(offFrames) != 250 {
+		t.Fatalf("10s@25fps 应产出 250 帧: %d", len(offFrames))
+	}
+	for i := range offFrames {
+		if offFrames[i] != off2Frames[i] {
+			t.Fatalf("零值漂移两次出片应逐帧一致,帧 %d 不同", i)
+		}
+	}
+
+	// 开启:曝光 ±0.05、色相 ±5°、周期 4s(10s 窗口含 2.5 个周期)
+	on := newParams()
+	on.ExposureDrift, on.HueDrift, on.DriftPeriod = 0.05, 5, 4
+	onPath, onArgs, onCost := render(t, on, true)
+	if !strings.Contains(onArgs, "program_opencl") {
+		t.Fatalf("漂移开启应走 GPU 链: %s", onArgs)
+	}
+	onFrames := framemd5(t, onPath)
+	if len(onFrames) != len(offFrames) {
+		t.Fatalf("漂移不得改变帧数: off=%d on=%d", len(offFrames), len(onFrames))
+	}
+	same := 0
+	for i := range onFrames {
+		if onFrames[i] == offFrames[i] {
+			same++
+		}
+	}
+	if same == len(onFrames) {
+		t.Fatal("漂移开启后产出必须与关闭态不同(扰动未落到像素上)")
+	}
+	dOffV, dOffA := probeDuration(t, offPath, "v:0"), probeDuration(t, offPath, "a:0")
+	dOnV, dOnA := probeDuration(t, onPath, "v:0"), probeDuration(t, onPath, "a:0")
+	if math.Abs(dOffV-dOnV) > 0.05 || math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("漂移不得改变时长: off=%.3f/%.3f on=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA)
+	}
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("漂移产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+
+	// 11.7 效果量化:恒定色彩偏移(brightness 常量 +0.05)只抬整体均值,
+	// 逐帧 YAVG 标准差与关闭态同量级;时变漂移注入正弦,标准差须显著增大。
+	constP := newParams()
+	constP.Brightness = 0.05
+	constPath, _, _ := render(t, constP, true)
+	yOff, yConst, yOn := yavg(t, offPath), yavg(t, constPath), yavg(t, onPath)
+	if len(yOff) != 250 || len(yConst) != 250 || len(yOn) != 250 {
+		t.Fatalf("YAVG 序列应为 250 帧: %d/%d/%d", len(yOff), len(yConst), len(yOn))
+	}
+	sOff, sConst, sOn := std(yOff), std(yConst), std(yOn)
+	t.Logf("颜色统计维度 YAVG 标准差: 关闭=%.3f 恒定偏移=%.3f 时变漂移=%.3f", sOff, sConst, sOn)
+	if sConst > sOff*1.3+0.3 {
+		t.Fatalf("恒定偏移不应显著增加时变方差: off=%.3f const=%.3f", sOff, sConst)
+	}
+	if sOn < sConst*1.5 && sOn < sConst+2.0 {
+		t.Fatalf("时变漂移的颜色统计增量不显著: const=%.3f drift=%.3f", sConst, sOn)
+	}
+
+	// CPU 链:eq/hue 正弦表达式生效,出片成功、帧数不变
+	cpuPath, cpuArgs, cpuCost := render(t, on, false)
+	if strings.Contains(cpuArgs, "program_opencl") {
+		t.Fatalf("GPU 色彩关闭时不应走 kernel: %s", cpuArgs)
+	}
+	for _, want := range []string{"brightness='0+0.05*sin(2*PI*t/4)'", "eval=frame", "hue=h='0+5*sin(2*PI*t/4)'"} {
+		if !strings.Contains(cpuArgs, want) {
+			t.Fatalf("CPU 链漂移段缺失 %q: %s", want, cpuArgs)
+		}
+	}
+	if got := len(framemd5(t, cpuPath)); got != 250 {
+		t.Fatalf("CPU 链漂移不得改变帧数: %d", got)
+	}
+	dCpuV, dCpuA := probeDuration(t, cpuPath, "v:0"), probeDuration(t, cpuPath, "a:0")
+	if math.Abs(dCpuV-dCpuA) > 0.1 {
+		t.Fatalf("CPU 链漂移产物音画流时长差超限: %.3f", dCpuV-dCpuA)
+	}
+	yCpu := yavg(t, cpuPath)
+	t.Logf("CPU 链 YAVG 标准差=%.3f", std(yCpu))
+	if std(yCpu) < sConst*1.5 && std(yCpu) < sConst+2.0 {
+		t.Fatalf("CPU 链时变漂移的颜色统计增量不显著: %.3f", std(yCpu))
+	}
+
+	// 11.8 出片耗时记录(单路 10s 窗口;12 路吞吐口径由任务 1.7 实测结论锁定)
+	t.Logf("出片耗时: GPU关闭=%v GPU漂移=%v CPU漂移=%v", offCost, onCost, cpuCost)
+}

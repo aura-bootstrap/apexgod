@@ -104,6 +104,18 @@
       "temperature_mix_ratio": {
         "min": 0.3,
         "max": 0.7
+      },
+      "exposure_drift": {
+        "min": 0,
+        "max": 0.025
+      },
+      "hue_drift_degrees": {
+        "min": 0,
+        "max": 0.4
+      },
+      "drift_period_sec": {
+        "min": 5,
+        "max": 12
       }
     },
     "noise_disturbance": {

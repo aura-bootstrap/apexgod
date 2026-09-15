@@ -22,6 +22,8 @@ import (
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 
 // buildEqPart 拼装 eq 滤镜(yuv 域轻量,CPU/GPU 两条链共用);无生效项返回空串。
+// 亮度时变漂移(R10):抽中漂移时 brightness 改逐帧正弦表达式并加 eval=frame;
+// 未抽中走原静态路径,链路逐字恒等(回归零差异)。
 func buildEqPart(p *dedup.Params) string {
 	var eq []string
 	if math.Abs(p.Saturation-1) >= 0.005 {
@@ -30,7 +32,11 @@ func buildEqPart(p *dedup.Params) string {
 	if math.Abs(p.Contrast-1) >= 0.005 {
 		eq = append(eq, "contrast="+trimFloat(p.Contrast, 4))
 	}
-	if math.Abs(p.Brightness) >= 0.005 {
+	expDrift := p.ExposureDrift > 0 && p.DriftPeriod >= 1
+	if expDrift {
+		eq = append(eq, fmt.Sprintf("brightness='%s+%s*sin(2*PI*t/%s)'",
+			trimFloat(p.Brightness, 4), trimFloat(p.ExposureDrift, 4), trimFloat(p.DriftPeriod, 2)))
+	} else if math.Abs(p.Brightness) >= 0.005 {
 		eq = append(eq, "brightness="+trimFloat(p.Brightness, 4))
 	}
 	if math.Abs(p.Gamma-1) >= 0.005 {
@@ -38,6 +44,9 @@ func buildEqPart(p *dedup.Params) string {
 	}
 	if len(eq) == 0 {
 		return ""
+	}
+	if expDrift {
+		eq = append(eq, "eval=frame")
 	}
 	return "eq=" + strings.Join(eq, ":")
 }
@@ -114,7 +123,11 @@ func BuildVideoChain(p *dedup.Params) string {
 	if p.ColorTemp {
 		vf = append(vf, fmt.Sprintf("colortemperature=temperature=%d:mix=%.2f", p.CtTemperature, p.CtMix))
 	}
-	if math.Abs(p.Hue) > 0.2 {
+	// 色调时变漂移(R10):hue 的 h 表达式逐帧求值,直接拼正弦;未抽中走原静态路径
+	if p.HueDrift > 0 && p.DriftPeriod >= 1 {
+		vf = append(vf, fmt.Sprintf("hue=h='%s+%s*sin(2*PI*t/%s)'",
+			trimFloat(p.Hue, 3), trimFloat(p.HueDrift, 3), trimFloat(p.DriftPeriod, 2)))
+	} else if math.Abs(p.Hue) > 0.2 {
 		vf = append(vf, "hue=h="+trimFloat(p.Hue, 3))
 	}
 	if p.NoiseStrength > 0 {

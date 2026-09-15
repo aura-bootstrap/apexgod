@@ -39,7 +39,7 @@ type BlockGlitch struct {
 	Mode   string  // mosaic / black / bright / shift
 }
 
-// Params 去重参数(59 维标量 + 可选乱序段 Segments + 段间转场清单 Transitions + 局部扰动清单 BlockGlitches,与 PHash/CHash 项数一致)。
+// Params 去重参数(62 维标量 + 可选乱序段 Segments + 段间转场清单 Transitions + 局部扰动清单 BlockGlitches,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
@@ -83,6 +83,9 @@ type Params struct {
 	CropOffset           [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
 	Vignette             float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
 	RotateOverscan       float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
+	ExposureDrift        float64       // 亮度时变漂移幅度(0=关闭;正弦叠加在 eq brightness/kernel 色彩段)
+	HueDrift             float64       // 色调时变漂移幅度(度,0=关闭;正弦叠加在 hue 角)
+	DriftPeriod          float64       // 色彩漂移周期(秒,每版随机;<1 视为关闭)
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -411,6 +414,14 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	p.RotateOverscan = dc.GeometryTransform.RotationOverscanRatio
 	if p.RotateOverscan < 1 {
 		p.RotateOverscan = 1 // 老 payload 无键/非法值 → 关闭过扫(逐帧恒等)
+	}
+	// 时变色彩漂移(R10):追加在末尾不动既有抽参顺序;幅度零值=关闭,老 payload 零值天然兜底。
+	// 周期每版随机;周期 <1s 时强制关闭(防直造 Params 除零/高频闪烁)
+	p.ExposureDrift = round(rf(rng, dc.ColorAdjustment.ExposureDrift), 4)
+	p.HueDrift = round(rf(rng, dc.ColorAdjustment.HueDriftDegrees), 3)
+	p.DriftPeriod = round(rf(rng, dc.ColorAdjustment.DriftPeriodSec), 2)
+	if p.DriftPeriod < 1 {
+		p.ExposureDrift, p.HueDrift, p.DriftPeriod = 0, 0, 0
 	}
 	return p
 }
@@ -830,12 +841,25 @@ func pHashV9Parts(p *Params) []string {
 		strconv.FormatFloat(p.RotateOverscan, 'f', -1, 64))
 }
 
-// PHashV9 当前 60 键参数哈希，Store 新记录写 "v9:" 前缀。
+// PHashV9 冻结 60 键参数哈希，历史 "v9:" 前缀 Store 记录依赖此算法。
 func PHashV9(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV9Parts(p), "|"))))
 }
 
-func PHash(p *Params) string { return PHashV9(p) }
+// pHashV10Parts V10 键表 = V9 60 键 + 时变色彩漂移三项(亮度幅度/色调幅度/周期)，共 63 键。
+func pHashV10Parts(p *Params) []string {
+	return append(pHashV9Parts(p),
+		strconv.FormatFloat(p.ExposureDrift, 'f', -1, 64),
+		strconv.FormatFloat(p.HueDrift, 'f', -1, 64),
+		strconv.FormatFloat(p.DriftPeriod, 'f', -1, 64))
+}
+
+// PHashV10 当前 63 键参数哈希，Store 新记录写 "v10:" 前缀。
+func PHashV10(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV10Parts(p), "|"))))
+}
+
+func PHash(p *Params) string { return PHashV10(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -912,7 +936,7 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
@@ -922,8 +946,11 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 	v7 := map[string]struct{}{}
 	v8 := map[string]struct{}{}
 	v9 := map[string]struct{}{}
+	v10 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v10:"):
+			v10[strings.TrimPrefix(value, "v10:")] = struct{}{}
 		case strings.HasPrefix(value, "v9:"):
 			v9[strings.TrimPrefix(value, "v9:")] = struct{}{}
 		case strings.HasPrefix(value, "v8:"):
@@ -944,12 +971,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4, v5, v6, v7, v8, v9
+	return v1, v2, v3, v4, v5, v6, v7, v8, v9, v10
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -978,6 +1005,9 @@ func hashesConflict(
 	if _, exists := paramsV9[PHashV9(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV10[PHashV10(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -1003,6 +1033,10 @@ func hashesConflict(
 		return true
 	}
 	_, exists := contentV9[CHashV4(p)]
+	if exists {
+		return true
+	}
+	_, exists = contentV10[CHashV4(p)]
 	return exists
 }
 
@@ -1012,20 +1046,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph9, ch4 := PHashV9(p), CHashV4(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9) {
+		ph10, ch4 := PHashV10(p), CHashV4(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10) {
 			continue
 		}
-		s.params[key] = "v9:" + ph9
-		s.content[key] = "v9:" + ch4
-		existingP9[ph9] = struct{}{}
-		existingC9[ch4] = struct{}{}
+		s.params[key] = "v10:" + ph10
+		s.content[key] = "v10:" + ch4
+		existingP10[ph10] = struct{}{}
+		existingC10[ch4] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

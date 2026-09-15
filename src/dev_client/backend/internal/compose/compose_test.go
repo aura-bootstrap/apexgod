@@ -520,6 +520,91 @@ func TestBuildGPUKernelDrift(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainColorDrift(t *testing.T) {
+	// 零值:静态路径与既有链逐字一致(回归零差异)
+	off := BuildVideoChain(baseParams())
+	if strings.Contains(off, "eval=frame") || strings.Contains(off, "sin(2*PI*t/") {
+		t.Fatalf("零值链不得含漂移表达式: %s", off)
+	}
+
+	p := baseParams()
+	p.Brightness = 0.01
+	p.Hue = 1.2
+	p.ExposureDrift, p.HueDrift, p.DriftPeriod = 0.02, 1.5, 8
+	got := BuildVideoChain(p)
+	for _, want := range []string{
+		"brightness='0.01+0.02*sin(2*PI*t/8)'",
+		"eval=frame",
+		"hue=h='1.2+1.5*sin(2*PI*t/8)'",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("漂移链应含 %s: %s", want, got)
+		}
+	}
+
+	// 仅曝光漂移:hue 保持静态;仅色相漂移:eq 不带 eval=frame(无亮度表达式)
+	q := baseParams()
+	q.Hue = 1.2
+	q.HueDrift, q.DriftPeriod = 1.5, 8
+	got = BuildVideoChain(q)
+	if !strings.Contains(got, "hue=h='1.2+1.5*sin(2*PI*t/8)'") || strings.Contains(got, "eval=frame") {
+		t.Fatalf("仅色相漂移时 eq 不得逐帧求值: %s", got)
+	}
+
+	// 周期 <1s:GenParams 已清零,直造 Params 也须回落静态路径
+	r := baseParams()
+	r.Hue = 1.2
+	r.ExposureDrift, r.HueDrift, r.DriftPeriod = 0.02, 1.5, 0.5
+	got = BuildVideoChain(r)
+	if strings.Contains(got, "sin(2*PI*t/") || !strings.Contains(got, "hue=h=1.2") {
+		t.Fatalf("周期 <1s 必须回落静态路径: %s", got)
+	}
+}
+
+func TestBuildGPUKernelColorDrift(t *testing.T) {
+	// 零值:三常量全零,kernel 分支常量折叠,与无漂移逐位一致(回归零差异)
+	off := BuildGPUKernel(baseParams())
+	for _, want := range []string{
+		"EXP_DRIFT = 0.000000", "HUE_DRIFT = 0.00000000", "COL_DRIFT_W = 0.00000000",
+		"if (EXP_DRIFT != 0.0f || HUE_DRIFT != 0.0f)", "float hue_eff = HUE_RAD;",
+	} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("零值 kernel 应含 %s: %s", want, off)
+		}
+	}
+
+	p := baseParams()
+	p.ExposureDrift, p.HueDrift, p.DriftPeriod = 0.02, 1.5, 8
+	src := BuildGPUKernel(p)
+	for _, want := range []string{
+		"EXP_DRIFT = 0.020000",
+		"HUE_DRIFT = 0.02617994", // 1.5° 转弧度
+		"COL_DRIFT_W = 0.78539816", // 2π/8
+		"sin(COL_DRIFT_W * t)",
+		"hue_eff = HUE_RAD + HUE_DRIFT * cds",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("漂移 kernel 应含 %s: %s", want, src)
+		}
+	}
+	if !GPUChainable(p) {
+		t.Fatal("色彩漂移非零必须可走 GPU 链")
+	}
+
+	// 周期 <1s:三常量强制清零(防御直造 Params 的调用方)
+	q := baseParams()
+	q.ExposureDrift, q.HueDrift, q.DriftPeriod = 0.02, 1.5, 0.5
+	guarded := BuildGPUKernel(q)
+	for _, want := range []string{"EXP_DRIFT = 0.000000", "HUE_DRIFT = 0.00000000", "COL_DRIFT_W = 0.00000000"} {
+		if !strings.Contains(guarded, want) {
+			t.Fatalf("周期 <1s kernel 应清零 %s: %s", want, guarded)
+		}
+	}
+	if GPUChainable(baseParams()) {
+		t.Fatal("baseParams 无色彩变换不得走 GPU 链")
+	}
+}
+
 func TestBuildGPUKernelGlitch(t *testing.T) {
 	// 零清单:GLITCH_N=0,kernel 循环被常量折叠,与无扰动逐位一致(回归零差异)
 	off := BuildGPUKernel(baseParams())

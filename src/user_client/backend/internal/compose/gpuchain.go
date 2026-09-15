@@ -72,7 +72,8 @@ func kernelFileRef(p string) string {
 func GPUChainable(p *dedup.Params) bool {
 	return math.Abs(p.Vibrance) >= 0.005 || p.CurvesY1 > 0 ||
 		(p.ColorbalanceStrength > 0 && (p.CBR != 0 || p.CBG != 0 || p.CBB != 0)) ||
-		p.ColorTemp || p.DriftAmp > 0 || p.ZoomKeyframe > 0
+		p.ColorTemp || p.DriftAmp > 0 || p.ZoomKeyframe > 0 ||
+		p.ExposureDrift > 0 || p.HueDrift > 0
 }
 
 // colorTempGains 色温到 R/B 增益。ffmpeg colortemperature 以 6500K 为中性,
@@ -199,6 +200,23 @@ func BuildGPUKernel(p *dedup.Params) string {
 	if p.Mirror {
 		mirrorID = 1
 	}
+	// 时变色彩漂移(R10):亮度/色相伴同一正弦相位摆动;周期<1s 视为关闭,
+	// 与 GenParams 的清零规则一致(此处再防御一层直造 Params 的调用方)。
+	// EXP_DRIFT/HUE_DRIFT 全零时 kernel 内常量折叠,IEEE 精确恒等。
+	expDrift, hueDriftRad, colDriftW := 0.0, 0.0, 0.0
+	if p.DriftPeriod >= 1 {
+		expDrift = p.ExposureDrift
+		if expDrift < 0 {
+			expDrift = 0
+		}
+		hueDriftRad = p.HueDrift * math.Pi / 180
+		if hueDriftRad < 0 {
+			hueDriftRad = 0
+		}
+		if expDrift > 0 || hueDriftRad > 0 {
+			colDriftW = 2 * math.Pi / p.DriftPeriod
+		}
+	}
 	driftDur := float64(p.TargetDuration)
 	if driftDur < 1 {
 		driftDur = 1
@@ -300,6 +318,9 @@ __constant float GLITCH_H[16] = {%s};
 __constant float GLITCH_AMP[16] = {%s};
 __constant int GLITCH_MODE[16] = {%s};
 __constant int MIRROR = %d;
+__constant float EXP_DRIFT = %.6ff;
+__constant float HUE_DRIFT = %.8ff;
+__constant float COL_DRIFT_W = %.8ff;
 `, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise, noiseSX, noiseSY,
 		noiseTB, noiseLFShare, noiseHotD,
 		hue, barTopR, barTopG, barTopB, barTopA, p.BarTopHeight, barInsetTop,
@@ -307,7 +328,8 @@ __constant int MIRROR = %d;
 		driftAmp, driftSpeed, driftWX, driftWY, p.DriftPhase, driftPathID,
 		driftRWFrames, zoomKF, zoomEaseID, driftFPS, driftDur,
 		glitchN, floatArr(gF0, 1), floatArr(gF1, 1), floatArr(gX, 4), floatArr(gY, 4),
-		floatArr(gW, 4), floatArr(gH, 4), floatArr(gAmp, 2), intArr(gMode), mirrorID)
+		floatArr(gW, 4), floatArr(gH, 4), floatArr(gAmp, 2), intArr(gMode), mirrorID,
+		expDrift, hueDriftRad, colDriftW)
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -475,12 +497,22 @@ __kernel void dedup_full(__write_only image2d_t dst,
         c.xyz += nz * NOISE_AMP + noise_hot(npx, (float)index) * NOISE_AMP * 1.5f;
     }
 
+    // 时变色彩漂移(R10):亮度/色相伴同一正弦相位摆动,与 CPU 链
+    // eq=brightness/hue=h 的正弦表达式同式;全零时整段常量折叠,
+    // hue_eff=HUE_RAD 精确成立,输出与无漂移逐位一致。
+    float hue_eff = HUE_RAD;
+    if (EXP_DRIFT != 0.0f || HUE_DRIFT != 0.0f) {
+        float cds = sin(COL_DRIFT_W * t);
+        c.xyz += EXP_DRIFT * cds;
+        hue_eff = HUE_RAD + HUE_DRIFT * cds;
+    }
+
     // hue 色调旋转(YIQ 域,等价 ffmpeg hue 滤镜)
-    if (HUE_RAD != 0.0f) {
+    if (hue_eff != 0.0f) {
         float lu = 0.299f * c.x + 0.587f * c.y + 0.114f * c.z;
         float ci = 0.596f * c.x - 0.274f * c.y - 0.322f * c.z;
         float cq = 0.211f * c.x - 0.523f * c.y + 0.312f * c.z;
-        float hc = cos(HUE_RAD), hs = sin(HUE_RAD);
+        float hc = cos(hue_eff), hs = sin(hue_eff);
         float i2 = ci * hc - cq * hs, q2 = ci * hs + cq * hc;
         c.x = lu + 0.956f * i2 + 0.621f * q2;
         c.y = lu - 0.272f * i2 - 0.647f * q2;
