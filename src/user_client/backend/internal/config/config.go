@@ -137,6 +137,7 @@ type SoftGlowCfg struct {
 type AudioAdjustmentCfg struct {
 	TempoJitterRatio float64 `json:"tempo_jitter_ratio"`
 	GainDB           RangeF  `json:"gain_db"`
+	PitchSemitone    RangeF  `json:"pitch_semitone"`
 }
 type EncodingVariationCfg struct {
 	CRFCandidates []int  `json:"crf_candidates"`
@@ -301,7 +302,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
 			BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -355,7 +356,7 @@ var coreShape = map[string]any{
 		"color_adjustment":    map[string]any{"eq_jitter_ratio": nil, "hue_max_degrees": nil, "hue_probability": nil, "temperature_probability": nil, "temperature_kelvin": rangeShape, "temperature_mix_ratio": rangeShape, "exposure_drift": rangeShape, "hue_drift_degrees": rangeShape, "drift_period_sec": rangeShape},
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"soft_glow":           map[string]any{"probability": nil, "blend_mode": nil, "opacity": rangeShape, "implementation": nil, "sigma": rangeShape},
-		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape},
+		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape, "pitch_semitone": rangeShape},
 		"encoding_variation":  map[string]any{"crf_candidates": nil, "gop_jitter": rangeShape},
 		"curves_and_vibrance": map[string]any{"shadows_y": rangeShape, "midtones_y": rangeShape, "highlights_y": rangeShape, "vibrance": rangeShape},
 		"color_balance":       map[string]any{"strength": rangeShape},
@@ -697,6 +698,10 @@ func (c *Config) Validate() []FieldError {
 			add("dedup.block_glitch.mode", "扰动手法只能是 mosaic、black、bright 或 shift")
 		}
 		checkRange("dedup.audio_adjustment.gain_db", c.Dedup.AudioAdjustment.GainDB)
+		checkRange("dedup.audio_adjustment.pitch_semitone", c.Dedup.AudioAdjustment.PitchSemitone)
+		if c.Dedup.AudioAdjustment.PitchSemitone.Min < -2 || c.Dedup.AudioAdjustment.PitchSemitone.Max > 2 {
+			add("dedup.audio_adjustment.pitch_semitone", "变调幅度须在 ±2 半音之间")
+		}
 		if len(c.Dedup.EncodingVariation.CRFCandidates) == 0 {
 			add("dedup.encoding_variation.crf_candidates", "CRF 选项不能为空")
 		}

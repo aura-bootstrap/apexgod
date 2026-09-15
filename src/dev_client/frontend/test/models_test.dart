@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 122 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 123 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 122);
+    expect(total, 123);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -87,7 +87,7 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 55);
+    expect(dedupFields.length, 56);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');

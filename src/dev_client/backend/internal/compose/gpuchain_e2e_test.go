@@ -1302,6 +1302,109 @@ func TestColorDriftEndToEnd(t *testing.T) {
 	t.Logf("出片耗时: GPU关闭=%v GPU漂移=%v CPU漂移=%v", offCost, onCost, cpuCost)
 }
 
+// 14.6/14.8/14.9 R12 变调端到端:变调启用产物总时长不变(R12.4)、音频流确实被扰动、
+// 视频流逐帧不变(音频侧改动不得触碰画面)、零值回归两次出片逐样本一致(R12.8)、
+// atempo=1 与 atempo≠1 两档音画流时长差 <0.1s 红线(14.9)。
+func TestPitchEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func() *dedup.Params {
+		return &dedup.Params{
+			TargetDuration: 10, HeadCut: 5,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.0, Contrast: 1.0, Brightness: 0, Gamma: 1.0,
+			Atempo: 1.0,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	audioMD5 := func(t *testing.T, path string) string {
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:a", "-f", "md5", "-").Output()
+		if err != nil {
+			t.Fatalf("音频 md5 失败: %v", err)
+		}
+		return strings.TrimSpace(string(outp))
+	}
+	videoMD5 := func(t *testing.T, path string) string {
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-f", "md5", "-").Output()
+		if err != nil {
+			t.Fatalf("视频 md5 失败: %v", err)
+		}
+		return strings.TrimSpace(string(outp))
+	}
+
+	// 14.8 零值回归:变调零值两次出片音频逐样本一致
+	offPath, offArgs := render(t, newParams())
+	off2Path, _ := render(t, newParams())
+	if strings.Contains(offArgs, "asetrate") || strings.Contains(offArgs, "async") {
+		t.Fatalf("零值变调不得出现 asetrate/async: %s", offArgs)
+	}
+	if audioMD5(t, offPath) != audioMD5(t, off2Path) {
+		t.Fatal("零值变调两次出片音频应逐样本一致")
+	}
+	dOffV, dOffA := probeDuration(t, offPath, "v:0"), probeDuration(t, offPath, "a:0")
+
+	// 14.6 变调启用:+0.3 半音,产物总时长不变,音频流改变,视频流逐帧不变
+	on := newParams()
+	on.PitchSemitone, on.Asetrate, on.Aresample = 0.3, 44871, 44100
+	onPath, onArgs := render(t, on)
+	if !strings.Contains(onArgs, "aresample=44100,asetrate=44871,aresample=44100,atempo=") {
+		t.Fatalf("变调链不符定式: %s", onArgs)
+	}
+	if strings.Contains(onArgs, "async") {
+		t.Fatalf("不得使用 aresample async(n8.0 已移除): %s", onArgs)
+	}
+	dOnV, dOnA := probeDuration(t, onPath, "v:0"), probeDuration(t, onPath, "a:0")
+	if math.Abs(dOffV-dOnV) > 0.05 || math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("变调不得改变总时长: off=%.3f/%.3f on=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA)
+	}
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("变调产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+	if audioMD5(t, offPath) == audioMD5(t, onPath) {
+		t.Fatal("变调启用后音频流必须改变(扰动未落到样本上)")
+	}
+	if videoMD5(t, offPath) != videoMD5(t, onPath) {
+		t.Fatal("音频侧变调不得触碰视频流(画面应逐帧不变)")
+	}
+
+	// 14.9 atempo≠1 档:微变速×变调叠加,两流时长仍同系数缩放、音画差不超限
+	p2 := newParams()
+	p2.Atempo = 1.001
+	p2.PitchSemitone, p2.Asetrate, p2.Aresample = 0.3, 44871, 44100
+	p2Path, p2Args := render(t, p2)
+	if strings.Count(p2Args, "atempo=") != 1 {
+		t.Fatalf("全链只允许一组 atempo: %s", p2Args)
+	}
+	if !strings.Contains(p2Args, "setpts=PTS/1.001") {
+		t.Fatalf("视频 setpts 只补偿微变速: %s", p2Args)
+	}
+	dP2V, dP2A := probeDuration(t, p2Path, "v:0"), probeDuration(t, p2Path, "a:0")
+	if math.Abs(dP2V-dOffV/1.001) > 0.05 || math.Abs(dP2A-dOffA/1.001) > 0.05 {
+		t.Fatalf("微变速×变调两流应同系数缩放: off=%.3f/%.3f p2=%.3f/%.3f", dOffV, dOffA, dP2V, dP2A)
+	}
+	if math.Abs(dP2V-dP2A) > 0.1 {
+		t.Fatalf("微变速×变调产物音画流时长差超限: %.3f", dP2V-dP2A)
+	}
+	t.Logf("时长: off=%.3f/%.3f pitch=%.3f/%.3f pitch+atempo=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA, dP2V, dP2A)
+}
+
 // 12.7/12.8 R9 镜头吸附端到端:真实母带单轮扫描出边界(耗时可观测),
 // GenParams 吸附抽参(至少一段两端落在边界上),走既有 .ffconcat 通路出片,
 // 音画流时长差 <0.1s 红线 + 总时长贴合名义值(demuxer B 帧尾刷过读按段数×0.2s 给余量)。

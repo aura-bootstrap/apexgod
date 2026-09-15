@@ -129,6 +129,11 @@ type Params struct {
 	Atempo               float64
 	BassGain             float64
 	TrebleGain           float64
+	// R12 变调与音频时间轴变换系数求解器输出(全链只允许一组 atempo,R12.1/R12.3);
+	// 零值=不变调,老 payload 天然兜底
+	PitchSemitone float64 // 半音数,0=关闭
+	Asetrate      float64 // 取整后的 asetrate 目标率,0=不变调
+	Aresample     int     // 变调归一化采样率,0=不变调
 	CRF                  int
 	CurvesY0             float64
 	CurvesMid            float64
@@ -438,6 +443,21 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	p.DriftPeriod = round(rf(rng, dc.ColorAdjustment.DriftPeriodSec), 2)
 	if p.DriftPeriod < 1 {
 		p.ExposureDrift, p.HueDrift, p.DriftPeriod = 0, 0, 0
+	}
+	// R12 变调:追加在末尾不动既有抽参顺序;RangeF {0,0}=关闭,老 payload 零值天然兜底。
+	// 求解器一次性算出 asetrate/aresample(R12.1):asetrate 滤镜只收整数率,取整后等于原率
+	// 或采样率未知则归零,保证关闭档与直造 Params 零值逐字恒等;补偿 atempo 由 BuildAudioChain
+	// 按取整值推导,时长严格守恒
+	p.PitchSemitone = round(rf(rng, dc.AudioAdjustment.PitchSemitone), 2)
+	if p.PitchSemitone != 0 {
+		sr := c.Spec.OutputSpec.AudioSampleRateHz
+		asetrate := math.Round(float64(sr) * math.Pow(2, p.PitchSemitone/12))
+		if sr > 0 && asetrate != float64(sr) {
+			p.Asetrate = asetrate
+			p.Aresample = sr
+		} else {
+			p.PitchSemitone = 0
+		}
 	}
 	return p
 }
@@ -1035,12 +1055,23 @@ func pHashV10Parts(p *Params) []string {
 		strconv.FormatFloat(p.DriftPeriod, 'f', -1, 64))
 }
 
-// PHashV10 当前 63 键参数哈希，Store 新记录写 "v10:" 前缀。
+// PHashV10 冻结 63 键参数哈希，历史 "v10:" 前缀 Store 记录依赖此算法。
 func PHashV10(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV10Parts(p), "|"))))
 }
 
-func PHash(p *Params) string { return PHashV10(p) }
+// pHashV11Parts V11 键表 = V10 63 键 + 变调半音数(Asetrate/Aresample 为其与采样率的派生,不重复计键)，共 64 键。
+func pHashV11Parts(p *Params) []string {
+	return append(pHashV10Parts(p),
+		strconv.FormatFloat(p.PitchSemitone, 'f', -1, 64))
+}
+
+// PHashV11 当前 64 键参数哈希，Store 新记录写 "v11:" 前缀。
+func PHashV11(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV11Parts(p), "|"))))
+}
+
+func PHash(p *Params) string { return PHashV11(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -1129,7 +1160,7 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
@@ -1140,8 +1171,11 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 	v8 := map[string]struct{}{}
 	v9 := map[string]struct{}{}
 	v10 := map[string]struct{}{}
+	v11 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v11:"):
+			v11[strings.TrimPrefix(value, "v11:")] = struct{}{}
 		case strings.HasPrefix(value, "v10:"):
 			v10[strings.TrimPrefix(value, "v10:")] = struct{}{}
 		case strings.HasPrefix(value, "v9:"):
@@ -1164,12 +1198,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4, v5, v6, v7, v8, v9, v10
+	return v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, paramsV11, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10, contentV11 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -1201,6 +1235,9 @@ func hashesConflict(
 	if _, exists := paramsV10[PHashV10(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV11[PHashV11(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -1230,6 +1267,10 @@ func hashesConflict(
 		return true
 	}
 	_, exists = contentV10[CHashV4(p)]
+	if exists {
+		return true
+	}
+	_, exists = contentV11[CHashV4(p)]
 	return exists
 }
 
@@ -1239,20 +1280,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10, existingC11 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur, s.shots, s.bads, s.logf)
-		ph10, ch4 := PHashV10(p), CHashV4(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10) {
+		ph11, ch4 := PHashV11(p), CHashV4(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10, existingC11) {
 			continue
 		}
-		s.params[key] = "v10:" + ph10
-		s.content[key] = "v10:" + ch4
-		existingP10[ph10] = struct{}{}
-		existingC10[ch4] = struct{}{}
+		s.params[key] = "v11:" + ph11
+		s.content[key] = "v11:" + ch4
+		existingP11[ph11] = struct{}{}
+		existingC11[ch4] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

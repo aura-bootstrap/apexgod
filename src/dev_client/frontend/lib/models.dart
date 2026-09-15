@@ -351,6 +351,9 @@ final configPages = <ConfigPage>[
           hint: '音频变速时画面时间轴同系数缩放,音画保持同步'),
       FieldDef('dedup.audio_adjustment.gain_db', '低/高音增益', FieldKind.range,
           sliderMin: -6, sliderMax: 6, unit: 'dB', hardMin: -30, hardMax: 30),
+      FieldDef('dedup.audio_adjustment.pitch_semitone', '变调半音数', FieldKind.range,
+          sliderMin: -0.3, sliderMax: 0.3, unit: '半音', hardMin: -2, hardMax: 2,
+          hint: '{0,0}=关闭;变调不变速,产物总时长不变,扰动音频指纹'),
     ]),
     FieldGroup('编码扰动', '编码参数随机扰动', [
       FieldDef('dedup.encoding_variation.crf_candidates', 'CRF 选项', FieldKind.chips,

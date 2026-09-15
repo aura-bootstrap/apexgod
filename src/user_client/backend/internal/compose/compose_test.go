@@ -391,6 +391,51 @@ func TestBuildVideoChainAtempoSync(t *testing.T) {
 	}
 }
 
+func TestBuildAudioChainPitchSolver(t *testing.T) {
+	p := baseParams()
+	p.Atempo = 0
+	// 变调不变速 n8.0 定式(R12.2):aresample 归一化 + asetrate(取整) + aresample + 全链唯一 atempo 补偿
+	p.Asetrate = 44871
+	p.Aresample = 44100
+	want := "aresample=44100,asetrate=44871,aresample=44100,atempo=" + trimFloat(44100.0/44871.0, 6)
+	if got := BuildAudioChain(p); got != want {
+		t.Fatalf("变调链不符定式: got %s want %s", got, want)
+	}
+	if strings.Contains(want, "async") {
+		t.Fatal("不得使用 aresample async(n8.0 已移除)")
+	}
+	// 微变速×变调补偿合并为唯一一组 atempo(R12.3);视频 setpts 仍只补偿微变速部分(R12.5)
+	p.Atempo = 1.0007
+	got := BuildAudioChain(p)
+	if strings.Count(got, "atempo=") != 1 {
+		t.Fatalf("全链只允许一组 atempo: %s", got)
+	}
+	wantTempo := "atempo=" + trimFloat(1.0007*44100.0/44871.0, 6)
+	if !strings.Contains(got, wantTempo) {
+		t.Fatalf("atempo 应为微变速×变调补偿: got %s want 含 %s", got, wantTempo)
+	}
+	if vf := BuildVideoChain(p); !strings.HasPrefix(vf, "setpts=PTS/1.0007,") {
+		t.Fatalf("视频 setpts 只补偿微变速: %s", vf)
+	}
+	// 时长守恒:补偿系数按取整后的 Asetrate 推导,与 asetrate 提速严格互逆 → 产物总时长不变(R12.4)
+	if k := 44871.0 / 44100.0; math.Abs(k*(44100.0/44871.0)-1) > 1e-12 {
+		t.Fatal("变调系数对必须互逆")
+	}
+	// 滤镜顺序:变调定式 → atempo → bass → treble
+	p.BassGain = 0.8
+	p.TrebleGain = -1.2
+	if got := BuildAudioChain(p); !strings.HasSuffix(got, ",bass=g=0.8:f=110,treble=g=-1.2:f=3000") {
+		t.Fatalf("bass/treble 应位于 atempo 之后: %s", got)
+	}
+	// Asetrate/Aresample 缺一视为不变调,回退既有链(直造 Params 零值安全)
+	p2 := baseParams()
+	p2.Atempo = 1.0007
+	p2.Asetrate = 44871
+	if got := BuildAudioChain(p2); got != "atempo=1.0007" {
+		t.Fatalf("半数变调字段不得启用变调: %s", got)
+	}
+}
+
 func TestBuildGPUKernelNoise(t *testing.T) {
 	p := baseParams()
 	p.NoiseStrength = 2

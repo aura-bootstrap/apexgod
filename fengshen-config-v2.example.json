@@ -162,6 +162,10 @@
       "gain_db": {
         "min": -2,
         "max": 3
+      },
+      "pitch_semitone": {
+        "min": 0,
+        "max": 0
       }
     },
     "encoding_variation": {

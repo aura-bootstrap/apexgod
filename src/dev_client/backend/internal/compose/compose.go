@@ -351,11 +351,30 @@ func overlayChain(p *dedup.Params, l TextLayers, cur string, baseIdx int) []stri
 }
 
 // BuildAudioChain 音频滤镜链（空则返回 ""）。
+// R12.1 音频时间轴变换系数求解器输出端:变调(asetrate/aresample)与微变速(atempo)合并为
+// 全链唯一一组 atempo(R12.3,串两套会与视频 setpts 补偿打架);视频侧 setpts=PTS/Atempo 只
+// 补偿微变速部分,变调时长中性不补偿。Asetrate 已取整,补偿系数按取整值推导,时长严格守恒。
 func BuildAudioChain(p *dedup.Params) string {
 	var af []string
-	// Atempo 未设置时为 0,atempo 合法域 0.5~100,不能拼 atempo=0(与视频链同口径守卫)
-	if p.Atempo > 0 && math.Abs(p.Atempo-1) >= 0.0001 {
-		af = append(af, "atempo="+trimFloat(p.Atempo, 6))
+	pitchOn := p.Asetrate > 0 && p.Aresample > 0
+	if pitchOn {
+		// 变调不变速 n8.0 定式(R12.2,禁用 aresample async):前置 aresample 把任意输入率
+		// 归一化到 Aresample,自定义母带采样率未知时变调量与时长仍严格成立
+		af = append(af, "aresample="+strconv.Itoa(p.Aresample))
+		af = append(af, "asetrate="+strconv.Itoa(int(p.Asetrate)))
+		af = append(af, "aresample="+strconv.Itoa(p.Aresample))
+	}
+	// 全链唯一 atempo:微变速 × 变调补偿(Aresample/Asetrate=1/k_eff);
+	// Atempo 未设置时为 0 按 1 计,atempo 合法域 0.5~100,不能拼 atempo=0(与视频链同口径守卫)
+	audioTempo := p.Atempo
+	if audioTempo <= 0 {
+		audioTempo = 1
+	}
+	if pitchOn {
+		audioTempo *= float64(p.Aresample) / p.Asetrate
+	}
+	if math.Abs(audioTempo-1) >= 0.0001 {
+		af = append(af, "atempo="+trimFloat(audioTempo, 6))
 	}
 	if math.Abs(p.BassGain) >= 0.5 {
 		af = append(af, "bass=g="+trimFloat(p.BassGain, 1)+":f=110")
