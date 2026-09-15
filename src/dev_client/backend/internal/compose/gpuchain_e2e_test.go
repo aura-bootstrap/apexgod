@@ -811,3 +811,125 @@ func TestTransitionEndToEnd(t *testing.T) {
 		t.Fatalf("音频总时长不应因转场改变: off=%.3f on=%.3f", dOffA, dOnA)
 	}
 }
+
+// 8.7 局部扰动回归零差异与窗口选择性:glitch 关闭两次出片逐帧一致(NVENC 同输入
+// 确定性 + GLITCH_N=0 常量折叠);开启后窗口前(B 帧参考窗余量外)逐帧一致、
+// 窗口内帧必须变化;帧数/时长/音画差不变(只改窗口内块像素,不动时长/帧率/音频)。
+// CPU 链嵌图(8.5)另跑一次证明 filtergraph 可解析出片且帧数不变。
+func TestBlockGlitchEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func(glitches []dedup.BlockGlitch) *dedup.Params {
+		return &dedup.Params{
+			TargetDuration: 10, HeadCut: 5,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.05, Contrast: 1.02, Brightness: 0.01, Gamma: 1.01,
+			Vibrance: 0.2, CurvesY0: 0.02, CurvesMid: 0.52, CurvesY1: 0.98,
+			ColorTemp: true, CtTemperature: 6800, CtMix: 0.3,
+			Hue: 2, NoiseStrength: 2, Rotate: 0.5,
+			Atempo:        1.0,
+			BlockGlitches: glitches,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.GPUColorPipeline.Enabled = gpu
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	framemd5 := func(t *testing.T, path string) []string {
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
+		if err != nil {
+			t.Fatalf("framemd5 失败: %v", err)
+		}
+		var frames []string
+		for _, line := range strings.Split(string(md), "\n") {
+			if strings.HasPrefix(line, "#") || strings.TrimSpace(line) == "" {
+				continue
+			}
+			fields := strings.Fields(line)
+			frames = append(frames, fields[len(fields)-1])
+		}
+		return frames
+	}
+
+	// 窗口1=帧[50,52)(T=2.0×25fps),窗口2=帧[150,153);均在 10s/250 帧产物内
+	glitches := []dedup.BlockGlitch{
+		{T: 2.0, Frames: 2, X: 0.3, Y: 0.3, W: 0.06, H: 0.06, Amp: 0.4, Mode: "mosaic"},
+		{T: 6.0, Frames: 3, X: 0.5, Y: 0.5, W: 0.05, H: 0.05, Amp: 0.4, Mode: "bright"},
+	}
+	offPath, argsOff := render(t, newParams(nil), true)
+	off2Path, _ := render(t, newParams(nil), true)
+	onPath, argsOn := render(t, newParams(glitches), true)
+	if !strings.Contains(argsOn, "program_opencl") || !strings.Contains(argsOff, "program_opencl") {
+		t.Fatalf("应走 GPU 链: %s", argsOn)
+	}
+	offFrames, off2Frames := framemd5(t, offPath), framemd5(t, off2Path)
+	if len(offFrames) != 250 {
+		t.Fatalf("10s@25fps 应产出 250 帧: %d", len(offFrames))
+	}
+	for i := range offFrames {
+		if offFrames[i] != off2Frames[i] {
+			t.Fatalf("零 glitch 两次出片应逐帧一致,帧 %d 不同", i)
+		}
+	}
+	onFrames := framemd5(t, onPath)
+	if len(onFrames) != len(offFrames) {
+		t.Fatalf("glitch 不得改变帧数: off=%d on=%d", len(offFrames), len(onFrames))
+	}
+	// 窗口前逐帧一致留出 B 帧参考窗余量:NVENC 默认带 B 帧,窗口前的 B 帧可前向
+	// 参考窗内重建帧(实测帧 49 会变化);窗口后帧因 GOP 内参考级联不作逐字断言。
+	for i := 0; i < 46; i++ {
+		if offFrames[i] != onFrames[i] {
+			t.Fatalf("窗口前帧 %d(B 帧余量外)应逐字一致", i)
+		}
+	}
+	diff := 0
+	for _, i := range []int{50, 51, 150, 151, 152} {
+		if offFrames[i] != onFrames[i] {
+			diff++
+		}
+	}
+	if diff == 0 {
+		t.Fatal("glitch 窗口内帧必须变化(扰动未落到像素上)")
+	}
+	t.Logf("窗口内 5 帧中 %d 帧已变化", diff)
+	dOffV, dOffA := probeDuration(t, offPath, "v:0"), probeDuration(t, offPath, "a:0")
+	dOnV, dOnA := probeDuration(t, onPath, "v:0"), probeDuration(t, onPath, "a:0")
+	if math.Abs(dOffV-dOnV) > 0.05 || math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("glitch 不得改变时长: off=%.3f/%.3f on=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA)
+	}
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("glitch 产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+
+	// CPU 链(8.5 嵌图):filtergraph 可解析、出片成功、帧数不变
+	cpuPath, cpuArgs := render(t, newParams(glitches), false)
+	if strings.Contains(cpuArgs, "program_opencl") {
+		t.Fatalf("GPU 色彩关闭时不应走 kernel: %s", cpuArgs)
+	}
+	for _, want := range []string{"pixelize=w=8:h=8:mode=avg", "between(t\\,2\\,2.08)", "eq=brightness=0.2", "between(t\\,6\\,6.12)"} {
+		if !strings.Contains(cpuArgs, want) {
+			t.Fatalf("CPU 链 glitch 段缺失 %q: %s", want, cpuArgs)
+		}
+	}
+	if got := len(framemd5(t, cpuPath)); got != 250 {
+		t.Fatalf("CPU 链 glitch 不得改变帧数: %d", got)
+	}
+	dCpuV, dCpuA := probeDuration(t, cpuPath, "v:0"), probeDuration(t, cpuPath, "a:0")
+	if math.Abs(dCpuV-dCpuA) > 0.1 {
+		t.Fatalf("CPU 链 glitch 产物音画流时长差超限: %.3f", dCpuV-dCpuA)
+	}
+}

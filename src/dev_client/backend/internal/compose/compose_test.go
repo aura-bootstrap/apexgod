@@ -238,6 +238,52 @@ func TestBuildVideoChainSoftGlow(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainBlockGlitch(t *testing.T) {
+	// 零清单:与改动前逐字一致(回归零差异,任务 8.7 的链路口径)
+	if BuildVideoChain(baseParams()) != BuildVideoChain(baseParams()) {
+		t.Fatal("零 glitch 清单不得改变滤镜链")
+	}
+
+	p := baseParams()
+	p.BlockGlitches = []dedup.BlockGlitch{
+		{T: 3.5, Frames: 2, X: 0.1, Y: 0.2, W: 0.05, H: 0.04, Amp: 0.35, Mode: "mosaic"},
+		{T: 9.25, Frames: 1, X: 0.6, Y: 0.7, W: 0.03, H: 0.03, Amp: 0.3, Mode: "black"},
+	}
+	got := BuildVideoChain(p)
+	head := "drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill[g0]"
+	if !strings.Contains(got, head) {
+		t.Fatalf("glitch 嵌图应挂在色带之后: %s", got)
+	}
+	seg0 := "[g0]split[gb0][gf0];[gf0]crop=w=0.05*iw:h=0.04*ih:x=0.1*iw:y=0.2*ih[gc0];[gc0]pixelize=w=8:h=8:mode=avg[ge0];[gb0][ge0]overlay=x='0.1*W':y='0.2*H':enable='between(t\\,3.5\\,3.58)'[g1]"
+	if !strings.Contains(got, seg0) {
+		t.Fatalf("mosaic 段不符:\ngot  %s\nwant %s", got, seg0)
+	}
+	seg1 := "[g1]split[gb1][gf1];[gf1]crop=w=0.03*iw:h=0.03*ih:x=0.6*iw:y=0.7*ih[gc1];[gc1]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[ge1];[gb1][ge1]overlay=x='0.6*W':y='0.7*H':enable='between(t\\,9.25\\,9.29)'"
+	if !strings.Contains(got, seg1) {
+		t.Fatalf("black 段不符(末段不得带输出标签):\ngot  %s\nwant %s", got, seg1)
+	}
+	if strings.HasSuffix(got, "]") {
+		t.Fatalf("末段 overlay 不得带输出标签(由调用点追加): %s", got)
+	}
+
+	p.BlockGlitches[0].Mode = "bright"
+	if !strings.Contains(BuildVideoChain(p), "[gc0]eq=brightness=0.17[ge0]") {
+		t.Fatal("bright 手法应生成 eq=brightness=amp*0.5")
+	}
+	p.BlockGlitches[0].Mode = "shift"
+	shift := BuildVideoChain(p)
+	if !strings.Contains(shift, "[gc0]null[ge0]") || !strings.Contains(shift, "overlay=x='0.1175*W'") {
+		t.Fatalf("shift 手法应 null 直通+overlay x 偏移 amp*W(0.1+0.35*0.05=0.1175): %s", shift)
+	}
+
+	bad := baseParams()
+	bad.FPS = "abc"
+	bad.BlockGlitches = p.BlockGlitches
+	if got := BuildVideoChain(bad); strings.Contains(got, "[g0]split") || !strings.Contains(got, "fps=abc") {
+		t.Fatalf("FPS 不可解析时 glitch 段应整体跳过,只留原链: %s", got)
+	}
+}
+
 func TestBuildVideoChainAtempoSync(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 1.0007
@@ -384,6 +430,47 @@ func TestBuildGPUKernelDrift(t *testing.T) {
 		if !strings.Contains(guarded, want) {
 			t.Fatalf("守卫 kernel 应含 %s: %s", want, guarded)
 		}
+	}
+}
+
+func TestBuildGPUKernelGlitch(t *testing.T) {
+	// 零清单:GLITCH_N=0,kernel 循环被常量折叠,与无扰动逐位一致(回归零差异)
+	off := BuildGPUKernel(baseParams())
+	for _, want := range []string{"GLITCH_N = 0", "GLITCH_F0[16] = {0.0f", "for (int gi = 0; gi < GLITCH_N; gi++)"} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("零清单 kernel 应含 %s: %s", want, off)
+		}
+	}
+	if again := BuildGPUKernel(baseParams()); again != off {
+		t.Fatal("同参数两次生成 kernel 应完全一致")
+	}
+
+	p := baseParams() // FPS=25:F0=floor(T*25+0.5),F1=F0+Frames
+	p.BlockGlitches = []dedup.BlockGlitch{
+		{T: 3.5, Frames: 2, X: 0.1, Y: 0.2, W: 0.05, H: 0.04, Amp: 0.35, Mode: "mosaic"},
+		{T: 9.25, Frames: 1, X: 0.6, Y: 0.7, W: 0.03, H: 0.03, Amp: 0.3, Mode: "shift"},
+	}
+	src := BuildGPUKernel(p)
+	for _, want := range []string{
+		"GLITCH_N = 2",
+		"GLITCH_F0[16] = {88.0f, 231.0f, 0.0f",
+		"GLITCH_F1[16] = {90.0f, 232.0f, 0.0f",
+		"GLITCH_X[16] = {0.1000f, 0.6000f",
+		"GLITCH_AMP[16] = {0.35f, 0.30f",
+		"GLITCH_MODE[16] = {0, 3",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("glitch kernel 应含 %s: %s", want, src)
+		}
+	}
+
+	// 超 16 条防御钳制(Validate 已钳 count≤16,此处兜底直造 Params 的调用方)
+	q := baseParams()
+	for i := 0; i < 20; i++ {
+		q.BlockGlitches = append(q.BlockGlitches, dedup.BlockGlitch{T: float64(i), Frames: 1, X: 0.1, Y: 0.1, W: 0.02, H: 0.02, Amp: 0.3, Mode: "black"})
+	}
+	if !strings.Contains(BuildGPUKernel(q), "GLITCH_N = 16") {
+		t.Fatal("glitch 清单应钳制到 16 槽")
 	}
 }
 

@@ -200,6 +200,49 @@ func BuildGPUKernel(p *dedup.Params) string {
 		driftDur = 1
 	}
 
+	// 时变局部扰动(R7):清单烘焙为定长 16 槽 __constant 数组,GLITCH_N=0 时 kernel 整段
+	// 常量折叠短路(IEEE 精确恒等,回归零差异)。F0/F1 由 T×fps 换成帧号(半开区间)。
+	glitchN := len(p.BlockGlitches)
+	if glitchN > 16 {
+		glitchN = 16 // Validate 已钳 count≤16,此处防御直造 Params 的调用方
+	}
+	var gF0, gF1, gX, gY, gW, gH, gAmp [16]float64
+	var gMode [16]int
+	for i := 0; i < glitchN; i++ {
+		g := p.BlockGlitches[i]
+		gF0[i] = math.Floor(g.T*driftFPS + 0.5)
+		gF1[i] = gF0[i] + float64(g.Frames)
+		gX[i], gY[i], gW[i], gH[i], gAmp[i] = g.X, g.Y, g.W, g.H, g.Amp
+		switch g.Mode {
+		case "black":
+			gMode[i] = 1
+		case "bright":
+			gMode[i] = 2
+		case "shift":
+			gMode[i] = 3
+		}
+	}
+	floatArr := func(a [16]float64, digits int) string {
+		var sb strings.Builder
+		for i, v := range a {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			sb.WriteString(strconv.FormatFloat(v, 'f', digits, 64) + "f")
+		}
+		return sb.String()
+	}
+	intArr := func(a [16]int) string {
+		var sb strings.Builder
+		for i, v := range a {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			sb.WriteString(strconv.Itoa(v))
+		}
+		return sb.String()
+	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, `// 本文件由 compose.BuildGPUKernel 按版本参数生成,勿手工编辑。
 __constant float VIB = %.6ff;
@@ -243,12 +286,23 @@ __constant float ZOOM_KF = %.6ff;
 __constant int ZOOM_EASE = %d;
 __constant float DRIFT_FPS = %.4ff;
 __constant float DRIFT_DUR = %.4ff;
+__constant int GLITCH_N = %d;
+__constant float GLITCH_F0[16] = {%s};
+__constant float GLITCH_F1[16] = {%s};
+__constant float GLITCH_X[16] = {%s};
+__constant float GLITCH_Y[16] = {%s};
+__constant float GLITCH_W[16] = {%s};
+__constant float GLITCH_H[16] = {%s};
+__constant float GLITCH_AMP[16] = {%s};
+__constant int GLITCH_MODE[16] = {%s};
 `, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise, noiseSX, noiseSY,
 		noiseTB, noiseLFShare, noiseHotD,
 		hue, barTopR, barTopG, barTopB, barTopA, p.BarTopHeight, barInsetTop,
 		barBotR, barBotG, barBotB, barBotA, p.BarBottomHeight, barInsetBot,
 		driftAmp, driftSpeed, driftWX, driftWY, p.DriftPhase, driftPathID,
-		driftRWFrames, zoomKF, zoomEaseID, driftFPS, driftDur)
+		driftRWFrames, zoomKF, zoomEaseID, driftFPS, driftDur,
+		glitchN, floatArr(gF0, 1), floatArr(gF1, 1), floatArr(gX, 4), floatArr(gY, 4),
+		floatArr(gW, 4), floatArr(gH, 4), floatArr(gAmp, 2), intArr(gMode))
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -370,6 +424,19 @@ __kernel void dedup_full(__write_only image2d_t dst,
     float cs = cos(-ROT), sn = sin(-ROT);
     float2 sp = (float2)(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + ctr
               - drift_offset(t, (float)index);
+
+    // glitch shift(mode=3):采样阶段把块内采样坐标水平偏移,扰动流经整条色彩管线。
+    // GLITCH_N==0 时循环被常量折叠,输出与无 glitch 逐位一致。
+    for (int gi = 0; gi < GLITCH_N; gi++) {
+        if (GLITCH_MODE[gi] != 3) continue;
+        if ((float)index < GLITCH_F0[gi] || (float)index >= GLITCH_F1[gi]) continue;
+        float gx0 = GLITCH_X[gi] * (float)dim.x, gy0 = GLITCH_Y[gi] * (float)dim.y;
+        float gw = GLITCH_W[gi] * (float)dim.x, gh = GLITCH_H[gi] * (float)dim.y;
+        if ((float)p.x >= gx0 && (float)p.x < gx0 + gw &&
+            (float)p.y >= gy0 && (float)p.y < gy0 + gh) {
+            sp.x += GLITCH_AMP[gi] * gw;
+        }
+    }
     float4 c = read_imagef(src, smp, sp);
 
     // 色温
@@ -419,6 +486,32 @@ __kernel void dedup_full(__write_only image2d_t dst,
     float bx0 = (float)dim.x * BAR_BOT_INSET, bx1 = (float)dim.x * (1.0f - BAR_BOT_INSET);
     if (BAR_BOT_A > 0.0f && p.y >= dim.y - BAR_BOT_H && (float)p.x >= bx0 && (float)p.x < bx1) {
         c.xyz = mix(c.xyz, (float3)(BAR_BOT_R, BAR_BOT_G, BAR_BOT_B), BAR_BOT_A);
+    }
+
+    // glitch mosaic(0)/black(1)/bright(2):色带之后逐块扰动(与 CPU 链 glitch 段同位)。
+    // mosaic 重采样取原始帧格心(CPU pixelize 作用于已处理帧),两者统计等价——
+    // 本项是 ≤3 帧 × ≤8% 画面的局部扰动,平台查重只感知局部纹理突变,逐像素值无需等价。
+    for (int gi = 0; gi < GLITCH_N; gi++) {
+        if (GLITCH_MODE[gi] == 3) continue;
+        if ((float)index < GLITCH_F0[gi] || (float)index >= GLITCH_F1[gi]) continue;
+        float gx0 = GLITCH_X[gi] * (float)dim.x, gy0 = GLITCH_Y[gi] * (float)dim.y;
+        float gw = GLITCH_W[gi] * (float)dim.x, gh = GLITCH_H[gi] * (float)dim.y;
+        if (!((float)p.x >= gx0 && (float)p.x < gx0 + gw &&
+              (float)p.y >= gy0 && (float)p.y < gy0 + gh)) continue;
+        if (GLITCH_MODE[gi] == 1) {
+            c.xyz = (float3)(0.0f, 0.0f, 0.0f);
+        } else if (GLITCH_MODE[gi] == 2) {
+            c.xyz = mix(c.xyz, (float3)(1.0f, 1.0f, 1.0f), GLITCH_AMP[gi]);
+        } else {
+            // mosaic:8px 格心经同一几何反变换采样,等价 pixelize 的块化观感
+            float2 cellc = (float2)(gx0, gy0) +
+                (floor(((float2)(p.x, p.y) - (float2)(gx0, gy0)) / 8.0f) + 0.5f) * 8.0f;
+            float2 crel = cellc - ctr;
+            crel *= zoom_mul(t);
+            float2 csp = (float2)(crel.x * cs - crel.y * sn, crel.x * sn + crel.y * cs) + ctr
+                       - drift_offset(t, (float)index);
+            c = read_imagef(src, smp, csp);
+        }
     }
 
     c.xyz = clamp(c.xyz, 0.0f, 1.0f);

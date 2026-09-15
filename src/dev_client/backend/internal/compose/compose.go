@@ -119,7 +119,51 @@ func BuildVideoChain(p *dedup.Params) string {
 		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
 	}
 	vf = append(vf, buildBarParts(p)...)
-	return strings.Join(vf, ",")
+	return glitchGraphTail(p, strings.Join(vf, ","))
+}
+
+// glitchGraphTail 时变局部扰动的 CPU 链嵌图(任务 8.5,依赖任务 1.6 实测 enable= 可靠):
+// 每个 glitch 一组 split→crop→手法→overlay 分号段,时间窗由 overlay 的
+// enable='between(t,T0,T1)' 圈定(T 用输出相对秒,fps/minterpolate 之后时间轴 0 基)。
+// 末段 overlay 不带输出标签,由调用点原样追加 [vimg]/[vout](所有调用点零改动);
+// 零清单逐字返回 head(回归零差异)。时间窗内只改块内像素,不动时长/帧率/音频。
+func glitchGraphTail(p *dedup.Params, head string) string {
+	if len(p.BlockGlitches) == 0 {
+		return head
+	}
+	fps, err := strconv.ParseFloat(p.FPS, 64)
+	if err != nil || fps <= 0 {
+		return head // 防御:GenParams 已保证 FPS 可解析
+	}
+	var b strings.Builder
+	b.WriteString(head + "[g0]")
+	prev := "g0"
+	for i, g := range p.BlockGlitches {
+		effect := "null"
+		xRatio := g.X
+		switch g.Mode {
+		case "mosaic":
+			effect = "pixelize=w=8:h=8:mode=avg"
+		case "black":
+			effect = "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill"
+		case "bright":
+			effect = "eq=brightness=" + trimFloat(g.Amp*0.5, 2)
+		case "shift":
+			xRatio = g.X + g.Amp*g.W // 块副本右移 amp×块宽叠回,形成错位重影
+		}
+		next := ""
+		if i < len(p.BlockGlitches)-1 {
+			next = fmt.Sprintf("[g%d]", i+1)
+		}
+		fmt.Fprintf(&b, ";[%s]split[gb%d][gf%d];[gf%d]crop=w=%s*iw:h=%s*ih:x=%s*iw:y=%s*ih[gc%d];[gc%d]%s[ge%d];[gb%d][ge%d]overlay=x='%s*W':y='%s*H':enable='between(t\\,%s\\,%s)'%s",
+			prev, i, i, i,
+			trimFloat(g.W, 4), trimFloat(g.H, 4), trimFloat(g.X, 4), trimFloat(g.Y, 4), i,
+			i, effect, i,
+			i, i, trimFloat(xRatio, 4), trimFloat(g.Y, 4),
+			trimFloat(g.T, 3), trimFloat(g.T+float64(g.Frames)/fps, 3), next)
+		prev = fmt.Sprintf("g%d", i+1)
+	}
+	return b.String()
 }
 
 // buildBarParts 上下色带的 drawbox 半透明填充(宽度各自=画面宽 × 本侧宽度%);

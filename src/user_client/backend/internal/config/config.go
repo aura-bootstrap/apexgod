@@ -76,6 +76,7 @@ type DedupCfg struct {
 	ColorBalance       ColorBalanceCfg       `json:"color_balance"`
 	ContainerDuration  ContainerDurationCfg  `json:"container_duration"`
 	ContainerMetadata  ContainerMetadataCfg  `json:"container_metadata"`
+	BlockGlitch        BlockGlitchCfg        `json:"block_glitch"`
 }
 type GeometryTransformCfg struct {
 	PixelShiftPX        RangeF  `json:"pixel_shift_px"`
@@ -140,6 +141,13 @@ type ContainerDurationCfg struct {
 }
 type ContainerMetadataCfg struct {
 	MetadataJitter bool `json:"metadata_jitter"`
+}
+type BlockGlitchCfg struct {
+	Probability float64 `json:"probability"`
+	Count       RangeF  `json:"count"`
+	Frames      RangeF  `json:"frames"`
+	SizeRatio   RangeF  `json:"size_ratio"`
+	Mode        string  `json:"mode"`
 }
 type OverlayCfg struct {
 	TopBand       BandCfg          `json:"top_band"`
@@ -273,7 +281,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine"}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}},
+		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, .3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine"}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
@@ -331,6 +339,7 @@ var coreShape = map[string]any{
 		"color_balance":       map[string]any{"strength": rangeShape},
 		"container_duration":  map[string]any{"declared_duration_sec": rangeShape},
 		"container_metadata":  map[string]any{"metadata_jitter": nil},
+		"block_glitch":        map[string]any{"probability": nil, "count": rangeShape, "frames": rangeShape, "size_ratio": rangeShape, "mode": nil},
 	},
 	"overlay": map[string]any{
 		"top_band":       map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
@@ -602,6 +611,22 @@ func (c *Config) Validate() []FieldError {
 			add("dedup.soft_glow.implementation", "柔光实现只能是 tblend 或 gblur")
 		}
 		checkRange("dedup.soft_glow.sigma", c.Dedup.SoftGlow.Sigma)
+		checkProbability("dedup.block_glitch.probability", c.Dedup.BlockGlitch.Probability)
+		checkRange("dedup.block_glitch.count", c.Dedup.BlockGlitch.Count)
+		if r := c.Dedup.BlockGlitch.Count; r.Max > 0 && (r.Min < 1 || r.Max > 16) {
+			add("dedup.block_glitch.count", "扰动次数须在 1..16 之间({0,0}=不启用局部扰动)")
+		}
+		checkRange("dedup.block_glitch.frames", c.Dedup.BlockGlitch.Frames)
+		if r := c.Dedup.BlockGlitch.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 3) {
+			add("dedup.block_glitch.frames", "扰动持续帧数须在 1..3 之间(每次扰动不超过约0.1秒)")
+		}
+		checkRange("dedup.block_glitch.size_ratio", c.Dedup.BlockGlitch.SizeRatio)
+		if r := c.Dedup.BlockGlitch.SizeRatio; r.Max > 0 && (r.Min < 0.005 || r.Max > 0.08) {
+			add("dedup.block_glitch.size_ratio", "扰动块边长须在 0.005..0.08 之间(不超过画面8%)")
+		}
+		if m := c.Dedup.BlockGlitch.Mode; m != "mosaic" && m != "black" && m != "bright" && m != "shift" {
+			add("dedup.block_glitch.mode", "扰动手法只能是 mosaic、black、bright 或 shift")
+		}
 		checkRange("dedup.audio_adjustment.gain_db", c.Dedup.AudioAdjustment.GainDB)
 		if len(c.Dedup.EncodingVariation.CRFCandidates) == 0 {
 			add("dedup.encoding_variation.crf_candidates", "CRF 选项不能为空")

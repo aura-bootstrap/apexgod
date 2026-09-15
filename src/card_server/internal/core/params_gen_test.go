@@ -27,7 +27,7 @@ func testParamsPayload() map[string]any {
 			"color_adjustment":    map[string]any{"eq_jitter_ratio": 0.02, "hue_max_degrees": 3.28, "hue_probability": 0.7, "temperature_probability": 0.4, "temperature_kelvin": map[string]any{"min": 3000.0, "max": 8000.0}, "temperature_mix_ratio": map[string]any{"min": 0.3, "max": 0.7}},
 			"noise_disturbance":   map[string]any{"probability": 0.7, "strength": map[string]any{"min": 1.0, "max": 3.0}, "temporal_bucket_frames": map[string]any{"min": 1., "max": 4.}, "low_frequency_share": map[string]any{"min": .1, "max": .16}, "hot_pixel_density": map[string]any{"min": .0001, "max": .0003}},
 			"soft_glow":           map[string]any{"probability": 0.5, "blend_mode": "softlight", "opacity": map[string]any{"min": .15, "max": .3}, "implementation": "tblend", "sigma": map[string]any{"min": 2., "max": 8.}},
-			"audio_adjustment":    map[string]any{"tempo_jitter_ratio": .001, "gain_db": map[string]any{"min": -2., "max": 3.}}, "encoding_variation": map[string]any{"crf_candidates": []any{27., 28.}, "gop_jitter": map[string]any{"min": 0., "max": 0.}}, "curves_and_vibrance": map[string]any{"shadows_y": map[string]any{"min": .001, "max": .1}, "midtones_y": map[string]any{"min": .4, "max": .6}, "highlights_y": map[string]any{"min": .9, "max": .999}, "vibrance": map[string]any{"min": -.5, "max": .5}}, "color_balance": map[string]any{"strength": map[string]any{"min": .3, "max": .8}}, "container_duration": map[string]any{"declared_duration_sec": map[string]any{"min": 10800., "max": 25200.}}, "container_metadata": map[string]any{"metadata_jitter": true},
+			"audio_adjustment":    map[string]any{"tempo_jitter_ratio": .001, "gain_db": map[string]any{"min": -2., "max": 3.}}, "encoding_variation": map[string]any{"crf_candidates": []any{27., 28.}, "gop_jitter": map[string]any{"min": 0., "max": 0.}}, "curves_and_vibrance": map[string]any{"shadows_y": map[string]any{"min": .001, "max": .1}, "midtones_y": map[string]any{"min": .4, "max": .6}, "highlights_y": map[string]any{"min": .9, "max": .999}, "vibrance": map[string]any{"min": -.5, "max": .5}}, "color_balance": map[string]any{"strength": map[string]any{"min": .3, "max": .8}}, "container_duration": map[string]any{"declared_duration_sec": map[string]any{"min": 10800., "max": 25200.}}, "container_metadata": map[string]any{"metadata_jitter": true}, "block_glitch": map[string]any{"probability": 0.4, "count": map[string]any{"min": 2., "max": 6.}, "frames": map[string]any{"min": 1., "max": 3.}, "size_ratio": map[string]any{"min": .02, "max": .08}, "mode": "mosaic"},
 		},
 		"overlay": map[string]any{
 			"top_band":    map[string]any{"enabled": true, "automatic_height": false, "height_px": map[string]any{"min": 12., "max": 18.}, "opacity": map[string]any{"min": 0.05, "max": 0.12}, "colors": []any{"green"}},
@@ -323,6 +323,14 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		"dedup.audio_adjustment.gain_db.max",
 		"dedup.audio_adjustment.gain_db.min",
 		"dedup.audio_adjustment.tempo_jitter_ratio",
+		"dedup.block_glitch.count.max",
+		"dedup.block_glitch.count.min",
+		"dedup.block_glitch.frames.max",
+		"dedup.block_glitch.frames.min",
+		"dedup.block_glitch.mode",
+		"dedup.block_glitch.probability",
+		"dedup.block_glitch.size_ratio.max",
+		"dedup.block_glitch.size_ratio.min",
 		"dedup.color_adjustment.eq_jitter_ratio",
 		"dedup.color_adjustment.hue_max_degrees",
 		"dedup.color_adjustment.hue_probability",
@@ -473,7 +481,7 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 			t.Errorf("%s 字段在 current v23 响应中消失: %s", class, path)
 		}
 	}
-	if len(leaves) != 135 || len(leaves) != len(classified) {
+	if len(leaves) != 143 || len(leaves) != len(classified) {
 		t.Fatalf("current v23 响应叶字段契约不完整: leaves=%d classified=%d", len(leaves), len(classified))
 	}
 }
