@@ -166,6 +166,21 @@
       "pitch_semitone": {
         "min": 0,
         "max": 0
+      },
+      "stereo_width": {
+        "min": 0.9,
+        "max": 1.1
+      },
+      "eq_bands": [
+        80,
+        250,
+        800,
+        2500,
+        8000
+      ],
+      "eq_gain": {
+        "min": -2,
+        "max": 2
       }
     },
     "encoding_variation": {

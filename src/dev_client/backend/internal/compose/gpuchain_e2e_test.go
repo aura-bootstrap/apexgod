@@ -1405,6 +1405,110 @@ func TestPitchEndToEnd(t *testing.T) {
 	t.Logf("时长: off=%.3f/%.3f pitch=%.3f/%.3f pitch+atempo=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA, dP2V, dP2A)
 }
 
+// 15.x R11 多点均衡+立体声宽度端到端:零值逐样本回归、开启档出片与链参数、
+// 音频流改变/视频流零触碰、时长与音画红线。
+func TestStereoEqEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func() *dedup.Params {
+		return &dedup.Params{
+			TargetDuration: 10, HeadCut: 5,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.0, Contrast: 1.0, Brightness: 0, Gamma: 1.0,
+			Atempo: 1.0,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	audioMD5 := func(t *testing.T, path string) string {
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:a", "-f", "md5", "-").Output()
+		if err != nil {
+			t.Fatalf("音频 md5 失败: %v", err)
+		}
+		return strings.TrimSpace(string(outp))
+	}
+	videoMD5 := func(t *testing.T, path string) string {
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-f", "md5", "-").Output()
+		if err != nil {
+			t.Fatalf("视频 md5 失败: %v", err)
+		}
+		return strings.TrimSpace(string(outp))
+	}
+
+	// 零值回归:立体声/均衡零值两次出片音频逐样本一致,链中不出现 equalizer/extrastereo
+	offPath, offArgs := render(t, newParams())
+	off2Path, _ := render(t, newParams())
+	if strings.Contains(offArgs, "equalizer") || strings.Contains(offArgs, "extrastereo") {
+		t.Fatalf("零值不得出现 equalizer/extrastereo: %s", offArgs)
+	}
+	if audioMD5(t, offPath) != audioMD5(t, off2Path) {
+		t.Fatal("零值两次出片音频应逐样本一致")
+	}
+	dOffV, dOffA := probeDuration(t, offPath, "v:0"), probeDuration(t, offPath, "a:0")
+
+	// 开启:宽度 1.1 + 两个频点注入增益,出片成功、时长不变、音频变、视频逐帧不变
+	on := newParams()
+	on.StereoWidth = 1.1
+	on.EqBands = []int{80, 250, 800, 2500, 8000}
+	on.EqGains = []float64{1.5, 0, -2, 0, 0}
+	onPath, onArgs := render(t, on)
+	for _, want := range []string{"equalizer=f=80:width_type=q:w=1:g=1.5", "equalizer=f=800:width_type=q:w=1:g=-2", "extrastereo=m=1.1"} {
+		if !strings.Contains(onArgs, want) {
+			t.Fatalf("开启档链缺失 %q: %s", want, onArgs)
+		}
+	}
+	if strings.Contains(onArgs, "equalizer=f=250") {
+		t.Fatalf("零增益频点不得出链: %s", onArgs)
+	}
+	dOnV, dOnA := probeDuration(t, onPath, "v:0"), probeDuration(t, onPath, "a:0")
+	if math.Abs(dOffV-dOnV) > 0.05 || math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("均衡/宽度不得改变总时长: off=%.3f/%.3f on=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA)
+	}
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+	if audioMD5(t, offPath) == audioMD5(t, onPath) {
+		t.Fatal("开启后音频流必须改变(扰动未落到样本上)")
+	}
+	if videoMD5(t, offPath) != videoMD5(t, onPath) {
+		t.Fatal("音频侧均衡/宽度不得触碰视频流(画面应逐帧不变)")
+	}
+
+	// 恒等点:m=1 不出链,仅均衡段生效
+	eq := newParams()
+	eq.StereoWidth = 1.0
+	eq.EqBands = []int{250}
+	eq.EqGains = []float64{1.2}
+	eqPath, eqArgs := render(t, eq)
+	if strings.Contains(eqArgs, "extrastereo") {
+		t.Fatalf("m=1 恒等点须跳过 extrastereo: %s", eqArgs)
+	}
+	if !strings.Contains(eqArgs, "equalizer=f=250:width_type=q:w=1:g=1.2") {
+		t.Fatalf("单点均衡链缺失: %s", eqArgs)
+	}
+	dEqV, dEqA := probeDuration(t, eqPath, "v:0"), probeDuration(t, eqPath, "a:0")
+	if math.Abs(dEqV-dEqA) > 0.1 {
+		t.Fatalf("单点均衡产物音画流时长差超限: %.3f", dEqV-dEqA)
+	}
+	t.Logf("时长: off=%.3f/%.3f on=%.3f/%.3f eq-only=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA, dEqV, dEqA)
+}
+
 // 12.7/12.8 R9 镜头吸附端到端:真实母带单轮扫描出边界(耗时可观测),
 // GenParams 吸附抽参(至少一段两端落在边界上),走既有 .ffconcat 通路出片,
 // 音画流时长差 <0.1s 红线 + 总时长贴合名义值(demuxer B 帧尾刷过读按段数×0.2s 给余量)。

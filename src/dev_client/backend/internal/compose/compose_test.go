@@ -436,6 +436,52 @@ func TestBuildAudioChainPitchSolver(t *testing.T) {
 	}
 }
 
+func TestBuildAudioChainStereoEq(t *testing.T) {
+	// eqOn:任一 |g|>=0.5 接管,逐频点 equalizer(q=1) 替代 bass/treble;|g|<0.5 跳过
+	p := baseParams()
+	p.BassGain = 0.8
+	p.TrebleGain = -1.2
+	p.EqBands = []int{80, 250, 800, 2500, 8000}
+	p.EqGains = []float64{1.5, 0, -2, 0, 0.4}
+	got := BuildAudioChain(p)
+	want := "equalizer=f=80:width_type=q:w=1:g=1.5,equalizer=f=800:width_type=q:w=1:g=-2"
+	if got != want {
+		t.Fatalf("多点均衡链不符: got %s want %s", got, want)
+	}
+	if strings.Contains(got, "bass=") || strings.Contains(got, "treble=") {
+		t.Fatalf("eqOn 时必须替代 bass/treble: %s", got)
+	}
+	if strings.Contains(got, "f=250") || strings.Contains(got, "f=2500") || strings.Contains(got, "f=8000") {
+		t.Fatalf("零增益与 |g|<0.5 频点必须跳过: %s", got)
+	}
+	// 全零增益 → 回退既有 bass/treble 路径
+	p.EqGains = []float64{0, 0, 0, 0, 0}
+	if got := BuildAudioChain(p); got != "bass=g=0.8:f=110,treble=g=-1.2:f=3000" {
+		t.Fatalf("全零增益须回退 bass/treble: %s", got)
+	}
+	// 均衡在 atempo/变调之后、extrastereo 之前
+	p.Atempo = 1.0007
+	p.EqGains = []float64{0, 2, 0, 0, 0}
+	p.StereoWidth = 1.1
+	got = BuildAudioChain(p)
+	want = "atempo=1.0007,equalizer=f=250:width_type=q:w=1:g=2,extrastereo=m=1.1"
+	if got != want {
+		t.Fatalf("链序应为 atempo→equalizer→extrastereo: got %s want %s", got, want)
+	}
+	// 恒等点与零值跳过:m=1 与 0 均不出链
+	for _, w := range []float64{0, 1.0, 0.9995} {
+		p.StereoWidth = w
+		if got := BuildAudioChain(p); strings.Contains(got, "extrastereo") {
+			t.Fatalf("StereoWidth=%v 须跳过 extrastereo: %s", w, got)
+		}
+	}
+	// 全关闭档:直造 Params 零值,链与既有 golden 逐字一致(不含 equalizer/extrastereo)
+	off := baseParams()
+	if got := BuildAudioChain(off); strings.Contains(got, "equalizer") || strings.Contains(got, "extrastereo") {
+		t.Fatalf("关闭档不得出现 R11 段: %s", got)
+	}
+}
+
 func TestBuildGPUKernelNoise(t *testing.T) {
 	p := baseParams()
 	p.NoiseStrength = 2

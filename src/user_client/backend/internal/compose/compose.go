@@ -376,11 +376,35 @@ func BuildAudioChain(p *dedup.Params) string {
 	if math.Abs(audioTempo-1) >= 0.0001 {
 		af = append(af, "atempo="+trimFloat(audioTempo, 6))
 	}
-	if math.Abs(p.BassGain) >= 0.5 {
-		af = append(af, "bass=g="+trimFloat(p.BassGain, 1)+":f=110")
+	// R11 多点均衡:任一频点 |增益|≥0.5 即接管,逐频点 equalizer(q=1) 替代既有 bass/treble
+	// 两固定点;|g|<0.5 的频点跳过(接管跳过逻辑)。全零时走既有路径,零差异回归由此锁定。
+	eqOn := false
+	for _, g := range p.EqGains {
+		if math.Abs(g) >= 0.5 {
+			eqOn = true
+			break
+		}
 	}
-	if math.Abs(p.TrebleGain) >= 0.5 {
-		af = append(af, "treble=g="+trimFloat(p.TrebleGain, 1)+":f=3000")
+	if eqOn {
+		for i, f := range p.EqBands {
+			if i >= len(p.EqGains) {
+				break
+			}
+			if g := p.EqGains[i]; math.Abs(g) >= 0.5 {
+				af = append(af, "equalizer=f="+strconv.Itoa(f)+":width_type=q:w=1:g="+trimFloat(g, 1))
+			}
+		}
+	} else {
+		if math.Abs(p.BassGain) >= 0.5 {
+			af = append(af, "bass=g="+trimFloat(p.BassGain, 1)+":f=110")
+		}
+		if math.Abs(p.TrebleGain) >= 0.5 {
+			af = append(af, "treble=g="+trimFloat(p.TrebleGain, 1)+":f=3000")
+		}
+	}
+	// R11 立体声宽度:extrastereo m=1 为恒等点,0(未设置)与 ≈1 跳过
+	if w := p.StereoWidth; w > 0 && math.Abs(w-1) >= 0.001 {
+		af = append(af, "extrastereo=m="+trimFloat(w, 3))
 	}
 	return strings.Join(af, ",")
 }
