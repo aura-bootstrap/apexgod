@@ -933,3 +933,115 @@ func TestBlockGlitchEndToEnd(t *testing.T) {
 		t.Fatalf("CPU 链 glitch 产物音画流时长差超限: %.3f", dCpuV-dCpuA)
 	}
 }
+
+// 9.10 恒定几何补充(R8)开启侧实证:镜像/非对称四边裁切/暗角/旋转过扫全开后
+// GPU 与 CPU 双链出片成功、帧数与音画时长差不变、扰动确实落到像素上。
+// 全关闭 → 逐帧一致的零差异回归由 TestBlockGlitchEndToEnd 等既有用例覆盖
+// (R8 四字段零值时链路与 kernel 逐字恒等,见 TestBuildVideoChainConstGeometry)。
+func TestConstGeometryEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func(on bool) *dedup.Params {
+		p := &dedup.Params{
+			TargetDuration: 10, HeadCut: 5,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.05, Contrast: 1.02, Brightness: 0.01, Gamma: 1.01,
+			Vibrance: 0.2, CurvesY0: 0.02, CurvesMid: 0.52, CurvesY1: 0.98,
+			ColorTemp: true, CtTemperature: 6800, CtMix: 0.3,
+			Hue: 2, NoiseStrength: 2, Rotate: 1.0,
+			Atempo: 1.0,
+		}
+		if on {
+			p.Mirror = true
+			p.CropOffset = [4]int{10, 2, 1, 9}
+			p.Vignette = 0.12
+			p.RotateOverscan = 1.04
+		}
+		return p
+	}
+	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.GPUColorPipeline.Enabled = gpu
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	framemd5 := func(t *testing.T, path string) []string {
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
+		if err != nil {
+			t.Fatalf("framemd5 失败: %v", err)
+		}
+		var frames []string
+		for _, line := range strings.Split(string(md), "\n") {
+			if strings.HasPrefix(line, "#") || strings.TrimSpace(line) == "" {
+				continue
+			}
+			fields := strings.Fields(line)
+			frames = append(frames, fields[len(fields)-1])
+		}
+		return frames
+	}
+
+	offPath, _ := render(t, newParams(false), true)
+	onPath, onArgs := render(t, newParams(true), true)
+	if !strings.Contains(onArgs, "program_opencl") {
+		t.Fatalf("应走 GPU 链: %s", onArgs)
+	}
+	for _, want := range []string{"crop=iw-9-2:ih-10-1:9:10", "scale=trunc(iw*1.040000/2)*2", "vignette=angle=PI*0.12", "crop=w='trunc(iw/1.04/2)*2'"} {
+		if !strings.Contains(onArgs, want) {
+			t.Fatalf("GPU 链 R8 段缺失 %q: %s", want, onArgs)
+		}
+	}
+	if strings.Contains(onArgs, ",hflip") {
+		t.Fatalf("GPU 链镜像应由 kernel 承担,不得出现 CPU hflip: %s", onArgs)
+	}
+	offFrames, onFrames := framemd5(t, offPath), framemd5(t, onPath)
+	if len(onFrames) != 250 || len(offFrames) != 250 {
+		t.Fatalf("10s@25fps 应产出 250 帧: off=%d on=%d", len(offFrames), len(onFrames))
+	}
+	same := 0
+	for i := range onFrames {
+		if onFrames[i] == offFrames[i] {
+			same++
+		}
+	}
+	if same == len(onFrames) {
+		t.Fatal("R8 全开后产出必须与关闭态不同(扰动未落到像素上)")
+	}
+	dOffV, dOffA := probeDuration(t, offPath, "v:0"), probeDuration(t, offPath, "a:0")
+	dOnV, dOnA := probeDuration(t, onPath, "v:0"), probeDuration(t, onPath, "a:0")
+	if math.Abs(dOffV-dOnV) > 0.05 || math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("R8 不得改变时长: off=%.3f/%.3f on=%.3f/%.3f", dOffV, dOffA, dOnV, dOnA)
+	}
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("R8 产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+
+	// CPU 链:hflip 在 rotate 之后色带之前、过扫裁回在 rotate 之后
+	cpuPath, cpuArgs := render(t, newParams(true), false)
+	if strings.Contains(cpuArgs, "program_opencl") {
+		t.Fatalf("GPU 色彩关闭时不应走 kernel: %s", cpuArgs)
+	}
+	ri, hi, ci := strings.Index(cpuArgs, "rotate="), strings.Index(cpuArgs, ",hflip"), strings.Index(cpuArgs, "crop=w='trunc(iw/1.04/2)*2'")
+	if ri < 0 || hi < 0 || ci < 0 || !(ri < ci && ci < hi) {
+		t.Fatalf("CPU 链须 rotate→过扫裁回→hflip: %s", cpuArgs)
+	}
+	if got := len(framemd5(t, cpuPath)); got != 250 {
+		t.Fatalf("CPU 链 R8 不得改变帧数: %d", got)
+	}
+	dCpuV, dCpuA := probeDuration(t, cpuPath, "v:0"), probeDuration(t, cpuPath, "a:0")
+	if math.Abs(dCpuV-dCpuA) > 0.1 {
+		t.Fatalf("CPU 链 R8 产物音画流时长差超限: %.3f", dCpuV-dCpuA)
+	}
+}

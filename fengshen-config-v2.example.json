@@ -40,7 +40,7 @@
         "max": 18
       },
       "scale_jitter_ratio": 0.03,
-      "rotation_max_degrees": 0.3,
+      "rotation_max_degrees": 1.2,
       "rotation_probability": 0.7,
       "drift_amplitude_px": {
         "min": 0.2,
@@ -55,7 +55,13 @@
         "min": 0,
         "max": 0.03
       },
-      "zoom_ease": "sine"
+      "zoom_ease": "sine",
+      "mirror_probability": 0.15,
+      "crop_offset_jitter_px": {
+        "min": 0,
+        "max": 8
+      },
+      "rotation_overscan_ratio": 1.04
     },
     "temporal_processing": {
       "frame_rate_candidates_fps": [
@@ -193,6 +199,13 @@
         "max": 0.08
       },
       "mode": "mosaic"
+    },
+    "vignette": {
+      "probability": 0.5,
+      "strength": {
+        "min": 0,
+        "max": 0.15
+      }
     }
   },
   "overlay": {

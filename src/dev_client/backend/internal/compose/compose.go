@@ -70,9 +70,13 @@ func BuildVideoChain(p *dedup.Params) string {
 	if p.Atempo > 0 && math.Abs(p.Atempo-1) >= 0.0001 {
 		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
 	}
-	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
+	vf = append(vf, buildCropPart(p))
+	sf := p.ScaleFactor
+	if overscanActive(p) {
+		sf *= p.RotateOverscan // 过扫放大:旋转后居中裁回,四角不留黑三角(R8.7)
+	}
 	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
-		strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64), strconv.FormatFloat(p.ScaleFactor, 'f', 6, 64)))
+		strconv.FormatFloat(sf, 'f', 6, 64), strconv.FormatFloat(sf, 'f', 6, 64)))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {
 		switch p.FPSInterpMode {
@@ -89,6 +93,9 @@ func BuildVideoChain(p *dedup.Params) string {
 	vf = append(vf, fpsFilter)
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)
+	}
+	if p.Vignette > 0 {
+		vf = append(vf, "vignette=angle=PI*"+trimFloat(p.Vignette, 4))
 	}
 	if glow := buildSoftGlowPart(p); glow != "" {
 		vf = append(vf, glow)
@@ -117,6 +124,13 @@ func BuildVideoChain(p *dedup.Params) string {
 	}
 	if math.Abs(p.Rotate) > 0.01 {
 		vf = append(vf, fmt.Sprintf("rotate=%.6f:bilinear=0", p.Rotate*3.14159/180))
+	}
+	if cb := overscanCropBack(p); cb != "" {
+		vf = append(vf, cb)
+	}
+	if p.Mirror {
+		// hflip 必须在 rotate 之后、色带 drawbox 与文字 overlay 之前:色带与字幕不被镜像(R8.1)
+		vf = append(vf, "hflip")
 	}
 	vf = append(vf, buildBarParts(p)...)
 	return glitchGraphTail(p, strings.Join(vf, ","))
@@ -164,6 +178,35 @@ func glitchGraphTail(p *dedup.Params, head string) string {
 		prev = fmt.Sprintf("g%d", i+1)
 	}
 	return b.String()
+}
+
+// buildCropPart 四边裁切(上右下左独立,含非对称,R8.5)。基线 {N,0,0,N}(N=PixelShift)
+// 或零值数组时输出旧格式 crop=iw-N:ih-N:N:N,与改动前逐字一致(回归零差异);
+// 任一偏离基线才输出四边独立格式。compose.go 与 gpuchain.go 两处 crop 共用本函数。
+func buildCropPart(p *dedup.Params) string {
+	t, r, b, l := p.CropOffset[0], p.CropOffset[1], p.CropOffset[2], p.CropOffset[3]
+	if p.CropOffset == [4]int{} {
+		t, r, b, l = p.PixelShift, 0, 0, p.PixelShift
+	}
+	if t == p.PixelShift && r == 0 && b == 0 && l == p.PixelShift {
+		return fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d", p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift)
+	}
+	return fmt.Sprintf("crop=iw-%d-%d:ih-%d-%d:%d:%d", l, r, t, b, l, t)
+}
+
+// overscanActive 旋转过扫生效条件:系数 >1 且本版确有旋转(无旋转时过扫放大+裁回
+// 纯属多一次重采样,零差异原则下跳过)。
+func overscanActive(p *dedup.Params) bool {
+	return p.RotateOverscan > 1 && math.Abs(p.Rotate) > 0.01
+}
+
+// overscanCropBack 旋转后的居中裁回:crop 默认居中(x/y 省略),iw/ih 为过扫后的尺寸。
+func overscanCropBack(p *dedup.Params) string {
+	if !overscanActive(p) {
+		return ""
+	}
+	k := trimFloat(p.RotateOverscan, 4)
+	return fmt.Sprintf("crop=w='trunc(iw/%s/2)*2':h='trunc(ih/%s/2)*2'", k, k)
 }
 
 // buildBarParts 上下色带的 drawbox 半透明填充(宽度各自=画面宽 × 本侧宽度%);

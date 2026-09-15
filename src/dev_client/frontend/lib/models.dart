@@ -228,6 +228,14 @@ final configPages = <ConfigPage>[
         optionLabels: {'sine': '正弦缓动', 'linear': '线性', 'ease_in_out': '缓入缓出'},
         hint: '缩放关键帧在全片时长上的插值曲线',
       ),
+      FieldDef('dedup.geometry_transform.mirror_probability', '水平镜像概率', FieldKind.slider,
+          hint: '抽中后整版水平翻转(色带与文字层不镜像);前提:源片无烧录字幕/台标,否则反向可读'),
+      FieldDef('dedup.geometry_transform.crop_offset_jitter_px', '四边裁切抖动 ±', FieldKind.range,
+          sliderMin: 0, sliderMax: 16, unit: 'px', rangeInteger: true, hardMax: 32,
+          hint: '{0,0}=四边固定(上N/右0/下0/左N);开启后四边裁切量在基线 ±d 内独立随机'),
+      FieldDef('dedup.geometry_transform.rotation_overscan_ratio', '旋转过扫系数', FieldKind.slider,
+          sliderMin: 1, sliderMax: 1.2, hardMin: 1, hardMax: 1.2,
+          hint: '1.0=关闭;旋转前按系数过扫放大、旋转后居中裁回,四角不留黑三角'),
     ]),
     FieldGroup('时域处理', '帧率候选与视频查重插帧', [
       FieldDef('dedup.temporal_processing.frame_rate_candidates_fps', '帧率选项', FieldKind.chips,
@@ -349,6 +357,12 @@ final configPages = <ConfigPage>[
       FieldDef('dedup.block_glitch.mode', '扰动手法', FieldKind.dropdown,
           options: ['mosaic', 'black', 'bright', 'shift'],
           optionLabels: {'mosaic': '马赛克', 'black': '块刷黑', 'bright': '块增亮', 'shift': '水平错位'}),
+    ]),
+    FieldGroup('画面结构', '暗角等恒定画面结构扰动(两链共用 CPU 前段)', [
+      FieldDef('dedup.vignette.probability', '暗角启用概率', FieldKind.slider),
+      FieldDef('dedup.vignette.strength', '暗角强度', FieldKind.range,
+          sliderMin: 0, sliderMax: 0.3, hardMax: 0.5,
+          hint: '{0,0}=关闭;四角压暗程度,0.15 内观感自然'),
     ]),
   ]),
   ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [

@@ -556,6 +556,8 @@ func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
 		{"block_glitch", "count"},
 		{"block_glitch", "frames"},
 		{"block_glitch", "size_ratio"},
+		{"geometry_transform", "crop_offset_jitter_px"},
+		{"vignette", "strength"},
 	} {
 		narrowRange(dedup, cardKey, "dedup", path...)
 	}

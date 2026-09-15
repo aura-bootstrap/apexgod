@@ -299,8 +299,71 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
 	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
 	on2.BlockGlitches = nil
+	// glitch 开关改变 rng 消耗量,尾部 R8 几何抽参随 rng 流偏移,不参与本断言
+	off.Mirror, on2.Mirror = false, false
+	off.CropOffset, on2.CropOffset = [4]int{}, [4]int{}
+	off.Vignette, on2.Vignette = 0, 0
 	if !reflect.DeepEqual(off, on2) {
 		t.Fatalf("tail glitch draw changed existing params:\noff=%+v\non=%+v", off, on2)
+	}
+}
+
+func TestGenParamsConstGeometry(t *testing.T) {
+	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+
+	onCfg := *base
+	onCfg.Dedup.GeometryTransform.MirrorProbability = 1
+	onCfg.Dedup.GeometryTransform.CropOffsetJitterPX = config.RangeF{Min: 4, Max: 4}
+	onCfg.Dedup.Vignette.Probability = 1
+	onCfg.Dedup.Vignette.Strength = config.RangeF{Min: 0.1, Max: 0.1}
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	if !on.Mirror {
+		t.Fatal("mirror_probability=1 必须镜像")
+	}
+	bases := [4]int{on.PixelShift, 0, 0, on.PixelShift}
+	for i, v := range on.CropOffset {
+		if v < 0 {
+			t.Fatalf("CropOffset[%d] 出现负值: %d", i, v)
+		}
+		if d := v - bases[i]; d < -4 || d > 4 {
+			t.Fatalf("CropOffset[%d]=%d 偏离基线 %d 超过 ±4", i, v, bases[i])
+		}
+	}
+	if on.CropOffset == bases {
+		t.Fatal("jitter=4 时四边不应全部停在基线(概率极低,若偶发则换种子)")
+	}
+	if on.Vignette != 0.1 {
+		t.Fatalf("vignette 强度须抽中定值 0.1: %v", on.Vignette)
+	}
+	if on.RotateOverscan != onCfg.Dedup.GeometryTransform.RotationOverscanRatio {
+		t.Fatalf("过扫系数须直取配置: %v", on.RotateOverscan)
+	}
+
+	offCfg := *base
+	offCfg.Dedup.GeometryTransform.MirrorProbability = 0
+	offCfg.Dedup.GeometryTransform.CropOffsetJitterPX = config.RangeF{}
+	offCfg.Dedup.Vignette.Probability = 0
+	offCfg.Dedup.GeometryTransform.RotationOverscanRatio = 0
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	if off.Mirror {
+		t.Fatal("mirror_probability=0 不得镜像")
+	}
+	wantBase := [4]int{off.PixelShift, 0, 0, off.PixelShift}
+	if off.CropOffset != wantBase {
+		t.Fatalf("抖动零区间必须落在四边基线(上N/右0/下0/左N): %v", off.CropOffset)
+	}
+	if off.Vignette != 0 {
+		t.Fatalf("vignette 概率 0 必须关闭: %v", off.Vignette)
+	}
+	if off.RotateOverscan != 1 {
+		t.Fatalf("过扫系数 <1 必须钳到 1(关闭): %v", off.RotateOverscan)
+	}
+
+	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	on2.Mirror, on2.CropOffset, on2.Vignette, on2.RotateOverscan = false, [4]int{}, 0, 0
+	off.Mirror, off.CropOffset, off.Vignette, off.RotateOverscan = false, [4]int{}, 0, 0
+	if !reflect.DeepEqual(off, on2) {
+		t.Fatalf("tail const-geometry draw changed existing params:\noff=%+v\non=%+v", off, on2)
 	}
 }
 
@@ -454,7 +517,7 @@ func TestGenParamsBounds(t *testing.T) {
 		if p.Hue < -1.5 || p.Hue > 1.5 {
 			t.Fatalf("hue %v out of range", p.Hue)
 		}
-		if p.Rotate < -0.3 || p.Rotate > 0.3 {
+		if p.Rotate < -1.2 || p.Rotate > 1.2 {
 			t.Fatalf("rotate %v out of range", p.Rotate)
 		}
 		if p.CtTemperature < 3000 || p.CtTemperature > 8000 {
@@ -616,8 +679,9 @@ func TestHashVersions(t *testing.T) {
 	p6 := PHashV6(p)
 	p7, c4 := PHashV7(p), CHashV4(p)
 	p8 := PHashV8(p)
-	if PHash(p) != p8 || CHash(p) != c4 {
-		t.Fatal("current hashes must use V8/V4")
+	p9 := PHashV9(p)
+	if PHash(p) != p9 || CHash(p) != c4 {
+		t.Fatal("current hashes must use V9/V4")
 	}
 	legacy := hashFixture()
 	legacy.FPSInterp = false
@@ -708,6 +772,20 @@ func TestHashVersions(t *testing.T) {
 	if NoiseSeed(glitch) != seed {
 		t.Fatal("glitch fields must not change the GPU noise seed")
 	}
+	geom := hashFixture()
+	geom.Mirror = true
+	geom.CropOffset = [4]int{12, 1, 0, 9}
+	geom.Vignette = 0.12
+	geom.RotateOverscan = 1.04
+	if PHashV8(geom) != p8 || CHashV4(geom) != c4 {
+		t.Fatal("V8/CHashV4 hashes must ignore mirror/crop/vignette/overscan fields")
+	}
+	if PHashV9(geom) == p9 {
+		t.Fatal("V9 hashes must include mirror/crop/vignette/overscan fields")
+	}
+	if NoiseSeed(geom) != seed {
+		t.Fatal("mirror/crop/vignette/overscan fields must not change the GPU noise seed")
+	}
 	if NoiseSeed(p) != seed {
 		t.Fatal("interpolation fields must not change the GPU noise seed")
 	}
@@ -719,7 +797,7 @@ func TestHashVersions(t *testing.T) {
 
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
-	legacy, mid, v3, v4, v5, v6, v7, current := splitHashVersions(map[string]string{
+	legacy, mid, v3, v4, v5, v6, v7, v8, current := splitHashVersions(map[string]string{
 		"1": PHashV1(p),
 		"2": "v2:" + PHashV2(p),
 		"3": "v3:" + PHashV3(p),
@@ -728,6 +806,7 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 		"6": "v6:" + PHashV6(p),
 		"7": "v7:" + PHashV7(p),
 		"8": "v8:" + PHashV8(p),
+		"9": "v9:" + PHashV9(p),
 	})
 	if _, ok := legacy[PHashV1(p)]; !ok {
 		t.Fatal("legacy unprefixed hash not classified as V1")
@@ -750,40 +829,45 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	if _, ok := v7[PHashV7(p)]; !ok {
 		t.Fatal("v7-prefixed hash not classified as V7")
 	}
-	if _, ok := current[PHashV8(p)]; !ok {
+	if _, ok := v8[PHashV8(p)]; !ok {
 		t.Fatal("v8-prefixed hash not classified as V8")
+	}
+	if _, ok := current[PHashV9(p)]; !ok {
+		t.Fatal("v9-prefixed hash not classified as V9")
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
 		name                                                                                   string
-		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8         map[string]struct{}
-		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8 map[string]struct{}
+		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9   map[string]struct{}
+		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9 map[string]struct{}
 	}{
-		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v3 params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v4 params", empty, empty, empty, map[string]struct{}{PHashV4(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v5 params", empty, empty, empty, empty, map[string]struct{}{PHashV5(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v6 params", empty, empty, empty, empty, empty, map[string]struct{}{PHashV6(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"v7 params", empty, empty, empty, empty, empty, empty, map[string]struct{}{PHashV7(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"current params", empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{PHashV8(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty},
-		{"legacy content", empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty},
-		{"v2 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty, empty, empty, empty, empty, empty},
-		{"v3 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty, empty, empty},
-		{"v4 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty, empty},
-		{"v5 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty},
-		{"v6 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty},
-		{"v7 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV4(p): {}}, empty},
-		{"current content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV4(p): {}}},
+		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v2 params", empty, map[string]struct{}{PHashV2(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v3 params", empty, empty, map[string]struct{}{PHashV3(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v4 params", empty, empty, empty, map[string]struct{}{PHashV4(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v5 params", empty, empty, empty, empty, map[string]struct{}{PHashV5(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v6 params", empty, empty, empty, empty, empty, map[string]struct{}{PHashV6(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v7 params", empty, empty, empty, empty, empty, empty, map[string]struct{}{PHashV7(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v8 params", empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{PHashV8(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"current params", empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{PHashV9(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"legacy content", empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty},
+		{"v2 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV2(p): {}}, empty, empty, empty, empty, empty, empty, empty},
+		{"v3 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty, empty, empty, empty},
+		{"v4 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty, empty, empty},
+		{"v5 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty, empty},
+		{"v6 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV3(p): {}}, empty, empty, empty},
+		{"v7 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV4(p): {}}, empty, empty},
+		{"v8 content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV4(p): {}}, empty},
+		{"current content", empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, map[string]struct{}{CHashV4(p): {}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.paramsV4, tc.paramsV5, tc.paramsV6, tc.paramsV7, tc.paramsV8, tc.contentV1, tc.contentV2, tc.contentV3, tc.contentV4, tc.contentV5, tc.contentV6, tc.contentV7, tc.contentV8) {
+			if !hashesConflict(p, tc.paramsV1, tc.paramsV2, tc.paramsV3, tc.paramsV4, tc.paramsV5, tc.paramsV6, tc.paramsV7, tc.paramsV8, tc.paramsV9, tc.contentV1, tc.contentV2, tc.contentV3, tc.contentV4, tc.contentV5, tc.contentV6, tc.contentV7, tc.contentV8, tc.contentV9) {
 				t.Fatal("matching hash generation must conflict")
 			}
 		})
 	}
-	if hashesConflict(p, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty) {
+	if hashesConflict(p, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty) {
 		t.Fatal("empty hash sets must not conflict")
 	}
 }
@@ -810,15 +894,15 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 	if s.params["old"] != legacyParams || s.content["old"] != legacyContent {
 		t.Fatal("legacy Store records must remain unmodified")
 	}
-	if s.params["2"] != "v8:"+PHashV8(p) || s.content["2"] != "v8:"+CHashV4(p) {
-		t.Fatalf("new Store records must use v8 prefixes: %q/%q", s.params["2"], s.content["2"])
+	if s.params["2"] != "v9:"+PHashV9(p) || s.content["2"] != "v9:"+CHashV4(p) {
+		t.Fatalf("new Store records must use v9 prefixes: %q/%q", s.params["2"], s.content["2"])
 	}
 	for _, file := range []string{"params_db.json", "content_db.json"} {
 		values, err := jsonstore.LoadJSON(filepath.Join(dir, file), map[string]string{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(values["2"], "v8:") || values["old"] == "" {
+		if !strings.HasPrefix(values["2"], "v9:") || values["old"] == "" {
 			t.Fatalf("mixed-generation persistence failed for %s: %#v", file, values)
 		}
 	}

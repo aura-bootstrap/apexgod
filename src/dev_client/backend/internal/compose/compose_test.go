@@ -284,6 +284,93 @@ func TestBuildVideoChainBlockGlitch(t *testing.T) {
 	}
 }
 
+func TestBuildVideoChainConstGeometry(t *testing.T) {
+	// 四边裁切(R8.5):零值数组与基线 {N,0,0,N} 都必须输出旧格式(回归零差异)
+	base := baseParams()
+	if got := BuildVideoChain(base); !strings.Contains(got, "crop=iw-2:ih-2:2:2,scale=") {
+		t.Fatalf("零值 CropOffset 应输出旧格式: %s", got)
+	}
+	p := baseParams()
+	p.CropOffset = [4]int{2, 0, 0, 2}
+	if BuildVideoChain(p) != BuildVideoChain(base) ||
+		BuildGPUVideoChain(p, "k") != BuildGPUVideoChain(base, "k") {
+		t.Fatal("基线 {N,0,0,N} 必须与零值双链逐字一致")
+	}
+	p.CropOffset = [4]int{3, 1, 2, 4}
+	if got := BuildVideoChain(p); !strings.Contains(got, "crop=iw-4-1:ih-3-2:4:3,scale=") {
+		t.Fatalf("四边裁切格式不符(上3右1下2左4): %s", got)
+	}
+	if got := BuildGPUVideoChain(p, "k"); !strings.Contains(got, "crop=iw-4-1:ih-3-2:4:3,scale=") {
+		t.Fatalf("GPU 链四边裁切格式不符: %s", got)
+	}
+
+	// 镜像(R8.1):hflip 在 rotate 之后、色带之前;GPU 侧由 kernel MIRROR 承担,链上不出现 hflip
+	p = baseParams()
+	p.Rotate = 0.5
+	p.Mirror = true
+	got := BuildVideoChain(p)
+	ri, hi, bi := strings.Index(got, "rotate="), strings.Index(got, ",hflip,"), strings.Index(got, "drawbox=")
+	if ri < 0 || hi < 0 || bi < 0 || !(ri < hi && hi < bi) {
+		t.Fatalf("hflip 须在 rotate 之后、色带之前: %s", got)
+	}
+	if g := BuildGPUVideoChain(p, "k"); strings.Contains(g, "hflip") {
+		t.Fatalf("GPU 链不得出现 CPU hflip(镜像在 kernel 内): %s", g)
+	}
+	if k := BuildGPUKernel(p); !strings.Contains(k, "MIRROR = 1") {
+		t.Fatal("kernel 应烘焙 MIRROR = 1")
+	}
+	if k := BuildGPUKernel(baseParams()); !strings.Contains(k, "MIRROR = 0") {
+		t.Fatal("未抽中镜像时 kernel 应烘焙 MIRROR = 0")
+	}
+
+	// 暗角(R8.6):紧跟 eq 之后,零值不出现(回归零差异)
+	p = baseParams()
+	p.Vignette = 0.1
+	if got = BuildVideoChain(p); !strings.Contains(got, "eq=saturation=1.01:gamma=1.02,vignette=angle=PI*0.1,") {
+		t.Fatalf("vignette 应紧跟 eq: %s", got)
+	}
+	if g := BuildGPUVideoChain(p, "k"); !strings.Contains(g, "eq=saturation=1.01:gamma=1.02,vignette=angle=PI*0.1,format=rgba") {
+		t.Fatalf("GPU 链 vignette 应在 format=rgba 之前: %s", g)
+	}
+	if strings.Contains(BuildVideoChain(baseParams()), "vignette") {
+		t.Fatal("Vignette=0 不得出现 vignette 滤镜")
+	}
+
+	// 旋转过扫(R8.7):scale 放大 ×1.04,rotate 后居中裁回;未激活逐字恒等
+	p = baseParams()
+	p.Rotate = 0.5
+	p.RotateOverscan = 1.04
+	got = BuildVideoChain(p)
+	if !strings.Contains(got, "scale=trunc(iw*1.041560/2)*2") {
+		t.Fatalf("过扫应放大 scale 系数 1.0015*1.04=1.04156: %s", got)
+	}
+	cb := "crop=w='trunc(iw/1.04/2)*2':h='trunc(ih/1.04/2)*2'"
+	if ri, ci := strings.Index(got, "rotate="), strings.Index(got, cb); ri < 0 || ci < 0 || ci < ri {
+		t.Fatalf("过扫裁回须在 rotate 之后: %s", got)
+	}
+	if got := overscanCropBack(p); got != cb {
+		t.Fatalf("overscanCropBack 不符: %q", got)
+	}
+	if g := BuildGPUVideoChain(p, "k"); !strings.Contains(g, "scale=trunc(iw*1.041560/2)*2") {
+		t.Fatalf("GPU 链过扫放大缺失: %s", g)
+	}
+	noRot := baseParams()
+	noRot.RotateOverscan = 1.04 // 有系数无旋转:不激活
+	if BuildVideoChain(noRot) != BuildVideoChain(baseParams()) ||
+		BuildGPUVideoChain(noRot, "k") != BuildGPUVideoChain(baseParams(), "k") {
+		t.Fatal("无旋转时过扫不得改变双链")
+	}
+	rotOnly := baseParams()
+	rotOnly.Rotate = 0.5
+	noK := baseParams()
+	noK.Rotate = 0.5
+	noK.RotateOverscan = 1 // 系数 1:不激活
+	if BuildVideoChain(noK) != BuildVideoChain(rotOnly) ||
+		BuildGPUVideoChain(noK, "k") != BuildGPUVideoChain(rotOnly, "k") {
+		t.Fatal("过扫系数 1 时不得改变双链")
+	}
+}
+
 func TestBuildVideoChainAtempoSync(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 1.0007

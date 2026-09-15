@@ -195,6 +195,10 @@ func BuildGPUKernel(p *dedup.Params) string {
 	case "ease_in_out":
 		zoomEaseID = 2
 	}
+	mirrorID := 0
+	if p.Mirror {
+		mirrorID = 1
+	}
 	driftDur := float64(p.TargetDuration)
 	if driftDur < 1 {
 		driftDur = 1
@@ -295,6 +299,7 @@ __constant float GLITCH_W[16] = {%s};
 __constant float GLITCH_H[16] = {%s};
 __constant float GLITCH_AMP[16] = {%s};
 __constant int GLITCH_MODE[16] = {%s};
+__constant int MIRROR = %d;
 `, vib, cbR, cbG, cbB, ctMix, ctR, ctB, y0, ymid, y1, rot, noise, noiseSX, noiseSY,
 		noiseTB, noiseLFShare, noiseHotD,
 		hue, barTopR, barTopG, barTopB, barTopA, p.BarTopHeight, barInsetTop,
@@ -302,7 +307,7 @@ __constant int GLITCH_MODE[16] = {%s};
 		driftAmp, driftSpeed, driftWX, driftWY, p.DriftPhase, driftPathID,
 		driftRWFrames, zoomKF, zoomEaseID, driftFPS, driftDur,
 		glitchN, floatArr(gF0, 1), floatArr(gF1, 1), floatArr(gX, 4), floatArr(gY, 4),
-		floatArr(gW, 4), floatArr(gH, 4), floatArr(gAmp, 2), intArr(gMode))
+		floatArr(gW, 4), floatArr(gH, 4), floatArr(gAmp, 2), intArr(gMode), mirrorID)
 
 	b.WriteString(`
 // 三点曲线:中点附近平滑,近似 ffmpeg curves 的样条(三点情形差异 <1/255)
@@ -420,6 +425,11 @@ __kernel void dedup_full(__write_only image2d_t dst,
     // 零值恒等:ZOOM_KF=0 时 zoom_mul 返回精确 1.0f,DRIFT_AMP=0 时偏移精确为零向量。
     float t = (float)index / DRIFT_FPS;
     float2 rel = (float2)(p.x, p.y) - ctr;
+    // 镜像(R8):hflip 在旋转之后,等价于把输出像素先映射到镜像像素(dim.x-1-p.x)
+    // 再走同一几何反变换;MIRROR==0 常量折叠,输出与无镜像逐位一致。
+    if (MIRROR != 0) {
+        rel.x = -rel.x - 1.0f;
+    }
     rel *= zoom_mul(t);
     float cs = cos(-ROT), sn = sin(-ROT);
     float2 sp = (float2)(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs) + ctr
@@ -506,6 +516,9 @@ __kernel void dedup_full(__write_only image2d_t dst,
             // mosaic:8px 格心经同一几何反变换采样,等价 pixelize 的块化观感
             float2 cellc = (float2)(gx0, gy0) +
                 (floor(((float2)(p.x, p.y) - (float2)(gx0, gy0)) / 8.0f) + 0.5f) * 8.0f;
+            if (MIRROR != 0) {
+                cellc.x = (float)dim.x - 1.0f - cellc.x;
+            }
             float2 crel = cellc - ctr;
             crel *= zoom_mul(t);
             float2 csp = (float2)(crel.x * cs - crel.y * sn, crel.x * sn + crel.y * cs) + ctr
@@ -580,6 +593,9 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	// hue 与色带已并入 kernel(省掉下载后再遍历整帧,实测单路快 14%),
 	// 此处不再重复;仅某一侧色带颜色解析不了时,该侧用 CPU drawbox 兜底。
 	post := cpuBarFallback(p)
+	if cb := overscanCropBack(p); cb != "" {
+		post = append([]string{cb}, post...) // 过扫裁回在 kernel 旋转之后、色带兜底之前
+	}
 	postStr := ""
 	if len(post) > 0 {
 		postStr = "," + strings.Join(post, ",")
@@ -694,6 +710,9 @@ func buildGPUTransitionArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 
 	// 色带已并入 kernel;仅某一侧颜色解析不了时该侧用 CPU drawbox 兜底(与 buildGPUArgs 同口径)
 	post := cpuBarFallback(p)
+	if cb := overscanCropBack(p); cb != "" {
+		post = append([]string{cb}, post...) // 过扫裁回在 kernel 旋转之后、色带兜底之前
+	}
 	postStr := ""
 	if len(post) > 0 {
 		postStr = "," + strings.Join(post, ",")
@@ -730,10 +749,12 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 	if p.Atempo > 0 && math.Abs(p.Atempo-1) >= 0.0001 {
 		vf = append(vf, fmt.Sprintf("setpts=PTS/%s", trimFloat(p.Atempo, 6)))
 	}
-	vf = append(vf, fmt.Sprintf("crop=iw-%d:ih-%d:%d:%d",
-		p.PixelShift, p.PixelShift, p.PixelShift, p.PixelShift))
-	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%.6f/2)*2:trunc(ih*%.6f/2)*2",
-		p.ScaleFactor, p.ScaleFactor))
+	vf = append(vf, buildCropPart(p))
+	sf := p.ScaleFactor
+	if overscanActive(p) {
+		sf *= p.RotateOverscan // 过扫放大:kernel 旋转后 CPU 侧居中裁回(R8.7)
+	}
+	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%.6f/2)*2:trunc(ih*%.6f/2)*2", sf, sf))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {
 		switch p.FPSInterpMode {
@@ -751,6 +772,10 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 	// eq 是 yuv 域轻量滤镜(实测仅 +0.4s),留在 CPU 比上传显存更划算
 	if eq := buildEqPart(p); eq != "" {
 		vf = append(vf, eq)
+	}
+	// 暗角在两路共用的 CPU 前段(R8.6 明确不进 kernel):上传前与 CPU 链同位
+	if p.Vignette > 0 {
+		vf = append(vf, "vignette=angle=PI*"+trimFloat(p.Vignette, 4))
 	}
 	// 柔光(tblend)同在 CPU 前段:单输入免 filter_complex 改造,gblur 段内嵌分号仍兼容
 	if glow := buildSoftGlowPart(p); glow != "" {

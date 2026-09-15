@@ -79,6 +79,10 @@ type Params struct {
 	MetaCreation         string        // 随机化后的 creation_time(ISO8601)
 	Transitions          []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle 多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
 	BlockGlitches        []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
+	Mirror               bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
+	CropOffset           [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
+	Vignette             float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
+	RotateOverscan       float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -382,6 +386,29 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	}
 	// 时变局部扰动:追加在末尾不动既有抽参顺序;全模式生效(不限 shuffle)
 	p.BlockGlitches = genBlockGlitches(rng, c, p)
+	// 恒定几何补充(R8):追加在末尾不动既有抽参顺序;老 payload 零值=关闭,天然兜底
+	p.Mirror = rng.Float64() < dc.GeometryTransform.MirrorProbability
+	d := ri(rng, dc.GeometryTransform.CropOffsetJitterPX)
+	if d < 0 {
+		d = 0
+	}
+	// 四边基线 上N/右0/下0/左N(与原 crop=iw-N:ih-N:N:N 逐字等价),各边 ±d 独立抖动并钳非负
+	// (越界钳制在抽参阶段:侧值 <0 即钳 0;总量远小于画面边长,Validate 已钳 d≤32)
+	jit := func(base int) int {
+		v := base + rng.Intn(2*d+1) - d
+		if v < 0 {
+			v = 0
+		}
+		return v
+	}
+	p.CropOffset = [4]int{jit(p.PixelShift), jit(0), jit(0), jit(p.PixelShift)}
+	if rng.Float64() < dc.Vignette.Probability {
+		p.Vignette = round(rf(rng, dc.Vignette.Strength), 4)
+	}
+	p.RotateOverscan = dc.GeometryTransform.RotationOverscanRatio
+	if p.RotateOverscan < 1 {
+		p.RotateOverscan = 1 // 老 payload 无键/非法值 → 关闭过扫(逐帧恒等)
+	}
 	return p
 }
 
@@ -710,12 +737,26 @@ func pHashV8Parts(p *Params) []string {
 	return append(pHashV7Parts(p), glitchMaterial(p))
 }
 
-// PHashV8 当前 56 键参数哈希，Store 新记录写 "v8:" 前缀。
+// PHashV8 冻结 56 键参数哈希，历史 "v8:" 前缀 Store 记录依赖此算法。
 func PHashV8(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV8Parts(p), "|"))))
 }
 
-func PHash(p *Params) string { return PHashV8(p) }
+// pHashV9Parts V9 键表 = V8 56 键 + 恒定几何补充四键(镜像/四边裁切量/暗角/旋转过扫)，共 60 键。
+func pHashV9Parts(p *Params) []string {
+	return append(pHashV8Parts(p),
+		strconv.FormatBool(p.Mirror),
+		fmt.Sprintf("%d_%d_%d_%d", p.CropOffset[0], p.CropOffset[1], p.CropOffset[2], p.CropOffset[3]),
+		strconv.FormatFloat(p.Vignette, 'f', -1, 64),
+		strconv.FormatFloat(p.RotateOverscan, 'f', -1, 64))
+}
+
+// PHashV9 当前 60 键参数哈希，Store 新记录写 "v9:" 前缀。
+func PHashV9(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV9Parts(p), "|"))))
+}
+
+func PHash(p *Params) string { return PHashV9(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -792,7 +833,7 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
@@ -801,8 +842,11 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 	v6 := map[string]struct{}{}
 	v7 := map[string]struct{}{}
 	v8 := map[string]struct{}{}
+	v9 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v9:"):
+			v9[strings.TrimPrefix(value, "v9:")] = struct{}{}
 		case strings.HasPrefix(value, "v8:"):
 			v8[strings.TrimPrefix(value, "v8:")] = struct{}{}
 		case strings.HasPrefix(value, "v7:"):
@@ -821,12 +865,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4, v5, v6, v7, v8
+	return v1, v2, v3, v4, v5, v6, v7, v8, v9
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -852,6 +896,9 @@ func hashesConflict(
 	if _, exists := paramsV8[PHashV8(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV9[PHashV9(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -873,7 +920,10 @@ func hashesConflict(
 	if _, exists := contentV7[CHashV4(p)]; exists {
 		return true
 	}
-	_, exists := contentV8[CHashV4(p)]
+	if _, exists := contentV8[CHashV4(p)]; exists {
+		return true
+	}
+	_, exists := contentV9[CHashV4(p)]
 	return exists
 }
 
@@ -883,20 +933,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph8, ch4 := PHashV8(p), CHashV4(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8) {
+		ph9, ch4 := PHashV9(p), CHashV4(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9) {
 			continue
 		}
-		s.params[key] = "v8:" + ph8
-		s.content[key] = "v8:" + ch4
-		existingP8[ph8] = struct{}{}
-		existingC8[ch4] = struct{}{}
+		s.params[key] = "v9:" + ph9
+		s.content[key] = "v9:" + ch4
+		existingP9[ph9] = struct{}{}
+		existingC9[ch4] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}
