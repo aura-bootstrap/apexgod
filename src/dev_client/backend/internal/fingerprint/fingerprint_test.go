@@ -138,3 +138,41 @@ func TestAlign(t *testing.T) {
 		t.Fatalf("low-entropy k = %d, want 4", k)
 	}
 }
+
+// 13.6:AHash==0(纯色/黑帧)与连续同哈希(静帧)位置不参与最长匹配评分(R2.B.19)。
+// 黑场相接时未掩码版把错位黑帧当真重叠虚报 k;掩码版归零。真重叠不受掩码影响。
+func TestAlignMaskedLowInfo(t *testing.T) {
+	// 掩码规则:首帧 0 掩、连续同哈希掩、孤立非零不掩
+	m := LowInfoMask([]uint64{0, 5, 5, 7, 0})
+	want := []bool{true, false, true, false, true}
+	for i := range want {
+		if m[i] != want[i] {
+			t.Fatalf("LowInfoMask[%d]=%v want %v", i, m[i], want[i])
+		}
+	}
+
+	// 黑场相接:尾 5 黑帧 vs 头 3 黑帧,无真实内容重叠。
+	// 未掩码:错位黑帧汉明 0 全过阈 → 虚报 k=3;掩码:黑帧位置全剔除 → 0。
+	tail := []uint64{111, 0, 0, 0, 0, 0}
+	head := []uint64{0, 0, 0, 222, 333, 444}
+	if k := Align(tail, head, 5); k != 3 {
+		t.Fatalf("unmasked should inflate to 3, got %d", k)
+	}
+	if k := AlignMasked(tail, head, LowInfoMask(tail), LowInfoMask(head), 5); k != 0 {
+		t.Fatalf("masked must return 0, got %d", k)
+	}
+
+	// 静帧(连续同哈希)同样剔除,但真重叠 k=3 保留
+	t2 := []uint64{50, 50, 50, 7, 8, 9}
+	h2 := []uint64{7, 8, 9, 50, 50, 50}
+	if k := AlignMasked(t2, h2, LowInfoMask(t2), LowInfoMask(h2), 5); k != 3 {
+		t.Fatalf("genuine overlap must survive masking, got %d", k)
+	}
+
+	// 无低信息量帧时与 Align 逐字一致
+	a := []uint64{10, 20, 30, 40, 50, 60}
+	b := []uint64{30, 40, 50, 99}
+	if got, want2 := AlignMasked(a, b, LowInfoMask(a), LowInfoMask(b), 5), Align(a, b, 5); got != want2 {
+		t.Fatalf("no low-info frames: masked %d != unmasked %d", got, want2)
+	}
+}

@@ -360,16 +360,55 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 	logEv(events, "母带就绪: %.0fs", masterDur)
 
-	// R9 镜头扫描(12.3 合并扫描器):仅 shuffle+shuffle_align_shot 时跑,耗时上报(12.7)。
-	// 扫描失败降级为不吸附继续出片(不阻断生产),界面日志可见。
+	// R9/R2.B 合并扫描(12.3/13.2 单轮解码):shuffle 模式下镜头吸附或帧缺陷避开任一开启即跑,耗时上报。
+	// 扫描失败降级为不吸附/不避开继续出片(不阻断生产),界面日志可见。
 	var shots []dedup.ShotBoundary
-	if cfg.Clip.ShuffleAlignShot && cfg.Clip.Cropping.Mode == "shuffle" {
+	var bads []dedup.BadInterval
+	if cfg.Clip.Cropping.Mode == "shuffle" && (cfg.Clip.ShuffleAlignShot || cfg.Clip.AvoidBadFrames) {
 		t0 := time.Now()
-		if an, err := master.Analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold); err != nil {
-			logEv(events, "镜头扫描失败,回退段级乱序: %v", err)
+		bd := master.BadDetect{
+			Enable:       cfg.Clip.AvoidBadFrames,
+			BlackMinDur:  cfg.Clip.BlackMinDur,
+			BlackPixTh:   cfg.Clip.BlackPixTh,
+			FreezeMinDur: cfg.Clip.FreezeMinDur,
+		}
+		if an, err := master.Analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold, bd); err != nil {
+			logEv(events, "母带扫描失败,回退段级乱序: %v", err)
 		} else {
 			shots = an.Shots
-			logEv(events, "镜头扫描: %d 个边界,耗时 %.1fs", len(shots), time.Since(t0).Seconds())
+			bads = an.Bads
+			nBlack, nFreeze := 0, 0
+			for _, b := range bads {
+				if b.Kind == "black" {
+					nBlack++
+				} else {
+					nFreeze++
+				}
+			}
+			logEv(events, "母带扫描: %d 个镜头边界,黑帧区间 %d 处,静帧区间 %d 处,耗时 %.1fs",
+				len(shots), nBlack, nFreeze, time.Since(t0).Seconds())
+			// R2.B 三级降级梯子(13.5,design §9.3):静态可行性不足逐级放宽,每级记日志,不得静默。
+			if cfg.Clip.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
+				need := cfg.Clip.Cropping.WindowDurationSec.Min
+				if !dedup.AvoidFeasible(masterDur, bads, need) {
+					logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Clip.BlackPixTh)
+					bd.BlackPixTh = 0.06
+					if an2, err2 := master.Analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold, bd); err2 != nil {
+						logEv(events, "L1 重扫失败,沿用原缺陷清单: %v", err2)
+					} else {
+						bads = an2.Bads
+					}
+				}
+				if !dedup.AvoidFeasible(masterDur, bads, need) {
+					var dropped int
+					bads, dropped = dedup.DropShortBlack(bads, cfg.Clip.BlackMinDur)
+					logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Clip.BlackMinDur)
+				}
+				if !dedup.AvoidFeasible(masterDur, bads, need) {
+					logEv(events, "帧缺陷避开降级 L3: 仍凑不出目标时长,已放弃避开")
+					bads = nil
+				}
+			}
 		}
 	}
 
@@ -387,7 +426,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		emit(events, Event{Type: EvError, Msg: "去重库打开失败: " + err.Error()})
 		return err
 	}
-	st.SetShots(shots, func(format string, args ...any) { logEv(events, format, args...) })
+	st.SetScan(shots, bads, func(format string, args ...any) { logEv(events, format, args...) })
 	pending := st.Pending(cfg.VersionsPerProcess)
 	logEv(events, "待处理: %d 个版本（目标 %d）", len(pending), cfg.VersionsPerProcess)
 	if len(pending) == 0 {

@@ -35,6 +35,14 @@ type ShotBoundary struct {
 	Score float64 // scene_score
 }
 
+// BadInterval 母带帧缺陷区间(R2.B/R9 合并扫描产出,design §6.3)。
+type BadInterval struct {
+	Start float64 // 秒
+	End   float64
+	Kind  string  // "black" / "freeze"
+	Dur   float64 // End - Start
+}
+
 // BlockGlitch 一次时变局部扰动(清单型元素,design §6.3;首个非标量扰动)。
 type BlockGlitch struct {
 	T      float64 // 起始时间(秒,输出相对时间轴)
@@ -156,8 +164,9 @@ func pickBarHeight(rng *rand.Rand, auto bool, r config.RangeF, fontSize int) int
 }
 
 // GenParams 按配置随机生成参数。裁剪按 clip.mode 分支。
-// shots 为母带镜头边界(R9),仅 shuffle+shuffle_align_shot 开启时消费;logf 可 nil。
-func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []ShotBoundary, logf func(string, ...any)) *Params {
+// shots 为母带镜头边界(R9),仅 shuffle+shuffle_align_shot 开启时消费;
+// bads 为母带帧缺陷区间(R2.B),仅 shuffle+avoid_bad_frames 开启时消费(只避开 black 区间);logf 可 nil。
+func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) *Params {
 	c := cfg
 	p := &Params{}
 	dc := c.Dedup
@@ -299,7 +308,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 
 	switch {
 	case c.Clip.Cropping.Mode == "shuffle":
-		p.Segments = genSegments(rng, c, masterDur, shots, logf)
+		p.Segments = genSegments(rng, c, masterDur, shots, bads, logf)
 		p.Transitions = genTransitions(rng, c, p)
 		p.HeadCut = 0
 		total := 0
@@ -494,8 +503,10 @@ func nearestShot(shots []ShotBoundary, t, lo, hi float64) (float64, bool) {
 // 修复 AA 的提前 break 缺陷:先定总长再按均值±30% 抖动分配,末段吃掉剩余,保证总长达标。
 // R9 吸附(ShuffleAlignShot 且 shots 非空):每段把 start/end 吸附到最近镜头边界,不切断镜头;
 // 吸附后时长越出 [segMin,segMax] 或可用区内无边界 → 该段回退不吸附并记日志(R9.4)。
-// 开关关闭或清单为空时 rng 消耗与输出逐字不变(R9.5)。
-func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []ShotBoundary, logf func(string, ...any)) []Segment {
+// R2.B 避开(AvoidBadFrames 且 bads 非空):候选段起点/终点不落入任何黑帧区间,
+// 且段内黑帧累计 ≤ SegBlackBudget(R2.B.14);不满足则重抽至多 8 次,仍不满足按末次候选出片并记日志。
+// 开关关闭或清单为空时 rng 消耗与输出逐字不变(R9.5/R2.B.18)。
+func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) []Segment {
 	n := ri(rng, c.Clip.Cropping.ShuffleSegmentCount)
 	if n < 2 {
 		n = 2
@@ -514,6 +525,8 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 	segMin := math.Max(5, avg*0.7)
 	segMax := math.Max(segMin, avg*1.3)
 	align := c.Clip.ShuffleAlignShot && len(shots) > 0
+	avoidBad := c.Clip.AvoidBadFrames && len(BlackIntervals(bads)) > 0
+	budget := c.Clip.SegBlackBudget
 	segs := make([]Segment, 0, n)
 	remaining := target
 	for i := 0; i < n && remaining > 0; i++ {
@@ -538,10 +551,126 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 				logf("段 %d 回退不吸附: %s", i+1, reason)
 			}
 		}
+		if avoidBad {
+			ok := segBlackOK(bads, start, dur, budget)
+			for try := 0; !ok && try < 7; try++ {
+				start = avoid + rng.Float64()*maxStart
+				dur = t
+				if align {
+					snapped, d, reason := snapToShots(shots, start, t, avoid, avoid+maxStart, masterDur-avoid, segMin, segMax)
+					if reason == "" {
+						start, dur = snapped, d
+					} else if logf != nil {
+						logf("段 %d 回退不吸附: %s", i+1, reason)
+					}
+				}
+				ok = segBlackOK(bads, start, dur, budget)
+			}
+			if !ok {
+				// 平移补救(design §4.2 重抽或平移):整体平移到黑帧区间外沿,保持时长不变
+				if shifted, ok2 := shiftOffBlack(bads, start, dur, budget, avoid, masterDur-avoid); ok2 {
+					start, ok = shifted, true
+				}
+			}
+			if !ok && logf != nil {
+				logf("段 %d 避开失败,按末次候选出片(段内黑帧 %.2fs,预算 %.2fs)", i+1, blackOverlap(bads, start, start+dur), budget)
+			}
+		}
 		segs = append(segs, Segment{Start: round(start, 2), Dur: round(dur, 2)})
 		remaining -= t
 	}
 	return segs
+}
+
+// segBlackOK R2.B.14:段起点/终点均不落入任何黑帧区间,且段内黑帧累计 ≤ budget。
+// 静帧区间不参与避开(仅上报与反馈重叠检测)。
+func segBlackOK(bads []BadInterval, start, dur, budget float64) bool {
+	end := start + dur
+	if insideBlack(bads, start) || insideBlack(bads, end) {
+		return false
+	}
+	return blackOverlap(bads, start, end) <= budget
+}
+
+// shiftOffBlack 平移补救(design §4.2):把段整体平移到某黑帧区间外沿(贴 b.End 或 b.Start-dur,
+// 保持时长不变),取离原起点最近且满足 [lo,endLimit] 边界与预算的平移;无可行平移 ok=false。
+func shiftOffBlack(bads []BadInterval, start, dur, budget, lo, endLimit float64) (float64, bool) {
+	best, ok := 0.0, false
+	for _, b := range bads {
+		if b.Kind != "black" {
+			continue
+		}
+		for _, cand := range []float64{b.End, b.Start - dur} {
+			if cand < lo || cand+dur > endLimit {
+				continue
+			}
+			if !segBlackOK(bads, cand, dur, budget) {
+				continue
+			}
+			if !ok || math.Abs(cand-start) < math.Abs(best-start) {
+				best, ok = cand, true
+			}
+		}
+	}
+	return best, ok
+}
+
+// insideBlack 时刻 t 是否严格落在某黑帧区间内部(贴边界不算)。
+func insideBlack(bads []BadInterval, t float64) bool {
+	for _, b := range bads {
+		if b.Kind != "black" {
+			continue
+		}
+		if t > b.Start && t < b.End {
+			return true
+		}
+	}
+	return false
+}
+
+// blackOverlap [lo,hi] 与全部黑帧区间的累计相交时长。
+func blackOverlap(bads []BadInterval, lo, hi float64) float64 {
+	total := 0.0
+	for _, b := range bads {
+		if b.Kind != "black" {
+			continue
+		}
+		if o := math.Min(hi, b.End) - math.Max(lo, b.Start); o > 0 {
+			total += o
+		}
+	}
+	return total
+}
+
+// BlackIntervals 筛出黑帧区间(R2.B.14 只避开 black;静帧仅上报,design §6.4)。
+func BlackIntervals(bads []BadInterval) []BadInterval {
+	out := make([]BadInterval, 0, len(bads))
+	for _, b := range bads {
+		if b.Kind == "black" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// AvoidFeasible 三级降级梯子的静态可行性判据(design §9.3):
+// 扣除全部黑帧区间后剩余时长能否凑出最低目标时长。
+func AvoidFeasible(masterDur float64, bads []BadInterval, minTarget float64) bool {
+	return masterDur-blackOverlap(bads, 0, masterDur) >= minTarget
+}
+
+// DropShortBlack 剔除 Dur < minDur 的黑帧区间(§9.3 第 2 级:允许短黑帧入段),返回剩余清单与剔除数。
+func DropShortBlack(bads []BadInterval, minDur float64) ([]BadInterval, int) {
+	out := make([]BadInterval, 0, len(bads))
+	dropped := 0
+	for _, b := range bads {
+		if b.Kind == "black" && b.Dur < minDur {
+			dropped++
+			continue
+		}
+		out = append(out, b)
+	}
+	return out, dropped
 }
 
 // snapToShots 把 [start,start+t] 两端各自吸附到最近镜头边界;成功返回新起点与时长,reason 为空。
@@ -969,14 +1098,16 @@ type Store struct {
 	done    map[string]struct{}
 	skipped map[string]struct{}
 	shots   []ShotBoundary       // R9 母带镜头边界,nil=不吸附
-	logf    func(string, ...any) // 吸附回退等原因日志,nil 安全
+	bads    []BadInterval        // R2.B 母带帧缺陷区间,nil=不避开
+	logf    func(string, ...any) // 吸附/避开回退等原因日志,nil 安全
 }
 
-// SetShots 登记母带镜头边界与日志回调(R9),Reserve 抽参时吸附段边界;nil 清单=关闭吸附。
-func (s *Store) SetShots(shots []ShotBoundary, logf func(string, ...any)) {
+// SetScan 登记母带扫描产物(R9 镜头边界 + R2.B 缺陷区间)与日志回调;nil 清单=关闭对应行为。
+func (s *Store) SetScan(shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.shots = shots
+	s.bads = bads
 	s.logf = logf
 }
 
@@ -1113,7 +1244,7 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
-		p := GenParams(rng, cfg, masterDur, s.shots, s.logf)
+		p := GenParams(rng, cfg, masterDur, s.shots, s.bads, s.logf)
 		ph10, ch4 := PHashV10(p), CHashV4(p)
 		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10) {
 			continue

@@ -2,12 +2,14 @@ package master
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/ffmpeg"
 )
 
@@ -120,7 +122,7 @@ func TestAnalyzeShots(t *testing.T) {
 	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
 	ctx := context.Background()
 	t0 := time.Now()
-	a, err := Analyze(ctx, r, master, 0.3)
+	a, err := Analyze(ctx, r, master, 0.3, BadDetect{})
 	if err != nil {
 		t.Fatalf("Analyze: %v", err)
 	}
@@ -143,11 +145,78 @@ func TestAnalyzeShots(t *testing.T) {
 		prev = s.T
 	}
 	// 高阈值单调性:阈值越高边界越少
-	a2, err := Analyze(ctx, r, master, 0.6)
+	a2, err := Analyze(ctx, r, master, 0.6, BadDetect{})
 	if err != nil {
 		t.Fatalf("Analyze(0.6): %v", err)
 	}
 	if len(a2.Shots) > len(a.Shots) {
 		t.Fatalf("阈值 0.6 边界 %d 多于阈值 0.3 的 %d", len(a2.Shots), len(a.Shots))
+	}
+}
+
+// 13.2/13.3:同一轮解码产出黑帧/静帧区间,两口径分别成清单;BadDetect 关闭时 Bads 为空。
+func TestAnalyzeBadIntervals(t *testing.T) {
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	if _, err := os.Stat(r.FFmpeg); err != nil {
+		t.Skip("无内置 ffmpeg")
+	}
+	src := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(src); err != nil {
+		t.Skip("无测试母带")
+	}
+	ctx := context.Background()
+	// 构造样本:2s 黑场 + 3s 真实画面 + 1.5s 纯色静帧 + 1s 黑场
+	dir := t.TempDir()
+	sample := filepath.Join(dir, "bad.mp4")
+	cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg,
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=black:s=320x576:r=25:d=2",
+		"-i", ffpath(src),
+		"-f", "lavfi", "-i", "color=red:s=320x576:r=25:d=1.5",
+		"-f", "lavfi", "-i", "color=black:s=320x576:r=25:d=1",
+		"-filter_complex", "[1:v]trim=5:8,setpts=PTS-STARTPTS,scale=320:576,setsar=1[v1];[0:v]setsar=1[v0];[2:v]setsar=1[v2];[3:v]setsar=1[v3];[v0][v1][v2][v3]concat=n=4:v=1[out]",
+		"-map", "[out]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", sample)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("构造样本失败: %v\n%s", err, out)
+	}
+	a, err := Analyze(ctx, r, sample, 0.9, BadDetect{Enable: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0})
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	var blacks, freezes []dedup.BadInterval
+	for _, b := range a.Bads {
+		if b.Kind == "black" {
+			blacks = append(blacks, b)
+		} else if b.Kind == "freeze" {
+			freezes = append(freezes, b)
+		}
+	}
+	// 黑帧区间(源片质量口径):[0,2] 与 [6.5,7.5] 两处
+	if len(blacks) != 2 {
+		t.Fatalf("black intervals=%d want 2: %+v", len(blacks), blacks)
+	}
+	if math.Abs(blacks[0].Start) > 0.2 || math.Abs(blacks[0].End-2) > 0.2 {
+		t.Fatalf("black[0]=%+v want [0,2]", blacks[0])
+	}
+	if blacks[1].Start < 6.0 || blacks[1].Start > 7.0 {
+		t.Fatalf("black[1]=%+v want start~6.5", blacks[1])
+	}
+	// 静帧区间(另一口径):必须含覆盖红色纯色段 [5,6.5] 的一条
+	found := false
+	for _, f := range freezes {
+		if f.Start <= 5.3 && f.End >= 6.2 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("freeze covering red segment missing: %+v", freezes)
+	}
+	// 关闭检测:Bads 为空(与 R9 行为一致)
+	a2, err := Analyze(ctx, r, sample, 0.9, BadDetect{})
+	if err != nil {
+		t.Fatalf("Analyze(off): %v", err)
+	}
+	if len(a2.Bads) != 0 {
+		t.Fatalf("BadDetect off must yield no bads: %+v", a2.Bads)
 	}
 }

@@ -180,6 +180,13 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       getPath(cfg, 'dedup.soft_glow.implementation') != 'gblur') {
     return true;
   }
+  const badFrameKeys = {
+    'clip.black_min_dur', 'clip.black_pix_th',
+    'clip.freeze_min_dur', 'clip.seg_black_budget',
+  };
+  if (badFrameKeys.contains(key) && getPath(cfg, 'clip.avoid_bad_frames') != true) {
+    return true;
+  }
   if (key.startsWith('concurrency.') &&
       key != 'concurrency.automatic_concurrency.enabled' &&
       getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
@@ -297,6 +304,40 @@ final configPages = <ConfigPage>[
         sliderMin: 0.05,
         sliderMax: 0.95,
         hint: 'scene_score 阈值(0.05~0.95),越小检出边界越多;推荐 0.3',
+      ),
+    ]),
+    FieldGroup('帧缺陷避开', 'shuffle 选段避开源片黑场/长静帧(不切割母带,只调整选取窗口)', [
+      FieldDef(
+        'clip.avoid_bad_frames',
+        '避开帧缺陷区间',
+        FieldKind.bool,
+        hint: '仅 shuffle 模式生效;剩余区间不足时按降级梯子逐级放宽并记日志',
+      ),
+      FieldDef(
+        'clip.black_min_dur',
+        '黑帧最短时长(秒)',
+        FieldKind.decimal,
+        hint: 'blackdetect d= 判定门限(0.1~10);低于此时长的黑场不算缺陷',
+      ),
+      FieldDef(
+        'clip.black_pix_th',
+        '黑帧亮度阈值',
+        FieldKind.slider,
+        sliderMin: 0.01,
+        sliderMax: 0.5,
+        hint: 'blackdetect pix_th=(0.01~0.5),越大判黑越宽松;推荐 0.10',
+      ),
+      FieldDef(
+        'clip.freeze_min_dur',
+        '静帧最短时长(秒)',
+        FieldKind.decimal,
+        hint: 'freezedetect d= 判定门限(0.2~30);静帧只上报与反馈重叠检测,不参与避开',
+      ),
+      FieldDef(
+        'clip.seg_black_budget',
+        '单段黑帧预算(秒)',
+        FieldKind.decimal,
+        hint: '单段内容忍的黑帧累计时长(0~30);0=完全不容忍',
       ),
     ]),
   ]),

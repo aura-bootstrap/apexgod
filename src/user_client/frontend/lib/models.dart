@@ -125,6 +125,13 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       getPath(cfg, 'overlay.bottom_band.automatic_height') == true) {
     return true;
   }
+  const badFrameKeys = {
+    'clip.black_min_dur', 'clip.black_pix_th',
+    'clip.freeze_min_dur', 'clip.seg_black_budget',
+  };
+  if (badFrameKeys.contains(key) && getPath(cfg, 'clip.avoid_bad_frames') != true) {
+    return true;
+  }
   if (key.startsWith('concurrency.') &&
       key != 'concurrency.automatic_concurrency.enabled' &&
       getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
@@ -184,6 +191,13 @@ final configPages = <ConfigPage>[
     FieldGroup('镜头吸附', '服务器按任务下发;shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
       FieldDef('clip.shuffle_align_shot', '镜头边界吸附', FieldKind.bool),
       FieldDef('clip.scene_threshold', '镜头检测阈值', FieldKind.slider),
+    ], serverManaged: true),
+    FieldGroup('帧缺陷避开', '服务器按任务下发;shuffle 选段避开源片黑场/长静帧', [
+      FieldDef('clip.avoid_bad_frames', '避开帧缺陷区间', FieldKind.bool),
+      FieldDef('clip.black_min_dur', '黑帧最短时长(秒)', FieldKind.decimal),
+      FieldDef('clip.black_pix_th', '黑帧亮度阈值', FieldKind.slider),
+      FieldDef('clip.freeze_min_dur', '静帧最短时长(秒)', FieldKind.decimal),
+      FieldDef('clip.seg_black_budget', '单段黑帧预算(秒)', FieldKind.decimal),
     ], serverManaged: true),
   ]),
   ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [

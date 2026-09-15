@@ -400,6 +400,11 @@ void main() {
           'clip.cropping.micro_segment_count',
           'clip.shuffle_align_shot',
           'clip.scene_threshold',
+          'clip.avoid_bad_frames',
+          'clip.black_min_dur',
+          'clip.black_pix_th',
+          'clip.freeze_min_dur',
+          'clip.seg_black_budget',
         ]);
         // 托管转场组只读徽章,可编辑滑杆仍仅窗口截取区间一个
         expect(find.byType(RangeSlider), findsOneWidget);

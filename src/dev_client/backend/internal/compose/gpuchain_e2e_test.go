@@ -2,6 +2,7 @@ package compose
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"math/rand"
 	"os"
@@ -1314,7 +1315,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	masterDur := probeDuration(t, masterPath, "v:0")
 
 	t0 := time.Now()
-	an, err := master.Analyze(ctx, r, masterPath, 0.3)
+	an, err := master.Analyze(ctx, r, masterPath, 0.3, master.BadDetect{})
 	if err != nil {
 		t.Fatalf("镜头扫描失败: %v", err)
 	}
@@ -1342,7 +1343,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	var p *dedup.Params
 	snapped, seed := 0, 0
 	for i := 0; i < 40; i++ {
-		cand := dedup.GenParams(rand.New(rand.NewSource(int64(i))), cfg, masterDur, an.Shots, nil)
+		cand := dedup.GenParams(rand.New(rand.NewSource(int64(i))), cfg, masterDur, an.Shots, nil, nil)
 		n := 0
 		for _, s := range cand.Segments {
 			if onBoundary(s.Start) && onBoundary(s.Start+s.Dur) {
@@ -1385,7 +1386,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	offCfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	offCfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
 	offCfg.Clip.Transition.Probability = 0
-	off := dedup.GenParams(rand.New(rand.NewSource(int64(seed))), offCfg, masterDur, an.Shots, nil)
+	off := dedup.GenParams(rand.New(rand.NewSource(int64(seed))), offCfg, masterDur, an.Shots, nil, nil)
 
 	outOn, outOff := render(p, "shotalign_on.mp4"), render(off, "shotalign_off.mp4")
 	dv, da := probeDuration(t, outOn, "v:0"), probeDuration(t, outOn, "a:0")
@@ -1404,5 +1405,151 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	// 音频走独立 -ss/-t 精确通路:必须贴合实际段总长(±0.05s),吸附不得使其漂移
 	if math.Abs(da-actual) > 0.05 {
 		t.Fatalf("吸附产物音频总时长漂移: a=%.3f 实际 %.2f", da, actual)
+	}
+}
+
+// 13.9/13.10 R2.B 帧缺陷避开端到端:构造含中段黑场(28s 真实+2s 黑场+30s 真实)的母带,
+// 单轮扫描检出缺陷区间 → GenParams 避开抽参(40 种子无一段相交,关闭档对照必撞)
+// → 走既有 .ffconcat 通路出片 → 产物黑帧区间数 0 ≤ 母带 1(13.10),
+// 音画流时长差按 demuxer 过读余量(段数×0.2s)、音频贴合实际段总长 ±0.05s(13.9)。
+func TestAvoidBadFramesEndToEnd(t *testing.T) {
+	src := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(src); err != nil {
+		t.Skip("无测试母带")
+	}
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	ctx := context.Background()
+
+	// 构造样本:28s 真实 + 2s 黑场 + 30s 真实 = 60s,配 440Hz 正弦音轨
+	dir := t.TempDir()
+	masterPath := filepath.Join(dir, "master_black.mp4")
+	mk := ffmpeg.HiddenCommand(ctx, r.FFmpeg,
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:d=60",
+		"-i", src,
+		"-f", "lavfi", "-i", "color=black:s=320x576:r=25:d=2",
+		"-filter_complex", "[1:v]trim=5:33,setpts=PTS-STARTPTS,scale=320:576,setsar=1[v1];[2:v]setsar=1[bk];[1:v]trim=5:35,setpts=PTS-STARTPTS,scale=320:576,setsar=1[v2];[v1][bk][v2]concat=n=3:v=1[out]",
+		"-map", "[out]", "-map", "0:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", "-c:a", "aac", "-t", "60", masterPath)
+	if out, err := mk.CombinedOutput(); err != nil {
+		t.Fatalf("构造样本失败: %v\n%s", err, out)
+	}
+	masterDur := probeDuration(t, masterPath, "v:0")
+
+	t0 := time.Now()
+	an, err := master.Analyze(ctx, r, masterPath, 0.9, master.BadDetect{
+		Enable: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0,
+	})
+	if err != nil {
+		t.Fatalf("母带扫描失败: %v", err)
+	}
+	blacks := dedup.BlackIntervals(an.Bads)
+	t.Logf("母带扫描: 黑帧区间 %d 处 %+v,静帧 %d 处,耗时 %.2fs", len(blacks), blacks, len(an.Bads)-len(blacks), time.Since(t0).Seconds())
+	if len(blacks) != 1 {
+		t.Fatalf("样本应检出 1 处黑帧区间: %+v", blacks)
+	}
+	if math.Abs(blacks[0].Start-28) > 0.3 || math.Abs(blacks[0].End-30) > 0.3 {
+		t.Fatalf("黑帧区间位置异常: %+v", blacks[0])
+	}
+	bk := blacks[0]
+	intersects := func(s dedup.Segment) bool { return s.Start < bk.End && s.Start+s.Dur > bk.Start }
+
+	mkCfg := func(avoid bool) *config.Config {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Clip.Cropping.Mode = "shuffle"
+		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 18, Max: 18}
+		cfg.Clip.AvoidBadFrames = avoid
+		cfg.Clip.Transition.Probability = 0 // 走 concat demuxer 既有通路
+		return cfg
+	}
+	onCfg := mkCfg(true)
+	var p *dedup.Params
+	cleanSegs, totalSegs, fallbackLogs := 0, 0, 0
+	for i := 0; i < 40; i++ {
+		var logs []string
+		logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+		cand := dedup.GenParams(rand.New(rand.NewSource(int64(i))), onCfg, masterDur, nil, an.Bads, logf)
+		clean := true
+		for _, s := range cand.Segments {
+			totalSegs++
+			if intersects(s) {
+				clean = false
+			} else {
+				cleanSegs++
+			}
+		}
+		for _, l := range logs {
+			if strings.Contains(l, "避开失败") {
+				fallbackLogs++
+			}
+		}
+		if clean && p == nil {
+			p = cand
+		}
+	}
+	t.Logf("避开命中: %d/%d 段干净,段级回退日志 %d 条", cleanSegs, totalSegs, fallbackLogs)
+	if p == nil {
+		t.Fatal("40 种子内无全干净参数组")
+	}
+	// 黑场居母带中段、可用窗远大于段长:重抽+平移必可行,应 100% 干净且零回退日志
+	if cleanSegs != totalSegs {
+		t.Fatalf("避开应 100%% 命中: %d/%d", cleanSegs, totalSegs)
+	}
+	if fallbackLogs != 0 {
+		t.Fatalf("不应有段级回退: %d 条", fallbackLogs)
+	}
+	offHit := false
+	for i := 0; i < 40; i++ {
+		cand := dedup.GenParams(rand.New(rand.NewSource(int64(i))), mkCfg(false), masterDur, nil, nil, nil)
+		for _, s := range cand.Segments {
+			if intersects(s) {
+				offHit = true
+			}
+		}
+	}
+	if !offHit {
+		t.Fatal("对照组 40 种子无一撞黑帧区间,样本或断言设计失效")
+	}
+
+	// 出片(避开档 seed 0 参数)
+	out := filepath.Join(dir, "avoid_on.mp4")
+	listPath := filepath.Join(dir, "segments.ffconcat")
+	if err := writeSegmentList(listPath, masterPath, p.Segments); err != nil {
+		t.Fatal(err)
+	}
+	enc := config.Default()
+	enc.Encoding.Encoder.Codec = "h264_nvenc"
+	enc.Encoding.Encoder.Preset = "p4"
+	args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})
+	cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+	cmd.Dir = dir
+	if outp, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("出片失败: %v\n%s", err, string(outp))
+	}
+
+	dv, da := probeDuration(t, out, "v:0"), probeDuration(t, out, "a:0")
+	actual := 0.0
+	for _, s := range p.Segments {
+		actual += s.Dur
+	}
+	t.Logf("避开产物 v=%.3f a=%.3f 实际总长 %.2f", dv, da, actual)
+	margin := float64(len(p.Segments)) * 0.2
+	if math.Abs(dv-da) > margin {
+		t.Fatalf("避开产物音画差超 demuxer 过读余量(%.2fs): %.3f", margin, dv-da)
+	}
+	if math.Abs(da-actual) > 0.05 {
+		t.Fatalf("避开产物音频总时长漂移: a=%.3f 实际 %.2f", da, actual)
+	}
+
+	// 13.10 效果断言:产物黑帧区间数 ≤ 母带(此处应为 0,段全部避开黑场)
+	bd, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		"-i", out, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-an", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		t.Fatalf("产物 blackdetect 失败: %v\n%s", err, bd)
+	}
+	if n := strings.Count(string(bd), "black_start"); n > len(blacks) {
+		t.Fatalf("产物黑帧区间 %d 处 > 母带 %d 处", n, len(blacks))
+	} else {
+		t.Logf("产物黑帧区间 %d 处(母带 %d 处)", n, len(blacks))
 	}
 }

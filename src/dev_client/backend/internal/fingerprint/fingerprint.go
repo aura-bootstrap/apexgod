@@ -103,26 +103,48 @@ func Hamming(a, b uint64) int { return bits.OnesCount64(a ^ b) }
 // 不能取"全过阈的最长 k":低信息量画面(静帧/黑场/合成图)错位帧也能全过阈,
 // 会把重叠虚报数倍;真重叠帧近似同源,平均距离显著更低,评分制稳定锁定真重叠。
 func Align(tail, head []uint64, maxHamming int) int {
+	return AlignMasked(tail, head, nil, nil, maxHamming)
+}
+
+// LowInfoMask 标记低信息量帧位置(R2.B.19):AHash==0(纯色/黑帧)或与前一帧同哈希(静帧)。
+// 这些帧错位也能全过阈,必须从最长匹配评分中剔除,否则重叠被虚报(上方注释记录的坑)。
+func LowInfoMask(hashes []uint64) []bool {
+	m := make([]bool, len(hashes))
+	for i, h := range hashes {
+		if h == 0 || (i > 0 && h == hashes[i-1]) {
+			m[i] = true
+		}
+	}
+	return m
+}
+
+// AlignMasked 同 Align,但任一侧被掩码标记的帧位置不参与评分(既不计入匹配数也不计入平均距离)。
+// 掩码 nil 或短于哈希列时视为全不掩,与 Align 逐字一致。
+func AlignMasked(tail, head []uint64, tailMask, headMask []bool, maxHamming int) int {
 	kmax := len(tail)
 	if len(head) < kmax {
 		kmax = len(head)
 	}
-	bestK, bestSum := 0, 0
+	bestK, bestSum, bestN := 0, 0, 0
 	for k := 1; k <= kmax; k++ {
 		off := len(tail) - k
-		matches, sum := 0, 0
+		matches, sum, n := 0, 0, 0
 		for i := 0; i < k; i++ {
+			if (off+i < len(tailMask) && tailMask[off+i]) || (i < len(headMask) && headMask[i]) {
+				continue
+			}
+			n++
 			d := Hamming(tail[off+i], head[i])
 			sum += d
 			if d <= maxHamming {
 				matches++
 			}
 		}
-		if matches*10 < k*9 {
+		if n == 0 || matches*10 < n*9 {
 			continue
 		}
-		if bestK == 0 || sum*bestK <= bestSum*k { // 平均距离更小,或持平取更长 k
-			bestK, bestSum = k, sum
+		if bestK == 0 || sum*bestN <= bestSum*n { // 平均距离更小,或持平取更长 k
+			bestK, bestSum, bestN = k, sum, n
 		}
 	}
 	return bestK
@@ -212,7 +234,7 @@ func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, 
 			if err != nil {
 				return err
 			}
-			secs = float64(Align(tail, head, opts.HammingMax)) / float64(opts.SampleFPS)
+			secs = float64(AlignMasked(tail, head, LowInfoMask(tail), LowInfoMask(head), opts.HammingMax)) / float64(opts.SampleFPS)
 			return nil
 		}, func(n int, e error) {
 			if onLog != nil {

@@ -37,7 +37,12 @@
       }
     },
     "shuffle_align_shot": false,
-    "scene_threshold": 0.3
+    "scene_threshold": 0.3,
+    "avoid_bad_frames": false,
+    "black_min_dur": 0.5,
+    "black_pix_th": 0.1,
+    "freeze_min_dur": 1.0,
+    "seg_black_budget": 0.0
   },
   "dedup": {
     "geometry_transform": {
