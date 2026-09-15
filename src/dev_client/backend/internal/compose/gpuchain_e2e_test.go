@@ -732,3 +732,82 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		})
 	})
 }
+
+// 7.7 转场时长守恒:转场启用 vs 关闭两次出片。转场路径逐帧精确,补偿后产物
+// 总时长贴合名义总长(±1 帧)、音画流时长差 <0.1s(音画同步红线);demuxer 路径
+// 既有 B 帧尾刷过读(每段 +3~5 帧),两侧总时长差须在其过读余量内。
+func TestTransitionEndToEnd(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	newParams := func(transitions []dedup.Transition) *dedup.Params {
+		return &dedup.Params{
+			HeadCut: 0, TargetDuration: 24,
+			PixelShift: 8, ScaleFactor: 1.0, FPS: "25", CRF: 28,
+			Saturation: 1.02, Contrast: 1.0, Brightness: 0, Gamma: 1.0,
+			Atempo:      1.0,
+			Segments:    []dedup.Segment{{Start: 5, Dur: 8}, {Start: 15, Dur: 8}, {Start: 25, Dur: 8}},
+			Transitions: transitions,
+		}
+	}
+	render := func(t *testing.T, p *dedup.Params) (string, string) {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out_001.mp4")
+		cfg := config.Default()
+		cfg.Encoding.Encoder.Codec = "h264_nvenc"
+		cfg.Encoding.Encoder.Preset = "p4"
+		input := master
+		if len(p.Segments) > 0 && len(p.Transitions) == 0 {
+			// 无转场分段走 concat demuxer:清单由 runRender 落盘,e2e 直跑须自写
+			input = filepath.Join(dir, "segments.ffconcat")
+			if err := writeSegmentList(input, master, p.Segments); err != nil {
+				t.Fatal(err)
+			}
+		}
+		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, input, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out, strings.Join(args, " ")
+	}
+	off, argsOff := render(t, newParams(nil))
+	on, argsOn := render(t, newParams([]dedup.Transition{
+		{AfterSeg: 0, Kind: "fade", Frames: 6},
+		{AfterSeg: 1, Kind: "dissolve", Frames: 4},
+	}))
+	// 参数级:关闭走 concat demuxer 原路径;启用走 xfade/acrossfade 拼接,offset=累计名义时长-转场时长
+	if !strings.Contains(argsOff, "concatdec_select") || strings.Contains(argsOff, "xfade") {
+		t.Fatalf("关闭转场应走 demuxer 原路径: %s", argsOff)
+	}
+	for _, want := range []string{
+		"xfade=transition=fade:duration=0.24:offset=7.76",
+		"xfade=transition=dissolve:duration=0.16:offset=15.84",
+		"acrossfade=d=0.24", "acrossfade=d=0.16",
+	} {
+		if !strings.Contains(argsOn, want) {
+			t.Fatalf("转场参数缺失 %q: %s", want, argsOn)
+		}
+	}
+	dOffV, dOffA := probeDuration(t, off, "v:0"), probeDuration(t, off, "a:0")
+	dOnV, dOnA := probeDuration(t, on, "v:0"), probeDuration(t, on, "a:0")
+	t.Logf("关闭转场 v=%.3f a=%.3f;启用转场 v=%.3f a=%.3f", dOffV, dOffA, dOnV, dOnA)
+	// 转场路径逐帧精确:补偿后总时长必须贴合名义总长(±1 帧),证明转场不吃时长
+	if math.Abs(dOnV-24) > 0.05 || math.Abs(dOnA-24) > 0.05 {
+		t.Fatalf("转场产物应贴合名义 24s: v=%.3f a=%.3f", dOnV, dOnA)
+	}
+	// 音画同步红线:转场产物音画流时长差 <0.1s
+	if math.Abs(dOnV-dOnA) > 0.1 {
+		t.Fatalf("转场产物音画流时长差超限: %.3f", dOnV-dOnA)
+	}
+	// demuxer 路径既有 B 帧重排尾刷过读(实测每段 +3~5 帧,锁定路径本阶段不改):
+	// 关闭 vs 启用总时长差上限按 段数×0.2s 给余量;音频两侧同为精确 -ss/-t 输入,应逐字一致
+	if math.Abs(dOffV-dOnV) > 0.25 {
+		t.Fatalf("转场引入的时长漂移超 demuxer 过读余量: off=%.3f on=%.3f", dOffV, dOnV)
+	}
+	if math.Abs(dOffA-dOnA) > 0.05 {
+		t.Fatalf("音频总时长不应因转场改变: off=%.3f on=%.3f", dOffA, dOnA)
+	}
+}

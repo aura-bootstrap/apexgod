@@ -383,6 +383,9 @@ func encodeTail(p *dedup.Params, cfg *config.Config, codec, preset, outPath stri
 // serialSegmentsHead 视频走 concat demuxer 单链顺序读分段;音频每段独立 -ss/-t 输入。
 // 输入索引:0=分段清单 1..N=分段音频(仅音频),其后按 PNGs() 顺序排文字层 PNG(只传实际启用的)。
 func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath string, layers TextLayers) []string {
+	if len(p.Transitions) > 0 {
+		return transitionSegmentsHead(p, vfStr, masterPath, layers)
+	}
 	n := len(p.Segments)
 	fc := []string{}
 	if layers.Any() {
@@ -436,6 +439,105 @@ func segmentsAudioChain(p *dedup.Params) string {
 	}
 	parts = append(parts, chain)
 	return strings.Join(parts, ";")
+}
+
+// transitionAt 交界 i 的转场(无则 nil)。
+func transitionAt(p *dedup.Params, afterSeg int) *dedup.Transition {
+	for i := range p.Transitions {
+		if p.Transitions[i].AfterSeg == afterSeg {
+			return &p.Transitions[i]
+		}
+	}
+	return nil
+}
+
+// transitionWindows 每段实际读取窗口:转场交界后段头部前移 frames/fps 补偿
+// (xfade/acrossfade 重叠吃掉 D 秒,补偿后产物总时长与无转场逐字一致)。
+// 抽参已保证后段起点 ≥ D;此处仍钳 0 防御。
+func transitionWindows(p *dedup.Params) []dedup.Segment {
+	wins := make([]dedup.Segment, len(p.Segments))
+	copy(wins, p.Segments)
+	fps, err := strconv.ParseFloat(p.FPS, 64)
+	if err != nil || fps <= 0 {
+		return wins
+	}
+	for _, t := range p.Transitions {
+		d := float64(t.Frames) / fps
+		w := &wins[t.AfterSeg+1]
+		w.Start -= d
+		if w.Start < 0 {
+			w.Start = 0
+		}
+		w.Dur += d
+	}
+	return wins
+}
+
+// transitionInputs 转场模式输入:每段一个 -ss/-t(音视频同窗口,窗口含补偿)。
+// 输入索引:0..N-1=各段,其后按 PNGs() 顺序排文字层 PNG。
+func transitionInputs(wins []dedup.Segment, masterPath string) []string {
+	var args []string
+	for _, w := range wins {
+		args = append(args, "-ss", trimFloat(w.Start, 3), "-t", trimFloat(w.Dur, 3), "-i", ffpath(masterPath))
+	}
+	return args
+}
+
+// transitionJoinFilters 段间转场拼接图:交界处转场走 xfade(视频)+acrossfade(音频),
+// 硬切走 concat;音频并入既有定式(独立 -ss/-t 输入 + asetpts 归零 + 段间拼接 +
+// BuildAudioChain 收尾),不依赖 concat demuxer 元数据。输出标签 [vjoin]/[ajoin]。
+func transitionJoinFilters(p *dedup.Params) string {
+	fps, _ := strconv.ParseFloat(p.FPS, 64)
+	var parts []string
+	for i := range p.Segments {
+		parts = append(parts, fmt.Sprintf("[%d:v]setpts=PTS-STARTPTS[v%d]", i, i))
+		parts = append(parts, fmt.Sprintf("[%d:a]asetpts=PTS-STARTPTS[a%d]", i, i))
+	}
+	prevV, prevA := "v0", "a0"
+	cum := 0.0 // 已拼接流的累计名义时长(补偿使累计值不受转场侵蚀)
+	for i := 0; i+1 < len(p.Segments); i++ {
+		cum += p.Segments[i].Dur
+		nextV, nextA := fmt.Sprintf("x%d", i+1), fmt.Sprintf("y%d", i+1)
+		if t := transitionAt(p, i); t != nil && fps > 0 {
+			d := float64(t.Frames) / fps
+			parts = append(parts, fmt.Sprintf("[%s][v%d]xfade=transition=%s:duration=%s:offset=%s[%s]",
+				prevV, i+1, t.Kind, trimFloat(d, 3), trimFloat(cum-d, 3), nextV))
+			parts = append(parts, fmt.Sprintf("[%s][a%d]acrossfade=d=%s[%s]", prevA, i+1, trimFloat(d, 3), nextA))
+		} else {
+			parts = append(parts, fmt.Sprintf("[%s][v%d]concat=n=2:v=1:a=0[%s]", prevV, i+1, nextV))
+			parts = append(parts, fmt.Sprintf("[%s][a%d]concat=n=2:v=0:a=1[%s]", prevA, i+1, nextA))
+		}
+		prevV, prevA = nextV, nextA
+	}
+	parts = append(parts, fmt.Sprintf("[%s]null[vjoin]", prevV))
+	if af := BuildAudioChain(p); af != "" {
+		parts = append(parts, fmt.Sprintf("[%s]%s[ajoin]", prevA, af))
+	} else {
+		parts = append(parts, fmt.Sprintf("[%s]anull[ajoin]", prevA))
+	}
+	return strings.Join(parts, ";")
+}
+
+// transitionSegmentsHead 段间转场模式头部:concat demuxer 表达不了重叠转场,
+// 改逐段独立输入 + transitionJoinFilters 拼接,拼接后走与单链一致的 vfStr/文字层。
+func transitionSegmentsHead(p *dedup.Params, vfStr, masterPath string, layers TextLayers) []string {
+	n := len(p.Segments)
+	fc := []string{transitionJoinFilters(p)}
+	if layers.Any() {
+		fc = append(fc, fmt.Sprintf("[vjoin]%s[vimg]", vfStr))
+		fc = append(fc, overlayChain(p, layers, "vimg", n)...)
+	} else {
+		if black := blackFrameFilter(p); black != "" {
+			vfStr += "," + black
+		}
+		fc = append(fc, fmt.Sprintf("[vjoin]%s[vout]", vfStr))
+	}
+	args := []string{"-y"}
+	args = append(args, transitionInputs(transitionWindows(p), masterPath)...)
+	for _, png := range layers.PNGs() {
+		args = append(args, "-i", ffpath(png))
+	}
+	return append(args, "-filter_complex", strings.Join(fc, ";"), "-map", "[vout]", "-map", "[ajoin]")
 }
 
 func writeSegmentList(path, masterPath string, segments []dedup.Segment) error {

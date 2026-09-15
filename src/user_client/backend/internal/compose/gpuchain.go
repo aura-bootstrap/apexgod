@@ -541,6 +541,9 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 // 视频段:select 先行(与 CPU 链位置一致)→ 几何/eq → 上传 → kernel → 下载 → 文字叠加。
 func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	listPath, masterPath, outPath string, layers TextLayers, kernelPath string) []string {
+	if len(p.Transitions) > 0 {
+		return buildGPUTransitionArgs(p, cfg, codec, preset, masterPath, outPath, layers, kernelPath)
+	}
 	head := []string{"-y",
 		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
 		"-copyts", "-vsync", "0", "-segment_time_metadata", "1",
@@ -578,6 +581,49 @@ func buildGPUSegmentsArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 	}
 	parts = append(parts, segmentsAudioChain(p)+"[aud]")
 	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "[aud]")
+	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
+}
+
+// buildGPUTransitionArgs 段间转场模式的 GPU 流水线参数:逐段独立输入(窗口含补偿)
+// → transitionJoinFilters 拼接(xfade/acrossfade/concat)→ 几何/eq → 上传 kernel →
+// 下载 → 文字叠加,与 buildGPUSegmentsArgs 的 kernel 段同构;音频走 transitionJoinFilters
+// 内并的定式(独立 -ss/-t + asetpts + acrossfade/concat + BuildAudioChain)。
+func buildGPUTransitionArgs(p *dedup.Params, cfg *config.Config, codec, preset,
+	masterPath, outPath string, layers TextLayers, kernelPath string) []string {
+	head := []string{"-y",
+		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl"}
+	head = append(head, transitionInputs(transitionWindows(p), masterPath)...)
+	// 输入索引:0..N-1=各段(音视频同窗口),其后是文字 PNG(只传实际启用的层)
+	n := len(p.Segments)
+	for _, png := range layers.PNGs() {
+		head = append(head, "-i", ffpath(png))
+	}
+
+	// 色带已并入 kernel;仅某一侧颜色解析不了时该侧用 CPU drawbox 兜底(与 buildGPUArgs 同口径)
+	post := cpuBarFallback(p)
+	postStr := ""
+	if len(post) > 0 {
+		postStr = "," + strings.Join(post, ",")
+	}
+	// 黑屏帧须在整链末尾:有文字层时由 overlayChain 收尾,无文字层时拼在这里
+	if !layers.Any() {
+		if black := blackFrameFilter(p); black != "" {
+			postStr += "," + black
+		}
+	}
+
+	gpuSeg := fmt.Sprintf("[vjoin]%s[gin];[gin]program_opencl=source=%s:kernel=dedup_full[gout];"+
+		"[gout]hwdownload,format=rgba%s",
+		BuildGPUVideoChain(p, kernelPath), kernelFileRef(kernelPath), postStr)
+
+	parts := []string{transitionJoinFilters(p)}
+	if layers.Any() {
+		parts = append(parts, gpuSeg+"[vimg]")
+		parts = append(parts, overlayChain(p, layers, "vimg", n)...)
+	} else {
+		parts = append(parts, gpuSeg+"[vout]")
+	}
+	head = append(head, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "[ajoin]")
 	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
 }
 

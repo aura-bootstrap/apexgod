@@ -146,6 +146,17 @@ void main() {
       'dedup.container_metadata.metadata_jitter',
     ]);
     expect(containerMeta.fields.single.kind, FieldKind.bool);
+    final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    final transition = clip.groups.singleWhere((g) => g.title == '段间转场');
+    expect(transition.fields.map((f) => f.key), [
+      'clip.transition.probability',
+      'clip.transition.kind',
+      'clip.transition.frames',
+    ]);
+    final frames = transition.fields.singleWhere(
+        (f) => f.key == 'clip.transition.frames');
+    expect(frames.kind, FieldKind.range);
+    expect(frames.rangeInteger, isTrue);
   });
 
   testWidgets('值形态:null/num/list/半缺/字符串/反序/超程/负值 均不装 ErrorWidget', (t) async {

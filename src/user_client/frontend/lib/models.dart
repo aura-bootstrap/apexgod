@@ -66,7 +66,10 @@ class FieldGroup {
   final String title;
   final String caption;
   final List<FieldDef> fields;
-  const FieldGroup(this.title, this.caption, this.fields);
+  // serverManaged=true:该组字段由服务器按任务下发,页内以只读徽章展示,不渲染编辑控件
+  final bool serverManaged;
+  const FieldGroup(this.title, this.caption, this.fields,
+      {this.serverManaged = false});
 }
 
 class ConfigPage {
@@ -166,6 +169,14 @@ final configPages = <ConfigPage>[
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true),
     ]),
+    FieldGroup('段间转场', '服务器按任务下发;shuffle 段间硬切改随机转场,产物总时长不变', [
+      FieldDef('clip.transition.probability', '转场启用概率', FieldKind.slider),
+      FieldDef('clip.transition.kind', '转场手法', FieldKind.dropdown,
+          options: ['fade', 'dissolve', 'slide', 'random'],
+          optionLabels: {'fade': '淡入淡出', 'dissolve': '叠化', 'slide': '滑动(随机方向)', 'random': '随机'}),
+      FieldDef('clip.transition.frames', '转场时长(帧)', FieldKind.range,
+          rangeInteger: true),
+    ], serverManaged: true),
   ]),
   ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [

@@ -816,6 +816,118 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 	}
 }
 
+// 转场窗口补偿:转场交界后段读取窗口头部前移 frames/fps、时长相应加长,
+// 补偿后产物总时长与无转场逐字一致;FPS 不可解析时原样返回。
+func TestTransitionWindowsCompensation(t *testing.T) {
+	p := &dedup.Params{FPS: "25",
+		Segments:    []dedup.Segment{{Start: 5, Dur: 8}, {Start: 15, Dur: 8}, {Start: 25, Dur: 8}},
+		Transitions: []dedup.Transition{{AfterSeg: 0, Kind: "fade", Frames: 6}},
+	}
+	wins := transitionWindows(p)
+	if wins[0] != p.Segments[0] || wins[2] != p.Segments[2] {
+		t.Fatalf("非转场后段窗口不应变: %#v", wins)
+	}
+	if math.Abs(wins[1].Start-14.76) > 1e-9 || math.Abs(wins[1].Dur-8.24) > 1e-9 {
+		t.Fatalf("后段窗口应前移 0.24s 并加长 0.24s: %#v", wins[1])
+	}
+	// Segments 名义值不被改写(进度/TargetDuration 语义不变)
+	if p.Segments[1].Start != 15 || p.Segments[1].Dur != 8 {
+		t.Fatalf("Segments 名义值不应被改写: %#v", p.Segments[1])
+	}
+	p.FPS = ""
+	if wins := transitionWindows(p); wins[1] != p.Segments[1] {
+		t.Fatalf("FPS 不可解析应原样返回: %#v", wins[1])
+	}
+}
+
+// 转场拼接图:交界走 xfade(视频)+acrossfade(音频),offset=累计名义时长-转场时长;
+// 硬切走 concat;音频并入既有定式(asetpts 归零 + BuildAudioChain 收尾)。
+func TestTransitionJoinFilters(t *testing.T) {
+	p := &dedup.Params{FPS: "25", Atempo: 1.0007,
+		Segments:    []dedup.Segment{{Start: 5, Dur: 8}, {Start: 15, Dur: 8}, {Start: 25, Dur: 8}},
+		Transitions: []dedup.Transition{{AfterSeg: 0, Kind: "dissolve", Frames: 6}},
+	}
+	got := transitionJoinFilters(p)
+	for _, want := range []string{
+		"[0:v]setpts=PTS-STARTPTS[v0]", "[2:a]asetpts=PTS-STARTPTS[a2]",
+		"[v0][v1]xfade=transition=dissolve:duration=0.24:offset=7.76[x1]",
+		"[a0][a1]acrossfade=d=0.24[y1]",
+		"[x1][v2]concat=n=2:v=1:a=0[x2]",
+		"[y1][a2]concat=n=2:v=0:a=1[y2]",
+		"[x2]null[vjoin]", "[y2]atempo=1.0007[ajoin]",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %s", want, got)
+		}
+	}
+}
+
+// 转场启用时弃 concat demuxer:逐段独立 -ss/-t 输入(含补偿窗口)+ xfade/acrossfade 拼接。
+// 无转场分段仍走 demuxer 原路径,由 TestBuildArgsSerialSegments 逐字锁定。
+func TestBuildArgsSerialSegmentsTransition(t *testing.T) {
+	p := baseParams()
+	p.HeadCut, p.TargetDuration = 0, 0
+	p.Atempo = 1.0007
+	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}, {Start: 300, Dur: 50}}
+	p.Transitions = []dedup.Transition{{AfterSeg: 0, Kind: "fade", Frames: 6}}
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
+		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		// 音视频同窗口独立输入:第二段含 0.24s 前移补偿,第三段不变
+		"-ss 10 -t 60 -i W:/w/master.mp4", "-ss 199.76 -t 70.24 -i W:/w/master.mp4", "-ss 300 -t 50 -i W:/w/master.mp4",
+		"xfade=transition=fade:duration=0.24:offset=59.76", "acrossfade=d=0.24",
+		"atempo=1.0007[ajoin]",
+		// 文字 PNG 输入索引排在 3 个分段输入之后
+		"[vimg][3:v]overlay=x='4':y=2[vt0]", "[vt0][4:v]overlay=",
+		"-map [vout]", "-map [ajoin]",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+	for _, forbidden := range []string{"-f concat", "-copyts", "concatdec_select", ".ffconcat", "-vsync"} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("transition segments should not contain %q: %s", forbidden, joined)
+		}
+	}
+}
+
+// 分段转场 + GPU 链:拼接图先产出 [vjoin],再接 GPU 视频链;无 -copyts/concat demuxer。
+func TestBuildArgsSegmentsGPUChainTransition(t *testing.T) {
+	p := baseParams()
+	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
+	p.Transitions = []dedup.Transition{{AfterSeg: 0, Kind: "slideleft", Frames: 9}}
+	p.ColorTemp = true // 触发 GPUChainable
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Encoding.GPUColorPipeline.Enabled = true
+	workDir := t.TempDir()
+	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{})
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"program_opencl=source=", ":kernel=dedup_full", "hwupload",
+		"-ss 199.64 -t 70.36 -i W:/w/master.mp4",
+		"xfade=transition=slideleft:duration=0.36:offset=59.64",
+		"[vjoin]", "[gout]hwdownload,format=rgba",
+		"-init_hw_device opencl=ocl", "-filter_hw_device ocl",
+		"-map [vout]", "-map [ajoin]",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+	for _, forbidden := range []string{"-hwaccel cuda", "-f concat", "-copyts", "concatdec_select"} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("transition GPU chain should not contain %q: %s", forbidden, joined)
+		}
+	}
+	entries, err := filepath.Glob(filepath.Join(workDir, "kernel_*.cl"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("kernel 应落盘 1 个: %v %v", entries, err)
+	}
+}
+
 func TestWriteSegmentList(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "segments.ffconcat")
 	err := writeSegmentList(path, `W:\media\master's.mp4`, []dedup.Segment{

@@ -118,6 +118,26 @@ class _GroupCard extends StatelessWidget {
           ]),
         ),
         const Divider(indent: 0),
+        // 托管组只读:纯徽章列出字段名,不渲染编辑控件(与 _ServerManagedPage 同视觉)
+        if (group.serverManaged)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final f in group.fields)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: t.bg,
+                    border: Border.all(color: t.border),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(f.label,
+                      style: TextStyle(fontSize: 11.5, color: t.dim)),
+                ),
+            ]),
+          )
+        else
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
           child: LayoutBuilder(builder: (context, c) {

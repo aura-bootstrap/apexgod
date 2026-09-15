@@ -392,9 +392,15 @@ void main() {
         expect(find.text('保存配置'), findsOneWidget, reason: p.navId);
       }
       if (p.navId == 'clip') {
-        expect(p.groups.expand((g) => g.fields).map((f) => f.key),
-            ['clip.cropping.window_duration_sec']);
+        expect(p.groups.expand((g) => g.fields).map((f) => f.key), [
+          'clip.cropping.window_duration_sec',
+          'clip.transition.probability',
+          'clip.transition.kind',
+          'clip.transition.frames',
+        ]);
+        // 托管转场组只读徽章,可编辑滑杆仍仅窗口截取区间一个
         expect(find.byType(RangeSlider), findsOneWidget);
+        expect(find.text('转场启用概率'), findsOneWidget);
       }
       if (p.navId == 'overlay') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),

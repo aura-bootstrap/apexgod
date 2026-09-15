@@ -21,7 +21,14 @@ type Segment struct {
 	Dur   float64
 }
 
-// Params 去重参数(59 维标量 + 可选乱序段 Segments,与 PHash/CHash 项数一致)。
+// Transition 一处段间转场(清单型元素,design §6.3)。
+type Transition struct {
+	AfterSeg int    // 在第几段之后(0 起,即 Segments[AfterSeg] 与 Segments[AfterSeg+1] 之间)
+	Kind     string // 已解析的具体 xfade 转场名(fade/dissolve/slideleft/slideright/slideup/slidedown)
+	Frames   int    // 转场持续帧数;吃掉时长 = Frames / fps,由组装期前移后段读取窗口补偿
+}
+
+// Params 去重参数(59 维标量 + 可选乱序段 Segments + 段间转场清单 Transitions,与 PHash/CHash 项数一致)。
 type Params struct {
 	PixelShift           int
 	ScaleFactor          float64
@@ -44,21 +51,22 @@ type Params struct {
 	NoiseLowfreqShare    float64
 	NoiseHotDensity      float64
 	Rotate               float64
-	DriftAmp             float64 // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
-	DriftSpeed           float64 // 漂移速度 px/s
-	DriftPath            string  // 漂移轨迹:lissajous/random_walk/linear
-	DriftPhase           float64 // 轨迹初相 rad(每版本独立随机,不进配置)
-	ZoomKeyframe         float64 // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
-	ZoomEase             string  // 缩放缓动:sine/linear/ease_in_out
-	SoftGlow             bool    // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
-	SoftGlowMode         string  // 混合模式:softlight/overlay/screen
-	SoftGlowOpacity      float64 // 不透明度(上限 0.30,压 tblend 拖影风险)
-	SoftGlowImpl         string  // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
-	SoftGlowSigma        float64 // 高斯模糊半径(仅 gblur 路径消费)
-	GopJitter            int     // 本版 keyint;0=跟随编码器默认 GOP
-	MetadataJitter       bool    // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
-	MetaEncoder          string  // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
-	MetaCreation         string  // 随机化后的 creation_time(ISO8601)
+	DriftAmp             float64      // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
+	DriftSpeed           float64      // 漂移速度 px/s
+	DriftPath            string       // 漂移轨迹:lissajous/random_walk/linear
+	DriftPhase           float64      // 轨迹初相 rad(每版本独立随机,不进配置)
+	ZoomKeyframe         float64      // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
+	ZoomEase             string       // 缩放缓动:sine/linear/ease_in_out
+	SoftGlow             bool         // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
+	SoftGlowMode         string       // 混合模式:softlight/overlay/screen
+	SoftGlowOpacity      float64      // 不透明度(上限 0.30,压 tblend 拖影风险)
+	SoftGlowImpl         string       // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
+	SoftGlowSigma        float64      // 高斯模糊半径(仅 gblur 路径消费)
+	GopJitter            int          // 本版 keyint;0=跟随编码器默认 GOP
+	MetadataJitter       bool         // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
+	MetaEncoder          string       // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
+	MetaCreation         string       // 随机化后的 creation_time(ISO8601)
+	Transitions          []Transition // 清单型:每处段间转场的 kind+frames(仅 shuffle 多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
 	BarTopColor          string
 	BarTopAlpha          float64
 	BarTopHeight         int
@@ -266,6 +274,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 	switch {
 	case c.Clip.Cropping.Mode == "shuffle":
 		p.Segments = genSegments(rng, c, masterDur)
+		p.Transitions = genTransitions(rng, c, p)
 		p.HeadCut = 0
 		total := 0
 		for _, s := range p.Segments {
@@ -446,6 +455,47 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment 
 	return segs
 }
 
+// genTransitions 乱序多段的段间转场抽参:每个交界处独立按概率抽取。
+// 抽中要求后段起点 ≥ frames/fps(组装期把后段读取窗口前移这么多补偿 xfade 吃掉的
+// 重叠时长);已在片头附近放不下补偿的交界处放弃转场。不改写 Segments 名义值。
+func genTransitions(rng *rand.Rand, c *config.Config, p *Params) []Transition {
+	tcfg := c.Clip.Transition
+	if len(p.Segments) < 2 || tcfg.Probability <= 0 || tcfg.Frames.Max < 1 {
+		return nil
+	}
+	fps, err := strconv.ParseFloat(p.FPS, 64)
+	if err != nil || fps <= 0 {
+		return nil
+	}
+	var out []Transition
+	for i := 0; i+1 < len(p.Segments); i++ {
+		if rng.Float64() >= tcfg.Probability {
+			continue
+		}
+		frames := ri(rng, tcfg.Frames)
+		if frames < 1 {
+			continue
+		}
+		if p.Segments[i+1].Start < float64(frames)/fps {
+			continue
+		}
+		out = append(out, Transition{AfterSeg: i, Kind: resolveTransitionKind(rng, tcfg.Kind), Frames: frames})
+	}
+	return out
+}
+
+// resolveTransitionKind 把配置枚举解析为具体 xfade 转场名:random 三选一,slide 随机方向。
+// 落进 Params 的必须是解析后的具体名,否则同一参数两次序列化可能不同(哈希稳定性)。
+func resolveTransitionKind(rng *rand.Rand, kind string) string {
+	if kind == "random" {
+		kind = []string{"fade", "dissolve", "slide"}[rng.Intn(3)]
+	}
+	if kind == "slide" {
+		return []string{"slideleft", "slideright", "slideup", "slidedown"}[rng.Intn(4)]
+	}
+	return kind
+}
+
 func round(v float64, digits int) float64 {
 	p := 1.0
 	for i := 0; i < digits; i++ {
@@ -548,12 +598,32 @@ func pHashV6Parts(p *Params) []string {
 		p.MetaEncoder, p.MetaCreation)
 }
 
-// PHashV6 当前 54 键参数哈希，Store 新记录写 "v6:" 前缀。
+// PHashV6 冻结 54 键参数哈希，历史 "v6:" 前缀 Store 记录依赖此算法。
 func PHashV6(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV6Parts(p), "|"))))
 }
 
-func PHash(p *Params) string { return PHashV6(p) }
+// transitionsMaterial 转场清单稳定序列化(抽参按 AfterSeg 升序生成,顺序天然稳定;
+// 否则同一清单产出不同哈希 → Reserve 假冲突)。
+func transitionsMaterial(p *Params) string {
+	var b strings.Builder
+	for _, t := range p.Transitions {
+		fmt.Fprintf(&b, "%d_%s_%d;", t.AfterSeg, t.Kind, t.Frames)
+	}
+	return b.String()
+}
+
+// pHashV7Parts V7 键表 = V6 54 键 + 段间转场清单序列化，共 55 键。
+func pHashV7Parts(p *Params) []string {
+	return append(pHashV6Parts(p), transitionsMaterial(p))
+}
+
+// PHashV7 当前 55 键参数哈希，Store 新记录写 "v7:" 前缀。
+func PHashV7(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(strings.Join(pHashV7Parts(p), "|"))))
+}
+
+func PHash(p *Params) string { return PHashV7(p) }
 
 func cHashV1Material(p *Params) string {
 	if len(p.Segments) > 0 {
@@ -580,14 +650,22 @@ func CHashV2(p *Params) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV2Material(p))))
 }
 
-// CHashV3 在 V2 素材末尾追加减帧开关与黑屏帧占比/落点种子。
-func CHashV3(p *Params) string {
-	material := strings.Join([]string{cHashV2Material(p), strconv.FormatBool(p.FPSDrop),
+func cHashV3Material(p *Params) string {
+	return strings.Join([]string{cHashV2Material(p), strconv.FormatBool(p.FPSDrop),
 		strconv.FormatFloat(p.BlackRatio, 'f', -1, 64), strconv.Itoa(p.BlackSeed)}, "|")
-	return fmt.Sprintf("%x", md5.Sum([]byte(material)))
 }
 
-func CHash(p *Params) string { return CHashV3(p) }
+// CHashV3 在 V2 素材末尾追加减帧开关与黑屏帧占比/落点种子,历史 "v3:"~"v6:" 前缀记录依赖此算法。
+func CHashV3(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV3Material(p))))
+}
+
+// CHashV4 在 V3 素材末尾追加段间转场清单(转场使段读取窗口前移补偿,内容维度必须可见)。
+func CHashV4(p *Params) string {
+	return fmt.Sprintf("%x", md5.Sum([]byte(cHashV3Material(p)+"|"+transitionsMaterial(p))))
+}
+
+func CHash(p *Params) string { return CHashV4(p) }
 
 func NoiseSeed(p *Params) uint32 {
 	seed, _ := strconv.ParseUint(PHashV1(p)[:8], 16, 32)
@@ -622,15 +700,18 @@ func OpenStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
+func splitHashVersions(values map[string]string) (map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}, map[string]struct{}) {
 	v1 := map[string]struct{}{}
 	v2 := map[string]struct{}{}
 	v3 := map[string]struct{}{}
 	v4 := map[string]struct{}{}
 	v5 := map[string]struct{}{}
 	v6 := map[string]struct{}{}
+	v7 := map[string]struct{}{}
 	for _, value := range values {
 		switch {
+		case strings.HasPrefix(value, "v7:"):
+			v7[strings.TrimPrefix(value, "v7:")] = struct{}{}
 		case strings.HasPrefix(value, "v6:"):
 			v6[strings.TrimPrefix(value, "v6:")] = struct{}{}
 		case strings.HasPrefix(value, "v5:"):
@@ -645,12 +726,12 @@ func splitHashVersions(values map[string]string) (map[string]struct{}, map[strin
 			v1[value] = struct{}{}
 		}
 	}
-	return v1, v2, v3, v4, v5, v6
+	return v1, v2, v3, v4, v5, v6, v7
 }
 
 func hashesConflict(
 	p *Params,
-	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6 map[string]struct{},
+	paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7 map[string]struct{},
 ) bool {
 	if _, exists := paramsV1[PHashV1(p)]; exists {
 		return true
@@ -670,6 +751,9 @@ func hashesConflict(
 	if _, exists := paramsV6[PHashV6(p)]; exists {
 		return true
 	}
+	if _, exists := paramsV7[PHashV7(p)]; exists {
+		return true
+	}
 	if _, exists := contentV1[CHashV1(p)]; exists {
 		return true
 	}
@@ -685,7 +769,10 @@ func hashesConflict(
 	if _, exists := contentV5[CHashV3(p)]; exists {
 		return true
 	}
-	_, exists := contentV6[CHashV3(p)]
+	if _, exists := contentV6[CHashV3(p)]; exists {
+		return true
+	}
+	_, exists := contentV7[CHashV4(p)]
 	return exists
 }
 
@@ -695,20 +782,20 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	defer s.mu.Unlock()
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
-	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6 := splitHashVersions(s.params)
-	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6 := splitHashVersions(s.content)
+	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7 := splitHashVersions(s.params)
+	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7 := splitHashVersions(s.content)
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur)
-		ph6, ch3 := PHashV6(p), CHashV3(p)
-		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6) {
+		ph7, ch4 := PHashV7(p), CHashV4(p)
+		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7) {
 			continue
 		}
-		s.params[key] = "v6:" + ph6
-		s.content[key] = "v6:" + ch3
-		existingP6[ph6] = struct{}{}
-		existingC6[ch3] = struct{}{}
+		s.params[key] = "v7:" + ph7
+		s.content[key] = "v7:" + ch4
+		existingP7[ph7] = struct{}{}
+		existingC7[ch4] = struct{}{}
 		if err := store.SaveJSON(filepath.Join(s.dir, "params_db.json"), s.params); err != nil {
 			return nil, err
 		}

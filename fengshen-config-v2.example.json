@@ -23,6 +23,14 @@
         "min": 6,
         "max": 12
       }
+    },
+    "transition": {
+      "probability": 0.4,
+      "kind": "random",
+      "frames": {
+        "min": 3,
+        "max": 9
+      }
     }
   },
   "dedup": {

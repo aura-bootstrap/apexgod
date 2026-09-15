@@ -182,6 +182,17 @@ final configPages = <ConfigPage>[
           sliderMin: 2, sliderMax: 20, hardMax: 100,
           hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机'),
     ]),
+    FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
+      FieldDef('clip.transition.probability', '转场启用概率', FieldKind.slider,
+          hint: '0=关闭;仅 shuffle 多段模式生效,每个段间交界独立抽选'),
+      FieldDef('clip.transition.kind', '转场手法', FieldKind.dropdown,
+          options: ['fade', 'dissolve', 'slide', 'random'],
+          optionLabels: {'fade': '淡入淡出', 'dissolve': '叠化', 'slide': '滑动(随机方向)', 'random': '随机'},
+          hint: 'slide/random 在抽参时解析为具体手法,保证同版本产物稳定'),
+      FieldDef('clip.transition.frames', '转场时长(帧)', FieldKind.range,
+          sliderMin: 0, sliderMax: 30, unit: '帧', rangeInteger: true, hardMax: 60,
+          hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变'),
+    ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [

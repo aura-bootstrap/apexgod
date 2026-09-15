@@ -50,10 +50,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 44 个可见字段,裁剪页仅截取区间', () {
+  test('字段定义覆盖:五个配置页 47 个可见字段,裁剪页截取区间+托管转场组', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 44);
+    expect(total, 47);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'overlay', 'encoding', 'spec']);
@@ -71,8 +71,14 @@ void main() {
     ]);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.serverManaged, isFalse);
-    expect(clip.groups.expand((g) => g.fields).map((f) => f.key),
-        ['clip.cropping.window_duration_sec']);
+    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
+      'clip.cropping.window_duration_sec',
+      'clip.transition.probability',
+      'clip.transition.kind',
+      'clip.transition.frames',
+    ]);
+    expect(clip.groups.singleWhere((g) => g.title == '裁剪').serverManaged, isFalse);
+    expect(clip.groups.singleWhere((g) => g.title == '段间转场').serverManaged, isTrue);
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
