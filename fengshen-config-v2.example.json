@@ -35,7 +35,9 @@
         "min": 3,
         "max": 9
       }
-    }
+    },
+    "shuffle_align_shot": false,
+    "scene_threshold": 0.3
   },
   "dedup": {
     "geometry_transform": {

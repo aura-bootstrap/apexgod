@@ -50,8 +50,10 @@ type OverlapDetectionCfg struct {
 	MaxHammingDistance int `json:"max_hamming_distance"`
 }
 type ClipCfg struct {
-	Cropping   CroppingCfg   `json:"cropping"`
-	Transition TransitionCfg `json:"transition"`
+	Cropping         CroppingCfg   `json:"cropping"`
+	Transition       TransitionCfg `json:"transition"`
+	ShuffleAlignShot bool          `json:"shuffle_align_shot"`
+	SceneThreshold   float64       `json:"scene_threshold"`
 }
 type CroppingCfg struct {
 	Mode                string  `json:"mode"`
@@ -293,7 +295,7 @@ func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
-			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}},
+			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3},
 		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
@@ -339,7 +341,8 @@ var coreShape = map[string]any{
 		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
 	},
 	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
-		"transition": map[string]any{"probability": nil, "kind": nil, "frames": rangeShape}},
+		"transition": map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
+		"shuffle_align_shot": nil, "scene_threshold": nil},
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil, "mirror_probability": nil, "crop_offset_jitter_px": rangeShape, "rotation_overscan_ratio": nil},
 		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil, "black_frame_ratio": rangeShape, "drop_probability": nil, "drop_candidates_fps": nil},
@@ -504,6 +507,9 @@ func (c *Config) Validate() []FieldError {
 	checkRange("clip.transition.frames", c.Clip.Transition.Frames)
 	if r := c.Clip.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
 		add("clip.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
+	}
+	if t := c.Clip.SceneThreshold; t < 0.05 || t > 0.95 {
+		add("clip.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
 	}
 
 	checkRange("dedup.geometry_transform.pixel_shift_px", c.Dedup.GeometryTransform.PixelShiftPX)

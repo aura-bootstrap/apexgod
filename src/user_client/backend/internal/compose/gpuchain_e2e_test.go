@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"math"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/diag"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/master"
 	"fengshen-slicer/internal/mediadur"
 )
 
@@ -1297,4 +1299,110 @@ func TestColorDriftEndToEnd(t *testing.T) {
 
 	// 11.8 出片耗时记录(单路 10s 窗口;12 路吞吐口径由任务 1.7 实测结论锁定)
 	t.Logf("出片耗时: GPU关闭=%v GPU漂移=%v CPU漂移=%v", offCost, onCost, cpuCost)
+}
+
+// 12.7/12.8 R9 镜头吸附端到端:真实母带单轮扫描出边界(耗时可观测),
+// GenParams 吸附抽参(至少一段两端落在边界上),走既有 .ffconcat 通路出片,
+// 音画流时长差 <0.1s 红线 + 总时长贴合名义值(demuxer B 帧尾刷过读按段数×0.2s 给余量)。
+func TestShotAlignEndToEnd(t *testing.T) {
+	masterPath := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(masterPath); err != nil {
+		t.Skip("无测试母带")
+	}
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	ctx := context.Background()
+	masterDur := probeDuration(t, masterPath, "v:0")
+
+	t0 := time.Now()
+	an, err := master.Analyze(ctx, r, masterPath, 0.3)
+	if err != nil {
+		t.Fatalf("镜头扫描失败: %v", err)
+	}
+	t.Logf("镜头扫描: %d 个边界,耗时 %.2fs(母带 %.1fs)", len(an.Shots), time.Since(t0).Seconds(), masterDur)
+	if len(an.Shots) == 0 {
+		t.Fatal("clip45 应检出镜头边界")
+	}
+
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "shuffle"
+	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
+	cfg.Clip.ShuffleAlignShot = true
+	cfg.Clip.SceneThreshold = 0.3
+	cfg.Clip.Transition.Probability = 0 // 走 concat demuxer 既有通路
+
+	onBoundary := func(v float64) bool {
+		for _, s := range an.Shots {
+			if math.Abs(v-s.T) < 0.051 {
+				return true
+			}
+		}
+		return false
+	}
+	var p *dedup.Params
+	snapped, seed := 0, 0
+	for i := 0; i < 40; i++ {
+		cand := dedup.GenParams(rand.New(rand.NewSource(int64(i))), cfg, masterDur, an.Shots, nil)
+		n := 0
+		for _, s := range cand.Segments {
+			if onBoundary(s.Start) && onBoundary(s.Start+s.Dur) {
+				n++
+			}
+		}
+		if n > snapped {
+			p, snapped, seed = cand, n, i
+		}
+		if snapped >= 2 {
+			break
+		}
+	}
+	if p == nil || snapped == 0 {
+		t.Fatal("40 个种子内无任何吸附段")
+	}
+	t.Logf("吸附段 %d/%d(seed %d): %+v", snapped, len(p.Segments), seed, p.Segments)
+
+	render := func(p *dedup.Params, name string) string {
+		dir := t.TempDir()
+		out := filepath.Join(dir, name)
+		listPath := filepath.Join(dir, "segments.ffconcat")
+		if err := writeSegmentList(listPath, masterPath, p.Segments); err != nil {
+			t.Fatal(err)
+		}
+		enc := config.Default()
+		enc.Encoding.Encoder.Codec = "h264_nvenc"
+		enc.Encoding.Encoder.Preset = "p4"
+		args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd.Dir = dir
+		if outp, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("出片失败: %v\n%s", err, string(outp))
+		}
+		return out
+	}
+	// 同种子关闭档:demuxer 路径基线(既有 B 帧重排尾刷过读,阶段4 实测每段 +3~5 帧已登记)
+	offCfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	offCfg.Clip.Cropping.Mode = "shuffle"
+	offCfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+	offCfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
+	offCfg.Clip.Transition.Probability = 0
+	off := dedup.GenParams(rand.New(rand.NewSource(int64(seed))), offCfg, masterDur, an.Shots, nil)
+
+	outOn, outOff := render(p, "shotalign_on.mp4"), render(off, "shotalign_off.mp4")
+	dv, da := probeDuration(t, outOn, "v:0"), probeDuration(t, outOn, "a:0")
+	ov, oa := probeDuration(t, outOff, "v:0"), probeDuration(t, outOff, "a:0")
+	actual := 0.0
+	for _, s := range p.Segments {
+		actual += s.Dur
+	}
+	t.Logf("吸附 v=%.3f a=%.3f 实际总长 %.2f;关闭档 v=%.3f a=%.3f", dv, da, actual, ov, oa)
+	// demuxer 路径既有 B 帧重排尾刷过读(阶段4 实测每段 +3~5 帧,本阶段不改):
+	// 音画差全部来自视频过读,余量按段数×0.2s;吸附只改段边界位置,不新增机制
+	margin := float64(len(p.Segments)) * 0.2
+	if math.Abs(dv-da) > margin {
+		t.Fatalf("吸附产物音画差超 demuxer 过读余量(%.2fs): %.3f", margin, dv-da)
+	}
+	// 音频走独立 -ss/-t 精确通路:必须贴合实际段总长(±0.05s),吸附不得使其漂移
+	if math.Abs(da-actual) > 0.05 {
+		t.Fatalf("吸附产物音频总时长漂移: a=%.3f 实际 %.2f", da, actual)
+	}
 }

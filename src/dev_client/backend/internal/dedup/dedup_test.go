@@ -1,6 +1,7 @@
 package dedup
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 	"path/filepath"
@@ -19,7 +20,7 @@ func TestGenParamsFullMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
-	p := GenParams(rng, cfg, 981.4)
+	p := GenParams(rng, cfg, 981.4, nil, nil)
 	if p.HeadCut < 0 || p.HeadCut > 1.5 {
 		t.Fatalf("head_cut %v out of [0,1.5]", p.HeadCut)
 	}
@@ -58,8 +59,8 @@ func TestGenParamsFPSInterp(t *testing.T) {
 	onCfg.Dedup.TemporalProcessing.InterpolationMode = "blend"
 	onCfg.Dedup.TemporalProcessing.DropProbability = 0
 
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if off.FPSInterp || off.FPSInterpMode != "linear" {
 		t.Fatalf("disabled interp = %v/%q, want false/linear", off.FPSInterp, off.FPSInterpMode)
 	}
@@ -81,8 +82,8 @@ func TestGenParamsFPSDrop(t *testing.T) {
 	onCfg.Dedup.TemporalProcessing.DropProbability = 1
 	onCfg.Dedup.TemporalProcessing.InterpolationProbability = 1
 
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if off.FPSDrop {
 		t.Fatal("drop probability 0 must never drop")
 	}
@@ -119,8 +120,8 @@ func TestGenParamsDrift(t *testing.T) {
 	offCfg.Dedup.GeometryTransform.ZoomEase = ""
 	onCfg := *base
 
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if off.DriftAmp != 0 || off.DriftSpeed != 0 || off.ZoomKeyframe != 0 {
 		t.Fatalf("关闭档应为零值: %+v", off)
 	}
@@ -138,9 +139,9 @@ func TestGenParamsDrift(t *testing.T) {
 	}
 	// 初相每版本独立:不同种子序列相邻两次抽取不得恒等
 	rng := rand.New(rand.NewSource(7))
-	prev := GenParams(rng, &onCfg, 981.4).DriftPhase
+	prev := GenParams(rng, &onCfg, 981.4, nil, nil).DriftPhase
 	for i := 0; i < 10; i++ {
-		if next := GenParams(rng, &onCfg, 981.4).DriftPhase; next == prev {
+		if next := GenParams(rng, &onCfg, 981.4, nil, nil).DriftPhase; next == prev {
 			t.Fatal("相邻版本初相不得相同")
 		} else {
 			prev = next
@@ -166,8 +167,8 @@ func TestGenParamsSoftGlow(t *testing.T) {
 	onCfg := *base
 	onCfg.Dedup.SoftGlow.Probability = 1
 
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if off.SoftGlow {
 		t.Fatal("概率 0 必须永不启用柔光")
 	}
@@ -202,8 +203,8 @@ func TestGenParamsGopMeta(t *testing.T) {
 	onCfg := *base
 	onCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
 
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if off.GopJitter != 0 {
 		t.Fatalf("gop_jitter {0,0} 必须跟随编码器默认: %d", off.GopJitter)
 	}
@@ -246,7 +247,7 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 	onCfg.Dedup.BlockGlitch.SizeRatio = config.RangeF{Min: 0.03, Max: 0.2} // 超 0.08 上限,抽参必须钳死
 	onCfg.Dedup.BlockGlitch.Mode = "bright"
 
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if len(on.BlockGlitches) != 6 {
 		t.Fatalf("概率=1 时条数须等于 count 抽值: %d", len(on.BlockGlitches))
 	}
@@ -289,15 +290,15 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 	} {
 		cfg := *base
 		mutate(&cfg)
-		if got := GenParams(rand.New(rand.NewSource(42)), &cfg, 981.4); got.BlockGlitches != nil {
+		if got := GenParams(rand.New(rand.NewSource(42)), &cfg, 981.4, nil, nil); got.BlockGlitches != nil {
 			t.Fatalf("%s 必须关闭局部扰动: %+v", name, got.BlockGlitches)
 		}
 	}
 
 	offCfg := *base
 	offCfg.Dedup.BlockGlitch.Probability = 0
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
-	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
+	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	on2.BlockGlitches = nil
 	// glitch 开关改变 rng 消耗量,尾部 R8 几何与 R10 色彩漂移抽参随 rng 流偏移,不参与本断言
 	off.Mirror, on2.Mirror = false, false
@@ -319,7 +320,7 @@ func TestGenParamsConstGeometry(t *testing.T) {
 	onCfg.Dedup.GeometryTransform.CropOffsetJitterPX = config.RangeF{Min: 4, Max: 4}
 	onCfg.Dedup.Vignette.Probability = 1
 	onCfg.Dedup.Vignette.Strength = config.RangeF{Min: 0.1, Max: 0.1}
-	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	if !on.Mirror {
 		t.Fatal("mirror_probability=1 必须镜像")
 	}
@@ -347,7 +348,7 @@ func TestGenParamsConstGeometry(t *testing.T) {
 	offCfg.Dedup.GeometryTransform.CropOffsetJitterPX = config.RangeF{}
 	offCfg.Dedup.Vignette.Probability = 0
 	offCfg.Dedup.GeometryTransform.RotationOverscanRatio = 0
-	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4)
+	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil)
 	if off.Mirror {
 		t.Fatal("mirror_probability=0 不得镜像")
 	}
@@ -362,7 +363,7 @@ func TestGenParamsConstGeometry(t *testing.T) {
 		t.Fatalf("过扫系数 <1 必须钳到 1(关闭): %v", off.RotateOverscan)
 	}
 
-	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4)
+	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil)
 	on2.Mirror, on2.CropOffset, on2.Vignette, on2.RotateOverscan = false, [4]int{}, 0, 0
 	off.Mirror, off.CropOffset, off.Vignette, off.RotateOverscan = false, [4]int{}, 0, 0
 	// R8 开关改变 rng 消耗量,尾部 R10 色彩漂移抽参随 rng 流偏移,不参与本断言
@@ -380,7 +381,7 @@ func TestGenParamsColorDrift(t *testing.T) {
 	base.Dedup.ColorAdjustment.HueDriftDegrees = config.RangeF{Min: 1, Max: 3}
 	base.Dedup.ColorAdjustment.DriftPeriodSec = config.RangeF{Min: 5, Max: 12}
 	for seed := int64(0); seed < 200; seed++ {
-		p := GenParams(rand.New(rand.NewSource(seed)), base, 981.4)
+		p := GenParams(rand.New(rand.NewSource(seed)), base, 981.4, nil, nil)
 		if p.ExposureDrift < 0.01 || p.ExposureDrift > 0.03 {
 			t.Fatalf("曝光漂移越界: %v", p.ExposureDrift)
 		}
@@ -394,7 +395,7 @@ func TestGenParamsColorDrift(t *testing.T) {
 
 	short := *base
 	short.Dedup.ColorAdjustment.DriftPeriodSec = config.RangeF{Min: 0.2, Max: 0.9}
-	p := GenParams(rand.New(rand.NewSource(42)), &short, 981.4)
+	p := GenParams(rand.New(rand.NewSource(42)), &short, 981.4, nil, nil)
 	if p.ExposureDrift != 0 || p.HueDrift != 0 || p.DriftPeriod != 0 {
 		t.Fatalf("周期 <1s 必须强制关闭漂移: %+v", p)
 	}
@@ -403,7 +404,7 @@ func TestGenParamsColorDrift(t *testing.T) {
 	off.Dedup.ColorAdjustment.ExposureDrift = config.RangeF{}
 	off.Dedup.ColorAdjustment.HueDriftDegrees = config.RangeF{}
 	off.Dedup.ColorAdjustment.DriftPeriodSec = config.RangeF{}
-	p = GenParams(rand.New(rand.NewSource(42)), &off, 981.4)
+	p = GenParams(rand.New(rand.NewSource(42)), &off, 981.4, nil, nil)
 	if p.ExposureDrift != 0 || p.HueDrift != 0 || p.DriftPeriod != 0 {
 		t.Fatalf("零区间必须关闭漂移: %+v", p)
 	}
@@ -413,7 +414,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 	cfg := config.Default()
 	cfg.Overlay.TopBand.Enabled = false
 	cfg.Overlay.BottomBand.Enabled = false
-	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
+	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil)
 	if p.BarTopAlpha != 0 || p.BarTopHeight != 0 || p.BarBottomAlpha != 0 || p.BarBottomHeight != 0 {
 		t.Fatalf("关闭色带后色带参数应为零: %+v", p)
 	}
@@ -426,7 +427,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 func TestGenParamsBandIndependent(t *testing.T) {
 	cfg := config.Default()
 	cfg.Overlay.BottomBand.Enabled = false
-	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4)
+	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil)
 	if p.BarTopHeight == 0 || p.TopText == "" {
 		t.Fatal("上色带应正常抽取")
 	}
@@ -447,7 +448,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
 		cfg.Overlay.Title.BottomEnabled = mask&8 != 0
-		p := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
+		p := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4, nil, nil)
 		got := (p.TopText != "") != cfg.Overlay.Title.TopEnabled
 		if got {
 			t.Fatalf("mask=%04b 上标题文案与开关不符: %+v", mask, p)
@@ -464,7 +465,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 		// 文案库为空:层开也抽不出文案(空串=不渲染)
 		cfg.Overlay.Title.Texts = nil
 		cfg.Overlay.ScrollingText.Texts = nil
-		p2 := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4)
+		p2 := GenParams(rand.New(rand.NewSource(int64(mask))), cfg, 981.4, nil, nil)
 		if p2.TopText != "" || p2.TopScrollText != "" || p2.ScrollText != "" || p2.BottomTitleText != "" {
 			t.Fatalf("mask=%04b 空文案库应全空串", mask)
 		}
@@ -476,7 +477,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
 		cfg.Overlay.Title.BottomEnabled = mask&8 != 0
-		return PHash(GenParams(rand.New(rand.NewSource(7)), cfg, 981.4))
+		return PHash(GenParams(rand.New(rand.NewSource(7)), cfg, 981.4, nil, nil))
 	}
 	if hashOf(0b0101) == hashOf(0b0111) {
 		t.Fatal("上标题+下滚动 与 上标题+上滚动+下滚动 的指纹应不同")
@@ -492,7 +493,7 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 	cfg.Overlay.ScrollingText.FontSizePX = config.RangeF{Min: 30, Max: 30}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 200; i++ {
-		p := GenParams(rng, cfg, 981.4)
+		p := GenParams(rng, cfg, 981.4, nil, nil)
 		if p.BarTopHeight < 65 || p.BarTopHeight > 91 {
 			t.Fatalf("叠层自动厚度 %d 应在 [65,91](50×1.3~1.8)", p.BarTopHeight)
 		}
@@ -500,7 +501,7 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 	// 无文字层纯色带:沿用旧字号基准(上=标题字号)
 	cfg.Overlay.Title.TopEnabled = false
 	cfg.Overlay.ScrollingText.TopEnabled = false
-	p := GenParams(rand.New(rand.NewSource(5)), cfg, 981.4)
+	p := GenParams(rand.New(rand.NewSource(5)), cfg, 981.4, nil, nil)
 	if p.BarTopHeight < 26 || p.BarTopHeight > 37 {
 		t.Fatalf("纯色带自动厚度 %d 应在 [26,37](20×1.3~1.8)", p.BarTopHeight)
 	}
@@ -512,7 +513,7 @@ func TestGenParamsAutoBarHeight(t *testing.T) {
 	cfg.Overlay.BottomBand.AutomaticHeight = true
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 200; i++ {
-		p := GenParams(rng, cfg, 981.4)
+		p := GenParams(rng, cfg, 981.4, nil, nil)
 		if p.BarTopHeight < 8 || p.BarTopHeight > 200 {
 			t.Fatalf("auto 上厚度 %d 越界", p.BarTopHeight)
 		}
@@ -532,7 +533,7 @@ func TestGenParamsWindowMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Cropping.Mode = "window"
 	rng := rand.New(rand.NewSource(7))
-	p := GenParams(rng, cfg, 3900)
+	p := GenParams(rng, cfg, 3900, nil, nil)
 	if p.HeadCut < 0 || p.HeadCut > 3900-600 {
 		t.Fatalf("head_cut %v out of range", p.HeadCut)
 	}
@@ -553,7 +554,7 @@ func TestGenParamsBounds(t *testing.T) {
 	cfg.Dedup.GeometryTransform.RotationProbability = 1
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 100; i++ {
-		p := GenParams(rng, cfg, 1000)
+		p := GenParams(rng, cfg, 1000, nil, nil)
 		if !p.ColorTemp || p.NoiseStrength < 1 || p.NoiseStrength > 3 {
 			t.Fatalf("prob=1 should always enable; noise strength %d out of [1,3]", p.NoiseStrength)
 		}
@@ -581,7 +582,7 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	cfg.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 20; i++ {
-		p := GenParams(rng, cfg, 1000)
+		p := GenParams(rng, cfg, 1000, nil, nil)
 		if p.NoiseStrength != 1 {
 			t.Fatalf("旧 payload 兜底应为强度 1: %d", p.NoiseStrength)
 		}
@@ -595,7 +596,7 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	cfg.Dedup.NoiseDisturbance.LowFrequencyShare = config.RangeF{Min: 0.10, Max: 0.16}
 	cfg.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{Min: 0.0001, Max: 0.0003}
 	for i := 0; i < 50; i++ {
-		p := GenParams(rng, cfg, 1000)
+		p := GenParams(rng, cfg, 1000, nil, nil)
 		if p.NoiseTemporalBucket < 1 || p.NoiseTemporalBucket > 4 {
 			t.Fatalf("时间桶 %d 超出 [1,4]", p.NoiseTemporalBucket)
 		}
@@ -608,7 +609,7 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 	}
 	// Max=0 显式关闭:概率再高也不启用
 	cfg.Dedup.NoiseDisturbance.Probability = 0
-	if p := GenParams(rng, cfg, 1000); p.NoiseStrength != 0 ||
+	if p := GenParams(rng, cfg, 1000, nil, nil); p.NoiseStrength != 0 ||
 		p.NoiseTemporalBucket != 0 || p.NoiseLowfreqShare != 0 || p.NoiseHotDensity != 0 {
 		t.Fatalf("noise_prob=0 不应启用噪点: %+v", p)
 	}
@@ -619,7 +620,7 @@ func TestPHashUniqueness(t *testing.T) {
 	rng := rand.New(rand.NewSource(99))
 	seen := map[string]bool{}
 	for i := 0; i < 10000; i++ {
-		p := GenParams(rng, cfg, 981.4)
+		p := GenParams(rng, cfg, 981.4, nil, nil)
 		h := PHash(p)
 		if seen[h] {
 			t.Fatalf("duplicate phash at i=%d", i)
@@ -634,7 +635,7 @@ func TestGenParamsShuffleMode(t *testing.T) {
 	rng := rand.New(rand.NewSource(3))
 	total := 0.0
 	for i := 0; i < 50; i++ {
-		p := GenParams(rng, cfg, 3900)
+		p := GenParams(rng, cfg, 3900, nil, nil)
 		if len(p.Segments) < 6 || len(p.Segments) > 12 {
 			t.Fatalf("segments %d out of [6,12]", len(p.Segments))
 		}
@@ -670,7 +671,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		rng := rand.New(rand.NewSource(11))
 		ok := 0
 		for i := 0; i < 200; i++ {
-			p := GenParams(rng, cfg, 3900.9)
+			p := GenParams(rng, cfg, 3900.9, nil, nil)
 			if len(p.Segments) == 0 {
 				continue
 			}
@@ -713,7 +714,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	cfg.Clip.Cropping.MaxHeadTrimSec = 0
 	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 2}
 	for i := 0; i < 20; i++ {
-		if p := GenParams(rand.New(rand.NewSource(int64(100+i))), cfg, 3900); len(p.Segments) != 0 {
+		if p := GenParams(rand.New(rand.NewSource(int64(100+i))), cfg, 3900, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("zero slack master must abandon micro cut")
 		}
 	}
@@ -722,7 +723,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{8, 8}
 	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
 	for i := 0; i < 20; i++ {
-		if p := GenParams(rand.New(rand.NewSource(int64(200+i))), cfg, 3900.9); len(p.Segments) != 0 {
+		if p := GenParams(rand.New(rand.NewSource(int64(200+i))), cfg, 3900.9, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("avg<6s must abandon micro cut")
 		}
 	}
@@ -731,7 +732,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	for _, mode := range []string{"full", "window"} {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 		cfg.Clip.Cropping.Mode = mode
-		p := GenParams(rand.New(rand.NewSource(7)), cfg, 3900.9)
+		p := GenParams(rand.New(rand.NewSource(7)), cfg, 3900.9, nil, nil)
 		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
 			t.Fatalf("%s disabled micro cut must leave Segments/Transitions nil", mode)
 		}
@@ -745,7 +746,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	rng := rand.New(rand.NewSource(13))
 	merged := 0
 	for i := 0; i < 200; i++ {
-		p := GenParams(rng, cfg, 3900.9)
+		p := GenParams(rng, cfg, 3900.9, nil, nil)
 		if len(p.Segments) == 0 {
 			continue
 		}
@@ -1020,8 +1021,8 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name                                                                                                string
-		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10   map[string]struct{}
+		name                                                                                                          string
+		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10           map[string]struct{}
 		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10 map[string]struct{}
 	}{
 		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
@@ -1181,5 +1182,140 @@ func TestStorePendingAndResume(t *testing.T) {
 	// 已存在的哈希值不应被再次预约（1 号版本的哈希已在库中）
 	if _, err := s2.Reserve(1, 981.4, cfg); err != nil {
 		t.Fatal(err) // 允许覆盖自己的 key，但新哈希不得与他人冲突（由内部保证）
+	}
+}
+
+// 12.4/12.5/12.6:R9 镜头级吸附。开启时段边界吸附到最近镜头边界;
+// 时长越出 [segMin,segMax] 或可用区无边界 → 该段回退并记日志(9.4);
+// 关闭/空清单逐字不变(9.5);吸附零 rng 消耗(后续转场清单不受影响);
+// 无新增 PHash 键,CHash 由 Segments 序列化自动覆盖(12.5)。
+func TestGenParamsShotAlign(t *testing.T) {
+	mk := func(align bool) *config.Config {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Clip.Cropping.Mode = "shuffle"
+		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
+		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
+		cfg.Clip.ShuffleAlignShot = align
+		cfg.Clip.SceneThreshold = 0.3
+		return cfg
+	}
+	// 每 10s 一个镜头边界:avg=50 → segMin=35/segMax=65,吸附后 40/50/60s 合法,70s 回退
+	shots := make([]ShotBoundary, 0, 97)
+	for i := 1; i <= 97; i++ {
+		shots = append(shots, ShotBoundary{T: float64(i) * 10, Score: 0.5})
+	}
+	isBoundary := func(v float64) bool {
+		for _, s := range shots {
+			if math.Abs(v-s.T) < 0.051 { // round(...,2) 容差
+				return true
+			}
+		}
+		return false
+	}
+	snapped, reverted, draws := 0, 0, 60
+	for i := 0; i < draws; i++ {
+		p := GenParams(rand.New(rand.NewSource(int64(300+i))), mk(true), 981.4, shots, nil)
+		if len(p.Segments) == 0 {
+			t.Fatal("shuffle must produce segments")
+		}
+		total := 0
+		for _, s := range p.Segments {
+			if s.Start < 0 || s.Start+s.Dur > 981.4 {
+				t.Fatalf("seed %d segment %+v out of master", 300+i, s)
+			}
+			if isBoundary(s.Start) && isBoundary(s.Start+s.Dur) {
+				snapped++
+			} else {
+				reverted++
+			}
+			total += int(s.Dur)
+		}
+		if total != p.TargetDuration {
+			t.Fatalf("seed %d total %d != TargetDuration %d", 300+i, total, p.TargetDuration)
+		}
+	}
+	if snapped == 0 {
+		t.Fatal("no segment snapped in 60 draws")
+	}
+	t.Logf("snapped %d segments, reverted %d in %d draws", snapped, reverted, draws)
+
+	// 12.5:吸附改变段边界 → CHash 变(Segments 序列化覆盖);PHash 不升代(键数由 TestHashVersions 锁定)
+	off := GenParams(rand.New(rand.NewSource(42)), mk(false), 981.4, shots, nil)
+	on := GenParams(rand.New(rand.NewSource(42)), mk(true), 981.4, shots, nil)
+	if !reflect.DeepEqual(off.Transitions, on.Transitions) {
+		t.Fatal("snapping must not consume rng: Transitions differ")
+	}
+	if CHash(off) == CHash(on) {
+		t.Fatal("CHash must change when segments snap to shot boundaries")
+	}
+
+	// 9.5 零差异①:开关关闭时给不给 shots 输出逐字段一致
+	offNil := GenParams(rand.New(rand.NewSource(42)), mk(false), 981.4, nil, nil)
+	if !reflect.DeepEqual(off, offNil) {
+		t.Fatal("align=false must be identical with/without shots")
+	}
+	// 9.5 零差异②:开关开但清单为空 == 关闭
+	onEmpty := GenParams(rand.New(rand.NewSource(42)), mk(true), 981.4, nil, nil)
+	if !reflect.DeepEqual(off, onEmpty) {
+		t.Fatal("align=true with empty shots must equal align=false")
+	}
+}
+
+// 9.4:可用区内无任何镜头边界 → 全部回退并逐段记日志,且整体输出与关闭档逐字段一致。
+func TestGenParamsShotAlignFullRevert(t *testing.T) {
+	mk := func(align bool) *config.Config {
+		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg.Clip.Cropping.Mode = "shuffle"
+		cfg.Clip.ShuffleAlignShot = align
+		return cfg
+	}
+	// 所有边界都在母带时长之外 → 每段必回退
+	far := []ShotBoundary{{T: 5000, Score: 0.9}, {T: 6000, Score: 0.9}}
+	var logs []string
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	on := GenParams(rand.New(rand.NewSource(7)), mk(true), 981.4, far, logf)
+	off := GenParams(rand.New(rand.NewSource(7)), mk(false), 981.4, far, nil)
+	if len(logs) == 0 {
+		t.Fatal("expected revert logs for every segment")
+	}
+	if !strings.Contains(logs[0], "回退") {
+		t.Fatalf("revert log missing reason: %q", logs[0])
+	}
+	if !reflect.DeepEqual(on, off) {
+		t.Fatal("full revert must equal align=false verbatim")
+	}
+}
+
+// Store 接线:SetShots 登记后 Reserve 抽参走吸附路径。
+func TestStoreReserveShotAlign(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "shuffle"
+	cfg.Clip.ShuffleAlignShot = true
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shots := make([]ShotBoundary, 0, 97)
+	for i := 1; i <= 97; i++ {
+		shots = append(shots, ShotBoundary{T: float64(i) * 10, Score: 0.5})
+	}
+	s.SetShots(shots, nil)
+	p, err := s.Reserve(1, 981.4, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Segments) == 0 {
+		t.Fatal("shuffle reserve must produce segments")
+	}
+	// 至少一段两端都落在 10s 网格上(吸附生效)
+	ok := false
+	for _, seg := range p.Segments {
+		if math.Abs(math.Mod(seg.Start, 10)) < 0.051 && math.Abs(math.Mod(seg.Start+seg.Dur, 10)) < 0.051 {
+			ok = true
+		}
+	}
+	if !ok {
+		t.Fatal("no segment snapped via Store.SetShots")
 	}
 }

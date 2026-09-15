@@ -283,6 +283,22 @@ final configPages = <ConfigPage>[
         hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变',
       ),
     ]),
+    FieldGroup('镜头吸附', 'shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
+      FieldDef(
+        'clip.shuffle_align_shot',
+        '镜头边界吸附',
+        FieldKind.bool,
+        hint: '仅 shuffle 模式生效;吸附后时长越界的段自动回退段级乱序并记日志',
+      ),
+      FieldDef(
+        'clip.scene_threshold',
+        '镜头检测阈值',
+        FieldKind.slider,
+        sliderMin: 0.05,
+        sliderMax: 0.95,
+        hint: 'scene_score 阈值(0.05~0.95),越小检出边界越多;推荐 0.3',
+      ),
+    ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [

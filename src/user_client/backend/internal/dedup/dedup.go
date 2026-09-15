@@ -29,6 +29,12 @@ type Transition struct {
 	Frames   int    // 转场持续帧数;吃掉时长 = Frames / fps,由组装期前移后段读取窗口补偿
 }
 
+// ShotBoundary 母带镜头切换点(R9/R2.B 合并扫描产出,design §6.3)。
+type ShotBoundary struct {
+	T     float64 // 镜头切换时间点(秒)
+	Score float64 // scene_score
+}
+
 // BlockGlitch 一次时变局部扰动(清单型元素,design §6.3;首个非标量扰动)。
 type BlockGlitch struct {
 	T      float64 // 起始时间(秒,输出相对时间轴)
@@ -150,7 +156,8 @@ func pickBarHeight(rng *rand.Rand, auto bool, r config.RangeF, fontSize int) int
 }
 
 // GenParams 按配置随机生成参数。裁剪按 clip.mode 分支。
-func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
+// shots 为母带镜头边界(R9),仅 shuffle+shuffle_align_shot 开启时消费;logf 可 nil。
+func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []ShotBoundary, logf func(string, ...any)) *Params {
 	c := cfg
 	p := &Params{}
 	dc := c.Dedup
@@ -292,7 +299,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64) *Params {
 
 	switch {
 	case c.Clip.Cropping.Mode == "shuffle":
-		p.Segments = genSegments(rng, c, masterDur)
+		p.Segments = genSegments(rng, c, masterDur, shots, logf)
 		p.Transitions = genTransitions(rng, c, p)
 		p.HeadCut = 0
 		total := 0
@@ -468,10 +475,27 @@ func randomCreationTime(rng *rand.Rand) string {
 	return time.Unix(sec, 0).UTC().Format("2006-01-02T15:04:05.000000Z")
 }
 
+// nearestShot 在镜头边界清单中找离 t 最近且落在 [lo,hi] 内的边界;无合格边界 ok=false。
+func nearestShot(shots []ShotBoundary, t, lo, hi float64) (float64, bool) {
+	best, ok := 0.0, false
+	for _, s := range shots {
+		if s.T < lo || s.T > hi {
+			continue
+		}
+		if !ok || math.Abs(s.T-t) < math.Abs(best-t) {
+			best, ok = s.T, true
+		}
+	}
+	return best, ok
+}
+
 // genSegments 乱序重组:段数取自 ShuffleSegments,总长落在 [TargetMin,TargetMax],
 // 各段起点独立均匀随机(叙事乱序),片头尾各避让 3~15s。
 // 修复 AA 的提前 break 缺陷:先定总长再按均值±30% 抖动分配,末段吃掉剩余,保证总长达标。
-func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment {
+// R9 吸附(ShuffleAlignShot 且 shots 非空):每段把 start/end 吸附到最近镜头边界,不切断镜头;
+// 吸附后时长越出 [segMin,segMax] 或可用区内无边界 → 该段回退不吸附并记日志(R9.4)。
+// 开关关闭或清单为空时 rng 消耗与输出逐字不变(R9.5)。
+func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []ShotBoundary, logf func(string, ...any)) []Segment {
 	n := ri(rng, c.Clip.Cropping.ShuffleSegmentCount)
 	if n < 2 {
 		n = 2
@@ -489,6 +513,7 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment 
 	avg := target / float64(n)
 	segMin := math.Max(5, avg*0.7)
 	segMax := math.Max(segMin, avg*1.3)
+	align := c.Clip.ShuffleAlignShot && len(shots) > 0
 	segs := make([]Segment, 0, n)
 	remaining := target
 	for i := 0; i < n && remaining > 0; i++ {
@@ -504,10 +529,37 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64) []Segment 
 			maxStart = 0
 		}
 		start := avoid + rng.Float64()*maxStart
-		segs = append(segs, Segment{Start: round(start, 2), Dur: round(t, 2)})
+		dur := t
+		if align {
+			snapped, d, reason := snapToShots(shots, start, t, avoid, avoid+maxStart, masterDur-avoid, segMin, segMax)
+			if reason == "" {
+				start, dur = snapped, d
+			} else if logf != nil {
+				logf("段 %d 回退不吸附: %s", i+1, reason)
+			}
+		}
+		segs = append(segs, Segment{Start: round(start, 2), Dur: round(dur, 2)})
 		remaining -= t
 	}
 	return segs
+}
+
+// snapToShots 把 [start,start+t] 两端各自吸附到最近镜头边界;成功返回新起点与时长,reason 为空。
+// 起点边界限 [startLo,startHi](保片头避让与可用区),终点边界限 (起点, endHi](保片尾避让)。
+func snapToShots(shots []ShotBoundary, start, t, startLo, startHi, endHi, segMin, segMax float64) (float64, float64, string) {
+	s, ok := nearestShot(shots, start, startLo, startHi)
+	if !ok {
+		return 0, 0, "可用区内无起点镜头边界"
+	}
+	e, ok := nearestShot(shots, start+t, s+0.04, endHi)
+	if !ok {
+		return 0, 0, "可用区内无终点镜头边界"
+	}
+	d := e - s
+	if d < segMin || d > segMax {
+		return 0, 0, fmt.Sprintf("吸附后时长 %.2fs 越出 [%.2f,%.2f]", d, segMin, segMax)
+	}
+	return s, d, ""
 }
 
 // genMicroCuts 时间轴微裁(R11):full/window 抽中多段时把连续读窗口拆成 n 段,
@@ -916,6 +968,16 @@ type Store struct {
 	content map[string]string // 版本号 → chash
 	done    map[string]struct{}
 	skipped map[string]struct{}
+	shots   []ShotBoundary       // R9 母带镜头边界,nil=不吸附
+	logf    func(string, ...any) // 吸附回退等原因日志,nil 安全
+}
+
+// SetShots 登记母带镜头边界与日志回调(R9),Reserve 抽参时吸附段边界;nil 清单=关闭吸附。
+func (s *Store) SetShots(shots []ShotBoundary, logf func(string, ...any)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shots = shots
+	s.logf = logf
 }
 
 func OpenStore(dir string) (*Store, error) {
@@ -1051,7 +1113,7 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
-		p := GenParams(rng, cfg, masterDur)
+		p := GenParams(rng, cfg, masterDur, s.shots, s.logf)
 		ph10, ch4 := PHashV10(p), CHashV4(p)
 		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10) {
 			continue

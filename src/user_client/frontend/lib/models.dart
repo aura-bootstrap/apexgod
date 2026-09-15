@@ -181,6 +181,10 @@ final configPages = <ConfigPage>[
       FieldDef('clip.cropping.micro_segment_count', '微裁段数', FieldKind.range,
           rangeInteger: true),
     ], serverManaged: true),
+    FieldGroup('镜头吸附', '服务器按任务下发;shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
+      FieldDef('clip.shuffle_align_shot', '镜头边界吸附', FieldKind.bool),
+      FieldDef('clip.scene_threshold', '镜头检测阈值', FieldKind.slider),
+    ], serverManaged: true),
   ]),
   ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [

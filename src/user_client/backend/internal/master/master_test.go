@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"fengshen-slicer/internal/ffmpeg"
 )
@@ -108,4 +109,45 @@ func TestSegmentInputArgs(t *testing.T) {
 	// 负向纠偏导致音频 seek<0 时钳 0
 	eq(segmentInputArgs("ep.mp4", 0.1, -0.5, true),
 		"-ss", "0.10", "-i", "ep.mp4", "-ss", "0.00", "-i", "ep.mp4")
+}
+
+// 12.2/12.3:真实母带单轮扫描出镜头边界,按时间升序、score 超阈值、耗时可观测。
+func TestAnalyzeShots(t *testing.T) {
+	master := `W:\QoderCN\fs-build\clip45.mp4`
+	if _, err := os.Stat(master); err != nil {
+		t.Skip("无测试母带")
+	}
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	ctx := context.Background()
+	t0 := time.Now()
+	a, err := Analyze(ctx, r, master, 0.3)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	cost := time.Since(t0)
+	t.Logf("shots=%d cost=%.2fs", len(a.Shots), cost.Seconds())
+	if len(a.Shots) == 0 {
+		t.Fatal("clip45 应检出镜头边界")
+	}
+	prev := 0.0
+	for i, s := range a.Shots {
+		if s.T <= 0 || s.T > 45.3 {
+			t.Fatalf("shot %d T=%v 越出母带时长", i, s.T)
+		}
+		if s.T < prev {
+			t.Fatalf("shot %d T=%v 非升序(前一个 %v)", i, s.T, prev)
+		}
+		if s.Score <= 0.3 {
+			t.Fatalf("shot %d score=%v 未超阈值", i, s.Score)
+		}
+		prev = s.T
+	}
+	// 高阈值单调性:阈值越高边界越少
+	a2, err := Analyze(ctx, r, master, 0.6)
+	if err != nil {
+		t.Fatalf("Analyze(0.6): %v", err)
+	}
+	if len(a2.Shots) > len(a.Shots) {
+		t.Fatalf("阈值 0.6 边界 %d 多于阈值 0.3 的 %d", len(a2.Shots), len(a.Shots))
+	}
 }

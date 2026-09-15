@@ -50,10 +50,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 48 个可见字段,裁剪页截取区间+托管转场组', () {
+  test('字段定义覆盖:五个配置页 50 个可见字段,裁剪页截取区间+托管转场组', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 48);
+    expect(total, 50);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'overlay', 'encoding', 'spec']);
@@ -77,10 +77,13 @@ void main() {
       'clip.transition.kind',
       'clip.transition.frames',
       'clip.cropping.micro_segment_count',
+      'clip.shuffle_align_shot',
+      'clip.scene_threshold',
     ]);
     expect(clip.groups.singleWhere((g) => g.title == '裁剪').serverManaged, isFalse);
     expect(clip.groups.singleWhere((g) => g.title == '段间转场').serverManaged, isTrue);
     expect(clip.groups.singleWhere((g) => g.title == '时间轴微裁').serverManaged, isTrue);
+    expect(clip.groups.singleWhere((g) => g.title == '镜头吸附').serverManaged, isTrue);
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));

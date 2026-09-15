@@ -360,6 +360,19 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	}
 	logEv(events, "母带就绪: %.0fs", masterDur)
 
+	// R9 镜头扫描(12.3 合并扫描器):仅 shuffle+shuffle_align_shot 时跑,耗时上报(12.7)。
+	// 扫描失败降级为不吸附继续出片(不阻断生产),界面日志可见。
+	var shots []dedup.ShotBoundary
+	if cfg.Clip.ShuffleAlignShot && cfg.Clip.Cropping.Mode == "shuffle" {
+		t0 := time.Now()
+		if an, err := master.Analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold); err != nil {
+			logEv(events, "镜头扫描失败,回退段级乱序: %v", err)
+		} else {
+			shots = an.Shots
+			logEv(events, "镜头扫描: %d 个边界,耗时 %.1fs", len(shots), time.Since(t0).Seconds())
+		}
+	}
+
 	// 授权挂钩点①:母带构建完成后 Check(封禁/到期即时生效)
 	if vf != nil {
 		if err := vf.Check(ctx); err != nil {
@@ -374,6 +387,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		emit(events, Event{Type: EvError, Msg: "去重库打开失败: " + err.Error()})
 		return err
 	}
+	st.SetShots(shots, func(format string, args ...any) { logEv(events, format, args...) })
 	pending := st.Pending(cfg.VersionsPerProcess)
 	logEv(events, "待处理: %d 个版本（目标 %d）", len(pending), cfg.VersionsPerProcess)
 	if len(pending) == 0 {
