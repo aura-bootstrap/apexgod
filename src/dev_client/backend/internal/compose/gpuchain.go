@@ -17,6 +17,15 @@ package compose
 // 仅在 GPU kernel 内实现;CPU 兜底链关闭本项——zoompan 只能整数步进(任务 1.5
 // 实测判死),亚像素漂移在 CPU 滤镜体系无等价物。该例外经批准,验收口径为
 // 运动轨迹统计分布一致(diag 光流幅度/ORB 匹配率),非逐帧一致。
+//
+// 等价性例外登记(阶段5,任务 1.6 实测拍板):时变局部扰动(block_glitch)GPU 走
+// kernel 烘焙定长 16 槽 __constant 数组;CPU 链走尾部嵌图(split→crop→手法→
+// overlay+enable='between(t,T0,T1)')。两条路径机制不同但统计等价(如 mosaic
+// 取原始帧格心经同一几何反变换,与 CPU pixelize 等价),已实测 enable 时间窗可靠。
+//
+// 等价性例外登记(阶段8,任务 1.7 实测拍板):时变色彩漂移 GPU 在 kernel 内逐帧
+// 求值正弦;CPU 链走 eq/hue 滤镜的时间轴表达式并依赖 eval=frame 逐帧重算。
+// 两条路径的逐帧色彩统计同量级(YAVG 标准差同档显著增大),非逐样本一致。
 
 import (
 	"fmt"
