@@ -1192,6 +1192,8 @@ func TestTransitionWindowsCompensation(t *testing.T) {
 
 // 转场拼接图:交界走 xfade(视频)+acrossfade(音频),offset=累计名义时长-转场时长;
 // 硬切走 concat;音频并入既有定式(asetpts 归零 + BuildAudioChain 收尾)。
+// 每段视频链必须 settb=1/1000000:concat 输出时基被改写为 AVTB 而源片输入是容器
+// tbn,xfade 又强制两侧一致——缺 settb 时"硬切+转场"混合链整图 -22。
 func TestTransitionJoinFilters(t *testing.T) {
 	p := &dedup.Params{FPS: "25", Atempo: 1.0007,
 		Segments:    []dedup.Segment{{Start: 5, Dur: 8}, {Start: 15, Dur: 8}, {Start: 25, Dur: 8}},
@@ -1199,7 +1201,10 @@ func TestTransitionJoinFilters(t *testing.T) {
 	}
 	got := transitionJoinFilters(p)
 	for _, want := range []string{
-		"[0:v]setpts=PTS-STARTPTS[v0]", "[2:a]asetpts=PTS-STARTPTS[a2]",
+		"[0:v]setpts=PTS-STARTPTS,settb=1/1000000[v0]", "[2:a]asetpts=PTS-STARTPTS[a2]",
+		// [v1] 是 xfade 第二输入、[v2] 是 concat 第二输入:两侧时基都被统一
+		"[1:v]setpts=PTS-STARTPTS,settb=1/1000000[v1]",
+		"[2:v]setpts=PTS-STARTPTS,settb=1/1000000[v2]",
 		"[v0][v1]xfade=transition=dissolve:duration=0.24:offset=7.76[x1]",
 		"[a0][a1]acrossfade=d=0.24[y1]",
 		"[x1][v2]concat=n=2:v=1:a=0[x2]",
@@ -1228,6 +1233,7 @@ func TestBuildArgsSerialSegmentsTransition(t *testing.T) {
 		// 音视频同窗口独立输入:第二段含 0.24s 前移补偿,第三段不变
 		"-ss 10 -t 60 -i W:/w/master.mp4", "-ss 199.76 -t 70.24 -i W:/w/master.mp4", "-ss 300 -t 50 -i W:/w/master.mp4",
 		"xfade=transition=fade:duration=0.24:offset=59.76", "acrossfade=d=0.24",
+		"setpts=PTS-STARTPTS,settb=1/1000000[v0]",
 		"atempo=1.0007[ajoin]",
 		// 文字 PNG 输入索引排在 3 个分段输入之后
 		"[vimg][3:v]overlay=x='4':y=2[vt0]", "[vt0][4:v]overlay=",
@@ -1260,6 +1266,7 @@ func TestBuildArgsSegmentsGPUChainTransition(t *testing.T) {
 		"-ss 199.64 -t 70.36 -i W:/w/master.mp4",
 		"xfade=transition=slideleft:duration=0.36:offset=59.64",
 		"[vjoin]", "[gout]hwdownload,format=rgba",
+		"setpts=PTS-STARTPTS,settb=1/1000000[v0]",
 		"-init_hw_device opencl=ocl", "-filter_hw_device ocl",
 		"-map [vout]", "-map [ajoin]",
 	} {

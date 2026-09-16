@@ -633,7 +633,11 @@ func transitionJoinFilters(p *dedup.Params) string {
 	fps, _ := strconv.ParseFloat(p.FPS, 64)
 	var parts []string
 	for i := range p.Segments {
-		parts = append(parts, fmt.Sprintf("[%d:v]setpts=PTS-STARTPTS[v%d]", i, i))
+		// settb 不可省:concat 滤镜输出时基被固定改写为 1/1000000(AVTB),源片分段输入
+		// 则是容器 tbn(实测 master 1/12800);xfade 强制两侧时基一致——纯转场链侥幸
+		// 两侧同为源片 tbn,一旦"硬切+转场"混合,concat 输出喂进 xfade 主输入即整图
+		// 配置失败(-22,GPU 链/nvenc/mf/x264 四档同灭)。逐段统一 AVTB 后任意混合皆稳。
+		parts = append(parts, fmt.Sprintf("[%d:v]setpts=PTS-STARTPTS,settb=1/1000000[v%d]", i, i))
 		parts = append(parts, fmt.Sprintf("[%d:a]asetpts=PTS-STARTPTS[a%d]", i, i))
 	}
 	prevV, prevA := "v0", "a0"

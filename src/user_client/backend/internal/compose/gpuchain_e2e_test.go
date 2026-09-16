@@ -813,6 +813,22 @@ func TestTransitionEndToEnd(t *testing.T) {
 	if math.Abs(dOffA-dOnA) > 0.05 {
 		t.Fatalf("音频总时长不应因转场改变: off=%.3f on=%.3f", dOffA, dOnA)
 	}
+
+	// 硬切+转场混合(仅交界 0 有转场):concat 输出时基被改写为 1/1000000、源片分段
+	// 输入是容器 tbn,xfade 又强制两侧一致——曾整图 -22 全链失败;每段 settb 归一后
+	// 与纯转场同样逐帧精确、音画流时长差 <0.1s(音画同步红线)。
+	mix, argsMix := render(t, newParams([]dedup.Transition{{AfterSeg: 0, Kind: "fade", Frames: 6}}))
+	if !strings.Contains(argsMix, "xfade=transition=fade") || !strings.Contains(argsMix, "[x1][v2]concat=n=2:v=1:a=0") {
+		t.Fatalf("混合链应同时含 xfade 与 concat 拼接: %s", argsMix)
+	}
+	dMixV, dMixA := probeDuration(t, mix, "v:0"), probeDuration(t, mix, "a:0")
+	t.Logf("混合链 v=%.3f a=%.3f", dMixV, dMixA)
+	if math.Abs(dMixV-24) > 0.05 || math.Abs(dMixA-24) > 0.05 {
+		t.Fatalf("混合链产物应贴合名义 24s: v=%.3f a=%.3f", dMixV, dMixA)
+	}
+	if math.Abs(dMixV-dMixA) > 0.1 {
+		t.Fatalf("混合链音画流时长差超限: %.3f", dMixV-dMixA)
+	}
 }
 
 // 10.6/10.7 微裁端到端:full 模式连续窗口拆 3 段、2 处各删 1~2 帧(25fps 0.04/0.08s),
