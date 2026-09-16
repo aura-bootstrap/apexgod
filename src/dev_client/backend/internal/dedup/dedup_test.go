@@ -313,6 +313,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 	offCfg.Dedup.ContainerMetadata.MetadataJitter = false
 	onCfg := *base
 	onCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
+	onCfg.Dedup.ContainerMetadata.MetadataJitter = true
 
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil, nil)
 	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
@@ -326,7 +327,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 		t.Fatalf("metadata_jitter 关闭时不得产生元数据串: %+v", off)
 	}
 	if !on.MetadataJitter {
-		t.Fatal("metadata_jitter 默认开启")
+		t.Fatal("metadata_jitter 开启时必须产生元数据")
 	}
 	if !MetaKnown(on.MetaEncoder) {
 		t.Fatalf("encoder 串必须命中伪装档案池: %q", on.MetaEncoder)
@@ -342,10 +343,20 @@ func TestGenParamsGopMeta(t *testing.T) {
 		p.MetadataJitter = false
 		p.MetaEncoder, p.MetaCreation = "", ""
 	}
-	clear(off)
-	clear(on)
-	if !reflect.DeepEqual(off, on) {
-		t.Fatalf("tail gop/meta draw changed existing params:\noff=%+v\non=%+v", off, on)
+	// DeepEqual 用 rng 消耗对齐的一对:都开 Meta(消耗相同序列),只差 GopJitter 区间
+	// (ri({0,0}) 与 ri({48,96}) 均恰消耗 1 次 Intn),off.Meta=false 与 on.Meta=true
+	// 消耗不对齐,其后的 genBlockGlitches 一旦抽中即分叉,不能用于全字段比对
+	sameA := *base
+	sameA.Dedup.ContainerMetadata.MetadataJitter = true
+	sameB := *base
+	sameB.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
+	sameB.Dedup.ContainerMetadata.MetadataJitter = true
+	pa := GenParams(rand.New(rand.NewSource(42)), &sameA, 981.4, nil, nil, nil)
+	pb := GenParams(rand.New(rand.NewSource(42)), &sameB, 981.4, nil, nil, nil)
+	clear(pa)
+	clear(pb)
+	if !reflect.DeepEqual(pa, pb) {
+		t.Fatalf("tail gop/meta draw changed existing params:\noff=%+v\non=%+v", pa, pb)
 	}
 }
 
@@ -812,7 +823,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 				prev := p.Segments[j-1]
 				gap := s.Start - (prev.Start + prev.Dur)
 				// 交界处删 1~5 帧(按 0.01s 量化):gap∈[round(1/fps,2), round(5/fps,2)],减帧候选最低 16.8fps → 上限 0.30s
-				if gap < 0.02 || gap > 0.31 || gap*fps < 0.5 || gap*fps > 6.5 {
+				if gap < 0.02-1e-9 || gap > 0.31 || gap*fps < 0.5 || gap*fps > 6.5 {
 					t.Fatalf("%s micro gap %v (fps %v) not 1~5 frames", mode, gap, fps)
 				}
 			}

@@ -812,7 +812,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 				prev := p.Segments[j-1]
 				gap := s.Start - (prev.Start + prev.Dur)
 				// 交界处删 1~5 帧(按 0.01s 量化):gap∈[round(1/fps,2), round(5/fps,2)],减帧候选最低 16.8fps → 上限 0.30s
-				if gap < 0.02 || gap > 0.31 || gap*fps < 0.5 || gap*fps > 6.5 {
+				if gap < 0.02-1e-9 || gap > 0.31 || gap*fps < 0.5 || gap*fps > 6.5 {
 					t.Fatalf("%s micro gap %v (fps %v) not 1~5 frames", mode, gap, fps)
 				}
 			}
