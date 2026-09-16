@@ -21,7 +21,7 @@ func TestDefaultUsesSevenDomains(t *testing.T) {
 	if cfg.Dedup.TemporalProcessing.InterpolationProbability != 0.6 || cfg.Dedup.TemporalProcessing.InterpolationMode != "linear" {
 		t.Fatal("FPS 插值默认值错误")
 	}
-	if !cfg.Encoding.AutomaticEncoding.Enabled || cfg.Encoding.GPUColorPipeline.Enabled {
+	if !cfg.Encoding.AutomaticEncoding.Enabled || !cfg.Encoding.GPUColorPipeline.Enabled {
 		t.Fatal("编码自动选择/GPU chain 默认值错误")
 	}
 	if cfg.Overlay.TopBand.HeightPX != (RangeF{12, 18}) || cfg.Overlay.BottomBand.HeightPX != (RangeF{12, 18}) {
