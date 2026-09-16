@@ -271,6 +271,7 @@ func TestTaskQueueAPI(t *testing.T) {
 
 func TestTaskWorkerLimitMatchesConcurrencyMode(t *testing.T) {
 	c := config.DefaultConcurrency()
+	c.AutomaticConcurrency.Enabled = false // 默认档为自动并发,本用例先锁固定档路径
 	c.TaskScheduling.WorkerCount = 4
 	if got := taskWorkerLimit(c); got != 4 {
 		t.Fatalf("固定并发任务槽=%d, want 4", got)

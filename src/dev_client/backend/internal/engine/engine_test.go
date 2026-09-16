@@ -18,6 +18,7 @@ import (
 func TestRunPreservesConcurrency(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
+	cfg.Concurrency.AutomaticConcurrency.Enabled = false // 默认档为自动并发,本用例专门锁定固定档路径
 	cfg.Concurrency.TaskScheduling.WorkerCount = 7
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 3
 	cfg.Concurrency.FFmpegThreads.DecoderThreads = 4

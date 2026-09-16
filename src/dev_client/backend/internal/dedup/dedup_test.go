@@ -310,6 +310,7 @@ func TestGenParamsSoftGlow(t *testing.T) {
 func TestGenParamsGopMeta(t *testing.T) {
 	base := config.Default()
 	offCfg := *base
+	offCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{}
 	offCfg.Dedup.ContainerMetadata.MetadataJitter = false
 	onCfg := *base
 	onCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
@@ -422,13 +423,16 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil, nil)
 	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
 	on2.BlockGlitches = nil
-	// glitch 开关改变 rng 消耗量,尾部 R8 几何/R10 色彩漂移/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
+	// glitch 开关改变 rng 消耗量,尾部 R8 几何/R10 色彩漂移/R12 变调/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
 	off.Mirror, on2.Mirror = false, false
 	off.CropOffset, on2.CropOffset = [4]int{}, [4]int{}
 	off.Vignette, on2.Vignette = 0, 0
 	off.ExposureDrift, on2.ExposureDrift = 0, 0
 	off.HueDrift, on2.HueDrift = 0, 0
 	off.DriftPeriod, on2.DriftPeriod = 0, 0
+	off.PitchSemitone, on2.PitchSemitone = 0, 0
+	off.Asetrate, on2.Asetrate = 0, 0
+	off.Aresample, on2.Aresample = 0, 0
 	off.StereoWidth, on2.StereoWidth = 0, 0
 	off.EqBands, on2.EqBands = nil, nil
 	off.EqGains, on2.EqGains = nil, nil
@@ -491,10 +495,13 @@ func TestGenParamsConstGeometry(t *testing.T) {
 	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
 	on2.Mirror, on2.CropOffset, on2.Vignette, on2.RotateOverscan = false, [4]int{}, 0, 0
 	off.Mirror, off.CropOffset, off.Vignette, off.RotateOverscan = false, [4]int{}, 0, 0
-	// R8 开关改变 rng 消耗量,尾部 R10 色彩漂移/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
+	// R8 开关改变 rng 消耗量,尾部 R10 色彩漂移/R12 变调/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
 	off.ExposureDrift, on2.ExposureDrift = 0, 0
 	off.HueDrift, on2.HueDrift = 0, 0
 	off.DriftPeriod, on2.DriftPeriod = 0, 0
+	off.PitchSemitone, on2.PitchSemitone = 0, 0
+	off.Asetrate, on2.Asetrate = 0, 0
+	off.Aresample, on2.Aresample = 0, 0
 	off.StereoWidth, on2.StereoWidth = 0, 0
 	off.EqBands, on2.EqBands = nil, nil
 	off.EqGains, on2.EqGains = nil, nil
