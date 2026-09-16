@@ -203,4 +203,40 @@ void main() {
             (w) => w is LinearProgressIndicator && w.value == 0.4),
         findsOneWidget);
   });
+
+  test('总进度伪进度相位:无度量阶段(母带校验/扫描)数值钳 0,下个阶段事件归位', () {
+    final st = makeState();
+    st.running = true;
+    st.handleEvent(EngineEvent('stage', '', 0, 0, '母带校验', ''));
+    st.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', ''));
+    // pct=-1=无度量相位(与版本卡同型):数值按 0 处理,条转滚动
+    expect(st.totalPseudo, isTrue);
+    expect(st.totalProgress, 0);
+    // 下个阶段事件重置 stagePct=0,伪进度归位
+    st.handleEvent(EngineEvent('stage', '', 0, 0, '出片准备', ''));
+    expect(st.totalPseudo, isFalse);
+  });
+
+  testWidgets('总进度卡:伪进度相位转滚动条并隐藏百分比', (t) async {
+    t.view.physicalSize = const Size(1280, 860);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final state = makeState();
+    state.running = true;
+    state.handleEvent(EngineEvent('stage', '', 0, 0, '母带校验', ''));
+    state.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', ''));
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: RunPage(state: state)),
+    ));
+    // 伪进度条是不确定动画,永不 settle,只能单帧 pump
+    await t.pump();
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is LinearProgressIndicator && w.value == null),
+        findsWidgets);
+    expect(find.text('当前阶段:母带校验'), findsOneWidget);
+    // 伪进度相位隐藏百分比,避免停在上一阶段末端数值像卡死
+    expect(find.textContaining('%'), findsNothing);
+  });
 }

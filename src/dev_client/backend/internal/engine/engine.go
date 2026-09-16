@@ -141,9 +141,9 @@ func logConcurrency(events chan<- Event, automatic bool, c config.ConcurrencyCfg
 		c.FFmpegThreads.FilterThreads, c.FFmpegThreads.ComplexFilterThreads, c.FFmpegThreads.EncoderThreads)
 }
 
-// stageProgress 上报阶段内进度（0~1）。
+// stageProgress 上报阶段内进度（0~1;-1=无度量相位伪进度约定,原样透传,前端总进度条转滚动）。
 func stageProgress(events chan<- Event, pct float64) {
-	if pct < 0 {
+	if pct < 0 && pct != -1 {
 		pct = 0
 	}
 	if pct > 1 {
@@ -339,6 +339,10 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 	}
+	// 母带校验/扫描无度量:stageProgress(-1)=伪进度约定(与版本卡 Pct=-1 同型),
+	// 前端总进度条转滚动效果,直到下个阶段事件重置;此前条停在拼接 100% 处像卡死
+	emit(events, Event{Type: EvStage, Msg: "母带校验"})
+	stageProgress(events, -1)
 	minDur := cfg.Clip.Cropping.MaxHeadTrimSec + 1
 	if cfg.Clip.Cropping.Mode == "window" {
 		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Max)
@@ -365,6 +369,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	var shots []dedup.ShotBoundary
 	var bads []dedup.BadInterval
 	if cfg.Clip.Cropping.Mode == "shuffle" && (cfg.Clip.ShuffleAlignShot || cfg.Clip.AvoidBadFrames) {
+		emit(events, Event{Type: EvStage, Msg: "母带扫描"})
+		stageProgress(events, -1)
 		t0 := time.Now()
 		bd := master.BadDetect{
 			Enable:       cfg.Clip.AvoidBadFrames,

@@ -651,12 +651,16 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 总进度:出片阶段按完成数,其余阶段按 stagePct。
+  /// 总进度:出片阶段按完成数,其余阶段按 stagePct;stagePct<0 为无度量相位(数值按 0 处理)。
   double get totalProgress {
-    if (!running && doneCount == 0) return stagePct;
+    if (!running && doneCount == 0) return stagePct < 0 ? 0 : stagePct;
     if (targetTotal > 0 && stage == '出片') return doneCount / targetTotal;
-    return stagePct;
+    return stagePct < 0 ? 0 : stagePct;
   }
+
+  /// 总进度伪进度相位:运行中的无度量阶段(母带校验/母带扫描等),
+  /// 进度条转滚动效果、隐藏百分比,直到下个阶段事件或正常 stage_progress 归位。
+  bool get totalPseudo => running && stage != '出片' && stagePct < 0;
 
   /// 平均单版本耗时(秒)。
   double? get avgSeconds {

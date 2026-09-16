@@ -313,6 +313,9 @@ class _RunPageState extends State<RunPage> {
   Widget _totalCard(double pct) {
     return Builder(builder: (context) {
       final t = context.tokens;
+      // 无度量相位(母带校验/母带扫描):滚动进度条 + 隐藏百分比,
+      // 避免条停在上一阶段末端百分比处像卡死
+      final pseudo = st.totalPseudo;
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -337,17 +340,18 @@ class _RunPageState extends State<RunPage> {
                           color: t.primaryInk)),
                 ),
               const Spacer(),
-              Text('${(pct * 100).toStringAsFixed(1)}%',
-                  style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: t.primaryInk)),
+              if (!pseudo)
+                Text('${(pct * 100).toStringAsFixed(1)}%',
+                    style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk)),
             ]),
             const SizedBox(height: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
-                value: pct,
+                value: pseudo ? null : pct,
                 minHeight: 12,
                 valueColor: AlwaysStoppedAnimation(t.primary),
               ),

@@ -260,6 +260,23 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 	if _, serr := os.Stat(mf); serr != nil {
 		t.Fatalf("自定义母版原文件必须保留: %v", serr)
 	}
+	// 校验阶段必须先挂"母带校验"徽章 + stageProgress(-1) 伪进度,否则前端总进度条冻结像卡死
+	var sawValidate, sawPseudo bool
+	for _, ev := range drain(events2) {
+		switch ev.Type {
+		case EvStage:
+			if ev.Msg == "母带校验" {
+				sawValidate = true
+			}
+		case EvStageProgress:
+			if ev.Pct == -1 {
+				sawPseudo = true
+			}
+		}
+	}
+	if !sawValidate || !sawPseudo {
+		t.Fatalf("坏母版校验前应发 母带校验 阶段与 Pct=-1 伪进度: stage=%v pseudo=%v", sawValidate, sawPseudo)
+	}
 }
 
 func drain(ch chan Event) []Event {
