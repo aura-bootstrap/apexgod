@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"fengshen-slicer/cardserver/internal/core"
 	"fengshen-slicer/cardserver/internal/testutil"
@@ -446,8 +447,10 @@ func TestAdminCardsCursorPagination(t *testing.T) {
 }
 
 // TestAdminLoginPerIPBucket 登录每 IP 总量桶:20/min,第 21 次限(防批量扫号)。
+// 窗口键=墙上时钟分钟序号,固定时钟防跨分钟边界翻转窗口致偶发假绿。
 func TestAdminLoginPerIPBucket(t *testing.T) {
 	s := testutil.NewServer(t)
+	testutil.FixNow(s, time.Now())
 	testutil.SeedUser(t, s, seedAdminUser, seedAdminPass, core.RoleAdmin)
 	for i := 0; i < 20; i++ {
 		r := adminCall(t, s, "POST", "/admin/login", "",

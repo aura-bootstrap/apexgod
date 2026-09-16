@@ -1,0 +1,243 @@
+package core
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+// ---- 保存补全(completeParamsPayload)与默认值表契约测试 ----
+
+func defsDecode(t *testing.T, raw json.RawMessage) map[string]any {
+	t.Helper()
+	m, err := decodeParamsObject(raw)
+	if err != nil {
+		t.Fatalf("解析失败: %v (%s)", err, raw)
+	}
+	return m
+}
+
+// defsAt 取嵌套字段;路径不存在返回 (nil, false)。
+func defsAt(m map[string]any, path ...string) (any, bool) {
+	var cur any = m
+	for _, k := range path {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		cur, ok = obj[k]
+		if !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+// defsLeaves 收集叶路径 → 值(对象下钻,数组与标量都算叶)。
+func defsLeaves(m map[string]any, prefix string, out map[string]any) {
+	for k, v := range m {
+		p := k
+		if prefix != "" {
+			p = prefix + "." + k
+		}
+		if child, ok := v.(map[string]any); ok {
+			defsLeaves(child, p, out)
+			continue
+		}
+		out[p] = v
+	}
+}
+
+func defsNum(t *testing.T, got any, want string) {
+	t.Helper()
+	if n, ok := got.(json.Number); !ok || n.String() != want {
+		t.Errorf("数值应为 %s,得 %#v", want, got)
+	}
+}
+
+func TestCompleteParamsPayloadFillOrder(t *testing.T) {
+	payload := json.RawMessage(`{
+		"master": {"assembly": {"target_duration_sec": 1000}},
+		"clip": {"cropping": {"mode": "window"}},
+		"extra": {"keep": [1, "x", true]}
+	}`)
+	current := json.RawMessage(`{
+		"dedup": {"vignette": {"probability": 0.9}},
+		"clip": {"cropping": {"max_head_trim_sec": 0.5}},
+		"master": {"assembly": {"minimum_overlap_sec": 7}},
+		"stale_domain": {"old": 1}
+	}`)
+	out, err := completeParamsPayload(payload, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defsDecode(t, out)
+
+	// 显式提交优先
+	if v, _ := defsAt(got, "master", "assembly", "target_duration_sec"); v != json.Number("1000") {
+		t.Errorf("显式提交值应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "cropping", "mode"); v != "window" {
+		t.Errorf("显式提交值应保留,得 %#v", v)
+	}
+	// 当前已存次之(payload 未给)
+	if v, _ := defsAt(got, "master", "assembly", "minimum_overlap_sec"); v != json.Number("7") {
+		t.Errorf("缺项应取当前已存值,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "cropping", "max_head_trim_sec"); v != json.Number("0.5") {
+		t.Errorf("缺项应取当前已存值,得 %#v", v)
+	}
+	// 内置默认值兜底(当前也没有)
+	if v, _ := defsAt(got, "clip", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
+		t.Errorf("缺项应取内置默认值,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
+		t.Errorf("缺项应取内置默认值,得 %#v", v)
+	}
+	// 当前值对象内的缺项同样被默认值补全(下钻)
+	if v, _ := defsAt(got, "dedup", "vignette", "probability"); v != json.Number("0.9") {
+		t.Errorf("当前对象内已有值应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "dedup", "vignette", "strength", "max"); v != json.Number("0.15") {
+		t.Errorf("当前对象内缺项应补默认值,得 %#v", v)
+	}
+	// 额外键透传(payload 与 current 的)
+	if v, ok := defsAt(got, "extra", "keep"); !ok || !reflect.DeepEqual(v, []any{json.Number("1"), "x", true}) {
+		t.Errorf("额外键应透传,得 %#v", v)
+	}
+	if v, ok := defsAt(got, "stale_domain", "old"); !ok || v != json.Number("1") {
+		t.Errorf("当前 payload 的额外键应透传,得 %#v", v)
+	}
+	// 结果键完整:默认表叶路径全部存在
+	def := defsDecode(t, paramsDefaultsJSON)
+	wantLeaves := map[string]any{}
+	defsLeaves(def, "", wantLeaves)
+	gotLeaves := map[string]any{}
+	defsLeaves(got, "", gotLeaves)
+	for p := range wantLeaves {
+		if _, ok := gotLeaves[p]; !ok {
+			t.Errorf("补全后缺键: %s", p)
+		}
+	}
+}
+
+func TestCompleteParamsPayloadFalsyAndNull(t *testing.T) {
+	payload := json.RawMessage(`{
+		"clip": {"avoid_bad_frames": false, "black_min_dur": 0},
+		"overlay": {"top_band": {"enabled": false, "colors": []}, "title": {"texts": [], "font_file": ""}},
+		"concurrency": {"automatic_concurrency": {"enabled": false}}
+	}`)
+	out, err := completeParamsPayload(payload, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defsDecode(t, out)
+	// 显式假值/空值不得被默认值顶掉
+	if v, _ := defsAt(got, "clip", "avoid_bad_frames"); v != false {
+		t.Errorf("显式 false 应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "black_min_dur"); v != json.Number("0") {
+		t.Errorf("显式 0 应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "overlay", "top_band", "colors"); !reflect.DeepEqual(v, []any{}) {
+		t.Errorf("显式空数组应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "overlay", "title", "texts"); !reflect.DeepEqual(v, []any{}) {
+		t.Errorf("显式空数组应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "overlay", "title", "font_file"); v != "" {
+		t.Errorf("显式空串应保留,得 %#v", v)
+	}
+	// null 视为未填,补默认值
+	nulled := json.RawMessage(`{"dedup": {"soft_glow": null}, "clip": {"avoid_bad_frames": null}}`)
+	out, err = completeParamsPayload(nulled, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = defsDecode(t, out)
+	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
+		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "avoid_bad_frames"); v != true {
+		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
+	}
+}
+
+func TestCompleteParamsPayloadIdempotent(t *testing.T) {
+	payload := json.RawMessage(`{"clip": {"cropping": {"mode": "full"}}}`)
+	once, err := completeParamsPayload(payload, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := completeParamsPayload(once, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(once) != string(twice) {
+		t.Errorf("补全应幂等:\n%s\n%s", once, twice)
+	}
+	// 空 payload 首配 = 纯默认值表
+	fromEmpty, err := completeParamsPayload(json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyLeaves := map[string]any{}
+	defsLeaves(defsDecode(t, fromEmpty), "", emptyLeaves)
+	defLeaves := map[string]any{}
+	defsLeaves(defsDecode(t, paramsDefaultsJSON), "", defLeaves)
+	if !reflect.DeepEqual(emptyLeaves, defLeaves) {
+		t.Errorf("空 payload 补全后应与默认值表一致: got=%d def=%d", len(emptyLeaves), len(defLeaves))
+	}
+}
+
+// TestParamsDefaultsTableContract 锁定默认值表(开发版调优母本)的结构与关键档位:
+// 开发版默认值调整后此表须同步重导,失败即提醒同步。
+func TestParamsDefaultsTableContract(t *testing.T) {
+	def := defsDecode(t, paramsDefaultsJSON)
+	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
+		if _, ok := def[d]; !ok {
+			t.Errorf("默认值表缺配置域 %s", d)
+		}
+	}
+	if len(def) != 7 {
+		t.Errorf("默认值表应恰有七域,得 %d", len(def))
+	}
+	leaves := map[string]any{}
+	defsLeaves(def, "", leaves)
+	if len(leaves) != 172 {
+		t.Errorf("默认值表叶路径应 172 条(range 计 min/max 两条),得 %d", len(leaves))
+	}
+	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
+	cases := []struct {
+		path []string
+		want any
+	}{
+		{[]string{"clip", "avoid_bad_frames"}, true},
+		{[]string{"clip", "shuffle_align_shot"}, true},
+		{[]string{"dedup", "container_metadata", "metadata_jitter"}, true},
+		{[]string{"encoding", "gpu_color_pipeline", "enabled"}, true},
+		{[]string{"encoding", "automatic_encoding", "enabled"}, true},
+		{[]string{"concurrency", "automatic_concurrency", "enabled"}, true},
+		{[]string{"clip", "cropping", "mode"}, "shuffle"},
+		{[]string{"clip", "cropping", "micro_segment_count", "min"}, json.Number("1")},
+		{[]string{"clip", "transition", "probability"}, json.Number("0.017452006980802817")},
+		{[]string{"dedup", "geometry_transform", "rotation_max_degrees"}, json.Number("0.3")},
+		{[]string{"master", "assembly", "target_duration_sec"}, json.Number("900")},
+		{[]string{"encoding", "encoder", "codec"}, "h264_nvenc"},
+		{[]string{"encoding", "encoder", "preset"}, "p6"},
+		{[]string{"encoding", "encoder", "timeout_sec"}, json.Number("1800")},
+		{[]string{"concurrency", "task_scheduling", "worker_count"}, json.Number("1")},
+		{[]string{"spec", "output_spec", "audio_sample_rate_hz"}, json.Number("44100")},
+		{[]string{"dedup", "audio_adjustment", "eq_bands"}, []any{json.Number("80"), json.Number("250"), json.Number("800"), json.Number("2500"), json.Number("8000")}},
+	}
+	for _, c := range cases {
+		got, ok := defsAt(def, c.path...)
+		if !ok {
+			t.Errorf("默认值表缺 %v", c.path)
+			continue
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%v 应为 %#v,得 %#v", c.path, c.want, got)
+		}
+	}
+}

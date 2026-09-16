@@ -272,7 +272,8 @@ class _VersionsPageState extends State<VersionsPage> {
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
                 '回滚仅针对单选版本;配置改动防抖 1s 自动保存并产生新版本;'
-                '粘贴新建版本顶层合并配置键(任务/引擎键保留)',
+                '粘贴新建版本顶层合并配置键(任务/引擎键保留);'
+                '保存时未填写的配置项自动补全(优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
@@ -736,7 +737,8 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           children: [
             Text(
               '粘贴配置 JSON(与「拷贝当前配置」输出同构)。确认后配置顶层键以粘贴为准、'
-              '任务/引擎顶层键保留现值,并立即保存为新版本。',
+              '任务/引擎顶层键保留现值,并立即保存为新版本;'
+              '未填写的配置项自动补全(优先沿用当前值,缺省用默认值)。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),
             const SizedBox(height: 10),

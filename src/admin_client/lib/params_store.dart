@@ -173,9 +173,12 @@ class ConfigStore extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
+      // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
+      final sent = jsonEncode(data);
       final v = await _st.api.putParams(data, baseVersion: version);
       version = v;
       savePhase = SavePhase.saved;
+      await _refreshAfterSave(sent);
     } on ApiException catch (e) {
       if (_st.handleUnauthorized(e)) {
         savePhase = SavePhase.failed;
@@ -203,6 +206,21 @@ class ConfigStore extends ChangeNotifier {
         });
       }
       notifyListeners();
+    }
+  }
+
+  /// 保存成功后回读服务端返回的完整 payload(保存时缺项已自动补全),
+  /// 让表单/JSON 投影立即呈现完整配置;回读失败静默(下次加载可见)。
+  Future<void> _refreshAfterSave(String sent) async {
+    try {
+      final (v, payload) = await _st.api.params();
+      if (v != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖
+      if (jsonEncode(data) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
+      data = _decodeObject(payload);
+      lastOrigin = EditOrigin.remote;
+      jsonError = '';
+    } catch (_) {
+      // 静默:保存已成功,补全值下次加载/编辑时体现
     }
   }
 

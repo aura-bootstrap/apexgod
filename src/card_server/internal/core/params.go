@@ -38,7 +38,9 @@ func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
 	return row, nil
 }
 
-// PutParams 全量替换 + 版本自增 + 审计。
+// PutParams 保存补全 + 全量替换 + 版本自增 + 审计。
+// 补全:payload 缺项按「当前已存 payload → 内置默认值」补齐(见 completeParamsPayload),
+// 保证入库 payload 键完整——表单保存、粘贴新建、回滚三条写入路径都不留缺项。
 // 乐观锁:行已存在时 baseVersion 必须等于当前版本,否则 CONFLICT(不写,提示刷新后重试);
 // 首建行(baseVersion=0 且行不存在)走整值 CAS(oldExists=false)。
 // base_version=0 无豁免——管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
@@ -62,6 +64,14 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 			return 0, cerr(CodeConflict, "参数已被他人修改(当前版本 "+itoa(cur.Version)+"),请刷新后重试")
 		}
 		version = cur.Version + 1
+	}
+	var prev json.RawMessage
+	if found {
+		prev = cur.Payload
+	}
+	payload, err = completeParamsPayload(payload, prev)
+	if err != nil {
+		return 0, cerr(CodeBadRequest, "参数补全失败: "+err.Error())
 	}
 	now := s.Now().Unix()
 	ok, err := s.store.casParams(ctx, cur, version, payload, !found)

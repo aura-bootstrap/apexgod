@@ -97,6 +97,17 @@ String _sevenDomainJson({
   includeTaskMetadata: includeTaskMetadata,
 ));
 
+/// 简化版服务端补全:仅填充测试所需缺项(clip.cropping.mode 默认 shuffle)。
+void _fillMissingDefaults(Map<String, dynamic> m) {
+  final clip = m.putIfAbsent('clip', () => <String, dynamic>{});
+  if (clip is Map<String, dynamic>) {
+    final cropping = clip.putIfAbsent('cropping', () => <String, dynamic>{});
+    if (cropping is Map<String, dynamic>) {
+      cropping.putIfAbsent('mode', () => 'shuffle');
+    }
+  }
+}
+
 /// 假管理 API:记录调用参数,可注入错误。会话/角色/账号/乐观锁全覆盖。
 class _FakeApi extends AdminApi {
   _FakeApi() : super('', '');
@@ -139,6 +150,9 @@ class _FakeApi extends AdminApi {
   Map<String, dynamic>? lastPutPayload;
   int putResultVersion = 4;
   Object? putParamsError;
+  // PUT 后服务端态回调(补全后的完整 payload + 新版本):设置后 putParams 同步刷新
+  // paramsValue 并返回该版本,模拟服务端「保存即补全」。
+  (int, String) Function(Map<String, dynamic> payload)? putCompletes;
 
   @override
   Future<Session> login(String u, String p) async {
@@ -264,6 +278,11 @@ class _FakeApi extends AdminApi {
     lastPutPayload = payload;
     final e = putParamsError;
     if (e != null) throw e;
+    final c = putCompletes;
+    if (c != null) {
+      paramsValue = c(payload);
+      return paramsValue.$1;
+    }
     return putResultVersion;
   }
 
@@ -1474,6 +1493,32 @@ void main() {
     expect(find.text('当前版本 9'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast,避免残留定时器
     await t.pumpAndSettle();
+  });
+
+  testWidgets('保存补全:残缺编辑保存 → 服务端补全后的完整 payload 回读呈现', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (1, _sevenDomainJson(includeClipDetails: false))
+      ..putCompletes = (payload) {
+        // 模拟服务端:PUT 后版本+1 且缺项按默认值补全
+        final done = jsonDecode(jsonEncode(payload)) as Map<String, dynamic>;
+        _fillMissingDefaults(done);
+        return (2, jsonEncode(done));
+      };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    // 表单改一个键 → 防抖自动保存 → 服务端补全后的完整 payload 回读接管本地态
+    st.params.editFromForm('master.assembly.target_duration_sec', 700);
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pump();
+    await t.pump();
+    expect(getPath(st.params.data, 'master.assembly.target_duration_sec'), 700);
+    expect(getPath(st.params.data, 'clip.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
+    expect(st.params.version, 2);
+    expect(st.params.savePhase, SavePhase.saved);
   });
 
   testWidgets('版本管理页:单击单看版本;Ctrl+点选两版本 → 统一红−/绿+对比', (t) async {

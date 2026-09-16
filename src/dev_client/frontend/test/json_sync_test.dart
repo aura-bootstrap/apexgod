@@ -57,6 +57,52 @@ AppState _stateWith(_FakeClient c) {
   return st;
 }
 
+/// 假引擎:磁盘=完整七域;PUT 语义=深合并(只覆盖显式提交键),GET 返回磁盘态——
+/// 与真引擎一致,用于验证「保存后回读补全」。
+class _MergingClient extends EngineClient {
+  final Map<String, dynamic> disk = {
+    'master': {
+      'assembly': {'target_duration_sec': 900, 'minimum_overlap_sec': 1},
+      'overlap_detection': {
+        'window_sec': 120,
+        'sample_fps': 2,
+        'hash_size': 8,
+        'max_hamming_distance': 10,
+      },
+    },
+    'clip': {
+      'cropping': {'mode': 'full'},
+    },
+    'dedup': <String, dynamic>{},
+    'overlay': <String, dynamic>{},
+    'encoding': <String, dynamic>{},
+    'spec': <String, dynamic>{},
+    'concurrency': <String, dynamic>{},
+  };
+  int putCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> getConfig() async =>
+      jsonDecode(jsonEncode(disk)) as Map<String, dynamic>;
+
+  @override
+  Future<void> putConfig(Map<String, dynamic> c) async {
+    putCalls++;
+    _mergeInto(disk, c);
+  }
+}
+
+void _mergeInto(Map<String, dynamic> base, Map<String, dynamic> patch) {
+  patch.forEach((k, v) {
+    final cur = base[k];
+    if (v is Map && cur is Map) {
+      _mergeInto(cur.cast<String, dynamic>(), v.cast<String, dynamic>());
+    } else {
+      base[k] = v;
+    }
+  });
+}
+
 /// 大视口 + CJK 字体(同 zz_ui_shots 惯例):默认 800x600 + Ahem 字体下
 /// 侧栏 8 项与品牌头会假性溢出。
 Future<ThemeData> _uiTheme(WidgetTester t) async {
@@ -238,6 +284,33 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(c.putCalls, before + 1);
     expect(getPath(c.cfg, 'master.assembly.target_duration_sec'), 104);
+    st.dispose();
+  });
+
+  test('保存后回读:残缺粘贴 → 引擎深合并补全的完整配置立即接管本地态', () async {
+    final c = _MergingClient();
+    final st = AppState(c);
+    st.config = jsonDecode(jsonEncode(c.disk)) as Map<String, dynamic>;
+
+    // 粘贴残缺:master 只给一个键、clip 清空——其余六域在场(通过七域校验)
+    await st.mergeConfigAndSave({
+      'master': {
+        'assembly': {'target_duration_sec': 700},
+      },
+      'clip': <String, dynamic>{},
+      'dedup': <String, dynamic>{},
+      'overlay': <String, dynamic>{},
+      'encoding': <String, dynamic>{},
+      'spec': <String, dynamic>{},
+      'concurrency': <String, dynamic>{},
+    });
+
+    expect(c.putCalls, 1);
+    // 显式值生效,且引擎保留/补全的键在保存后立即回到本地态(无需重启/手动刷新)
+    expect(getPath(st.config, 'master.assembly.target_duration_sec'), 700);
+    expect(getPath(st.config, 'master.assembly.minimum_overlap_sec'), 1);
+    expect(getPath(st.config, 'clip.cropping.mode'), 'full');
+    expect(getPath(st.config, 'master.overlap_detection.hash_size'), 8);
     st.dispose();
   });
 }

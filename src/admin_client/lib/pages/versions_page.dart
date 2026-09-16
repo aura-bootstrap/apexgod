@@ -472,7 +472,7 @@ class _VersionsPageState extends State<VersionsPage> {
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
                 '回滚/锁定/解锁仅针对单选版本;锁定后客户端版本不高于阈值的请求固定读该快照,'
                 '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
-                '粘贴新建版本会将完整 JSON 对象保存为新版本',
+                '粘贴新建版本会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
@@ -925,7 +925,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           children: [
             Text(
               '粘贴配置 JSON(与「拷贝当前配置」输出同构)。'
-              '确认后该对象将完整保存为新版本。',
+              '确认后该对象将保存为新版本;未填写的配置项自动补全(优先沿用当前值,缺省用默认值)。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),
             const SizedBox(height: 10),

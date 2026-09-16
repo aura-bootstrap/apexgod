@@ -104,14 +104,19 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	if hist[0].Version != 2 || hist[0].Actor != "root" || hist[1].Version != 1 {
 		t.Fatalf("历史应新→旧且带 actor,得 %+v", hist)
 	}
-	// 历史详情:完整 payload + 元数据
+	// 历史详情:补全后的完整 payload(显式值保留 + 缺项补齐) + 元数据
 	d, err := s.GetParamsHistoryDetail(ctx(), 2)
-	if err != nil || d.Version != 2 || d.Actor != "root" || string(d.Payload) != string(p2) {
-		t.Fatalf("详情应带完整 payload 与 actor,得 %+v (%v)", d, err)
+	if err != nil || d.Version != 2 || d.Actor != "root" {
+		t.Fatalf("详情应带 payload 与 actor,得 %+v (%v)", d, err)
 	}
 	if d.SavedAt <= 0 {
 		t.Fatalf("详情应带 saved_at,得 %+v", d)
 	}
+	hdoc := paramsDoc(t, string(d.Payload))
+	if v := paramsAt(t, hdoc, "master", "assembly", "target_duration_sec"); v != 1000.0 {
+		t.Errorf("历史 payload 应保留显式值,得 %#v", v)
+	}
+	paramsAssertCoversDefaults(t, hdoc)
 	// 不存在/非法版本即拒
 	if _, err := s.GetParamsHistoryDetail(ctx(), 99); err == nil {
 		t.Fatal("读取不存在历史详情应报错")
@@ -119,15 +124,24 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	if _, err := s.GetParamsHistoryDetail(ctx(), 0); err == nil {
 		t.Fatal("version<1 应报错")
 	}
-	// 回滚到 v1 → 新版本 v3,payload 复原
+	// 回滚到 v1 → 新版本 v3,payload 复原为补全后的 v1(缺项已补,值不变)
 	v3, err := s.RollbackParams(ctx(), 1, "root")
 	if err != nil || v3 != 3 {
 		t.Fatalf("回滚应产生 v3,得 %d (%v)", v3, err)
 	}
-	row, err := s.GetParams(ctx())
-	if err != nil || string(row.Payload) != string(p1) {
-		t.Fatalf("回滚后 payload 应复原,得 %s (%v)", row.Payload, err)
+	d1, err := s.GetParamsHistoryDetail(ctx(), 1)
+	if err != nil {
+		t.Fatalf("读 v1 详情: %v", err)
 	}
+	row, err := s.GetParams(ctx())
+	if err != nil || string(row.Payload) != string(d1.Payload) {
+		t.Fatalf("回滚后 payload 应复原为 v1,得 %s (%v)", row.Payload, err)
+	}
+	rdoc := paramsDoc(t, string(row.Payload))
+	if v := paramsAt(t, rdoc, "master", "assembly", "target_duration_sec"); v != 900.0 {
+		t.Errorf("回滚后应复原 v1 的显式值,得 %#v", v)
+	}
+	paramsAssertCoversDefaults(t, rdoc)
 	hist, _ = s.ParamsHistory(ctx())
 	if len(hist) != 3 || hist[0].Version != 3 {
 		t.Fatalf("回滚应留新历史行,得 %+v", hist)
@@ -138,9 +152,9 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	}
 }
 
-// ---- 配置 JSON 由协议透明存储 ----
+// ---- 保存补全保留动态/旧结构扩展键 ----
 
-func TestParamsPreserveDynamicJSONAndRollbackLegacy(t *testing.T) {
+func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	s := testutil.NewServer(t)
 	payload := currentParamsPayload(900)
 	payload["dedup"].(map[string]any)["curves_enable"] = true
@@ -150,11 +164,22 @@ func TestParamsPreserveDynamicJSONAndRollbackLegacy(t *testing.T) {
 	if err != nil || v1 != 1 {
 		t.Fatalf("动态配置首配失败: version=%d err=%v", v1, err)
 	}
+	// 补全不吞扩展键:动态域/未知域原样保留,同时七域完整
 	d, err := s.GetParamsHistoryDetail(ctx(), v1)
-	if err != nil || string(d.Payload) != string(raw) {
-		t.Fatalf("动态 payload 历史字节应保持不变,得 %s (%v)", d.Payload, err)
+	if err != nil {
+		t.Fatalf("历史详情: %v", err)
 	}
+	doc := paramsDoc(t, string(d.Payload))
+	if v := paramsAt(t, doc, "dedup", "curves_enable"); v != true {
+		t.Errorf("动态键应保留,得 %#v", v)
+	}
+	fd := paramsAt(t, doc, "future_domain", "arbitrary")
+	if arr, ok := fd.([]any); !ok || len(arr) != 3 {
+		t.Errorf("未知域应透传,得 %#v", fd)
+	}
+	paramsAssertCoversDefaults(t, doc)
 
+	// 旧结构历史回滚:旧键保留 + 缺项按「当前值 → 默认值」补齐
 	legacy := `{"concat":{"target_length":900},"clip":{"mode":"shuffle"},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
 	testutil.SeedParamsHist(t, s, 9, legacy, "admin")
 	v2, err := s.RollbackParams(ctx(), 9, "root")
@@ -162,9 +187,30 @@ func TestParamsPreserveDynamicJSONAndRollbackLegacy(t *testing.T) {
 		t.Fatalf("旧结构历史应可回滚: version=%d err=%v", v2, err)
 	}
 	row, err := s.GetParams(ctx())
-	if err != nil || row.Version != 2 || string(row.Payload) != legacy {
-		t.Fatalf("旧结构回滚后应逐字节成为当前配置: row=%+v err=%v", row, err)
+	if err != nil || row.Version != 2 {
+		t.Fatalf("旧结构回滚后应为当前配置: row=%+v err=%v", row, err)
 	}
+	rdoc := paramsDoc(t, string(row.Payload))
+	if v := paramsAt(t, rdoc, "concat", "target_length"); v != 900.0 {
+		t.Errorf("旧结构键应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "clip", "mode"); v != "shuffle" {
+		t.Errorf("旧结构键应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "params", "noise_strength", "min"); v != 1.0 {
+		t.Errorf("旧结构键应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "unknown", "enabled"); v != true {
+		t.Errorf("未知域应透传,得 %#v", v)
+	}
+	// 七域补齐:未在旧结构出现的键取回滚前当前值(v1 显式 900 / full)
+	if v := paramsAt(t, rdoc, "master", "assembly", "target_duration_sec"); v != 900.0 {
+		t.Errorf("缺项应取当前值,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "clip", "cropping", "mode"); v != "full" {
+		t.Errorf("缺项应取当前值,得 %#v", v)
+	}
+	paramsAssertCoversDefaults(t, rdoc)
 }
 
 func mustJSON(t *testing.T, value any) json.RawMessage {

@@ -580,8 +580,11 @@ class AppState extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
+      // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
+      final sent = jsonEncode(config);
       await client.putConfig(config);
       savePhase = SavePhase.saved;
+      await _refreshAfterSave(sent);
     } on ConfigValidationException catch (e) {
       // 校验失败:引擎未落盘(C-4),状态栏/错误行展示问题串
       savePhase = SavePhase.failed;
@@ -600,6 +603,20 @@ class AppState extends ChangeNotifier {
         });
       }
       notifyListeners();
+    }
+  }
+
+  /// 保存成功后回读引擎落盘的完整配置(缺项已按「当前值 → 默认值」补全),
+  /// 让表单/JSON 投影立即呈现完整配置;回读失败静默(下次加载可见)。
+  Future<void> _refreshAfterSave(String sent) async {
+    try {
+      final fresh = await client.getConfig();
+      if (jsonEncode(config) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
+      config = fresh;
+      lastOrigin = EditOrigin.remote;
+      jsonError = '';
+    } catch (_) {
+      // 静默:保存已成功,补全值下次加载/编辑时体现
     }
   }
 
