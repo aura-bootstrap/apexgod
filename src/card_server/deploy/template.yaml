@@ -60,6 +60,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: fengshen-cardkey
+      Description: fengshen-slicer-billing-server
       Runtime: provided.al2023
       Architectures: [ arm64 ]
       Handler: bootstrap
