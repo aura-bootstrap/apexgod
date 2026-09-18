@@ -11,7 +11,7 @@ import (
 // 两者是同一算法的两份副本(开发版不连服务器),历史上就是靠人工同步——
 // 断言用当前常量与相对关系表达不变式,服务端改了策略而没同步过来时本文件必红。
 //
-// 与 card_server/internal/core/autoconcurrency_test.go 的同名场景保持对应。
+// 与 billing_server/internal/core/autoconcurrency_test.go 的同名场景保持对应。
 
 // assignConc 测试辅助:只取并发部分(编码计划由专门用例覆盖)。
 func assignConc(h sysinfo.Metrics, band bool) config.ConcurrencyCfg {

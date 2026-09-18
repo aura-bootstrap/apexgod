@@ -8,7 +8,7 @@ import (
 // crockford 字母表:0-9 A-Z 去 I/L/O/U(与服务端 crypto.go 同表)。
 const crockfordAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-// NormalizeCardKey 与 card_server NormalizeCardKey 逐字同则的客户端归一化:
+// NormalizeCardKey 与 billing_server NormalizeCardKey 逐字同则的客户端归一化:
 // 去横杠/空格、大写、易混字符映射(O/o→0、I/i/L/l→1),返回带横杠标准形。
 //
 // 为什么客户端必须归一化(对抗评审发现):服务端先归一化再算 ReactivateProof /

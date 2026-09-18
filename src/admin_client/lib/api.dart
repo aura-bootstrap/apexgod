@@ -65,7 +65,7 @@ class AdminUser {
   );
 }
 
-/// 授权码(与 cardserver Card json 同构;param_key_enc/GSI 服务端不下发)。
+/// 授权码(与 billingserver Card json 同构;param_key_enc/GSI 服务端不下发)。
 class AdminCard {
   final String pk; // 授权码原文(去 project 迁移后扁平 pk,无项目前缀)
   final String status; // new | bound | banned(惰性过期仍 bound)
@@ -275,7 +275,7 @@ class CardFilter {
   };
 }
 
-/// cardserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
+/// billingserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
 class AdminApi {
   final String
   baseUrl; // 例:https://xxx.lambda-url.ap-east-1.on.aws(无阶段前缀;与 /admin/... 拼接)

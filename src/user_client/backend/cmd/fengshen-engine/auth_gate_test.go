@@ -18,7 +18,7 @@ import (
 	"fengshen-slicer/internal/store"
 )
 
-// 带授权闸门的测试 server:fake cardserver 按脚本应答 verify;exeDir 落一张 cardkey.json。
+// 带授权闸门的测试 server:fake billingserver 按脚本应答 verify;exeDir 落一张 cardkey.json。
 func newGatedServer(t *testing.T, verifyResp map[string]any) *server {
 	t.Helper()
 	// 测试使用隔离 TLS 服务；flavor 仅为同包其他内部行为保持原测试环境。

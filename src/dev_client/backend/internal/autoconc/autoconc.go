@@ -1,4 +1,4 @@
-// Package autoconc 开发版本地自动并发指派:与 card_server 服务端 AssignConcurrency
+// Package autoconc 开发版本地自动并发指派:与 billing_server 服务端 AssignConcurrency
 // 同一套三层决策(能力上限 → 负载收缩 → 线程反解)加编码计划,供不连服务器的开发版
 // 按本机硬件自行决定并发、编码器与 GPU 流水线开关。
 //

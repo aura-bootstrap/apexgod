@@ -27,7 +27,7 @@ type Client struct {
 	Now func() time.Time
 }
 
-// auth 请求认证段(与 cardserver internal/core Auth 同构)。
+// auth 请求认证段(与 billingserver internal/core Auth 同构)。
 // degraded/vm_hint 仅 activate 有意义(服务端落卡记录,运营可见);proof 仅同机幂等重激活携带。
 type auth struct {
 	CardKey              string                `json:"card_key"`
@@ -51,7 +51,7 @@ type envelope struct {
 	Auth     auth            `json:"auth"`
 }
 
-// Resp 服务端统一响应(与 cardserver Resp 同构)。
+// Resp 服务端统一响应(与 billingserver Resp 同构)。
 type Resp struct {
 	OK           bool       `json:"ok"`
 	Code         string     `json:"code,omitempty"`
@@ -65,7 +65,7 @@ type Resp struct {
 	Extra           map[string]any `json:"-"` // 预留
 }
 
-// ParamPack 参数包(v/iv/ct/tag,与 cardserver types 同构)。
+// ParamPack 参数包(v/iv/ct/tag,与 billingserver types 同构)。
 type ParamPack struct {
 	V   int    `json:"v"`
 	IV  string `json:"iv"`

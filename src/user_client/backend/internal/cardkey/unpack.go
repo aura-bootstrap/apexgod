@@ -17,16 +17,16 @@ import (
 
 // reactivateProtocolTag 是 reactivateProof 消息体首段的冻结协议版本常量,**非租户项目号**。
 // 去 project 重构(remove-project-concept)刻意保留此字节,使已激活客户端的重激活证明
-// 迁移前后逐字节不变(须与 cardserver crypto.go 同名常量一致);不得以"清理 project"为名修改。
+// 迁移前后逐字节不变(须与 billingserver crypto.go 同名常量一致);不得以"清理 project"为名修改。
 const reactivateProtocolTag = "fengshen"
 
-// ParamAAD 参数包 AAD = card_key ‖ task_nonce ‖ param_version(与 cardserver 同式)。
+// ParamAAD 参数包 AAD = card_key ‖ task_nonce ‖ param_version(与 billingserver 同式)。
 func ParamAAD(cardKey, taskNonce string, paramVersion int64) string {
 	return cardKey + "|" + taskNonce + "|" + strconv.FormatInt(paramVersion, 10)
 }
 
 // UnpackCoreProfile 用本地 param_key 解参数包为 CoreProfile(AAD 重组校验)。
-// 与 cardserver PackParams 互逆;AAD/密文/tag 任一不匹配即失败。
+// 与 billingserver PackParams 互逆;AAD/密文/tag 任一不匹配即失败。
 func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string, paramVersion int64) (*config.CoreProfile, error) {
 	iv, err := base64.StdEncoding.DecodeString(p.IV)
 	if err != nil || len(iv) != 12 {
@@ -63,7 +63,7 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 	return cp, nil
 }
 
-// ---- 同机幂等重激活:持有证明 + 新 key 解封(与 cardserver crypto.go 同式互逆) ----
+// ---- 同机幂等重激活:持有证明 + 新 key 解封(与 billingserver crypto.go 同式互逆) ----
 
 // reactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|fengshen|card|machine|ts|nonce")。
 // 只有持有当前 param_key 的本机才能算出;服务端用存储 key 重算比对。

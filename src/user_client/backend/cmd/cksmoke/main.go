@@ -21,7 +21,7 @@ import (
 )
 
 func main() {
-	url := flag.String("url", "", "隔离测试 cardserver 地址")
+	url := flag.String("url", "", "隔离测试 billingserver 地址")
 	token := flag.String("token", "", "会话令牌(/admin/login 取得,须 admin 角色)")
 	flag.Parse()
 	if *url == "" || *token == "" {
