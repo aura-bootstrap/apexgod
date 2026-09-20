@@ -1,9 +1,9 @@
 ; 峰神引擎-切片生成器(开发版)Windows 安装包(Inno Setup 6)—— 开发版(全参数面板可调,不连服务器)
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
-; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v2.13.25-installer.exe
+; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v2.13.26-installer.exe
 
 #define MyAppName "峰神引擎-切片生成器(开发版)"
-#define MyAppVersion "2.13.25"
+#define MyAppVersion "2.13.26"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 
@@ -23,6 +23,9 @@ OutputDir=installer\dev_client\output
 OutputBaseFilename=峰神引擎-切片生成器-开发版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
+; 含模板融合素材后单包远超 4.2GB 上限,必须分卷;2GB/卷兼顾 GitHub Release 单资产上限
+DiskSpanning=yes
+DiskSliceSize=2000000000
 WizardStyle=modern
 SetupIconFile=src\dev_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
