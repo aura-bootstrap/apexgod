@@ -107,13 +107,5 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
 
-# Ship both complete CSJ template sets with the portable Windows bundle.
-set(FUSION_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/template_fusion")
-foreach(FUSION_MODE mode1 mode2)
-  file(GLOB FUSION_TEMPLATES "${FUSION_RESOURCE_DIR}/${FUSION_MODE}/*.csj")
-  if(NOT FUSION_TEMPLATES)
-    message(FATAL_ERROR "Missing bundled fusion resources: ${FUSION_MODE}")
-  endif()
-endforeach()
-install(DIRECTORY "${FUSION_RESOURCE_DIR}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
-  COMPONENT Runtime)
+# Package the shared external template sets into the portable Windows bundle.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../../cmake/TemplateFusionResources.cmake")
