@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -45,6 +46,36 @@ type finishSessionKey struct{}
 
 func finishingEnabled(cfg *config.Config) bool {
 	return cfg.Clip.Bookends.IntroEnabled || cfg.Clip.Bookends.OutroEnabled || cfg.Overlay.TemplateFusion.Enabled
+}
+
+// Finishing errors require repairing local media or resources. Retrying an
+// encoder cannot fix them; the engine stops the task with versions still pending.
+type finishingError struct{ err error }
+
+func (e *finishingError) Error() string { return e.err.Error() }
+func (e *finishingError) Unwrap() error { return e.err }
+func IsFinishingError(err error) bool {
+	var target *finishingError
+	return errors.As(err, &target)
+}
+
+// ValidateBookendMedia probes before version reservation so damaged or audio-only
+// files can be repaired without consuming the task's pending versions.
+func ValidateBookendMedia(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config) error {
+	for _, item := range []struct {
+		enabled    bool
+		path, name string
+	}{
+		{cfg.Clip.Bookends.IntroEnabled, cfg.Clip.Bookends.IntroPath, "片头"},
+		{cfg.Clip.Bookends.OutroEnabled, cfg.Clip.Bookends.OutroPath, "片尾"},
+	} {
+		if item.enabled {
+			if _, err := probeFinishMedia(ctx, r, item.path); err != nil {
+				return fmt.Errorf("%s: %w", item.name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // PrepareFinishing validates local selections before the task starts rendering.
@@ -216,6 +247,12 @@ func (p *finishPlan) cleanup() {
 }
 
 func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config, seq int, masterPath, outPath, workDir string) (_ *finishPlan, err error) {
+	defer func() {
+		if err != nil && !IsFinishingError(err) {
+			err = &finishingError{err: err}
+		}
+	}()
+
 	if !finishingEnabled(cfg) {
 		return nil, nil
 	}

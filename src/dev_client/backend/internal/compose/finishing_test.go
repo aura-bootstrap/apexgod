@@ -62,7 +62,7 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 	cfg.Clip.Bookends.IntroEnabled = true
 	cfg.Clip.Bookends.IntroPath = path
 	_, err := prepareFinishPlan(context.Background(), nil, cfg, 1, "master.mp4", path, dir)
-	if err == nil || !strings.Contains(err.Error(), "相同") {
+	if err == nil || !IsFinishingError(err) || !strings.Contains(err.Error(), "相同") {
 		t.Fatalf("collision: %v", err)
 	}
 	got, _ := os.ReadFile(path)

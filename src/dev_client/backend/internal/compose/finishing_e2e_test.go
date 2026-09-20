@@ -255,3 +255,34 @@ func installTestTemplates(t *testing.T, cfg *config.Config, templates string) st
 	}
 	return root
 }
+
+func TestFinishingCancellationRemovesIntermediateOutput(t *testing.T) {
+	r := finishTestRunner(t)
+	dir := t.TempDir()
+	body := filepath.Join(dir, "body.mp4")
+	makeFinishVideo(t, r, body, "blue", "320x240", 3.24, 600)
+	cfg, p := finishTestConfig(dir)
+	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: body}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx, err := PrepareFinishing(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	_, err = Version(ctx, r, p, 1, "", "cancel", cfg, body, dir, nil, func(phase string) {
+		if phase == "融合与首尾拼接中…" {
+			reached = true
+			cancel()
+		}
+	}, nil)
+	if !reached || err == nil {
+		t.Fatalf("cancellation not observed: reached=%v err=%v", reached, err)
+	}
+	for _, pattern := range []string{"result-*.mp4", ".fengshen-finish-*.mp4", "fusion-*"} {
+		files, _ := filepath.Glob(filepath.Join(dir, pattern))
+		if len(files) != 0 {
+			t.Fatalf("temporary or incomplete output remained: %v", files)
+		}
+	}
+}
