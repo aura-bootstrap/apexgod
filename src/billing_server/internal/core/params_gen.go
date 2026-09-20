@@ -236,7 +236,7 @@ func nestedBool(m map[string]any, objectKey, boolKey string) bool {
 }
 
 func adaptParamsForClient(out map[string]any, clientVersion string) {
-	if compareVersion(clientVersion, "2.12.23") < 0 {
+	if compareVersion(clientVersion, "2.12.24") < 0 {
 		delete(objectAt(out, "clip"), "bookends")
 		delete(objectAt(out, "overlay"), "template_fusion")
 		delete(objectAt(out, "dedup"), "display_matrix")

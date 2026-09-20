@@ -35,12 +35,12 @@ func TestMediaDefaultsValidationAndOldClientAdaptation(t *testing.T) {
 			t.Fatalf("bad stored payload accepted: %s", bad)
 		}
 	}
-	for _, version := range []string{"", "2.12.17", "2.12.22", "2.12.23", "2.13.0"} {
+	for _, version := range []string{"", "2.12.17", "2.12.22", "2.12.23", "2.12.24", "2.13.0"} {
 		var payload map[string]any
 		json.Unmarshal(raw, &payload)
 		adaptParamsForClient(payload, version)
 		_, found := objectAt(payload, "dedup")["display_matrix"]
-		if found != (compareVersion(version, "2.12.23") >= 0) {
+		if found != (compareVersion(version, "2.12.24") >= 0) {
 			t.Fatalf("bad version adaptation: %s", version)
 		}
 	}
