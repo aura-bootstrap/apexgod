@@ -162,7 +162,7 @@ class _AdminShellState extends State<AdminShell> {
       _NavItem(
         'overlay',
         Icons.palette_outlined,
-        '色带',
+        '蒙版',
         () => ConfigFormPage(state: st, page: _cfg('overlay')),
       ),
       _NavItem(

@@ -804,7 +804,7 @@ final configPages = <ConfigPage>[
           hint: '{0,0}=关闭;四角压暗程度,0.15 内观感自然'),
     ]),
   ]),
-  ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
+  ConfigPage('overlay', '蒙版', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '服务端默认参数；用户版本地设置优先，仅处理正文', [
       FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
       FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
