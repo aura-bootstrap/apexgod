@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"regexp"
@@ -50,6 +51,7 @@ type OverlapDetectionCfg struct {
 	MaxHammingDistance int `json:"max_hamming_distance"`
 }
 type ClipCfg struct {
+	Bookends         BookendsCfg   `json:"bookends"`
 	Cropping         CroppingCfg   `json:"cropping"`
 	Transition       TransitionCfg `json:"transition"`
 	ShuffleAlignShot bool          `json:"shuffle_align_shot"`
@@ -59,6 +61,12 @@ type ClipCfg struct {
 	BlackPixTh       float64       `json:"black_pix_th"`
 	FreezeMinDur     float64       `json:"freeze_min_dur"`
 	SegBlackBudget   float64       `json:"seg_black_budget"`
+}
+type BookendsCfg struct {
+	IntroEnabled bool   `json:"intro_enabled"`
+	IntroPath    string `json:"intro_path"`
+	OutroEnabled bool   `json:"outro_enabled"`
+	OutroPath    string `json:"outro_path"`
 }
 type CroppingCfg struct {
 	Mode                string  `json:"mode"`
@@ -84,6 +92,7 @@ type DedupCfg struct {
 	ColorBalance       ColorBalanceCfg       `json:"color_balance"`
 	ContainerDuration  ContainerDurationCfg  `json:"container_duration"`
 	ContainerMetadata  ContainerMetadataCfg  `json:"container_metadata"`
+	DisplayMatrix      DisplayMatrixCfg      `json:"display_matrix"`
 	BlockGlitch        BlockGlitchCfg        `json:"block_glitch"`
 	Vignette           VignetteCfg           `json:"vignette"`
 }
@@ -158,6 +167,9 @@ type ColorBalanceCfg struct {
 type ContainerDurationCfg struct {
 	DeclaredDurationSec RangeF `json:"declared_duration_sec"`
 }
+type DisplayMatrixCfg struct {
+	ZeroKeyValues bool `json:"zero_key_values"`
+}
 type ContainerMetadataCfg struct {
 	MetadataJitter bool `json:"metadata_jitter"`
 }
@@ -173,10 +185,17 @@ type VignetteCfg struct {
 	Strength    RangeF  `json:"strength"`
 }
 type OverlayCfg struct {
-	TopBand       BandCfg          `json:"top_band"`
-	BottomBand    BandCfg          `json:"bottom_band"`
-	Title         TitleCfg         `json:"title"`
-	ScrollingText ScrollingTextCfg `json:"scrolling_text"`
+	TemplateFusion TemplateFusionCfg `json:"template_fusion"`
+	TopBand        BandCfg           `json:"top_band"`
+	BottomBand     BandCfg           `json:"bottom_band"`
+	Title          TitleCfg          `json:"title"`
+	ScrollingText  ScrollingTextCfg  `json:"scrolling_text"`
+}
+type TemplateFusionCfg struct {
+	Enabled     bool    `json:"enabled"`
+	Mode        string  `json:"mode"`
+	SkipSeconds float64 `json:"skip_seconds"`
+	Opacity     float64 `json:"opacity"`
 }
 type BandCfg struct {
 	Enabled         bool     `json:"enabled"`
@@ -307,7 +326,7 @@ func DefaultCoreProfile() *CoreProfile {
 			Transition: TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: RangeF{3, 9}}, ShuffleAlignShot: true, SceneThreshold: 0.3,
 			AvoidBadFrames: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
 		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 0.3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{-.3, .3}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{48, 96}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
-		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
+		Overlay:  OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{true}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
 	}
@@ -351,7 +370,8 @@ var coreShape = map[string]any{
 		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
 	},
 	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
-		"transition": map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
+		"bookends":           map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
+		"transition":         map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
 		"shuffle_align_shot": nil, "scene_threshold": nil,
 		"avoid_bad_frames": nil, "black_min_dur": nil, "black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil},
 	"dedup": map[string]any{
@@ -366,14 +386,16 @@ var coreShape = map[string]any{
 		"color_balance":       map[string]any{"strength": rangeShape},
 		"container_duration":  map[string]any{"declared_duration_sec": rangeShape},
 		"container_metadata":  map[string]any{"metadata_jitter": nil},
+		"display_matrix":      map[string]any{"zero_key_values": nil},
 		"block_glitch":        map[string]any{"probability": nil, "count": rangeShape, "frames": rangeShape, "size_ratio": rangeShape, "mode": nil},
 		"vignette":            map[string]any{"probability": nil, "strength": rangeShape},
 	},
 	"overlay": map[string]any{
-		"top_band":       map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
-		"bottom_band":    map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
-		"title":          map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "scroll_speed_px_per_sec": rangeShape, "texts": nil},
-		"scrolling_text": map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "speed_px_per_sec": rangeShape, "texts": nil},
+		"template_fusion": map[string]any{"enabled": nil, "mode": nil, "skip_seconds": nil, "opacity": nil},
+		"top_band":        map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
+		"bottom_band":     map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
+		"title":           map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "scroll_speed_px_per_sec": rangeShape, "texts": nil},
+		"scrolling_text":  map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "speed_px_per_sec": rangeShape, "texts": nil},
 	},
 	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
@@ -407,12 +429,72 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	return nil
 }
 
+// normalizeOptionalFeatures upgrades complete older seven-domain snapshots.
+// Only absent feature groups get defaults; partial groups, nulls and unknown
+// fields are intentionally preserved for the strict schema check to reject.
+func normalizeOptionalFeatures(data []byte) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	for _, item := range []struct {
+		domain, field string
+		value         any
+	}{
+		{"clip", "bookends", BookendsCfg{}},
+		{"dedup", "display_matrix", DisplayMatrixCfg{}},
+		{"overlay", "template_fusion", TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}},
+	} {
+		var domain map[string]json.RawMessage
+		if raw, ok := object[item.domain]; !ok || json.Unmarshal(raw, &domain) != nil || domain == nil {
+			continue
+		}
+		if raw, exists := domain[item.field]; exists {
+			if item.field == "template_fusion" {
+				value, err := normalizeFusionMode(raw)
+				if err != nil {
+					return nil, err
+				}
+				domain[item.field] = value
+				object[item.domain], err = json.Marshal(domain)
+				if err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		value, err := json.Marshal(item.value)
+		if err != nil {
+			return nil, err
+		}
+		domain[item.field] = value
+		object[item.domain], err = json.Marshal(domain)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(object)
+}
+
 func DecodeStrict(data []byte, out any) error {
+	switch out.(type) {
+	case *Config, *CoreProfile:
+		var err error
+		data, err = normalizeOptionalFeatures(data)
+		if err != nil {
+			return err
+		}
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	return d.Decode(out)
 }
 func RequireFullSchema(data []byte) error {
+	var err error
+	data, err = normalizeOptionalFeatures(data)
+	if err != nil {
+		return err
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return err
@@ -450,7 +532,19 @@ func (c *Config) Save(path string) error { return store.SaveJSON(path, c) }
 type FieldError struct{ Field, Msg string }
 
 func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
+
+// Validate checks a complete runnable configuration, including selected media paths.
 func (c *Config) Validate() []FieldError {
+	return c.validate(true)
+}
+
+// ValidateForSave allows autosaving between enabling a feature and choosing its
+// media. Numeric/schema checks remain strict; Run still calls Validate.
+func (c *Config) ValidateForSave() []FieldError {
+	return c.validate(false)
+}
+
+func (c *Config) validate(requireMediaPaths bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 
@@ -510,6 +604,22 @@ func (c *Config) Validate() []FieldError {
 	checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
 	if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
 		add("clip.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
+	}
+	if requireMediaPaths && c.Clip.Bookends.IntroEnabled && strings.TrimSpace(c.Clip.Bookends.IntroPath) == "" {
+		add("clip.bookends.intro_path", "启用片头拼接时须选择本地视频")
+	}
+	if requireMediaPaths && c.Clip.Bookends.OutroEnabled && strings.TrimSpace(c.Clip.Bookends.OutroPath) == "" {
+		add("clip.bookends.outro_path", "启用片尾拼接时须选择本地视频")
+	}
+	fusion := c.Overlay.TemplateFusion
+	if math.IsNaN(fusion.SkipSeconds) || math.IsInf(fusion.SkipSeconds, 0) || fusion.SkipSeconds < 0 {
+		add("overlay.template_fusion.skip_seconds", "前 N 秒不处理须为大于等于 0 的有限秒数")
+	}
+	if math.IsNaN(fusion.Opacity) || math.IsInf(fusion.Opacity, 0) || fusion.Opacity < 0 || fusion.Opacity > 1 || (fusion.Enabled && fusion.Opacity == 0) {
+		add("overlay.template_fusion.opacity", "启用时模板透明度须大于 0 且不超过 1")
+	}
+	if fusion.Mode != "mode1" && fusion.Mode != "mode2" {
+		add("overlay.template_fusion.mode", "模板融合模式只能是模式一或模式二")
 	}
 	checkProbability("clip.transition.probability", c.Clip.Transition.Probability)
 	if k := c.Clip.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {

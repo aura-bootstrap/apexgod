@@ -370,7 +370,7 @@ void main() {
     expect(box.single, isNotNull);
   });
 
-  testWidgets('配置页:服务器托管页只读,裁剪区间与色带页开放', (t) async {
+  testWidgets('配置页:服务器托管页只读,裁剪区间与蒙版页开放', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -393,22 +393,18 @@ void main() {
       }
       if (p.navId == 'clip') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key), [
+          'clip.cropping.mode',
           'clip.cropping.window_duration_sec',
-          'clip.transition.probability',
-          'clip.transition.kind',
-          'clip.transition.frames',
-          'clip.cropping.micro_segment_count',
-          'clip.shuffle_align_shot',
-          'clip.scene_threshold',
-          'clip.avoid_bad_frames',
-          'clip.black_min_dur',
-          'clip.black_pix_th',
-          'clip.freeze_min_dur',
-          'clip.seg_black_budget',
+          'clip.bookends.intro_enabled',
+          'clip.bookends.intro_path',
+          'clip.bookends.outro_enabled',
+          'clip.bookends.outro_path',
+
         ]);
-        // 托管转场组只读徽章,可编辑滑杆仍仅窗口截取区间一个
+        // 裁剪模式可选；红框中的托管说明不再显示。
         expect(find.byType(RangeSlider), findsOneWidget);
-        expect(find.text('转场启用概率'), findsOneWidget);
+        expect(find.text('转场启用概率'), findsNothing);
+        expect(find.text('裁剪模式', findRichText: true), findsOneWidget);
       }
       if (p.navId == 'overlay') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),

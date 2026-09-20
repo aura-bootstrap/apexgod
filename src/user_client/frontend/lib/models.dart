@@ -35,7 +35,7 @@ double? asDouble(Object? v) {
   return null;
 }
 
-enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, colorlist, fontfile, path, bool }
+enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, colorlist, fontfile, path, videofile, bool }
 
 class FieldDef {
   final String key; // json 路径
@@ -89,6 +89,20 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key == 'clip.cropping.window_duration_sec') {
+    return getPath(cfg, 'clip.cropping.mode') == 'full';
+  }
+  if (key == 'clip.bookends.intro_path') {
+    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
+  }
+  if (key == 'clip.bookends.outro_path') {
+    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
+  }
+  if (key.startsWith('overlay.template_fusion.') &&
+      key != 'overlay.template_fusion.enabled') {
+    return getPath(cfg, 'overlay.template_fusion.enabled') != true;
+  }
+
   final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
   final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
   final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
@@ -152,7 +166,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前开放「裁剪」中的窗口截取区间和「颜色与文案」(含色带开关);
+/// 当前开放裁剪模式、截取区间、首尾拼接和「蒙版」配置;
 /// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
 const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
 
@@ -170,37 +184,44 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ], serverManaged: true),
-  ConfigPage('clip', '裁剪', '窗口截取区间由本地配置优先,其余裁剪参数由服务器按任务下发', [
-    FieldGroup('裁剪', '本地配置优先于服务器下发', [
-      FieldDef('clip.cropping.window_duration_sec', '窗口模式截取区间', FieldKind.range,
+  ConfigPage('clip', '裁剪', '选择裁剪模式与截取时长，修改后保存配置，再新建任务', [
+    FieldGroup('裁剪', '用户选择优先；选择跟随服务端时沿用服务端模式', [
+      FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
+          options: ['', 'full', 'window', 'shuffle'],
+          optionLabels: {
+            '': '跟随服务端',
+            'full': '完整视频（不裁剪）',
+            'window': '连续窗口',
+            'shuffle': '随机分段',
+          },
+          hint: '完整视频保留全部时间轴；连续窗口截取一段；随机分段选取多段后拼接'),
+      FieldDef('clip.cropping.window_duration_sec', '截取时长区间', FieldKind.range,
+          hint: '连续窗口和随机分段使用此区间；完整视频不受此项限制',
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true),
     ]),
-    FieldGroup('段间转场', '服务器按任务下发;shuffle 段间硬切改随机转场,产物总时长不变', [
-      FieldDef('clip.transition.probability', '转场启用概率', FieldKind.slider),
-      FieldDef('clip.transition.kind', '转场手法', FieldKind.dropdown,
-          options: ['fade', 'dissolve', 'slide', 'random'],
-          optionLabels: {'fade': '淡入淡出', 'dissolve': '叠化', 'slide': '滑动(随机方向)', 'random': '随机'}),
-      FieldDef('clip.transition.frames', '转场时长(帧)', FieldKind.range,
-          rangeInteger: true),
-    ], serverManaged: true),
-    FieldGroup('时间轴微裁', '服务器按任务下发;full/window 连续窗口拆多段,交界处各删 1~5 帧,产物总时长不变', [
-      FieldDef('clip.cropping.micro_segment_count', '微裁段数', FieldKind.range,
-          rangeInteger: true),
-    ], serverManaged: true),
-    FieldGroup('镜头吸附', '服务器按任务下发;shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
-      FieldDef('clip.shuffle_align_shot', '镜头边界吸附', FieldKind.bool),
-      FieldDef('clip.scene_threshold', '镜头检测阈值', FieldKind.slider),
-    ], serverManaged: true),
-    FieldGroup('帧缺陷避开', '服务器按任务下发;shuffle 选段避开源片黑场/长静帧', [
-      FieldDef('clip.avoid_bad_frames', '避开帧缺陷区间', FieldKind.bool),
-      FieldDef('clip.black_min_dur', '黑帧最短时长(秒)', FieldKind.decimal),
-      FieldDef('clip.black_pix_th', '黑帧亮度阈值', FieldKind.slider),
-      FieldDef('clip.freeze_min_dur', '静帧最短时长(秒)', FieldKind.decimal),
-      FieldDef('clip.seg_black_budget', '单段黑帧预算(秒)', FieldKind.decimal),
-    ], serverManaged: true),
+    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
+      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
+          hint: '选择本地视频，拼接到正文之前'),
+      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
+          hint: '选择本地视频，拼接到正文之后'),
+    ]),
   ]),
-  ConfigPage('overlay', '色带', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
+  ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
+    FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
+      FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
+      FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
+          options: ['mode1', 'mode2'],
+          optionLabels: {'mode1': '模式一', 'mode2': '模式二'},
+          hint: '模式一：纯净无噪点；模式二：带中间噪点。模板已内置'),
+      FieldDef('overlay.template_fusion.skip_seconds', '前 N 秒不处理', FieldKind.decimal,
+          hint: '从正文第 N 秒开始播放模板，播放完毕后循环至正文结束；0=立即开始'),
+      FieldDef('overlay.template_fusion.opacity', '模板透明度', FieldKind.slider,
+          sliderMin: 0.01, sliderMax: 1, hardMin: 0.01, hardMax: 1,
+          hint: '0.5=50%；1=100%，保持模板原有透明效果'),
+    ]),
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
       FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
       FieldDef('overlay.top_band.automatic_height', '自动厚度', FieldKind.bool,

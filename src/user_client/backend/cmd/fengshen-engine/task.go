@@ -282,6 +282,8 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 		}
 	} else {
+		// Older tasks without a snapshot still follow the server crop mode.
+		cfg.Clip.Cropping.Mode = ""
 		cfg.ZeroizeCore()
 	}
 	if tk.OutDir != "" {

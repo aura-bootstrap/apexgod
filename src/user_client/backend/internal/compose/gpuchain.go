@@ -226,7 +226,7 @@ func BuildGPUKernel(p *dedup.Params) string {
 			colDriftW = 2 * math.Pi / p.DriftPeriod
 		}
 	}
-	driftDur := float64(p.TargetDuration)
+	driftDur := p.Duration()
 	if driftDur < 1 {
 		driftDur = 1
 	}
@@ -622,10 +622,8 @@ func buildGPUArgs(p *dedup.Params, cfg *config.Config, codec, preset,
 		// CUDA 硬解:解码也交给 GPU,是 CPU/GPU 均衡的关键一环。
 		// 实测 12 路:CPU 76%→45%、GPU 60%→75%。无 CUDA 设备时自动回退软解。
 		"-hwaccel", "cuda",
-		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl",
-		"-ss", trimFloat(p.HeadCut, 3),
-		"-t", strconv.Itoa(p.TargetDuration),
-		"-i", ffpath(masterPath)}
+		"-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl"}
+	head = append(head, sourceInputArgs(p, masterPath)...)
 	// 输入索引:0=母带 1..=文字 PNG(只传实际启用的层,顺序与 overlayChain 一致)
 	for _, png := range layers.PNGs() {
 		head = append(head, "-i", ffpath(png))

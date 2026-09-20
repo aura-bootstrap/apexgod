@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 126 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 134 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 126);
+    expect(total, 134);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -51,9 +51,12 @@ void main() {
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
       'clip.cropping.mode',
       'clip.cropping.window_duration_sec',
-      'clip.cropping.max_head_trim_sec',
       'clip.cropping.shuffle_segment_count',
       'clip.cropping.micro_segment_count',
+      'clip.bookends.intro_enabled',
+      'clip.bookends.intro_path',
+      'clip.bookends.outro_enabled',
+      'clip.bookends.outro_path',
       'clip.transition.probability',
       'clip.transition.kind',
       'clip.transition.frames',
@@ -72,11 +75,12 @@ void main() {
     expect(range.rangeInteger, isTrue);
     expect(range.expandableRange, isTrue);
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
+    expect(texts.title, '蒙版');
     final textKeys = texts.groups.expand((g) => g.fields).map((f) => f.key);
     expect(textKeys,
         containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
-    // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
-    expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
+    // 模板融合独立分组；四个文字层开关齐备
+    expect(texts.groups.map((g) => g.title), ['模板融合', '上色带', '下色带', '标题', '滚动字幕']);
     expect(
         textKeys,
         containsAll([
@@ -87,7 +91,7 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 59);
+    expect(dedupFields.length, 60);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');

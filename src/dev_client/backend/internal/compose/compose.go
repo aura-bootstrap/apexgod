@@ -428,7 +428,7 @@ func BuildFilterComplex(p *dedup.Params, vfStr string, layers TextLayers) (fc st
 	return strings.Join(parts, ";"), afStr != ""
 }
 
-// BuildArgs 组装完整 ffmpeg 参数（-ss/-t 在 -i 前，音画同点裁剪）。
+// BuildArgs 组装完整 ffmpeg 参数。full 从头读取到 EOF;窗口模式的 -ss/-t 在 -i 前。
 func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir string, layers TextLayers) []string {
 	inputPath := masterPath
 	if len(p.Segments) > 0 {
@@ -469,10 +469,7 @@ func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, master
 		head = serialSegmentsHead(p, vfStr, inputPath, masterPath, layers)
 	} else {
 		fc, audioFiltered := BuildFilterComplex(p, vfStr, layers)
-		head = []string{"-y",
-			"-ss", trimFloat(p.HeadCut, 3),
-			"-t", strconv.Itoa(p.TargetDuration),
-			"-i", ffpath(masterPath)}
+		head = append([]string{"-y"}, sourceInputArgs(p, masterPath)...)
 		for _, png := range layers.PNGs() {
 			head = append(head, "-i", ffpath(png))
 		}
@@ -491,6 +488,15 @@ func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, master
 		}
 	}
 	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
+}
+
+// sourceInputArgs 让 CPU/GPU 对 full 采用同一语义:不 seek、不按整数秒提前截尾。
+func sourceInputArgs(p *dedup.Params, masterPath string) []string {
+	if p.FullDuration > 0 {
+		return []string{"-i", ffpath(masterPath)}
+	}
+	return []string{"-ss", trimFloat(p.HeadCut, 3),
+		"-t", strconv.Itoa(p.TargetDuration), "-i", ffpath(masterPath)}
 }
 
 // encodeTail 编码尾段(CPU 链与两条 GPU 链共用):编码器/码控/pix_fmt/音频/容器。
@@ -775,6 +781,16 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		onPhase("预处理中…")
 	}
 
+	finish, err := prepareFinishPlan(ctx, r, cfg, seq, masterPath, outPath, workDir)
+	if err != nil {
+		return "", err
+	}
+	defer finish.cleanup()
+	encodeProgress := onProgress
+	if finish != nil && onProgress != nil {
+		encodeProgress = func(pct float64) { onProgress(pct * 0.7) }
+	}
+
 	// 文字渲染:四条独立文字层(上标题/上滚动/下滚动/下标题),开关关闭时对应文案已抽为空串直接跳过;
 	// 单层渲染失败只降级该层(其余层不受影响)。
 	// 样式按类共享:标题类(上/下标题)用 TopFont*,滚动类(上/下滚动)用 ScrollFont*。
@@ -845,9 +861,23 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
 	// RunEncode 先在 GPU 色彩路径失败时关闭 OpenCL 链原编码器重试，再走硬编降级；失败仍清产物。
 	if err := r.RunEncode(tctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
-		float64(p.TargetDuration), segmentTotalFrames(p), onProgress, stderrFile, outPath, onLog); err != nil {
+		p.Duration(), segmentTotalFrames(p), encodeProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)
 		return "", err
+	}
+	if finish != nil {
+		if onPhase != nil {
+			onPhase("融合与首尾拼接中…")
+		}
+		finishProgress := func(pct float64) {
+			if onProgress != nil {
+				onProgress(0.7 + pct*0.3)
+			}
+		}
+		if err := finish.apply(tctx, r, p, cfg, outPath, workDir, onLog, finishProgress); err != nil {
+			os.Remove(outPath)
+			return "", err
+		}
 	}
 	st, err := os.Stat(outPath)
 	if err != nil {
@@ -882,6 +912,17 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		if _, err := mediadur.PatchFile(outPath, sec); err != nil {
 			os.Remove(outPath)
 			return "", fmt.Errorf("声明时长改写失败: %v", err)
+		}
+	}
+	// Apply after every encode/mux (including fusion and bookends), so the muxer
+	// cannot reset the movie/track display matrices. Off leaves headers untouched.
+	if cfg.Dedup.DisplayMatrix.ZeroKeyValues {
+		if onPhase != nil {
+			onPhase("后处理中…")
+		}
+		if err := mediadur.ZeroMatrixKeys(outPath); err != nil {
+			os.Remove(outPath)
+			return "", fmt.Errorf("显示矩阵关键值改写失败: %v", err)
 		}
 	}
 	if onLog != nil {

@@ -243,7 +243,8 @@ func TestStoreParamsVersionLock(t *testing.T) {
 // ---- 参数历史(含 180 天过期) ----
 
 func TestStoreParamsHistoryAndExpiry(t *testing.T) {
-	base := time.Unix(1700000000, 0)
+	// DynamoDB TTL uses wall time even when the application clock is injected.
+	base := time.Now()
 	st, adv := newTestStoreClocked(t, base)
 	ctx := context.Background()
 	if err := st.putParamsHist(ctx, 1, json.RawMessage(`{"x":1}`), "root", st.now().Unix()); err != nil {

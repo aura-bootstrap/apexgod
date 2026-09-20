@@ -265,11 +265,36 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		cfg = config.Default()
 	}
-	if err := json.Unmarshal(body, cfg); err != nil {
+	var submitted map[string]json.RawMessage
+	if err := json.Unmarshal(body, &submitted); err != nil || submitted == nil {
+		writeErr(w, http.StatusBadRequest, "配置须为 JSON 对象")
+		return
+	}
+	complete := true
+	for _, domain := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
+		if _, ok := submitted[domain]; !ok {
+			complete = false
+			break
+		}
+	}
+	if complete {
+		// 完整快照恢复时，旧版本不存在的新功能必须回到关闭默认值。
+		if err := config.RequireFullSchema(body); err != nil {
+			writeErr(w, http.StatusBadRequest, "配置快照不完整: "+err.Error())
+			return
+		}
+		err = config.DecodeStrict(body, cfg)
+	} else {
+		// 局部更新保持原有合并语义，不补入未提交的新功能默认值。
+		d := json.NewDecoder(strings.NewReader(string(body)))
+		d.DisallowUnknownFields()
+		err = d.Decode(cfg)
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, "JSON 解析失败: "+err.Error())
 		return
 	}
-	if errs := cfg.Validate(); len(errs) > 0 {
+	if errs := cfg.ValidateForSave(); len(errs) > 0 {
 		msgs := make([]map[string]string, len(errs))
 		for i, e := range errs {
 			msgs[i] = map[string]string{"field": e.Field, "msg": e.Msg}
@@ -306,7 +331,7 @@ func (s *server) handleConfigHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// handleConfigHistoryGet 取单条历史 payload(本身即 JSON 对象,原样透传供前端回填编辑器)。
+// handleConfigHistoryGet 返回完整历史快照，并为旧版本缺少的新功能补入关闭默认值。
 func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) {
 	v, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
 	if err != nil || v < 1 {
@@ -326,9 +351,16 @@ func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, "历史版本不存在")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(payload))
+	var historical config.Config
+	if err := config.RequireFullSchema([]byte(payload)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "历史配置不符合当前 Schema: "+err.Error())
+		return
+	}
+	if err := config.DecodeStrict([]byte(payload), &historical); err != nil {
+		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, &historical)
 }
 
 func (s *server) handleScan(w http.ResponseWriter, r *http.Request) {

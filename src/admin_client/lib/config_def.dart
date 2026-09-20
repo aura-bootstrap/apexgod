@@ -140,6 +140,14 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key.startsWith('overlay.template_fusion.') &&
+      key != 'overlay.template_fusion.enabled') {
+    return getPath(cfg, 'overlay.template_fusion.enabled') != true;
+  }
+  if (key == 'clip.cropping.micro_segment_count') {
+    return getPath(cfg, 'clip.cropping.mode') != 'window';
+  }
+
   final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
   final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
   final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
@@ -229,7 +237,8 @@ final configPages = <ConfigPage>[
         '裁剪模式',
         FieldKind.dropdown,
         options: ['full', 'window', 'shuffle'],
-        hint: 'full=全长 / window=窗口 / shuffle=乱序重组',
+        optionLabels: {'full': '不裁剪 (full)', 'window': '窗口 (window)', 'shuffle': '乱序重组 (shuffle)'},
+        hint: 'full 完整保留母带时间轴，不剪头尾、不做时间轴微裁',
       ),
       FieldDef(
         'clip.cropping.window_duration_sec',
@@ -242,7 +251,6 @@ final configPages = <ConfigPage>[
         expandableRange: true,
         hardMax: 86400,
       ),
-      FieldDef('clip.cropping.max_head_trim_sec', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
       FieldDef(
         'clip.cropping.shuffle_segment_count',
         '乱序重组段数',
@@ -260,7 +268,7 @@ final configPages = <ConfigPage>[
         sliderMax: 4,
         rangeInteger: true,
         hardMax: 4,
-        hint: '{1,1}=关闭;仅 full/window 模式生效,交界处各删 1~5 帧,产物总时长不变',
+        hint: '{1,1}=关闭;仅 window 模式生效,交界处各删 1~5 帧,产物总时长不变',
       ),
     ]),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
@@ -746,6 +754,10 @@ final configPages = <ConfigPage>[
         hint: '伪装成常见相机/编码器串与随机拍摄时间,不含本工具特征',
       ),
     ]),
+    FieldGroup('显示矩阵', '修改容器显示矩阵，不改变编码画面', [
+      FieldDef('dedup.display_matrix.zero_key_values', '矩阵关键值设置为0', FieldKind.bool,
+          hint: '默认关闭；开启后将电影及所有轨道显示矩阵的两个缩放值设为0，部分播放器可能出现画面倾斜'),
+    ]),
     FieldGroup('局部扰动', '时变块级扰动:每次 ≤3 帧、块边长 ≤8% 画面,正常播放不可察觉', [
       FieldDef('dedup.block_glitch.probability', '扰动启用概率', FieldKind.slider),
       FieldDef(
@@ -793,6 +805,18 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
+    FieldGroup('模板融合', '服务端默认参数；用户版本地设置优先，仅处理正文', [
+      FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
+      FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
+          options: ['mode1', 'mode2'],
+          optionLabels: {'mode1': '模式一', 'mode2': '模式二'},
+          hint: '模式一：纯净无噪点；模式二：带中间噪点。模板已内置'),
+      FieldDef('overlay.template_fusion.skip_seconds', '前 N 秒不处理', FieldKind.decimal,
+          hint: '从正文第 N 秒开始播放模板，播放完毕后循环至正文结束；0=立即开始'),
+      FieldDef('overlay.template_fusion.opacity', '模板透明度', FieldKind.slider,
+          sliderMin: 0.01, sliderMax: 1, hardMin: 0.01, hardMax: 1,
+          hint: '0.5=50%；1=100%，保持模板原有透明效果'),
+    ]),
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
       FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
       FieldDef(

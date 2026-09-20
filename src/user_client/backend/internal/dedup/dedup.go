@@ -55,89 +55,89 @@ type BlockGlitch struct {
 
 // Params 去重参数(62 维标量 + 可选乱序段 Segments + 段间转场清单 Transitions + 局部扰动清单 BlockGlitches,与 PHash/CHash 项数一致)。
 type Params struct {
-	PixelShift           int
-	ScaleFactor          float64
-	FPS                  string
-	FPSInterp            bool
-	FPSInterpMode        string
-	FPSDrop              bool    // 本版是否减帧(抽中后 FPS 取自减帧候选,插值强制关闭)
-	BlackRatio           float64 // 黑屏帧占输出帧比例(仅插值模式 black 生效)
-	BlackSeed            int     // 黑屏帧落点种子(进 drawbox enable 的 random(n+seed))
-	Saturation           float64
-	Contrast             float64
-	Brightness           float64
-	Gamma                float64
-	Hue                  float64
-	ColorTemp            bool
-	CtTemperature        int
-	CtMix                float64
-	NoiseStrength        int // 噪点强度(ffmpeg noise=alls 值),0=关闭
-	NoiseTemporalBucket  int // 噪点时间桶帧数 K(>0 时已解析兜底),K=1=帧间独立
-	NoiseLowfreqShare    float64
-	NoiseHotDensity      float64
-	Rotate               float64
-	DriftAmp             float64       // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
-	DriftSpeed           float64       // 漂移速度 px/s
-	DriftPath            string        // 漂移轨迹:lissajous/random_walk/linear
-	DriftPhase           float64       // 轨迹初相 rad(每版本独立随机,不进配置)
-	ZoomKeyframe         float64       // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
-	ZoomEase             string        // 缩放缓动:sine/linear/ease_in_out
-	SoftGlow             bool          // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
-	SoftGlowMode         string        // 混合模式:softlight/overlay/screen
-	SoftGlowOpacity      float64       // 不透明度(上限 0.30,压 tblend 拖影风险)
-	SoftGlowImpl         string        // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
-	SoftGlowSigma        float64       // 高斯模糊半径(仅 gblur 路径消费)
-	GopJitter            int           // 本版 keyint;0=跟随编码器默认 GOP
-	MetadataJitter       bool          // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
-	MetaEncoder          string        // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
-	MetaCreation         string        // 随机化后的 creation_time(ISO8601)
-	Transitions          []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle/微裁多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
-	BlockGlitches        []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
-	Mirror               bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
-	CropOffset           [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
-	Vignette             float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
-	RotateOverscan       float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
-	ExposureDrift        float64       // 亮度时变漂移幅度(0=关闭;正弦叠加在 eq brightness/kernel 色彩段)
-	HueDrift             float64       // 色调时变漂移幅度(度,0=关闭;正弦叠加在 hue 角)
-	DriftPeriod          float64       // 色彩漂移周期(秒,每版随机;<1 视为关闭)
-	BarTopColor          string
-	BarTopAlpha          float64
-	BarTopHeight         int
-	BarTopWidth          int // 上色带宽度占画面百分比(100=全宽)
-	BarBottomColor       string
-	BarBottomAlpha       float64
-	BarBottomHeight      int
-	BarBottomWidth       int // 下色带宽度占画面百分比
-	TopText              string
-	TopFontSize          int
-	TopFontColor         string
-	TopFontFile          string
-	TopFontBold          bool
-	TopFontStroke        float64
-	TopScrollSpeed       int // 标题滚动速度 px/s,0=静止(上/下标题层共用)
-	TopScrollText        string
-	TopScrollColor       string
-	ScrollText           string
-	ScrollFontSize       int
-	ScrollFontColor      string
-	ScrollFontFile       string
-	ScrollFontBold       bool
-	ScrollFontStroke     float64
-	ScrollSpeed          int
-	BottomTitleText      string
-	BottomTitleColor     string
-	Atempo               float64
-	BassGain             float64
-	TrebleGain           float64
+	PixelShift          int
+	ScaleFactor         float64
+	FPS                 string
+	FPSInterp           bool
+	FPSInterpMode       string
+	FPSDrop             bool    // 本版是否减帧(抽中后 FPS 取自减帧候选,插值强制关闭)
+	BlackRatio          float64 // 黑屏帧占输出帧比例(仅插值模式 black 生效)
+	BlackSeed           int     // 黑屏帧落点种子(进 drawbox enable 的 random(n+seed))
+	Saturation          float64
+	Contrast            float64
+	Brightness          float64
+	Gamma               float64
+	Hue                 float64
+	ColorTemp           bool
+	CtTemperature       int
+	CtMix               float64
+	NoiseStrength       int // 噪点强度(ffmpeg noise=alls 值),0=关闭
+	NoiseTemporalBucket int // 噪点时间桶帧数 K(>0 时已解析兜底),K=1=帧间独立
+	NoiseLowfreqShare   float64
+	NoiseHotDensity     float64
+	Rotate              float64
+	DriftAmp            float64       // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
+	DriftSpeed          float64       // 漂移速度 px/s
+	DriftPath           string        // 漂移轨迹:lissajous/random_walk/linear
+	DriftPhase          float64       // 轨迹初相 rad(每版本独立随机,不进配置)
+	ZoomKeyframe        float64       // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
+	ZoomEase            string        // 缩放缓动:sine/linear/ease_in_out
+	SoftGlow            bool          // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
+	SoftGlowMode        string        // 混合模式:softlight/overlay/screen
+	SoftGlowOpacity     float64       // 不透明度(上限 0.30,压 tblend 拖影风险)
+	SoftGlowImpl        string        // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
+	SoftGlowSigma       float64       // 高斯模糊半径(仅 gblur 路径消费)
+	GopJitter           int           // 本版 keyint;0=跟随编码器默认 GOP
+	MetadataJitter      bool          // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
+	MetaEncoder         string        // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
+	MetaCreation        string        // 随机化后的 creation_time(ISO8601)
+	Transitions         []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle/微裁多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
+	BlockGlitches       []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
+	Mirror              bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
+	CropOffset          [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
+	Vignette            float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
+	RotateOverscan      float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
+	ExposureDrift       float64       // 亮度时变漂移幅度(0=关闭;正弦叠加在 eq brightness/kernel 色彩段)
+	HueDrift            float64       // 色调时变漂移幅度(度,0=关闭;正弦叠加在 hue 角)
+	DriftPeriod         float64       // 色彩漂移周期(秒,每版随机;<1 视为关闭)
+	BarTopColor         string
+	BarTopAlpha         float64
+	BarTopHeight        int
+	BarTopWidth         int // 上色带宽度占画面百分比(100=全宽)
+	BarBottomColor      string
+	BarBottomAlpha      float64
+	BarBottomHeight     int
+	BarBottomWidth      int // 下色带宽度占画面百分比
+	TopText             string
+	TopFontSize         int
+	TopFontColor        string
+	TopFontFile         string
+	TopFontBold         bool
+	TopFontStroke       float64
+	TopScrollSpeed      int // 标题滚动速度 px/s,0=静止(上/下标题层共用)
+	TopScrollText       string
+	TopScrollColor      string
+	ScrollText          string
+	ScrollFontSize      int
+	ScrollFontColor     string
+	ScrollFontFile      string
+	ScrollFontBold      bool
+	ScrollFontStroke    float64
+	ScrollSpeed         int
+	BottomTitleText     string
+	BottomTitleColor    string
+	Atempo              float64
+	BassGain            float64
+	TrebleGain          float64
 	// R12 变调与音频时间轴变换系数求解器输出(全链只允许一组 atempo,R12.1/R12.3);
 	// 零值=不变调,老 payload 天然兜底
 	PitchSemitone float64 // 半音数,0=关闭
 	Asetrate      float64 // 取整后的 asetrate 目标率,0=不变调
 	Aresample     int     // 变调归一化采样率,0=不变调
 	// R11 多点均衡与立体声宽度;零值=关闭,老 payload 天然兜底。
-	StereoWidth float64   // extrastereo m 系数,0 或 ≈1=恒等
-	EqBands     []int     // 均衡频点 Hz,与 EqGains 等长对齐
-	EqGains     []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
+	StereoWidth          float64   // extrastereo m 系数,0 或 ≈1=恒等
+	EqBands              []int     // 均衡频点 Hz,与 EqGains 等长对齐
+	EqGains              []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
 	CRF                  int
 	CurvesY0             float64
 	CurvesMid            float64
@@ -147,8 +147,17 @@ type Params struct {
 	// CBR/CBG/CBB 运行时由 compose 注入的逐源色彩平衡补偿(不参与 PHash)。
 	CBR, CBG, CBB  float64
 	HeadCut        float64
-	TargetDuration int
-	Segments       []Segment // mode="shuffle" 时的乱序段;full/window 默认 nil,微裁(R11)抽中多段时填连续拆分段
+	TargetDuration int       // 保留整数用于既有窗口模式与冻结哈希。
+	FullDuration   float64   // >0 为 full 模式:从头读取至 EOF,保留小数时长,不作输入裁剪。
+	Segments       []Segment // mode="shuffle" 时的乱序段;window 微裁(R11)抽中多段时填连续拆分段
+}
+
+// Duration 返回实际处理时长;full 保留探测到的小数秒,旧参数沿用整数目标时长。
+func (p *Params) Duration() float64 {
+	if p.FullDuration > 0 {
+		return p.FullDuration
+	}
+	return float64(p.TargetDuration)
 }
 
 func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
@@ -316,6 +325,15 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	p.ColorbalanceStrength = round(rf(rng, dc.ColorBalance.Strength), 2)
 
 	switch {
+	case c.Clip.Cropping.Mode == "full":
+		// 完整保留母带,即使旧配置仍启用片头裁剪或微裁也不能删掉任何时间区间。
+		// 继续消耗旧片头抽样的一个随机数,避免改变其余效果的抽参顺序。
+		rng.Float64()
+		p.FullDuration = masterDur
+		p.TargetDuration = int(masterDur)
+		if p.TargetDuration < 1 {
+			p.TargetDuration = 1
+		}
 	case c.Clip.Cropping.Mode == "shuffle":
 		p.Segments = genSegments(rng, c, masterDur, shots, bads, logf)
 		p.Transitions = genTransitions(rng, c, p)
@@ -340,7 +358,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 			p.TargetDuration += rng.Intn(upper - int(c.Clip.Cropping.WindowDurationSec.Min) + 1)
 		}
 	default:
-		// full 模式：保留近全长，片头随机裁 0~min(head_trim_max, dur×5%)
+		// window 短母带的旧回退:片头随机裁 0~min(head_trim_max, dur×5%)。
 		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
 		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
 		trim := c.Clip.Cropping.MaxHeadTrimSec
@@ -379,8 +397,8 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		// 减帧与插值同版互斥:目标帧率已低于源片,插值无意义;fps 滤镜丢帧保时长,不动音频
 		p.FPSInterp = false
 	}
-	// 时间轴微裁(R11):full/window 抽中多段时改走 Segments+.ffconcat 通路(禁 select/aselect);
-	// {1,1}=关闭,函数内零 rng 消耗,full/window 既有行为逐字不变
+	// 时间轴微裁(R11):仅 window 抽中多段时改走 Segments+.ffconcat 通路。
+	// full 始终禁用微裁;{1,1}=关闭且不消耗随机数。
 	genMicroCuts(rng, c, p, masterDur)
 	// 时变几何漂移:追加在末尾不动既有抽参顺序;RangeF {0,0}=关闭,不做 NoiseStrength 式兜底
 	p.DriftAmp = round(rf(rng, dc.GeometryTransform.DriftAmplitudePX), 3)
@@ -733,12 +751,12 @@ func snapToShots(shots []ShotBoundary, start, t, startLo, startHi, endHi, segMin
 	return s, d, ""
 }
 
-// genMicroCuts 时间轴微裁(R11):full/window 抽中多段时把连续读窗口拆成 n 段,
+// genMicroCuts 时间轴微裁(R11):window 抽中多段时把连续读窗口拆成 n 段,
 // n-1 个交界处各删 1~5 帧,输出总时长守恒=TargetDuration(读窗口相应加长 totalCut)。
 // 母带尾部放不下加长窗口时从末尾减交界重试,一处都放不下则整体放弃(Segments 留 nil,
 // 行为与关闭一致)。段时长按均值±30% 抖动分配、末段吃剩余,与 genSegments 同一定式。
 func genMicroCuts(rng *rand.Rand, c *config.Config, p *Params, masterDur float64) {
-	if c.Clip.Cropping.Mode == "shuffle" {
+	if c.Clip.Cropping.Mode == "shuffle" || c.Clip.Cropping.Mode == "full" {
 		return
 	}
 	mr := c.Clip.Cropping.MicroSegmentCount

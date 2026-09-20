@@ -102,6 +102,9 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
 
+	if err := validateMediaFeatures(out); err != nil {
+		return nil, err
+	}
 	band, _ := ti["band"].(bool)
 	if !band {
 		disableCurrentOverlay(out)
@@ -233,6 +236,11 @@ func nestedBool(m map[string]any, objectKey, boolKey string) bool {
 }
 
 func adaptParamsForClient(out map[string]any, clientVersion string) {
+	if compareVersion(clientVersion, "2.12.23") < 0 {
+		delete(objectAt(out, "clip"), "bookends")
+		delete(objectAt(out, "overlay"), "template_fusion")
+		delete(objectAt(out, "dedup"), "display_matrix")
+	}
 	if compareVersion(clientVersion, "2.12.17") != 0 {
 		return
 	}

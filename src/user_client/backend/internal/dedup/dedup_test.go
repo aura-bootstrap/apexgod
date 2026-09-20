@@ -21,10 +21,10 @@ func TestGenParamsFullMode(t *testing.T) {
 	cfg.Clip.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4, nil, nil, nil)
-	if p.HeadCut < 0 || p.HeadCut > 1.5 {
-		t.Fatalf("head_cut %v out of [0,1.5]", p.HeadCut)
+	if p.HeadCut != 0 {
+		t.Fatalf("full mode must keep the beginning, head_cut=%v", p.HeadCut)
 	}
-	want := int(981.4 - p.HeadCut)
+	want := 981
 	if p.TargetDuration != want {
 		t.Fatalf("target %d, want %d", p.TargetDuration, want)
 	}
@@ -49,7 +49,7 @@ func TestGenParamsFullMode(t *testing.T) {
 }
 
 func TestGenParamsFPSInterp(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
 	offCfg.Dedup.TemporalProcessing.InterpolationProbability = 0
 	offCfg.Dedup.TemporalProcessing.InterpolationMode = ""
@@ -75,7 +75,7 @@ func TestGenParamsFPSInterp(t *testing.T) {
 }
 
 func TestGenParamsFPSDrop(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
 	offCfg.Dedup.TemporalProcessing.DropProbability = 0
 	onCfg := *base
@@ -111,7 +111,7 @@ func TestGenParamsFPSDrop(t *testing.T) {
 }
 
 func TestGenParamsPitch(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{}
 	onCfg := *base
@@ -159,7 +159,7 @@ func TestGenParamsPitch(t *testing.T) {
 }
 
 func TestGenParamsStereoEq(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.StereoWidth = config.RangeF{}
 	offCfg.Dedup.AudioAdjustment.EqGain = config.RangeF{}
@@ -222,7 +222,7 @@ func TestGenParamsStereoEq(t *testing.T) {
 }
 
 func TestGenParamsDrift(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
 	offCfg.Dedup.GeometryTransform.DriftAmplitudePX = config.RangeF{}
 	offCfg.Dedup.GeometryTransform.DriftSpeedPXPerSec = config.RangeF{}
@@ -308,11 +308,13 @@ func TestGenParamsSoftGlow(t *testing.T) {
 }
 
 func TestGenParamsGopMeta(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	offCfg := *base
+	offCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{}
 	offCfg.Dedup.ContainerMetadata.MetadataJitter = false
 	onCfg := *base
 	onCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
+	onCfg.Dedup.ContainerMetadata.MetadataJitter = true
 
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil, nil)
 	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
@@ -326,7 +328,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 		t.Fatalf("metadata_jitter 关闭时不得产生元数据串: %+v", off)
 	}
 	if !on.MetadataJitter {
-		t.Fatal("metadata_jitter 默认开启")
+		t.Fatal("metadata_jitter 开启时必须产生元数据")
 	}
 	if !MetaKnown(on.MetaEncoder) {
 		t.Fatalf("encoder 串必须命中伪装档案池: %q", on.MetaEncoder)
@@ -342,15 +344,25 @@ func TestGenParamsGopMeta(t *testing.T) {
 		p.MetadataJitter = false
 		p.MetaEncoder, p.MetaCreation = "", ""
 	}
-	clear(off)
-	clear(on)
-	if !reflect.DeepEqual(off, on) {
-		t.Fatalf("tail gop/meta draw changed existing params:\noff=%+v\non=%+v", off, on)
+	// DeepEqual 用 rng 消耗对齐的一对:都开 Meta(消耗相同序列),只差 GopJitter 区间
+	// (ri({0,0}) 与 ri({48,96}) 均恰消耗 1 次 Intn),off.Meta=false 与 on.Meta=true
+	// 消耗不对齐,其后的 genBlockGlitches 一旦抽中即分叉,不能用于全字段比对
+	sameA := *base
+	sameA.Dedup.ContainerMetadata.MetadataJitter = true
+	sameB := *base
+	sameB.Dedup.EncodingVariation.GopJitter = config.RangeF{Min: 48, Max: 96}
+	sameB.Dedup.ContainerMetadata.MetadataJitter = true
+	pa := GenParams(rand.New(rand.NewSource(42)), &sameA, 981.4, nil, nil, nil)
+	pb := GenParams(rand.New(rand.NewSource(42)), &sameB, 981.4, nil, nil, nil)
+	clear(pa)
+	clear(pb)
+	if !reflect.DeepEqual(pa, pb) {
+		t.Fatalf("tail gop/meta draw changed existing params:\noff=%+v\non=%+v", pa, pb)
 	}
 }
 
 func TestGenParamsBlockGlitch(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	onCfg := *base
 	onCfg.Dedup.BlockGlitch.Probability = 1
 	onCfg.Dedup.BlockGlitch.Count = config.RangeF{Min: 6, Max: 6}
@@ -411,13 +423,16 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil, nil)
 	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
 	on2.BlockGlitches = nil
-	// glitch 开关改变 rng 消耗量,尾部 R8 几何/R10 色彩漂移/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
+	// glitch 开关改变 rng 消耗量,尾部 R8 几何/R10 色彩漂移/R12 变调/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
 	off.Mirror, on2.Mirror = false, false
 	off.CropOffset, on2.CropOffset = [4]int{}, [4]int{}
 	off.Vignette, on2.Vignette = 0, 0
 	off.ExposureDrift, on2.ExposureDrift = 0, 0
 	off.HueDrift, on2.HueDrift = 0, 0
 	off.DriftPeriod, on2.DriftPeriod = 0, 0
+	off.PitchSemitone, on2.PitchSemitone = 0, 0
+	off.Asetrate, on2.Asetrate = 0, 0
+	off.Aresample, on2.Aresample = 0, 0
 	off.StereoWidth, on2.StereoWidth = 0, 0
 	off.EqBands, on2.EqBands = nil, nil
 	off.EqGains, on2.EqGains = nil, nil
@@ -427,7 +442,7 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 }
 
 func TestGenParamsConstGeometry(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 
 	onCfg := *base
 	onCfg.Dedup.GeometryTransform.MirrorProbability = 1
@@ -480,10 +495,13 @@ func TestGenParamsConstGeometry(t *testing.T) {
 	on2 := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
 	on2.Mirror, on2.CropOffset, on2.Vignette, on2.RotateOverscan = false, [4]int{}, 0, 0
 	off.Mirror, off.CropOffset, off.Vignette, off.RotateOverscan = false, [4]int{}, 0, 0
-	// R8 开关改变 rng 消耗量,尾部 R10 色彩漂移/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
+	// R8 开关改变 rng 消耗量,尾部 R10 色彩漂移/R12 变调/R11 立体声均衡抽参随 rng 流偏移,不参与本断言
 	off.ExposureDrift, on2.ExposureDrift = 0, 0
 	off.HueDrift, on2.HueDrift = 0, 0
 	off.DriftPeriod, on2.DriftPeriod = 0, 0
+	off.PitchSemitone, on2.PitchSemitone = 0, 0
+	off.Asetrate, on2.Asetrate = 0, 0
+	off.Aresample, on2.Aresample = 0, 0
 	off.StereoWidth, on2.StereoWidth = 0, 0
 	off.EqBands, on2.EqBands = nil, nil
 	off.EqGains, on2.EqGains = nil, nil
@@ -493,7 +511,7 @@ func TestGenParamsConstGeometry(t *testing.T) {
 }
 
 func TestGenParamsColorDrift(t *testing.T) {
-	base := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	base := config.Default()
 	base.Dedup.ColorAdjustment.ExposureDrift = config.RangeF{Min: 0.01, Max: 0.03}
 	base.Dedup.ColorAdjustment.HueDriftDegrees = config.RangeF{Min: 1, Max: 3}
 	base.Dedup.ColorAdjustment.DriftPeriodSec = config.RangeF{Min: 5, Max: 12}
@@ -528,7 +546,7 @@ func TestGenParamsColorDrift(t *testing.T) {
 }
 
 func TestGenParamsBandDisabled(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.Default()
 	cfg.Overlay.TopBand.Enabled = false
 	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil, nil)
@@ -542,7 +560,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 }
 
 func TestGenParamsBandIndependent(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.Default()
 	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil, nil)
 	if p.BarTopHeight == 0 || p.TopText == "" {
@@ -560,7 +578,7 @@ func TestGenParamsBandIndependent(t *testing.T) {
 func TestGenParamsLayerCombos(t *testing.T) {
 	// 16 种层开关组合:层开且文案库非空→该层抽文案;层关→空串
 	for mask := 0; mask < 16; mask++ {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.Default()
 		cfg.Overlay.Title.TopEnabled = mask&1 != 0
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
@@ -589,7 +607,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 	}
 	// 仅文字层组合不同的版本指纹必须不同(同种子同文案库)
 	hashOf := func(mask int) string {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.Default()
 		cfg.Overlay.Title.TopEnabled = mask&1 != 0
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
@@ -603,7 +621,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 
 func TestGenParamsStackedBarHeight(t *testing.T) {
 	// 顶部两层(标题+滚动)自动厚度=(标题字号+滚动字号)×[1.3,1.8]
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.Default()
 	cfg.Overlay.ScrollingText.TopEnabled = true
 	cfg.Overlay.TopBand.AutomaticHeight = true
 	cfg.Overlay.Title.FontSizePX = config.RangeF{Min: 20, Max: 20}
@@ -625,7 +643,7 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 }
 
 func TestGenParamsAutoBarHeight(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.Default()
 	cfg.Overlay.TopBand.AutomaticHeight = true
 	cfg.Overlay.BottomBand.AutomaticHeight = true
 	rng := rand.New(rand.NewSource(5))
@@ -773,7 +791,7 @@ func TestGenParamsShuffleMode(t *testing.T) {
 	}
 }
 
-// 微裁(R11):full/window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
+// 微裁(R11):window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
 func TestGenParamsMicroCuts(t *testing.T) {
 	newCfg := func(mode string) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
@@ -781,9 +799,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 4}
 		return cfg
 	}
-	// 母带 3900.9:full 模式 HeadCut≤1.5 后余量 ≥0.4s 小数部,加 window 模式余量更大,
-	// 但仍可能放不下 totalCut(最多 3 处×5 帧≈0.63s)→允许放弃,只统计成功样本校验不变量
-	for _, mode := range []string{"full", "window"} {
+	// window 保留既有微裁行为,仅统计成功样本校验时长与段间隙。
+	for _, mode := range []string{"window"} {
 		cfg := newCfg(mode)
 		rng := rand.New(rand.NewSource(11))
 		ok := 0
@@ -826,7 +843,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		}
 	}
 
-	// 放弃路径 1:full 模式 HeadCut=0 且母带时长整数 → 尾部零余量,必须整体放弃
+	// full 即使显式开启微裁也必须忽略。
 	cfg := newCfg("full")
 	cfg.Clip.Cropping.MaxHeadTrimSec = 0
 	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 2}
@@ -855,8 +872,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		}
 	}
 
-	// 与转场合并(AC7):转场概率 1 时每个微裁交界处都抽到转场
-	cfg = newCfg("full")
+	// 与转场合并(AC7):window 转场概率 1 时每个微裁交界处都抽到转场
+	cfg = newCfg("window")
 	cfg.Clip.Transition.Probability = 1
 	cfg.Clip.Transition.Kind = "fade"
 	cfg.Clip.Transition.Frames = config.RangeF{3, 3}
@@ -1123,15 +1140,15 @@ func TestHashVersions(t *testing.T) {
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
 	legacy, mid, v3, v4, v5, v6, v7, v8, v9, v10, v11, current := splitHashVersions(map[string]string{
-		"1": PHashV1(p),
-		"2": "v2:" + PHashV2(p),
-		"3": "v3:" + PHashV3(p),
-		"4": "v4:" + PHashV4(p),
-		"5": "v5:" + PHashV5(p),
-		"6": "v6:" + PHashV6(p),
-		"7": "v7:" + PHashV7(p),
-		"8": "v8:" + PHashV8(p),
-		"9": "v9:" + PHashV9(p),
+		"1":  PHashV1(p),
+		"2":  "v2:" + PHashV2(p),
+		"3":  "v3:" + PHashV3(p),
+		"4":  "v4:" + PHashV4(p),
+		"5":  "v5:" + PHashV5(p),
+		"6":  "v6:" + PHashV6(p),
+		"7":  "v7:" + PHashV7(p),
+		"8":  "v8:" + PHashV8(p),
+		"9":  "v9:" + PHashV9(p),
 		"10": "v10:" + PHashV10(p),
 		"11": "v11:" + PHashV11(p),
 		"12": "v12:" + PHashV12(p),
@@ -1174,8 +1191,8 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name string
-		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, paramsV11, paramsV12     map[string]struct{}
+		name                                                                                                                                  string
+		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, paramsV11, paramsV12             map[string]struct{}
 		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10, contentV11, contentV12 map[string]struct{}
 	}{
 		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
@@ -1626,5 +1643,51 @@ func TestShiftOffBlack(t *testing.T) {
 	allBlack := []BadInterval{{Start: 0, End: 100, Kind: "black", Dur: 100}}
 	if _, ok := shiftOffBlack(allBlack, 5, 10, 0, 0, 100); ok {
 		t.Fatal("all-black master must have no feasible shift")
+	}
+}
+
+func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	cfg.Clip.Cropping.MaxHeadTrimSec = 12
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
+	cfg.Clip.Transition.Probability = 1
+	for seed := int64(0); seed < 100; seed++ {
+		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 3900.9, nil, nil, nil)
+		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
+			t.Fatalf("full mode must preserve every interval, seed=%d segments=%+v", seed, p.Segments)
+		}
+	}
+}
+func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	cfg.Clip.Cropping.MaxHeadTrimSec = 12
+	for _, duration := range []float64{0.04, 0.48, 1.04, 981.4} {
+		p := GenParams(rand.New(rand.NewSource(42)), cfg, duration, nil, nil, nil)
+		if p.HeadCut != 0 || p.FullDuration != duration || p.Duration() != duration {
+			t.Fatalf("duration %v lost: head=%v full=%v actual=%v", duration, p.HeadCut, p.FullDuration, p.Duration())
+		}
+	}
+	if got := (&Params{TargetDuration: 42}).Duration(); got != 42 {
+		t.Fatalf("legacy target duration changed: %v", got)
+	}
+}
+
+func TestStoreReserveFullBatch(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 200; version++ {
+		p, err := s.Reserve(version, 0.48, cfg)
+		if err != nil {
+			t.Fatalf("full batch version %d: %v", version, err)
+		}
+		if p.HeadCut != 0 || p.Duration() != 0.48 {
+			t.Fatalf("full batch changed temporal interval: %+v", p)
+		}
 	}
 }

@@ -50,10 +50,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:五个配置页 50 个可见字段,裁剪页截取区间+托管转场组', () {
+  test('字段定义覆盖:裁剪页开放模式并移除托管说明', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 55);
+    expect(total, 53);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'overlay', 'encoding', 'spec']);
@@ -72,29 +72,22 @@ void main() {
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     expect(clip.serverManaged, isFalse);
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
+      'clip.cropping.mode',
       'clip.cropping.window_duration_sec',
-      'clip.transition.probability',
-      'clip.transition.kind',
-      'clip.transition.frames',
-      'clip.cropping.micro_segment_count',
-      'clip.shuffle_align_shot',
-      'clip.scene_threshold',
-      'clip.avoid_bad_frames',
-      'clip.black_min_dur',
-      'clip.black_pix_th',
-      'clip.freeze_min_dur',
-      'clip.seg_black_budget',
+      'clip.bookends.intro_enabled',
+      'clip.bookends.intro_path',
+      'clip.bookends.outro_enabled',
+      'clip.bookends.outro_path',
+
     ]);
     expect(clip.groups.singleWhere((g) => g.title == '裁剪').serverManaged, isFalse);
-    expect(clip.groups.singleWhere((g) => g.title == '段间转场').serverManaged, isTrue);
-    expect(clip.groups.singleWhere((g) => g.title == '时间轴微裁').serverManaged, isTrue);
-    expect(clip.groups.singleWhere((g) => g.title == '镜头吸附').serverManaged, isTrue);
-    expect(clip.groups.singleWhere((g) => g.title == '帧缺陷避开').serverManaged, isTrue);
+    expect(clip.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
+    expect(texts.title, '蒙版');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
     // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
-    expect(texts.groups.map((g) => g.title), ['上色带', '下色带', '标题', '滚动字幕']);
+    expect(texts.groups.map((g) => g.title), ['模板融合', '上色带', '下色带', '标题', '滚动字幕']);
     expect(
         texts.groups.expand((g) => g.fields).map((f) => f.key),
         containsAll([

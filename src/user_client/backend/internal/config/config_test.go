@@ -143,7 +143,7 @@ func TestDecodeLocalRejectsIncompleteAndExtraShape(t *testing.T) {
 			delete(v["clip"].(map[string]any)["cropping"].(map[string]any)["window_duration_sec"].(map[string]any), "max")
 		}),
 		"extra clip nested": mutate(func(v map[string]any) {
-			v["clip"].(map[string]any)["cropping"].(map[string]any)["mode"] = "full"
+			v["clip"].(map[string]any)["cropping"].(map[string]any)["max_head_trim_sec"] = 1
 		}),
 		"missing overlay nested": mutate(func(v map[string]any) {
 			delete(v["overlay"].(map[string]any)["title"].(map[string]any), "font_file")

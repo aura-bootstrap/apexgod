@@ -41,6 +41,7 @@ func TestFPSFilterSites(t *testing.T) {
 	want := []string{
 		"colorstat/colorstat.go",
 		"compose/compose.go",
+		"compose/finishing.go",
 		"compose/gpuchain.go",
 		"fingerprint/fingerprint.go",
 		"master/master.go",

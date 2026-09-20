@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"regexp"
@@ -49,7 +50,14 @@ type OverlapDetectionCfg struct {
 	HashSize           int `json:"hash_size"`
 	MaxHammingDistance int `json:"max_hamming_distance"`
 }
+type BookendsCfg struct {
+	IntroEnabled bool   `json:"intro_enabled"`
+	IntroPath    string `json:"intro_path"`
+	OutroEnabled bool   `json:"outro_enabled"`
+	OutroPath    string `json:"outro_path"`
+}
 type ClipCfg struct {
+	Bookends         BookendsCfg   `json:"bookends"`
 	Cropping         CroppingCfg   `json:"cropping"`
 	Transition       TransitionCfg `json:"transition"`
 	ShuffleAlignShot bool          `json:"shuffle_align_shot"`
@@ -72,7 +80,11 @@ type TransitionCfg struct {
 	Kind        string  `json:"kind"`
 	Frames      RangeF  `json:"frames"`
 }
+type DisplayMatrixCfg struct {
+	ZeroKeyValues bool `json:"zero_key_values"`
+}
 type DedupCfg struct {
+	DisplayMatrix      DisplayMatrixCfg      `json:"display_matrix"`
 	GeometryTransform  GeometryTransformCfg  `json:"geometry_transform"`
 	TemporalProcessing TemporalProcessingCfg `json:"temporal_processing"`
 	ColorAdjustment    ColorAdjustmentCfg    `json:"color_adjustment"`
@@ -172,11 +184,18 @@ type VignetteCfg struct {
 	Probability float64 `json:"probability"`
 	Strength    RangeF  `json:"strength"`
 }
+type TemplateFusionCfg struct {
+	Enabled     bool    `json:"enabled"`
+	Mode        string  `json:"mode"`
+	SkipSeconds float64 `json:"skip_seconds"`
+	Opacity     float64 `json:"opacity"`
+}
 type OverlayCfg struct {
-	TopBand       BandCfg          `json:"top_band"`
-	BottomBand    BandCfg          `json:"bottom_band"`
-	Title         TitleCfg         `json:"title"`
-	ScrollingText ScrollingTextCfg `json:"scrolling_text"`
+	TemplateFusion TemplateFusionCfg `json:"template_fusion"`
+	TopBand        BandCfg           `json:"top_band"`
+	BottomBand     BandCfg           `json:"bottom_band"`
+	Title          TitleCfg          `json:"title"`
+	ScrollingText  ScrollingTextCfg  `json:"scrolling_text"`
 }
 type BandCfg struct {
 	Enabled         bool     `json:"enabled"`
@@ -270,14 +289,20 @@ type CoreProfile struct {
 func (c *CoreProfile) IsZero() bool { return reflect.ValueOf(*c).IsZero() }
 
 func (c *Config) ZeroizeCore() {
+	bookends := c.Clip.Bookends
+	mode := c.Clip.Cropping.Mode
 	windowDuration := c.Clip.Cropping.WindowDurationSec
 	overlay := c.Overlay
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Cropping: CroppingCfg{WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
 }
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
 	out.Master = core.Master
 	out.Clip = core.Clip
+	out.Clip.Bookends = local.Clip.Bookends
+	if local.Clip.Cropping.Mode != "" {
+		out.Clip.Cropping.Mode = local.Clip.Cropping.Mode
+	}
 	if local.Clip.Cropping.WindowDurationSec.Min > 0 && local.Clip.Cropping.WindowDurationSec.Max >= local.Clip.Cropping.WindowDurationSec.Min {
 		out.Clip.Cropping.WindowDurationSec = local.Clip.Cropping.WindowDurationSec
 	}
@@ -290,6 +315,8 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 }
 func (c *Config) CoreEmpty() bool {
 	clip := c.Clip
+	clip.Bookends = BookendsCfg{}
+	clip.Cropping.Mode = ""
 	clip.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{c.Master, clip, c.Dedup, OverlayCfg{}, c.Encoding, c.Spec, c.Concurrency}).IsZero()
 }
@@ -306,7 +333,7 @@ func DefaultCoreProfile() *CoreProfile {
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
 			BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
 		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
-		Overlay:  OverlayCfg{TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
+		Overlay:  OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
 	}
@@ -349,8 +376,9 @@ var coreShape = map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
 		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
 	},
-	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
-		"transition": map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
+	"clip": map[string]any{
+		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil}, "cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
+		"transition":         map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
 		"shuffle_align_shot": nil, "scene_threshold": nil,
 		"avoid_bad_frames": nil, "black_min_dur": nil, "black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil},
 	"dedup": map[string]any{
@@ -364,15 +392,17 @@ var coreShape = map[string]any{
 		"curves_and_vibrance": map[string]any{"shadows_y": rangeShape, "midtones_y": rangeShape, "highlights_y": rangeShape, "vibrance": rangeShape},
 		"color_balance":       map[string]any{"strength": rangeShape},
 		"container_duration":  map[string]any{"declared_duration_sec": rangeShape},
+		"display_matrix":      map[string]any{"zero_key_values": nil},
 		"container_metadata":  map[string]any{"metadata_jitter": nil},
 		"block_glitch":        map[string]any{"probability": nil, "count": rangeShape, "frames": rangeShape, "size_ratio": rangeShape, "mode": nil},
 		"vignette":            map[string]any{"probability": nil, "strength": rangeShape},
 	},
 	"overlay": map[string]any{
-		"top_band":       map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
-		"bottom_band":    map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
-		"title":          map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "scroll_speed_px_per_sec": rangeShape, "texts": nil},
-		"scrolling_text": map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "speed_px_per_sec": rangeShape, "texts": nil},
+		"template_fusion": map[string]any{"enabled": nil, "mode": nil, "skip_seconds": nil, "opacity": nil},
+		"top_band":        map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
+		"bottom_band":     map[string]any{"enabled": nil, "automatic_height": nil, "height_px": rangeShape, "opacity": rangeShape, "colors": nil},
+		"title":           map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "scroll_speed_px_per_sec": rangeShape, "texts": nil},
+		"scrolling_text":  map[string]any{"top_enabled": nil, "bottom_enabled": nil, "font_size_px": rangeShape, "font_file": nil, "font_bold": nil, "font_stroke_px": rangeShape, "font_colors": nil, "speed_px_per_sec": rangeShape, "texts": nil},
 	},
 	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
@@ -406,12 +436,72 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	return nil
 }
 
+// normalizeOptionalFeatures upgrades complete older seven-domain snapshots.
+// Only absent feature groups get defaults; partial groups, nulls and unknown
+// fields are intentionally preserved for the strict schema check to reject.
+func normalizeOptionalFeatures(data []byte) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	for _, item := range []struct {
+		domain, field string
+		value         any
+	}{
+		{"clip", "bookends", BookendsCfg{}},
+		{"dedup", "display_matrix", DisplayMatrixCfg{}},
+		{"overlay", "template_fusion", TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}},
+	} {
+		var domain map[string]json.RawMessage
+		if raw, ok := object[item.domain]; !ok || json.Unmarshal(raw, &domain) != nil || domain == nil {
+			continue
+		}
+		if raw, exists := domain[item.field]; exists {
+			if item.field == "template_fusion" {
+				value, err := normalizeFusionMode(raw)
+				if err != nil {
+					return nil, err
+				}
+				domain[item.field] = value
+				object[item.domain], err = json.Marshal(domain)
+				if err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		value, err := json.Marshal(item.value)
+		if err != nil {
+			return nil, err
+		}
+		domain[item.field] = value
+		object[item.domain], err = json.Marshal(domain)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(object)
+}
+
 func DecodeStrict(data []byte, out any) error {
+	switch out.(type) {
+	case *Config, *CoreProfile:
+		var err error
+		data, err = normalizeOptionalFeatures(data)
+		if err != nil {
+			return err
+		}
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	return d.Decode(out)
 }
 func RequireFullSchema(data []byte) error {
+	var err error
+	data, err = normalizeOptionalFeatures(data)
+	if err != nil {
+		return err
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return err
@@ -441,7 +531,8 @@ var localShape = map[string]any{
 	"out_name":             nil,
 	"versions_per_process": nil,
 	"clip": map[string]any{
-		"cropping": map[string]any{"window_duration_sec": rangeShape},
+		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
+		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay": coreShape["overlay"],
 	"env":     map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
@@ -457,7 +548,9 @@ type localProjection struct {
 	OutName            string   `json:"out_name"`
 	VersionsPerProcess int      `json:"versions_per_process"`
 	Clip               struct {
+		Bookends BookendsCfg `json:"bookends"`
 		Cropping struct {
+			Mode              string `json:"mode"`
 			WindowDurationSec RangeF `json:"window_duration_sec"`
 		} `json:"cropping"`
 	} `json:"clip"`
@@ -467,6 +560,8 @@ type localProjection struct {
 
 func makeLocalProjection(c *Config) localProjection {
 	p := localProjection{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Overlay: c.Overlay, Env: c.Env}
+	p.Clip.Bookends = c.Clip.Bookends
+	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
 	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
 	return p
 }
@@ -474,6 +569,15 @@ func makeLocalProjection(c *Config) localProjection {
 func MarshalLocal(c *Config) ([]byte, error) { return json.Marshal(makeLocalProjection(c)) }
 
 func DecodeLocal(data []byte) (*Config, error) {
+	var err error
+	data, err = normalizeOptionalFeatures(data)
+	if err != nil {
+		return nil, err
+	}
+	data, err = normalizeLocalCropMode(data)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateShape(data, localShape, "localProjection"); err != nil {
 		return nil, err
 	}
@@ -485,6 +589,8 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Project, c.SrcDir, c.OutDir = p.Project, p.SrcDir, p.OutDir
 	c.EpisodeRegex, c.EpisodeFiles = p.EpisodeRegex, p.EpisodeFiles
 	c.MasterFile, c.OutName, c.VersionsPerProcess = p.MasterFile, p.OutName, p.VersionsPerProcess
+	c.Clip.Bookends = p.Clip.Bookends
+	c.Clip.Cropping.Mode = p.Clip.Cropping.Mode
 	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
 	c.Env = p.Env
@@ -513,7 +619,23 @@ func (c *Config) Save(path string) error {
 type FieldError struct{ Field, Msg string }
 
 func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
+
+// Validate checks a complete runnable configuration, including selected media paths.
 func (c *Config) Validate() []FieldError {
+	return c.validate(true)
+}
+
+// ValidateForSave allows autosaving between enabling a feature and choosing its
+// media. Numeric/schema checks remain strict; Run still calls Validate.
+func (c *Config) ValidateForSave() []FieldError {
+	// Only local fields are persisted. A first GET may contain complete defaults;
+	// server-owned defaults must not reject a local "follow server" selection.
+	local := *c
+	local.ZeroizeCore()
+	return local.validate(false)
+}
+
+func (c *Config) validate(requireMediaPaths bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 
@@ -533,6 +655,25 @@ func (c *Config) Validate() []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
+	if requireMediaPaths && c.Clip.Bookends.IntroEnabled && strings.TrimSpace(c.Clip.Bookends.IntroPath) == "" {
+		add("clip.bookends.intro_path", "启用片头拼接时须选择本地视频")
+	}
+	if requireMediaPaths && c.Clip.Bookends.OutroEnabled && strings.TrimSpace(c.Clip.Bookends.OutroPath) == "" {
+		add("clip.bookends.outro_path", "启用片尾拼接时须选择本地视频")
+	}
+	if !validLocalCropMode(c.Clip.Cropping.Mode) {
+		add("clip.cropping.mode", "裁剪模式只能是跟随服务端、full、window 或 shuffle")
+	}
+	fusion := c.Overlay.TemplateFusion
+	if math.IsNaN(fusion.SkipSeconds) || math.IsInf(fusion.SkipSeconds, 0) || fusion.SkipSeconds < 0 {
+		add("overlay.template_fusion.skip_seconds", "前 N 秒不处理须为大于等于 0 的有限秒数")
+	}
+	if math.IsNaN(fusion.Opacity) || math.IsInf(fusion.Opacity, 0) || fusion.Opacity < 0 || fusion.Opacity > 1 || (fusion.Enabled && fusion.Opacity == 0) {
+		add("overlay.template_fusion.opacity", "启用时模板透明度须大于 0 且不超过 1")
+	}
+	if fusion.Mode != "mode1" && fusion.Mode != "mode2" {
+		add("overlay.template_fusion.mode", "模板融合模式只能是模式一或模式二")
+	}
 	if !reflect.ValueOf(c.Concurrency).IsZero() {
 		for _, item := range []struct {
 			field string
@@ -561,6 +702,7 @@ func (c *Config) Validate() []FieldError {
 			add(field, "概率须在 0..1 之间")
 		}
 	}
+	checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
 	if !c.CoreEmpty() {
 		if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Clip.Cropping.WindowDurationSec.Max {
 			add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
@@ -568,7 +710,6 @@ func (c *Config) Validate() []FieldError {
 		if c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
 			add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
 		}
-		checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
 		checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)
 		checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
 		if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
