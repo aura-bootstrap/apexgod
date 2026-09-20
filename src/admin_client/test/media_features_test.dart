@@ -40,7 +40,7 @@ void main(){
   });
   test('fusion defaults and full mode definitions match new behavior',(){
     final fields=configPages.expand((p)=>p.groups).expand((g)=>g.fields).toList();
-    expect(fields.map((f)=>f.key),isNot(contains('clip.cropping.max_head_trim_sec')));
+    expect(fields.map((f)=>f.key),contains('clip.cropping.max_head_trim_sec'));
     expect(fields.where((f)=>f.key.startsWith('overlay.template_fusion.')).length,4);
     expect(fieldDisabled({'clip':{'cropping':{'mode':'full'}}},'clip.cropping.micro_segment_count'),true);
   });

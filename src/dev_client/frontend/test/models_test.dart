@@ -31,10 +31,10 @@ void main() {
     expect(ev.pct, 0.62);
   });
 
-  test('字段定义覆盖:七个配置页 134 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 135 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 134);
+    expect(total, 135);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -51,6 +51,7 @@ void main() {
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
       'clip.cropping.mode',
       'clip.cropping.window_duration_sec',
+      'clip.cropping.max_head_trim_sec',
       'clip.cropping.shuffle_segment_count',
       'clip.cropping.micro_segment_count',
       'clip.bookends.intro_enabled',

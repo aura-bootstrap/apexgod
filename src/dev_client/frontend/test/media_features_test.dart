@@ -164,7 +164,7 @@ void main() {
   test('full preserves the complete timeline and only window exposes micro cuts', () {
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
     final fields = clip.groups.expand((g) => g.fields).toList();
-    expect(fields.map((f) => f.key), isNot(contains('clip.cropping.max_head_trim_sec')));
+    expect(fields.map((f) => f.key), contains('clip.cropping.max_head_trim_sec'));
     expect(fields.singleWhere((f) => f.key == 'clip.cropping.mode').optionLabels['full'], '不裁剪 (full)');
     final cfg = <String, dynamic>{};
     for (final mode in ['full', 'shuffle', 'window']) {

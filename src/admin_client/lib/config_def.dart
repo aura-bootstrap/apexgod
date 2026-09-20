@@ -251,6 +251,8 @@ final configPages = <ConfigPage>[
         expandableRange: true,
         hardMax: 86400,
       ),
+      FieldDef('clip.cropping.max_head_trim_sec', '短母带片头最大裁剪(秒)', FieldKind.decimal,
+          hint: '仅 window 模式母带短于截取区间时生效:片头随机裁 0~N 秒制造版本差异'),
       FieldDef(
         'clip.cropping.shuffle_segment_count',
         '乱序重组段数',

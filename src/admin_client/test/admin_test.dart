@@ -396,12 +396,12 @@ void main() {
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
-  test('配置 Schema 审计:130 字段/最多三级/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:131 字段/最多三级/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(130));
+    expect(fields, hasLength(131));
     expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
