@@ -67,9 +67,6 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	}
 	fillMissing(cur, prev)
 	fillMissing(cur, def)
-	if err := validateMediaFeatures(cur); err != nil {
-		return nil, err
-	}
 	return json.Marshal(cur)
 }
 

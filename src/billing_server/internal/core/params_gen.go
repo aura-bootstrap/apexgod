@@ -102,9 +102,6 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
 
-	if err := validateMediaFeatures(out); err != nil {
-		return nil, err
-	}
 	band, _ := ti["band"].(bool)
 	if !band {
 		disableCurrentOverlay(out)
