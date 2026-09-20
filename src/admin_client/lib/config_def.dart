@@ -144,6 +144,12 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       key != 'overlay.template_fusion.enabled') {
     return getPath(cfg, 'overlay.template_fusion.enabled') != true;
   }
+  if (key == 'clip.bookends.intro_path') {
+    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
+  }
+  if (key == 'clip.bookends.outro_path') {
+    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
+  }
   if (key == 'clip.cropping.micro_segment_count') {
     return getPath(cfg, 'clip.cropping.mode') != 'window';
   }
@@ -272,6 +278,14 @@ final configPages = <ConfigPage>[
         hardMax: 4,
         hint: '{1,1}=关闭;仅 window 模式生效,交界处各删 1~5 帧,产物总时长不变',
       ),
+    ]),
+    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频；路径在用户机本地，用户版可本地覆盖', [
+      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+          hint: '用户机本地视频路径，拼接到正文之前'),
+      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+          hint: '用户机本地视频路径，拼接到正文之后'),
     ]),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef(
