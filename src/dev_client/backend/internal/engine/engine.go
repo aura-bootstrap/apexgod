@@ -354,9 +354,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	emit(events, Event{Type: EvStage, Msg: "母带校验"})
 	stageProgress(events, -1)
 	minDur := cfg.Clip.Cropping.MaxHeadTrimSec + 1
-	if cfg.Clip.Cropping.Mode == "full" {
-		minDur = 0 // full 不裁剪,接受任意可读取的正时长,包括不足一秒的母带。
-	} else if cfg.Clip.Cropping.Mode == "window" {
+	if cfg.Clip.Cropping.Mode == "window" {
 		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Max)
 	}
 	if cfg.MasterFile != "" {
