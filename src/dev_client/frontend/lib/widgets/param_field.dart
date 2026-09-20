@@ -910,6 +910,7 @@ Widget buildFieldControl({
           onChanged: (v) => onChanged(def.key, v),
         ),
       );
+    case FieldKind.videofile:
     case FieldKind.path:
       return FieldShell(
         def: def,

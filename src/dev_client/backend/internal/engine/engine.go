@@ -236,6 +236,16 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		FilterComplex: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
 		Encoder:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 	})
+	if err := compose.ValidateBookendMedia(ctx, r, cfg); err != nil {
+		emit(events, Event{Type: EvError, Msg: err.Error()})
+		return err
+	}
+	var finishingErr error
+	ctx, finishingErr = compose.PrepareFinishing(ctx, cfg)
+	if finishingErr != nil {
+		emit(events, Event{Type: EvError, Msg: finishingErr.Error()})
+		return finishingErr
+	}
 	// 授权中止用内部 cancel:任一挂钩点失败即掐断全部在制版本(断点保留,可续跑)
 	ctx, authCancel := context.WithCancel(ctx)
 	defer authCancel()
@@ -537,6 +547,11 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 						func(pct float64) {
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
 						})
+					if compose.IsFinishingError(attemptErr) && ctx.Err() == nil {
+						if setAuthErr(attemptErr) {
+							emit(events, Event{Type: EvError, Msg: "素材处理失败，修复后可续跑: " + attemptErr.Error()})
+						}
+					}
 					return attemptErr
 				}, func(n int, firstErr error) {
 					logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", v, n, firstErr)

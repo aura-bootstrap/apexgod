@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../app_state.dart';
 import '../engine_client.dart';
@@ -53,7 +54,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget build(BuildContext context) {
     final p = widget.page;
     final t = context.tokens;
-    // 服务器托管配置页只读;本地仅开放裁剪区间与色带/文案配置。
+    // 服务器托管配置页只读；本地开放裁剪、首尾拼接与蒙版配置。
     if (p.serverManaged) return _ServerManagedPage(page: p);
     return CenteredContent(
       child: ListView(
@@ -96,6 +97,29 @@ class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final AppState state;
   const _GroupCard({required this.group, required this.state});
+
+  Future<void> _browse(BuildContext context, FieldDef def) async {
+    try {
+      final String? path;
+      if (def.kind == FieldKind.videofile) {
+        final file = await openFile(acceptedTypeGroups: const [
+          XTypeGroup(label: '视频', extensions: ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm', 'ts', 'm2ts']),
+        ]);
+        path = file?.path;
+      } else {
+        path = await getDirectoryPath(confirmButtonText: '选择模板文件夹');
+      }
+      if (!context.mounted || path == null) return;
+      state.editConfig(def.key, path);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法打开选择窗口：$error')),
+      );
+    }
+  }
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +177,7 @@ class _GroupCard extends StatelessWidget {
                     final disabled = fieldDisabled(state.config, def.key);
                     final ctl = buildFieldControl(
                       def: def,
+                      onBrowse: () => _browse(context, def),
                       value: getPath(state.config, def.key),
                       onChanged: (key, value) {
                         if (def.kind == FieldKind.range && value is Map) {
@@ -169,12 +194,25 @@ class _GroupCard extends StatelessWidget {
                       },
                       fontsLoader: state.loadFonts,
                     );
+                    final pathPrompt = switch (def.key) {
+                      'clip.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
+                      'clip.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
+                      _ => null,
+                    };
+                    final needsPath = !disabled && pathPrompt != null &&
+                        (getPath(state.config, def.key)?.toString().trim().isEmpty ?? true);
                     return SizedBox(
                       width: w,
                       child: disabled
                           ? IgnorePointer(
                               child: Opacity(opacity: 0.45, child: ctl))
-                          : ctl,
+                          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              ctl,
+                              if (needsPath) ...[
+                                const SizedBox(height: 6),
+                                Text(pathPrompt, style: TextStyle(fontSize: 12, color: t.warn)),
+                              ],
+                            ]),
                     );
                   }),
               ],

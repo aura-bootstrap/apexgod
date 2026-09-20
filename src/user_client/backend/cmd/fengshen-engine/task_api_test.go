@@ -552,10 +552,10 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 			t.Fatalf("本地快照不得含服务端或旧顶层键 %q: %s", forbidden, snap)
 		}
 	}
-	if !strings.Contains(snap, `"clip":{"cropping":{"window_duration_sec":{"min":600,"max":720}}}`) {
-		t.Fatalf("快照 clip 应仅保留本地窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":600,"max":720}}`) {
+		t.Fatalf("快照 clip 应保留本地窗口: %s", snap)
 	}
-	if !strings.Contains(snap, `"overlay":{"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
+	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
 		t.Fatalf("快照 overlay 应保留完整本地页面: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
@@ -632,10 +632,10 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	if !strings.Contains(snap, `"clip":{"cropping":{"window_duration_sec":{"min":600,"max":720}}}`) {
-		t.Fatalf("自定义母版快照 clip 应仅保留本地窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":600,"max":720}}`) {
+		t.Fatalf("自定义母版快照 clip 应保留本地窗口: %s", snap)
 	}
-	if !strings.Contains(snap, `"overlay":{"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
+	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
 		t.Fatalf("自定义母版快照 overlay 应保留完整本地页面: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
@@ -658,7 +658,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if cfg.MasterFile != mf {
 		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
 	}
-	if !cfg.CoreEmpty() {
+	if !cfg.CoreEmpty() || cfg.Clip.Cropping.Mode != "" {
 		t.Fatalf("自定义母版任务同样不应带服务端核心参数: %+v", cfg)
 	}
 	// 旧任务无母版:仍走拼接流程

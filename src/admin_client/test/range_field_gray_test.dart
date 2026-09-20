@@ -96,7 +96,7 @@ void main() {
   test('去重页帧率插值字段定义完整', () {
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final fields = dedup.groups.expand((g) => g.fields).toList();
-    expect(fields.length, 59);
+    expect(fields.length, 60);
     final temporal = dedup.groups.singleWhere((g) => g.title == '时域处理');
     expect(temporal.fields.map((f) => f.key), [
       'dedup.temporal_processing.frame_rate_candidates_fps',

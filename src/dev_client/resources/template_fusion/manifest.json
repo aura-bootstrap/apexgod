@@ -1,0 +1,899 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (1).csj",
+      "bytes": 90930178,
+      "sha256": "81b085d9a07eb22b0110d09d350f53cc71209e063aec100e927eea61a01b6bdd"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (10).csj",
+      "bytes": 84374207,
+      "sha256": "b1e6726f4e170bc2787fca74009734c28f58dccd9b005bfc039b7827e48b6030"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (11).csj",
+      "bytes": 80112191,
+      "sha256": "f442eb20cbac60fb52f9eaa75f129add974e88da63fdbee2a663bd7bea31efae"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (12).csj",
+      "bytes": 82260194,
+      "sha256": "28f2e5ac250e67640401b3a3805b1bc2178e88fa2cbfb83a63d561cc5e49ce65"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (13).csj",
+      "bytes": 85655533,
+      "sha256": "9d47f1d507dedaba2554b8f5aed325f7c0781a0bbe9c6e7e32ef41e059a47876"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (14).csj",
+      "bytes": 85659056,
+      "sha256": "14c26d620d6af637f01d52efacba43efb54fb30d40c047d46c42159a7840c83a"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (15).csj",
+      "bytes": 81324122,
+      "sha256": "6549ba37f53e3fc3eabe71d741ce1bfbaba31af7ff94441d6ff7cd838ee28e25"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (16).csj",
+      "bytes": 84993412,
+      "sha256": "de6c10d2266c4797c6baf3f25b0be2e6a62578f2ae0e9c25164e89739b8c9991"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (17).csj",
+      "bytes": 84549790,
+      "sha256": "d8035d75255dfc98f845bd4baa00fb2ffc5d8033d505bd3d4c0d42a260f66084"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (18).csj",
+      "bytes": 82163639,
+      "sha256": "82c86bbe8b19afd4ac1d19efeaec2582898465c48d0f965057b2e5ed00b23815"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (19).csj",
+      "bytes": 80087297,
+      "sha256": "8256f9617f5524d5f4dde9608f8b9eebe4dd26e579f5986568506bfbd7ac78c0"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (2).csj",
+      "bytes": 84546555,
+      "sha256": "bceb0ef4201d1f42a5009a40b46573d0e0cc1d749628c211c8de7188eb55f6bf"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (20).csj",
+      "bytes": 78111422,
+      "sha256": "4e966f6a71539605e1f7f33e6a260e1b14930a8388e4e104a3fac071bfb88c94"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (21).csj",
+      "bytes": 77463773,
+      "sha256": "7e007da24a8c715800865b67c2dc946c58f56a4391a8b4953cfafc5c79c352ae"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (22).csj",
+      "bytes": 83617659,
+      "sha256": "b5b2fb5490362ee5361fa9ae42d15944d5498bc70603eac1beac4199d8b8c71e"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (23).csj",
+      "bytes": 83732969,
+      "sha256": "4b113580c05bafdc654cfe8aafbed14cb071bc00ad71eca443f049e0f07749f1"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (24).csj",
+      "bytes": 81295303,
+      "sha256": "8d29fcd927fa9b2bc01ba8ba9c154d12eb08edafbb7d71b58ce61c828bfb04da"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (25).csj",
+      "bytes": 87324235,
+      "sha256": "043c5eacaf74ac36879da17610d59d2a3cdffb4107f9bdd8a9c367692a021383"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (26).csj",
+      "bytes": 86009211,
+      "sha256": "0158bc179975b1be30a67709d4328697302188086e22f3c408db6e4b520a9c82"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (27).csj",
+      "bytes": 80559420,
+      "sha256": "6c50388416da1dbd7c5c2408f6172405014f2ebdb3570db9c890e5d8a22510a8"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (28).csj",
+      "bytes": 88208683,
+      "sha256": "89e95fb3553f9b5be27c6d187dbdcdd7b4752ee41adb979da4799e3e035071d9"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (29).csj",
+      "bytes": 83929380,
+      "sha256": "7ca1a9ee966f07ccef8af82ff37dc7b1861518d7311054adb108cef2f4663a65"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (3).csj",
+      "bytes": 82644030,
+      "sha256": "62019093869f3366c829fe75125ad05febd59ebc68f6c0ba9da55b8f533f4cd1"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (30).csj",
+      "bytes": 84586596,
+      "sha256": "c40735e42a83e7c75b7332019c988a34696b775a041a1286a2d993b0b823e31a"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (31).csj",
+      "bytes": 89552528,
+      "sha256": "ee9baef44a2785966007bcf1c23f114eb0bc36282224fcd717d9df11dab9b346"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (32).csj",
+      "bytes": 94061397,
+      "sha256": "7233b5b019385869e9a47fdee45626a5f944958c96cfcbdd1547b7843c67a90b"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (33).csj",
+      "bytes": 85862387,
+      "sha256": "ec68a97a49f8632aa3fd6a80f34ca9828eb9c0c49212fb36e82cbf5b5359ecc3"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (34).csj",
+      "bytes": 85455863,
+      "sha256": "45e27699670d844545009ef1f9bdcb5176cb8e4c77a1f344da83c6849d72dcea"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (35).csj",
+      "bytes": 85001345,
+      "sha256": "74bfba13ab0e04aa3e023b0eec934592c6b0020eff18394658bd259a62a32659"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (36).csj",
+      "bytes": 71156624,
+      "sha256": "25a7432939931be26f65fc6c8474d4e5806613d19b21c53c920dce96f0b8faf7"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (37).csj",
+      "bytes": 86268468,
+      "sha256": "0da927a06e362b29999563ce360aedbef77e79bafc203410ed73e49a4023efd3"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (38).csj",
+      "bytes": 82526553,
+      "sha256": "8f36e4733a22c8f0d318490a5c3c54e098fe8c02b7b4a50c71d2622184eb7308"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (39).csj",
+      "bytes": 79614084,
+      "sha256": "c202ac3cdcab21f397828adcac846c86797a958d39704b515d7e1c43636e5680"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (4).csj",
+      "bytes": 88258602,
+      "sha256": "f9772a54b4d01d47974eaa2ca576c88540b09b021796d514f01b5ce05710efbf"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (40).csj",
+      "bytes": 83377345,
+      "sha256": "2af8613180b604fd6f529a4121f4d1bdfdb542cdd3be1e16da9f654ec1e4f970"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (41).csj",
+      "bytes": 78880996,
+      "sha256": "5015b03807d4d73a4c7a7f968cdf6eca33731c8c1533dc3c7755d9ac418ad32a"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (42).csj",
+      "bytes": 78075442,
+      "sha256": "fdf9318be595f590a657b3f02e6a3246731cfe978ec0f1443da2eb270b5d9222"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (43).csj",
+      "bytes": 72650652,
+      "sha256": "a07aec2a86fa3abeed9c0a74820005eca72c8e36f78b40e4bdd44bf4ce03c371"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (44).csj",
+      "bytes": 84310922,
+      "sha256": "0fd6db24df6905caa2a4a583790e452f6e16c00701feeff63da3547e0c63fda7"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (45).csj",
+      "bytes": 82299759,
+      "sha256": "77b913fbeaff961a258e72a99fd654093483c71a64ef0415294796b523658c98"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (46).csj",
+      "bytes": 81428880,
+      "sha256": "77265d94936a91ab0678910137a32bbc61c8b295a87c959af8a32f64a99772a3"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (47).csj",
+      "bytes": 81236951,
+      "sha256": "0a77247c3efc296e56ee8d896d938994a5302c0cd9267586964fd5ddb874eb47"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (48).csj",
+      "bytes": 85982973,
+      "sha256": "b56183d714d7234cfbe5623a6d63bee86b0d7578dbf2508b2e5a010d4a23c846"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (49).csj",
+      "bytes": 88955986,
+      "sha256": "061e9a61d74bec5ead7df80938395179a4bb82e2f0494e3bab122739bbd98e90"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (5).csj",
+      "bytes": 84413888,
+      "sha256": "1e8e1efb81ca6d6ced79d25cf12beca5ab25c74aed8fee05375a9f8b3a979f46"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (50).csj",
+      "bytes": 81672400,
+      "sha256": "f6e93bb1a1e6457d9b2d1c3cdc65f1293729478913314e892a2098eb17d26fb0"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (51).csj",
+      "bytes": 85963534,
+      "sha256": "5fb65128ee7166be942c6f1a2e324ef4397ff7c077081322a6501af6d487ba2f"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (52).csj",
+      "bytes": 82541342,
+      "sha256": "eecffef8a903ef5e287f96b4b4dc592323d4c8df69b3b48225d1f80e330ca8f9"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (53).csj",
+      "bytes": 82692415,
+      "sha256": "5c5073dd0a6c1fd912a0a2c709d1e48e4a7435eac99d09dc7012807614dcf5f2"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (54).csj",
+      "bytes": 88382117,
+      "sha256": "cac0f822c107bdaaf90e0a04f5b26720202a61f728e4a3dbedadccc0cd513e1f"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (55).csj",
+      "bytes": 85189080,
+      "sha256": "aaf01f0d24e913eda6a9eb4e16e72cbe8433be6b5f2a639106e88983efccbe3b"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (6).csj",
+      "bytes": 86156074,
+      "sha256": "4e9d71ff0d225b5212cf30b767748e02fc616eec760ee7a6d391cb005bd332b4"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (7).csj",
+      "bytes": 81292483,
+      "sha256": "d6c0045756b6d8616292403853354567bc136de48788b26c6aad88b3cb1e75ed"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (8).csj",
+      "bytes": 76642968,
+      "sha256": "d8bedf23a46353704bc5fffc811783b55346e9e0356ca2252604da9555a08b0e"
+    },
+    {
+      "mode": "mode1",
+      "file": "【特制模版】纯净无噪点 (9).csj",
+      "bytes": 81193263,
+      "sha256": "abcbf131649fb37f47cfab78216656f23e3596dca96e975553a698b212791146"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (1).csj",
+      "bytes": 199420615,
+      "sha256": "653ea8f42bfd98d80c0074a358482b6565e62013295193670e07737bf7d16f07"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (10).csj",
+      "bytes": 199615523,
+      "sha256": "b587b604d1139649225be432e2b44921f86a07a7c62520c78f7477f77455fe2f"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (11).csj",
+      "bytes": 198648773,
+      "sha256": "d3e7539cd29bf0bbeed6e1d1324763c57d3f8a2e376729054c9d9e3fb197d0de"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (12).csj",
+      "bytes": 201400756,
+      "sha256": "bba234039af1804a951f6a81bdd5acd05bbbe05f0522dd0b49ad40d39d2f1366"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (13).csj",
+      "bytes": 202714531,
+      "sha256": "99bb5a2975cc2c7b7d07f1dfe9bf69915b1bf55ee45e420bb3b147996e27c789"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (14).csj",
+      "bytes": 199099201,
+      "sha256": "7672a11eb46bbb5a42e930f4bcd457d27be9716fdfac0647da45ac0a645ca560"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (15).csj",
+      "bytes": 200421141,
+      "sha256": "15fb76267757c6c71a647f799d5943d448f9b1a1fb251ee8257d41a62e7d185a"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (16).csj",
+      "bytes": 201276584,
+      "sha256": "ad35c6cd3e5c43b116966e4d3b4f2ebf838b2684e28cef78aaf7cc7581b4f907"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (17).csj",
+      "bytes": 200775102,
+      "sha256": "c664c2ea218ebebbf51824fff8a835b4ea579d6d80bac1e0533dfd9a2431ab74"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (18).csj",
+      "bytes": 199617602,
+      "sha256": "4012e5b1ef8c983f238e9d4307230478f5b671e8aa62094ad9fe13586dd8547b"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (19).csj",
+      "bytes": 199591830,
+      "sha256": "2850556f2c2e11fbbb2a4365903de3483fc52b72472d38d153ef823659a2e5d9"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (2).csj",
+      "bytes": 199978680,
+      "sha256": "7777e4fadf7fa05a78a0ae8ba99d2d922027c1219438cb3d0c5ba1024b16b21e"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (20).csj",
+      "bytes": 201481230,
+      "sha256": "8d0250f889ba49396f7cfbf1cff51d9d39e58955ba36217026c21720f98e3979"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (21).csj",
+      "bytes": 200353194,
+      "sha256": "3454b1d22b028f4eff8d15e9bfcb3289634141d9a17bddf9f3d8650921df1f8c"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (22).csj",
+      "bytes": 202653565,
+      "sha256": "2d599738d4b8eac0aa900319e922eb49c8d5797fd078f3909e536b7e69406be2"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (23).csj",
+      "bytes": 200499071,
+      "sha256": "5c32e5ee4c2dfefe89cf6fcea8a5fa977e28745bc05e5ef0760608b5089f1980"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (24).csj",
+      "bytes": 202758166,
+      "sha256": "1edf66b93a30681f330b5a6adede5ef962f4ac4b726533620014634473f7d2f9"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (25).csj",
+      "bytes": 200919221,
+      "sha256": "44b341c5c20c0aa16dcf9c2c03dad891e9683447f970c1f00ae2476ee641cc4b"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (26).csj",
+      "bytes": 201964619,
+      "sha256": "cb263440fb1e91b92531a18ba5ec90127bfd0aeddc93db7202a3f35e7878d7a7"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (27).csj",
+      "bytes": 199348869,
+      "sha256": "572e1d68c50e2504815eb5ed46b715ecf4b2153bca8c0d1b31cc70b990cef6b4"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (28).csj",
+      "bytes": 200518610,
+      "sha256": "bbe58f3728cc3df26d2428d92017a799608627457148c78fa2664989c406e422"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (29).csj",
+      "bytes": 200636849,
+      "sha256": "e59b6829542ceb9cb762c9ee214d17900683abefb1100ddc1d2b5dfabdfbc915"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (3).csj",
+      "bytes": 202897164,
+      "sha256": "cf1d5526005d496a1ba9d0b092a6b09cdf5bec25a13f6c8744f79d39b5dd688b"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (30).csj",
+      "bytes": 202779119,
+      "sha256": "b09693f6136cefe0a839e674798d10602c0c58f2de72d5e83cc138a94cddc8bf"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (31).csj",
+      "bytes": 200431931,
+      "sha256": "2961254c196f2c284fa3a570028022141f4b1b6c87dec7b8a0e4b34b79d7d634"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (32).csj",
+      "bytes": 201424016,
+      "sha256": "80e024c25f58344af6fa9ee8dec25e045ce2a64302eb6244ba34b035f0fbb830"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (33).csj",
+      "bytes": 203734226,
+      "sha256": "d89cbac9a4fa493ec2aa3924c2807f72176743d948b521631ddd68241228f29c"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (34).csj",
+      "bytes": 201693415,
+      "sha256": "b2f25c25470c20438888dbc94de06259f38cd224ddc7115798b3fc26e9e981f9"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (35).csj",
+      "bytes": 200781655,
+      "sha256": "6938a8a7879582613fce1977990552793cc536eb192cd68b86dab53311d05cb2"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (36).csj",
+      "bytes": 207357905,
+      "sha256": "0aa464813236496515dcffd090a751f51101f95c58d08fa93c25c15694339794"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (37).csj",
+      "bytes": 200385526,
+      "sha256": "3bfc63fb6a472087338a66c731566ffb5b5324e8bb26ecfe10c28ee0e44c8cb0"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (38).csj",
+      "bytes": 204808309,
+      "sha256": "5153ca58749ea1dfbbb298cd12a56e2dc1ec81ded68abd0182916be2d8cca500"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (39).csj",
+      "bytes": 201250711,
+      "sha256": "4b73241560c3503d1234ec98a3edda321573f9b7eb1ff2f6230b4644bb1a68e9"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (4).csj",
+      "bytes": 198757462,
+      "sha256": "f1156b9d5ebd29941c622ff3c9a3b874525efa61863a413f29c9f213ef8b9476"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (40).csj",
+      "bytes": 204210185,
+      "sha256": "78fa00cc083cab24fe1fe9d8ba7cf98a11c88ee9f85189b6304eddfa233ea875"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (41).csj",
+      "bytes": 199554968,
+      "sha256": "7d21743dbd918e926b78c9744bdf5c3e8cde2fa13b734fcf3d7be7e8a30fd26d"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (42).csj",
+      "bytes": 202097321,
+      "sha256": "8efb406a501e2afc60b8302ee9f5a60df1c9c86f29d391b61126435e4d197387"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (43).csj",
+      "bytes": 202925959,
+      "sha256": "b717c9dd66ffa10d1e319eb7ce7b3f73dd020e3c2ba275295bf6b56c29a0b044"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (44).csj",
+      "bytes": 201265292,
+      "sha256": "c41e8f5c10f0c6e7f2947a2a2dfd47ba62348f9c6c920983ed2897d31c199942"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (45).csj",
+      "bytes": 200648990,
+      "sha256": "2cc806352da1002147cdb3a5cd4af8a156099d672c2d6a997abea9307fd9250d"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (46).csj",
+      "bytes": 200822183,
+      "sha256": "62ce3a00ea1cdb83c68f42d3b2ac7a1e5a6139a52554afef997019bdc8c61695"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (47).csj",
+      "bytes": 203888462,
+      "sha256": "15d85d2f5723d8a82cad91abb411d1f1696140d93c34d77a78aae643e8fc3252"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (48).csj",
+      "bytes": 201378329,
+      "sha256": "f9a5cf69338add59dd4365221ddd55bd52ebeba4ad0bffd4baeeb8f200fbe03c"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (49).csj",
+      "bytes": 201824312,
+      "sha256": "811923b764a2d22145f42c03fb97814d630439b51f00115f62f76e98fcf63ceb"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (5).csj",
+      "bytes": 201385985,
+      "sha256": "35e977537c2d6a56e0deba537262fa73cea1747f6d80d7bd93b6dcea871a67bb"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (50).csj",
+      "bytes": 203928135,
+      "sha256": "4badc76929015df02e6fb023a19cf002cc4412d42086b0246d155055ac7eada1"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (51).csj",
+      "bytes": 200850687,
+      "sha256": "145febb12c218ae151768f09dd2005f9eab7554ccc0eec1a6f2718566d07c2f7"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (52).csj",
+      "bytes": 199851365,
+      "sha256": "a0c12cf9fd46d57f780bbcfb255b7c8d79e0743b589a3bbabf1fed06112f0567"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (53).csj",
+      "bytes": 200431495,
+      "sha256": "8a084e6c95f29561781242230e206a9a4f6ce4b51a6d28c70c0bc6be16ba6575"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (54).csj",
+      "bytes": 202891488,
+      "sha256": "324e114d503282b37fc64a29d19cf22b20ee0342ec2c452c7e21a41c88dd0b1d"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (55).csj",
+      "bytes": 200751267,
+      "sha256": "0dd8daafeda8da0fd02475f222a86fd5fc5e250e31de54495ab9dcf3d9a44f6d"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (56).csj",
+      "bytes": 200184956,
+      "sha256": "44116dfaceb3775bfdc3793ecd265f9daf80583428bf09a88ebb10cc12e89bf2"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (57).csj",
+      "bytes": 200262787,
+      "sha256": "2da0532d9b59ca6b772a954f17427a58ca1a886b38c9046f70938da5060bfe5e"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (58).csj",
+      "bytes": 200008386,
+      "sha256": "796caca9b08c53fd9a9b810fc175825d3aad60fc19d0390bab8f7130f3aa691f"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (59).csj",
+      "bytes": 211799226,
+      "sha256": "0d5c9a7da5e33d9d8aa617146f40ef4f3d715b30d51665c3f8ac8e3cffedee28"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (6).csj",
+      "bytes": 201255221,
+      "sha256": "1618b8988f8a184bcc36591b00e76b186827d32c0a5e80c3b5abf98c7faff480"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (60).csj",
+      "bytes": 200028849,
+      "sha256": "fd3adbeae60d05a7bce33c01fbbce2d66f0a804afa9b81894f9f16c9d132993d"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (61).csj",
+      "bytes": 204371782,
+      "sha256": "abb7cb3823a7dc97320b15b9b58f0f8f459b562c20fabf928a153268c54c9c49"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (62).csj",
+      "bytes": 202299720,
+      "sha256": "b314bcb1c40beae760a991f4a3409263f42eceaaeef3dd49a245f793b3e2021b"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (63).csj",
+      "bytes": 201952216,
+      "sha256": "495faac4a00baf158b1e67a56d29b89fba08e75af2c64efef0dd74fc9f29a96f"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (64).csj",
+      "bytes": 199600924,
+      "sha256": "9fbb740b6846c1d94e1b76980c7b55650007df37e186f2bcd673339b28ec519f"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (65).csj",
+      "bytes": 199189328,
+      "sha256": "a2729ccde996f3e402a97f6e128b2607faa1fd98ea65f19923df77176fc74c81"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (66).csj",
+      "bytes": 200577793,
+      "sha256": "b237117c6a9e93eddd0f0558e86a427155f4d9b86951d3791ff685d8708c25a0"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (67).csj",
+      "bytes": 206393722,
+      "sha256": "e494476e82d1cf8b65fd23597d9f81205ac8f53e54ba30a634995a8ed6f43dd7"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (68).csj",
+      "bytes": 202111517,
+      "sha256": "1f8a259d63bbb604d0db1a15ec4b35d54fb72a58a0cb14abdef13f4d565d5295"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (69).csj",
+      "bytes": 200293802,
+      "sha256": "7137707faf9241a0702deede98e82df6d3928c6472e65ecba532ddc98ba714a0"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (7).csj",
+      "bytes": 200408828,
+      "sha256": "bea7ba6910d0ec0b4d5abc5fb75e05ead10e90aa49a8992674dac16496991e5e"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (70).csj",
+      "bytes": 211991983,
+      "sha256": "c252b7facd01307ba571d6dcf741d8cf6ce1222a6f4c7b30068c97d3e77b01a1"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (71).csj",
+      "bytes": 199918435,
+      "sha256": "d72bea55e200d0f21ab9a146eb6cb75656030d31f7ab37cdebd915264a2aabc1"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (72).csj",
+      "bytes": 202032617,
+      "sha256": "c4392ad52f949f96f96e5e2e505478a070551e5bf3a7b3b78912f4b686dda759"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (73).csj",
+      "bytes": 200582753,
+      "sha256": "d0de8a40f55f989b7db076e703fa5d87c6a7ec398966e26dfb31449aceee9409"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (74).csj",
+      "bytes": 201686950,
+      "sha256": "fc535f722b3913a0b3e322efbca60f401a702171e37b9433b36b1e379292fdf8"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (75).csj",
+      "bytes": 201020834,
+      "sha256": "c9fb62d96cc4c4447fe5cb5d12f3c436f3d2646228329e0117ca9e64c6247f03"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (76).csj",
+      "bytes": 200717979,
+      "sha256": "0b7b348f24be5072217a48f234897e2a7c2880a365f1325951a434c48142daf1"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (77).csj",
+      "bytes": 205261432,
+      "sha256": "57d7e8b8e723058d5c4aa65d05c6d521e64c5d1a6227681845a70e85a204e84c"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (78).csj",
+      "bytes": 204946963,
+      "sha256": "354481b66b6e8f79603185654de5f3cb6de23fb5a2de5f2429b0369c73c840a3"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (79).csj",
+      "bytes": 201332754,
+      "sha256": "7fb9022466d20cf747cf10586e9715dca7d5d578514f3d1d5fe590df846dfe06"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (8).csj",
+      "bytes": 201260970,
+      "sha256": "cc06380fade62e4036563d671f7bb3ddc3e95d5b84431d9f36bf1e531b1f0240"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (80).csj",
+      "bytes": 206093047,
+      "sha256": "349a4a727d680919749522d9e5cedf87c2e9cbb73fee80f9d03b36c8d2dc7c79"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (81).csj",
+      "bytes": 203303852,
+      "sha256": "df9c91666bc261788a78cf205c24bc44ff47ae3732df66388711c06b5db8bba9"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (82).csj",
+      "bytes": 206230583,
+      "sha256": "7971261718af916236e66223a1f90ac9090846df069cec685010c4d675bb7045"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (83).csj",
+      "bytes": 201759751,
+      "sha256": "0d9c174c498bff0987227203c762cf5dc21aba3e7cd2e0b67c6c17823d0dd8ad"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (84).csj",
+      "bytes": 199700149,
+      "sha256": "c1c500b360894d3c15155cc4d2cebbf4f8359979560298a21226e4c3129acd44"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (85).csj",
+      "bytes": 202710678,
+      "sha256": "b517dbe511cb1389f2b1f393e1824d96277e6b6bc21ad6ec5e6ed77333d5b350"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (86).csj",
+      "bytes": 199380290,
+      "sha256": "127061b1832ed2ce2a681199718e328ded5191c7ed8f37b305c858d7f003b57a"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (87).csj",
+      "bytes": 202468185,
+      "sha256": "5a450fecbe00b0342dd40087f8fb3d1f016a3336d0bee69703b7f99e997e5aae"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (88).csj",
+      "bytes": 199995546,
+      "sha256": "220e834416001175e8cec2be47569a1fca63349957a3829caddbd82ea5f16cfe"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (89).csj",
+      "bytes": 204123361,
+      "sha256": "5cbaa369e247eeb411b7ee98506392234aa9ab12093efdc7f55e59dc0c36e81e"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (9).csj",
+      "bytes": 202916367,
+      "sha256": "8d04d351d97af456667eb2f8c438b4748d9015d10a1cd0e94b739c8e788f7fa2"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (90).csj",
+      "bytes": 201648628,
+      "sha256": "eef9ec61fa5e86a062ccc2560de230794c0fa8fa3b69275d8872a16424536d91"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (91).csj",
+      "bytes": 201021453,
+      "sha256": "a6109e65c7fd48fe1321325248fadd1fcb5910cd4f91cacda24e14e364ae4dca"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (92).csj",
+      "bytes": 202728338,
+      "sha256": "0eb1bb6efd0f6fb3b9c677acbc0ad4102d096b96913c7c90d3bcbfe7def05588"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (93).csj",
+      "bytes": 201349548,
+      "sha256": "202a0eb9b4e0d6452d61355cbff24985958d0427cbc1d8a42d708b7a8d850874"
+    },
+    {
+      "mode": "mode2",
+      "file": "【特制模版】带中间噪点 (94).csj",
+      "bytes": 203234585,
+      "sha256": "1314c00065a2b5ed34fd3a2533b8238dc700092e8b8b166b1637dd4148a4349c"
+    }
+  ]
+}

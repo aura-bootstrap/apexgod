@@ -21,10 +21,10 @@ func TestGenParamsFullMode(t *testing.T) {
 	cfg.Clip.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4, nil, nil, nil)
-	if p.HeadCut < 0 || p.HeadCut > 1.5 {
-		t.Fatalf("head_cut %v out of [0,1.5]", p.HeadCut)
+	if p.HeadCut != 0 {
+		t.Fatalf("full mode must keep the beginning, head_cut=%v", p.HeadCut)
 	}
-	want := int(981.4 - p.HeadCut)
+	want := 981
 	if p.TargetDuration != want {
 		t.Fatalf("target %d, want %d", p.TargetDuration, want)
 	}
@@ -791,7 +791,7 @@ func TestGenParamsShuffleMode(t *testing.T) {
 	}
 }
 
-// 微裁(R11):full/window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
+// 微裁(R11):window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
 func TestGenParamsMicroCuts(t *testing.T) {
 	newCfg := func(mode string) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
@@ -799,9 +799,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 4}
 		return cfg
 	}
-	// 母带 3900.9:full 模式 HeadCut≤1.5 后余量 ≥0.4s 小数部,加 window 模式余量更大,
-	// 但仍可能放不下 totalCut(最多 3 处×5 帧≈0.63s)→允许放弃,只统计成功样本校验不变量
-	for _, mode := range []string{"full", "window"} {
+	// window 保留既有微裁行为,仅统计成功样本校验时长与段间隙。
+	for _, mode := range []string{"window"} {
 		cfg := newCfg(mode)
 		rng := rand.New(rand.NewSource(11))
 		ok := 0
@@ -844,7 +843,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		}
 	}
 
-	// 放弃路径 1:full 模式 HeadCut=0 且母带时长整数 → 尾部零余量,必须整体放弃
+	// full 即使显式开启微裁也必须忽略。
 	cfg := newCfg("full")
 	cfg.Clip.Cropping.MaxHeadTrimSec = 0
 	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 2}
@@ -873,8 +872,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 		}
 	}
 
-	// 与转场合并(AC7):转场概率 1 时每个微裁交界处都抽到转场
-	cfg = newCfg("full")
+	// 与转场合并(AC7):window 转场概率 1 时每个微裁交界处都抽到转场
+	cfg = newCfg("window")
 	cfg.Clip.Transition.Probability = 1
 	cfg.Clip.Transition.Kind = "fade"
 	cfg.Clip.Transition.Frames = config.RangeF{3, 3}
@@ -1141,15 +1140,15 @@ func TestHashVersions(t *testing.T) {
 func TestHashVersionCollisionDomains(t *testing.T) {
 	p := hashFixture()
 	legacy, mid, v3, v4, v5, v6, v7, v8, v9, v10, v11, current := splitHashVersions(map[string]string{
-		"1": PHashV1(p),
-		"2": "v2:" + PHashV2(p),
-		"3": "v3:" + PHashV3(p),
-		"4": "v4:" + PHashV4(p),
-		"5": "v5:" + PHashV5(p),
-		"6": "v6:" + PHashV6(p),
-		"7": "v7:" + PHashV7(p),
-		"8": "v8:" + PHashV8(p),
-		"9": "v9:" + PHashV9(p),
+		"1":  PHashV1(p),
+		"2":  "v2:" + PHashV2(p),
+		"3":  "v3:" + PHashV3(p),
+		"4":  "v4:" + PHashV4(p),
+		"5":  "v5:" + PHashV5(p),
+		"6":  "v6:" + PHashV6(p),
+		"7":  "v7:" + PHashV7(p),
+		"8":  "v8:" + PHashV8(p),
+		"9":  "v9:" + PHashV9(p),
 		"10": "v10:" + PHashV10(p),
 		"11": "v11:" + PHashV11(p),
 		"12": "v12:" + PHashV12(p),
@@ -1192,8 +1191,8 @@ func TestHashVersionCollisionDomains(t *testing.T) {
 	}
 	empty := map[string]struct{}{}
 	cases := []struct {
-		name string
-		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, paramsV11, paramsV12     map[string]struct{}
+		name                                                                                                                                  string
+		paramsV1, paramsV2, paramsV3, paramsV4, paramsV5, paramsV6, paramsV7, paramsV8, paramsV9, paramsV10, paramsV11, paramsV12             map[string]struct{}
 		contentV1, contentV2, contentV3, contentV4, contentV5, contentV6, contentV7, contentV8, contentV9, contentV10, contentV11, contentV12 map[string]struct{}
 	}{
 		{"legacy params", map[string]struct{}{PHashV1(p): {}}, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty, empty},
@@ -1644,5 +1643,51 @@ func TestShiftOffBlack(t *testing.T) {
 	allBlack := []BadInterval{{Start: 0, End: 100, Kind: "black", Dur: 100}}
 	if _, ok := shiftOffBlack(allBlack, 5, 10, 0, 0, 100); ok {
 		t.Fatal("all-black master must have no feasible shift")
+	}
+}
+
+func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	cfg.Clip.Cropping.MaxHeadTrimSec = 12
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
+	cfg.Clip.Transition.Probability = 1
+	for seed := int64(0); seed < 100; seed++ {
+		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 3900.9, nil, nil, nil)
+		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
+			t.Fatalf("full mode must preserve every interval, seed=%d segments=%+v", seed, p.Segments)
+		}
+	}
+}
+func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	cfg.Clip.Cropping.MaxHeadTrimSec = 12
+	for _, duration := range []float64{0.04, 0.48, 1.04, 981.4} {
+		p := GenParams(rand.New(rand.NewSource(42)), cfg, duration, nil, nil, nil)
+		if p.HeadCut != 0 || p.FullDuration != duration || p.Duration() != duration {
+			t.Fatalf("duration %v lost: head=%v full=%v actual=%v", duration, p.HeadCut, p.FullDuration, p.Duration())
+		}
+	}
+	if got := (&Params{TargetDuration: 42}).Duration(); got != 42 {
+		t.Fatalf("legacy target duration changed: %v", got)
+	}
+}
+
+func TestStoreReserveFullBatch(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "full"
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 200; version++ {
+		p, err := s.Reserve(version, 0.48, cfg)
+		if err != nil {
+			t.Fatalf("full batch version %d: %v", version, err)
+		}
+		if p.HeadCut != 0 || p.Duration() != 0.48 {
+			t.Fatalf("full batch changed temporal interval: %+v", p)
+		}
 	}
 }

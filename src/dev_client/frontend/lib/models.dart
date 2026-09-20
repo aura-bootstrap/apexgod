@@ -35,7 +35,7 @@ double? asDouble(Object? v) {
   return null;
 }
 
-enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path, bool, colorlist, fontfile }
+enum FieldKind { text, integer, decimal, slider, range, chips, dropdown, multiline, path, bool, colorlist, fontfile, videofile }
 
 class FieldDef {
   final String key; // json 路径
@@ -82,6 +82,22 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key == 'clip.bookends.intro_path') {
+    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
+  }
+  if (key == 'clip.bookends.outro_path') {
+    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
+  }
+  if (key.startsWith('overlay.template_fusion.') &&
+      key != 'overlay.template_fusion.enabled') {
+    return getPath(cfg, 'overlay.template_fusion.enabled') != true;
+  }
+  if (key == 'clip.cropping.micro_segment_count') {
+    return getPath(cfg, 'clip.cropping.mode') != 'window';
+  }
+  if (key == 'clip.cropping.window_duration_sec') {
+    return getPath(cfg, 'clip.cropping.mode') == 'full';
+  }
   final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
   final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
   final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
@@ -177,20 +193,30 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('clip', '裁剪', '母带裁剪区间与模式(本机可调,随任务快照固化)', [
-    FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
+    FieldGroup('裁剪', '不裁剪 / 窗口 / 乱序重组', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
-          hint: 'full=全长 / window=窗口 / shuffle=乱序重组'),
+          optionLabels: {'full': '不裁剪 (full)', 'window': '窗口 (window)', 'shuffle': '乱序重组 (shuffle)'},
+          hint: 'full 完整保留母带时间轴，不剪头尾、不做时间轴微裁'),
       FieldDef('clip.cropping.window_duration_sec', '窗口模式截取区间', FieldKind.range,
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true, hardMax: 86400),
-      FieldDef('clip.cropping.max_head_trim_sec', '全长模式片头最大裁剪(秒)', FieldKind.decimal),
+      FieldDef('clip.cropping.max_head_trim_sec', '短母带片头最大裁剪(秒)', FieldKind.decimal,
+          hint: '仅 window 模式母带短于截取区间时生效:片头随机裁 0~N 秒制造版本差异'),
       FieldDef('clip.cropping.shuffle_segment_count', '乱序重组段数', FieldKind.range,
           sliderMin: 2, sliderMax: 20, hardMax: 100,
           hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机'),
       FieldDef('clip.cropping.micro_segment_count', '时间轴微裁段数', FieldKind.range,
           sliderMin: 1, sliderMax: 4, rangeInteger: true, hardMax: 4,
-          hint: '{1,1}=关闭;仅 full/window 模式生效,交界处各删 1~5 帧,产物总时长不变'),
+          hint: '{1,1}=关闭;仅 window 模式生效,交界处各删 1~5 帧,产物总时长不变'),
+    ]),
+    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
+      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
+          hint: '选择本地视频，拼接到正文之前'),
+      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
+          hint: '选择本地视频，拼接到正文之后'),
     ]),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef('clip.transition.probability', '转场启用概率', FieldKind.slider,
@@ -394,6 +420,10 @@ final configPages = <ConfigPage>[
       FieldDef('dedup.container_metadata.metadata_jitter', '随机化元数据', FieldKind.bool,
           hint: '伪装成常见相机/编码器串与随机拍摄时间,不含本工具特征'),
     ]),
+    FieldGroup('显示矩阵', '修改容器显示矩阵，不改变编码画面', [
+      FieldDef('dedup.display_matrix.zero_key_values', '矩阵关键值设置为0', FieldKind.bool,
+          hint: '默认关闭；开启后将电影及所有轨道显示矩阵的两个缩放值设为0，部分播放器可能出现画面倾斜'),
+    ]),
     FieldGroup('局部扰动', '时变块级扰动:每次 ≤3 帧、块边长 ≤8% 画面,正常播放不可察觉', [
       FieldDef('dedup.block_glitch.probability', '扰动启用概率', FieldKind.slider),
       FieldDef('dedup.block_glitch.count', '全片扰动次数', FieldKind.range,
@@ -416,7 +446,19 @@ final configPages = <ConfigPage>[
           hint: '{0,0}=关闭;四角压暗程度,0.15 内观感自然'),
     ]),
   ]),
-  ConfigPage('overlay', '色带', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
+  ConfigPage('overlay', '蒙版', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
+    FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
+      FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
+      FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
+          options: ['mode1', 'mode2'],
+          optionLabels: {'mode1': '模式一', 'mode2': '模式二'},
+          hint: '模式一：纯净无噪点；模式二：带中间噪点。模板已内置'),
+      FieldDef('overlay.template_fusion.skip_seconds', '前 N 秒不处理', FieldKind.decimal,
+          hint: '从正文第 N 秒开始播放模板，播放完毕后循环至正文结束；0=立即开始'),
+      FieldDef('overlay.template_fusion.opacity', '模板透明度', FieldKind.slider,
+          sliderMin: 0.01, sliderMax: 1, hardMin: 0.01, hardMax: 1,
+          hint: '0.5=50%；1=100%，保持模板原有透明效果'),
+    ]),
     FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
       FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
       FieldDef('overlay.top_band.automatic_height', '自动厚度', FieldKind.bool,

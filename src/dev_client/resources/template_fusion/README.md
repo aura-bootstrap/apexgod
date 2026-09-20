@@ -1,0 +1,33 @@
+# 模板融合资源
+
+CSJ 素材与代码分开保存，Git 仅跟踪本说明、构建脚本和 `manifest.json` 校验清单。所有 `.csj` 文件均由根 `.gitignore` 排除，即使误复制回仓库也不会被普通 `git add` 加入提交。
+
+素材总量为 23,554,094,858 字节：模式一 55 个，模式二 94 个。默认目录与代码仓库并列：
+
+```text
+E:/projects/
+├─ fengshen-slicer/                         # 代码仓库
+└─ fengshen-slicer-assets/template_fusion/   # 独立素材目录
+   ├─ mode1/                               # 纯净无噪点，55 个 CSJ
+   └─ mode2/                               # 带中间噪点，94 个 CSJ
+```
+
+## 构建
+
+用户版和开发版共用根目录 `cmake/TemplateFusionResources.cmake`，默认读取仓库旁的 `fengshen-slicer-assets/template_fusion`，不固定盘符。其他目录通过当前构建终端的环境变量指定：
+
+```powershell
+$env:FENGSHEN_FUSION_RESOURCE_DIR = 'D:\素材库\template_fusion'
+# 在用户版或开发版的 frontend 目录中执行构建。
+flutter build windows --release
+```
+
+直接使用 CMake 时也可设置 `-DFUSION_RESOURCE_DIR=...`，优先级高于环境变量。相对路径以仓库根目录为基准。缺少素材或数量不完整时，配置阶段会报出目录、应有数量和实际数量。
+
+在新机器上，从已交付的完整便携包 `data/template_fusion` 复制 `mode1`、`mode2` 到独立素材目录，并按本目录 `manifest.json` 核对文件名、大小和 SHA-256。Git 不提供素材下载，也不保存解封后的临时文件。
+
+## 交付与运行
+
+构建仍将全部 149 个 CSJ 和校验清单打入程序旁的 `data/template_fusion`。用户运行便携包时只读取包内资源，不需要开发机的独立素材目录或环境变量；移动程序时应移动整个便携目录。
+
+模板按模式独立轮换，保留 CSJ 认证和临时解封机制。

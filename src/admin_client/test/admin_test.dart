@@ -396,12 +396,12 @@ void main() {
     await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
-  test('配置 Schema 审计:126 字段/最多三级/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:135 字段/最多三级/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(126));
+    expect(fields, hasLength(135));
     expect(fields.every((field) => field.key.split('.').length <= 3), isTrue);
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
@@ -1342,7 +1342,7 @@ void main() {
     // 两分区节标题 + 配置区 8 项全在侧栏(七个表单页 + 版本管理)
     expect(find.text('工作区'), findsOneWidget);
     expect(find.text('配置'), findsOneWidget);
-    for (final label in ['母版', '裁剪', '去重', '色带', '编码', '规格', '并发', '版本管理']) {
+    for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
     // 表单页:标题/副标题渲染,无保存/重置/重新加载按钮

@@ -147,8 +147,17 @@ type Params struct {
 	// CBR/CBG/CBB 运行时由 compose 注入的逐源色彩平衡补偿(不参与 PHash)。
 	CBR, CBG, CBB  float64
 	HeadCut        float64
-	TargetDuration int
-	Segments       []Segment // mode="shuffle" 时的乱序段;full/window 默认 nil,微裁(R11)抽中多段时填连续拆分段
+	TargetDuration int       // 保留整数用于既有窗口模式与冻结哈希。
+	FullDuration   float64   // >0 为 full 模式:从头读取至 EOF,保留小数时长,不作输入裁剪。
+	Segments       []Segment // mode="shuffle" 时的乱序段;window 微裁(R11)抽中多段时填连续拆分段
+}
+
+// Duration 返回实际处理时长;full 保留探测到的小数秒,旧参数沿用整数目标时长。
+func (p *Params) Duration() float64 {
+	if p.FullDuration > 0 {
+		return p.FullDuration
+	}
+	return float64(p.TargetDuration)
 }
 
 func ri(rng *rand.Rand, r config.RangeF) int { return int(r.Min) + rng.Intn(int(r.Max)-int(r.Min)+1) }
@@ -316,6 +325,15 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	p.ColorbalanceStrength = round(rf(rng, dc.ColorBalance.Strength), 2)
 
 	switch {
+	case c.Clip.Cropping.Mode == "full":
+		// 完整保留母带,即使旧配置仍启用片头裁剪或微裁也不能删掉任何时间区间。
+		// 继续消耗旧片头抽样的一个随机数,避免改变其余效果的抽参顺序。
+		rng.Float64()
+		p.FullDuration = masterDur
+		p.TargetDuration = int(masterDur)
+		if p.TargetDuration < 1 {
+			p.TargetDuration = 1
+		}
 	case c.Clip.Cropping.Mode == "shuffle":
 		p.Segments = genSegments(rng, c, masterDur, shots, bads, logf)
 		p.Transitions = genTransitions(rng, c, p)
@@ -340,7 +358,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 			p.TargetDuration += rng.Intn(upper - int(c.Clip.Cropping.WindowDurationSec.Min) + 1)
 		}
 	default:
-		// full 模式：保留近全长，片头随机裁 0~min(head_trim_max, dur×5%)
+		// window 短母带的旧回退:片头随机裁 0~min(head_trim_max, dur×5%)。
 		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
 		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
 		trim := c.Clip.Cropping.MaxHeadTrimSec
@@ -379,8 +397,8 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		// 减帧与插值同版互斥:目标帧率已低于源片,插值无意义;fps 滤镜丢帧保时长,不动音频
 		p.FPSInterp = false
 	}
-	// 时间轴微裁(R11):full/window 抽中多段时改走 Segments+.ffconcat 通路(禁 select/aselect);
-	// {1,1}=关闭,函数内零 rng 消耗,full/window 既有行为逐字不变
+	// 时间轴微裁(R11):仅 window 抽中多段时改走 Segments+.ffconcat 通路。
+	// full 始终禁用微裁;{1,1}=关闭且不消耗随机数。
 	genMicroCuts(rng, c, p, masterDur)
 	// 时变几何漂移:追加在末尾不动既有抽参顺序;RangeF {0,0}=关闭,不做 NoiseStrength 式兜底
 	p.DriftAmp = round(rf(rng, dc.GeometryTransform.DriftAmplitudePX), 3)
@@ -733,12 +751,12 @@ func snapToShots(shots []ShotBoundary, start, t, startLo, startHi, endHi, segMin
 	return s, d, ""
 }
 
-// genMicroCuts 时间轴微裁(R11):full/window 抽中多段时把连续读窗口拆成 n 段,
+// genMicroCuts 时间轴微裁(R11):window 抽中多段时把连续读窗口拆成 n 段,
 // n-1 个交界处各删 1~5 帧,输出总时长守恒=TargetDuration(读窗口相应加长 totalCut)。
 // 母带尾部放不下加长窗口时从末尾减交界重试,一处都放不下则整体放弃(Segments 留 nil,
 // 行为与关闭一致)。段时长按均值±30% 抖动分配、末段吃剩余,与 genSegments 同一定式。
 func genMicroCuts(rng *rand.Rand, c *config.Config, p *Params, masterDur float64) {
-	if c.Clip.Cropping.Mode == "shuffle" {
+	if c.Clip.Cropping.Mode == "shuffle" || c.Clip.Cropping.Mode == "full" {
 		return
 	}
 	mr := c.Clip.Cropping.MicroSegmentCount

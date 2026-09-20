@@ -1,0 +1,248 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"fengshen-slicer/internal/config"
+)
+
+func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
+	root := t.TempDir()
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+	cfg := config.Default()
+	cfg.Dedup.DisplayMatrix.ZeroKeyValues = true
+	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "intro.mp4", OutroEnabled: true, OutroPath: "outro.mp4"}
+	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode2", SkipSeconds: 2, Opacity: .8}
+	if err := cfg.Save(s.cfgPath); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := json.Marshal(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old map[string]any
+	if err := json.Unmarshal(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	delete(old["dedup"].(map[string]any), "display_matrix")
+	delete(old["clip"].(map[string]any), "bookends")
+	delete(old["overlay"].(map[string]any), "template_fusion")
+	raw, err = json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := s.taskDB.AddConfigHistory(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/config/history/"+strconv.FormatInt(version, 10), nil))
+	if rec.Code != 200 {
+		t.Fatalf("history: %d %s", rec.Code, rec.Body)
+	}
+	var historical config.Config
+	if err := config.DecodeStrict(rec.Body.Bytes(), &historical); err != nil {
+		t.Fatal(err)
+	}
+	if historical.Dedup.DisplayMatrix.ZeroKeyValues {
+		t.Fatal("old history enabled matrix")
+	}
+	if historical.Clip.Bookends != (config.BookendsCfg{}) || historical.Overlay.TemplateFusion.Enabled || historical.Overlay.TemplateFusion.SkipSeconds != 5 || historical.Overlay.TemplateFusion.Opacity != .5 {
+		t.Fatalf("old history did not receive disabled defaults: %+v %+v", historical.Clip.Bookends, historical.Overlay.TemplateFusion)
+	}
+
+	// A partial edit must preserve already enabled media features.
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"clip":{"cropping":{"mode":"full"}}}`)))
+	if rec.Code != 200 {
+		t.Fatalf("partial update: %d %s", rec.Code, rec.Body)
+	}
+	got, err := config.Load(s.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Dedup.DisplayMatrix.ZeroKeyValues {
+		t.Fatal("partial edit reset matrix toggle")
+	}
+	if !got.Clip.Bookends.IntroEnabled || !got.Overlay.TemplateFusion.Enabled {
+		t.Fatal("partial edit reset media features")
+	}
+
+	// A complete old snapshot is a restore, so omitted new groups reset safely.
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(string(raw))))
+	if rec.Code != 200 {
+		t.Fatalf("snapshot restore: %d %s", rec.Code, rec.Body)
+	}
+	got, err = config.Load(s.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Dedup.DisplayMatrix.ZeroKeyValues {
+		t.Fatal("old restore retained enabled matrix")
+	}
+	if got.Clip.Bookends != (config.BookendsCfg{}) || got.Overlay.TemplateFusion.Enabled || got.Overlay.TemplateFusion.SkipSeconds != 5 || got.Overlay.TemplateFusion.Opacity != .5 {
+		t.Fatalf("restore retained enabled media features: %+v %+v", got.Clip.Bookends, got.Overlay.TemplateFusion)
+	}
+}
+
+func TestMediaConfigUpdateRejectsUnknownFields(t *testing.T) {
+	root := t.TempDir()
+	s := &server{cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"clip":{"bookends":{"intro_enabeld":true}}}`)))
+	if rec.Code != 400 {
+		t.Fatalf("unknown field accepted: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The UI enables media features before the user can choose their paths.
+// Each edit must survive autosave, while the runnable config stays strict.
+func TestMediaConfigAutosaveBeforeSelectingPaths(t *testing.T) {
+	tests := []struct{ name, enable, field, selectPath string }{
+		{"intro", `{"clip":{"bookends":{"intro_enabled":true}}}`, "clip.bookends.intro_path", `{"clip":{"bookends":{"intro_path":"intro.mp4"}}}`},
+		{"outro", `{"clip":{"bookends":{"outro_enabled":true}}}`, "clip.bookends.outro_path", `{"clip":{"bookends":{"outro_path":"outro.mov"}}}`},
+	}
+	for _, tc := range tests {
+		for _, full := range []bool{false, true} {
+			t.Run(tc.name+"/full="+strconv.FormatBool(full), func(t *testing.T) {
+				root := t.TempDir()
+				s := &server{cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+				put := func(body string) {
+					t.Helper()
+					if full {
+						cfg, err := config.Load(s.cfgPath)
+						if err != nil {
+							cfg = config.Default()
+						}
+						if err := json.Unmarshal([]byte(body), cfg); err != nil {
+							t.Fatal(err)
+						}
+						raw, err := json.Marshal(cfg)
+						if err != nil {
+							t.Fatal(err)
+						}
+						body = string(raw)
+					}
+					rec := httptest.NewRecorder()
+					s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(body)))
+					if rec.Code != 200 {
+						t.Fatalf("autosave: %d %s", rec.Code, rec.Body)
+					}
+				}
+				put(tc.enable)
+				put(`{"overlay":{"template_fusion":{"skip_seconds":2,"opacity":0.8}}}`)
+				cfg, err := config.Load(s.cfgPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, e := range cfg.Validate() {
+					if e.Field == tc.field {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("run validation lost required %s", tc.field)
+				}
+				if cfg.Overlay.TemplateFusion.SkipSeconds != 2 || cfg.Overlay.TemplateFusion.Opacity != .8 {
+					t.Fatal("subsequent edits did not persist")
+				}
+				put(tc.selectPath)
+				cfg, err = config.Load(s.cfgPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if errs := cfg.Validate(); len(errs) != 0 {
+					t.Fatalf("completed configuration invalid: %+v", errs)
+				}
+			})
+		}
+	}
+}
+
+func TestMediaConfigAutosaveStillRejectsInvalidValues(t *testing.T) {
+	for _, body := range []string{
+		`{"overlay":{"template_fusion":{"enabled":true,"skip_seconds":-1}}}`,
+		`{"overlay":{"template_fusion":{"enabled":true,"opacity":0}}}`,
+		`{"overlay":{"template_fusion":{"opacity":1.1}}}`,
+		`{"clip":{"cropping":{"mode":"invalid"}}}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			s := &server{cfgPath: filepath.Join(t.TempDir(), "config.json"), hub: newEventHub()}
+			rec := httptest.NewRecorder()
+			s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(body)))
+			if rec.Code != 422 {
+				t.Fatalf("invalid value accepted: %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestBundledModeConfigAutosave(t *testing.T) {
+	s := &server{cfgPath: filepath.Join(t.TempDir(), "config.json"), hub: newEventHub()}
+	for _, patch := range []string{
+		`{"overlay":{"template_fusion":{"enabled":true}}}`,
+		`{"overlay":{"template_fusion":{"mode":"mode2"}}}`,
+		`{"overlay":{"template_fusion":{"skip_seconds":2}}}`,
+	} {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(patch)))
+		if rec.Code != 200 {
+			t.Fatalf("autosave: %d %s", rec.Code, rec.Body)
+		}
+	}
+	cfg, err := config.Load(s.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Overlay.TemplateFusion.Mode != "mode2" || !cfg.Overlay.TemplateFusion.Enabled {
+		t.Fatalf("lost mode: %+v", cfg.Overlay.TemplateFusion)
+	}
+	raw, _ := json.Marshal(cfg)
+	if strings.Contains(string(raw), `"directory"`) {
+		t.Fatal("new config still references external directory")
+	}
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"overlay":{"template_fusion":{"mode":"invalid"}}}`)))
+	if rec.Code != 422 {
+		t.Fatalf("invalid mode accepted: %d", rec.Code)
+	}
+}
+
+func TestDisplayMatrixAutosave(t *testing.T) {
+	root := t.TempDir()
+	s := &server{cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	for _, enabled := range []bool{true, false} {
+		body := `{"dedup":{"display_matrix":{"zero_key_values":` + strconv.FormatBool(enabled) + `}}}`
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(body)))
+		if rec.Code != 200 {
+			t.Fatalf("save: %d %s", rec.Code, rec.Body)
+		}
+		got, err := config.Load(s.cfgPath)
+		if err != nil || got.Dedup.DisplayMatrix.ZeroKeyValues != enabled {
+			t.Fatalf("saved toggle: %v %v", got, err)
+		}
+		rec = httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+		var readback config.Config
+		if rec.Code != 200 {
+			t.Fatalf("reload: %d %s", rec.Code, rec.Body)
+		}
+		if err := config.DecodeStrict(rec.Body.Bytes(), &readback); err != nil {
+			t.Fatal(err)
+		}
+		if readback.Dedup.DisplayMatrix.ZeroKeyValues != enabled {
+			t.Fatal("reload lost toggle")
+		}
+	}
+}

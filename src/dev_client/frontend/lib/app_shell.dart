@@ -12,7 +12,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.13.24';
+const kAppVersion = '2.13.25';
 
 /// 开发版标识(标题栏/侧栏,与用户版/管理版区分)。
 const kAppEdition = '开发版';
@@ -28,7 +28,7 @@ const navConfig = [
   NavItem('master', '母版', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
-  NavItem('overlay', '色带', Icons.palette_outlined),
+  NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
   NavItem('spec', '规格', Icons.straighten),
   NavItem('concurrency', '并发', Icons.account_tree_outlined),

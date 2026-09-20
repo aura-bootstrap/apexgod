@@ -217,6 +217,8 @@ func TestEnvelopeGates(t *testing.T) {
 // TestVerifyTaskRateLimitSplit verify 与 verify-task 分桶:轻量校验刷满不挤占参数下发。
 func TestVerifyTaskRateLimitSplit(t *testing.T) {
 	s := testutil.NewServer(t)
+	// Keep all requests in one rate-limit window even on a slow local database.
+	testutil.FixNow(s, time.Now())
 	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
 		t.Fatal(err)
 	}

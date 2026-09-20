@@ -169,20 +169,30 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		FilterComplex: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
 		Encoder:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 	})
-	// 授权中止用内部 cancel:任一挂钩点失败即掐断全部在制版本(断点保留,可续跑)
-	ctx, authCancel := context.WithCancel(ctx)
-	defer authCancel()
-	var authMu sync.Mutex
-	var authErr error
-	setAuthErr := func(err error) bool {
-		authMu.Lock()
-		first := authErr == nil
+	if err := compose.ValidateBookendMedia(ctx, r, cfg); err != nil {
+		emit(events, Event{Type: EvError, Msg: err.Error()})
+		return err
+	}
+	var finishingErr error
+	ctx, finishingErr = compose.PrepareFinishing(ctx, cfg)
+	if finishingErr != nil {
+		emit(events, Event{Type: EvError, Msg: finishingErr.Error()})
+		return finishingErr
+	}
+	// 授权或确定性素材错误中止整轮，保留所有在制版本的断点供修复后续跑。
+	ctx, abortCancel := context.WithCancel(ctx)
+	defer abortCancel()
+	var abortMu sync.Mutex
+	var abortErr error
+	setAbortErr := func(err error) bool {
+		abortMu.Lock()
+		first := abortErr == nil
 		if first {
-			authErr = err
+			abortErr = err
 		}
-		authMu.Unlock()
+		abortMu.Unlock()
 		if first {
-			authCancel()
+			abortCancel()
 		}
 		return first
 	}
@@ -437,7 +447,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 							return
 						}
 						logEv(events, "版本 %d 授权校验失败: %v", v, err)
-						if setAuthErr(err) {
+						if setAbortErr(err) {
 							emit(events, Event{Type: EvError, Msg: "授权校验失败,任务中止: " + err.Error()})
 						}
 						return
@@ -471,6 +481,11 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 						func(pct float64) {
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
 						})
+					if compose.IsFinishingError(attemptErr) && ctx.Err() == nil {
+						if setAbortErr(attemptErr) {
+							emit(events, Event{Type: EvError, Msg: "素材处理失败，修复后可续跑: " + attemptErr.Error()})
+						}
+					}
 					return attemptErr
 				}, func(n int, firstErr error) {
 					logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", v, n, firstErr)
@@ -511,9 +526,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		}(i)
 	}
 	workers.Wait()
-	authMu.Lock()
-	aErr := authErr
-	authMu.Unlock()
+	abortMu.Lock()
+	aErr := abortErr
+	abortMu.Unlock()
 	if aErr != nil {
 		return aErr
 	}

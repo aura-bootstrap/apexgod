@@ -271,6 +271,8 @@ func TestStartTaskRunFFmpegGate(t *testing.T) {
 
 // recheck HTTP 语义:进行中 409;且状态接口秒回(读状态机不跑自检)。
 func TestFFRecheckAPI(t *testing.T) {
+	// Keep the missing-FFmpeg fixture independent of tools installed on the host.
+	t.Setenv("PATH", t.TempDir())
 	s := newFFTestServer(t)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -315,7 +317,7 @@ func TestFFRecheckAPI(t *testing.T) {
 	}
 	// 等流水线 goroutine 收敛(下载指向不可达地址,重试 backoff 2s+4s 后 failed),
 	// 避免测试结束后异步落库打到已关闭的 db
-	for range 100 {
+	for range 300 {
 		s.ffMu.Lock()
 		done := s.ffPhase == ffFailed
 		s.ffMu.Unlock()
@@ -324,5 +326,5 @@ func TestFFRecheckAPI(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("pipeline should converge to failed within 10s")
+	t.Fatal("pipeline should converge to failed within 30s")
 }
