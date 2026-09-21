@@ -596,8 +596,8 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Clip.Cropping.WindowDurationSec.Max {
 		add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
 	}
-	if c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
-		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+	if c.Clip.Cropping.Mode != "" && c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
+		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle(空值按 full 处理)")
 	}
 	checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
 	checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)

@@ -111,6 +111,14 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 	}
 }
 
+func TestValidateAcceptsEmptyCropMode(t *testing.T) {
+	cfg := Default()
+	cfg.Clip.Cropping.Mode = ""
+	if hasField(cfg.Validate(), "clip.cropping.mode") {
+		t.Fatalf("空裁剪模式应放行(本地按 full 处理): %+v", cfg.Validate())
+	}
+}
+
 func TestLoadRejectsLegacyUnknownAndNestedIncompleteSchema(t *testing.T) {
 	dir := t.TempDir()
 	valid, err := json.Marshal(Default())
