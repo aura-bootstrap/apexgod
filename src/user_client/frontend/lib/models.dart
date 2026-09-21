@@ -291,7 +291,7 @@ final configPages = <ConfigPage>[
   ConfigPage('encoding', '编码', '编码器参数(ffmpeg 已内置)', [
     FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
       FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
-          options: ['h264_nvenc', 'libx264']),
+          options: ['h264_nvenc', 'h264_mf', 'libx264']),
       FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
       FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer),
     ]),
