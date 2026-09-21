@@ -5,9 +5,10 @@
 #include "flutter_window.h"
 #include "utils.h"
 
-// Window title = English full name (fengshen_user_client); in-app Chinese
-// branding lives in the Flutter-drawn title bar.
-static const wchar_t kWindowTitle[] = L"fengshen_user_client";
+// Window title = Chinese name shown in the taskbar hover preview; converted
+// to \uXXXX escapes at edit time to keep this file ASCII (no /utf-8 needed).
+static const wchar_t kWindowTitle[] =
+    L"\u5CF0\u795E-\u5207\u7247\u751F\u6210\u5668-\u7528\u6237\u7248";
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
