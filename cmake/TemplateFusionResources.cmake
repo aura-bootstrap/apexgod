@@ -1,7 +1,7 @@
 # Shared Windows packaging for the user and development clients.
 # CSJ binaries live outside Git; packaged clients still read data/template_fusion.
 get_filename_component(FUSION_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(FUSION_METADATA_DIR "${FUSION_REPO_ROOT}/src/dev_client/resources/template_fusion")
+set(FUSION_METADATA_DIR "${FUSION_REPO_ROOT}/resources/template_fusion")
 
 # Explicit -D wins over the environment, followed by the sibling asset directory.
 if(NOT DEFINED FUSION_RESOURCE_DIR OR "${FUSION_RESOURCE_DIR}" STREQUAL "")
