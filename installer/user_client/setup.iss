@@ -3,7 +3,7 @@
 ; 产物: installer\user_client\output\峰神引擎-切片生成器-用户版-v2.12.25-installer.exe
 
 #define MyAppName "峰神引擎-切片生成器"
-#define MyAppVersion "2.12.25"
+#define MyAppVersion "2.12.26"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 
@@ -22,9 +22,8 @@ OutputDir=installer\user_client\output
 OutputBaseFilename=峰神引擎-切片生成器-用户版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
-; 含模板融合素材后单包远超 4.2GB 上限,必须分卷;2GB/卷兼顾 GitHub Release 单资产上限
-DiskSpanning=yes
-DiskSliceSize=2000000000
+; 瘦身包(不含模板融合素材)单 exe 即可;若恢复打包 149 个 CSJ(约 22GB),必须重新开启分卷:
+; DiskSpanning=yes / DiskSliceSize=2000000000(单 Setup.exe 4.2GB 上限,2GB/卷兼顾 GitHub Release 单资产上限)
 WizardStyle=modern
 SetupIconFile=src\user_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
