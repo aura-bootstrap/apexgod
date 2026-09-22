@@ -18,7 +18,7 @@ export PYTHONUTF8=1
 export SESSION_KEY=${SESSION_KEY:-smoke-session-key-0123456789abcd}
 export MASTER_KEY=${MASTER_KEY:-0123456789abcdef0123456789abcdef}
 # root 初始密码(EnsureRoot 幂等种入;重复运行不覆盖,故须与首跑一致)。
-export ADMIN_ROOT_PASSWORD=${ADMIN_ROOT_PASSWORD:-Smoke-Root-123}
+export ADMIN_ROOT_PASSWORD=${ADMIN_ROOT_PASSWORD:-fengshen_slicer}
 BASE="http://127.0.0.1:18090"
 ADMIN_PW="Smoke-Admin-123"
 ADMIN_PW2="Smoke-Admin-456"
