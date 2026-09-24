@@ -510,7 +510,7 @@ func TestConsumePauseNotFailed(t *testing.T) {
 	}
 }
 
-// 任务快照剥除 concat/clip 和 params 其余秘方,仅保留本地上下色带开关;
+// 任务快照剥除 concat/clip 和 params 其余秘方,仅保留本地 overlay 页面(出厂全关);
 // 旧 band 请求字段被忽略,兼容数据库列同步配置值;param_version 初始 0(待 verify-task 回填)
 func TestTaskSnapshotNoCore(t *testing.T) {
 	root := t.TempDir()
@@ -536,8 +536,8 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	var created map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &created)
 	tk := created["task"].(map[string]any)
-	if tk["band"] != true {
-		t.Fatalf("band 缺省应为 true: %v", tk["band"])
+	if tk["band"] != false {
+		t.Fatalf("出厂默认全关,band 缺省应为 false: %v", tk["band"])
 	}
 	if tk["param_version"].(float64) != 0 {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
@@ -552,19 +552,19 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 			t.Fatalf("本地快照不得含服务端或旧顶层键 %q: %s", forbidden, snap)
 		}
 	}
-	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":600,"max":720}}`) {
-		t.Fatalf("快照 clip 应保留本地窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"","window_duration_sec":{"min":0,"max":0}}`) {
+		t.Fatalf("出厂快照 clip 应为跟随服务器的空裁剪窗口: %s", snap)
 	}
-	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
-		t.Fatalf("快照 overlay 应保留完整本地页面: %s", snap)
+	if !strings.Contains(snap, `"top_band":{"enabled":false`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":false`) {
+		t.Fatalf("出厂快照 overlay 应全关: %s", snap)
 	}
-	// 旧 band 请求字段仅兼容接收,本地配置才是权威值
-	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
+	// 旧 band 请求字段仅兼容接收,本地配置(全关)才是权威值
+	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":true}`)
 	if rec.Code != 201 {
 		t.Fatalf("create with legacy band code=%d body=%s", rec.Code, rec.Body.String())
 	}
 	json.Unmarshal(rec.Body.Bytes(), &created)
-	if created["task"].(map[string]any)["band"] != true {
+	if created["task"].(map[string]any)["band"] != false {
 		t.Fatalf("旧 band 字段不应覆盖默认配置: %v", created["task"])
 	}
 	// Schema 断代门禁:旧 concat/params 快照必须拒绝,不得迁移。
@@ -632,11 +632,11 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":600,"max":720}}`) {
-		t.Fatalf("自定义母版快照 clip 应保留本地窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"","window_duration_sec":{"min":0,"max":0}}`) {
+		t.Fatalf("自定义母版出厂快照 clip 应为跟随服务器的空裁剪窗口: %s", snap)
 	}
-	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
-		t.Fatalf("自定义母版快照 overlay 应保留完整本地页面: %s", snap)
+	if !strings.Contains(snap, `"top_band":{"enabled":false`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":false`) {
+		t.Fatalf("自定义母版出厂快照 overlay 应全关: %s", snap)
 	}
 	if strings.Contains(snap, "第1集.mp4") || strings.Contains(tk["episode_files"].(string), "第1集") {
 		t.Fatalf("自定义母版不应留剧集列表: snap=%s files=%v", snap, tk["episode_files"])

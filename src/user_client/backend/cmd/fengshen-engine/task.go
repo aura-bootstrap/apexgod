@@ -148,7 +148,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := s.loadConfig()
 	if err != nil {
-		cfg = config.Default()
+		cfg = config.DefaultLocal()
 	}
 	// 任务字段覆盖快照;空值不覆盖(手动模式无正则时沿用配置里的有效值)
 	cfg.Project = req.Name
@@ -274,7 +274,7 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 
 // cfgFromTask 从任务快照还原运行配置。
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
-	cfg := config.Default()
+	var cfg *config.Config
 	if tk.ParamsJSON != "" {
 		var err error
 		cfg, err = config.DecodeLocal([]byte(tk.ParamsJSON))
@@ -282,9 +282,8 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 		}
 	} else {
-		// Older tasks without a snapshot still follow the server crop mode.
-		cfg.Clip.Cropping.Mode = ""
-		cfg.ZeroizeCore()
+		// 无快照的旧任务:用本地出厂态(跟随服务端裁剪、overlay 全关、秘方运行时下发)
+		cfg = config.DefaultLocal()
 	}
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir

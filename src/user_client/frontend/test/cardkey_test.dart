@@ -387,9 +387,12 @@ void main() {
       if (p.serverManaged) {
         expect(find.textContaining('核心参数由服务器按任务下发'), findsWidgets,
             reason: p.navId);
-        expect(find.text('保存配置'), findsNothing, reason: p.navId);
+        expect(find.byType(Switch), findsNothing, reason: p.navId);
       } else {
-        expect(find.text('保存配置'), findsOneWidget, reason: p.navId);
+        // 自动保存模型:无「保存配置」按钮;非托管页不显示只读说明
+        expect(find.text('保存配置'), findsNothing, reason: p.navId);
+        expect(find.textContaining('核心参数由服务器按任务下发'), findsNothing,
+            reason: p.navId);
       }
       if (p.navId == 'clip') {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key), [

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_user_client/app_shell.dart';
 import 'package:fengshen_user_client/cardkey.dart';
 import 'package:fengshen_user_client/models.dart';
 
@@ -117,5 +118,43 @@ void main() {
     expect(TaskInfo.fromJson(const {}).manual, isFalse);
     expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
         '自动识别');
+  });
+
+  test('版本管理入口与可见配置域白名单', () {
+    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay)+ 版本管理
+    expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay', 'versions']);
+    expect(navConfigVisible.last.label, '版本管理');
+    // 可见配置域白名单必须与界面开启集一致(防漂移)
+    expect(visibleConfigTopKeys, kEnabledConfigNavIds);
+    expect(visibleConfigTopKeys, {'clip', 'overlay'});
+  });
+
+  test('validateVisibleConfig 只接受界面配置域', () {
+    expect(
+        validateVisibleConfig({
+          'clip': {
+            'cropping': {'mode': ''}
+          },
+          'overlay': {
+            'top_band': {'enabled': false}
+          },
+        }),
+        isNull);
+    // 仅含一个可见域也合法
+    expect(validateVisibleConfig({'overlay': {}}), isNull);
+    // 秘方域被拒(不进本地版本)
+    expect(validateVisibleConfig({'master': {}}), isNotNull);
+    expect(validateVisibleConfig({'clip': {}, 'dedup': {}}), isNotNull);
+    // legacy 顶层键被拒
+    expect(validateVisibleConfig({'concat': {}}), isNotNull);
+    // 空 / 非 object 域被拒
+    expect(validateVisibleConfig({}), isNotNull);
+    expect(validateVisibleConfig({'clip': 'x'}), isNotNull);
+  });
+
+  test('ConfigHistEntry 反序列化', () {
+    final e = ConfigHistEntry.fromJson({'version': 7, 'saved_at': 1756700000});
+    expect(e.version, 7);
+    expect(e.savedAt, 1756700000);
   });
 }

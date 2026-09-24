@@ -14,7 +14,7 @@ class NavItem {
 }
 
 /// 应用版本号(侧栏与状态栏共用;发版时与 installer/setup.iss 的 MyAppVersion 同步)。
-const kAppVersion = '2.12.27';
+const kAppVersion = '2.12.28';
 
 /// 用户版标识(标题栏徽章/侧栏,与开发版/管理版区分)。
 const kAppEdition = '用户版';
@@ -36,10 +36,14 @@ const navConfig = [
   NavItem('encoding', '编码', Icons.memory),
 ];
 
-/// 侧栏实际可见的配置页(= 界面开启的页)。
-final navConfigVisible = navConfig
-    .where((i) => kEnabledConfigNavIds.contains(i.id))
-    .toList();
+/// 版本管理入口(非配置页:路由到 VersionsPage,管理本地可见配置的历史版本)。
+const navVersions = NavItem('versions', '版本管理', Icons.history);
+
+/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 版本管理。
+final navConfigVisible = [
+  ...navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)),
+  navVersions,
+];
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
@@ -503,11 +507,26 @@ class _StatusBar extends StatelessWidget {
               ],
             ),
           ],
-          if (st.dirty) ...[
+          if (st.savePhase == SavePhase.saving) ...[
             const SizedBox(width: 18),
             Text(
-              '● 配置已修改(未保存)',
+              '● 自动保存中…',
               style: TextStyle(fontSize: 11.5, color: t.warn),
+            ),
+          ] else if (st.savePhase == SavePhase.failed) ...[
+            const SizedBox(width: 18),
+            Flexible(
+              child: Text(
+                '● 保存失败:${st.saveError}',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.danger),
+              ),
+            ),
+          ] else if (st.savePhase == SavePhase.saved) ...[
+            const SizedBox(width: 18),
+            Text(
+              '● 已自动保存',
+              style: TextStyle(fontSize: 11.5, color: t.success),
             ),
           ],
           const Spacer(),

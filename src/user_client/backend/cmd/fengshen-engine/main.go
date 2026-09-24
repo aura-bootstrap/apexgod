@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,10 +84,9 @@ func main() {
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
-	// 命名模板迁移:{prefix} 是协程调试标记(xx/yy/zz),新产出不再携带;
-	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
-	migrateOutNamePrefix(cfgPath)
-	// 秘方迁移:config.json 残留的 concat/clip/params 段剥除落盘(秘方只由授权码服务端下发)
+	// 启动期配置处理:全新安装落盘本地出厂态(全关/跟随服务端);旧 schema 迁移或
+	// 不可恢复备份记非致命告警;{prefix} 命名模板迁移。秘方只由授权码服务端运行时下发。
+	srv.startupConfig()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -150,11 +150,40 @@ func migrateOutNamePrefix(cfgPath string) {
 	}
 }
 
+// startupConfig 启动期处理配置落盘副作用(仅 serve 模式):
+//   - 全新安装无 config.json → 落盘本地出厂态(全关/跟随服务端),作为后续自动保存
+//     与版本历史的基线;
+//   - 旧 schema → 迁移并落盘(保真),记一条迁移日志;
+//   - 不可恢复 → 备份原文件 + 回退出厂默认,记一条非致命告警;
+//   - 最后做 {prefix} 命名模板迁移。
+func (s *server) startupConfig() {
+	if _, err := os.Stat(s.cfgPath); os.IsNotExist(err) {
+		if serr := config.DefaultLocal().Save(s.cfgPath); serr != nil {
+			s.logWarn("出厂配置写入失败: " + serr.Error())
+		}
+	}
+	if _, rep, err := config.LoadWithReport(s.cfgPath); err != nil {
+		if rep.BackupPath != "" {
+			s.logWarn(fmt.Sprintf("配置无法恢复,已备份原文件并回退出厂默认: %s(%v)", rep.BackupPath, err))
+		} else {
+			s.logWarn(fmt.Sprintf("配置读取失败,使用出厂默认: %v", err))
+		}
+	} else if rep.Migrated {
+		s.logInfo("配置已从旧版本迁移并保存(色带/文案/裁剪窗口保留原值)")
+	}
+	migrateOutNamePrefix(s.cfgPath)
+}
+
 func runHeadless(exeDir, cfgPath string, target int) {
 	migrateOutNamePrefix(cfgPath)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		fmt.Println("配置读取失败(使用默认配置):", err)
+	}
+	// headless 调试无服务器合并:本地出厂态为空核时,补全出厂配方供指标探测与兜底
+	// (生产 serve 模式由 engine.Run 走授权闸门 MergeCore 服务器下发值,不经此路径)
+	if cfg.CoreEmpty() {
+		cfg = config.MergeCore(cfg, config.DefaultCoreProfile())
 	}
 	if target > 0 {
 		cfg.VersionsPerProcess = target
@@ -266,10 +295,22 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
+// logWarn 记一条非致命告警(SSE 事件 + 本地日志文件双通道,见 eventHub.publish)。
+func (s *server) logWarn(msg string) {
+	s.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelWarn, Msg: msg})
+}
+
+// logInfo 记一条普通运行日志(SSE 事件 + 本地日志文件双通道)。
+func (s *server) logInfo(msg string) {
+	s.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelInfo, Msg: msg})
+}
+
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
+	mux.HandleFunc("GET /api/config/history", s.handleConfigHistory)
+	mux.HandleFunc("GET /api/config/history/{version}", s.handleConfigHistoryGet)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
 	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
@@ -303,8 +344,8 @@ func (s *server) loadConfig() (*config.Config, error) {
 func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.loadConfig()
 	if err != nil {
-		// Load 失败回退默认配置,与主程序语义一致
-		cfg = config.Default()
+		// Load 失败(不可恢复)已回退本地出厂态并备份;与 GET 语义一致返回默认
+		cfg = config.DefaultLocal()
 	}
 	writeJSON(w, http.StatusOK, cfg)
 }
@@ -316,10 +357,10 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 合并语义:以当前磁盘配置为底,请求体只覆盖显式提交的字段;
-	// 读不到当前配置时回退默认(与 GET 一致)
+	// 读不到当前配置时回退本地出厂态(与 GET 一致)
 	cfg, err := s.loadConfig()
 	if err != nil {
-		cfg = config.Default()
+		cfg = config.DefaultLocal()
 	}
 	if err := json.Unmarshal(body, cfg); err != nil {
 		writeErr(w, http.StatusBadRequest, "JSON 解析失败: "+err.Error())
@@ -337,7 +378,61 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
 		return
 	}
+	// 配置历史(best-effort):payload=本地投影(只含可见配置,绝不含秘方域);
+	// 写历史失败仅记日志,不阻断保存结果。
+	if s.taskMode {
+		if pb, merr := config.MarshalLocal(cfg); merr == nil {
+			if _, herr := s.taskDB.AddConfigHistory(string(pb)); herr != nil {
+				s.logWarn("配置历史写入失败: " + herr.Error())
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+}
+
+// handleConfigHistory 配置历史列表(新→旧;无任务库降级回空列表)。
+func (s *server) handleConfigHistory(w http.ResponseWriter, r *http.Request) {
+	if !s.taskMode {
+		writeJSON(w, http.StatusOK, []store.ConfigHistEntry{})
+		return
+	}
+	list, err := s.taskDB.ListConfigHistory()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "配置历史读取失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleConfigHistoryGet 返回单条历史 payload(本地投影),并为旧版本缺失的新显示字段
+// 补入「关闭」默认:以 DefaultLocal 为底,用历史 payload 覆盖其显式提交的字段,
+// 保证旧版本也能被当前前端完整渲染(新增的可见开关回到关闭态)。
+func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) {
+	v, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
+	if err != nil || v < 1 {
+		writeErr(w, http.StatusBadRequest, "版本号非法")
+		return
+	}
+	if !s.taskMode {
+		writeErr(w, http.StatusNotFound, "历史版本不存在")
+		return
+	}
+	payload, ok, err := s.taskDB.GetConfigHistory(v)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "配置历史读取失败: "+err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusNotFound, "历史版本不存在")
+		return
+	}
+	// 以本地出厂态为底合并历史 payload:历史缺失的新显示字段自动回到关闭默认
+	cfg := config.DefaultLocal()
+	if err := json.Unmarshal([]byte(payload), cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
 }
 
 func (s *server) handleScan(w http.ResponseWriter, r *http.Request) {

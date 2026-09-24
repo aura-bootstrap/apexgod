@@ -167,10 +167,10 @@ func TestDecodeLocalRejectsIncompleteAndExtraShape(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsLegacyAndUnknownSchema(t *testing.T) {
+func TestLoadRejectsIncompatibleSchema(t *testing.T) {
 	dir := t.TempDir()
+	// 含 overlay 的损坏/不完整新 schema:不按旧配置迁移,应硬失败(备份+回退默认)
 	for name, body := range map[string]string{
-		"legacy":  `{"concat":{},"clip":{},"params":{},"colors":{},"texts":{},"encode":{}}`,
 		"unknown": `{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{},"params":{}}`,
 		"missing": `{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{}}`,
 	} {
@@ -181,6 +181,155 @@ func TestLoadRejectsLegacyAndUnknownSchema(t *testing.T) {
 		if _, err := Load(p); err == nil {
 			t.Fatalf("%s 应拒绝", name)
 		}
+	}
+}
+
+func TestDefaultLocalIsAllOffCoreEmpty(t *testing.T) {
+	c := DefaultLocal()
+	if !c.CoreEmpty() {
+		t.Fatal("本地出厂态应为空核(秘方域留空,运行时由服务器下发)")
+	}
+	if c.Clip.Cropping.Mode != "" {
+		t.Fatalf("裁剪模式默认应跟随服务端(空哨兵), got=%q", c.Clip.Cropping.Mode)
+	}
+	if c.Clip.Cropping.WindowDurationSec != (RangeF{}) {
+		t.Fatalf("裁剪窗口默认应不覆盖服务器, got=%+v", c.Clip.Cropping.WindowDurationSec)
+	}
+	o := c.Overlay
+	if o.TemplateFusion.Enabled || o.TopBand.Enabled || o.BottomBand.Enabled ||
+		o.Title.TopEnabled || o.Title.BottomEnabled ||
+		o.ScrollingText.TopEnabled || o.ScrollingText.BottomEnabled {
+		t.Fatalf("overlay 各层默认应全部禁用: %+v", o)
+	}
+	// 素材库保留(开启即用),不应清空
+	if len(o.Title.Texts) == 0 || len(o.TopBand.Colors) == 0 {
+		t.Fatal("overlay 默认应保留颜色/文案库供开启即用")
+	}
+	if c.VersionsPerProcess < 1 {
+		t.Fatalf("生成目标数默认应 >=1, got=%d", c.VersionsPerProcess)
+	}
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("本地出厂态应通过校验: %+v", errs)
+	}
+}
+
+// 真实 2026-09-14 旧 schema 配置(拆分前):验证保真迁移而非回退默认。
+const legacyRealFile = `{"clip":{"target_max":720,"target_min":600},"colors":{"bar":["0x00FF00","0x33FF33"],"top_font":["white","0xFFFFAA"]},"encode":{"codec":"h264_nvenc","preset":"p6","bitrate":"4000k"},"env":{"ffmpeg_url":"https://example/ffmpeg.zip","font":"C:\\Windows\\Fonts\\msyh.ttc","proxy":"http://127.0.0.1:7897","temp_root":"workspace"},"episode_files":null,"episode_regex":"^第(\\d+)集\\.mp4$","master_file":"","out_dir":"","out_name":"捕蟹王-{task}-{seq:03d}.mp4","params":{"band_enable":true},"project":"传奇捕蟹王","src_dir":"W:\\localhost\\video","texts":{"scroll":["滚动一","滚动二"],"top":["标题一","标题二"]},"versions_per_process":30}`
+
+func TestMigrateLegacyMapsFields(t *testing.T) {
+	out, ok, err := MigrateLegacy([]byte(legacyRealFile))
+	if err != nil || !ok {
+		t.Fatalf("应识别为旧 schema 并迁移: ok=%v err=%v", ok, err)
+	}
+	c, err := DecodeLocal(out)
+	if err != nil {
+		t.Fatalf("迁移产物应能被 DecodeLocal 接受: %v", err)
+	}
+	if !c.CoreEmpty() {
+		t.Fatal("迁移产物应为空核(不含秘方域)")
+	}
+	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Clip.Cropping.WindowDurationSec)
+	}
+	if c.Clip.Cropping.Mode != "" {
+		t.Fatalf("迁移后裁剪模式应跟随服务端(空), got=%q", c.Clip.Cropping.Mode)
+	}
+	if !c.Overlay.TopBand.Enabled || !c.Overlay.BottomBand.Enabled {
+		t.Fatal("band_enable=true 应迁移为两色带启用")
+	}
+	if !reflect.DeepEqual(c.Overlay.TopBand.Colors, []string{"0x00FF00", "0x33FF33"}) {
+		t.Fatalf("colors.bar 应迁移到色带颜色库: %+v", c.Overlay.TopBand.Colors)
+	}
+	if !reflect.DeepEqual(c.Overlay.Title.Texts, []string{"标题一", "标题二"}) {
+		t.Fatalf("texts.top 应迁移到标题文案库: %+v", c.Overlay.Title.Texts)
+	}
+	if !reflect.DeepEqual(c.Overlay.ScrollingText.Texts, []string{"滚动一", "滚动二"}) {
+		t.Fatalf("texts.scroll 应迁移到滚动文案库: %+v", c.Overlay.ScrollingText.Texts)
+	}
+	if !reflect.DeepEqual(c.Overlay.Title.FontColors, []string{"white", "0xFFFFAA"}) {
+		t.Fatalf("colors.top_font 应迁移到字体颜色库: %+v", c.Overlay.Title.FontColors)
+	}
+	if c.Env.Proxy != "http://127.0.0.1:7897" || c.Env.Font == "" {
+		t.Fatalf("env 应保留 font/proxy: %+v", c.Env)
+	}
+	// 秘方域(encode.*)必须丢弃:迁移产物顶层不得出现 encode/master/dedup 等键
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(out, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"encode", "master", "dedup", "encoding", "spec", "concurrency", "colors", "texts", "params"} {
+		if _, exists := top[forbidden]; exists {
+			t.Fatalf("迁移产物出现禁止顶层键 %s", forbidden)
+		}
+	}
+}
+
+func TestMigrateLegacyIdempotent(t *testing.T) {
+	out, ok, err := MigrateLegacy([]byte(legacyRealFile))
+	if err != nil || !ok {
+		t.Fatal("首次迁移应成功")
+	}
+	// 迁移产物含 overlay,再次 MigrateLegacy 应判定为非旧 schema(ok=false)
+	if _, ok2, err2 := MigrateLegacy(out); err2 != nil || ok2 {
+		t.Fatalf("迁移应幂等:第二次不应再识别为旧 schema ok=%v err=%v", ok2, err2)
+	}
+}
+
+func TestLoadMigratesLegacyAndPersists(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(legacyRealFile), 0644); err != nil {
+		t.Fatal(err)
+	}
+	c, rep, err := LoadWithReport(p)
+	if err != nil {
+		t.Fatalf("旧 schema 应迁移成功而非报错: %v", err)
+	}
+	if !rep.Migrated {
+		t.Fatal("应报告 Migrated=true")
+	}
+	if !c.Overlay.TopBand.Enabled || c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("迁移后配置应保留旧值: %+v", c)
+	}
+	// 迁移已落盘:磁盘文件现在是新 schema(含 overlay,无 encode)
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := top["overlay"]; !ok {
+		t.Fatal("落盘文件应为新 schema(含 overlay)")
+	}
+	if _, ok := top["encode"]; ok {
+		t.Fatal("落盘文件不应含秘方 encode 键")
+	}
+	// 再次加载应直接成功(无需迁移)
+	if _, rep2, err2 := LoadWithReport(p); err2 != nil || rep2.Migrated {
+		t.Fatalf("迁移后再次加载不应再迁移: err=%v migrated=%v", err2, rep2.Migrated)
+	}
+}
+
+func TestLoadBackupUnrecoverable(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	// 含 overlay 但结构损坏:非旧 schema,不可迁移 → 备份 + 回退默认 + 非致命 error
+	if err := os.WriteFile(p, []byte(`{"overlay":{"top_band":{"enabled":"不是布尔"}},"project":"x"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	c, rep, err := LoadWithReport(p)
+	if err == nil {
+		t.Fatal("不可恢复配置应返回非致命 error")
+	}
+	if c == nil || !c.CoreEmpty() {
+		t.Fatal("应回退到本地出厂默认态")
+	}
+	if rep.BackupPath == "" {
+		t.Fatal("应备份原文件")
+	}
+	if _, serr := os.Stat(rep.BackupPath); serr != nil {
+		t.Fatalf("备份文件应存在: %v", serr)
 	}
 }
 
@@ -221,5 +370,103 @@ func TestRenderOutName(t *testing.T) {
 	got, err := RenderOutName("x-{task}-{seq:03d}.mp4", "", "7", 4)
 	if err != nil || got != "x-7-004.mp4" {
 		t.Fatalf("got=%q err=%v", got, err)
+	}
+}
+
+// 合并优先级固化:本地非默认 > 本地默认(全关/跟随) > 服务器;秘方域恒取服务器且只在内存,
+// Save 后落盘文件绝不含秘方顶层键。
+func TestMergeCorePrecedence(t *testing.T) {
+	server := DefaultCoreProfile()
+
+	// 态① 本地全关/跟随(出厂 DefaultLocal):overlay 全关不被服务器改,cropping 空跟随服务器,
+	// 秘方域取服务器(内存态)
+	local := DefaultLocal()
+	merged := MergeCore(local, server)
+	if merged.Overlay.TopBand.Enabled || merged.Overlay.BottomBand.Enabled ||
+		merged.Overlay.Title.TopEnabled || merged.Overlay.Title.BottomEnabled ||
+		merged.Overlay.ScrollingText.TopEnabled || merged.Overlay.ScrollingText.BottomEnabled ||
+		merged.Overlay.TemplateFusion.Enabled {
+		t.Fatalf("本地全关 overlay 不应被服务器打开: %+v", merged.Overlay)
+	}
+	if merged.Clip.Cropping.Mode != "full" || merged.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("本地 cropping 空应跟随服务器: mode=%q window=%+v", merged.Clip.Cropping.Mode, merged.Clip.Cropping.WindowDurationSec)
+	}
+	if !reflect.DeepEqual(merged.Dedup, server.Dedup) || !reflect.DeepEqual(merged.Encoding, server.Encoding) ||
+		!reflect.DeepEqual(merged.Spec, server.Spec) || !reflect.DeepEqual(merged.Concurrency, server.Concurrency) {
+		t.Fatal("秘方域应取服务器")
+	}
+	if !reflect.DeepEqual(merged.Clip.Bookends, local.Clip.Bookends) {
+		t.Fatal("clip.bookends 属纯本地域,应取本地")
+	}
+	// MergeCore 产新对象,不污染入参
+	if !local.CoreEmpty() {
+		t.Fatal("MergeCore 不应改动调用方 local")
+	}
+
+	// 态② 本地非默认:cropping/window/overlay 本地胜,压过服务器
+	local2 := DefaultLocal()
+	local2.Clip.Cropping.Mode = "shuffle"
+	local2.Clip.Cropping.WindowDurationSec = RangeF{100, 200}
+	local2.Overlay.TopBand.Enabled = true
+	merged2 := MergeCore(local2, server)
+	if merged2.Clip.Cropping.Mode != "shuffle" || merged2.Clip.Cropping.WindowDurationSec != (RangeF{100, 200}) {
+		t.Fatalf("本地非默认 cropping 应压过服务器: mode=%q window=%+v", merged2.Clip.Cropping.Mode, merged2.Clip.Cropping.WindowDurationSec)
+	}
+	if !merged2.Overlay.TopBand.Enabled {
+		t.Fatal("本地非默认 overlay 开关应保留")
+	}
+
+	// 秘方不落盘:合并后 Save,磁盘文件不得出现任何秘方顶层键
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := merged2.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
+		if _, ok := top[forbidden]; ok {
+			t.Fatalf("合并后落盘不得含秘方顶层键 %s", forbidden)
+		}
+	}
+}
+
+// 界面可见可编辑的两个域(clip/overlay)必须完整落在本地投影里,防「可编辑却不持久化」回归。
+func TestLocalProjectionContainsVisibleDomains(t *testing.T) {
+	raw, err := MarshalLocal(DefaultLocal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, domain := range []string{"clip", "overlay"} {
+		if _, ok := top[domain]; !ok {
+			t.Fatalf("本地投影缺少可见配置域 %q: %s", domain, raw)
+		}
+	}
+	var overlay map[string]json.RawMessage
+	if err = json.Unmarshal(top["overlay"], &overlay); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"template_fusion", "top_band", "bottom_band", "title", "scrolling_text"} {
+		if _, ok := overlay[sub]; !ok {
+			t.Fatalf("overlay 缺少可见子域 %q: %s", sub, raw)
+		}
+	}
+	var clip map[string]json.RawMessage
+	if err = json.Unmarshal(top["clip"], &clip); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"bookends", "cropping"} {
+		if _, ok := clip[sub]; !ok {
+			t.Fatalf("clip 缺少可见子域 %q: %s", sub, raw)
+		}
 	}
 }

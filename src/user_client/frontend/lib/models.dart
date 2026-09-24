@@ -473,3 +473,38 @@ class EngineEvent {
 
 Map<String, dynamic> decodeJsonObject(String body) =>
     jsonDecode(body) as Map<String, dynamic>;
+
+/// 配置历史索引条目(引擎 sqlite config_history;侧边栏「版本管理」列表用)。
+class ConfigHistEntry {
+  final int version;
+  final int savedAt;
+  ConfigHistEntry({required this.version, required this.savedAt});
+
+  factory ConfigHistEntry.fromJson(Map<String, dynamic> j) => ConfigHistEntry(
+        version: (j['version'] as num).toInt(),
+        savedAt: (j['saved_at'] as num).toInt(),
+      );
+}
+
+/// 用户版「本地版本管理」只覆盖界面上可见(本地管理)的配置域。
+/// 与 [kEnabledConfigNavIds] 保持一致:秘方域(master/dedup/encoding/spec/concurrency)
+/// 由服务器按任务下发到内存、绝不落盘,不进本地版本;legacy 顶层键一律拒绝。
+const visibleConfigTopKeys = <String>{'clip', 'overlay'};
+
+/// 校验一份「本地版本」JSON(拷贝当前配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
+/// 返回 null=合法;否则返回中文错误串。规则:
+///   - 顶层键必须全部落在 [visibleConfigTopKeys] 内(拒绝秘方域与 legacy 键);
+///   - 至少含一个可见域;
+///   - 每个可见域必须是 object。
+String? validateVisibleConfig(Map<String, dynamic> value) {
+  final unknown =
+      value.keys.where((k) => !visibleConfigTopKeys.contains(k)).toList();
+  if (unknown.isNotEmpty) {
+    return '本地版本只管理界面配置项(${visibleConfigTopKeys.join('/')}),'
+        '含非可见键:${unknown.join(', ')}';
+  }
+  if (value.isEmpty) return '配置为空,至少需含一个界面配置项';
+  final invalid = value.keys.where((k) => value[k] is! Map).toList();
+  if (invalid.isNotEmpty) return '配置域必须是 object:${invalid.join(', ')}';
+  return null;
+}

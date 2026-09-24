@@ -1,10 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import 'cardkey.dart';
 import 'engine_client.dart';
 import 'models.dart';
+
+/// config 最近一次变更来源:决定投影文本是否允许重写(防光标跳)。
+enum EditOrigin { form, json, remote }
+
+/// 自动保存相位:状态栏/版本管理页据此显示『自动保存…/已自动保存/保存失败』。
+enum SavePhase { idle, saving, saved, failed }
 
 /// 任务卡状态。
 class TaskState {
@@ -35,7 +42,16 @@ class AppState extends ChangeNotifier {
   AppState(this.client);
 
   Map<String, dynamic> config = {};
-  bool dirty = false;
+  // 配置存储状态机:表单页/版本管理页唯一数据源,
+  // 编辑 → 防抖 1s → PUT /api/config 自动落盘(并产生一条本地版本);
+  // 校验失败(422)→ failed 不落盘。
+  EditOrigin lastOrigin = EditOrigin.remote;
+  String jsonError = '';
+  SavePhase savePhase = SavePhase.idle;
+  String saveError = '';
+  Timer? _cfgDebounce;
+  bool _cfgInFlight = false;
+  bool _cfgPending = false;
   CardkeyStatus cardkey = CardkeyStatus.inactive;
   String cardkeyError = '';
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
@@ -83,6 +99,7 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _connectEvents();
     config = await client.getConfig();
+    lastOrigin = EditOrigin.remote;
     await Future.wait([refreshCardkey(), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
@@ -506,22 +523,129 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// 表单控件改动:单键写回 + 防抖 1s 自动保存。
   void editConfig(String key, Object? value) {
     setPath(config, key, value);
-    dirty = true;
-    notifyListeners();
+    lastOrigin = EditOrigin.form;
+    jsonError = '';
+    _touchConfig();
   }
 
-  Future<void> saveConfig() async {
-    await client.putConfig(config);
-    dirty = false;
-    notifyListeners();
+  /// 版本管理回滚:传入一份「本地版本」JSON(仅可见配置域)。
+  /// 合法才把可见域合并进当前 config(保留 project/env 等本地键),非法仅置 jsonError。
+  void setConfigJson(String text) {
+    try {
+      final v = jsonDecode(text);
+      if (v is! Map) {
+        jsonError = 'JSON 顶层不是 object,未写回';
+        notifyListeners();
+        return;
+      }
+      final next = v.cast<String, dynamic>();
+      final schemaError = validateVisibleConfig(next);
+      if (schemaError != null) {
+        jsonError = '$schemaError,未写回';
+        notifyListeners();
+        return;
+      }
+      config = {...config}
+        ..addAll({
+          for (final e in next.entries)
+            if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
+        });
+      lastOrigin = EditOrigin.json;
+      jsonError = '';
+      _touchConfig();
+    } catch (_) {
+      jsonError = 'JSON 语法错误,未写回';
+      notifyListeners();
+    }
   }
 
-  Future<void> reloadConfig() async {
-    config = await client.getConfig();
-    dirty = false;
+  /// 粘贴新建版本:顶层只替换可见配置域(clip/overlay),其余本地键保留;写回后立即落盘。
+  Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    final schemaError = validateVisibleConfig(m);
+    if (schemaError != null) {
+      jsonError = schemaError;
+      savePhase = SavePhase.failed;
+      saveError = schemaError;
+      notifyListeners();
+      return;
+    }
+    config = {
+      for (final e in config.entries)
+        if (!visibleConfigTopKeys.contains(e.key)) e.key: e.value,
+    }..addAll(m);
+    lastOrigin = EditOrigin.json;
+    jsonError = '';
+    _cfgDebounce?.cancel();
+    _cfgPending = false;
+    await _saveConfig();
+  }
+
+  /// 版本管理页投影文本(四空格缩进;仅可见配置域)。
+  String get configPrettyJson => const JsonEncoder.withIndent('    ').convert({
+        for (final e in config.entries)
+          if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
+      });
+
+  void _touchConfig() {
     notifyListeners();
+    _cfgDebounce?.cancel();
+    _cfgDebounce = Timer(const Duration(seconds: 1), () {
+      // ignore: discarded_futures
+      _saveConfig();
+    });
+  }
+
+  Future<void> _saveConfig() async {
+    if (_cfgInFlight) {
+      _cfgPending = true; // 不叠发:在途时只记一笔,结束后补一发
+      return;
+    }
+    _cfgInFlight = true;
+    savePhase = SavePhase.saving;
+    saveError = '';
+    notifyListeners();
+    try {
+      // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
+      final sent = jsonEncode(config);
+      await client.putConfig(config);
+      savePhase = SavePhase.saved;
+      await _refreshAfterSave(sent);
+    } on ConfigValidationException catch (e) {
+      // 校验失败:引擎未落盘,状态栏/错误行展示问题串
+      savePhase = SavePhase.failed;
+      saveError = e.issues.map((i) => '${i.field} ${i.msg}').join('; ');
+    } catch (e) {
+      savePhase = SavePhase.failed;
+      saveError = e is ApiException ? e.message : e.toString();
+    } finally {
+      _cfgInFlight = false;
+      if (_cfgPending) {
+        _cfgPending = false;
+        _cfgDebounce?.cancel();
+        _cfgDebounce = Timer(const Duration(seconds: 1), () {
+          // ignore: discarded_futures
+          _saveConfig();
+        });
+      }
+      notifyListeners();
+    }
+  }
+
+  /// 保存成功后回读引擎落盘的完整配置(缺项已按默认补全),让表单/投影立即呈现完整配置;
+  /// 回读失败静默(下次加载可见)。
+  Future<void> _refreshAfterSave(String sent) async {
+    try {
+      final fresh = await client.getConfig();
+      if (jsonEncode(config) != sent) return; // 期间有新编辑:不覆盖
+      config = fresh;
+      lastOrigin = EditOrigin.remote;
+      jsonError = '';
+    } catch (_) {
+      // 静默:保存已成功,补全值下次加载/编辑时体现
+    }
   }
 
   Future<Map<String, dynamic>> scan() => client.scan();
@@ -688,6 +812,7 @@ class AppState extends ChangeNotifier {
     _ffmpegStartupReconcile?.cancel();
     _resourceUsageTimer?.cancel();
     _sseSub?.cancel();
+    _cfgDebounce?.cancel();
     super.dispose();
   }
 }

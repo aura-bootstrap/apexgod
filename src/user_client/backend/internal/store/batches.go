@@ -85,9 +85,20 @@ CREATE TABLE IF NOT EXISTS kv(
 );
 `
 
+// configHistSchema 配置历史表(schema v5):配置每次成功落盘写一条(version 自增+时间戳+
+// 本地投影 payload),供前端「版本管理」列表/单看/对比/回滚;保留上限见 configHistKeep。
+// payload 只含本地投影(可见配置),绝不含秘方域(master/dedup/encoding/spec/concurrency)。
+const configHistSchema = `
+CREATE TABLE IF NOT EXISTS config_history(
+  version INTEGER PRIMARY KEY AUTOINCREMENT,
+  saved_at INTEGER NOT NULL,
+  payload TEXT NOT NULL
+);
+`
+
 // SchemaVersion 任务库当前 schema 版本(PRAGMA user_version 的目标值)。
 // 迁移逻辑与测试共用此常量,避免版本号散落在多处。
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // versionStatsSchema 版本级出片耗时(幂等建表)。
 // 用途:自动并发策略此前靠拍脑袋的成本常数估算"派几路最快",这里落下每个版本的
@@ -116,7 +127,8 @@ CREATE INDEX IF NOT EXISTS idx_version_stats_shape
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
 // v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
 // v3:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
-// v4:新增 version_stats 表(版本级出片耗时);建表即迁移,无需 ALTER。
+// v4:新增 version_stats 表(版本级出片耗时);
+// v5:新增 config_history 表(本地配置版本历史);建表即迁移,无需 ALTER。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -132,7 +144,7 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		db.Close()
 		return nil, fmt.Errorf("读取 schema 版本失败: %v", err)
 	}
-	for _, schema := range []string{taskSchema, kvSchema, versionStatsSchema} {
+	for _, schema := range []string{taskSchema, kvSchema, versionStatsSchema, configHistSchema} {
 		if _, err := db.Exec(schema); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("建表失败: %v", err)
@@ -158,7 +170,7 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		}
 	}
 	if ver < SchemaVersion {
-		// v4 只新增 version_stats 表(建表语句已幂等执行),仅记版本
+		// v4 新增 version_stats、v5 新增 config_history(建表语句均已幂等执行),仅记版本
 		// PRAGMA 不支持参数绑定,用常量拼接
 		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion)); err != nil {
 			db.Close()
@@ -479,4 +491,61 @@ func (b *TaskDB) DeleteTask(id int64) error {
 func (b *TaskDB) UpdateWorkDir(id int64, dir string) error {
 	_, err := b.db.Exec(`UPDATE tasks SET workdir=? WHERE id=?`, dir, id)
 	return err
+}
+
+// configHistKeep 配置历史保留上限(超出裁掉最旧,防无限增长)。
+const configHistKeep = 50
+
+// ConfigHistEntry 配置历史索引条目(前端「版本管理」列表用,不含 payload)。
+type ConfigHistEntry struct {
+	Version int64 `json:"version"`
+	SavedAt int64 `json:"saved_at"`
+}
+
+// AddConfigHistory 配置成功落盘后写一条历史(version 自增),并裁剪保留最近 configHistKeep 条。
+// payload 应为本地投影 JSON(MarshalLocal 产物),不含秘方域。
+func (b *TaskDB) AddConfigHistory(payload string) (int64, error) {
+	res, err := b.db.Exec(`INSERT INTO config_history(saved_at,payload) VALUES(?,?)`, time.Now().Unix(), payload)
+	if err != nil {
+		return 0, err
+	}
+	v, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := b.db.Exec(`DELETE FROM config_history WHERE version <= ?`, v-configHistKeep); err != nil {
+		return 0, err
+	}
+	return v, nil
+}
+
+// ListConfigHistory 配置历史列表(新→旧)。
+func (b *TaskDB) ListConfigHistory() ([]ConfigHistEntry, error) {
+	rows, err := b.db.Query(`SELECT version, saved_at FROM config_history ORDER BY version DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ConfigHistEntry{}
+	for rows.Next() {
+		var e ConfigHistEntry
+		if err := rows.Scan(&e.Version, &e.SavedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// GetConfigHistory 取单条历史 payload;不存在返回 ok=false。
+func (b *TaskDB) GetConfigHistory(version int64) (string, bool, error) {
+	var payload string
+	err := b.db.QueryRow(`SELECT payload FROM config_history WHERE version=?`, version).Scan(&payload)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return payload, true, nil
 }

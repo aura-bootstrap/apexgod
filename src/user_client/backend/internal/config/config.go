@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"fengshen-slicer/internal/store"
 )
@@ -295,6 +296,13 @@ func (c *Config) ZeroizeCore() {
 	overlay := c.Overlay
 	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
 }
+// MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
+// 字段级优先级 = 本地非默认 > 本地默认(全关/跟随) > 服务器:
+//   - overlay / clip.bookends:纯本地域,恒取本地(服务器 overlay 被丢弃);
+//   - clip.cropping.mode:本地 ""(跟随服务端)时取服务器,非空时本地胜;
+//   - clip.cropping.window_duration_sec:本地 min<=0(无覆盖)时取服务器,否则本地胜;
+//   - master/dedup/encoding/spec/concurrency:秘方域,恒取服务器,且只在内存,
+//     运行结束由调用方 ZeroizeCore 清零,绝不写回 config.json。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
 	out.Master = core.Master
@@ -366,6 +374,154 @@ func scrollTexts() []string {
 func Default() *Config {
 	p := DefaultCoreProfile()
 	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+}
+
+// defaultLocalOverlay 全关的 overlay 出厂态:各层 enabled=false,但颜色/文案/厚度/
+// 透明度库保留默认值,用户开启任一层即有现成素材,无需重新填写。
+func defaultLocalOverlay() OverlayCfg {
+	o := DefaultCoreProfile().Overlay
+	o.TemplateFusion.Enabled = false
+	o.TopBand.Enabled = false
+	o.BottomBand.Enabled = false
+	o.Title.TopEnabled = false
+	o.Title.BottomEnabled = false
+	o.ScrollingText.TopEnabled = false
+	o.ScrollingText.BottomEnabled = false
+	return o
+}
+
+// DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
+// 秘方核心域(master/dedup/encoding/spec/concurrency)留空——运行时由服务器按授权码
+// 下发、只在内存、不落盘;可见域一律「关闭/跟随服务端」——裁剪 mode=""(跟随服务端)、
+// 窗口不覆盖服务器、overlay 各层禁用。与 Default() 的区别:Default 是完整出厂配方
+// (引擎无服务器时的兜底与测试基线,须是合法可跑配置),DefaultLocal 是本地投影起点
+// (CoreEmpty,可见字段全关),即用户在全新安装里看到与持久化的状态。
+func DefaultLocal() *Config {
+	c := Default()
+	c.ZeroizeCore()
+	c.Clip.Cropping.Mode = ""
+	c.Clip.Cropping.WindowDurationSec = RangeF{}
+	c.Overlay = defaultLocalOverlay()
+	return c
+}
+
+// legacyConfig schema 拆分前的旧版配置形态(顶层含 colors/texts/encode/params,无 overlay)。
+// 仅 MigrateLegacy 识别与映射用;encode.* 属秘方域,一律丢弃不迁移。
+type legacyConfig struct {
+	Project            string   `json:"project"`
+	SrcDir             string   `json:"src_dir"`
+	OutDir             string   `json:"out_dir"`
+	EpisodeRegex       string   `json:"episode_regex"`
+	EpisodeFiles       []string `json:"episode_files"`
+	MasterFile         string   `json:"master_file"`
+	OutName            string   `json:"out_name"`
+	VersionsPerProcess int      `json:"versions_per_process"`
+	Clip               struct {
+		TargetMin float64 `json:"target_min"`
+		TargetMax float64 `json:"target_max"`
+	} `json:"clip"`
+	Colors struct {
+		Bar     []string `json:"bar"`
+		TopFont []string `json:"top_font"`
+	} `json:"colors"`
+	Params struct {
+		BandEnable *bool `json:"band_enable"`
+	} `json:"params"`
+	Texts struct {
+		Top    []string `json:"top"`
+		Scroll []string `json:"scroll"`
+	} `json:"texts"`
+	Env struct {
+		Font      string `json:"font"`
+		Proxy     string `json:"proxy"`
+		FFmpegURL string `json:"ffmpeg_url"`
+	} `json:"env"`
+}
+
+// MigrateLegacy 尝试把旧 schema 配置映射为当前本地投影 JSON。
+// 返回 (新 JSON, 是否识别为旧 schema, error)。保真迁移:保留用户旧的开关与素材库,
+// 不套用「全关」出厂默认(全关只对全新安装生效);秘方域(encode.*)丢弃。
+// 映射:clip.target_min/max→cropping.window_duration_sec(mode 保持跟随服务端 "");
+// params.band_enable→top/bottom_band.enabled;colors.bar→两色带 colors;
+// colors.top_font→标题/滚动 font_colors;texts.top/scroll→标题/滚动 texts;env 保留三项。
+func MigrateLegacy(raw []byte) ([]byte, bool, error) {
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, false, err
+	}
+	// 新本地投影恒含 overlay,旧 schema(拆分前)恒无 overlay——以 overlay 存在与否为主判据,
+	// 避免把「损坏的新 schema」误判为旧配置而丢弃用户数据。
+	if _, hasOverlay := probe["overlay"]; hasOverlay {
+		return nil, false, nil
+	}
+	_, hasColors := probe["colors"]
+	_, hasTexts := probe["texts"]
+	_, hasEncode := probe["encode"]
+	_, hasParams := probe["params"]
+	if !(hasColors || hasTexts || hasEncode || hasParams) {
+		return nil, false, nil // 非旧 schema:交由调用方按硬失败处理(备份+默认)
+	}
+	var old legacyConfig
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return nil, true, err
+	}
+	c := DefaultLocal()
+	if old.Project != "" {
+		c.Project = old.Project
+	}
+	if old.SrcDir != "" {
+		c.SrcDir = old.SrcDir
+	}
+	if old.OutDir != "" {
+		c.OutDir = old.OutDir
+	}
+	if old.EpisodeRegex != "" {
+		c.EpisodeRegex = old.EpisodeRegex
+	}
+	if old.EpisodeFiles != nil {
+		c.EpisodeFiles = old.EpisodeFiles
+	}
+	if old.MasterFile != "" {
+		c.MasterFile = old.MasterFile
+	}
+	if old.OutName != "" {
+		c.OutName = old.OutName
+	}
+	if old.VersionsPerProcess > 0 {
+		c.VersionsPerProcess = old.VersionsPerProcess
+	}
+	if old.Clip.TargetMin > 0 || old.Clip.TargetMax > 0 {
+		c.Clip.Cropping.WindowDurationSec = RangeF{Min: old.Clip.TargetMin, Max: old.Clip.TargetMax}
+	}
+	if old.Params.BandEnable != nil {
+		c.Overlay.TopBand.Enabled = *old.Params.BandEnable
+		c.Overlay.BottomBand.Enabled = *old.Params.BandEnable
+	}
+	if len(old.Colors.Bar) > 0 {
+		c.Overlay.TopBand.Colors = old.Colors.Bar
+		c.Overlay.BottomBand.Colors = old.Colors.Bar
+	}
+	if len(old.Colors.TopFont) > 0 {
+		c.Overlay.Title.FontColors = old.Colors.TopFont
+		c.Overlay.ScrollingText.FontColors = old.Colors.TopFont
+	}
+	if len(old.Texts.Top) > 0 {
+		c.Overlay.Title.Texts = old.Texts.Top
+	}
+	if len(old.Texts.Scroll) > 0 {
+		c.Overlay.ScrollingText.Texts = old.Texts.Scroll
+	}
+	if old.Env.Font != "" {
+		c.Env.Font = old.Env.Font
+	}
+	if old.Env.Proxy != "" {
+		c.Env.Proxy = old.Env.Proxy
+	}
+	if old.Env.FFmpegURL != "" {
+		c.Env.FFmpegURL = old.Env.FFmpegURL
+	}
+	out, err := MarshalLocal(c)
+	return out, true, err
 }
 
 var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"}
@@ -598,19 +754,49 @@ func DecodeLocal(data []byte) (*Config, error) {
 	return c, nil
 }
 
-func Load(path string) (*Config, error) {
+// LoadReport 描述一次加载的磁盘副作用(供上层记非致命日志)。
+type LoadReport struct {
+	Migrated   bool   // 旧 schema 已成功迁移并落盘
+	BackupPath string // 原文件无法恢复,已备份到此路径(空=未备份)
+}
+
+// LoadWithReport 加载配置并报告迁移/备份情形:
+//   - 文件不存在 → 本地出厂态 DefaultLocal()(全新安装起点,全关/跟随服务端);
+//   - 当前 schema 解析成功 → 原样返回;
+//   - 解析失败但识别为旧 schema → 迁移映射 + 落盘迁移后文件 + Migrated=true;
+//   - 既无法解析也无法迁移 → 备份原文件到 config.json.bak-<时间戳> + 回退 DefaultLocal()
+//     + 返回非致命 error(供上层记告警,不阻断启动)。
+func LoadWithReport(path string) (*Config, LoadReport, error) {
+	var rep LoadReport
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return Default(), nil
+		return DefaultLocal(), rep, nil
 	}
 	if err != nil {
-		return Default(), err
+		return DefaultLocal(), rep, err
 	}
-	c, err := DecodeLocal(data)
-	if err != nil {
-		return Default(), fmt.Errorf("配置 %s 不符合当前 Schema: %v", path, err)
+	if c, derr := DecodeLocal(data); derr == nil {
+		return c, rep, nil
+	} else if migrated, ok, merr := MigrateLegacy(data); ok && merr == nil {
+		// 当前 schema 解析失败 → 尝试旧 schema 迁移,成功则落盘迁移后文件
+		if mc, cerr := DecodeLocal(migrated); cerr == nil {
+			if serr := mc.Save(path); serr == nil {
+				rep.Migrated = true
+				return mc, rep, nil
+			}
+		}
 	}
-	return c, nil
+	// 仍无法恢复 → 备份原文件 + 回退出厂默认(非致命)
+	backup := fmt.Sprintf("%s.bak-%d", path, time.Now().Unix())
+	if werr := os.WriteFile(backup, data, 0o644); werr == nil {
+		rep.BackupPath = backup
+	}
+	return DefaultLocal(), rep, fmt.Errorf("配置 %s 不符合当前 Schema 且无法迁移", path)
+}
+
+func Load(path string) (*Config, error) {
+	c, _, err := LoadWithReport(path)
+	return c, err
 }
 func (c *Config) Save(path string) error {
 	return store.SaveJSON(path, makeLocalProjection(c))

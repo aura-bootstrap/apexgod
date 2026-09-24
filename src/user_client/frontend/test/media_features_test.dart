@@ -50,7 +50,8 @@ void main() {
     await t.tap(find.byType(Switch).first);
     await t.pump();
     expect(find.text('请选择片头视频，开始生成前需补齐。'),findsOneWidget);
-    await t.tap(find.text('保存配置'));
+    // 自动保存:防抖 1s 到点自动落盘(无「保存配置」按钮)
+    await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
     expect(getPath(client.saved,'clip.bookends.intro_enabled'),true);
     const channel=MethodChannel('plugins.flutter.io/file_selector');
@@ -69,10 +70,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('模式二').last);
     await t.pumpAndSettle();
-    await t.tap(find.text('保存配置'));
+    await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
-    await state.reloadConfig();
-    await t.pump();
+    expect(getPath(client.saved,'overlay.template_fusion.mode'),'mode2');
     expect(getPath(state.config,'overlay.template_fusion.mode'),'mode2');
     expect(getPath(state.config,'overlay.template_fusion.enabled'),true);
     expect(getPath(state.config,'clip.bookends.intro_enabled'),true);
@@ -114,20 +114,44 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text(entry.value).last);
       await t.pumpAndSettle();
-      expect(state.dirty, isTrue);
       expect(fieldDisabled(state.config, 'clip.cropping.window_duration_sec'), entry.key == 'full');
-      await t.tap(find.text('保存配置'));
+      // 自动保存:防抖到点落盘,回读后 config 与 saved 一致
+      await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
       expect(getPath(client.saved, 'clip.cropping.mode'), entry.key);
-      state.editConfig('clip.cropping.mode', 'changed');
-      await state.reloadConfig();
-      await t.pumpAndSettle();
       expect(getPath(state.config, 'clip.cropping.mode'), entry.key);
-      expect(state.dirty, isFalse);
     }
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('fresh all-off defaults render: crop follows server, every switch off', (t) async {
+    t.view.physicalSize = const Size(1280, 1000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final state = AppState(_LocalClient());
+    addTearDown(state.dispose);
+    state.config = {};
+    Widget page(String navId) => MaterialApp(theme: buildAppTheme(), home: Scaffold(
+      body: ConfigPageView(state: state,
+          page: configPages.singleWhere((p) => p.navId == navId)),
+    ));
+    await t.pumpWidget(page('clip'));
+    await t.pumpAndSettle();
+    expect(find.text('跟随服务端'), findsOneWidget);
+    expect(find.text('已关闭'), findsNWidgets(2)); // 片头/片尾拼接开关
+    for (final s in t.widgetList<Switch>(find.byType(Switch))) {
+      expect(s.value, isFalse);
+    }
+    await t.pumpWidget(page('overlay'));
+    await t.pumpAndSettle();
+    expect(find.byType(Switch), findsWidgets);
+    expect(find.text('已开启'), findsNothing);
+    for (final s in t.widgetList<Switch>(find.byType(Switch))) {
+      expect(s.value, isFalse);
+    }
   });
 
 }
