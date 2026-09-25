@@ -84,7 +84,7 @@ func main() {
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
-	// 启动期配置处理:全新安装落盘本地出厂态(全关/跟随服务端);旧 schema 迁移或
+	// 启动期配置处理:全新安装落盘本地出厂态(全关/完整视频);旧 schema 迁移或
 	// 不可恢复备份记非致命告警;{prefix} 命名模板迁移。秘方只由授权码服务端运行时下发。
 	srv.startupConfig()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
@@ -151,7 +151,7 @@ func migrateOutNamePrefix(cfgPath string) {
 }
 
 // startupConfig 启动期处理配置落盘副作用(仅 serve 模式):
-//   - 全新安装无 config.json → 落盘本地出厂态(全关/跟随服务端),作为后续自动保存
+//   - 全新安装无 config.json → 落盘本地出厂态(全关/完整视频),作为后续自动保存
 //     与版本历史的基线;
 //   - 旧 schema → 迁移并落盘(保真),记一条迁移日志;
 //   - 不可恢复 → 备份原文件 + 回退出厂默认,记一条非致命告警;

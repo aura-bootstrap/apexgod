@@ -282,7 +282,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 		}
 	} else {
-		// 无快照的旧任务:用本地出厂态(跟随服务端裁剪、overlay 全关、秘方运行时下发)
+		// 无快照的旧任务:用本地出厂态(完整视频裁剪、overlay 全关、秘方运行时下发)
 		cfg = config.DefaultLocal()
 	}
 	if tk.OutDir != "" {

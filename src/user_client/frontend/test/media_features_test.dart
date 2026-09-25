@@ -91,7 +91,7 @@ void main() {
     addTearDown(state.dispose);
     state.config = {
       'clip': {
-        'cropping': {'mode': '', 'window_duration_sec': {'min': 3, 'max': 5}},
+        'cropping': {'mode': 'full', 'window_duration_sec': {'min': 3, 'max': 5}},
         'bookends': {'intro_enabled': false, 'intro_path': '', 'outro_enabled': false, 'outro_path': ''},
       },
     };
@@ -103,12 +103,12 @@ void main() {
     for (final title in ['段间转场', '时间轴微裁', '镜头吸附', '帧缺陷避开']) {
       expect(find.text(title), findsNothing);
     }
-    expect(find.text('跟随服务端'), findsOneWidget);
+    expect(find.text('跟随服务端'), findsNothing);
+    expect(find.text('完整视频（不裁剪）'), findsOneWidget);
     for (final entry in {
       'full': '完整视频（不裁剪）',
       'window': '连续窗口',
       'shuffle': '随机分段',
-      '': '跟随服务端',
     }.entries) {
       await t.tap(find.byType(DropdownField));
       await t.pumpAndSettle();
@@ -126,21 +126,22 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('fresh all-off defaults render: crop follows server, every switch off', (t) async {
+  testWidgets('fresh all-off defaults render: crop full, every switch off', (t) async {
     t.view.physicalSize = const Size(1280, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_LocalClient());
     addTearDown(state.dispose);
-    state.config = {};
+    state.config = {'clip': {'cropping': {'mode': 'full'}}};
     Widget page(String navId) => MaterialApp(theme: buildAppTheme(), home: Scaffold(
       body: ConfigPageView(state: state,
           page: configPages.singleWhere((p) => p.navId == navId)),
     ));
     await t.pumpWidget(page('clip'));
     await t.pumpAndSettle();
-    expect(find.text('跟随服务端'), findsOneWidget);
+    expect(find.text('跟随服务端'), findsNothing);
+    expect(find.text('完整视频（不裁剪）'), findsOneWidget);
     expect(find.text('已关闭'), findsNWidgets(2)); // 片头/片尾拼接开关
     for (final s in t.widgetList<Switch>(find.byType(Switch))) {
       expect(s.value, isFalse);

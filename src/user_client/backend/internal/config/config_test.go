@@ -189,8 +189,8 @@ func TestDefaultLocalIsAllOffCoreEmpty(t *testing.T) {
 	if !c.CoreEmpty() {
 		t.Fatal("本地出厂态应为空核(秘方域留空,运行时由服务器下发)")
 	}
-	if c.Clip.Cropping.Mode != "" {
-		t.Fatalf("裁剪模式默认应跟随服务端(空哨兵), got=%q", c.Clip.Cropping.Mode)
+	if c.Clip.Cropping.Mode != "full" {
+		t.Fatalf("裁剪模式默认应为完整视频(full), got=%q", c.Clip.Cropping.Mode)
 	}
 	if c.Clip.Cropping.WindowDurationSec != (RangeF{}) {
 		t.Fatalf("裁剪窗口默认应不覆盖服务器, got=%+v", c.Clip.Cropping.WindowDurationSec)
@@ -231,8 +231,8 @@ func TestMigrateLegacyMapsFields(t *testing.T) {
 	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
 		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Clip.Cropping.WindowDurationSec)
 	}
-	if c.Clip.Cropping.Mode != "" {
-		t.Fatalf("迁移后裁剪模式应跟随服务端(空), got=%q", c.Clip.Cropping.Mode)
+	if c.Clip.Cropping.Mode != "full" {
+		t.Fatalf("迁移后裁剪模式应为完整视频(full), got=%q", c.Clip.Cropping.Mode)
 	}
 	if !c.Overlay.TopBand.Enabled || !c.Overlay.BottomBand.Enabled {
 		t.Fatal("band_enable=true 应迁移为两色带启用")

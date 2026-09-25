@@ -97,7 +97,7 @@ func TestFreshInstallCropModeSaveWithoutReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Retain the exact first GET response, as the UI does when saving without reload.
-	for _, mode := range []string{"", "full", "window", "shuffle", ""} {
+	for _, mode := range []string{"full", "window", "shuffle", "full"} {
 		view["clip"].(map[string]any)["cropping"].(map[string]any)["mode"] = mode
 		saved := request("PUT", "/api/config", view)
 		if saved.Code != 200 {

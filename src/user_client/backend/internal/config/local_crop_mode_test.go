@@ -8,7 +8,7 @@ import (
 )
 
 func TestLocalCropModesRoundTripAndMerge(t *testing.T) {
-	for _, mode := range []string{"", "full", "window", "shuffle"} {
+	for _, mode := range []string{"full", "window", "shuffle"} {
 		t.Run("mode_"+mode, func(t *testing.T) {
 			cfg := Default()
 			cfg.Clip.Cropping.Mode = mode
@@ -35,9 +35,6 @@ func TestLocalCropModesRoundTripAndMerge(t *testing.T) {
 				before := *core
 				merged := MergeCore(local, core)
 				want := mode
-				if want == "" {
-					want = remoteMode
-				}
 				if merged.Clip.Cropping.Mode != want || merged.Clip.Cropping.WindowDurationSec != (RangeF{3, 5}) {
 					t.Fatalf("local=%q remote=%q merged=%+v", mode, remoteMode, merged.Clip.Cropping)
 				}
@@ -56,7 +53,7 @@ func TestLocalCropModesRoundTripAndMerge(t *testing.T) {
 	}
 }
 
-func TestLegacyLocalCropModeFollowsServer(t *testing.T) {
+func TestLegacyLocalCropModeMigratesToFull(t *testing.T) {
 	raw, _ := MarshalLocal(Default())
 	var object map[string]any
 	json.Unmarshal(raw, &object)
@@ -66,13 +63,25 @@ func TestLegacyLocalCropModeFollowsServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Clip.Cropping.Mode != "" {
-		t.Fatal("old config must follow server")
+	if cfg.Clip.Cropping.Mode != "full" {
+		t.Fatal("missing mode must default to full")
+	}
+	// 「跟随服务端」移除前的空串遗留值同样迁移为 full
+	raw, _ = MarshalLocal(Default())
+	json.Unmarshal(raw, &object)
+	object["clip"].(map[string]any)["cropping"].(map[string]any)["mode"] = ""
+	raw, _ = json.Marshal(object)
+	cfg, err = DecodeLocal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Clip.Cropping.Mode != "full" {
+		t.Fatal("legacy empty mode must migrate to full")
 	}
 	core := DefaultCoreProfile()
 	core.Clip.Cropping.Mode = "shuffle"
-	if MergeCore(cfg, core).Clip.Cropping.Mode != "shuffle" {
-		t.Fatal("old config changed behavior")
+	if MergeCore(cfg, core).Clip.Cropping.Mode != "full" {
+		t.Fatal("local mode must win over server profile")
 	}
 	// Remote profiles must not receive the local compatibility migration.
 	raw, _ = json.Marshal(core)

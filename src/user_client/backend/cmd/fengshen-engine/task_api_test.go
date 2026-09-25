@@ -552,8 +552,8 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 			t.Fatalf("本地快照不得含服务端或旧顶层键 %q: %s", forbidden, snap)
 		}
 	}
-	if !strings.Contains(snap, `"cropping":{"mode":"","window_duration_sec":{"min":0,"max":0}}`) {
-		t.Fatalf("出厂快照 clip 应为跟随服务器的空裁剪窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":0,"max":0}}`) {
+		t.Fatalf("出厂快照 clip 应为完整视频+空裁剪窗口: %s", snap)
 	}
 	if !strings.Contains(snap, `"top_band":{"enabled":false`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":false`) {
 		t.Fatalf("出厂快照 overlay 应全关: %s", snap)
@@ -632,8 +632,8 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if !strings.Contains(snap, `"master_file"`) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
-	if !strings.Contains(snap, `"cropping":{"mode":"","window_duration_sec":{"min":0,"max":0}}`) {
-		t.Fatalf("自定义母版出厂快照 clip 应为跟随服务器的空裁剪窗口: %s", snap)
+	if !strings.Contains(snap, `"cropping":{"mode":"full","window_duration_sec":{"min":0,"max":0}}`) {
+		t.Fatalf("自定义母版出厂快照 clip 应为完整视频+空裁剪窗口: %s", snap)
 	}
 	if !strings.Contains(snap, `"top_band":{"enabled":false`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":false`) {
 		t.Fatalf("自定义母版出厂快照 overlay 应全关: %s", snap)
@@ -658,7 +658,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if cfg.MasterFile != mf {
 		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
 	}
-	if !cfg.CoreEmpty() || cfg.Clip.Cropping.Mode != "" {
+	if !cfg.CoreEmpty() || cfg.Clip.Cropping.Mode != "full" {
 		t.Fatalf("自定义母版任务同样不应带服务端核心参数: %+v", cfg)
 	}
 	// 旧任务无母版:仍走拼接流程

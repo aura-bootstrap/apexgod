@@ -325,7 +325,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	p.ColorbalanceStrength = round(rf(rng, dc.ColorBalance.Strength), 2)
 
 	switch {
-	// 空模式=用户版「跟随服务端」配置落本地的形态,本地无服务器可跟,按 full 处理
+	// 空模式=旧版用户客户端「跟随服务端」配置的遗留形态(新版已移除,出厂即 full),按 full 处理
 	case c.Clip.Cropping.Mode == "full" || c.Clip.Cropping.Mode == "":
 		// 完整保留母带,即使旧配置仍启用片头裁剪或微裁也不能删掉任何时间区间。
 		// 继续消耗旧片头抽样的一个随机数,避免改变其余效果的抽参顺序。
