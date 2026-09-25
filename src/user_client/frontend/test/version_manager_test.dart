@@ -403,18 +403,21 @@ void main() {
       expect(find.textContaining('"mode": "window"'), findsOneWidget);
     });
 
-    testWidgets('外壳回归:侧栏配置组末项为版本管理', (t) async {
+    testWidgets('外壳回归:版本管理入口默认隐藏,环境变量开启才入侧栏', (t) async {
       final theme = await _uiTheme(t);
       final c = _FakeClient();
       final st = _state(c);
       addTearDown(st.dispose);
       await t.pumpWidget(_app(st, theme));
       await t.pump();
-      expect(find.text('版本管理'), findsOneWidget);
-      expect(navConfigVisible.last.id, 'versions');
-      // 秘方域页不在侧栏(服务端托管,不可见)
-      expect(navConfigVisible.map((i) => i.id), isNot(contains('master')));
-      expect(navConfigVisible.map((i) => i.id), isNot(contains('dedup')));
+      expect(find.text('版本管理'), findsNothing);
+      expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay']);
+      // 环境变量开启时入口落在配置组末项;秘方域页永不在侧栏(服务端托管,不可见)
+      expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.id, 'versions');
+      expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
+          isNot(contains('master')));
+      expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
+          isNot(contains('dedup')));
     });
   });
 }

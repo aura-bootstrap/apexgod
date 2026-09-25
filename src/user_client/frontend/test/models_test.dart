@@ -121,9 +121,14 @@ void main() {
   });
 
   test('版本管理入口与可见配置域白名单', () {
-    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay)+ 版本管理
-    expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay', 'versions']);
-    expect(navConfigVisible.last.label, '版本管理');
+    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay);版本管理入口默认隐藏,环境变量置 1 才显示
+    expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay']);
+    expect(versionsNavVisible(const {}), isFalse);
+    expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
+    expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
+    expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
+        ['clip', 'overlay', 'versions']);
+    expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
     // 可见配置域白名单必须与界面开启集一致(防漂移)
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
     expect(visibleConfigTopKeys, {'clip', 'overlay'});

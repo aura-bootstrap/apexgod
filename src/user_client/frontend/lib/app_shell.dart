@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -39,11 +41,19 @@ const navConfig = [
 /// 版本管理入口(非配置页:路由到 VersionsPage,管理本地可见配置的历史版本)。
 const navVersions = NavItem('versions', '版本管理', Icons.history);
 
-/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 版本管理。
-final navConfigVisible = [
-  ...navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)),
-  navVersions,
-];
+/// 版本管理入口的环境变量开关:入口默认隐藏,置 1 才显示。
+/// 功能(自动保存产生版本、VersionsPage 路由、历史 API)不受开关影响,始终保留。
+const kVersionsNavEnv = 'FENGSHEN_VERSIONS_PAGE';
+
+bool versionsNavVisible(Map<String, String> env) => env[kVersionsNavEnv] == '1';
+
+/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 版本管理(环境变量开启时)。
+List<NavItem> visibleConfigNav(Map<String, String> env) => [
+      ...navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)),
+      if (versionsNavVisible(env)) navVersions,
+    ];
+
+final navConfigVisible = visibleConfigNav(Platform.environment);
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
