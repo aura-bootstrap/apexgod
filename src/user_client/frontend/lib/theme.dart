@@ -196,6 +196,21 @@ ThemeData _build(AppTokens t, Brightness brightness) {
     progressIndicatorTheme: ProgressIndicatorThemeData(
       linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFC9D0DD),
     ),
+    // 滚动条全局常驻:桌面端 Material 默认 thumbVisibility=null(闲置自动隐藏),
+    // 用户感知为「滚动条失效」——无可抓滑块、不知页面可滚;主题级钉常驻,
+    // 悬停加粗加深,对话框/下拉菜单等嵌套滚动一并生效;
+    // 无溢出时 SDK 自动隐藏(_handleScrollNotification 判 maxScrollExtent<=min),不占位。
+    scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: const WidgetStatePropertyAll(true),
+      thickness: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.hovered) ? 10.0 : 7.0),
+      radius: const Radius.circular(4),
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.hovered)
+              ? t.faint.withValues(alpha: .85)
+              : t.faint.withValues(alpha: .55)),
+      crossAxisMargin: 2,
+    ),
   );
 }
 
