@@ -50,6 +50,9 @@ type Runner struct {
 	probeFn        func(ctx context.Context, codec string) bool
 	runFn          func(ctx context.Context, args []string, totalSec float64, totalFrames int64, cb func(pct float64), stderrFile string, cpuLimited bool) error
 	sessionProbeFn func(ctx context.Context, codec string, max int) int
+	// 测试缝(分段并行,见 chunked_test.go):合并与合并产物校验
+	mergeFn    func(ctx context.Context, args []string, stderrFile string) error
+	validateFn func(ctx context.Context, file string, totalSec float64) error
 }
 
 // NewRunner 解析路径：优先 binDir（exe 旁 bin/），兜底给定目录。

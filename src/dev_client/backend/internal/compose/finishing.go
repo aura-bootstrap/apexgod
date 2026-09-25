@@ -423,7 +423,7 @@ func (p *finishPlan) apply(ctx context.Context, r *ffmpeg.Runner, params *dedup.
 		return a
 	}
 	logPath := filepath.Join(workDir, filepath.Base(target)+".log")
-	if err = r.RunEncode(ctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build, total, 0, onProgress, logPath, target, onLog); err != nil {
+	if err = r.RunEncode(ctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build, nil, total, 0, onProgress, logPath, target, onLog); err != nil {
 		return fmt.Errorf("融合或片头片尾拼接失败: %w", err)
 	}
 	finished, err := probeFinishMedia(ctx, r, target)

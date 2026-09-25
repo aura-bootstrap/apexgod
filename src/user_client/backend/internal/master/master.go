@@ -99,7 +99,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		// 硬编失败自动回退软编(RunEncode 内清理半成品 seg,防下轮断点复用残片);
 		// 子任务统一重试:三次尝试,第 2/3 次最低并发
 		if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
-			return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, segDur, 0, report,
+			return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, nil, segDur, 0, report,
 				filepath.Join(segDir, fmt.Sprintf("seg_%03d.log", ep.Num)), seg, onLog)
 		}, func(n int, e error) {
 			if onLog != nil {
@@ -135,7 +135,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 	}
 	// 硬编失败自动回退软编(半成品 master 一并清理,防复用);子任务统一重试:三次,第 2/3 次最低并发
 	if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
-		return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, totalDur, 0, report,
+		return r.RunEncode(actx, enc.Encoder.Codec, enc.Encoder.Preset, build, nil, totalDur, 0, report,
 			filepath.Join(segDir, "concat.log"), masterPath, onLog)
 	}, func(n int, e error) {
 		if onLog != nil {

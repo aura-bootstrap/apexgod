@@ -243,11 +243,17 @@ func buildBarParts(p *dedup.Params) []string {
 // 必须拼在整条视频链(含色带与文字叠加)末尾,抽中帧才是严格全黑;
 // random(n+seed) 逐帧定值:同版本落点可复现,异版本由种子错开;单帧刷黑不动时长与音频。
 func blackFrameFilter(p *dedup.Params) string {
+	return blackFrameFilterAt(p, 0)
+}
+
+// blackFrameFilterAt frameOff>0 为 CPU 分段并行专用:每段 drawbox 的 n 从 0 重启,
+// seed 追加段起始帧号后黑帧落点与整段编码逐帧一致。
+func blackFrameFilterAt(p *dedup.Params, frameOff int64) string {
 	if !p.FPSInterp || p.FPSInterpMode != "black" || p.BlackRatio <= 0 {
 		return ""
 	}
 	return fmt.Sprintf("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='lt(random(n+%d)\\,%s)'",
-		p.BlackSeed, trimFloat(p.BlackRatio, 4))
+		int64(p.BlackSeed)+frameOff, trimFloat(p.BlackRatio, 4))
 }
 
 // TextLayer 一条待叠加的文字层:渲染成功的 PNG 路径与像素高(堆叠定位用)。PNG 空=该层不叠加。
@@ -309,6 +315,11 @@ func (l TextLayers) bottomTitleY() string {
 // cur=起始标签,baseIdx=首个文字 PNG 的输入索引;末段输出 vout,无层时 null 收尾。
 // 标题层 TopScrollSpeed>0 时按滚动字幕同式跑马灯,否则 x=4 静止;滚动层恒跑马灯。
 func overlayChain(p *dedup.Params, l TextLayers, cur string, baseIdx int) []string {
+	return overlayChainAt(p, l, cur, baseIdx, 0)
+}
+
+// overlayChainAt frameOff 透传黑帧 seed 偏移(CPU 分段并行),其余与 overlayChain 一致。
+func overlayChainAt(p *dedup.Params, l TextLayers, cur string, baseIdx int, frameOff int64) []string {
 	type ov struct{ x, y string }
 	var ovs []ov
 	titleX := "4"
@@ -328,7 +339,7 @@ func overlayChain(p *dedup.Params, l TextLayers, cur string, baseIdx int) []stri
 	if l.BottomTitle.PNG != "" {
 		ovs = append(ovs, ov{titleX, l.bottomTitleY()})
 	}
-	black := blackFrameFilter(p)
+	black := blackFrameFilterAt(p, frameOff)
 	if len(ovs) == 0 {
 		if black != "" {
 			return []string{fmt.Sprintf("[%s]null,%s[vout]", cur, black)}
@@ -497,6 +508,87 @@ func sourceInputArgs(p *dedup.Params, masterPath string) []string {
 	}
 	return []string{"-ss", trimFloat(p.HeadCut, 3),
 		"-t", strconv.Itoa(p.TargetDuration), "-i", ffpath(masterPath)}
+}
+
+// chunkTiling 第 i 段(共 n 段)在输出时间轴上的 [start, start+dur):
+// 段长对齐输出帧率帧格(段边界落在整帧上,接缝不吞/不重帧),末段吃舍入余量。
+func chunkTiling(i, n int, totalSec, fps float64) (start, dur float64) {
+	l := totalSec / float64(n)
+	if fps > 0 {
+		l = math.Round(l*fps) / fps
+	}
+	start = float64(i) * l
+	if i == n-1 {
+		return start, totalSec - start
+	}
+	return start, l
+}
+
+// buildChunkArgs CPU 软编分段并行的第 i 段参数(仅完整视频模式,分段剪辑模式
+// 的 concat 清单输入无法 -ss 截段,调用方不传 chunkBuild)。
+// 相位连续定式:t 类滤镜(曝光/色调漂移、glitch enable、滚动字幕 mod(t))看到的
+// 时间轴必须与整段编码一致——头部注入 setpts=PTS+(start×Atempo)/TB(加在既有
+// setpts=PTS/Atempo 之前,除法对加法分配后 t 恰好平移 start);段产物落盘前在
+// 最终 [vout] 再 setpts=PTS-STARTPTS 归一(归一化必须晚于 overlay 链,否则滚动
+// 字幕的 t 断相位);黑帧 random(n+seed) 的 n 每段从 0 重启,seed 追加段起始帧号。
+func buildChunkArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath string,
+	layers TextLayers, i, n int, totalSec float64) []string {
+	fps, _ := strconv.ParseFloat(p.FPS, 64)
+	atempoV := p.Atempo
+	if atempoV <= 0 {
+		atempoV = 1
+	}
+	start, dur := chunkTiling(i, n, totalSec, fps)
+	inStart := start * atempoV
+	if p.FullDuration <= 0 {
+		inStart += p.HeadCut
+	}
+	inDur := dur * atempoV
+	if i == n-1 {
+		inDur += 0.5 // 末段放宽防舍入截尾;多读不越界(-t 超出 EOF 无害)
+	}
+	var frameOff int64
+	if fps > 0 {
+		frameOff = int64(math.Round(start * fps))
+	}
+	vfStr := fmt.Sprintf("setpts=PTS+%s/TB,", trimFloat(start*atempoV, 6)) + BuildVideoChain(p)
+	args := []string{"-y", "-ss", trimFloat(inStart, 3), "-t", trimFloat(inDur, 3), "-i", ffpath(masterPath)}
+	for _, png := range layers.PNGs() {
+		args = append(args, "-i", ffpath(png))
+	}
+	// 音频链无 t 类滤镜,段内独立 -ss/-t 截取后归一即可(与串行分段音频定式同源)
+	afStr := BuildAudioChain(p)
+	if afStr != "" {
+		afStr += ",asetpts=PTS-STARTPTS"
+	} else {
+		afStr = "asetpts=PTS-STARTPTS"
+	}
+	if !layers.Any() {
+		if black := blackFrameFilterAt(p, frameOff); black != "" {
+			vfStr += "," + black
+		}
+		fc := fmt.Sprintf("[0:v]%s,setpts=PTS-STARTPTS[vout]", vfStr)
+		args = append(args, "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?", "-af", afStr)
+	} else {
+		parts := []string{fmt.Sprintf("[0:v]%s[vimg]", vfStr)}
+		ov := overlayChainAt(p, layers, "vimg", 1, frameOff)
+		ov[len(ov)-1] = strings.TrimSuffix(ov[len(ov)-1], "[vout]") + "[vpre]"
+		parts = append(parts, ov...)
+		parts = append(parts, "[vpre]setpts=PTS-STARTPTS[vout]")
+		if BuildAudioChain(p) != "" {
+			parts = append(parts, fmt.Sprintf("[0:a]%s[aud]", afStr))
+			args = append(args, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "[aud]")
+		} else {
+			args = append(args, "-filter_complex", strings.Join(parts, ";"), "-map", "[vout]", "-map", "0:a?")
+		}
+	}
+	tail := encodeTail(p, cfg, codec, preset, outPath)
+	// 分段中间产物的音频用 PCM:分段 AAC 会在每条接缝累积 ~35ms 帧量化+priming
+	// 偏移(实测 3 段 +0.104s,16 段可漂 0.5s 音画错位);PCM 采样级精确,合并时
+	// 一次性重编 AAC,同步误差与段数无关。-c:a 后写覆盖 encodeTail 的 aac(同名
+	// 选项后者生效);-b:a 对 PCM 无害保留,合并端还从段参数里解析它做重编码率。
+	tail = append(tail[:len(tail)-1], "-c:a", "pcm_s16le", tail[len(tail)-1])
+	return append(args, tail...)
 }
 
 // encodeTail 编码尾段(CPU 链与两条 GPU 链共用):编码器/码控/pix_fmt/音频/容器。
@@ -850,6 +942,15 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	build := func(codec, preset string, allowGPUColor bool) []string {
 		return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, allowGPUColor)
 	}
+	// CPU 软编分段并行(仅完整视频模式;分段剪辑模式的 concat 清单输入无法 -ss 截段)。
+	// 分段链固定走 CPU 滤镜:OpenCL kernel 每段重写同名片会互踩,且段进程并发时
+	// GPU 色彩卸载收益有限。
+	var chunkBuild ffmpeg.ChunkBuild
+	if len(p.Segments) == 0 {
+		chunkBuild = func(codec, preset string, i, n int, totalSec float64, chunkOut string) []string {
+			return buildChunkArgs(p, cfg, codec, preset, masterPath, chunkOut, layers, i, n, totalSec)
+		}
+	}
 	// 去敏:裁剪区间/fps/crf/文案/颜色等配置参数不进运行日志(仅作进度展示);
 	// 调试细节仍可从 workdir 的 ffmpeg_last.log 反推
 	timeout := cfg.Encoding.Encoder.TimeoutSec
@@ -860,7 +961,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	defer cancel()
 	stderrFile := filepath.Join(workDir, "ffmpeg_last.log")
 	// RunEncode 先在 GPU 色彩路径失败时关闭 OpenCL 链原编码器重试，再走硬编降级；失败仍清产物。
-	if err := r.RunEncode(tctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
+	if err := r.RunEncode(tctx, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build, chunkBuild,
 		p.Duration(), segmentTotalFrames(p), encodeProgress, stderrFile, outPath, onLog); err != nil {
 		os.Remove(outPath)
 		return "", err

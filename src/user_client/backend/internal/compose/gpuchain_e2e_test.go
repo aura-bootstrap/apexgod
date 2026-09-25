@@ -638,7 +638,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			return buildArgsWithGPU(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{}, allowGPUColor)
 		}
 		var pcts []float64
-		err := r.RunEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build,
+		err := r.RunEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build, nil,
 			float64(p.TargetDuration), segmentTotalFrames(p),
 			func(pct float64) { pcts = append(pcts, pct) },
 			filepath.Join(dir, "progress.log"), out, nil)

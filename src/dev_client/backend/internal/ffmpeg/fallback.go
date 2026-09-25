@@ -2,6 +2,7 @@ package ffmpeg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -419,7 +420,8 @@ func usesOpenCLFilter(args []string) bool {
 }
 
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
-	build func(codec, preset string, allowGPUColor bool) []string, totalSec float64, totalFrames int64, cb func(pct float64),
+	build func(codec, preset string, allowGPUColor bool) []string, chunkBuild ChunkBuild,
+	totalSec float64, totalFrames int64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
 
 	run := func(actualCodec string, args []string, logPath string) error {
@@ -484,7 +486,23 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 			logPath = fmt.Sprintf("%s.fallback%d", stderrFile, attempt)
 		}
 		args := build(actualCodec, actualPreset, allowGPUColor)
-		err := run(actualCodec, args, logPath)
+		var err error
+		if actualCodec == CPUCodec && chunkBuild != nil {
+			// CPU 软编优先分段并行(核数×0.8 路,占用仍受共享 Job 80% 硬上限约束);
+			// 不满足门槛/调用方不支持时静默走整段,分段真失败则日志后整段兜底。
+			err = r.runChunkedCPU(ctx, chunkBuild, actualCodec, actualPreset, totalSec, cb, logPath, outPath, onLog)
+			if err != nil && ctx.Err() == nil {
+				if !errors.Is(err, errChunkUnsupported) {
+					cleanup()
+					if onLog != nil {
+						onLog(fmt.Sprintf("%v;退回整段软编兜底", err))
+					}
+				}
+				err = run(actualCodec, args, logPath)
+			}
+		} else {
+			err = run(actualCodec, args, logPath)
+		}
 		if err == nil {
 			for _, failedCodec := range failedHardware {
 				r.markHardwareUnavailable(failedCodec)

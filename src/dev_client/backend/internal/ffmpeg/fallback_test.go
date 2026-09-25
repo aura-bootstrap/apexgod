@@ -74,7 +74,7 @@ func (e *fakeEnv) run(t *testing.T, codec string) error {
 
 func (e *fakeEnv) runCtx(t *testing.T, ctx context.Context, codec string) error {
 	t.Helper()
-	return e.r.RunEncode(ctx, codec, "p6", e.build, 10, 765, nil,
+	return e.r.RunEncode(ctx, codec, "p6", e.build, nil, 10, 765, nil,
 		filepath.Join(t.TempDir(), "encode.log"), e.out,
 		func(message string) { e.logs = append(e.logs, message) })
 }
@@ -184,7 +184,7 @@ func TestRunEncodeGPUColorFailureRetriesSameCodecWithoutOpenCL(t *testing.T) {
 		args = append(args, VideoEncoderArgs(codec, preset)...)
 		return append(args, out)
 	}
-	if err := r.RunEncode(context.Background(), GPUCodec, GPUPreset, build, 10, 0, nil,
+	if err := r.RunEncode(context.Background(), GPUCodec, GPUPreset, build, nil, 10, 0, nil,
 		filepath.Join(t.TempDir(), "encode.log"), out, func(msg string) { logs = append(logs, msg) }); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestRunEncodeCancelDoesNotFallbackOrPoisonCache(t *testing.T) {
 	e := newFake(t, map[string]bool{"h264_nvenc": true}, map[string]bool{})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := e.r.RunEncode(ctx, "h264_nvenc", "p6", e.build, 10, 0, nil,
+	err := e.r.RunEncode(ctx, "h264_nvenc", "p6", e.build, nil, 10, 0, nil,
 		filepath.Join(t.TempDir(), "encode.log"), e.out, nil)
 	if err == nil || len(e.calls) != 1 || e.calls[0].codec != "h264_nvenc" {
 		t.Fatalf("err=%v calls=%v", err, e.calls)
@@ -275,7 +275,7 @@ func TestRunEncodeCancelDuringMFProbeStopsFallback(t *testing.T) {
 	}
 
 	err := r.RunEncode(ctx, GPUCodec, GPUPreset,
-		func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) },
+		func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) }, nil,
 		10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
 	if !errors.Is(err, context.Canceled) || strings.Join(probes, ",") != "h264_nvenc,h264_mf" ||
 		len(calls) != 1 || calls[0] != GPUCodec || r.ActualCodec(GPUCodec) != GPUCodec {
@@ -609,7 +609,7 @@ func TestRunEncodeGPUSlotSerializesNVENC(t *testing.T) {
 	}
 	run := func(errs chan<- error) {
 		errs <- r.RunEncode(context.Background(), GPUCodec, GPUPreset,
-			func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) },
+			func(codec, preset string, _ bool) []string { return VideoEncoderArgs(codec, preset) }, nil,
 			10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), "", nil)
 	}
 	errs := make(chan error, 2)
@@ -773,7 +773,7 @@ func TestRunEncodeWaitsForSlotWhenCPUBusy(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- e.r.RunEncode(context.Background(), GPUCodec, GPUPreset, e.build,
+		done <- e.r.RunEncode(context.Background(), GPUCodec, GPUPreset, e.build, nil,
 			10, 0, nil, filepath.Join(t.TempDir(), "encode.log"), e.out, nil)
 	}()
 	select {
