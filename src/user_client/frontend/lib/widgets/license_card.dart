@@ -64,7 +64,8 @@ class LicenseCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis),
           const SizedBox(height: 9),
           InkWell(
-            onTap: state.refreshCardkey,
+            // 手动重试走对账:顺带把已被解绑的失效凭据清掉,回落未激活可直接重激活
+            onTap: () => state.refreshCardkey(reconcile: true),
             child: Text(
               '重新查询 ›',
               style: TextStyle(

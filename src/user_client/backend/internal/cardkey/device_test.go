@@ -318,3 +318,166 @@ func TestClearDamagedKeyFilePreservesIdentity(t *testing.T) {
 		t.Fatalf("Clear 不得删除或替换身份: %+v err=%v", stored, err)
 	}
 }
+
+// reconcileGuard 造一张 device v1 的本地凭据,外加一个按脚本应答 verify 的假服务端。
+func reconcileGuard(t *testing.T, resp func(w http.ResponseWriter)) (*Guard, string) {
+	t.Helper()
+	dir := t.TempDir()
+	identity, err := LoadOrCreateDeviceIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kf, _ := NewKeyFile("AAAA-BBBB-CCCC-DDDD", strings.Repeat("A", 64),
+		[]byte("0123456789abcdef0123456789abcdef"), 1, 2, 0)
+	kf.DeviceVersion = deviceIdentityVersion
+	kf.DeviceID = identity.DeviceID
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp(w)
+	}))
+	t.Cleanup(srv.Close)
+	return &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(),
+		Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}, dir
+}
+
+func codeResponder(code string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		json.NewEncoder(w).Encode(map[string]any{"ok": false, "code": code, "message": code})
+	}
+}
+
+// TestReconcileClearsOnUnbind 服务端明确「已不绑本机」的三个码必须清本地凭据,
+// 让 UI 下一次刷新回落未激活并露出激活入口。
+func TestReconcileClearsOnUnbind(t *testing.T) {
+	for _, code := range []string{"CARD_NOT_ACTIVATED", "CARD_BOUND_OTHER", "CARD_NOT_FOUND"} {
+		t.Run(code, func(t *testing.T) {
+			g, dir := reconcileGuard(t, codeResponder(code))
+			kf, err := g.Reconcile(context.Background())
+			if kf != nil || !errors.Is(err, ErrNotActivated) {
+				t.Fatalf("%s 应回落未激活: kf=%+v err=%v", code, kf, err)
+			}
+			if _, err := os.Stat(KeyPath(dir)); !os.IsNotExist(err) {
+				t.Fatalf("%s 应已清除 cardkey.json: %v", code, err)
+			}
+			if _, err := LoadDeviceIdentity(dir); err != nil {
+				t.Fatalf("%s 不得删除设备身份: %v", code, err)
+			}
+		})
+	}
+}
+
+// TestReconcileKeepsCredentialOnAmbiguous 无法判定绑定关系时凭据必须留着:
+// 限频/服务端故障/时间偏移/到期/封禁/硬件类错误一律不清,否则离线或限频会误踢用户。
+// RATE_LIMITED/SERVER_BUSY/REPLAY 是 call 的可重试码,耗尽重试后错误码被包掉,
+// 正因此落在清除白名单外——这里只断言「没清」,不要求错误带业务码。
+func TestReconcileKeepsCredentialOnAmbiguous(t *testing.T) {
+	codes := []string{"RATE_LIMITED", "SERVER_BUSY", "TS_SKEW", "REPLAY",
+		"CARD_EXPIRED", "CARD_BANNED", "DEVICE_PROOF_INVALID", "HARDWARE_MISMATCH",
+		"DEVICE_MIGRATION_CONFLICT"}
+	for _, code := range codes {
+		t.Run(code, func(t *testing.T) {
+			g, dir := reconcileGuard(t, codeResponder(code))
+			kf, err := g.Reconcile(context.Background())
+			if err == nil {
+				t.Fatalf("%s 应返回错误", code)
+			}
+			if errors.Is(err, ErrNotActivated) {
+				t.Fatalf("%s 不得判定为未激活", code)
+			}
+			if kf == nil {
+				t.Fatalf("%s 应回传本地凭据供原状态展示", code)
+			}
+			if _, err := LoadKeyFile(dir); err != nil {
+				t.Fatalf("%s 不得清除本地凭据: %v", code, err)
+			}
+		})
+	}
+}
+
+// TestReconcileKeepsCredentialOffline 服务不可达(传输层失败)同样不得清凭据。
+func TestReconcileKeepsCredentialOffline(t *testing.T) {
+	g, dir := reconcileGuard(t, func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	kf, err := g.Reconcile(context.Background())
+	if err == nil {
+		t.Fatal("5xx 耗尽重试后应返回错误")
+	}
+	var coded *CodedError
+	if errors.As(err, &coded) {
+		t.Fatalf("传输层失败不应带业务码: %v", coded)
+	}
+	if kf == nil {
+		t.Fatal("离线应回传本地凭据供原状态展示")
+	}
+	if _, err := LoadKeyFile(dir); err != nil {
+		t.Fatalf("离线不得清除本地凭据: %v", err)
+	}
+}
+
+// TestReconcileBoundStillValid 绑定仍有效时原样回传凭据,不动磁盘。
+func TestReconcileBoundStillValid(t *testing.T) {
+	g, dir := reconcileGuard(t, func(w http.ResponseWriter) {
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+	kf, err := g.Reconcile(context.Background())
+	if err != nil || kf == nil {
+		t.Fatalf("绑定有效应通过: kf=%+v err=%v", kf, err)
+	}
+	if _, err := LoadKeyFile(dir); err != nil {
+		t.Fatalf("有效绑定不得动凭据: %v", err)
+	}
+}
+
+// TestReconcileNotActivated 本来就没激活:直接 ErrNotActivated,不发请求。
+func TestReconcileNotActivated(t *testing.T) {
+	hit := false
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+	}))
+	defer srv.Close()
+	g := &Guard{ExeDir: t.TempDir(), Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(),
+		Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
+	if _, err := g.Reconcile(context.Background()); !errors.Is(err, ErrNotActivated) {
+		t.Fatalf("未激活应直接返回 ErrNotActivated: %v", err)
+	}
+	if hit {
+		t.Fatal("未激活不应发起网络请求")
+	}
+}
+
+// TestReconcileClearsLegacyCardAtMigrateStage 旧卡(DeviceVersion=0)在 migrate-device
+// 一步就会带码失败,同一套判据必须生效——否则旧卡解绑后永远回落不了未激活。
+func TestReconcileClearsLegacyCardAtMigrateStage(t *testing.T) {
+	dir := t.TempDir()
+	kf, _ := NewKeyFile("AAAA-BBBB-CCCC-DDDD", strings.Repeat("A", 64),
+		[]byte("0123456789abcdef0123456789abcdef"), 1, 2, 0)
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var env envelope
+		json.NewDecoder(r.Body).Decode(&env)
+		actions = append(actions, env.Action)
+		json.NewEncoder(w).Encode(map[string]any{
+			"ok": false, "code": "CARD_NOT_ACTIVATED", "message": "授权码未激活,无法迁移设备身份"})
+	}))
+	defer srv.Close()
+	g := &Guard{ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(),
+		Sleep: func(time.Duration) {}}, HardwareFunc: testHardware}
+	if _, err := g.Reconcile(context.Background()); !errors.Is(err, ErrNotActivated) {
+		t.Fatalf("旧卡解绑应回落未激活: %v", err)
+	}
+	if actions[0] != "migrate-device" {
+		t.Fatalf("旧卡首步应是 migrate-device: %v", actions)
+	}
+	if _, err := os.Stat(KeyPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("旧卡解绑应清凭据: %v", err)
+	}
+	if _, err := LoadDeviceIdentity(dir); err != nil {
+		t.Fatalf("不得删除设备身份: %v", err)
+	}
+}

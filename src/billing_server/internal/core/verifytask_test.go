@@ -123,12 +123,12 @@ func TestVerifyTaskErrors(t *testing.T) {
 	ts := time.Now().Unix()
 	ti, _ := json.Marshal(map[string]any{"band": true, "target": 100})
 
-	// 未激活直接 verify-task → CARD_NOT_FOUND(未激活语义无独立码,复用 not-found)
+	// 未激活直接 verify-task → CARD_NOT_ACTIVATED(卡存在但未绑定,与卡号打错的 not-found 区分)
 	r := call(t, s, core.Envelope{
 		Action: "verify-task", TaskInfo: ti,
 		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "ve-1"},
 	}, "10.2.0.1")
-	if r.OK || r.Code != core.CodeCardNotFound {
+	if r.OK || r.Code != core.CodeCardNotActivated {
 		t.Fatalf("未激活: %+v", r)
 	}
 

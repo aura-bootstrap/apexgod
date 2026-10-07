@@ -331,6 +331,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
 	mux.HandleFunc("GET /api/license", s.handleLicense)
 	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
+	mux.HandleFunc("POST /api/cardkey/reconcile", s.handleCardkeyReconcile)
 	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
 	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
 	mux.HandleFunc("GET /events", s.hub.handleSSE)

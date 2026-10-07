@@ -3,6 +3,7 @@
 /// 本地 API(引擎 -serve 提供):
 ///   GET  /api/cardkey/status     → CardkeyStatus(授权码打码;机器码前 16 位分组明文)
 ///   POST /api/cardkey/activate   {card_key} → 409 时 error 已是中文提示
+///   POST /api/cardkey/reconcile  → 与服务端对账绑定关系(解绑后自愈清凭据回未激活)
 ///   POST /api/cardkey/deactivate → 清除本地激活(换绑须管理端解绑)
 library;
 
@@ -83,6 +84,7 @@ class CardkeyStatus {
 /// 已经是映射后的中文,此表用于离线/旧引擎回退与按码判定)。
 const cardkeyHints = <String, String>{
   'CARD_NOT_FOUND': '授权码不存在,请核对后重新输入',
+  'CARD_NOT_ACTIVATED': '该授权码未激活或已被解绑,请重新激活',
   'CARD_BANNED': '该授权码已被封禁,请联系发行方',
   'CARD_BOUND_OTHER': '该授权码已绑定其他电脑,请联系发行方解绑或换授权码',
   'CARD_EXPIRED': '授权码已到期,请续期或购买新授权码',

@@ -107,6 +107,31 @@ func (s *server) handleCardkeyActivate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cardkeyActiveJSON(kf))
 }
 
+// handleCardkeyReconcile POST /api/cardkey/reconcile — 与服务端对账一次绑定关系。
+// status 是纯本地读,管理端解绑后读不出来;这里打一次 verify,仅在服务端明确
+// 「已不绑本机」时自愈清凭据,出参与 status 同构,前端按同一套状态机渲染。
+// 网络不可达/限频/服务端故障一律保留凭据并回原激活态——绝不把离线误判成未激活。
+func (s *server) handleCardkeyReconcile(w http.ResponseWriter, r *http.Request) {
+	kf, err := s.guard.Reconcile(r.Context())
+	if err == nil && kf != nil {
+		writeJSON(w, http.StatusOK, cardkeyActiveJSON(kf))
+		return
+	}
+	if errors.Is(err, cardkey.ErrNotActivated) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "inactive", "activated": false})
+		return
+	}
+	// 判不出绑定关系:凭据还在就照原样回已激活(附 notice 供日志/排障),
+	// 否则退回本地状态读的三态表达。
+	if kf != nil {
+		out := cardkeyActiveJSON(kf)
+		out["notice"] = cardkey.Hint(err)
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	writeJSON(w, http.StatusOK, cardkeyStatusJSON(s.guard))
+}
+
 // handleCardkeyDeactivate POST /api/cardkey/deactivate — 清除本地激活(不换绑,
 // 换绑须管理端 unbind;本地清除后该授权码仍绑本机,同机重激活幂等)。
 func (s *server) handleCardkeyDeactivate(w http.ResponseWriter, r *http.Request) {

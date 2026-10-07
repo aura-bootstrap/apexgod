@@ -403,6 +403,35 @@ func TestUnbindKeepsExpiryAndExpiredRejects(t *testing.T) {
 	}
 }
 
+// TestVerifyDistinguishesUnboundFromMissing 解绑后 verify 回 CARD_NOT_ACTIVATED,
+// 卡号打错回 CARD_NOT_FOUND。客户端据前者自愈清本地凭据回落未激活,后者不可据此清。
+func TestVerifyDistinguishesUnboundFromMissing(t *testing.T) {
+	s := testutil.NewServer(t)
+	key := newCard(t, s)
+	if _, err := s.Activate(ctx(), auth(key, "machineA"), "user"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Unbind(ctx(), key, "换机", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(ctx(), auth(key, "machineA")); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardNotActivated) {
+		t.Fatalf("解绑后 verify 应 CARD_NOT_ACTIVATED: %v", err)
+	}
+	if _, err := s.Verify(ctx(), auth("ZZZZ-ZZZZ-ZZZZ-ZZZ0", "machineA")); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardNotFound) {
+		t.Fatalf("不存在卡 verify 应 CARD_NOT_FOUND: %v", err)
+	}
+	// 封禁优先于未绑定:解绑态再封禁须回 CARD_BANNED(清凭据白名单不含此码)
+	if err := s.Ban(ctx(), key, "违规", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(ctx(), auth(key, "machineA")); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardBanned) {
+		t.Fatalf("解绑且封禁应 CARD_BANNED: %v", err)
+	}
+}
+
 // TestBanNonexistent 封不存在的键不得凭空建行(Update 无存在性断言会静默建行)。
 func TestBanNonexistent(t *testing.T) {
 	s := testutil.NewServer(t)

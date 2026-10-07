@@ -100,7 +100,8 @@ class AppState extends ChangeNotifier {
     _connectEvents();
     config = await client.getConfig();
     lastOrigin = EditOrigin.remote;
-    await Future.wait([refreshCardkey(), refreshFFmpeg(), refreshRunState()]);
+    await Future.wait(
+        [refreshCardkey(reconcile: true), refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
     notifyListeners();
@@ -379,9 +380,14 @@ class AppState extends ChangeNotifier {
     await refreshTasks();
   }
 
-  Future<void> refreshCardkey() async {
+  /// 刷新授权状态。reconcile=true 时走对账端点:管理端解绑后本地凭据会被自愈清除,
+  /// 本次即回落「未激活」并露出激活入口(status 端点是纯本地读,解绑读不出来)。
+  /// 对账判不出绑定关系(离线/限频/故障)时服务端照原样回已激活,不会误踢用户。
+  Future<void> refreshCardkey({bool reconcile = false}) async {
     try {
-      final next = await client.cardkeyStatus();
+      final next = reconcile
+          ? await client.cardkeyReconcile()
+          : await client.cardkeyStatus();
       if (next.isActive || next.isInactive) {
         cardkey = next;
         cardkeyError = '';

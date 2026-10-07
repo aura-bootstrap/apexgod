@@ -10,12 +10,21 @@ import 'package:fengshen_user_client/widgets/license_card.dart';
 class _FakeClient extends EngineClient {
   CardkeyStatus activateResponse = CardkeyStatus.inactive;
   CardkeyStatus statusResponse = CardkeyStatus.inactive;
+  // 对账响应未显式设置时跟随 statusResponse,老测试无需改。
+  CardkeyStatus? reconcileResponse;
+  int reconcileCalls = 0;
 
   @override
   Future<CardkeyStatus> cardkeyActivate(String cardKey) async => activateResponse;
 
   @override
   Future<CardkeyStatus> cardkeyStatus() async => statusResponse;
+
+  @override
+  Future<CardkeyStatus> cardkeyReconcile() async {
+    reconcileCalls++;
+    return reconcileResponse ?? statusResponse;
+  }
 }
 
 void main() {
@@ -72,6 +81,47 @@ void main() {
     await t.pumpAndSettle();
     expect(st.cardkeyError, isEmpty);
     expect(find.text('商业授权'), findsOneWidget);
+    // 手动重试走对账端点(顺带清掉已被解绑的失效凭据),不是纯本地读
+    expect(c.reconcileCalls, 1);
+  });
+
+  // 管理端解绑后:对账把本地凭据清掉,卡片从「商业授权/已激活」回落到
+  // 「未激活/立即激活 ›」。这是解绑→重绑闭环里用户唯一看得见的入口。
+  testWidgets('授权卡:解绑后对账回落未激活并露出激活入口', (t) async {
+    final c = _FakeClient();
+    final st = AppState(c);
+    st.cardkey = const CardkeyStatus(
+        true, 'AAAA-****-****-DDDD', 'ab12-cd34-ef56-7890', 1756800000, 1893456000, 4, 'active');
+    await pump(t, st);
+    expect(find.text('商业授权'), findsOneWidget);
+    expect(find.text('更换授权码 ›'), findsOneWidget);
+
+    // 服务端已解绑 → 引擎清凭据回 inactive
+    c.reconcileResponse = CardkeyStatus.inactive;
+    await st.refreshCardkey(reconcile: true);
+    await pump(t, st);
+    expect(c.reconcileCalls, 1);
+    expect(st.cardkey.isInactive, isTrue);
+    expect(st.cardkeyError, isEmpty);
+    expect(find.text('激活授权码后才能创建与运行任务'), findsOneWidget);
+    expect(find.text('立即激活 ›'), findsOneWidget);
+    expect(find.text('商业授权'), findsNothing);
+  });
+
+  // 离线/限频/服务端故障时引擎照原样回已激活:绝不能把能用的用户踢成未激活。
+  testWidgets('授权卡:对账判不出绑定关系时保持已激活', (t) async {
+    final c = _FakeClient();
+    final st = AppState(c);
+    const active = CardkeyStatus(
+        true, 'AAAA-****-****-DDDD', 'ab12-cd34-ef56-7890', 1756800000, 1893456000, 4, 'active');
+    st.cardkey = active;
+    c.reconcileResponse = active;
+    await st.refreshCardkey(reconcile: true);
+    await pump(t, st);
+    expect(st.cardkey.isActive, isTrue);
+    expect(st.cardkeyError, isEmpty);
+    expect(find.text('商业授权'), findsOneWidget);
+    expect(find.text('立即激活 ›'), findsNothing);
   });
 
   testWidgets('授权卡:inactive 不关激活框且无成功Toast,active 才成功', (t) async {

@@ -75,6 +75,7 @@ type ParamPack struct {
 // 错误码(与 design.md 错误表一致)。
 const (
 	CodeCardNotFound            = "CARD_NOT_FOUND"
+	CodeCardNotActivated        = "CARD_NOT_ACTIVATED" // 卡存在但未绑定(含解绑后):与卡号打错区分,客户端据此自愈清本地凭据
 	CodeCardBanned              = "CARD_BANNED"
 	CodeCardBoundOther          = "CARD_BOUND_OTHER"
 	CodeCardExpired             = "CARD_EXPIRED"

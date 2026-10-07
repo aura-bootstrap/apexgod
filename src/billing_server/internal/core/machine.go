@@ -146,7 +146,7 @@ func (s *Server) MigrateDevice(ctx context.Context, a Auth, actor string) (*Card
 		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	}
 	if c.Status != StatusBound {
-		return nil, cerr(CodeCardNotFound, "授权码未激活,无法迁移设备身份")
+		return nil, cerr(CodeCardNotActivated, "授权码未激活,无法迁移设备身份")
 	}
 	if c.Expired(s.Now()) {
 		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
@@ -292,7 +292,7 @@ func (s *Server) verifyAction(ctx context.Context, a Auth, action string, taskIn
 		return nil, cerr(CodeCardBanned, "该授权码已被停用,请联系客服")
 	}
 	if c.Status != StatusBound {
-		return nil, cerr(CodeCardNotFound, "授权码未激活,请先激活")
+		return nil, cerr(CodeCardNotActivated, "授权码未激活,请先激活")
 	}
 	if c.Expired(s.Now()) {
 		return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")

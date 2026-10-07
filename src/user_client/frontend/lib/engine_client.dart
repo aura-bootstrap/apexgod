@@ -241,6 +241,11 @@ class EngineClient {
     return status;
   }
 
+  /// 与服务端对账绑定关系:管理端解绑后本地凭据自愈清除并回 inactive。
+  /// 判不出绑定关系(离线/限频/故障)时照原样回已激活,不会误判未激活。
+  Future<CardkeyStatus> cardkeyReconcile() async =>
+      CardkeyStatus.fromJson(await _postJson('/api/cardkey/reconcile'));
+
   /// 清除本地激活(不换绑;换绑须管理端解绑)。
   Future<CardkeyStatus> cardkeyDeactivate() async =>
       CardkeyStatus.fromJson(await _postJson('/api/cardkey/deactivate'));

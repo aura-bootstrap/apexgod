@@ -88,6 +88,48 @@ func (g *Guard) Status() (*KeyFile, error) { return LoadKeyFile(g.ExeDir) }
 // Stable device_identity.json is never inspected or deleted.
 func (g *Guard) Clear() error { return ClearKeyFile(g.ExeDir) }
 
+// unbindCodes 服务端「该卡已不绑本机」的明确判据,收到才清本地凭据回落未激活。
+// 白名单而非黑名单:网络不可达/限频/服务端故障/时间偏移一律落在表外,凭据必须留着。
+// CARD_NOT_FOUND 在对账场景安全——卡号取自本地凭据而非手输,不可能打错,只可能卡被删。
+// 刻意不含:CARD_EXPIRED(仍绑本机,应显示已过期且离线要能读到期日)、CARD_BANNED、
+// DEVICE_PROOF_INVALID/HARDWARE_MISMATCH(须客服介入,清了反而丢线索)。
+var unbindCodes = map[string]bool{
+	"CARD_NOT_ACTIVATED": true,
+	"CARD_BOUND_OTHER":   true,
+	"CARD_NOT_FOUND":     true,
+}
+
+// Reconcile 与服务端对账一次绑定关系:管理端解绑后本地凭据仍在,Status 纯本地读不出来,
+// 靠这里打一次 verify 把凭据自愈清除,UI 下一次刷新即回落未激活并露出激活入口。
+// 返回 (nil, ErrNotActivated) = 已清除或本来就未激活;返回 (kf, nil) = 绑定仍有效;
+// 其余错误 = 无法判定,凭据保留,调用方按原状态展示。
+func (g *Guard) Reconcile(ctx context.Context) (*KeyFile, error) {
+	kf, err := LoadKeyFile(g.ExeDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.checkServer(); err != nil {
+		return kf, err
+	}
+	// 旧卡(DeviceVersion=0)先过 migrate-device,解绑后这一步就会带码失败;
+	// 两步共用同一套判据,旧卡与新卡都能回落未激活。
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err == nil {
+		err = g.client().VerifyDevice(ctx, kf.CardKey, kf.MachineHash, identity, fingerprints)
+	}
+	if err == nil {
+		return kf, nil
+	}
+	var ce *CodedError
+	if errors.As(err, &ce) && unbindCodes[ce.Code] {
+		if clearErr := ClearKeyFile(g.ExeDir); clearErr != nil {
+			return kf, clearErr
+		}
+		return nil, ErrNotActivated
+	}
+	return kf, err
+}
+
 // Activate collects hardware exactly once and uses device_id as the compatibility
 // machine_hash for a new card. An existing legacy card migrates in place first;
 // an existing device card keeps its stored machine_hash for idempotent reactivation.

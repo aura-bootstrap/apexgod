@@ -64,6 +64,16 @@ class _TasksPageState extends State<TasksPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      // 建任务前对账一次绑定关系:管理端解绑后立刻回落未激活,
+      // 不让用户走完向导才在运行阶段撞授权失败。
+      // 只有明确回落未激活才拦;对账本身失败(引擎/网络不可达)不拦——
+      // 那种情况下绑定关系判不出来,按已激活放行,运行阶段还有授权闸门兜着。
+      await st.refreshCardkey(reconcile: true);
+      if (!mounted) return;
+      if (st.cardkey.isInactive) {
+        TopToast.show(context, '授权已失效,请在左侧授权卡片重新激活');
+        return;
+      }
       final r = await showTaskWizard(context, st);
       if (r == null || !mounted) return;
       try {

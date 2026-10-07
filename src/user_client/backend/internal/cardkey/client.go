@@ -352,6 +352,7 @@ func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
 // codeHints 错误码 → 中文自救提示(与 Flutter 侧 cardkey.dart 同表)。
 var codeHints = map[string]string{
 	"CARD_NOT_FOUND":            "授权码不存在,请核对后重新输入",
+	"CARD_NOT_ACTIVATED":        "该授权码未激活或已被解绑,请重新激活",
 	"CARD_BANNED":               "该授权码已被封禁,请联系发行方",
 	"CARD_BOUND_OTHER":          "该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活",
 	"CARD_EXPIRED":              "授权码已到期,请续期或购买新授权码",

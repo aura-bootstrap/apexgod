@@ -37,8 +37,21 @@ TaskInfo demoTask({
       masterFile,
     );
 
+// 建任务前会对账一次绑定关系;不覆盖 cardkeyReconcile 会打真 HTTP。
+class _FakeClient extends EngineClient {
+  CardkeyStatus reconcileResponse = const CardkeyStatus(
+      true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4, 'active');
+  int reconcileCalls = 0;
+
+  @override
+  Future<CardkeyStatus> cardkeyReconcile() async {
+    reconcileCalls++;
+    return reconcileResponse;
+  }
+}
+
 void main() {
-  AppState makeState() => AppState(EngineClient());
+  AppState makeState() => AppState(_FakeClient());
 
   Future<void> pump(WidgetTester t, AppState state, {Size size = const Size(1280, 860)}) async {
     t.view.physicalSize = size;
@@ -62,12 +75,33 @@ void main() {
     expect(find.text('创建任务'), findsOneWidget);
     await t.tap(find.text('创建任务'));
     await t.pumpAndSettle();
+    // 建任务前对账过一次(绑定仍有效 → 放行)
+    expect((state.client as _FakeClient).reconcileCalls, 1);
     // 向导第一步:选取目录
     expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
     expect(find.text('素材目录'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
     expect(find.text('还没有任务'), findsOneWidget);
+  });
+
+  // 管理端解绑后点「创建任务」:对账回落未激活 → 不弹向导,提示去重新激活。
+  // 不这么拦的话用户走完四步向导才在运行阶段撞授权失败。
+  testWidgets('任务页:解绑后建任务被对账拦下并提示重新激活', (t) async {
+    final state = makeState();
+    final c = state.client as _FakeClient;
+    state.cardkey = const CardkeyStatus(
+        true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4);
+    await pump(t, state);
+    c.reconcileResponse = CardkeyStatus.inactive;
+    await t.tap(find.text('创建任务'));
+    await t.pumpAndSettle();
+    expect(c.reconcileCalls, 1);
+    expect(state.cardkey.isInactive, isTrue);
+    expect(find.text('授权已失效,请在左侧授权卡片重新激活'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsNothing);
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpAndSettle();
   });
 
   testWidgets('任务页:卡片渲染三种状态 + 模式徽标,窄窗不溢出', (t) async {
