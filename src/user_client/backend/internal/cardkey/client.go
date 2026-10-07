@@ -371,28 +371,49 @@ var codeHints = map[string]string{
 	"DEVICE_MIGRATION_CONFLICT": "设备身份迁移冲突,请重试或联系发行方",
 }
 
-// Hint 错误码的中文自救提示;未知码回退服务端原始 message。
+// 本地态伪码:服务端不会下发,仅用于让一机一码校验失败的提示也能带码定位。
+const (
+	codeLocalNotActivated     = "LOCAL_NOT_ACTIVATED"
+	codeLocalCredentialBroken = "LOCAL_CREDENTIAL_INVALID"
+	codeLocalDeviceIdentity   = "LOCAL_DEVICE_IDENTITY"
+	codeLocalMachineChanged   = "LOCAL_MACHINE_CHANGED"
+	codeLocalReactivate       = "LOCAL_REACTIVATE"
+	codeLocalNoServer         = "LOCAL_NO_SERVER"
+	codeLocalNetwork          = "LOCAL_NETWORK"
+)
+
+// Hint 错误码的中文自救提示,末尾统一附 [错误码] 供报障定位;未知码回退服务端原始 message。
 func Hint(err error) string {
+	text, code := hintParts(err)
+	if code == "" {
+		return text
+	}
+	return text + " [" + code + "]"
+}
+
+// hintParts 拆出中文提示与错误码两段。设备身份/硬件不一致这类失败同样带码,
+// 否则用户截图里只有"请联系发行方",发行方无从判断是哪一道校验挂的。
+func hintParts(err error) (string, string) {
 	switch {
 	case errors.Is(err, ErrNotActivated):
-		return "尚未激活授权码,请先激活"
+		return "尚未激活授权码,请先激活", codeLocalNotActivated
 	case errors.Is(err, ErrCredentialInvalid):
-		return "本地授权数据无法读取,请联系发行方处理"
+		return "本地授权数据无法读取,请联系发行方处理", codeLocalCredentialBroken
 	case errors.Is(err, ErrDeviceIdentity):
-		return "设备身份无法读取,请保留本地文件并联系发行方处理"
+		return "设备身份无法读取,请保留本地文件并联系发行方处理", codeLocalDeviceIdentity
 	case errors.Is(err, ErrMachineChanged):
-		return ErrMachineChanged.Error()
+		return ErrMachineChanged.Error(), codeLocalMachineChanged
 	case errors.Is(err, ErrReactivate):
-		return ErrReactivate.Error()
+		return ErrReactivate.Error(), codeLocalReactivate
 	case errors.Is(err, errNoServer):
-		return errNoServer.Error() + "(请升级或联系发行方)"
+		return errNoServer.Error() + "(请升级或联系发行方)", codeLocalNoServer
 	}
 	var ce *CodedError
 	if errors.As(err, &ce) {
 		if h, ok := codeHints[ce.Code]; ok {
-			return h
+			return h, ce.Code
 		}
-		return ce.Message
+		return ce.Message, ce.Code
 	}
-	return "网络连接失败,请检查网络或代理后重试"
+	return "网络连接失败,请检查网络或代理后重试", codeLocalNetwork
 }

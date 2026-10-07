@@ -86,7 +86,7 @@ const cardkeyHints = <String, String>{
   'CARD_NOT_FOUND': '授权码不存在,请核对后重新输入',
   'CARD_NOT_ACTIVATED': '该授权码未激活或已被解绑,请重新激活',
   'CARD_BANNED': '该授权码已被封禁,请联系发行方',
-  'CARD_BOUND_OTHER': '该授权码已绑定其他电脑,请联系发行方解绑或换授权码',
+  'CARD_BOUND_OTHER': '该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活',
   'CARD_EXPIRED': '授权码已到期,请续期或购买新授权码',
   'REPLAY': '请求被拒绝(防重放),请重试',
   'TS_SKEW': '本机时间与服务器偏差过大,请校准系统时间后重试',
@@ -96,11 +96,21 @@ const cardkeyHints = <String, String>{
   'SERVER_BUSY': '服务繁忙,请稍后再试',
   'NO_PARAMS': '参数库未配置,请联系发行方',
   'BAD_REQUEST': '请求非法(客户端版本过旧),请升级软件',
+  'DEVICE_PROOF_REQUIRED': '设备身份凭据缺失,请重启软件后重试',
+  'DEVICE_PROOF_INVALID': '设备身份校验失败,请联系发行方处理',
+  'HARDWARE_UNAVAILABLE': '无法采集有效硬件信息,请检查系统权限后重试',
+  'HARDWARE_MISMATCH': '当前硬件与授权记录不匹配,请联系发行方处理',
+  'DEVICE_MIGRATION_CONFLICT': '设备身份迁移冲突,请重试或联系发行方',
+  'LOCAL_AUTH_ERROR': '本地授权状态异常,请重启软件后重试',
+  'CREDENTIAL_INVALID': '本地授权数据无法读取,请联系发行方处理',
 };
 
-/// 从错误文本里识别已知错误码前缀("CODE: message" 形态),命中返回中文提示;
-/// 未命中原样返回(引擎 409 的 error 通常已是中文)。
+/// 从错误文本里识别已知错误码前缀("CODE: message" 形态),命中返回中文提示并
+/// 在末尾附 [错误码] 供报障定位;未命中原样返回(引擎 409 的 error 通常已是中文,
+/// 且已由 Go 侧 Hint 带好码,不再二次追加)。
 String cardkeyHint(String raw) {
   final code = raw.split(':').first.trim();
-  return cardkeyHints[code] ?? raw;
+  final hint = cardkeyHints[code];
+  if (hint == null) return raw;
+  return '$hint [$code]';
 }

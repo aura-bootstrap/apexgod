@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -297,17 +298,50 @@ func TestErrorHintCoverage(t *testing.T) {
 	}
 	for _, code := range codes {
 		h := Hint(&CodedError{Code: code, Message: "raw"})
-		if h == "" || h == "raw" || strings.Contains(h, code) {
-			t.Fatalf("%s 缺中文提示: %q", code, h)
+		text, _ := hintParts(&CodedError{Code: code, Message: "raw"})
+		if text == "" || text == "raw" || strings.Contains(text, code) {
+			t.Fatalf("%s 缺中文提示: %q", code, text)
+		}
+		if !strings.HasSuffix(h, " ["+code+"]") {
+			t.Fatalf("%s 提示未附错误码: %q", code, h)
 		}
 	}
-	// 未知码回退原始 message
-	if h := Hint(&CodedError{Code: "WEIRD", Message: "服务端原话"}); h != "服务端原话" {
-		t.Fatalf("未知码应回退 message: %q", h)
+	// 未知码回退原始 message,但仍须带码(未知码恰恰最需要定位)
+	if h := Hint(&CodedError{Code: "WEIRD", Message: "服务端原话"}); h != "服务端原话 [WEIRD]" {
+		t.Fatalf("未知码应回退 message 并带码: %q", h)
 	}
 	// 网络错误兜底提示
-	if h := Hint(errors.New("dial tcp")); !strings.Contains(h, "网络") {
+	if h := Hint(errors.New("dial tcp")); !strings.Contains(h, "网络") ||
+		!strings.HasSuffix(h, " ["+codeLocalNetwork+"]") {
 		t.Fatalf("网络错误提示: %q", h)
+	}
+}
+
+// 一机一码/设备身份类失败走本地 sentinel,不带服务端码。这些恰恰是最难远程
+// 定位的一类(用户只会截图"请联系发行方"),必须各自有可区分的伪码。
+func TestLocalErrorHintCarriesCode(t *testing.T) {
+	cases := map[error]string{
+		ErrNotActivated:      codeLocalNotActivated,
+		ErrCredentialInvalid: codeLocalCredentialBroken,
+		ErrDeviceIdentity:    codeLocalDeviceIdentity,
+		ErrMachineChanged:    codeLocalMachineChanged,
+		ErrReactivate:        codeLocalReactivate,
+		errNoServer:          codeLocalNoServer,
+	}
+	seen := map[string]bool{}
+	for err, want := range cases {
+		h := Hint(err)
+		if !strings.HasSuffix(h, " ["+want+"]") {
+			t.Fatalf("%v 提示未附 %s: %q", err, want, h)
+		}
+		if seen[want] {
+			t.Fatalf("伪码 %s 重复,无法区分校验环节", want)
+		}
+		seen[want] = true
+		// 包一层仍须命中(实际调用链常经 fmt.Errorf("%w") 包装)
+		if w := Hint(fmt.Errorf("外层: %w", err)); !strings.HasSuffix(w, " ["+want+"]") {
+			t.Fatalf("包装后丢码: %q", w)
+		}
 	}
 }
 

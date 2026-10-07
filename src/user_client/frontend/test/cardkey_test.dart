@@ -245,13 +245,65 @@ void main() {
     await serving.cancel();
   });
 
-  test('cardkeyHint 错误码映射(与 Go 同表)', () {
-    expect(cardkeyHint('CARD_BANNED: banned'), '该授权码已被封禁,请联系发行方');
+  test('cardkeyHint 错误码映射(与 Go 同表)并在末尾附错误码', () {
+    expect(cardkeyHint('CARD_BANNED: banned'), '该授权码已被封禁,请联系发行方 [CARD_BANNED]');
     expect(cardkeyHint('CARD_BOUND_OTHER: x'), contains('绑定其他电脑'));
     expect(cardkeyHint('CARD_EXPIRED: x'), contains('已到期'));
     expect(cardkeyHint('TS_SKEW: x'), contains('系统时间'));
-    // 未知码/已是中文:原样透传
+    // 未知码/已是中文:原样透传(Go 侧 Hint 已带好码,不二次追加)
     expect(cardkeyHint('网络连接失败,请检查网络'), '网络连接失败,请检查网络');
+    expect(cardkeyHint('设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]'),
+        '设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]');
+  });
+
+  // 一机一码校验失败的码必须可定位:截图里只有中文时发行方分不清是哪道校验挂的。
+  test('一机一码/设备身份类错误码齐备且提示带码', () {
+    const deviceCodes = [
+      'DEVICE_PROOF_REQUIRED',
+      'DEVICE_PROOF_INVALID',
+      'HARDWARE_UNAVAILABLE',
+      'HARDWARE_MISMATCH',
+      'DEVICE_MIGRATION_CONFLICT',
+      'CARD_BOUND_OTHER',
+      'CARD_NOT_ACTIVATED',
+      'CREDENTIAL_INVALID',
+      'LOCAL_AUTH_ERROR',
+    ];
+    for (final code in deviceCodes) {
+      expect(cardkeyHints.containsKey(code), isTrue, reason: '$code 缺中文提示');
+      expect(cardkeyHint('$code: raw'), endsWith(' [$code]'), reason: '$code 未带码');
+    }
+  });
+
+  // 与 Go 侧 codeHints 文案逐字对齐:同一错误码在引擎回的中文与前端回退的中文
+  // 必须一致,否则同一故障在不同路径下显示两种说法,报障时对不上。
+  test('码表文案与 Go 侧 codeHints 逐字一致', () {
+    const goHints = <String, String>{
+      'CARD_NOT_FOUND': '授权码不存在,请核对后重新输入',
+      'CARD_NOT_ACTIVATED': '该授权码未激活或已被解绑,请重新激活',
+      'CARD_BANNED': '该授权码已被封禁,请联系发行方',
+      'CARD_BOUND_OTHER': '该授权码已绑定其他电脑,或本机授权数据已丢失;请联系发行方解绑后重新激活',
+      'CARD_EXPIRED': '授权码已到期,请续期或购买新授权码',
+      'REPLAY': '请求被拒绝(防重放),请重试',
+      'TS_SKEW': '本机时间与服务器偏差过大,请校准系统时间后重试',
+      'RATE_LIMITED': '操作过于频繁,请稍后再试',
+      'TASK_INFO_INVALID': '任务参数非法(客户端版本过旧),请升级软件',
+      'UNAUTHORIZED': '未授权访问',
+      'SERVER_BUSY': '服务繁忙,请稍后再试',
+      'NO_PARAMS': '参数库未配置,请联系发行方',
+      'BAD_REQUEST': '请求非法(客户端版本过旧),请升级软件',
+      'DEVICE_PROOF_REQUIRED': '设备身份凭据缺失,请重启软件后重试',
+      'DEVICE_PROOF_INVALID': '设备身份校验失败,请联系发行方处理',
+      'HARDWARE_UNAVAILABLE': '无法采集有效硬件信息,请检查系统权限后重试',
+      'HARDWARE_MISMATCH': '当前硬件与授权记录不匹配,请联系发行方处理',
+      'DEVICE_MIGRATION_CONFLICT': '设备身份迁移冲突,请重试或联系发行方',
+    };
+    for (final e in goHints.entries) {
+      expect(cardkeyHints[e.key], e.value, reason: '${e.key} 与 Go 侧文案漂移');
+    }
+    // Dart 侧只允许多出引擎本地态码(服务端不下发)
+    expect(cardkeyHints.keys.toSet().difference(goHints.keys.toSet()),
+        {'LOCAL_AUTH_ERROR', 'CREDENTIAL_INVALID'});
   });
 
   test('运行级失败事件触发 onErrorToast(授权码经 cardkeyHint 转中文)', () {
@@ -300,6 +352,16 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('该授权码已被封禁,请联系发行方'), findsOneWidget);
     expect(c.lastKey, 'AAAA-BBBB-CCCC-DDDD'); // 上行已格式化
+
+    // 引擎回的提示已带 [错误码],对话框须原样渲染(不截断、不二次加工)
+    c.activateError =
+        const ApiException(409, '设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]');
+    await t.enterText(find.byType(TextField), 'aaaabbbbcccc2222');
+    await t.pumpAndSettle();
+    await t.tap(find.text('激活'));
+    await t.pumpAndSettle();
+    expect(find.text('设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]'),
+        findsOneWidget);
 
     // 200 但仍 inactive:不得关闭,错误留在框内
     c.activateError = null;
