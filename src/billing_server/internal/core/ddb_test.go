@@ -174,6 +174,10 @@ func TestActivateAndVerify(t *testing.T) {
 	if err != nil || string(stored) != string(pk2) {
 		t.Fatalf("落库 key 应为新签 pk2: %v", err)
 	}
+	// 幂等重激活不得推移首次绑定时刻(到期点由它起算,推移即等于偷偷延长授权)
+	if c.ActivatedAt != base.Unix() {
+		t.Fatalf("幂等激活应保留首绑时刻 %d,实际 %d", base.Unix(), c.ActivatedAt)
+	}
 	// 他机拒
 	if _, err := s.Activate(ctx(), auth(key, "machineB"), "user"); err == nil ||
 		!strings.Contains(err.Error(), core.CodeCardBoundOther) {
