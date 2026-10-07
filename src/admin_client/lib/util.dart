@@ -14,10 +14,11 @@ String fmtDay(int sec) {
 }
 
 /// 状态徽标文案:new=未激活,bound=已激活(惰性过期=已过期),banned=已封禁。
+/// 解绑后回未激活但时长字段保留(首次绑定起算):已跨过到期点的解绑卡同样显示已过期。
 String statusLabel(String status, {bool expired = false}) => switch (status) {
       'bound' => expired ? '已过期' : '已激活',
       'banned' => '已封禁',
-      _ => '未激活',
+      _ => expired ? '已过期' : '未激活',
     };
 
 /// 机器码展示:取前 16 位按 XXXX-XXXX-XXXX-XXXX 分组,与授权码同构

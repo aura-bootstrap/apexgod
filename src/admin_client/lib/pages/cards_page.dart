@@ -416,10 +416,12 @@ class _CardsPageState extends State<CardsPage> {
   );
 
 /// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
+/// 解绑回未激活但已过期的卡与 bound 过期同色系(warn),提醒客服该卡须续期才能再用。
 (Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
       'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
       'bound' => (t.success, t.successSoft),
       'banned' => (t.danger, t.dangerSoft),
+      _ when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
       _ => (t.dim, t.bg),
     };
 
@@ -544,10 +546,12 @@ class _CardsPageState extends State<CardsPage> {
 }
 
 /// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
+/// 解绑回未激活但已过期的卡与 bound 过期同色系(warn),提醒客服该卡须续期才能再用。
 (Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
       'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
       'bound' => (t.success, t.successSoft),
       'banned' => (t.danger, t.dangerSoft),
+      _ when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
       _ => (t.dim, t.bg),
     };
 
@@ -621,8 +625,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       builder: (_) => ReasonConfirmDialog(
         title: title,
         cardKey: c.pk,
-        // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),该授权码可在新机器激活
-        hint: op == 'unbind' ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活。' : null,
+        // 解绑后果提示:旧机凭据即刻作废(param_key 已轮换),可在新机激活;
+        // 时长从首次绑定起算——解绑/换绑均不重算到期时间,计时继续。
+        hint: op == 'unbind' ? '解绑后:旧机器的本地授权立即失效(密钥已轮换),该授权码可在其他电脑重新激活;到期时间不变、计时继续。' : null,
       ),
     );
     if (reason == null || !mounted) return;

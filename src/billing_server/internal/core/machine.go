@@ -97,11 +97,19 @@ func (s *Server) Activate(ctx context.Context, a Auth, actor string) (*ActivateR
 			a.DeviceID = DeviceIDForPublicKey(pub)
 			a.HardwareFingerprints = fps
 		}
+		// 时长从首次绑定起算:ExpiresAt>0 说明绑过又被解绑(换机),沿用原到期时间,
+		// 不按 ValidDays 重算;已到期则拒绝,须续期。ExpiresAt==0 才是全新卡首激活。
+		expires := now + c.ValidDays*86400
+		if c.ExpiresAt > 0 {
+			if c.ExpiresAt <= now {
+				return nil, cerr(CodeCardExpired, "授权码已到期,请联系续期")
+			}
+			expires = c.ExpiresAt
+		}
 		pk, enc, err := s.reissueParamKey()
 		if err != nil {
 			return nil, err
 		}
-		expires := now + c.ValidDays*86400
 		if err := s.casActivate(ctx, c, a, enc, now, expires, actor, "activate"); err != nil {
 			ZeroizeBytes(pk)
 			return nil, err
@@ -236,7 +244,10 @@ func (s *Server) casActivate(ctx context.Context, c *Card, a Auth, paramKeyEnc s
 		n.Status = StatusBound
 		n.MachineHash = a.MachineHash
 		n.Gen++
-		n.ActivatedAt = now
+		// 沿用原到期时间的重激活(换机)保留首次绑定时刻;全新激活才记 now。
+		if !(c.ExpiresAt > 0 && expiresAt == c.ExpiresAt) {
+			n.ActivatedAt = now
+		}
 		n.ExpiresAt = expiresAt
 		n.ParamKeyEnc = paramKeyEnc
 		n.Degraded = a.Degraded
@@ -356,8 +367,9 @@ func (s *Server) Unban(ctx context.Context, key, reason, actor string) error {
 	})
 }
 
-// Unbind 解绑:清 machine_hash + gen+1 + unbind_count+1,回未激活(需求 3.3)。
-// 下次激活走 inactive 分支重签 param_key,旧机 key 作废。
+// Unbind 解绑:清绑定字段(machine_hash/device/硬件指纹/param_key)+ gen+1 + unbind_count+1,回未激活(需求 3.3)。
+// 时长从首次绑定起算:ExpiresAt/ActivatedAt 一律保留,解绑与换机重绑都不重算;
+// 下次激活走 inactive 分支沿用原到期时间并重签 param_key,旧机 key 作废。
 func (s *Server) Unbind(ctx context.Context, key, reason, actor string) error {
 	return s.cardOp(ctx, key, reason, actor, "unbind", func(c *Card, n *Card) error {
 		if c.Status != StatusBound {
@@ -367,8 +379,6 @@ func (s *Server) Unbind(ctx context.Context, key, reason, actor string) error {
 		n.Gen++
 		n.UnbindCount++
 		n.MachineHash = ""
-		n.ExpiresAt = 0
-		n.ActivatedAt = 0
 		n.ParamKeyEnc = ""
 		n.DeviceID = ""
 		n.DevicePublicKey = ""

@@ -324,7 +324,7 @@ func TestBanUnbanUnbind(t *testing.T) {
 	if _, err := s.Verify(ctx(), auth(key, "machineA")); err != nil {
 		t.Fatalf("解封后 verify 应通: %v", err)
 	}
-	// 解绑:清绑定 + gen+1 + unbind_count+1
+	// 解绑:清绑定 + gen+1 + unbind_count+1;时长字段保留(首次绑定起算,解绑/换绑不重算)
 	c0 = c
 	if err := s.Unbind(ctx(), key, "换机", "admin"); err != nil {
 		t.Fatal(err)
@@ -333,9 +333,18 @@ func TestBanUnbanUnbind(t *testing.T) {
 	if c1.Status != core.StatusInactive || c1.MachineHash != "" || c1.UnbindCount != 1 || c1.Gen != c0.Gen+1 {
 		t.Fatalf("解绑后字段异常: %+v", c1)
 	}
-	// 解绑后他机可激活(重签 param_key)
+	if c1.ExpiresAt != c0.ExpiresAt || c1.ActivatedAt != c0.ActivatedAt {
+		t.Fatalf("解绑不得改变时长字段: before exp=%d act=%d after exp=%d act=%d",
+			c0.ExpiresAt, c0.ActivatedAt, c1.ExpiresAt, c1.ActivatedAt)
+	}
+	// 解绑后他机可激活(重签 param_key),到期时间与首次激活时刻均沿用
 	if _, err := s.Activate(ctx(), auth(key, "machineB"), "user"); err != nil {
 		t.Fatalf("解绑后重激活应通: %v", err)
+	}
+	c2, _ := s.GetCard(ctx(), key)
+	if c2.ExpiresAt != c0.ExpiresAt || c2.ActivatedAt != c0.ActivatedAt {
+		t.Fatalf("换机重激活不得重算时长: before exp=%d act=%d after exp=%d act=%d",
+			c0.ExpiresAt, c0.ActivatedAt, c2.ExpiresAt, c2.ActivatedAt)
 	}
 	// 审计链完整
 	audit, err := s.AuditList(ctx(), key)
@@ -350,6 +359,47 @@ func TestBanUnbanUnbind(t *testing.T) {
 		if a["action"] != want[i] {
 			t.Fatalf("审计链[%d]=%v want %s", i, a["action"], want[i])
 		}
+	}
+}
+
+// TestUnbindKeepsExpiryAndExpiredRejects 时长从首次绑定起算:
+// 解绑→换机重激活沿用原到期点;到期后再换机激活一律拒(须续期)。
+func TestUnbindKeepsExpiryAndExpiredRejects(t *testing.T) {
+	s := testutil.NewServer(t)
+	advance := testutil.FixNow(s, time.Now())
+	key := newCard(t, s)
+	if _, err := s.Activate(ctx(), auth(key, "machineA"), "user"); err != nil {
+		t.Fatal(err)
+	}
+	c0, _ := s.GetCard(ctx(), key)
+
+	advance(10 * 24 * time.Hour)
+	if err := s.Unbind(ctx(), key, "换机", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Activate(ctx(), auth(key, "machineB"), "user")
+	if err != nil {
+		t.Fatalf("剩余 20 天换机激活应通: %v", err)
+	}
+	if res.ExpiresAt != c0.ExpiresAt {
+		t.Fatalf("换机激活到期点应沿用: got %d want %d", res.ExpiresAt, c0.ExpiresAt)
+	}
+	c1, _ := s.GetCard(ctx(), key)
+	if c1.ActivatedAt != c0.ActivatedAt || c1.ExpiresAt != c0.ExpiresAt {
+		t.Fatalf("重激活不得改时长字段: %+v", c1)
+	}
+	if _, err := s.Verify(ctx(), auth(key, "machineB")); err != nil {
+		t.Fatalf("新机 verify 应通: %v", err)
+	}
+
+	// 跨过到期点后解绑,再激活须按到期拒绝
+	advance(21 * 24 * time.Hour)
+	if err := s.Unbind(ctx(), key, "再换机", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Activate(ctx(), auth(key, "machineC"), "user"); err == nil ||
+		!strings.Contains(err.Error(), core.CodeCardExpired) {
+		t.Fatalf("到期后重激活应 CARD_EXPIRED: %v", err)
 	}
 }
 

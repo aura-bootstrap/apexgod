@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"regexp"
 	"testing"
 	"time"
 
@@ -139,6 +140,29 @@ func SeedParamsHist(t *testing.T, s *core.Server, version int64, payload string,
 		t.Fatal(err)
 	}
 }
+
+// StripCardExpiry 模拟旧版解绑抹期:把卡行 JSON 里的 expires_at/activated_at 字段抹掉
+// (订正工具 restoreexpiry 的测试造数用)。用正则原位删字段而非 map 重序列化,
+// 保持其余字节与 cardStored 结构体序一致,不破坏后续整值 CAS 基线。
+func StripCardExpiry(t *testing.T, s *core.Server, cardKey string) {
+	t.Helper()
+	cli := redimoClient(s)
+	key := "fengshen-slicer:card:" + cardKey
+	rv, err := cli.GET(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := rv.String()
+	stripped := stripExpiryRe.ReplaceAllString(raw, "")
+	if stripped == raw {
+		t.Fatalf("卡行未见时长字段,无法模拟抹期: %s", raw)
+	}
+	if _, err := cli.SET(key, stripped); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var stripExpiryRe = regexp.MustCompile(`,"(activated_at|expires_at)":\d+`)
 
 // LoginToken 走真实登录 + 会话签发,返回可直接放进 Authorization 的 Bearer 令牌。
 func LoginToken(t *testing.T, s *core.Server, username, pw string) string {

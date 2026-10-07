@@ -512,6 +512,15 @@ void main() {
     expect(c.note, '');
   });
 
+  // 时长从首次绑定起算:解绑回未激活但时长字段保留,跨过到期点的解绑卡徽标=已过期。
+  test('statusLabel 解绑过期卡显示已过期', () {
+    expect(statusLabel('inactive'), '未激活');
+    expect(statusLabel('inactive', expired: true), '已过期');
+    expect(statusLabel('bound', expired: true), '已过期');
+    expect(statusLabel('bound'), '已激活');
+    expect(statusLabel('banned'), '已封禁');
+  });
+
   // design.md §3.3 真值表:groupMachine16 的行为必须与 Go 侧 core.MachineLabel
   // 及用户版引擎 hashMask 逐字节一致(三处显示同一串)。
   test('groupMachine16 真值表', () {
