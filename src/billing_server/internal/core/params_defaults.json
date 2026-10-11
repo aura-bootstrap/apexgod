@@ -189,6 +189,46 @@
         "max": 2
       }
     },
+    "audio_timbre": {
+      "enabled": false,
+      "fallback": "dsp",
+      "dsp_coloring": {
+        "reverb_probability": 0,
+        "reverb_delay_ms": {
+          "min": 40,
+          "max": 90
+        },
+        "reverb_decay": {
+          "min": 0.2,
+          "max": 0.5
+        },
+        "chorus_probability": 0,
+        "eq_tilt_preset": "off"
+      },
+      "stem_separation": {
+        "enabled": false,
+        "model": "htdemucs",
+        "device": "auto",
+        "vocal_gain": {
+          "min": 0.9,
+          "max": 1.1
+        },
+        "bgm_gain": {
+          "min": 0.85,
+          "max": 1
+        },
+        "bgm_eq_tilt": "off",
+        "bgm_tempo_pct": 0
+      },
+      "voice_conversion": {
+        "enabled": false,
+        "engine": "seed_vc",
+        "voice_library_dir": "voices",
+        "voice_pick": "random",
+        "fixed_voice": "",
+        "pitch_shift_semitones": 0
+      }
+    },
     "encoding_variation": {
       "crf_candidates": [
         27,

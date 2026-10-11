@@ -68,6 +68,22 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 		{"noise low frequency", "dedup.noise_disturbance.low_frequency_share", func(c *Config) { c.Dedup.NoiseDisturbance.LowFrequencyShare = RangeF{0, .51} }},
 		{"noise hot pixel", "dedup.noise_disturbance.hot_pixel_density", func(c *Config) { c.Dedup.NoiseDisturbance.HotPixelDensity = RangeF{0, .0011} }},
 		{"gain range", "dedup.audio_adjustment.gain_db", func(c *Config) { c.Dedup.AudioAdjustment.GainDB = RangeF{2, 1} }},
+		{"timbre fallback", "dedup.audio_timbre.fallback", func(c *Config) { c.Dedup.AudioTimbre.Fallback = "mute" }},
+		{"timbre reverb probability", "dedup.audio_timbre.dsp_coloring.reverb_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1.01 }},
+		{"timbre reverb delay", "dedup.audio_timbre.dsp_coloring.reverb_delay_ms", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS = RangeF{5, 600} }},
+		{"timbre reverb decay", "dedup.audio_timbre.dsp_coloring.reverb_decay", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDecay = RangeF{0.01, 1} }},
+		{"timbre chorus probability", "dedup.audio_timbre.dsp_coloring.chorus_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ChorusProbability = -0.01 }},
+		{"timbre eq preset", "dedup.audio_timbre.dsp_coloring.eq_tilt_preset", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "metallic" }},
+		{"timbre sep model", "dedup.audio_timbre.stem_separation.model", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Model = "mdx" }},
+		{"timbre sep device", "dedup.audio_timbre.stem_separation.device", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Device = "directml" }},
+		{"timbre vocal gain", "dedup.audio_timbre.stem_separation.vocal_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.VocalGain = RangeF{0.1, 3} }},
+		{"timbre bgm gain", "dedup.audio_timbre.stem_separation.bgm_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmGain = RangeF{2, 1} }},
+		{"timbre bgm eq", "dedup.audio_timbre.stem_separation.bgm_eq_tilt", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt = "radio" }},
+		{"timbre bgm tempo", "dedup.audio_timbre.stem_separation.bgm_tempo_pct", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmTempoPct = 15 }},
+		{"timbre vc engine", "dedup.audio_timbre.voice_conversion.engine", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.Engine = "rvc" }},
+		{"timbre vc pick", "dedup.audio_timbre.voice_conversion.voice_pick", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "weighted" }},
+		{"timbre vc fixed empty", "dedup.audio_timbre.voice_conversion.fixed_voice", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "fixed" }},
+		{"timbre vc semitones", "dedup.audio_timbre.voice_conversion.pitch_shift_semitones", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.PitchShiftSemitones = 7 }},
 		{"crf", "dedup.encoding_variation.crf_candidates", func(c *Config) { c.Dedup.EncodingVariation.CRFCandidates = nil }},
 		{"shadows", "dedup.curves_and_vibrance.shadows_y", func(c *Config) { c.Dedup.CurvesAndVibrance.ShadowsY = RangeF{2, 1} }},
 		{"midtones", "dedup.curves_and_vibrance.midtones_y", func(c *Config) { c.Dedup.CurvesAndVibrance.MidtonesY = RangeF{2, 1} }},
@@ -116,6 +132,37 @@ func TestValidateAcceptsEmptyCropMode(t *testing.T) {
 	cfg.Clip.Cropping.Mode = ""
 	if hasField(cfg.Validate(), "clip.cropping.mode") {
 		t.Fatalf("空裁剪模式应放行(本地按 full 处理): %+v", cfg.Validate())
+	}
+}
+
+func TestAudioTimbreDefaultsAndSeparationLinkage(t *testing.T) {
+	cfg := Default()
+	at := cfg.Dedup.AudioTimbre
+	if at.Enabled || at.Fallback != "dsp" || at.DSPColoring.ReverbProbability != 0 ||
+		at.DSPColoring.EQTiltPreset != "off" || at.StemSeparation.Enabled ||
+		at.StemSeparation.Model != "htdemucs" || at.StemSeparation.Device != "auto" ||
+		at.VoiceConversion.Enabled || at.VoiceConversion.Engine != "seed_vc" ||
+		at.VoiceConversion.VoicePick != "random" {
+		t.Fatalf("audio_timbre 默认值应全层关闭: %+v", at)
+	}
+	if errs := cfg.Validate(); len(errs) != 0 {
+		t.Fatalf("默认 audio_timbre 不应产生校验错误: %+v", errs)
+	}
+	if at.NeedsSeparation() {
+		t.Fatal("总开关关闭时不得要求分离")
+	}
+	at.Enabled = true
+	if at.NeedsSeparation() {
+		t.Fatal("仅总开关开启而两层皆关时不得要求分离")
+	}
+	at.VoiceConversion.Enabled = true
+	if !at.NeedsSeparation() {
+		t.Fatal("VC 开启须联动要求分离(AC4.5)")
+	}
+	at.VoiceConversion.Enabled = false
+	at.StemSeparation.Enabled = true
+	if !at.NeedsSeparation() {
+		t.Fatal("分离层开启须要求分离")
 	}
 }
 

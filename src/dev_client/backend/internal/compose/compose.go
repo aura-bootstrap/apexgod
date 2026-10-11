@@ -387,6 +387,22 @@ func BuildAudioChain(p *dedup.Params) string {
 	if math.Abs(audioTempo-1) >= 0.0001 {
 		af = append(af, "atempo="+trimFloat(audioTempo, 6))
 	}
+	// audio_timbre DSP 着色:混响/合唱/EQ 预设倾斜全部时长中性(不碰时间轴),
+	// 位于唯一 atempo 之后、多点均衡之前;零值关闭档链串与既有逐字一致
+	if p.ReverbDelay > 0 && p.ReverbDecay > 0 {
+		af = append(af, "aecho=0.8:0.9:"+trimFloat(p.ReverbDelay, 1)+":"+trimFloat(p.ReverbDecay, 2))
+	}
+	if p.Chorus {
+		af = append(af, "chorus=0.7:0.9:55:0.4:0.25:2")
+	}
+	switch p.EQTilt {
+	case "warm":
+		af = append(af, "equalizer=f=250:width_type=q:w=1:g=2.5", "equalizer=f=8000:width_type=q:w=1:g=-2.5")
+	case "bright":
+		af = append(af, "equalizer=f=250:width_type=q:w=1:g=-2", "equalizer=f=8000:width_type=q:w=1:g=3")
+	case "radio":
+		af = append(af, "highpass=f=300", "lowpass=f=3400", "equalizer=f=1000:width_type=q:w=1:g=2")
+	}
 	// R11 多点均衡:任一频点 |增益|≥0.5 即接管,逐频点 equalizer(q=1) 替代既有 bass/treble
 	// 两固定点;|g|<0.5 的频点跳过(接管跳过逻辑)。全零时走既有路径,零差异回归由此锁定。
 	eqOn := false

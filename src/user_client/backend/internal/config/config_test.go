@@ -53,6 +53,68 @@ func TestDefaultAndLocalProjection(t *testing.T) {
 	}
 }
 
+func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
+	cfg := Default()
+	at := cfg.Dedup.AudioTimbre
+	if at.Enabled || at.Fallback != "dsp" || at.DSPColoring.ReverbProbability != 0 ||
+		at.DSPColoring.EQTiltPreset != "off" || at.StemSeparation.Enabled ||
+		at.StemSeparation.Model != "htdemucs" || at.StemSeparation.Device != "auto" ||
+		at.VoiceConversion.Enabled || at.VoiceConversion.Engine != "seed_vc" ||
+		at.VoiceConversion.VoicePick != "random" {
+		t.Fatalf("audio_timbre 默认值应全层关闭: %+v", at)
+	}
+	if errs := cfg.Validate(); len(errs) != 0 {
+		t.Fatalf("默认 audio_timbre 不应产生校验错误: %+v", errs)
+	}
+
+	cases := []struct {
+		field string
+		bad   func(*Config)
+	}{
+		{"dedup.audio_timbre.fallback", func(c *Config) { c.Dedup.AudioTimbre.Fallback = "mute" }},
+		{"dedup.audio_timbre.dsp_coloring.reverb_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1.01 }},
+		{"dedup.audio_timbre.dsp_coloring.reverb_delay_ms", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS = RangeF{5, 600} }},
+		{"dedup.audio_timbre.dsp_coloring.reverb_decay", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDecay = RangeF{0.01, 1} }},
+		{"dedup.audio_timbre.dsp_coloring.chorus_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ChorusProbability = -0.01 }},
+		{"dedup.audio_timbre.dsp_coloring.eq_tilt_preset", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "metallic" }},
+		{"dedup.audio_timbre.stem_separation.model", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Model = "mdx" }},
+		{"dedup.audio_timbre.stem_separation.device", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Device = "directml" }},
+		{"dedup.audio_timbre.stem_separation.vocal_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.VocalGain = RangeF{0.1, 3} }},
+		{"dedup.audio_timbre.stem_separation.bgm_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmGain = RangeF{2, 1} }},
+		{"dedup.audio_timbre.stem_separation.bgm_eq_tilt", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt = "radio" }},
+		{"dedup.audio_timbre.stem_separation.bgm_tempo_pct", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmTempoPct = 15 }},
+		{"dedup.audio_timbre.voice_conversion.engine", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.Engine = "rvc" }},
+		{"dedup.audio_timbre.voice_conversion.voice_pick", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "weighted" }},
+		{"dedup.audio_timbre.voice_conversion.fixed_voice", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "fixed" }},
+		{"dedup.audio_timbre.voice_conversion.pitch_shift_semitones", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.PitchShiftSemitones = 7 }},
+	}
+	for _, tt := range cases {
+		c := Default()
+		tt.bad(c)
+		if !hasField(c.Validate(), tt.field) {
+			t.Fatalf("未返回最终字段路径 %q: %+v", tt.field, c.Validate())
+		}
+	}
+
+	at = Default().Dedup.AudioTimbre
+	if at.NeedsSeparation() {
+		t.Fatal("总开关关闭时不得要求分离")
+	}
+	at.Enabled = true
+	if at.NeedsSeparation() {
+		t.Fatal("仅总开关开启而两层皆关时不得要求分离")
+	}
+	at.VoiceConversion.Enabled = true
+	if !at.NeedsSeparation() {
+		t.Fatal("VC 开启须联动要求分离(AC4.5)")
+	}
+	at.VoiceConversion.Enabled = false
+	at.StemSeparation.Enabled = true
+	if !at.NeedsSeparation() {
+		t.Fatal("分离层开启须要求分离")
+	}
+}
+
 func TestMergeCoreUsesCompleteLocalOverlay(t *testing.T) {
 	local := Default()
 	local.Overlay.Title.FontFile = "local-title.ttf"

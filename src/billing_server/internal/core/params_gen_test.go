@@ -676,3 +676,97 @@ func TestGenerateParamsAutoSwitches(t *testing.T) {
 		t.Fatalf("自动编码不得删除动态字段: %v", enc)
 	}
 }
+
+// audio_timbre 版本门控:<2.13.0 客户端不下发(旧端不认识该节),>=2.13.0 原样透传。
+func TestGenerateParamsAudioTimbreVersionGate(t *testing.T) {
+	payload := map[string]any{
+		"dedup": map[string]any{
+			"audio_timbre": map[string]any{
+				"enabled":  true,
+				"fallback": "dsp",
+				"voice_conversion": map[string]any{
+					"enabled":   true,
+					"voice_pick": "round_robin",
+				},
+			},
+		},
+	}
+	for _, ver := range []string{"", "2.12.31", "1.9.0"} {
+		out, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": ver}, paramsRow(t, payload), "AAAA")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at := objectAt(objectAt(out, "dedup"), "audio_timbre"); at != nil {
+			t.Fatalf("ver=%q 不应下发 audio_timbre: %v", ver, at)
+		}
+	}
+	out, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"}, paramsRow(t, payload), "AAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := objectAt(objectAt(out, "dedup"), "audio_timbre")
+	if at == nil || at["enabled"] != true {
+		t.Fatalf("ver=2.13.0 应透传 audio_timbre: %v", at)
+	}
+	vc := objectAt(at, "voice_conversion")
+	if vc == nil || vc["voice_pick"] != "round_robin" {
+		t.Fatalf("voice_conversion 子节应原样透传: %v", vc)
+	}
+}
+
+// audio_timbre 四个区间字段进入卡级缩窄白名单:缩窄后仍在原区间内且同卡可复现。
+func TestNarrowAudioTimbreRanges(t *testing.T) {
+	payload := func() map[string]any {
+		return map[string]any{"dedup": map[string]any{"audio_timbre": map[string]any{
+			"dsp_coloring": map[string]any{
+				"reverb_delay_ms": map[string]any{"min": 40.0, "max": 90.0},
+				"reverb_decay":    map[string]any{"min": 0.2, "max": 0.5},
+			},
+			"stem_separation": map[string]any{
+				"vocal_gain": map[string]any{"min": 0.9, "max": 1.1},
+				"bgm_gain":   map[string]any{"min": 0.85, "max": 1.0},
+			},
+		}}}
+	}
+	out1, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"}, paramsRow(t, payload()), "CARD1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out2, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"}, paramsRow(t, payload()), "CARD1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(out map[string]any, path ...string) map[string]any {
+		m := out
+		for _, p := range path {
+			m = objectAt(m, p)
+			if m == nil {
+				t.Fatalf("路径 %v 缺失", path)
+			}
+		}
+		return m
+	}
+	bounds := []struct {
+		rng  map[string]any
+		lo   float64
+		hi   float64
+		path []string
+	}{
+		{nil, 40, 90, []string{"dedup", "audio_timbre", "dsp_coloring", "reverb_delay_ms"}},
+		{nil, 0.2, 0.5, []string{"dedup", "audio_timbre", "dsp_coloring", "reverb_decay"}},
+		{nil, 0.9, 1.1, []string{"dedup", "audio_timbre", "stem_separation", "vocal_gain"}},
+		{nil, 0.85, 1.0, []string{"dedup", "audio_timbre", "stem_separation", "bgm_gain"}},
+	}
+	for i := range bounds {
+		r1 := check(out1, bounds[i].path...)
+		r2 := check(out2, bounds[i].path...)
+		lo, _ := r1["min"].(float64)
+		hi, _ := r1["max"].(float64)
+		if lo < bounds[i].lo || hi > bounds[i].hi || hi <= lo {
+			t.Fatalf("%v 缩窄越界: [%v,%v] ⊄ [%v,%v]", bounds[i].path, lo, hi, bounds[i].lo, bounds[i].hi)
+		}
+		if !reflect.DeepEqual(r1, r2) {
+			t.Fatalf("%v 同卡两次缩窄不一致: %v vs %v", bounds[i].path, r1, r2)
+		}
+	}
+}

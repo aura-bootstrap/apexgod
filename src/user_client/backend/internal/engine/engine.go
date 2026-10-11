@@ -17,6 +17,7 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/fingerprint"
 	"fengshen-slicer/internal/master"
+	"fengshen-slicer/internal/timbre"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/sysinfo"
 )
@@ -280,6 +281,22 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		if err != nil {
 			emit(events, Event{Type: EvError, Msg: err.Error()})
 			return err
+		}
+	}
+	// 音色处理:母带构建之后、校验之前插入;视频轨零改动,失败内部回落不阻断出片。
+	// fallback=original 时归零 dsp_coloring(出片阶段 GenParams 不再物化着色)。
+	if cfg.Dedup.AudioTimbre.Enabled {
+		emit(events, Event{Type: EvStage, Msg: "音色处理"})
+		stageProgress(events, -1)
+		var trep timbre.Report
+		masterPath, trep = timbre.Process(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
+			cfg.Spec.OutputSpec.AudioBitrate,
+			func(msg string, args ...any) { logEv(events, msg, args...) })
+		if trep.Fallback != "" {
+			logWarn(events, "音色处理回落: 策略=%s 环节=%s", trep.Fallback, trep.Stage)
+			if trep.Fallback == "original" {
+				cfg.Dedup.AudioTimbre = config.AudioTimbreCfg{}
+			}
 		}
 	}
 	// 母带校验/扫描无度量:stageProgress(-1)=伪进度约定(与版本卡 Pct=-1 同型),

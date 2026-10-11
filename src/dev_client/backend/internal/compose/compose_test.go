@@ -436,6 +436,57 @@ func TestBuildAudioChainPitchSolver(t *testing.T) {
 	}
 }
 
+func TestBuildAudioChainTimbreColoring(t *testing.T) {
+	// 零值关闭档:链与既有 golden 逐字一致,不得出现着色段
+	off := baseParams()
+	if got := BuildAudioChain(off); strings.Contains(got, "aecho") || strings.Contains(got, "chorus") ||
+		strings.Contains(got, "highpass") || strings.Contains(got, "lowpass") {
+		t.Fatalf("关闭档不得出现着色段: %s", got)
+	}
+	// 时长中性锚点:仅着色时链内不得新增 atempo/setpts 类时间轴项
+	p := baseParams()
+	p.ReverbDelay = 60
+	p.ReverbDecay = 0.4
+	p.Chorus = true
+	p.EQTilt = "warm"
+	got := BuildAudioChain(p)
+	want := "aecho=0.8:0.9:60:0.4,chorus=0.7:0.9:55:0.4:0.25:2,equalizer=f=250:width_type=q:w=1:g=2.5,equalizer=f=8000:width_type=q:w=1:g=-2.5"
+	if got != want {
+		t.Fatalf("着色链不符: got %s want %s", got, want)
+	}
+	if strings.Contains(got, "atempo") {
+		t.Fatalf("仅着色时不得出现 atempo(时长中性): %s", got)
+	}
+	// bright 与 radio 预设锚点
+	p.EQTilt = "bright"
+	if got := BuildAudioChain(p); !strings.Contains(got, "equalizer=f=250:width_type=q:w=1:g=-2") || !strings.Contains(got, "equalizer=f=8000:width_type=q:w=1:g=3") {
+		t.Fatalf("bright 预设锚点不符: %s", got)
+	}
+	p.EQTilt = "radio"
+	if got := BuildAudioChain(p); !strings.Contains(got, "highpass=f=300") || !strings.Contains(got, "lowpass=f=3400") || !strings.Contains(got, "equalizer=f=1000:width_type=q:w=1:g=2") {
+		t.Fatalf("radio 预设锚点不符: %s", got)
+	}
+	// 链序:atempo → 着色 → 多点均衡 → extrastereo
+	p = baseParams()
+	p.Atempo = 1.0007
+	p.ReverbDelay = 60
+	p.ReverbDecay = 0.4
+	p.EqBands = []int{250}
+	p.EqGains = []float64{2}
+	p.StereoWidth = 1.1
+	got = BuildAudioChain(p)
+	want = "atempo=1.0007,aecho=0.8:0.9:60:0.4,equalizer=f=250:width_type=q:w=1:g=2,extrastereo=m=1.1"
+	if got != want {
+		t.Fatalf("链序应为 atempo→着色→equalizer→extrastereo: got %s want %s", got, want)
+	}
+	// 单边零值守卫:仅 delay 或仅 decay 不出 aecho
+	p = baseParams()
+	p.ReverbDelay = 60
+	if got := BuildAudioChain(p); strings.Contains(got, "aecho") {
+		t.Fatalf("仅 delay 不得出 aecho: %s", got)
+	}
+}
+
 func TestBuildAudioChainStereoEq(t *testing.T) {
 	// eqOn:任一 |g|>=0.5 接管,逐频点 equalizer(q=1) 替代 bass/treble;|g|<0.5 跳过
 	p := baseParams()

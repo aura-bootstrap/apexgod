@@ -1,0 +1,10 @@
+{
+  "voices": [
+    { "id": "huihui_f_calm", "file": "huihui_f_calm.wav", "gender": "female", "style": "calm", "duration_sec": 14.75 },
+    { "id": "huihui_f_bright", "file": "huihui_f_bright.wav", "gender": "female", "style": "bright", "duration_sec": 14.73 },
+    { "id": "huihui_f_deep", "file": "huihui_f_deep.wav", "gender": "female", "style": "deep", "duration_sec": 14.74 },
+    { "id": "zira_f_en", "file": "zira_f_en.wav", "gender": "female", "style": "en_neutral", "duration_sec": 10.64 },
+    { "id": "zira_f_en_hi", "file": "zira_f_en_hi.wav", "gender": "female", "style": "en_bright", "duration_sec": 10.61 },
+    { "id": "zira_f_en_lo", "file": "zira_f_en_lo.wav", "gender": "female", "style": "en_deep", "duration_sec": 10.62 }
+  ]
+}

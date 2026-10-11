@@ -233,6 +233,9 @@ func nestedBool(m map[string]any, objectKey, boolKey string) bool {
 }
 
 func adaptParamsForClient(out map[string]any, clientVersion string) {
+	if compareVersion(clientVersion, "2.13.0") < 0 {
+		delete(objectAt(out, "dedup"), "audio_timbre")
+	}
 	if compareVersion(clientVersion, "2.12.24") < 0 {
 		delete(objectAt(out, "clip"), "bookends")
 		delete(objectAt(out, "overlay"), "template_fusion")
@@ -557,6 +560,10 @@ func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
 		{"audio_adjustment", "pitch_semitone"},
 		{"audio_adjustment", "stereo_width"},
 		{"audio_adjustment", "eq_gain"},
+		{"audio_timbre", "dsp_coloring", "reverb_delay_ms"},
+		{"audio_timbre", "dsp_coloring", "reverb_decay"},
+		{"audio_timbre", "stem_separation", "vocal_gain"},
+		{"audio_timbre", "stem_separation", "bgm_gain"},
 		{"encoding_variation", "gop_jitter"},
 		{"curves_and_vibrance", "shadows_y"},
 		{"curves_and_vibrance", "midtones_y"},

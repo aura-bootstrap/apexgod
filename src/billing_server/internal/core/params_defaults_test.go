@@ -204,8 +204,8 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	}
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
-	if len(leaves) != 181 {
-		t.Errorf("默认值表叶路径应 181 条(range 计 min/max 两条),得 %d", len(leaves))
+	if len(leaves) != 205 {
+		t.Errorf("默认值表叶路径应 205 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {

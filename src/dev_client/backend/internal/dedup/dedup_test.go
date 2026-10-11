@@ -16,6 +16,38 @@ import (
 	jsonstore "fengshen-slicer/internal/store"
 )
 
+func TestGenParamsAudioTimbreColoring(t *testing.T) {
+	offCfg := config.Default()
+	onCfg := config.Default()
+	onCfg.Dedup.AudioTimbre.Enabled = true
+	onCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1
+	onCfg.Dedup.AudioTimbre.DSPColoring.ChorusProbability = 1
+	onCfg.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "warm"
+
+	off := GenParams(rand.New(rand.NewSource(42)), offCfg, 981.4, nil, nil, nil)
+	if off.ReverbDelay != 0 || off.ReverbDecay != 0 || off.Chorus || off.EQTilt != "" {
+		t.Fatalf("总开关关闭时着色字段必须零值: %+v", off)
+	}
+	on := GenParams(rand.New(rand.NewSource(42)), onCfg, 981.4, nil, nil, nil)
+	if on.ReverbDelay < 40 || on.ReverbDelay > 90 || on.ReverbDecay < 0.2 || on.ReverbDecay > 0.5 {
+		t.Fatalf("混响物化须在配置区间内: delay=%v decay=%v", on.ReverbDelay, on.ReverbDecay)
+	}
+	if !on.Chorus || on.EQTilt != "warm" {
+		t.Fatalf("概率 1 时合唱与 EQ 预设必须物化: chorus=%v tilt=%q", on.Chorus, on.EQTilt)
+	}
+	// 追加在抽参末尾:同种子下既有字段不受扰动
+	if off.PixelShift != on.PixelShift || off.Atempo != on.Atempo || !reflect.DeepEqual(off.EqGains, on.EqGains) || off.PitchSemitone != on.PitchSemitone {
+		t.Fatal("着色抽参不得扰动既有字段序列")
+	}
+	// 概率 0 时零物化
+	zeroCfg := config.Default()
+	zeroCfg.Dedup.AudioTimbre.Enabled = true
+	zero := GenParams(rand.New(rand.NewSource(42)), zeroCfg, 981.4, nil, nil, nil)
+	if zero.ReverbDelay != 0 || zero.Chorus || zero.EQTilt != "" {
+		t.Fatalf("概率 0 且预设 off 时不得物化: %+v", zero)
+	}
+}
+
 func TestGenParamsFullMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"

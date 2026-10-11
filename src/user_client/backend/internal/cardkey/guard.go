@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -30,8 +31,16 @@ var ErrDeviceIdentity = errors.New("设备身份无法读取")
 
 const ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
+// sandboxURLEnv 沙盒注入点:设置后 Guard 指向该地址(允许 http),发布环境不设置即线上常量。
+// 仅联调用;若该特性分支转正,发布前须复核此注入点去留。
+const sandboxURLEnv = "FENGSHEN_CARDKEY_URL"
+
 func NewGuard(exeDir string) *Guard {
-	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: ServerURL}}
+	base := ServerURL
+	if override := strings.TrimSpace(os.Getenv(sandboxURLEnv)); override != "" {
+		base = override
+	}
+	return &Guard{ExeDir: exeDir, Client: &Client{BaseURL: base}}
 }
 
 func (g *Guard) machineID() (string, bool, error) {
@@ -74,7 +83,7 @@ func (g *Guard) checkServer() error {
 	if base == "" {
 		return errNoServer
 	}
-	if !strings.HasPrefix(base, "https://") {
+	if !strings.HasPrefix(base, "https://") && strings.TrimSpace(os.Getenv(sandboxURLEnv)) == "" {
 		return errors.New("授权码服务端地址须为 https")
 	}
 	return nil
