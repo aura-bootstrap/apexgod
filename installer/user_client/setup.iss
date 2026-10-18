@@ -1,6 +1,6 @@
 ; 峰神引擎-切片生成器 Windows 安装包(Inno Setup 6)—— 用户版(授权码鉴权,核心参数服务端下发)
 ; 构建: 先组装 release\user_client\, 再跑本目录 make.ps1
-; 产物: installer\user_client\output\峰神引擎-切片生成器-用户版-v2.12.25-installer.exe
+; 产物: installer\user_client\output\峰神引擎-切片生成器-用户版-v2.13.0-installer.exe(+ -1.bin…-N.bin 分卷)
 
 #define MyAppName "峰神引擎-切片生成器"
 #define MyAppVersion "2.13.0"
@@ -22,8 +22,10 @@ OutputDir=installer\user_client\output
 OutputBaseFilename=峰神引擎-切片生成器-用户版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
-; 瘦身包(不含模板融合素材)单 exe 即可;若恢复打包 149 个 CSJ(约 22GB),必须重新开启分卷:
-; DiskSpanning=yes / DiskSliceSize=2000000000(单 Setup.exe 4.2GB 上限,2GB/卷兼顾 GitHub Release 单资产上限)
+; 音色 sidecar(venv+seed-vc 模型约 8.6GB)进包后超单 exe 4.2GB 上限,必须分卷;
+; 2GB/卷同时兼顾 GitHub Release 单资产 2GB 上限。负载小(无 sidecar)时仍只产单 exe。
+DiskSpanning=yes
+DiskSliceSize=2000000000
 WizardStyle=modern
 SetupIconFile=src\user_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}

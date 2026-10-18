@@ -23,8 +23,10 @@ OutputDir=installer\dev_client\output
 OutputBaseFilename=峰神引擎-切片生成器-开发版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
-; 瘦身包(不含模板融合素材)单 exe 即可;若恢复打包 149 个 CSJ(约 22GB),必须重新开启分卷:
-; DiskSpanning=yes / DiskSliceSize=2000000000(单 Setup.exe 4.2GB 上限,2GB/卷兼顾 GitHub Release 单资产上限)
+; 音色 sidecar(venv+seed-vc 模型约 8.6GB)进包后超单 exe 4.2GB 上限,必须分卷;
+; 2GB/卷同时兼顾 GitHub Release 单资产 2GB 上限。负载小(无 sidecar)时仍只产单 exe。
+DiskSpanning=yes
+DiskSliceSize=2000000000
 WizardStyle=modern
 SetupIconFile=src\dev_client\frontend\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
