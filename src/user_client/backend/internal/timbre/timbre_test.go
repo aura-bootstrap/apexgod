@@ -160,6 +160,30 @@ func TestLibraryPick(t *testing.T) {
 	}
 }
 
+// round_robin 游标须跨出片持续推进:两次独立加载同目录(模拟两次出片)返回同一缓存实例。
+func TestLibraryCachedRoundRobinProgress(t *testing.T) {
+	dir := writeVoiceLib(t, `{"voices":[
+		{"id":"va","file":"a.wav","gender":"f","style":"calm","duration_sec":8},
+		{"id":"vb","file":"b.wav","gender":"m","style":"bright","duration_sec":6}]}`)
+	rng := rand.New(rand.NewSource(1))
+	l1, err := loadLibraryCached(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := l1.pick(rng, "round_robin", "")
+	l2, err := loadLibraryCached(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l1 != l2 {
+		t.Fatal("同目录须返回缓存实例")
+	}
+	second, _ := l2.pick(rng, "round_robin", "")
+	if first.ID != "va" || second.ID != "vb" {
+		t.Fatalf("跨次推进: %s %s", first.ID, second.ID)
+	}
+}
+
 func TestResolveVoiceDir(t *testing.T) {
 	abs := os.TempDir()
 	if !filepath.IsAbs(abs) {
