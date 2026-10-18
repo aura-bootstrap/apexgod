@@ -138,26 +138,25 @@ func TestValidateAcceptsEmptyCropMode(t *testing.T) {
 func TestAudioTimbreDefaultsAndSeparationLinkage(t *testing.T) {
 	cfg := Default()
 	at := cfg.Dedup.AudioTimbre
-	if at.Enabled || at.Fallback != "dsp" || at.DSPColoring.ReverbProbability != 0 ||
-		at.DSPColoring.EQTiltPreset != "off" || at.StemSeparation.Enabled ||
-		at.StemSeparation.Model != "htdemucs" || at.StemSeparation.Device != "auto" ||
-		at.VoiceConversion.Enabled || at.VoiceConversion.Engine != "seed_vc" ||
-		at.VoiceConversion.VoicePick != "random" {
-		t.Fatalf("audio_timbre 默认值应全层关闭: %+v", at)
+	// 开发版默认开启推荐配置(2026-10-18 拍板):三层全开、轻混响必中、暖 EQ、
+	// htdemucs+auto、近单位增益区间随机、BGM +3% 变速、VC 轮播不变调。
+	want := AudioTimbreCfg{
+		Enabled: true, Fallback: "dsp",
+		DSPColoring: DSPColoringCfg{ReverbProbability: 1.0, ReverbDelayMS: RangeF{40, 65},
+			ReverbDecay: RangeF{0.2, 0.35}, ChorusProbability: 0.3, EQTiltPreset: "warm"},
+		StemSeparation: StemSeparationCfg{Enabled: true, Model: "htdemucs", Device: "auto",
+			VocalGain: RangeF{0.95, 1.05}, BgmGain: RangeF{0.88, 0.98}, BgmEqTilt: "off", BgmTempoPct: 3},
+		VoiceConversion: VoiceConversionCfg{Enabled: true, Engine: "seed_vc", VoiceLibraryDir: "voices",
+			VoicePick: "round_robin", FixedVoice: "", PitchShiftSemitones: 0},
+	}
+	if at != want {
+		t.Fatalf("audio_timbre 默认值应为推荐配置: got %+v", at)
 	}
 	if errs := cfg.Validate(); len(errs) != 0 {
 		t.Fatalf("默认 audio_timbre 不应产生校验错误: %+v", errs)
 	}
-	if at.NeedsSeparation() {
-		t.Fatal("总开关关闭时不得要求分离")
-	}
-	at.Enabled = true
-	if at.NeedsSeparation() {
-		t.Fatal("仅总开关开启而两层皆关时不得要求分离")
-	}
-	at.VoiceConversion.Enabled = true
 	if !at.NeedsSeparation() {
-		t.Fatal("VC 开启须联动要求分离(AC4.5)")
+		t.Fatal("默认推荐配置两层皆开,必须要求分离")
 	}
 	at.VoiceConversion.Enabled = false
 	at.StemSeparation.Enabled = true

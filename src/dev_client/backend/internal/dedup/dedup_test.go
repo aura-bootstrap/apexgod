@@ -18,6 +18,7 @@ import (
 
 func TestGenParamsAudioTimbreColoring(t *testing.T) {
 	offCfg := config.Default()
+	offCfg.Dedup.AudioTimbre.Enabled = false // 开发版默认已开,显式关闭测零值语义
 	onCfg := config.Default()
 	onCfg.Dedup.AudioTimbre.Enabled = true
 	onCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1
@@ -39,9 +40,12 @@ func TestGenParamsAudioTimbreColoring(t *testing.T) {
 	if off.PixelShift != on.PixelShift || off.Atempo != on.Atempo || !reflect.DeepEqual(off.EqGains, on.EqGains) || off.PitchSemitone != on.PitchSemitone {
 		t.Fatal("着色抽参不得扰动既有字段序列")
 	}
-	// 概率 0 时零物化
+	// 概率 0 时零物化(默认已是混响 1.0/合唱 0.3/warm,须显式归零)
 	zeroCfg := config.Default()
 	zeroCfg.Dedup.AudioTimbre.Enabled = true
+	zeroCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 0
+	zeroCfg.Dedup.AudioTimbre.DSPColoring.ChorusProbability = 0
+	zeroCfg.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "off"
 	zero := GenParams(rand.New(rand.NewSource(42)), zeroCfg, 981.4, nil, nil, nil)
 	if zero.ReverbDelay != 0 || zero.Chorus || zero.EQTilt != "" {
 		t.Fatalf("概率 0 且预设 off 时不得物化: %+v", zero)
@@ -192,6 +196,7 @@ func TestGenParamsPitch(t *testing.T) {
 
 func TestGenParamsStereoEq(t *testing.T) {
 	base := config.Default()
+	base.Dedup.AudioTimbre.Enabled = false // 本测试聚焦 stereo/eq 尾抽次序;默认开启的音色抽参会消费 rng 流,关掉防干扰
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.StereoWidth = config.RangeF{}
 	offCfg.Dedup.AudioAdjustment.EqGain = config.RangeF{}
@@ -395,6 +400,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 
 func TestGenParamsBlockGlitch(t *testing.T) {
 	base := config.Default()
+	base.Dedup.AudioTimbre.Enabled = false // 本测试聚焦 glitch 尾抽次序;默认开启的音色抽参会消费 rng 流,关掉防干扰
 	onCfg := *base
 	onCfg.Dedup.BlockGlitch.Probability = 1
 	onCfg.Dedup.BlockGlitch.Count = config.RangeF{Min: 6, Max: 6}
