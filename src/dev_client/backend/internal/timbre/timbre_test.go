@@ -13,6 +13,37 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
+// TestMain 兼任伪 nvidia-smi:被复制成 nvidia-smi.exe 召唤时直接退出 1,模拟无 GPU 环境。
+func TestMain(m *testing.M) {
+	if strings.HasSuffix(filepath.Base(os.Args[0]), "nvidia-smi.exe") {
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+// TestResolveDeviceAutoFallback PATH 前置伪 nvidia-smi(必失败)后,auto 须回落 cpu。
+func TestResolveDeviceAutoFallback(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nvidia-smi.exe"), data, 0o755); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if got := resolveDevice(context.Background(), "auto"); got != "cpu" {
+		t.Fatalf("auto 无 GPU 应回落 cpu, got %s", got)
+	}
+	if got := resolveDevice(context.Background(), "cuda"); got != "cuda" {
+		t.Fatalf("显式 cuda 不应被探测左右, got %s", got)
+	}
+}
+
 func TestSidecarTimeout(t *testing.T) {
 	if got := sidecarTimeout(0, 4); got != time.Duration(120+600*4)*time.Second {
 		t.Fatalf("zero dur default 600s base: %v", got)
