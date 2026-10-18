@@ -3,6 +3,8 @@ package timbre
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -48,15 +50,14 @@ func resolveDevice(ctx context.Context, device string) string {
 }
 
 // convert 调 Seed-VC 零样本转换人声音色;输出时长与输入偏差 ≥0.1s 判失败(AC4.3)。
+// 音高偏移引擎端完成:seed-vc 仅在 f0_condition 路径响应 --semi-tone-shift,
+// 本链固定 f0_condition=False,故转换后对产物走 asetrate/atempo 变调定式(时长守恒)。
 func convert(ctx context.Context, sc *sidecar, r *ffmpeg.Runner, srcWAV, refWAV, outWAV string, pitchShift float64, logf func(string, ...any)) error {
 	dur, _, err := probeWAV(ctx, r.FFprobe, srcWAV)
 	if err != nil {
 		return fmt.Errorf("人声轨探测失败: %v", err)
 	}
 	args := []string{"--source", srcWAV, "--target", refWAV, "--out", outWAV}
-	if pitchShift != 0 {
-		args = append(args, "--pitch", trimFloat(pitchShift))
-	}
 	if err := sc.run(ctx, "run_seedvc.py", args, sidecarTimeout(dur, 4)); err != nil {
 		return err
 	}
@@ -66,6 +67,32 @@ func convert(ctx context.Context, sc *sidecar, r *ffmpeg.Runner, srcWAV, refWAV,
 	}
 	if abs(out-dur) >= 0.1 {
 		return fmt.Errorf("VC 产物时长 %.3fs 与输入 %.3fs 偏差 ≥0.1s", out, dur)
+	}
+	if pitchShift != 0 {
+		if err := pitchShiftWAV(ctx, r, outWAV, pitchShift, dur); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pitchShiftWAV 变调不变速:k=2^(n/12) 升采样率解读→重采样回→atempo=1/k 钉时长。
+// ±6 半音 → atempo ∈ [0.707,1.414],单实例合法域(0.5~2.0)内。
+func pitchShiftWAV(ctx context.Context, r *ffmpeg.Runner, wav string, semitones, dur0 float64) error {
+	k := math.Pow(2, semitones/12)
+	tmp := wav + ".pitch.wav"
+	af := "aresample=48000,asetrate=" + trimFloat(48000*k) + ",aresample=48000,atempo=" + trimFloat(1/k)
+	if err := r.Run(ctx, []string{"-y", "-i", wav, "-af", af, "-ar", "48000", "-c:a", "pcm_s16le", tmp}, ""); err != nil {
+		return fmt.Errorf("音高偏移失败: %v", err)
+	}
+	d, _, err := probeWAV(ctx, r.FFprobe, tmp)
+	if err != nil || abs(d-dur0) >= 0.1 {
+		os.Remove(tmp)
+		return fmt.Errorf("音高偏移产物时长 %.3fs 与基准 %.3fs 偏差超限", d, dur0)
+	}
+	if err := os.Rename(tmp, wav); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("音高偏移产物替换失败: %v", err)
 	}
 	return nil
 }

@@ -81,7 +81,7 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 	// 3. AI 语音转换(层内回落:失败用原干声继续,分离/混音成果保留)
 	if cfg.Enabled && cfg.VoiceConversion.Enabled {
 		sc, _ := locateSidecar(exeDir)
-		lib, lerr := loadLibrary(resolveVoiceDir(exeDir, cfg.VoiceConversion.VoiceLibraryDir))
+		lib, lerr := loadLibraryCached(resolveVoiceDir(exeDir, cfg.VoiceConversion.VoiceLibraryDir))
 		switch {
 		case sc == nil:
 			logf("音色处理 stage=convert: sidecar 不可用,人声保持原干声")
