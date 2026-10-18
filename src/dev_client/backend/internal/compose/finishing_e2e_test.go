@@ -13,6 +13,7 @@ import (
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/fusion"
 )
 
 func finishTestRunner(t *testing.T) *ffmpeg.Runner {
@@ -101,12 +102,12 @@ func TestFinishingEndToEnd(t *testing.T) {
 	makeFinishVideo(t, r, outro, "green", "400x200", 1.4, 0)
 	templates := filepath.Join(dir, "templates")
 	os.Mkdir(templates, 0700)
-	// Two color phases verify that the template starts at frame zero after
-	// the delay (not just hidden during the first N seconds), then loops.
+	// Left/right color halves turn the per-version drift into a center-pixel
+	// color flip: positive horizontal drift shows the green half, negative red.
 	finishTestCommand(t, r.FFmpeg, "-v", "error", "-y",
-		"-f", "lavfi", "-i", "color=red@0.5:s=80x60:r=25:d=0.2,format=argb",
-		"-f", "lavfi", "-i", "color=green@0.5:s=80x60:r=25:d=0.2,format=argb",
-		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "qtrle", "-pix_fmt", "argb", filepath.Join(templates, "alpha.mov"))
+		"-f", "lavfi", "-i", "color=red@0.5:s=40x60:d=1,format=rgba",
+		"-f", "lavfi", "-i", "color=green@0.5:s=40x60:d=1,format=rgba",
+		"-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-frames:v", "1", filepath.Join(templates, "alpha.png"))
 	cfg, p := finishTestConfig(dir)
 	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro, OutroEnabled: true, OutroPath: outro}
 	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 0.6, Opacity: 0.5}
@@ -129,6 +130,10 @@ func TestFinishingEndToEnd(t *testing.T) {
 	if err != nil || math.Abs(info.duration-5.64) > 0.05 || info.width != 320 || info.height != 240 || !info.audio {
 		t.Fatalf("output=%+v err=%v", info, err)
 	}
+	anim := fusion.NewAnimation(1)
+	drift := func(outT float64) float64 {
+		return anim.DriftX * math.Sin(2*math.Pi*(outT-1-cfg.Overlay.TemplateFusion.SkipSeconds)/anim.DriftXSec + anim.Phase2)
+	}
 	check := func(label string, sec float64, condition func([3]int) bool) {
 		got := finishPixel(t, r, out, sec, 160, 120, 320)
 		if !condition(got) {
@@ -137,9 +142,15 @@ func TestFinishingEndToEnd(t *testing.T) {
 	}
 	check("intro", 0.32, func(p [3]int) bool { return p[0] > 200 && p[1] < 30 && p[2] < 30 })
 	check("body before delay", 1.2, func(p [3]int) bool { return p[0] < 25 && p[1] < 25 && p[2] > 210 })
-	check("template first red frame", 1.64, func(p [3]int) bool { return p[0] > 40 && p[0] < 90 && p[1] < 25 && p[2] > 160 })
-	check("template second green phase", 1.84, func(p [3]int) bool { return p[0] < 25 && p[1] > 20 && p[2] > 160 })
-	check("template loop", 2.04, func(p [3]int) bool { return p[0] > 40 && p[1] < 25 && p[2] > 160 })
+	check("template starts at delay", 1.62, func(p [3]int) bool { return p[2] > 160 && p[2] < 230 })
+	if d := drift(1.7); d < 3 {
+		t.Fatalf("seq=1 drift at 1.7s must be clearly positive for the green-half check: %v", d)
+	}
+	check("template green half", 1.7, func(p [3]int) bool { return p[0] < 25 && p[1] > 20 && p[2] > 160 && p[2] < 230 })
+	if d := drift(3.6); d > -3 {
+		t.Fatalf("seq=1 drift at 3.6s must be clearly negative for the red-half check: %v", d)
+	}
+	check("template drifted to red half", 3.6, func(p [3]int) bool { return p[0] > 40 && p[0] < 95 && p[1] < 25 && p[2] > 160 && p[2] < 230 })
 	check("outro untouched", 4.6, func(p [3]int) bool { return p[0] < 25 && p[1] > 90 && p[2] < 25 })
 	edge := finishPixel(t, r, out, 0.32, 5, 120, 320)
 	if edge[0]+edge[1]+edge[2] > 30 {
@@ -162,46 +173,6 @@ func TestFinishingEndToEnd(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(dir, ".fengshen-finish-*.mp4"))
 	if len(left) != 0 {
 		t.Fatalf("temporary outputs left: %v", left)
-	}
-}
-
-func TestFinishingActualCSJ(t *testing.T) {
-	r := finishTestRunner(t)
-	sample := os.Getenv("CSJ_FIXTURE")
-	if sample == "" {
-		t.Skip("set CSJ_FIXTURE to a copied sandbox sample")
-	}
-	dir := t.TempDir()
-	templates := filepath.Join(dir, "templates")
-	os.Mkdir(templates, 0700)
-	data, err := os.ReadFile(sample)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(templates, "sample.csj"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	body := filepath.Join(dir, "body.mp4")
-	makeFinishVideo(t, r, body, "blue", "320x240", 3.24, 600)
-	cfg, p := finishTestConfig(dir)
-	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 0.6, Opacity: 0.5}
-	ctx, err := prepareFinishingAt(context.Background(), cfg, installTestTemplates(t, cfg, templates))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 2})
-	out, err := Version(ctx, r, p, 1, "", "test", cfg, body, dir, func(msg string) { t.Log(msg) }, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := probeFinishMedia(ctx, r, out)
-	if err != nil || math.Abs(info.duration-3.24) > 0.05 {
-		t.Fatalf("output=%+v err=%v", info, err)
-	}
-	finishTestCommand(t, r.FFmpeg, "-v", "error", "-i", out, "-f", "null", "-")
-	left, _ := filepath.Glob(filepath.Join(dir, "fusion-*"))
-	if len(left) != 0 {
-		t.Fatalf("decrypted temp not removed: %v", left)
 	}
 }
 
@@ -279,7 +250,7 @@ func TestFinishingCancellationRemovesIntermediateOutput(t *testing.T) {
 	if !reached || err == nil {
 		t.Fatalf("cancellation not observed: reached=%v err=%v", reached, err)
 	}
-	for _, pattern := range []string{"result-*.mp4", ".fengshen-finish-*.mp4", "fusion-*"} {
+	for _, pattern := range []string{"result-*.mp4", ".fengshen-finish-*.mp4"} {
 		files, _ := filepath.Glob(filepath.Join(dir, pattern))
 		if len(files) != 0 {
 			t.Fatalf("temporary or incomplete output remained: %v", files)

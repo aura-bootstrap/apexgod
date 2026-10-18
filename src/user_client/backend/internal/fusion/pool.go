@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-// Pool is a concurrency-safe shuffled bag of MOV and CSJ templates. Every
+// Pool is a concurrency-safe shuffled bag of PNG templates. Every
 // template is returned once per bag; bags never repeat their boundary template
 // when two or more templates exist.
 type Pool struct {
@@ -21,7 +21,7 @@ type Pool struct {
 	last  string
 }
 
-// NewPool scans the immediate directory for regular MOV and CSJ files.
+// NewPool scans the immediate directory for regular PNG files.
 // Symlinks, subdirectories and unrelated files are not selected.
 func NewPool(directory string) (*Pool, error) {
 	directory, err := localPath(directory)
@@ -41,8 +41,7 @@ func NewPool(directory string) (*Pool, error) {
 	}
 	var files []string
 	for _, entry := range entries {
-		extension := strings.ToLower(filepath.Ext(entry.Name()))
-		if extension != ".mov" && extension != ".csj" {
+		if strings.ToLower(filepath.Ext(entry.Name())) != ".png" {
 			continue
 		}
 		info, err := entry.Info()
@@ -54,7 +53,7 @@ func NewPool(directory string) (*Pool, error) {
 		}
 	}
 	if len(files) == 0 {
-		return nil, errors.New("template directory contains no MOV or CSJ files")
+		return nil, errors.New("template directory contains no PNG files")
 	}
 	return &Pool{files: files}, nil
 }
@@ -84,4 +83,22 @@ func (p *Pool) Next() string {
 	p.last = p.order[p.next]
 	p.next++
 	return p.last
+}
+
+func localPath(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("path is required")
+	}
+	// Reject UNC/device paths, including their forward-slash spellings.
+	if strings.HasPrefix(strings.ReplaceAll(path, "\\", "/"), "//") {
+		return "", errors.New("network and device paths are not supported")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(strings.ReplaceAll(absolute, "\\", "/"), "//") {
+		return "", errors.New("network and device paths are not supported")
+	}
+	return absolute, nil
 }

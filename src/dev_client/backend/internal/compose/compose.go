@@ -889,11 +889,10 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		onPhase("预处理中…")
 	}
 
-	finish, err := prepareFinishPlan(ctx, r, cfg, seq, masterPath, outPath, workDir)
+	finish, err := prepareFinishPlan(ctx, r, cfg, seq, masterPath, outPath)
 	if err != nil {
 		return "", err
 	}
-	defer finish.cleanup()
 	encodeProgress := onProgress
 	if finish != nil && onProgress != nil {
 		encodeProgress = func(pct float64) { onProgress(pct * 0.7) }

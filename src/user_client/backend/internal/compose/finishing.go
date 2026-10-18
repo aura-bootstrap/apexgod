@@ -214,6 +214,38 @@ func probeFinishMedia(ctx context.Context, r *ffmpeg.Runner, path string) (finis
 	}
 	return m, nil
 }
+
+// probeFinishImage 只取静态模板图的尺寸;PNG 没有有意义的时长与帧率。
+func probeFinishImage(ctx context.Context, r *ffmpeg.Runner, path string) (int, int, error) {
+	if err := localMediaFile(path); err != nil {
+		return 0, 0, err
+	}
+	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := ffmpeg.HiddenCommand(pctx, r.FFprobe, "-v", "error",
+		"-protocol_whitelist", "file,pipe", "-show_entries",
+		"stream=codec_type,width,height", "-of", "json", path).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("模板图探测失败 %q: %w", path, err)
+	}
+	var data struct {
+		Streams []struct {
+			Kind   string `json:"codec_type"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &data); err != nil {
+		return 0, 0, err
+	}
+	for _, stream := range data.Streams {
+		if stream.Kind == "video" && stream.Width > 0 && stream.Height > 0 {
+			return stream.Width, stream.Height, nil
+		}
+	}
+	return 0, 0, fmt.Errorf("模板图缺少有效视频流: %s", path)
+}
+
 func validFinishFPS(v string) bool {
 	parts := strings.Split(v, "/")
 	if len(parts) > 2 {
@@ -234,19 +266,15 @@ func validFinishFPS(v string) bool {
 }
 
 type finishPlan struct {
-	dir           string
 	intro, outro  *finishMedia
 	template      string
+	templateW     int
+	templateH     int
+	anim          fusion.Animation
 	skip, opacity float64
 }
 
-func (p *finishPlan) cleanup() {
-	if p != nil && p.dir != "" {
-		os.RemoveAll(p.dir)
-	}
-}
-
-func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config, seq int, masterPath, outPath, workDir string) (_ *finishPlan, err error) {
+func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config, seq int, masterPath, outPath string) (_ *finishPlan, err error) {
 	defer func() {
 		if err != nil && !IsFinishingError(err) {
 			err = &finishingError{err: err}
@@ -265,11 +293,6 @@ func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 		s = ctx.Value(finishSessionKey{}).(*finishSession)
 	}
 	p := &finishPlan{skip: cfg.Overlay.TemplateFusion.SkipSeconds, opacity: cfg.Overlay.TemplateFusion.Opacity}
-	defer func() {
-		if err != nil {
-			p.cleanup()
-		}
-	}()
 	for _, item := range []struct {
 		enabled    bool
 		path, name string
@@ -293,23 +316,14 @@ func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 	if cfg.Overlay.TemplateFusion.Enabled {
 		selected := s.selectTemplate(seq)
 		if selected == "" {
-			return nil, fmt.Errorf("模板目录中没有可用的 MOV / CSJ")
+			return nil, fmt.Errorf("模板目录中没有可用的 PNG")
 		}
 		if sameMediaFile(selected, outPath) || sameMediaFile(selected, masterPath) {
 			return nil, fmt.Errorf("模板不能与母带或输出文件相同")
 		}
 		p.template = selected
-		if strings.EqualFold(filepath.Ext(selected), ".csj") {
-			p.dir, err = os.MkdirTemp(workDir, fmt.Sprintf("fusion-%d-", seq))
-			if err != nil {
-				return nil, err
-			}
-			p.template = filepath.Join(p.dir, "template.mov")
-			if err = fusion.DecryptCSJ(ctx, selected, p.template); err != nil {
-				return nil, fmt.Errorf("CSJ 模板读取失败: %w", err)
-			}
-		}
-		if _, err = probeFinishMedia(ctx, r, p.template); err != nil {
+		p.anim = fusion.NewAnimation(seq)
+		if p.templateW, p.templateH, err = probeFinishImage(ctx, r, p.template); err != nil {
 			return nil, fmt.Errorf("模板: %w", err)
 		}
 	}
@@ -335,6 +349,25 @@ func finishAspectRatio(v string) float64 {
 
 func finishSeconds(v float64) string { return strconv.FormatFloat(v, 'f', 9, 64) }
 
+// buildTemplateChain 把静态 PNG 模板实时动画化:loop 单次解码,边缘扩透明边后
+// 正弦摆动+窗口漂移(幅度/周期/相位按版本号确定),mode2 再叠时域噪点;
+// 放大到成片尺寸并套用透明度后按 skip 偏移时间轴,供 overlay 取用。
+func buildTemplateChain(p *finishPlan, cfg *config.Config, input, w, h int) string {
+	a := p.anim
+	tw, th := p.templateW, p.templateH
+	margin := int(math.Ceil(math.Max(float64(tw)/2*a.RotateAmp+a.DriftX, float64(th)/2*a.RotateAmp+a.DriftY))) + 2
+	chain := fmt.Sprintf("[%d:v:0]loop=loop=-1:size=1,fps=15,format=rgba,pad=iw+%d:ih+%d:%d:%d:color=0x00000000,rotate='%s*sin(2*PI*t/%s+%s)':fillcolor=none:c=none,crop=%d:%d:'%d+%s*sin(2*PI*t/%s+%s)':'%d+%s*cos(2*PI*t/%s+%s)'",
+		input, 2*margin, 2*margin, margin, margin,
+		finishSeconds(a.RotateAmp*a.RotateSign), finishSeconds(a.RotateSec), finishSeconds(a.Phase1),
+		tw, th,
+		margin, finishSeconds(a.DriftX), finishSeconds(a.DriftXSec), finishSeconds(a.Phase2),
+		margin, finishSeconds(a.DriftY), finishSeconds(a.DriftYSec), finishSeconds(a.Phase3))
+	if cfg.Overlay.TemplateFusion.Mode == "mode2" {
+		chain += fmt.Sprintf(",noise=alls=%d:allf=t+u:all_seed=%d", a.NoiseLevel, a.NoiseSeed)
+	}
+	return chain + fmt.Sprintf(",scale=%d:%d,colorchannelmixer=aa=%s,setsar=1,settb=AVTB,setpts=PTS+%s/TB[template]", w, h, finishSeconds(p.opacity), finishSeconds(p.skip))
+}
+
 func buildFinishArgs(p *finishPlan, body finishMedia, params *dedup.Params, cfg *config.Config, codec, preset, out string) ([]string, float64) {
 	media := []finishMedia{body}
 	introIdx, outroIdx := -1, -1
@@ -352,7 +385,7 @@ func buildFinishArgs(p *finishPlan, body finishMedia, params *dedup.Params, cfg 
 	}
 	useTemplate := p.template != "" && p.skip < body.duration
 	if useTemplate {
-		args = append(args, "-stream_loop", "-1", "-protocol_whitelist", "file,pipe", "-i", ffpath(p.template))
+		args = append(args, "-protocol_whitelist", "file,pipe", "-i", ffpath(p.template))
 	}
 	w, h := body.width, body.height
 	if ratio := finishAspectRatio(body.sar); ratio > 0 {
@@ -376,7 +409,7 @@ func buildFinishArgs(p *finishPlan, body finishMedia, params *dedup.Params, cfg 
 	}
 	bodyLabel := "v0"
 	if useTemplate {
-		graph = append(graph, fmt.Sprintf("[%d:v:0]setpts=PTS-STARTPTS,scale=%d:%d,format=rgba,colorchannelmixer=aa=%s,setsar=1,settb=AVTB,setpts=PTS+%s/TB[template]", len(media), w, h, finishSeconds(p.opacity), finishSeconds(p.skip)))
+		graph = append(graph, buildTemplateChain(p, cfg, len(media), w, h))
 		graph = append(graph, fmt.Sprintf("[v0][template]overlay=x=0:y=0:format=auto:shortest=0:eof_action=pass:repeatlast=0:enable='gte(t,%s)',format=yuv420p,trim=duration=%s[vbody]", finishSeconds(p.skip), finishSeconds(body.duration)))
 		bodyLabel = "vbody"
 	}

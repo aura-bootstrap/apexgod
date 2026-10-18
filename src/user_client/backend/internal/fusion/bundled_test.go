@@ -16,7 +16,7 @@ func TestBundledModesStayWithinRelocatedPackage(t *testing.T) {
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			selected := filepath.Join(dir, mode+".csj")
+			selected := filepath.Join(dir, mode+".png")
 			if err := os.WriteFile(selected, []byte("fixture"), 0600); err != nil {
 				t.Fatal(err)
 			}

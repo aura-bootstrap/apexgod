@@ -2,6 +2,7 @@ package compose
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
-	p := &finishPlan{intro: &finishMedia{path: "intro.mp4", duration: 1, audio: true}, outro: &finishMedia{path: "outro.mp4", duration: 2}, template: "alpha.mov", skip: 0.5, opacity: 0.25}
+	p := &finishPlan{intro: &finishMedia{path: "intro.mp4", duration: 1, audio: true}, outro: &finishMedia{path: "outro.mp4", duration: 2}, template: "alpha.png", templateW: 80, templateH: 60, anim: fusion.NewAnimation(1), skip: 0.5, opacity: 0.25}
 	body := finishMedia{path: "body.mp4", duration: 3.24, width: 320, height: 240, fps: "25/1", audio: true}
 	cfg := config.Default()
 	args, total := buildFinishArgs(p, body, baseParams(), cfg, "libx264", "fast", "result.mp4")
@@ -20,7 +21,7 @@ func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
 	if total != 6.24 {
 		t.Fatalf("duration=%v", total)
 	}
-	for _, want := range []string{"-stream_loop -1", "colorchannelmixer=aa=0.250000000", "setpts=PTS+0.500000000/TB", "[v1][a1][vbody][a0][v2][a2]concat=n=3:v=1:a=1", "anullsrc=", "force_original_aspect_ratio=decrease", "-t 6.240000000"} {
+	for _, want := range []string{"loop=loop=-1:size=1", "fps=15", "rotate='", "crop=80:60:", "colorchannelmixer=aa=0.250000000", "setpts=PTS+0.500000000/TB", "[v1][a1][vbody][a0][v2][a2]concat=n=3:v=1:a=1", "anullsrc=", "force_original_aspect_ratio=decrease", "-t 6.240000000"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %s", want, got)
 		}
@@ -28,9 +29,15 @@ func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
 	if strings.Contains(got, "[3:a") {
 		t.Fatal("template audio must not be included")
 	}
+	cfg.Overlay.TemplateFusion.Mode = "mode2"
+	args, _ = buildFinishArgs(p, body, baseParams(), cfg, "libx264", "fast", "result.mp4")
+	if want := fmt.Sprintf("noise=alls=%d:allf=t+u:all_seed=%d", p.anim.NoiseLevel, p.anim.NoiseSeed); !strings.Contains(strings.Join(args, " "), want) {
+		t.Fatalf("mode2 missing deterministic noise %q", want)
+	}
+	cfg.Overlay.TemplateFusion.Mode = "mode1"
 	p.skip = 100
 	args, _ = buildFinishArgs(p, body, baseParams(), cfg, "libx264", "fast", "result.mp4")
-	if strings.Contains(strings.Join(args, " "), "stream_loop") {
+	if strings.Contains(strings.Join(args, " "), "loop=loop") {
 		t.Fatal("skip covering body should omit template")
 	}
 }
@@ -61,7 +68,7 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 	cfg := config.Default()
 	cfg.Clip.Bookends.IntroEnabled = true
 	cfg.Clip.Bookends.IntroPath = path
-	_, err := prepareFinishPlan(context.Background(), nil, cfg, 1, "master.mp4", path, dir)
+	_, err := prepareFinishPlan(context.Background(), nil, cfg, 1, "master.mp4", path)
 	if err == nil || !IsFinishingError(err) || !strings.Contains(err.Error(), "相同") {
 		t.Fatalf("collision: %v", err)
 	}
@@ -73,7 +80,7 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 
 func TestFinishTemplatesFollowVersionOrder(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"a.mov", "b.mov"} {
+	for _, name := range []string{"a.png", "b.png"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("sample"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +116,7 @@ func TestPrepareBundledModesAndMissingPackage(t *testing.T) {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			t.Fatal(err)
 		}
-		expected := filepath.Join(directory, mode+".csj")
+		expected := filepath.Join(directory, mode+".png")
 		if err := os.WriteFile(expected, []byte("sample"), 0600); err != nil {
 			t.Fatal(err)
 		}

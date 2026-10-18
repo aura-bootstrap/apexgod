@@ -7,13 +7,22 @@ import (
 	"testing"
 )
 
+func writeFixture(t *testing.T, directory, name string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(directory, name)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func templatePool(t *testing.T) *Pool {
 	t.Helper()
 	directory := t.TempDir()
-	for _, name := range []string{"one.mov", "two.CSJ", "three.MOV", "ignored.mp4"} {
+	for _, name := range []string{"one.png", "two.PNG", "three.png", "ignored.mp4"} {
 		writeFixture(t, directory, name, nil)
 	}
-	if err := os.Mkdir(filepath.Join(directory, "directory.csj"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(directory, "directory.png"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := NewPool(directory)
@@ -70,7 +79,7 @@ func TestPoolConcurrentSelection(t *testing.T) {
 
 func TestPoolSingleTemplate(t *testing.T) {
 	directory := t.TempDir()
-	source := writeFixture(t, directory, "only.csj", nil)
+	source := writeFixture(t, directory, "only.png", nil)
 	pool, err := NewPool(directory)
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +108,8 @@ func TestPoolRejectsEmptyMissingAndNetworkPaths(t *testing.T) {
 
 func TestPoolIgnoresSymlinkTemplates(t *testing.T) {
 	directory := t.TempDir()
-	source := writeFixture(t, directory, "real.mov", nil)
-	if err := os.Symlink(source, filepath.Join(directory, "link.csj")); err != nil {
+	source := writeFixture(t, directory, "real.png", nil)
+	if err := os.Symlink(source, filepath.Join(directory, "link.png")); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 	pool, err := NewPool(directory)
