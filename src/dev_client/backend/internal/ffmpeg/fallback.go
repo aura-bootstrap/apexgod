@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -419,17 +420,51 @@ func usesOpenCLFilter(args []string) bool {
 	return false
 }
 
+// wholeSegmentCPUThreads 整段软编的线程放宽。并发档位是按 GPU 流水线拍板的
+// (编码线程=1,吞吐靠多路 NVENC 并行),运行时梯子回落 CPU 后若原样保留,
+// 单进程单线程磨 4K+ 宽片是小时级(2026-10-18 实测 5076×2160 母带 CPU 仅 4%)。
+// 分段并行路径不在此列(每段进程四类线程全 1 是设计使然);这里只管分段
+// 不可用时的整段软编:滤镜/编码线程放宽到 逻辑核×0.8(夹 [4,24]),解码线程
+// 保持原值。整机 80% CPU 硬上限(Job 对象)不因放宽改变。
+func wholeSegmentCPUThreads(ctx context.Context) ThreadConfig {
+	cfg, _ := ctx.Value(threadConfigKey{}).(ThreadConfig)
+	cfg = normalizeThreadConfig(cfg)
+	n := runtime.NumCPU() * 4 / 5
+	if n < 4 {
+		n = 4
+	}
+	if n > 24 {
+		n = 24
+	}
+	cfg.Filter = n
+	cfg.FilterComplex = n
+	cfg.Encoder = n
+	return cfg
+}
+
 func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 	build func(codec, preset string, allowGPUColor bool) []string, chunkBuild ChunkBuild,
 	totalSec float64, totalFrames int64, cb func(pct float64),
 	stderrFile, outPath string, onLog func(msg string)) error {
 
+	// requestedHW 记录梯子入口的配置编码器是否硬编:只有"硬编计划、运行时落 CPU"
+	// 才放宽整段线程;原生 CPU 计划(无 GPU 机型)的档位是 autoconc 按 CPU 线程档
+	// 压好的,保持原值不动。
+	requestedHW := IsHardwareCodec(codec)
 	run := func(actualCodec string, args []string, logPath string) error {
 		cpuLimited := !IsHardwareCodec(actualCodec)
-		if r.runFn != nil {
-			return r.runFn(ctx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
+		runCtx := ctx
+		if cpuLimited && requestedHW {
+			tc := wholeSegmentCPUThreads(ctx)
+			if onLog != nil {
+				onLog(fmt.Sprintf("整段软编放宽线程: 滤镜/编码 %d 路(硬编计划回落 CPU,80%% 上限不变)", tc.Encoder))
+			}
+			runCtx = WithThreadConfig(ctx, tc)
 		}
-		return r.runWithProgress(ctx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
+		if r.runFn != nil {
+			return r.runFn(runCtx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
+		}
+		return r.runWithProgress(runCtx, args, totalSec, totalFrames, cb, logPath, cpuLimited)
 	}
 	cleanup := func() {
 		if outPath != "" {

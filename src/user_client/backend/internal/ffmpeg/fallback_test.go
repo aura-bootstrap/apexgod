@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -808,5 +810,89 @@ func TestProbeEncodeSessionsProgressCallback(t *testing.T) {
 	}
 	if n := r.ProbeEncodeSessions(context.Background(), GPUCodec, 0, cb); n != 0 || calls != 0 {
 		t.Fatalf("非法 max 不应探测/回调: n=%d calls=%d", n, calls)
+	}
+}
+
+func argAfterLast(args []string, flag string) string {
+	v := ""
+	for i, arg := range args {
+		if arg == flag && i+1 < len(args) {
+			v = args[i+1]
+		}
+	}
+	return v
+}
+
+// 整段软编线程放宽(2026-10-18):硬编计划(编码线程=1)运行时梯子落 CPU 后,
+// 滤镜/编码线程必须放宽到 逻辑核×0.8(夹 [4,24]),解码线程保持原值;
+// 否则分段并行不可用的剪辑模式会在 1 线程 x264 上磨到小时级(5076×2160 实测)。
+func TestRunEncodeCPUFallbackRelaxesWholeSegmentThreads(t *testing.T) {
+	want := runtime.NumCPU() * 4 / 5
+	if want < 4 {
+		want = 4
+	}
+	if want > 24 {
+		want = 24
+	}
+	e := newFake(t, map[string]bool{GPUCodec: false, MFCodec: false}, map[string]bool{CPUCodec: true})
+	var captured context.Context
+	e.r.runFn = func(ctx context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
+		captured = ctx
+		return os.WriteFile(e.out, []byte("full"), 0o644)
+	}
+	ctx := WithThreadConfig(context.Background(), ThreadConfig{Decoder: 2, Filter: 1, FilterComplex: 1, Encoder: 1})
+	if err := e.runCtx(t, ctx, GPUCodec); err != nil {
+		t.Fatalf("CPU 回落应成功: %v", err)
+	}
+	if captured == nil {
+		t.Fatal("runFn 未被调用")
+	}
+	out := ThreadArgs(captured, []string{"-i", "x", "out.mp4"})
+	if got := argAfter(out, "-filter_threads"); got != strconv.Itoa(want) {
+		t.Fatalf("滤镜线程应放宽到 %d: %s", want, got)
+	}
+	if got := argAfter(out, "-filter_complex_threads"); got != strconv.Itoa(want) {
+		t.Fatalf("复杂滤镜线程应放宽到 %d: %s", want, got)
+	}
+	if got := argAfterLast(out, "-threads"); got != strconv.Itoa(want) {
+		t.Fatalf("编码线程应放宽到 %d: %s", want, got)
+	}
+	if got := argAfter(out, "-threads"); got != "2" {
+		t.Fatalf("解码线程应保持原值 2: %s", got)
+	}
+}
+
+// 原生 CPU 计划(无 GPU 机型直接配 libx264)不放宽:档位是 autoconc 按 CPU
+// 线程档压好的,引擎侧保持原值。
+func TestRunEncodeNativeCPUPlanKeepsConfiguredThreads(t *testing.T) {
+	e := newFake(t, nil, map[string]bool{CPUCodec: true})
+	var captured context.Context
+	e.r.runFn = func(ctx context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
+		captured = ctx
+		return os.WriteFile(e.out, []byte("full"), 0o644)
+	}
+	ctx := WithThreadConfig(context.Background(), ThreadConfig{Decoder: 2, Filter: 1, FilterComplex: 1, Encoder: 1})
+	if err := e.runCtx(t, ctx, CPUCodec); err != nil {
+		t.Fatalf("原生 CPU 计划应成功: %v", err)
+	}
+	if got := argAfterLast(ThreadArgs(captured, []string{"-i", "x", "out.mp4"}), "-threads"); got != "1" {
+		t.Fatalf("原生 CPU 计划编码线程应保持 1: %s", got)
+	}
+}
+
+// 硬编不放宽:NVENC 路径编码线程保持档位值。
+func TestRunEncodeHardwareKeepsConfiguredThreads(t *testing.T) {
+	e := newFake(t, map[string]bool{GPUCodec: true}, map[string]bool{GPUCodec: true})
+	var captured context.Context
+	e.r.runFn = func(ctx context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
+		captured = ctx
+		return os.WriteFile(e.out, []byte("full"), 0o644)
+	}
+	ctx := WithThreadConfig(context.Background(), ThreadConfig{Decoder: 2, Filter: 1, FilterComplex: 1, Encoder: 1})
+	if err := e.runCtx(t, ctx, GPUCodec); err != nil {
+		t.Fatalf("硬编应成功: %v", err)
+	}
+	if got := argAfterLast(ThreadArgs(captured, []string{"-i", "x", "out.mp4"}), "-threads"); got != "1" {
+		t.Fatalf("硬编编码线程应保持 1: %s", got)
 	}
 }
