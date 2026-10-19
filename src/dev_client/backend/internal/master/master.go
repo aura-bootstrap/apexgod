@@ -114,6 +114,18 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			onLog(fmt.Sprintf("分段 第%d集 完成 (裁头%.1fs) 第%d/%d集", ep.Num, trim, i+1, len(plan)))
 		}
 	}
+	// 母带音频钳制目标 = 各段实际视频流时长之和。
+	// 分段 AAC 编码每段给音频补一个整帧(~+0.02s,源片尾段音长溢出同理),拼接逐段累积进母带
+	// (实测 2 段 +0.103s 超 0.1s 校验线,多集必败);钳到 Σ段视频时长后仅剩拼接自身一帧
+	// 补齐(≤+0.024s),与段数无关。必须在拼接前逐段实测(帧率重采样后视频时长不可预判)。
+	var clampDur float64
+	for _, s := range segs {
+		vd, _, serr := streamDurations(ctx, r, s)
+		if serr != nil {
+			return "", fmt.Errorf("读取分段音视时长失败: %v", serr)
+		}
+		clampDur += vd
+	}
 	// concat list（正斜杠 + 单引号转义）
 	listPath := filepath.Join(segDir, "list.txt")
 	var sb strings.Builder
@@ -131,7 +143,8 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		return append(args,
 			"-b:v", spec.OutputSpec.VideoTargetBitrate, "-maxrate:v", spec.OutputSpec.VideoMaxBitrate, "-bufsize:v", spec.OutputSpec.VideoBufferSize,
 			"-pix_fmt", ffmpeg.VideoPixelFormat(codec), "-c:a", "aac", "-b:a", spec.OutputSpec.AudioBitrate,
-			"-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz), "-ac", "2", ffpath(masterPath))
+			"-ar", strconv.Itoa(spec.OutputSpec.AudioSampleRateHz), "-ac", "2",
+			"-af", fmt.Sprintf("apad,atrim=duration=%.3f", clampDur), ffpath(masterPath))
 	}
 	// 硬编失败自动回退软编(半成品 master 一并清理,防复用);子任务统一重试:三次,第 2/3 次最低并发
 	if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
