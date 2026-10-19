@@ -3,7 +3,7 @@
 ; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v2.13.26-installer.exe
 
 #define MyAppName "峰神引擎-切片生成器(开发版)"
-#define MyAppVersion "2.13.29"
+#define MyAppVersion "2.13.30"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 
@@ -42,7 +42,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 ; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)
 Source: "release\dev_client\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log,.git,*\.git\*"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
