@@ -611,7 +611,8 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 	remaining := target
 	for i := 0; i < n && remaining > 0; i++ {
 		t := segMin + rng.Float64()*(segMax-segMin)
-		if i == n-1 || t > remaining {
+		last := i == n-1 || t > remaining
+		if last {
 			t = remaining
 		}
 		if t <= 0 {
@@ -623,7 +624,8 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 		}
 		start := avoid + rng.Float64()*maxStart
 		dur := t
-		if align {
+		// 末段不吸附:吸附会改变段长,末段须吃满剩余配额保总长达标(缺口实测:300~330 档出 291.6s)
+		if align && !last {
 			snapped, d, reason := snapToShots(shots, start, t, avoid, avoid+maxStart, masterDur-avoid, segMin, segMax)
 			if reason == "" {
 				start, dur = snapped, d
@@ -636,7 +638,7 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 			for try := 0; !ok && try < 7; try++ {
 				start = avoid + rng.Float64()*maxStart
 				dur = t
-				if align {
+				if align && !last {
 					snapped, d, reason := snapToShots(shots, start, t, avoid, avoid+maxStart, masterDur-avoid, segMin, segMax)
 					if reason == "" {
 						start, dur = snapped, d
@@ -656,8 +658,13 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 				logf("段 %d 避开失败,按末次候选出片(段内黑帧 %.2fs,预算 %.2fs)", i+1, blackOverlap(bads, start, start+dur), budget)
 			}
 		}
+		// 配额按实际段长扣减:吸附后 dur 与计划 t 可能不同,按 t 扣会吞掉吸附缩掉的时长,
+		// 后续段配额被挤占、总长跌出窗口下限
+		if dur > remaining {
+			dur = remaining
+		}
 		segs = append(segs, Segment{Start: round(start, 2), Dur: round(dur, 2)})
-		remaining -= t
+		remaining -= dur
 	}
 	return segs
 }

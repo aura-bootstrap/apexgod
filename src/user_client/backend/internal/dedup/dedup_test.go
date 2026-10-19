@@ -1492,6 +1492,32 @@ func TestGenParamsShotAlignFullRevert(t *testing.T) {
 	}
 }
 
+// 窗口达成率回归:shuffle+吸附下总长必须落在 [WindowMin,WindowMax]。
+// 旧实现按计划 t 扣配额,吸附缩段后配额被吞,生产实测 300~330 档产出 291.6s。
+func TestGenSegmentsWindowAttainment(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "shuffle"
+	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 11, Max: 11}
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 300, Max: 330}
+	cfg.Clip.ShuffleAlignShot = true
+	// 类生产的不规则镜头边界(2~9s 间距)铺满母带
+	brng := rand.New(rand.NewSource(99))
+	var shots []ShotBoundary
+	for x := 4.0 + brng.Float64()*5; x < 975; x += 2.0 + brng.Float64()*7 {
+		shots = append(shots, ShotBoundary{T: x, Score: 0.5})
+	}
+	for seed := int64(0); seed < 100; seed++ {
+		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 981.4, shots, nil, nil)
+		total := 0.0
+		for _, s := range p.Segments {
+			total += s.Dur
+		}
+		if total < 300-0.1 || total > 330+0.1 {
+			t.Fatalf("seed %d total %.2f out of [300,330], segments=%d", seed, total, len(p.Segments))
+		}
+	}
+}
+
 // Store 接线:SetShots 登记后 Reserve 抽参走吸附路径。
 func TestStoreReserveShotAlign(t *testing.T) {
 	dir := t.TempDir()
