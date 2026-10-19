@@ -34,9 +34,10 @@ func TestDisplayMatrixEndToEnd(t *testing.T) {
 				if err := os.Mkdir(templates, 0700); err != nil {
 					t.Fatal(err)
 				}
-				finishTestCommand(t, r.FFmpeg, "-v", "error", "-y", "-f", "lavfi", "-i",
-					"color=red@0.5:s=80x60:r=25:d=0.4,format=argb", "-c:v", "qtrle",
-					"-pix_fmt", "argb", filepath.Join(templates, "alpha.mov"))
+				finishTestCommand(t, r.FFmpeg, "-v", "error", "-y",
+					"-f", "lavfi", "-i", "color=red@0.5:s=40x60:d=1,format=rgba",
+					"-f", "lavfi", "-i", "color=green@0.5:s=40x60:d=1,format=rgba",
+					"-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-frames:v", "1", filepath.Join(templates, "alpha.png"))
 				cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: .6, Opacity: .5}
 				var err error
 				ctx, err = prepareFinishingAt(ctx, cfg, installTestTemplates(t, cfg, templates))
@@ -46,9 +47,11 @@ func TestDisplayMatrixEndToEnd(t *testing.T) {
 			}
 			ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 2})
 			var offData, offDecoded []byte
-			for seq, enabled := range []bool{false, true} {
+			for _, enabled := range []bool{false, true} {
 				cfg.Dedup.DisplayMatrix.ZeroKeyValues = enabled
-				out, err := Version(ctx, r, p, seq+1, "", "test", cfg, body, dir, func(s string) { t.Log(s) }, nil, nil)
+				// 两次用同一版本索引:PNG 融合动画参数按索引派生(animate.go),索引不同
+				// 像素必然不同,与矩阵开关无关;同索引对比才能隔离开关自身影响
+				out, err := Version(ctx, r, p, 1, "", "test", cfg, body, dir, func(s string) { t.Log(s) }, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
