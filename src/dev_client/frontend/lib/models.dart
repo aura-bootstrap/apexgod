@@ -670,11 +670,12 @@ class TaskInfo {
   final String workdir;
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
+  final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0, this.masterFile = '']);
+      [this.workers = 0, this.masterFile = '', this.paramVersion = 0]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -694,6 +695,7 @@ class TaskInfo {
         j['workdir'] as String? ?? '',
         _parseWorkers(j['params_json']),
         j['master_file'] as String? ?? '',
+        (j['param_version'] as num?)?.toInt() ?? 0,
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。

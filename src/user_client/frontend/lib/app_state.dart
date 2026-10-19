@@ -85,6 +85,10 @@ class AppState extends ChangeNotifier {
   int failCount = 0;
   int targetTotal = 0;
   int versionWorkers = 0;
+
+  /// 最新配置历史版本(配置每次落盘 +1)。任务卡比对快照印记(paramVersion)
+  /// 提示「快照已旧」;0=无历史,不参与比对。随 refreshTasks 对账。
+  int latestConfigVersion = 0;
   final Map<int, TaskState> tasks = {};
   final List<LogLine> logs = [];
   static const maxLogs = 500;
@@ -179,6 +183,11 @@ class AppState extends ChangeNotifier {
         selectedTaskId = 0;
       }
       _fillCachesFromWindow();
+      // 配置版本对账(徽章比对用):历史为空或读取失败保持 0,不阻断任务刷新
+      try {
+        final hist = await client.configHistory();
+        latestConfigVersion = hist.isEmpty ? 0 : hist.first.version;
+      } catch (_) {}
       notifyListeners();
     } catch (_) {}
   }

@@ -22,8 +22,8 @@ const (
 )
 
 // Task 一个切片任务:项目信息(目录/剧集/命名) + 参数快照 + 运行状态。
-// ParamVersion/Band 为授权码维度(schema v2):快照 params_json 不含三组秘方,
-// 续跑须重新 verify-task 拿当前参数包;Band=生成任务是否带色带(旧行迁移补默认 true)。
+// 快照 params_json 不含三组秘方,续跑须重新 verify-task 拿当前参数包;
+// ParamVersion=任务创建时的本地配置历史版本(0=无历史,续跑比对用);Band=生成任务是否带色带(旧行迁移补默认 true)。
 type Task struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -34,7 +34,7 @@ type Task struct {
 	OutDir       string `json:"out_dir"`
 	OutName      string `json:"out_name"`
 	ParamsJSON   string `json:"params_json"`
-	ParamVersion int64  `json:"param_version"` // verify-task 下发时的参数版本(0=未 verify)
+	ParamVersion int64  `json:"param_version"` // 任务创建时的最新配置历史版本(0=无历史,续跑比对用)
 	Band         bool   `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
 	Status       string `json:"status"`
 	Target       int    `json:"target"`
@@ -548,4 +548,14 @@ func (b *TaskDB) GetConfigHistory(version int64) (string, bool, error) {
 		return "", false, err
 	}
 	return payload, true, nil
+}
+
+// LatestConfigVersion 最新配置历史版本;无历史返回 0(不参与快照新旧比对)。
+func (b *TaskDB) LatestConfigVersion() (int64, error) {
+	var v int64
+	err := b.db.QueryRow(`SELECT version FROM config_history ORDER BY version DESC LIMIT 1`).Scan(&v)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return v, err
 }

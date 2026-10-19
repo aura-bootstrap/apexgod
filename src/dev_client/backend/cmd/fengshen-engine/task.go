@@ -172,6 +172,10 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
 		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled,
 	}
+	// 快照版本印记:记创建时最新配置版本,续跑与现行配置比对提示(0=无历史,不比对)
+	if v, verr := s.taskDB.LatestConfigVersion(); verr == nil {
+		tk.ParamVersion = v
+	}
 	id, err := s.taskDB.CreateTask(tk)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -286,6 +290,14 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
+	}
+	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
+	if tk.ParamVersion > 0 {
+		if latest, verr := s.taskDB.LatestConfigVersion(); verr == nil && latest > tk.ParamVersion {
+			s.hub.publish(engine.Event{Type: engine.EvLog,
+				Msg: fmt.Sprintf("任务 #%d 快照为配置 v%d,当前配置已保存到 v%d;本次仍按快照参数出片,要用新配置请重建任务",
+					tk.ID, tk.ParamVersion, latest)})
+		}
 	}
 
 	s.ffMu.Lock()

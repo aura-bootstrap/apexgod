@@ -203,6 +203,7 @@ class _TasksPageState extends State<TasksPage> {
                 task: tk,
                 selected: st.selectedTaskId == tk.id,
                 running: st.running && st.runningTaskId == tk.id,
+                latestConfigVersion: st.latestConfigVersion,
                 onOpen: () => st.openTask(tk.id),
                 onRun: () => _run(tk),
                 onStop: () => _stop(tk),
@@ -261,9 +262,11 @@ class _TaskCard extends StatelessWidget {
   final TaskInfo task;
   final bool selected;
   final bool running; // 本任务正在运行
+  final int latestConfigVersion; // 最新配置历史版本(0=无历史)
   final VoidCallback onOpen, onRun, onStop, onDelete;
   const _TaskCard({required this.task, required this.selected,
-      required this.running, required this.onOpen, required this.onRun,
+      required this.running, required this.latestConfigVersion,
+      required this.onOpen, required this.onRun,
       required this.onStop, required this.onDelete});
 
   @override
@@ -305,6 +308,18 @@ class _TaskCard extends StatelessWidget {
               _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
               const SizedBox(width: 6),
               _badge(label, color, bg),
+              // 快照落后于现行配置:创建后配置又有保存。续跑仍按快照出片,徽章提示防误导
+              if (task.paramVersion > 0 &&
+                  latestConfigVersion > task.paramVersion) ...[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: '任务按创建时的配置快照(v${task.paramVersion})出片;'
+                      '当前配置已保存到 v$latestConfigVersion,续跑仍用快照,要用新配置请重建任务',
+                  child: _badge(
+                      '配置已更新 v${task.paramVersion}→v$latestConfigVersion',
+                      t.warn, t.primarySoft),
+                ),
+              ],
               const Spacer(),
               Text('创建于 ${tk.createdLabel}',
                   style: TextStyle(fontSize: 11.5, color: t.faint)),

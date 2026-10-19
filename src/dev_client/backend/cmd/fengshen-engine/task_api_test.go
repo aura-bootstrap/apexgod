@@ -526,7 +526,7 @@ func TestConsumePauseNotFailed(t *testing.T) {
 }
 
 // 内部版:任务快照含全部参数(concat/clip/params 随任务固化,创建后改面板不影响已建任务);
-// band 入参默认 true,显式 false 落库;param_version 恒 0(无服务端下发概念,保留列兼容)
+// band 入参默认 true,显式 false 落库;param_version=0(无配置历史,不参与续跑比对)
 func TestTaskSnapshotNoCore(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")
@@ -589,6 +589,82 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if _, err := cfgFromTask(&store.Task{ID: 9, ParamsJSON: `{"workers":4,"concat":{"target_length":1200},"clip":{"mode":"full"},"params":{"hue_max":9}}`}); err == nil {
 		t.Fatal("旧 concat/params 任务快照应被拒绝")
 	}
+}
+
+// 快照版本印记:创建任务记创建时最新配置历史版本;配置再保存后续跑,
+// 运行日志提示「快照 v旧→当前 v新,仍按快照出片」(防续跑按钮误导);
+// 无历史印记 0 不比对;印记追平现行版本不提示。
+func TestTaskSnapshotVersionStamp(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	os.MkdirAll(src, 0o755)
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	if !s.taskMode {
+		t.Fatal("taskMode should be on")
+	}
+	t.Cleanup(func() { s.taskDB.Close() })
+	events := make(chan engine.Event, 16)
+	s.hub.mu.Lock()
+	s.hub.clients[events] = struct{}{}
+	s.hub.mu.Unlock()
+
+	putCfg := func() {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"project":"x"}`)))
+		if rec.Code != 200 {
+			t.Fatalf("put config code=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	createTask := func(name string) map[string]any {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks",
+			strings.NewReader(`{"name":"`+name+`","src_dir":`+jsonq(src)+`,"episode_regex":"^第(\\d+)集\\.mp4$"}`)))
+		if rec.Code != 201 {
+			t.Fatalf("create code=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var created map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &created)
+		return created["task"].(map[string]any)
+	}
+
+	if v := createTask("A")["param_version"].(float64); v != 0 {
+		t.Fatalf("无配置历史时 param_version 应为 0: %v", v)
+	}
+	putCfg() // 配置历史 v1
+	tkB := createTask("B")
+	if v := tkB["param_version"].(float64); v != 1 {
+		t.Fatalf("创建应印记当前配置版本 v1: %v", v)
+	}
+	putCfg() // 配置历史 v2
+
+	drain := func() {
+		for {
+			select {
+			case <-events:
+			default:
+				return
+			}
+		}
+	}
+	drain()
+	tk, err := s.taskDB.GetTask(int64(tkB["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.startTaskRun(tk) // ffmpeg 未就绪会失败,版本比对日志在校验后即发布
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case ev := <-events:
+			if ev.Type == engine.EvLog && strings.Contains(ev.Msg, "快照为配置 v1") && strings.Contains(ev.Msg, "已保存到 v2") {
+				return
+			}
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	t.Fatal("缺少快照版本差异提示日志")
 }
 
 // 自定义母版任务:母版不存在 422;存在则免素材目录/免剧集创建成功
