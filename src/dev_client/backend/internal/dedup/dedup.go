@@ -55,80 +55,80 @@ type BlockGlitch struct {
 
 // Params 去重参数(62 维标量 + 可选乱序段 Segments + 段间转场清单 Transitions + 局部扰动清单 BlockGlitches,与 PHash/CHash 项数一致)。
 type Params struct {
-	PixelShift           int
-	ScaleFactor          float64
-	FPS                  string
-	FPSInterp            bool
-	FPSInterpMode        string
-	FPSDrop              bool    // 本版是否减帧(抽中后 FPS 取自减帧候选,插值强制关闭)
-	BlackRatio           float64 // 黑屏帧占输出帧比例(仅插值模式 black 生效)
-	BlackSeed            int     // 黑屏帧落点种子(进 drawbox enable 的 random(n+seed))
-	Saturation           float64
-	Contrast             float64
-	Brightness           float64
-	Gamma                float64
-	Hue                  float64
-	ColorTemp            bool
-	CtTemperature        int
-	CtMix                float64
-	NoiseStrength        int // 噪点强度(ffmpeg noise=alls 值),0=关闭
-	NoiseTemporalBucket  int // 噪点时间桶帧数 K(>0 时已解析兜底),K=1=帧间独立
-	NoiseLowfreqShare    float64
-	NoiseHotDensity      float64
-	Rotate               float64
-	DriftAmp             float64       // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
-	DriftSpeed           float64       // 漂移速度 px/s
-	DriftPath            string        // 漂移轨迹:lissajous/random_walk/linear
-	DriftPhase           float64       // 轨迹初相 rad(每版本独立随机,不进配置)
-	ZoomKeyframe         float64       // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
-	ZoomEase             string        // 缩放缓动:sine/linear/ease_in_out
-	SoftGlow             bool          // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
-	SoftGlowMode         string        // 混合模式:softlight/overlay/screen
-	SoftGlowOpacity      float64       // 不透明度(上限 0.30,压 tblend 拖影风险)
-	SoftGlowImpl         string        // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
-	SoftGlowSigma        float64       // 高斯模糊半径(仅 gblur 路径消费)
-	GopJitter            int           // 本版 keyint;0=跟随编码器默认 GOP
-	MetadataJitter       bool          // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
-	MetaEncoder          string        // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
-	MetaCreation         string        // 随机化后的 creation_time(ISO8601)
-	Transitions          []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle/微裁多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
-	BlockGlitches        []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
-	Mirror               bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
-	CropOffset           [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
-	Vignette             float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
-	RotateOverscan       float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
-	ExposureDrift        float64       // 亮度时变漂移幅度(0=关闭;正弦叠加在 eq brightness/kernel 色彩段)
-	HueDrift             float64       // 色调时变漂移幅度(度,0=关闭;正弦叠加在 hue 角)
-	DriftPeriod          float64       // 色彩漂移周期(秒,每版随机;<1 视为关闭)
-	BarTopColor          string
-	BarTopAlpha          float64
-	BarTopHeight         int
-	BarTopWidth          int // 上色带宽度占画面百分比(100=全宽)
-	BarBottomColor       string
-	BarBottomAlpha       float64
-	BarBottomHeight      int
-	BarBottomWidth       int // 下色带宽度占画面百分比
-	TopText              string
-	TopFontSize          int
-	TopFontColor         string
-	TopFontFile          string
-	TopFontBold          bool
-	TopFontStroke        float64
-	TopScrollSpeed       int // 标题滚动速度 px/s,0=静止(上/下标题层共用)
-	TopScrollText        string
-	TopScrollColor       string
-	ScrollText           string
-	ScrollFontSize       int
-	ScrollFontColor      string
-	ScrollFontFile       string
-	ScrollFontBold       bool
-	ScrollFontStroke     float64
-	ScrollSpeed          int
-	BottomTitleText      string
-	BottomTitleColor     string
-	Atempo               float64
-	BassGain             float64
-	TrebleGain           float64
+	PixelShift          int
+	ScaleFactor         float64
+	FPS                 string
+	FPSInterp           bool
+	FPSInterpMode       string
+	FPSDrop             bool    // 本版是否减帧(抽中后 FPS 取自减帧候选,插值强制关闭)
+	BlackRatio          float64 // 黑屏帧占输出帧比例(仅插值模式 black 生效)
+	BlackSeed           int     // 黑屏帧落点种子(进 drawbox enable 的 random(n+seed))
+	Saturation          float64
+	Contrast            float64
+	Brightness          float64
+	Gamma               float64
+	Hue                 float64
+	ColorTemp           bool
+	CtTemperature       int
+	CtMix               float64
+	NoiseStrength       int // 噪点强度(ffmpeg noise=alls 值),0=关闭
+	NoiseTemporalBucket int // 噪点时间桶帧数 K(>0 时已解析兜底),K=1=帧间独立
+	NoiseLowfreqShare   float64
+	NoiseHotDensity     float64
+	Rotate              float64
+	DriftAmp            float64       // 亚像素漂移幅度 px(0=关闭,退回纯静态几何)
+	DriftSpeed          float64       // 漂移速度 px/s
+	DriftPath           string        // 漂移轨迹:lissajous/random_walk/linear
+	DriftPhase          float64       // 轨迹初相 rad(每版本独立随机,不进配置)
+	ZoomKeyframe        float64       // 首尾缩放关键帧幅度比(0=退回恒定 ScaleFactor)
+	ZoomEase            string        // 缩放缓动:sine/linear/ease_in_out
+	SoftGlow            bool          // 本版是否启用分层柔光(抽概率;关闭时链路不插滤镜,逐帧恒等)
+	SoftGlowMode        string        // 混合模式:softlight/overlay/screen
+	SoftGlowOpacity     float64       // 不透明度(上限 0.30,压 tblend 拖影风险)
+	SoftGlowImpl        string        // 实现:tblend(主推,单输入逗号链)/gblur(备选,仅 CPU 前段)
+	SoftGlowSigma       float64       // 高斯模糊半径(仅 gblur 路径消费)
+	GopJitter           int           // 本版 keyint;0=跟随编码器默认 GOP
+	MetadataJitter      bool          // 本版是否随机化容器元数据(只改容器字节,不动帧/样本)
+	MetaEncoder         string        // 随机化后的 encoder 串(伪装常见编码器/相机,不得含工具特征)
+	MetaCreation        string        // 随机化后的 creation_time(ISO8601)
+	Transitions         []Transition  // 清单型:每处段间转场的 kind+frames(仅 shuffle/微裁多段;compose 组装时后段读取窗口前移 frames/fps 补偿,产物总时长与无转场一致)
+	BlockGlitches       []BlockGlitch // 清单型:逐次局部扰动(全模式生效;按 T 稳定排序,只改窗口内块像素,不动时长/帧率/音频)
+	Mirror              bool          // 本版是否水平镜像(hflip;rotate 之后色带/文字之前,色带字幕不被镜像)
+	CropOffset          [4]int        // 四边裁切量(上右下左,非对称);零值=[N,0,0,N] 基线(N=PixelShift)
+	Vignette            float64       // 暗角强度(0=关闭;CPU 前段 vignette 滤镜,不进 kernel)
+	RotateOverscan      float64       // 旋转过扫系数(≤1=关闭;>1 且旋转激活时 CPU 前段过扫放大、旋转后居中裁回)
+	ExposureDrift       float64       // 亮度时变漂移幅度(0=关闭;正弦叠加在 eq brightness/kernel 色彩段)
+	HueDrift            float64       // 色调时变漂移幅度(度,0=关闭;正弦叠加在 hue 角)
+	DriftPeriod         float64       // 色彩漂移周期(秒,每版随机;<1 视为关闭)
+	BarTopColor         string
+	BarTopAlpha         float64
+	BarTopHeight        int
+	BarTopWidth         int // 上色带宽度占画面百分比(100=全宽)
+	BarBottomColor      string
+	BarBottomAlpha      float64
+	BarBottomHeight     int
+	BarBottomWidth      int // 下色带宽度占画面百分比
+	TopText             string
+	TopFontSize         int
+	TopFontColor        string
+	TopFontFile         string
+	TopFontBold         bool
+	TopFontStroke       float64
+	TopScrollSpeed      int // 标题滚动速度 px/s,0=静止(上/下标题层共用)
+	TopScrollText       string
+	TopScrollColor      string
+	ScrollText          string
+	ScrollFontSize      int
+	ScrollFontColor     string
+	ScrollFontFile      string
+	ScrollFontBold      bool
+	ScrollFontStroke    float64
+	ScrollSpeed         int
+	BottomTitleText     string
+	BottomTitleColor    string
+	Atempo              float64
+	BassGain            float64
+	TrebleGain          float64
 	// R12 变调与音频时间轴变换系数求解器输出(全链只允许一组 atempo,R12.1/R12.3);
 	// 零值=不变调,老 payload 天然兜底
 	PitchSemitone float64 // 半音数,0=关闭
@@ -139,10 +139,10 @@ type Params struct {
 	EqBands     []int     // 均衡频点 Hz,与 EqGains 等长对齐
 	EqGains     []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
 	// 音色着色(audio_timbre.dsp_coloring 物化;零值=关闭,老 payload 天然兜底;全部时长中性)。
-	ReverbDelay float64 // aecho 延迟 ms,0=关闭
-	ReverbDecay float64 // aecho 衰减 0~1
-	Chorus      bool    // 合唱着色
-	EQTilt      string  // EQ 预设倾斜:""/off=关闭,warm/bright/radio
+	ReverbDelay          float64 // aecho 延迟 ms,0=关闭
+	ReverbDecay          float64 // aecho 衰减 0~1
+	Chorus               bool    // 合唱着色
+	EQTilt               string  // EQ 预设倾斜:""/off=关闭,warm/bright/radio
 	CRF                  int
 	CurvesY0             float64
 	CurvesMid            float64

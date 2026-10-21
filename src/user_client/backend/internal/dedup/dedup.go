@@ -135,14 +135,14 @@ type Params struct {
 	Asetrate      float64 // 取整后的 asetrate 目标率,0=不变调
 	Aresample     int     // 变调归一化采样率,0=不变调
 	// R11 多点均衡与立体声宽度;零值=关闭,老 payload 天然兜底。
-	StereoWidth          float64   // extrastereo m 系数,0 或 ≈1=恒等
-	EqBands              []int     // 均衡频点 Hz,与 EqGains 等长对齐
-	EqGains              []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
+	StereoWidth float64   // extrastereo m 系数,0 或 ≈1=恒等
+	EqBands     []int     // 均衡频点 Hz,与 EqGains 等长对齐
+	EqGains     []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
 	// 音色着色(audio_timbre.dsp_coloring 物化;零值=关闭,老 payload 天然兜底;全部时长中性)。
-	ReverbDelay float64 // aecho 延迟 ms,0=关闭
-	ReverbDecay float64 // aecho 衰减 0~1
-	Chorus      bool    // 合唱着色
-	EQTilt      string  // EQ 预设倾斜:""/off=关闭,warm/bright/radio
+	ReverbDelay          float64 // aecho 延迟 ms,0=关闭
+	ReverbDecay          float64 // aecho 衰减 0~1
+	Chorus               bool    // 合唱着色
+	EQTilt               string  // EQ 预设倾斜:""/off=关闭,warm/bright/radio
 	CRF                  int
 	CurvesY0             float64
 	CurvesMid            float64

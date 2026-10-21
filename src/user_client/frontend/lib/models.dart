@@ -197,7 +197,7 @@ final configPages = <ConfigPage>[
       FieldDef('clip.cropping.window_duration_sec', '截取时长区间', FieldKind.range,
           hint: '连续窗口和随机分段使用此区间；完整视频不受此项限制',
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
-          expandableRange: true),
+          expandableRange: true, hardMax: 86400),
     ]),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
@@ -292,7 +292,8 @@ final configPages = <ConfigPage>[
       FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
           options: ['h264_nvenc', 'h264_mf', 'libx264']),
       FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
-      FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer),
+      FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
+          hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求', [
