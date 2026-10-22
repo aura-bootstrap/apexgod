@@ -406,8 +406,8 @@ func (s *server) handleConfigHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleConfigHistoryGet 返回单条历史 payload(本地投影),并为旧版本缺失的新显示字段
-// 补入「关闭」默认:以 DefaultLocal 为底,用历史 payload 覆盖其显式提交的字段,
-// 保证旧版本也能被当前前端完整渲染(新增的可见开关回到关闭态)。
+// 补入出厂默认:以 DefaultLocal 为底,用历史 payload 覆盖其显式提交的字段,
+// 保证旧版本也能被当前前端完整渲染(缺失的可见字段回到出厂默认,即管理版当前值)。
 func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) {
 	v, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
 	if err != nil || v < 1 {
@@ -427,7 +427,7 @@ func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, "历史版本不存在")
 		return
 	}
-	// 以本地出厂态为底合并历史 payload:历史缺失的新显示字段自动回到关闭默认
+	// 以本地出厂态为底合并历史 payload:历史缺失的字段自动回到出厂默认
 	cfg := config.DefaultLocal()
 	if err := json.Unmarshal([]byte(payload), cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())

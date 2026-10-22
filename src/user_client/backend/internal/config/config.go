@@ -337,7 +337,8 @@ func (c *Config) ZeroizeCore() {
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
 // 字段级优先级 = 本地可见域恒胜 > 服务器秘方域:
 //   - overlay / clip.bookends:纯本地域,恒取本地(服务器 overlay 被丢弃);
-//   - clip.cropping.mode:恒取本地(「跟随服务端」已移除,本地出厂即 full,一定有确定模式);
+//   - clip.cropping.mode:恒取本地(「跟随服务端」已移除,本地出厂即 shuffle——
+//     对齐管理版当前默认,一定有确定模式);
 //   - clip.cropping.window_duration_sec:本地 min<=0(无覆盖)时取服务器,否则本地胜;
 //   - master/dedup/encoding/spec/concurrency:秘方域,恒取服务器,且只在内存,
 //     运行结束由调用方 ZeroizeCore 清零,绝不写回 config.json。
@@ -412,31 +413,18 @@ func Default() *Config {
 	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
 }
 
-// defaultLocalOverlay 全关的 overlay 出厂态:各层 enabled=false,但颜色/文案/厚度/
-// 透明度库保留默认值,用户开启任一层即有现成素材,无需重新填写。
-func defaultLocalOverlay() OverlayCfg {
-	o := DefaultCoreProfile().Overlay
-	o.TemplateFusion.Enabled = false
-	o.TopBand.Enabled = false
-	o.BottomBand.Enabled = false
-	o.Title.TopEnabled = false
-	o.Title.BottomEnabled = false
-	o.ScrollingText.TopEnabled = false
-	o.ScrollingText.BottomEnabled = false
-	return o
-}
-
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
 // 秘方核心域(master/dedup/encoding/spec/concurrency)留空——运行时由服务器按授权码
-// 下发、只在内存、不落盘;可见域一律「关闭/完整」——裁剪 mode=full(完整视频)、
-// 窗口不覆盖服务器、overlay 各层禁用。与 Default() 的区别:Default 是完整出厂配方
+// 下发、只在内存、不落盘;可见域初始值对齐管理版当前默认值(2026-10-22 拍板):
+// 裁剪 mode=shuffle、窗口 {600,720}、overlay 与服务端参数库默认一致(上色带/下色带/
+// 上标题/下滚动开,素材库同源),bookends 全关空路径(管理版默认即全关)。
+// 与 Default() 的区别:Default 是完整出厂配方
 // (引擎无服务器时的兜底与测试基线,须是合法可跑配置),DefaultLocal 是本地投影起点
-// (CoreEmpty,可见字段全关),即用户在全新安装里看到与持久化的状态。
+// (CoreEmpty),即用户在全新安装里看到与持久化的状态。
 func DefaultLocal() *Config {
 	c := Default()
 	c.ZeroizeCore()
-	c.Clip.Cropping.WindowDurationSec = RangeF{}
-	c.Overlay = defaultLocalOverlay()
+	c.Clip.Cropping.Mode = "shuffle"
 	return c
 }
 
@@ -475,8 +463,8 @@ type legacyConfig struct {
 
 // MigrateLegacy 尝试把旧 schema 配置映射为当前本地投影 JSON。
 // 返回 (新 JSON, 是否识别为旧 schema, error)。保真迁移:保留用户旧的开关与素材库,
-// 不套用「全关」出厂默认(全关只对全新安装生效);秘方域(encode.*)丢弃。
-// 映射:clip.target_min/max→cropping.window_duration_sec(mode 取出厂默认 full);
+// 旧配置未显式给出的项随出厂默认(对齐管理版当前默认值);秘方域(encode.*)丢弃。
+// 映射:clip.target_min/max→cropping.window_duration_sec(mode 取出厂默认);
 // params.band_enable→top/bottom_band.enabled;colors.bar→两色带 colors;
 // colors.top_font→标题/滚动 font_colors;texts.top/scroll→标题/滚动 texts;env 保留三项。
 func MigrateLegacy(raw []byte) ([]byte, bool, error) {
@@ -797,7 +785,7 @@ type LoadReport struct {
 }
 
 // LoadWithReport 加载配置并报告迁移/备份情形:
-//   - 文件不存在 → 本地出厂态 DefaultLocal()(全新安装起点,全关/完整视频);
+//   - 文件不存在 → 本地出厂态 DefaultLocal()(全新安装起点,可见域初始值对齐管理版当前默认);
 //   - 当前 schema 解析成功 → 原样返回;
 //   - 解析失败但识别为旧 schema → 迁移映射 + 落盘迁移后文件 + Migrated=true;
 //   - 既无法解析也无法迁移 → 备份原文件到 config.json.bak-<时间戳> + 回退 DefaultLocal()

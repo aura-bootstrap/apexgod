@@ -14,7 +14,7 @@ import (
 var forbiddenTopKeys = []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"}
 
 // PUT 写一条历史(payload=本地投影,无秘方键);history/{v} 回放保留可见值且秘方清零,
-// 并为旧版本缺失的新显示字段补入关闭默认。
+// 并为旧版本缺失的新显示字段补入出厂默认(对齐管理版当前值)。
 func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 	root := t.TempDir()
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
@@ -30,7 +30,7 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 		return rec
 	}
 
-	// 出厂 GET:overlay 全关
+	// 出厂 GET:overlay 初始值对齐管理版当前默认(色带开),秘方清零
 	get := req("GET", "/api/config", "")
 	if get.Code != 200 {
 		t.Fatalf("GET config: %d %s", get.Code, get.Body.String())
@@ -39,12 +39,12 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 	if err := json.Unmarshal(get.Body.Bytes(), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Overlay.TopBand.Enabled || !cfg.CoreEmpty() {
-		t.Fatalf("出厂 overlay 应全关且秘方清零: %+v", cfg.Overlay)
+	if !cfg.Overlay.TopBand.Enabled || !cfg.CoreEmpty() {
+		t.Fatalf("出厂 overlay 应开启色带(管理版当前默认)且秘方清零: %+v", cfg.Overlay)
 	}
 
-	// 改 overlay 上色带 → PUT(模拟自动保存)
-	cfg.Overlay.TopBand.Enabled = true
+	// 关掉 overlay 上色带 → PUT(模拟自动保存)
+	cfg.Overlay.TopBand.Enabled = false
 	raw, _ := json.Marshal(&cfg)
 	if put := req("PUT", "/api/config", string(raw)); put.Code != 200 {
 		t.Fatalf("PUT config: %d %s", put.Code, put.Body.String())
@@ -82,7 +82,7 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 		t.Fatalf("历史 payload 应含 overlay: %s", payload)
 	}
 
-	// history/{v} 回放:上色带开启,秘方域清零
+	// history/{v} 回放:上色带关闭,秘方域清零
 	one := req("GET", "/api/config/history/"+strconv.FormatInt(v, 10), "")
 	if one.Code != 200 {
 		t.Fatalf("GET history/{v}: %d %s", one.Code, one.Body.String())
@@ -91,8 +91,8 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 	if err := json.Unmarshal(one.Body.Bytes(), &back); err != nil {
 		t.Fatal(err)
 	}
-	if !back.Overlay.TopBand.Enabled {
-		t.Fatal("历史回放应保留上色带开启")
+	if back.Overlay.TopBand.Enabled {
+		t.Fatal("历史回放应保留上色带关闭")
 	}
 	if !back.CoreEmpty() {
 		t.Fatal("历史回放秘方域应清零")
@@ -107,7 +107,7 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 		t.Fatalf("缺失版本应 404: %d", rec.Code)
 	}
 
-	// 补默认:插入一条缺 overlay 的旧 payload,GET 后新显示字段回到关闭默认
+	// 补默认:插入一条缺 overlay 的旧 payload,GET 后缺失字段回到出厂默认(管理版当前值)
 	partialVer, err := s.taskDB.AddConfigHistory(`{"project":"旧版本","clip":{"cropping":{"mode":"window"}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +123,10 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 	if pc.Project != "旧版本" {
 		t.Fatalf("历史 project 未保留: %q", pc.Project)
 	}
-	if pc.Overlay.TopBand.Enabled || pc.Overlay.BottomBand.Enabled ||
-		pc.Overlay.ScrollingText.TopEnabled || pc.Overlay.ScrollingText.BottomEnabled ||
-		pc.Overlay.Title.TopEnabled || pc.Overlay.Title.BottomEnabled ||
+	if !pc.Overlay.TopBand.Enabled || !pc.Overlay.BottomBand.Enabled ||
+		!pc.Overlay.Title.TopEnabled || !pc.Overlay.ScrollingText.BottomEnabled ||
+		pc.Overlay.ScrollingText.TopEnabled || pc.Overlay.Title.BottomEnabled ||
 		pc.Overlay.TemplateFusion.Enabled {
-		t.Fatalf("旧版本缺失的 overlay 新字段应补为关闭默认: %+v", pc.Overlay)
+		t.Fatalf("旧版本缺失的 overlay 字段应补为出厂默认(色带/上标题/下滚动开): %+v", pc.Overlay)
 	}
 }

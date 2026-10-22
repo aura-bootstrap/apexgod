@@ -246,26 +246,34 @@ func TestLoadRejectsIncompatibleSchema(t *testing.T) {
 	}
 }
 
-func TestDefaultLocalIsAllOffCoreEmpty(t *testing.T) {
+func TestDefaultLocalMatchesAdminDefaults(t *testing.T) {
 	c := DefaultLocal()
 	if !c.CoreEmpty() {
 		t.Fatal("本地出厂态应为空核(秘方域留空,运行时由服务器下发)")
 	}
-	if c.Clip.Cropping.Mode != "full" {
-		t.Fatalf("裁剪模式默认应为完整视频(full), got=%q", c.Clip.Cropping.Mode)
+	// 可见域初始值对齐管理版当前默认值(2026-10-22 拍板)
+	if c.Clip.Cropping.Mode != "shuffle" {
+		t.Fatalf("裁剪模式出厂默认应对齐管理版(shuffle), got=%q", c.Clip.Cropping.Mode)
 	}
-	if c.Clip.Cropping.WindowDurationSec != (RangeF{}) {
-		t.Fatalf("裁剪窗口默认应不覆盖服务器, got=%+v", c.Clip.Cropping.WindowDurationSec)
+	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("裁剪窗口出厂默认应对齐管理版{600,720}, got=%+v", c.Clip.Cropping.WindowDurationSec)
+	}
+	if c.Clip.Bookends != (BookendsCfg{}) {
+		t.Fatalf("bookends 出厂应全关空路径(管理版默认即全关): %+v", c.Clip.Bookends)
+	}
+	// overlay 出厂态与服务端参数库默认同源(色带/上标题/下滚动开,素材库一致)
+	if !reflect.DeepEqual(c.Overlay, DefaultCoreProfile().Overlay) {
+		t.Fatal("overlay 出厂默认应与服务端参数库默认一致")
 	}
 	o := c.Overlay
-	if o.TemplateFusion.Enabled || o.TopBand.Enabled || o.BottomBand.Enabled ||
-		o.Title.TopEnabled || o.Title.BottomEnabled ||
-		o.ScrollingText.TopEnabled || o.ScrollingText.BottomEnabled {
-		t.Fatalf("overlay 各层默认应全部禁用: %+v", o)
+	if !o.TopBand.Enabled || !o.BottomBand.Enabled || !o.Title.TopEnabled || !o.ScrollingText.BottomEnabled {
+		t.Fatalf("overlay 出厂应开启色带/上标题/下滚动: %+v", o)
 	}
-	// 素材库保留(开启即用),不应清空
+	if o.TemplateFusion.Enabled || o.Title.BottomEnabled || o.ScrollingText.TopEnabled {
+		t.Fatalf("模板融合/下标题/上滚动出厂应关闭: %+v", o)
+	}
 	if len(o.Title.Texts) == 0 || len(o.TopBand.Colors) == 0 {
-		t.Fatal("overlay 默认应保留颜色/文案库供开启即用")
+		t.Fatal("overlay 默认应保留颜色/文案库")
 	}
 	if c.VersionsPerProcess < 1 {
 		t.Fatalf("生成目标数默认应 >=1, got=%d", c.VersionsPerProcess)
@@ -293,8 +301,8 @@ func TestMigrateLegacyMapsFields(t *testing.T) {
 	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
 		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Clip.Cropping.WindowDurationSec)
 	}
-	if c.Clip.Cropping.Mode != "full" {
-		t.Fatalf("迁移后裁剪模式应为完整视频(full), got=%q", c.Clip.Cropping.Mode)
+	if c.Clip.Cropping.Mode != "shuffle" {
+		t.Fatalf("迁移后裁剪模式应随出厂默认(shuffle,对齐管理版当前默认), got=%q", c.Clip.Cropping.Mode)
 	}
 	if !c.Overlay.TopBand.Enabled || !c.Overlay.BottomBand.Enabled {
 		t.Fatal("band_enable=true 应迁移为两色带启用")
@@ -435,23 +443,20 @@ func TestRenderOutName(t *testing.T) {
 	}
 }
 
-// 合并优先级固化:本地非默认 > 本地默认(全关/跟随) > 服务器;秘方域恒取服务器且只在内存,
+// 合并优先级固化:本地可见域恒胜 > 服务器;秘方域恒取服务器且只在内存,
 // Save 后落盘文件绝不含秘方顶层键。
 func TestMergeCorePrecedence(t *testing.T) {
 	server := DefaultCoreProfile()
 
-	// 态① 本地全关/跟随(出厂 DefaultLocal):overlay 全关不被服务器改,cropping 空跟随服务器,
-	// 秘方域取服务器(内存态)
+	// 态① 出厂 DefaultLocal(可见域初始值对齐管理版当前默认):overlay/cropping 恒取本地不被
+	// 服务器改,秘方域取服务器(内存态)
 	local := DefaultLocal()
 	merged := MergeCore(local, server)
-	if merged.Overlay.TopBand.Enabled || merged.Overlay.BottomBand.Enabled ||
-		merged.Overlay.Title.TopEnabled || merged.Overlay.Title.BottomEnabled ||
-		merged.Overlay.ScrollingText.TopEnabled || merged.Overlay.ScrollingText.BottomEnabled ||
-		merged.Overlay.TemplateFusion.Enabled {
-		t.Fatalf("本地全关 overlay 不应被服务器打开: %+v", merged.Overlay)
+	if !reflect.DeepEqual(merged.Overlay, local.Overlay) {
+		t.Fatalf("本地 overlay 不应被服务器改: %+v", merged.Overlay)
 	}
-	if merged.Clip.Cropping.Mode != "full" || merged.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatalf("本地 cropping 空应跟随服务器: mode=%q window=%+v", merged.Clip.Cropping.Mode, merged.Clip.Cropping.WindowDurationSec)
+	if merged.Clip.Cropping.Mode != "shuffle" || merged.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("出厂 cropping 应取本地(对齐管理版当前默认): mode=%q window=%+v", merged.Clip.Cropping.Mode, merged.Clip.Cropping.WindowDurationSec)
 	}
 	if !reflect.DeepEqual(merged.Dedup, server.Dedup) || !reflect.DeepEqual(merged.Encoding, server.Encoding) ||
 		!reflect.DeepEqual(merged.Spec, server.Spec) || !reflect.DeepEqual(merged.Concurrency, server.Concurrency) {
@@ -463,6 +468,15 @@ func TestMergeCorePrecedence(t *testing.T) {
 	// MergeCore 产新对象,不污染入参
 	if !local.CoreEmpty() {
 		t.Fatal("MergeCore 不应改动调用方 local")
+	}
+
+	// 旧配置遗留形态:本地窗口 min<=0(无覆盖)仍跟随服务器
+	serverAlt := DefaultCoreProfile()
+	serverAlt.Clip.Cropping.WindowDurationSec = RangeF{500, 800}
+	legacy := DefaultLocal()
+	legacy.Clip.Cropping.WindowDurationSec = RangeF{}
+	if w := MergeCore(legacy, serverAlt).Clip.Cropping.WindowDurationSec; w != (RangeF{500, 800}) {
+		t.Fatalf("本地窗口为空应跟随服务器: %+v", w)
 	}
 
 	// 态② 本地非默认:cropping/window/overlay 本地胜,压过服务器

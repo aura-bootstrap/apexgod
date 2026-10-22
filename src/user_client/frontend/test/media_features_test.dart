@@ -126,7 +126,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('fresh all-off defaults render: crop full, every switch off', (t) async {
+  testWidgets('all-off crop-full state renders: every switch off', (t) async {
     t.view.physicalSize = const Size(1280, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
