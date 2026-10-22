@@ -285,26 +285,32 @@ func (st *store) putParamsHist(ctx context.Context, version int64, payload json.
 	return err
 }
 
-// paramsHistory 枚举 params:hist: 前缀,批量取值,过滤已过期,按 version 倒序。
+// paramsHistory 枚举历史版本(新→旧;不含 payload)。
+// 版本号由 putParams 单调自增(version=cur+1),键即 params:hist:<version>,天然可直接寻址:
+// 读 params:current 得当前版本 N,再 BatchGET 1..N 全键——缺口(hist 为 best-effort 跟写,
+// 可能写失败;或 180 天 TTL 已回收)跳过即可。
+// 禁止回退全表 Scan:表内混有 nonce/审计/限频等 10 万+ 杂键,PROVISIONED 小配额下
+// 扫描被限流 → SDK 退避 → 撞 Lambda 10s 超时,管理端版本页反复「服务端繁忙」。
 func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
-	keys, err := st.scanKeys(ctx, keyParamsHist)
+	cur, found, err := st.getParams(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(keys) == 0 {
+	if !found {
+		// hist 只在 current CAS 成功后跟写;current 不在 ⟺ 从未配过参数,无历史
 		return []ParamsHistoryEntry{}, nil
 	}
-	vals, err := st.cli.BatchGET(keys...)
+	keys := make([]string, 0, cur.Version)
+	for v := cur.Version; v >= 1; v-- {
+		keys = append(keys, keyParamsHist+strconv.FormatInt(v, 10))
+	}
+	vals, err := st.cli.WithContext(ctx).BatchGET(keys...)
 	if err != nil {
 		return nil, err
 	}
 	now := st.now().Unix()
-	out := make([]ParamsHistoryEntry, 0, len(keys))
-	for _, k := range keys {
-		rv, ok := vals[k]
-		if !ok {
-			continue
-		}
+	out := make([]ParamsHistoryEntry, 0, len(vals))
+	for _, rv := range vals {
 		var h paramsHistStored
 		if err := json.Unmarshal([]byte(rv.String()), &h); err != nil {
 			return nil, err

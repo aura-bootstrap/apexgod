@@ -254,6 +254,11 @@ func TestStoreParamsHistoryAndExpiry(t *testing.T) {
 	if err := st.putParamsHist(ctx, 2, json.RawMessage(`{"x":2}`), "root", st.now().Unix()); err != nil {
 		t.Fatal(err)
 	}
+	// current 行是 hist 存在的前提(生产上 hist 只在 current CAS 成功后跟写);
+	// paramsHistory 以 current 版本为锚直接寻址,直写历史行的测试须同步落 current。
+	if ok, err := st.casParams(ctx, nil, 2, json.RawMessage(`{"x":2}`), true); err != nil || !ok {
+		t.Fatalf("落 current: ok=%v err=%v", ok, err)
+	}
 	hist, err := st.paramsHistory(ctx)
 	if err != nil || len(hist) != 2 {
 		t.Fatalf("应有 2 条历史: %v len=%d", err, len(hist))
