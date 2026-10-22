@@ -321,8 +321,9 @@ func TestMigrateRedimoIntegration(t *testing.T) {
 		t.Errorf("GetParams: %+v err=%v", p, err)
 	}
 	hist, err := srv.ParamsHistory(ctx)
-	if err != nil || len(hist) != 2 || hist[0].Version != 6 {
-		t.Errorf("ParamsHistory: %+v err=%v(新→旧,v6 在前)", hist, err)
+	// 迁移态 current=v7 但无 v7 历史行(存量断口)→ 列表自愈补记 v7 在前
+	if err != nil || len(hist) != 3 || hist[0].Version != 7 || hist[1].Version != 6 {
+		t.Errorf("ParamsHistory: %+v err=%v(新→旧,自愈补记的 v7 在前)", hist, err)
 	}
 	d6, err := srv.GetParamsHistoryDetail(ctx, 6)
 	if err != nil || string(d6.Payload) != `{"v":6}` {

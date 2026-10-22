@@ -87,6 +87,8 @@ func main() {
 	// 启动期配置处理:全新安装落盘本地出厂态(全关/完整视频);旧 schema 迁移或
 	// 不可恢复备份记非致命告警;{prefix} 命名模板迁移。秘方只由授权码服务端运行时下发。
 	srv.startupConfig()
+	// 启动对账:磁盘配置领先历史(上次保存被杀在落盘与写历史之间)时补记新版本追平
+	srv.reconcileConfigHistoryAtStartup()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -380,7 +382,8 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 配置历史(best-effort):payload=本地投影(只含可见配置,绝不含秘方域);
-	// 写历史失败仅记日志,不阻断保存结果。
+	// 写历史失败仅记日志,不阻断保存结果。若进程在此被杀,下次启动由启动对账
+	// 补记追平(见 config_reconcile.go)。
 	if s.taskMode {
 		if pb, merr := config.MarshalLocal(cfg); merr == nil {
 			if _, herr := s.taskDB.AddConfigHistory(string(pb)); herr != nil {

@@ -104,6 +104,8 @@ type ParamsHistoryDetail struct {
 }
 
 // GetParamsHistoryDetail 按版本只读取一条历史(无副作用);不存在或已过 180 天返回 CodeBadRequest。
+// 例外:使用中版本的历史行缺失(跟写断口/TTL 回收)时用 current 补记并返回——
+// 当前版本详情必须可读,且内容与 current 一致。
 func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*ParamsHistoryDetail, error) {
 	if version < 1 {
 		return nil, cerr(CodeBadRequest, "版本号 version 须 ≥1")
@@ -113,6 +115,14 @@ func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*Pa
 		return nil, err
 	}
 	if !found {
+		cur, cfound, gerr := s.store.getParams(ctx)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if cfound && cur.Version == version {
+			e := s.store.ensureCurrentParamsHist(ctx, cur)
+			return &ParamsHistoryDetail{ParamsHistoryEntry: e, Payload: cur.Payload}, nil
+		}
 		return nil, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
 	}
 	return d, nil

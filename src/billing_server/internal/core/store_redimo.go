@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -285,10 +286,25 @@ func (st *store) putParamsHist(ctx context.Context, version int64, payload json.
 	return err
 }
 
+// paramsHistRepairActor 历史行补记的执行者标记:原 actor 已随断口丢失,标记为系统补记。
+const paramsHistRepairActor = "system-repair"
+
+// ensureCurrentParamsHist 自愈:current 对应的历史行缺失时(历史跟写是 best-effort,
+// CAS 成功后进程被杀/写失败的遗留断口;或 180 天 TTL 已回收),用 current payload
+// 补记该行;补记写失败也返回合成条目——「使用中」版本必须在列表与详情中可见,
+// 且内容与 current 一致(管理端拷贝当前配置 = current payload)。
+func (st *store) ensureCurrentParamsHist(ctx context.Context, cur *ParamsRow) ParamsHistoryEntry {
+	now := st.now().Unix()
+	if err := st.putParamsHist(ctx, cur.Version, cur.Payload, paramsHistRepairActor, now); err != nil {
+		log.Printf("cardkey: 参数历史补记失败 version=%d: %v", cur.Version, err)
+	}
+	return ParamsHistoryEntry{Version: cur.Version, SavedAt: now, Actor: paramsHistRepairActor}
+}
+
 // paramsHistory 枚举历史版本(新→旧;不含 payload)。
 // 版本号由 putParams 单调自增(version=cur+1),键即 params:hist:<version>,天然可直接寻址:
 // 读 params:current 得当前版本 N,再 BatchGET 1..N 全键——缺口(hist 为 best-effort 跟写,
-// 可能写失败;或 180 天 TTL 已回收)跳过即可。
+// 可能写失败;或 180 天 TTL 已回收)跳过即可;唯独 current 版本缺失时触发自愈补记。
 // 禁止回退全表 Scan:表内混有 nonce/审计/限频等 10 万+ 杂键,PROVISIONED 小配额下
 // 扫描被限流 → SDK 退避 → 撞 Lambda 10s 超时,管理端版本页反复「服务端繁忙」。
 func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
@@ -310,6 +326,7 @@ func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error
 	}
 	now := st.now().Unix()
 	out := make([]ParamsHistoryEntry, 0, len(vals))
+	seenCur := false
 	for _, rv := range vals {
 		var h paramsHistStored
 		if err := json.Unmarshal([]byte(rv.String()), &h); err != nil {
@@ -318,7 +335,13 @@ func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error
 		if h.SavedAt > 0 && now-h.SavedAt > paramsHistTTLSeconds {
 			continue // 应用侧 180 天过期判定
 		}
+		if h.Version == cur.Version {
+			seenCur = true
+		}
 		out = append(out, ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor})
+	}
+	if !seenCur {
+		out = append(out, st.ensureCurrentParamsHist(ctx, cur))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version > out[j].Version })
 	return out, nil

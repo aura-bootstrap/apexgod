@@ -64,6 +64,8 @@ func main() {
 	// 命名模板迁移:{prefix} 是协程调试标记(xx/yy/zz),新产出不再携带;
 	// 存量配置/出厂前版本如仍含 {prefix} 则剥除并落盘(渲染层保留兼容,旧任务快照不受影响)
 	migrateOutNamePrefix(cfgPath)
+	// 启动对账:磁盘配置领先历史(上次保存被杀在落盘与写历史之间)时补记新版本追平
+	srv.reconcileConfigHistoryAtStartup()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -306,10 +308,11 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
 		return
 	}
-	// 配置历史(best-effort):回滚素材,写失败不改变保存结果
+	// 配置历史(best-effort):回滚素材,写失败不改变保存结果;
+	// 若进程在此被杀,下次启动由启动对账补记追平(见 config_reconcile.go)
 	if s.taskDB != nil {
-		if pb, merr := json.Marshal(cfg); merr == nil {
-			if _, herr := s.taskDB.AddConfigHistory(string(pb)); herr != nil && s.hub.logf != nil {
+		if pb, merr := configHistoryPayload(cfg); merr == nil {
+			if _, herr := s.taskDB.AddConfigHistory(pb); herr != nil && s.hub.logf != nil {
 				s.hub.logf.Write("error", "配置历史写入失败: "+herr.Error())
 			}
 		}

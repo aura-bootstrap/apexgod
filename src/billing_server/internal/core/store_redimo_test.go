@@ -275,9 +275,14 @@ func TestStoreParamsHistoryAndExpiry(t *testing.T) {
 	if _, found, _ := st.getParamsHistDetail(ctx, 1); found {
 		t.Fatal("超 180 天详情应判为不存在")
 	}
+	// 非当前版本(v1)过期即过滤;当前版本(v2)过期触发自愈补记——
+	// 「使用中」版本必须始终在列表中,补记后详情可读且内容与 current 一致
 	hist2, _ := st.paramsHistory(ctx)
-	if len(hist2) != 0 {
-		t.Fatalf("超 180 天历史应被过滤: len=%d", len(hist2))
+	if len(hist2) != 1 || hist2[0].Version != 2 || hist2[0].Actor != paramsHistRepairActor {
+		t.Fatalf("过期后应只剩自愈补记的当前版本: %+v", hist2)
+	}
+	if d, found, _ := st.getParamsHistDetail(ctx, 2); !found || string(d.Payload) != `{"x":2}` {
+		t.Fatalf("补记后当前版本详情应可读: found=%v payload=%s", found, d.Payload)
 	}
 }
 
