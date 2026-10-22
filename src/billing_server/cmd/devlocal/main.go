@@ -28,6 +28,14 @@ func main() {
 		addr = ":18090"
 	}
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// 管理端 Web 跨域直调:线上由 Function URL 配 CORS,本地由 devlocal 自答预检。
+		w.Header().Set("access-control-allow-origin", "*")
+		w.Header().Set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("access-control-allow-headers", "authorization, content-type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 		path := r.URL.Path
