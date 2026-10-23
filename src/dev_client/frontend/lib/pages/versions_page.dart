@@ -12,7 +12,7 @@ import '../widgets/top_toast.dart';
 
 /// 版本管理页(与管理版同构):二级侧栏列历史版本。单击版本行单独查看该版本(只读);
 /// Ctrl+单击点选两个版本做统一内联对比(红 − 删除 / 绿 + 新增,基线=较旧版本)。
-/// 每行右侧有拷贝按钮,右键行/版本片弹菜单(拷贝版本配置 / 回滚到此版本,不改动当前选中态)。
+/// 每行右侧有拷贝按钮,右键行/版本片弹菜单(拷贝配置 / 回滚配置,不改动当前选中态)。
 /// 回滚为显式确认:取历史 payload 回填唯一数据源,
 /// 走正常防抖自动保存落盘(回滚本身产生新版本,链可追溯)。
 /// 历史 payload 只作本页本地状态,绝不直接写 AppState.config。
@@ -163,7 +163,7 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
-  /// 版本行/版本片右键菜单:拷贝版本配置 + 回滚到此版本(不改动当前选中态)。
+  /// 版本行/版本片右键菜单:拷贝配置 / 回滚配置(不改动当前选中态)。
   Future<void> _rowMenu(Offset pos, int v) async {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final picked = await showMenu<String>(
@@ -176,12 +176,12 @@ class _VersionsPageState extends State<VersionsPage> {
         PopupMenuItem(
           key: Key('menu-copy'),
           value: 'copy',
-          child: Text('拷贝版本配置'),
+          child: Text('拷贝配置'),
         ),
         PopupMenuItem(
           key: Key('menu-rollback'),
           value: 'rollback',
-          child: Text('回滚到此版本'),
+          child: Text('回滚配置'),
         ),
       ],
     );
@@ -390,7 +390,7 @@ class _VersionsPageState extends State<VersionsPage> {
                     _pick(e.version, HardwareKeyboard.instance.isControlPressed),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 10,
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
@@ -419,7 +419,7 @@ class _VersionsPageState extends State<VersionsPage> {
                       ],
                       const Spacer(),
                       SizedBox(
-                        width: 104,
+                        width: 100,
                         child: Text(
                           _fmtFull(e.savedAt),
                           softWrap: false,

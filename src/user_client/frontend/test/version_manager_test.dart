@@ -377,7 +377,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const Key('menu-copy')), findsOneWidget);
       expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
-      expect(find.text('拷贝版本配置'), findsOneWidget);
+      expect(find.text('拷贝配置'), findsOneWidget);
       await t.tap(find.byKey(const Key('menu-copy')));
       await t.pumpAndSettle();
       expect(clip, contains('"mode": "full"'));

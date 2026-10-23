@@ -322,6 +322,43 @@ class _FakeApi extends AdminApi {
     return rollbackResult;
   }
 
+  // ---- 配置版本锁定线 ----
+  List<ParamLockEntry> locks = [];
+  ({int version, String max})? lastLockCreate;
+  Object? lockCreateError;
+  int? lastLockDelete;
+  Object? lockDeleteError;
+
+  @override
+  Future<List<ParamLockEntry>> paramLocks() async => locks;
+
+  @override
+  Future<ParamLockEntry> createParamLock(
+    int version,
+    String maxClientVersion,
+  ) async {
+    final e = lockCreateError;
+    if (e != null) throw e;
+    lastLockCreate = (version: version, max: maxClientVersion);
+    final entry = ParamLockEntry(
+      locks.length + 1,
+      maxClientVersion,
+      version,
+      1759737600,
+      username,
+    );
+    locks = [...locks, entry];
+    return entry;
+  }
+
+  @override
+  Future<void> deleteParamLock(int id) async {
+    final e = lockDeleteError;
+    if (e != null) throw e;
+    lastLockDelete = id;
+    locks = [for (final l in locks) if (l.id != id) l];
+  }
+
   @override
   Future<List<AuditRow>> audit(String cardKey, {String account = ''}) async =>
       auditRows;
@@ -1774,7 +1811,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('menu-copy')), findsOneWidget);
     expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
-    expect(find.text('拷贝版本配置'), findsOneWidget);
+    expect(find.text('拷贝配置'), findsOneWidget);
     await t.tap(find.byKey(const Key('menu-copy')));
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));
@@ -1798,6 +1835,91 @@ void main() {
     expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:右键菜单锁定/解锁按锁定线置灰,锁定走阈值弹框、解锁走二次确认', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, _sevenDomainJson())
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
+      };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    // v2 未锁定:锁定可用、解锁置灰
+    await t.tap(
+      find.byKey(const Key('version-item-2')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    expect(
+      t.widget<PopupMenuItem<String>>(find.byKey(const Key('menu-lock'))).enabled,
+      isTrue,
+    );
+    expect(
+      t
+          .widget<PopupMenuItem<String>>(find.byKey(const Key('menu-unlock')))
+          .enabled,
+      isFalse,
+    );
+    // 菜单锁定(无需先选中)→ 阈值弹框 → createParamLock
+    await t.tap(find.byKey(const Key('menu-lock')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lock-max-version-field')), findsOneWidget);
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '2.12.16',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockCreate, (version: 2, max: '2.12.16'));
+    expect(find.textContaining('已锁定 v2'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
+    await t.pumpAndSettle();
+    // 锁定徽标上行
+    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+
+    // v2 已锁定:锁定置灰、解锁可用 → 二次确认 → deleteParamLock
+    await t.tap(
+      find.byKey(const Key('version-item-2')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    expect(
+      t.widget<PopupMenuItem<String>>(find.byKey(const Key('menu-lock'))).enabled,
+      isFalse,
+    );
+    expect(
+      t
+          .widget<PopupMenuItem<String>>(find.byKey(const Key('menu-unlock')))
+          .enabled,
+      isTrue,
+    );
+    await t.tap(find.byKey(const Key('menu-unlock')));
+    await t.pumpAndSettle();
+    expect(find.text('解锁 v2'), findsOneWidget);
+    await t.tap(find.byKey(const Key('unlock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockDelete, 1);
+    expect(find.textContaining('已解锁 v2'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lock-chip-2')), findsNothing);
   });
 
   testWidgets('版本管理:粘贴新建版本——仅校验 object 并完整替换落盘', (t) async {

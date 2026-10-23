@@ -13,7 +13,8 @@ import '../widgets/top_toast.dart';
 
 /// 版本管理页:二级侧栏列历史版本。单击版本行单独查看该版本(只读);
 /// Ctrl+单击点选两个版本做统一内联对比(红 − 删除 / 绿 + 新增,基线=较旧版本)。
-/// 每行右侧有拷贝按钮,右键行/版本片弹菜单(拷贝版本配置 / 回滚到此版本,不改动当前选中态)。
+/// 每行右侧有拷贝按钮,右键行/版本片弹菜单(拷贝配置/回滚配置/锁定版本/解锁版本,
+/// 不改动当前选中态,锁定/解锁按现有锁定线互斥置灰)。
 /// 回滚为显式确认,确认后走服务端乐观锁写新版本并写审计。
 /// 历史 payload 只作本页本地状态,绝不写入 ConfigStore。
 class VersionsPage extends StatefulWidget {
@@ -195,31 +196,48 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
-  /// 版本行/版本片右键菜单:拷贝版本配置 + 回滚到此版本(不改动当前选中态)。
+  /// 版本行/版本片右键菜单:拷贝配置 / 回滚配置 / 锁定版本 / 解锁版本
+  /// (不改动当前选中态;锁定/解锁按该版本现有锁定线互斥置灰)。
   Future<void> _rowMenu(Offset pos, int v) async {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final locked = _lockOf(v) != null;
     final picked = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(
         pos & const Size(1, 1),
         Offset.zero & overlay.size,
       ),
-      items: const [
-        PopupMenuItem(
+      items: [
+        const PopupMenuItem(
           key: Key('menu-copy'),
           value: 'copy',
-          child: Text('拷贝版本配置'),
+          child: Text('拷贝配置'),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           key: Key('menu-rollback'),
           value: 'rollback',
-          child: Text('回滚到此版本'),
+          child: Text('回滚配置'),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          key: const Key('menu-lock'),
+          value: 'lock',
+          enabled: !locked && !_busy,
+          child: const Text('锁定版本'),
+        ),
+        PopupMenuItem(
+          key: const Key('menu-unlock'),
+          value: 'unlock',
+          enabled: locked && !_busy,
+          child: const Text('解锁版本'),
         ),
       ],
     );
     if (!mounted || picked == null) return;
     if (picked == 'copy') await _copyVersion(v);
     if (picked == 'rollback') await _rollback(v);
+    if (picked == 'lock') await _lockVersion(v);
+    if (picked == 'unlock') await _unlockVersion(v);
   }
 
   ParamHistEntry? _entryOf(int v) {
@@ -287,10 +305,9 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
-  /// 锁定当前(选中)版本:对话框问客户端版本阈值,确定后服务端做规则检查
+  /// 锁定指定版本:对话框问客户端版本阈值,确定后服务端做规则检查
   /// (被锁版本须大于已锁定版本、阈值不得重复),失败回显服务端消息。
-  Future<void> _lockPicked() async {
-    final v = _picked.single;
+  Future<void> _lockVersion(int v) async {
     final max = await showDialog<String>(
       context: context,
       builder: (c) => _LockDialog(version: v),
@@ -316,9 +333,8 @@ class _VersionsPageState extends State<VersionsPage> {
     }
   }
 
-  /// 解锁当前(选中)版本:二次确认即可,任意位置可解;删除后该阈值区间回落最新配置。
-  Future<void> _unlockPicked() async {
-    final v = _picked.single;
+  /// 解锁指定版本:二次确认即可,任意位置可解;删除后该阈值区间回落最新配置。
+  Future<void> _unlockVersion(int v) async {
     final lock = _lockOf(v);
     if (lock == null) return;
     final ok = await showDialog<bool>(
@@ -421,12 +437,18 @@ class _VersionsPageState extends State<VersionsPage> {
         children: [
           Icon(Icons.lock_outline, size: 11, color: t.warn),
           const SizedBox(width: 3),
-          Text(
-            '≤ ${l.maxClientVersion}',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: t.warn,
+          ConstrainedBox(
+            // 阈值最长 4 组点分(如 ≤ 2.12.16.9)约 58px;限宽防行溢出,超出省略
+            constraints: const BoxConstraints(maxWidth: 72),
+            child: Text(
+              '≤ ${l.maxClientVersion}',
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: t.warn,
+              ),
             ),
           ),
         ],
@@ -491,7 +513,9 @@ class _VersionsPageState extends State<VersionsPage> {
                     children: [
                       FilledButton.tonalIcon(
                         key: const Key('lock-version-button'),
-                        onPressed: (_singlePicked && !_busy) ? _lockPicked : null,
+                        onPressed: (_singlePicked && !_busy)
+                            ? () => _lockVersion(_picked.single)
+                            : null,
                         icon: const Icon(Icons.lock_outline, size: 15),
                         label: const Text('锁定当前版本'),
                       ),
@@ -500,7 +524,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         onPressed: (_singlePicked &&
                                 !_busy &&
                                 _lockOf(_picked.single) != null)
-                            ? _unlockPicked
+                            ? () => _unlockVersion(_picked.single)
                             : null,
                         icon: const Icon(Icons.lock_open, size: 15),
                         label: const Text('解锁当前版本'),
@@ -529,8 +553,8 @@ class _VersionsPageState extends State<VersionsPage> {
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '行右侧按钮或右键可拷贝该版本配置,右键亦可回滚到该版本;'
-                '回滚/锁定/解锁按钮仅针对单选版本;锁定后客户端版本不高于阈值的请求固定读该快照,'
+                '行右侧按钮或右键可拷贝该版本配置,右键菜单亦可回滚/锁定/解锁该版本;'
+                '顶部回滚/锁定/解锁按钮仅针对单选版本;锁定后客户端版本不高于阈值的请求固定读该快照,'
                 '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
                 '粘贴新建版本会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
