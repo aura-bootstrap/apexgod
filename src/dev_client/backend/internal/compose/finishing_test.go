@@ -43,6 +43,7 @@ func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
 }
 func TestPrepareFinishingDisabledAndMissingFiles(t *testing.T) {
 	cfg := config.Default()
+	cfg.Overlay.TemplateFusion.Enabled = false
 	ctx := context.Background()
 	got, err := PrepareFinishing(ctx, cfg)
 	if err != nil || got != ctx {
@@ -66,6 +67,7 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.Overlay.TemplateFusion.Enabled = false
 	cfg.Clip.Bookends.IntroEnabled = true
 	cfg.Clip.Bookends.IntroPath = path
 	_, err := prepareFinishPlan(context.Background(), nil, cfg, 1, "master.mp4", path)

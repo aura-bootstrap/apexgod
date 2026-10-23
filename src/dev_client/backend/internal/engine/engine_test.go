@@ -218,6 +218,7 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 	os.MkdirAll(src, 0o755)
 
 	cfg := config.Default()
+	cfg.Overlay.TemplateFusion.Enabled = false
 	cfg.SrcDir = src
 	cfg.EpisodeRegex = `^第(\d+)集\.mp4$`
 	cfg.MasterFile = filepath.Join(src, "不存在的母版.mp4")
@@ -251,6 +252,7 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg2 := config.Default()
+	cfg2.Overlay.TemplateFusion.Enabled = false
 	cfg2.SrcDir = src
 	cfg2.MasterFile = mf
 	events2 := make(chan Event, 64)

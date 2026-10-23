@@ -7,8 +7,8 @@ import (
 )
 
 func TestDisplayMatrixDefaultsCompatibilityAndRoundTrip(t *testing.T) {
-	if Default().Dedup.DisplayMatrix.ZeroKeyValues {
-		t.Fatal("must default off")
+	if !Default().Dedup.DisplayMatrix.ZeroKeyValues {
+		t.Fatal("must default on")
 	}
 	for _, original := range []any{Default(), DefaultCoreProfile()} {
 		raw, _ := json.Marshal(original)
