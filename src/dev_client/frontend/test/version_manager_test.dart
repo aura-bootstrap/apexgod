@@ -195,8 +195,8 @@ void main() {
 
     expect(find.text('版本管理'), findsOneWidget); // 页标题
     expect(find.text('当前版本 2'), findsOneWidget); // 徽章=历史头条(最新落盘版)
-    expect(find.text('拷贝当前配置'), findsOneWidget);
-    expect(find.text('回滚到此版本'), findsOneWidget);
+    expect(find.text('拷贝配置'), findsOneWidget);
+    expect(find.text('回滚配置'), findsOneWidget);
     // 列表新→旧:v2 在 v1 之上,且只有最新版本标为使用中
     expect(find.text('v2'), findsOneWidget);
     expect(find.text('v1'), findsOneWidget);
@@ -336,7 +336,44 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理页:右键版本行——菜单拷贝版本配置 / 回滚到此版本(不经显式按钮)', (t) async {
+  testWidgets('版本管理页:顶部拷贝配置按钮作用于选中版本(而非当前版本)', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    // 默认单选 v2:顶部拷贝 = v2 配置域(900)
+    await t.tap(find.byKey(const Key('copy-btn')));
+    await t.pumpAndSettle();
+    expect(clip, contains('"target_duration_sec": 900'));
+    expect(clip, isNot(contains('project')));
+    expect(find.text('已拷贝 v2 配置 JSON(仅配置项)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    // 改选 v1:顶部拷贝 = v1 配置域(600),不再是当前版本 v2
+    clip = null;
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('copy-btn')));
+    await t.pumpAndSettle();
+    expect(clip, contains('"target_duration_sec": 600'));
+    expect(find.text('已拷贝 v1 配置 JSON(仅配置项)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:右键版本行——菜单拷贝配置 / 回滚配置(不经显式按钮)', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
     String? clip;
@@ -360,7 +397,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('menu-copy')), findsOneWidget);
     expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
-    expect(find.text('拷贝配置'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.text('拷贝配置'),
+      ),
+      findsOneWidget,
+    );
     await t.tap(find.byKey(const Key('menu-copy')));
     await t.pumpAndSettle();
     expect(clip, contains('"target_duration_sec": 600'));

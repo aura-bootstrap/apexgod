@@ -1440,11 +1440,13 @@ void main() {
     );
     expect(api.lastPutPayload!, isNot(contains('workers')));
 
-    // 版本管理页:只读对比 + 拷贝当前配置 + 显式回滚按钮;无历史时给提示
+    // 版本管理页:只读对比 + 拷贝/回滚/锁定/解锁(作用于单选版本) + 粘贴新建;无历史时给提示
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
-    expect(find.text('拷贝当前配置'), findsOneWidget);
-    expect(find.text('回滚到此版本'), findsOneWidget);
+    expect(find.text('拷贝配置'), findsOneWidget);
+    expect(find.text('回滚配置'), findsOneWidget);
+    expect(find.text('锁定版本'), findsOneWidget);
+    expect(find.text('解锁版本'), findsOneWidget);
     expect(find.text('暂无历史版本'), findsOneWidget);
     expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
   });
@@ -1765,7 +1767,123 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理:右键版本行——菜单拷贝版本配置 / 回滚到此版本(不经显式按钮)', (t) async {
+  testWidgets('版本管理:顶部四按钮作用于选中版本——拷贝/回滚取选中版,锁定/解锁按其锁定线置灰', (t) async {
+    _wide(t);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final api = _FakeApi()
+      ..paramsValue = (3, _sevenDomainJson())
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
+      }
+      ..rollbackResult = 4;
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    // 默认单选 v3(未锁):锁定可用、解锁置灰;顶部拷贝 = v3(900)
+    expect(
+      t
+          .widget<FilledButton>(find.byKey(const Key('lock-version-button')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      t
+          .widget<OutlinedButton>(
+            find.byKey(const Key('unlock-version-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await t.tap(find.byKey(const Key('copy-btn')));
+    await t.pumpAndSettle();
+    expect(copied, contains('"target_duration_sec": 900'));
+    expect(find.text('已拷贝 v3 配置 JSON'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    // 选中 v2:顶部拷贝 = v2(600);顶部锁定走阈值弹框,锁定后解锁可用、锁定置灰
+    copied = null;
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('copy-btn')));
+    await t.pumpAndSettle();
+    expect(copied, contains('"target_duration_sec": 600'));
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('lock-version-button')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '2.12.16',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockCreate, (version: 2, max: '2.12.16'));
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    expect(
+      t
+          .widget<FilledButton>(find.byKey(const Key('lock-version-button')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      t
+          .widget<OutlinedButton>(
+            find.byKey(const Key('unlock-version-button')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    await t.tap(find.byKey(const Key('unlock-version-button')));
+    await t.pumpAndSettle();
+    expect(find.text('解锁 v2'), findsOneWidget);
+    await t.tap(find.byKey(const Key('unlock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockDelete, 1);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    // 顶部回滚选中版 v2 → 对话框(操作人 admin1)→ rollback(2)
+    await t.tap(find.byKey(const Key('rollback-btn')));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v2'), findsOneWidget);
+    expect(find.textContaining('操作人 admin1'), findsOneWidget);
+    await t.tap(find.text('回滚'));
+    await t.pumpAndSettle();
+    expect(api.lastRollback, 2);
+    expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:右键版本行——菜单拷贝配置 / 回滚配置(不经显式按钮)', (t) async {
     _wide(t);
     String? copied;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -1811,7 +1929,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('menu-copy')), findsOneWidget);
     expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
-    expect(find.text('拷贝配置'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.text('拷贝配置'),
+      ),
+      findsOneWidget,
+    );
     await t.tap(find.byKey(const Key('menu-copy')));
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));

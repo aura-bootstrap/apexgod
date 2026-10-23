@@ -130,19 +130,8 @@ class _VersionsPageState extends State<VersionsPage> {
     return 0;
   }
 
-  Future<void> _copyCurrent() async {
-    await Clipboard.setData(
-      ClipboardData(
-        text: const JsonEncoder.withIndent(
-          '    ',
-        ).convert(_configOnly(widget.state.config)),
-      ),
-    );
-    if (mounted) TopToast.show(context, '已拷贝当前配置 JSON(仅配置项)');
-  }
-
-  /// 拷贝指定历史版本(行内拷贝按钮/右键菜单):payload 未加载就先拉取并缓存,
-  /// 只写配置域,与「拷贝当前配置」输出同构。
+  /// 拷贝指定历史版本(行内拷贝按钮/右键菜单/顶部按钮):payload 未加载就先拉取并缓存,
+  /// 只写配置域。
   Future<void> _copyVersion(int v) async {
     try {
       final cached = _details[v];
@@ -294,11 +283,19 @@ class _VersionsPageState extends State<VersionsPage> {
                     ),
                   const Spacer(),
                   OutlinedButton.icon(
-                    onPressed: widget.state.config.isEmpty
-                        ? null
-                        : _copyCurrent,
+                    key: const Key('copy-btn'),
+                    onPressed: _picked.length == 1
+                        ? () => _copyVersion(_picked[0])
+                        : null,
                     icon: const Icon(Icons.copy_all, size: 15),
-                    label: const Text('拷贝当前配置'),
+                    label: const Text('拷贝配置'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    key: const Key('rollback-btn'),
+                    onPressed: _picked.length == 1 ? _rollback : null,
+                    icon: const Icon(Icons.history, size: 15),
+                    label: const Text('回滚配置'),
                   ),
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
@@ -309,19 +306,12 @@ class _VersionsPageState extends State<VersionsPage> {
                     icon: const Icon(Icons.content_paste_go, size: 15),
                     label: const Text('粘贴新建版本'),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    key: const Key('rollback-btn'),
-                    onPressed: _picked.length == 1 ? _rollback : null,
-                    icon: const Icon(Icons.history, size: 15),
-                    label: const Text('回滚到此版本'),
-                  ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '行右侧按钮或右键可拷贝该版本配置,右键亦可回滚到该版本;'
+                '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚版本;'
                 '配置改动防抖 1s 自动保存并产生新版本;'
                 '粘贴新建版本顶层合并配置键(任务/引擎键保留);'
                 '保存时未填写的配置项自动补全(优先沿用当前值,缺省用默认值)',
@@ -439,7 +429,7 @@ class _VersionsPageState extends State<VersionsPage> {
                           key: Key('copy-version-${e.version}'),
                           padding: EdgeInsets.zero,
                           iconSize: 12.5,
-                          tooltip: '拷贝版本配置',
+                          tooltip: '拷贝配置',
                           onPressed: () => _copyVersion(e.version),
                           icon: Icon(Icons.copy_all, color: t.faint),
                         ),
@@ -808,7 +798,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '粘贴配置 JSON(与「拷贝当前配置」输出同构)。确认后配置顶层键以粘贴为准、'
+              '粘贴配置 JSON(与「拷贝配置」输出同构)。确认后配置顶层键以粘贴为准、'
               '任务/引擎顶层键保留现值,并立即保存为新版本;'
               '未填写的配置项自动补全(优先沿用当前值,缺省用默认值)。',
               style: TextStyle(fontSize: 12, color: t.dim),

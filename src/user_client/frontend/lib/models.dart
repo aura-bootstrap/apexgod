@@ -493,7 +493,7 @@ class ConfigHistEntry {
 /// 由服务器按任务下发到内存、绝不落盘,不进本地版本;legacy 顶层键一律拒绝。
 const visibleConfigTopKeys = <String>{'clip', 'overlay'};
 
-/// 校验一份「本地版本」JSON(拷贝当前配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
+/// 校验一份「本地版本」JSON(拷贝配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
 /// 返回 null=合法;否则返回中文错误串。规则:
 ///   - 顶层键必须全部落在 [visibleConfigTopKeys] 内(拒绝秘方域与 legacy 键);
 ///   - 至少含一个可见域;

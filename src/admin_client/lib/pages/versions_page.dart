@@ -161,19 +161,8 @@ class _VersionsPageState extends State<VersionsPage> {
         });
   }
 
-  Future<void> _copyCurrent() async {
-    await Clipboard.setData(
-      ClipboardData(
-        text: const JsonEncoder.withIndent(
-          '    ',
-        ).convert(store.data),
-      ),
-    );
-    if (mounted) TopToast.show(context, '已拷贝完整配置 JSON');
-  }
-
-  /// 拷贝指定历史版本(行内拷贝按钮/右键菜单):详情未加载就先拉取并缓存,
-  /// 写完整 payload,与「拷贝当前配置」输出同构。
+  /// 拷贝指定历史版本(行内拷贝按钮/右键菜单/顶部按钮):详情未加载就先拉取并缓存,
+  /// 写完整 payload。
   Future<void> _copyVersion(int v) async {
     try {
       final cached = _details[v];
@@ -511,13 +500,29 @@ class _VersionsPageState extends State<VersionsPage> {
                     runSpacing: 8,
                     alignment: WrapAlignment.end,
                     children: [
+                      OutlinedButton.icon(
+                        key: const Key('copy-btn'),
+                        onPressed: _singlePicked
+                            ? () => _copyVersion(_picked.single)
+                            : null,
+                        icon: const Icon(Icons.copy_all, size: 15),
+                        label: const Text('拷贝配置'),
+                      ),
+                      FilledButton.icon(
+                        key: const Key('rollback-btn'),
+                        onPressed: _singlePicked ? _rollback : null,
+                        icon: const Icon(Icons.history, size: 15),
+                        label: const Text('回滚配置'),
+                      ),
                       FilledButton.tonalIcon(
                         key: const Key('lock-version-button'),
-                        onPressed: (_singlePicked && !_busy)
+                        onPressed: (_singlePicked &&
+                                !_busy &&
+                                _lockOf(_picked.single) == null)
                             ? () => _lockVersion(_picked.single)
                             : null,
                         icon: const Icon(Icons.lock_outline, size: 15),
-                        label: const Text('锁定当前版本'),
+                        label: const Text('锁定版本'),
                       ),
                       OutlinedButton.icon(
                         key: const Key('unlock-version-button'),
@@ -527,24 +532,13 @@ class _VersionsPageState extends State<VersionsPage> {
                             ? () => _unlockVersion(_picked.single)
                             : null,
                         icon: const Icon(Icons.lock_open, size: 15),
-                        label: const Text('解锁当前版本'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: store.loading ? null : _copyCurrent,
-                        icon: const Icon(Icons.copy_all, size: 15),
-                        label: const Text('拷贝当前配置'),
+                        label: const Text('解锁版本'),
                       ),
                       OutlinedButton.icon(
                         key: const Key('paste-create-btn'),
                         onPressed: store.loading ? null : _pasteCreate,
                         icon: const Icon(Icons.content_paste_go, size: 15),
                         label: const Text('粘贴新建版本'),
-                      ),
-                      FilledButton.icon(
-                        key: const Key('rollback-btn'),
-                        onPressed: _picked.length == 1 ? _rollback : null,
-                        icon: const Icon(Icons.history, size: 15),
-                        label: const Text('回滚到此版本'),
                       ),
                     ],
                   ),
@@ -553,8 +547,8 @@ class _VersionsPageState extends State<VersionsPage> {
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '行右侧按钮或右键可拷贝该版本配置,右键菜单亦可回滚/锁定/解锁该版本;'
-                '顶部回滚/锁定/解锁按钮仅针对单选版本;锁定后客户端版本不高于阈值的请求固定读该快照,'
+                '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚/锁定/解锁版本;'
+                '锁定后客户端版本不高于阈值的请求固定读该快照,'
                 '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
                 '粘贴新建版本会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
@@ -684,7 +678,7 @@ class _VersionsPageState extends State<VersionsPage> {
                           key: Key('copy-version-${e.version}'),
                           padding: EdgeInsets.zero,
                           iconSize: 12.5,
-                          tooltip: '拷贝版本配置',
+                          tooltip: '拷贝配置',
                           onPressed: () => _copyVersion(e.version),
                           icon: Icon(Icons.copy_all, color: t.faint),
                         ),
@@ -1028,7 +1022,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '粘贴配置 JSON(与「拷贝当前配置」输出同构)。'
+              '粘贴配置 JSON(与「拷贝配置」输出同构)。'
               '确认后该对象将保存为新版本;未填写的配置项自动补全(优先沿用当前值,缺省用默认值)。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),

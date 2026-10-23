@@ -292,7 +292,7 @@ const paramsHistRepairActor = "system-repair"
 // ensureCurrentParamsHist 自愈:current 对应的历史行缺失时(历史跟写是 best-effort,
 // CAS 成功后进程被杀/写失败的遗留断口;或 180 天 TTL 已回收),用 current payload
 // 补记该行;补记写失败也返回合成条目——「使用中」版本必须在列表与详情中可见,
-// 且内容与 current 一致(管理端拷贝当前配置 = current payload)。
+// 且内容与 current 一致(管理端拷贝最新版本配置 = current payload)。
 func (st *store) ensureCurrentParamsHist(ctx context.Context, cur *ParamsRow) ParamsHistoryEntry {
 	now := st.now().Unix()
 	if err := st.putParamsHist(ctx, cur.Version, cur.Payload, paramsHistRepairActor, now); err != nil {
