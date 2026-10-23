@@ -12,7 +12,8 @@ import '../widgets/top_toast.dart';
 
 /// 版本管理页(与管理版同构):二级侧栏列历史版本。单击版本行单独查看该版本(只读);
 /// Ctrl+单击点选两个版本做统一内联对比(红 − 删除 / 绿 + 新增,基线=较旧版本)。
-/// 回滚为显式按钮且仅针对单选版本:取历史 payload 回填唯一数据源,
+/// 每行右侧有拷贝按钮,右键行/版本片弹菜单(拷贝版本配置 / 回滚到此版本,不改动当前选中态)。
+/// 回滚为显式确认:取历史 payload 回填唯一数据源,
 /// 走正常防抖自动保存落盘(回滚本身产生新版本,链可追溯)。
 /// 历史 payload 只作本页本地状态,绝不直接写 AppState.config。
 class VersionsPage extends StatefulWidget {
@@ -140,9 +141,58 @@ class _VersionsPageState extends State<VersionsPage> {
     if (mounted) TopToast.show(context, '已拷贝当前配置 JSON(仅配置项)');
   }
 
-  Future<void> _rollback() async {
-    if (_picked.length != 1) return;
-    final v = _picked[0];
+  /// 拷贝指定历史版本(行内拷贝按钮/右键菜单):payload 未加载就先拉取并缓存,
+  /// 只写配置域,与「拷贝当前配置」输出同构。
+  Future<void> _copyVersion(int v) async {
+    try {
+      final cached = _details[v];
+      final payload =
+          cached ?? await widget.state.client.configHistoryPayload(v);
+      if (!mounted) return;
+      if (cached == null) setState(() => _details[v] = payload);
+      await Clipboard.setData(
+        ClipboardData(
+          text: const JsonEncoder.withIndent(
+            '    ',
+          ).convert(_configOnly(payload)),
+        ),
+      );
+      if (mounted) TopToast.show(context, '已拷贝 v$v 配置 JSON(仅配置项)');
+    } catch (e) {
+      if (mounted) TopToast.show(context, '拷贝 v$v 失败:$e', error: true);
+    }
+  }
+
+  /// 版本行/版本片右键菜单:拷贝版本配置 + 回滚到此版本(不改动当前选中态)。
+  Future<void> _rowMenu(Offset pos, int v) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        pos & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: const [
+        PopupMenuItem(
+          key: Key('menu-copy'),
+          value: 'copy',
+          child: Text('拷贝版本配置'),
+        ),
+        PopupMenuItem(
+          key: Key('menu-rollback'),
+          value: 'rollback',
+          child: Text('回滚到此版本'),
+        ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    if (picked == 'copy') await _copyVersion(v);
+    if (picked == 'rollback') await _rollback(v);
+  }
+
+  Future<void> _rollback([int? version]) async {
+    final v = version ?? (_picked.length == 1 ? _picked[0] : -1);
+    if (v < 0) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -271,7 +321,8 @@ class _VersionsPageState extends State<VersionsPage> {
               const SizedBox(height: 6),
               Text(
                 '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '回滚仅针对单选版本;配置改动防抖 1s 自动保存并产生新版本;'
+                '行右侧按钮或右键可拷贝该版本配置,右键亦可回滚到该版本;'
+                '配置改动防抖 1s 自动保存并产生新版本;'
                 '粘贴新建版本顶层合并配置键(任务/引擎键保留);'
                 '保存时未填写的配置项自动补全(优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
@@ -289,7 +340,8 @@ class _VersionsPageState extends State<VersionsPage> {
                     : Row(
                         children: [
                           Container(
-                            width: 240,
+                            // 256:vN+使用中徽章+时间戳+行内拷贝按钮单行约 240(对比态再加 ± 标记)
+                            width: 256,
                             decoration: BoxDecoration(
                               color: t.surface,
                               border: Border.all(color: t.border),
@@ -328,55 +380,72 @@ class _VersionsPageState extends State<VersionsPage> {
         for (final e in _hist)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 1),
-            child: InkWell(
-              key: Key('version-item-${e.version}'),
-              borderRadius: BorderRadius.circular(8),
-              onTap: () =>
-                  _pick(e.version, HardwareKeyboard.instance.isControlPressed),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: _rowBg(t, e.version),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    if (_comparing && _picked.contains(e.version)) ...[
-                      _signChip(t, e.version),
-                      const SizedBox(width: 6),
-                    ],
-                    Text(
-                      'v${e.version}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: _picked.contains(e.version)
-                            ? t.primaryInk
-                            : t.ink,
-                      ),
-                    ),
-                    if (e.version == _hist.first.version) ...[
-                      const SizedBox(width: 7),
-                      _currentVersionChip(t, e.version),
-                    ],
-                    const Spacer(),
-                    SizedBox(
-                      width: 108,
-                      child: Text(
-                        _fmtFull(e.savedAt),
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
+              child: InkWell(
+                key: Key('version-item-${e.version}'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () =>
+                    _pick(e.version, HardwareKeyboard.instance.isControlPressed),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _rowBg(t, e.version),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      if (_comparing && _picked.contains(e.version)) ...[
+                        _signChip(t, e.version),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        'v${e.version}',
                         style: TextStyle(
-                          fontSize: 11,
-                          fontFamily: AppConst.fontMono,
-                          color: t.faint,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _picked.contains(e.version)
+                              ? t.primaryInk
+                              : t.ink,
                         ),
                       ),
-                    ),
-                  ],
+                      if (e.version == _hist.first.version) ...[
+                        const SizedBox(width: 7),
+                        _currentVersionChip(t, e.version),
+                      ],
+                      const Spacer(),
+                      SizedBox(
+                        width: 104,
+                        child: Text(
+                          _fmtFull(e.savedAt),
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: AppConst.fontMono,
+                            color: t.faint,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: IconButton(
+                          key: Key('copy-version-${e.version}'),
+                          padding: EdgeInsets.zero,
+                          iconSize: 12.5,
+                          tooltip: '拷贝版本配置',
+                          onPressed: () => _copyVersion(e.version),
+                          icon: Icon(Icons.copy_all, color: t.faint),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -452,16 +521,19 @@ class _VersionsPageState extends State<VersionsPage> {
         for (final e in _hist)
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              key: Key('version-item-${e.version}'),
-              label: Text(
-                e.version == _hist.first.version
-                    ? 'v${e.version} · 使用中'
-                    : 'v${e.version}',
+            child: GestureDetector(
+              onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
+              child: ChoiceChip(
+                key: Key('version-item-${e.version}'),
+                label: Text(
+                  e.version == _hist.first.version
+                      ? 'v${e.version} · 使用中'
+                      : 'v${e.version}',
+                ),
+                selected: _picked.contains(e.version),
+                onSelected: (_) =>
+                    _pick(e.version, HardwareKeyboard.instance.isControlPressed),
               ),
-              selected: _picked.contains(e.version),
-              onSelected: (_) =>
-                  _pick(e.version, HardwareKeyboard.instance.isControlPressed),
             ),
           ),
       ],

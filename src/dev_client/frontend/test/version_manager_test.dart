@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -299,6 +300,92 @@ void main() {
     expect(find.byKey(const Key('current-version-chip-2')), findsNothing);
     expect(find.text('使用中'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:行内拷贝按钮——拷贝该版本配置域 JSON,不含任务/引擎键且不改选中态', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('copy-version-2')), findsOneWidget);
+    expect(find.byKey(const Key('copy-version-1')), findsOneWidget);
+    await t.tap(find.byKey(const Key('copy-version-1')));
+    await t.pumpAndSettle();
+    expect(clip, isNotNull);
+    expect(clip, contains('"target_duration_sec": 600')); // v1 的配置域
+    expect(clip, contains('"worker_count": 1'));
+    expect(clip, isNot(contains('project'))); // 任务/引擎键不进拷贝
+    expect(clip, isNot(contains('src_dir')));
+    expect(find.text('已拷贝 v1 配置 JSON(仅配置项)'), findsOneWidget);
+    // 拷贝不改动当前选中态(默认单选 v2,视图仍显示 900)
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
+    await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:右键版本行——菜单拷贝版本配置 / 回滚到此版本(不经显式按钮)', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    // 右键 v1 → 菜单两项(按 Key 断言:菜单项文案与页顶回滚按钮同名)
+    await t.tap(
+      find.byKey(const Key('version-item-1')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('menu-copy')), findsOneWidget);
+    expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
+    expect(find.text('拷贝版本配置'), findsOneWidget);
+    await t.tap(find.byKey(const Key('menu-copy')));
+    await t.pumpAndSettle();
+    expect(clip, contains('"target_duration_sec": 600'));
+    expect(clip, isNot(contains('project')));
+    expect(find.text('已拷贝 v1 配置 JSON(仅配置项)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    // 再右键 v1 → 回滚:确认对话框与显式按钮路径一致
+    await t.tap(
+      find.byKey(const Key('version-item-1')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('menu-rollback')));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v1'), findsOneWidget);
+    await t.tap(find.text('回滚'));
+    await t.pump();
+    expect(find.textContaining('已回滚到 v1'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pumpAndSettle();
+    expect(c.putCalls, 1);
+    expect(c.lastPut, c.hist[1]);
+    await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
   });
 

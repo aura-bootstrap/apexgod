@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1674,6 +1675,128 @@ void main() {
     expect(api.lastRollback, 2);
     expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:行内拷贝按钮——拷贝该版本完整 payload,不改选中态', (t) async {
+    _wide(t);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final api = _FakeApi()
+      ..paramsValue = (3, _sevenDomainJson())
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
+      };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('copy-version-3')), findsOneWidget);
+    expect(find.byKey(const Key('copy-version-2')), findsOneWidget);
+    await t.tap(find.byKey(const Key('copy-version-2')));
+    await t.pumpAndSettle();
+    expect(copied, contains('"target_duration_sec": 600'));
+    expect(find.text('已拷贝 v2 配置 JSON'), findsOneWidget);
+    // 拷贝不改动当前选中态(默认单选 v3,视图仍显示 900)
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
+    await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理:右键版本行——菜单拷贝版本配置 / 回滚到此版本(不经显式按钮)', (t) async {
+    _wide(t);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final api = _FakeApi()
+      ..paramsValue = (3, _sevenDomainJson())
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
+      }
+      ..rollbackResult = 4;
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    // 右键 v2(未选中)→ 菜单两项(按 Key 断言:菜单项文案与页顶回滚按钮同名)
+    await t.tap(
+      find.byKey(const Key('version-item-2')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('menu-copy')), findsOneWidget);
+    expect(find.byKey(const Key('menu-rollback')), findsOneWidget);
+    expect(find.text('拷贝版本配置'), findsOneWidget);
+    await t.tap(find.byKey(const Key('menu-copy')));
+    await t.pumpAndSettle();
+    expect(copied, contains('"target_duration_sec": 600'));
+    expect(find.text('已拷贝 v2 配置 JSON'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    // 右键 v2 → 回滚:未选中版本详情未加载,对话框信息取自历史条目(含操作人)
+    await t.tap(
+      find.byKey(const Key('version-item-2')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('menu-rollback')));
+    await t.pumpAndSettle();
+    expect(find.text('回滚到版本 v2'), findsOneWidget);
+    expect(find.textContaining('操作人 admin1'), findsOneWidget);
+    await t.tap(find.text('回滚'));
+    await t.pumpAndSettle();
+    expect(api.lastRollback, 2);
+    expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
   });
 
