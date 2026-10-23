@@ -85,10 +85,13 @@ class _VersionsPageState extends State<VersionsPage> {
       if (!ctrl) {
         _picked = [version];
       } else if (_picked.contains(version)) {
-        _picked = [
-          for (final v in _picked)
-            if (v != version) v,
-        ];
+        // 单选态再 Ctrl+点击不退选:任何时刻都保持至少一个选中版本
+        if (_picked.length > 1) {
+          _picked = [
+            for (final v in _picked)
+              if (v != version) v,
+          ];
+        }
       } else {
         _picked = [..._picked, version];
         if (_picked.length > 2) _picked = _picked.sublist(_picked.length - 2);

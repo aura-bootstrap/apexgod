@@ -274,6 +274,45 @@ void main() {
     );
   });
 
+  testWidgets('版本管理页:Ctrl+单击唯一选中版本不退选——任何时刻都有选中', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    // 默认单选最新 v2;Ctrl+单击 v2 不退选
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.text('在左侧选择一个历史版本'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+
+    // 对比态 Ctrl+单击其一仍可退出对比回单看(不为空)
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.pumpAndSettle();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget); // 对比中
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    // 退掉 v2 后剩 v1 单看,仍非空且按钮可用
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('版本管理页:显式按钮确认回滚 → 回填唯一数据源并防抖自动保存为新版本', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();

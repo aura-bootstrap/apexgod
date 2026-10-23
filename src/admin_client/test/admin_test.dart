@@ -1883,6 +1883,63 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('版本管理:Ctrl+单击唯一选中版本不退选——任何时刻都有选中', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..paramsValue = (3, _sevenDomainJson())
+      ..hist = const [
+        ParamHistEntry(3, 1759737600, 'root'),
+        ParamHistEntry(2, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        2: ParamHistDetail(
+          2,
+          1759651200,
+          'admin1',
+          _sevenDomainConfig(targetDuration: 600),
+        ),
+      };
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await t.tap(find.text('版本管理'));
+    await t.pumpAndSettle();
+
+    // 默认单选最新 v3;Ctrl+单击 v3 不退选
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.text('在左侧选择一个历史版本'), findsNothing);
+    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+
+    // 对比态 Ctrl+单击其一仍可退出对比回单看(不为空)
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('sign-chip-3')), findsOneWidget); // 对比中
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    // 退掉 v3 后剩 v2 单看,仍非空且按钮可用
+    expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
+    expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
+    expect(
+      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('版本管理:右键版本行——菜单拷贝配置 / 回滚配置(不经显式按钮)', (t) async {
     _wide(t);
     String? copied;
