@@ -951,6 +951,68 @@ func TestBuildArgsStructure(t *testing.T) {
 	}
 }
 
+func TestFitTextBars(t *testing.T) {
+	layer := func(name string) TextLayer { return TextLayer{PNG: name + ".png", Height: 29} }
+	scrollOnly := TextLayers{TopScroll: layer("ts"), BottomScroll: layer("bs")}
+	stacked := TextLayers{
+		TopTitle: layer("tt"), TopScroll: layer("ts"),
+		BottomScroll: layer("bs"), BottomTitle: layer("bt"),
+	}
+	titleOnly := TextLayers{TopTitle: layer("tt"), BottomTitle: layer("bt")}
+	tests := []struct {
+		name                string
+		top, bottom         int
+		layers              TextLayers
+		wantTop, wantBottom int
+	}{
+		{name: "short scroll", top: 12, bottom: 12, layers: scrollOnly, wantTop: 33, wantBottom: 33},
+		{name: "short stacked", top: 43, bottom: 43, layers: stacked, wantTop: 64, wantBottom: 64},
+		{name: "sufficient", top: 80, bottom: 80, layers: stacked, wantTop: 80, wantBottom: 80},
+		{name: "disabled", top: 0, bottom: 0, layers: stacked, wantTop: 0, wantBottom: 0},
+		{name: "title only", top: 12, bottom: 12, layers: titleOnly, wantTop: 33, wantBottom: 33},
+		{name: "no text", top: 12, bottom: 12, wantTop: 12, wantBottom: 12},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := baseParams()
+			p.BarTopHeight, p.BarBottomHeight = tc.top, tc.bottom
+			got := fitTextBars(p, tc.layers)
+			if got.BarTopHeight != tc.wantTop || got.BarBottomHeight != tc.wantBottom {
+				t.Fatalf("fitted heights = %d/%d, want %d/%d", got.BarTopHeight, got.BarBottomHeight, tc.wantTop, tc.wantBottom)
+			}
+			if p.BarTopHeight != tc.top || p.BarBottomHeight != tc.bottom {
+				t.Fatalf("source params mutated: %d/%d", p.BarTopHeight, p.BarBottomHeight)
+			}
+		})
+	}
+}
+
+func TestBuildArgsExpandsBarsToText(t *testing.T) {
+	p := baseParams()
+	p.BarTopHeight, p.BarBottomHeight = 43, 43
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Encoding.GPUColorPipeline.Enabled = false
+	layers := TextLayers{
+		TopTitle:     TextLayer{PNG: `W:\t\tt.png`, Height: 29},
+		TopScroll:    TextLayer{PNG: `W:\t\ts.png`, Height: 29},
+		BottomScroll: TextLayer{PNG: `W:\t\bs.png`, Height: 29},
+		BottomTitle:  TextLayer{PNG: `W:\t\bt.png`, Height: 29},
+	}
+	joined := strings.Join(BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, layers), " ")
+	for _, want := range []string{
+		"drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=64:color=0x00FF00@0.40:t=fill",
+		"drawbox=x=(iw-iw*1)/2:y=ih-64:w=iw*1:h=64:color=0x00FF00@0.40:t=fill",
+		"[vimg][1:v]overlay=x='4':y=2[vt0]",
+		"[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=33[vt1]",
+		"[vt1][3:v]overlay=x='W-mod(t*150,W+w)':y=H-64+2[vt2]",
+		"[vt2][4:v]overlay=x='4':y=H-31[vout]",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+}
+
 func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	p := baseParams()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())

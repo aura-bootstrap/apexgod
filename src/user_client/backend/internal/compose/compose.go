@@ -284,6 +284,37 @@ func (l TextLayers) PNGs() []string {
 	return out
 }
 
+// fitTextBars 只增高已启用的色带，容纳实际文字层及 2px 外边距/层间距。
+func fitTextBars(p *dedup.Params, l TextLayers) *dedup.Params {
+	q := *p
+	fit := func(height int, layers ...TextLayer) int {
+		if height <= 0 {
+			return height
+		}
+		required, count := 4, 0
+		for _, layer := range layers {
+			if layer.PNG == "" {
+				continue
+			}
+			required += layer.Height
+			count++
+		}
+		if count == 0 {
+			return height
+		}
+		if count > 1 {
+			required += 2
+		}
+		if required > height {
+			return required
+		}
+		return height
+	}
+	q.BarTopHeight = fit(q.BarTopHeight, l.TopTitle, l.TopScroll)
+	q.BarBottomHeight = fit(q.BarBottomHeight, l.BottomScroll, l.BottomTitle)
+	return &q
+}
+
 // topScrollY 上滚动 y:有上标题贴其下方;无标题有色带贴带下沿;皆无贴顶。
 func (l TextLayers) topScrollY(p *dedup.Params) string {
 	if l.TopTitle.PNG != "" {
@@ -470,6 +501,7 @@ func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, i
 }
 
 func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers, allowGPUColor bool) []string {
+	p = fitTextBars(p, layers)
 	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
 	if allowGPUColor && cfg.Encoding.GPUColorPipeline.Enabled && GPUChainable(p) {
@@ -549,6 +581,7 @@ func chunkTiling(i, n int, totalSec, fps float64) (start, dur float64) {
 // 字幕的 t 断相位);黑帧 random(n+seed) 的 n 每段从 0 重启,seed 追加段起始帧号。
 func buildChunkArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath string,
 	layers TextLayers, i, n int, totalSec float64) []string {
+	p = fitTextBars(p, layers)
 	fps, _ := strconv.ParseFloat(p.FPS, 64)
 	atempoV := p.Atempo
 	if atempoV <= 0 {

@@ -112,9 +112,11 @@ func TestBuildChunkArgsLayersNormalizeAfterOverlay(t *testing.T) {
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-i W:/t/top.png", "-i W:/t/scroll.png",
+		"drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=32:color=0x00FF00@0.40:t=fill",
+		"drawbox=x=(iw-iw*1)/2:y=ih-32:w=iw*1:h=32:color=0x00FF00@0.40:t=fill",
 		"[vimg][1:v]overlay=x='4':y=2[vt0]",
 		// 滚动字幕 mod(t) 必须在归一化之前看到连续时间轴
-		"[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=H-28+2[vpre];[vpre]setpts=PTS-STARTPTS[vout]",
+		"[vt0][2:v]overlay=x='W-mod(t*150,W+w)':y=H-32+2[vpre];[vpre]setpts=PTS-STARTPTS[vout]",
 		"[0:a]atempo=1.0005,asetpts=PTS-STARTPTS[aud]",
 		"-map [vout]", "-map [aud]",
 	} {
