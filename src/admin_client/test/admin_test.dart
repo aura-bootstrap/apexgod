@@ -11,6 +11,7 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/diff.dart';
 import 'package:fengshen_admin_client/main.dart';
+import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/remember_store.dart';
 import 'package:fengshen_admin_client/state.dart';
@@ -1993,6 +1994,31 @@ void main() {
       ),
       findsOneWidget,
     );
+    // 方案A:图标菜单项 + 圆角 hover 主题蓝底高亮
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.byIcon(Icons.copy_all),
+      ),
+      findsOneWidget,
+    );
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(t.getCenter(find.byKey(const Key('menu-copy'))));
+    await t.pumpAndSettle();
+    final hoverBox = t.widget<Container>(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.byType(Container),
+      ),
+    );
+    expect(
+      (hoverBox.decoration! as BoxDecoration).color,
+      isNot(Colors.transparent),
+    );
+    await mouse.moveTo(Offset.zero);
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('menu-copy')));
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));
@@ -2049,12 +2075,12 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(
-      t.widget<PopupMenuItem<String>>(find.byKey(const Key('menu-lock'))).enabled,
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-lock'))).enabled,
       isTrue,
     );
     expect(
       t
-          .widget<PopupMenuItem<String>>(find.byKey(const Key('menu-unlock')))
+          .widget<VersionMenuItem>(find.byKey(const Key('menu-unlock')))
           .enabled,
       isFalse,
     );
@@ -2082,12 +2108,12 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(
-      t.widget<PopupMenuItem<String>>(find.byKey(const Key('menu-lock'))).enabled,
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-lock'))).enabled,
       isFalse,
     );
     expect(
       t
-          .widget<PopupMenuItem<String>>(find.byKey(const Key('menu-unlock')))
+          .widget<VersionMenuItem>(find.byKey(const Key('menu-unlock')))
           .enabled,
       isTrue,
     );

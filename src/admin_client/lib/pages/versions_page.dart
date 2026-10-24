@@ -199,29 +199,35 @@ class _VersionsPageState extends State<VersionsPage> {
         pos & const Size(1, 1),
         Offset.zero & overlay.size,
       ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      menuPadding: const EdgeInsets.all(6),
       items: [
-        const PopupMenuItem(
+        const VersionMenuItem(
           key: Key('menu-copy'),
           value: 'copy',
-          child: Text('拷贝配置'),
+          icon: Icons.copy_all,
+          label: '拷贝配置',
         ),
-        const PopupMenuItem(
+        const VersionMenuItem(
           key: Key('menu-rollback'),
           value: 'rollback',
-          child: Text('回滚配置'),
+          icon: Icons.history,
+          label: '回滚配置',
         ),
         const PopupMenuDivider(),
-        PopupMenuItem(
+        VersionMenuItem(
           key: const Key('menu-lock'),
           value: 'lock',
+          icon: Icons.lock_outline,
+          label: '锁定版本',
           enabled: !locked && !_busy,
-          child: const Text('锁定版本'),
         ),
-        PopupMenuItem(
+        VersionMenuItem(
           key: const Key('menu-unlock'),
           value: 'unlock',
+          icon: Icons.lock_open,
+          label: '解锁版本',
           enabled: locked && !_busy,
-          child: const Text('解锁版本'),
         ),
       ],
     );
@@ -1147,6 +1153,74 @@ class _LockDialogState extends State<_LockDialog> {
           child: const Text('锁定'),
         ),
       ],
+    );
+  }
+}
+
+/// 右键菜单项:图标+单行文案,圆角 hover 主题蓝底高亮,禁用置灰。
+class VersionMenuItem extends PopupMenuEntry<String> {
+  const VersionMenuItem({
+    super.key,
+    required this.value,
+    required this.icon,
+    required this.label,
+    this.enabled = true,
+  });
+
+  final String value;
+  final IconData icon;
+  final String label;
+  final bool enabled;
+
+  @override
+  double get height => 40;
+
+  @override
+  bool represents(String? value) => value == this.value;
+
+  @override
+  State<VersionMenuItem> createState() => _VersionMenuItemState();
+}
+
+class _VersionMenuItemState extends State<VersionMenuItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final active = widget.enabled && _hover;
+    final fg = !widget.enabled
+        ? t.dim
+        : active
+        ? t.primaryInk
+        : t.ink;
+    return MouseRegion(
+      cursor: widget.enabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.enabled
+            ? () => Navigator.pop(context, widget.value)
+            : null,
+        child: Container(
+          height: widget.height,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: active ? t.primarySoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(widget.icon, size: 16, color: fg),
+              const SizedBox(width: 10),
+              Text(widget.label, style: TextStyle(fontSize: 13, color: fg)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

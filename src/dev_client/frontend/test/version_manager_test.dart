@@ -443,6 +443,31 @@ void main() {
       ),
       findsOneWidget,
     );
+    // 方案A:图标菜单项 + 圆角 hover 主题蓝底高亮
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.byIcon(Icons.copy_all),
+      ),
+      findsOneWidget,
+    );
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(t.getCenter(find.byKey(const Key('menu-copy'))));
+    await t.pumpAndSettle();
+    final hoverBox = t.widget<Container>(
+      find.descendant(
+        of: find.byKey(const Key('menu-copy')),
+        matching: find.byType(Container),
+      ),
+    );
+    expect(
+      (hoverBox.decoration! as BoxDecoration).color,
+      isNot(Colors.transparent),
+    );
+    await mouse.moveTo(Offset.zero);
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('menu-copy')));
     await t.pumpAndSettle();
     expect(clip, contains('"target_duration_sec": 600'));
