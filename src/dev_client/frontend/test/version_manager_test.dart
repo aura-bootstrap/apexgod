@@ -236,7 +236,7 @@ void main() {
 
     // 默认单选 → 回滚按钮可用
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
     // 单击 v1 → 改为单看 v1(点行不再直接弹回滚)
@@ -261,7 +261,7 @@ void main() {
     expect(find.textContaining('"project"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNull,
     );
     // 再单击 v1 → 退出对比回单看,回滚按钮恢复可用
@@ -269,7 +269,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
   });
@@ -288,7 +288,7 @@ void main() {
     expect(find.text('在左侧选择一个历史版本'), findsNothing);
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
 
@@ -308,7 +308,7 @@ void main() {
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
   });
@@ -527,7 +527,7 @@ void main() {
     expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
     expect(find.textContaining('当前版本'), findsNothing);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNull,
     );
   });

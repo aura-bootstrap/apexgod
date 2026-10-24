@@ -511,13 +511,13 @@ class _VersionsPageState extends State<VersionsPage> {
                         icon: const Icon(Icons.copy_all, size: 15),
                         label: const Text('拷贝配置'),
                       ),
-                      FilledButton.icon(
+                      OutlinedButton.icon(
                         key: const Key('rollback-btn'),
                         onPressed: _singlePicked ? _rollback : null,
                         icon: const Icon(Icons.history, size: 15),
                         label: const Text('回滚配置'),
                       ),
-                      FilledButton.tonalIcon(
+                      OutlinedButton.icon(
                         key: const Key('lock-version-button'),
                         onPressed: (_singlePicked &&
                                 !_busy &&
@@ -537,7 +537,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         icon: const Icon(Icons.lock_open, size: 15),
                         label: const Text('解锁版本'),
                       ),
-                      OutlinedButton.icon(
+                      FilledButton.icon(
                         key: const Key('paste-create-btn'),
                         onPressed: store.loading ? null : _pasteCreate,
                         icon: const Icon(Icons.content_paste_go, size: 15),

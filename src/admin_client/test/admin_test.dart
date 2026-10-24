@@ -1661,7 +1661,7 @@ void main() {
     expect(find.textContaining('"workers"'), findsNothing);
     // 对比模式下回滚按钮禁用(回滚仅针对单选版本)
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNull,
     );
     // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
@@ -1669,7 +1669,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
   });
@@ -1808,7 +1808,7 @@ void main() {
     // 默认单选 v3(未锁):锁定可用、解锁置灰;顶部拷贝 = v3(900)
     expect(
       t
-          .widget<FilledButton>(find.byKey(const Key('lock-version-button')))
+          .widget<OutlinedButton>(find.byKey(const Key('lock-version-button')))
           .onPressed,
       isNotNull,
     );
@@ -1849,7 +1849,7 @@ void main() {
     await t.pumpAndSettle();
     expect(
       t
-          .widget<FilledButton>(find.byKey(const Key('lock-version-button')))
+          .widget<OutlinedButton>(find.byKey(const Key('lock-version-button')))
           .onPressed,
       isNull,
     );
@@ -1915,7 +1915,7 @@ void main() {
     expect(find.text('在左侧选择一个历史版本'), findsNothing);
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
 
@@ -1935,7 +1935,7 @@ void main() {
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
-      t.widget<FilledButton>(find.byKey(const Key('rollback-btn'))).onPressed,
+      t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
   });

@@ -294,14 +294,14 @@ class _VersionsPageState extends State<VersionsPage> {
                     label: const Text('拷贝配置'),
                   ),
                   const SizedBox(width: 10),
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     key: const Key('rollback-btn'),
                     onPressed: _picked.length == 1 ? _rollback : null,
                     icon: const Icon(Icons.history, size: 15),
                     label: const Text('回滚配置'),
                   ),
                   const SizedBox(width: 10),
-                  OutlinedButton.icon(
+                  FilledButton.icon(
                     key: const Key('paste-create-btn'),
                     onPressed: widget.state.config.isEmpty
                         ? null
