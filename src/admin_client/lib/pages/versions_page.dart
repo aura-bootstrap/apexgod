@@ -541,7 +541,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         key: const Key('paste-create-btn'),
                         onPressed: store.loading ? null : _pasteCreate,
                         icon: const Icon(Icons.content_paste_go, size: 15),
-                        label: const Text('粘贴新建版本'),
+                        label: const Text('新建版本'),
                       ),
                     ],
                   ),
@@ -553,7 +553,7 @@ class _VersionsPageState extends State<VersionsPage> {
                 '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚/锁定/解锁版本;'
                 '锁定后客户端版本不高于阈值的请求固定读该快照,'
                 '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
-                '粘贴新建版本会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
+                '新建版本(粘贴 JSON)会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
