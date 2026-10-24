@@ -3,7 +3,7 @@
 ; 产物: installer\user_client\output\峰神引擎-切片生成器-用户版-v2.14.0-installer.exe(+ -1.bin…-N.bin 分卷)
 
 #define MyAppName "峰神引擎-切片生成器"
-#define MyAppVersion "2.14.3"
+#define MyAppVersion "2.14.4"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 
