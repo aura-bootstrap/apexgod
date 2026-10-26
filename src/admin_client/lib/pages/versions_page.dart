@@ -19,7 +19,12 @@ import '../widgets/top_toast.dart';
 /// 历史 payload 只作本页本地状态,绝不写入 ConfigStore。
 class VersionsPage extends StatefulWidget {
   final AdminState state;
-  const VersionsPage({super.key, required this.state});
+  final ConfigStore store;
+  const VersionsPage({
+    super.key,
+    required this.state,
+    required this.store,
+  });
 
   @override
   State<VersionsPage> createState() => _VersionsPageState();
@@ -37,7 +42,7 @@ class _VersionsPageState extends State<VersionsPage> {
   String _locksErr = '';
   bool _busy = false; // 锁定/解锁请求进行中,防重复点击
 
-  ConfigStore get store => widget.state.params;
+  ConfigStore get store => widget.store;
 
   bool get _comparing => _picked.length == 2;
   int get _base => _comparing ? math.min(_picked[0], _picked[1]) : -1;
@@ -81,7 +86,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Future<void> _loadHist() async {
     if (!widget.state.loggedIn) return;
     try {
-      final items = await widget.state.api.paramsHistory();
+      final items = await widget.state.api.paramsHistory(track: store.track);
       if (!mounted) return;
       setState(() {
         _hist = items;
@@ -105,7 +110,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Future<void> _loadLocks() async {
     if (!widget.state.loggedIn) return;
     try {
-      final items = await widget.state.api.paramLocks();
+      final items = await widget.state.api.paramLocks(track: store.track);
       if (!mounted) return;
       setState(() {
         _locks = items;
@@ -147,7 +152,7 @@ class _VersionsPageState extends State<VersionsPage> {
       _errs.remove(version);
     });
     widget.state.api
-        .paramsHistoryDetail(version)
+        .paramsHistoryDetail(version, track: store.track)
         .then((d) {
           if (!mounted) return;
           setState(() {
@@ -169,7 +174,8 @@ class _VersionsPageState extends State<VersionsPage> {
   Future<void> _copyVersion(int v) async {
     try {
       final cached = _details[v];
-      final d = cached ?? await widget.state.api.paramsHistoryDetail(v);
+      final d = cached ??
+          await widget.state.api.paramsHistoryDetail(v, track: store.track);
       if (!mounted) return;
       if (cached == null) setState(() => _details[v] = d);
       await Clipboard.setData(
@@ -272,13 +278,13 @@ class _VersionsPageState extends State<VersionsPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      final nv = await widget.state.api.rollbackParams(v);
+      final nv = await widget.state.api.rollbackParams(v, track: store.track);
+      if (!mounted) return;
       await store.load();
-      if (mounted) {
-        TopToast.show(context, '已回滚到 v$v(新版本 $nv)');
-        // ignore: discarded_futures
-        _loadHist();
-      }
+      if (!mounted) return;
+      TopToast.show(context, '已回滚到 v$v(新版本 $nv)');
+      // ignore: discarded_futures
+      _loadHist();
     } on ApiException catch (e) {
       if (mounted) {
         TopToast.show(context, '回滚失败[${e.code}]: ${e.message}', error: true);
@@ -313,7 +319,11 @@ class _VersionsPageState extends State<VersionsPage> {
     if (max == null || max.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
-      final e = await widget.state.api.createParamLock(v, max);
+      final e = await widget.state.api.createParamLock(
+        v,
+        max,
+        track: store.track,
+      );
       if (!mounted) return;
       TopToast.show(
         context,
@@ -360,7 +370,7 @@ class _VersionsPageState extends State<VersionsPage> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await widget.state.api.deleteParamLock(lock.id);
+      await widget.state.api.deleteParamLock(lock.id, track: store.track);
       if (!mounted) return;
       TopToast.show(context, '已解锁 v$v');
       await _loadLocks();
@@ -424,7 +434,7 @@ class _VersionsPageState extends State<VersionsPage> {
   /// 不用紫色:与同行首字母头像及选中底色太接近,分不清。
   Widget _lockChip(AppTokens t, ParamLockEntry l) {
     return Container(
-      key: Key('lock-chip-${l.version}'),
+      key: Key('${store.track.name}:lock-chip-${l.version}'),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: t.warn.withValues(alpha: 0.12),
@@ -627,7 +637,7 @@ class _VersionsPageState extends State<VersionsPage> {
               behavior: HitTestBehavior.opaque,
               onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
               child: InkWell(
-                key: Key('version-item-${e.version}'),
+                key: Key('${store.track.name}:version-item-${e.version}'),
                 borderRadius: BorderRadius.circular(8),
                 onTap: () =>
                     _pick(e.version, HardwareKeyboard.instance.isControlPressed),
@@ -684,7 +694,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         width: 20,
                         height: 20,
                         child: IconButton(
-                          key: Key('copy-version-${e.version}'),
+                          key: Key('${store.track.name}:copy-version-${e.version}'),
                           padding: EdgeInsets.zero,
                           iconSize: 12.5,
                           tooltip: '拷贝配置',
@@ -712,7 +722,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Widget _signChip(AppTokens t, int v) {
     final isBase = v == _base;
     return Container(
-      key: Key('sign-chip-$v'),
+      key: Key('${store.track.name}:sign-chip-$v'),
       width: 14,
       height: 14,
       alignment: Alignment.center,
@@ -753,7 +763,7 @@ class _VersionsPageState extends State<VersionsPage> {
             child: GestureDetector(
               onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
               child: ChoiceChip(
-                key: Key('version-item-${e.version}'),
+                key: Key('${store.track.name}:version-item-${e.version}'),
                 label: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

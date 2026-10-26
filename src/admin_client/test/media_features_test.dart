@@ -12,9 +12,9 @@ class _API extends AdminApi {
   Map<String,dynamic> data={'dedup':{'display_matrix':{'zero_key_values':false}}};
   int version=1;
   @override
-  Future<(int,String)> params() async => (version,jsonEncode(data));
+  Future<(int,String)> params({required ConfigTrack track}) async => (version,jsonEncode(data));
   @override
-  Future<int> putParams(Map<String,dynamic> p,{required int baseVersion}) async {
+  Future<int> putParams(Map<String,dynamic> p,{required ConfigTrack track,required int baseVersion}) async {
     expect(baseVersion,version);
     data=jsonDecode(jsonEncode(p)) as Map<String,dynamic>;
     return ++version;
@@ -27,7 +27,7 @@ void main(){
     addTearDown(state.dispose);
     final group=configPages.singleWhere((p)=>p.navId=='dedup').groups.singleWhere((g)=>g.title=='显示矩阵');
     await t.pumpWidget(MaterialApp(theme:buildAppTheme(),home:Scaffold(body:
-      ConfigFormPage(state:state,page:ConfigPage('dedup','去重','',[group])))));
+      ConfigFormPage(store:state.paramsV2,page:ConfigPage('dedup','去重','',[group]),disabledRule:fieldDisabled))));
     await t.pumpAndSettle();
     expect(find.text('矩阵关键值设置为0',findRichText:true),findsOneWidget);
     for(final enabled in [true,false]){

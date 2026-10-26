@@ -3,30 +3,69 @@ import 'package:flutter/material.dart';
 import '../config_def.dart';
 import '../params_store.dart';
 import '../responsive.dart';
-import '../state.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
 
-/// 配置区通用表单页(dev ConfigPageView 移植版,config-zone-dual-view T3):
-/// 页头(标题/副标题/自动保存状态)+ 分组卡片 + 响应式字段网格。
+/// 配置区通用配置页(dev ConfigPageView 移植版,config-zone-dual-view T3):
+/// 页头(标题/副标题/自动保存状态)+ 表单分组或动态 JSON 编辑器。
 /// 无保存/重置按钮——任一改动经 ConfigStore 防抖 1s 自动落盘(FR-5/FR-6)。
 class ConfigFormPage extends StatefulWidget {
-  final AdminState state;
+  final ConfigStore store;
   final ConfigPage page;
-  const ConfigFormPage({super.key, required this.state, required this.page});
+  final bool Function(Map<String, dynamic> cfg, String key) disabledRule;
+  const ConfigFormPage({
+    super.key,
+    required this.store,
+    required this.page,
+    required this.disabledRule,
+  });
 
   @override
   State<ConfigFormPage> createState() => _ConfigFormPageState();
 }
 
 class _ConfigFormPageState extends State<ConfigFormPage> {
-  ConfigStore get store => widget.state.params;
+  ConfigStore get store => widget.store;
+  final _jsonController = TextEditingController();
+  bool _jsonMode = false;
 
   @override
   void initState() {
     super.initState();
+    _jsonController.text = store.prettyJson;
+    store.addListener(_syncJsonFromStore);
     // ignore: discarded_futures
     store.ensureLoaded();
+  }
+
+  @override
+  void didUpdateWidget(ConfigFormPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_syncJsonFromStore);
+      _jsonController.text = store.prettyJson;
+      store.addListener(_syncJsonFromStore);
+      // ignore: discarded_futures
+      store.ensureLoaded();
+    }
+  }
+
+  void _syncJsonFromStore() {
+    // 本地 JSON 输入期间不回写控制器，避免光标跳动。
+    if (store.lastOrigin == EditOrigin.json) return;
+    final pretty = store.prettyJson;
+    if (_jsonController.text == pretty) return;
+    _jsonController.value = TextEditingValue(
+      text: pretty,
+      selection: TextSelection.collapsed(offset: pretty.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_syncJsonFromStore);
+    _jsonController.dispose();
+    super.dispose();
   }
 
   @override
@@ -50,14 +89,28 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                               fontWeight: FontWeight.w700,
                               color: t.ink)),
                       const SizedBox(height: 4),
-                      Text(p.subtitle,
+                      Text(
+                          _jsonMode
+                              ? '完整 JSON 对象;与各表单页双向同步,改动 1 秒后自动保存'
+                              : p.subtitle,
                           style: TextStyle(fontSize: 12.5, color: t.dim)),
                     ]),
               ),
               SaveStateText(store: store),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                key: const Key('config-json-toggle'),
+                onPressed: () => setState(() => _jsonMode = !_jsonMode),
+                icon: Icon(
+                  _jsonMode ? Icons.view_list_outlined : Icons.data_object,
+                  size: 16,
+                ),
+                label: Text(_jsonMode ? '返回表单' : 'JSON 编辑'),
+              ),
             ]),
             const SizedBox(height: 18),
-            if (store.loadFailed ||
+            if (store.jsonError.isNotEmpty ||
+                store.loadFailed ||
                 (store.savePhase == SavePhase.failed &&
                     store.saveError.isNotEmpty))
               Container(
@@ -67,18 +120,46 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                 decoration: BoxDecoration(
                     color: t.dangerSoft, borderRadius: BorderRadius.circular(8)),
                 child: Text(
-                    store.loadFailed
-                        ? '参数加载失败,禁止自动保存(防止覆盖线上版本):${store.saveError}'
-                        : store.saveError,
+                    store.jsonError.isNotEmpty
+                        ? store.jsonError
+                        : store.loadFailed
+                            ? '参数加载失败,禁止自动保存(防止覆盖线上版本):${store.saveError}'
+                            : store.saveError,
                     style: TextStyle(fontSize: 12.5, color: t.danger)),
               ),
             if (store.loading && store.data.isEmpty)
               const Padding(
                   padding: EdgeInsets.all(40),
                   child: Center(child: CircularProgressIndicator()))
+            else if (_jsonMode)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    key: const Key('config-json-editor'),
+                    controller: _jsonController,
+                    maxLines: null,
+                    minLines: 18,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontFamily: AppConst.fontMono,
+                      color: t.ink,
+                    ),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      hintText: '全量配置 JSON;与表单页双向同步',
+                    ),
+                    onChanged: store.editFromJsonText,
+                  ),
+                ),
+              )
             else
               for (final g in p.groups) ...[
-                _GroupCard(group: g, store: store),
+                _GroupCard(
+                  group: g,
+                  store: store,
+                  disabledRule: widget.disabledRule,
+                ),
                 const SizedBox(height: 16),
               ],
           ],
@@ -116,7 +197,12 @@ class SaveStateText extends StatelessWidget {
 class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final ConfigStore store;
-  const _GroupCard({required this.group, required this.store});
+  final bool Function(Map<String, dynamic> cfg, String key) disabledRule;
+  const _GroupCard({
+    required this.group,
+    required this.store,
+    required this.disabledRule,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +237,7 @@ class _GroupCard extends StatelessWidget {
               children: [
                 for (final def in group.fields)
                   Builder(builder: (context) {
-                    final disabled = fieldDisabled(store.data, def.key);
+                    final disabled = disabledRule(store.data, def.key);
                     final ctl = buildFieldControl(
                       def: def,
                       value: getPath(store.data, def.key),

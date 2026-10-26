@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'config_def.dart';
+import 'config_def_v3.dart';
 import 'state.dart';
 
 /// data 最近一次变更来源:决定 JSON 编辑器是否允许重写控制器文本(防光标跳,design §2)。
@@ -19,9 +20,14 @@ enum SavePhase { idle, saving, saved, failed }
 /// CONFLICT → 自动接管:重载最新版本 + applyRemote + Toast(FR-5,本地未保存编辑丢弃);
 /// 加载失败(非 NO_PARAMS)→ loadFailed 禁存保护(防覆盖线上版本,继承原 params_page 语义)。
 class ConfigStore extends ChangeNotifier {
-  ConfigStore(this._st);
+  ConfigStore(this._st, {required this.track});
 
   final AdminState _st;
+  final ConfigTrack track;
+  int _epoch = 0;
+  bool _disposed = false;
+
+  bool _isCurrent(int epoch) => !_disposed && epoch == _epoch;
 
   /// 唯一数据源(params payload 全量配置)。
   Map<String, dynamic> data = <String, dynamic>{};
@@ -56,28 +62,37 @@ class ConfigStore extends ChangeNotifier {
 
   /// 首次进入任一配置页时拉取远端参数(仅一次;失败后手动重试走 [load])。
   Future<void> ensureLoaded() async {
-    if (_loadStarted) return;
+    if (_disposed || _loadStarted) return;
     _loadStarted = true;
     await load();
   }
 
   /// 拉取远端参数并整体接管本地态(首载与冲突接管共用)。
   Future<void> load() async {
+    final epoch = _epoch;
+    if (!_isCurrent(epoch)) return;
+    final api = _st.api;
     loading = true;
     loadFailed = false;
     jsonError = '';
     saveError = '';
     notifyListeners();
     try {
-      final (v, payload) = await _st.api.params();
+      final (v, payload) = await api.params(track: track);
+      if (!_isCurrent(epoch)) return;
       final decoded = _decodeObject(payload);
       applyRemote(decoded, version: v);
     } on ApiException catch (e) {
-      if (_st.handleUnauthorized(e)) {
+      if (!_isCurrent(epoch)) return;
+      if (e.code == 'NO_PARAMS') {
+        applyRemote(
+          track == ConfigTrack.v3
+              ? defaultV3Config()
+              : <String, dynamic>{},
+          version: 0,
+        );
+      } else if (_st.handleUnauthorized(e)) {
         // 401 自愈中:保持现状,恢复后页面重建可重试
-      } else if (e.code == 'NO_PARAMS') {
-        // 合法首配态:版本 0 + 空配置,允许保存建立第一版(C-6)
-        applyRemote(<String, dynamic>{}, version: 0);
       } else {
         loadFailed = true;
         savePhase = SavePhase.failed;
@@ -85,13 +100,16 @@ class ConfigStore extends ChangeNotifier {
         _loadStarted = false; // 加载失败允许重进页面重试(重新加载按钮已移除,FR-6)
       }
     } catch (e) {
+      if (!_isCurrent(epoch)) return;
       loadFailed = true;
       savePhase = SavePhase.failed;
       saveError = e.toString();
       _loadStarted = false;
     } finally {
-      loading = false;
-      notifyListeners();
+      if (_isCurrent(epoch)) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -114,6 +132,7 @@ class ConfigStore extends ChangeNotifier {
     try {
       final v = jsonDecode(text);
       if (v is! Map) {
+        lastOrigin = EditOrigin.json;
         jsonError = 'JSON 顶层不是 object,未写回';
         notifyListeners();
         return;
@@ -124,6 +143,7 @@ class ConfigStore extends ChangeNotifier {
       jsonError = '';
       _touch();
     } catch (_) {
+      lastOrigin = EditOrigin.json;
       jsonError = 'JSON 语法错误,未写回';
       notifyListeners();
     }
@@ -156,18 +176,24 @@ class ConfigStore extends ChangeNotifier {
   void _touch() {
     notifyListeners();
     _debounce?.cancel();
+    final epoch = _epoch;
     _debounce = Timer(const Duration(seconds: 1), () {
+      if (!_isCurrent(epoch)) return;
       // ignore: discarded_futures
       _save();
     });
   }
 
   Future<void> _save() async {
-    if (loadFailed) return; // 禁存保护:version 不可信,防止覆盖线上版本
+    final epoch = _epoch;
+    if (!_isCurrent(epoch) || loadFailed) {
+      return; // 禁存保护:version 不可信,防止覆盖线上版本
+    }
     if (_inFlight) {
       _pending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
       return;
     }
+    final api = _st.api;
     _inFlight = true;
     savePhase = SavePhase.saving;
     saveError = '';
@@ -175,45 +201,64 @@ class ConfigStore extends ChangeNotifier {
     try {
       // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
       final sent = jsonEncode(data);
-      final v = await _st.api.putParams(data, baseVersion: version);
+      final v = await api.putParams(
+        data,
+        track: track,
+        baseVersion: version,
+      );
+      if (!_isCurrent(epoch)) return;
       version = v;
       savePhase = SavePhase.saved;
-      await _refreshAfterSave(sent);
+      await _refreshAfterSave(sent, epoch: epoch, api: api);
+      if (!_isCurrent(epoch)) return;
     } on ApiException catch (e) {
-      if (_st.handleUnauthorized(e)) {
-        savePhase = SavePhase.failed;
-        saveError = '会话失效';
-      } else if (e.conflict) {
+      if (!_isCurrent(epoch)) return;
+      if (e.conflict) {
         // 冲突接管(FR-5):重载最新版本,丢弃本地未保存编辑,Toast 明示
         await load();
+        if (!_isCurrent(epoch)) return;
         onToast?.call('参数已被他人修改,已加载最新版本');
+      } else if (_st.handleUnauthorized(e)) {
+        if (!_isCurrent(epoch)) return;
+        savePhase = SavePhase.failed;
+        saveError = '会话失效';
       } else {
         savePhase = SavePhase.failed;
         saveError =
             '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}';
       }
     } catch (e) {
+      if (!_isCurrent(epoch)) return;
       savePhase = SavePhase.failed;
       saveError = e.toString();
     } finally {
-      _inFlight = false;
-      if (_pending) {
-        _pending = false;
-        _debounce?.cancel();
-        _debounce = Timer(const Duration(seconds: 1), () {
-          // ignore: discarded_futures
-          _save();
-        });
+      if (_isCurrent(epoch)) {
+        _inFlight = false;
+        if (_pending) {
+          _pending = false;
+          _debounce?.cancel();
+          final pendingEpoch = _epoch;
+          _debounce = Timer(const Duration(seconds: 1), () {
+            if (!_isCurrent(pendingEpoch)) return;
+            // ignore: discarded_futures
+            _save();
+          });
+        }
+        notifyListeners();
       }
-      notifyListeners();
     }
   }
 
   /// 保存成功后回读服务端返回的完整 payload(保存时缺项已自动补全),
   /// 让表单/JSON 投影立即呈现完整配置;回读失败静默(下次加载可见)。
-  Future<void> _refreshAfterSave(String sent) async {
+  Future<void> _refreshAfterSave(
+    String sent, {
+    required int epoch,
+    required AdminApi api,
+  }) async {
     try {
-      final (v, payload) = await _st.api.params();
+      final (v, payload) = await api.params(track: track);
+      if (!_isCurrent(epoch)) return;
       if (v != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖
       if (jsonEncode(data) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
       data = _decodeObject(payload);
@@ -226,8 +271,12 @@ class ConfigStore extends ChangeNotifier {
 
   /// 登出/换账号时清空本地态(AdminState.logout 调用):防旧账号参数残留与自动保存继续。
   void reset() {
+    if (_disposed) return;
+    _epoch++;
     _debounce?.cancel();
+    _debounce = null;
     _pending = false;
+    _inFlight = false;
     _loadStarted = false;
     data = <String, dynamic>{};
     version = 0;
@@ -255,7 +304,13 @@ class ConfigStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _epoch++;
     _debounce?.cancel();
+    _debounce = null;
+    _pending = false;
+    _inFlight = false;
+    onToast = null;
     super.dispose();
   }
 }

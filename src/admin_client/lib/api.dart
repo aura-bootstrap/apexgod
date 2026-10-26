@@ -165,6 +165,8 @@ class AuditRow {
   }
 }
 
+enum ConfigTrack { v2, v3 }
+
 /// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;版本管理列表用)。
 class ParamHistEntry {
   final int version;
@@ -386,8 +388,12 @@ class AdminApi {
       _req('POST', '/admin/cards/$key/$op', body: {'reason': reason});
 
   /// 当前参数(版本+payload 原文)。
-  Future<(int, String)> params() async {
-    final j = await _req('GET', '/admin/params');
+  Future<(int, String)> params({required ConfigTrack track}) async {
+    final j = await _req(
+      'GET',
+      '/admin/params',
+      query: {'track': track.name},
+    );
     return (
       (j['param_version'] as num?)?.toInt() ?? 0,
       j['message'] as String? ?? '{}',
@@ -398,27 +404,42 @@ class AdminApi {
   /// baseVersion=加载时的版本;服务端校验不一致 → 抛 CONFLICT(409),不写。
   Future<int> putParams(
     Map<String, dynamic> payload, {
+    required ConfigTrack track,
     required int baseVersion,
   }) async {
     final j = await _req(
       'PUT',
       '/admin/params',
+      query: {'track': track.name},
       body: {'payload': payload, 'base_version': baseVersion},
     );
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
   /// 参数历史索引(新→旧;版本管理列表用)。
-  Future<List<ParamHistEntry>> paramsHistory() async {
-    final j = await _req('GET', '/admin/params/history');
+  Future<List<ParamHistEntry>> paramsHistory({
+    required ConfigTrack track,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/history',
+      query: {'track': track.name},
+    );
     return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
         .map((e) => ParamHistEntry.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
   }
 
   /// 单个历史版本详情(含完整 payload;只读,版本对比用)。
-  Future<ParamHistDetail> paramsHistoryDetail(int version) async {
-    final j = await _req('GET', '/admin/params/history/$version');
+  Future<ParamHistDetail> paramsHistoryDetail(
+    int version, {
+    required ConfigTrack track,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/history/$version',
+      query: {'track': track.name},
+    );
     return ParamHistDetail.fromJson(
       (jsonDecode(j['message'] as String? ?? '{}') as Map)
           .cast<String, dynamic>(),
@@ -426,18 +447,28 @@ class AdminApi {
   }
 
   /// 回滚到历史版本:服务端取历史 payload 走乐观锁写新版本,返回新版本号。
-  Future<int> rollbackParams(int version) async {
+  Future<int> rollbackParams(
+    int version, {
+    required ConfigTrack track,
+  }) async {
     final j = await _req(
       'POST',
       '/admin/params/rollback',
+      query: {'track': track.name},
       body: {'version': version},
     );
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
   /// 配置版本锁定线列表(阈值升序;不含 payload)。
-  Future<List<ParamLockEntry>> paramLocks() async {
-    final j = await _req('GET', '/admin/params/locks');
+  Future<List<ParamLockEntry>> paramLocks({
+    required ConfigTrack track,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/locks',
+      query: {'track': track.name},
+    );
     return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
         .map((e) => ParamLockEntry.fromJson((e as Map).cast<String, dynamic>()))
         .toList();
@@ -445,28 +476,45 @@ class AdminApi {
 
   /// 锁定指定参数历史版本:把该版本 payload 快照成锁定线,服务客户端版本
   /// <= [maxClientVersion] 的请求。服务端规则:被锁版本须大于已锁定版本、阈值不得重复。
-  Future<ParamLockEntry> createParamLock(int version, String maxClientVersion) async {
+  Future<ParamLockEntry> createParamLock(
+    int version,
+    String maxClientVersion, {
+    required ConfigTrack track,
+  }) async {
     final j = await _req(
       'POST',
       '/admin/params/locks',
+      query: {'track': track.name},
       body: {'version': version, 'max_client_version': maxClientVersion},
     );
     return ParamLockEntry.fromJson(
-      (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>(),
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
     );
   }
 
   /// 单条锁定线详情(含完整 payload;只读)。
-  Future<ParamLockDetail> paramLockDetail(int id) async {
-    final j = await _req('GET', '/admin/params/locks/$id');
+  Future<ParamLockDetail> paramLockDetail(
+    int id, {
+    required ConfigTrack track,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/locks/$id',
+      query: {'track': track.name},
+    );
     return ParamLockDetail.fromJson(
-      (jsonDecode(j['message'] as String? ?? '{}') as Map).cast<String, dynamic>(),
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
     );
   }
 
   /// 删除锁定线:该阈值区间的客户端回落到最新配置,故须确认已无存量客户端依赖。
-  Future<void> deleteParamLock(int id) =>
-      _req('POST', '/admin/params/locks/$id/delete');
+  Future<void> deleteParamLock(int id, {required ConfigTrack track}) => _req(
+    'POST',
+    '/admin/params/locks/$id/delete',
+    query: {'track': track.name},
+  );
 
   /// 审计链(时间序):业务行按授权码 cardKey;账号行按 account(用户名)。
   /// 服务端要求二者且仅其一(都缺 → BAD_REQUEST),故 account 非空时只发 account。

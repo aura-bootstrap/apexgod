@@ -30,9 +30,15 @@ class AdminState extends ChangeNotifier {
   /// 在途 401 自愈的单飞句柄:并发多次 401 只触发一次 renew(见 _recoverViaRemember)。
   Future<void>? _recovering;
 
-  /// 参数存储状态机(config-zone-dual-view):配置区表单页与 JSON 页的唯一数据源,
-  /// 惰性建立;经 [api] getter 取当前会话客户端(测试的 apiFactory 注入同样生效)。
-  late final ConfigStore params = ConfigStore(this);
+  /// 两条配置轨道各自固定持有状态机,不通过当前页或客户端版本切换。
+  late final ConfigStore paramsV2 = ConfigStore(
+    this,
+    track: ConfigTrack.v2,
+  );
+  late final ConfigStore paramsV3 = ConfigStore(
+    this,
+    track: ConfigTrack.v3,
+  );
 
   AdminState() {
     final a = loadAuth();
@@ -115,6 +121,8 @@ class AdminState extends ChangeNotifier {
   Future<void> login(String user, String pass) async {
     final loginApi = (apiFactory ?? AdminApi.new)(baseUrl, '');
     final s = await loginApi.login(user.trim(), pass);
+    paramsV2.reset();
+    paramsV3.reset();
     _session = s.token;
     _username = s.username;
     _role = s.role;
@@ -138,6 +146,8 @@ class AdminState extends ChangeNotifier {
   /// revoke=false 用于会话已被服务端判死的场景(401 全局登出/改密后已 bump):只做本地清除,不再发注定 401 的吊销。
   /// keepRemember=true 用于自愈遇网络失败:清会话回登录页,但保留记住令牌供下次启动再试。
   Future<void> logout({bool revoke = true, bool keepRemember = false}) async {
+    paramsV2.reset();
+    paramsV3.reset();
     if (revoke && _session != null && _session!.isNotEmpty) {
       try {
         // 用 api getter 惰性建实例(绑当前 session):去 project 后登录不再顺带初始化 _api,
@@ -149,7 +159,6 @@ class AdminState extends ChangeNotifier {
     _username = '';
     _role = '';
     _api = null;
-    params.reset(); // 参数状态机随会话清空,防换账号残留
     clearAuth();
     if (!keepRemember) {
       _rememberToken = null;
@@ -212,5 +221,12 @@ class AdminState extends ChangeNotifier {
     } catch (_) {
       await logout(revoke: false, keepRemember: true);
     }
+  }
+
+  @override
+  void dispose() {
+    paramsV2.dispose();
+    paramsV3.dispose();
+    super.dispose();
   }
 }

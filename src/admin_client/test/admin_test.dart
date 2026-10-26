@@ -265,7 +265,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<(int, String)> params() async {
+  Future<(int, String)> params({required ConfigTrack track}) async {
     final e = paramsError;
     if (e != null) throw e;
     return paramsValue;
@@ -274,6 +274,7 @@ class _FakeApi extends AdminApi {
   @override
   Future<int> putParams(
     Map<String, dynamic> payload, {
+    required ConfigTrack track,
     required int baseVersion,
   }) async {
     putBaseVersion = baseVersion;
@@ -299,10 +300,15 @@ class _FakeApi extends AdminApi {
   int? lastRollback;
 
   @override
-  Future<List<ParamHistEntry>> paramsHistory() async => hist;
+  Future<List<ParamHistEntry>> paramsHistory({
+    required ConfigTrack track,
+  }) async => hist;
 
   @override
-  Future<ParamHistDetail> paramsHistoryDetail(int version) async {
+  Future<ParamHistDetail> paramsHistoryDetail(
+    int version, {
+    required ConfigTrack track,
+  }) async {
     histDetailRequests.add(version);
     final hook = histDetailHook;
     if (hook != null) return hook(version);
@@ -316,7 +322,10 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<int> rollbackParams(int version) async {
+  Future<int> rollbackParams(
+    int version, {
+    required ConfigTrack track,
+  }) async {
     final e = rollbackError;
     if (e != null) throw e;
     lastRollback = version;
@@ -331,13 +340,16 @@ class _FakeApi extends AdminApi {
   Object? lockDeleteError;
 
   @override
-  Future<List<ParamLockEntry>> paramLocks() async => locks;
+  Future<List<ParamLockEntry>> paramLocks({
+    required ConfigTrack track,
+  }) async => locks;
 
   @override
   Future<ParamLockEntry> createParamLock(
     int version,
-    String maxClientVersion,
-  ) async {
+    String maxClientVersion, {
+    required ConfigTrack track,
+  }) async {
     final e = lockCreateError;
     if (e != null) throw e;
     lastLockCreate = (version: version, max: maxClientVersion);
@@ -353,7 +365,10 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<void> deleteParamLock(int id) async {
+  Future<void> deleteParamLock(
+    int id, {
+    required ConfigTrack track,
+  }) async {
     final e = lockDeleteError;
     if (e != null) throw e;
     lastLockDelete = id;
@@ -1387,9 +1402,10 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 两分区节标题 + 配置区 8 项全在侧栏(七个表单页 + 版本管理)
+    // 工作区 + V2 配置区默认展开;V3 配置区默认收起。
     expect(find.text('工作区'), findsOneWidget);
-    expect(find.text('配置'), findsOneWidget);
+    expect(find.text('配置V2'), findsOneWidget);
+    expect(find.text('配置V3'), findsOneWidget);
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
@@ -1491,7 +1507,7 @@ void main() {
     );
     slider.onChanged!(const RangeValues(540, 780));
     await t.pump();
-    expect(getPath(st.params.data, 'clip.cropping.window_duration_sec'), {
+    expect(getPath(st.paramsV2.data, 'clip.cropping.window_duration_sec'), {
       'min': 540,
       'max': 780,
     });
@@ -1519,7 +1535,7 @@ void main() {
     expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
-    st.params.editFromJsonText(_sevenDomainJson(targetDuration: 1));
+    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 1));
     await t.pump(const Duration(milliseconds: 500));
     expect(api.putBaseVersion, isNull);
     await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
@@ -1535,7 +1551,7 @@ void main() {
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
     );
-    st.params.editFromJsonText(_sevenDomainJson(targetDuration: 2));
+    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 2));
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
     await t.pump();
@@ -1561,14 +1577,14 @@ void main() {
     await t.pumpAndSettle();
 
     // 表单改一个键 → 防抖自动保存 → 服务端补全后的完整 payload 回读接管本地态
-    st.params.editFromForm('master.assembly.target_duration_sec', 700);
+    st.paramsV2.editFromForm('master.assembly.target_duration_sec', 700);
     await t.pump(const Duration(milliseconds: 1200));
     await t.pump();
     await t.pump();
-    expect(getPath(st.params.data, 'master.assembly.target_duration_sec'), 700);
-    expect(getPath(st.params.data, 'clip.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
-    expect(st.params.version, 2);
-    expect(st.params.savePhase, SavePhase.saved);
+    expect(getPath(st.paramsV2.data, 'master.assembly.target_duration_sec'), 700);
+    expect(getPath(st.paramsV2.data, 'clip.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
+    expect(st.paramsV2.version, 2);
+    expect(st.paramsV2.savePhase, SavePhase.saved);
   });
 
   testWidgets('版本管理页:单击单看版本;Ctrl+点选两版本 → 统一红−/绿+对比', (t) async {
@@ -1639,18 +1655,18 @@ void main() {
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
-    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(api.histDetailRequests, contains(2));
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     // Ctrl+单击 v3 → 两版本对比:基线 v2 红 −(600),目标 v3 绿 +(900)
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
-    expect(find.byKey(const Key('sign-chip-3')), findsOneWidget);
+    expect(find.byKey(const Key('v2:sign-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('v2:sign-chip-3')), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"worker_count": 1'), findsOneWidget);
@@ -1666,7 +1682,7 @@ void main() {
       isNull,
     );
     // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
-    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
@@ -1703,7 +1719,7 @@ void main() {
     expect(find.text('v2'), findsOneWidget);
 
     // 点击版本行只切换对比,不再直接弹回滚
-    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v2'), findsNothing);
     // 显式回滚按钮 → 确认对话框
@@ -1755,9 +1771,9 @@ void main() {
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();
 
-    expect(find.byKey(const Key('copy-version-3')), findsOneWidget);
-    expect(find.byKey(const Key('copy-version-2')), findsOneWidget);
-    await t.tap(find.byKey(const Key('copy-version-2')));
+    expect(find.byKey(const Key('v2:copy-version-3')), findsOneWidget);
+    expect(find.byKey(const Key('v2:copy-version-2')), findsOneWidget);
+    await t.tap(find.byKey(const Key('v2:copy-version-2')));
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));
     expect(find.text('已拷贝 v2 配置 JSON'), findsOneWidget);
@@ -1830,7 +1846,7 @@ void main() {
 
     // 选中 v2:顶部拷贝 = v2(600);顶部锁定走阈值弹框,锁定后解锁可用、锁定置灰
     copied = null;
-    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('copy-btn')));
     await t.pumpAndSettle();
@@ -1910,7 +1926,7 @@ void main() {
 
     // 默认单选最新 v3;Ctrl+单击 v3 不退选
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
     expect(find.text('在左侧选择一个历史版本'), findsNothing);
@@ -1921,15 +1937,15 @@ void main() {
     );
 
     // 对比态 Ctrl+单击其一仍可退出对比回单看(不为空)
-    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('sign-chip-3')), findsOneWidget); // 对比中
+    expect(find.byKey(const Key('v2:sign-chip-3')), findsOneWidget); // 对比中
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
     // 退掉 v3 后剩 v2 单看,仍非空且按钮可用
@@ -1981,7 +1997,7 @@ void main() {
 
     // 右键 v2(未选中)→ 菜单两项(按 Key 断言:菜单项文案与页顶回滚按钮同名)
     await t.tap(
-      find.byKey(const Key('version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2028,7 +2044,7 @@ void main() {
 
     // 右键 v2 → 回滚:未选中版本详情未加载,对话框信息取自历史条目(含操作人)
     await t.tap(
-      find.byKey(const Key('version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2070,7 +2086,7 @@ void main() {
 
     // v2 未锁定:锁定可用、解锁置灰
     await t.tap(
-      find.byKey(const Key('version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2099,11 +2115,11 @@ void main() {
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
     await t.pumpAndSettle();
     // 锁定徽标上行
-    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('v2:lock-chip-2')), findsOneWidget);
 
     // v2 已锁定:锁定置灰、解锁可用 → 二次确认 → deleteParamLock
     await t.tap(
-      find.byKey(const Key('version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2126,7 +2142,7 @@ void main() {
     expect(find.textContaining('已解锁 v2'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('lock-chip-2')), findsNothing);
+    expect(find.byKey(const Key('v2:lock-chip-2')), findsNothing);
   });
 
   testWidgets('版本管理:粘贴新建版本——仅校验 object 并完整替换落盘', (t) async {
@@ -2228,9 +2244,9 @@ void main() {
     await t.pumpAndSettle(); // 自动选中 v3
     expect(find.textContaining('"note": "new"'), findsOneWidget);
 
-    await t.tap(find.byKey(const Key('version-item-2'))); // v2 请求在途
+    await t.tap(find.byKey(const Key('v2:version-item-2'))); // v2 请求在途
     await t.pump();
-    await t.tap(find.byKey(const Key('version-item-3'))); // 立即切回 v3
+    await t.tap(find.byKey(const Key('v2:version-item-3'))); // 立即切回 v3
     await t.pump();
     await t.pump(const Duration(milliseconds: 600)); // v2 旧响应到达,应被丢弃
     await t.pumpAndSettle();
@@ -2324,7 +2340,7 @@ void main() {
         ..paramsValue = (3, _sevenDomainJson());
       final st = _stateWith(api);
       await st.login('admin1', 'pw');
-      final store = st.params;
+      final store = st.paramsV2;
       await store.ensureLoaded();
       expect(store.version, 3);
       expect(store.lastOrigin, EditOrigin.remote);
@@ -2359,12 +2375,12 @@ void main() {
       final invalidApi = _FakeApi()..paramsValue = (8, '[]');
       final invalidState = _stateWith(invalidApi);
       await invalidState.login('admin1', 'pw');
-      await invalidState.params.ensureLoaded();
-      expect(invalidState.params.loadFailed, isTrue);
-      expect(invalidState.params.data, isEmpty);
+      await invalidState.paramsV2.ensureLoaded();
+      expect(invalidState.paramsV2.loadFailed, isTrue);
+      expect(invalidState.paramsV2.data, isEmpty);
       invalidApi.paramsValue = (8, '{broken');
-      await invalidState.params.load();
-      expect(invalidState.params.loadFailed, isTrue);
+      await invalidState.paramsV2.load();
+      expect(invalidState.paramsV2.loadFailed, isTrue);
 
       store.editFromForm('master.assembly.target_duration_sec', 1200);
       expect(store.lastOrigin, EditOrigin.form);
@@ -2419,22 +2435,22 @@ void main() {
         ..paramsError = const ApiException(404, 'NO_PARAMS', '暂无参数');
       final st2 = _stateWith(api2);
       await st2.login('admin1', 'pw');
-      await st2.params.ensureLoaded();
-      expect(st2.params.version, 0);
-      expect(st2.params.loadFailed, isFalse);
+      await st2.paramsV2.ensureLoaded();
+      expect(st2.paramsV2.version, 0);
+      expect(st2.paramsV2.loadFailed, isFalse);
       final firstConfig = _sevenDomainConfig();
       setPath(firstConfig, 'encoding.encoder.codec', 'libx264');
-      st2.params.editFromJsonText(jsonEncode(firstConfig));
+      st2.paramsV2.editFromJsonText(jsonEncode(firstConfig));
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api2.putBaseVersion, 0); // 首配保存
-      expect(st2.params.savePhase, SavePhase.saved);
+      expect(st2.paramsV2.savePhase, SavePhase.saved);
 
       // —— loadFailed 禁存保护:加载失败(非 NO_PARAMS)后编辑不触发保存 ——
       api2.paramsError = const ApiException(500, 'INTERNAL', 'db down');
-      await st2.params.load();
-      expect(st2.params.loadFailed, isTrue);
+      await st2.paramsV2.load();
+      expect(st2.paramsV2.loadFailed, isTrue);
       api2.putBaseVersion = null;
-      st2.params.editFromForm('encoding.encoder.codec', 'h264_nvenc');
+      st2.paramsV2.editFromForm('encoding.encoder.codec', 'h264_nvenc');
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(api2.putBaseVersion, isNull); // 禁存:防覆盖线上版本
     },

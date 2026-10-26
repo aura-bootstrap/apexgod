@@ -26,7 +26,7 @@ class _FakeApi extends AdminApi {
   };
 
   @override
-  Future<(int, String)> params() async {
+  Future<(int, String)> params({required ConfigTrack track}) async {
     final g = gate;
     if (g != null) await g.future;
     return (version, jsonEncode(payload));
@@ -35,6 +35,7 @@ class _FakeApi extends AdminApi {
   @override
   Future<int> putParams(
     Map<String, dynamic> p, {
+    required ConfigTrack track,
     required int baseVersion,
   }) async {
     if (baseVersion != version) {
@@ -53,8 +54,9 @@ Widget _harness(AdminState st) => MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(
         body: ConfigFormPage(
-          state: st,
+          store: st.paramsV2,
           page: configPages.firstWhere((p) => p.navId == 'dedup'),
+          disabledRule: fieldDisabled,
         ),
       ),
     );
@@ -80,7 +82,7 @@ void _setRemote(_FakeApi api, AdminState st, Object? ct) {
     colorAdjustment['temperature_kelvin'] = ct;
   }
   api.payload = payload;
-  st.params.applyRemote(jsonDecode(jsonEncode(api.payload)) as Map<String, dynamic>,
+  st.paramsV2.applyRemote(jsonDecode(jsonEncode(api.payload)) as Map<String, dynamic>,
       version: ++api.version);
 }
 

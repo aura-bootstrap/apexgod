@@ -1,0 +1,770 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:fengshen_admin_client/api.dart';
+import 'package:fengshen_admin_client/config_def.dart';
+import 'package:fengshen_admin_client/config_def_v3.dart';
+import 'package:fengshen_admin_client/main.dart';
+import 'package:fengshen_admin_client/pages/versions_page.dart';
+import 'package:fengshen_admin_client/params_store.dart';
+import 'package:fengshen_admin_client/state.dart';
+import 'package:fengshen_admin_client/theme.dart';
+
+class _ParamsRequest {
+  final ConfigTrack track;
+  final Completer<(int, String)> completer = Completer<(int, String)>();
+  _ParamsRequest(this.track);
+}
+
+class _PutRequest {
+  final ConfigTrack track;
+  final int baseVersion;
+  final Map<String, dynamic> payload;
+  final Completer<int> completer = Completer<int>();
+  _PutRequest(this.track, this.baseVersion, this.payload);
+}
+
+class _TrackApi extends AdminApi {
+  _TrackApi() : super('', '');
+
+  String username = 'admin1';
+  int logoutCalls = 0;
+  int renewCalls = 0;
+  bool deferParams = false;
+  bool deferPuts = false;
+  final values = <ConfigTrack, (int, String)>{
+    ConfigTrack.v2: (2, jsonEncode({'marker': 'v2-remote'})),
+    ConfigTrack.v3: (5, jsonEncode(defaultV3Config())),
+  };
+  final errors = <ConfigTrack, Object>{};
+  final putErrors = <ConfigTrack, Object>{};
+  final requestTracks = <ConfigTrack>[];
+  final paramRequests = <_ParamsRequest>[];
+  final putRequests = <_PutRequest>[];
+  final putCallTracks = <ConfigTrack>[];
+  final history = <ConfigTrack, List<ParamHistEntry>>{};
+  final historyDetails = <String, ParamHistDetail>{};
+  final historyRequests = <ConfigTrack>[];
+  final detailRequests = <String>[];
+  final rollbackRequests = <({ConfigTrack track, int version})>[];
+  final locks = <ConfigTrack, List<ParamLockEntry>>{};
+  final lockRequests = <ConfigTrack>[];
+  final lockCreateRequests = <({ConfigTrack track, int version, String max})>[];
+  final lockDeleteRequests = <({ConfigTrack track, int id})>[];
+
+  @override
+  Future<Session> login(String user, String password) async {
+    username = user;
+    return Session('tok-$user', user, 'admin');
+  }
+
+  @override
+  Future<({String username, String role})> me() async =>
+      (username: username, role: 'admin');
+
+  @override
+  Future<Session> renew() async {
+    renewCalls++;
+    return Session('tok-renewed', username, 'admin');
+  }
+
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+  }
+
+  @override
+  Future<(int, String)> params({required ConfigTrack track}) async {
+    requestTracks.add(track);
+    if (deferParams) {
+      final request = _ParamsRequest(track);
+      paramRequests.add(request);
+      return request.completer.future;
+    }
+    final error = errors[track];
+    if (error != null) throw error;
+    return values[track]!;
+  }
+
+  @override
+  Future<int> putParams(
+    Map<String, dynamic> payload, {
+    required ConfigTrack track,
+    required int baseVersion,
+  }) async {
+    putCallTracks.add(track);
+    if (deferPuts) {
+      final request = _PutRequest(track, baseVersion, payload);
+      putRequests.add(request);
+      return request.completer.future;
+    }
+    final error = putErrors[track];
+    if (error != null) throw error;
+    final next = values[track]!.$1 + 1;
+    values[track] = (next, jsonEncode(payload));
+    return next;
+  }
+
+  @override
+  Future<List<ParamHistEntry>> paramsHistory({
+    required ConfigTrack track,
+  }) async {
+    historyRequests.add(track);
+    return history[track] ?? const [];
+  }
+
+  @override
+  Future<ParamHistDetail> paramsHistoryDetail(
+    int version, {
+    required ConfigTrack track,
+  }) async {
+    final key = '${track.name}:$version';
+    detailRequests.add(key);
+    final detail = historyDetails[key];
+    if (detail == null) {
+      throw const ApiException(400, 'BAD_REQUEST', '历史版本不存在');
+    }
+    return detail;
+  }
+
+  @override
+  Future<int> rollbackParams(
+    int version, {
+    required ConfigTrack track,
+  }) async {
+    rollbackRequests.add((track: track, version: version));
+    final detail = historyDetails['${track.name}:$version'];
+    if (detail == null) {
+      throw const ApiException(400, 'BAD_REQUEST', '历史版本不存在');
+    }
+    final next = values[track]!.$1 + 1;
+    values[track] = (next, jsonEncode(detail.payload));
+    return next;
+  }
+
+  @override
+  Future<List<ParamLockEntry>> paramLocks({
+    required ConfigTrack track,
+  }) async {
+    lockRequests.add(track);
+    return locks[track] ?? const [];
+  }
+
+  @override
+  Future<ParamLockEntry> createParamLock(
+    int version,
+    String maxClientVersion, {
+    required ConfigTrack track,
+  }) async {
+    lockCreateRequests.add(
+      (track: track, version: version, max: maxClientVersion),
+    );
+    final current = locks[track] ?? const <ParamLockEntry>[];
+    final entry = ParamLockEntry(
+      current.length + 1,
+      maxClientVersion,
+      version,
+      100,
+      username,
+    );
+    locks[track] = [...current, entry];
+    return entry;
+  }
+
+  @override
+  Future<ParamLockDetail> paramLockDetail(
+    int id, {
+    required ConfigTrack track,
+  }) async {
+    for (final entry in locks[track] ?? const <ParamLockEntry>[]) {
+      if (entry.id == id) {
+        return ParamLockDetail(
+          entry.id,
+          entry.maxClientVersion,
+          entry.version,
+          entry.createdAt,
+          entry.actor,
+          historyDetails['${track.name}:${entry.version}']?.payload ?? const {},
+        );
+      }
+    }
+    throw const ApiException(404, 'NOT_FOUND', '锁定线不存在');
+  }
+
+  @override
+  Future<void> deleteParamLock(
+    int id, {
+    required ConfigTrack track,
+  }) async {
+    lockDeleteRequests.add((track: track, id: id));
+    locks[track] = [
+      for (final entry in locks[track] ?? const <ParamLockEntry>[])
+        if (entry.id != id) entry,
+    ];
+  }
+}
+
+Future<AdminState> _loggedState(_TrackApi api, [String user = 'admin1']) async {
+  final state = AdminState()..apiFactory = (_, _) => api;
+  await state.login(user, 'pw');
+  return state;
+}
+
+Widget _material(Widget child) => MaterialApp(
+  locale: const Locale('zh', 'CN'),
+  localizationsDelegates: const [
+    GlobalMaterialLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+  ],
+  supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+  theme: buildAppTheme(),
+  home: child,
+);
+
+Widget _app(AdminState state) => _material(AdminShell(state: state));
+
+void _viewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+void main() {
+  test('AdminApi 九类配置操作只通过 query 传 v3 track', () async {
+    final requests = <http.Request>[];
+    Future<http.Response> handler(http.Request request) async {
+      requests.add(request);
+      final path = request.url.path;
+      var message = '{}';
+      var paramVersion = 1;
+      if (path.endsWith('/params') && request.method == 'PUT') {
+        paramVersion = 2;
+      } else if (path.endsWith('/rollback')) {
+        paramVersion = 3;
+      } else if (path.endsWith('/history')) {
+        message = '[]';
+      } else if (path.contains('/history/')) {
+        message = jsonEncode({'version': 1, 'payload': <String, dynamic>{}});
+      } else if (path.endsWith('/locks') && request.method == 'GET') {
+        message = '[]';
+      } else if (path.endsWith('/locks') && request.method == 'POST') {
+        message = jsonEncode({
+          'id': 1,
+          'version': 1,
+          'max_client_version': '3.0.0',
+        });
+      } else if (path.contains('/locks/')) {
+        message = jsonEncode({
+          'id': 1,
+          'version': 1,
+          'max_client_version': '3.0.0',
+          'payload': <String, dynamic>{},
+        });
+      }
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'message': message,
+          'param_version': paramVersion,
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
+
+    final api = AdminApi(
+      'https://example.test',
+      'token',
+      clientFactory: () => MockClient(handler),
+    );
+    await api.params(track: ConfigTrack.v3);
+    await api.putParams({}, track: ConfigTrack.v3, baseVersion: 0);
+    await api.paramsHistory(track: ConfigTrack.v3);
+    await api.paramsHistoryDetail(1, track: ConfigTrack.v3);
+    await api.rollbackParams(1, track: ConfigTrack.v3);
+    await api.paramLocks(track: ConfigTrack.v3);
+    await api.createParamLock(1, '3.0.0', track: ConfigTrack.v3);
+    await api.paramLockDetail(1, track: ConfigTrack.v3);
+    await api.deleteParamLock(1, track: ConfigTrack.v3);
+
+    expect(requests, hasLength(9));
+    for (final request in requests) {
+      expect(request.url.queryParameters['track'], 'v3');
+      if (request.body.isNotEmpty) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body, isNot(contains('track')));
+      }
+    }
+  });
+
+  test('NO_PARAMS 两轨独立且 V3 首存从默认配置产生版本 1', () async {
+    final api = _TrackApi()
+      ..errors[ConfigTrack.v2] = const ApiException(404, 'NO_PARAMS', '未配置')
+      ..errors[ConfigTrack.v3] = const ApiException(404, 'NO_PARAMS', '未配置');
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+
+    await state.paramsV2.ensureLoaded();
+    await state.paramsV3.ensureLoaded();
+    expect(state.paramsV2.data, isEmpty);
+    expect(state.paramsV2.version, 0);
+    expect(state.paramsV3.data, defaultV3Config());
+    expect(state.paramsV3.version, 0);
+    expect(state.paramsV3.data, isNot(contains('master')));
+
+    api.errors.remove(ConfigTrack.v3);
+    api.values[ConfigTrack.v3] = (0, '{}');
+    await state.paramsV3.mergeConfigAndSave(defaultV3Config());
+    expect(state.paramsV3.version, 1);
+    expect(state.paramsV3.savePhase, SavePhase.saved);
+    expect(state.paramsV2.version, 0);
+    expect(state.paramsV2.data, isEmpty);
+  });
+
+  test('双轨加载与保存交错完成仍各写本轨', () async {
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+
+    api.deferParams = true;
+    final loadingV2 = state.paramsV2.load();
+    final loadingV3 = state.paramsV3.load();
+    expect(api.paramRequests.map((r) => r.track), [
+      ConfigTrack.v2,
+      ConfigTrack.v3,
+    ]);
+    api.paramRequests[1].completer.complete(
+      (11, jsonEncode({'marker': 'v3-loaded'})),
+    );
+    await loadingV3;
+    expect(state.paramsV3.data['marker'], 'v3-loaded');
+    expect(state.paramsV2.data, isEmpty);
+    api.paramRequests[0].completer.complete(
+      (7, jsonEncode({'marker': 'v2-loaded'})),
+    );
+    await loadingV2;
+    expect(state.paramsV2.data['marker'], 'v2-loaded');
+    expect(state.paramsV2.version, 7);
+    expect(state.paramsV3.version, 11);
+
+    api.deferParams = false;
+    api.deferPuts = true;
+    final savingV2 = state.paramsV2.mergeConfigAndSave({'marker': 'v2-saved'});
+    final savingV3 = state.paramsV3.mergeConfigAndSave({'marker': 'v3-saved'});
+    expect(api.putRequests[0].track, ConfigTrack.v2);
+    expect(api.putRequests[0].baseVersion, 7);
+    expect(api.putRequests[1].track, ConfigTrack.v3);
+    expect(api.putRequests[1].baseVersion, 11);
+
+    api.values[ConfigTrack.v3] = (12, jsonEncode({'marker': 'v3-saved'}));
+    api.putRequests[1].completer.complete(12);
+    await savingV3;
+    expect(state.paramsV3.version, 12);
+    expect(state.paramsV2.version, 7);
+    api.values[ConfigTrack.v2] = (8, jsonEncode({'marker': 'v2-saved'}));
+    api.putRequests[0].completer.complete(8);
+    await savingV2;
+    expect(state.paramsV2.version, 8);
+    expect(state.paramsV2.data['marker'], 'v2-saved');
+    expect(state.paramsV3.data['marker'], 'v3-saved');
+  });
+
+  test('V3 冲突只重载 V3 并保留 V2 本地态', () async {
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    state.paramsV2.applyRemote({'marker': 'v2-local'}, version: 2);
+    final remote = defaultV3Config();
+    setPath(remote, 'client.ui.prompt_placeholder', '远端 V3');
+    api.values[ConfigTrack.v3] = (9, jsonEncode(remote));
+    api.putErrors[ConfigTrack.v3] = const ApiException(
+      409,
+      'CONFLICT',
+      '版本冲突',
+    );
+    var toast = '';
+    state.paramsV3.onToast = (message) => toast = message;
+
+    final local = defaultV3Config();
+    setPath(local, 'client.ui.prompt_placeholder', '本地 V3');
+    await state.paramsV3.mergeConfigAndSave(local);
+
+    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '远端 V3');
+    expect(state.paramsV3.version, 9);
+    expect(state.paramsV3.savePhase, SavePhase.idle);
+    expect(state.paramsV2.data['marker'], 'v2-local');
+    expect(state.paramsV2.version, 2);
+    expect(toast, contains('已加载最新版本'));
+    expect(api.requestTracks, [ConfigTrack.v3]);
+  });
+
+  testWidgets('登出使两轨在途加载失效且迟到 401 不再触发会话处理', (tester) async {
+    await tester.runAsync(() async {
+      final api = _TrackApi();
+      final state = await _loggedState(api);
+      addTearDown(state.dispose);
+      api.deferParams = true;
+      final loadingV2 = state.paramsV2.load();
+      final loadingV3 = state.paramsV3.load();
+      await state.logout(revoke: false);
+      var notifications = 0;
+      void listener() => notifications++;
+      state.paramsV2.addListener(listener);
+      state.paramsV3.addListener(listener);
+
+      api.paramRequests[0].completer.complete(
+        (20, jsonEncode({'marker': 'late-v2'})),
+      );
+      api.paramRequests[1].completer.completeError(
+        const ApiException(401, 'UNAUTHORIZED', '旧会话失效'),
+      );
+      await loadingV2;
+      await loadingV3;
+
+      expect(state.paramsV2.data, isEmpty);
+      expect(state.paramsV3.data, isEmpty);
+      expect(state.paramsV2.version, 0);
+      expect(state.paramsV3.version, 0);
+      expect(state.paramsV2.loadFailed, isFalse);
+      expect(state.paramsV3.loadFailed, isFalse);
+      expect(state.loggedIn, isFalse);
+      expect(api.renewCalls, 0);
+      expect(notifications, 0);
+      state.paramsV2.removeListener(listener);
+      state.paramsV3.removeListener(listener);
+    });
+  });
+
+  testWidgets('账号切换后旧保存成功或 401 均不覆盖新会话状态', (tester) async {
+    await tester.runAsync(() async {
+      final api = _TrackApi();
+      final state = await _loggedState(api, 'old-account');
+      addTearDown(state.dispose);
+      state.paramsV3.applyRemote({'marker': 'old-base'}, version: 1);
+      api.deferPuts = true;
+      final oldSave = state.paramsV3.mergeConfigAndSave({'marker': 'old-edit'});
+      final oldPut = api.putRequests.single;
+
+      await state.logout(revoke: false);
+      await state.login('new-account', 'pw');
+      api.values[ConfigTrack.v3] = (4, jsonEncode({'marker': 'new-remote'}));
+      await state.paramsV3.load();
+      final newSave = state.paramsV3.mergeConfigAndSave({'marker': 'new-edit'});
+      final newPut = api.putRequests[1];
+      var notifications = 0;
+      void listener() => notifications++;
+      state.paramsV3.addListener(listener);
+
+      oldPut.completer.completeError(
+        const ApiException(401, 'UNAUTHORIZED', '旧账号会话失效'),
+      );
+      await oldSave;
+      expect(state.loggedIn, isTrue);
+      expect(state.username, 'new-account');
+      expect(state.paramsV3.data['marker'], 'new-edit');
+      expect(state.paramsV3.version, 4);
+      expect(state.paramsV3.savePhase, SavePhase.saving);
+      expect(notifications, 0);
+
+      api.values[ConfigTrack.v3] = (5, jsonEncode({'marker': 'new-saved'}));
+      newPut.completer.complete(5);
+      await newSave;
+      expect(state.paramsV3.data['marker'], 'new-saved');
+      expect(state.paramsV3.version, 5);
+      expect(state.paramsV3.savePhase, SavePhase.saved);
+      expect(newPut.baseVersion, 4);
+      state.paramsV3.removeListener(listener);
+    });
+  });
+
+  testWidgets('宽屏双折叠可同时展开且收起当前页不销毁 State 或保存在途任务', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-group-v3')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.text('版本管理'), findsNWidgets(2));
+
+    await tester.tap(find.byKey(const Key('nav-group-v2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
+    await tester.pumpAndSettle();
+    expect(find.text('任务界面'), findsWidgets);
+    expect(api.requestTracks, [ConfigTrack.v3]);
+    final pageState = tester.state(find.byKey(const ValueKey('v3:ui')));
+
+    final payload = defaultV3Config();
+    setPath(payload, 'client.ui.prompt_placeholder', '折叠期间保存');
+    api.deferPuts = true;
+    late final Future<void> saving;
+    await tester.runAsync(() async {
+      saving = state.paramsV3.mergeConfigAndSave(payload);
+    });
+    await tester.tap(find.byKey(const Key('nav-group-v3')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
+    expect(identical(tester.state(find.byKey(const ValueKey('v3:ui'))), pageState), isTrue);
+
+    api.values[ConfigTrack.v3] = (6, jsonEncode(payload));
+    await tester.runAsync(() async {
+      api.putRequests.single.completer.complete(6);
+      await saving;
+    });
+    await tester.pumpAndSettle();
+    expect(state.paramsV3.version, 6);
+    expect(state.paramsV3.savePhase, SavePhase.saved);
+    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '折叠期间保存');
+  });
+
+  testWidgets('窄屏 Drawer 使用相同双折叠并保留收起前的 V3 页面', (tester) async {
+    _viewport(tester, const Size(800, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-group-v3')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-item-v3:policy')));
+    await tester.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isFalse);
+    expect(find.text('运行策略'), findsWidgets);
+
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-group-v3')));
+    await tester.pumpAndSettle();
+    expect(scaffold.isDrawerOpen, isTrue);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const ValueKey('v3:policy')), findsOneWidget);
+    expect(find.text('运行策略'), findsWidgets);
+    expect(api.requestTracks, [ConfigTrack.v3]);
+  });
+
+  testWidgets('V2 配置页提供动态 JSON 编辑并按 1 秒防抖独立保存', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v2:master')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-json-toggle')));
+    await tester.pump();
+
+    final editor = find.byKey(const Key('config-json-editor'));
+    final editorField = tester.widget<TextField>(editor);
+    expect(editorField.controller!.text, state.paramsV2.prettyJson);
+    final payload = <String, dynamic>{
+      'marker': 'v2-json',
+      'future_domain': {'enabled': true},
+    };
+    final compact = jsonEncode(payload);
+    await tester.enterText(editor, compact);
+    expect(state.paramsV2.data, payload);
+    expect(state.paramsV2.lastOrigin, EditOrigin.json);
+    expect(editorField.controller!.text, compact);
+    expect(state.paramsV3.data, isEmpty);
+    expect(state.paramsV3.version, 0);
+
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(api.putCallTracks, isEmpty);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(api.putCallTracks, [ConfigTrack.v2]);
+    expect(state.paramsV2.version, 3);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+    expect(editorField.controller!.text, state.paramsV2.prettyJson);
+    final saved = jsonDecode(api.values[ConfigTrack.v2]!.$2) as Map;
+    expect(saved['marker'], 'v2-json');
+    expect(getPath(saved.cast<String, dynamic>(), 'future_domain.enabled'), isTrue);
+    expect(state.paramsV3.data, isEmpty);
+    expect(state.paramsV3.version, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('V3 表单与 JSON 双向同步且非法输入和远端接管不串轨', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-group-v3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
+    await tester.pumpAndSettle();
+
+    final prompt = find.descendant(
+      of: find.byKey(const ValueKey('v3:ui')),
+      matching: find.byType(TextField),
+    );
+    expect(prompt, findsOneWidget);
+    await tester.enterText(prompt, '表单修改');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(state.paramsV3.version, 6);
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+
+    await tester.tap(find.byKey(const Key('config-json-toggle')));
+    await tester.pump();
+    final editor = find.byKey(const Key('config-json-editor'));
+    final editorField = tester.widget<TextField>(editor);
+    expect(editorField.controller!.text, state.paramsV3.prettyJson);
+    expect(editorField.controller!.text, contains('表单修改'));
+    final beforeInvalid = jsonEncode(state.paramsV3.data);
+
+    await tester.enterText(editor, '{broken');
+    expect(editorField.controller!.text, '{broken');
+    expect(state.paramsV3.jsonError, contains('语法错误'));
+    expect(jsonEncode(state.paramsV3.data), beforeInvalid);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+
+    await tester.enterText(editor, '[]');
+    expect(editorField.controller!.text, '[]');
+    expect(state.paramsV3.jsonError, contains('顶层不是 object'));
+    expect(jsonEncode(state.paramsV3.data), beforeInvalid);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+
+    final payload = defaultV3Config();
+    setPath(payload, 'client.ui.prompt_placeholder', 'JSON 修改');
+    await tester.enterText(editor, jsonEncode(payload));
+    expect(state.paramsV3.jsonError, isEmpty);
+    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), 'JSON 修改');
+    expect(state.paramsV2.data, isEmpty);
+    expect(state.paramsV2.version, 0);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.putCallTracks, [ConfigTrack.v3, ConfigTrack.v3]);
+    expect(state.paramsV3.version, 7);
+    expect(editorField.controller!.text, state.paramsV3.prettyJson);
+
+    final remote = defaultV3Config();
+    setPath(remote, 'client.ui.prompt_placeholder', '远端接管');
+    state.paramsV3.applyRemote(remote, version: 10);
+    await tester.pump();
+    expect(editorField.controller!.text, state.paramsV3.prettyJson);
+    expect(editorField.controller!.text, contains('远端接管'));
+    expect(state.paramsV3.version, 10);
+    expect(state.paramsV2.data, isEmpty);
+    expect(state.paramsV2.version, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('两个版本页同版本号和同锁 ID 不串详情且回滚只写本轨', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1400, 1800));
+    final api = _TrackApi();
+    api.history[ConfigTrack.v2] = const [ParamHistEntry(1, 100, 'v2-admin')];
+    api.history[ConfigTrack.v3] = const [ParamHistEntry(1, 100, 'v3-admin')];
+    api.historyDetails['v2:1'] = const ParamHistDetail(
+      1,
+      100,
+      'v2-admin',
+      {'marker': 'v2-history'},
+    );
+    api.historyDetails['v3:1'] = const ParamHistDetail(
+      1,
+      100,
+      'v3-admin',
+      {'marker': 'v3-history'},
+    );
+    api.locks[ConfigTrack.v2] = const [
+      ParamLockEntry(1, '2.0.0', 1, 100, 'v2-admin'),
+    ];
+    api.locks[ConfigTrack.v3] = const [
+      ParamLockEntry(1, '3.0.0', 1, 100, 'v3-admin'),
+    ];
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      _material(
+        Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                child: VersionsPage(
+                  key: const ValueKey('v2:versions'),
+                  state: state,
+                  store: state.paramsV2,
+                ),
+              ),
+              Expanded(
+                child: VersionsPage(
+                  key: const ValueKey('v3:versions'),
+                  state: state,
+                  store: state.paramsV3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('v2:version-item-1')), findsOneWidget);
+    expect(find.byKey(const Key('v3:version-item-1')), findsOneWidget);
+    expect(find.byKey(const Key('v2:lock-chip-1')), findsOneWidget);
+    expect(find.byKey(const Key('v3:lock-chip-1')), findsOneWidget);
+    expect(find.textContaining('"marker": "v2-history"'), findsOneWidget);
+    expect(find.textContaining('"marker": "v3-history"'), findsOneWidget);
+    expect(api.detailRequests, containsAll(['v2:1', 'v3:1']));
+
+    final rollback = find.descendant(
+      of: find.byKey(const ValueKey('v3:versions')),
+      matching: find.byKey(const Key('rollback-btn')),
+    );
+    await tester.tap(rollback);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('回滚'));
+    await tester.pumpAndSettle();
+    expect(api.rollbackRequests.single.track, ConfigTrack.v3);
+    expect(api.rollbackRequests.single.version, 1);
+    expect(state.paramsV3.version, 6);
+    expect(state.paramsV3.data['marker'], 'v3-history');
+    expect(state.paramsV2.version, 2);
+    expect(state.paramsV2.data['marker'], 'v2-remote');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+}
