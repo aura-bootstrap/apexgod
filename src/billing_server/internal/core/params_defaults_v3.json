@@ -1,0 +1,1 @@
+{"contract_version":1,"client":{"ui":{"prompt_placeholder":"描述要生成的切片视频","auto_download":true}},"server":{"provider":"minimax-h3","allowed_artifact_kinds":["video","slice_plan"],"max_jobs_per_principal":2,"max_artifacts":4,"max_artifact_bytes":1073741824,"artifact_retention_days":7,"poll_interval_seconds":5,"poll_timeout_seconds":3600}}

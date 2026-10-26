@@ -6,28 +6,19 @@ import (
 	"log"
 )
 
-// handler.go Function URL 统一入口:信封解析 + action 路由 + 统一错误/日志。
-// /admin/* 前缀走管理 API(见 admin.go);其余按信封 action 分发。
-//
-// 信封管线顺序(安全关键,勿乱):
-//  1. 信封解析/授权码归一化/机器码形态校验/action 白名单(纯 CPU,零 DDB)
-//  2. CheckTS(无状态 ts 窗,零 DDB)
-//  3. 卡存在性预读(一致性读 1 RCU;不存在即拒——未认证写放大到此为止)
-//  4. 限频/爆破锁闸门(fail-closed:DDB 抖动 → SERVER_BUSY,不静默放行)
-//  5. CheckNonce(nonce 条件写烧写;过闸后才消耗写)
-//  6. 业务分发(状态机事务写)
+// handler.go Function URL 统一入口。verify-task 与 generation_auth 共用
+// 原始 task_info 验签、TS/nonce、卡/设备授权、track 选择与配置解析管线。
 
 // Request 本地入口与 Lambda 入口共用的请求抽象。
 type Request struct {
-	Method     string // GET/POST/PUT...
-	Path       string // Function URL rawPath(可带 query);/admin/* 走管理路由
+	Method     string
+	Path       string
 	Body       []byte
 	SourceIP   string
-	AuthHeader string // Authorization 头原文
+	AuthHeader string
 }
 
 // HandleRequest 统一处理:返回业务响应(序列化由入口完成)。
-// 去 project 重构(remove-project-concept):本服务为峰神单项目专用,信封 project 字段(老客户端若仍带)一律忽略。
 func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	if len(req.Path) >= 7 && req.Path[:7] == "/admin/" {
 		return s.handleAdmin(ctx, req)
@@ -35,9 +26,6 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	var env Envelope
 	if err := json.Unmarshal(req.Body, &env); err != nil {
 		return errResp(CodeBadRequest, "请求体不是合法 JSON 信封")
-	}
-	if env.Auth.CardKey == "" {
-		return errResp(CodeBadRequest, "缺少授权码 card_key")
 	}
 	key, err := NormalizeCardKey(env.Auth.CardKey)
 	if err != nil {
@@ -53,45 +41,67 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		return errResp(CodeBadRequest, "未知 action: "+env.Action)
 	}
 
-	// ts 窗(无状态):先挡掉时钟漂移/重放老请求,不产生任何 DDB 读写
-	if err := s.CheckTS(env.Auth); err != nil {
-		return toResp(err)
+	if env.Action == "verify-task" {
+		resolved, err := s.verifyAndResolveConfig(ctx, env, req.SourceIP)
+		if err != nil {
+			return toResp(err)
+		}
+		paramKey, err := OpenWithMaster(s.MasterKey, resolved.ParamKeyEnc)
+		if err != nil {
+			log.Printf("cardkey: param_key 解封失败 card=%s: %v", MaskCard(env.Auth.CardKey), err)
+			return errResp(CodeServerBusy, "服务端错误,请稍后重试")
+		}
+		defer ZeroizeBytes(paramKey)
+		aad, err := ParamAADForTrack(resolved.Track, env.Auth.CardKey, env.Auth.Nonce, resolved.ParamVersion)
+		if err != nil {
+			return toResp(err)
+		}
+		pack, err := PackParams(paramKey, resolved.ClientParams, aad)
+		if err != nil {
+			return errResp(CodeServerBusy, "服务端错误,请稍后重试")
+		}
+		return Resp{
+			OK: true, ParamPack: pack, ParamVersion: resolved.ParamVersion,
+			ConfigTrack: resolved.Track, ContractVersion: resolved.ContractVersion,
+			ExpiresAt: resolved.ExpiresAt,
+		}
 	}
 
-	// 卡存在性预读:不存在的卡直接拒,限频键/nonce 键一个字节都不写
-	pre, err := s.store.getCard(ctx, key)
-	if err != nil {
-		return errResp(CodeServerBusy, "服务端繁忙,请稍后重试")
+	if resp, limited := s.authorizeEnvelopeGates(ctx, env, req.SourceIP); limited {
+		return resp
 	}
-	if pre == nil {
-		return errResp(CodeCardNotFound, "授权码不存在,请核对后重试")
-	}
-
-	// 限频闸门(fail-closed):按动作分桶
-	if r, limited := s.envelopeRateLimit(ctx, env.Action, key, req.SourceIP); limited {
-		return r
-	}
-
-	// 防重放:过闸后烧 nonce(此后失败也消耗 nonce,客户端重试须换新 nonce)
-	if err := s.CheckNonce(ctx, env.Auth); err != nil {
-		return toResp(err)
-	}
-
 	switch env.Action {
 	case "activate":
 		return s.handleActivate(ctx, env, req)
 	case "verify":
 		return s.handleVerify(ctx, env)
-	case "migrate-device":
+	default:
 		return s.handleMigrateDevice(ctx, env)
-	default: // verify-task
-		return s.handleVerifyTask(ctx, env)
 	}
 }
 
-// envelopeRateLimit 信封限频闸门。返回 (Resp, true) 表示被限/异常,调用方直接回。
-// fail-closed:DDB 抖动时限频不可信,宁可拒绝也不静默放行(与 CheckNonce 同策略;
-// 这些路径反正离不开 DDB,拒绝不扩大故障面)。
+// authorizeEnvelopeGates 保持旧顺序:TS → 卡预读 → 限频 → nonce 烧写。
+func (s *Server) authorizeEnvelopeGates(ctx context.Context, env Envelope, sourceIP string) (Resp, bool) {
+	if err := s.CheckTS(env.Auth); err != nil {
+		return toResp(err), true
+	}
+	pre, err := s.store.getCard(ctx, env.Auth.CardKey)
+	if err != nil {
+		return errResp(CodeServerBusy, "服务端繁忙,请稍后重试"), true
+	}
+	if pre == nil {
+		return errResp(CodeCardNotFound, "授权码不存在,请核对后重试"), true
+	}
+	if r, limited := s.envelopeRateLimit(ctx, env.Action, env.Auth.CardKey, sourceIP); limited {
+		return r, true
+	}
+	if err := s.CheckNonce(ctx, env.Auth); err != nil {
+		return toResp(err), true
+	}
+	return Resp{}, false
+}
+
+// envelopeRateLimit 信封限频闸门。返回 (Resp, true) 表示被限/异常。
 func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) (Resp, bool) {
 	busy := func(err error) (Resp, bool) {
 		log.Printf("cardkey: 限频存储异常 action=%s: %v", action, err)
@@ -99,7 +109,6 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 	}
 	switch action {
 	case "activate":
-		// 激活按 IP:10/min + 连续失败 10 次锁 30min(需求 5.6)
 		if rem, err := s.LockedFor(ctx, "activate", ip); err != nil {
 			return busy(err)
 		} else if rem > 0 {
@@ -111,21 +120,18 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 			return rateLimitedResp(60), true
 		}
 	case "migrate-device":
-		// 设备迁移持有 param_key，仍按卡+IP 10/min 抑制证明试探。
 		if n, err := s.Hit(ctx, "migrate-device", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 10 {
 			return rateLimitedResp(60), true
 		}
 	case "verify":
-		// 轻量校验:每授权码+每源 IP 120/min。带 IP 分量:持码攻击者烧不了受害者桶。
 		if n, err := s.Hit(ctx, "verify", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 120 {
 			return rateLimitedResp(60), true
 		}
 	case "verify-task":
-		// 参数下发独立小桶:每授权码+每源 IP 30/min(秘方出口,从严)。
 		if n, err := s.Hit(ctx, "verify-task", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 30 {
@@ -138,7 +144,6 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 func (s *Server) handleActivate(ctx context.Context, env Envelope, req Request) Resp {
 	res, err := s.Activate(ctx, env.Auth, "user")
 	if err != nil {
-		// 失败记账(best-effort):计数丢失不改变业务结果;闸门在 envelopeRateLimit。
 		if ce, ok := err.(*codedError); ok && ce.code != CodeBadRequest {
 			if lock, lerr := s.FailLock(ctx, "activate", req.SourceIP, 10, 1800); lerr == nil && lock > 0 {
 				r := toResp(err)
@@ -168,51 +173,28 @@ func (s *Server) handleMigrateDevice(ctx context.Context, env Envelope) Resp {
 	return Resp{OK: true, ExpiresAt: c.ExpiresAt}
 }
 
-func (s *Server) handleVerifyTask(ctx context.Context, env Envelope) Resp {
-	// 以真实 action 和原始 task_info 验设备签名，避免先按 verify transcript 校验。
-	c, err := s.verifyAction(ctx, env.Auth, "verify-task", env.TaskInfo)
-	if err != nil {
-		return toResp(err)
-	}
-	var ti map[string]any
-	if len(env.TaskInfo) > 0 {
-		if err := json.Unmarshal(env.TaskInfo, &ti); err != nil {
-			return errResp(CodeTaskInfoInvalid, "task_info 不是合法 JSON 对象")
-		}
-	}
-	if err := ValidateTaskInfo(ti); err != nil {
-		return errResp(CodeTaskInfoInvalid, err.Error())
-	}
-	clientVer := clientVersionFrom(ti)
-	row, err := s.GetParamsForClient(ctx, clientVer)
-	if err != nil {
-		return toResp(err)
-	}
-	params, err := GenerateParams(ti, row, env.Auth.CardKey)
-	if err != nil {
-		return toResp(err)
-	}
-	key, err := OpenWithMaster(s.MasterKey, c.ParamKeyEnc)
-	if err != nil {
-		log.Printf("cardkey: param_key 解封失败 card=%s: %v", MaskCard(c.PK), err)
-		return errResp(CodeServerBusy, "服务端错误,请稍后重试")
-	}
-	defer ZeroizeBytes(key)
-	pack, err := PackParams(key, params, ParamAAD(env.Auth.CardKey, env.Auth.Nonce, row.Version))
-	if err != nil {
-		return errResp(CodeServerBusy, "服务端错误,请稍后重试")
-	}
-	return Resp{OK: true, ParamPack: pack, ParamVersion: row.Version, ExpiresAt: c.ExpiresAt}
-}
-
 func errResp(code, msg string) Resp { return Resp{OK: false, Code: code, Message: msg} }
 
 func toResp(err error) Resp {
 	if ce, ok := err.(*codedError); ok {
-		return errResp(ce.code, ce.msg)
+		return Resp{OK: false, Code: ce.code, Message: ce.msg, ConfigTrack: ce.track}
 	}
 	log.Printf("cardkey: 内部错误: %v", err)
 	return errResp(CodeServerBusy, "服务端繁忙,请稍后重试")
+}
+
+func toRespForTrack(err error, track ConfigTrack) Resp {
+	resp := toResp(err)
+	resp.ConfigTrack = track
+	resp.ContractVersion = contractVersionForTrack(track)
+	return resp
+}
+
+func contractVersionForTrack(track ConfigTrack) int {
+	if track == ConfigTrackV3 {
+		return V3ContractVersion
+	}
+	return 0
 }
 
 func rateLimitedResp(rem int64) Resp {

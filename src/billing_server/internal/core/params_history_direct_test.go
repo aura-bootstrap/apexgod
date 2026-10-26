@@ -18,15 +18,15 @@ func TestParamsHistoryDirectAddressingNoScan(t *testing.T) {
 	s, recorder := newRecordedListServer(t)
 	ctx := context.Background()
 
-	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", 0)
+	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", 0, ConfigTrackV2)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配应 v1: v=%d err=%v", v1, err)
 	}
-	v2, err := s.PutParams(ctx, json.RawMessage(`{}`), "root", v1)
+	v2, err := s.PutParams(ctx, json.RawMessage(`{}`), "root", v1, ConfigTrackV2)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二版应 v2: v=%d err=%v", v2, err)
 	}
-	v3, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", v2)
+	v3, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", v2, ConfigTrackV2)
 	if err != nil || v3 != 3 {
 		t.Fatalf("三版应 v3: v=%d err=%v", v3, err)
 	}
@@ -38,7 +38,7 @@ func TestParamsHistoryDirectAddressingNoScan(t *testing.T) {
 	}
 
 	recorder.reset()
-	hist, err := s.ParamsHistory(ctx)
+	hist, err := s.ParamsHistory(ctx, ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("列表不应报错: %v", err)
 	}
@@ -61,11 +61,11 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 	s, _ := newRecordedListServer(t)
 	ctx := context.Background()
 
-	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", 0)
+	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", 0, ConfigTrackV2)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配应 v1: v=%d err=%v", v1, err)
 	}
-	v2, err := s.PutParams(ctx, json.RawMessage(`{}`), "root", v1)
+	v2, err := s.PutParams(ctx, json.RawMessage(`{}`), "root", v1, ConfigTrackV2)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二版应 v2: v=%d err=%v", v2, err)
 	}
@@ -76,7 +76,7 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 		t.Fatalf("删 v2 历史行: %v", err)
 	}
 
-	hist, err := s.ParamsHistory(ctx)
+	hist, err := s.ParamsHistory(ctx, ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("列表不应报错: %v", err)
 	}
@@ -88,11 +88,11 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 	}
 
 	// 补记已真实落库:详情可读,且 payload 与 current 逐字节一致
-	d, err := s.GetParamsHistoryDetail(ctx, 2)
+	d, err := s.GetParamsHistoryDetail(ctx, 2, ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("使用中版本详情必须可读: %v", err)
 	}
-	cur, err := s.GetParams(ctx)
+	cur, err := s.GetParams(ctx, ConfigTrackV2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,11 +101,11 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 	}
 
 	// 幂等:再次列表行已存在,不产生新版本,不重复补记
-	hist2, err := s.ParamsHistory(ctx)
+	hist2, err := s.ParamsHistory(ctx, ConfigTrackV2)
 	if err != nil || len(hist2) != 2 {
 		t.Fatalf("再次列表应稳定 [2 1]: %+v err=%v", hist2, err)
 	}
-	if cur2, _ := s.GetParams(ctx); cur2.Version != 2 {
+	if cur2, _ := s.GetParams(ctx, ConfigTrackV2); cur2.Version != 2 {
 		t.Fatalf("自愈不得推进版本: %d", cur2.Version)
 	}
 
@@ -113,7 +113,7 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 	if _, err := cli.DEL(keyParamsHist + itoa(1)); err != nil {
 		t.Fatalf("删 v1 历史行: %v", err)
 	}
-	hist3, err := s.ParamsHistory(ctx)
+	hist3, err := s.ParamsHistory(ctx, ConfigTrackV2)
 	if err != nil || len(hist3) != 1 || hist3[0].Version != 2 {
 		t.Fatalf("非当前缺口只跳过不补记: %+v err=%v", hist3, err)
 	}
@@ -123,7 +123,7 @@ func TestParamsHistoryRepairsMissingCurrentRow(t *testing.T) {
 func TestParamsHistoryEmptyWithoutParams(t *testing.T) {
 	s, recorder := newRecordedListServer(t)
 	recorder.reset()
-	hist, err := s.ParamsHistory(context.Background())
+	hist, err := s.ParamsHistory(context.Background(), ConfigTrackV2)
 	if err != nil || len(hist) != 0 {
 		t.Fatalf("未配置应空表无错: hist=%+v err=%v", hist, err)
 	}

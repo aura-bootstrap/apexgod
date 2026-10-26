@@ -37,7 +37,69 @@ const (
 	// verify-task 热路径只多一次 GET,不用 scanKeys 全表扫描。
 	keyParamsLockIdx = keyNS + "params:locks" // 锁定线索引 []ParamLockEntry(小 JSON,按阈值升序)
 	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
+
+	// V3 是独立逻辑命名空间；V2 以上原键字节保持不变。
+	keyParamsV3        = keyNS + "params:v3:current"
+	keyParamsHistV3    = keyNS + "params:v3:hist:"
+	keyParamsLockIdxV3 = keyNS + "params:v3:locks"
+	keyParamsLockV3    = keyNS + "params:v3:lock:"
+	auditParamsV3      = "__params__:v3"
 )
+
+func paramsCurrentKey(track ConfigTrack) (string, error) {
+	switch track {
+	case ConfigTrackV2:
+		return keyParams, nil
+	case ConfigTrackV3:
+		return keyParamsV3, nil
+	default:
+		return "", cerr(CodeBadRequest, "config_track 非法")
+	}
+}
+
+func paramsHistKey(track ConfigTrack, version int64) (string, error) {
+	switch track {
+	case ConfigTrackV2:
+		return keyParamsHist + strconv.FormatInt(version, 10), nil
+	case ConfigTrackV3:
+		return keyParamsHistV3 + strconv.FormatInt(version, 10), nil
+	default:
+		return "", cerr(CodeBadRequest, "config_track 非法")
+	}
+}
+
+func paramsLockIdxKey(track ConfigTrack) (string, error) {
+	switch track {
+	case ConfigTrackV2:
+		return keyParamsLockIdx, nil
+	case ConfigTrackV3:
+		return keyParamsLockIdxV3, nil
+	default:
+		return "", cerr(CodeBadRequest, "config_track 非法")
+	}
+}
+
+func paramsLockKey(track ConfigTrack, id int64) (string, error) {
+	switch track {
+	case ConfigTrackV2:
+		return keyParamsLock + strconv.FormatInt(id, 10), nil
+	case ConfigTrackV3:
+		return keyParamsLockV3 + strconv.FormatInt(id, 10), nil
+	default:
+		return "", cerr(CodeBadRequest, "config_track 非法")
+	}
+}
+
+func paramsAuditKey(track ConfigTrack) (string, error) {
+	switch track {
+	case ConfigTrackV2:
+		return "__params__", nil
+	case ConfigTrackV3:
+		return auditParamsV3, nil
+	default:
+		return "", cerr(CodeBadRequest, "config_track 非法")
+	}
+}
 
 // store 持有强一致 redimo.Client、原生 DynamoDB 句柄与可注入时钟。
 type store struct {
@@ -234,9 +296,17 @@ type paramsStored struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-// getParams 读参数当前态;未配置返回 (nil, nil)。
-func (st *store) getParams(ctx context.Context) (*ParamsRow, bool, error) {
-	rv, err := st.cli.GET(keyParams)
+// getParams 按 track 读参数当前态;未配置返回 (nil, nil)。
+func (st *store) getParams(ctx context.Context, track ConfigTrack) (*ParamsRow, bool, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, false, err
+	}
+	key, err := paramsCurrentKey(track)
+	if err != nil {
+		return nil, false, err
+	}
+	rv, err := st.cli.WithContext(ctx).GET(key)
 	if err != nil {
 		return nil, false, err
 	}
@@ -250,15 +320,23 @@ func (st *store) getParams(ctx context.Context) (*ParamsRow, bool, error) {
 	return &ParamsRow{Version: ps.Version, Payload: ps.Payload}, true, nil
 }
 
-// casParams 写参数当前态:firstWrite 走 attribute_not_exists 语义,否则以 old 整值为基线
-// 兜 version 乐观锁。payload 统一 compact 保证字节稳定。返回 ok。
-func (st *store) casParams(ctx context.Context, old *ParamsRow, newVersion int64, newPayload json.RawMessage, firstWrite bool) (bool, error) {
+// casParams 按 track 写参数当前态:firstWrite 走 attribute_not_exists 语义,否则以 old 整值为基线。
+// V2 paramsStored 字段顺序、compact 与 SETCAS 字节保持不变。
+func (st *store) casParams(ctx context.Context, old *ParamsRow, newVersion int64, newPayload json.RawMessage, firstWrite bool, track ConfigTrack) (bool, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return false, err
+	}
+	key, err := paramsCurrentKey(track)
+	if err != nil {
+		return false, err
+	}
 	newJSON := mustMarshal(paramsStored{Version: newVersion, Payload: compactRaw(newPayload)})
 	if firstWrite {
-		return st.cli.SETCAS(keyParams, redimo.StringValue{S: newJSON}, nil, false)
+		return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, nil, false)
 	}
 	oldJSON := mustMarshal(paramsStored{Version: old.Version, Payload: compactRaw(old.Payload)})
-	return st.cli.SETCAS(keyParams, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
+	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
 }
 
 // ---- 参数历史 ----
@@ -271,54 +349,60 @@ type paramsHistStored struct {
 	Actor   string          `json:"actor"`
 }
 
-// putParamsHist 写一条历史(每版本一键):建 meta(可枚举)+ SET + 180 天 exp。版本 immutable。
-func (st *store) putParamsHist(ctx context.Context, version int64, payload json.RawMessage, actor string, now int64) error {
-	key := keyParamsHist + strconv.FormatInt(version, 10)
-	if _, err := st.cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
+// putParamsHist 按 track 写一条历史(每版本一键):建 meta + SET + 180 天 exp。
+func (st *store) putParamsHist(ctx context.Context, version int64, payload json.RawMessage, actor string, now int64, track ConfigTrack) error {
+	err := validateConfigTrack(track)
+	if err != nil {
 		return err
 	}
-	if _, err := st.cli.SET(key, mustMarshal(paramsHistStored{
+	key, err := paramsHistKey(track, version)
+	if err != nil {
+		return err
+	}
+	if _, err := st.cli.WithContext(ctx).CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
+		return err
+	}
+	if _, err := st.cli.WithContext(ctx).SET(key, mustMarshal(paramsHistStored{
 		Version: version, Payload: compactRaw(payload), SavedAt: now, Actor: actor,
 	})); err != nil {
 		return err
 	}
-	_, err := st.cli.SetExpire(key, now+paramsHistTTLSeconds)
+	_, err = st.cli.WithContext(ctx).SetExpire(key, now+paramsHistTTLSeconds)
 	return err
 }
 
 // paramsHistRepairActor 历史行补记的执行者标记:原 actor 已随断口丢失,标记为系统补记。
 const paramsHistRepairActor = "system-repair"
 
-// ensureCurrentParamsHist 自愈:current 对应的历史行缺失时(历史跟写是 best-effort,
-// CAS 成功后进程被杀/写失败的遗留断口;或 180 天 TTL 已回收),用 current payload
-// 补记该行;补记写失败也返回合成条目——「使用中」版本必须在列表与详情中可见,
-// 且内容与 current 一致(管理端拷贝最新版本配置 = current payload)。
-func (st *store) ensureCurrentParamsHist(ctx context.Context, cur *ParamsRow) ParamsHistoryEntry {
+// ensureCurrentParamsHist 在本轨 current 历史缺失时补记;失败也返回合成条目。
+func (st *store) ensureCurrentParamsHist(ctx context.Context, cur *ParamsRow, track ConfigTrack) ParamsHistoryEntry {
 	now := st.now().Unix()
-	if err := st.putParamsHist(ctx, cur.Version, cur.Payload, paramsHistRepairActor, now); err != nil {
+	if err := st.putParamsHist(ctx, cur.Version, cur.Payload, paramsHistRepairActor, now, track); err != nil {
 		log.Printf("cardkey: 参数历史补记失败 version=%d: %v", cur.Version, err)
 	}
 	return ParamsHistoryEntry{Version: cur.Version, SavedAt: now, Actor: paramsHistRepairActor}
 }
 
-// paramsHistory 枚举历史版本(新→旧;不含 payload)。
-// 版本号由 putParams 单调自增(version=cur+1),键即 params:hist:<version>,天然可直接寻址:
-// 读 params:current 得当前版本 N,再 BatchGET 1..N 全键——缺口(hist 为 best-effort 跟写,
-// 可能写失败;或 180 天 TTL 已回收)跳过即可;唯独 current 版本缺失时触发自愈补记。
-// 禁止回退全表 Scan:表内混有 nonce/审计/限频等 10 万+ 杂键,PROVISIONED 小配额下
-// 扫描被限流 → SDK 退避 → 撞 Lambda 10s 超时,管理端版本页反复「服务端繁忙」。
-func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
-	cur, found, err := st.getParams(ctx)
+// paramsHistory 以本轨 current N 直接 BatchGET 本轨 1..N,跳过 TTL/写断口缺口,禁止 Scan 回退。
+func (st *store) paramsHistory(ctx context.Context, track ConfigTrack) ([]ParamsHistoryEntry, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	cur, found, err := st.getParams(ctx, track)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		// hist 只在 current CAS 成功后跟写;current 不在 ⟺ 从未配过参数,无历史
 		return []ParamsHistoryEntry{}, nil
 	}
 	keys := make([]string, 0, cur.Version)
 	for v := cur.Version; v >= 1; v-- {
-		keys = append(keys, keyParamsHist+strconv.FormatInt(v, 10))
+		key, keyErr := paramsHistKey(track, v)
+		if keyErr != nil {
+			return nil, keyErr
+		}
+		keys = append(keys, key)
 	}
 	vals, err := st.cli.WithContext(ctx).BatchGET(keys...)
 	if err != nil {
@@ -333,7 +417,7 @@ func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error
 			return nil, err
 		}
 		if h.SavedAt > 0 && now-h.SavedAt > paramsHistTTLSeconds {
-			continue // 应用侧 180 天过期判定
+			continue
 		}
 		if h.Version == cur.Version {
 			seenCur = true
@@ -341,15 +425,23 @@ func (st *store) paramsHistory(ctx context.Context) ([]ParamsHistoryEntry, error
 		out = append(out, ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor})
 	}
 	if !seenCur {
-		out = append(out, st.ensureCurrentParamsHist(ctx, cur))
+		out = append(out, st.ensureCurrentParamsHist(ctx, cur, track))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version > out[j].Version })
 	return out, nil
 }
 
-// getParamsHistDetail 读单版本详情;不存在或已过 180 天返回 (nil, nil)。
-func (st *store) getParamsHistDetail(ctx context.Context, version int64) (*ParamsHistoryDetail, bool, error) {
-	rv, err := st.cli.GET(keyParamsHist + strconv.FormatInt(version, 10))
+// getParamsHistDetail 读本轨单版本详情;不存在或已过 180 天返回 (nil, nil)。
+func (st *store) getParamsHistDetail(ctx context.Context, version int64, track ConfigTrack) (*ParamsHistoryDetail, bool, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, false, err
+	}
+	key, err := paramsHistKey(track, version)
+	if err != nil {
+		return nil, false, err
+	}
+	rv, err := st.cli.WithContext(ctx).GET(key)
 	if err != nil {
 		return nil, false, err
 	}
@@ -361,7 +453,7 @@ func (st *store) getParamsHistDetail(ctx context.Context, version int64) (*Param
 		return nil, false, err
 	}
 	if h.SavedAt > 0 && st.now().Unix()-h.SavedAt > paramsHistTTLSeconds {
-		return nil, false, nil // 已过 180 天,按不存在处理
+		return nil, false, nil
 	}
 	return &ParamsHistoryDetail{
 		ParamsHistoryEntry: ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor},
@@ -393,10 +485,17 @@ func sortParamLocks(idx []ParamLockEntry) {
 	})
 }
 
-// readParamLockIdx 读索引;exists 区分「行不存在」与「行存在但为空表」——删除最后一条锁定线
-// 后行仍在(值为 []),CAS 基线语义与首建不同,必须分清。
-func (st *store) readParamLockIdx(ctx context.Context) (entries []ParamLockEntry, exists bool, err error) {
-	rv, err := st.cli.GET(keyParamsLockIdx)
+// readParamLockIdx 读本轨索引;exists 区分「行不存在」与「行存在但为空表」。
+func (st *store) readParamLockIdx(ctx context.Context, track ConfigTrack) (entries []ParamLockEntry, exists bool, err error) {
+	err = validateConfigTrack(track)
+	if err != nil {
+		return nil, false, err
+	}
+	key, err := paramsLockIdxKey(track)
+	if err != nil {
+		return nil, false, err
+	}
+	rv, err := st.cli.WithContext(ctx).GET(key)
 	if err != nil {
 		return nil, false, err
 	}
@@ -411,14 +510,22 @@ func (st *store) readParamLockIdx(ctx context.Context) (entries []ParamLockEntry
 }
 
 // paramLocks 锁定线列表(按阈值升序,不含 payload)。
-func (st *store) paramLocks(ctx context.Context) ([]ParamLockEntry, error) {
-	entries, _, err := st.readParamLockIdx(ctx)
+func (st *store) paramLocks(ctx context.Context, track ConfigTrack) ([]ParamLockEntry, error) {
+	entries, _, err := st.readParamLockIdx(ctx, track)
 	return entries, err
 }
 
-// paramLock 读单条锁定线详情(含 payload);不存在返回 (nil, false, nil)。
-func (st *store) paramLock(ctx context.Context, id int64) (*ParamLockDetail, bool, error) {
-	rv, err := st.cli.GET(keyParamsLock + strconv.FormatInt(id, 10))
+// paramLock 读本轨单条锁定线详情(含 payload);不存在返回 (nil, false, nil)。
+func (st *store) paramLock(ctx context.Context, id int64, track ConfigTrack) (*ParamLockDetail, bool, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, false, err
+	}
+	key, err := paramsLockKey(track, id)
+	if err != nil {
+		return nil, false, err
+	}
+	rv, err := st.cli.WithContext(ctx).GET(key)
 	if err != nil {
 		return nil, false, err
 	}
@@ -438,10 +545,17 @@ func (st *store) paramLock(ctx context.Context, id int64) (*ParamLockDetail, boo
 	}, true, nil
 }
 
-// mutateParamLockIdx 读索引 → mutate → 整值 CAS 写回。行不存在走 attribute_not_exists 语义,
-// 否则以读到的整值为基线;并发失败映射 SERVER_BUSY(管理端重试即可)。
-func (st *store) mutateParamLockIdx(ctx context.Context, mutate func([]ParamLockEntry) []ParamLockEntry) error {
-	cur, exists, err := st.readParamLockIdx(ctx)
+// mutateParamLockIdx 读本轨索引 → mutate → 原结构整值 CAS 写回本轨索引键。
+func (st *store) mutateParamLockIdx(ctx context.Context, mutate func([]ParamLockEntry) []ParamLockEntry, track ConfigTrack) error {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return err
+	}
+	key, err := paramsLockIdxKey(track)
+	if err != nil {
+		return err
+	}
+	cur, exists, err := st.readParamLockIdx(ctx, track)
 	if err != nil {
 		return err
 	}
@@ -450,10 +564,10 @@ func (st *store) mutateParamLockIdx(ctx context.Context, mutate func([]ParamLock
 	newJSON := mustMarshal(next)
 	var ok bool
 	if exists {
-		ok, err = st.cli.SETCAS(keyParamsLockIdx, redimo.StringValue{S: newJSON},
+		ok, err = st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON},
 			redimo.StringValue{S: mustMarshal(cur)}, true)
 	} else {
-		ok, err = st.cli.SETCAS(keyParamsLockIdx, redimo.StringValue{S: newJSON}, nil, false)
+		ok, err = st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, nil, false)
 	}
 	if err != nil {
 		return err
@@ -464,14 +578,20 @@ func (st *store) mutateParamLockIdx(ctx context.Context, mutate func([]ParamLock
 	return nil
 }
 
-// putParamLock 新建锁定线:先写 payload 行(CreateTypeIfAbsent 建 meta),再 CAS 推索引。
-// 顺序保证「索引里的 ID 必有 payload」;反向残留(有 payload 无索引)不参与路由,无害。
-func (st *store) putParamLock(ctx context.Context, e ParamLockEntry, payload json.RawMessage) error {
-	key := keyParamsLock + strconv.FormatInt(e.ID, 10)
-	if _, err := st.cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, st.now().Unix()); err != nil {
+// putParamLock 新建本轨锁定线:先写 detail,再 CAS 推本轨索引。
+func (st *store) putParamLock(ctx context.Context, e ParamLockEntry, payload json.RawMessage, track ConfigTrack) error {
+	err := validateConfigTrack(track)
+	if err != nil {
 		return err
 	}
-	if _, err := st.cli.SET(key, mustMarshal(paramLockStored{
+	key, err := paramsLockKey(track, e.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := st.cli.WithContext(ctx).CreateTypeIfAbsent(key, redimo.TypeString, 0, st.now().Unix()); err != nil {
+		return err
+	}
+	if _, err := st.cli.WithContext(ctx).SET(key, mustMarshal(paramLockStored{
 		ID: e.ID, MaxClientVersion: e.MaxClientVersion, Payload: compactRaw(payload),
 		Version: e.Version, CreatedAt: e.CreatedAt, Actor: e.Actor,
 	})); err != nil {
@@ -481,11 +601,19 @@ func (st *store) putParamLock(ctx context.Context, e ParamLockEntry, payload jso
 		out := make([]ParamLockEntry, 0, len(cur)+1)
 		out = append(out, cur...)
 		return append(out, e)
-	})
+	}, track)
 }
 
-// deleteParamLock 先摘索引再删 payload 行:摘完路由立刻不再命中该行。
-func (st *store) deleteParamLock(ctx context.Context, id int64) error {
+// deleteParamLock 先摘本轨索引再删本轨 detail。
+func (st *store) deleteParamLock(ctx context.Context, id int64, track ConfigTrack) error {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return err
+	}
+	key, err := paramsLockKey(track, id)
+	if err != nil {
+		return err
+	}
 	if err := st.mutateParamLockIdx(ctx, func(cur []ParamLockEntry) []ParamLockEntry {
 		out := make([]ParamLockEntry, 0, len(cur))
 		for _, l := range cur {
@@ -494,10 +622,10 @@ func (st *store) deleteParamLock(ctx context.Context, id int64) error {
 			}
 		}
 		return out
-	}); err != nil {
+	}, track); err != nil {
 		return err
 	}
-	_, err := st.cli.WithContext(ctx).DEL(keyParamsLock + strconv.FormatInt(id, 10))
+	_, err = st.cli.WithContext(ctx).DEL(key)
 	return err
 }
 

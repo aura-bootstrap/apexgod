@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# billingserver 发布脚本(tasks 6.2):交叉编译唯一静态二进制 → zip(仅 bootstrap)
+# billingserver 发布脚本:交叉编译 billingserver/generationauth 静态二进制 → 各自 zip(仅 bootstrap)
 # → aws lambda update-function-code → 等待生效 → 输出 LastModified。
 # 注意:Windows 日常部署以 installer\billing_server\deploy.ps1 为准;本脚本供类 Unix 环境使用。
 #
@@ -12,6 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
+GENERATION_AUTH_FN=${GENERATION_AUTH_FUNCTION:-fengshen-generation-auth}
 REGION=${AWS_REGION:-ap-east-1}
 SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 
@@ -27,13 +28,18 @@ ssm_get() {
 say "交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
 mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/bootstrap ./cmd/billingserver
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/generationauth-bootstrap ./cmd/generationauth
 
-say "打包 zip(仅 bootstrap)"
+say "打包 function.zip 与 generationauth.zip(各仅含 bootstrap)"
 python - <<'EOF'
 import zipfile
-with zipfile.ZipFile('dist/function.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    z.write('dist/bootstrap', 'bootstrap')
-print('dist/function.zip 就绪')
+for source, target in (
+    ('dist/bootstrap', 'dist/function.zip'),
+    ('dist/generationauth-bootstrap', 'dist/generationauth.zip'),
+):
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.write(source, 'bootstrap')
+    print(f'{target} 就绪')
 EOF
 
 if [ "${1:-}" = "--first" ]; then
@@ -47,7 +53,8 @@ if [ "${1:-}" = "--first" ]; then
     sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
       --capabilities CAPABILITY_IAM --region "$REGION" \
       --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
-      --parameter-overrides "AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key"
+      --parameter-overrides "AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key" \
+      "GenerationApiRoleArn=${GENERATION_API_ROLE_ARN:-}"
   else
     say "SSM 机密不全(先用 ssm_seed.ps1 种入),回退 sam deploy --guided"
     sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
@@ -65,7 +72,14 @@ say "update-function-code → $FN ($REGION)"
 aws lambda update-function-code --function-name "$FN" --region "$REGION" \
   --zip-file fileb://dist/function.zip --publish >/dev/null
 
+say "update-function-code → $GENERATION_AUTH_FN ($REGION)"
+aws lambda update-function-code --function-name "$GENERATION_AUTH_FN" --region "$REGION" \
+  --zip-file fileb://dist/generationauth.zip --publish >/dev/null
+
 say "等待生效"
 aws lambda wait function-updated --function-name "$FN" --region "$REGION"
+aws lambda wait function-updated --function-name "$GENERATION_AUTH_FN" --region "$REGION"
 aws lambda get-function --function-name "$FN" --region "$REGION" \
+  --query 'Configuration.[LastModified,CodeSize,State]' --output text
+aws lambda get-function --function-name "$GENERATION_AUTH_FN" --region "$REGION" \
   --query 'Configuration.[LastModified,CodeSize,State]' --output text

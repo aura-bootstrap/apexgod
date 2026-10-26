@@ -33,6 +33,13 @@ Parameters:
     Type: String
     Default: '*'
     Description: 管理端 Web 托管源(CORS AllowOrigins;未定托管先 *)
+  GenerationApiRoleArn:
+    Type: String
+    Default: ''
+    Description: generation API 执行角色 ARN;留空时暂不授予 generation_auth 调用权限
+
+Conditions:
+  HasGenerationApiRole: !Not [!Equals [!Ref GenerationApiRoleArn, '']]
 
 Resources:
   # redimo 单表:redimo/v2 Redis-API 存储全部业务(卡/账户/审计/参数/限频/nonce)。
@@ -96,7 +103,46 @@ Resources:
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt RedimoTable.Arn
 
+  # 内部模型授权:仅 IAM InvokeFunction,不声明 FunctionUrlConfig,不暴露公网入口。
+  GenerationAuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fengshen-generation-auth
+      Description: fengshen-slicer V3 generation authorization
+      Runtime: provided.al2023
+      Architectures: [ arm64 ]
+      Handler: bootstrap
+      CodeUri: ../dist/generationauth.zip
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_REDIMO: !Ref RedimoTable
+          SESSION_KEY: !Ref SessionKey
+          MASTER_KEY: !Ref MasterKey
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RedimoTable
+        - Statement:
+            - Sid: RedimoTransactWrite
+              Effect: Allow
+              Action:
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt RedimoTable.Arn
+
+  # generation API 角色尚未创建时参数留空,Condition 不生成 Permission;以后只填角色 ARN 即可最小授权。
+  GenerationAuthInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasGenerationApiRole
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt GenerationAuthFunction.Arn
+      Principal: !Ref GenerationApiRoleArn
+
 Outputs:
   FunctionUrl:
     Description: billingserver Lambda Function URL 入口(客户端 baseUrl;形如 https://<id>.lambda-url.ap-east-1.on.aws/)
     Value: !GetAtt CardServerFunctionUrl.FunctionUrl
+  GenerationAuthFunctionName:
+    Description: generation API 通过 IAM 调用的内部授权 Lambda(无 Function URL)
+    Value: !Ref GenerationAuthFunction

@@ -60,8 +60,10 @@ type Resp struct {
 	ParamKeyWrapped bool `json:"param_key_wrapped,omitempty"`
 
 	// verify-task 成功字段
-	ParamPack    *ParamPack `json:"param_pack,omitempty"`
-	ParamVersion int64      `json:"param_version,omitempty"`
+	ParamPack       *ParamPack  `json:"param_pack,omitempty"`
+	ParamVersion    int64       `json:"param_version"`
+	ConfigTrack     ConfigTrack `json:"config_track,omitempty"`
+	ContractVersion int         `json:"contract_version,omitempty"`
 }
 
 // ParamPack AES-256-GCM 参数包(字段全 base64)。
@@ -98,8 +100,9 @@ const (
 
 // codedError 带错误码的服务端错误,handler 统一翻译为 Resp。
 type codedError struct {
-	code string
-	msg  string
+	code  string
+	msg   string
+	track ConfigTrack
 }
 
 func (e *codedError) Error() string { return e.code + ": " + e.msg }

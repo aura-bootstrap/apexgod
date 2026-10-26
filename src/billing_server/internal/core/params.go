@@ -7,9 +7,8 @@ import (
 	"log"
 )
 
-// params.go 参数库:params:current 单例(String),version 自增 + payload 明文 JSON(仅服务端可见)。
-// 历史:每次成功写入落一条 params:hist:<version>(String + meta,TTL 180 天),
-// 供管理端「版本管理」列表与回滚(回滚=取历史 payload 走正常乐观锁写,产生新版本+审计)。
+// params.go 双轨参数库。V2 保持 params:current/params:hist 与原补全/CAS 语义；
+// V3 使用 params:v3:* 独立 current/history，所有操作都显式携带 track。
 
 // ParamsRow 参数库行。
 type ParamsRow struct {
@@ -24,37 +23,44 @@ type ParamsHistoryEntry struct {
 	Actor   string `json:"actor"`
 }
 
-const paramsHistTTLSeconds = int64(180 * 86400) // 历史行 180 天后由 TTL 回收
+const paramsHistTTLSeconds = int64(180 * 86400)
 
-// GetParams 读参数库;未配置返回 CodeNoParams(提示管理员先配参数,任务 4.4)。
-func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
-	row, found, err := s.store.getParams(ctx)
+// GetParams 按 track 读参数；未配置只返回本轨 NO_PARAMS/version=0，不跨轨回退。
+func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	row, found, err := s.store.getParams(ctx, track)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		return nil, cerr(CodeNoParams, "系统尚未配置核心参数,请联系管理员")
+		return nil, &codedError{code: CodeNoParams, msg: "本配置轨道尚未配置参数,请先保存", track: track}
 	}
 	return row, nil
 }
 
-// PutParams 保存补全 + 全量替换 + 版本自增 + 审计。
-// 补全:payload 缺项按「当前已存 payload → 内置默认值」补齐(见 completeParamsPayload),
-// 保证入库 payload 键完整——表单保存、粘贴新建、回滚三条写入路径都不留缺项。
-// 乐观锁:行已存在时 baseVersion 必须等于当前版本,否则 CONFLICT(不写,提示刷新后重试);
-// 首建行(baseVersion=0 且行不存在)走整值 CAS(oldExists=false)。
-// base_version=0 无豁免——管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
-func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
-	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "")
+// PutParams 在本轨补全、全量替换、版本自增、历史跟写与审计；baseVersion 只比较本轨 current。
+func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, track ConfigTrack) (int64, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return 0, err
+	}
+	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "", track)
 }
 
-func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, action, detailExtra string) (int64, error) {
+func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, action, detailExtra string, track ConfigTrack) (int64, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return 0, err
+	}
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
 	}
 	payload = append(json.RawMessage(nil), trimmed...)
-	cur, found, err := s.store.getParams(ctx)
+	cur, found, err := s.store.getParams(ctx, track)
 	if err != nil {
 		return 0, err
 	}
@@ -69,32 +75,39 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	if found {
 		prev = cur.Payload
 	}
-	payload, err = completeParamsPayload(payload, prev)
+	payload, err = completeParamsPayloadForTrack(track, payload, prev)
 	if err != nil {
-		return 0, cerr(CodeBadRequest, "参数补全失败: "+err.Error())
+		return 0, cerr(CodeBadRequest, "参数补全/校验失败: "+err.Error())
 	}
 	now := s.Now().Unix()
-	ok, err := s.store.casParams(ctx, cur, version, payload, !found)
+	ok, err := s.store.casParams(ctx, cur, version, payload, !found, track)
 	if err != nil {
 		return 0, err
 	}
 	if !ok {
 		return 0, cerr(CodeServerBusy, "参数库被并发更新,请重试")
 	}
-	// 历史与审计随后落(D1=A:当前态 CAS 已成,附件失败仅记日志)
-	if err := s.store.putParamsHist(ctx, version, payload, actor, now); err != nil {
-		log.Printf("cardkey: 参数历史写入失败 version=%d: %v", version, err)
+	if err := s.store.putParamsHist(ctx, version, payload, actor, now, track); err != nil {
+		log.Printf("cardkey: 参数历史写入失败 track=%s version=%d: %v", track, version, err)
 	}
-	s.appendAuditLog(ctx, "__params__", auditEntry{
-		Actor: actor, Action: action, CardKey: "__params__",
-		Detail: "version=" + itoa(version) + detailExtra,
+	auditPK, err := paramsAuditKey(track)
+	if err != nil {
+		return 0, err
+	}
+	s.appendAuditLog(ctx, auditPK, auditEntry{
+		Actor: actor, Action: action, CardKey: auditPK,
+		Detail: "track=" + string(track) + " version=" + itoa(version) + detailExtra,
 	})
 	return version, nil
 }
 
-// ParamsHistory 历史版本列表(新→旧;不含 payload)。
-func (s *Server) ParamsHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
-	return s.store.paramsHistory(ctx)
+// ParamsHistory 按本轨 current 直接 BatchGET 1..N，缺失历史跳过；无 current 返回空列表。
+func (s *Server) ParamsHistory(ctx context.Context, track ConfigTrack) ([]ParamsHistoryEntry, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.paramsHistory(ctx, track)
 }
 
 // ParamsHistoryDetail 单个历史版本详情(含 payload,管理端版本对比/回滚用)。
@@ -103,24 +116,26 @@ type ParamsHistoryDetail struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-// GetParamsHistoryDetail 按版本只读取一条历史(无副作用);不存在或已过 180 天返回 CodeBadRequest。
-// 例外:使用中版本的历史行缺失(跟写断口/TTL 回收)时用 current 补记并返回——
-// 当前版本详情必须可读,且内容与 current 一致。
-func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*ParamsHistoryDetail, error) {
+// GetParamsHistoryDetail 读本轨历史；仅本轨 current 历史断口可由本轨 current 补记。
+func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64, track ConfigTrack) (*ParamsHistoryDetail, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
 	if version < 1 {
 		return nil, cerr(CodeBadRequest, "版本号 version 须 ≥1")
 	}
-	d, found, err := s.store.getParamsHistDetail(ctx, version)
+	d, found, err := s.store.getParamsHistDetail(ctx, version, track)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		cur, cfound, gerr := s.store.getParams(ctx)
+		cur, cfound, gerr := s.store.getParams(ctx, track)
 		if gerr != nil {
 			return nil, gerr
 		}
 		if cfound && cur.Version == version {
-			e := s.store.ensureCurrentParamsHist(ctx, cur)
+			e := s.store.ensureCurrentParamsHist(ctx, cur, track)
 			return &ParamsHistoryDetail{ParamsHistoryEntry: e, Payload: cur.Payload}, nil
 		}
 		return nil, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
@@ -128,16 +143,19 @@ func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*Pa
 	return d, nil
 }
 
-// RollbackParams 回滚到历史版本:取历史 payload 走正常乐观锁写(基线=当前版本),
-// 产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
-func (s *Server) RollbackParams(ctx context.Context, version int64, actor string) (int64, error) {
-	d, err := s.GetParamsHistoryDetail(ctx, version)
+// RollbackParams 只读本轨历史，并在本轨 current 上执行 CAS 产生新版本。
+func (s *Server) RollbackParams(ctx context.Context, version int64, actor string, track ConfigTrack) (int64, error) {
+	err := validateConfigTrack(track)
 	if err != nil {
 		return 0, err
 	}
-	cur, err := s.GetParams(ctx)
+	d, err := s.GetParamsHistoryDetail(ctx, version, track)
 	if err != nil {
 		return 0, err
 	}
-	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
+	cur, err := s.GetParams(ctx, track)
+	if err != nil {
+		return 0, err
+	}
+	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version), track)
 }

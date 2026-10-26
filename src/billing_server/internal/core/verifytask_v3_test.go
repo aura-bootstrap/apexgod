@@ -1,0 +1,260 @@
+package core_test
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	redimo "github.com/aura-studio/redimo/v2"
+
+	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/testutil"
+)
+
+type v3DeviceFixture struct {
+	key       string
+	paramKey  []byte
+	private   ed25519.PrivateKey
+	fps       []core.HardwareFingerprint
+	expiresAt int64
+}
+
+func activateV3Device(t *testing.T, s *core.Server) v3DeviceFixture {
+	t.Helper()
+	key := newCard(t, s)
+	_, private := deviceKeys(t)
+	fps := []core.HardwareFingerprint{fp("disk_serial", "A"), fp("smbios_uuid", "B")}
+	auth := signedDeviceAuth(t, private, "activate", key, mhA, "v3-device-activate", fps, nil)
+	resp := call(t, s, core.Envelope{Action: "activate", Auth: auth}, "10.30.0.1")
+	if !resp.OK {
+		t.Fatalf("设备激活失败: %+v", resp)
+	}
+	paramKey, err := base64.StdEncoding.DecodeString(resp.ParamKey)
+	if err != nil || len(paramKey) != 32 {
+		t.Fatalf("param_key 形态错误: len=%d err=%v", len(paramKey), err)
+	}
+	return v3DeviceFixture{key: key, paramKey: paramKey, private: private, fps: fps, expiresAt: resp.ExpiresAt}
+}
+
+func v3TaskInfo(t *testing.T, version string) []byte {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"config_track": "v3", "ver": version, "contract_version": core.V3ContractVersion,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func v3DeviceEnvelope(t *testing.T, fixture v3DeviceFixture, taskInfo []byte, nonce string) core.Envelope {
+	t.Helper()
+	auth := signedDeviceAuth(t, fixture.private, "verify-task", fixture.key, mhA, nonce, fixture.fps, taskInfo)
+	auth.DevicePublicKey = ""
+	return core.Envelope{Action: "verify-task", TaskInfo: taskInfo, Auth: auth}
+}
+
+func saveV3Prompt(t *testing.T, s *core.Server, prompt string, baseVersion int64) int64 {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"client": map[string]any{"ui": map[string]any{"prompt_placeholder": prompt}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := s.PutParams(ctx(), payload, "v3-test", baseVersion, core.ConfigTrackV3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return version
+}
+
+func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
+	s := testutil.NewServer(t)
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
+		t.Fatal(err)
+	}
+	fixture := activateV3Device(t, s)
+
+	missing := call(t, s, v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "dual-v3-missing"), "10.30.0.1")
+	if missing.OK || missing.Code != core.CodeNoParams || missing.ConfigTrack != core.ConfigTrackV3 || missing.ParamVersion != 0 {
+		t.Fatalf("V3 未配置不得回落 V2: %+v", missing)
+	}
+	if version := saveV3Prompt(t, s, "same-card-v3", 0); version != 1 {
+		t.Fatalf("V3 首版=%d", version)
+	}
+
+	v2Task := []byte(`{"band":true,"target":100}`)
+	v2Env := v3DeviceEnvelope(t, fixture, v2Task, "dual-v2")
+	v2Resp := call(t, s, v2Env, "10.30.0.1")
+	if !v2Resp.OK || v2Resp.ConfigTrack != core.ConfigTrackV2 || v2Resp.ContractVersion != 0 ||
+		v2Resp.ParamVersion != 1 || v2Resp.ParamPack == nil || v2Resp.ParamPack.V != 3 || v2Resp.ExpiresAt != fixture.expiresAt {
+		t.Fatalf("同卡 V2 下发异常: %+v", v2Resp)
+	}
+	var v2Params map[string]any
+	v2AAD, err := core.ParamAADForTrack(core.ConfigTrackV2, fixture.key, v2Env.Auth.Nonce, v2Resp.ParamVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.UnpackParams(fixture.paramKey, v2Resp.ParamPack, v2AAD, &v2Params); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := v2Params["master"]; !present {
+		t.Fatalf("V2 参数包缺少既有 master 配置: %v", v2Params)
+	}
+
+	v3Env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "dual-v3")
+	v3Resp := call(t, s, v3Env, "10.30.0.1")
+	if !v3Resp.OK || v3Resp.ConfigTrack != core.ConfigTrackV3 || v3Resp.ContractVersion != core.V3ContractVersion ||
+		v3Resp.ParamVersion != 1 || v3Resp.ParamPack == nil || v3Resp.ParamPack.V != 3 || v3Resp.ExpiresAt != fixture.expiresAt {
+		t.Fatalf("同卡 V3 下发异常: %+v", v3Resp)
+	}
+	var v3Params map[string]any
+	v3AAD, err := core.ParamAADForTrack(core.ConfigTrackV3, fixture.key, v3Env.Auth.Nonce, v3Resp.ParamVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.UnpackParams(fixture.paramKey, v3Resp.ParamPack, v3AAD, &v3Params); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := v3Params["server"]; present {
+		t.Fatalf("公共 V3 参数包不得包含 server: %v", v3Params)
+	}
+	if _, present := v3Params["master"]; present {
+		t.Fatalf("公共 V3 参数包不得包含 V2 七域: %v", v3Params)
+	}
+	ui := v3Params["client"].(map[string]any)["ui"].(map[string]any)
+	if ui["prompt_placeholder"] != "same-card-v3" || v3Params["contract_version"] != float64(1) {
+		t.Fatalf("V3 client 投影错误: %v", v3Params)
+	}
+	legacyV3NonceAAD := core.ParamAAD(fixture.key, v3Env.Auth.Nonce, v3Resp.ParamVersion)
+	if err := core.UnpackParams(fixture.paramKey, v3Resp.ParamPack, legacyV3NonceAAD, &v3Params); err == nil {
+		t.Fatal("V3 密文不得用同 nonce/version 的 V2 AAD 解包")
+	}
+	wrongV3AAD, _ := core.ParamAADForTrack(core.ConfigTrackV3, fixture.key, v2Env.Auth.Nonce, v2Resp.ParamVersion)
+	if err := core.UnpackParams(fixture.paramKey, v2Resp.ParamPack, wrongV3AAD, &v2Params); err == nil {
+		t.Fatal("V2 密文不得用 V3 AAD 解包")
+	}
+}
+
+func TestV3RawTaskInfoVerifiedBeforeParsing(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3Prompt(t, s, "raw-task-info", 0)
+	fixture := activateV3Device(t, s)
+	raw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 1 }`)
+	env := v3DeviceEnvelope(t, fixture, raw, "raw-v3-good")
+	authRaw, _ := json.Marshal(env.Auth)
+	body := []byte(`{"action":"verify-task","task_info":` + string(raw) + `,"auth":` + string(authRaw) + `}`)
+	resp := s.HandleRequest(ctx(), core.Request{Method: "POST", Path: "/", Body: body, SourceIP: "10.30.0.1"})
+	if !resp.OK || resp.ConfigTrack != core.ConfigTrackV3 {
+		t.Fatalf("带原始空白字节的已签名 V3 task_info 应通过: %+v", resp)
+	}
+
+	// 新 nonce 仍签原始 contract_version=1，但上送篡改成 2；必须先得到设备签名错误，
+	// 而不是先解析后返回 TASK_INFO_INVALID。
+	tamperedEnv := v3DeviceEnvelope(t, fixture, raw, "raw-v3-tampered")
+	tamperedRaw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 2 }`)
+	tamperedAuth, _ := json.Marshal(tamperedEnv.Auth)
+	tamperedBody := []byte(`{"action":"verify-task","task_info":` + string(tamperedRaw) + `,"auth":` + string(tamperedAuth) + `}`)
+	resp = s.HandleRequest(ctx(), core.Request{Method: "POST", Path: "/", Body: tamperedBody, SourceIP: "10.30.0.1"})
+	if resp.Code != core.CodeDeviceProofInvalid {
+		t.Fatalf("task_info 原始字节篡改应先验签失败: %+v", resp)
+	}
+}
+
+func TestV3MissingLockDetailFailsClosedWithoutCrossTrackFallback(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3Prompt(t, s, "locked-v3", 0)
+	saveV3Prompt(t, s, "current-v3", 1)
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
+		t.Fatal(err)
+	}
+	v3Lock, err := s.CreateParamLock(ctx(), 1, "3.0.0", "v3-test", core.ConfigTrackV3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateParamLock(ctx(), 1, "3.0.0", "v2-test", core.ConfigTrackV2); err != nil {
+		t.Fatal(err)
+	}
+	fixture := activateV3Device(t, s)
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+	if _, err := cli.DEL("fengshen-slicer:params:v3:lock:1"); err != nil {
+		t.Fatal(err)
+	}
+
+	v3Resp := call(t, s, v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "missing-v3-lock"), "10.30.0.1")
+	if v3Resp.OK || v3Resp.Code != core.CodeNoParams || v3Resp.ConfigTrack != core.ConfigTrackV3 || v3Resp.ParamVersion != 0 {
+		t.Fatalf("V3 锁 detail 缺失必须 fail-closed: lock=%+v resp=%+v", v3Lock, v3Resp)
+	}
+	v2Task, _ := json.Marshal(map[string]any{"band": true, "target": 100, "ver": "3.0.0"})
+	v2Resp := call(t, s, v3DeviceEnvelope(t, fixture, v2Task, "v2-lock-still-works"), "10.30.0.1")
+	if !v2Resp.OK || v2Resp.ConfigTrack != core.ConfigTrackV2 || v2Resp.ParamVersion != 1 {
+		t.Fatalf("V3 锁缺失不得影响同号 V2 锁: %+v", v2Resp)
+	}
+}
+
+func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3Prompt(t, s, "server-policy-only", 0)
+	fixture := activateV3Device(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-ok")
+	signedEnvelope, _ := json.Marshal(env)
+	resp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+	})
+	if !resp.OK || resp.Principal != fixture.key || resp.ConfigRef == nil || *resp.ConfigRef != ref ||
+		resp.ServerPolicy == nil || resp.ServerPolicy.Provider != "minimax-h3" || resp.ExpiresAt != fixture.expiresAt {
+		t.Fatalf("generation_auth 成功响应异常: %+v", resp)
+	}
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatal(err)
+	}
+	allowedRoot := map[string]bool{"ok": true, "principal": true, "config_ref": true, "server_policy_snapshot": true, "expires_at": true}
+	for key := range root {
+		if !allowedRoot[key] {
+			t.Fatalf("generation_auth 响应含未允许字段 %s: %s", key, raw)
+		}
+	}
+	for _, leaked := range []string{`"param_pack"`, `"param_key"`, `"param_key_enc"`, `"master"`, `"master_key"`, `"client"`, `"upstream_token"`, `"authorization"`} {
+		if strings.Contains(string(raw), leaked) {
+			t.Fatalf("generation_auth 响应泄露字段 %s: %s", leaked, raw)
+		}
+	}
+
+	saveV3Prompt(t, s, "new-current", 1)
+	staleEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-stale")
+	staleEnvelope, _ := json.Marshal(staleEnv)
+	stale := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: staleEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+	})
+	if stale.OK || stale.Code != core.CodeConfigStale || stale.Principal != "" || stale.ConfigRef != nil || stale.ServerPolicy != nil {
+		t.Fatalf("实际选中配置变化应 CONFIG_STALE: %+v", stale)
+	}
+
+	mismatchEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-version-mismatch")
+	mismatchEnvelope, _ := json.Marshal(mismatchEnv)
+	currentRef := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 2, ContractVersion: core.V3ContractVersion}
+	mismatch := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: mismatchEnvelope, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.1",
+	})
+	if mismatch.OK || mismatch.Code != core.CodeTaskInfoInvalid {
+		t.Fatalf("外部 client_version 不得绕过已签名版本锁路由: %+v", mismatch)
+	}
+
+	// Lambda 直连也允许 signed_envelope 为 JSON 字符串；内部 task_info 原始字节仍不变。
+	stringEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-string-envelope")
+	objectRaw, _ := json.Marshal(stringEnv)
+	stringRaw, _ := json.Marshal(string(objectRaw))
+	stringResp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: stringRaw, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+	})
+	if !stringResp.OK || stringResp.ConfigRef == nil || *stringResp.ConfigRef != currentRef {
+		t.Fatalf("字符串 signed_envelope 直连形态应通过: %+v", stringResp)
+	}
+}

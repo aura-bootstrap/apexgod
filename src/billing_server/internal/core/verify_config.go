@@ -1,0 +1,193 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// verifyAndResolveConfig 是公共 verify-task 与内部 generation_auth 共用的授权+配置解析。
+// 原始 task_info 字节先进入设备签名验证，随后才解析 track/contract；因此新增字段自动纳入既有签名。
+func (s *Server) verifyAndResolveConfig(ctx context.Context, env Envelope, sourceIP string) (*resolvedConfig, error) {
+	return s.verifyAndResolveConfigForClient(ctx, env, sourceIP, "")
+}
+
+// verifyAndResolveConfigForClient 在 generation_auth 场景额外核对未签名的 client_version
+// 与已签名 task_info.ver 一致，防止调用方用外部字段绕过版本锁路由。
+func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelope, sourceIP, requiredClientVersion string) (*resolvedConfig, error) {
+	key, err := NormalizeCardKey(env.Auth.CardKey)
+	if err != nil {
+		return nil, cerr(CodeBadRequest, err.Error())
+	}
+	env.Auth.CardKey = key
+	mh, err := NormalizeMachineHash(env.Auth.MachineHash)
+	if err != nil {
+		return nil, cerr(CodeBadRequest, err.Error())
+	}
+	env.Auth.MachineHash = mh
+	if env.Action != "verify-task" {
+		return nil, cerr(CodeBadRequest, "配置解析仅接受 verify-task")
+	}
+	if resp, limited := s.authorizeEnvelopeGates(ctx, env, sourceIP); limited {
+		return nil, &codedError{code: resp.Code, msg: resp.Message}
+	}
+	c, err := s.verifyAction(ctx, env.Auth, "verify-task", env.TaskInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	var ti map[string]any
+	if len(env.TaskInfo) > 0 {
+		if err := json.Unmarshal(env.TaskInfo, &ti); err != nil {
+			return nil, cerr(CodeTaskInfoInvalid, "task_info 不是合法 JSON 对象")
+		}
+	}
+	track, err := configTrackFromTaskInfo(ti)
+	if err != nil {
+		return nil, cerr(CodeTaskInfoInvalid, err.Error())
+	}
+	if requiredClientVersion != "" {
+		signedVersion, ok := ti["ver"].(string)
+		if !ok || strings.TrimSpace(signedVersion) != requiredClientVersion {
+			return nil, cerr(CodeTaskInfoInvalid, "client_version 必须与已签名 task_info.ver 一致")
+		}
+	}
+
+	var paramVersion int64
+	var contractVersion int
+	var clientParams map[string]any
+	var serverPolicy V3ServerPolicy
+	switch track {
+	case ConfigTrackV2:
+		if err := ValidateTaskInfo(ti); err != nil {
+			return nil, cerr(CodeTaskInfoInvalid, err.Error())
+		}
+		row, err := s.GetParamsForClient(ctx, clientVersionFrom(ti), track)
+		if err != nil {
+			return nil, err
+		}
+		clientParams, err = GenerateParams(ti, row, env.Auth.CardKey)
+		if err != nil {
+			return nil, err
+		}
+		paramVersion = row.Version
+	case ConfigTrackV3:
+		if err := validateV3TaskInfo(ti); err != nil {
+			return nil, cerr(CodeTaskInfoInvalid, err.Error())
+		}
+		row, err := s.GetParamsForClient(ctx, clientVersionFrom(ti), track)
+		if err != nil {
+			return nil, err
+		}
+		paramVersion = row.Version
+		contractVersion = V3ContractVersion
+		clientParams, err = V3ClientParams(row)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+		}
+		serverPolicy, err = V3ServerPolicyForRow(row)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+		}
+	default:
+		return nil, cerr(CodeBadRequest, "config_track 非法")
+	}
+	return &resolvedConfig{
+		Track: track, ParamVersion: paramVersion, ContractVersion: contractVersion,
+		ClientParams: clientParams, ServerPolicy: serverPolicy,
+		ParamKeyEnc: c.ParamKeyEnc, Principal: c.PK, ExpiresAt: c.ExpiresAt,
+	}, nil
+}
+
+func validateV3TaskInfo(ti map[string]any) error {
+	if ti == nil {
+		return fmt.Errorf("task_info 缺失")
+	}
+	rawTrack, ok := ti["config_track"]
+	if !ok {
+		return fmt.Errorf("V3 请求必须显式携带 config_track")
+	}
+	track, ok := rawTrack.(string)
+	if !ok || track != string(ConfigTrackV3) {
+		return fmt.Errorf("V3 请求 config_track 须为 v3")
+	}
+	rawContract, ok := ti["contract_version"]
+	if !ok {
+		return fmt.Errorf("V3 请求必须携带 contract_version")
+	}
+	contract, ok := rawContract.(float64)
+	if !ok || contract != V3ContractVersion {
+		return fmt.Errorf("V3 contract_version 须为 1")
+	}
+	ver, ok := ti["ver"].(string)
+	if !ok || strings.TrimSpace(ver) == "" {
+		return fmt.Errorf("V3 请求必须携带非空 task_info.ver 字符串")
+	}
+	return nil
+}
+
+// AuthorizeGeneration 复用 verify-task 的授权/TS/nonce/配置解析，并核对 ConfigRef。
+// generation_auth 只返回 principal/server policy/expiresAt，不返回任何参数包或密钥。
+func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequest) GenerationAuthResponse {
+	env, err := decodeGenerationEnvelope(req.SignedEnvelope)
+	if err != nil {
+		return generationAuthError(err)
+	}
+	if req.SourceIP = strings.TrimSpace(req.SourceIP); req.SourceIP == "" {
+		return generationAuthError(cerr(CodeBadRequest, "source_ip 必填"))
+	}
+	if req.ClientVersion = strings.TrimSpace(req.ClientVersion); req.ClientVersion == "" {
+		return generationAuthError(cerr(CodeBadRequest, "client_version 必填"))
+	}
+	if req.ConfigRef.Track != ConfigTrackV3 {
+		return generationAuthError(cerr(CodeForbidden, "generation_auth 仅接受 V3 配置轨道"))
+	}
+	if req.ConfigRef.ContractVersion != V3ContractVersion || req.ConfigRef.ParamVersion < 1 {
+		return generationAuthError(cerr(CodeBadRequest, "ConfigRef 须包含 V3 正整数 param_version 和 contract_version=1"))
+	}
+	resolved, err := s.verifyAndResolveConfigForClient(ctx, env, req.SourceIP, req.ClientVersion)
+	if err != nil {
+		return generationAuthError(err)
+	}
+	if resolved.Track != ConfigTrackV3 {
+		return generationAuthError(cerr(CodeForbidden, "generation_auth 仅接受 V3 配置轨道"))
+	}
+	if req.ConfigRef.ParamVersion != resolved.ParamVersion || req.ConfigRef.ContractVersion != resolved.ContractVersion {
+		return generationAuthError(&codedError{code: CodeConfigStale, msg: "配置引用已过期,请重新获取 V3 配置", track: ConfigTrackV3})
+	}
+	actualRef := ConfigRef{Track: resolved.Track, ParamVersion: resolved.ParamVersion, ContractVersion: resolved.ContractVersion}
+	return GenerationAuthResponse{
+		OK: true, Principal: resolved.Principal, ConfigRef: &actualRef,
+		ServerPolicy: &resolved.ServerPolicy, ExpiresAt: resolved.ExpiresAt,
+	}
+}
+
+// decodeGenerationEnvelope 只接受 signed_envelope 一个信封来源，且支持 JSON 对象/字符串两种直连载荷。
+func decodeGenerationEnvelope(raw json.RawMessage) (Envelope, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 必填")
+	}
+	if raw[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return Envelope{}, cerr(CodeBadRequest, "signed_envelope JSON 字符串非法")
+		}
+		raw = bytes.TrimSpace([]byte(encoded))
+	}
+	if len(raw) == 0 || raw[0] != '{' {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 须为 JSON 对象")
+	}
+	var env Envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 不是合法 JSON 信封")
+	}
+	return env, nil
+}
+
+func generationAuthError(err error) GenerationAuthResponse {
+	resp := toResp(err)
+	return GenerationAuthResponse{OK: false, Code: resp.Code, Message: resp.Message, ConfigRef: nil}
+}

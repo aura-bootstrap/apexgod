@@ -88,16 +88,16 @@ func TestMachineCaseInterop(t *testing.T) {
 func TestParamsHistoryAndRollback(t *testing.T) {
 	s := testutil.NewServer(t)
 	p1 := currentParamsJSON(t, 900)
-	v1, err := s.PutParams(ctx(), p1, "admin", 0)
+	v1, err := s.PutParams(ctx(), p1, "admin", 0, core.ConfigTrackV2)
 	if err != nil || v1 != 1 {
 		t.Fatalf("首配应 v1,得 %d (%v)", v1, err)
 	}
 	p2 := currentParamsJSON(t, 1000)
-	v2, err := s.PutParams(ctx(), p2, "root", v1)
+	v2, err := s.PutParams(ctx(), p2, "root", v1, core.ConfigTrackV2)
 	if err != nil || v2 != 2 {
 		t.Fatalf("二版应 v2,得 %d (%v)", v2, err)
 	}
-	hist, err := s.ParamsHistory(ctx())
+	hist, err := s.ParamsHistory(ctx(), core.ConfigTrackV2)
 	if err != nil || len(hist) != 2 {
 		t.Fatalf("历史应 2 条,得 %d (%v)", len(hist), err)
 	}
@@ -105,7 +105,7 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 		t.Fatalf("历史应新→旧且带 actor,得 %+v", hist)
 	}
 	// 历史详情:补全后的完整 payload(显式值保留 + 缺项补齐) + 元数据
-	d, err := s.GetParamsHistoryDetail(ctx(), 2)
+	d, err := s.GetParamsHistoryDetail(ctx(), 2, core.ConfigTrackV2)
 	if err != nil || d.Version != 2 || d.Actor != "root" {
 		t.Fatalf("详情应带 payload 与 actor,得 %+v (%v)", d, err)
 	}
@@ -118,22 +118,22 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 	}
 	paramsAssertCoversDefaults(t, hdoc)
 	// 不存在/非法版本即拒
-	if _, err := s.GetParamsHistoryDetail(ctx(), 99); err == nil {
+	if _, err := s.GetParamsHistoryDetail(ctx(), 99, core.ConfigTrackV2); err == nil {
 		t.Fatal("读取不存在历史详情应报错")
 	}
-	if _, err := s.GetParamsHistoryDetail(ctx(), 0); err == nil {
+	if _, err := s.GetParamsHistoryDetail(ctx(), 0, core.ConfigTrackV2); err == nil {
 		t.Fatal("version<1 应报错")
 	}
 	// 回滚到 v1 → 新版本 v3,payload 复原为补全后的 v1(缺项已补,值不变)
-	v3, err := s.RollbackParams(ctx(), 1, "root")
+	v3, err := s.RollbackParams(ctx(), 1, "root", core.ConfigTrackV2)
 	if err != nil || v3 != 3 {
 		t.Fatalf("回滚应产生 v3,得 %d (%v)", v3, err)
 	}
-	d1, err := s.GetParamsHistoryDetail(ctx(), 1)
+	d1, err := s.GetParamsHistoryDetail(ctx(), 1, core.ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("读 v1 详情: %v", err)
 	}
-	row, err := s.GetParams(ctx())
+	row, err := s.GetParams(ctx(), core.ConfigTrackV2)
 	if err != nil || string(row.Payload) != string(d1.Payload) {
 		t.Fatalf("回滚后 payload 应复原为 v1,得 %s (%v)", row.Payload, err)
 	}
@@ -142,12 +142,12 @@ func TestParamsHistoryAndRollback(t *testing.T) {
 		t.Errorf("回滚后应复原 v1 的显式值,得 %#v", v)
 	}
 	paramsAssertCoversDefaults(t, rdoc)
-	hist, _ = s.ParamsHistory(ctx())
+	hist, _ = s.ParamsHistory(ctx(), core.ConfigTrackV2)
 	if len(hist) != 3 || hist[0].Version != 3 {
 		t.Fatalf("回滚应留新历史行,得 %+v", hist)
 	}
 	// 不存在的历史版本即拒
-	if _, err := s.RollbackParams(ctx(), 99, "root"); err == nil {
+	if _, err := s.RollbackParams(ctx(), 99, "root", core.ConfigTrackV2); err == nil {
 		t.Fatal("回滚不存在版本应报错")
 	}
 }
@@ -160,12 +160,12 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	payload["dedup"].(map[string]any)["curves_enable"] = true
 	payload["future_domain"] = map[string]any{"arbitrary": []any{1.0, "two", true}}
 	raw := mustJSON(t, payload)
-	v1, err := s.PutParams(ctx(), raw, "admin", 0)
+	v1, err := s.PutParams(ctx(), raw, "admin", 0, core.ConfigTrackV2)
 	if err != nil || v1 != 1 {
 		t.Fatalf("动态配置首配失败: version=%d err=%v", v1, err)
 	}
 	// 补全不吞扩展键:动态域/未知域原样保留,同时七域完整
-	d, err := s.GetParamsHistoryDetail(ctx(), v1)
+	d, err := s.GetParamsHistoryDetail(ctx(), v1, core.ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("历史详情: %v", err)
 	}
@@ -182,11 +182,11 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	// 旧结构历史回滚:旧键保留 + 缺项按「当前值 → 默认值」补齐
 	legacy := `{"concat":{"target_length":900},"clip":{"mode":"shuffle"},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
 	testutil.SeedParamsHist(t, s, 9, legacy, "admin")
-	v2, err := s.RollbackParams(ctx(), 9, "root")
+	v2, err := s.RollbackParams(ctx(), 9, "root", core.ConfigTrackV2)
 	if err != nil || v2 != 2 {
 		t.Fatalf("旧结构历史应可回滚: version=%d err=%v", v2, err)
 	}
-	row, err := s.GetParams(ctx())
+	row, err := s.GetParams(ctx(), core.ConfigTrackV2)
 	if err != nil || row.Version != 2 {
 		t.Fatalf("旧结构回滚后应为当前配置: row=%+v err=%v", row, err)
 	}

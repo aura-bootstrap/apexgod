@@ -308,7 +308,7 @@ func TestMigratedDeviceReactivateRequiresBothProofs(t *testing.T) {
 
 func TestDeviceVerifyTaskBindsRawTaskInfo(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0, core.ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s)

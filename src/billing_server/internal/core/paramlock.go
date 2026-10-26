@@ -130,34 +130,49 @@ func pickLock(locks []ParamLockEntry, clientVer string) (int64, bool) {
 	return bestID, found
 }
 
-// GetParamsForClient 按客户端版本取配置:命中锁定线则返回其快照,否则返回当前线(最新)。
-func (s *Server) GetParamsForClient(ctx context.Context, clientVer string) (*ParamsRow, error) {
-	locks, err := s.store.paramLocks(ctx)
+// GetParamsForClient 按本轨客户端版本锁取配置。V2 缺 detail 保留本轨 current 回退；
+// V3 缺 detail fail-closed，绝不回退 V3 current 或 V2。
+func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track ConfigTrack) (*ParamsRow, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	locks, err := s.store.paramLocks(ctx, track)
 	if err != nil {
 		return nil, err
 	}
 	if id, ok := pickLock(locks, clientVer); ok {
-		d, found, err := s.store.paramLock(ctx, id)
+		d, found, err := s.store.paramLock(ctx, id, track)
 		if err != nil {
 			return nil, err
 		}
 		if found {
 			return &ParamsRow{Version: d.Version, Payload: d.Payload}, nil
 		}
-		// 索引在而 payload 行缺失(删除中途失败的残留):退回当前线,不能让用户拿不到配置
-		log.Printf("cardkey: 锁定配置 %d 索引存在但 payload 缺失,回退当前线 client=%s", id, clientVer)
+		if track == ConfigTrackV3 {
+			return nil, &codedError{code: CodeNoParams, msg: "V3 锁定配置快照不可用,请重建锁定线", track: track}
+		}
+		log.Printf("cardkey: V2 锁定配置 %d 索引存在但 payload 缺失,回退本轨 current client=%s", id, clientVer)
 	}
-	return s.GetParams(ctx)
+	return s.GetParams(ctx, track)
 }
 
-// ParamLocks 锁定线列表(按阈值升序;不含 payload)。
-func (s *Server) ParamLocks(ctx context.Context) ([]ParamLockEntry, error) {
-	return s.store.paramLocks(ctx)
+// ParamLocks 本轨锁定线列表(按阈值升序;不含 payload)。
+func (s *Server) ParamLocks(ctx context.Context, track ConfigTrack) ([]ParamLockEntry, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.paramLocks(ctx, track)
 }
 
-// GetParamLock 单条锁定线详情(含 payload);不存在返回 CodeBadRequest。
-func (s *Server) GetParamLock(ctx context.Context, id int64) (*ParamLockDetail, error) {
-	d, found, err := s.store.paramLock(ctx, id)
+// GetParamLock 本轨单条锁定线详情(含 payload);不存在返回 CodeBadRequest。
+func (s *Server) GetParamLock(ctx context.Context, id int64, track ConfigTrack) (*ParamLockDetail, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
+	d, found, err := s.store.paramLock(ctx, id, track)
 	if err != nil {
 		return nil, err
 	}
@@ -167,13 +182,12 @@ func (s *Server) GetParamLock(ctx context.Context, id int64) (*ParamLockDetail, 
 	return d, nil
 }
 
-// CreateParamLock 把指定参数历史版本的 payload 快照成锁定线,服务客户端版本 <= 阈值的请求。
-// 来源版本由管理端「版本管理」页选中的历史版本给出。规则检查:
-//  1. 被锁的参数版本必须大于所有已锁定的参数版本(不得小于等于已锁定的版本);
-//  2. 阈值不得与既有锁定线重复(重复会让路由歧义)。
-//
-// 来源版本不存在(已被 TTL 清理或填错)返回 CodeBadRequest。
-func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxClientVersion, actor string) (*ParamLockEntry, error) {
+// CreateParamLock 把本轨历史版本快照为本轨锁定线；版本规则和阈值唯一性均不跨轨。
+func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxClientVersion, actor string, track ConfigTrack) (*ParamLockEntry, error) {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return nil, err
+	}
 	if sourceVersion < 1 {
 		return nil, cerr(CodeBadRequest, "须指定要锁定的参数版本")
 	}
@@ -181,14 +195,14 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 	if err != nil {
 		return nil, cerr(CodeBadRequest, err.Error())
 	}
-	src, found, err := s.store.getParamsHistDetail(ctx, sourceVersion)
+	src, found, err := s.store.getParamsHistDetail(ctx, sourceVersion, track)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
 		return nil, cerr(CodeBadRequest, "参数版本 "+itoa(sourceVersion)+" 不存在(或已过 180 天清理)")
 	}
-	locks, err := s.store.paramLocks(ctx)
+	locks, err := s.store.paramLocks(ctx, track)
 	if err != nil {
 		return nil, err
 	}
@@ -209,21 +223,28 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 		CreatedAt:        s.Now().Unix(),
 		Actor:            actor,
 	}
-	if err := s.store.putParamLock(ctx, entry, src.Payload); err != nil {
+	if err := s.store.putParamLock(ctx, entry, src.Payload, track); err != nil {
 		return nil, err
 	}
-	s.appendAuditLog(ctx, "__params__", auditEntry{
-		Actor: actor, Action: "params_lock", CardKey: "__params__",
-		Detail: "lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
+	auditPK, err := paramsAuditKey(track)
+	if err != nil {
+		return nil, err
+	}
+	s.appendAuditLog(ctx, auditPK, auditEntry{
+		Actor: actor, Action: "params_lock", CardKey: auditPK,
+		Detail: "track=" + string(track) + " lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
 			" snapshot_version=" + itoa(sourceVersion),
 	})
 	return &entry, nil
 }
 
-// DeleteParamLock 删除锁定线:先摘索引(CAS)再删 payload 行——顺序保证路由不会读到半态。
-// 删除后该阈值区间的客户端回落当前线,故管理端须确认已无存量客户端依赖此线。
-func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string) error {
-	locks, err := s.store.paramLocks(ctx)
+// DeleteParamLock 先摘本轨索引再删本轨 payload；另一轨 ID 和快照不受影响。
+func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string, track ConfigTrack) error {
+	err := validateConfigTrack(track)
+	if err != nil {
+		return err
+	}
+	locks, err := s.store.paramLocks(ctx, track)
 	if err != nil {
 		return err
 	}
@@ -237,12 +258,16 @@ func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string) er
 	if target == nil {
 		return cerr(CodeBadRequest, "锁定配置 "+itoa(id)+" 不存在")
 	}
-	if err := s.store.deleteParamLock(ctx, id); err != nil {
+	if err := s.store.deleteParamLock(ctx, id, track); err != nil {
 		return err
 	}
-	s.appendAuditLog(ctx, "__params__", auditEntry{
-		Actor: actor, Action: "params_unlock", CardKey: "__params__",
-		Detail: "lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion,
+	auditPK, err := paramsAuditKey(track)
+	if err != nil {
+		return err
+	}
+	s.appendAuditLog(ctx, auditPK, auditEntry{
+		Actor: actor, Action: "params_unlock", CardKey: auditPK,
+		Detail: "track=" + string(track) + " lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion,
 	})
 	return nil
 }
