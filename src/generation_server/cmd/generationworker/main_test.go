@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/internal/provider"
+	"fengshen-slicer/generation_server/internal/provider/minimaxh3"
+)
+
+func TestLogEventIsDirectJSONForMetricFilter(t *testing.T) {
+	var output bytes.Buffer
+	previous := eventLogger.Writer()
+	eventLogger.SetOutput(&output)
+	defer eventLogger.SetOutput(previous)
+	logEvent("needs_review", "job-1", "SUBMIT_UNKNOWN")
+	line := output.String()
+	if strings.Count(line, "\n") != 1 || !strings.HasPrefix(line, "{") {
+		t.Fatalf("event is not one unprefixed JSON line: %q", line)
+	}
+	var event map[string]string
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &event); err != nil {
+		t.Fatalf("event JSON is invalid: %v", err)
+	}
+	if event["event"] != "needs_review" || event["job_id"] != "job-1" || event["error_code"] != "SUBMIT_UNKNOWN" {
+		t.Fatalf("unexpected event fields: %#v", event)
+	}
+}
+
+func deploymentSection(t *testing.T, template, start, end string) string {
+	t.Helper()
+	_, remainder, found := strings.Cut(template, start)
+	if !found {
+		t.Fatalf("deployment section %q is missing", start)
+	}
+	section, _, found := strings.Cut(remainder, end)
+	if !found {
+		t.Fatalf("deployment section %q has no end marker %q", start, end)
+	}
+	return section
+}
+
+func deploymentInteger(t *testing.T, section, key string) int {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(key) + `:\s*([0-9]+)\s*$`)
+	matches := pattern.FindAllStringSubmatch(section, -1)
+	if len(matches) != 1 {
+		t.Fatalf("deployment key %s occurs %d times", key, len(matches))
+	}
+	value, err := strconv.Atoi(matches[0][1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func TestDeploymentArtifactBudget(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/template.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := string(data)
+	worker := deploymentSection(t, template, "  GenerationWorkerFunction:", "\n  RecoverySchedulerRole:")
+	queue := deploymentSection(t, template, "  JobQueue:", "\n  ArtifactBucket:")
+	timeout := deploymentInteger(t, worker, "Timeout")
+	if timeout != 600 {
+		t.Fatalf("worker timeout = %d, want 600 seconds", timeout)
+	}
+	if size := deploymentInteger(t, worker, "Size"); size != 2048 {
+		t.Fatalf("worker ephemeral storage = %d MiB, want 2048", size)
+	}
+	if batchSize := deploymentInteger(t, worker, "BatchSize"); batchSize != 1 {
+		t.Fatalf("worker batch size = %d, want one bounded artifact operation", batchSize)
+	}
+	if visibility := deploymentInteger(t, queue, "VisibilityTimeout"); visibility < timeout+60 {
+		t.Fatalf("queue visibility = %d, want at least worker timeout plus 60 seconds", visibility)
+	}
+}
+
+type workerTokenSource struct {
+	calls int
+}
+
+func (s *workerTokenSource) Token(context.Context) (string, error) {
+	s.calls++
+	return "worker-only-canary-token", nil
+}
+
+func TestRegisterMiniMaxDoesNotReadOrExposeCredential(t *testing.T) {
+	registry := provider.NewRegistry()
+	source := &workerTokenSource{}
+	if err := registerMiniMax(registry, source); err != nil {
+		t.Fatal(err)
+	}
+	implementation, err := registry.Resolve(minimaxh3.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := implementation.Descriptor(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.calls != 0 || len(descriptor.Capabilities) != 1 || descriptor.Capabilities[0] != contracts.ArtifactVideo {
+		t.Fatalf("token calls=%d descriptor=%#v", source.calls, descriptor)
+	}
+}

@@ -1,0 +1,371 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Independent Fengshen V3 generation API/worker data plane (no V2 storage access)
+
+Parameters:
+  GenerationAuthFunctionArn:
+    Type: String
+    Description: IAM-only billing generation_auth Lambda ARN; no public billing dependency
+    AllowedPattern: '^arn:[^:]+:lambda:[^:]+:[0-9]{12}:function:.+$'
+  UpstreamToken:
+    Type: String
+    NoEcho: true
+    MinLength: 1
+    Description: MiniMax-H3 API credential stored for the worker only; never passed to clients or API
+
+Resources:
+  GenerationTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: schedule_pk, AttributeType: S }
+        - { AttributeName: schedule_sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: schedule-index
+          KeySchema:
+            - { AttributeName: schedule_pk, KeyType: HASH }
+            - { AttributeName: schedule_sk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification:
+        # Only newly written, consistently settled terminal items carry this
+        # attribute. The legacy unsafe "ttl" attribute is intentionally inert.
+        AttributeName: settled_ttl
+        Enabled: true
+
+  JobDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  JobQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 660
+      MessageRetentionPeriod: 1209600
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobDLQ.Arn
+        maxReceiveCount: 8
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompletePrivateUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          # Per-job download expiry is enforced by RetainUntil/Artifact.ExpiresAt.
+          # This bucket-level safety net uses the maximum accepted policy (366
+          # days), so cleanup/orphan failures cannot leave current objects forever
+          # and no valid shorter-lived object is deleted before its own deadline.
+          - Id: ExpirePrivateArtifactsAndOrphans
+            Status: Enabled
+            ExpirationInDays: 366
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+          - Id: RemoveEmptyPrivateDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt ArtifactBucket.Arn
+              - !Sub '${ArtifactBucket.Arn}/*'
+            Condition:
+              Bool: { 'aws:SecureTransport': 'false' }
+
+  UpstreamTokenSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Worker-only MiniMax-H3 API credential
+      SecretString: !Ref UpstreamToken
+
+  GenerationApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/fengshen-v3-generation-api
+      RetentionInDays: 30
+
+  GenerationWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/fengshen-v3-generation-worker
+      RetentionInDays: 30
+
+  GenerationApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: GenerationApiLogGroup
+    Properties:
+      FunctionName: fengshen-v3-generation-api
+      Runtime: provided.al2023
+      Architectures: [ arm64 ]
+      Handler: bootstrap
+      CodeUri: ../dist/generationapi.zip
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          GENERATION_TABLE: !Ref GenerationTable
+          GENERATION_ARTIFACT_BUCKET: !Ref ArtifactBucket
+          GENERATION_QUEUE_URL: !Ref JobQueue
+          GENERATION_AUTH_FUNCTION_ARN: !Ref GenerationAuthFunctionArn
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: BUFFERED
+      Policies:
+        - Statement:
+            - Sid: GenerationJobTransactions
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt GenerationTable.Arn
+                - !Sub '${GenerationTable.Arn}/index/schedule-index'
+            - Sid: DispatchGenerationJobs
+              Effect: Allow
+              Action: [ sqs:SendMessage ]
+              Resource: !GetAtt JobQueue.Arn
+            - Sid: InvokeInternalGenerationAuthorization
+              Effect: Allow
+              Action: [ lambda:InvokeFunction ]
+              Resource: !Ref GenerationAuthFunctionArn
+            - Sid: PresignOnlyJobObjects
+              Effect: Allow
+              Action: [ s3:GetObject ]
+              Resource: !Sub '${ArtifactBucket.Arn}/jobs/*'
+            - Sid: WriteApiLogs
+              Effect: Allow
+              Action: [ logs:CreateLogStream, logs:PutLogEvents ]
+              Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${GenerationApiLogGroup}:*'
+
+  GenerationWorkerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: GenerationWorkerLogGroup
+    Properties:
+      FunctionName: fengshen-v3-generation-worker
+      Runtime: provided.al2023
+      Architectures: [ arm64 ]
+      Handler: bootstrap
+      CodeUri: ../dist/generationworker.zip
+      MemorySize: 512
+      Timeout: 600
+      EphemeralStorage:
+        Size: 2048
+      ReservedConcurrentExecutions: 5
+      Environment:
+        Variables:
+          GENERATION_TABLE: !Ref GenerationTable
+          GENERATION_ARTIFACT_BUCKET: !Ref ArtifactBucket
+          GENERATION_QUEUE_URL: !Ref JobQueue
+          UPSTREAM_TOKEN_SECRET_ARN: !Ref UpstreamTokenSecret
+      Events:
+        JobQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobQueue.Arn
+            BatchSize: 1
+            MaximumBatchingWindowInSeconds: 1
+            FunctionResponseTypes: [ ReportBatchItemFailures ]
+            ScalingConfig: { MaximumConcurrency: 5 }
+      Policies:
+        - Statement:
+            - Sid: GenerationWorkerTransactions
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt GenerationTable.Arn
+                - !Sub '${GenerationTable.Arn}/index/schedule-index'
+            - Sid: ConsumeAndRecoverGenerationJobs
+              Effect: Allow
+              Action:
+                - sqs:SendMessage
+                - sqs:ReceiveMessage
+                - sqs:DeleteMessage
+                - sqs:ChangeMessageVisibility
+                - sqs:GetQueueAttributes
+              Resource: !GetAtt JobQueue.Arn
+            - Sid: PrivatizeJobObjects
+              Effect: Allow
+              Action: [ s3:PutObject, s3:DeleteObject ]
+              Resource: !Sub '${ArtifactBucket.Arn}/jobs/*'
+            - Sid: ReadOnlyWorkerUpstreamSecret
+              Effect: Allow
+              Action: [ secretsmanager:GetSecretValue ]
+              Resource: !Ref UpstreamTokenSecret
+            - Sid: WriteWorkerLogs
+              Effect: Allow
+              Action: [ logs:CreateLogStream, logs:PutLogEvents ]
+              Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${GenerationWorkerLogGroup}:*'
+
+  RecoverySchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeOnlyGenerationWorker
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt GenerationWorkerFunction.Arn
+
+  RecoverySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Redispatch durable queued/leased generation jobs without holding API invocations open
+      ScheduleExpression: rate(1 minute)
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt GenerationWorkerFunction.Arn
+        RoleArn: !GetAtt RecoverySchedulerRole.Arn
+        Input: '{"action":"dispatch_due","limit":100}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 300
+
+  NeedsReviewMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref GenerationWorkerLogGroup
+      FilterPattern: '{ $.event = "needs_review" }'
+      MetricTransformations:
+        - MetricNamespace: Fengshen/V3Generation
+          MetricName: NeedsReview
+          MetricValue: 1
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A V3 generation message exhausted SQS retries
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - { Name: QueueName, Value: !GetAtt JobDLQ.QueueName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  QueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: V3 generation queue recovery is delayed
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - { Name: QueueName, Value: !GetAtt JobQueue.QueueName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 300
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  WorkerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref GenerationWorkerFunction }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ApiErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref GenerationApiFunction }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  NeedsReviewAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Unknown upstream submission requires manual reconciliation; automatic resubmission is forbidden
+      Namespace: Fengshen/V3Generation
+      MetricName: NeedsReview
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  GenerationApiUrl:
+    Value: !GetAtt GenerationApiFunctionUrl.FunctionUrl
+  GenerationTableName:
+    Value: !Ref GenerationTable
+  GenerationQueueUrl:
+    Value: !Ref JobQueue
+  PrivateArtifactBucket:
+    Value: !Ref ArtifactBucket

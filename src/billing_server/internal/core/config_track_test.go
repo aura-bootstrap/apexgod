@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,6 +48,22 @@ func TestConfigTrackParsingStrict(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got=%q err=%v want=%q", tc.path, got, err, tc.want)
 		}
+	}
+}
+
+func TestV3MiniMaxDefaultAllowsOnlyVideoArtifacts(t *testing.T) {
+	var payload struct {
+		Server struct {
+			AllowedArtifactKinds []string `json:"allowed_artifact_kinds"`
+		} `json:"server"`
+	}
+	if err := json.Unmarshal(paramsDefaultsV3JSON, &payload); err != nil {
+		t.Fatal(err)
+	}
+	// The current MiniMax-H3 adapter Descriptor exposes ArtifactVideo only.
+	// slice_plan remains a generic/fake capability, not a MiniMax default.
+	if !reflect.DeepEqual(payload.Server.AllowedArtifactKinds, []string{"video"}) {
+		t.Fatalf("MiniMax 默认产物能力应仅为 video: %v", payload.Server.AllowedArtifactKinds)
 	}
 }
 
@@ -110,6 +127,108 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	}
 }
 
+func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(completed, &payload); err != nil {
+		t.Fatal(err)
+	}
+	server := payload["server"].(map[string]any)
+	server["allowed_artifact_kinds"] = []any{"slice_plan"}
+	server["max_jobs_per_principal"] = float64(99)
+	server["quota_units"] = float64(3)
+	server["max_active_quota_units"] = float64(17)
+	server["artifact_retention_days"] = float64(2)
+	server["poll_interval_seconds"] = float64(3)
+	server["poll_timeout_seconds"] = float64(30)
+	server["poll_lease_ms"] = float64(7000)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 1, Payload: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.MaxJobsPerPrincipal != 99 || !reflect.DeepEqual(policy.AllowedArtifactKinds, []string{"slice_plan"}) {
+		t.Fatalf("任务数与产物类型必须读取独立配置字段: %+v", policy)
+	}
+	if policy.QuotaUnits != 3 || policy.MaxActiveQuotaUnits != 17 {
+		t.Fatalf("quota 必须读取独立配置字段，不得从 max_jobs_per_principal 猜测: %+v", policy)
+	}
+	if policy.ArtifactRetentionSeconds != 2*86400 {
+		t.Fatalf("保留天数应显式换算为秒: %+v", policy)
+	}
+	if policy.PollInitialMS != 3000 || policy.PollMaxMS != 3000 || policy.MaxPolls != 10 || policy.PollLeaseMS != 7000 {
+		t.Fatalf("固定轮询的秒/毫秒/次数换算错误: %+v", policy)
+	}
+}
+
+func TestGenerationAuthWireGolden(t *testing.T) {
+	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 7, Payload: paramsDefaultsV3JSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ConfigRef{Track: ConfigTrackV3, ParamVersion: 7, ContractVersion: V3ContractVersion}
+	response := GenerationAuthResponse{
+		OK: true, Principal: "principal", ConfigRef: &ref, ServerPolicy: &policy, ExpiresAt: 1767229200,
+	}
+	actualJSON, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedJSON, err := os.ReadFile("testdata/generation_auth_success.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual, expected any
+	if err := json.Unmarshal(actualJSON, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(expectedJSON, &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("generation_auth wire 与共享金色响应不一致:\nactual=%s\nexpected=%s", actualJSON, expectedJSON)
+	}
+
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(actualJSON, &root); err != nil {
+		t.Fatal(err)
+	}
+	if string(root["ok"]) != "true" {
+		t.Fatalf("成功响应必须显式携带 ok=true: %s", actualJSON)
+	}
+	var expiresAt int64
+	if err := json.Unmarshal(root["expires_at"], &expiresAt); err != nil || expiresAt != 1767229200 {
+		t.Fatalf("expires_at 必须是 Unix 秒整数: raw=%s value=%d err=%v", root["expires_at"], expiresAt, err)
+	}
+	var policyFields map[string]json.RawMessage
+	if err := json.Unmarshal(root["server_policy_snapshot"], &policyFields); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		"provider", "allowed_artifact_kinds", "max_jobs_per_principal", "quota_units",
+		"max_active_quota_units", "max_input_bytes", "max_materials",
+		"max_source_duration_ms", "max_plan_segments", "max_output_duration_ms", "max_width",
+		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_submit_attempts",
+		"submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
+		"artifact_retention_seconds",
+	} {
+		if _, present := policyFields[field]; !present {
+			t.Errorf("server_policy_snapshot 缺少 %s", field)
+		}
+	}
+	for _, legacy := range []string{"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds"} {
+		if _, present := policyFields[legacy]; present {
+			t.Errorf("管理端字段 %s 不得混入 generation PolicySnapshot wire", legacy)
+		}
+	}
+}
+
 func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 	badPayloads := []string{
 		`[]`,
@@ -118,12 +237,21 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"client":{"ui":{"auto_download":"true"}}}`,
 		`{"client":{"ui":{"prompt_placeholder":"` + strings.Repeat("x", 4097) + `"}}}`,
 		`{"server":{"provider":"other"}}`,
+		`{"server":{"allowed_artifact_kinds":[]}}`,
 		`{"server":{"allowed_artifact_kinds":["video","video"]}}`,
 		`{"server":{"allowed_artifact_kinds":["image"]}}`,
 		`{"server":{"max_jobs_per_principal":0}}`,
+		`{"server":{"quota_units":3,"max_active_quota_units":2}}`,
+		`{"server":{"max_input_bytes":1073741825}}`,
+		`{"server":{"max_materials":10001}}`,
+		`{"server":{"max_source_duration_ms":604800001}}`,
 		`{"server":{"max_artifacts":1.5}}`,
+		`{"server":{"max_artifacts":1001}}`,
 		`{"server":{"artifact_retention_days":-1}}`,
+		`{"server":{"artifact_retention_days":367}}`,
 		`{"server":{"poll_interval_seconds":10,"poll_timeout_seconds":9}}`,
+		`{"server":{"poll_interval_seconds":6,"poll_timeout_seconds":10}}`,
+		`{"server":{"poll_interval_seconds":86401,"poll_timeout_seconds":86401}}`,
 		`{"server":{"aspect_ratio":"16:9"}}`,
 		`{"server":{"duration":10}}`,
 		`{"server":{"headers":{"authorization":"Bearer secret"}}}`,

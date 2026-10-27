@@ -1,0 +1,135 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"fengshen-slicer/generation_server/contracts"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+)
+
+type AuthorizationRequest struct {
+	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+	SourceIP       string              `json:"source_ip"`
+	ConfigRef      contracts.ConfigRef `json:"config_ref"`
+	ClientVersion  string              `json:"client_version"`
+}
+
+// AuthorizationResult is the normalized in-process result. The Lambda wire
+// representation is deliberately separate because expires_at is a Unix second
+// integer, not time.Time's RFC3339 JSON string.
+type AuthorizationResult struct {
+	Principal string                   `json:"principal"`
+	ConfigRef contracts.ConfigRef      `json:"config_ref"`
+	Policy    contracts.PolicySnapshot `json:"server_policy_snapshot"`
+	ExpiresAt time.Time                `json:"expires_at"`
+}
+
+// authorizationResponseWire freezes the billing generation_auth response.
+// Success requires ok=true and all success fields. code/message are accepted
+// only so billing's typed business-denial response remains strict-decodable.
+type authorizationResponseWire struct {
+	OK        bool                      `json:"ok"`
+	Code      string                    `json:"code,omitempty"`
+	Message   string                    `json:"message,omitempty"`
+	Principal string                    `json:"principal,omitempty"`
+	ConfigRef *contracts.ConfigRef      `json:"config_ref,omitempty"`
+	Policy    *contracts.PolicySnapshot `json:"server_policy_snapshot,omitempty"`
+	ExpiresAt *int64                    `json:"expires_at,omitempty"`
+}
+
+// Authorizer is called by POST /v1/jobs only. Existing job access uses the
+// independent job bearer token and never calls this interface.
+type Authorizer interface {
+	AuthorizeGeneration(context.Context, AuthorizationRequest) (AuthorizationResult, error)
+}
+
+type LambdaInvokeAPI interface {
+	Invoke(context.Context, *lambda.InvokeInput, ...func(*lambda.Options)) (*lambda.InvokeOutput, error)
+}
+
+type LambdaAuthorizer struct {
+	client       LambdaInvokeAPI
+	functionName string
+}
+
+func NewLambdaAuthorizer(client LambdaInvokeAPI, functionName string) (*LambdaAuthorizer, error) {
+	if client == nil || functionName == "" {
+		return nil, errors.New("Lambda client and generation_auth function are required")
+	}
+	return &LambdaAuthorizer{client: client, functionName: functionName}, nil
+}
+
+func (a *LambdaAuthorizer) AuthorizeGeneration(ctx context.Context, request AuthorizationRequest) (AuthorizationResult, error) {
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return AuthorizationResult{}, err
+	}
+	output, err := a.client.Invoke(ctx, &lambda.InvokeInput{
+		FunctionName: aws.String(a.functionName), Payload: payload,
+	})
+	if err != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization service unavailable", Retryable: true, Cause: err}
+	}
+	if output == nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization service returned no response"}
+	}
+	if output.FunctionError != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization service rejected invocation", Retryable: true}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(output.Payload))
+	decoder.DisallowUnknownFields()
+	var wire authorizationResponseWire
+	if err := decoder.Decode(&wire); err != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization response is invalid", Cause: err}
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization response has trailing data"}
+	}
+	if !wire.OK || wire.Principal == "" {
+		code := contracts.CodeForbidden
+		message := "generation was not authorized"
+		if !wire.OK && wire.Code == string(contracts.CodeConfigStale) {
+			code = contracts.CodeConfigStale
+			message = "generation config is stale"
+		}
+		return AuthorizationResult{}, &contracts.Error{Code: code, Message: message}
+	}
+	if wire.Code != "" || wire.Message != "" || wire.ConfigRef == nil || wire.Policy == nil || wire.ExpiresAt == nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization response is missing required success fields"}
+	}
+	result := AuthorizationResult{
+		Principal: wire.Principal, ConfigRef: *wire.ConfigRef, Policy: *wire.Policy,
+		ExpiresAt: time.Unix(*wire.ExpiresAt, 0).UTC(),
+	}
+	if result.ConfigRef != request.ConfigRef {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeForbidden, Message: "authorization config reference mismatch"}
+	}
+	if err := result.ConfigRef.Validate(); err != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeForbidden, Message: "authorization config reference is invalid", Cause: err}
+	}
+	if err := result.Policy.Validate(); err != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization policy is invalid", Cause: err}
+	}
+	return result, nil
+}
+
+func (r AuthorizationResult) Validate(request AuthorizationRequest, now time.Time) error {
+	if r.Principal == "" || len(r.Principal) > 512 || r.ConfigRef != request.ConfigRef {
+		return fmt.Errorf("authorization principal/config mismatch")
+	}
+	if err := r.ConfigRef.Validate(); err != nil {
+		return err
+	}
+	if !r.ExpiresAt.After(now) {
+		return errors.New("authorization is expired")
+	}
+	return r.Policy.Validate()
+}
