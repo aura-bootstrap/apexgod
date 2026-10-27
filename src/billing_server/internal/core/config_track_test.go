@@ -146,6 +146,48 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	}
 }
 
+func TestV3ClientParamsProjectsOnlyUIAndTemplates(t *testing.T) {
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{
+		"client":{"ui":{"prompt_placeholder":"模板提示"}},
+		"server":{
+			"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},
+			"minimax":{"url":"https://minimax.example/v2","model":"MiniMax-H3"},
+			"templates":[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]
+		}
+	}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := V3ClientParams(&ParamsRow{Version: 1, Payload: completed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatal(err)
+	}
+	if len(root) != 3 || root["contract_version"] == nil || root["client"] == nil || root["templates"] == nil {
+		t.Fatalf("client 投影根字段应仅为 contract/client/templates: %s", raw)
+	}
+	var templates []map[string]any
+	if err := json.Unmarshal(root["templates"], &templates); err != nil {
+		t.Fatal(err)
+	}
+	if len(templates) != 1 || len(templates[0]) != 6 || templates[0]["id"] != "portrait-1" ||
+		templates[0]["version"] != float64(2) || templates[0]["camera_requirement"] != "原始运镜" {
+		t.Fatalf("模板展示投影错误: %s", root["templates"])
+	}
+	for _, leaked := range []string{"deepseek", "minimax", "secret_arn", "secret_version", "api_key", "https://"} {
+		if strings.Contains(string(raw), leaked) {
+			t.Fatalf("client 投影泄露 %s: %s", leaked, raw)
+		}
+	}
+}
+
 func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
 	if err != nil {
@@ -191,8 +233,22 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := ConfigRef{Track: ConfigTrackV3, ParamVersion: 7, ContractVersion: V3ContractVersion}
+	execution := &V3ExecutionSnapshot{
+		Template: V3TextTemplate{
+			ID: "template-1", Version: 3, Name: "正脸模板",
+			VisualRequirement: "原始画面", CameraRequirement: "原始运镜", DialogueText: "原始台词",
+		},
+		DeepSeek: V3ProviderExecution{
+			URL: "https://deepseek.example/v1/chat/completions", Model: "deepseek-v4.1-flash",
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek",
+		},
+		MiniMax: V3ProviderExecution{
+			URL: "https://minimax.example/v2", Model: "MiniMax-H3",
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+	}
 	response := GenerationAuthResponse{
-		OK: true, Principal: "principal", ConfigRef: &ref, ServerPolicy: &policy, ExpiresAt: 1767229200,
+		OK: true, Principal: "principal", ConfigRef: &ref, ServerPolicy: &policy, Execution: execution, ExpiresAt: 1767229200,
 	}
 	actualJSON, err := json.Marshal(response)
 	if err != nil {

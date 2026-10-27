@@ -27,5 +27,25 @@
     "max_polls": 720,
     "artifact_retention_seconds": 604800
   },
+  "execution_snapshot": {
+    "template": {
+      "id": "template-1",
+      "version": 3,
+      "name": "正脸模板",
+      "visual_requirement": "原始画面",
+      "camera_requirement": "原始运镜",
+      "dialogue_text": "原始台词"
+    },
+    "deepseek": {
+      "url": "https://deepseek.example/v1/chat/completions",
+      "model": "deepseek-v4.1-flash",
+      "secret_arn": "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek"
+    },
+    "minimax": {
+      "url": "https://minimax.example/v2",
+      "model": "MiniMax-H3",
+      "secret_arn": "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax"
+    }
+  },
   "expires_at": 1767229200
 }

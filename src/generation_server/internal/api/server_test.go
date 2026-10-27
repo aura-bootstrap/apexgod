@@ -35,6 +35,23 @@ func testPolicy() contracts.PolicySnapshot {
 	}
 }
 
+func testExecutionSnapshot(version int64) contracts.ExecutionSnapshot {
+	return contracts.ExecutionSnapshot{
+		Template: contracts.TemplateSnapshot{
+			ID: "template-1", Version: version, Name: "正脸模板",
+			VisualRequirement: "原始画面", CameraRequirement: "原始运镜", DialogueText: "原始台词",
+		},
+		DeepSeek: contracts.ProviderExecutionConfig{
+			URL: "https://deepseek.example/v1/chat/completions", Model: contracts.DeepSeekModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek",
+		},
+		MiniMax: contracts.ProviderExecutionConfig{
+			URL: "https://minimax.example/v2", Model: contracts.MiniMaxModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+	}
+}
+
 type stubAuthorizer struct {
 	mu     sync.Mutex
 	result AuthorizationResult
@@ -99,7 +116,7 @@ func newAPIFixture(t *testing.T) *apiFixture {
 	}
 	fixture.authorizer = &stubAuthorizer{result: AuthorizationResult{
 		Principal: "principal-a", ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: contracts.ContractVersionV3},
-		Policy: policy, ExpiresAt: now.Add(30 * time.Minute),
+		Policy: policy, Execution: testExecutionSnapshot(1), ExpiresAt: now.Add(30 * time.Minute),
 	}}
 	server, err := NewServer(fixture.repository, fixture.authorizer, fixture.store, fixture.dispatcher)
 	if err != nil {
@@ -212,6 +229,9 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 	if job.AccessTokenHash != hex.EncodeToString(digest[:]) {
 		t.Fatal("stored access token hash does not match returned token")
 	}
+	if job.ExecutionSnapshot != testExecutionSnapshot(1) {
+		t.Fatalf("authorized execution snapshot was not frozen: %#v", job.ExecutionSnapshot)
+	}
 	storedJSON, _ := json.Marshal(job)
 	if bytes.Contains(storedJSON, []byte(created.JobAccessToken)) {
 		t.Fatal("raw access token was persisted")
@@ -253,7 +273,7 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 	if query.Code != http.StatusOK {
 		t.Fatalf("original-token query status = %d, body=%s", query.Code, query.Body.String())
 	}
-	for _, forbidden := range []string{"access_token_hash", "storage_key", "principal", "policy_snapshot", "provider_ref"} {
+	for _, forbidden := range []string{"access_token_hash", "storage_key", "principal", "policy_snapshot", "provider_ref", "execution_snapshot", "secret_arn", "deepseek.example", "minimax.example"} {
 		if strings.Contains(query.Body.String(), forbidden) {
 			t.Fatalf("query leaked server field %s: %s", forbidden, query.Body.String())
 		}
@@ -286,6 +306,30 @@ func TestCreateRejectsLegacyTextMaterialsAndContractV1(t *testing.T) {
 	}
 	if fixture.authorizer.callCount() != 0 || fixture.repository.ActiveJobs("principal-a") != 0 {
 		t.Fatal("legacy creation reached authorization or persisted a job")
+	}
+}
+
+func TestCreateRejectsInvalidOrMismatchedExecutionSnapshot(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(*contracts.ExecutionSnapshot)
+	}{
+		{name: "missing", mutate: func(execution *contracts.ExecutionSnapshot) { *execution = contracts.ExecutionSnapshot{} }},
+		{name: "template version", mutate: func(execution *contracts.ExecutionSnapshot) { execution.Template.Version = 2 }},
+		{name: "template id", mutate: func(execution *contracts.ExecutionSnapshot) { execution.Template.ID = "template-2" }},
+		{name: "secret arn", mutate: func(execution *contracts.ExecutionSnapshot) { execution.DeepSeek.SecretARN = "" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newAPIFixture(t)
+			test.mutate(&fixture.authorizer.result.Execution)
+			response := fixture.create(createBody("invalid-execution-"+strings.ReplaceAll(test.name, " ", "-"), "", ""))
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("invalid execution status = %d body=%s", response.Code, response.Body.String())
+			}
+			if fixture.repository.ActiveJobs("principal-a") != 0 || len(fixture.dispatcher.Messages()) != 0 {
+				t.Fatal("invalid execution snapshot persisted or dispatched a job")
+			}
+		})
 	}
 }
 

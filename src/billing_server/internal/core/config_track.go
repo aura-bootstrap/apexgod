@@ -73,27 +73,34 @@ func ParamAADForTrack(track ConfigTrack, cardKey, taskNonce string, paramVersion
 	return legacy, nil
 }
 
-const CodeConfigStale = "CONFIG_STALE"
+const (
+	CodeConfigStale           = "CONFIG_STALE"
+	CodeTemplateInvalid       = "TEMPLATE_INVALID"
+	CodeProviderNotConfigured = "PROVIDER_NOT_CONFIGURED"
+)
 
 // GenerationAuthRequest 是 generation API 经 IAM invoke 发送的直连请求。
 // SignedEnvelope 可为原始 JSON 对象或 JSON 字符串；task_info 在解码后仍保留原始字节。
 type GenerationAuthRequest struct {
-	SignedEnvelope json.RawMessage `json:"signed_envelope"`
-	ConfigRef      ConfigRef       `json:"config_ref"`
-	SourceIP       string          `json:"source_ip"`
-	ClientVersion  string          `json:"client_version"`
+	SignedEnvelope  json.RawMessage `json:"signed_envelope"`
+	ConfigRef       ConfigRef       `json:"config_ref"`
+	SourceIP        string          `json:"source_ip"`
+	ClientVersion   string          `json:"client_version"`
+	TemplateID      string          `json:"template_id"`
+	TemplateVersion int64           `json:"template_version"`
 }
 
-// GenerationAuthResponse 只暴露 principal、ConfigRef 和 server 策略快照。
+// GenerationAuthResponse 只暴露 principal、ConfigRef、server 策略和内部执行快照。
 // 不包含 param_pack、param_key、master key、client 投影或上游认证材料。
 type GenerationAuthResponse struct {
-	OK           bool            `json:"ok"`
-	Code         string          `json:"code,omitempty"`
-	Message      string          `json:"message,omitempty"`
-	Principal    string          `json:"principal,omitempty"`
-	ConfigRef    *ConfigRef      `json:"config_ref,omitempty"`
-	ServerPolicy *V3ServerPolicy `json:"server_policy_snapshot,omitempty"`
-	ExpiresAt    int64           `json:"expires_at,omitempty"`
+	OK           bool                 `json:"ok"`
+	Code         string               `json:"code,omitempty"`
+	Message      string               `json:"message,omitempty"`
+	Principal    string               `json:"principal,omitempty"`
+	ConfigRef    *ConfigRef           `json:"config_ref,omitempty"`
+	ServerPolicy *V3ServerPolicy      `json:"server_policy_snapshot,omitempty"`
+	Execution    *V3ExecutionSnapshot `json:"execution_snapshot,omitempty"`
+	ExpiresAt    int64                `json:"expires_at,omitempty"`
 }
 
 // resolvedConfig 是 verify-task 与 generation_auth 共用的授权/配置解析结果。

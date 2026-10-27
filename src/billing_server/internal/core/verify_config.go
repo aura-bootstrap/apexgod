@@ -129,7 +129,7 @@ func validateV3TaskInfo(ti map[string]any) error {
 }
 
 // AuthorizeGeneration 复用 verify-task 的授权/TS/nonce/配置解析，并核对 ConfigRef。
-// generation_auth 只返回 principal/server policy/expiresAt，不返回任何参数包或密钥。
+// generation_auth 只返回 principal/server policy/内部执行快照/expiresAt，不返回参数包或 Key 明文。
 func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequest) GenerationAuthResponse {
 	env, err := decodeGenerationEnvelope(req.SignedEnvelope)
 	if err != nil {
@@ -147,6 +147,9 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if req.ConfigRef.ContractVersion != V3ContractVersion || req.ConfigRef.ParamVersion < 1 {
 		return generationAuthError(cerr(CodeBadRequest, fmt.Sprintf("ConfigRef 须包含 V3 正整数 param_version 和 contract_version=%d", V3ContractVersion)))
 	}
+	if !v3TemplateIDPattern.MatchString(req.TemplateID) || req.TemplateVersion < 1 {
+		return generationAuthError(cerr(CodeTemplateInvalid, "模板 ID 或版本非法"))
+	}
 	resolved, err := s.verifyAndResolveConfigForClient(ctx, env, req.SourceIP, req.ClientVersion)
 	if err != nil {
 		return generationAuthError(err)
@@ -157,10 +160,31 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if req.ConfigRef.ParamVersion != resolved.ParamVersion || req.ConfigRef.ContractVersion != resolved.ContractVersion {
 		return generationAuthError(&codedError{code: CodeConfigStale, msg: "配置引用已过期,请重新获取 V3 配置", track: ConfigTrackV3})
 	}
+	detail, err := s.GetParamsHistoryDetail(ctx, resolved.ParamVersion, ConfigTrackV3)
+	if err != nil {
+		return generationAuthError(err)
+	}
+	row := &ParamsRow{Version: detail.Version, Payload: detail.Payload}
+	execution, err := v3ExecutionSnapshotForRow(row, req.TemplateID, req.TemplateVersion)
+	if err != nil {
+		return generationAuthError(err)
+	}
+	policy, err := V3ServerPolicyForRow(row)
+	if err != nil {
+		return generationAuthError(cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error()))
+	}
+	execution.DeepSeek.SecretARN, err = s.providerExecutionSecretARN(ctx, ProviderDeepSeek)
+	if err != nil {
+		return generationAuthError(err)
+	}
+	execution.MiniMax.SecretARN, err = s.providerExecutionSecretARN(ctx, ProviderMiniMax)
+	if err != nil {
+		return generationAuthError(err)
+	}
 	actualRef := ConfigRef{Track: resolved.Track, ParamVersion: resolved.ParamVersion, ContractVersion: resolved.ContractVersion}
 	return GenerationAuthResponse{
 		OK: true, Principal: resolved.Principal, ConfigRef: &actualRef,
-		ServerPolicy: &resolved.ServerPolicy, ExpiresAt: resolved.ExpiresAt,
+		ServerPolicy: &policy, Execution: &execution, ExpiresAt: resolved.ExpiresAt,
 	}
 }
 

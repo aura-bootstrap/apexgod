@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go/middleware"
 
 	"fengshen-slicer/billingserver/internal/core"
 )
@@ -24,6 +25,11 @@ const TableRedimo = "test_redimo"
 
 // NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
 func NewServer(t *testing.T) *core.Server {
+	t.Helper()
+	return NewServerWithAPIOptions(t)
+}
+
+func NewServerWithAPIOptions(t *testing.T, options ...func(*middleware.Stack) error) *core.Server {
 	t.Helper()
 	ep := os.Getenv("DDB_ENDPOINT")
 	if ep == "" {
@@ -37,6 +43,7 @@ func NewServer(t *testing.T) *core.Server {
 			func(context.Context) (aws.Credentials, error) {
 				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
 			})),
+		config.WithAPIOptions(options),
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -155,4 +156,17 @@ func (s *Server) ProviderSecretStatuses(ctx context.Context, track ConfigTrack) 
 		}
 	}
 	return out, nil
+}
+
+func (s *Server) providerExecutionSecretARN(ctx context.Context, provider Provider) (string, error) {
+	metadata, found, err := s.store.getProviderSecret(ctx, ConfigTrackV3, provider)
+	if err != nil {
+		return "", err
+	}
+	if !found || metadata.Track != ConfigTrackV3 || metadata.Provider != provider ||
+		metadata.SecretARN == "" || len(metadata.SecretARN) > 2048 || strings.ContainsAny(metadata.SecretARN, " \t\r\n") ||
+		metadata.SecretVersionID == "" || metadata.MaskedKey == "" || metadata.UpdatedAt <= 0 {
+		return "", cerr(CodeProviderNotConfigured, "DeepSeek/MiniMax URL 与 Key 必须全部配置")
+	}
+	return metadata.SecretARN, nil
 }

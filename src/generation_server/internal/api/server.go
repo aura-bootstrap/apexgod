@@ -217,10 +217,12 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 	} else {
 		sourceIP = request.RemoteAddr
 	}
-	authorized, err := s.authorizer.AuthorizeGeneration(request.Context(), AuthorizationRequest{
+	authorizationRequest := AuthorizationRequest{
 		SignedEnvelope: input.SignedEnvelope, SourceIP: sourceIP,
 		ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion,
-	})
+		TemplateID: input.Input.TemplateID, TemplateVersion: input.Input.TemplateVersion,
+	}
+	authorized, err := s.authorizer.AuthorizeGeneration(request.Context(), authorizationRequest)
 	if err != nil {
 		normalized := contracts.NormalizeError(err)
 		if normalized.Code == contracts.CodeConfigStale {
@@ -234,7 +236,7 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		s.writeError(response, status, contracts.CodeAuthorizationFailed, "new generation job was not authorized")
 		return
 	}
-	if err := authorized.Validate(AuthorizationRequest{ConfigRef: input.ConfigRef}, now); err != nil {
+	if err := authorized.Validate(authorizationRequest, now); err != nil {
 		s.writeError(response, http.StatusForbidden, contracts.CodeAuthorizationFailed, "authorization result is invalid or expired")
 		return
 	}
@@ -255,8 +257,8 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 	job := &contracts.Job{
 		ID: input.JobID, Principal: authorized.Principal, IdempotencyKey: input.IdempotencyKey,
 		RequestHash: hash, Status: contracts.JobQueued, Input: canonicalInput,
-		ConfigRef: input.ConfigRef, PolicySnapshot: authorized.Policy, SubmissionState: contracts.SubmissionNone,
-		QuotaReservation: reservation, NextPollAt: now, Artifacts: []contracts.Artifact{},
+		ConfigRef: input.ConfigRef, PolicySnapshot: authorized.Policy, ExecutionSnapshot: authorized.Execution,
+		SubmissionState: contracts.SubmissionNone, QuotaReservation: reservation, NextPollAt: now, Artifacts: []contracts.Artifact{},
 		AccessTokenHash: hex.EncodeToString(tokenHash[:]), RetainUntil: now.Add(time.Duration(authorized.Policy.ArtifactRetentionSeconds) * time.Second),
 		Version: 1, CreatedAt: now, UpdatedAt: now,
 	}

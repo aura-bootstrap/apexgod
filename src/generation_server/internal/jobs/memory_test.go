@@ -12,11 +12,29 @@ import (
 	"fengshen-slicer/generation_server/contracts"
 )
 
+func testExecutionSnapshot() contracts.ExecutionSnapshot {
+	return contracts.ExecutionSnapshot{
+		Template: contracts.TemplateSnapshot{
+			ID: "template-1", Version: 1, Name: "正脸模板",
+			VisualRequirement: "原始画面", CameraRequirement: "原始运镜", DialogueText: "原始台词",
+		},
+		DeepSeek: contracts.ProviderExecutionConfig{
+			URL: "https://deepseek.example/v1/chat/completions", Model: contracts.DeepSeekModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek",
+		},
+		MiniMax: contracts.ProviderExecutionConfig{
+			URL: "https://minimax.example/v2", Model: contracts.MiniMaxModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+	}
+}
+
 func testJob(id, principal, key, hash string, now time.Time) *contracts.Job {
 	return &contracts.Job{
 		ID: id, Principal: principal, IdempotencyKey: key, RequestHash: hash,
 		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"x"}`), Materials: []contracts.Material{},
-		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
+		ConfigRef:         contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
+		ExecutionSnapshot: testExecutionSnapshot(),
 		PolicySnapshot: contracts.PolicySnapshot{
 			Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 			MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 5, MaxInputBytes: 4096,
@@ -249,6 +267,29 @@ func TestCloneJobDeepCopiesArtifactPolicy(t *testing.T) {
 	}
 	if validateImmutable(original, clone) {
 		t.Fatal("artifact policy mutation passed the immutable-field check")
+	}
+}
+
+func TestExecutionSnapshotIsImmutable(t *testing.T) {
+	now := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
+	original := testJob("execution-immutable", "principal", "key", "hash", now)
+	for _, test := range []struct {
+		name   string
+		mutate func(*contracts.ExecutionSnapshot)
+	}{
+		{name: "template", mutate: func(snapshot *contracts.ExecutionSnapshot) { snapshot.Template.DialogueText = "替换台词" }},
+		{name: "deepseek", mutate: func(snapshot *contracts.ExecutionSnapshot) {
+			snapshot.DeepSeek.SecretARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:other"
+		}},
+		{name: "minimax", mutate: func(snapshot *contracts.ExecutionSnapshot) { snapshot.MiniMax.URL = "https://other.example/v2" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			next := CloneJob(original)
+			test.mutate(&next.ExecutionSnapshot)
+			if validateImmutable(original, next) {
+				t.Fatal("execution snapshot mutation passed the immutable-field check")
+			}
+		})
 	}
 }
 

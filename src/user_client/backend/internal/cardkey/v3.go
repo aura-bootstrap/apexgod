@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -28,8 +30,9 @@ var ErrV3ServerUpgrade = errors.New("服务器需升级以支持 V3")
 var ErrV3Config = errors.New("V3 配置校验失败")
 
 type V3Config struct {
-	ContractVersion int            `json:"contract_version"`
-	Client          V3ClientConfig `json:"client"`
+	ContractVersion int              `json:"contract_version"`
+	Client          V3ClientConfig   `json:"client"`
+	Templates       []V3TextTemplate `json:"templates"`
 }
 
 type V3ClientConfig struct {
@@ -39,6 +42,15 @@ type V3ClientConfig struct {
 type V3UIConfig struct {
 	PromptPlaceholder string `json:"prompt_placeholder"`
 	AutoDownload      bool   `json:"auto_download"`
+}
+
+type V3TextTemplate struct {
+	ID                string `json:"id"`
+	Version           int64  `json:"version"`
+	Name              string `json:"name"`
+	VisualRequirement string `json:"visual_requirement"`
+	CameraRequirement string `json:"camera_requirement"`
+	DialogueText      string `json:"dialogue_text"`
 }
 
 type V3ConfigRef struct {
@@ -54,8 +66,9 @@ type v3ParamDownload struct {
 }
 
 type v3ConfigWire struct {
-	ContractVersion *int          `json:"contract_version"`
-	Client          *v3ClientWire `json:"client"`
+	ContractVersion *int              `json:"contract_version"`
+	Client          *v3ClientWire     `json:"client"`
+	Templates       *[]V3TextTemplate `json:"templates"`
 }
 
 type v3ClientWire struct {
@@ -65,6 +78,30 @@ type v3ClientWire struct {
 type v3UIWire struct {
 	PromptPlaceholder *string `json:"prompt_placeholder"`
 	AutoDownload      *bool   `json:"auto_download"`
+}
+
+var v3TemplateIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func validateV3TemplatesForClient(templates []V3TextTemplate) error {
+	seen := make(map[string]struct{}, len(templates))
+	for _, template := range templates {
+		if !v3TemplateIDPattern.MatchString(template.ID) || template.Version < 1 || template.Version > 1<<31-1 {
+			return fmt.Errorf("%w: 模板 ID 或版本非法", ErrV3Config)
+		}
+		if _, exists := seen[template.ID]; exists {
+			return fmt.Errorf("%w: 模板 ID 重复", ErrV3Config)
+		}
+		seen[template.ID] = struct{}{}
+		for _, field := range []struct {
+			value    string
+			maxRunes int
+		}{{template.Name, 256}, {template.VisualRequirement, 16384}, {template.CameraRequirement, 16384}, {template.DialogueText, 16384}} {
+			if !utf8.ValidString(field.value) || strings.TrimSpace(field.value) == "" || utf8.RuneCountInString(field.value) > field.maxRunes {
+				return fmt.Errorf("%w: 模板文本缺失或超长", ErrV3Config)
+			}
+		}
+	}
+	return nil
 }
 
 func V3TaskInfo(clientVersion string) (json.RawMessage, error) {
@@ -199,12 +236,20 @@ func decodeV3Config(plaintext []byte) (*V3Config, error) {
 	if wire.Client.UI.AutoDownload == nil {
 		return nil, fmt.Errorf("%w: auto_download 缺失或类型非法", ErrV3Config)
 	}
+	if wire.Templates == nil {
+		return nil, fmt.Errorf("%w: templates 缺失或类型非法", ErrV3Config)
+	}
+	templates := append(make([]V3TextTemplate, 0, len(*wire.Templates)), (*wire.Templates)...)
+	if err := validateV3TemplatesForClient(templates); err != nil {
+		return nil, err
+	}
 	return &V3Config{
 		ContractVersion: *wire.ContractVersion,
 		Client: V3ClientConfig{UI: V3UIConfig{
 			PromptPlaceholder: *wire.Client.UI.PromptPlaceholder,
 			AutoDownload:      *wire.Client.UI.AutoDownload,
 		}},
+		Templates: templates,
 	}, nil
 }
 

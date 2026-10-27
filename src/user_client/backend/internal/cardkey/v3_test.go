@@ -28,6 +28,12 @@ func v3ConfigObject() map[string]any {
 				"auto_download":      false,
 			},
 		},
+		"templates": []any{
+			map[string]any{
+				"id": "template-1", "version": 1, "name": "正脸模板",
+				"visual_requirement": "原始画面", "camera_requirement": "原始运镜", "dialogue_text": "原始台词",
+			},
+		},
 	}
 }
 
@@ -136,6 +142,10 @@ func TestGuardFetchV3BindsSignedTaskInfoAndSuccessfulNonce(t *testing.T) {
 	}
 	if config.ContractVersion != 2 || config.Client.UI.PromptPlaceholder != "描述 V3 切片" || config.Client.UI.AutoDownload {
 		t.Fatalf("V3 配置解包错误: %+v", config)
+	}
+	if len(config.Templates) != 1 || config.Templates[0].ID != "template-1" || config.Templates[0].Version != 1 ||
+		config.Templates[0].VisualRequirement != "原始画面" || config.Templates[0].CameraRequirement != "原始运镜" || config.Templates[0].DialogueText != "原始台词" {
+		t.Fatalf("V3 模板投影解包错误: %+v", config.Templates)
 	}
 	if ref.Track != "v3" || ref.ParamVersion != 4 || ref.ContractVersion != 2 {
 		t.Fatalf("ConfigRef 错误: %+v", ref)
@@ -302,5 +312,61 @@ func TestUnpackV3ConfigStrictClientOnlySchema(t *testing.T) {
 		if _, err := unpackV3Config(key, pack, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
 			t.Fatalf("非法 JSON %q 应拒绝: %v", raw, err)
 		}
+	}
+}
+
+func TestUnpackV3ConfigRejectsInvalidTemplates(t *testing.T) {
+	key := v3TestKey()
+	const nonce = "nonce-templates"
+	const version = int64(1)
+	aad := V3ParamAAD(v3TestCard, nonce, version)
+	tests := []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{name: "templates 缺失", mutate: func(payload map[string]any) { delete(payload, "templates") }},
+		{name: "templates null", mutate: func(payload map[string]any) { payload["templates"] = nil }},
+		{name: "模板 ID 非法", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["id"] = "bad id"
+		}},
+		{name: "模板版本缺失", mutate: func(payload map[string]any) {
+			delete(payload["templates"].([]any)[0].(map[string]any), "version")
+		}},
+		{name: "模板版本超界", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["version"] = int64(1) << 31
+		}},
+		{name: "模板 ID 重复", mutate: func(payload map[string]any) {
+			templates := payload["templates"].([]any)
+			payload["templates"] = append(templates, templates[0])
+		}},
+		{name: "画面需求为空", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["visual_requirement"] = "  "
+		}},
+		{name: "运镜需求缺失", mutate: func(payload map[string]any) {
+			delete(payload["templates"].([]any)[0].(map[string]any), "camera_requirement")
+		}},
+		{name: "台词超长", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["dialogue_text"] = strings.Repeat("词", 16385)
+		}},
+		{name: "模板未知字段", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["future_field"] = true
+		}},
+		{name: "模板秘密泄漏", mutate: func(payload map[string]any) {
+			payload["templates"].([]any)[0].(map[string]any)["secret_arn"] = "sk-live-canary"
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := v3ConfigObject()
+			tc.mutate(payload)
+			pack := packForTest(t, key, payload, aad)
+			_, err := unpackV3Config(key, pack, v3TestCard, nonce, version)
+			if !errors.Is(err, ErrV3Config) {
+				t.Fatalf("非法模板应拒绝: %v", err)
+			}
+			if strings.Contains(err.Error(), "sk-live-canary") {
+				t.Fatalf("错误不得回显秘密值: %v", err)
+			}
+		})
 	}
 }

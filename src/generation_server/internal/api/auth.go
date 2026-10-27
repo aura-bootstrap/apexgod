@@ -15,33 +15,37 @@ import (
 )
 
 type AuthorizationRequest struct {
-	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
-	SourceIP       string              `json:"source_ip"`
-	ConfigRef      contracts.ConfigRef `json:"config_ref"`
-	ClientVersion  string              `json:"client_version"`
+	SignedEnvelope  json.RawMessage     `json:"signed_envelope"`
+	SourceIP        string              `json:"source_ip"`
+	ConfigRef       contracts.ConfigRef `json:"config_ref"`
+	ClientVersion   string              `json:"client_version"`
+	TemplateID      string              `json:"template_id"`
+	TemplateVersion int64               `json:"template_version"`
 }
 
 // AuthorizationResult is the normalized in-process result. The Lambda wire
 // representation is deliberately separate because expires_at is a Unix second
 // integer, not time.Time's RFC3339 JSON string.
 type AuthorizationResult struct {
-	Principal string                   `json:"principal"`
-	ConfigRef contracts.ConfigRef      `json:"config_ref"`
-	Policy    contracts.PolicySnapshot `json:"server_policy_snapshot"`
-	ExpiresAt time.Time                `json:"expires_at"`
+	Principal string                      `json:"principal"`
+	ConfigRef contracts.ConfigRef         `json:"config_ref"`
+	Policy    contracts.PolicySnapshot    `json:"server_policy_snapshot"`
+	Execution contracts.ExecutionSnapshot `json:"execution_snapshot"`
+	ExpiresAt time.Time                   `json:"expires_at"`
 }
 
 // authorizationResponseWire freezes the billing generation_auth response.
 // Success requires ok=true and all success fields. code/message are accepted
 // only so billing's typed business-denial response remains strict-decodable.
 type authorizationResponseWire struct {
-	OK        bool                      `json:"ok"`
-	Code      string                    `json:"code,omitempty"`
-	Message   string                    `json:"message,omitempty"`
-	Principal string                    `json:"principal,omitempty"`
-	ConfigRef *contracts.ConfigRef      `json:"config_ref,omitempty"`
-	Policy    *contracts.PolicySnapshot `json:"server_policy_snapshot,omitempty"`
-	ExpiresAt *int64                    `json:"expires_at,omitempty"`
+	OK        bool                         `json:"ok"`
+	Code      string                       `json:"code,omitempty"`
+	Message   string                       `json:"message,omitempty"`
+	Principal string                       `json:"principal,omitempty"`
+	ConfigRef *contracts.ConfigRef         `json:"config_ref,omitempty"`
+	Policy    *contracts.PolicySnapshot    `json:"server_policy_snapshot,omitempty"`
+	Execution *contracts.ExecutionSnapshot `json:"execution_snapshot,omitempty"`
+	ExpiresAt *int64                       `json:"expires_at,omitempty"`
 }
 
 // Authorizer is called by POST /v1/jobs only. Existing job access uses the
@@ -102,11 +106,11 @@ func (a *LambdaAuthorizer) AuthorizeGeneration(ctx context.Context, request Auth
 		}
 		return AuthorizationResult{}, &contracts.Error{Code: code, Message: message}
 	}
-	if wire.Code != "" || wire.Message != "" || wire.ConfigRef == nil || wire.Policy == nil || wire.ExpiresAt == nil {
+	if wire.Code != "" || wire.Message != "" || wire.ConfigRef == nil || wire.Policy == nil || wire.Execution == nil || wire.ExpiresAt == nil {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization response is missing required success fields"}
 	}
 	result := AuthorizationResult{
-		Principal: wire.Principal, ConfigRef: *wire.ConfigRef, Policy: *wire.Policy,
+		Principal: wire.Principal, ConfigRef: *wire.ConfigRef, Policy: *wire.Policy, Execution: *wire.Execution,
 		ExpiresAt: time.Unix(*wire.ExpiresAt, 0).UTC(),
 	}
 	if result.ConfigRef != request.ConfigRef {
@@ -118,7 +122,17 @@ func (a *LambdaAuthorizer) AuthorizeGeneration(ctx context.Context, request Auth
 	if err := result.Policy.Validate(); err != nil {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization policy is invalid", Cause: err}
 	}
+	if err := validateExecutionTemplate(result.Execution, request); err != nil {
+		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization execution snapshot is invalid", Cause: err}
+	}
 	return result, nil
+}
+
+func validateExecutionTemplate(execution contracts.ExecutionSnapshot, request AuthorizationRequest) error {
+	if execution.Template.ID != request.TemplateID || execution.Template.Version != request.TemplateVersion {
+		return errors.New("authorization template mismatch")
+	}
+	return execution.Validate()
 }
 
 func (r AuthorizationResult) Validate(request AuthorizationRequest, now time.Time) error {
@@ -131,5 +145,8 @@ func (r AuthorizationResult) Validate(request AuthorizationRequest, now time.Tim
 	if !r.ExpiresAt.After(now) {
 		return errors.New("authorization is expired")
 	}
-	return r.Policy.Validate()
+	if err := r.Policy.Validate(); err != nil {
+		return err
+	}
+	return validateExecutionTemplate(r.Execution, request)
 }

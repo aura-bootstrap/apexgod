@@ -43,6 +43,27 @@ type V3ServerPolicy struct {
 	ArtifactRetentionSeconds int64    `json:"artifact_retention_seconds"`
 }
 
+type V3TextTemplate struct {
+	ID                string `json:"id"`
+	Version           int64  `json:"version"`
+	Name              string `json:"name"`
+	VisualRequirement string `json:"visual_requirement"`
+	CameraRequirement string `json:"camera_requirement"`
+	DialogueText      string `json:"dialogue_text"`
+}
+
+type V3ProviderExecution struct {
+	URL       string `json:"url"`
+	Model     string `json:"model"`
+	SecretARN string `json:"secret_arn"`
+}
+
+type V3ExecutionSnapshot struct {
+	Template V3TextTemplate      `json:"template"`
+	DeepSeek V3ProviderExecution `json:"deepseek"`
+	MiniMax  V3ProviderExecution `json:"minimax"`
+}
+
 // completeParamsPayloadForTrack 冻结 V2 overlay 语义；V3 使用独立严格 schema。
 func completeParamsPayloadForTrack(track ConfigTrack, payload, current json.RawMessage) (json.RawMessage, error) {
 	if track == ConfigTrackV2 {
@@ -227,6 +248,50 @@ func validateV3Templates(raw any) error {
 	return nil
 }
 
+func v3TextTemplateFromConfig(raw map[string]any) V3TextTemplate {
+	version, _ := positiveInt64(raw["version"])
+	return V3TextTemplate{
+		ID: raw["id"].(string), Version: version, Name: raw["name"].(string),
+		VisualRequirement: raw["visual_requirement"].(string),
+		CameraRequirement: raw["camera_requirement"].(string),
+		DialogueText:      raw["dialogue_text"].(string),
+	}
+}
+
+func v3ExecutionSnapshotForRow(row *ParamsRow, templateID string, templateVersion int64) (V3ExecutionSnapshot, error) {
+	root, err := decodeDynamicObject(row.Payload)
+	if err != nil {
+		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	if err := validateV3Payload(root); err != nil {
+		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	server := root["server"].(map[string]any)
+	execution := V3ExecutionSnapshot{}
+	for _, rawTemplate := range server["templates"].([]any) {
+		template := v3TextTemplateFromConfig(rawTemplate.(map[string]any))
+		if template.ID == templateID && template.Version == templateVersion {
+			execution.Template = template
+			break
+		}
+	}
+	if execution.Template.ID == "" {
+		return V3ExecutionSnapshot{}, cerr(CodeTemplateInvalid, "所选模板不存在或版本不匹配")
+	}
+	for _, provider := range []struct {
+		name        string
+		destination *V3ProviderExecution
+	}{{"deepseek", &execution.DeepSeek}, {"minimax", &execution.MiniMax}} {
+		config := server[provider.name].(map[string]any)
+		provider.destination.URL = config["url"].(string)
+		provider.destination.Model = config["model"].(string)
+		if provider.destination.URL == "" {
+			return V3ExecutionSnapshot{}, cerr(CodeProviderNotConfigured, "DeepSeek/MiniMax URL 与 Key 必须全部配置")
+		}
+	}
+	return execution, nil
+}
+
 func allowOnlyKeys(object map[string]any, path string, allowed ...string) error {
 	known := make(map[string]bool, len(allowed))
 	for _, key := range allowed {
@@ -383,7 +448,7 @@ func (p V3ServerPolicy) validate() error {
 	return nil
 }
 
-// V3ClientParams 输出 client-only 投影，绝不携带 server 策略或上游秘密。
+// V3ClientParams 输出 client-only 投影，绝不携带 server 策略、Provider 配置或上游秘密。
 func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	root, err := decodeDynamicObject(row.Payload)
 	if err != nil {
@@ -394,6 +459,12 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	}
 	client := root["client"].(map[string]any)
 	ui := client["ui"].(map[string]any)
+	server := root["server"].(map[string]any)
+	rawTemplates := server["templates"].([]any)
+	templates := make([]V3TextTemplate, 0, len(rawTemplates))
+	for _, rawTemplate := range rawTemplates {
+		templates = append(templates, v3TextTemplateFromConfig(rawTemplate.(map[string]any)))
+	}
 	return map[string]any{
 		"contract_version": V3ContractVersion,
 		"client": map[string]any{
@@ -402,6 +473,7 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 				"auto_download":      ui["auto_download"],
 			},
 		},
+		"templates": templates,
 	}, nil
 }
 

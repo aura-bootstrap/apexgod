@@ -56,6 +56,7 @@ func billingWireRequest() AuthorizationRequest {
 	return AuthorizationRequest{
 		SignedEnvelope: json.RawMessage(`{"signed":"envelope"}`), SourceIP: "192.0.2.1",
 		ConfigRef: testPolicyConfigRef(), ClientVersion: "3.0.0",
+		TemplateID: "template-1", TemplateVersion: 3,
 	}
 }
 
@@ -101,6 +102,9 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	if !reflect.DeepEqual(authorized.Policy, expectedBillingWirePolicy()) {
 		t.Fatalf("policy wire mismatch:\n got=%#v\nwant=%#v", authorized.Policy, expectedBillingWirePolicy())
 	}
+	if !reflect.DeepEqual(authorized.Execution, testExecutionSnapshot(3)) {
+		t.Fatalf("execution wire mismatch:\n got=%#v\nwant=%#v", authorized.Execution, testExecutionSnapshot(3))
+	}
 	if err := authorized.Validate(request, time.Unix(billingWireExpiresAt-1, 0)); err != nil {
 		t.Fatalf("complete billing authorization did not validate: %v", err)
 	}
@@ -114,6 +118,7 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	wantRef := map[string]any{"track": "v3", "param_version": float64(7), "contract_version": float64(contracts.ContractVersionV3)}
 	wantEnvelope := map[string]any{"signed": "envelope"}
 	if wire["source_ip"] != "192.0.2.1" || wire["client_version"] != "3.0.0" ||
+		wire["template_id"] != "template-1" || wire["template_version"] != float64(3) ||
 		!reflect.DeepEqual(wire["signed_envelope"], wantEnvelope) || !reflect.DeepEqual(wire["config_ref"], wantRef) {
 		t.Fatalf("authorization invocation changed identity fields: %#v", wire)
 	}
@@ -144,6 +149,15 @@ func TestLambdaAuthorizerRejectsUnknownFieldsAtEveryLevel(t *testing.T) {
 		}},
 		{"policy", func(payload map[string]any) {
 			payload["server_policy_snapshot"].(map[string]any)["unexpected"] = true
+		}},
+		{"execution", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["unexpected"] = true
+		}},
+		{"execution template", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["template"].(map[string]any)["unexpected"] = true
+		}},
+		{"execution provider", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["deepseek"].(map[string]any)["unexpected"] = true
 		}},
 	}
 	for _, test := range tests {
@@ -181,6 +195,7 @@ func TestLambdaAuthorizerRequiresOKAndUnixSecondExpiry(t *testing.T) {
 		{"principal missing", func(payload map[string]any) { delete(payload, "principal") }},
 		{"config ref missing", func(payload map[string]any) { delete(payload, "config_ref") }},
 		{"policy missing", func(payload map[string]any) { delete(payload, "server_policy_snapshot") }},
+		{"execution missing", func(payload map[string]any) { delete(payload, "execution_snapshot") }},
 		{"config track missing", func(payload map[string]any) {
 			delete(payload["config_ref"].(map[string]any), "track")
 		}},
@@ -227,6 +242,50 @@ func TestLambdaAuthorizerRequiresOKAndUnixSecondExpiry(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "canary-upstream-secret") {
 		t.Fatalf("billing denial message leaked through authorization: %v", err)
+	}
+}
+
+func TestLambdaAuthorizerRequiresValidMatchingExecutionSnapshot(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"template id mismatch", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["template"].(map[string]any)["id"] = "template-2"
+		}},
+		{"template version mismatch", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["template"].(map[string]any)["version"] = 2
+		}},
+		{"deepseek url missing", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["deepseek"].(map[string]any)["url"] = ""
+		}},
+		{"deepseek model mismatch", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["deepseek"].(map[string]any)["model"] = "other"
+		}},
+		{"deepseek arn missing", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["deepseek"].(map[string]any)["secret_arn"] = ""
+		}},
+		{"minimax url missing", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["minimax"].(map[string]any)["url"] = ""
+		}},
+		{"minimax model mismatch", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["minimax"].(map[string]any)["model"] = "other"
+		}},
+		{"minimax arn missing", func(payload map[string]any) {
+			payload["execution_snapshot"].(map[string]any)["minimax"].(map[string]any)["secret_arn"] = ""
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stub := &invokeStub{output: &lambda.InvokeOutput{Payload: mutateBillingWireFixture(t, test.mutate)}}
+			authorizer, err := NewLambdaAuthorizer(stub, "generation_auth")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := authorizer.AuthorizeGeneration(context.Background(), billingWireRequest()); err == nil {
+				t.Fatal("invalid or mismatched execution snapshot was accepted")
+			}
+		})
 	}
 }
 

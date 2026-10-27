@@ -1,13 +1,16 @@
 package core_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	redimo "github.com/aura-studio/redimo/v2"
+	"github.com/aws/smithy-go/middleware"
 
 	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
@@ -69,6 +72,90 @@ func saveV3Prompt(t *testing.T, s *core.Server, prompt string, baseVersion int64
 	return version
 }
 
+func saveV3GenerationConfig(t *testing.T, s *core.Server, prompt string, baseVersion int64) int64 {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{
+		"client": map[string]any{"ui": map[string]any{"prompt_placeholder": prompt}},
+		"server": map[string]any{
+			"deepseek": map[string]any{"url": "https://deepseek.example/v1/chat/completions", "model": "deepseek-v4.1-flash"},
+			"minimax":  map[string]any{"url": "https://minimax.example/v2", "model": "MiniMax-H3"},
+			"templates": []any{map[string]any{
+				"id": "template-1", "version": 1, "name": "正脸模板",
+				"visual_requirement": "原始画面", "camera_requirement": "原始运镜", "dialogue_text": "原始台词",
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := s.PutParams(ctx(), payload, "v3-test", baseVersion, core.ConfigTrackV3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return version
+}
+
+func setV3GenerationKeys(t *testing.T, s *core.Server) {
+	t.Helper()
+	configureRecordingSecrets(s)
+	for provider, key := range map[core.Provider]string{
+		core.ProviderDeepSeek: "sk-deepseek-generation-canary",
+		core.ProviderMiniMax:  "sk-minimax-generation-canary",
+	} {
+		if _, err := s.SetProviderKey(ctx(), core.ConfigTrackV3, provider, key, "v3-test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func authorizeV3ForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, ref core.ConfigRef, nonce, templateID string, templateVersion int64) core.GenerationAuthResponse {
+	t.Helper()
+	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), nonce)
+	signedEnvelope, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		TemplateID: templateID, TemplateVersion: templateVersion,
+	})
+}
+
+type generationAuthOperationRecorder struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (r *generationAuthOperationRecorder) record(stack *middleware.Stack) error {
+	return stack.Initialize.Add(middleware.InitializeMiddlewareFunc(
+		"generation-auth-operation-recorder",
+		func(ctx context.Context, input middleware.InitializeInput, next middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) {
+			r.mu.Lock()
+			r.names = append(r.names, middleware.GetOperationName(ctx))
+			r.mu.Unlock()
+			return next.HandleInitialize(ctx, input)
+		},
+	), middleware.Before)
+}
+
+func (r *generationAuthOperationRecorder) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.names = nil
+}
+
+func (r *generationAuthOperationRecorder) count(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, operation := range r.names {
+		if operation == name {
+			count++
+		}
+	}
+	return count
+}
+
 func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
 	s := testutil.NewServer(t)
 	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
@@ -122,6 +209,14 @@ func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
 	}
 	if _, present := v3Params["master"]; present {
 		t.Fatalf("公共 V3 参数包不得包含 V2 七域: %v", v3Params)
+	}
+	if templates, present := v3Params["templates"].([]any); !present || len(templates) != 0 {
+		t.Fatalf("公共 V3 参数包应包含空模板投影: %v", v3Params)
+	}
+	for _, forbidden := range []string{"deepseek", "minimax", "secret_arn", "provider_secret_status"} {
+		if _, present := v3Params[forbidden]; present {
+			t.Fatalf("公共 V3 参数包不得包含 %s: %v", forbidden, v3Params)
+		}
 	}
 	ui := v3Params["client"].(map[string]any)["ui"].(map[string]any)
 	if ui["prompt_placeholder"] != "same-card-v3" || v3Params["contract_version"] != float64(core.V3ContractVersion) {
@@ -195,16 +290,20 @@ func TestV3MissingLockDetailFailsClosedWithoutCrossTrackFallback(t *testing.T) {
 
 func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	s := testutil.NewServer(t)
-	saveV3Prompt(t, s, "server-policy-only", 0)
+	saveV3GenerationConfig(t, s, "server-policy-only", 0)
+	setV3GenerationKeys(t, s)
 	fixture := activateV3Device(t, s)
 	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
-	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-ok")
-	signedEnvelope, _ := json.Marshal(env)
-	resp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
-		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
-	})
+	resp := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-ok", "template-1", 1)
 	if !resp.OK || resp.Principal != fixture.key || resp.ConfigRef == nil || *resp.ConfigRef != ref ||
-		resp.ServerPolicy == nil || resp.ServerPolicy.Provider != "minimax-h3" || resp.ExpiresAt != fixture.expiresAt {
+		resp.ServerPolicy == nil || resp.ServerPolicy.Provider != "minimax-h3" || resp.ExpiresAt != fixture.expiresAt ||
+		resp.Execution == nil || resp.Execution.Template.ID != "template-1" || resp.Execution.Template.Version != 1 ||
+		resp.Execution.Template.CameraRequirement != "原始运镜" ||
+		resp.Execution.DeepSeek.URL != "https://deepseek.example/v1/chat/completions" ||
+		resp.Execution.DeepSeek.Model != "deepseek-v4.1-flash" ||
+		resp.Execution.DeepSeek.SecretARN != "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek" ||
+		resp.Execution.MiniMax.URL != "https://minimax.example/v2" || resp.Execution.MiniMax.Model != "MiniMax-H3" ||
+		resp.Execution.MiniMax.SecretARN != "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax" {
 		t.Fatalf("generation_auth 成功响应异常: %+v", resp)
 	}
 	raw, err := json.Marshal(resp)
@@ -215,25 +314,21 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		t.Fatal(err)
 	}
-	allowedRoot := map[string]bool{"ok": true, "principal": true, "config_ref": true, "server_policy_snapshot": true, "expires_at": true}
+	allowedRoot := map[string]bool{"ok": true, "principal": true, "config_ref": true, "server_policy_snapshot": true, "execution_snapshot": true, "expires_at": true}
 	for key := range root {
 		if !allowedRoot[key] {
 			t.Fatalf("generation_auth 响应含未允许字段 %s: %s", key, raw)
 		}
 	}
-	for _, leaked := range []string{`"param_pack"`, `"param_key"`, `"param_key_enc"`, `"master"`, `"master_key"`, `"client"`, `"upstream_token"`, `"authorization"`} {
+	for _, leaked := range []string{`"param_pack"`, `"param_key"`, `"param_key_enc"`, `"master"`, `"master_key"`, `"client"`, `"upstream_token"`, `"authorization"`, `"secret_version_id"`, `"masked_key"`, "sk-deepseek-generation-canary", "sk-minimax-generation-canary"} {
 		if strings.Contains(string(raw), leaked) {
 			t.Fatalf("generation_auth 响应泄露字段 %s: %s", leaked, raw)
 		}
 	}
 
 	saveV3Prompt(t, s, "new-current", 1)
-	staleEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-stale")
-	staleEnvelope, _ := json.Marshal(staleEnv)
-	stale := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
-		SignedEnvelope: staleEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
-	})
-	if stale.OK || stale.Code != core.CodeConfigStale || stale.Principal != "" || stale.ConfigRef != nil || stale.ServerPolicy != nil {
+	stale := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-stale", "template-1", 1)
+	if stale.OK || stale.Code != core.CodeConfigStale || stale.Principal != "" || stale.ConfigRef != nil || stale.ServerPolicy != nil || stale.Execution != nil {
 		t.Fatalf("实际选中配置变化应 CONFIG_STALE: %+v", stale)
 	}
 
@@ -242,6 +337,7 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	currentRef := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 2, ContractVersion: core.V3ContractVersion}
 	mismatch := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: mismatchEnvelope, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.1",
+		TemplateID: "template-1", TemplateVersion: 1,
 	})
 	if mismatch.OK || mismatch.Code != core.CodeTaskInfoInvalid {
 		t.Fatalf("外部 client_version 不得绕过已签名版本锁路由: %+v", mismatch)
@@ -253,8 +349,60 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	stringRaw, _ := json.Marshal(string(objectRaw))
 	stringResp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: stringRaw, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		TemplateID: "template-1", TemplateVersion: 1,
 	})
-	if !stringResp.OK || stringResp.ConfigRef == nil || *stringResp.ConfigRef != currentRef {
+	if !stringResp.OK || stringResp.ConfigRef == nil || *stringResp.ConfigRef != currentRef || stringResp.Execution == nil {
 		t.Fatalf("字符串 signed_envelope 直连形态应通过: %+v", stringResp)
+	}
+}
+
+func TestGenerationAuthFailsClosedForTemplateProviderAndSecrets(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3GenerationConfig(t, s, "complete", 0)
+	fixture := activateV3Device(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	for _, request := range []struct {
+		name            string
+		templateID      string
+		templateVersion int64
+	}{{"模板不存在", "missing", 1}, {"模板版本不符", "template-1", 2}} {
+		t.Run(request.name, func(t *testing.T) {
+			resp := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-"+request.templateID+"-bad", request.templateID, request.templateVersion)
+			if resp.OK || resp.Code != core.CodeTemplateInvalid || resp.Execution != nil {
+				t.Fatalf("精确模板解析应失败: %+v", resp)
+			}
+		})
+	}
+	missingSecrets := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-no-secrets", "template-1", 1)
+	if missingSecrets.OK || missingSecrets.Code != core.CodeProviderNotConfigured || missingSecrets.Execution != nil {
+		t.Fatalf("秘密元数据缺失必须拒绝: %+v", missingSecrets)
+	}
+	setV3GenerationKeys(t, s)
+	payload := json.RawMessage(`{"server":{"deepseek":{"url":""}}}`)
+	version, err := s.PutParams(ctx(), payload, "v3-test", 1, core.ConfigTrackV3)
+	if err != nil || version != 2 {
+		t.Fatalf("保存缺 URL 配置: version=%d err=%v", version, err)
+	}
+	ref.ParamVersion = version
+	missingURL := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-no-url", "template-1", 1)
+	if missingURL.OK || missingURL.Code != core.CodeProviderNotConfigured || missingURL.Execution != nil {
+		t.Fatalf("Provider URL 缺失必须拒绝: %+v", missingURL)
+	}
+}
+
+func TestGenerationAuthUsesDirectAddressedHistoryWithoutScan(t *testing.T) {
+	recorder := &generationAuthOperationRecorder{}
+	s := testutil.NewServerWithAPIOptions(t, recorder.record)
+	saveV3GenerationConfig(t, s, "direct-history", 0)
+	setV3GenerationKeys(t, s)
+	fixture := activateV3Device(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	recorder.reset()
+	resp := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-no-scan", "template-1", 1)
+	if !resp.OK || resp.Execution == nil {
+		t.Fatalf("直接寻址授权失败: %+v", resp)
+	}
+	if recorder.count("Scan") != 0 || recorder.count("GetItem") == 0 {
+		t.Fatalf("generation_auth 历史与秘密元数据必须直接寻址: Scan=%d GetItem=%d", recorder.count("Scan"), recorder.count("GetItem"))
 	}
 }

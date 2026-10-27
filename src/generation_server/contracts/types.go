@@ -243,31 +243,32 @@ type JobError struct {
 // Job is the server persistence model. AccessTokenHash contains a SHA-256 hash,
 // never the bearer token. Use View for all external responses.
 type Job struct {
-	ID                string           `json:"id"`
-	Principal         string           `json:"principal"`
-	IdempotencyKey    string           `json:"idempotency_key"`
-	RequestHash       string           `json:"request_hash"`
-	Status            JobStatus        `json:"status"`
-	Input             json.RawMessage  `json:"input"`
-	Materials         []Material       `json:"materials"`
-	ConfigRef         ConfigRef        `json:"config_ref"`
-	PolicySnapshot    PolicySnapshot   `json:"policy_snapshot"`
-	ProviderRef       string           `json:"provider_ref,omitempty"`
-	SubmissionState   SubmissionState  `json:"submission_state"`
-	QuotaReservation  QuotaReservation `json:"quota_reservation"`
-	NextPollAt        time.Time        `json:"next_poll_at"`
-	LeaseID           string           `json:"lease_id,omitempty"`
-	LeaseUntil        time.Time        `json:"lease_until,omitempty"`
-	SubmitAttempts    int              `json:"submit_attempts"`
-	PollAttempts      int              `json:"poll_attempts"`
-	Artifacts         []Artifact       `json:"artifacts"`
-	AccessTokenHash   string           `json:"access_token_hash"`
-	CancelRequestedAt *time.Time       `json:"cancel_requested_at,omitempty"`
-	RetainUntil       time.Time        `json:"retain_until"`
-	LastError         *JobError        `json:"last_error,omitempty"`
-	Version           int64            `json:"version"`
-	CreatedAt         time.Time        `json:"created_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
+	ID                string            `json:"id"`
+	Principal         string            `json:"principal"`
+	IdempotencyKey    string            `json:"idempotency_key"`
+	RequestHash       string            `json:"request_hash"`
+	Status            JobStatus         `json:"status"`
+	Input             json.RawMessage   `json:"input"`
+	Materials         []Material        `json:"materials"`
+	ConfigRef         ConfigRef         `json:"config_ref"`
+	PolicySnapshot    PolicySnapshot    `json:"policy_snapshot"`
+	ExecutionSnapshot ExecutionSnapshot `json:"execution_snapshot"`
+	ProviderRef       string            `json:"provider_ref,omitempty"`
+	SubmissionState   SubmissionState   `json:"submission_state"`
+	QuotaReservation  QuotaReservation  `json:"quota_reservation"`
+	NextPollAt        time.Time         `json:"next_poll_at"`
+	LeaseID           string            `json:"lease_id,omitempty"`
+	LeaseUntil        time.Time         `json:"lease_until,omitempty"`
+	SubmitAttempts    int               `json:"submit_attempts"`
+	PollAttempts      int               `json:"poll_attempts"`
+	Artifacts         []Artifact        `json:"artifacts"`
+	AccessTokenHash   string            `json:"access_token_hash"`
+	CancelRequestedAt *time.Time        `json:"cancel_requested_at,omitempty"`
+	RetainUntil       time.Time         `json:"retain_until"`
+	LastError         *JobError         `json:"last_error,omitempty"`
+	Version           int64             `json:"version"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
 type ArtifactView struct {

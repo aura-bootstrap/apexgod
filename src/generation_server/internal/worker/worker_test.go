@@ -32,6 +32,23 @@ func workerPolicy() contracts.PolicySnapshot {
 	}
 }
 
+func workerExecutionSnapshot() contracts.ExecutionSnapshot {
+	return contracts.ExecutionSnapshot{
+		Template: contracts.TemplateSnapshot{
+			ID: "template-1", Version: 1, Name: "正脸模板",
+			VisualRequirement: "原始画面", CameraRequirement: "原始运镜", DialogueText: "原始台词",
+		},
+		DeepSeek: contracts.ProviderExecutionConfig{
+			URL: "https://deepseek.example/v1/chat/completions", Model: contracts.DeepSeekModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek",
+		},
+		MiniMax: contracts.ProviderExecutionConfig{
+			URL: "https://minimax.example/v2", Model: contracts.MiniMaxModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+	}
+}
+
 type workerFixture struct {
 	repository *jobs.MemoryRepository
 	store      artifacts.Store
@@ -54,7 +71,8 @@ func newWorkerFixture(t *testing.T, implementation contracts.Provider, store art
 		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"test"}`),
 		Materials: []contracts.Material{{ID: "source", DurationMS: 5000}},
 		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2}, PolicySnapshot: policy,
-		SubmissionState: contracts.SubmissionNone, NextPollAt: now,
+		ExecutionSnapshot: workerExecutionSnapshot(),
+		SubmissionState:   contracts.SubmissionNone, NextPollAt: now,
 		QuotaReservation: contracts.QuotaReservation{
 			ID: "reservation-1", Principal: "principal", JobID: "job-1", Units: policy.QuotaUnits,
 			Limit: policy.MaxActiveQuotaUnits, State: contracts.QuotaReserved, CreatedAt: now, UpdatedAt: now,

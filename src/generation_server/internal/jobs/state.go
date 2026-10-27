@@ -77,6 +77,7 @@ func validateImmutable(old, next *contracts.Job) bool {
 		old.IdempotencyKey == next.IdempotencyKey && old.RequestHash == next.RequestHash &&
 		bytes.Equal(old.Input, next.Input) && reflect.DeepEqual(old.Materials, next.Materials) &&
 		old.ConfigRef == next.ConfigRef && reflect.DeepEqual(old.PolicySnapshot, next.PolicySnapshot) &&
+		old.ExecutionSnapshot == next.ExecutionSnapshot &&
 		old.AccessTokenHash == next.AccessTokenHash && old.CreatedAt.Equal(next.CreatedAt) &&
 		old.RetainUntil.Equal(next.RetainUntil) &&
 		old.QuotaReservation.ID == next.QuotaReservation.ID &&
