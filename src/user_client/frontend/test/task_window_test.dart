@@ -4,93 +4,108 @@ import 'package:fengshen_user_client/app_state.dart';
 import 'package:fengshen_user_client/engine_client.dart';
 import 'package:fengshen_user_client/models.dart';
 
-/// 假引擎客户端:内存里持 150 个任务,按分页参数出窗。
+/// 假引擎：150 个字符串 ID 任务，严格按 sequence 游标分页。
 class FakeClient extends EngineClient {
   final List<TaskInfo> all = [
     for (var i = 150; i >= 1; i--)
-      TaskInfo(i, 't$i', '', '', const [], '', '', 'created',
-          30, 0, 0, 0, 0, 0, ''),
+      TaskInfo(
+        sequence: i,
+        id: 'job-$i',
+        name: 't$i',
+        status: 'queued',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      ),
   ];
+  final beforeCalls = <int>[];
+  final afterCalls = <int>[];
 
   @override
   Future<TaskWindow> tasks(
-      {int beforeId = 0, int afterId = 0, int limit = 100}) async {
+      {int beforeSequence = 0,
+      int afterSequence = 0,
+      int limit = 100}) async {
+    beforeCalls.add(beforeSequence);
+    afterCalls.add(afterSequence);
     Iterable<TaskInfo> page;
-    if (afterId > 0) {
-      // 与引擎 ListTasksAfter 同语义:id>afterId 里最小的 limit 条,返回倒序
-      final asc =
-          all.reversed.where((t) => t.id > afterId).take(limit).toList();
+    if (afterSequence > 0) {
+      final asc = all.reversed
+          .where((t) => t.sequence > afterSequence)
+          .take(limit)
+          .toList();
       page = asc.reversed;
     } else {
-      page = all.where((t) => beforeId <= 0 || t.id < beforeId).take(limit);
+      page = all
+          .where((t) => beforeSequence <= 0 || t.sequence < beforeSequence)
+          .take(limit);
     }
     final list = page.toList();
     return TaskWindow(
       list,
       all.length,
-      list.isNotEmpty && list.first.id < all.first.id,
-      list.isNotEmpty && list.last.id > all.last.id,
+      list.isNotEmpty && list.first.sequence < all.first.sequence,
+      list.isNotEmpty && list.last.sequence > all.last.sequence,
     );
   }
 }
 
 void main() {
-  test('任务窗口:首窗最新 100 条,双向滚动滑动窗口,内存恒 ≤100', () async {
-    final st = AppState(FakeClient());
+  test('任务窗口:string ID 不参与分页，双向滚动只用 sequence', () async {
+    final client = FakeClient();
+    final st = AppState(client);
 
-    // 首窗:最新 100 条(150..51),下方还有
     await st.refreshTasks();
     expect(st.taskList.length, 100);
-    expect(st.taskList.first.id, 150);
-    expect(st.taskList.last.id, 51);
+    expect(st.taskList.first.id, 'job-150');
+    expect(st.taskList.last.id, 'job-51');
     expect(st.taskTotal, 150);
     expect(st.hasNewerTasks, isFalse);
     expect(st.hasOlderTasks, isTrue);
 
-    // 往下滚:追加 50..1,窗口裁掉顶部(150..101),内容变为 100..1
     await st.loadOlderTasks();
+    expect(client.beforeCalls.last, 51);
     expect(st.taskList.length, 100);
-    expect(st.taskList.first.id, 100);
-    expect(st.taskList.last.id, 1);
-    expect(st.hasNewerTasks, isTrue); // 顶端被裁 → 上方有更新任务
-    expect(st.hasOlderTasks, isFalse); // 已到底
+    expect(st.taskList.first.id, 'job-100');
+    expect(st.taskList.last.id, 'job-1');
+    expect(st.hasNewerTasks, isTrue);
+    expect(st.hasOlderTasks, isFalse);
 
-    // 继续往下:无更旧,不变
     await st.loadOlderTasks();
-    expect(st.taskList.first.id, 100);
+    expect(st.taskList.first.id, 'job-100');
 
-    // 往上滚:前插 150..101,窗口裁掉尾部(50..1),内容回到 150..51
     await st.loadNewerTasks();
+    expect(client.afterCalls.last, 100);
     expect(st.taskList.length, 100);
-    expect(st.taskList.first.id, 150);
-    expect(st.taskList.last.id, 51);
+    expect(st.taskList.first.id, 'job-150');
+    expect(st.taskList.last.id, 'job-51');
     expect(st.hasNewerTasks, isFalse);
     expect(st.hasOlderTasks, isTrue);
   });
 
-  test('任务窗口:原位刷新锚定窗口顶 id,选中任务被裁后快照仍可读', () async {
-    final st = AppState(FakeClient());
+  test('任务窗口:原位刷新锚定窗口顶 sequence，裁出后保留选中快照', () async {
+    final client = FakeClient();
+    final st = AppState(client);
     await st.refreshTasks();
-    st.openTask(120); // 窗口内选中
-    expect(st.selectedTask?.id, 120);
+    st.openTask('job-120');
+    expect(st.selectedTask?.id, 'job-120');
 
-    // 往下滑两屏:120 被裁出窗口
     await st.loadOlderTasks();
-    expect(st.taskList.any((t) => t.id == 120), isFalse);
-    expect(st.selectedTaskId, 120);
-    expect(st.selectedTask?.id, 120); // 快照兜底,运行页头部仍可显示
+    expect(st.taskList.any((t) => t.id == 'job-120'), isFalse);
+    expect(st.selectedTaskId, 'job-120');
+    expect(st.selectedTask?.id, 'job-120');
 
-    // 原位刷新:窗口不跳回最新
     await st.refreshTasks();
-    expect(st.taskList.first.id, 100);
+    expect(client.beforeCalls.last, 101);
+    expect(st.taskList.first.id, 'job-100');
   });
 
-  test('任务窗口:小列表(3 条)无窗口外方向', () async {
+  test('任务窗口:小列表无窗口外方向', () async {
     final c = FakeClient();
-    c.all.removeRange(0, 147); // 剩 id 3..1
+    c.all.removeRange(0, 147);
     final st = AppState(c);
     await st.refreshTasks();
     expect(st.taskList.length, 3);
+    expect(st.taskList.map((t) => t.id), ['job-3', 'job-2', 'job-1']);
     expect(st.hasNewerTasks, isFalse);
     expect(st.hasOlderTasks, isFalse);
   });

@@ -12,13 +12,11 @@ class _ResourceClient extends EngineClient {
   int ffmpegCalls = 0;
 
   @override
-  Future<Map<String, dynamic>> runState() async => {
-        'running': isRunning,
-        'done': 0,
-        'total': 1,
-        'version_workers': isRunning ? 3 : 0,
-        'stage': isRunning ? 'encoding' : '',
-      };
+  Future<RunStateInfo> runState() async => RunStateInfo(
+        running: isRunning,
+        activeTaskIds: isRunning ? const ['job-1'] : const [],
+        stage: isRunning ? 'generation' : '',
+      );
 
   @override
   Future<Map<String, dynamic>> ffmpegStatus() async {
@@ -42,24 +40,26 @@ class _ResourceClient extends EngineClient {
 
 class _ResumeResourceClient extends _ResourceClient {
   @override
-  Future<String> runTask(int id) async => 'started';
+  Future<String> runTask(String id) async => 'queued';
 
   @override
   Future<TaskWindow> tasks(
-          {int beforeId = 0, int afterId = 0, int limit = 100}) async =>
+          {int beforeSequence = 0,
+          int afterSequence = 0,
+          int limit = 100}) async =>
       const TaskWindow([], 0, false, false);
 }
 
 void main() {
-  testWidgets('点击续跑后立即启动资源轮询', (t) async {
+  testWidgets('请求运行后立即启动资源轮询', (t) async {
     final client = _ResumeResourceClient();
     final state = AppState(client);
 
-    await state.runTask(7);
+    await state.runTask('job-1');
     await t.pump();
 
     expect(state.running, isTrue);
-    expect(state.versionWorkers, 3);
+    expect(state.activeTaskIds, ['job-1']);
     expect(client.ffmpegCalls, 1);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
@@ -75,7 +75,7 @@ void main() {
 
     await state.refreshRunState();
     await t.pump();
-    expect(state.versionWorkers, 3);
+    expect(state.activeTaskIds, ['job-1']);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
     expect(state.ffmpegMemUsage, 4.8);
@@ -91,7 +91,7 @@ void main() {
 
     client.isRunning = false;
     await state.refreshRunState();
-    expect(state.versionWorkers, 0);
+    expect(state.activeTaskIds, isEmpty);
     expect(state.ffmpegCpuUsage, 0);
     expect(state.ffmpegGpuUsage, 0);
     expect(state.ffmpegMemUsage, 0);

@@ -201,6 +201,53 @@ func (s *server) ffPipeline(build int) {
 	s.ffReadyNow()
 }
 
+// ffPipelineV3 keeps the existing readiness/download shell but never reads V2
+// config, probes OpenCL/encoder policy, or schedules a V2 queue.
+func (s *server) ffPipelineV3(build int) {
+	s.ffSet(ffChecking, "")
+	if err := s.runner.Exist(); err == nil {
+		s.ffSet(ffReady, "")
+		return
+	}
+	s.ffSet(ffDownloading, "")
+	s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "V3 SlicePlan renderer: 正在准备 ffmpeg/ffprobe"})
+	lastPct := -1.0
+	err := s.ffInstallV3(context.Background(), build, func(pct float64) {
+		s.ffMu.Lock()
+		s.ffPct = pct
+		s.ffMu.Unlock()
+		if pct-lastPct >= 0.01 || pct >= 1 {
+			lastPct = pct
+			s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
+		}
+	})
+	if err != nil {
+		s.ffSet(ffFailed, err.Error())
+		return
+	}
+	s.ffSet(ffReady, "")
+}
+
+func (s *server) ffInstallV3(ctx context.Context, build int, cb func(float64)) error {
+	if build < 0 || build >= len(config.FFmpegBuilds) {
+		build = 0
+	}
+	selected := config.FFmpegBuilds[build]
+	if err := os.MkdirAll(s.binDir, 0o755); err != nil {
+		return err
+	}
+	temporary := filepath.Join(s.binDir, "ffmpeg-download.zip")
+	defer os.Remove(temporary)
+	downloader := &ffmpeg.Downloader{}
+	if err := downloader.Download(ctx, selected.URL, temporary, cb); err != nil {
+		return err
+	}
+	if err := ffmpeg.ExtractFFmpeg(temporary, s.binDir); err != nil {
+		return err
+	}
+	return s.runner.Exist()
+}
+
 // ffInstall 下载指定构建并解压到 bin 目录,随后重连(Exist)。
 // 界面配置的自定义下载地址/代理优先于内置构建;cb 报下载进度 0~1。
 func (s *server) ffInstall(ctx context.Context, build int, cb func(float64)) error {
@@ -247,11 +294,13 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["source"] = src
 		resp["ffmpeg"] = ff
 		resp["ffprobe"] = fp
-		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
-		if cfg, err := s.loadConfig(); err == nil && cfg != nil {
-			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
-			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
-			resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec
+		// V2 编码模式只属于 legacyRoutes；V3 状态不读取 config.json。
+		if !s.productionV3() {
+			if cfg, err := s.loadConfig(); err == nil && cfg != nil {
+				resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
+				resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
+				resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec
+			}
 		}
 	}
 	if errStr != "" {
@@ -287,7 +336,11 @@ func (s *server) handleFFRecheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中,请稍候")
 		return
 	}
-	go s.ffPipeline(0)
+	if s.productionV3() {
+		go s.ffPipelineV3(0)
+	} else {
+		go s.ffPipeline(0)
+	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "rechecking"})
 }
 
@@ -300,6 +353,22 @@ func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&req)
 	if req.Build < 0 || req.Build >= len(config.FFmpegBuilds) {
 		req.Build = 0
+	}
+	if s.productionV3() {
+		s.mu.Lock()
+		running := len(s.v3Runs) > 0
+		s.mu.Unlock()
+		if running {
+			writeErr(w, http.StatusConflict, "V3 任务运行中，暂不能替换 renderer 工具")
+			return
+		}
+		if !s.ffTryStart() {
+			writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中，请稍候")
+			return
+		}
+		go s.ffPipelineV3(req.Build)
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading", "name": config.FFmpegBuilds[req.Build].Name})
+		return
 	}
 
 	s.mu.Lock()

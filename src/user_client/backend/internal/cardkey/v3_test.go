@@ -1,0 +1,306 @@
+package cardkey
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const v3TestCard = "AAAA-BBBB-CCCC-DDDD"
+
+func v3TestKey() []byte { return []byte("0123456789abcdef0123456789abcdef") }
+
+func v3ConfigObject() map[string]any {
+	return map[string]any{
+		"contract_version": 1,
+		"client": map[string]any{
+			"ui": map[string]any{
+				"prompt_placeholder": "描述 V3 切片",
+				"auto_download":      false,
+			},
+		},
+	}
+}
+
+func verifyV3Envelope(env *envelope, identity *DeviceIdentity, wantTaskInfo json.RawMessage) error {
+	if env.Action != "verify-task" {
+		return fmt.Errorf("action=%q", env.Action)
+	}
+	if !bytes.Equal(env.TaskInfo, wantTaskInfo) {
+		return fmt.Errorf("task_info=%s want %s", env.TaskInfo, wantTaskInfo)
+	}
+	if env.Auth.CardKey != v3TestCard || env.Auth.MachineHash != identity.DeviceID {
+		return fmt.Errorf("授权身份字段不匹配")
+	}
+	publicKey, err := base64.StdEncoding.DecodeString(identity.PublicKey)
+	if err != nil {
+		return err
+	}
+	signature, err := base64.StdEncoding.DecodeString(env.Auth.DeviceSignature)
+	if err != nil {
+		return err
+	}
+	message := DeviceTranscript(env.Action, env.Auth.CardKey, env.Auth.MachineHash, env.Auth.DeviceID, env.Auth.HardwareFingerprints, env.Auth.TS, env.Auth.Nonce, env.TaskInfo)
+	if !ed25519.Verify(ed25519.PublicKey(publicKey), message, signature) {
+		return fmt.Errorf("设备签名未绑定实际 task_info")
+	}
+	return nil
+}
+
+func TestV3TaskInfoVersion(t *testing.T) {
+	got, err := V3TaskInfo(" 3.11.11 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"config_track":"v3","ver":"3.11.11","contract_version":1}`
+	if string(got) != want {
+		t.Fatalf("task_info=%s want %s", got, want)
+	}
+	for _, version := range []string{"", "v3.0.0", "2.14.4", "3.0", "3.0.0+1", "3.a.0", "4.0.0"} {
+		if _, err := V3TaskInfo(version); err == nil {
+			t.Fatalf("版本 %q 应拒绝", version)
+		}
+	}
+}
+
+func TestGuardFetchV3BindsSignedTaskInfoAndSuccessfulNonce(t *testing.T) {
+	dir := t.TempDir()
+	identity, err := LoadOrCreateDeviceIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTaskInfo, err := V3TaskInfo("3.11.11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := v3TestKey()
+	attempts := 0
+	verified := 0
+	nonces := map[string]bool{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		var env envelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			t.Errorf("解码信封: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := verifyV3Envelope(&env, identity, wantTaskInfo); err != nil {
+			t.Errorf("校验 V3 信封: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		verified++
+		nonces[env.Auth.Nonce] = true
+		if attempts == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		pack := packForTest(t, key, v3ConfigObject(), V3ParamAAD(env.Auth.CardKey, env.Auth.Nonce, 4))
+		json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "config_track": "v3", "contract_version": 1,
+			"param_version": 4, "param_pack": pack,
+		})
+	}))
+	defer srv.Close()
+
+	kf, err := NewKeyFile(v3TestCard, identity.DeviceID, key, 1, 999, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kf.DeviceVersion = deviceIdentityVersion
+	kf.DeviceID = identity.DeviceID
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	guard := &Guard{
+		ExeDir:       dir,
+		Client:       &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}},
+		HardwareFunc: testHardware,
+	}
+	config, ref, err := guard.FetchV3(context.Background(), "3.11.11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || verified != 2 || len(nonces) != 2 {
+		t.Fatalf("重试应使用两个已验签 nonce: attempts=%d verified=%d nonces=%d", attempts, verified, len(nonces))
+	}
+	if config.ContractVersion != 1 || config.Client.UI.PromptPlaceholder != "描述 V3 切片" || config.Client.UI.AutoDownload {
+		t.Fatalf("V3 配置解包错误: %+v", config)
+	}
+	if ref.Track != "v3" || ref.ParamVersion != 4 || ref.ContractVersion != 1 {
+		t.Fatalf("ConfigRef 错误: %+v", ref)
+	}
+	stored, err := LoadKeyFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.ParamVersion != 7 {
+		t.Fatalf("V3 不得覆盖 V2 本地参数版本: %d", stored.ParamVersion)
+	}
+}
+
+func TestV3ErrorHints(t *testing.T) {
+	if got := Hint(ErrV3ServerUpgrade); got != "服务器需升级以支持 V3 ["+codeLocalV3ServerUpgrade+"]" {
+		t.Fatalf("旧服务器提示错误: %q", got)
+	}
+	if got := Hint(fmt.Errorf("解包: %w", ErrV3Config)); got != "V3 配置校验失败,请升级软件或联系发行方 ["+codeLocalV3Config+"]" {
+		t.Fatalf("V3 配置提示错误: %q", got)
+	}
+}
+
+func TestFetchV3RejectsInvalidResponse(t *testing.T) {
+	identity := vectorIdentity(t)
+	fingerprints, _ := testHardware()
+	tests := []struct {
+		name        string
+		mutate      func(map[string]any)
+		legacyPack  bool
+		wantUpgrade bool
+	}{
+		{name: "旧服务器", legacyPack: true, wantUpgrade: true, mutate: func(response map[string]any) {
+			delete(response, "config_track")
+			delete(response, "contract_version")
+		}},
+		{name: "跨轨响应", mutate: func(response map[string]any) { response["config_track"] = "v2" }},
+		{name: "缺少合同版本", mutate: func(response map[string]any) { delete(response, "contract_version") }},
+		{name: "不支持合同版本", mutate: func(response map[string]any) { response["contract_version"] = 2 }},
+		{name: "参数版本为零", mutate: func(response map[string]any) { response["param_version"] = 0 }},
+		{name: "缺少参数包", mutate: func(response map[string]any) { delete(response, "param_pack") }},
+		{name: "参数包版本错误", mutate: func(response map[string]any) { response["param_pack"].(*ParamPack).V = 2 }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			key := v3TestKey()
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var env envelope
+				json.NewDecoder(r.Body).Decode(&env)
+				pack := packForTest(t, key, v3ConfigObject(), V3ParamAAD(env.Auth.CardKey, env.Auth.Nonce, 2))
+				response := map[string]any{
+					"ok": true, "config_track": "v3", "contract_version": 1,
+					"param_version": 2, "param_pack": pack,
+				}
+				if tc.legacyPack {
+					response["param_pack"] = packForTest(t, key, v3ConfigObject(), ParamAAD(env.Auth.CardKey, env.Auth.Nonce, 2))
+				}
+				tc.mutate(response)
+				json.NewEncoder(w).Encode(response)
+			}))
+			defer srv.Close()
+			client := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}
+			_, err := client.fetchV3ParamsDevice(context.Background(), v3TestCard, identity.DeviceID, "3.0.0", identity, fingerprints)
+			if err == nil {
+				t.Fatal("非法响应应失败")
+			}
+			if tc.wantUpgrade && !errors.Is(err, ErrV3ServerUpgrade) {
+				t.Fatalf("旧服务器应明确提示升级: %v", err)
+			}
+			if !tc.wantUpgrade && !errors.Is(err, ErrV3Config) {
+				t.Fatalf("应为 V3 配置响应错误: %v", err)
+			}
+		})
+	}
+}
+
+func TestUnpackV3ConfigDomainSeparationAndTampering(t *testing.T) {
+	key := v3TestKey()
+	const nonce = "nonce-v3"
+	const version = int64(3)
+	pack := packForTest(t, key, v3ConfigObject(), V3ParamAAD(v3TestCard, nonce, version))
+	config, err := unpackV3Config(key, pack, v3TestCard, nonce, version)
+	if err != nil || config.Client.UI.AutoDownload {
+		t.Fatalf("合法 V3 包应保留 false: %+v err=%v", config, err)
+	}
+	legacyPack := packForTest(t, key, v3ConfigObject(), ParamAAD(v3TestCard, nonce, version))
+	if _, err := unpackV3Config(key, legacyPack, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
+		t.Fatalf("V2 AAD 密文不得被 V3 接受: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		card    string
+		nonce   string
+		version int64
+		key     []byte
+	}{
+		{name: "授权码", card: "XXXX-XXXX-XXXX-XXXX", nonce: nonce, version: version, key: key},
+		{name: "nonce", card: v3TestCard, nonce: "other", version: version, key: key},
+		{name: "版本", card: v3TestCard, nonce: nonce, version: version + 1, key: key},
+		{name: "密钥", card: v3TestCard, nonce: nonce, version: version, key: []byte("99999999999999999999999999999999")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := unpackV3Config(tc.key, pack, tc.card, tc.nonce, tc.version); !errors.Is(err, ErrV3Config) {
+				t.Fatalf("AAD/密钥失配应失败: %v", err)
+			}
+		})
+	}
+	tampered := *pack
+	raw, err := base64.StdEncoding.DecodeString(pack.CT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[0] ^= 0xff
+	tampered.CT = base64.StdEncoding.EncodeToString(raw)
+	if _, err := unpackV3Config(key, &tampered, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
+		t.Fatalf("篡改密文应失败: %v", err)
+	}
+	wrongVersion := *pack
+	wrongVersion.V = 2
+	if _, err := unpackV3Config(key, &wrongVersion, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
+		t.Fatalf("错误参数包版本应失败: %v", err)
+	}
+}
+
+func TestUnpackV3ConfigStrictClientOnlySchema(t *testing.T) {
+	key := v3TestKey()
+	const nonce = "nonce-schema"
+	const version = int64(1)
+	aad := V3ParamAAD(v3TestCard, nonce, version)
+	tests := []struct {
+		name    string
+		payload any
+	}{
+		{name: "null", payload: nil},
+		{name: "数组", payload: []any{}},
+		{name: "空对象", payload: map[string]any{}},
+		{name: "合同版本缺失", payload: map[string]any{"client": v3ConfigObject()["client"]}},
+		{name: "合同版本不支持", payload: map[string]any{"contract_version": 2, "client": v3ConfigObject()["client"]}},
+		{name: "合同版本类型", payload: map[string]any{"contract_version": "1", "client": v3ConfigObject()["client"]}},
+		{name: "server 泄漏", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "server": map[string]any{"provider": "minimax-h3"}}},
+		{name: "上游 token 泄漏", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "upstream_token": "sk-live-canary"}},
+		{name: "认证头泄漏", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": true, "headers": map[string]any{"Authorization": "Bearer sk-live-canary"}}}}},
+		{name: "未知字段", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "future_field": true}},
+		{name: "client 缺失", payload: map[string]any{"contract_version": 1}},
+		{name: "ui 缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{}}},
+		{name: "提示语缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"auto_download": true}}}},
+		{name: "自动下载缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x"}}}},
+		{name: "自动下载类型", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": "true"}}}},
+		{name: "提示语超长", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": strings.Repeat("界", 1500), "auto_download": true}}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			pack := packForTest(t, key, tc.payload, aad)
+			_, err := unpackV3Config(key, pack, v3TestCard, nonce, version)
+			if !errors.Is(err, ErrV3Config) {
+				t.Fatalf("非法 client-only schema 应拒绝: %v", err)
+			}
+			if strings.Contains(err.Error(), "sk-live-canary") {
+				t.Fatalf("错误不得回显秘密值: %v", err)
+			}
+		})
+	}
+	for _, raw := range [][]byte{[]byte("{"), []byte("{} {}"), []byte("null null")} {
+		pack := packRawForTest(t, key, raw, aad)
+		if _, err := unpackV3Config(key, pack, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
+			t.Fatalf("非法 JSON %q 应拒绝: %v", raw, err)
+		}
+	}
+}

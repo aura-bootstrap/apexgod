@@ -33,7 +33,8 @@ import (
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/store"
-	"fengshen-slicer/internal/sysinfo"
+	"fengshen-slicer/internal/v3engine"
+	"fengshen-slicer/internal/v3store"
 )
 
 // appVersion 客户端版本号,由 Flutter 壳经 -app-version 传入。真源是前端 kAppVersion
@@ -55,7 +56,7 @@ func main() {
 	serve := flag.Bool("serve", false, "本地服务模式(供 Flutter 壳调用)")
 	port := flag.Int("port", 0, "监听端口(0=随机,stdout 输出 PORT=n)")
 	headless := flag.Bool("headless", false, "无界面跑一轮(调试用)")
-	target := flag.Int("target", 0, "覆盖生成目标数")
+	flag.Int("target", 0, "已废弃的 V2 headless 参数")
 	flag.StringVar(&appVersion, "app-version", "", "客户端版本号(壳传入,随 verify-task 上报)")
 	flag.Parse()
 
@@ -65,8 +66,8 @@ func main() {
 	cfgPath := filepath.Join(exeDir, "config.json")
 
 	if *headless {
-		runHeadless(exeDir, cfgPath, *target)
-		return
+		fmt.Fprintln(os.Stderr, "V3 引擎不运行 V2 headless 流水线；请使用 -serve 与通用 V3 任务 API")
+		os.Exit(2)
 	}
 	if !*serve {
 		fmt.Fprintln(os.Stderr, "请指定 -serve 或 -headless")
@@ -84,11 +85,8 @@ func main() {
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
-	// 启动期配置处理:全新安装落盘本地出厂态(全关/完整视频);旧 schema 迁移或
-	// 不可恢复备份记非致命告警;{prefix} 命名模板迁移。秘方只由授权码服务端运行时下发。
-	srv.startupConfig()
-	// 启动对账:磁盘配置领先历史(上次保存被杀在落盘与写历史之间)时补记新版本追平
-	srv.reconcileConfigHistoryAtStartup()
+	// V3 不读取、迁移或修复 V2 config.json/tasks.db；客户端投影在创建任务时
+	// 通过 FetchV3 获取，通用任务状态只进入独立 V3 store。
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -99,10 +97,11 @@ func main() {
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", token)
 
-	// ffmpeg 就绪流水线(内置 → 系统 PATH → 后台静默安装):放 PORT 握手之后异步推进,
-	// 不阻塞 UI 启动;状态机进度由 /api/ffmpeg/status + SSE「ffmpeg」事件呈现,
-	// 连接/安装结果记忆在 tasks.db 的 kv 表
-	go srv.ffPipeline(0)
+	// V3 ffmpeg 仅服务共享 SlicePlan renderer，不探测或运行 V2 编码/OpenCL 调度。
+	go srv.ffPipelineV3(0)
+	// 已接受任务仅凭持久化 job token 恢复；只有创建响应未知的记录会用同一
+	// 幂等键换新信封恢复，绝不自动重交 needs_review 的上游提交。
+	go srv.startV3Recovery()
 
 	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin
 	go func() {
@@ -176,64 +175,6 @@ func (s *server) startupConfig() {
 	migrateOutNamePrefix(s.cfgPath)
 }
 
-func runHeadless(exeDir, cfgPath string, target int) {
-	migrateOutNamePrefix(cfgPath)
-	cfg, err := config.Load(cfgPath)
-	if err != nil {
-		fmt.Println("配置读取失败(使用默认配置):", err)
-	}
-	// headless 调试无服务器合并:本地出厂态为空核时,补全出厂配方供指标探测与兜底
-	// (生产 serve 模式由 engine.Run 走授权闸门 MergeCore 服务器下发值,不经此路径)
-	if cfg.CoreEmpty() {
-		cfg = config.MergeCore(cfg, config.DefaultCoreProfile())
-	}
-	if target > 0 {
-		cfg.VersionsPerProcess = target
-	}
-	r := ffmpeg.NewRunner(filepath.Join(exeDir, "bin"))
-	if err := r.Exist(); err != nil {
-		fmt.Println("ffmpeg 未就绪:", err)
-		os.Exit(1)
-	}
-	events := make(chan engine.Event, 256)
-	lf, _ := logfile.Open(exeDir) // nil 则只打印不落盘
-	go func() {
-		for ev := range events {
-			if ev.Type == engine.EvTaskProgress || ev.Type == engine.EvStageProgress {
-				continue
-			}
-			if lf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError) {
-				lf.Write(ev.Level, ev.Msg)
-			}
-			fmt.Printf("[%s] %s\n", ev.Ts.Format("15:04:05"), ev.Msg)
-		}
-	}()
-	// headless 同样走授权闸门(无授权码即拒);batch="0" 行为不变
-	guard := cardkey.NewGuard(exeDir)
-	metrics := sysinfo.Collect(context.Background())
-	// headless 不跑启动自检:此处就地探测一次,否则 Encoder 恒为空串,
-	// 服务端会退化到 GPU 型号表(中端卡只给 3 路)且不下发 GPU 链
-	metrics.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
-	if metrics.Encoder == "" {
-		r.ResolveEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset)
-		metrics.Encoder = encoderTier(r, cfg.Encoding.Encoder.Codec)
-	}
-	metrics.OpenCL = r.ProbeOpenCL(context.Background())
-	// 与任务流一致:开跑前(空闲)实测 NVENC 会话余量,服务端按实时配额指派并发
-	if metrics.Encoder == "nvenc" {
-		metrics.NVENCSessions = r.ProbeEncodeSessions(
-			context.Background(), r.ActualCodec(cfg.Encoding.Encoder.Codec), nvencSessionProbeMax, nil)
-	}
-	taskInfo := withClientVer(map[string]any{
-		"band": true, "target": cfg.VersionsPerProcess,
-		"hw": sysinfo.TaskInfo(metrics),
-	})
-	if err := engine.Run(context.Background(), cfg, r, filepath.Join(exeDir, "workspace"), "0", guard, taskInfo, events); err != nil {
-		fmt.Println("运行失败:", cardkey.Hint(err))
-		os.Exit(1)
-	}
-}
-
 // ---- HTTP 服务 ----
 
 type server struct {
@@ -265,6 +206,13 @@ type server struct {
 
 	// 授权码闸门(nil=未启用,仅测试;生产恒非 nil)
 	guard *cardkey.Guard
+
+	// V3 生产路径使用独立 store/orchestrator；v3Runs 与 V2 runs 不共享状态。
+	v3         *v3engine.Engine
+	v3Store    *v3store.Store
+	v3Runs     map[string]context.CancelFunc
+	v3Err      error
+	v3DataRoot string
 }
 
 func newServer(exeDir, cfgPath string) *server {
@@ -274,7 +222,8 @@ func newServer(exeDir, cfgPath string) *server {
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
-		guard:   cardkey.NewGuard(exeDir), // 初始即检查中:PORT 后 ffPipeline 异步推进,避免 UI 拿到空 phase
+		v3Runs:  make(map[string]context.CancelFunc),
+		guard:   cardkey.NewGuard(exeDir),
 		ffPhase: ffChecking,
 	}
 	// 本地脱敏滚动日志(exeDir/logs/);打开失败静默降级,不影响服务
@@ -283,7 +232,9 @@ func newServer(exeDir, cfgPath string) *server {
 	}
 	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章
 	s.runner.OnModeChange = s.encodeModeChanged
-	s.initTaskDB()
+	// Production never opens or migrates tasks.db. Legacy task helpers remain
+	// isolated for their regression tests and are not reachable through routes().
+	s.initProductionV3()
 	return s
 }
 
@@ -308,6 +259,15 @@ func (s *server) logInfo(msg string) {
 }
 
 func (s *server) routes() http.Handler {
+	if s.productionV3() {
+		return s.routesV3()
+	}
+	return s.legacyRoutes()
+}
+
+// legacyRoutes is reachable only by manually constructed legacy regression
+// fixtures. newServer always selects routesV3.
+func (s *server) legacyRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
@@ -702,13 +662,14 @@ func (s *server) handleLicense(w http.ResponseWriter, r *http.Request) {
 // ---- SSE 事件中心 ----
 
 type eventHub struct {
-	mu      sync.Mutex
-	clients map[chan engine.Event]struct{}
-	logf    *logfile.Logger // 本地脱敏滚动日志(nil=不可用,静默降级)
+	mu        sync.Mutex
+	clients   map[chan engine.Event]struct{}
+	v3Clients map[chan v3engine.Event]struct{}
+	logf      *logfile.Logger // 本地脱敏滚动日志(nil=不可用,静默降级)
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{clients: map[chan engine.Event]struct{}{}}
+	return &eventHub{clients: map[chan engine.Event]struct{}{}, v3Clients: map[chan v3engine.Event]struct{}{}}
 }
 
 func (h *eventHub) publish(ev engine.Event) {
@@ -749,27 +710,58 @@ var eventTypeNames = map[engine.EventType]string{
 	engine.EvQueue: "queue", engine.EvFfmpeg: "ffmpeg",
 }
 
+func (h *eventHub) publishV3(event v3engine.Event) {
+	if h.logf != nil && event.Job != nil {
+		level := "info"
+		if event.Job.Status == "failed" {
+			level = "error"
+		} else if event.Job.Status == "needs_review" {
+			level = "warn"
+		}
+		message := "V3 任务 " + event.JobID + " 状态 " + string(event.Job.Status)
+		if event.Job.LastError != nil {
+			message += " 错误码 " + event.Job.LastError.Code
+		}
+		h.logf.Write(level, message)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.v3Clients {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
+}
+
 func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "不支持流式响应")
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	// 不再下发 Access-Control-Allow-Origin:*——/events 已有本地令牌闸,
-	// 放开 CORS 只会邀请任意网页跨域读事件流(审计发现)。Flutter 壳走 dart:io 不受 CORS 约束。
-
 	ch := make(chan engine.Event, 512)
+	v3ch := make(chan v3engine.Event, 512)
 	h.mu.Lock()
 	h.clients[ch] = struct{}{}
+	h.v3Clients[v3ch] = struct{}{}
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
 		delete(h.clients, ch)
+		delete(h.v3Clients, v3ch)
 		h.mu.Unlock()
 	}()
+
+	// Register before flushing headers: once the client connects, no job event
+	// can fall into the gap between the handshake and subscription setup.
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	// 不再下发 Access-Control-Allow-Origin:*——/events 已有本地令牌闸,
+	// 放开 CORS 只会邀请任意网页跨域读事件流(审计发现)。Flutter 壳走 dart:io 不受 CORS 约束。
 
 	keepAlive := time.NewTicker(15 * time.Second)
 	defer keepAlive.Stop()
@@ -785,6 +777,14 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
 				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
 			}
+			data, _ := json.Marshal(out)
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case ev := <-v3ch:
+			out := struct {
+				Type string `json:"type"`
+				v3engine.Event
+			}{Type: "v3_job", Event: ev}
 			data, _ := json.Marshal(out)
 			fmt.Fprintf(w, "data: %s\n\n", data)
 			flusher.Flush()

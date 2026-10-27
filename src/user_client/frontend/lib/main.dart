@@ -8,11 +8,8 @@ import 'app_state.dart';
 import 'cardkey.dart';
 import 'engine_client.dart';
 import 'error_widget_capture.dart';
-import 'models.dart';
-import 'pages/config_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
-import 'pages/versions_page.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets/ffmpeg_help_dialog.dart';
@@ -27,6 +24,7 @@ Future<void> main() async {
     TitleBarStyle.hidden,
     windowButtonVisibility: false,
   );
+  await windowManager.setPreventClose(true);
   final mode = await UiSettings.loadThemeMode();
   runApp(FengshenApp(initialMode: mode));
 }
@@ -56,12 +54,13 @@ class Root extends StatefulWidget {
   State<Root> createState() => _RootState();
 }
 
-class _RootState extends State<Root> {
+class _RootState extends State<Root> with WindowListener {
   late final EngineClient client;
   late final AppState state;
   String nav = 'tasks';
   String? bootError;
   bool booting = true;
+  bool _closing = false;
   String bootStep = '';
   // ffmpeg 引导框:仅在相位「进入 failed」时弹一次;框开着不重复弹
   String _lastFFPhase = '';
@@ -70,6 +69,7 @@ class _RootState extends State<Root> {
   @override
   void initState() {
     super.initState();
+    windowManager.addListener(this);
     client = EngineClient();
     state = AppState(client);
     // 任务页点卡片/立即运行 → 跳到运行页看详情
@@ -115,8 +115,22 @@ class _RootState extends State<Root> {
   }
 
   @override
+  Future<void> onWindowClose() async {
+    if (_closing) return;
+    _closing = true;
+    final activityStopped = state.shutdown();
+    // 空闲 SSE 的取消可能永不完成，先终止引擎并做有界等待。
+    await client.dispose();
+    await activityStopped;
+    await windowManager.setPreventClose(false);
+    await windowManager.close();
+  }
+
+  @override
   void dispose() {
+    windowManager.removeListener(this);
     state.removeListener(_onFFmpegPhase);
+    state.dispose();
     client.dispose();
     super.dispose();
   }
@@ -162,17 +176,7 @@ class _RootState extends State<Root> {
       builder: (context, _) {
         final page = switch (nav) {
           'run' => RunPage(state: state),
-          'tasks' => TasksPage(state: state),
-          'versions' => VersionsPage(
-              key: const ValueKey('versions'), state: state),
-          _ => ConfigPageView(
-              key: ValueKey(nav),
-              state: state,
-              // 兜底:nav 落在界面未开启(侧栏不可见)的配置页时,回到色带页
-              page: configPages.firstWhere((p) => p.navId == nav,
-                  orElse: () => configPages
-                      .firstWhere((p) => p.navId == 'overlay')),
-            ),
+          _ => TasksPage(state: state),
         };
         return AppShell(
           state: state,

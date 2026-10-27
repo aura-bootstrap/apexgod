@@ -13,6 +13,7 @@ class EngineClient {
   late String baseUrl;
   String _token = '';
   final http.Client _http = http.Client();
+  final http.Client _eventsHttp = http.Client();
 
   bool get running => _proc != null;
 
@@ -66,10 +67,17 @@ class EngineClient {
     );
   }
 
+  void closeEvents() => _eventsHttp.close();
+
   Future<void> dispose() async {
-    _proc?.kill();
+    final proc = _proc;
     _proc = null;
+    closeEvents();
     _http.close();
+    if (proc != null) {
+      proc.kill();
+      await proc.exitCode;
+    }
   }
 
   Uri _u(String path) => Uri.parse('$baseUrl$path');
@@ -77,41 +85,14 @@ class EngineClient {
   /// 全部 HTTP 调用携带本地令牌头(引擎 withLocalToken 闸)。
   Map<String, String> get _authHeaders => {'X-Fengshen-Token': _token};
 
-  Future<Map<String, dynamic>> getConfig() async =>
-      decodeJsonObject(await _get('/api/config'));
-
-  /// 保存配置;校验失败抛 ConfigValidationException(含字段错误列表)。
-  Future<void> putConfig(Map<String, dynamic> cfg) async {
-    final resp = await _http.put(_u('/api/config'),
-        headers: {'Content-Type': 'application/json', ..._authHeaders},
-        body: jsonEncode(cfg));
-    if (resp.statusCode == 422) {
-      try {
-        final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
-        final errs = (j['errors'] as List? ?? [])
-            .map((e) => FieldIssue(e['field'] as String, e['msg'] as String))
-            .toList();
-        if (errs.isNotEmpty) {
-          throw ConfigValidationException(errs, _responseError(resp));
-        }
-      } on ConfigValidationException {
-        rethrow;
-      } catch (_) {}
+  Future<Map<String, dynamic>> getConfig() async {
+    final j = decodeJsonObject(await _get('/api/config'));
+    final config = j['config'];
+    if (config is! Map) {
+      throw const FormatException('V3 配置响应缺少 config 对象');
     }
-    _throwUnlessSuccess(resp);
+    return config.cast<String, dynamic>();
   }
-
-  /// 配置历史列表(新→旧;侧边栏「版本管理」)。
-  Future<List<ConfigHistEntry>> configHistory() async {
-    final list = jsonDecode(await _get('/api/config/history')) as List;
-    return list
-        .map((e) => ConfigHistEntry.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
-  /// 取单条配置历史 payload(本地投影;回滚/对比用)。
-  Future<Map<String, dynamic>> configHistoryPayload(int version) async =>
-      decodeJsonObject(await _get('/api/config/history/$version'));
 
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
 
@@ -131,17 +112,20 @@ class EngineClient {
 
   // ---- 任务 ----
 
-  /// 任务列表窗口页(滚动加载:默认取最新 100 条;
-  /// beforeId=往下翻更旧(取 id 小于 beforeId 的),afterId=往上翻更新(取 id 大于 afterId 的))。
-  Future<TaskWindow> tasks({int beforeId = 0, int afterId = 0, int limit = 100}) async {
+  /// 任务列表窗口。Dart 参数明确叫 sequence；wire 名称遵循后端 before_id/after_id。
+  Future<TaskWindow> tasks(
+      {int beforeSequence = 0,
+      int afterSequence = 0,
+      int limit = 100}) async {
     final params = <String, String>{'limit': '$limit'};
-    if (beforeId > 0) params['before_id'] = '$beforeId';
-    if (afterId > 0) params['after_id'] = '$afterId';
+    if (beforeSequence > 0) params['before_id'] = '$beforeSequence';
+    if (afterSequence > 0) params['after_id'] = '$afterSequence';
     final j = decodeJsonObject(
         await _get(Uri(path: '/api/tasks', queryParameters: params).toString()));
     return TaskWindow(
-      (j['tasks'] as List? ?? [])
-          .map((e) => TaskInfo.fromJson(e as Map<String, dynamic>))
+      (j['tasks'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => TaskInfo.fromJson(e.cast<String, dynamic>()))
           .toList(),
       (j['total'] as num?)?.toInt() ?? 0,
       j['has_newer'] as bool? ?? false,
@@ -154,67 +138,78 @@ class EngineClient {
     final j = decodeJsonObject(await _get('/api/tasks/latest'));
     final b = j['task'];
     if (b == null) return null;
-    return TaskInfo.fromJson(b as Map<String, dynamic>);
+    if (b is! Map) throw const FormatException('V3 task 必须是对象');
+    return TaskInfo.fromJson(b.cast<String, dynamic>());
   }
 
-  /// 任务详情。
-  Future<TaskInfo> taskDetail(int id) async =>
+  Future<TaskInfo> taskDetail(String id) async =>
       TaskInfo.fromJson(decodeJsonObject(await _get('/api/tasks/$id')));
 
-  /// 创建任务(参数快照在引擎侧取全局配置);run_now=true 时创建即运行。
-  /// 切片命名由引擎从项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID),前端不传模板。
-  /// 返回创建出的任务。
+  /// 创建文生视频任务。请求只包含 V3 通用字段和严格四字段 input。
   Future<TaskInfo> createTask({
     String name = '',
-    required String srcDir,
-    String episodeRegex = '',
-    List<String> episodeFiles = const [],
-    String masterFile = '', // 自定义母版;非空则引擎跳过拼接与重叠检测
-    String outDir = '',
-    int target = 0,
-    bool runNow = false,
+    required String prompt,
+    required String resolution,
+    required int durationSeconds,
+    required String ratio,
+    required String outputDir,
+    bool runNow = true,
   }) async {
+    final input = GenerationInput(
+      prompt: prompt,
+      resolution: resolution,
+      durationSeconds: durationSeconds,
+      ratio: ratio,
+    );
     final j = await _postJson('/api/tasks', {
       'name': name,
-      'src_dir': srcDir,
-      'episode_regex': episodeRegex,
-      'episode_files': episodeFiles,
-      'master_file': masterFile,
-      'out_dir': outDir,
-      'target': target,
+      'input': input.toJson(),
+      'output_dir': outputDir,
       'run_now': runNow,
     });
-    return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
+    final task = j['task'];
+    if (task is! Map) throw const FormatException('V3 创建响应缺少 task');
+    return TaskInfo.fromJson(task.cast<String, dynamic>());
   }
 
-  /// 运行任务(断点续跑;已完成版本不重做)。
-  /// 引擎空闲→'started';忙→入队 'queued'(一轮结束自动调度)。
-  Future<String> runTask(int id) async {
+  /// 请求运行已创建的 queued 任务，返回服务端给出的 V3 状态。
+  Future<String> runTask(String id) async {
     final j = await _postJson('/api/tasks/$id/run');
-    return j['status'] as String? ?? 'started';
+    final status = j['status'];
+    if (status is! String || !v3JobStatuses.contains(status)) {
+      throw FormatException('V3 运行响应状态无效: $status');
+    }
+    return status;
   }
 
-  /// 手动暂停:运行中→停止(队列继续);排队中→移出队列。
-  Future<void> stopTask(int id) async => _postJson('/api/tasks/$id/stop');
+  /// 取消对应后端真实 /stop 路由；成功或需恢复时均返回最新规范化任务。
+  Future<TaskInfo> stopTask(String id) async {
+    final j = await _postJson('/api/tasks/$id/stop');
+    final task = j['task'];
+    if (task is! Map) throw const FormatException('V3 取消响应缺少 task');
+    return TaskInfo.fromJson(task.cast<String, dynamic>());
+  }
 
-  Future<void> deleteTask(int id) async {
+  /// 请求恢复/继续本地产物下载交付。
+  Future<TaskInfo> downloadTask(String id) async {
+    final j = await _postJson('/api/tasks/$id/download');
+    final task = j['task'];
+    if (task is! Map) throw const FormatException('V3 下载响应缺少 task');
+    return TaskInfo.fromJson(task.cast<String, dynamic>());
+  }
+
+  Future<void> deleteTask(String id) async {
     final resp = await _http.delete(_u('/api/tasks/$id'), headers: _authHeaders);
     _throwUnlessSuccess(resp);
   }
 
   Future<void> stop() async => _postJson('/api/stop');
 
-  Future<Map<String, dynamic>> runState() async =>
-      decodeJsonObject(await _get('/api/run/state'));
+  Future<RunStateInfo> runState() async =>
+      RunStateInfo.fromJson(decodeJsonObject(await _get('/api/run/state')));
 
   Future<Map<String, dynamic>> ffmpegStatus() async =>
       decodeJsonObject(await _get('/api/ffmpeg/status'));
-
-  /// 引擎 fonts/ 目录的字体文件名列表(色带文字字体下拉用;无目录返回空)。
-  Future<List<String>> fonts() async {
-    final j = decodeJsonObject(await _get('/api/fonts'));
-    return (j['fonts'] as List? ?? []).map((e) => e.toString()).toList();
-  }
 
   /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
   Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
@@ -296,7 +291,7 @@ class EngineClient {
   Stream<EngineEvent> events() async* {
     final req = http.Request('GET', _u('/events'));
     req.headers['X-Fengshen-Token'] = _token;
-    final streamed = await _http.send(req);
+    final streamed = await _eventsHttp.send(req);
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
       final resp = await http.Response.fromStream(streamed);
       throw _responseError(resp);
@@ -304,18 +299,31 @@ class EngineClient {
     final buf = StringBuffer();
     await for (final chunk in streamed.stream.transform(utf8.decoder)) {
       buf.write(chunk);
-      var text = buf.toString();
+      var text = buf
+          .toString()
+          .replaceAll('\r\n', '\n')
+          .replaceAll('\r', '\n');
       int idx;
       while ((idx = text.indexOf('\n\n')) >= 0) {
         final frame = text.substring(0, idx);
         text = text.substring(idx + 2);
-        for (final line in frame.split('\n')) {
-          if (line.startsWith('data: ')) {
-            try {
-              yield EngineEvent.fromJson(
-                  jsonDecode(line.substring(6)) as Map<String, dynamic>);
-            } catch (_) {/* 跳过坏帧 */}
+        final data = frame
+            .split('\n')
+            .where((line) => line.startsWith('data:'))
+            .map((line) {
+              var value = line.substring(5);
+              if (value.startsWith(' ')) value = value.substring(1);
+              return value;
+            })
+            .join('\n');
+        if (data.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(data);
+          if (decoded is Map) {
+            yield EngineEvent.fromJson(decoded.cast<String, dynamic>());
           }
+        } catch (_) {
+          // 单个坏帧不影响后续任务事件。
         }
       }
       buf
@@ -323,19 +331,6 @@ class EngineClient {
         ..write(text);
     }
   }
-}
-
-class FieldIssue {
-  final String field, msg;
-  const FieldIssue(this.field, this.msg);
-}
-
-class ConfigValidationException extends ApiException {
-  final List<FieldIssue> issues;
-  ConfigValidationException(this.issues, ApiException cause)
-      : super(cause.status, cause.message, cause.code);
-  @override
-  String toString() => issues.map((e) => '${e.field}: ${e.msg}').join('\n');
 }
 
 class ApiException implements Exception {

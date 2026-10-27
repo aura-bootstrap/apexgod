@@ -1,0 +1,605 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/sliceplan"
+	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/generationapi"
+	"fengshen-slicer/internal/logfile"
+	"fengshen-slicer/internal/v3engine"
+	"fengshen-slicer/internal/v3store"
+)
+
+type httpV3Guard struct {
+	ref   cardkey.V3ConfigRef
+	nonce int
+}
+
+func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardkey.V3ConfigRef, error) {
+	ref := g.ref
+	return &cardkey.V3Config{ContractVersion: 1, Client: cardkey.V3ClientConfig{
+		UI: cardkey.V3UIConfig{AutoDownload: true},
+	}}, &ref, nil
+}
+func (g *httpV3Guard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
+	if version != "3.1.0" || ref == nil || *ref != g.ref {
+		return nil, errors.New("wrong signed envelope identity")
+	}
+	g.nonce++
+	return json.RawMessage(fmt.Sprintf(`{"action":"verify-task","nonce":%d}`, g.nonce)), nil
+}
+
+type localGeneration struct {
+	jobID    string
+	token    string
+	ref      contracts.ConfigRef
+	artifact contracts.ArtifactView
+	body     []byte
+	created  time.Time
+
+	mu        sync.Mutex
+	creates   int
+	gets      int
+	downloads int
+	server    *httptest.Server
+}
+
+func newLocalGeneration(t *testing.T) *localGeneration {
+	body := []byte("http-direct-video")
+	digest := sha256.Sum256(body)
+	fake := &localGeneration{
+		ref: contracts.ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 1},
+		artifact: contracts.ArtifactView{ID: "video-artifact", Kind: contracts.ArtifactVideo, SchemaVersion: 1,
+			Size: int64(len(body)), SHA256: hex.EncodeToString(digest[:]), ExpiresAt: time.Now().UTC().Add(time.Hour)},
+		body: body, created: time.Now().UTC(),
+	}
+	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
+	t.Cleanup(fake.server.Close)
+	return fake
+}
+
+func (f *localGeneration) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/jobs":
+		f.creates++
+		var request map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		for _, field := range []string{"idempotency_key", "job_id", "job_access_token", "input", "materials", "signed_envelope", "config_ref", "client_version"} {
+			if len(request[field]) == 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		}
+		if r.Header.Get("Authorization") != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var jobID, token string
+		if json.Unmarshal(request["job_id"], &jobID) != nil || json.Unmarshal(request["job_access_token"], &token) != nil || jobID == "" || token == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if f.jobID != "" && (f.jobID != jobID || f.token != token) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		f.jobID, f.token = jobID, token
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(contracts.CreateJobResponse{JobID: f.jobID, Status: contracts.JobQueued, JobAccessToken: f.token, CreatedAt: f.created})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/jobs/"+f.jobID:
+		if r.Header.Get("Authorization") != "Bearer "+f.token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		f.gets++
+		_ = json.NewEncoder(w).Encode(contracts.JobView{ID: f.jobID, Status: contracts.JobSucceeded, ConfigRef: f.ref,
+			Artifacts: []contracts.ArtifactView{f.artifact}, CreatedAt: f.created, UpdatedAt: time.Now().UTC()})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/jobs/"+f.jobID+"/artifacts/video-artifact/download":
+		if r.Header.Get("Authorization") != "Bearer "+f.token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(contracts.DownloadAuthorization{URL: f.server.URL + "/media?signature=http-secret",
+			ExpiresAt: time.Now().UTC().Add(time.Minute), Artifact: f.artifact})
+	case r.Method == http.MethodGet && r.URL.Path == "/media":
+		if r.Header.Get("Authorization") != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.downloads++
+		_, _ = w.Write(f.body)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func protectHTTPTest(plain []byte) ([]byte, error) {
+	out := append([]byte("ciphertext:"), plain...)
+	for index := len("ciphertext:"); index < len(out); index++ {
+		out[index] ^= 0xaa
+	}
+	return out, nil
+}
+func unprotectHTTPTest(ciphertext []byte) ([]byte, error) {
+	if !bytes.HasPrefix(ciphertext, []byte("ciphertext:")) {
+		return nil, errors.New("wrong ciphertext")
+	}
+	out := append([]byte(nil), ciphertext[len("ciphertext:"):]...)
+	for index := range out {
+		out[index] ^= 0xaa
+	}
+	return out, nil
+}
+
+func newHTTPV3Server(t *testing.T, fake *localGeneration) *server {
+	t.Helper()
+	root := t.TempDir()
+	store, err := v3store.Open(v3store.Options{Root: root, Protect: protectHTTPTest, Unprotect: unprotectHTTPTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := generationapi.NewClient(fake.server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.AllowInsecure = true
+	api.HTTP = fake.server.Client()
+	api.Sleep = func(context.Context, time.Duration) error { return nil }
+	s := &server{exeDir: root, binDir: filepath.Join(root, "bin"), runner: ffmpeg.NewRunner(filepath.Join(root, "bin")),
+		hub: newEventHub(), runs: map[int64]*taskRunState{}, v3Runs: map[string]context.CancelFunc{}, v3Store: store}
+	s.v3 = &v3engine.Engine{Store: store, API: api, ClientVersion: "3.1.0",
+		Guard: &httpV3Guard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 1}},
+		Sleep: func(context.Context, time.Duration) error { return nil }}
+	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
+	t.Cleanup(func() { _ = store.Close() })
+	return s
+}
+
+func localRequest(t *testing.T, client *http.Client, method, url, token string, body io.Reader) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Fengshen-Token", token)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
+}
+
+func TestProductionHTTPTokenV3TaskAndSSEContracts(t *testing.T) {
+	fake := newLocalGeneration(t)
+	s := newHTTPV3Server(t, fake)
+	logRoot := t.TempDir()
+	logger, err := logfile.Open(logRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(logger.Close)
+	s.hub.logf = logger
+	httpServer := httptest.NewServer(withLocalToken("local-http-token", s.routes()))
+	defer httpServer.Close()
+	client := httpServer.Client()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	eventRequest, _ := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/events", nil)
+	eventRequest.Header.Set("X-Fengshen-Token", "local-http-token")
+	events, err := client.Do(eventRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Body.Close()
+	reader := bufio.NewReader(events.Body)
+
+	unauthorized := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "wrong", strings.NewReader(`{"input":{"prompt":"x","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":"x"}`))
+	unauthorized.Body.Close()
+	if unauthorized.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("local token gate = %d", unauthorized.StatusCode)
+	}
+	output := t.TempDir()
+	createBody := fmt.Sprintf(`{"name":"http","input":{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":%q,"run_now":true}`, output)
+	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", strings.NewReader(createBody))
+	var createResponse struct {
+		Task v3store.Job `json:"task"`
+	}
+	if err := json.NewDecoder(created.Body).Decode(&createResponse); err != nil {
+		t.Fatal(err)
+	}
+	created.Body.Close()
+	if created.StatusCode != http.StatusAccepted || createResponse.Task.ID == "" {
+		t.Fatalf("create status=%d task=%+v", created.StatusCode, createResponse.Task)
+	}
+
+	var succeeded []byte
+	for succeeded == nil {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := []byte(strings.TrimSpace(strings.TrimPrefix(line, "data: ")))
+		var event struct {
+			Type string       `json:"type"`
+			Job  *v3store.Job `json:"job"`
+		}
+		if err := json.Unmarshal(data, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type == "v3_job" && event.Job != nil && event.Job.ID == createResponse.Task.ID && event.Job.Status == contracts.JobSucceeded {
+			succeeded = append([]byte(nil), data...)
+		}
+	}
+	if bytes.Contains(succeeded, []byte(fake.token)) || bytes.Contains(succeeded, []byte("http-secret")) || bytes.Contains(succeeded, []byte("provider_ref")) {
+		t.Fatalf("SSE leaked secret/platform data: %s", succeeded)
+	}
+
+	detail := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+createResponse.Task.ID, "local-http-token", nil)
+	var job v3store.Job
+	if err := json.NewDecoder(detail.Body).Decode(&job); err != nil {
+		t.Fatal(err)
+	}
+	detail.Body.Close()
+	if detail.StatusCode != http.StatusOK || job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 || job.Artifacts[0].DeliveryPath == "" {
+		t.Fatalf("detail status=%d job=%+v", detail.StatusCode, job)
+	}
+	data, err := os.ReadFile(job.Artifacts[0].DeliveryPath)
+	if err != nil || !bytes.Equal(data, fake.body) {
+		t.Fatalf("HTTP direct delivery=%q err=%v", data, err)
+	}
+	list := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks", "local-http-token", nil)
+	var page v3store.Page
+	if err := json.NewDecoder(list.Body).Decode(&page); err != nil {
+		t.Fatal(err)
+	}
+	list.Body.Close()
+	if page.Total != 1 || len(page.Jobs) != 1 {
+		t.Fatalf("task list=%+v", page)
+	}
+
+	legacy := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token",
+		strings.NewReader(`{"src_dir":"C:\\v2","master_file":"C:\\master.mp4","target":4,"run_now":true}`))
+	legacy.Body.Close()
+	if legacy.StatusCode != http.StatusBadRequest {
+		t.Fatalf("V2 task model reached production V3 route: %d", legacy.StatusCode)
+	}
+	if fake.creates != 1 || fake.downloads != 1 {
+		t.Fatalf("unexpected generation calls creates=%d downloads=%d", fake.creates, fake.downloads)
+	}
+	logData, err := os.ReadFile(filepath.Join(logRoot, "logs", "app.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(logData, []byte(fake.token)) || bytes.Contains(logData, []byte("http-secret")) {
+		t.Fatalf("log leaked secret: %s", logData)
+	}
+}
+
+func TestHTTPManualDownloadSurvivesIdleRecoveryAndRunExitRace(t *testing.T) {
+	fake := newLocalGeneration(t)
+	s := newHTTPV3Server(t, fake)
+	httpServer := httptest.NewServer(withLocalToken("local-http-token", s.routes()))
+	defer httpServer.Close()
+	client := httpServer.Client()
+	job, err := s.v3Store.CreateJob(context.Background(), v3store.CreateParams{
+		Name: "manual", Input: json.RawMessage(`{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
+		OutputDir: t.TempDir(), ConfigRef: fake.ref, RunRequested: true, AutoDownload: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.startV3Job(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		current, getErr := s.v3Store.Get(context.Background(), job.ID)
+		s.mu.Lock()
+		_, running := s.v3Runs[job.ID]
+		s.mu.Unlock()
+		if getErr == nil && !running && current.RemoteStatus == contracts.JobSucceeded && !current.RunRequested {
+			if current.Status != contracts.JobRunning || current.DownloadRequested {
+				t.Fatalf("unexpected idle download state: %+v", current)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("automatic download did not become idle: job=%+v err=%v running=%v", current, getErr, running)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.startV3Recovery()
+	if fake.downloads != 0 {
+		t.Fatalf("idle recovery downloaded artifacts: %d", fake.downloads)
+	}
+
+	s.mu.Lock()
+	s.v3Runs[job.ID] = func() {}
+	s.mu.Unlock()
+	response := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks/"+job.ID+"/download", "local-http-token", nil)
+	var accepted struct {
+		Task v3store.Job `json:"task"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&accepted); err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusAccepted || !accepted.Task.DownloadRequested || !accepted.Task.RunRequested {
+		t.Fatalf("manual download was not persisted before scheduling: status=%d task=%+v", response.StatusCode, accepted.Task)
+	}
+	s.finishV3Job(job.ID)
+	for {
+		current, getErr := s.v3Store.Get(context.Background(), job.ID)
+		if getErr == nil && current.Status == contracts.JobSucceeded {
+			if current.RunRequested || current.DownloadRequested || len(current.Artifacts) != 1 || current.Artifacts[0].State != v3store.ArtifactDone {
+				t.Fatalf("manual download completion is inconsistent: %+v", current)
+			}
+			data, readErr := os.ReadFile(current.Artifacts[0].DeliveryPath)
+			if readErr != nil || !bytes.Equal(data, fake.body) {
+				t.Fatalf("manual HTTP delivery=%q err=%v", data, readErr)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("late manual request was lost at run exit: job=%+v err=%v", current, getErr)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	duplicate := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks/"+job.ID+"/download", "local-http-token", nil)
+	duplicate.Body.Close()
+	if duplicate.StatusCode != http.StatusConflict || fake.creates != 1 || fake.downloads != 1 {
+		t.Fatalf("duplicate manual download was not bounded: status=%d creates=%d downloads=%d",
+			duplicate.StatusCode, fake.creates, fake.downloads)
+	}
+}
+
+func TestHTTPCreateOnlyRecoveryAndExplicitRun(t *testing.T) {
+	fake := newLocalGeneration(t)
+	s := newHTTPV3Server(t, fake)
+	httpServer := httptest.NewServer(withLocalToken("local-http-token", s.routes()))
+	defer httpServer.Close()
+	client := httpServer.Client()
+	createBody := fmt.Sprintf(`{"name":"draft","input":{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":%q,"run_now":false}`, t.TempDir())
+	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", strings.NewReader(createBody))
+	var createResponse struct {
+		Task v3store.Job `json:"task"`
+	}
+	if err := json.NewDecoder(created.Body).Decode(&createResponse); err != nil {
+		t.Fatal(err)
+	}
+	created.Body.Close()
+	if created.StatusCode != http.StatusAccepted || createResponse.Task.ID == "" || createResponse.Task.RunRequested {
+		t.Fatalf("create-only status=%d task=%+v", created.StatusCode, createResponse.Task)
+	}
+	s.startV3Recovery()
+	if fake.creates != 0 {
+		t.Fatalf("create-only task was submitted during recovery: %d", fake.creates)
+	}
+
+	run := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks/"+createResponse.Task.ID+"/run", "local-http-token", nil)
+	run.Body.Close()
+	if run.StatusCode != http.StatusAccepted {
+		t.Fatalf("explicit run status=%d", run.StatusCode)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		job, err := s.v3Store.Get(context.Background(), createResponse.Task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.Status == contracts.JobSucceeded {
+			if len(job.Artifacts) != 1 || job.Artifacts[0].DeliveryPath == "" {
+				t.Fatalf("explicit run did not deliver: %+v", job)
+			}
+			break
+		}
+		if job.Status == contracts.JobFailed || time.Now().After(deadline) {
+			t.Fatalf("explicit run did not succeed: %+v", job)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	fake.mu.Lock()
+	creates, downloads := fake.creates, fake.downloads
+	fake.mu.Unlock()
+	if creates != 1 || downloads != 1 {
+		t.Fatalf("explicit generation calls creates=%d downloads=%d", creates, downloads)
+	}
+}
+
+type alwaysTemporaryRenderer struct{ calls atomic.Int32 }
+
+func (r *alwaysTemporaryRenderer) Render(context.Context, *sliceplan.Plan, map[string]string, string, sliceplan.Limits) error {
+	r.calls.Add(1)
+	return &v3engine.TemporaryRendererError{}
+}
+
+func TestLocalV3RendererReadinessAndTimeout(t *testing.T) {
+	newRenderer := func() (*server, localV3Renderer) {
+		s := &server{runner: ffmpeg.NewRunner(t.TempDir())}
+		return s, localV3Renderer{server: s, readyTimeout: 20 * time.Millisecond, pollInterval: time.Millisecond}
+	}
+	var temporary *v3engine.TemporaryRendererError
+	t.Run("timeout", func(t *testing.T) {
+		_, renderer := newRenderer()
+		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
+		if !errors.As(err, &temporary) {
+			t.Fatalf("readiness timeout error=%v", err)
+		}
+	})
+	t.Run("failed", func(t *testing.T) {
+		s, renderer := newRenderer()
+		s.ffPhase = ffFailed
+		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
+		if !errors.As(err, &temporary) {
+			t.Fatalf("failed readiness error=%v", err)
+		}
+	})
+	t.Run("ready", func(t *testing.T) {
+		s, renderer := newRenderer()
+		s.runner.FFmpeg = "missing-ffmpeg"
+		s.runner.FFprobe = "missing-ffprobe"
+		s.ffPhase = ffReady
+		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
+		if err == nil || errors.As(err, &temporary) || !strings.Contains(err.Error(), "slice plan is nil") {
+			t.Fatalf("ready renderer did not enter shared renderer: %v", err)
+		}
+	})
+}
+
+func TestRunV3JobStopsAfterThreeTemporaryRendererFailures(t *testing.T) {
+	fake := newLocalGeneration(t)
+	plan := []byte(`{"schema_version":1,"materials":[{"id":"m1"}],"operations":[{"operation":"trim","material_id":"m1","start_ms":0,"end_ms":100}],"output":{"width":64,"height":64,"fps":10,"format":"mp4"}}`)
+	digest := sha256.Sum256(plan)
+	fake.body = plan
+	fake.artifact.Kind = contracts.ArtifactSlicePlan
+	fake.artifact.Size = int64(len(plan))
+	fake.artifact.SHA256 = hex.EncodeToString(digest[:])
+	s := newHTTPV3Server(t, fake)
+	renderer := &alwaysTemporaryRenderer{}
+	s.v3.Renderer = renderer
+	input := filepath.Join(t.TempDir(), "input.mp4")
+	if err := os.WriteFile(input, []byte("local-input"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.v3.Create(context.Background(), v3engine.CreateRequest{
+		Name: "render-retry", Input: json.RawMessage(`{"prompt":"plan","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
+		Materials: []v3store.LocalMaterial{{ID: "m1", DurationMS: 1000, Path: input}}, OutputDir: t.TempDir(), RunRequested: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.startV3Job(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		loaded, err := s.v3Store.Get(context.Background(), job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Status == contracts.JobNeedsReview {
+			if loaded.RemoteStatus != contracts.JobSucceeded || loaded.CreateUnknown || loaded.LastError == nil || loaded.LastError.Code != string(contracts.CodeTemporarilyUnavailable) {
+				t.Fatalf("wrong render retry terminal state: %+v", loaded)
+			}
+			if len(loaded.Artifacts) != 1 || loaded.Artifacts[0].State == v3store.ArtifactFailed {
+				t.Fatalf("temporary render failure permanently failed artifact: %+v", loaded.Artifacts)
+			}
+			break
+		}
+		if loaded.Status == contracts.JobFailed || time.Now().After(deadline) {
+			t.Fatalf("temporary renderer retries did not reach needs_review: %+v", loaded)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls := renderer.calls.Load(); calls != 3 {
+		t.Fatalf("temporary renderer calls=%d want 3", calls)
+	}
+	if err := s.v3.Run(context.Background(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if calls := renderer.calls.Load(); calls != 3 {
+		t.Fatalf("needs_review job resumed rendering: calls=%d", calls)
+	}
+}
+
+func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *testing.T) {
+	fake := newLocalGeneration(t)
+	exeDir := t.TempDir()
+	dataRoot := t.TempDir()
+	t.Setenv(v3DataRootEnv, dataRoot)
+	t.Setenv(v3DatabaseFileEnv, "custom-v3.sqlite")
+	t.Setenv(generationURLEnv, fake.server.URL)
+	t.Setenv(generationInsecureEnv, "1")
+	configPath := filepath.Join(exeDir, "config.json")
+	taskPath := filepath.Join(exeDir, "tasks.db")
+	configBytes := []byte("v2-config-must-not-be-read-or-migrated")
+	taskBytes := []byte("v2-database-must-stay-byte-identical")
+	if err := os.WriteFile(configPath, configBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(taskPath, taskBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(exeDir, configPath)
+	defer s.v3Store.Close()
+	if s.hub.logf != nil {
+		t.Cleanup(s.hub.logf.Close)
+	}
+	if !s.productionV3() || s.v3 == nil || s.taskDB != nil || s.taskMode {
+		t.Fatalf("production constructor retained V2 state: %+v", s)
+	}
+	if got, want := s.v3Store.DBPath(), filepath.Join(dataRoot, "custom-v3.sqlite"); got != want {
+		t.Fatalf("V3 DB path=%q want %q", got, want)
+	}
+	if got, _ := os.ReadFile(configPath); !bytes.Equal(got, configBytes) {
+		t.Fatal("V2 config was modified")
+	}
+	if got, _ := os.ReadFile(taskPath); !bytes.Equal(got, taskBytes) {
+		t.Fatal("V2 tasks.db was opened, migrated, or repaired")
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(`{"src_dir":"C:\\v2","master_file":"x","run_now":true}`))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("legacy V2 Run path is reachable from production routes: %d %s", response.Code, response.Body.String())
+	}
+	if fake.creates != 0 {
+		t.Fatal("legacy request invoked generation/V2 orchestration")
+	}
+	for _, test := range []struct {
+		method string
+		path   string
+		body   string
+		want   int
+	}{
+		{http.MethodPut, "/api/config", `{"clip":{"cropping":{"mode":"shuffle"}}}`, http.StatusGone},
+		{http.MethodGet, "/api/config/history", "", http.StatusNotFound},
+		{http.MethodGet, "/api/config/history/1", "", http.StatusNotFound},
+	} {
+		request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+		response := httptest.NewRecorder()
+		s.routes().ServeHTTP(response, request)
+		if response.Code != test.want {
+			t.Fatalf("%s %s status=%d want %d: %s", test.method, test.path, response.Code, test.want, response.Body.String())
+		}
+	}
+	if got, _ := os.ReadFile(configPath); !bytes.Equal(got, configBytes) {
+		t.Fatal("V3 config requests modified V2 config")
+	}
+	if got, _ := os.ReadFile(taskPath); !bytes.Equal(got, taskBytes) {
+		t.Fatal("V3 config history requests modified V2 tasks.db")
+	}
+}

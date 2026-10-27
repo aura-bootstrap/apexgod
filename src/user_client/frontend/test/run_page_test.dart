@@ -13,113 +13,206 @@ import 'tasks_page_test.dart' show demoTask;
 void main() {
   AppState makeState() => AppState(EngineClient());
 
-  Future<void> pump(WidgetTester t, AppState state) async {
-    t.view.physicalSize = const Size(1280, 860);
+  Future<void> pump(WidgetTester t, AppState state,
+      {Size size = const Size(1280, 860)}) async {
+    t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: RunPage(state: state)),
     ));
-    await t.pumpAndSettle();
+    await t.pump(const Duration(milliseconds: 100));
   }
 
-  testWidgets('运行页头部:运行中指明任务名并带队列数,暂停键可用', (t) async {
+  testWidgets('运行页:远端完成不等于本地完成，交付中与取消清晰可见', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(id: 1, status: 'running'),
-      demoTask(id: 2, status: 'queued'),
-      demoTask(id: 3, status: 'queued'),
+      demoTask(
+        id: 'job-running',
+        status: 'running',
+        remoteStatus: 'succeeded',
+        artifacts: const [
+          ArtifactInfo(id: 'video-1', kind: 'video', state: 'delivering'),
+        ],
+      ),
     ];
-    // queuedCount 是 run/state 字段(排队任务可能在滚动窗口外,不从 taskList 派生)
-    state.queuedCount = 2;
+    state.selectedTaskId = 'job-running';
+    state.activeTaskIds = ['job-running'];
     state.running = true;
-    state.runningTaskId = 1;
-    state.selectedTaskId = 1;
-    state.ffmpegReady = true;
+    state.runningTaskId = 'job-running';
     await pump(t, state);
     expect(t.takeException(), isNull);
-    expect(find.text('正在运行:#1「捕蟹王」 · 目标 30 版本 · 队列中还有 2 个任务'),
-        findsOneWidget);
-    // 主按钮是开始生成/暂停同一颗的两种状态:忙时(运行中或队列非空)
-    // 变红色「暂停全部」(FilledButton)且可用,不再有独立的开始生成键
-    final stop = t.widget<FilledButton>(find.ancestor(
-        of: find.text('暂停全部'),
+    expect(find.text('本地：运行中'), findsOneWidget);
+    expect(find.text('远端：已完成'), findsOneWidget);
+    expect(find.text('远端已生成，本地下载/交付仍在进行。'), findsOneWidget);
+    expect(find.text('本地产物交付：0/1'), findsOneWidget);
+    expect(find.text('下载交付中'), findsOneWidget);
+    final cancel = t.widget<FilledButton>(find.ancestor(
+        of: find.text('取消任务'),
         matching: find.byWidgetPredicate((w) => w is FilledButton)));
-    expect(stop.onPressed, isNotNull);
-    expect(find.text('开始生成'), findsNothing);
-    expect(find.byType(OutlinedButton), findsNothing);
+    expect(cancel.onPressed, isNotNull);
   });
 
-  testWidgets('运行页头部:空闲时已选已完成任务,主键禁用且不显示下发提示', (t) async {
+  testWidgets('运行页:关闭自动下载后显示待下载并退出活动任务', (t) async {
     final state = makeState();
-    state.taskList = [demoTask(id: 5)];
-    state.selectedTaskId = 5;
-    state.ffmpegReady = true;
-    state.config = {'versions_per_process': 30};
+    state.taskList = [
+      demoTask(id: 'job-awaiting', status: 'running', remoteStatus: 'running'),
+    ];
+    state.selectedTaskId = 'job-awaiting';
+    state.activeTaskIds = ['job-awaiting'];
+    state.running = true;
+    state.runningTaskId = 'job-awaiting';
+    final idle = demoTask(
+      id: 'job-awaiting',
+      status: 'running',
+      remoteStatus: 'succeeded',
+      runRequested: false,
+      autoDownload: false,
+      artifacts: const [ArtifactInfo(id: 'video-manual', state: 'pending')],
+    );
+    state.handleEvent(EngineEvent(
+        type: 'v3_job', jobId: 'job-awaiting', task: idle));
+    expect(state.activeTaskIds, isEmpty);
+    expect(state.running, isFalse);
+    expect(idle.awaitingDownload, isTrue);
+    expect(idle.statusLabel, '待下载');
     await pump(t, state);
-    expect(find.text('已选任务 #5「捕蟹王」 · 目标 30 版本 · 已完成'),
-        findsOneWidget);
-    expect(find.textContaining('队列中'), findsNothing);
-    expect(find.text('并发数'), findsOneWidget);
-    expect(find.text('—'), findsOneWidget);
-    expect(find.text('30'), findsOneWidget);
-    expect(find.text('服务端下发'), findsNothing);
-    expect(find.text('处理模式'), findsNothing);
-    expect(find.text('串行'), findsNothing);
-    expect(find.text('目标数'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    // 已完成任务:主操作键显示「已完成」且禁用(不再提供续跑入口)
-    final start = t.widget<FilledButton>(find.ancestor(
-        of: find.text('已完成'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton)));
-    expect(start.onPressed, isNull);
+    expect(t.takeException(), isNull);
+    expect(find.text('本地：待下载'), findsOneWidget);
+    expect(find.text('远端：已完成'), findsOneWidget);
+    expect(find.text('远端已生成，等待手动下载；重启不会自动下载。'), findsOneWidget);
+    expect(find.text('下载产物'), findsOneWidget);
+    expect(find.text('取消任务'), findsNothing);
   });
 
-  testWidgets('运行页头部:空闲时已选未完成任务,「续跑任务」可点', (t) async {
+  testWidgets('运行页:已交付 Artifact 显示文件路径和打开能力', (t) async {
     final state = makeState();
-    state.taskList = [demoTask(id: 6, status: 'stopped', done: 5)];
-    state.selectedTaskId = 6;
-    state.ffmpegReady = true;
+    state.taskList = [
+      demoTask(
+        id: 'job-delivered',
+        status: 'succeeded',
+        remoteStatus: 'succeeded',
+        artifacts: const [
+          ArtifactInfo(
+            id: 'video-delivered',
+            kind: 'video',
+            state: 'delivered',
+            deliveryPath: r'W:\output\delivered.mp4',
+            deliverySize: 2048,
+          ),
+        ],
+      ),
+    ];
+    state.selectedTaskId = 'job-delivered';
     await pump(t, state);
-    expect(find.text('已选任务 #6「捕蟹王」 · 目标 30 版本 · 断点续跑已开启'),
-        findsOneWidget);
-    final start = t.widget<FilledButton>(find.ancestor(
-        of: find.text('续跑任务'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton)));
-    expect(start.onPressed, isNotNull);
+    expect(t.takeException(), isNull);
+    expect(find.text('全部文件已交付'), findsOneWidget);
+    expect(find.text(r'W:\output\delivered.mp4'), findsOneWidget);
+    expect(find.text('打开已交付文件'), findsOneWidget);
+    expect(find.text('已交付大小：2.0 KB'), findsOneWidget);
+    expect(find.text('下载产物'), findsNothing);
+    expect(find.text('取消任务'), findsNothing);
+    expect(find.text('运行任务'), findsNothing);
   });
 
-  testWidgets('运行页头部:未选任务时引导去任务页', (t) async {
+  testWidgets('运行页:needs_review 和重启恢复说明不暗示自动重提', (t) async {
     final state = makeState();
+    state.taskList = [
+      demoTask(id: 'job-review', status: 'needs_review', createUnknown: true),
+    ];
+    state.selectedTaskId = 'job-review';
+    state.recoveredTaskIds.add('job-review');
     await pump(t, state);
+    expect(find.text('本地：需要人工核查'), findsOneWidget);
+    expect(find.text('重启恢复'), findsWidgets);
+    expect(find.textContaining('创建结果未知，需要按幂等记录核查'), findsOneWidget);
+    expect(find.textContaining('重启恢复：此任务来自启动时的持久化活动快照'), findsOneWidget);
+    expect(find.textContaining('不会盲目重复创建'), findsOneWidget);
+    expect(find.text('运行任务'), findsNothing);
+  });
+
+  testWidgets('运行页:失败只展示规范化错误', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(
+        id: 'job-failed',
+        status: 'failed',
+        remoteStatus: 'failed',
+        lastError: const TaskErrorInfo(
+            code: 'generation_failed', message: '生成失败，请稍后重试'),
+      ),
+    ];
+    state.selectedTaskId = 'job-failed';
+    await pump(t, state);
+    expect(find.text('本地：失败'), findsOneWidget);
+    expect(find.text('远端：失败'), findsOneWidget);
+    expect(find.text('生成失败，请稍后重试'), findsOneWidget);
+    expect(find.textContaining('generation_failed'), findsNothing);
+  });
+
+  testWidgets('运行页:queued 未请求运行草稿提供运行入口', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 'job-draft', status: 'queued', runRequested: false),
+    ];
+    state.selectedTaskId = 'job-draft';
+    await pump(t, state);
+    final run = t.widget<FilledButton>(find.ancestor(
+        of: find.text('运行任务'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(run.onPressed, isNotNull);
+    expect(find.text('取消任务'), findsNothing);
+  });
+
+  testWidgets('运行页:未选任务时引导去任务页', (t) async {
+    final state = makeState();
+    await pump(t, state, size: const Size(731, 860));
+    expect(t.takeException(), isNull);
     expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
+    expect(find.text('选择任务后查看生成与交付详情'), findsOneWidget);
   });
 
-  testWidgets('运行页头部:只显示实际版本并发,主按钮固定尺寸', (t) async {
-    final state = makeState();
-    state.taskList = [demoTask(id: 7, status: 'stopped', done: 0, target: 30)];
-    state.selectedTaskId = 7;
-    state.ffmpegReady = true;
-    state.versionWorkers = 3;
-    await pump(t, state);
-    expect(find.text('并发数'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
-    expect(find.text('目标数'), findsOneWidget);
-    expect(find.text('30'), findsOneWidget);
-    expect(find.text('服务端下发'), findsNothing);
-    expect(find.text('生成目标数'), findsNothing);
-    // 主按钮固定 132x40:切换 开始/暂停/已完成 状态时大小位置不变
-    final btn = find.ancestor(
-        of: find.text('续跑任务'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton));
-    expect(t.getSize(btn), const Size(132, 40));
+  test('V3 SSE 合并完整 Job：字符串 ID、交付状态和日志同步', () {
+    final st = makeState();
+    final before = demoTask(
+      id: 'job-sse',
+      status: 'running',
+      remoteStatus: 'running',
+      artifacts: const [ArtifactInfo(id: 'video-sse', state: 'delivering')],
+    );
+    final after = demoTask(
+      id: 'job-sse',
+      status: 'succeeded',
+      remoteStatus: 'succeeded',
+      artifacts: const [
+        ArtifactInfo(
+            id: 'video-sse',
+            kind: 'video',
+            state: 'delivered',
+            deliveryPath: r'W:\output\sse.mp4'),
+      ],
+    );
+    st.taskList = [before];
+    st.selectedTaskId = 'job-sse';
+    st.activeTaskIds = ['job-sse'];
+    st.running = true;
+    st.runningTaskId = 'job-sse';
+    st.handleEvent(EngineEvent(type: 'v3_job', jobId: 'job-sse', task: after));
+    expect(st.selectedTask!.id, 'job-sse');
+    expect(st.selectedTask!.status, 'succeeded');
+    expect(st.selectedTask!.artifacts.single.deliveryPath,
+        r'W:\output\sse.mp4');
+    expect(st.activeTaskIds, isEmpty);
+    expect(st.running, isFalse);
+    expect(st.logs.any((l) => l.text.contains('产物交付: 1/1')), isTrue);
+    st.dispose();
   });
 
   testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
     final state = makeState();
-    state.logs.add(const LogLine('12:49:16', '==== 开始运行 ====', LogKind.stage));
-    state.logs.add(const LogLine('12:49:20', '版本 1: 成功', LogKind.ok));
+    state.logs.add(const LogLine('12:49:16', '任务 job-1: 运行中', LogKind.stage));
+    state.logs.add(const LogLine('12:49:20', '任务 job-1: 已完成', LogKind.ok));
     String? clip;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform, (call) async {
@@ -133,110 +226,8 @@ void main() {
     await pump(t, state);
     await t.tap(find.byTooltip('复制全部日志'));
     await t.pump();
-    expect(clip, '[12:49:16] ==== 开始运行 ====\n[12:49:20] 版本 1: 成功');
+    expect(clip, '[12:49:16] 任务 job-1: 运行中\n[12:49:20] 任务 job-1: 已完成');
     expect(find.text('已复制 2 行日志'), findsOneWidget);
-    // 排空 TopToast 的 2.4s 自动消失定时器,否则测试收尾报 pending timer
     await t.pump(const Duration(seconds: 3));
-  });
-
-  test('版本卡相位消息:pct<0 只更新状态文本,正常进度顺带清除', () {
-    final st = makeState();
-    st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));
-    st.handleEvent(EngineEvent('task_progress', '', 7, 0.4, '', ''));
-    expect(st.tasks[7]!.pct, 0.4);
-    // 相位消息(预处理中/后处理中/等 GPU 槽/会话重试等静默段):pct 不动
-    st.handleEvent(
-        EngineEvent('task_progress', '', 7, -1, '预处理中…', ''));
-    expect(st.tasks[7]!.pct, 0.4);
-    expect(st.tasks[7]!.msg, contains('预处理中'));
-    // 正常进度事件的空 msg 顺带清除相位文本
-    st.handleEvent(EngineEvent('task_progress', '', 7, 0.55, '', ''));
-    expect(st.tasks[7]!.pct, 0.55);
-    expect(st.tasks[7]!.msg, '');
-  });
-
-  test('预计剩余:按引擎实际生效并发折算,并发未知时不折算', () {
-    final st = makeState();
-    final now = DateTime.now();
-    for (final id in [1, 2]) {
-      final task = TaskState(id);
-      task.startedAt = now.subtract(const Duration(seconds: 600));
-      task.finishedAt = now;
-      st.tasks[id] = task;
-    }
-    st.targetTotal = 10;
-    st.doneCount = 2;
-    // 平均 600s × 剩余 8 ÷ 并发 4 = 1200s
-    st.versionWorkers = 4;
-    expect(st.etaSeconds, closeTo(1200, 1));
-    // 并发未知(0)按 1 兜底:600 × 8 = 4800s
-    st.versionWorkers = 0;
-    expect(st.etaSeconds, closeTo(4800, 1));
-  });
-
-  testWidgets('版本卡:相位段转伪进度条并显示阶段文本', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
-    final state = makeState();
-    state.tasks[3] = TaskState(3)
-      ..pct = 0.4
-      ..msg = '后处理中…';
-    state.tasks[4] = TaskState(4)..pct = 0.4; // 正常进度对照
-    await t.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Scaffold(body: RunPage(state: state)),
-    ));
-    // 伪进度条是不确定动画,永不 settle,只能单帧 pump
-    await t.pump();
-    expect(
-        find.byWidgetPredicate(
-            (w) => w is LinearProgressIndicator && w.value == null),
-        findsOneWidget);
-    expect(find.text('后处理中…'), findsOneWidget);
-    // 伪进度段不显示百分比数字;处理段显示「处理中…」+真实百分比
-    expect(find.text('40%'), findsOneWidget);
-    expect(find.text('处理中…'), findsOneWidget);
-    // 无相位文本的卡仍是确定进度
-    expect(
-        find.byWidgetPredicate(
-            (w) => w is LinearProgressIndicator && w.value == 0.4),
-        findsOneWidget);
-  });
-
-  test('总进度伪进度相位:无度量阶段(母带校验/扫描)数值钳 0,下个阶段事件归位', () {
-    final st = makeState();
-    st.running = true;
-    st.handleEvent(EngineEvent('stage', '', 0, 0, '母带校验', ''));
-    st.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', ''));
-    // pct=-1=无度量相位(与版本卡同型):数值按 0 处理,条转滚动
-    expect(st.totalPseudo, isTrue);
-    expect(st.totalProgress, 0);
-    // 下个阶段事件重置 stagePct=0,伪进度归位
-    st.handleEvent(EngineEvent('stage', '', 0, 0, '出片准备', ''));
-    expect(st.totalPseudo, isFalse);
-  });
-
-  testWidgets('总进度卡:伪进度相位转滚动条并隐藏百分比', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
-    final state = makeState();
-    state.running = true;
-    state.handleEvent(EngineEvent('stage', '', 0, 0, '母带校验', ''));
-    state.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', ''));
-    await t.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Scaffold(body: RunPage(state: state)),
-    ));
-    // 伪进度条是不确定动画,永不 settle,只能单帧 pump
-    await t.pump();
-    expect(
-        find.byWidgetPredicate(
-            (w) => w is LinearProgressIndicator && w.value == null),
-        findsWidgets);
-    expect(find.text('当前阶段:母带校验'), findsOneWidget);
-    // 伪进度相位隐藏百分比,避免停在上一阶段末端数值像卡死
-    expect(find.textContaining('%'), findsNothing);
   });
 }

@@ -12,22 +12,6 @@ Object? getPath(Map<String, dynamic> cfg, String path) {
   return node;
 }
 
-void setPath(Map<String, dynamic> cfg, String path, Object? value) {
-  final parts = path.split('.');
-  Map<String, dynamic> node = cfg;
-  for (var i = 0; i < parts.length - 1; i++) {
-    final next = node[parts[i]];
-    if (next is Map<String, dynamic>) {
-      node = next;
-    } else {
-      final created = <String, dynamic>{};
-      node[parts[i]] = created;
-      node = created;
-    }
-  }
-  node[parts.last] = value;
-}
-
 /// 数值解析容错:int/double/string 互通。
 double? asDouble(Object? v) {
   if (v is num) return v.toDouble();
@@ -62,260 +46,7 @@ class FieldDef {
       this.hardMax});
 }
 
-class FieldGroup {
-  final String title;
-  final String caption;
-  final List<FieldDef> fields;
-  // serverManaged=true:该组字段由服务器按任务下发,页内以只读徽章展示,不渲染编辑控件
-  final bool serverManaged;
-  const FieldGroup(this.title, this.caption, this.fields,
-      {this.serverManaged = false});
-}
-
-class ConfigPage {
-  final String navId;
-  final String title;
-  final String subtitle;
-  final List<FieldGroup> groups;
-  // serverManaged=true:该最终 Schema 配置页由授权码服务端按任务下发,
-  // 用户版展示只读说明(不落盘、不可编辑)。
-  final bool serverManaged;
-  const ConfigPage(this.navId, this.title, this.subtitle, this.groups,
-      {this.serverManaged = false});
-}
-
-/// 字段联动置灰规则(配置页逐字段求值):
-/// 色带关→该侧色带控件置灰;标题两开关全关→标题组样式/文案库置灰;滚动两开关全关→
-/// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
-/// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
-bool fieldDisabled(Map<String, dynamic> cfg, String key) {
-  if (key == 'clip.cropping.window_duration_sec') {
-    return getPath(cfg, 'clip.cropping.mode') == 'full';
-  }
-  if (key == 'clip.bookends.intro_path') {
-    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
-  }
-  if (key == 'clip.bookends.outro_path') {
-    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
-  }
-  if (key.startsWith('overlay.template_fusion.') &&
-      key != 'overlay.template_fusion.enabled') {
-    return getPath(cfg, 'overlay.template_fusion.enabled') != true;
-  }
-
-  final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
-  final bottomOn = getPath(cfg, 'overlay.bottom_band.enabled') != false;
-  final titleOn = getPath(cfg, 'overlay.title.top_enabled') != false ||
-      getPath(cfg, 'overlay.title.bottom_enabled') != false;
-  final scrollOn = getPath(cfg, 'overlay.scrolling_text.top_enabled') != false ||
-      getPath(cfg, 'overlay.scrolling_text.bottom_enabled') != false;
-  const topKeys = {
-    'overlay.top_band.automatic_height', 'overlay.top_band.height_px',
-    'overlay.top_band.opacity', 'overlay.top_band.colors',
-  };
-  const bottomKeys = {
-    'overlay.bottom_band.automatic_height', 'overlay.bottom_band.height_px',
-    'overlay.bottom_band.opacity', 'overlay.bottom_band.colors',
-  };
-  const titleKeys = {
-    'overlay.title.font_size_px', 'overlay.title.font_file',
-    'overlay.title.font_bold', 'overlay.title.font_stroke_px', 'overlay.title.font_colors',
-    'overlay.title.scroll_speed_px_per_sec', 'overlay.title.texts',
-  };
-  const scrollKeys = {
-    'overlay.scrolling_text.font_size_px', 'overlay.scrolling_text.font_file',
-    'overlay.scrolling_text.font_bold', 'overlay.scrolling_text.font_stroke_px',
-    'overlay.scrolling_text.font_colors', 'overlay.scrolling_text.speed_px_per_sec', 'overlay.scrolling_text.texts',
-  };
-  if (!topOn && topKeys.contains(key)) return true;
-  if (!bottomOn && bottomKeys.contains(key)) return true;
-  if (!titleOn && titleKeys.contains(key)) return true;
-  if (!scrollOn && scrollKeys.contains(key)) return true;
-  if (key == 'overlay.top_band.height_px' &&
-      getPath(cfg, 'overlay.top_band.automatic_height') == true) {
-    return true;
-  }
-  if (key == 'overlay.bottom_band.height_px' &&
-      getPath(cfg, 'overlay.bottom_band.automatic_height') == true) {
-    return true;
-  }
-  const badFrameKeys = {
-    'clip.black_min_dur', 'clip.black_pix_th',
-    'clip.freeze_min_dur', 'clip.seg_black_budget',
-  };
-  if (badFrameKeys.contains(key) && getPath(cfg, 'clip.avoid_bad_frames') != true) {
-    return true;
-  }
-  if (key.startsWith('concurrency.') &&
-      key != 'concurrency.automatic_concurrency.enabled' &&
-      getPath(cfg, 'concurrency.automatic_concurrency.enabled') == true) {
-    return true;
-  }
-  if (key.startsWith('encoding.') &&
-      key != 'encoding.automatic_encoding.enabled' &&
-      getPath(cfg, 'encoding.automatic_encoding.enabled') == true) {
-    return true;
-  }
-  return false;
-}
-
-/// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
-/// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
-/// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
-/// 界面开启(UI 左侧栏可见)的配置页集合。
-/// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
-/// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
-/// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前开放裁剪模式、截取区间、首尾拼接和「蒙版」配置;
-/// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
-const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
-
-final configPages = <ConfigPage>[
-  ConfigPage('master', '母版', '核心参数由服务器按任务下发(只读)', [
-    FieldGroup('拼接', '按序拼接为目标长度的母带', [
-      FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
-          hint: '≤0 拼全剧'),
-      FieldDef('master.assembly.minimum_overlap_sec', '最小重叠(秒)', FieldKind.decimal),
-    ]),
-    FieldGroup('重叠检测', '抽帧 aHash + 后缀=前缀对齐', [
-      FieldDef('master.overlap_detection.window_sec', '检测窗口(秒)', FieldKind.integer),
-      FieldDef('master.overlap_detection.sample_fps', '采样帧率', FieldKind.integer),
-      FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
-      FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
-    ]),
-  ], serverManaged: true),
-  ConfigPage('clip', '裁剪', '选择裁剪模式与截取时长，修改后保存配置，再新建任务', [
-    FieldGroup('裁剪', '本地选择优先；服务端不再下发裁剪模式', [
-      FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
-          options: ['full', 'window', 'shuffle'],
-          optionLabels: {
-            'full': '完整视频（不裁剪）',
-            'window': '连续窗口',
-            'shuffle': '随机分段',
-          },
-          hint: '完整视频保留全部时间轴；连续窗口截取一段；随机分段选取多段后拼接'),
-      FieldDef('clip.cropping.window_duration_sec', '截取时长区间', FieldKind.range,
-          hint: '连续窗口和随机分段使用此区间；完整视频不受此项限制',
-          sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
-          expandableRange: true, hardMax: 86400),
-    ]),
-    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
-      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之前'),
-      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之后'),
-    ]),
-  ]),
-  ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
-    FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
-      FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
-      FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
-          options: ['mode1', 'mode2'],
-          optionLabels: {'mode1': '模式一', 'mode2': '模式二'},
-          hint: '模式一：纯净无噪点；模式二：带中间噪点。模板已内置'),
-      FieldDef('overlay.template_fusion.skip_seconds', '前 N 秒不处理', FieldKind.decimal,
-          hint: '从正文第 N 秒开始播放模板，播放完毕后循环至正文结束；0=立即开始'),
-      FieldDef('overlay.template_fusion.opacity', '模板透明度', FieldKind.slider,
-          sliderMin: 0.01, sliderMax: 1, hardMin: 0.01, hardMax: 1,
-          hint: '0.5=50%；1=100%，保持模板原有透明效果'),
-    ]),
-    FieldGroup('上色带', '顶部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('overlay.top_band.enabled', '启用上色带', FieldKind.bool),
-      FieldDef('overlay.top_band.automatic_height', '自动厚度', FieldKind.bool,
-          hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
-      FieldDef('overlay.top_band.height_px', '色带厚度', FieldKind.range,
-          sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
-          rangeInteger: true),
-      FieldDef('overlay.top_band.opacity', '色带透明度', FieldKind.range,
-          sliderMin: 0, sliderMax: 1, hint: '0=不绘色带'),
-      FieldDef('overlay.top_band.colors', '色带颜色库', FieldKind.colorlist,
-          hint: '点色块编辑,悬停 × 删除'),
-    ]),
-    FieldGroup('下色带', '底部色带;与文字层独立,关闭只不绘色带', [
-      FieldDef('overlay.bottom_band.enabled', '启用下色带', FieldKind.bool),
-      FieldDef('overlay.bottom_band.automatic_height', '自动厚度', FieldKind.bool,
-          hint: '厚度=当版本启用文字层字号之和×随机系数(1.3~1.8);开启后厚度滑杆不生效'),
-      FieldDef('overlay.bottom_band.height_px', '色带厚度', FieldKind.range,
-          sliderMin: 8, sliderMax: 60, unit: 'px', hardMin: 8, hardMax: 200,
-          rangeInteger: true),
-      FieldDef('overlay.bottom_band.opacity', '色带透明度', FieldKind.range,
-          sliderMin: 0, sliderMax: 1, hint: '0=不绘色带'),
-      FieldDef('overlay.bottom_band.colors', '色带颜色库', FieldKind.colorlist,
-          hint: '点色块编辑,悬停 × 删除'),
-    ]),
-    FieldGroup('标题', '上/下标题独立开关;样式与文案库两类共享(此组为标题类)', [
-      FieldDef('overlay.title.top_enabled', '启用上标题', FieldKind.bool,
-          hint: '顶部区域标题在上、滚动在下'),
-      FieldDef('overlay.title.bottom_enabled', '启用下标题', FieldKind.bool,
-          hint: '底部区域滚动在上、标题在下'),
-      FieldDef('overlay.title.font_size_px', '标题字号', FieldKind.range,
-          sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
-          rangeInteger: true),
-      FieldDef('overlay.title.font_file', '标题字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
-      FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
-      FieldDef('overlay.title.font_stroke_px', '标题描边', FieldKind.range,
-          sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
-          hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
-      FieldDef('overlay.title.font_colors', '标题颜色库', FieldKind.colorlist,
-          hint: '标题文字颜色=本库+当次本侧色带颜色 共 N+1 选 1'),
-      FieldDef('overlay.title.scroll_speed_px_per_sec', '标题滚动速度', FieldKind.range,
-          sliderMin: 0, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000,
-          hint: '上限 0=静止(标题固定于左上角)'),
-      FieldDef('overlay.title.texts', '标题文案库(每行一条)', FieldKind.multiline),
-    ]),
-    FieldGroup('滚动字幕', '上/下滚动独立开关;样式与文案库两类共享(此组为滚动类)', [
-      FieldDef('overlay.scrolling_text.top_enabled', '启用上滚动', FieldKind.bool,
-          hint: '顶部区域标题在上、滚动在下'),
-      FieldDef('overlay.scrolling_text.bottom_enabled', '启用下滚动', FieldKind.bool,
-          hint: '底部区域滚动在上、标题在下'),
-      FieldDef('overlay.scrolling_text.font_size_px', '滚动字幕字号', FieldKind.range,
-          sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
-          rangeInteger: true),
-      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;默认跟随全局字体'),
-      FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
-      FieldDef('overlay.scrolling_text.font_stroke_px', '滚动字幕描边', FieldKind.range,
-          sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
-          hint: '按文字亮度自动选黑/白对比色;下限 0=关闭'),
-      FieldDef('overlay.scrolling_text.font_colors', '滚动字幕颜色库', FieldKind.colorlist,
-          hint: '滚动文字颜色=本库+当次本侧色带颜色 共 N+1 选 1'),
-      FieldDef('overlay.scrolling_text.speed_px_per_sec', '滚动速度', FieldKind.range,
-          sliderMin: 20, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000),
-      FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
-    ]),
-  ]),
-  ConfigPage('encoding', '编码', '编码器参数(ffmpeg 已内置)', [
-    FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
-      FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
-          options: ['h264_nvenc', 'h264_mf', 'libx264']),
-      FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
-      FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
-          hint: '自动并发/自动编码开启时按版本并发数自动放大'),
-    ]),
-  ]),
-  ConfigPage('spec', '规格', '产出码率与体积要求', [
-    FieldGroup('产出规格', '码率与体积要求', [
-      FieldDef('spec.output_spec.video_target_bitrate', '码率', FieldKind.text, hint: '如 4000k'),
-      FieldDef('spec.output_spec.video_max_bitrate', '峰值码率', FieldKind.text),
-      FieldDef('spec.output_spec.video_buffer_size', '缓冲', FieldKind.text),
-      FieldDef('spec.output_spec.audio_bitrate', '音频码率', FieldKind.text),
-      FieldDef('spec.output_spec.audio_sample_rate_hz', '音频采样率', FieldKind.integer),
-      FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
-    ]),
-  ]),
-];
-
-/// 运行页可配置字段(归运行页顶部,不在配置页里)。
-/// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
-const runFields = [
-  FieldDef('versions_per_process', '生成目标数', FieldKind.integer),
-];
-
-/// GET /api/tasks 的一页窗口(滚动加载用):tasks 为 id 倒序的一窗,
-/// hasNewer/hasOlder 报告窗口上下方向是否还有任务,total 为库内总数。
+/// GET /api/tasks 的一页窗口。游标使用本地 sequence，字符串 job ID 不参与分页。
 class TaskWindow {
   final List<TaskInfo> tasks;
   final int total;
@@ -323,106 +54,333 @@ class TaskWindow {
   const TaskWindow(this.tasks, this.total, this.hasNewer, this.hasOlder);
 }
 
-/// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
-class TaskInfo {
-  final int id;
-  final String name;
-  final String srcDir;
-  final String episodeRegex;
-  final List<String> episodeFiles; // 非空=手动指定模式
-  final String outDir;
-  final String outName;
-  final String status; // created|queued|running|done|failed|stopped
-  final int target, done, failed;
-  final int createdAt, startedAt, finishedAt;
-  final String workdir;
-  final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
-  final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
-  final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
-  const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
-      this.episodeFiles, this.outDir, this.outName, this.status,
-      this.target, this.done, this.failed,
-      this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0, this.masterFile = '', this.paramVersion = 0]);
+const v3JobStatuses = <String>{
+  'queued',
+  'submitting',
+  'running',
+  'cancel_requested',
+  'needs_review',
+  'succeeded',
+  'failed',
+  'cancelled',
+};
 
-  factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
-        (j['id'] as num?)?.toInt() ?? 0,
-        j['name'] as String? ?? '',
-        j['src_dir'] as String? ?? '',
-        j['episode_regex'] as String? ?? '',
-        _parseFiles(j['episode_files']),
-        j['out_dir'] as String? ?? '',
-        j['out_name'] as String? ?? '',
-        j['status'] as String? ?? 'created',
-        (j['target'] as num?)?.toInt() ?? 0,
-        (j['done'] as num?)?.toInt() ?? 0,
-        (j['failed'] as num?)?.toInt() ?? 0,
-        (j['created_at'] as num?)?.toInt() ?? 0,
-        (j['started_at'] as num?)?.toInt() ?? 0,
-        (j['finished_at'] as num?)?.toInt() ?? 0,
-        j['workdir'] as String? ?? '',
-        _parseWorkers(j['params_json']),
-        j['master_file'] as String? ?? '',
-        (j['param_version'] as num?)?.toInt() ?? 0,
+const v3ActiveJobStatuses = <String>{
+  'queued',
+  'submitting',
+  'running',
+  'cancel_requested',
+};
+
+final _rfc3339Pattern = RegExp(
+    r'^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$');
+
+DateTime _requiredRfc3339(Object? value, String field) {
+  if (value is! String || !_rfc3339Pattern.hasMatch(value)) {
+    throw FormatException('V3 $field 必须是 RFC3339 字符串');
+  }
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) throw FormatException('V3 $field 不是有效时间');
+  return parsed;
+}
+
+DateTime? _optionalRfc3339(Object? value, String field) {
+  if (value == null || value == '') return null;
+  return _requiredRfc3339(value, field);
+}
+
+String _requiredJobId(Object? value) {
+  if (value is! String || value.isEmpty) {
+    throw const FormatException('V3 job ID 必须是非空字符串');
+  }
+  return value;
+}
+
+String _jobStatus(Object? value, {bool allowEmpty = false}) {
+  if (allowEmpty && (value == null || value == '')) return '';
+  if (value is! String || !v3JobStatuses.contains(value)) {
+    throw FormatException('未知 V3 任务状态: $value');
+  }
+  return value;
+}
+
+/// 文生视频的通用四字段输入。平台私有字段不会投影到通用 UI 模型。
+class GenerationInput {
+  final String prompt;
+  final String resolution;
+  final int durationSeconds;
+  final String ratio;
+
+  const GenerationInput({
+    this.prompt = '',
+    this.resolution = '',
+    this.durationSeconds = 0,
+    this.ratio = '',
+  });
+
+  factory GenerationInput.fromJson(Object? value) {
+    if (value is! Map) return const GenerationInput();
+    return GenerationInput(
+      prompt: value['prompt'] is String ? value['prompt'] as String : '',
+      resolution:
+          value['resolution'] is String ? value['resolution'] as String : '',
+      durationSeconds: value['duration_seconds'] is num
+          ? (value['duration_seconds'] as num).toInt()
+          : 0,
+      ratio: value['ratio'] is String ? value['ratio'] as String : '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'prompt': prompt,
+        'resolution': resolution,
+        'duration_seconds': durationSeconds,
+        'ratio': ratio,
+      };
+}
+
+class TaskErrorInfo {
+  final String code;
+  final String message;
+  const TaskErrorInfo({this.code = '', this.message = ''});
+
+  factory TaskErrorInfo.fromJson(Object? value) {
+    if (value is! Map) return const TaskErrorInfo();
+    return TaskErrorInfo(
+      code: value['code'] is String ? value['code'] as String : '',
+      message: value['message'] is String ? value['message'] as String : '',
+    );
+  }
+
+  String get label {
+    if (message.trim().isNotEmpty) return message.trim();
+    return code.trim();
+  }
+}
+
+/// 规范化产物及其本地交付状态；不包含缓存 key、签名 URL 或平台原始响应。
+class ArtifactInfo {
+  final String id;
+  final String kind;
+  final int schemaVersion;
+  final int size;
+  final String sha256;
+  final DateTime? expiresAt;
+  final String state;
+  final String deliveryPath;
+  final int deliverySize;
+  final String deliverySha256;
+  final String error;
+
+  const ArtifactInfo({
+    required this.id,
+    this.kind = '',
+    this.schemaVersion = 0,
+    this.size = 0,
+    this.sha256 = '',
+    this.expiresAt,
+    this.state = 'pending',
+    this.deliveryPath = '',
+    this.deliverySize = 0,
+    this.deliverySha256 = '',
+    this.error = '',
+  });
+
+  factory ArtifactInfo.fromJson(Map<String, dynamic> j) => ArtifactInfo(
+        id: _requiredJobId(j['id']),
+        kind: j['kind'] is String ? j['kind'] as String : '',
+        schemaVersion: (j['schema_version'] as num?)?.toInt() ?? 0,
+        size: (j['size'] as num?)?.toInt() ?? 0,
+        sha256: j['sha256'] is String ? j['sha256'] as String : '',
+        expiresAt: _optionalRfc3339(j['expires_at'], 'artifact.expires_at'),
+        state: j['state'] is String ? j['state'] as String : 'pending',
+        deliveryPath:
+            j['delivery_path'] is String ? j['delivery_path'] as String : '',
+        deliverySize: (j['delivery_size'] as num?)?.toInt() ?? 0,
+        deliverySha256: j['delivery_sha256'] is String
+            ? j['delivery_sha256'] as String
+            : '',
+        error: j['error'] is String ? j['error'] as String : '',
       );
 
-  /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
-  static int _parseWorkers(Object? v) {
-    if (v is String && v.isNotEmpty) {
-      try {
-        final d = jsonDecode(v);
-        if (d is Map) {
-          final cfg = d.cast<String, dynamic>();
-          return (getPath(cfg, 'concurrency.task_scheduling.worker_count') as num?)
-                  ?.toInt() ??
-              0;
-        }
-      } catch (_) {}
-    }
-    return 0;
-  }
+  bool get delivered => state == 'delivered';
+  bool get canOpen => delivered && deliveryPath.isNotEmpty;
 
-  /// episode_files 在库里是 JSON 数组字符串,容错解析。
-  static List<String> _parseFiles(Object? v) {
-    if (v is List) return v.map((e) => e.toString()).toList();
-    if (v is String && v.isNotEmpty) {
-      try {
-        final d = jsonDecode(v);
-        if (d is List) return d.map((e) => e.toString()).toList();
-      } catch (_) {}
-    }
-    return const [];
-  }
-
-  /// 手动指定模式 = 显式文件列表非空。
-  bool get manual => episodeFiles.isNotEmpty;
-
-  /// 自定义母版模式 = 用户自备母带文件非空(跳过扫描/拼接/重叠)。
-  bool get customMaster => masterFile.isNotEmpty;
-
-  String get modeLabel => customMaster
-      ? '自定义母版'
-      : manual
-          ? '手动指定'
-          : '自动识别';
-
-  double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
-
-  String get statusLabel => switch (status) {
-        'queued' => '排队中',
-        'running' => '运行中',
-        'done' => '已完成',
-        'failed' => '失败',
-        'stopped' => '已暂停',
-        _ => '待启动',
+  String get kindLabel => switch (kind) {
+        'video' => '视频',
+        'slice_plan' => '切片计划',
+        _ => '产物',
       };
 
-  String get createdLabel {
-    if (createdAt == 0) return '';
-    final d = DateTime.fromMillisecondsSinceEpoch(createdAt * 1000);
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${d.month}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  String get stateLabel => switch (state) {
+        'pending' => '等待远端产物',
+        'ready' => '待下载',
+        'delivering' => '下载交付中',
+        'delivered' => '已交付',
+        'failed' => '交付失败',
+        _ => '状态未知',
+      };
+}
+
+/// V3 本地任务。status 是本地任务/交付综合状态，remoteStatus 仅描述远端生成。
+class TaskInfo {
+  final int sequence;
+  final String id;
+  final String remoteId;
+  final String name;
+  final String status;
+  final String remoteStatus;
+  final GenerationInput input;
+  final String outputDir;
+  final List<ArtifactInfo> artifacts;
+  final bool runRequested;
+  final bool autoDownload;
+  final bool downloadRequested;
+  final bool createUnknown;
+  final TaskErrorInfo? lastError;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? remoteCreatedAt;
+
+  const TaskInfo({
+    required this.id,
+    required this.name,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    this.sequence = 0,
+    this.remoteId = '',
+    this.remoteStatus = '',
+    this.input = const GenerationInput(),
+    this.outputDir = '',
+    this.artifacts = const [],
+    this.runRequested = false,
+    this.autoDownload = true,
+    this.downloadRequested = false,
+    this.createUnknown = false,
+    this.lastError,
+    this.remoteCreatedAt,
+  });
+
+  factory TaskInfo.fromJson(Map<String, dynamic> j) {
+    final error = j['last_error'];
+    return TaskInfo(
+      sequence: (j['sequence'] as num?)?.toInt() ?? 0,
+      id: _requiredJobId(j['id']),
+      remoteId: j['job_id'] is String ? j['job_id'] as String : '',
+      name: j['name'] is String ? j['name'] as String : '',
+      status: _jobStatus(j['status']),
+      remoteStatus: _jobStatus(j['remote_status'], allowEmpty: true),
+      input: GenerationInput.fromJson(j['input']),
+      outputDir:
+          j['output_dir'] is String ? j['output_dir'] as String : '',
+      artifacts: (j['artifacts'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => ArtifactInfo.fromJson(e.cast<String, dynamic>()))
+          .toList(),
+      runRequested: j['run_requested'] as bool? ?? false,
+      autoDownload: j['auto_download'] as bool? ?? true,
+      downloadRequested: j['download_requested'] as bool? ?? false,
+      createUnknown: j['create_unknown'] as bool? ?? false,
+      lastError: error is Map ? TaskErrorInfo.fromJson(error) : null,
+      createdAt: _requiredRfc3339(j['created_at'], 'created_at'),
+      updatedAt: _requiredRfc3339(j['updated_at'], 'updated_at'),
+      remoteCreatedAt:
+          _optionalRfc3339(j['remote_created_at'], 'remote_created_at'),
+    );
   }
+
+  bool get active => v3ActiveJobStatuses.contains(status);
+  bool get terminal =>
+      status == 'succeeded' || status == 'failed' || status == 'cancelled';
+  bool get needsReview => status == 'needs_review';
+  bool get remoteActive => v3ActiveJobStatuses.contains(remoteStatus);
+  bool get canRun => status == 'queued' && !runRequested;
+  bool get canCancel => active && runRequested;
+  bool get awaitingDownload =>
+      status == 'running' &&
+      remoteStatus == 'succeeded' &&
+      !runRequested &&
+      artifacts.any((a) => !a.delivered);
+  bool get canDownload =>
+      (remoteStatus == 'succeeded' || status == 'succeeded') &&
+      artifacts.any((a) => !a.delivered);
+  bool get canDelete {
+    final unrequestedDraft = status == 'queued' &&
+        !runRequested &&
+        remoteId.isEmpty &&
+        !createUnknown;
+    return unrequestedDraft ||
+        (!active &&
+            !createUnknown &&
+            !remoteActive &&
+            remoteStatus != 'needs_review');
+  }
+
+  int get deliveredCount => artifacts.where((a) => a.delivered).length;
+  bool get allArtifactsDelivered =>
+      artifacts.isNotEmpty && deliveredCount == artifacts.length;
+  double get deliveryProgress => artifacts.isEmpty
+      ? (status == 'succeeded' ? 1 : 0)
+      : deliveredCount / artifacts.length;
+
+  String get statusLabel =>
+      awaitingDownload ? '待下载' : jobStatusLabel(status);
+  String get remoteStatusLabel =>
+      remoteStatus.isEmpty ? '尚未提交' : jobStatusLabel(remoteStatus);
+
+  String get createdLabel => formatTaskTime(createdAt);
+}
+
+String jobStatusLabel(String status) => switch (status) {
+      'queued' => '排队等待',
+      'submitting' => '提交中',
+      'running' => '运行中',
+      'cancel_requested' => '取消中',
+      'needs_review' => '需要人工核查',
+      'succeeded' => '已完成',
+      'failed' => '失败',
+      'cancelled' => '已取消',
+      _ => '未知状态',
+    };
+
+String formatTaskTime(DateTime value, {bool seconds = false}) {
+  final d = value.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final date = '${d.year}-${two(d.month)}-${two(d.day)}';
+  final time = '${two(d.hour)}:${two(d.minute)}';
+  return seconds ? '$date $time:${two(d.second)}' : '$date $time';
+}
+
+/// /api/run/state 的安全投影。V3 task_id/active_task_ids 都是字符串，绝不做数值转换。
+class RunStateInfo {
+  final bool running;
+  final List<String> activeTaskIds;
+  final int queued;
+  final String stage;
+  final String taskId;
+
+  const RunStateInfo({
+    this.running = false,
+    this.activeTaskIds = const [],
+    this.queued = 0,
+    this.stage = '',
+    this.taskId = '',
+  });
+
+  factory RunStateInfo.fromJson(Map<String, dynamic> j) => RunStateInfo(
+        running: j['running'] as bool? ?? false,
+        activeTaskIds: (j['active_task_ids'] as List? ?? const [])
+            .whereType<String>()
+            .where((id) => id.isNotEmpty)
+            .toList(),
+        queued: (j['queued'] as num?)?.toInt() ?? 0,
+        stage: j['stage'] is String ? j['stage'] as String : '',
+        taskId: j['task_id'] is String ? j['task_id'] as String : '',
+      );
+
+  String get primaryTaskId =>
+      taskId.isNotEmpty ? taskId : (activeTaskIds.isEmpty ? '' : activeTaskIds.first);
 }
 
 /// 智能扫描识别出的一部连续剧候选。
@@ -453,60 +411,42 @@ class ScanCandidate {
   }
 }
 
-/// 引擎事件(SSE)。level: debug/info/warn/error(仅 log/error 事件携带)。
+/// 引擎 SSE。V3 任务事件为 v3_job，携带完整规范化 Job 和字符串 job_id。
 class EngineEvent {
   final String type;
   final String level;
-  final int taskId;
-  final double pct;
+  final String jobId;
+  final TaskInfo? task;
+  final TaskErrorInfo? error;
   final String msg;
   final String ts;
-  EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts);
 
-  factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
-        j['type'] as String? ?? 'log',
-        j['level'] as String? ?? '',
-        (j['taskId'] as num?)?.toInt() ?? 0,
-        (j['pct'] as num?)?.toDouble() ?? 0,
-        j['msg'] as String? ?? '',
-        j['ts'] as String? ?? '',
-      );
+  const EngineEvent({
+    required this.type,
+    this.level = '',
+    this.jobId = '',
+    this.task,
+    this.error,
+    this.msg = '',
+    this.ts = '',
+  });
+
+  factory EngineEvent.fromJson(Map<String, dynamic> j) {
+    final rawTask = j['job'];
+    final rawError = j['error'];
+    return EngineEvent(
+      type: j['type'] is String ? j['type'] as String : 'log',
+      level: j['level'] is String ? j['level'] as String : '',
+      jobId: j['job_id'] is String ? j['job_id'] as String : '',
+      task: rawTask is Map
+          ? TaskInfo.fromJson(rawTask.cast<String, dynamic>())
+          : null,
+      error: rawError is Map ? TaskErrorInfo.fromJson(rawError) : null,
+      msg: j['msg'] is String ? j['msg'] as String : '',
+      ts: j['ts'] is String ? j['ts'] as String : '',
+    );
+  }
 }
 
 Map<String, dynamic> decodeJsonObject(String body) =>
     jsonDecode(body) as Map<String, dynamic>;
-
-/// 配置历史索引条目(引擎 sqlite config_history;侧边栏「版本管理」列表用)。
-class ConfigHistEntry {
-  final int version;
-  final int savedAt;
-  ConfigHistEntry({required this.version, required this.savedAt});
-
-  factory ConfigHistEntry.fromJson(Map<String, dynamic> j) => ConfigHistEntry(
-        version: (j['version'] as num).toInt(),
-        savedAt: (j['saved_at'] as num).toInt(),
-      );
-}
-
-/// 用户版「本地版本管理」只覆盖界面上可见(本地管理)的配置域。
-/// 与 [kEnabledConfigNavIds] 保持一致:秘方域(master/dedup/encoding/spec/concurrency)
-/// 由服务器按任务下发到内存、绝不落盘,不进本地版本;legacy 顶层键一律拒绝。
-const visibleConfigTopKeys = <String>{'clip', 'overlay'};
-
-/// 校验一份「本地版本」JSON(拷贝配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
-/// 返回 null=合法;否则返回中文错误串。规则:
-///   - 顶层键必须全部落在 [visibleConfigTopKeys] 内(拒绝秘方域与 legacy 键);
-///   - 至少含一个可见域;
-///   - 每个可见域必须是 object。
-String? validateVisibleConfig(Map<String, dynamic> value) {
-  final unknown =
-      value.keys.where((k) => !visibleConfigTopKeys.contains(k)).toList();
-  if (unknown.isNotEmpty) {
-    return '本地版本只管理界面配置项(${visibleConfigTopKeys.join('/')}),'
-        '含非可见键:${unknown.join(', ')}';
-  }
-  if (value.isEmpty) return '配置为空,至少需含一个界面配置项';
-  final invalid = value.keys.where((k) => value[k] is! Map).toList();
-  if (invalid.isNotEmpty) return '配置域必须是 object:${invalid.join(', ')}';
-  return null;
-}

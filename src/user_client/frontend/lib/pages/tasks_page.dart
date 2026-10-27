@@ -5,15 +5,11 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/ffmpeg_help_dialog.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../widgets/top_toast.dart';
 
-/// 任务管理页:任务列表(参照原批次页卡片)+ 四步向导创建。
-/// 点击任务卡片自动跳转运行页查看详情。
-/// 队列:同时只运行一个任务;引擎忙时点运行=入队,一轮结束自动逐个运行;
-/// 停止/暂停(运行中或排队中)的任务不随队列自动运行。
-/// 列表是滑动窗口:滚动动态从 SQLite 加载,内存恒 ≤100 条,
-/// 滚到底/顶自动加载更旧/更新的一页,超出即从另一端裁掉。
+/// V3 任务列表：分别呈现远端生成、本地任务状态与产物交付。
 class TasksPage extends StatefulWidget {
   final AppState state;
   const TasksPage({super.key, required this.state});
@@ -40,19 +36,16 @@ class _TasksPageState extends State<TasksPage> {
     super.dispose();
   }
 
-  /// 触边加载:接近底部载入更旧的一页,回到顶部且有更新任务时载入更新的一页。
   void _onScrollEdge() {
     if (!_scroll.hasClients) return;
     final p = _scroll.position;
     if (p.maxScrollExtent <= 0) {
-      // 内容不足一屏:补拉到满窗为止(hasOlderTasks 耗尽后自停)
       st.loadOlderTasks();
       return;
     }
     if (p.pixels >= p.maxScrollExtent - 160) st.loadOlderTasks();
     if (p.pixels <= 60) {
       st.loadNewerTasks().then((_) {
-        // 前插后内容整体上移:回顶让新载入的更新任务进入视野
         if (_scroll.hasClients && _scroll.position.pixels > 0) {
           _scroll.jumpTo(0);
         }
@@ -64,10 +57,6 @@ class _TasksPageState extends State<TasksPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      // 建任务前对账一次绑定关系:管理端解绑后立刻回落未激活,
-      // 不让用户走完向导才在运行阶段撞授权失败。
-      // 只有明确回落未激活才拦;对账本身失败(引擎/网络不可达)不拦——
-      // 那种情况下绑定关系判不出来,按已激活放行,运行阶段还有授权闸门兜着。
       await st.refreshCardkey(reconcile: true);
       if (!mounted) return;
       if (st.cardkey.isInactive) {
@@ -79,26 +68,21 @@ class _TasksPageState extends State<TasksPage> {
       try {
         final tk = await st.createTask(
           name: r.name,
-          srcDir: r.srcDir,
-          episodeRegex: r.episodeRegex,
-          episodeFiles: r.episodeFiles,
-          masterFile: r.masterFile,
-          outDir: r.outDir,
-          target: r.target,
+          prompt: r.prompt,
+          resolution: r.resolution,
+          durationSeconds: r.durationSeconds,
+          ratio: r.ratio,
+          outputDir: r.outputDir,
           runNow: r.runNow,
         );
         if (!mounted) return;
         TopToast.show(
             context,
-            !r.runNow
-                ? '任务 #${tk.id} 已创建'
-                : tk.status == 'queued'
-                    ? '任务 #${tk.id} 已创建并加入队列(引擎忙)'
-                    : '任务 #${tk.id} 已创建并开始运行');
-        if (r.runNow) st.openTask(tk.id); // 立即运行 → 跳运行页看详情
+            r.runNow
+                ? '任务 ${tk.id} 已创建并请求运行'
+                : '任务 ${tk.id} 已创建（尚未运行）');
+        if (r.runNow) st.openTask(tk.id);
       } on ApiException catch (e) {
-        // 创建成功但立即运行失败(如 ffmpeg 未就绪)也会走到这:
-        // 引擎侧建行在前,刷新列表把任务呈现出来
         await st.refreshTasks();
         if (!mounted) return;
         TopToast.show(context, e.message, error: true);
@@ -110,14 +94,10 @@ class _TasksPageState extends State<TasksPage> {
 
   Future<void> _run(TaskInfo tk) async {
     try {
-      final status = await st.runTask(tk.id);
+      await st.runTask(tk.id);
       if (!mounted) return;
-      TopToast.show(
-          context,
-          status == 'queued'
-              ? '任务 #${tk.id} 已加入队列(前面任务完成后自动开跑)'
-              : '任务 #${tk.id} 已开始运行');
-      st.openTask(tk.id); // 跳运行页看详情
+      TopToast.show(context, '任务 ${tk.id} 已请求运行');
+      st.openTask(tk.id);
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -126,10 +106,16 @@ class _TasksPageState extends State<TasksPage> {
   Future<void> _stop(TaskInfo tk) async {
     try {
       await st.stopTask(tk.id);
-      if (!mounted) return;
-      _toast(tk.status == 'queued'
-          ? '任务 #${tk.id} 已暂停(移出队列)'
-          : '任务 #${tk.id} 已暂停,队列将继续运行下一个');
+      _toast('任务 ${tk.id} 已提交取消请求');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _download(TaskInfo tk) async {
+    try {
+      await st.downloadTask(tk.id);
+      _toast('任务 ${tk.id} 已请求下载并交付产物');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -140,7 +126,7 @@ class _TasksPageState extends State<TasksPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('删除任务'),
-        content: Text('删除任务 #${tk.id}「${tk.name}」及其工作区?此操作不可恢复。'),
+        content: Text('删除任务 ${tk.id}「${tk.name}」及本地任务记录?此操作不可恢复。'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(c).pop(false),
@@ -154,7 +140,7 @@ class _TasksPageState extends State<TasksPage> {
     if (ok != true) return;
     try {
       await st.deleteTask(tk.id);
-      _toast('任务 #${tk.id} 已删除');
+      _toast('任务 ${tk.id} 已删除');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -176,20 +162,16 @@ class _TasksPageState extends State<TasksPage> {
         children: [
           Row(children: [
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('任务',
                     style: TextStyle(
                         fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
-                Text('创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
-                    '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
+                Text('创建文生视频任务，分别跟踪远端生成和本地文件交付；点击卡片查看详情'
+                    '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
-            // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
-            // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
-            // 未激活授权码时禁用(授权闸门:引擎也会 409,前端先拦)
             Tooltip(
               message: st.cardkeyError.isNotEmpty
                   ? '授权状态查询失败,请在左侧授权卡片重试'
@@ -202,8 +184,7 @@ class _TasksPageState extends State<TasksPage> {
                 label: const Text('创建任务'),
                 style: FilledButton.styleFrom(
                   shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppConst.radiusCard)),
+                      borderRadius: BorderRadius.circular(AppConst.radiusCard)),
                 ),
               ),
             ),
@@ -212,25 +193,25 @@ class _TasksPageState extends State<TasksPage> {
           if (tasks.isEmpty)
             _emptyCard(t)
           else ...[
-            // 窗口上缘:还有更新的任务(滚动到顶自动加载)
             if (st.hasNewerTasks)
               _edgeHint(t, '上方还有更新的任务,滚动到顶自动加载'),
             for (final tk in tasks) ...[
               _TaskCard(
                 task: tk,
                 selected: st.selectedTaskId == tk.id,
-                running: st.running && st.runningTaskId == tk.id,
-                latestConfigVersion: st.latestConfigVersion,
+                active: st.activeTaskIds.contains(tk.id),
+                recovered: st.isRecoveredTask(tk.id),
                 onOpen: () => st.openTask(tk.id),
                 onRun: () => _run(tk),
                 onStop: () => _stop(tk),
+                onDownload: () => _download(tk),
                 onDelete: () => _delete(tk),
+                onOpenOutput: () => openLocalPath(tk.outputDir),
               ),
               const SizedBox(height: 14),
             ],
-            // 窗口下缘:还有更旧的任务(滚动到底自动加载);否则提示已加载全部
             if (st.hasOlderTasks)
-              _edgeHint(t, '下拉加载更早的任务(内存窗口 ${AppState.taskWindowSize} 条,旧端自动裁出)')
+              _edgeHint(t, '下拉加载更早的任务(内存窗口 ${AppState.taskWindowSize} 条)')
             else
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -260,13 +241,13 @@ class _TasksPageState extends State<TasksPage> {
         padding: const EdgeInsets.symmetric(vertical: 56),
         child: Center(
           child: Column(children: [
-            Icon(Icons.task_alt, size: 40, color: t.faint),
+            Icon(Icons.auto_awesome, size: 40, color: t.faint),
             const SizedBox(height: 14),
             Text('还没有任务',
                 style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(height: 6),
-            Text('点右上角「创建任务」,四步向导完成项目配置',
+            Text('点右上角「创建任务」，填写视频描述、生成规格和输出目录',
                 style: TextStyle(fontSize: 12.5, color: t.faint)),
           ]),
         ),
@@ -278,31 +259,37 @@ class _TasksPageState extends State<TasksPage> {
 class _TaskCard extends StatelessWidget {
   final TaskInfo task;
   final bool selected;
-  final bool running; // 本任务正在运行
-  final int latestConfigVersion; // 最新配置历史版本(0=无历史)
-  final VoidCallback onOpen, onRun, onStop, onDelete;
-  const _TaskCard({required this.task, required this.selected,
-      required this.running, required this.latestConfigVersion,
-      required this.onOpen, required this.onRun,
-      required this.onStop, required this.onDelete});
+  final bool active;
+  final bool recovered;
+  final VoidCallback onOpen, onRun, onStop, onDownload, onDelete, onOpenOutput;
+
+  const _TaskCard({
+    required this.task,
+    required this.selected,
+    required this.active,
+    required this.recovered,
+    required this.onOpen,
+    required this.onRun,
+    required this.onStop,
+    required this.onDownload,
+    required this.onDelete,
+    required this.onOpenOutput,
+  });
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final tk = task;
-    final queued = tk.status == 'queued';
-    final (label, color, bg) = switch (tk.status) {
-      'queued' => ('排队中', t.primaryInk, t.primarySoft),
-      'running' => ('运行中', t.primary, t.primarySoft),
-      'done' => ('已完成', t.success, t.successSoft),
-      'failed' => ('失败', t.danger, t.dangerSoft),
-      'stopped' => ('已暂停', t.warn, t.primarySoft),
-      _ => ('待启动', t.dim, t.bg),
+    final (statusColor, statusBg) = switch (tk.status) {
+      'succeeded' => (t.success, t.successSoft),
+      'failed' => (t.danger, t.dangerSoft),
+      'needs_review' => (t.warn, t.primarySoft),
+      'cancelled' => (t.dim, t.bg),
+      _ => (t.primaryInk, t.primarySoft),
     };
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppConst.radiusCard),
-        // 选中任务(运行页正在看的)描主色边
         side: BorderSide(
             color: selected ? t.primary : Colors.transparent,
             width: selected ? 1.5 : 1),
@@ -312,103 +299,140 @@ class _TaskCard extends StatelessWidget {
         onTap: onOpen,
         child: Padding(
           padding: const EdgeInsets.all(18),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Flexible(
-                child: Text('#${tk.id} ${tk.name}',
+              Expanded(
+                child: Text('${tk.name} · ${tk.id}',
                     style: TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
                     overflow: TextOverflow.ellipsis),
               ),
-              const SizedBox(width: 10),
-              _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
-              const SizedBox(width: 6),
-              _badge(label, color, bg),
-              // 快照落后于现行配置:创建后配置又有保存。续跑仍按快照出片,徽章提示防误导
-              if (task.paramVersion > 0 &&
-                  latestConfigVersion > task.paramVersion) ...[
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: '任务按创建时的配置快照(v${task.paramVersion})出片;'
-                      '当前配置已保存到 v$latestConfigVersion,续跑仍用快照,要用新配置请重建任务',
-                  child: _badge(
-                      '配置已更新 v${task.paramVersion}→v$latestConfigVersion',
-                      t.warn, t.primarySoft),
-                ),
-              ],
-              const Spacer(),
+              const SizedBox(width: 12),
               Text('创建于 ${tk.createdLabel}',
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
             ]),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              _badge('本地：${tk.statusLabel}', statusColor, statusBg),
+              _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
+              if (active) _badge('引擎活动中', t.primary, t.primarySoft),
+              if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
+              if (tk.allArtifactsDelivered)
+                _badge('文件已交付', t.success, t.successSoft),
+            ]),
+            if (tk.input.prompt.isNotEmpty) ...[
+              const SizedBox(height: 11),
+              Text(tk.input.prompt,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.45)),
+            ],
+            const SizedBox(height: 8),
+            Text('${tk.input.resolution} · ${tk.input.ratio} · ${tk.input.durationSeconds} 秒',
+                style: TextStyle(fontSize: 11.5, color: t.faint)),
             const SizedBox(height: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(value: tk.progress, minHeight: 8),
+              child: LinearProgressIndicator(
+                value: tk.active && tk.runRequested && tk.artifacts.isEmpty
+                    ? null
+                    : tk.deliveryProgress,
+                minHeight: 7,
+              ),
             ),
-            const SizedBox(height: 8),
-            Row(children: [
-              Text('出片 ${tk.done}/${tk.target}'
-                  '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
-                  style: TextStyle(fontSize: 12, color: t.dim)),
-              const Spacer(),
-              // 运行中/排队中 → 停止(暂停);已完成 → 不再提供运行入口;
-              // 其余 → 运行/续跑(引擎忙则自动入队)
-              if (running || queued) ...[
-                OutlinedButton.icon(
-                  onPressed: onStop,
-                  icon: const Icon(Icons.pause, size: 16),
-                  label: const Text('暂停'),
-                  style: OutlinedButton.styleFrom(foregroundColor: t.warn),
-                ),
-                const SizedBox(width: 8),
-              ] else if (tk.status != 'done') ...[
+            const SizedBox(height: 7),
+            Text(
+                tk.artifacts.isEmpty
+                    ? '本地产物：等待远端产物元数据'
+                    : '本地产物：已交付 ${tk.deliveredCount}/${tk.artifacts.length}',
+                style: TextStyle(fontSize: 11.5, color: t.faint)),
+            if (tk.remoteStatus == 'succeeded' && tk.status != 'succeeded') ...[
+              const SizedBox(height: 6),
+              Text(
+                  tk.awaitingDownload
+                      ? '远端已生成，等待手动下载；重启不会自动下载。'
+                      : '远端生成已完成，本地仍在下载或交付文件。',
+                  style: TextStyle(fontSize: 11.5, color: t.primaryInk)),
+            ],
+            if (tk.needsReview) ...[
+              const SizedBox(height: 10),
+              _notice(
+                t,
+                tk.createUnknown
+                    ? '创建结果未知：正在依靠持久化幂等记录恢复核查，不会盲目重复创建。'
+                    : '任务需要人工核查：已停止自动重试，不会自动重新提交。',
+                tk.createUnknown ? t.primaryInk : t.warn,
+              ),
+            ],
+            if (tk.lastError?.label.isNotEmpty == true) ...[
+              const SizedBox(height: 8),
+              Text(tk.lastError!.label,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: t.danger)),
+            ],
+            if (tk.outputDir.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text('输出：${tk.outputDir}',
+                  style: TextStyle(fontSize: 11, color: t.faint),
+                  overflow: TextOverflow.ellipsis),
+            ],
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (tk.canRun)
                 OutlinedButton.icon(
                   onPressed: onRun,
                   icon: const Icon(Icons.play_arrow, size: 16),
-                  label: Text(
-                      tk.done > 0 || tk.status == 'stopped' ? '续跑' : '运行'),
+                  label: const Text('运行'),
                 ),
-                const SizedBox(width: 8),
-              ],
+              if (tk.canCancel)
+                OutlinedButton.icon(
+                  onPressed: onStop,
+                  icon: const Icon(Icons.cancel_outlined, size: 16),
+                  label: const Text('取消任务'),
+                  style: OutlinedButton.styleFrom(foregroundColor: t.warn),
+                ),
+              if (tk.canDownload)
+                OutlinedButton.icon(
+                  onPressed: onDownload,
+                  icon: const Icon(Icons.download, size: 16),
+                  label: const Text('下载产物'),
+                ),
+              if (tk.outputDir.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: onOpenOutput,
+                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: const Text('打开输出目录'),
+                ),
               OutlinedButton.icon(
-                onPressed: running ? null : onDelete,
+                onPressed: tk.canDelete && !active ? onDelete : null,
                 icon: const Icon(Icons.delete_outline, size: 16),
                 label: const Text('删除'),
                 style: OutlinedButton.styleFrom(foregroundColor: t.danger),
               ),
             ]),
-            if (tk.customMaster) ...[
-              const SizedBox(height: 8),
-              Text('母版: ${tk.masterFile}',
-                  style: TextStyle(fontSize: 11, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ] else if (tk.srcDir.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text('素材: ${tk.srcDir}',
-                  style: TextStyle(fontSize: 11, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ],
-            if (tk.outDir.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text('输出: ${tk.outDir}',
-                  style: TextStyle(fontSize: 11, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ],
           ]),
         ),
       ),
     );
   }
 
+  Widget _notice(AppTokens t, String text, Color color) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+          color: t.primarySoft, borderRadius: BorderRadius.circular(8)),
+      child: Text(text, style: TextStyle(fontSize: 11.5, color: color)),
+    );
+  }
+
   Widget _badge(String text, Color fg, Color bg) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration:
-          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
       child: Text(text,
-          style:
-              TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
     );
   }
 }

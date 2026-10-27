@@ -28,15 +28,17 @@ const keepFiles = 10 // 滚动历史最多留 10 个
 var maxSize int64 = 4 << 20
 
 var (
-	reCardKey = regexp.MustCompile(`\b([A-Z0-9]{4})-[A-Z0-9]{4}-[A-Z0-9]{4}-([A-Z0-9]{4})\b`)
-	reHash    = regexp.MustCompile(`\b([0-9a-fA-F]{8})[0-9a-fA-F]{56}\b`)
-	reB64     = regexp.MustCompile(`[A-Za-z0-9+/]{40,}={0,2}`)
+	reCardKey   = regexp.MustCompile(`\b([A-Z0-9]{4})-[A-Z0-9]{4}-[A-Z0-9]{4}-([A-Z0-9]{4})\b`)
+	reHash      = regexp.MustCompile(`\b([0-9a-fA-F]{8})[0-9a-fA-F]{56}\b`)
+	reB64       = regexp.MustCompile(`[A-Za-z0-9+/_-]{40,}={0,2}`)
+	reURLSecret = regexp.MustCompile(`(?i)([?&](?:signature|sig|token|access_token|job_access_token|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature)=)[^&\s"'}]+`)
 )
 
 // Sanitize 单行脱敏(顺序敏感:先 hex hash 再 base64,hash 串也是 base64 字符集)。
 func Sanitize(s string) string {
 	s = reCardKey.ReplaceAllString(s, "$1-****-****-$2")
 	s = reHash.ReplaceAllString(s, "$1…")
+	s = reURLSecret.ReplaceAllString(s, "$1[redacted]")
 	s = reB64.ReplaceAllString(s, "[b64]")
 	return s
 }

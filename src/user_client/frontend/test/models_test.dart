@@ -4,33 +4,71 @@ import 'package:fengshen_user_client/cardkey.dart';
 import 'package:fengshen_user_client/models.dart';
 
 void main() {
-  test('getPath/setPath 嵌套读写', () {
+  test('V3 客户端配置按路径只读投影', () {
     final cfg = <String, dynamic>{
-      'master': {'assembly': {'target_duration_sec': 900.0}},
-      'dedup': {
-        'geometry_transform': {
-          'pixel_shift_px': {'min': 1.0, 'max': 2.0},
-        },
+      'contract_version': 1,
+      'client': {
+        'ui': {'prompt_placeholder': '描述要生成的切片视频'},
       },
     };
-    expect(getPath(cfg, 'master.assembly.target_duration_sec'), 900.0);
-    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
-        {'min': 1.0, 'max': 2.0});
-    expect(getPath(cfg, 'missing.path'), isNull);
-    setPath(cfg, 'encoding.encoder.codec', 'libx264');
-    expect(getPath(cfg, 'encoding.encoder.codec'), 'libx264');
-    setPath(cfg, 'dedup.geometry_transform.pixel_shift_px',
-        {'min': 2.0, 'max': 3.0});
-    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
-        {'min': 2.0, 'max': 3.0});
+    expect(getPath(cfg, 'client.ui.prompt_placeholder'), '描述要生成的切片视频');
+    expect(getPath(cfg, 'contract_version'), 1);
+    expect(getPath(cfg, 'clip.cropping.mode'), isNull);
   });
 
-  test('EngineEvent 反序列化', () {
-    final ev = EngineEvent.fromJson(
-        {'type': 'task_progress', 'taskId': 3, 'pct': 0.62, 'msg': '', 'ts': '14:32:07'});
-    expect(ev.type, 'task_progress');
-    expect(ev.taskId, 3);
-    expect(ev.pct, 0.62);
+  test('V3 SSE:字符串 job ID、RFC3339、规范化 input 和 Artifact', () {
+    final ev = EngineEvent.fromJson({
+      'type': 'v3_job',
+      'job_id': 'local_job-A',
+      'job': {
+        'sequence': 9,
+        'id': 'local_job-A',
+        'job_id': 'remote-job-B',
+        'name': '海边帆船',
+        'status': 'running',
+        'remote_status': 'succeeded',
+        'run_requested': true,
+        'auto_download': false,
+        'download_requested': true,
+        'input': {
+          'prompt': '清晨海边的帆船',
+          'resolution': '768P',
+          'duration_seconds': 8,
+          'ratio': '16:9',
+          'provider_ref': '不得进入通用模型',
+        },
+        'output_dir': r'W:\output',
+        'artifacts': [
+          {
+            'id': 'artifact-1',
+            'kind': 'video',
+            'schema_version': 1,
+            'size': 1200,
+            'expires_at': '2026-10-01T02:03:04.123456789Z',
+            'state': 'delivered',
+            'delivery_path': r'W:\output\video.mp4',
+            'delivery_size': 1199,
+          }
+        ],
+        'created_at': '2026-10-01T01:02:03.123456789Z',
+        'updated_at': '2026-10-01T01:02:04+08:00',
+      },
+    });
+    expect(ev.type, 'v3_job');
+    expect(ev.jobId, 'local_job-A');
+    expect(ev.task!.id, 'local_job-A');
+    expect(ev.task!.remoteId, 'remote-job-B');
+    expect(ev.task!.createdAt.toUtc().toIso8601String(),
+        '2026-10-01T01:02:03.123456Z');
+    expect(ev.task!.input.durationSeconds, 8);
+    expect(ev.task!.autoDownload, isFalse);
+    expect(ev.task!.downloadRequested, isTrue);
+    expect(ev.task!.input.toJson().keys,
+        ['prompt', 'resolution', 'duration_seconds', 'ratio']);
+    expect(ev.task!.artifacts.single.deliveryPath, r'W:\output\video.mp4');
+    expect(ev.task!.artifacts.single.delivered, isTrue);
+    expect(ev.task!.remoteStatusLabel, '已完成');
+    expect(ev.task!.statusLabel, '运行中');
   });
 
   test('CardkeyStatus 脱敏态与到期标签', () {
@@ -51,115 +89,48 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:裁剪页开放模式并移除托管说明', () {
-    final total = configPages.fold<int>(
-        0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
-    expect(runFields.map((f) => f.key), ['versions_per_process']);
-    expect(configPages.map((p) => p.navId),
-        ['master', 'clip', 'overlay', 'encoding', 'spec']);
-    final encode = configPages.singleWhere((p) => p.navId == 'encoding');
-    expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
-        ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
-    final spec = configPages.singleWhere((p) => p.navId == 'spec');
-    expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
-      'spec.output_spec.video_target_bitrate',
-      'spec.output_spec.video_max_bitrate',
-      'spec.output_spec.video_buffer_size',
-      'spec.output_spec.audio_bitrate',
-      'spec.output_spec.audio_sample_rate_hz',
-      'spec.output_spec.minimum_file_size_mb',
-    ]);
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
-    expect(clip.serverManaged, isFalse);
-    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
-      'clip.cropping.mode',
-      'clip.cropping.window_duration_sec',
-      'clip.bookends.intro_enabled',
-      'clip.bookends.intro_path',
-      'clip.bookends.outro_enabled',
-      'clip.bookends.outro_path',
-
-    ]);
-    expect(clip.groups.singleWhere((g) => g.title == '裁剪').serverManaged, isFalse);
-    expect(clip.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
-    final texts = configPages.singleWhere((p) => p.navId == 'overlay');
-    expect(texts.title, '蒙版');
-    expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
-        containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
-    // 四分组固定顺序:上色带/下色带/标题/滚动字幕;四个文字层开关齐备
-    expect(texts.groups.map((g) => g.title), ['模板融合', '上色带', '下色带', '标题', '滚动字幕']);
-    expect(
-        texts.groups.expand((g) => g.fields).map((f) => f.key),
-        containsAll([
-          'overlay.title.top_enabled',
-          'overlay.title.bottom_enabled',
-          'overlay.scrolling_text.top_enabled',
-          'overlay.scrolling_text.bottom_enabled',
-        ]));
-    expect(kEnabledConfigNavIds, {'clip', 'overlay'});
+  test('TaskInfo 只接受八种 V3 状态、字符串 ID 和 RFC3339 时间', () {
+    Map<String, dynamic> job(String status) => {
+          'id': 'job-string-001',
+          'name': 'V3',
+          'status': status,
+          'input': const {
+            'prompt': 'p',
+            'resolution': '2K',
+            'duration_seconds': 4,
+            'ratio': '1:1',
+          },
+          'artifacts': const [],
+          'created_at': '2026-10-01T00:00:00Z',
+          'updated_at': '2026-10-01T00:00:01Z',
+        };
+    for (final status in v3JobStatuses) {
+      expect(TaskInfo.fromJson(job(status)).status, status);
+    }
+    expect(() => TaskInfo.fromJson(job('done')), throwsFormatException);
+    final numericId = job('queued')..['id'] = 3;
+    expect(() => TaskInfo.fromJson(numericId), throwsFormatException);
+    final unixTime = job('queued')..['created_at'] = 1756700000;
+    expect(() => TaskInfo.fromJson(unixTime), throwsFormatException);
   });
 
-  test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
-    final tk = TaskInfo.fromJson({
-      'id': 3, 'name': '捕蟹王', 'src_dir': r'W:\s',
-      'episode_regex': '', 'episode_files': r'["W:\\s\\第1集.mp4"]',
-      'out_dir': r'W:\s\切片', 'out_name': 'a-{seq}.mp4',
-      'status': 'running', 'target': 30, 'done': 12, 'failed': 1,
-      'created_at': 1756700000, 'workdir': r'W:\ws\tasks\3',
+  test('run/state 安全保留字符串 ID，数字 task_id 不转换', () {
+    final state = RunStateInfo.fromJson({
+      'running': true,
+      'task_id': 7,
+      'active_task_ids': ['abc-123', '42', 9],
+      'queued': 2,
+      'stage': 'generation',
     });
-    expect(tk.id, 3);
-    expect(tk.manual, isTrue);
-    expect(tk.modeLabel, '手动指定');
-    expect(tk.episodeFiles, [r'W:\s\第1集.mp4']);
-    expect(tk.progress, closeTo(0.4, 0.001));
-    expect(tk.statusLabel, '运行中');
-    // 空/坏 episode_files → 自动识别模式
-    expect(TaskInfo.fromJson(const {}).manual, isFalse);
-    expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
-        '自动识别');
+    expect(state.taskId, '');
+    expect(state.activeTaskIds, ['abc-123', '42']);
+    expect(state.primaryTaskId, 'abc-123');
+    expect(state.queued, 2);
+    expect(const RunStateInfo().primaryTaskId, '');
   });
 
-  test('版本管理入口与可见配置域白名单', () {
-    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay);版本管理入口默认隐藏,环境变量置 1 才显示
-    expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay']);
-    expect(versionsNavVisible(const {}), isFalse);
-    expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
-    expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
-    expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-        ['clip', 'overlay', 'versions']);
-    expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
-    // 可见配置域白名单必须与界面开启集一致(防漂移)
-    expect(visibleConfigTopKeys, kEnabledConfigNavIds);
-    expect(visibleConfigTopKeys, {'clip', 'overlay'});
-  });
-
-  test('validateVisibleConfig 只接受界面配置域', () {
-    expect(
-        validateVisibleConfig({
-          'clip': {
-            'cropping': {'mode': ''}
-          },
-          'overlay': {
-            'top_band': {'enabled': false}
-          },
-        }),
-        isNull);
-    // 仅含一个可见域也合法
-    expect(validateVisibleConfig({'overlay': {}}), isNull);
-    // 秘方域被拒(不进本地版本)
-    expect(validateVisibleConfig({'master': {}}), isNotNull);
-    expect(validateVisibleConfig({'clip': {}, 'dedup': {}}), isNotNull);
-    // legacy 顶层键被拒
-    expect(validateVisibleConfig({'concat': {}}), isNotNull);
-    // 空 / 非 object 域被拒
-    expect(validateVisibleConfig({}), isNotNull);
-    expect(validateVisibleConfig({'clip': 'x'}), isNotNull);
-  });
-
-  test('ConfigHistEntry 反序列化', () {
-    final e = ConfigHistEntry.fromJson({'version': 7, 'saved_at': 1756700000});
-    expect(e.version, 7);
-    expect(e.savedAt, 1756700000);
+  test('V3 用户端只保留任务与运行导航', () {
+    expect(navWorkspace.map((item) => item.id), ['tasks', 'run']);
+    expect(navWorkspace.map((item) => item.label), ['任务', '运行']);
   });
 }

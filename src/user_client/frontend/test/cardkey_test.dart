@@ -7,7 +7,6 @@ import 'package:fengshen_user_client/app_state.dart';
 import 'package:fengshen_user_client/cardkey.dart';
 import 'package:fengshen_user_client/engine_client.dart';
 import 'package:fengshen_user_client/models.dart';
-import 'package:fengshen_user_client/pages/config_page.dart';
 import 'package:fengshen_user_client/pages/tasks_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/activate_dialog.dart';
@@ -30,7 +29,6 @@ class _FakeClient extends EngineClient {
   CardkeyStatus? statusResponse;
   CardkeyStatus? activateResponse;
   String? lastKey;
-  Map<String, dynamic>? lastTaskPayload;
 
   @override
   Future<CardkeyStatus> cardkeyStatus() async {
@@ -55,30 +53,6 @@ class _FakeClient extends EngineClient {
     return cardkeyStatus();
   }
 
-  @override
-  Future<List<Map<String, dynamic>>> scanFiles(String dir) async => [
-        {'name': '第1集.mp4', 'path': '$dir\\第1集.mp4', 'size': 1000},
-        {'name': '第2集.mp4', 'path': '$dir\\第2集.mp4', 'size': 2000},
-      ];
-
-  @override
-  Future<TaskInfo> createTask({
-    String name = '',
-    required String srcDir,
-    String episodeRegex = '',
-    List<String> episodeFiles = const [],
-    String masterFile = '',
-    String outDir = '',
-    int target = 0,
-    bool runNow = false,
-  }) async {
-    lastTaskPayload = {
-      'target': target,
-      'master_file': masterFile,
-    };
-    return TaskInfo(1, name, srcDir, episodeRegex, episodeFiles, outDir, '',
-        'created', target, 0, 0, 0, 0, 0, '', 0, masterFile);
-  }
 }
 
 void main() {
@@ -310,7 +284,8 @@ void main() {
     final st = AppState(_FakeClient());
     final got = <String>[];
     st.onErrorToast = got.add;
-    st.handleEvent(EngineEvent('error', 'error', 0, 0, 'CARD_EXPIRED: x', ''));
+    st.handleEvent(const EngineEvent(
+        type: 'error', level: 'error', msg: 'CARD_EXPIRED: x'));
     expect(got, ['CARD_EXPIRED: x']);
     expect(cardkeyHint(got.single), contains('已到期'));
     expect(st.running, isFalse);
@@ -384,17 +359,11 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
   });
 
-  testWidgets('向导:不再显示逐任务色带选项', (t) async {
+  testWidgets('向导:文生视频表单不包含色带或 V2 素材选项', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
-    final c = _FakeClient();
-    final st = AppState(c);
-    st.config = {'versions_per_process': 30};
-    st.ffmpegReady = true;
-    st.ffmpegPhase = 'ready';
-    st.ffmpegSource = '内置';
-    st.ffmpegInfo = 'ffmpeg 就绪(内置)';
+    final st = AppState(_FakeClient());
     final box = <TaskWizardResult?>[];
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
@@ -409,79 +378,19 @@ void main() {
     ));
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
-
-    await t.enterText(find.byType(TextField).first, r'W:\素材');
-    await t.pumpAndSettle();
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('手动选取'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('确定'));
-    await t.pumpAndSettle();
-
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
     expect(find.byType(SwitchListTile), findsNothing);
     expect(find.textContaining('色带'), findsNothing);
+    expect(find.text('素材目录'), findsNothing);
+    expect(find.text('母版文件'), findsNothing);
 
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('色带'), findsNothing);
-    await t.tap(find.text('暂不运行,仅创建'));
+    await t.enterText(find.byKey(const ValueKey('generation-prompt')), '森林中的小屋');
+    await t.ensureVisible(find.byKey(const ValueKey('output-dir')));
+    await t.enterText(find.byKey(const ValueKey('output-dir')), r'W:\output');
+    await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
     expect(box.single, isNotNull);
-  });
-
-  testWidgets('配置页:服务器托管页只读,裁剪区间与蒙版页开放', (t) async {
-    t.view.physicalSize = const Size(1280, 960);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
-    final st = AppState(_FakeClient());
-    st.config = {};
-    for (final p in configPages) {
-      await t.pumpWidget(MaterialApp(
-        theme: buildAppTheme(),
-        home: Scaffold(
-          body: ConfigPageView(key: ValueKey(p.navId), state: st, page: p),
-        ),
-      ));
-      await t.pumpAndSettle();
-      if (p.serverManaged) {
-        expect(find.textContaining('核心参数由服务器按任务下发'), findsWidgets,
-            reason: p.navId);
-        expect(find.byType(Switch), findsNothing, reason: p.navId);
-      } else {
-        // 自动保存模型:无「保存配置」按钮;非托管页不显示只读说明
-        expect(find.text('保存配置'), findsNothing, reason: p.navId);
-        expect(find.textContaining('核心参数由服务器按任务下发'), findsNothing,
-            reason: p.navId);
-      }
-      if (p.navId == 'clip') {
-        expect(p.groups.expand((g) => g.fields).map((f) => f.key), [
-          'clip.cropping.mode',
-          'clip.cropping.window_duration_sec',
-          'clip.bookends.intro_enabled',
-          'clip.bookends.intro_path',
-          'clip.bookends.outro_enabled',
-          'clip.bookends.outro_path',
-
-        ]);
-        // 裁剪模式可选；红框中的托管说明不再显示。
-        expect(find.byType(RangeSlider), findsOneWidget);
-        expect(find.text('转场启用概率'), findsNothing);
-        expect(find.text('裁剪模式', findRichText: true), findsOneWidget);
-      }
-      if (p.navId == 'overlay') {
-        expect(p.groups.expand((g) => g.fields).map((f) => f.key),
-            containsAll(
-                ['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
-        // 下色带区块在视口外(ListView 懒构建不进树),只断言可见的上色带开关
-        expect(find.text('启用上色带', findRichText: true), findsOneWidget);
-        expect(find.byType(Switch), findsWidgets);
-      }
-    }
-    expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
-        ['master']);
+    expect(box.single!.prompt, '森林中的小屋');
+    expect(box.single!.runNow, isFalse);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

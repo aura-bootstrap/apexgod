@@ -21,6 +21,9 @@ func TestSanitize(t *testing.T) {
 		{"device=" + strings.Repeat("F70E111122223333", 4) + " 已绑定", "device=F70E1111… 已绑定"},
 		// param_key / 参数包 base64 段整体抹掉
 		{"key=" + strings.Repeat("aB1+", 12) + "== 落盘", "key=[b64] 落盘"},
+		{"key=" + strings.Repeat("aB1-_", 10) + " 落盘", "key=[b64] 落盘"},
+		{"download=https://cdn.hailuoai.com/v.mp4?signature=http-secret&part=1&X-Amz-Credential=credential-value",
+			"download=https://cdn.hailuoai.com/v.mp4?signature=[redacted]&part=1&X-Amz-Credential=[redacted]"},
 		// 普通文本不动
 		{"版本 3 成功 (12.5MB)", "版本 3 成功 (12.5MB)"},
 	}

@@ -1,10 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../app_state.dart';
-import '../models.dart';
 import '../theme.dart';
 import '../widgets/license_card.dart';
 
@@ -27,35 +24,7 @@ const navWorkspace = [
   NavItem('run', '运行', Icons.play_circle_outline),
 ];
 
-/// 配置:其余参数页。只列出界面开启的页(kEnabledConfigNavIds,见 models.dart):
-/// 开启=本地管理、合并时本地覆盖服务端下发;关闭=服务端托管,侧栏不可见。
-/// navConfig 全量表保留作页元数据(图标/标签),渲染时按启用集过滤。
-const navConfig = [
-  NavItem('master', '母版', Icons.link),
-  NavItem('clip', '裁剪', Icons.content_cut),
-  NavItem('dedup', '去重', Icons.tune),
-  NavItem('overlay', '蒙版', Icons.palette_outlined),
-  NavItem('encoding', '编码', Icons.memory),
-];
-
-/// 版本管理入口(非配置页:路由到 VersionsPage,管理本地可见配置的历史版本)。
-const navVersions = NavItem('versions', '版本管理', Icons.history);
-
-/// 版本管理入口的环境变量开关:入口默认隐藏,置 1 才显示。
-/// 功能(自动保存产生版本、VersionsPage 路由、历史 API)不受开关影响,始终保留。
-const kVersionsNavEnv = 'FENGSHEN_VERSIONS_PAGE';
-
-bool versionsNavVisible(Map<String, String> env) => env[kVersionsNavEnv] == '1';
-
-/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 版本管理(环境变量开启时)。
-List<NavItem> visibleConfigNav(Map<String, String> env) => [
-      ...navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)),
-      if (versionsNavVisible(env)) navVersions,
-    ];
-
-final navConfigVisible = visibleConfigNav(Platform.environment);
-
-/// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
+/// 主框架:自定义标题栏 + 左侧导航(品牌头 + 任务/运行 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
   final AppState state;
   final String currentNav;
@@ -338,14 +307,6 @@ class _Sidebar extends StatelessWidget {
                     on: current == item.id,
                     onTap: () => onNav(item.id),
                   ),
-                const SizedBox(height: 10),
-                _SectionLabel('配置'),
-                for (final item in navConfigVisible)
-                  _NavTile(
-                    item: item,
-                    on: current == item.id,
-                    onTap: () => onNav(item.id),
-                  ),
               ],
             ),
           ),
@@ -515,28 +476,6 @@ class _StatusBar extends StatelessWidget {
                   t,
                 ),
               ],
-            ),
-          ],
-          if (st.savePhase == SavePhase.saving) ...[
-            const SizedBox(width: 18),
-            Text(
-              '● 自动保存中…',
-              style: TextStyle(fontSize: 11.5, color: t.warn),
-            ),
-          ] else if (st.savePhase == SavePhase.failed) ...[
-            const SizedBox(width: 18),
-            Flexible(
-              child: Text(
-                '● 保存失败:${st.saveError}',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: t.danger),
-              ),
-            ),
-          ] else if (st.savePhase == SavePhase.saved) ...[
-            const SizedBox(width: 18),
-            Text(
-              '● 已自动保存',
-              style: TextStyle(fontSize: 11.5, color: t.success),
             ),
           ],
           const Spacer(),

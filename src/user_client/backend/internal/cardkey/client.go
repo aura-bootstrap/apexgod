@@ -53,13 +53,15 @@ type envelope struct {
 
 // Resp 服务端统一响应(与 billingserver Resp 同构)。
 type Resp struct {
-	OK           bool       `json:"ok"`
-	Code         string     `json:"code,omitempty"`
-	Message      string     `json:"message,omitempty"`
-	ParamKey     string     `json:"param_key,omitempty"` // activate 回传;wrapped 时为旧 key 封装的密文
-	ExpiresAt    int64      `json:"expires_at,omitempty"`
-	ParamPack    *ParamPack `json:"param_pack,omitempty"`
-	ParamVersion int64      `json:"param_version,omitempty"`
+	OK              bool       `json:"ok"`
+	Code            string     `json:"code,omitempty"`
+	Message         string     `json:"message,omitempty"`
+	ParamKey        string     `json:"param_key,omitempty"` // activate 回传;wrapped 时为旧 key 封装的密文
+	ExpiresAt       int64      `json:"expires_at,omitempty"`
+	ParamPack       *ParamPack `json:"param_pack,omitempty"`
+	ParamVersion    int64      `json:"param_version,omitempty"`
+	ConfigTrack     string     `json:"config_track,omitempty"`
+	ContractVersion int        `json:"contract_version,omitempty"`
 	// ParamKeyWrapped true 时 ParamKey 须用本地旧 param_key 解封(同机幂等重激活轮换)
 	ParamKeyWrapped bool           `json:"param_key_wrapped,omitempty"`
 	Extra           map[string]any `json:"-"` // 预留
@@ -407,6 +409,10 @@ func hintParts(err error) (string, string) {
 		return ErrReactivate.Error(), codeLocalReactivate
 	case errors.Is(err, errNoServer):
 		return errNoServer.Error() + "(请升级或联系发行方)", codeLocalNoServer
+	case errors.Is(err, ErrV3ServerUpgrade):
+		return ErrV3ServerUpgrade.Error(), codeLocalV3ServerUpgrade
+	case errors.Is(err, ErrV3Config):
+		return "V3 配置校验失败,请升级软件或联系发行方", codeLocalV3Config
 	}
 	var ce *CodedError
 	if errors.As(err, &ce) {

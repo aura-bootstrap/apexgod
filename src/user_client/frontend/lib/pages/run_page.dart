@@ -3,13 +3,13 @@ import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../engine_client.dart';
+import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/ffmpeg_help_dialog.dart';
 import '../widgets/top_toast.dart';
 
-/// 运行监控页:统计卡 + 总进度 + 版本卡滚动窗(固定高度,内部滚动,不挤压日志区) + 深色日志控制台。
-/// 头部指明当前运行的任务(含队列数);空闲时「开始生成」作用于选中的任务,
-/// 引擎忙时在任务页点运行=入队,一轮结束自动逐个运行。
+/// V3 运行与交付页：远端生成状态、本地综合状态和 Artifact 交付分开展示。
 class RunPage extends StatefulWidget {
   final AppState state;
   const RunPage({super.key, required this.state});
@@ -20,35 +20,46 @@ class RunPage extends StatefulWidget {
 
 class _RunPageState extends State<RunPage> {
   final _logScroll = ScrollController();
-  final _gridScroll = ScrollController(); // 版本卡独立滚动窗
-  int _lastVersionCount = 0; // 版本数变化追踪:新版本出现自动滚到底
 
   AppState get st => widget.state;
 
   @override
   void dispose() {
     _logScroll.dispose();
-    _gridScroll.dispose();
     super.dispose();
   }
 
   Future<void> _start() async {
     final id = st.selectedTaskId;
-    if (id <= 0) {
+    if (id.isEmpty) {
       _toast('请先在「任务」页创建或点击一个任务', error: true);
       return;
     }
     try {
-      final status = await st.runTask(id);
-      if (status == 'queued') _toast('引擎忙,任务 #$id 已加入队列');
+      await st.runTask(id);
+      _toast('任务 $id 已请求运行');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
   }
 
-  Future<void> _stop() async {
+  Future<void> _cancel() async {
+    final id = st.selectedTaskId;
+    if (id.isEmpty) return;
     try {
-      await st.stopRun();
+      await st.stopTask(id);
+      _toast('任务 $id 已提交取消请求');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _download() async {
+    final id = st.selectedTaskId;
+    if (id.isEmpty) return;
+    try {
+      await st.downloadTask(id);
+      _toast('任务 $id 已请求下载并交付产物');
     } on ApiException catch (e) {
       _toast(e.message, error: true);
     }
@@ -59,7 +70,6 @@ class _RunPageState extends State<RunPage> {
     TopToast.show(context, msg, error: error);
   }
 
-  /// 一键复制控制台全部日志(纯文本,每行「[时间] 内容」,适合直接发给客服/开发)
   Future<void> _copyLogs() async {
     final logs = st.logs;
     if (logs.isEmpty) {
@@ -79,39 +89,26 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
-  /// 新版本卡出现(版本数变多)时,版本窗自动滚到底部,让最新版本入视野;
-  /// 版本数减少(新一轮开始清空)只同步计数不滚动
-  void _scrollGridOnNewVersion() {
-    final n = st.tasks.length;
-    final grew = n > _lastVersionCount;
-    _lastVersionCount = n;
-    if (!grew) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_gridScroll.hasClients) {
-        _gridScroll.jumpTo(_gridScroll.position.maxScrollExtent);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     _scrollLogToEnd();
-    _scrollGridOnNewVersion();
-    final pct = st.totalProgress;
+    final tk = st.selectedTask;
     return CenteredContent(
       child: Column(children: [
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
             children: [
-              _header(context),
+              _header(context, tk),
               const SizedBox(height: 16),
-              _statRow(),
-              const SizedBox(height: 16),
-              _totalCard(pct),
-              const SizedBox(height: 16),
-              if (st.tasks.isNotEmpty) ...[
-                _taskGrid(),
+              if (tk == null)
+                _emptySelection()
+              else ...[
+                _statusCard(tk),
+                const SizedBox(height: 16),
+                _inputCard(tk),
+                const SizedBox(height: 16),
+                _artifactsCard(tk),
                 const SizedBox(height: 16),
               ],
               _logConsole(),
@@ -122,366 +119,319 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
-  Widget _header(BuildContext context) {
+  Widget _header(BuildContext context, TaskInfo? tk) {
     final t = context.tokens;
-    final tk = st.selectedTask;
-    final rt = st.runningTask;
-    // ffmpeg 未就绪不禁用按钮:允许点击,引擎回 409「ffmpeg 未就绪」,
-    // 由 ApiException → TopToast 顶部错误提示(与任务页续跑同一通路)
-    // 已完成的任务不再提供续跑入口(与任务页卡片一致)
-    final canRun = !st.running && tk != null && tk.status != 'done';
-    // 忙=运行中或队列非空:主按钮切到暂停态(停止即暂停,断点保留可续跑)
-    final busy = st.running || st.queuedCount > 0;
-    // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
-    final Widget subtitle;
-    if (st.running) {
-      final name = rt != null ? '#${rt.id}「${rt.name}」' : '#${st.runningTaskId}';
-      final queue =
-          st.queuedCount > 0 ? ' · 队列中还有 ${st.queuedCount} 个任务' : '';
-      subtitle = Row(children: [
-        Icon(Icons.play_circle_filled, size: 14, color: t.primary),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            '正在运行:$name · 目标 ${rt?.target ?? st.targetTotal} 版本$queue',
-            style: TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w600, color: t.primaryInk),
-            overflow: TextOverflow.ellipsis,
-          ),
+    final active = tk != null && st.activeTaskIds.contains(tk.id);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('运行与交付',
+                style: TextStyle(
+                    fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 4),
+            Text(
+                tk == null
+                    ? '尚未选择任务——到「任务」页创建或点击一个任务'
+                    : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
+                style: TextStyle(fontSize: 12.5, color: t.dim),
+                overflow: TextOverflow.ellipsis),
+          ]),
         ),
-      ]);
-    } else {
-      subtitle = Text(
-        tk == null
-            ? '尚未选择任务——到「任务」页创建或点击一个任务'
-            : tk.status == 'done'
-                ? '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 已完成'
-                : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
-        style: TextStyle(fontSize: 12.5, color: t.dim),
-        overflow: TextOverflow.ellipsis,
-      );
-    }
-    // 右侧组与标题块纵向居中对齐
-    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('运行',
-              style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(height: 4),
-          subtitle,
-        ]),
-      ),
-      // 只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发)、右目标数(任务快照)。
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        decoration: BoxDecoration(
-          color: t.surface,
-          border: Border.all(color: t.border),
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
+        if (active)
           Container(
-              width: 1,
-              height: 26,
-              margin: const EdgeInsets.symmetric(horizontal: 14),
-              color: t.border),
-          Builder(builder: (context) {
-            final showTk = st.running ? rt : tk;
-            return _miniStat('目标数',
-                showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
-          }),
-        ]),
-      ),
-      const SizedBox(width: 12),
-      // 主按钮=开始生成/暂停同一颗的两种状态:
-      // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
-      // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
-      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
-      // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
-      // 切换 开始/暂停/已完成 状态时大小位置不变
-      SizedBox(
-        width: 132,
-        height: 40,
-        child: FilledButton.icon(
-          onPressed: busy ? _stop : (canRun ? _start : null),
-          icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
-          label: Text(busy
-              ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-              : (tk != null && tk.status == 'done'
-                  ? '已完成'
-                  : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                      ? '续跑任务'
-                      : '开始生成'))),
-          style: FilledButton.styleFrom(
-            backgroundColor: busy ? t.danger : null,
-            foregroundColor: busy ? Colors.white : null,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppConst.radiusCard)),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            decoration: BoxDecoration(
+                color: t.primarySoft, borderRadius: BorderRadius.circular(99)),
+            child: Text('引擎活动中',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: t.primaryInk)),
           ),
-        ),
-      ),
+      ]),
+      if (tk != null) ...[
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (tk.canRun)
+            FilledButton.icon(
+              onPressed: _start,
+              icon: const Icon(Icons.play_arrow, size: 17),
+              label: const Text('运行任务'),
+            ),
+          if (tk.canCancel)
+            FilledButton.icon(
+              onPressed: _cancel,
+              icon: const Icon(Icons.cancel_outlined, size: 17),
+              label: const Text('取消任务'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: t.danger, foregroundColor: Colors.white),
+            ),
+          if (tk.canDownload)
+            OutlinedButton.icon(
+              onPressed: _download,
+              icon: const Icon(Icons.download, size: 17),
+              label: const Text('下载产物'),
+            ),
+          if (tk.outputDir.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => openLocalPath(tk.outputDir),
+              icon: const Icon(Icons.folder_open, size: 17),
+              label: const Text('打开输出目录'),
+            ),
+        ]),
+      ],
     ]);
   }
 
-  /// 头部参数胶囊内的迷你指标:小标签 + 粗体值
-  Widget _miniStat(String label, String value) {
+  Widget _emptySelection() {
     return Builder(builder: (context) {
       final t = context.tokens;
-      return Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(label,
-            style: TextStyle(
-                fontSize: 10, fontWeight: FontWeight.w600, color: t.faint)),
-        const SizedBox(height: 1),
-        Text(value,
-            style: TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-      ]);
-    });
-  }
-
-  Widget _statRow() {
-    final avg = st.avgSeconds;
-    final eta = st.etaSeconds;
-    return LayoutBuilder(builder: (context, c) {
-      final cols = Responsive.taskColumns(c.maxWidth) == 3 ? 4 : 2;
-      final w = (c.maxWidth - 14 * (cols - 1)) / cols;
-      String fmtSec(double? s) {
-        if (s == null) return '—';
-        final m = (s / 60).floor();
-        final sec = (s % 60).round();
-        return m > 0 ? '$m:${sec.toString().padLeft(2, '0')}' : '${sec}s';
-      }
-
-      return Wrap(spacing: 14, runSpacing: 14, children: [
-        _stat(w, '已出片', '${st.doneCount}', ' / ${st.targetTotal}',
-            highlight: true),
-        _stat(w, '失败', '${st.failCount}', ''),
-        _stat(w, '平均单版本耗时', fmtSec(avg), avg != null && avg >= 60 ? ' min' : ''),
-        _stat(w, '预计剩余', eta != null ? '${(eta / 60).ceil()}' : '—', ' min'),
-      ]);
-    });
-  }
-
-  Widget _stat(double w, String k, String v, String suffix,
-      {bool highlight = false}) {
-    return Builder(builder: (context) {
-      final t = context.tokens;
-      return SizedBox(
-        width: w,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(k,
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: t.faint)),
-              const SizedBox(height: 4),
-              RichText(
-                text: TextSpan(children: [
-                  TextSpan(
-                    text: v,
-                    style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        color: highlight ? t.success : t.ink),
-                  ),
-                  TextSpan(
-                    text: suffix,
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: t.faint),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
+          child: Column(children: [
+            Icon(Icons.video_library_outlined, size: 38, color: t.faint),
+            const SizedBox(height: 12),
+            Text('选择任务后查看生成与交付详情',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 6),
+            Text('这里会显示远端状态、本地产物文件、取消/失败和重启恢复状态。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: t.faint)),
+          ]),
         ),
       );
     });
   }
 
-  Widget _totalCard(double pct) {
+  Widget _statusCard(TaskInfo tk) {
     return Builder(builder: (context) {
       final t = context.tokens;
-      // 无度量相位(母带校验/母带扫描):滚动进度条 + 隐藏百分比,
-      // 避免条停在上一阶段末端百分比处像卡死
-      final pseudo = st.totalPseudo;
+      final recovered = st.isRecoveredTask(tk.id);
+      final needsReview = tk.needsReview || tk.remoteStatus == 'needs_review';
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('任务状态',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 7, runSpacing: 7, children: [
+              _badge('本地：${tk.statusLabel}', t.primaryInk, t.primarySoft),
+              _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
+              if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
+              if (tk.allArtifactsDelivered)
+                _badge('全部文件已交付', t.success, t.successSoft),
+            ]),
+            const SizedBox(height: 12),
+            Text('远端生成完成不代表本地已完成；只有所有 Artifact 交付后，本地任务才会完成。',
+                style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45)),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: tk.active && tk.runRequested && tk.artifacts.isEmpty
+                    ? null
+                    : tk.deliveryProgress,
+                minHeight: 10,
+                valueColor: AlwaysStoppedAnimation(t.primary),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+                tk.artifacts.isEmpty
+                    ? '本地产物：等待远端产物元数据'
+                    : '本地产物交付：${tk.deliveredCount}/${tk.artifacts.length}',
+                style: TextStyle(fontSize: 12, color: t.dim)),
+            if (tk.remoteStatus == 'succeeded' && tk.status != 'succeeded') ...[
+              const SizedBox(height: 8),
+              Text(
+                  tk.awaitingDownload
+                      ? '远端已生成，等待手动下载；重启不会自动下载。'
+                      : '远端已生成，本地下载/交付仍在进行。',
+                  style: TextStyle(fontSize: 12, color: t.primaryInk)),
+            ],
+            if (recovered) ...[
+              const SizedBox(height: 10),
+              _notice(t, '重启恢复：此任务来自启动时的持久化活动快照，引擎正在按原任务身份接续处理。',
+                  t.primaryInk),
+            ],
+            if (needsReview) ...[
+              const SizedBox(height: 10),
+              _notice(
+                  t,
+                  tk.createUnknown
+                      ? '创建结果未知，需要按幂等记录核查；不会盲目重复创建。'
+                      : '需要人工核查：自动重试已停止，不会自动重新提交。',
+                  t.warn),
+            ],
+            if (tk.lastError?.label.isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              Text(tk.lastError!.label,
+                  style: TextStyle(fontSize: 12, color: t.danger, height: 1.45)),
+            ],
+            const SizedBox(height: 10),
+            Text('创建：${formatTaskTime(tk.createdAt, seconds: true)} · 更新：${formatTaskTime(tk.updatedAt, seconds: true)}',
+                style: TextStyle(fontSize: 11, color: t.faint)),
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _inputCard(TaskInfo tk) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('生成输入',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 10),
+            Text(tk.input.prompt.isEmpty ? '（无视频描述）' : tk.input.prompt,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 7, children: [
+              _badge('分辨率 ${tk.input.resolution}', t.dim, t.bg),
+              _badge('比例 ${tk.input.ratio}', t.dim, t.bg),
+              _badge('时长 ${tk.input.durationSeconds} 秒', t.dim, t.bg),
+            ]),
+            if (tk.outputDir.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('输出目录：${tk.outputDir}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ],
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _artifactsCard(TaskInfo tk) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Text('总进度',
+              Text('产物文件',
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
-              const SizedBox(width: 12),
-              if (st.stage.isNotEmpty)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: t.primarySoft,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text('当前阶段:${st.stage}',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: t.primaryInk)),
-                ),
               const Spacer(),
-              if (!pseudo)
-                Text('${(pct * 100).toStringAsFixed(1)}%',
-                    style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: t.primaryInk)),
+              Text('${tk.deliveredCount}/${tk.artifacts.length} 已交付',
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
             ]),
             const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: pseudo ? null : pct,
-                minHeight: 12,
-                valueColor: AlwaysStoppedAnimation(t.primary),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(children: [
-              Text(
-                  st.running
-                      ? '运行中'
-                      : (st.doneCount > 0 ? '上次出片 ${st.doneCount} 个' : '未开始'),
-                  style: TextStyle(fontSize: 11.5, color: t.faint)),
-              const Spacer(),
-              Text(
-                  st.targetTotal > 0
-                      ? '出片 ${st.doneCount} / ${st.targetTotal}'
-                      : '',
-                  style: TextStyle(fontSize: 11.5, color: t.faint)),
-            ]),
+            if (tk.artifacts.isEmpty)
+              Text('暂无可交付产物。远端就绪后会在这里显示下载和交付状态。',
+                  style: TextStyle(fontSize: 12, color: t.faint))
+            else
+              for (final artifact in tk.artifacts) ...[
+                _artifactTile(artifact),
+                if (artifact != tk.artifacts.last) const SizedBox(height: 10),
+              ],
           ]),
         ),
       );
     });
   }
 
-  Widget _taskGrid() {
-    final tasks = st.tasks.values.toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+  Widget _artifactTile(ArtifactInfo artifact) {
     return Builder(builder: (context) {
       final t = context.tokens;
-      // 版本卡独立的滚动窗:固定高度 + 内部滚动,
-      // 版本再多也不会把下方日志控制台一直往下挤
+      final color = artifact.delivered
+          ? t.success
+          : artifact.state == 'failed'
+              ? t.danger
+              : t.primaryInk;
       return Container(
-        height: 300,
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: t.surface,
+          color: t.bg,
           border: Border.all(color: t.border),
-          borderRadius: BorderRadius.circular(AppConst.radiusCard),
+          borderRadius: BorderRadius.circular(9),
         ),
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(children: [
-              Text('版本进度',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(artifact.kind == 'video' ? Icons.movie_outlined : Icons.description_outlined,
+                size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('${artifact.kindLabel} · ${artifact.id}',
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
-              const SizedBox(width: 10),
-              Text('${tasks.length} 个版本 · 窗内滚动',
-                  style: TextStyle(fontSize: 11, color: t.faint)),
-            ]),
-          ),
-          Expanded(
-            child: Scrollbar(
-              controller: _gridScroll,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                controller: _gridScroll,
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: LayoutBuilder(builder: (context, c) {
-                  final cols = Responsive.taskColumns(c.maxWidth);
-                  final w = (c.maxWidth - 14 * (cols - 1)) / cols;
-                  return Wrap(spacing: 14, runSpacing: 14, children: [
-                    for (final t2 in tasks)
-                      SizedBox(width: w, child: _taskCard(t2)),
-                  ]);
-                }),
-              ),
+                      fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
             ),
-          ),
+            const SizedBox(width: 8),
+            _badge(artifact.stateLabel, color,
+                artifact.delivered ? t.successSoft : t.primarySoft),
+          ]),
+          if (artifact.deliveryPath.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(artifact.deliveryPath,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.dim)),
+          ],
+          if (artifact.deliverySize > 0) ...[
+            const SizedBox(height: 4),
+            Text('已交付大小：${_fileSize(artifact.deliverySize)}',
+                style: TextStyle(fontSize: 11, color: t.faint)),
+          ],
+          if (artifact.error.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(artifact.error,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.danger)),
+          ],
+          if (artifact.canOpen) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => openLocalPath(artifact.deliveryPath),
+              icon: const Icon(Icons.open_in_new, size: 15),
+              label: const Text('打开已交付文件'),
+            ),
+          ],
         ]),
       );
     });
   }
 
-  Widget _taskCard(TaskState t2) {
-    return Builder(builder: (context) {
-      final t = context.tokens;
-      final (label, color, bg) = switch (t2.status) {
-        'done' => ('✓ 完成', t.success, t.successSoft),
-        'failed' => ('失败', t.danger, t.dangerSoft),
-        'stopped' => ('已暂停', t.warn, t.primarySoft),
-        _ => ('进行中', t.primaryInk, t.primarySoft),
-      };
-      // 运行中且带相位文本 = 无进度静默段(预处理中/后处理中/等槽位等):
-      // 阶段名上卡,进度条转伪进度;无相位文本的处理段走真实百分比
-      final phasing = t2.status == 'running' && t2.msg.isNotEmpty;
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text('版本 ${t2.id}',
-                  style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700, color: t.ink)),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(
-                    color: bg, borderRadius: BorderRadius.circular(99)),
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w700, color: color)),
-              ),
-            ]),
-            const SizedBox(height: 11),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: phasing ? null : t2.pct,
-                minHeight: 6,
-                valueColor: AlwaysStoppedAnimation(
-                    t2.status == 'done' ? t.success : t.primary),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                child: Text(
-                    t2.status == 'running' && t2.msg.isEmpty
-                        ? '处理中…'
-                        : t2.msg,
-                    style: TextStyle(fontSize: 11, color: t.faint),
-                    overflow: TextOverflow.ellipsis),
-              ),
-              if (!phasing)
-                Text('${(t2.pct * 100).round()}%',
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: t.dim)),
-            ]),
-          ]),
-        ),
-      );
-    });
+  String _fileSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '$bytes B';
+  }
+
+  Widget _notice(AppTokens t, String text, Color color) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+          color: t.primarySoft, borderRadius: BorderRadius.circular(8)),
+      child: Text(text, style: TextStyle(fontSize: 11.5, color: color, height: 1.4)),
+    );
+  }
+
+  Widget _badge(String text, Color fg, Color bg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      child: Text(text,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+    );
   }
 
   Widget _logConsole() {
@@ -497,8 +447,7 @@ class _RunPageState extends State<RunPage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
             decoration: const BoxDecoration(
-              border:
-                  Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
+              border: Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
             ),
             child: Row(children: [
               _dot(const Color(0xFFFF5F57)),
@@ -512,8 +461,7 @@ class _RunPageState extends State<RunPage> {
                       color: Color(0xFF9AA6BC))),
               const Spacer(),
               Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
-                  style:
-                      const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
               IconButton(
                 onPressed: _copyLogs,
                 icon: const Icon(Icons.copy_all, size: 14),
@@ -526,23 +474,20 @@ class _RunPageState extends State<RunPage> {
             ]),
           ),
           ConstrainedBox(
-            // 高度收窄:配合上方版本窗 300px,常见分辨率下整页不再外滚
             constraints: const BoxConstraints(minHeight: 150, maxHeight: 210),
             child: st.logs.isEmpty
                 ? const Padding(
                     padding: EdgeInsets.all(18),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('点击「开始生成」后此处实时输出引擎日志',
-                          style: TextStyle(
-                              fontSize: 12, color: Color(0xFF5C6A85))),
+                      child: Text('任务状态变化和引擎日志会显示在这里',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF5C6A85))),
                     ),
                   )
                 : ListView.builder(
                     controller: _logScroll,
                     shrinkWrap: true,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     itemCount: st.logs.length,
                     itemBuilder: (context, i) {
                       final l = st.logs[i];

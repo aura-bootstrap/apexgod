@@ -1,0 +1,278 @@
+package cardkey
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+const (
+	V3ConfigTrack      = "v3"
+	V3ContractVersion  = 1
+	v3ParamAADPrefix   = "fengshen-slicer:param:v3\x00"
+	v3MaxPromptBytes   = 4096
+	v3ParamPackVersion = 3
+
+	codeLocalV3ServerUpgrade = "LOCAL_V3_SERVER_UPGRADE"
+	codeLocalV3Config        = "LOCAL_V3_CONFIG_INVALID"
+)
+
+var ErrV3ServerUpgrade = errors.New("服务器需升级以支持 V3")
+var ErrV3Config = errors.New("V3 配置校验失败")
+
+type V3Config struct {
+	ContractVersion int            `json:"contract_version"`
+	Client          V3ClientConfig `json:"client"`
+}
+
+type V3ClientConfig struct {
+	UI V3UIConfig `json:"ui"`
+}
+
+type V3UIConfig struct {
+	PromptPlaceholder string `json:"prompt_placeholder"`
+	AutoDownload      bool   `json:"auto_download"`
+}
+
+type V3ConfigRef struct {
+	Track           string `json:"track"`
+	ParamVersion    int64  `json:"param_version"`
+	ContractVersion int    `json:"contract_version"`
+}
+
+type v3ParamDownload struct {
+	Pack  *ParamPack
+	Nonce string
+	Ref   V3ConfigRef
+}
+
+type v3ConfigWire struct {
+	ContractVersion *int          `json:"contract_version"`
+	Client          *v3ClientWire `json:"client"`
+}
+
+type v3ClientWire struct {
+	UI *v3UIWire `json:"ui"`
+}
+
+type v3UIWire struct {
+	PromptPlaceholder *string `json:"prompt_placeholder"`
+	AutoDownload      *bool   `json:"auto_download"`
+}
+
+func V3TaskInfo(clientVersion string) (json.RawMessage, error) {
+	clientVersion = strings.TrimSpace(clientVersion)
+	if !validV3ClientVersion(clientVersion) {
+		return nil, fmt.Errorf("V3 客户端版本须为 3.x.y 数字形式")
+	}
+	return json.Marshal(struct {
+		ConfigTrack     string `json:"config_track"`
+		Version         string `json:"ver"`
+		ContractVersion int    `json:"contract_version"`
+	}{ConfigTrack: V3ConfigTrack, Version: clientVersion, ContractVersion: V3ContractVersion})
+}
+
+func validV3ClientVersion(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 || parts[0] != "3" {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" || len(part) > 10 {
+			return false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// V3ParamAAD 的前缀是线协议常量，V2 legacy AAD 不得据此改写。
+func V3ParamAAD(cardKey, taskNonce string, paramVersion int64) string {
+	return v3ParamAADPrefix + ParamAAD(cardKey, taskNonce, paramVersion)
+}
+
+func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, clientVersion string, identity *DeviceIdentity, fingerprints []HardwareFingerprint) (*v3ParamDownload, error) {
+	taskInfo, err := V3TaskInfo(clientVersion)
+	if err != nil {
+		return nil, err
+	}
+	r, used, err := c.call(ctx, "verify-task", taskInfo, func() (auth, error) {
+		return c.newDeviceAuth("verify-task", cardKey, machineHash, identity, fingerprints, taskInfo, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !r.OK {
+		return nil, &CodedError{Code: r.Code, Message: r.Message}
+	}
+	if r.ConfigTrack == "" {
+		return nil, ErrV3ServerUpgrade
+	}
+	if r.ConfigTrack != V3ConfigTrack {
+		return nil, fmt.Errorf("%w: config_track 须为 v3", ErrV3Config)
+	}
+	if r.ContractVersion != V3ContractVersion {
+		return nil, fmt.Errorf("%w: 不支持的 contract_version %d", ErrV3Config, r.ContractVersion)
+	}
+	if r.ParamVersion < 1 {
+		return nil, fmt.Errorf("%w: param_version 须为正整数", ErrV3Config)
+	}
+	if r.ParamPack == nil {
+		return nil, fmt.Errorf("%w: 服务端未回传参数包", ErrV3Config)
+	}
+	if r.ParamPack.V != v3ParamPackVersion {
+		return nil, fmt.Errorf("%w: 参数包版本须为 3", ErrV3Config)
+	}
+	return &v3ParamDownload{
+		Pack:  r.ParamPack,
+		Nonce: used.Nonce,
+		Ref: V3ConfigRef{
+			Track:           V3ConfigTrack,
+			ParamVersion:    r.ParamVersion,
+			ContractVersion: r.ContractVersion,
+		},
+	}, nil
+}
+
+func unpackV3Config(paramKey []byte, pack *ParamPack, cardKey, taskNonce string, paramVersion int64) (*V3Config, error) {
+	if pack == nil || pack.V != v3ParamPackVersion || paramVersion < 1 {
+		return nil, fmt.Errorf("%w: 参数包头非法", ErrV3Config)
+	}
+	iv, err := base64.StdEncoding.DecodeString(pack.IV)
+	if err != nil || len(iv) != 12 {
+		return nil, fmt.Errorf("%w: 参数包 IV 非法", ErrV3Config)
+	}
+	ct, err := base64.StdEncoding.DecodeString(pack.CT)
+	if err != nil {
+		return nil, fmt.Errorf("%w: 参数包密文非法", ErrV3Config)
+	}
+	tag, err := base64.StdEncoding.DecodeString(pack.Tag)
+	if err != nil || len(tag) != 16 {
+		return nil, fmt.Errorf("%w: 参数包 tag 非法", ErrV3Config)
+	}
+	block, err := aes.NewCipher(paramKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: 参数密钥非法", ErrV3Config)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("%w: 参数包算法非法", ErrV3Config)
+	}
+	plaintext, err := gcm.Open(nil, iv, append(ct, tag...), []byte(V3ParamAAD(cardKey, taskNonce, paramVersion)))
+	if err != nil {
+		return nil, fmt.Errorf("%w: 参数包认证失败", ErrV3Config)
+	}
+	return decodeV3Config(plaintext)
+}
+
+func decodeV3Config(plaintext []byte) (*V3Config, error) {
+	decoder := json.NewDecoder(bytes.NewReader(plaintext))
+	decoder.DisallowUnknownFields()
+	var wire v3ConfigWire
+	if err := decoder.Decode(&wire); err != nil {
+		return nil, fmt.Errorf("%w: client-only schema 非法", ErrV3Config)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("%w: 参数包只能包含一个 JSON 对象", ErrV3Config)
+	}
+	if wire.ContractVersion == nil || *wire.ContractVersion != V3ContractVersion {
+		return nil, fmt.Errorf("%w: 配置 contract_version 须为 1", ErrV3Config)
+	}
+	if wire.Client == nil || wire.Client.UI == nil {
+		return nil, fmt.Errorf("%w: client.ui 缺失", ErrV3Config)
+	}
+	if wire.Client.UI.PromptPlaceholder == nil || len(*wire.Client.UI.PromptPlaceholder) > v3MaxPromptBytes {
+		return nil, fmt.Errorf("%w: prompt_placeholder 缺失或超长", ErrV3Config)
+	}
+	if wire.Client.UI.AutoDownload == nil {
+		return nil, fmt.Errorf("%w: auto_download 缺失或类型非法", ErrV3Config)
+	}
+	return &V3Config{
+		ContractVersion: *wire.ContractVersion,
+		Client: V3ClientConfig{UI: V3UIConfig{
+			PromptPlaceholder: *wire.Client.UI.PromptPlaceholder,
+			AutoDownload:      *wire.Client.UI.AutoDownload,
+		}},
+	}, nil
+}
+
+func (g *Guard) FetchV3(ctx context.Context, clientVersion string) (*V3Config, *V3ConfigRef, error) {
+	if _, err := V3TaskInfo(clientVersion); err != nil {
+		return nil, nil, err
+	}
+	if err := g.checkServer(); err != nil {
+		return nil, nil, err
+	}
+	kf, err := LoadKeyFile(g.ExeDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
+		return nil, nil, err
+	}
+	paramKey, err := kf.ParamKey()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
+	}
+	defer zeroBytes(paramKey)
+	download, err := g.client().fetchV3ParamsDevice(ctx, kf.CardKey, kf.MachineHash, clientVersion, identity, fingerprints)
+	if err != nil {
+		return nil, nil, err
+	}
+	config, err := unpackV3Config(paramKey, download.Pack, kf.CardKey, download.Nonce, download.Ref.ParamVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	return config, &download.Ref, nil
+}
+
+// GenerationEnvelope creates a new, locally signed verify-task envelope for
+// generation_auth. It does not call public verify-task and therefore cannot burn
+// a FetchV3 nonce. Every invocation creates a fresh nonce and signature.
+func (g *Guard) GenerationEnvelope(ctx context.Context, clientVersion string, ref *V3ConfigRef) (json.RawMessage, error) {
+	taskInfo, err := V3TaskInfo(clientVersion)
+	if err != nil {
+		return nil, err
+	}
+	if ref == nil || ref.Track != V3ConfigTrack || ref.ParamVersion < 1 || ref.ContractVersion != V3ContractVersion {
+		return nil, fmt.Errorf("%w: generation ConfigRef 非法", ErrV3Config)
+	}
+	if err := g.checkServer(); err != nil {
+		return nil, err
+	}
+	kf, err := LoadKeyFile(g.ExeDir)
+	if err != nil {
+		return nil, err
+	}
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
+		return nil, err
+	}
+	a, err := g.client().newDeviceAuth("verify-task", kf.CardKey, kf.MachineHash, identity, fingerprints, taskInfo, nil)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(envelope{Action: "verify-task", TaskInfo: taskInfo, Auth: a})
+	if err != nil {
+		return nil, fmt.Errorf("generation 授权信封序列化失败: %w", err)
+	}
+	return json.RawMessage(raw), nil
+}
+
+// ProtectV3Secret and UnprotectV3Secret keep V3 bearer credentials behind the
+// same current-user DPAPI boundary as the existing authorization credential.
+func ProtectV3Secret(plaintext []byte) ([]byte, error)    { return protect(plaintext) }
+func UnprotectV3Secret(ciphertext []byte) ([]byte, error) { return unprotect(ciphertext) }
