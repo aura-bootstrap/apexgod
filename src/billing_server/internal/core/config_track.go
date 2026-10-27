@@ -12,8 +12,8 @@ const (
 	ConfigTrackV2 ConfigTrack = "v2"
 	ConfigTrackV3 ConfigTrack = "v3"
 
-	// V3ContractVersion 是首版 V3 配置及投影协议的冻结版本。
-	V3ContractVersion = 1
+	// V3ContractVersion 是截图模板生成链的配置及投影协议版本。
+	V3ContractVersion = 2
 	// V3ParamAADPrefix 在 legacy ParamAAD 前做域分离，防止跨轨重放密文。
 	V3ParamAADPrefix = "fengshen-slicer:param:v3\x00"
 )

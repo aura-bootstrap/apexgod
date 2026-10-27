@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -68,14 +67,13 @@ func (s *Server) SetClockAndRandom(now func() time.Time, random io.Reader) {
 func (s *Server) SetLogger(logger *log.Logger) { s.logger = logger }
 
 type createJobRequest struct {
-	IdempotencyKey string               `json:"idempotency_key"`
-	JobID          string               `json:"job_id"`
-	JobAccessToken string               `json:"job_access_token"`
-	Input          json.RawMessage      `json:"input"`
-	Materials      []contracts.Material `json:"materials,omitempty"`
-	SignedEnvelope json.RawMessage      `json:"signed_envelope"`
-	ConfigRef      contracts.ConfigRef  `json:"config_ref"`
-	ClientVersion  string               `json:"client_version"`
+	IdempotencyKey string                       `json:"idempotency_key"`
+	JobID          string                       `json:"job_id"`
+	JobAccessToken string                       `json:"job_access_token"`
+	Input          contracts.PortraitVideoInput `json:"input"`
+	SignedEnvelope json.RawMessage              `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef          `json:"config_ref"`
+	ClientVersion  string                       `json:"client_version"`
 }
 
 type errorEnvelope struct {
@@ -139,27 +137,11 @@ func decodeOne(reader io.Reader, destination any) error {
 	return nil
 }
 
-func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("input must contain one JSON value")
-	}
-	canonical, err := json.Marshal(value)
-	return canonical, err
-}
-
-func requestHash(input json.RawMessage, materials []contracts.Material, ref contracts.ConfigRef) (string, error) {
+func requestHash(input json.RawMessage, ref contracts.ConfigRef) (string, error) {
 	canonical, err := json.Marshal(struct {
-		Input     json.RawMessage      `json:"input"`
-		Materials []contracts.Material `json:"materials"`
-		ConfigRef contracts.ConfigRef  `json:"config_ref"`
-	}{Input: input, Materials: materials, ConfigRef: ref})
+		Input     json.RawMessage     `json:"input"`
+		ConfigRef contracts.ConfigRef `json:"config_ref"`
+	}{Input: input, ConfigRef: ref})
 	if err != nil {
 		return "", err
 	}
@@ -183,15 +165,16 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, err.Error())
 		return
 	}
-	if input.Materials == nil {
-		input.Materials = []contracts.Material{}
-	}
-	canonicalInput, err := canonicalJSON(input.Input)
-	if err != nil {
-		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "input must be valid JSON")
+	if err := input.Input.Validate(); err != nil {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, err.Error())
 		return
 	}
-	hash, err := requestHash(canonicalInput, input.Materials, input.ConfigRef)
+	canonicalInput, err := json.Marshal(input.Input)
+	if err != nil {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "cannot encode generation input")
+		return
+	}
+	hash, err := requestHash(canonicalInput, input.ConfigRef)
 	if err != nil {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "cannot hash request")
 		return
@@ -259,10 +242,6 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "input exceeds server policy")
 		return
 	}
-	if err := contracts.ValidateMaterials(input.Materials, authorized.Policy); err != nil {
-		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, err.Error())
-		return
-	}
 	reservationID, err := s.randomID(16)
 	if err != nil {
 		s.writeError(response, http.StatusInternalServerError, contracts.CodeInternal, "cannot allocate reservation id")
@@ -275,7 +254,7 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 	}
 	job := &contracts.Job{
 		ID: input.JobID, Principal: authorized.Principal, IdempotencyKey: input.IdempotencyKey,
-		RequestHash: hash, Status: contracts.JobQueued, Input: canonicalInput, Materials: input.Materials,
+		RequestHash: hash, Status: contracts.JobQueued, Input: canonicalInput,
 		ConfigRef: input.ConfigRef, PolicySnapshot: authorized.Policy, SubmissionState: contracts.SubmissionNone,
 		QuotaReservation: reservation, NextPollAt: now, Artifacts: []contracts.Artifact{},
 		AccessTokenHash: hex.EncodeToString(tokenHash[:]), RetainUntil: now.Add(time.Duration(authorized.Policy.ArtifactRetentionSeconds) * time.Second),

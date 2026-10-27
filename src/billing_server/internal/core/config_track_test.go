@@ -53,8 +53,18 @@ func TestConfigTrackParsingStrict(t *testing.T) {
 
 func TestV3MiniMaxDefaultAllowsOnlyVideoArtifacts(t *testing.T) {
 	var payload struct {
-		Server struct {
+		ContractVersion int `json:"contract_version"`
+		Server          struct {
 			AllowedArtifactKinds []string `json:"allowed_artifact_kinds"`
+			DeepSeek             struct {
+				URL   string `json:"url"`
+				Model string `json:"model"`
+			} `json:"deepseek"`
+			MiniMax struct {
+				URL   string `json:"url"`
+				Model string `json:"model"`
+			} `json:"minimax"`
+			Templates []json.RawMessage `json:"templates"`
 		} `json:"server"`
 	}
 	if err := json.Unmarshal(paramsDefaultsV3JSON, &payload); err != nil {
@@ -64,6 +74,15 @@ func TestV3MiniMaxDefaultAllowsOnlyVideoArtifacts(t *testing.T) {
 	// slice_plan remains a generic/fake capability, not a MiniMax default.
 	if !reflect.DeepEqual(payload.Server.AllowedArtifactKinds, []string{"video"}) {
 		t.Fatalf("MiniMax 默认产物能力应仅为 video: %v", payload.Server.AllowedArtifactKinds)
+	}
+	if got, want := payload.ContractVersion, 2; got != want || V3ContractVersion != want {
+		t.Fatalf("V3 默认契约版本错误: got=%d want=%d", got, want)
+	}
+	if payload.Server.DeepSeek.URL != "" || payload.Server.MiniMax.URL != "" || len(payload.Server.Templates) != 0 {
+		t.Fatal("默认配置不得伪造生产 URL 或模板")
+	}
+	if payload.Server.DeepSeek.Model != "deepseek-v4.1-flash" || payload.Server.MiniMax.Model != "MiniMax-H3" {
+		t.Fatalf("默认固定模型错误: %+v", payload.Server)
 	}
 }
 
@@ -137,7 +156,6 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := payload["server"].(map[string]any)
-	server["allowed_artifact_kinds"] = []any{"slice_plan"}
 	server["max_jobs_per_principal"] = float64(99)
 	server["quota_units"] = float64(3)
 	server["max_active_quota_units"] = float64(17)
@@ -153,7 +171,7 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if policy.MaxJobsPerPrincipal != 99 || !reflect.DeepEqual(policy.AllowedArtifactKinds, []string{"slice_plan"}) {
+	if policy.MaxJobsPerPrincipal != 99 || !reflect.DeepEqual(policy.AllowedArtifactKinds, []string{"video"}) {
 		t.Fatalf("任务数与产物类型必须读取独立配置字段: %+v", policy)
 	}
 	if policy.QuotaUnits != 3 || policy.MaxActiveQuotaUnits != 17 {
@@ -212,8 +230,7 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 	}
 	for _, field := range []string{
 		"provider", "allowed_artifact_kinds", "max_jobs_per_principal", "quota_units",
-		"max_active_quota_units", "max_input_bytes", "max_materials",
-		"max_source_duration_ms", "max_plan_segments", "max_output_duration_ms", "max_width",
+		"max_active_quota_units", "max_input_bytes", "max_output_duration_ms", "max_width",
 		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_submit_attempts",
 		"submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
 		"artifact_retention_seconds",
@@ -222,9 +239,61 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 			t.Errorf("server_policy_snapshot 缺少 %s", field)
 		}
 	}
-	for _, legacy := range []string{"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds"} {
+	for _, legacy := range []string{"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds", "max_materials", "max_source_duration_ms", "max_plan_segments"} {
 		if _, present := policyFields[legacy]; present {
 			t.Errorf("管理端字段 %s 不得混入 generation PolicySnapshot wire", legacy)
+		}
+	}
+}
+
+func TestV3ProviderAndTemplateSchema(t *testing.T) {
+	valid := `{"server":{"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},"minimax":{"url":"https://minimax.example/v2","model":"MiniMax-H3"},"templates":[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]}}`
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(valid), nil)
+	if err != nil {
+		t.Fatalf("合法 Provider 与模板配置应通过: %v", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(completed, &root); err != nil {
+		t.Fatal(err)
+	}
+	server := root["server"].(map[string]any)
+	if server["deepseek"].(map[string]any)["model"] != "deepseek-v4.1-flash" ||
+		server["minimax"].(map[string]any)["model"] != "MiniMax-H3" {
+		t.Fatalf("固定模型配置漂移: %v", server)
+	}
+
+	template := `{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}`
+	invalidTemplates := []string{
+		`[1]`,
+		`[{"version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","version":2,"visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","version":2,"name":"正脸模板","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜"}]`,
+		`[{"id":"portrait-1","version":0,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[{"id":"portrait-1","version":2,"name":" ","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]`,
+		`[` + template + `,` + template + `]`,
+		`[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词","url":"https://unexpected.example"}]`,
+		`[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词","api_key":"canary"}]`,
+	}
+	for _, templates := range invalidTemplates {
+		payload := `{"server":{"templates":` + templates + `}}`
+		if _, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(payload), nil); err == nil {
+			t.Errorf("非法模板应拒绝: %s", payload)
+		}
+	}
+	for _, payload := range []string{
+		`{"server":{"deepseek":{"url":"http://deepseek.example"}}}`,
+		`{"server":{"deepseek":{"url":"https://user:pass@deepseek.example"}}}`,
+		`{"server":{"deepseek":{"url":"https://deepseek.example?key=canary"}}}`,
+		`{"server":{"minimax":{"url":"https://minimax.example#fragment"}}}`,
+		`{"server":{"deepseek":{"model":"other-model"}}}`,
+		`{"server":{"minimax":{"model":"deepseek-v4.1-flash"}}}`,
+		`{"server":{"deepseek":{"headers":{"authorization":"Bearer canary"}}}}`,
+	} {
+		if _, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(payload), nil); err == nil {
+			t.Errorf("非法 Provider 配置应拒绝: %s", payload)
 		}
 	}
 }
@@ -232,13 +301,16 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 	badPayloads := []string{
 		`[]`,
-		`{"contract_version":2}`,
-		`{"contract_version":"1"}`,
+		`{"contract_version":1}`,
+		`{"contract_version":3}`,
+		`{"contract_version":"2"}`,
 		`{"client":{"ui":{"auto_download":"true"}}}`,
 		`{"client":{"ui":{"prompt_placeholder":"` + strings.Repeat("x", 4097) + `"}}}`,
 		`{"server":{"provider":"other"}}`,
 		`{"server":{"allowed_artifact_kinds":[]}}`,
 		`{"server":{"allowed_artifact_kinds":["video","video"]}}`,
+		`{"server":{"allowed_artifact_kinds":["slice_plan"]}}`,
+		`{"server":{"allowed_artifact_kinds":["video","slice_plan"]}}`,
 		`{"server":{"allowed_artifact_kinds":["image"]}}`,
 		`{"server":{"max_jobs_per_principal":0}}`,
 		`{"server":{"quota_units":3,"max_active_quota_units":2}}`,

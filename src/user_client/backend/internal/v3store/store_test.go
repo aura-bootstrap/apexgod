@@ -49,7 +49,7 @@ func createTestJob(t *testing.T, store *Store) *Job {
 	job, err := store.CreateJob(context.Background(), CreateParams{
 		Name: "test", Input: json.RawMessage(`{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`), OutputDir: t.TempDir(),
 		Materials:    []LocalMaterial{{ID: "m1", DurationMS: 1000, Path: filepath.Join(t.TempDir(), "input.mp4")}},
-		ConfigRef:    contracts.ConfigRef{Track: "v3", ParamVersion: 8, ContractVersion: 1},
+		ConfigRef:    contracts.ConfigRef{Track: "v3", ParamVersion: 8, ContractVersion: 2},
 		RunRequested: true,
 	})
 	if err != nil {
@@ -262,7 +262,7 @@ func TestStoreDraftRequiresExplicitRun(t *testing.T) {
 	defer store.Close()
 	params := CreateParams{
 		Name: "draft", Input: json.RawMessage(`{"prompt":"draft","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
-		OutputDir: t.TempDir(), ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 1},
+		OutputDir: t.TempDir(), ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
 	}
 	draft, err := store.CreateJob(context.Background(), params)
 	if err != nil {

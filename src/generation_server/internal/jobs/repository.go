@@ -55,9 +55,6 @@ func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord) err
 	if err := job.PolicySnapshot.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidTransition, err)
 	}
-	if err := contracts.ValidateMaterials(job.Materials, job.PolicySnapshot); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidTransition, err)
-	}
 	if !json.Valid(job.Input) {
 		return invalid("job input is not valid JSON")
 	}

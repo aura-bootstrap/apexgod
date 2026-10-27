@@ -16,11 +16,10 @@ func testJob(id, principal, key, hash string, now time.Time) *contracts.Job {
 	return &contracts.Job{
 		ID: id, Principal: principal, IdempotencyKey: key, RequestHash: hash,
 		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"x"}`), Materials: []contracts.Material{},
-		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 1},
+		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
 		PolicySnapshot: contracts.PolicySnapshot{
-			Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo, contracts.ArtifactSlicePlan},
+			Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 			MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 5, MaxInputBytes: 4096,
-			MaxMaterials: 4, MaxSourceDurationMS: 60000, MaxPlanSegments: 16,
 			MaxOutputDurationMS: 60000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
 			MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 3,
 			SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
@@ -257,15 +256,14 @@ func TestSuccessfulArtifactKindsMustMatchPolicy(t *testing.T) {
 	now := time.Date(2026, 2, 4, 0, 0, 0, 0, time.UTC)
 	old := testJob("artifact-policy", "principal", "key", "hash", now)
 	old.Status = contracts.JobRunning
-	old.PolicySnapshot.AllowedArtifactKinds = []contracts.ArtifactKind{contracts.ArtifactSlicePlan}
 	next := CloneJob(old)
 	next.Status = contracts.JobSucceeded
 	next.QuotaReservation.State = contracts.QuotaConsumed
-	next.Artifacts = []contracts.Artifact{{Kind: contracts.ArtifactVideo}}
+	next.Artifacts = []contracts.Artifact{{Kind: contracts.ArtifactSlicePlan}}
 	if err := ValidateTransition(old, next); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("forbidden successful artifact error = %v", err)
 	}
-	next.Artifacts[0].Kind = contracts.ArtifactSlicePlan
+	next.Artifacts[0].Kind = contracts.ArtifactVideo
 	if err := ValidateTransition(old, next); err != nil {
 		t.Fatalf("allowed successful artifact rejected: %v", err)
 	}

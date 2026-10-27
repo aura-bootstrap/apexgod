@@ -15,7 +15,7 @@ import (
 
 const (
 	V3ConfigTrack      = "v3"
-	V3ContractVersion  = 1
+	V3ContractVersion  = 2
 	v3ParamAADPrefix   = "fengshen-slicer:param:v3\x00"
 	v3MaxPromptBytes   = 4096
 	v3ParamPackVersion = 3
@@ -188,7 +188,7 @@ func decodeV3Config(plaintext []byte) (*V3Config, error) {
 		return nil, fmt.Errorf("%w: 参数包只能包含一个 JSON 对象", ErrV3Config)
 	}
 	if wire.ContractVersion == nil || *wire.ContractVersion != V3ContractVersion {
-		return nil, fmt.Errorf("%w: 配置 contract_version 须为 1", ErrV3Config)
+		return nil, fmt.Errorf("%w: 配置 contract_version 须为 %d", ErrV3Config, V3ContractVersion)
 	}
 	if wire.Client == nil || wire.Client.UI == nil {
 		return nil, fmt.Errorf("%w: client.ui 缺失", ErrV3Config)

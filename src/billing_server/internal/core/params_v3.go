@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 //go:embed params_defaults_v3.json
@@ -25,9 +28,6 @@ type V3ServerPolicy struct {
 	QuotaUnits               int64    `json:"quota_units"`
 	MaxActiveQuotaUnits      int64    `json:"max_active_quota_units"`
 	MaxInputBytes            int64    `json:"max_input_bytes"`
-	MaxMaterials             int      `json:"max_materials"`
-	MaxSourceDurationMS      int64    `json:"max_source_duration_ms"`
-	MaxPlanSegments          int      `json:"max_plan_segments"`
 	MaxOutputDurationMS      int64    `json:"max_output_duration_ms"`
 	MaxWidth                 int      `json:"max_width"`
 	MaxHeight                int      `json:"max_height"`
@@ -100,7 +100,7 @@ func validateV3Payload(raw any) error {
 	}
 	contract, ok := positiveInt64(root["contract_version"])
 	if !ok || contract != V3ContractVersion {
-		return fmt.Errorf("contract_version 须为整数 1")
+		return fmt.Errorf("contract_version 须为整数 %d", V3ContractVersion)
 	}
 	client, ok := root["client"].(map[string]any)
 	if !ok {
@@ -128,9 +128,8 @@ func validateV3Payload(raw any) error {
 		return fmt.Errorf("server 须为对象")
 	}
 	if err := allowOnlyKeys(server, "server",
-		"provider", "allowed_artifact_kinds", "max_jobs_per_principal",
-		"quota_units", "max_active_quota_units", "max_input_bytes", "max_materials",
-		"max_source_duration_ms", "max_plan_segments", "max_output_duration_ms",
+		"provider", "deepseek", "minimax", "templates", "allowed_artifact_kinds", "max_jobs_per_principal",
+		"quota_units", "max_active_quota_units", "max_input_bytes", "max_output_duration_ms",
 		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
 		"max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
 		"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds",
@@ -138,24 +137,94 @@ func validateV3Payload(raw any) error {
 		return err
 	}
 	if provider, ok := server["provider"].(string); !ok || provider != "minimax-h3" {
-		return fmt.Errorf("server.provider 首版仅支持 minimax-h3")
+		return fmt.Errorf("server.provider 仅支持 minimax-h3")
+	}
+	if err := validateV3ProviderConfigs(server); err != nil {
+		return err
+	}
+	if err := validateV3Templates(server["templates"]); err != nil {
+		return err
 	}
 	kinds, ok := server["allowed_artifact_kinds"].([]any)
-	if !ok || len(kinds) == 0 {
-		return fmt.Errorf("server.allowed_artifact_kinds 须为非空字符串数组")
-	}
-	seenKinds := map[string]bool{}
-	for _, item := range kinds {
-		kind, ok := item.(string)
-		if !ok || (kind != "video" && kind != "slice_plan") || seenKinds[kind] {
-			return fmt.Errorf("server.allowed_artifact_kinds 仅允许不重复的 video/slice_plan")
-		}
-		seenKinds[kind] = true
+	if !ok || len(kinds) != 1 || kinds[0] != "video" {
+		return fmt.Errorf("server.allowed_artifact_kinds 必须仅为 [video]")
 	}
 	if _, err := v3ServerPolicyFromConfig(server); err != nil {
 		return err
 	}
 	return rejectSecretKeys(root)
+}
+
+var v3TemplateIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func validateV3ProviderConfigs(server map[string]any) error {
+	for _, provider := range []struct {
+		name  string
+		model string
+	}{{"deepseek", "deepseek-v4.1-flash"}, {"minimax", "MiniMax-H3"}} {
+		config, ok := server[provider.name].(map[string]any)
+		if !ok {
+			return fmt.Errorf("server.%s 须为对象", provider.name)
+		}
+		if err := allowOnlyKeys(config, "server."+provider.name, "url", "model"); err != nil {
+			return err
+		}
+		rawURL, ok := config["url"].(string)
+		if !ok || len(rawURL) > 4096 || !utf8.ValidString(rawURL) {
+			return fmt.Errorf("server.%s.url 须为空或有效 HTTPS 端点", provider.name)
+		}
+		if rawURL != "" {
+			endpoint, err := url.Parse(rawURL)
+			if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil ||
+				endpoint.RawQuery != "" || endpoint.Fragment != "" {
+				return fmt.Errorf("server.%s.url 须为不含凭据、查询或 fragment 的 HTTPS 端点", provider.name)
+			}
+		}
+		if config["model"] != provider.model {
+			return fmt.Errorf("server.%s.model 固定为 %s", provider.name, provider.model)
+		}
+	}
+	return nil
+}
+
+func validateV3Templates(raw any) error {
+	templates, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf("server.templates 须为数组")
+	}
+	seen := make(map[string]struct{}, len(templates))
+	for index, rawTemplate := range templates {
+		path := fmt.Sprintf("server.templates[%d]", index)
+		template, ok := rawTemplate.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s 须为对象", path)
+		}
+		if err := allowOnlyKeys(template, path,
+			"id", "version", "name", "visual_requirement", "camera_requirement", "dialogue_text"); err != nil {
+			return err
+		}
+		id, ok := template["id"].(string)
+		if !ok || !v3TemplateIDPattern.MatchString(id) {
+			return fmt.Errorf("%s.id 须为 1..64 位字母、数字、下划线或连字符", path)
+		}
+		if _, exists := seen[id]; exists {
+			return fmt.Errorf("server.templates 含重复 id %s", id)
+		}
+		seen[id] = struct{}{}
+		if version, ok := positiveInt64(template["version"]); !ok || version < 1 {
+			return fmt.Errorf("%s.version 须为正整数", path)
+		}
+		for _, field := range []struct {
+			name     string
+			maxRunes int
+		}{{"name", 256}, {"visual_requirement", 16384}, {"camera_requirement", 16384}, {"dialogue_text", 16384}} {
+			value, ok := template[field.name].(string)
+			if !ok || !utf8.ValidString(value) || strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > field.maxRunes {
+				return fmt.Errorf("%s.%s 须为非空且不超过 %d 字符的字符串", path, field.name, field.maxRunes)
+			}
+		}
+	}
+	return nil
 }
 
 func allowOnlyKeys(object map[string]any, path string, allowed ...string) error {
@@ -208,11 +277,10 @@ func rejectSecretKeys(raw any) error {
 // poll_interval_seconds 得出；poll_timeout_seconds 必须是该间隔的整数倍，
 // 使 max_polls 是唯一、确定的结果，而不是另猜一个默认值。
 func v3ServerPolicyFromConfig(server map[string]any) (V3ServerPolicy, error) {
-	values := make(map[string]int64, 20)
+	values := make(map[string]int64, 17)
 	for _, field := range []string{
 		"max_jobs_per_principal", "quota_units", "max_active_quota_units", "max_input_bytes",
-		"max_materials", "max_source_duration_ms", "max_plan_segments", "max_output_duration_ms",
-		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
+		"max_output_duration_ms", "max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
 		"max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
 		"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds",
 	} {
@@ -242,9 +310,6 @@ func v3ServerPolicyFromConfig(server map[string]any) (V3ServerPolicy, error) {
 		QuotaUnits:               values["quota_units"],
 		MaxActiveQuotaUnits:      values["max_active_quota_units"],
 		MaxInputBytes:            values["max_input_bytes"],
-		MaxMaterials:             int(values["max_materials"]),
-		MaxSourceDurationMS:      values["max_source_duration_ms"],
-		MaxPlanSegments:          int(values["max_plan_segments"]),
 		MaxOutputDurationMS:      values["max_output_duration_ms"],
 		MaxWidth:                 int(values["max_width"]),
 		MaxHeight:                int(values["max_height"]),
@@ -271,18 +336,8 @@ func (p V3ServerPolicy) validate() error {
 	if p.MaxJobsPerPrincipal <= 0 {
 		return fmt.Errorf("max_jobs_per_principal 必须为正整数")
 	}
-	if len(p.AllowedArtifactKinds) == 0 {
-		return fmt.Errorf("allowed_artifact_kinds 不得为空")
-	}
-	seenKinds := make(map[string]struct{}, len(p.AllowedArtifactKinds))
-	for _, kind := range p.AllowedArtifactKinds {
-		if kind != "video" && kind != "slice_plan" {
-			return fmt.Errorf("allowed_artifact_kinds 含不支持的类型")
-		}
-		if _, exists := seenKinds[kind]; exists {
-			return fmt.Errorf("allowed_artifact_kinds 含重复类型")
-		}
-		seenKinds[kind] = struct{}{}
+	if len(p.AllowedArtifactKinds) != 1 || p.AllowedArtifactKinds[0] != "video" {
+		return fmt.Errorf("allowed_artifact_kinds 必须仅为 [video]")
 	}
 	if p.QuotaUnits > p.MaxActiveQuotaUnits {
 		return fmt.Errorf("quota_units 不得超过 max_active_quota_units")
@@ -297,7 +352,6 @@ func (p V3ServerPolicy) validate() error {
 	}{
 		{"max_active_quota_units", p.MaxActiveQuotaUnits, 1_000_000_000_000},
 		{"max_input_bytes", p.MaxInputBytes, 1 << 30},
-		{"max_source_duration_ms", p.MaxSourceDurationMS, 7 * v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"max_output_duration_ms", p.MaxOutputDurationMS, 7 * v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"max_artifact_bytes", p.MaxArtifactBytes, 1 << 40},
 		{"submit_lease_ms", p.SubmitLeaseMS, v3SecondsPerDay * v3MillisecondsPerSecond},
@@ -315,8 +369,6 @@ func (p V3ServerPolicy) validate() error {
 		value int
 		max   int
 	}{
-		{"max_materials", p.MaxMaterials, 10000},
-		{"max_plan_segments", p.MaxPlanSegments, 100000},
 		{"max_width", p.MaxWidth, 16384},
 		{"max_height", p.MaxHeight, 16384},
 		{"max_fps", p.MaxFPS, 1000},

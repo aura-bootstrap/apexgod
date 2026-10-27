@@ -551,7 +551,11 @@ func (w *Worker) privatize(ctx context.Context, job *contracts.Job, providerRef 
 			if probeErr != nil {
 				return fail(invalid, probeErr)
 			}
-			if validateErr := plan.Validate(actual, sliceplan.LimitsFromPolicy(job.PolicySnapshot)); validateErr != nil {
+			limits := sliceplan.Limits{
+				MaxTotalDurationMS: job.PolicySnapshot.MaxOutputDurationMS,
+				MaxWidth:           job.PolicySnapshot.MaxWidth, MaxHeight: job.PolicySnapshot.MaxHeight, MaxFPS: job.PolicySnapshot.MaxFPS,
+			}
+			if validateErr := plan.Validate(actual, limits); validateErr != nil {
 				return fail(true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan validation failed", Cause: validateErr})
 			}
 			reader = bytes.NewReader(data)

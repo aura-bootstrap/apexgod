@@ -111,7 +111,7 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	if err := json.Unmarshal(stub.body, &wire); err != nil {
 		t.Fatal(err)
 	}
-	wantRef := map[string]any{"track": "v3", "param_version": float64(7), "contract_version": float64(1)}
+	wantRef := map[string]any{"track": "v3", "param_version": float64(7), "contract_version": float64(contracts.ContractVersionV3)}
 	wantEnvelope := map[string]any{"signed": "envelope"}
 	if wire["source_ip"] != "192.0.2.1" || wire["client_version"] != "3.0.0" ||
 		!reflect.DeepEqual(wire["signed_envelope"], wantEnvelope) || !reflect.DeepEqual(wire["config_ref"], wantRef) {
@@ -233,8 +233,7 @@ func TestLambdaAuthorizerRequiresOKAndUnixSecondExpiry(t *testing.T) {
 func TestLambdaAuthorizerRejectsEveryIncompletePolicyField(t *testing.T) {
 	for _, field := range []string{
 		"provider", "allowed_artifact_kinds", "max_jobs_per_principal", "quota_units",
-		"max_active_quota_units", "max_input_bytes", "max_materials",
-		"max_source_duration_ms", "max_plan_segments", "max_output_duration_ms", "max_width",
+		"max_active_quota_units", "max_input_bytes", "max_output_duration_ms", "max_width",
 		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_submit_attempts",
 		"submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
 		"artifact_retention_seconds",
@@ -259,8 +258,7 @@ func TestLambdaAuthorizerRejectsEveryIncompletePolicyField(t *testing.T) {
 func expectedBillingWirePolicy() contracts.PolicySnapshot {
 	return contracts.PolicySnapshot{
 		Provider: "minimax-h3", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
-		MaxJobsPerPrincipal: 2, QuotaUnits: 1, MaxActiveQuotaUnits: 2, MaxInputBytes: 1048576,
-		MaxMaterials: 8, MaxSourceDurationMS: 7200000, MaxPlanSegments: 256,
+		MaxJobsPerPrincipal: 2, QuotaUnits: 1, MaxActiveQuotaUnits: 2, MaxInputBytes: 15728640,
 		MaxOutputDurationMS: 3600000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
 		MaxArtifacts: 4, MaxArtifactBytes: 1073741824, MaxSubmitAttempts: 3,
 		SubmitLeaseMS: 30000, PollInitialMS: 5000, PollMaxMS: 5000, PollLeaseMS: 30000,
@@ -269,5 +267,5 @@ func expectedBillingWirePolicy() contracts.PolicySnapshot {
 }
 
 func testPolicyConfigRef() contracts.ConfigRef {
-	return contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: 1}
+	return contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: contracts.ContractVersionV3}
 }

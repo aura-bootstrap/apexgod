@@ -46,7 +46,7 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 		g.ref = g.fetchRefs[index]
 	}
 	ref := g.ref
-	return &cardkey.V3Config{ContractVersion: 1, Client: cardkey.V3ClientConfig{
+	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
 	}}, &ref, nil
 }
@@ -368,7 +368,7 @@ func openEngineStore(t *testing.T, root string) *v3store.Store {
 func newTestEngine(t *testing.T, store *v3store.Store, fake *fakeGeneration, guard *fakeGuard) *Engine {
 	t.Helper()
 	if guard == nil {
-		guard = &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}}
+		guard = &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	}
 	api, err := generationapi.NewClient(fake.server.URL)
 	if err != nil {
@@ -413,7 +413,7 @@ func TestCreateRecoveryPollingAndDirectVideoDelivery(t *testing.T) {
 	fake.setArtifacts(contracts.ArtifactVideo, []byte("direct-video"))
 	root, output := t.TempDir(), t.TempDir()
 	store := openEngineStore(t, root)
-	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}}
+	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
 	var events []Event
 	engine.OnEvent = func(event Event) { events = append(events, event) }
@@ -462,7 +462,7 @@ func TestAutoDownloadDisabledWaitsAcrossRestartUntilManualRequest(t *testing.T) 
 	fake.setArtifacts(contracts.ArtifactVideo, []byte("manual-video"))
 	root, output := t.TempDir(), t.TempDir()
 	store := openEngineStore(t, root)
-	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}, disableAutoDownload: true}
+	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}, disableAutoDownload: true}
 	engine := newTestEngine(t, store, fake, guard)
 	job := createEngineJob(t, engine, output, nil)
 	if job.AutoDownload {
@@ -542,8 +542,8 @@ func TestConfigStaleRefreshesConfigAndRetriesSameIdempotencyRecord(t *testing.T)
 	store := openEngineStore(t, t.TempDir())
 	defer store.Close()
 	guard := &fakeGuard{fetchRefs: []cardkey.V3ConfigRef{
-		{Track: "v3", ParamVersion: 2, ContractVersion: 1},
-		{Track: "v3", ParamVersion: 3, ContractVersion: 1},
+		{Track: "v3", ParamVersion: 2, ContractVersion: 2},
+		{Track: "v3", ParamVersion: 3, ContractVersion: 2},
 	}}
 	engine := newTestEngine(t, store, fake, guard)
 	job := createEngineJob(t, engine, t.TempDir(), nil)
@@ -577,8 +577,8 @@ func TestConfigStaleRetryIsBoundedAndDoesNotCreateRemoteWork(t *testing.T) {
 	store := openEngineStore(t, t.TempDir())
 	defer store.Close()
 	guard := &fakeGuard{fetchRefs: []cardkey.V3ConfigRef{
-		{Track: "v3", ParamVersion: 2, ContractVersion: 1},
-		{Track: "v3", ParamVersion: 3, ContractVersion: 1},
+		{Track: "v3", ParamVersion: 2, ContractVersion: 2},
+		{Track: "v3", ParamVersion: 3, ContractVersion: 2},
 	}}
 	engine := newTestEngine(t, store, fake, guard)
 	job := createEngineJob(t, engine, t.TempDir(), nil)
@@ -617,7 +617,7 @@ func TestExhaustedUnknownCreateRecoversAfterRestartWithSameRequest(t *testing.T)
 	root := t.TempDir()
 	store := openEngineStore(t, root)
 	t.Cleanup(func() { _ = store.Close() })
-	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}}
+	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
 	job := createEngineJob(t, engine, t.TempDir(), nil)
 	if err := engine.Run(context.Background(), job.ID); err != nil {
@@ -782,7 +782,7 @@ func TestCreateOnlyDoesNotSubmitAfterRestartUntilRunIsRequested(t *testing.T) {
 	fake.setArtifacts(contracts.ArtifactVideo, []byte("run-after-restart"))
 	root := t.TempDir()
 	store := openEngineStore(t, root)
-	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}}
+	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
 	job, err := engine.Create(context.Background(), CreateRequest{
 		Name: "draft", Input: json.RawMessage(validEngineInput), OutputDir: t.TempDir(), RunRequested: false,

@@ -37,7 +37,7 @@ type httpV3Guard struct {
 
 func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardkey.V3ConfigRef, error) {
 	ref := g.ref
-	return &cardkey.V3Config{ContractVersion: 1, Client: cardkey.V3ClientConfig{
+	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: true},
 	}}, &ref, nil
 }
@@ -68,7 +68,7 @@ func newLocalGeneration(t *testing.T) *localGeneration {
 	body := []byte("http-direct-video")
 	digest := sha256.Sum256(body)
 	fake := &localGeneration{
-		ref: contracts.ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 1},
+		ref: contracts.ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 2},
 		artifact: contracts.ArtifactView{ID: "video-artifact", Kind: contracts.ArtifactVideo, SchemaVersion: 1,
 			Size: int64(len(body)), SHA256: hex.EncodeToString(digest[:]), ExpiresAt: time.Now().UTC().Add(time.Hour)},
 		body: body, created: time.Now().UTC(),
@@ -174,7 +174,7 @@ func newHTTPV3Server(t *testing.T, fake *localGeneration) *server {
 	s := &server{exeDir: root, binDir: filepath.Join(root, "bin"), runner: ffmpeg.NewRunner(filepath.Join(root, "bin")),
 		hub: newEventHub(), runs: map[int64]*taskRunState{}, v3Runs: map[string]context.CancelFunc{}, v3Store: store}
 	s.v3 = &v3engine.Engine{Store: store, API: api, ClientVersion: "3.1.0",
-		Guard: &httpV3Guard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 1}},
+		Guard: &httpV3Guard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 2}},
 		Sleep: func(context.Context, time.Duration) error { return nil }}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	t.Cleanup(func() { _ = store.Close() })

@@ -26,7 +26,7 @@ func TestGenerationEnvelopeFreshSignedNonceWithoutPublicVerifyTask(t *testing.T)
 		ExeDir: dir, Client: &Client{BaseURL: "https://billing.invalid"},
 		HardwareFunc: testHardware,
 	}
-	ref := &V3ConfigRef{Track: "v3", ParamVersion: 4, ContractVersion: 1}
+	ref := &V3ConfigRef{Track: "v3", ParamVersion: 4, ContractVersion: 2}
 	first, err := guard.GenerationEnvelope(context.Background(), "3.11.11", ref)
 	if err != nil {
 		t.Fatal(err)
@@ -67,13 +67,13 @@ func TestGenerationEnvelopeValidatesConfigRefAndVersion(t *testing.T) {
 		nil,
 		{Track: "v2", ParamVersion: 1, ContractVersion: 1},
 		{Track: "v3", ParamVersion: 0, ContractVersion: 1},
-		{Track: "v3", ParamVersion: 1, ContractVersion: 2},
+		{Track: "v3", ParamVersion: 1, ContractVersion: 1},
 	} {
 		if _, err := guard.GenerationEnvelope(context.Background(), "3.0.0", ref); !errors.Is(err, ErrV3Config) {
 			t.Fatalf("invalid ref %+v: %v", ref, err)
 		}
 	}
-	valid := &V3ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 1}
+	valid := &V3ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2}
 	if _, err := guard.GenerationEnvelope(context.Background(), "2.9.0", valid); err == nil {
 		t.Fatal("V2 client version must not create a V3 generation envelope")
 	}

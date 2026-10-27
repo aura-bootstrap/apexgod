@@ -24,7 +24,7 @@ const validTestInput = `{"prompt":"hello","resolution":"768P","duration_seconds"
 
 func testToken() string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)) }
 func testRef() contracts.ConfigRef {
-	return contracts.ConfigRef{Track: "v3", ParamVersion: 3, ContractVersion: 1}
+	return contracts.ConfigRef{Track: "v3", ParamVersion: 3, ContractVersion: contracts.ContractVersionV3}
 }
 
 func newTestClient(t *testing.T, server *httptest.Server) *Client {
@@ -353,7 +353,7 @@ func TestStrictGenericResponsesAndDownloadSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/jobs/job-1":
-			_, _ = io.WriteString(w, `{"id":"job-1","status":"running","config_ref":{"track":"v3","param_version":3,"contract_version":1},"artifacts":[],"cancel_requested":false,"created_at":"`+now.Format(time.RFC3339Nano)+`","updated_at":"`+now.Format(time.RFC3339Nano)+`","provider_ref":"secret"}`)
+			_, _ = io.WriteString(w, `{"id":"job-1","status":"running","config_ref":{"track":"v3","param_version":3,"contract_version":2},"artifacts":[],"cancel_requested":false,"created_at":"`+now.Format(time.RFC3339Nano)+`","updated_at":"`+now.Format(time.RFC3339Nano)+`","provider_ref":"secret"}`)
 		case "/media":
 			_, _ = io.WriteString(w, "too long")
 		default:

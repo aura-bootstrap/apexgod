@@ -72,7 +72,7 @@ func fakePlan(job *Job, actual map[string]int64) ([]byte, error) {
 			FPS: job.Config.Generation.FPS, Format: "mp4",
 		},
 	}
-	if err := plan.Validate(actual, sliceplan.LimitsFromPolicy(job.Config.Policy())); err != nil {
+	if err := plan.Validate(actual, job.Config.SliceLimits()); err != nil {
 		return nil, err
 	}
 	return json.Marshal(plan)

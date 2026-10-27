@@ -238,8 +238,16 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
-  test('V3 MiniMax 默认与可选项仅开放视频产物', () {
-    expect(getPath(defaultV3Config(), 'server.allowed_artifact_kinds'), ['video']);
+  test('V3 contract 2 默认固定双模型且仅开放视频产物', () {
+    final config = defaultV3Config();
+    expect(config['contract_version'], 2);
+    expect(getPath(config, 'client.ui.prompt_placeholder'), '选择正脸截图与文本模板');
+    expect(getPath(config, 'server.deepseek.url'), '');
+    expect(getPath(config, 'server.deepseek.model'), 'deepseek-v4.1-flash');
+    expect(getPath(config, 'server.minimax.url'), '');
+    expect(getPath(config, 'server.minimax.model'), 'MiniMax-H3');
+    expect(getPath(config, 'server.templates'), isEmpty);
+    expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
     final field = configPagesV3
         .expand((page) => page.groups)
         .expand((group) => group.fields)

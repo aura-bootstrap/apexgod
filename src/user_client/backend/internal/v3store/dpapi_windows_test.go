@@ -21,7 +21,7 @@ func TestWindowsDPAPIProtectsJobTokenInDatabase(t *testing.T) {
 	job, err := store.CreateJob(context.Background(), CreateParams{
 		Input:        []byte(`{"prompt":"DPAPI","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
 		OutputDir:    root,
-		ConfigRef:    contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 1},
+		ConfigRef:    contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
 		RunRequested: true,
 	})
 	if err != nil {

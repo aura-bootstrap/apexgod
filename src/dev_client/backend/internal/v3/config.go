@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/sliceplan"
 )
 
 const (
@@ -159,7 +160,7 @@ func (c Config) Validate() error {
 		c.Render.MaxFPS < 1 || c.Render.MaxFPS > 1000 {
 		return errors.New("render output limits are outside supported bounds")
 	}
-	return c.Policy().Validate()
+	return nil
 }
 
 func (c Config) Policy() contracts.PolicySnapshot {
@@ -167,15 +168,21 @@ func (c Config) Policy() contracts.PolicySnapshot {
 		Provider:             "fake",
 		AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo, contracts.ArtifactSlicePlan},
 		MaxJobsPerPrincipal:  1000, QuotaUnits: 1, MaxActiveQuotaUnits: 1000,
-		MaxInputBytes: 1 << 30, MaxMaterials: c.Render.MaxMaterials,
-		MaxSourceDurationMS: c.Render.MaxSourceDurationMS,
-		MaxPlanSegments:     c.Render.MaxPlanSegments, MaxOutputDurationMS: c.Render.MaxOutputDurationMS,
+		MaxInputBytes: 1 << 30, MaxOutputDurationMS: c.Render.MaxOutputDurationMS,
 		MaxWidth: c.Render.MaxWidth, MaxHeight: c.Render.MaxHeight, MaxFPS: c.Render.MaxFPS,
 		MaxArtifacts: 1, MaxArtifactBytes: c.Render.MaxArtifactBytes,
 		MaxSubmitAttempts: 1, SubmitLeaseMS: 30000,
 		PollInitialMS: int64(c.Render.PollIntervalMS), PollMaxMS: int64(c.Render.PollIntervalMS),
 		PollLeaseMS: 60000, MaxPolls: c.Render.MaxPolls,
 		ArtifactRetentionSeconds: 30 * 24 * 60 * 60,
+	}
+}
+
+func (c Config) SliceLimits() sliceplan.Limits {
+	return sliceplan.Limits{
+		MaxMaterials: c.Render.MaxMaterials, MaxSourceDurationMS: c.Render.MaxSourceDurationMS,
+		MaxSegments: c.Render.MaxPlanSegments, MaxTotalDurationMS: c.Render.MaxOutputDurationMS,
+		MaxWidth: c.Render.MaxWidth, MaxHeight: c.Render.MaxHeight, MaxFPS: c.Render.MaxFPS,
 	}
 }
 

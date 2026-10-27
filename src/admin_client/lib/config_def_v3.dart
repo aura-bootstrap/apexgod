@@ -1,15 +1,21 @@
 import 'config_def.dart';
 
 Map<String, dynamic> defaultV3Config() => <String, dynamic>{
-  'contract_version': 1,
+  'contract_version': 2,
   'client': <String, dynamic>{
     'ui': <String, dynamic>{
-      'prompt_placeholder': '描述要生成的切片视频',
+      'prompt_placeholder': '选择正脸截图与文本模板',
       'auto_download': true,
     },
   },
   'server': <String, dynamic>{
     'provider': 'minimax-h3',
+    'deepseek': <String, dynamic>{
+      'url': '',
+      'model': 'deepseek-v4.1-flash',
+    },
+    'minimax': <String, dynamic>{'url': '', 'model': 'MiniMax-H3'},
+    'templates': <Map<String, dynamic>>[],
     'allowed_artifact_kinds': <String>['video'],
     'max_jobs_per_principal': 2,
     'max_artifacts': 4,

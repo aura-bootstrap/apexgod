@@ -208,6 +208,26 @@ func (o *Orchestrator) probeForSubmit(ctx context.Context, job *Job) (map[string
 	return actual, nil
 }
 
+func validateLocalMaterials(materials []contracts.Material, render RenderConfig) error {
+	if len(materials) > render.MaxMaterials {
+		return errors.New("material count exceeds policy")
+	}
+	seen := make(map[string]struct{}, len(materials))
+	for _, material := range materials {
+		if !contracts.ValidIdentifier(material.ID) {
+			return fmt.Errorf("invalid material id %q", material.ID)
+		}
+		if _, exists := seen[material.ID]; exists {
+			return fmt.Errorf("duplicate material id %q", material.ID)
+		}
+		seen[material.ID] = struct{}{}
+		if material.DurationMS <= 0 || material.DurationMS > render.MaxSourceDurationMS {
+			return fmt.Errorf("material %q duration is outside policy", material.ID)
+		}
+	}
+	return nil
+}
+
 func submitInput(job *Job, actual map[string]int64) (json.RawMessage, []contracts.Material, error) {
 	input, err := json.Marshal(struct {
 		ContractVersion int    `json:"contract_version"`
@@ -225,7 +245,7 @@ func submitInput(job *Job, actual map[string]int64) (json.RawMessage, []contract
 		for _, local := range job.Materials {
 			materials = append(materials, contracts.Material{ID: local.ID, DurationMS: actual[local.ID]})
 		}
-		if err := contracts.ValidateMaterials(materials, job.Config.Policy()); err != nil {
+		if err := validateLocalMaterials(materials, job.Config.Render); err != nil {
 			return nil, nil, err
 		}
 	}

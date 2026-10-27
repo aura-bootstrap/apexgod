@@ -76,14 +76,6 @@ type Limits struct {
 	MaxFPS              int
 }
 
-func LimitsFromPolicy(policy contracts.PolicySnapshot) Limits {
-	return Limits{
-		MaxMaterials: policy.MaxMaterials, MaxSourceDurationMS: policy.MaxSourceDurationMS,
-		MaxSegments: policy.MaxPlanSegments, MaxTotalDurationMS: policy.MaxOutputDurationMS,
-		MaxWidth: policy.MaxWidth, MaxHeight: policy.MaxHeight, MaxFPS: policy.MaxFPS,
-	}
-}
-
 func (p *Plan) Validate(actualDurationsMS map[string]int64, limits Limits) error {
 	if p == nil {
 		return errors.New("slice plan is nil")

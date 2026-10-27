@@ -26,9 +26,8 @@ import (
 
 func testPolicy() contracts.PolicySnapshot {
 	return contracts.PolicySnapshot{
-		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo, contracts.ArtifactSlicePlan},
+		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 		MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 10, MaxInputBytes: 4096,
-		MaxMaterials: 4, MaxSourceDurationMS: 60000, MaxPlanSegments: 16,
 		MaxOutputDurationMS: 60000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
 		MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 3,
 		SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
@@ -99,7 +98,7 @@ func newAPIFixture(t *testing.T) *apiFixture {
 		dispatcher: worker.NewMemoryDispatcher(), now: now,
 	}
 	fixture.authorizer = &stubAuthorizer{result: AuthorizationResult{
-		Principal: "principal-a", ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: 1},
+		Principal: "principal-a", ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: contracts.ContractVersionV3},
 		Policy: policy, ExpiresAt: now.Add(30 * time.Minute),
 	}}
 	server, err := NewServer(fixture.repository, fixture.authorizer, fixture.store, fixture.dispatcher)
@@ -118,14 +117,16 @@ func createIdentity(key string) (string, string) {
 	return hex.EncodeToString(jobDigest[:16]), base64.RawURLEncoding.EncodeToString(tokenDigest[:])
 }
 
-func createBody(key, input, materials string) string {
-	materialClause := ""
-	if materials != "" {
-		materialClause = `,"materials":` + materials
-	}
+const validPortraitInputJSON = `{"image":{"image_id":"image-1","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"template_id":"template-1","template_version":1,"resolution":"768P","duration_seconds":8,"ratio":"16:9"}`
+
+func createBody(key, _, _ string) string {
+	return createBodyWithInput(key, validPortraitInputJSON)
+}
+
+func createBodyWithInput(key, input string) string {
 	jobID, token := createIdentity(key)
-	return fmt.Sprintf(`{"idempotency_key":%q,"job_id":%q,"job_access_token":%q,"input":%s%s,"signed_envelope":{"card":"signed-test-envelope"},"config_ref":{"track":"v3","param_version":7,"contract_version":1},"client_version":"3.0.0"}`,
-		key, jobID, token, input, materialClause)
+	return fmt.Sprintf(`{"idempotency_key":%q,"job_id":%q,"job_access_token":%q,"input":%s,"signed_envelope":{"card":"signed-test-envelope"},"config_ref":{"track":"v3","param_version":7,"contract_version":2},"client_version":"3.0.0"}`,
+		key, jobID, token, input)
 }
 
 func (f *apiFixture) create(body string) *httptest.ResponseRecorder {
@@ -240,7 +241,8 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 	if messages := fixture.dispatcher.Messages(); len(messages) != 1 {
 		t.Fatalf("idempotent replay duplicated dispatch: %#v", messages)
 	}
-	conflict := fixture.create(createBody("retry-key-1", `{"a":2,"b":2}`, `[]`))
+	conflictInput := strings.Replace(validPortraitInputJSON, `"duration_seconds":8`, `"duration_seconds":9`, 1)
+	conflict := fixture.create(createBodyWithInput("retry-key-1", conflictInput))
 	if conflict.Code != http.StatusConflict {
 		t.Fatalf("same key/different request status = %d", conflict.Code)
 	}
@@ -262,6 +264,28 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 	wrong := fixture.request(http.MethodGet, "/v1/jobs/"+created.JobID, strings.Repeat("A", 43))
 	if wrong.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong token status = %d", wrong.Code)
+	}
+}
+
+func TestCreateRejectsLegacyTextMaterialsAndContractV1(t *testing.T) {
+	fixture := newAPIFixture(t)
+	legacyText := `{"prompt":"video","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`
+	withMaterials := strings.Replace(createBody("legacy-materials", "", ""), `,"signed_envelope"`, `,"materials":[],"signed_envelope"`, 1)
+	oldContract := strings.Replace(createBody("old-contract", "", ""), `"contract_version":2`, `"contract_version":1`, 1)
+	for name, body := range map[string]string{
+		"pure text":   createBodyWithInput("legacy-text", legacyText),
+		"materials":   withMaterials,
+		"contract v1": oldContract,
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := fixture.create(body)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("legacy create status = %d body=%s", response.Code, response.Body.String())
+			}
+		})
+	}
+	if fixture.authorizer.callCount() != 0 || fixture.repository.ActiveJobs("principal-a") != 0 {
+		t.Fatal("legacy creation reached authorization or persisted a job")
 	}
 }
 

@@ -119,7 +119,7 @@ func validateV3TaskInfo(ti map[string]any) error {
 	}
 	contract, ok := rawContract.(float64)
 	if !ok || contract != V3ContractVersion {
-		return fmt.Errorf("V3 contract_version 须为 1")
+		return fmt.Errorf("V3 contract_version 须为 %d", V3ContractVersion)
 	}
 	ver, ok := ti["ver"].(string)
 	if !ok || strings.TrimSpace(ver) == "" {
@@ -145,7 +145,7 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 		return generationAuthError(cerr(CodeForbidden, "generation_auth 仅接受 V3 配置轨道"))
 	}
 	if req.ConfigRef.ContractVersion != V3ContractVersion || req.ConfigRef.ParamVersion < 1 {
-		return generationAuthError(cerr(CodeBadRequest, "ConfigRef 须包含 V3 正整数 param_version 和 contract_version=1"))
+		return generationAuthError(cerr(CodeBadRequest, fmt.Sprintf("ConfigRef 须包含 V3 正整数 param_version 和 contract_version=%d", V3ContractVersion)))
 	}
 	resolved, err := s.verifyAndResolveConfigForClient(ctx, env, req.SourceIP, req.ClientVersion)
 	if err != nil {

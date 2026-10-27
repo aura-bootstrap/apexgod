@@ -124,7 +124,7 @@ func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
 		t.Fatalf("公共 V3 参数包不得包含 V2 七域: %v", v3Params)
 	}
 	ui := v3Params["client"].(map[string]any)["ui"].(map[string]any)
-	if ui["prompt_placeholder"] != "same-card-v3" || v3Params["contract_version"] != float64(1) {
+	if ui["prompt_placeholder"] != "same-card-v3" || v3Params["contract_version"] != float64(core.V3ContractVersion) {
 		t.Fatalf("V3 client 投影错误: %v", v3Params)
 	}
 	legacyV3NonceAAD := core.ParamAAD(fixture.key, v3Env.Auth.Nonce, v3Resp.ParamVersion)
@@ -141,7 +141,7 @@ func TestV3RawTaskInfoVerifiedBeforeParsing(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveV3Prompt(t, s, "raw-task-info", 0)
 	fixture := activateV3Device(t, s)
-	raw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 1 }`)
+	raw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 2 }`)
 	env := v3DeviceEnvelope(t, fixture, raw, "raw-v3-good")
 	authRaw, _ := json.Marshal(env.Auth)
 	body := []byte(`{"action":"verify-task","task_info":` + string(raw) + `,"auth":` + string(authRaw) + `}`)
@@ -150,10 +150,10 @@ func TestV3RawTaskInfoVerifiedBeforeParsing(t *testing.T) {
 		t.Fatalf("带原始空白字节的已签名 V3 task_info 应通过: %+v", resp)
 	}
 
-	// 新 nonce 仍签原始 contract_version=1，但上送篡改成 2；必须先得到设备签名错误，
+	// 新 nonce 仍签原始 contract_version=2，但上送篡改成 1；必须先得到设备签名错误，
 	// 而不是先解析后返回 TASK_INFO_INVALID。
 	tamperedEnv := v3DeviceEnvelope(t, fixture, raw, "raw-v3-tampered")
-	tamperedRaw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 2 }`)
+	tamperedRaw := []byte(`{ "config_track" : "v3", "ver" : "3.0.0", "contract_version" : 1 }`)
 	tamperedAuth, _ := json.Marshal(tamperedEnv.Auth)
 	tamperedBody := []byte(`{"action":"verify-task","task_info":` + string(tamperedRaw) + `,"auth":` + string(tamperedAuth) + `}`)
 	resp = s.HandleRequest(ctx(), core.Request{Method: "POST", Path: "/", Body: tamperedBody, SourceIP: "10.30.0.1"})

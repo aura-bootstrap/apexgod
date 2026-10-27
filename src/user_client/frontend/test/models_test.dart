@@ -6,13 +6,13 @@ import 'package:fengshen_user_client/models.dart';
 void main() {
   test('V3 客户端配置按路径只读投影', () {
     final cfg = <String, dynamic>{
-      'contract_version': 1,
+      'contract_version': 2,
       'client': {
         'ui': {'prompt_placeholder': '描述要生成的切片视频'},
       },
     };
     expect(getPath(cfg, 'client.ui.prompt_placeholder'), '描述要生成的切片视频');
-    expect(getPath(cfg, 'contract_version'), 1);
+    expect(getPath(cfg, 'contract_version'), 2);
     expect(getPath(cfg, 'clip.cropping.mode'), isNull);
   });
 

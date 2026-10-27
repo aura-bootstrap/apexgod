@@ -23,9 +23,8 @@ import (
 
 func workerPolicy() contracts.PolicySnapshot {
 	return contracts.PolicySnapshot{
-		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo, contracts.ArtifactSlicePlan},
+		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 		MaxJobsPerPrincipal: 10, QuotaUnits: 3, MaxActiveQuotaUnits: 9, MaxInputBytes: 4096,
-		MaxMaterials: 4, MaxSourceDurationMS: 10000, MaxPlanSegments: 8,
 		MaxOutputDurationMS: 10000, MaxWidth: 128, MaxHeight: 128, MaxFPS: 30,
 		MaxArtifacts: 3, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 2,
 		SubmitLeaseMS: 50, PollInitialMS: 10, PollMaxMS: 40, PollLeaseMS: 50,
@@ -54,7 +53,7 @@ func newWorkerFixture(t *testing.T, implementation contracts.Provider, store art
 		ID: "job-1", Principal: "principal", IdempotencyKey: "idempotency", RequestHash: "request-hash",
 		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"test"}`),
 		Materials: []contracts.Material{{ID: "source", DurationMS: 5000}},
-		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 1}, PolicySnapshot: policy,
+		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2}, PolicySnapshot: policy,
 		SubmissionState: contracts.SubmissionNone, NextPollAt: now,
 		QuotaReservation: contracts.QuotaReservation{
 			ID: "reservation-1", Principal: "principal", JobID: "job-1", Units: policy.QuotaUnits,
@@ -183,26 +182,15 @@ func validSlicePlanBytes(t *testing.T) []byte {
 	return data
 }
 
-func TestSlicePlanArtifactAndValidationFailure(t *testing.T) {
-	t.Run("valid plan", func(t *testing.T) {
-		implementation := fake.NewSlicePlanImmediate(validSlicePlanBytes(t))
-		fixture := newWorkerFixture(t, implementation, nil)
-		if err := fixture.run(); err != nil {
-			t.Fatal(err)
-		}
-		job := fixture.job(t)
-		if job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 || job.Artifacts[0].Kind != contracts.ArtifactSlicePlan {
-			t.Fatalf("slice plan result = %#v", job)
-		}
-	})
+func TestSlicePlanArtifactsRejectedBeforeValidation(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		plan []byte
-		code string
 	}{
-		{"unknown operation", bytes.Replace(validSlicePlanBytes(t), []byte(`"operation":"trim"`), []byte(`"operation":"exec"`), 1), string(contracts.CodeSlicePlanInvalid)},
-		{"path field", append(bytes.TrimSuffix(validSlicePlanBytes(t), []byte("}")), []byte(`,"path":"/tmp/evil"}`)...), string(contracts.CodeSlicePlanInvalid)},
-		{"shell field", append(bytes.TrimSuffix(validSlicePlanBytes(t), []byte("}")), []byte(`,"shell":"rm -rf"}`)...), string(contracts.CodeSlicePlanInvalid)},
+		{"valid plan", validSlicePlanBytes(t)},
+		{"unknown operation", bytes.Replace(validSlicePlanBytes(t), []byte(`"operation":"trim"`), []byte(`"operation":"exec"`), 1)},
+		{"path field", append(bytes.TrimSuffix(validSlicePlanBytes(t), []byte("}")), []byte(`,"path":"/tmp/evil"}`)...)},
+		{"shell field", append(bytes.TrimSuffix(validSlicePlanBytes(t), []byte("}")), []byte(`,"shell":"rm -rf"}`)...)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			implementation := fake.NewSlicePlanImmediate(test.plan)
@@ -211,50 +199,18 @@ func TestSlicePlanArtifactAndValidationFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := fixture.job(t)
-			if job.Status != contracts.JobFailed || len(job.Artifacts) != 0 || job.LastError == nil || job.LastError.Code != test.code {
-				t.Fatalf("invalid plan was not failed closed: %#v", job)
+			if job.Status != contracts.JobFailed || len(job.Artifacts) != 0 || job.LastError == nil || job.LastError.Code != string(contracts.CodeArtifactInvalid) {
+				t.Fatalf("slice plan was not rejected by the video-only policy: %#v", job)
 			}
 			if job.QuotaReservation.State != contracts.QuotaReleased || fixture.repository.ReservedUnits("principal") != 0 {
-				t.Fatal("invalid artifact retained quota")
+				t.Fatal("forbidden artifact retained quota")
+			}
+			if stats := implementation.Stats(); stats.ProbeCalls != 0 {
+				t.Fatalf("forbidden artifact reached trusted duration probing: %#v", stats)
 			}
 		})
 	}
 }
-
-func TestSlicePlanRequiresTrustedActualDuration(t *testing.T) {
-	t.Run("declared duration cannot extend trusted measurement", func(t *testing.T) {
-		// The job claims 5000ms, but the server-controlled provider measured only
-		// 900ms. The plan ending at 1100ms was accepted by the old client-hint path.
-		implementation := fake.New(fake.Config{
-			ArtifactKind: contracts.ArtifactSlicePlan, ArtifactSchemaVersion: contracts.SlicePlanSchemaV1,
-			ArtifactData: validSlicePlanBytes(t), ActualMaterialDurations: map[string]int64{"source": 900},
-		})
-		fixture := newWorkerFixture(t, implementation, nil)
-		if err := fixture.run(); err != nil {
-			t.Fatal(err)
-		}
-		job := fixture.job(t)
-		if job.Status != contracts.JobFailed || len(job.Artifacts) != 0 || job.LastError == nil || job.LastError.Code != string(contracts.CodeSlicePlanInvalid) {
-			t.Fatalf("untrusted declared duration bypassed validation: %#v", job)
-		}
-		if stats := implementation.Stats(); stats.ProbeCalls != 1 || stats.SubmitCalls != 1 {
-			t.Fatalf("trusted probe was not used exactly once: %#v", stats)
-		}
-	})
-	t.Run("no trusted probe fails closed", func(t *testing.T) {
-		base := fake.NewSlicePlanImmediate(validSlicePlanBytes(t))
-		fixture := newWorkerFixture(t, providerWithoutDurationProbe{Provider: base}, nil)
-		if err := fixture.run(); err != nil {
-			t.Fatal(err)
-		}
-		job := fixture.job(t)
-		if job.Status != contracts.JobFailed || job.LastError == nil || job.LastError.Code != string(contracts.CodeUnsupported) {
-			t.Fatalf("provider without a trusted probe fell back to client duration: %#v", job)
-		}
-	})
-}
-
-type providerWithoutDurationProbe struct{ contracts.Provider }
 
 func TestArtifactIntegrityMismatchNeverSucceeds(t *testing.T) {
 	for _, test := range []struct {
@@ -700,12 +656,12 @@ func (p *readInterruptingProvider) ProbeMaterialDurations(ctx context.Context, r
 }
 
 func newReadInterruptingProvider(data []byte) *readInterruptingProvider {
-	base := fake.NewSlicePlanImmediate(data)
+	base := fake.NewVideoImmediate(data)
 	return &readInterruptingProvider{Provider: base, base: base}
 }
 
-func TestSlicePlanReadInterruptionRecoversWithoutResubmit(t *testing.T) {
-	implementation := newReadInterruptingProvider(validSlicePlanBytes(t))
+func TestArtifactReadInterruptionRecoversWithoutResubmit(t *testing.T) {
+	implementation := newReadInterruptingProvider(bytes.Repeat([]byte("video"), 4))
 	fixture := newWorkerFixture(t, implementation, nil)
 	if err := fixture.run(); err != nil {
 		t.Fatal(err)
@@ -754,7 +710,7 @@ func TestImmediateStoreFailureWithoutReferenceNeedsReview(t *testing.T) {
 }
 
 func TestInterruptedImmediateReadWithoutReferenceNeedsReview(t *testing.T) {
-	implementation := newReadInterruptingProvider(validSlicePlanBytes(t))
+	implementation := newReadInterruptingProvider(bytes.Repeat([]byte("video"), 4))
 	fixture := newWorkerFixture(t, noReferenceImmediate{Provider: implementation}, nil)
 	if err := fixture.run(); err != nil {
 		t.Fatal(err)

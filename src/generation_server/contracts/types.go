@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	ContractVersionV3 = 1
+	ContractVersionV3 = 2
 	SlicePlanSchemaV1 = 1
 	VideoSchemaV1     = 1
 )
@@ -48,9 +48,6 @@ type PolicySnapshot struct {
 	QuotaUnits               int64          `json:"quota_units"`
 	MaxActiveQuotaUnits      int64          `json:"max_active_quota_units"`
 	MaxInputBytes            int64          `json:"max_input_bytes"`
-	MaxMaterials             int            `json:"max_materials"`
-	MaxSourceDurationMS      int64          `json:"max_source_duration_ms"`
-	MaxPlanSegments          int            `json:"max_plan_segments"`
 	MaxOutputDurationMS      int64          `json:"max_output_duration_ms"`
 	MaxWidth                 int            `json:"max_width"`
 	MaxHeight                int            `json:"max_height"`
@@ -72,7 +69,7 @@ func (p PolicySnapshot) Validate() error {
 	}
 	positive64 := map[string]int64{
 		"quota_units": p.QuotaUnits, "max_active_quota_units": p.MaxActiveQuotaUnits,
-		"max_input_bytes": p.MaxInputBytes, "max_source_duration_ms": p.MaxSourceDurationMS,
+		"max_input_bytes":        p.MaxInputBytes,
 		"max_output_duration_ms": p.MaxOutputDurationMS, "max_artifact_bytes": p.MaxArtifactBytes,
 		"submit_lease_ms": p.SubmitLeaseMS, "poll_initial_ms": p.PollInitialMS,
 		"poll_max_ms": p.PollMaxMS, "poll_lease_ms": p.PollLeaseMS,
@@ -85,8 +82,7 @@ func (p PolicySnapshot) Validate() error {
 	}
 	positiveInt := map[string]int{
 		"max_jobs_per_principal": p.MaxJobsPerPrincipal,
-		"max_materials":          p.MaxMaterials, "max_plan_segments": p.MaxPlanSegments,
-		"max_width": p.MaxWidth, "max_height": p.MaxHeight, "max_fps": p.MaxFPS,
+		"max_width":              p.MaxWidth, "max_height": p.MaxHeight, "max_fps": p.MaxFPS,
 		"max_artifacts": p.MaxArtifacts, "max_submit_attempts": p.MaxSubmitAttempts,
 		"max_polls": p.MaxPolls,
 	}
@@ -95,18 +91,8 @@ func (p PolicySnapshot) Validate() error {
 			return fmt.Errorf("%s must be positive", name)
 		}
 	}
-	if len(p.AllowedArtifactKinds) == 0 {
-		return errors.New("allowed_artifact_kinds must not be empty")
-	}
-	seenKinds := make(map[ArtifactKind]struct{}, len(p.AllowedArtifactKinds))
-	for _, kind := range p.AllowedArtifactKinds {
-		if !kind.Valid() {
-			return errors.New("allowed_artifact_kinds contains an unsupported kind")
-		}
-		if _, exists := seenKinds[kind]; exists {
-			return errors.New("allowed_artifact_kinds contains a duplicate kind")
-		}
-		seenKinds[kind] = struct{}{}
+	if len(p.AllowedArtifactKinds) != 1 || p.AllowedArtifactKinds[0] != ArtifactVideo {
+		return errors.New("allowed_artifact_kinds must contain only video")
 	}
 	if p.QuotaUnits > p.MaxActiveQuotaUnits {
 		return errors.New("quota_units exceeds max_active_quota_units")
@@ -117,7 +103,7 @@ func (p PolicySnapshot) Validate() error {
 	if p.MaxWidth > 16384 || p.MaxHeight > 16384 || p.MaxFPS > 1000 {
 		return errors.New("unreasonable output resource policy")
 	}
-	if p.MaxPlanSegments > 100000 || p.MaxMaterials > 10000 || p.MaxArtifacts > 1000 {
+	if p.MaxArtifacts > 1000 {
 		return errors.New("unreasonable collection policy")
 	}
 	if p.MaxInputBytes > 1<<30 || p.MaxArtifactBytes > 1<<40 {
@@ -125,7 +111,7 @@ func (p PolicySnapshot) Validate() error {
 	}
 	// These server-side ceilings also keep every time.Duration conversion and
 	// expiry calculation far away from integer overflow.
-	if p.MaxSourceDurationMS > 7*24*60*60*1000 || p.MaxOutputDurationMS > 7*24*60*60*1000 {
+	if p.MaxOutputDurationMS > 7*24*60*60*1000 {
 		return errors.New("media duration policy exceeds seven days")
 	}
 	if p.SubmitLeaseMS > 24*60*60*1000 || p.PollInitialMS > 24*60*60*1000 ||
@@ -145,7 +131,7 @@ func (p PolicySnapshot) Validate() error {
 }
 
 func (p PolicySnapshot) AllowsArtifact(kind ArtifactKind) bool {
-	if !kind.Valid() {
+	if kind != ArtifactVideo {
 		return false
 	}
 	for _, allowed := range p.AllowedArtifactKinds {
@@ -162,26 +148,6 @@ func (p PolicySnapshot) AllowsArtifact(kind ArtifactKind) bool {
 type Material struct {
 	ID         string `json:"id"`
 	DurationMS int64  `json:"duration_ms"`
-}
-
-func ValidateMaterials(materials []Material, p PolicySnapshot) error {
-	if len(materials) > p.MaxMaterials {
-		return errors.New("material count exceeds policy")
-	}
-	seen := make(map[string]struct{}, len(materials))
-	for _, material := range materials {
-		if !identifierPattern.MatchString(material.ID) {
-			return fmt.Errorf("invalid material id %q", material.ID)
-		}
-		if _, ok := seen[material.ID]; ok {
-			return fmt.Errorf("duplicate material id %q", material.ID)
-		}
-		seen[material.ID] = struct{}{}
-		if material.DurationMS <= 0 || material.DurationMS > p.MaxSourceDurationMS {
-			return fmt.Errorf("material %q duration is outside policy", material.ID)
-		}
-	}
-	return nil
 }
 
 func ValidIdentifier(value string) bool { return identifierPattern.MatchString(value) }

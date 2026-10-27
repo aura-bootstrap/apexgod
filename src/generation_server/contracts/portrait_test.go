@@ -1,0 +1,120 @@
+package contracts
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func validPortraitInput() PortraitVideoInput {
+	return PortraitVideoInput{
+		Image:      ImageRef{ImageID: "image-1", SHA256: strings.Repeat("a", 64)},
+		TemplateID: "template-1", TemplateVersion: 3,
+		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+	}
+}
+
+func validTemplate() TextTemplate {
+	return TextTemplate{
+		ID: "template-1", Version: 3, Name: "海边帆船",
+		VisualRequirement: "清晨海边的帆船", CameraRequirement: "缓慢推近人物正脸", DialogueText: "今天出航。",
+	}
+}
+
+func TestPortraitVideoInputRequiresImageTemplateAndSupportedOutput(t *testing.T) {
+	if err := validPortraitInput().Validate(); err != nil {
+		t.Fatalf("valid portrait input rejected: %v", err)
+	}
+	for _, test := range []struct {
+		name   string
+		change func(*PortraitVideoInput)
+	}{
+		{"missing image", func(input *PortraitVideoInput) { input.Image.ImageID = "" }},
+		{"uppercase hash", func(input *PortraitVideoInput) { input.Image.SHA256 = strings.Repeat("A", 64) }},
+		{"missing template", func(input *PortraitVideoInput) { input.TemplateID = "" }},
+		{"template version", func(input *PortraitVideoInput) { input.TemplateVersion = 0 }},
+		{"resolution", func(input *PortraitVideoInput) { input.Resolution = "1080P" }},
+		{"duration", func(input *PortraitVideoInput) { input.DurationSeconds = 16 }},
+		{"ratio", func(input *PortraitVideoInput) { input.Ratio = "2:1" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := validPortraitInput()
+			test.change(&input)
+			if err := input.Validate(); err == nil {
+				t.Fatal("invalid portrait input was accepted")
+			}
+		})
+	}
+}
+
+func TestTextTemplateRequiresSixBusinessFields(t *testing.T) {
+	if err := validTemplate().Validate(); err != nil {
+		t.Fatalf("valid template rejected: %v", err)
+	}
+	for _, test := range []struct {
+		name   string
+		change func(*TextTemplate)
+	}{
+		{"id", func(template *TextTemplate) { template.ID = "../template" }},
+		{"version", func(template *TextTemplate) { template.Version = 0 }},
+		{"name", func(template *TextTemplate) { template.Name = " " }},
+		{"visual", func(template *TextTemplate) { template.VisualRequirement = "" }},
+		{"camera", func(template *TextTemplate) { template.CameraRequirement = "" }},
+		{"dialogue", func(template *TextTemplate) { template.DialogueText = "" }},
+		{"text limit", func(template *TextTemplate) { template.DialogueText = strings.Repeat("界", 16385) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			template := validTemplate()
+			test.change(&template)
+			if err := template.Validate(); err == nil {
+				t.Fatal("invalid template was accepted")
+			}
+		})
+	}
+}
+
+func TestFinalPromptPreservesRefinedTextAndOriginalCamera(t *testing.T) {
+	prompt, err := ComposeFinalPrompt("微调后的画面", "微调后的台词", "原始运镜")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt.Text, "微调后的画面") || !strings.Contains(prompt.Text, "微调后的台词") ||
+		!strings.Contains(prompt.Text, "原始运镜") {
+		t.Fatalf("final prompt lost a required section: %q", prompt.Text)
+	}
+	prompt.Text = strings.Replace(prompt.Text, "原始运镜", "改写运镜", 1)
+	if err := prompt.Validate(); err == nil {
+		t.Fatal("final prompt text inconsistent with camera section was accepted")
+	}
+}
+
+func TestExecutionSnapshotAndRefinementResultValidateBoundConfiguration(t *testing.T) {
+	prompt, err := ComposeFinalPrompt("画面", "台词", "原始运镜")
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution := ExecutionSnapshot{
+		Template: validTemplate(),
+		DeepSeek: ProviderExecutionConfig{URL: "https://deepseek.example/v1/chat/completions", Model: DeepSeekModel, SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek"},
+		MiniMax:  ProviderExecutionConfig{URL: "https://minimax.example", Model: MiniMaxModel, SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax"},
+	}
+	if err := execution.Validate(); err != nil {
+		t.Fatalf("valid execution snapshot rejected: %v", err)
+	}
+	execution.DeepSeek.Model = MiniMaxModel
+	if err := execution.Validate(); err == nil {
+		t.Fatal("cross-provider model was accepted")
+	}
+	refinement := RefinementResult{
+		TemplateHash: strings.Repeat("b", 64), Model: DeepSeekModel,
+		RefinedVisual: "画面", RefinedDialogue: "台词", FinalPrompt: prompt,
+		UpstreamRequestID: "request-1", CreatedAt: time.Now().UTC(),
+	}
+	if err := refinement.Validate(); err != nil {
+		t.Fatalf("valid refinement rejected: %v", err)
+	}
+	refinement.FinalPrompt.RefinedDialogue = "另一段台词"
+	if err := refinement.Validate(); err == nil {
+		t.Fatal("refinement inconsistent with final prompt was accepted")
+	}
+}

@@ -21,7 +21,7 @@ func v3TestKey() []byte { return []byte("0123456789abcdef0123456789abcdef") }
 
 func v3ConfigObject() map[string]any {
 	return map[string]any{
-		"contract_version": 1,
+		"contract_version": 2,
 		"client": map[string]any{
 			"ui": map[string]any{
 				"prompt_placeholder": "描述 V3 切片",
@@ -61,7 +61,7 @@ func TestV3TaskInfoVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"config_track":"v3","ver":"3.11.11","contract_version":1}`
+	want := `{"config_track":"v3","ver":"3.11.11","contract_version":2}`
 	if string(got) != want {
 		t.Fatalf("task_info=%s want %s", got, want)
 	}
@@ -107,7 +107,7 @@ func TestGuardFetchV3BindsSignedTaskInfoAndSuccessfulNonce(t *testing.T) {
 		}
 		pack := packForTest(t, key, v3ConfigObject(), V3ParamAAD(env.Auth.CardKey, env.Auth.Nonce, 4))
 		json.NewEncoder(w).Encode(map[string]any{
-			"ok": true, "config_track": "v3", "contract_version": 1,
+			"ok": true, "config_track": "v3", "contract_version": 2,
 			"param_version": 4, "param_pack": pack,
 		})
 	}))
@@ -134,10 +134,10 @@ func TestGuardFetchV3BindsSignedTaskInfoAndSuccessfulNonce(t *testing.T) {
 	if attempts != 2 || verified != 2 || len(nonces) != 2 {
 		t.Fatalf("重试应使用两个已验签 nonce: attempts=%d verified=%d nonces=%d", attempts, verified, len(nonces))
 	}
-	if config.ContractVersion != 1 || config.Client.UI.PromptPlaceholder != "描述 V3 切片" || config.Client.UI.AutoDownload {
+	if config.ContractVersion != 2 || config.Client.UI.PromptPlaceholder != "描述 V3 切片" || config.Client.UI.AutoDownload {
 		t.Fatalf("V3 配置解包错误: %+v", config)
 	}
-	if ref.Track != "v3" || ref.ParamVersion != 4 || ref.ContractVersion != 1 {
+	if ref.Track != "v3" || ref.ParamVersion != 4 || ref.ContractVersion != 2 {
 		t.Fatalf("ConfigRef 错误: %+v", ref)
 	}
 	stored, err := LoadKeyFile(dir)
@@ -173,7 +173,7 @@ func TestFetchV3RejectsInvalidResponse(t *testing.T) {
 		}},
 		{name: "跨轨响应", mutate: func(response map[string]any) { response["config_track"] = "v2" }},
 		{name: "缺少合同版本", mutate: func(response map[string]any) { delete(response, "contract_version") }},
-		{name: "不支持合同版本", mutate: func(response map[string]any) { response["contract_version"] = 2 }},
+		{name: "不支持合同版本", mutate: func(response map[string]any) { response["contract_version"] = 1 }},
 		{name: "参数版本为零", mutate: func(response map[string]any) { response["param_version"] = 0 }},
 		{name: "缺少参数包", mutate: func(response map[string]any) { delete(response, "param_pack") }},
 		{name: "参数包版本错误", mutate: func(response map[string]any) { response["param_pack"].(*ParamPack).V = 2 }},
@@ -186,7 +186,7 @@ func TestFetchV3RejectsInvalidResponse(t *testing.T) {
 				json.NewDecoder(r.Body).Decode(&env)
 				pack := packForTest(t, key, v3ConfigObject(), V3ParamAAD(env.Auth.CardKey, env.Auth.Nonce, 2))
 				response := map[string]any{
-					"ok": true, "config_track": "v3", "contract_version": 1,
+					"ok": true, "config_track": "v3", "contract_version": 2,
 					"param_version": 2, "param_pack": pack,
 				}
 				if tc.legacyPack {
@@ -272,18 +272,18 @@ func TestUnpackV3ConfigStrictClientOnlySchema(t *testing.T) {
 		{name: "数组", payload: []any{}},
 		{name: "空对象", payload: map[string]any{}},
 		{name: "合同版本缺失", payload: map[string]any{"client": v3ConfigObject()["client"]}},
-		{name: "合同版本不支持", payload: map[string]any{"contract_version": 2, "client": v3ConfigObject()["client"]}},
+		{name: "合同版本不支持", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"]}},
 		{name: "合同版本类型", payload: map[string]any{"contract_version": "1", "client": v3ConfigObject()["client"]}},
-		{name: "server 泄漏", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "server": map[string]any{"provider": "minimax-h3"}}},
-		{name: "上游 token 泄漏", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "upstream_token": "sk-live-canary"}},
-		{name: "认证头泄漏", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": true, "headers": map[string]any{"Authorization": "Bearer sk-live-canary"}}}}},
-		{name: "未知字段", payload: map[string]any{"contract_version": 1, "client": v3ConfigObject()["client"], "future_field": true}},
-		{name: "client 缺失", payload: map[string]any{"contract_version": 1}},
-		{name: "ui 缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{}}},
-		{name: "提示语缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"auto_download": true}}}},
-		{name: "自动下载缺失", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x"}}}},
-		{name: "自动下载类型", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": "true"}}}},
-		{name: "提示语超长", payload: map[string]any{"contract_version": 1, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": strings.Repeat("界", 1500), "auto_download": true}}}},
+		{name: "server 泄漏", payload: map[string]any{"contract_version": 2, "client": v3ConfigObject()["client"], "server": map[string]any{"provider": "minimax-h3"}}},
+		{name: "上游 token 泄漏", payload: map[string]any{"contract_version": 2, "client": v3ConfigObject()["client"], "upstream_token": "sk-live-canary"}},
+		{name: "认证头泄漏", payload: map[string]any{"contract_version": 2, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": true, "headers": map[string]any{"Authorization": "Bearer sk-live-canary"}}}}},
+		{name: "未知字段", payload: map[string]any{"contract_version": 2, "client": v3ConfigObject()["client"], "future_field": true}},
+		{name: "client 缺失", payload: map[string]any{"contract_version": 2}},
+		{name: "ui 缺失", payload: map[string]any{"contract_version": 2, "client": map[string]any{}}},
+		{name: "提示语缺失", payload: map[string]any{"contract_version": 2, "client": map[string]any{"ui": map[string]any{"auto_download": true}}}},
+		{name: "自动下载缺失", payload: map[string]any{"contract_version": 2, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x"}}}},
+		{name: "自动下载类型", payload: map[string]any{"contract_version": 2, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": "x", "auto_download": "true"}}}},
+		{name: "提示语超长", payload: map[string]any{"contract_version": 2, "client": map[string]any{"ui": map[string]any{"prompt_placeholder": strings.Repeat("界", 1500), "auto_download": true}}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

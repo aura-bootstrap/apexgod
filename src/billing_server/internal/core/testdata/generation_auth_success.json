@@ -4,7 +4,7 @@
   "config_ref": {
     "track": "v3",
     "param_version": 7,
-    "contract_version": 1
+    "contract_version": 2
   },
   "server_policy_snapshot": {
     "provider": "minimax-h3",
@@ -12,10 +12,7 @@
     "max_jobs_per_principal": 2,
     "quota_units": 1,
     "max_active_quota_units": 2,
-    "max_input_bytes": 1048576,
-    "max_materials": 8,
-    "max_source_duration_ms": 7200000,
-    "max_plan_segments": 256,
+    "max_input_bytes": 15728640,
     "max_output_duration_ms": 3600000,
     "max_width": 1920,
     "max_height": 1080,

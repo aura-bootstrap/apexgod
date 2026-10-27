@@ -152,8 +152,7 @@ func (m *ArtifactManager) Deliver(ctx context.Context, job *Job, sources []contr
 		return record, contractError(contracts.CodeArtifactInvalid, "V3 experiments require exactly one artifact", nil)
 	}
 	source := &sources[0]
-	if !contracts.ValidIdentifier(source.SourceID) || source.Kind != contracts.ArtifactKind(job.Config.Fake.ArtifactKind) ||
-		!job.Config.Policy().AllowsArtifact(source.Kind) {
+	if !contracts.ValidIdentifier(source.SourceID) || source.Kind != contracts.ArtifactKind(job.Config.Fake.ArtifactKind) {
 		return record, contractError(contracts.CodeArtifactInvalid, "artifact source id or kind violates the immutable policy", nil)
 	}
 	expectedSchema := contracts.VideoSchemaV1
@@ -225,7 +224,7 @@ func (m *ArtifactManager) Deliver(ctx context.Context, job *Job, sources []contr
 		actualDurations[material.ID] = duration
 		inputs[material.ID] = material.Path
 	}
-	limits := sliceplan.LimitsFromPolicy(job.Config.Policy())
+	limits := job.Config.SliceLimits()
 	if err := plan.Validate(actualDurations, limits); err != nil {
 		return ArtifactRecord{}, contractError(contracts.CodeSlicePlanInvalid, "slice plan whitelist/time/resource validation failed", err)
 	}

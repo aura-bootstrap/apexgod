@@ -95,12 +95,12 @@ void main() {
       } else if (request.method == 'GET' && path == '/api/config') {
         writeJson(request, {
           'config': {
-            'contract_version': 1,
+            'contract_version': 2,
             'client': {
               'ui': {'prompt_placeholder': '通用提示'},
             },
           },
-          'config_ref': {'track': 'v3', 'param_version': 3, 'contract_version': 1},
+          'config_ref': {'track': 'v3', 'param_version': 3, 'contract_version': 2},
         });
       } else {
         writeJson(request, {'error': 'unexpected ${request.method} $path'}, status: 404);
@@ -151,7 +151,7 @@ void main() {
     expect(download.artifacts.single.state, 'delivering');
     await client.deleteTask('job-local_A');
     final config = await client.getConfig();
-    expect(config['contract_version'], 1);
+    expect(config['contract_version'], 2);
     expect(config.containsKey('config_ref'), isFalse);
 
     expect(calls, containsAll([
