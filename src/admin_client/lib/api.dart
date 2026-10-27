@@ -167,6 +167,56 @@ class AuditRow {
 
 enum ConfigTrack { v2, v3 }
 
+enum Provider { deepseek, minimax }
+
+class ProviderSecretStatus {
+  final bool isSet;
+  final String maskedKey;
+  final int updatedAt;
+  const ProviderSecretStatus({
+    this.isSet = false,
+    this.maskedKey = '',
+    this.updatedAt = 0,
+  });
+
+  factory ProviderSecretStatus.fromJson(Map<String, dynamic>? json) =>
+      ProviderSecretStatus(
+        isSet: json?['is_set'] as bool? ?? false,
+        maskedKey: json?['masked_key'] as String? ?? '',
+        updatedAt: (json?['updated_at'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class ProviderSecretStatuses {
+  final ProviderSecretStatus deepseek;
+  final ProviderSecretStatus minimax;
+  const ProviderSecretStatuses({
+    this.deepseek = const ProviderSecretStatus(),
+    this.minimax = const ProviderSecretStatus(),
+  });
+
+  factory ProviderSecretStatuses.fromJson(Map<String, dynamic>? json) =>
+      ProviderSecretStatuses(
+        deepseek: ProviderSecretStatus.fromJson(
+          (json?['deepseek'] as Map?)?.cast<String, dynamic>(),
+        ),
+        minimax: ProviderSecretStatus.fromJson(
+          (json?['minimax'] as Map?)?.cast<String, dynamic>(),
+        ),
+      );
+}
+
+class ParamsSnapshot {
+  final int version;
+  final String payload;
+  final ProviderSecretStatuses providerSecrets;
+  const ParamsSnapshot(
+    this.version,
+    this.payload, [
+    this.providerSecrets = const ProviderSecretStatuses(),
+  ]);
+}
+
 /// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;版本管理列表用)。
 class ParamHistEntry {
   final int version;
@@ -387,17 +437,33 @@ class AdminApi {
   Future<void> cardOp(String key, String op, String reason) =>
       _req('POST', '/admin/cards/$key/$op', body: {'reason': reason});
 
-  /// 当前参数(版本+payload 原文)。
-  Future<(int, String)> params({required ConfigTrack track}) async {
+  /// 当前参数与独立 Provider 秘密状态；秘密状态不属于 payload。
+  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
     final j = await _req(
       'GET',
       '/admin/params',
       query: {'track': track.name},
     );
-    return (
+    return ParamsSnapshot(
       (j['param_version'] as num?)?.toInt() ?? 0,
       j['message'] as String? ?? '{}',
+      ProviderSecretStatuses.fromJson(
+        (j['provider_secret_status'] as Map?)?.cast<String, dynamic>(),
+      ),
     );
+  }
+
+  Future<ProviderSecretStatus> putProviderKey(
+    Provider provider,
+    String key,
+  ) async {
+    final j = await _req(
+      'PUT',
+      '/admin/params/provider-key',
+      query: {'track': ConfigTrack.v3.name},
+      body: {'provider': provider.name, 'key': key},
+    );
+    return ProviderSecretStatus.fromJson(j);
   }
 
   /// 更新参数(payload 必须是 JSON object),返回新版本号。

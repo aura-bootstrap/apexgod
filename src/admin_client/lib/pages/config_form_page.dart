@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../api.dart';
 import '../config_def.dart';
 import '../params_store.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
+import 'v3_provider_fields.dart';
 
 /// 配置区通用配置页(dev ConfigPageView 移植版,config-zone-dual-view T3):
 /// 页头(标题/副标题/自动保存状态)+ 表单分组或动态 JSON 编辑器。
@@ -153,7 +155,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                   ),
                 ),
               )
-            else
+            else ...[
               for (final g in p.groups) ...[
                 _GroupCard(
                   group: g,
@@ -162,6 +164,9 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                 ),
                 const SizedBox(height: 16),
               ],
+              if (store.track == ConfigTrack.v3 && p.navId == 'v3:policy')
+                V3PolicyExtras(store: store),
+            ],
           ],
         ),
       ),

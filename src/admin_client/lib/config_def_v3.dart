@@ -36,6 +36,22 @@ final configPagesV3 = <ConfigPage>[
     ]),
   ]),
   ConfigPage('v3:policy', '运行策略', 'V3 模型任务的服务端资源与产物策略', [
+    FieldGroup('上游模型接入', 'URL 随普通配置自动保存；Key 使用独立秘密通道', [
+      FieldDef('server.deepseek.url', 'DeepSeek URL', FieldKind.text),
+      FieldDef(
+        'server.deepseek.model',
+        'DeepSeek 固定模型',
+        FieldKind.dropdown,
+        options: ['deepseek-v4.1-flash'],
+      ),
+      FieldDef('server.minimax.url', 'MiniMax H3 URL', FieldKind.text),
+      FieldDef(
+        'server.minimax.model',
+        'MiniMax 固定模型',
+        FieldKind.dropdown,
+        options: ['MiniMax-H3'],
+      ),
+    ]),
     FieldGroup('模型与产物', '不包含上游密钥或未经确认的模型参数', [
       FieldDef(
         'server.provider',

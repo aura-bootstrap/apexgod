@@ -32,6 +32,22 @@ class ConfigStore extends ChangeNotifier {
   /// 唯一数据源(params payload 全量配置)。
   Map<String, dynamic> data = <String, dynamic>{};
 
+  ProviderSecretStatuses providerSecrets = const ProviderSecretStatuses();
+  int secretResetRevision = 0;
+  final Set<Provider> _secretInFlight = <Provider>{};
+  final Map<Provider, String> _secretErrors = <Provider, String>{};
+
+  ProviderSecretStatus providerSecretStatus(Provider provider) =>
+      provider == Provider.deepseek
+          ? providerSecrets.deepseek
+          : providerSecrets.minimax;
+
+  bool providerSecretSaving(Provider provider) =>
+      _secretInFlight.contains(provider);
+
+  String providerSecretError(Provider provider) =>
+      _secretErrors[provider] ?? '';
+
   /// 乐观锁版本:0 = 尚无参数(合法首配态,NO_PARAMS)。
   int version = 0;
 
@@ -78,13 +94,15 @@ class ConfigStore extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
-      final (v, payload) = await api.params(track: track);
+      final snapshot = await api.params(track: track);
       if (!_isCurrent(epoch)) return;
-      final decoded = _decodeObject(payload);
-      applyRemote(decoded, version: v);
+      final decoded = _decodeObject(snapshot.payload);
+      providerSecrets = snapshot.providerSecrets;
+      applyRemote(decoded, version: snapshot.version);
     } on ApiException catch (e) {
       if (!_isCurrent(epoch)) return;
       if (e.code == 'NO_PARAMS') {
+        providerSecrets = const ProviderSecretStatuses();
         applyRemote(
           track == ConfigTrack.v3
               ? defaultV3Config()
@@ -184,6 +202,73 @@ class ConfigStore extends ChangeNotifier {
     });
   }
 
+  Future<bool> saveProviderKey(Provider provider, String key) async {
+    final epoch = _epoch;
+    if (!_isCurrent(epoch) || track != ConfigTrack.v3) return false;
+    if (key.isEmpty) {
+      _secretErrors[provider] = '请输入新 Key';
+      notifyListeners();
+      return false;
+    }
+    if (_secretInFlight.contains(provider)) return false;
+    final api = _st.api;
+    _secretInFlight.add(provider);
+    _secretErrors.remove(provider);
+    notifyListeners();
+    try {
+      final status = await api.putProviderKey(provider, key);
+      if (!_isCurrent(epoch)) return false;
+      _applyProviderSecret(provider, status);
+      notifyListeners();
+      await _refreshProviderSecrets(epoch: epoch, api: api);
+      return _isCurrent(epoch);
+    } on ApiException catch (e) {
+      if (!_isCurrent(epoch)) return false;
+      if (_st.handleUnauthorized(e)) {
+        if (!_isCurrent(epoch)) return false;
+        _secretErrors[provider] = '会话失效';
+      } else {
+        _secretErrors[provider] =
+            '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}';
+      }
+      return false;
+    } catch (e) {
+      if (!_isCurrent(epoch)) return false;
+      _secretErrors[provider] = e.toString();
+      return false;
+    } finally {
+      if (_isCurrent(epoch)) {
+        _secretInFlight.remove(provider);
+        notifyListeners();
+      }
+    }
+  }
+
+  void _applyProviderSecret(Provider provider, ProviderSecretStatus status) {
+    providerSecrets = provider == Provider.deepseek
+        ? ProviderSecretStatuses(
+            deepseek: status,
+            minimax: providerSecrets.minimax,
+          )
+        : ProviderSecretStatuses(
+            deepseek: providerSecrets.deepseek,
+            minimax: status,
+          );
+  }
+
+  Future<void> _refreshProviderSecrets({
+    required int epoch,
+    required AdminApi api,
+  }) async {
+    try {
+      final snapshot = await api.params(track: track);
+      if (!_isCurrent(epoch)) return;
+      providerSecrets = snapshot.providerSecrets;
+    } catch (_) {
+      // 写入已返回最新掩码；刷新失败时保留该状态，下次加载再核对。
+    }
+  }
+
   Future<void> _save() async {
     final epoch = _epoch;
     if (!_isCurrent(epoch) || loadFailed) {
@@ -257,11 +342,12 @@ class ConfigStore extends ChangeNotifier {
     required AdminApi api,
   }) async {
     try {
-      final (v, payload) = await api.params(track: track);
+      final snapshot = await api.params(track: track);
       if (!_isCurrent(epoch)) return;
-      if (v != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖
+      providerSecrets = snapshot.providerSecrets;
+      if (snapshot.version != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖
       if (jsonEncode(data) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
-      data = _decodeObject(payload);
+      data = _decodeObject(snapshot.payload);
       lastOrigin = EditOrigin.remote;
       jsonError = '';
     } catch (_) {
@@ -279,6 +365,10 @@ class ConfigStore extends ChangeNotifier {
     _inFlight = false;
     _loadStarted = false;
     data = <String, dynamic>{};
+    providerSecrets = const ProviderSecretStatuses();
+    _secretInFlight.clear();
+    _secretErrors.clear();
+    secretResetRevision++;
     version = 0;
     lastOrigin = EditOrigin.remote;
     jsonError = '';
@@ -310,6 +400,8 @@ class ConfigStore extends ChangeNotifier {
     _debounce = null;
     _pending = false;
     _inFlight = false;
+    _secretInFlight.clear();
+    _secretErrors.clear();
     onToast = null;
     super.dispose();
   }

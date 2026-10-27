@@ -11,6 +11,8 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/config_def_v3.dart';
 import 'package:fengshen_admin_client/main.dart';
+import 'package:fengshen_admin_client/pages/config_form_page.dart';
+import 'package:fengshen_admin_client/pages/v3_provider_fields.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
@@ -18,7 +20,7 @@ import 'package:fengshen_admin_client/theme.dart';
 
 class _ParamsRequest {
   final ConfigTrack track;
-  final Completer<(int, String)> completer = Completer<(int, String)>();
+  final Completer<ParamsSnapshot> completer = Completer<ParamsSnapshot>();
   _ParamsRequest(this.track);
 }
 
@@ -42,6 +44,15 @@ class _TrackApi extends AdminApi {
     ConfigTrack.v2: (2, jsonEncode({'marker': 'v2-remote'})),
     ConfigTrack.v3: (5, jsonEncode(defaultV3Config())),
   };
+  final secretValues = <ConfigTrack, ProviderSecretStatuses>{
+    ConfigTrack.v2: const ProviderSecretStatuses(),
+    ConfigTrack.v3: const ProviderSecretStatuses(),
+  };
+  final keyRequests = <({Provider provider, String key})>[];
+  final deferredKeys = <({Provider provider, String key, Completer<ProviderSecretStatus> completer})>[];
+  bool deferKeys = false;
+  Object? keyError;
+
   final errors = <ConfigTrack, Object>{};
   final putErrors = <ConfigTrack, Object>{};
   final requestTracks = <ConfigTrack>[];
@@ -80,7 +91,7 @@ class _TrackApi extends AdminApi {
   }
 
   @override
-  Future<(int, String)> params({required ConfigTrack track}) async {
+  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
     requestTracks.add(track);
     if (deferParams) {
       final request = _ParamsRequest(track);
@@ -89,7 +100,33 @@ class _TrackApi extends AdminApi {
     }
     final error = errors[track];
     if (error != null) throw error;
-    return values[track]!;
+    final value = values[track]!;
+    return ParamsSnapshot(value.$1, value.$2, secretValues[track]!);
+  }
+
+  @override
+  Future<ProviderSecretStatus> putProviderKey(
+    Provider provider,
+    String key,
+  ) async {
+    keyRequests.add((provider: provider, key: key));
+    if (deferKeys) {
+      final completer = Completer<ProviderSecretStatus>();
+      deferredKeys.add((provider: provider, key: key, completer: completer));
+      return completer.future;
+    }
+    final error = keyError;
+    if (error != null) throw error;
+    final status = ProviderSecretStatus(
+      isSet: true,
+      maskedKey: key.length < 4 ? '***' : '${key.substring(0, 4)}***',
+      updatedAt: 1000 + keyRequests.length,
+    );
+    final current = secretValues[ConfigTrack.v3]!;
+    secretValues[ConfigTrack.v3] = provider == Provider.deepseek
+        ? ProviderSecretStatuses(deepseek: status, minimax: current.minimax)
+        : ProviderSecretStatuses(deepseek: current.deepseek, minimax: status);
+    return status;
   }
 
   @override
@@ -323,6 +360,71 @@ void main() {
     }
   });
 
+  test('AdminApi Provider Key 走独立 V3 通道且秘密状态不混入 payload', () async {
+    final requests = <http.Request>[];
+    final api = AdminApi(
+      'https://example.test',
+      'token',
+      clientFactory: () => MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.endsWith('/provider-key')) {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'provider': 'deepseek',
+              'is_set': true,
+              'masked_key': 'sk-d***',
+              'updated_at': 123,
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'message': jsonEncode(defaultV3Config()),
+            'param_version': 8,
+            'provider_secret_status': {
+              'deepseek': {
+                'is_set': true,
+                'masked_key': 'sk-d***',
+                'updated_at': 123,
+              },
+              'minimax': {'is_set': false},
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final saved = await api.putProviderKey(
+      Provider.deepseek,
+      'sk-deepseek-canary',
+    );
+    final snapshot = await api.params(track: ConfigTrack.v3);
+
+    expect(requests, hasLength(2));
+    expect(requests[0].method, 'PUT');
+    expect(requests[0].url.path, '/admin/params/provider-key');
+    expect(requests[0].url.queryParameters, {'track': 'v3'});
+    expect(jsonDecode(requests[0].body), {
+      'provider': 'deepseek',
+      'key': 'sk-deepseek-canary',
+    });
+    expect(saved.isSet, isTrue);
+    expect(saved.maskedKey, 'sk-d***');
+    expect(saved.updatedAt, 123);
+    expect(snapshot.version, 8);
+    expect(snapshot.providerSecrets.deepseek.maskedKey, 'sk-d***');
+    expect(snapshot.providerSecrets.minimax.isSet, isFalse);
+    expect(snapshot.payload, isNot(contains('sk-deepseek-canary')));
+    expect(snapshot.payload, isNot(contains('provider_secret_status')));
+    expect(jsonDecode(snapshot.payload), defaultV3Config());
+  });
+
   test('NO_PARAMS 两轨独立且 V3 首存从默认配置产生版本 1', () async {
     final api = _TrackApi()
       ..errors[ConfigTrack.v2] = const ApiException(404, 'NO_PARAMS', '未配置')
@@ -360,13 +462,13 @@ void main() {
       ConfigTrack.v3,
     ]);
     api.paramRequests[1].completer.complete(
-      (11, jsonEncode({'marker': 'v3-loaded'})),
+      ParamsSnapshot(11, jsonEncode({'marker': 'v3-loaded'})),
     );
     await loadingV3;
     expect(state.paramsV3.data['marker'], 'v3-loaded');
     expect(state.paramsV2.data, isEmpty);
     api.paramRequests[0].completer.complete(
-      (7, jsonEncode({'marker': 'v2-loaded'})),
+      ParamsSnapshot(7, jsonEncode({'marker': 'v2-loaded'})),
     );
     await loadingV2;
     expect(state.paramsV2.data['marker'], 'v2-loaded');
@@ -439,7 +541,7 @@ void main() {
       state.paramsV3.addListener(listener);
 
       api.paramRequests[0].completer.complete(
-        (20, jsonEncode({'marker': 'late-v2'})),
+        ParamsSnapshot(20, jsonEncode({'marker': 'late-v2'})),
       );
       api.paramRequests[1].completer.completeError(
         const ApiException(401, 'UNAUTHORIZED', '旧会话失效'),
@@ -501,6 +603,212 @@ void main() {
       expect(newPut.baseVersion, 4);
       state.paramsV3.removeListener(listener);
     });
+  });
+
+  testWidgets('V3 URL 与模板使用普通配置通道且不回写秘密状态', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final config = defaultV3Config();
+    setPath(config, 'server.deepseek.url', 'https://deepseek.old');
+    setPath(config, 'server.minimax.url', 'https://minimax.example');
+    setPath(config, 'server.templates', [
+      {
+        'id': 'portrait-news',
+        'version': 3,
+        'name': '正脸播报',
+        'visual_requirement': '演播室',
+        'camera_requirement': '缓慢推近',
+        'dialogue_text': '晚上好',
+      },
+      {
+        'id': 'portrait-story',
+        'version': 1,
+        'name': '人物故事',
+        'visual_requirement': '书房',
+        'camera_requirement': '固定机位',
+        'dialogue_text': '你好',
+      },
+    ]);
+    api.values[ConfigTrack.v3] = (5, jsonEncode(config));
+    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
+      deepseek: ProviderSecretStatus(
+        isSet: true,
+        maskedKey: 'deep***',
+        updatedAt: 100,
+      ),
+      minimax: ProviderSecretStatus(
+        isSet: true,
+        maskedKey: 'mini***',
+        updatedAt: 101,
+      ),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      _material(
+        Scaffold(
+          body: ConfigFormPage(
+            store: state.paramsV3,
+            page: configPagesV3.singleWhere((p) => p.navId == 'v3:policy'),
+            disabledRule: v3FieldDisabled,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('v3-provider-secrets')), findsOneWidget);
+    expect(find.byKey(const Key('v3-template-summary')), findsOneWidget);
+    expect(find.text('已配置 2 个模板；完整六字段列表请使用本页 JSON 编辑'), findsOneWidget);
+    expect(find.text('portrait-news · v3 · 正脸播报'), findsOneWidget);
+    expect(find.text('portrait-story · v1 · 人物故事'), findsOneWidget);
+    expect(find.byIcon(Icons.visibility), findsNothing);
+    expect(find.byIcon(Icons.visibility_off), findsNothing);
+    expect(find.byIcon(Icons.copy), findsNothing);
+
+    final urlField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.controller?.text == 'https://deepseek.old',
+    );
+    expect(urlField, findsOneWidget);
+    await tester.enterText(urlField, 'https://deepseek.new');
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(api.putCallTracks, isEmpty);
+    expect(api.keyRequests, isEmpty);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+    expect(api.keyRequests, isEmpty);
+    expect(getPath(state.paramsV3.data, 'server.deepseek.url'), 'https://deepseek.new');
+    expect(getPath(state.paramsV3.data, 'server.minimax.url'), 'https://minimax.example');
+    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'deep***');
+    expect(state.paramsV3.providerSecrets.minimax.maskedKey, 'mini***');
+    expect(jsonEncode(state.paramsV3.data), isNot(contains('masked_key')));
+    expect(jsonEncode(state.paramsV3.data), isNot(contains('deep***')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Key 设置替换成功清空输入且普通保存不覆盖另一 Provider', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
+      minimax: ProviderSecretStatus(
+        isSet: true,
+        maskedKey: 'mini***',
+        updatedAt: 50,
+      ),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await state.paramsV3.load();
+    await tester.pumpWidget(
+      _material(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: V3PolicyExtras(store: state.paramsV3),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final input = find.byKey(const Key('provider-key-input-deepseek'));
+    final save = find.byKey(const Key('provider-key-save-deepseek'));
+    final status = find.byKey(const Key('provider-key-status-deepseek'));
+    expect(tester.widget<Text>(status).data, '未设置');
+    await tester.enterText(input, 'deepseek-canary-key');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(api.keyRequests, hasLength(1));
+    expect(api.keyRequests.single.provider, Provider.deepseek);
+    expect(api.keyRequests.single.key, 'deepseek-canary-key');
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(input).obscureText, isTrue);
+    expect(tester.widget<Text>(status).data, '已设置：deep***');
+    expect(find.text('已设置：mini***'), findsOneWidget);
+    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
+    expect(jsonEncode(state.paramsV3.data), isNot(contains('deepseek-canary-key')));
+
+    await tester.enterText(input, 'abcd-replacement-key');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.keyRequests, hasLength(2));
+    expect(api.keyRequests.last.key, 'abcd-replacement-key');
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(find.text('已设置：abcd***'), findsOneWidget);
+    expect(find.text('已设置：mini***'), findsOneWidget);
+
+    await state.paramsV3.mergeConfigAndSave(state.paramsV3.data);
+    await tester.pumpAndSettle();
+    expect(api.keyRequests, hasLength(2));
+    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'abcd***');
+    expect(state.paramsV3.providerSecrets.minimax.maskedKey, 'mini***');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('登出换账号清空在途 Key 输入且旧响应不覆盖新账号掩码', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api, 'old-account');
+    addTearDown(state.dispose);
+    await state.paramsV3.load();
+    await tester.pumpWidget(
+      _material(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: V3PolicyExtras(store: state.paramsV3),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    api.deferKeys = true;
+    final input = find.byKey(const Key('provider-key-input-deepseek'));
+    await tester.enterText(input, 'old-account-secret');
+    await tester.tap(find.byKey(const Key('provider-key-save-deepseek')));
+    await tester.pump();
+    final oldRequest = api.deferredKeys.single;
+    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isTrue);
+
+    await state.logout(revoke: false);
+    await tester.pump();
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(state.paramsV3.providerSecrets.deepseek.isSet, isFalse);
+    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
+
+    await state.login('new-account', 'pw');
+    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
+      deepseek: ProviderSecretStatus(
+        isSet: true,
+        maskedKey: 'new!***',
+        updatedAt: 200,
+      ),
+    );
+    await state.paramsV3.load();
+    await tester.pumpAndSettle();
+    oldRequest.completer.complete(
+      const ProviderSecretStatus(
+        isSet: true,
+        maskedKey: 'old!***',
+        updatedAt: 100,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(state.username, 'new-account');
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'new!***');
+    expect(find.text('已设置：new!***'), findsOneWidget);
+    expect(find.text('已设置：old!***'), findsNothing);
+    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('宽屏双折叠可同时展开且收起当前页不销毁 State 或保存在途任务', (
@@ -599,6 +907,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('nav-item-v2:master')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('v3-provider-secrets')), findsNothing);
+    expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     await tester.tap(find.byKey(const Key('config-json-toggle')));
     await tester.pump();
 

@@ -26,10 +26,10 @@ class _FakeApi extends AdminApi {
   };
 
   @override
-  Future<(int, String)> params({required ConfigTrack track}) async {
+  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
     final g = gate;
     if (g != null) await g.future;
-    return (version, jsonEncode(payload));
+    return ParamsSnapshot(version, jsonEncode(payload));
   }
 
   @override
