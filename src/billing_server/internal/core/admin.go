@@ -23,6 +23,8 @@ type AdminReq struct {
 	ValidDays int64           `json:"valid_days"`
 	Note      string          `json:"note"`
 	Payload   json.RawMessage `json:"payload"`
+	Provider  Provider        `json:"provider"`
+	Key       string          `json:"key"`
 
 	// 账户 / 会话 / 乐观锁
 	Username        string `json:"username"`         // 登录、建号
@@ -155,6 +157,15 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
+	case seg == "params" && len(parts) == 2 && parts[1] == "provider-key" && req.Method == "PUT":
+		status, err := s.SetProviderKey(ctx, track, body.Provider, body.Key, actor)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		return Resp{
+			OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track),
+			Provider: body.Provider, IsSet: status.IsSet, MaskedKey: status.MaskedKey, UpdatedAt: status.UpdatedAt,
+		}
 	case seg == "cards" && len(parts) == 2 && parts[1] == "next" && req.Method == "GET":
 		// 批次自动累加:生成对话框只读展示下一个批次号(提交时 batch 留空由服务端分配)
 		n, err := s.BatchNext(ctx)
@@ -225,7 +236,15 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		if err != nil {
 			return toRespForTrack(err, track)
 		}
-		return Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
+		resp := Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
+		if track == ConfigTrackV3 {
+			statuses, statusErr := s.ProviderSecretStatuses(ctx, track)
+			if statusErr != nil {
+				return toRespForTrack(statusErr, track)
+			}
+			resp.ProviderSecretStatus = &statuses
+		}
+		return resp
 	case seg == "params" && len(parts) == 2 && parts[1] == "history" && req.Method == "GET":
 		list, err := s.ParamsHistory(ctx, track)
 		if err != nil {

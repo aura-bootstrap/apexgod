@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
 
 // Server 承载内核全部依赖:DynamoDB 客户端(仅迁移/建表工具用)、单表 redimo 存储、环境密钥、时钟(可注入)。
@@ -20,6 +21,9 @@ type Server struct {
 	SessionKey   []byte // 32 字节,会话令牌 HMAC 签名密钥(与 MASTER_KEY 职责分离)
 	RootPassword string // 部署期种入 root 的初始密码(仅 EnsureRoot 用,不留存于账户表明文)
 	MasterKey    []byte // 32 字节,param_key 信封加密主密钥(环境变量明文注入)
+
+	providerSecrets    ProviderSecretWriter
+	providerSecretARNs map[Provider]string
 
 	Now func() time.Time // 时钟注入点(测试固定时钟)
 }
@@ -60,6 +64,11 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		Now:          time.Now,
 	}
 	s.AttachStore(dynamodb.NewFromConfig(cfg), envOr("TABLE_REDIMO", "redimo"))
+	s.ConfigureProviderSecrets(
+		secretsmanager.NewFromConfig(cfg),
+		os.Getenv("DEEPSEEK_SECRET_ARN"),
+		os.Getenv("MINIMAX_SECRET_ARN"),
+	)
 	return s, nil
 }
 

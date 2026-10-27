@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"sort"
 	"strconv"
@@ -39,11 +40,12 @@ const (
 	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
 
 	// V3 是独立逻辑命名空间；V2 以上原键字节保持不变。
-	keyParamsV3        = keyNS + "params:v3:current"
-	keyParamsHistV3    = keyNS + "params:v3:hist:"
-	keyParamsLockIdxV3 = keyNS + "params:v3:locks"
-	keyParamsLockV3    = keyNS + "params:v3:lock:"
-	auditParamsV3      = "__params__:v3"
+	keyParamsV3         = keyNS + "params:v3:current"
+	keyParamsHistV3     = keyNS + "params:v3:hist:"
+	keyParamsLockIdxV3  = keyNS + "params:v3:locks"
+	keyParamsLockV3     = keyNS + "params:v3:lock:"
+	keyProviderSecretV3 = keyNS + "params:v3:provider-secret:"
+	auditParamsV3       = "__params__:v3"
 )
 
 func paramsCurrentKey(track ConfigTrack) (string, error) {
@@ -337,6 +339,47 @@ func (st *store) casParams(ctx context.Context, old *ParamsRow, newVersion int64
 	}
 	oldJSON := mustMarshal(paramsStored{Version: old.Version, Payload: compactRaw(old.Payload)})
 	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
+}
+
+func providerSecretKey(track ConfigTrack, provider Provider) (string, error) {
+	if track != ConfigTrackV3 || !validProvider(provider) {
+		return "", cerr(CodeBadRequest, "Provider 秘密状态键非法")
+	}
+	return keyProviderSecretV3 + string(provider), nil
+}
+
+func (st *store) getProviderSecret(ctx context.Context, track ConfigTrack, provider Provider) (*providerSecretMetadata, bool, error) {
+	key, err := providerSecretKey(track, provider)
+	if err != nil {
+		return nil, false, err
+	}
+	rv, err := st.cli.WithContext(ctx).GET(key)
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	var metadata providerSecretMetadata
+	if err := json.Unmarshal([]byte(rv.String()), &metadata); err != nil {
+		return nil, false, err
+	}
+	return &metadata, true, nil
+}
+
+func (st *store) casProviderSecret(ctx context.Context, old *providerSecretMetadata, next providerSecretMetadata, firstWrite bool) (bool, error) {
+	key, err := providerSecretKey(next.Track, next.Provider)
+	if err != nil {
+		return false, err
+	}
+	newJSON := mustMarshal(next)
+	if firstWrite {
+		return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, nil, false)
+	}
+	if old == nil {
+		return false, errors.New("provider secret CAS baseline is required")
+	}
+	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: mustMarshal(*old)}, true)
 }
 
 // ---- 参数历史 ----

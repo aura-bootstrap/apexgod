@@ -64,6 +64,12 @@ type Resp struct {
 	ParamVersion    int64       `json:"param_version"`
 	ConfigTrack     ConfigTrack `json:"config_track,omitempty"`
 	ContractVersion int         `json:"contract_version,omitempty"`
+
+	Provider             Provider                `json:"provider,omitempty"`
+	IsSet                bool                    `json:"is_set,omitempty"`
+	MaskedKey            string                  `json:"masked_key,omitempty"`
+	UpdatedAt            int64                   `json:"updated_at,omitempty"`
+	ProviderSecretStatus *ProviderSecretStatuses `json:"provider_secret_status,omitempty"`
 }
 
 // ParamPack AES-256-GCM 参数包(字段全 base64)。
