@@ -1,630 +1,276 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
-import 'episode_picker_dialog.dart';
-import 'scan_dialog.dart';
 
-/// 取目录 basename(正反斜杠/尾斜杠均可);根目录等取不到时返回 null。
-String? basenameOf(String dir) {
-  final parts = dir.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).toList();
-  if (parts.isEmpty) return null;
-  return parts.last;
-}
-
-/// 取路径的目录部分(正反斜杠均可);无分隔符时返回 null。
-/// 盘符根(C:)补回分隔符,免得被当成驱动器相对路径。
-String? dirnameOf(String path) {
-  final t = path.replaceAll('/', '\\');
-  final i = t.lastIndexOf('\\');
-  if (i <= 0) return null;
-  final dir = t.substring(0, i);
-  return dir.endsWith(':') ? '$dir\\' : dir;
-}
-
-/// 取文件名主干(去目录、去扩展名);取不到时返回 null。
-String? baseNameNoExt(String path) {
-  final base = basenameOf(path);
-  if (base == null || base.isEmpty) return null;
-  final dot = base.lastIndexOf('.');
-  return dot > 0 ? base.substring(0, dot) : base;
-}
-
-/// 与引擎 config.SanitizeFilePart 一致:剔除 Windows 文件名非法字符
-/// (\/:*?"<>| 及控制字符),并修剪首尾的空格与点。摘要页命名预览用。
-String sanitizeFilePart(String s) {
-  var t = s.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '');
-  t = t.replaceFirst(RegExp(r'^[ .]+'), '').replaceFirst(RegExp(r'[ .]+$'), '');
-  return t;
-}
-
-/// 向导收集的创建任务参数。
-class TaskWizardResult {
-  final String name;
-  final String srcDir;
-  final String episodeRegex; // 自动识别模式
-  final List<String> episodeFiles; // 手动指定模式
-  final String masterFile; // 自定义母版(非空则跳过拼接与重叠检测)
-  final String outDir;
-  final int target; // 总切片数(>0)
-  final bool runNow;
-  const TaskWizardResult({
-    required this.name,
-    required this.srcDir,
-    this.episodeRegex = '',
-    this.episodeFiles = const [],
-    this.masterFile = '',
-    required this.outDir,
-    required this.target,
-    required this.runNow,
-  });
-}
-
-/// 创建任务向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
-/// ③ 填写项目名/切片目录/总切片数(切片文件名=项目名-批次号+序号,引擎派生,仅 mp4)
-/// ④ 确认并选择是否立即运行。
-/// 第一步改选「自定义母版」时跳过剧集相关步骤,变三步:① 选取母版 ② 填写信息 ③ 确认运行。
-/// 取消返回 null。
-Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state) {
-  return showDialog<TaskWizardResult>(
+Future<V3Job?> showTaskWizard(BuildContext context, AppState state) {
+  return showDialog<V3Job>(
     context: context,
-    builder: (_) => _TaskWizardDialog(state: state),
+    barrierDismissible: false,
+    builder: (_) => TaskWizardDialog(state: state),
   );
 }
 
-class _TaskWizardDialog extends StatefulWidget {
+class TaskWizardDialog extends StatefulWidget {
   final AppState state;
-  const _TaskWizardDialog({required this.state});
+  final List<LocalMaterial>? initialMaterials;
+  const TaskWizardDialog({super.key, required this.state, this.initialMaterials});
 
   @override
-  State<_TaskWizardDialog> createState() => _TaskWizardDialogState();
+  State<TaskWizardDialog> createState() => _TaskWizardDialogState();
 }
 
-class _TaskWizardDialogState extends State<_TaskWizardDialog> {
-  /// 步骤名随母版来源变化:自定义母版跳过「选择剧集」,只三步。
-  List<String> get _stepNames => _customMaster
-      ? const ['选取母版', '填写信息', '确认运行']
-      : const ['选取目录', '选择剧集', '填写信息', '确认运行'];
-
-  int get _total => _customMaster ? 3 : 4;
-
-  /// 「填写信息」所在步(预填时机)。
-  int get _infoStep => _customMaster ? 1 : 2;
-
+class _TaskWizardDialogState extends State<TaskWizardDialog> {
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _prompt;
+  late List<LocalMaterial> _materials;
   int _step = 0;
-  final _dir = TextEditingController();
-  final _masterFile = TextEditingController();
-  final _name = TextEditingController();
-  final _outDir = TextEditingController();
-  final _target = TextEditingController();
+  bool _runNow = true;
+  bool _creating = false;
+  String? _error;
 
-  bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
-  // 第二步选择结果(二选一)
-  ScanCandidate? _picked;
-  List<String>? _pickedFiles;
-  String _episodesForDir = ''; // 选择结果所属的目录,目录变了要重选
-  String _prefilledForDir = ''; // 信息步默认值已按哪个目录预填
+  AppState get state => widget.state;
 
-  AppState get st => widget.state;
-
-  /// 已填的总切片数(解析失败为 0)。
-  int get _targetNum => int.tryParse(_target.text.trim()) ?? 0;
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: '离线 V3 实验');
+    _prompt = TextEditingController(text: state.config.generation.defaultPrompt);
+    _materials = [...?widget.initialMaterials];
+  }
 
   @override
   void dispose() {
-    _dir.dispose();
-    _masterFile.dispose();
     _name.dispose();
-    _outDir.dispose();
-    _target.dispose();
+    _prompt.dispose();
     super.dispose();
   }
 
-  /// 信息步是否填齐(项目名/切片目录/总切片数)。
-  bool get _infoOk =>
-      _name.text.trim().isNotEmpty &&
-      _outDir.text.trim().isNotEmpty &&
-      _targetNum >= 1;
-
-  bool get _canNext => switch (_step) {
-        0 => _customMaster
-            ? _masterFile.text.trim().isNotEmpty
-            : _dir.text.trim().isNotEmpty,
-        1 => _customMaster
-            ? _infoOk
-            : _picked != null || (_pickedFiles?.isNotEmpty ?? false),
-        2 => !_customMaster && _infoOk,
-        _ => false,
-      };
+  Future<void> _pickMaterials() async {
+    try {
+      final files = await openFiles(acceptedTypeGroups: const [
+        XTypeGroup(label: '本地视频材料', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v']),
+      ]);
+      if (files.isEmpty || !mounted) return;
+      final next = [..._materials];
+      for (final file in files) {
+        if (next.any((material) => material.path == file.path)) continue;
+        if (next.length >= state.config.render.maxMaterials) break;
+        next.add(LocalMaterial(
+          id: 'material_${next.length + 1}',
+          name: file.name,
+          path: file.path,
+          size: await file.length(),
+        ));
+      }
+      if (mounted) setState(() => _materials = next);
+    } catch (error) {
+      if (mounted) setState(() => _error = '材料选择失败: $error');
+    }
+  }
 
   void _next() {
-    if (!_canNext) return;
-    if (_step == 0 && !_customMaster) {
-      final dir = _dir.text.trim();
-      if (dir != _episodesForDir) {
-        // 目录变了:剧集选择结果作废
-        _picked = null;
-        _pickedFiles = null;
-        _episodesForDir = '';
+    if (!_form.currentState!.validate()) return;
+    if (state.config.fake.artifactKind == 'slice_plan' && _materials.isEmpty) {
+      setState(() => _error = 'slice_plan 至少需要一个本地材料；不会接受 Plan 提供的任意路径');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _step = 1;
+    });
+  }
+
+  Future<void> _create() async {
+    setState(() {
+      _creating = true;
+      _error = null;
+    });
+    try {
+      final job = await state.createJob(
+        name: _name.text.trim(),
+        prompt: _prompt.text,
+        materials: _materials,
+        runNow: _runNow,
+      );
+      if (mounted) Navigator.of(context).pop(job);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _creating = false;
+          _error = '$error';
+        });
       }
     }
-    final next = _step + 1;
-    if (next == _infoStep) _prefillInfo();
-    setState(() => _step = next);
   }
 
-  /// 进入信息步时按目录预填默认值(目录未变则保留用户手改);
-  /// 总切片数与目录无关,仅在未填时预填一次(默认取全局配置,出厂 30)。
-  /// 自定义母版:目录基准取母版所在目录,项目名取母版文件名(去扩展名)。
-  void _prefillInfo() {
-    if (_target.text.isEmpty) {
-      _target.text =
-          (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
-    }
-    final dir = _customMaster
-        ? dirnameOf(_masterFile.text.trim()) ?? ''
-        : _dir.text.trim();
-    if (dir.isEmpty || dir == _prefilledForDir) return;
-    _prefilledForDir = dir;
-    _name.text = _customMaster
-        ? baseNameNoExt(_masterFile.text.trim()) ?? ''
-        : basenameOf(dir) ?? '';
-    _outDir.text = dir.endsWith('\\') ? '$dir切片' : '$dir\\切片';
-  }
+  Widget _summaryRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(width: 112, child: Text(label, style: TextStyle(fontSize: 12, color: context.tokens.dim))),
+      Expanded(child: Text(value, style: TextStyle(fontSize: 12.5, color: context.tokens.ink))),
+    ]),
+  );
 
-  /// 切换母版来源:两侧选择互斥清空,信息步默认值重新预填。
-  void _setMasterMode(bool custom) {
-    if (custom == _customMaster) return;
-    setState(() {
-      _customMaster = custom;
-      _step = 0;
-      _prefilledForDir = '';
-      if (custom) {
-        _picked = null;
-        _pickedFiles = null;
-        _episodesForDir = '';
-      } else {
-        _masterFile.clear();
-      }
-    });
-  }
+  Widget _buildInput() => Form(
+    key: _form,
+    child: ListView(children: [
+      TextFormField(
+        key: const Key('wizard_task_name'),
+        controller: _name,
+        maxLength: 256,
+        decoration: const InputDecoration(labelText: '任务名称'),
+        validator: (value) => value == null || value.trim().isEmpty ? '请输入任务名称' : null,
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        key: const Key('wizard_prompt'),
+        controller: _prompt,
+        minLines: 3,
+        maxLines: 5,
+        maxLength: 4096,
+        decoration: const InputDecoration(
+          labelText: '生成 prompt',
+          helperText: 'prompt 会进入 fake Submit；本地材料路径不会进入 generation input 或 SlicePlan。',
+        ),
+        validator: (value) => value == null || value.isEmpty ? 'prompt 不能为空' : null,
+      ),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(
+          child: Text('本地材料 (${_materials.length}/${state.config.render.maxMaterials})',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.tokens.ink)),
+        ),
+        OutlinedButton.icon(
+          key: const Key('wizard_add_materials'),
+          onPressed: _pickMaterials,
+          icon: const Icon(Icons.video_file_outlined, size: 17),
+          label: const Text('选择本地视频'),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      if (_materials.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: context.tokens.bg,
+            border: Border.all(color: context.tokens.border),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            state.config.fake.artifactKind == 'slice_plan'
+                ? 'slice_plan 必须选择材料；真实时长只由受控 ffprobe 测量。'
+                : 'video 可直接交付 fake 字节，不选择材料也能验证完整 Artifact 链路。',
+            style: TextStyle(fontSize: 12, color: context.tokens.dim),
+          ),
+        )
+      else
+        for (var index = 0; index < _materials.length; index++)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.movie_outlined),
+            title: Text(_materials[index].name),
+            subtitle: Text(_materials[index].path, overflow: TextOverflow.ellipsis),
+            trailing: IconButton(
+              tooltip: '移除材料',
+              onPressed: () => setState(() => _materials.removeAt(index)),
+              icon: const Icon(Icons.close, size: 18),
+            ),
+          ),
+    ]),
+  );
 
-  Future<void> _pickMasterFile() async {
-    const groups = [
-      XTypeGroup(label: '视频', extensions: <String>['mp4', 'mkv', 'mov', 'ts']),
-    ];
-    final file = await openFile(
-        acceptedTypeGroups: groups, confirmButtonText: '选择母版视频');
-    if (file == null) return;
-    setState(() {
-      _masterFile.text = file.path;
-      _prefilledForDir = ''; // 母版换了目录:信息步重新预填
-    });
-  }
-
-  Future<void> _pickAuto() async {
-    final dir = _dir.text.trim();
-    final picked = await showScanChooser(context, st, dir);
-    if (picked == null || !mounted) return;
-    setState(() {
-      _picked = picked;
-      _pickedFiles = null;
-      _episodesForDir = dir;
-    });
-  }
-
-  Future<void> _pickManual() async {
-    final dir = _dir.text.trim();
-    final files = await showEpisodePickerDialog(context, st, dir);
-    if (files == null || files.isEmpty || !mounted) return;
-    setState(() {
-      _pickedFiles = files;
-      _picked = null;
-      _episodesForDir = dir;
-    });
-  }
-
-  void _finish(bool runNow) {
-    final mf = _customMaster ? _masterFile.text.trim() : '';
-    Navigator.of(context).pop(TaskWizardResult(
-      name: _name.text.trim(),
-      // 自定义母版没有素材目录:以母版所在目录为根(相对切片目录据此解析)
-      srcDir: _customMaster ? dirnameOf(mf) ?? '' : _dir.text.trim(),
-      episodeRegex: _customMaster ? '' : _picked?.regex ?? '',
-      episodeFiles: _customMaster ? const [] : _pickedFiles ?? const [],
-      masterFile: mf,
-      outDir: _outDir.text.trim(),
-      target: _targetNum,
-      runNow: runNow,
-    ));
+  Widget _buildConfirm() {
+    final fake = state.config.fake;
+    return ListView(children: [
+      Text('确认不可变任务快照', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: context.tokens.ink)),
+      const SizedBox(height: 6),
+      Text('创建后修改配置不会影响此任务。Submit/Status/Cancel 使用同一个 fake Provider 实例。',
+          style: TextStyle(fontSize: 12, color: context.tokens.dim)),
+      const SizedBox(height: 16),
+      _summaryRow('任务', _name.text.trim()),
+      _summaryRow('提交模式', fake.submitMode),
+      _summaryRow('Artifact', fake.artifactKind),
+      _summaryRow('pending 次数', fake.submitMode == 'pending' ? '${fake.pendingPolls}' : 'immediate 不使用 Status pending'),
+      _summaryRow('错误注入', 'submit=${fake.submitError} · status=${fake.statusError} · final=${fake.finalError}'),
+      _summaryRow('取消行为', fake.cancelMode),
+      _summaryRow('本地材料', '${_materials.length} 个'),
+      _summaryRow('输出规格', '${state.config.generation.width}×${state.config.generation.height} @ ${state.config.generation.fps}fps'),
+      const SizedBox(height: 12),
+      if (fake.artifactKind == 'slice_plan' && !state.tools.ready)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: context.tokens.dangerSoft, borderRadius: BorderRadius.circular(8)),
+          child: Text('本地 ffmpeg/ffprobe 不可用；可以创建任务验证错误，但不会下载工具或成功渲染。',
+              style: TextStyle(fontSize: 12, color: context.tokens.danger)),
+        ),
+      SwitchListTile(
+        key: const Key('wizard_run_now'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('创建后立即提交'),
+        subtitle: const Text('关闭则保存为 queued，可在任务页手动运行；没有断点续跑语义。'),
+        value: _runNow,
+        onChanged: (value) => setState(() => _runNow = value),
+      ),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    // 监听全局状态:ffmpeg 状态机迁移时第四步的状态行与完成按钮门禁随之刷新
-    return AnimatedBuilder(
-      animation: st,
-      builder: (context, _) => _buildDialog(context),
-    );
-  }
-
-  Widget _buildDialog(BuildContext context) {
     final t = context.tokens;
     return AlertDialog(
       backgroundColor: t.surface,
-      titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
-      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('创建任务',
-              style: TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(width: 10),
-          Text('第 ${_step + 1} 步 / 共 $_total 步 · ${_stepNames[_step]}',
-              style: TextStyle(fontSize: 12, color: t.faint)),
-        ]),
-        const SizedBox(height: 12),
-        // 分段进度指示(段数随母版来源为 3 或 4)
-        Row(children: [
-          for (var i = 0; i < _total; i++) ...[
-            Expanded(
-              child: Container(
-                height: 4,
-                decoration: BoxDecoration(
-                  color: i <= _step ? t.primary : t.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      title: Text(_step == 0 ? '创建 V3 fake 任务 · 1/2' : '确认 fake 场景 · 2/2'),
+      content: SizedBox(
+        width: 620,
+        height: 500,
+        child: Column(children: [
+          Expanded(child: _step == 0 ? _buildInput() : _buildConfirm()),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _error!,
+                key: const Key('wizard_error'),
+                style: TextStyle(fontSize: 12, color: t.danger),
               ),
             ),
-            if (i < _total - 1) const SizedBox(width: 6),
           ],
         ]),
-      ]),
-      content: SizedBox(
-        width: 560,
-        height: 320,
-        child: switch (_step) {
-          0 => _stepDir(t),
-          1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
-          2 => _customMaster ? _stepConfirm(t) : _stepInfo(t),
-          _ => _stepConfirm(t),
-        },
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-      // AlertDialog.actions 走 OverflowBar(非 Flex),不能放 Spacer:
-      // 用 spaceBetween + 右侧 Row(min) 实现「取消居左,操作居右」。
       actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _creating ? null : () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          if (_step > 0) ...[
+          if (_step == 1)
             OutlinedButton(
-              onPressed: () => setState(() => _step--),
+              onPressed: _creating ? null : () => setState(() => _step = 0),
               child: const Text('上一步'),
             ),
-            const SizedBox(width: 10),
-          ],
-          if (_step < _total - 1)
+          const SizedBox(width: 8),
+          if (_step == 0)
             FilledButton(
-              onPressed: _canNext ? _next : null,
-              child: const Text('下一步'),
+              key: const Key('wizard_next'),
+              onPressed: _next,
+              child: const Text('确认场景'),
             )
-          else ...[
-            // ffmpeg 未就绪时阻塞创建(状态行见第四步摘要;就绪后自动解禁)
-            OutlinedButton(
-              onPressed: st.ffmpegReady ? () => _finish(false) : null,
-              child: const Text('暂不运行,仅创建'),
-            ),
-            const SizedBox(width: 10),
+          else
             FilledButton.icon(
-              onPressed: st.ffmpegReady ? () => _finish(true) : null,
+              key: const Key('create_v3_job'),
+              onPressed: _creating ? null : _create,
               icon: const Icon(Icons.play_arrow, size: 17),
-              label: const Text('立即开始运行'),
+              label: Text(_runNow ? '创建并提交' : '创建 queued 任务'),
             ),
-          ],
         ]),
       ],
-    );
-  }
-
-  // ---- ① 母版来源(拼接:选素材目录 / 自定义:选母版文件) ----
-  Widget _stepDir(AppTokens t) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择母版来源:由引擎扫描剧集拼接成母带,或直接用你自备的母版视频。',
-          style: TextStyle(fontSize: 12.5, color: t.dim)),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.movie_filter,
-              title: '引擎拼接',
-              desc: '选剧集目录,拼接并检测重叠',
-              on: !_customMaster,
-              onTap: () => _setMasterMode(false)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.video_file,
-              title: '自定义母版',
-              desc: '自备母带视频,跳过拼接与重叠',
-              on: _customMaster,
-              onTap: () => _setMasterMode(true)),
-        ),
-      ]),
-      const SizedBox(height: 16),
-      if (_customMaster) ...[
-        Text('选择母版视频文件(mp4 / mkv / mov / ts),引擎直接以它为母带出片;原文件不会被修改或删除。',
-            style: TextStyle(fontSize: 12.5, color: t.dim)),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _masterFile,
-              autofocus: true,
-              style: TextStyle(fontSize: 13, color: t.ink),
-              decoration: const InputDecoration(labelText: '母版文件'),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          const SizedBox(width: 10),
-          OutlinedButton.icon(
-            onPressed: _pickMasterFile,
-            icon: const Icon(Icons.folder_open, size: 15),
-            label: const Text('浏览'),
-          ),
-        ]),
-      ] else ...[
-        Text('选择素材所在的目录,引擎将从中读取剧集视频(支持 mp4 / mkv / mov / ts 四种格式,母带创建时统一转码为 mp4)。',
-            style: TextStyle(fontSize: 12.5, color: t.dim)),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _dir,
-              autofocus: true,
-              style: TextStyle(fontSize: 13, color: t.ink),
-              decoration: const InputDecoration(labelText: '素材目录'),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          const SizedBox(width: 10),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final dir = await getDirectoryPath(confirmButtonText: '选择素材目录');
-              if (dir != null) setState(() => _dir.text = dir);
-            },
-            icon: const Icon(Icons.folder_open, size: 15),
-            label: const Text('浏览'),
-          ),
-        ]),
-      ],
-    ]);
-  }
-
-  // ---- ② 选择剧集方法 ----
-  Widget _stepEpisodes(AppTokens t) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择剧集的确定方式:智能识别整部连续剧,或手动勾选文件。',
-          style: TextStyle(fontSize: 12.5, color: t.dim)),
-      const SizedBox(height: 16),
-      Row(children: [
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.auto_awesome,
-              title: '自动识别',
-              desc: '智能扫描目录,识别成组剧集',
-              on: _picked != null,
-              onTap: _pickAuto),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.checklist,
-              title: '手动选取',
-              desc: '列出全部视频,自行勾选',
-              on: _pickedFiles != null,
-              onTap: _pickManual),
-        ),
-      ]),
-      const SizedBox(height: 16),
-      if (_picked != null)
-        _selectionBanner(t,
-            '已识别「${_picked!.name}」共 ${_picked!.count} 集'
-            '(第 ${_picked!.first} ~ ${_picked!.last} 集)')
-      else if (_pickedFiles != null)
-        _selectionBanner(t, '已手动选取 ${_pickedFiles!.length} 个剧集文件')
-      else
-        Text('尚未选择——点上方任一方式',
-            style: TextStyle(fontSize: 12, color: t.faint)),
-    ]);
-  }
-
-  Widget _selectionBanner(AppTokens t, String text) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: t.successSoft,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(children: [
-        Icon(Icons.check_circle, size: 15, color: t.success),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(text,
-              style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.success)),
-        ),
-      ]),
-    );
-  }
-
-  Widget _modeBtn(AppTokens t,
-      {required IconData icon,
-      required String title,
-      required String desc,
-      required bool on,
-      required VoidCallback onTap}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: on ? t.primarySoft : t.bg,
-          border: Border.all(
-              color: on ? t.primary : t.border, width: on ? 1.5 : 1),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(children: [
-          Icon(icon, size: 20, color: on ? t.primaryInk : t.faint),
-          const SizedBox(width: 10),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: on ? t.primaryInk : t.ink)),
-              Text(desc, style: TextStyle(fontSize: 11, color: t.faint)),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  // ---- ③ 填写信息 ----
-  Widget _stepInfo(AppTokens t) {
-    final nameOk = _name.text.trim().isNotEmpty;
-    final targetOk = _targetNum >= 1;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _field(t, _name, '项目名字',
-          hint: '切片命名为 项目名-批次号-001.mp4 形式,输出仅支持 mp4 格式',
-          error: nameOk ? null : '项目名不能为空'),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(child: _field(t, _outDir, '切片目录')),
-        const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: () async {
-            final dir = await getDirectoryPath(confirmButtonText: '选择切片目录');
-            if (dir != null) setState(() => _outDir.text = dir);
-          },
-          icon: const Icon(Icons.folder_open, size: 15),
-          label: const Text('浏览'),
-        ),
-      ]),
-      const SizedBox(height: 14),
-      _field(t, _target, '总切片数',
-          hint: '默认 30',
-          digitsOnly: true,
-          error: targetOk ? null : '总切片数至少为 1'),
-    ]);
-  }
-
-  Widget _field(AppTokens t, TextEditingController c, String label,
-      {String? hint, String? error, bool digitsOnly = false}) {
-    return TextField(
-      controller: c,
-      keyboardType: digitsOnly ? TextInputType.number : null,
-      inputFormatters:
-          digitsOnly ? [FilteringTextInputFormatter.digitsOnly] : null,
-      style: TextStyle(fontSize: 13, color: t.ink),
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        errorText: error,
-      ),
-      onChanged: (_) => setState(() {}),
-    );
-  }
-
-  // ---- ④ 确认与运行 ----
-  Widget _stepConfirm(AppTokens t) {
-    // 自定义母版:无剧集与素材目录,改列母版文件(其所在目录即提交的素材根)
-    final episodes = _customMaster
-        ? '自定义母版(跳过拼接与重叠)'
-        : _picked != null
-            ? '自动识别 · ${_picked!.name} 共 ${_picked!.count} 集'
-            : '手动选取 · ${_pickedFiles!.length} 个文件';
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('确认任务信息,选择创建方式:', style: TextStyle(fontSize: 12.5, color: t.dim)),
-      const SizedBox(height: 14),
-      _summaryRow(t, '项目名字', _name.text.trim()),
-      if (_customMaster)
-        _summaryRow(t, '母版', _masterFile.text.trim())
-      else
-        _summaryRow(t, '素材目录', _dir.text.trim()),
-      _summaryRow(t, '剧集', episodes),
-      _summaryRow(t, '切片目录', _outDir.text.trim()),
-      _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
-      _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
-      const SizedBox(height: 10),
-      // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 76,
-          child: Text('ffmpeg',
-              style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
-        ),
-        Expanded(
-          child: Row(children: [
-            Icon(
-              st.ffmpegReady
-                  ? Icons.check_circle
-                  : (st.ffmpegPhase == 'failed'
-                      ? Icons.error_outline
-                      : Icons.hourglass_top),
-              size: 14,
-              color: st.ffmpegReady
-                  ? t.success
-                  : (st.ffmpegPhase == 'failed' ? t.danger : t.warn),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                st.ffmpegReady
-                    ? 'ffmpeg 已就绪(${st.ffmpegSource}),可以创建任务'
-                    : '${st.ffmpegInfo},就绪前不能创建任务',
-                style: TextStyle(
-                    fontSize: 12.5,
-                    color: st.ffmpegReady ? t.success : t.danger),
-              ),
-            ),
-          ]),
-        ),
-      ]),
-      const Spacer(),
-      Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
-          style: TextStyle(fontSize: 11.5, color: t.faint)),
-    ]);
-  }
-
-  Widget _summaryRow(AppTokens t, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 76,
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
-        ),
-        Expanded(
-          child: Text(value,
-              style: TextStyle(fontSize: 12.5, color: t.ink),
-              overflow: TextOverflow.ellipsis),
-        ),
-      ]),
     );
   }
 }

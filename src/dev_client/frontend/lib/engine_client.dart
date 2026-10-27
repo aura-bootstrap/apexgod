@@ -3,22 +3,46 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 
 import 'models.dart';
 
-/// EngineClient 拉起并驱动 Go 引擎(-serve 模式)。
+class ApiException implements Exception {
+  final int status;
+  final String message;
+  const ApiException(this.status, this.message);
+
+  @override
+  String toString() => 'HTTP $status: $message';
+}
+
 class EngineClient {
   Process? _proc;
-  late String baseUrl;
-  final http.Client _http = http.Client();
+  Future<void>? _disposal;
+  final http.Client _http;
+  Uri? _baseUri;
+  String _token = '';
+
+  EngineClient({http.Client? httpClient, String? baseUrl, String token = ''})
+      : _http = httpClient ?? IOClient(HttpClient()..findProxy = null) {
+    if (baseUrl != null) attach(baseUrl, token);
+  }
 
   bool get running => _proc != null;
+  Uri? get baseUri => _baseUri;
 
-  /// 启动引擎(隐藏窗口),从 stdout 首行读取 PORT=n 完成握手。
+  void attach(String baseUrl, String token) {
+    final uri = Uri.parse(baseUrl);
+    final loopback = uri.host == 'localhost' || uri.host == '127.0.0.1' || uri.host == '::1';
+    if (uri.scheme != 'http' || !loopback || uri.hasQuery || uri.hasFragment) {
+      throw ArgumentError('V3 EngineClient only attaches to a loopback HTTP sidecar');
+    }
+    _baseUri = uri;
+    _token = token;
+  }
+
   Future<void> start(String engineExe) async {
     if (_proc != null) return;
-    // 引擎以 windowsgui 子系统构建(见 build.ps1),本身无控制台窗口;
-    // dart:io 在 Windows 上没有 windowHidden 参数,无需也不能再传。
     _proc = await Process.start(
       engineExe,
       ['-serve', '-port', '0'],
@@ -26,243 +50,215 @@ class EngineClient {
       workingDirectory: File(engineExe).parent.absolute.path,
     );
     final completer = Completer<void>();
-    // 逐行扫描 PORT= 前缀(引擎自检日志可能先于 PORT 输出)
-    _proc!.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-      if (line.startsWith('PORT=') && !completer.isCompleted) {
-        baseUrl = 'http://127.0.0.1:${line.substring(5)}';
+    var port = '';
+    var token = '';
+    void completeHandshake() {
+      if (port.isNotEmpty && token.isNotEmpty && !completer.isCompleted) {
+        attach('http://127.0.0.1:$port', token);
         completer.complete();
       }
-    });
+    }
+    _proc!.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(
+      (line) {
+        if (line.startsWith('PORT=')) port = line.substring(5).trim();
+        if (line.startsWith('TOKEN=')) token = line.substring(6).trim();
+        completeHandshake();
+      },
+      onError: (Object error) {
+        if (!completer.isCompleted) completer.completeError(error);
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.completeError(StateError('V3 sidecar exited before PORT/TOKEN handshake'));
+        }
+      },
+    );
     _proc!.stderr.drain<void>();
     unawaited(_proc!.exitCode.then((_) => _proc = null));
-    // 首跑遇杀软扫描全新引擎 exe 可能耗数秒,留足余量
-    await completer.future.timeout(
-      const Duration(seconds: 15),
-      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT)'),
-    );
-  }
-
-  Future<void> dispose() async {
-    _proc?.kill();
-    _proc = null;
-    _http.close();
-  }
-
-  Uri _u(String path) => Uri.parse('$baseUrl$path');
-
-  Future<Map<String, dynamic>> getConfig() async =>
-      decodeJsonObject(await _get('/api/config'));
-
-  /// 保存配置;校验失败抛 ConfigValidationException(含字段错误列表)。
-  Future<void> putConfig(Map<String, dynamic> cfg) async {
-    final resp = await _http.put(_u('/api/config'),
-        headers: {'Content-Type': 'application/json'}, body: jsonEncode(cfg));
-    if (resp.statusCode == 422) {
-      final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
-      final errs = (j['errors'] as List? ?? [])
-          .map((e) => FieldIssue(e['field'] as String, e['msg'] as String))
-          .toList();
-      throw ConfigValidationException(errs);
-    }
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
+    try {
+      await completer.future.timeout(const Duration(seconds: 15));
+    } catch (_) {
+      _proc?.kill();
+      _proc = null;
+      rethrow;
     }
   }
 
-  /// 配置历史列表(新→旧;侧边栏「版本管理」)。
-  Future<List<ConfigHistEntry>> configHistory() async {
-    final list = jsonDecode(await _get('/api/config/history')) as List;
-    return list
-        .map((e) => ConfigHistEntry.fromJson(e as Map<String, dynamic>))
+  Uri _uri(String path) {
+    final base = _baseUri;
+    if (base == null) throw StateError('V3 sidecar is not attached');
+    return base.resolve(path);
+  }
+
+  Map<String, String> get _headers => {
+    'X-Fengshen-Token': _token,
+    'Content-Type': 'application/json',
+  };
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final request = http.Request(method, _uri(path));
+    request.followRedirects = false;
+    request.headers.addAll(_headers);
+    if (body != null) request.body = jsonEncode(body);
+    final streamed = await _http.send(request).timeout(const Duration(seconds: 20));
+    final response = await http.Response.fromStream(streamed);
+    final text = utf8.decode(response.bodyBytes);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      var message = text;
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map && decoded['error'] is String) message = decoded['error'] as String;
+      } catch (_) {}
+      throw ApiException(response.statusCode, message);
+    }
+    final decoded = jsonDecode(text);
+    if (decoded is! Map) throw const FormatException('V3 API response must be a JSON object');
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<V3Config> getConfig() async =>
+      V3Config.fromJson(await _send('GET', '/api/config'));
+
+  Future<V3Config> putConfig(V3Config config) async {
+    final response = await _send('PUT', '/api/config', body: config.toJson());
+    return V3Config.fromJson(Map<String, dynamic>.from(response['config'] as Map));
+  }
+
+  Future<ToolStatus> tools() async => ToolStatus.fromJson(await _send('GET', '/api/tools'));
+
+  Future<List<V3Job>> tasks() async {
+    final response = await _send('GET', '/api/tasks');
+    return (response['tasks'] as List? ?? const [])
+        .map((value) => V3Job.fromJson(Map<String, dynamic>.from(value as Map)))
         .toList();
   }
 
-  /// 取单条配置历史 payload(回滚时回填编辑器,走正常自动保存落盘)。
-  Future<Map<String, dynamic>> configHistoryPayload(int version) async =>
-      decodeJsonObject(await _get('/api/config/history/$version'));
+  Future<V3Job> taskDetail(String id) async =>
+      V3Job.fromJson(await _send('GET', '/api/tasks/$id'));
 
-  Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
-
-  /// 智能扫描:识别目录下所有视频的自增命名分组。
-  Future<Map<String, dynamic>> smartScan(String dir) async =>
-      _postJson('/api/scan/smart', {'dir': dir});
-
-  /// 按传入 dir+regex 预览匹配数(即时反馈用,不依赖已保存配置)。
-  Future<Map<String, dynamic>> previewScan(String dir, String regex) async =>
-      _postJson('/api/scan/preview', {'dir': dir, 'regex': regex});
-
-  /// 列出目录下全部视频文件(手动指定模式的文件选择器用)。
-  Future<List<Map<String, dynamic>>> scanFiles(String dir) async {
-    final j = await _postJson('/api/scan/files', {'dir': dir});
-    return (j['files'] as List? ?? []).cast<Map<String, dynamic>>();
-  }
-
-  // ---- 任务 ----
-
-  /// 任务列表窗口页(滚动加载:默认取最新 100 条;
-  /// beforeId=往下翻更旧(取 id 小于 beforeId 的),afterId=往上翻更新(取 id 大于 afterId 的))。
-  Future<TaskWindow> tasks({int beforeId = 0, int afterId = 0, int limit = 100}) async {
-    final params = <String, String>{'limit': '$limit'};
-    if (beforeId > 0) params['before_id'] = '$beforeId';
-    if (afterId > 0) params['after_id'] = '$afterId';
-    final j = decodeJsonObject(
-        await _get(Uri(path: '/api/tasks', queryParameters: params).toString()));
-    return TaskWindow(
-      (j['tasks'] as List? ?? [])
-          .map((e) => TaskInfo.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      (j['total'] as num?)?.toInt() ?? 0,
-      j['has_newer'] as bool? ?? false,
-      j['has_older'] as bool? ?? false,
-    );
-  }
-
-  /// 最近运行过的任务(无则 null)。
-  Future<TaskInfo?> latestTask() async {
-    final j = decodeJsonObject(await _get('/api/tasks/latest'));
-    final b = j['task'];
-    if (b == null) return null;
-    return TaskInfo.fromJson(b as Map<String, dynamic>);
-  }
-
-  /// 任务详情。
-  Future<TaskInfo> taskDetail(int id) async =>
-      TaskInfo.fromJson(decodeJsonObject(await _get('/api/tasks/$id')));
-
-  /// 创建任务(参数快照在引擎侧取全局配置);run_now=true 时创建即运行。
-  /// 切片命名由引擎从项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID),前端不传模板。
-  /// 返回创建出的任务。
-  Future<TaskInfo> createTask({
-    String name = '',
-    required String srcDir,
-    String episodeRegex = '',
-    List<String> episodeFiles = const [],
-    String masterFile = '', // 自定义母版;非空则引擎跳过拼接与重叠检测
-    String outDir = '',
-    int target = 0,
-    bool runNow = false,
+  Future<V3Job> createTask({
+    required String name,
+    required String prompt,
+    List<LocalMaterial> materials = const [],
+    bool runNow = true,
   }) async {
-    final j = await _postJson('/api/tasks', {
+    final response = await _send('POST', '/api/tasks', body: {
       'name': name,
-      'src_dir': srcDir,
-      'episode_regex': episodeRegex,
-      'episode_files': episodeFiles,
-      'master_file': masterFile,
-      'out_dir': outDir,
-      'target': target,
+      'prompt': prompt,
+      'materials': materials.map((value) => value.toJson()).toList(),
       'run_now': runNow,
     });
-    return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
+    return V3Job.fromJson(Map<String, dynamic>.from(response['task'] as Map));
   }
 
-  /// 运行任务(断点续跑;已完成版本不重做)。
-  /// 引擎空闲→'started';忙→入队 'queued'(一轮结束自动调度)。
-  Future<String> runTask(int id) async {
-    final j = await _postJson('/api/tasks/$id/run');
-    return j['status'] as String? ?? 'started';
+  Future<V3Job> runTask(String id) async {
+    final response = await _send('POST', '/api/tasks/$id/run', body: const {});
+    return V3Job.fromJson(Map<String, dynamic>.from(response['task'] as Map));
   }
 
-  /// 手动暂停:运行中→停止(队列继续);排队中→移出队列。
-  Future<void> stopTask(int id) async => _postJson('/api/tasks/$id/stop');
+  Future<V3Job> cancelTask(String id) async {
+    final response = await _send('POST', '/api/tasks/$id/cancel', body: const {});
+    return V3Job.fromJson(Map<String, dynamic>.from(response['task'] as Map));
+  }
 
-  Future<void> deleteTask(int id) async {
-    final resp = await _http.delete(_u('/api/tasks/$id'));
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
+  Future<List<ArtifactRecord>> artifacts(String id) async {
+    final response = await _send('GET', '/api/tasks/$id/artifacts');
+    return (response['artifacts'] as List? ?? const [])
+        .map((value) => ArtifactRecord.fromJson(Map<String, dynamic>.from(value as Map)))
+        .toList();
+  }
+
+  Future<void> deleteTask(String id) async {
+    await _send('DELETE', '/api/tasks/$id');
+  }
+
+  Stream<EngineEvent> events() {
+    late StreamController<EngineEvent> controller;
+    StreamSubscription<String>? chunks;
+    var cancelled = false;
+
+    Future<void> cancelChunks() async {
+      cancelled = true;
+      await chunks?.cancel();
     }
-  }
 
-  Future<void> stop() async => _postJson('/api/stop');
-
-  Future<Map<String, dynamic>> runState() async =>
-      decodeJsonObject(await _get('/api/run/state'));
-
-  Future<Map<String, dynamic>> ffmpegStatus() async =>
-      decodeJsonObject(await _get('/api/ffmpeg/status'));
-
-  /// 引擎 fonts/ 目录的字体文件名列表(色带文字字体下拉用;无目录返回空)。
-  Future<List<String>> fonts() async {
-    final j = decodeJsonObject(await _get('/api/fonts'));
-    return (j['fonts'] as List? ?? []).map((e) => e.toString()).toList();
-  }
-
-  /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
-  Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
-
-  Future<String> _get(String path) async {
-    final resp = await _http.get(_u(path));
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
-    return utf8.decode(resp.bodyBytes);
-  }
-
-  Future<Map<String, dynamic>> _postJson(String path,
-      [Map<String, dynamic>? body]) async {
-    final resp = await _http.post(_u(path),
-        headers: {'Content-Type': 'application/json'},
-        body: body == null ? '{}' : jsonEncode(body));
-    if (resp.statusCode >= 400) {
-      final text = utf8.decode(resp.bodyBytes);
-      String msg = text;
-      try {
-        msg = decodeJsonObject(text)['error'] as String? ?? text;
-      } catch (_) {}
-      throw ApiException(resp.statusCode, msg);
-    }
-    return decodeJsonObject(utf8.decode(resp.bodyBytes));
-  }
-
-  /// 订阅 SSE 事件流;断线由调用方决定重连。
-  Stream<EngineEvent> events() async* {
-    final req = http.Request('GET', _u('/events'));
-    final resp = await _http.send(req);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, 'SSE 连接失败');
-    }
-    final buf = StringBuffer();
-    await for (final chunk in resp.stream.transform(utf8.decoder)) {
-      buf.write(chunk);
-      var text = buf.toString();
-      int idx;
-      while ((idx = text.indexOf('\n\n')) >= 0) {
-        final frame = text.substring(0, idx);
-        text = text.substring(idx + 2);
-        for (final line in frame.split('\n')) {
-          if (line.startsWith('data: ')) {
-            try {
-              yield EngineEvent.fromJson(
-                  jsonDecode(line.substring(6)) as Map<String, dynamic>);
-            } catch (_) {/* 跳过坏帧 */}
+    controller = StreamController<EngineEvent>(
+      onListen: () {
+        unawaited(() async {
+          try {
+            final request = http.Request('GET', _uri('/events'));
+            request.followRedirects = false;
+            request.headers.addAll(_headers);
+            final response = await _http.send(request);
+            if (response.statusCode != 200) {
+              throw ApiException(response.statusCode, 'V3 SSE connection failed');
+            }
+            final buffer = StringBuffer();
+            chunks = response.stream.transform(utf8.decoder).listen(
+              (chunk) {
+                if (cancelled) return;
+                buffer.write(chunk);
+                var text = buffer.toString();
+                int index;
+                while ((index = text.indexOf('\n\n')) >= 0) {
+                  final frame = text.substring(0, index);
+                  text = text.substring(index + 2);
+                  for (final line in frame.split('\n')) {
+                    if (line.startsWith('data: ')) {
+                      try {
+                        controller.add(EngineEvent.fromJson(
+                          Map<String, dynamic>.from(jsonDecode(line.substring(6)) as Map),
+                        ));
+                      } catch (_) {
+                        // Ignore malformed events; a subsequent task refresh reconciles state.
+                      }
+                    }
+                  }
+                }
+                buffer
+                  ..clear()
+                  ..write(text);
+              },
+              onError: (Object error, StackTrace stack) {
+                if (!cancelled) controller.addError(error, stack);
+              },
+              onDone: () {
+                if (!cancelled) unawaited(controller.close());
+              },
+            );
+            if (cancelled) await chunks!.cancel();
+          } catch (error, stack) {
+            if (!cancelled) {
+              controller.addError(error, stack);
+              await controller.close();
+            }
           }
-        }
-      }
-      buf
-        ..clear()
-        ..write(text);
+        }());
+      },
+      onCancel: cancelChunks,
+    );
+    return controller.stream;
+  }
+
+  Future<void> dispose() => _disposal ??= _stopSidecar();
+
+  Future<void> _stopSidecar() async {
+    final proc = _proc;
+    _proc = null;
+    _http.close();
+    if (proc == null) return;
+    try {
+      await proc.stdin.close();
+    } catch (_) {}
+    try {
+      await proc.exitCode.timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      proc.kill();
+      await proc.exitCode;
     }
   }
-}
-
-class FieldIssue {
-  final String field, msg;
-  const FieldIssue(this.field, this.msg);
-}
-
-class ConfigValidationException implements Exception {
-  final List<FieldIssue> issues;
-  const ConfigValidationException(this.issues);
-  @override
-  String toString() => issues.map((e) => '${e.field}: ${e.msg}').join('\n');
-}
-
-class ApiException implements Exception {
-  final int status;
-  final String message;
-  const ApiException(this.status, this.message);
-  @override
-  String toString() => 'HTTP $status: $message';
 }

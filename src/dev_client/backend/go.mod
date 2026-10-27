@@ -3,10 +3,13 @@ module fengshen-slicer
 go 1.25.0
 
 require (
+	fengshen-slicer/generation_server v0.0.0
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0
 	modernc.org/sqlite v1.57.0
 )
+
+replace fengshen-slicer/generation_server => ../../generation_server
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

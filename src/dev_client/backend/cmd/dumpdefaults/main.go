@@ -1,6 +1,4 @@
-// dumpdefaults 打印 dev_client 全量默认参数(config.Default())为 JSON。
-// dev_client 不连服务器,全部参数本地处理;本工具用于把其参数集导出成 JSON 以便对比。
-// 用法:go run ./cmd/dumpdefaults > dev_client_params.json
+// dumpdefaults prints the strict, offline V3 development configuration.
 package main
 
 import (
@@ -8,11 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/v3"
 )
 
 func main() {
-	out, err := json.MarshalIndent(config.Default(), "", "  ")
+	out, err := json.MarshalIndent(v3.DefaultConfig(), "", "  ")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
