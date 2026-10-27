@@ -1,11 +1,15 @@
 ﻿# Compile the Inno installer for dev_client from release\dev_client\ (assemble the release folder first).
+param(
+  [string]$ReleaseDir = 'release\dev_client',
+  [string]$OutputDir = 'installer\dev_client\output'
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\dev_client
 Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
 
 # 预植字体:仓根 fonts\ → release\dev_client\fonts\(引擎 resolveFont 读 exeDir/fonts)。
 # 缺字体只告警不阻断:先跑 installer\fetch_fonts.ps1 补齐(清单 fonts\manifest.json)。
-$rel = 'release\dev_client'
+$rel = $ReleaseDir
 $dstFonts = Join-Path $rel 'fonts'
 $fontFiles = Get-ChildItem 'fonts' -File -ErrorAction SilentlyContinue |
   Where-Object { $_.Extension -in '.ttf', '.otf', '.ttc' }
@@ -26,6 +30,6 @@ if (-not (Test-Path $iscc)) {
 }
 if (-not $iscc) { throw 'ISCC.exe not found, install Inno Setup 6 first' }
 
-& $iscc "$root\setup.iss"
+& $iscc "/DMyReleaseDir=$ReleaseDir" "/DMyOutputDir=$OutputDir" "$root\setup.iss"
 if ($LASTEXITCODE -ne 0) { throw 'ISCC compile failed' }
-Write-Host "Installer ready: $root\output\" -ForegroundColor Green
+Write-Host "Installer ready: $OutputDir\" -ForegroundColor Green

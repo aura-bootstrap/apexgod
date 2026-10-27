@@ -1,17 +1,26 @@
 ; 峰神引擎-切片生成器(开发版)Windows 安装包(Inno Setup 6)—— 开发版(全参数面板可调,不连服务器)
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
-; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v2.13.26-installer.exe
+; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v3.0.0-installer.exe
 
 #define MyAppName "峰神引擎-切片生成器(开发版)"
-#define MyAppVersion "2.13.36"
+#define MyAppVersion "3.0.0"
+#define MyAppBuild "1"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
+#ifndef MyReleaseDir
+#define MyReleaseDir "release\dev_client"
+#endif
+#ifndef MyOutputDir
+#define MyOutputDir "installer\dev_client\output"
+#endif
 
 [Setup]
 ; 与用户版不同的 AppId:两版可并存安装
 AppId={{C9F3B2D5-4A6E-5F9B-AD7C-3E2F1B9D8C4D}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
+VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到用户目录(与用户版不同目录,可并存)
 DefaultDirName={localappdata}\Programs\FengshenSlicerInternal
@@ -19,7 +28,7 @@ DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=installer\dev_client\output
+OutputDir={#MyOutputDir}
 OutputBaseFilename=峰神引擎-切片生成器-开发版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
@@ -41,7 +50,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)
-Source: "release\dev_client\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log,.git,*\.git\*"
 
 [Icons]

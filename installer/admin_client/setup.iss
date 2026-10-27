@@ -1,17 +1,26 @@
 ; 峰神授权码管理端 Windows 安装包(Inno Setup 6)—— 管理端(授权码/参数/审计后台,连 billing_server)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
-; 产物: installer\admin_client\output\峰神引擎-切片生成器-管理版-v1.2.22-installer.exe
+; 产物: installer\admin_client\output\峰神引擎-切片生成器-管理版-v3.0.0-installer.exe
 
 #define MyAppName "峰神授权码管理端"
-#define MyAppVersion "1.2.28"
+#define MyAppVersion "3.0.0"
+#define MyAppBuild "1"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
+#ifndef MyReleaseDir
+#define MyReleaseDir "release\admin_client\windows"
+#endif
+#ifndef MyOutputDir
+#define MyOutputDir "installer\admin_client\output"
+#endif
 
 [Setup]
 ; 独立 AppId:与用户版可并存安装
 AppId={{BEE84E37-6BB7-4846-8EF6-61DB9CEDCFF0}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
+VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到用户目录(与用户版不同目录,可并存)
 DefaultDirName={localappdata}\Programs\FengshenCardAdmin
@@ -19,7 +28,7 @@ DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=installer\admin_client\output
+OutputDir={#MyOutputDir}
 OutputBaseFilename=峰神引擎-切片生成器-管理版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
@@ -37,7 +46,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落应用私有目录，不存密码
-Source: "release\admin_client\windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

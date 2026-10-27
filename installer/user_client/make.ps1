@@ -1,11 +1,15 @@
 ﻿# Compile the Inno installer for user_client from release\user_client\ (assemble the release folder first).
+param(
+  [string]$ReleaseDir = 'release\user_client',
+  [string]$OutputDir = 'installer\user_client\output'
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\user_client
 Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
 
 # 打包前清场:release\ 是组装暂存区,若在原地跑过程序会留下运行时产物
 # (授权文件/锁/库/日志)。setup.iss 的 Excludes 是第一道闸,这里再清一遍双保险。
-$rel = 'release\user_client'
+$rel = $ReleaseDir
 $dbNames = @(Get-ChildItem $rel -Filter '*.db*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
 $residue = @('app.lock', 'config.json', 'ui_settings.json', 'cardkey.json', 'device_identity.json', 'license.json') + $dbNames
 foreach ($n in $residue) {
@@ -40,6 +44,6 @@ if (-not (Test-Path $iscc)) {
 }
 if (-not $iscc) { throw 'ISCC.exe not found, install Inno Setup 6 first' }
 
-& $iscc "$root\setup.iss"
+& $iscc "/DMyReleaseDir=$ReleaseDir" "/DMyOutputDir=$OutputDir" "$root\setup.iss"
 if ($LASTEXITCODE -ne 0) { throw 'ISCC compile failed' }
-Write-Host "Installer ready: $root\output\" -ForegroundColor Green
+Write-Host "Installer ready: $OutputDir\" -ForegroundColor Green
