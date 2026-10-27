@@ -21,11 +21,19 @@ type ObjectMetadata struct {
 	SHA256 string
 }
 
+type UploadAuthorization struct {
+	URL             string
+	RequiredHeaders map[string]string
+	ExpiresAt       time.Time
+}
+
 // Store privately persists normalized objects and issues short, key-scoped URLs.
 type Store interface {
 	Put(context.Context, string, io.Reader) (ObjectMetadata, error)
 	Delete(context.Context, string) error
 	PresignGet(context.Context, string, time.Duration) (string, error)
+	PresignPut(context.Context, string, int64, string, time.Duration) (UploadAuthorization, error)
+	ReadObject(context.Context, string, int64) ([]byte, ObjectMetadata, error)
 }
 
 type memoryObject struct {
@@ -47,6 +55,12 @@ func NewMemoryStore() *MemoryStore {
 		panic(err)
 	}
 	return store
+}
+
+func (s *MemoryStore) SetClock(now func() time.Time) {
+	if now != nil {
+		s.now = now
+	}
 }
 
 func (s *MemoryStore) Put(_ context.Context, key string, reader io.Reader) (ObjectMetadata, error) {

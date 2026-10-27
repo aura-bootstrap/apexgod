@@ -24,10 +24,17 @@ func (r *countingReader) Read(buffer []byte) (int, error) {
 	return count, err
 }
 
+type S3API interface {
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+	HeadObject(context.Context, *s3.HeadObjectInput, ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+}
+
 // S3Store has no public-object or bucket-list operation. Server-side encryption
 // is set on every write; the bucket policy separately blocks public access/TLS.
 type S3Store struct {
-	client  *s3.Client
+	client  S3API
 	presign *s3.PresignClient
 	bucket  string
 }
@@ -76,6 +83,33 @@ func (s *S3Store) PresignGet(ctx context.Context, key string, ttl time.Duration)
 		return "", err
 	}
 	return request.URL, nil
+}
+
+func (s *S3Store) ReadObject(ctx context.Context, key string, maxBytes int64) ([]byte, ObjectMetadata, error) {
+	if key == "" || maxBytes <= 0 {
+		return nil, ObjectMetadata{}, errors.New("object key and positive read limit are required")
+	}
+	head, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, ObjectMetadata{}, err
+	}
+	if head.ContentLength == nil || *head.ContentLength < 0 || *head.ContentLength > maxBytes {
+		return nil, ObjectMetadata{}, errors.New("object size exceeds the read limit")
+	}
+	response, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, ObjectMetadata{}, err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	if err != nil {
+		return nil, ObjectMetadata{}, err
+	}
+	if int64(len(data)) > maxBytes || int64(len(data)) != *head.ContentLength {
+		return nil, ObjectMetadata{}, errors.New("object size changed during read")
+	}
+	digest := sha256.Sum256(data)
+	return data, ObjectMetadata{Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 var _ Store = (*S3Store)(nil)
