@@ -238,6 +238,16 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
+  test('V3 MiniMax 默认与可选项仅开放视频产物', () {
+    expect(getPath(defaultV3Config(), 'server.allowed_artifact_kinds'), ['video']);
+    final field = configPagesV3
+        .expand((page) => page.groups)
+        .expand((group) => group.fields)
+        .singleWhere((field) => field.key == 'server.allowed_artifact_kinds');
+    expect(field.options, ['video']);
+    expect(field.optionLabels, {'video': '视频'});
+  });
+
   test('AdminApi 九类配置操作只通过 query 传 v3 track', () async {
     final requests = <http.Request>[];
     Future<http.Response> handler(http.Request request) async {
