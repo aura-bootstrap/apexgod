@@ -42,9 +42,14 @@ type realChain struct {
 
 func newRealChain(t *testing.T) *realChain {
 	t.Helper()
-	billing := billingtest.New(t)
 	upstreams := generationtest.NewUpstreams(t, testDeepSeekKey, testMiniMaxKey)
-	billing.ConfigureV3(t, upstreams.DeepSeekURL(), upstreams.MiniMaxURL(), testDeepSeekKey, testMiniMaxKey)
+	return newRealChainWithUpstreams(t, upstreams, testDeepSeekKey, testMiniMaxKey)
+}
+
+func newRealChainWithUpstreams(t *testing.T, upstreams *generationtest.Upstreams, deepSeekKey, miniMaxKey string) *realChain {
+	t.Helper()
+	billing := billingtest.New(t)
+	billing.ConfigureV3(t, upstreams.DeepSeekURL(), upstreams.MiniMaxURL(), deepSeekKey, miniMaxKey)
 	authorization := &generationAuthorization{delegate: billing}
 	generation := generationtest.NewHarness(t, authorization, billing.Secrets, upstreams)
 	root := t.TempDir()

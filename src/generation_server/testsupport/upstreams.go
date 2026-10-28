@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,6 +46,11 @@ type Upstreams struct {
 	miniMaxKey        string
 	deepSeek          *httptest.Server
 	miniMax           *httptest.Server
+	live              bool
+	deepSeekURL       string
+	miniMaxURL        string
+	deepSeekClient    *http.Client
+	miniMaxClient     *http.Client
 }
 
 func NewUpstreams(t *testing.T, deepSeekKey, miniMaxKey string) *Upstreams {
@@ -55,21 +61,122 @@ func NewUpstreams(t *testing.T, deepSeekKey, miniMaxKey string) *Upstreams {
 	}
 	u.deepSeek = httptest.NewTLSServer(http.HandlerFunc(u.serveDeepSeek))
 	u.miniMax = httptest.NewTLSServer(http.HandlerFunc(u.serveMiniMax))
+	u.deepSeekURL = u.deepSeek.URL + "/v1/chat/completions"
+	u.miniMaxURL = u.miniMax.URL + "/v1/videos"
+	u.deepSeekClient = u.deepSeek.Client()
+	u.miniMaxClient = u.miniMax.Client()
 	t.Cleanup(u.deepSeek.Close)
 	t.Cleanup(u.miniMax.Close)
 	return u
 }
 
-func (u *Upstreams) DeepSeekURL() string { return u.deepSeek.URL + "/v1/chat/completions" }
-func (u *Upstreams) MiniMaxURL() string  { return u.miniMax.URL + "/v1/videos" }
-func (u *Upstreams) DeepSeekClient() *http.Client {
-	return u.deepSeek.Client()
+func NewLiveUpstreams(t *testing.T, deepSeekURL, miniMaxURL string) *Upstreams {
+	t.Helper()
+	u := &Upstreams{live: true, deepSeekURL: deepSeekURL, miniMaxURL: miniMaxURL}
+	u.deepSeekClient = &http.Client{Transport: observingTransport{base: http.DefaultTransport, observe: func(request *http.Request) {
+		u.observeDeepSeek(request)
+	}}}
+	u.miniMaxClient = &http.Client{Transport: observingTransport{base: http.DefaultTransport, observe: func(request *http.Request) {
+		u.observeMiniMax(request)
+	}}}
+	return u
 }
-func (u *Upstreams) MiniMaxClient() *http.Client { return u.miniMax.Client() }
+
+func (u *Upstreams) DeepSeekURL() string { return u.deepSeekURL }
+func (u *Upstreams) MiniMaxURL() string  { return u.miniMaxURL }
+func (u *Upstreams) DeepSeekClient() *http.Client {
+	return u.deepSeekClient
+}
+func (u *Upstreams) MiniMaxClient() *http.Client { return u.miniMaxClient }
+func (u *Upstreams) Live() bool                  { return u.live }
 
 func (u *Upstreams) record(provider, operation string) {
 	u.mu.Lock()
 	u.calls = append(u.calls, Call{Sequence: u.sequence.Add(1), Provider: provider, Operation: operation})
+	u.mu.Unlock()
+}
+
+type observingTransport struct {
+	base    http.RoundTripper
+	observe func(*http.Request)
+}
+
+func (t observingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	t.observe(request)
+	return t.base.RoundTrip(request)
+}
+
+func observedRequestBody(request *http.Request) []byte {
+	if request.GetBody == nil {
+		return nil
+	}
+	body, err := request.GetBody()
+	if err != nil {
+		return nil
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, 64<<20))
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+func (u *Upstreams) observeDeepSeek(request *http.Request) {
+	u.record("deepseek", "refine")
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(observedRequestBody(request), &payload); err != nil || len(payload.Messages) != 2 {
+		return
+	}
+	var input DeepSeekSubmission
+	if err := json.Unmarshal([]byte(payload.Messages[1].Content), &input); err != nil {
+		return
+	}
+	u.mu.Lock()
+	u.deepSeekRequests = append(u.deepSeekRequests, input)
+	u.mu.Unlock()
+}
+
+func (u *Upstreams) observeMiniMax(request *http.Request) {
+	operation := "status"
+	if request.Method == http.MethodPost {
+		operation = "submit"
+	} else if strings.HasSuffix(request.URL.Path, "/content") {
+		operation = "content"
+	}
+	u.record("minimax", operation)
+	if operation != "submit" {
+		return
+	}
+	var payload struct {
+		Model          string `json:"model"`
+		Prompt         string `json:"prompt"`
+		Seconds        int    `json:"seconds"`
+		Size           string `json:"size"`
+		InputReference struct {
+			ImageURL string `json:"image_url"`
+		} `json:"input_reference"`
+	}
+	if err := json.Unmarshal(observedRequestBody(request), &payload); err != nil {
+		return
+	}
+	marker := strings.Index(payload.InputReference.ImageURL, ";base64,")
+	if !strings.HasPrefix(payload.InputReference.ImageURL, "data:image/") || marker < 0 {
+		return
+	}
+	image, err := base64.StdEncoding.DecodeString(payload.InputReference.ImageURL[marker+len(";base64,"):])
+	if err != nil {
+		return
+	}
+	u.mu.Lock()
+	u.miniMaxRequests = append(u.miniMaxRequests, MiniMaxSubmission{
+		Model: payload.Model, Prompt: payload.Prompt, Seconds: payload.Seconds, Size: payload.Size, ImagePNG: image,
+	})
 	u.mu.Unlock()
 }
 
@@ -238,5 +345,9 @@ func (u *Upstreams) MiniMaxSubmissions() []MiniMaxSubmission {
 }
 
 func (u *Upstreams) String() string {
-	return fmt.Sprintf("fake upstreams: %d calls", len(u.Calls()))
+	mode := "fake"
+	if u.live {
+		mode = "live"
+	}
+	return fmt.Sprintf("%s upstreams: %d calls", mode, len(u.Calls()))
 }
