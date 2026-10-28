@@ -56,6 +56,7 @@ type PortraitVideoDraft struct {
 const maxPortraitImageBytes = 15 << 20
 
 var errImagePreparationRequired = errors.New("image validation is required for the refreshed configuration")
+var errImageReplacementRequired = errors.New("image upload must be replaced before generation")
 
 func (e *Engine) emit(jobID, eventType string, jobError *contracts.JobError) {
 	if e.OnEvent == nil {
@@ -226,7 +227,7 @@ func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool
 	}
 	template, err := selectTemplate(config, job.Input.TemplateID, job.Input.TemplateVersion)
 	if err != nil {
-		return false, err
+		return false, &generationapi.Error{Code: contracts.CodeInvalidRequest, Message: "selected template is unavailable in the refreshed V3 configuration"}
 	}
 	templateHash, err := templateDigest(template)
 	if err != nil {
@@ -239,49 +240,73 @@ func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool
 	return true, nil
 }
 
-func (e *Engine) prepareImage(ctx context.Context, job *v3store.Job, allowConfigRefresh bool) error {
+func isImageMissing(err error) bool {
+	var apiError *generationapi.Error
+	return errors.As(err, &apiError) && !apiError.Unknown &&
+		(apiError.Code == contracts.CodeNotFound || apiError.Code == contracts.CodeImageUploadExpired)
+}
+
+func isImageExpired(err error) bool {
+	var apiError *generationapi.Error
+	return errors.As(err, &apiError) && !apiError.Unknown && apiError.Code == contracts.CodeImageUploadExpired
+}
+
+func (e *Engine) prepareImage(ctx context.Context, job *v3store.Job, allowConfigRefresh, allowImageReplacement bool) error {
 	if e.API == nil || e.Guard == nil {
 		return errors.New("V3 generation API or authorization is not configured")
 	}
-	if job.ImageState == v3store.ImageValidated {
-		return nil
-	}
-	imageID := job.Input.Image.ImageID
-	if job.ImageState != v3store.ImageUploaded {
-		data, _, err := readPortraitImage(job.LocalImagePath, job.Input.Image.SHA256)
-		if err != nil {
+	replace := func(err error) error {
+		if !isImageMissing(err) || !allowImageReplacement {
 			return err
 		}
-		upload, err := e.API.CreateImageUpload(ctx, generationapi.ImageUploadParams{
-			Size: job.ImageSize, SHA256: job.Input.Image.SHA256,
-			ConfigRef: job.ConfigRef, ClientVersion: e.ClientVersion,
-		}, e.envelopeFactory(job.ConfigRef))
+		if resetErr := e.Store.ResetImage(ctx, job.ID, job.Input.Image.ImageID); resetErr != nil {
+			return resetErr
+		}
+		e.emit(job.ID, "job", nil)
+		return errImageReplacementRequired
+	}
+	complete := func(imageID string) (*generationapi.ImageValidation, error) {
+		validation, err := e.API.CompleteImageUpload(ctx, imageID, job.Input.Image.SHA256, job.ConfigRef, e.ClientVersion, e.envelopeFactory(job.ConfigRef))
 		if isConfigStale(err) && allowConfigRefresh {
 			refreshed, refreshErr := e.refreshStaleConfig(ctx, job)
 			if refreshErr != nil {
-				return refreshErr
+				return nil, refreshErr
 			}
 			if refreshed {
-				return errImagePreparationRequired
+				return nil, errImagePreparationRequired
 			}
 		}
-		if err != nil {
-			return err
-		}
-		imageID = upload.ImageID
-		if err := e.Store.RecordImageUpload(ctx, job.ID, imageID); err != nil {
-			return err
-		}
-		e.emit(job.ID, "job", nil)
-		if err := e.API.UploadImage(ctx, *upload, data, job.Input.Image.SHA256); err != nil {
-			return err
-		}
-		if err := e.Store.MarkImageUploaded(ctx, job.ID, imageID); err != nil {
-			return err
-		}
-		e.emit(job.ID, "job", nil)
+		return validation, err
 	}
-	_, err := e.API.CompleteImageUpload(ctx, imageID, job.Input.Image.SHA256, job.ConfigRef, e.ClientVersion, e.envelopeFactory(job.ConfigRef))
+	markValidated := func(validation *generationapi.ImageValidation) error {
+		if err := e.Store.MarkImageValidated(ctx, job.ID, validation.ImageID, validation.ExpiresAt); err != nil {
+			return err
+		}
+		e.emit(job.ID, "job", nil)
+		return nil
+	}
+	if job.ImageState == v3store.ImageValidated {
+		if job.ImageExpiresAt.After(time.Now().UTC()) {
+			return nil
+		}
+		return replace(&generationapi.Error{Code: contracts.CodeImageUploadExpired})
+	}
+	imageID := job.Input.Image.ImageID
+	if job.ImageState == v3store.ImageUploading || job.ImageState == v3store.ImageUploaded {
+		validation, err := complete(imageID)
+		if err != nil {
+			return replace(err)
+		}
+		return markValidated(validation)
+	}
+	data, _, err := readPortraitImage(job.LocalImagePath, job.Input.Image.SHA256)
+	if err != nil {
+		return err
+	}
+	upload, err := e.API.CreateImageUpload(ctx, generationapi.ImageUploadParams{
+		Size: job.ImageSize, SHA256: job.Input.Image.SHA256,
+		ConfigRef: job.ConfigRef, ClientVersion: e.ClientVersion,
+	}, e.envelopeFactory(job.ConfigRef))
 	if isConfigStale(err) && allowConfigRefresh {
 		refreshed, refreshErr := e.refreshStaleConfig(ctx, job)
 		if refreshErr != nil {
@@ -294,14 +319,26 @@ func (e *Engine) prepareImage(ctx context.Context, job *v3store.Job, allowConfig
 	if err != nil {
 		return err
 	}
-	if err := e.Store.MarkImageValidated(ctx, job.ID, imageID); err != nil {
+	imageID = upload.ImageID
+	if err := e.Store.RecordImageUpload(ctx, job.ID, imageID); err != nil {
 		return err
 	}
 	e.emit(job.ID, "job", nil)
-	return nil
+	if err := e.API.UploadImage(ctx, *upload, data, job.Input.Image.SHA256); err != nil {
+		return err
+	}
+	if err := e.Store.MarkImageUploaded(ctx, job.ID, imageID); err != nil {
+		return err
+	}
+	e.emit(job.ID, "job", nil)
+	validation, err := complete(imageID)
+	if err != nil {
+		return replace(err)
+	}
+	return markValidated(validation)
 }
 
-func (e *Engine) createRemote(ctx context.Context, job *v3store.Job, allowConfigRefresh bool) error {
+func (e *Engine) createRemote(ctx context.Context, job *v3store.Job, allowConfigRefresh, allowImageReplacement bool) error {
 	if e.API == nil || e.Guard == nil {
 		return errors.New("V3 generation API or authorization is not configured")
 	}
@@ -330,6 +367,13 @@ func (e *Engine) createRemote(ctx context.Context, job *v3store.Job, allowConfig
 		if refreshed {
 			return errImagePreparationRequired
 		}
+	}
+	if isImageExpired(err) && allowImageReplacement {
+		if resetErr := e.Store.ResetImage(ctx, job.ID, job.Input.Image.ImageID); resetErr != nil {
+			return resetErr
+		}
+		e.emit(job.ID, "job", nil)
+		return errImageReplacementRequired
 	}
 	if err != nil {
 		var apiError *generationapi.Error
@@ -434,6 +478,7 @@ func retryable(err error) bool {
 func (e *Engine) Run(ctx context.Context, localID string) error {
 	cancelSent := false
 	configRefreshed := false
+	imageReplaced := false
 	for {
 		job, err := e.Store.Get(ctx, localID)
 		if err != nil {
@@ -447,10 +492,17 @@ func (e *Engine) Run(ctx context.Context, localID string) error {
 				job.Status == contracts.JobNeedsReview && !job.CreateUnknown {
 				return nil
 			}
-			if job.ImageState != v3store.ImageValidated {
-				if err := e.prepareImage(ctx, job, !configRefreshed); err != nil {
+			if job.ImageState == v3store.ImageLegacy {
+				return nil
+			}
+			if job.ImageState != v3store.ImageValidated || !job.ImageExpiresAt.After(time.Now().UTC()) {
+				if err := e.prepareImage(ctx, job, !configRefreshed, !imageReplaced); err != nil {
 					if errors.Is(err, errImagePreparationRequired) {
 						configRefreshed = true
+						continue
+					}
+					if errors.Is(err, errImageReplacementRequired) {
+						imageReplaced = true
 						continue
 					}
 					var apiError *generationapi.Error
@@ -465,10 +517,22 @@ func (e *Engine) Run(ctx context.Context, localID string) error {
 				}
 				continue
 			}
-			if err := e.createRemote(ctx, job, !configRefreshed); err != nil {
+			if err := e.createRemote(ctx, job, !configRefreshed, !imageReplaced); err != nil {
 				if errors.Is(err, errImagePreparationRequired) {
 					configRefreshed = true
 					continue
+				}
+				if errors.Is(err, errImageReplacementRequired) {
+					imageReplaced = true
+					continue
+				}
+				var apiError *generationapi.Error
+				if errors.As(err, &apiError) && !apiError.Retryable {
+					if markErr := e.Store.MarkFailed(ctx, job.ID, jobError(err, contracts.CodeAuthorizationFailed)); markErr != nil {
+						return markErr
+					}
+					e.emit(job.ID, "job", jobError(err, contracts.CodeAuthorizationFailed))
+					return nil
 				}
 				return err
 			}

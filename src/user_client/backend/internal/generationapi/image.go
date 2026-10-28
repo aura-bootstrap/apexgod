@@ -181,7 +181,11 @@ func (c *Client) UploadImage(ctx context.Context, upload ImageUpload, data []byt
 			request.Header.Set(name, value)
 		}
 	}
-	response, err := c.httpClient().Do(request)
+	client := *c.httpClient()
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return &Error{Code: contracts.CodeTemporarilyUnavailable, Message: "image upload connection failed", Retryable: true, Unknown: true}
 	}

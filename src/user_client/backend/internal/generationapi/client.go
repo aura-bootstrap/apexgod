@@ -471,7 +471,7 @@ func ValidateJob(view *contracts.JobView, expectedID string, expectedRef contrac
 	if view == nil || !contracts.ValidIdentifier(view.ID) || expectedID != "" && view.ID != expectedID || !view.Status.Valid() {
 		return errors.New("job response identity or status is invalid")
 	}
-	if err := view.ConfigRef.Validate(); err != nil {
+	if err := view.ConfigRef.ValidateRemoteRead(); err != nil {
 		return err
 	}
 	if expectedRef != (contracts.ConfigRef{}) && view.ConfigRef != expectedRef {

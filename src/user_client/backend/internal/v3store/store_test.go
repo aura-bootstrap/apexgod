@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,7 +103,7 @@ func validateTestImage(t *testing.T, store *Store, localID, imageID string) *Job
 	if err := store.MarkImageUploaded(context.Background(), localID, imageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkImageValidated(context.Background(), localID, imageID); err != nil {
+	if err := store.MarkImageValidated(context.Background(), localID, imageID, time.Now().UTC().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	job, err := store.Get(context.Background(), localID)
@@ -377,7 +378,8 @@ func TestStoreImageStatePersistsAcrossRestartAndRecoversUploaded(t *testing.T) {
 	assertImage := func(job *Job, state string) {
 		t.Helper()
 		if job.ImageState != state || job.LocalImagePath != params.LocalImagePath || job.ImageSize != params.ImageSize ||
-			job.TemplateHash != params.TemplateHash || job.Input.Image.SHA256 != params.Input.Image.SHA256 {
+			job.TemplateHash != params.TemplateHash || job.Input.Image.SHA256 != params.Input.Image.SHA256 ||
+			state == ImageValidated && job.ImageExpiresAt.IsZero() || state != ImageValidated && !job.ImageExpiresAt.IsZero() {
 			t.Fatalf("image metadata was not persisted: %+v", job)
 		}
 		if state == "" && job.Input.Image.ImageID != "" {
@@ -413,7 +415,7 @@ func TestStoreImageStatePersistsAcrossRestartAndRecoversUploaded(t *testing.T) {
 	}
 	assertImage(job, ImageUploaded)
 	// A restart after upload completion must not repeat the upload or lose its ID.
-	if err := store.MarkImageValidated(context.Background(), job.ID, "image-recovery"); err != nil {
+	if err := store.MarkImageValidated(context.Background(), job.ID, "image-recovery", time.Now().UTC().Add(time.Hour)); err != nil {
 		t.Fatalf("complete-upload recovery could not validate the image: %v", err)
 	}
 	if err := store.Close(); err != nil {
@@ -450,7 +452,7 @@ func TestStoreBeginCreateRequiresValidatedImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertBlocked(ImageUploaded)
-	if err := store.MarkImageValidated(context.Background(), job.ID, "image-create"); err != nil {
+	if err := store.MarkImageValidated(context.Background(), job.ID, "image-create", time.Now().UTC().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	allowed, err := store.BeginCreate(context.Background(), job.ID)
@@ -487,7 +489,7 @@ func TestStoreAttachRemoteRequiresValidatedImage(t *testing.T) {
 				}
 			}
 			if state == ImageValidated {
-				if err := store.MarkImageValidated(context.Background(), job.ID, "image-attach"); err != nil {
+				if err := store.MarkImageValidated(context.Background(), job.ID, "image-attach", time.Now().UTC().Add(time.Hour)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -554,12 +556,13 @@ func TestStoreConfigRefRefreshRequiresUnsubmittedQueuedJob(t *testing.T) {
 	}
 }
 
-func TestStoreV1MigrationFailsLegacyJobsWithoutRecovery(t *testing.T) {
-	root := t.TempDir()
+func createLegacyV1Database(t *testing.T, root string) {
+	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(root, DefaultFilename))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Close()
 	_, err = db.Exec(`CREATE TABLE jobs(
 	  seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	  id TEXT NOT NULL UNIQUE,
@@ -591,6 +594,7 @@ func TestStoreV1MigrationFailsLegacyJobsWithoutRecovery(t *testing.T) {
 		createUnknown                      int
 	}{
 		{id: "attached", remoteID: "remote-attached", status: "running", remoteStatus: "running"},
+		{id: "succeeded", remoteID: "remote-succeeded", status: "running", remoteStatus: "succeeded"},
 		{id: "unknown", status: "needs_review", createUnknown: 1},
 		{id: "draft", status: "queued"},
 	}
@@ -608,47 +612,126 @@ func TestStoreV1MigrationFailsLegacyJobsWithoutRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	_, err = db.Exec(`CREATE TABLE artifacts(
+	  job_id TEXT NOT NULL, artifact_id TEXT NOT NULL, kind TEXT NOT NULL, schema_version INTEGER NOT NULL,
+	  size INTEGER NOT NULL, sha256 TEXT NOT NULL, expires_at TEXT NOT NULL, state TEXT NOT NULL,
+	  cache_path TEXT NOT NULL DEFAULT '', delivery_path TEXT NOT NULL DEFAULT '', delivery_size INTEGER NOT NULL DEFAULT 0,
+	  delivery_sha256 TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL,
+	  PRIMARY KEY(job_id,artifact_id))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO artifacts(job_id,artifact_id,kind,schema_version,size,sha256,expires_at,state,updated_at)
+	  VALUES('succeeded','legacy-video','video',1,3,?,?, 'pending',?)`,
+		"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano), now); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`PRAGMA user_version=1`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+}
 
+func TestStoreV1MigrationPreservesRemoteRecoveryAndBlocksLegacyDrafts(t *testing.T) {
+	root := t.TempDir()
+	createLegacyV1Database(t, root)
 	store := openTestStore(t, root)
-	assertLegacyJobs := func() {
+	assertMigrated := func() {
 		t.Helper()
 		var version int
-		if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+		if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
 			t.Fatalf("schema version=%d err=%v", version, err)
 		}
-		for _, row := range rows {
-			job, err := store.Get(context.Background(), row.id)
-			if err != nil {
-				t.Fatalf("load migrated job %s: %v", row.id, err)
-			}
-			if job.Status != contracts.JobFailed || job.ImageState != imageLegacy || job.RunRequested || job.CreateUnknown {
-				t.Fatalf("legacy job %s remains recoverable: %+v", row.id, job)
-			}
-			if job.LastError == nil || job.LastError.Code != string(contracts.CodeUnsupported) {
-				t.Fatalf("legacy job %s has wrong terminal error: %+v", row.id, job.LastError)
-			}
-			if job.plannedRemoteID != row.remoteID || !job.AutoDownload || job.DownloadRequested {
-				t.Fatalf("legacy job %s identity or download defaults changed: %+v", row.id, job)
-			}
+		attached, err := store.Get(context.Background(), "attached")
+		if err != nil || attached.Status != contracts.JobRunning || attached.RemoteStatus != contracts.JobRunning ||
+			attached.RemoteID != "remote-attached" || !attached.RunRequested || attached.ImageState != ImageLegacy {
+			t.Fatalf("attached legacy job lost recovery: job=%+v err=%v", attached, err)
+		}
+		succeeded, err := store.Get(context.Background(), "succeeded")
+		if err != nil || succeeded.RemoteStatus != contracts.JobSucceeded || !succeeded.RunRequested ||
+			len(succeeded.Artifacts) != 1 || succeeded.Artifacts[0].Kind != contracts.ArtifactVideo {
+			t.Fatalf("successful legacy job lost video delivery: job=%+v err=%v", succeeded, err)
+		}
+		unknown, err := store.Get(context.Background(), "unknown")
+		if err != nil || unknown.Status != contracts.JobNeedsReview || !unknown.CreateUnknown || unknown.RemoteID != "" {
+			t.Fatalf("unknown legacy creation was resolved or discarded: job=%+v err=%v", unknown, err)
+		}
+		if _, err := store.RequestRun(context.Background(), unknown.ID); err == nil {
+			t.Fatal("legacy unknown creation was allowed to create a replacement job")
+		}
+		draft, err := store.Get(context.Background(), "draft")
+		if err != nil || draft.Status != contracts.JobFailed || draft.RunRequested || draft.CreateUnknown ||
+			draft.LastError == nil || draft.LastError.Code != string(contracts.CodeUnsupported) {
+			t.Fatalf("unsubmitted legacy draft was not closed: job=%+v err=%v", draft, err)
 		}
 		recovery, err := store.RecoveryJobs(context.Background())
-		if err != nil || len(recovery) != 0 {
-			t.Fatalf("legacy recovery set=%+v err=%v", recovery, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]bool{}
+		for _, job := range recovery {
+			found[job.ID] = true
+		}
+		if !found["attached"] || !found["succeeded"] || found["draft"] || found["unknown"] {
+			t.Fatalf("wrong migrated recovery set: %v", found)
 		}
 	}
-	assertLegacyJobs()
+	assertMigrated()
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
 	store = openTestStore(t, root)
 	defer store.Close()
-	assertLegacyJobs()
+	assertMigrated()
+	cancelled, err := store.RequestCancel(context.Background(), "attached")
+	if err != nil || cancelled.Status != contracts.JobCancelRequested || cancelled.RemoteID != "remote-attached" {
+		t.Fatalf("migrated active remote job cannot be cancelled: job=%+v err=%v", cancelled, err)
+	}
+	download, err := store.RequestDownload(context.Background(), "succeeded")
+	if err != nil || !download.DownloadRequested || !download.RunRequested || download.Artifacts[0].Kind != contracts.ArtifactVideo {
+		t.Fatalf("migrated video cannot be downloaded: job=%+v err=%v", download, err)
+	}
+}
+
+func TestStoreMigrationRollsBackSchemaAndDataOnFailure(t *testing.T) {
+	root := t.TempDir()
+	createLegacyV1Database(t, root)
+	db, err := sql.Open("sqlite", filepath.Join(root, DefaultFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER interrupt_migration BEFORE UPDATE ON jobs WHEN NEW.status='failed' BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(Options{Root: root, Protect: testProtect, Unprotect: testUnprotect})
+	if err == nil || store != nil {
+		t.Fatalf("interrupted migration unexpectedly opened: store=%+v err=%v", store, err)
+	}
+	var version, addedColumns int
+	var input string
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name IN
+	  ('run_requested','planned_remote_id','auto_download','download_requested','local_image_path','image_size','image_state','image_expires_at','template_hash')`).Scan(&addedColumns); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT input_json FROM jobs WHERE id='attached'`).Scan(&input); err != nil {
+		t.Fatal(err)
+	}
+	if version != 1 || addedColumns != 0 || !strings.Contains(input, `"prompt":"legacy"`) {
+		t.Fatalf("migration was partially committed: version=%d columns=%d input=%s", version, addedColumns, input)
+	}
+	if _, err := db.Exec(`DROP TRIGGER interrupt_migration`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTestStore(t, root)
+	defer store.Close()
+	if _, err := store.Get(context.Background(), "attached"); err != nil {
+		t.Fatalf("database did not reopen after rolled-back migration: %v", err)
+	}
 }
 
 func TestStoreDeliveryPathOwnership(t *testing.T) {

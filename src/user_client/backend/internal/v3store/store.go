@@ -35,7 +35,7 @@ const (
 	ImageUploading  = "uploading"
 	ImageUploaded   = "uploaded"
 	ImageValidated  = "validated"
-	imageLegacy     = "legacy"
+	ImageLegacy     = "legacy"
 )
 
 var (
@@ -78,6 +78,7 @@ type Job struct {
 	LocalImagePath    string                       `json:"local_image_path"`
 	ImageSize         int64                        `json:"image_size"`
 	ImageState        string                       `json:"image_state"`
+	ImageExpiresAt    time.Time                    `json:"image_expires_at,omitempty"`
 	TemplateHash      string                       `json:"template_hash"`
 	OutputDir         string                       `json:"output_dir"`
 	Artifacts         []Artifact                   `json:"artifacts"`
@@ -137,6 +138,7 @@ CREATE TABLE IF NOT EXISTS jobs(
   local_image_path TEXT NOT NULL DEFAULT '',
   image_size INTEGER NOT NULL DEFAULT 0,
   image_state TEXT NOT NULL DEFAULT '',
+  image_expires_at TEXT NOT NULL DEFAULT '',
   template_hash TEXT NOT NULL DEFAULT '',
   output_dir TEXT NOT NULL,
   track TEXT NOT NULL,
@@ -211,64 +213,84 @@ func Open(options Options) (*Store, error) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return closeOnError(err)
 	}
-	if version < 0 || version > 5 {
+	if version < 0 || version > 6 {
 		return closeOnError(fmt.Errorf("unsupported V3 store schema %d", version))
 	}
-	if _, err := db.Exec(schema); err != nil {
+	tx, err := db.Begin()
+	if err != nil {
+		return closeOnError(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema); err != nil {
 		return closeOnError(err)
 	}
 	if version == 1 {
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN run_requested INTEGER NOT NULL DEFAULT 0`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN run_requested INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return closeOnError(err)
 		}
-		if _, err := db.Exec(`UPDATE jobs SET run_requested=1 WHERE remote_id<>''`); err != nil {
+		if _, err := tx.Exec(`UPDATE jobs SET run_requested=1 WHERE remote_id<>''`); err != nil {
 			return closeOnError(err)
 		}
 	}
 	if version == 1 || version == 2 {
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN planned_remote_id TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN planned_remote_id TEXT NOT NULL DEFAULT ''`); err != nil {
 			return closeOnError(err)
 		}
 	}
 	if version < 3 {
-		if _, err := db.Exec(`UPDATE jobs SET planned_remote_id=remote_id WHERE planned_remote_id='' AND remote_id<>''`); err != nil {
+		if _, err := tx.Exec(`UPDATE jobs SET planned_remote_id=remote_id WHERE planned_remote_id='' AND remote_id<>''`); err != nil {
 			return closeOnError(err)
 		}
 	}
 	if version > 0 && version < 4 {
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN auto_download INTEGER NOT NULL DEFAULT 1`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN auto_download INTEGER NOT NULL DEFAULT 1`); err != nil {
 			return closeOnError(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN download_requested INTEGER NOT NULL DEFAULT 0`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN download_requested INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return closeOnError(err)
 		}
 	}
 	if version > 0 && version < 5 {
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN local_image_path TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN local_image_path TEXT NOT NULL DEFAULT ''`); err != nil {
 			return closeOnError(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN image_size INTEGER NOT NULL DEFAULT 0`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN image_size INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return closeOnError(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN image_state TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN image_state TEXT NOT NULL DEFAULT ''`); err != nil {
 			return closeOnError(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN template_hash TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN template_hash TEXT NOT NULL DEFAULT ''`); err != nil {
 			return closeOnError(err)
 		}
 		legacyInput := `{"image":{"image_id":"","sha256":""},"template_id":"","template_version":0,"resolution":"768P","duration_seconds":4,"ratio":"16:9"}`
-		if _, err := db.Exec(`UPDATE jobs SET input_json=?,image_state=?,status=?,run_requested=0,create_unknown=0,
-		  last_error_code=?,last_error_message=?,updated_at=?`, legacyInput, imageLegacy, contracts.JobFailed,
-			string(contracts.CodeUnsupported), "旧版 V3 纯文本任务不能按截图模板契约恢复", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := tx.Exec(`UPDATE jobs SET input_json=?,image_state=?,updated_at=?`, legacyInput, ImageLegacy, now); err != nil {
+			return closeOnError(err)
+		}
+		if _, err := tx.Exec(`UPDATE jobs SET status=?,run_requested=0,last_error_code=?,last_error_message=?,updated_at=?
+		  WHERE remote_id='' AND create_unknown=0`, contracts.JobFailed, string(contracts.CodeUnsupported),
+			"旧版 V3 纯文本任务不能按截图模板契约恢复", now); err != nil {
 			return closeOnError(err)
 		}
 	}
-	if version != 5 {
-		if _, err := db.Exec(`PRAGMA user_version=5`); err != nil {
+	if version > 0 && version < 6 {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN image_expires_at TEXT NOT NULL DEFAULT ''`); err != nil {
+			return closeOnError(err)
+		}
+		if _, err := tx.Exec(`UPDATE jobs SET image_state=? WHERE image_state=? AND remote_id=''`, ImageUploaded, ImageValidated); err != nil {
 			return closeOnError(err)
 		}
 	}
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS jobs_run_recovery ON jobs(run_requested,status,create_unknown)`); err != nil {
+	if version != 6 {
+		if _, err := tx.Exec(`PRAGMA user_version=6`); err != nil {
+			return closeOnError(err)
+		}
+	}
+	if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS jobs_run_recovery ON jobs(run_requested,status,create_unknown)`); err != nil {
+		return closeOnError(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return closeOnError(err)
 	}
 	protect, unprotect := options.Protect, options.Unprotect
@@ -384,17 +406,17 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 }
 
 const jobColumns = `seq,id,remote_id,planned_remote_id,idempotency_key,name,input_json,materials_json,
- local_image_path,image_size,image_state,template_hash,output_dir,
+ local_image_path,image_size,image_state,image_expires_at,template_hash,output_dir,
  track,param_version,contract_version,status,remote_status,create_unknown,run_requested,auto_download,download_requested,(token_dpapi IS NOT NULL),
  last_error_code,last_error_message,created_at,updated_at,remote_created_at`
 
 func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 	var job Job
-	var input, legacyMaterials, remoteCreated, created, updated string
+	var input, legacyMaterials, imageExpires, remoteCreated, created, updated string
 	var createUnknown, runRequested, autoDownload, downloadRequested, hasToken int
 	var errorCode, errorMessage string
 	err := scanner.Scan(&job.Sequence, &job.ID, &job.RemoteID, &job.plannedRemoteID, &job.idempotencyKey, &job.Name, &input, &legacyMaterials,
-		&job.LocalImagePath, &job.ImageSize, &job.ImageState, &job.TemplateHash,
+		&job.LocalImagePath, &job.ImageSize, &job.ImageState, &imageExpires, &job.TemplateHash,
 		&job.OutputDir, &job.ConfigRef.Track, &job.ConfigRef.ParamVersion, &job.ConfigRef.ContractVersion,
 		&job.Status, &job.RemoteStatus, &createUnknown, &runRequested, &autoDownload, &downloadRequested, &hasToken,
 		&errorCode, &errorMessage, &created, &updated, &remoteCreated)
@@ -403,6 +425,11 @@ func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 	}
 	if err := json.Unmarshal([]byte(input), &job.Input); err != nil {
 		return nil, fmt.Errorf("%w: portrait input", ErrIntegrity)
+	}
+	if imageExpires != "" {
+		if job.ImageExpiresAt, err = time.Parse(time.RFC3339Nano, imageExpires); err != nil {
+			return nil, fmt.Errorf("%w: image expiry", ErrIntegrity)
+		}
 	}
 	job.CreateUnknown = createUnknown != 0
 	job.RunRequested = runRequested != 0
@@ -428,9 +455,13 @@ func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 		job.RemoteID != "" && job.RemoteID != job.plannedRemoteID {
 		return nil, fmt.Errorf("%w: job state", ErrIntegrity)
 	}
-	if job.ImageState != imageLegacy {
+	if job.ImageState != ImageLegacy {
 		if strings.TrimSpace(job.LocalImagePath) == "" || job.ImageSize <= 0 || !validDigest(job.TemplateHash) {
 			return nil, fmt.Errorf("%w: local image or template metadata", ErrIntegrity)
+		}
+		if job.ImageState == ImageValidated && job.RemoteID == "" && job.ImageExpiresAt.IsZero() ||
+			job.ImageState != ImageValidated && !job.ImageExpiresAt.IsZero() {
+			return nil, fmt.Errorf("%w: image validation expiry", ErrIntegrity)
 		}
 		if job.Input.Image.ImageID == "" {
 			if err := validatePortraitDraft(job.Input); err != nil || job.ImageState != "" {
@@ -521,7 +552,7 @@ func (s *Store) RecordImageUpload(ctx context.Context, localID, imageID string) 
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE jobs SET input_json=?,image_state=?,last_error_code='',last_error_message='',updated_at=?
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET input_json=?,image_state=?,image_expires_at='',last_error_code='',last_error_message='',updated_at=?
 	  WHERE id=? AND remote_id='' AND create_unknown=0 AND status IN (?,?,?)`, string(encoded), ImageUploading,
 		s.now().UTC().Format(time.RFC3339Nano), localID, contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested)
 	if err != nil {
@@ -533,9 +564,12 @@ func (s *Store) RecordImageUpload(ctx context.Context, localID, imageID string) 
 	return tx.Commit()
 }
 
-func (s *Store) setImageState(ctx context.Context, localID, imageID, next string, expected ...string) error {
+func (s *Store) setImageState(ctx context.Context, localID, imageID, next string, expiresAt time.Time, expected ...string) error {
 	if !contracts.ValidIdentifier(localID) || !contracts.ValidIdentifier(imageID) {
 		return ErrOwnership
+	}
+	if next == ImageValidated && expiresAt.IsZero() || next != ImageValidated && !expiresAt.IsZero() {
+		return ErrIntegrity
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -558,8 +592,12 @@ func (s *Store) setImageState(ctx context.Context, localID, imageID, next string
 	if err := json.Unmarshal([]byte(raw), &input); err != nil || input.Image.ImageID != imageID || input.Validate() != nil {
 		return ErrIntegrity
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE jobs SET image_state=?,updated_at=? WHERE id=? AND image_state=? AND remote_id=''`,
-		next, s.now().UTC().Format(time.RFC3339Nano), localID, current)
+	expires := ""
+	if !expiresAt.IsZero() {
+		expires = expiresAt.UTC().Format(time.RFC3339Nano)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET image_state=?,image_expires_at=?,updated_at=? WHERE id=? AND image_state=? AND remote_id=''`,
+		next, expires, s.now().UTC().Format(time.RFC3339Nano), localID, current)
 	if err != nil {
 		return err
 	}
@@ -570,11 +608,48 @@ func (s *Store) setImageState(ctx context.Context, localID, imageID, next string
 }
 
 func (s *Store) MarkImageUploaded(ctx context.Context, localID, imageID string) error {
-	return s.setImageState(ctx, localID, imageID, ImageUploaded, ImageUploading)
+	return s.setImageState(ctx, localID, imageID, ImageUploaded, time.Time{}, ImageUploading)
 }
 
-func (s *Store) MarkImageValidated(ctx context.Context, localID, imageID string) error {
-	return s.setImageState(ctx, localID, imageID, ImageValidated, ImageUploaded, ImageValidated)
+func (s *Store) MarkImageValidated(ctx context.Context, localID, imageID string, expiresAt time.Time) error {
+	return s.setImageState(ctx, localID, imageID, ImageValidated, expiresAt, ImageUploading, ImageUploaded, ImageValidated)
+}
+
+func (s *Store) ResetImage(ctx context.Context, localID, imageID string) error {
+	if !contracts.ValidIdentifier(localID) || !contracts.ValidIdentifier(imageID) {
+		return ErrOwnership
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT input_json FROM jobs WHERE id=? AND remote_id='' AND create_unknown=0
+	  AND status IN (?,?,?)`, localID, contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested).Scan(&raw); err != nil {
+		return err
+	}
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal([]byte(raw), &input); err != nil || input.Image.ImageID != imageID {
+		return ErrIntegrity
+	}
+	input.Image.ImageID = ""
+	if err := validatePortraitDraft(input); err != nil {
+		return ErrIntegrity
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET input_json=?,image_state='',image_expires_at='',updated_at=?
+	  WHERE id=? AND remote_id='' AND create_unknown=0`, string(encoded), s.now().UTC().Format(time.RFC3339Nano), localID)
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		return ErrOwnership
+	}
+	return tx.Commit()
 }
 
 func (s *Store) BeginCreate(ctx context.Context, localID string) (bool, error) {
@@ -853,7 +928,7 @@ func (s *Store) RefreshConfigRef(ctx context.Context, localID string, expected, 
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE jobs SET track=?,param_version=?,contract_version=?,input_json=?,image_state='',template_hash=?,updated_at=?
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET track=?,param_version=?,contract_version=?,input_json=?,image_state='',image_expires_at='',template_hash=?,updated_at=?
 	  WHERE id=? AND remote_id='' AND create_unknown=0 AND status IN (?,?,?) AND track=? AND param_version=? AND contract_version=?`,
 		next.Track, next.ParamVersion, next.ContractVersion, string(encoded), templateHash, s.now().UTC().Format(time.RFC3339Nano), localID,
 		contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested,
@@ -1006,6 +1081,9 @@ func (s *Store) RequestRun(ctx context.Context, localID string) (*Job, error) {
 	job, err := s.Get(ctx, localID)
 	if err != nil {
 		return nil, err
+	}
+	if job.ImageState == ImageLegacy && job.RemoteID == "" {
+		return nil, errors.New("legacy V3 creation cannot be retried with the portrait contract")
 	}
 	if job.Status.Terminal() || job.RemoteStatus == contracts.JobNeedsReview ||
 		job.Status == contracts.JobNeedsReview && !job.CreateUnknown && job.RemoteStatus != contracts.JobSucceeded {

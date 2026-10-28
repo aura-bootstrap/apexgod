@@ -15,14 +15,14 @@ import (
 
 func prepareSucceeded(t *testing.T, engine *Engine, fake *fakeGeneration, job *v3store.Job) {
 	t.Helper()
-	if err := engine.prepareImage(context.Background(), job, true); err != nil {
+	if err := engine.prepareImage(context.Background(), job, true, true); err != nil {
 		t.Fatal(err)
 	}
 	job, err := engine.Store.Get(context.Background(), job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.createRemote(context.Background(), job, true); err != nil {
+	if err := engine.createRemote(context.Background(), job, true, true); err != nil {
 		t.Fatal(err)
 	}
 	remote := fake.onlyJob()

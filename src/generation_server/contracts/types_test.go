@@ -18,6 +18,26 @@ func validPolicySnapshot() PolicySnapshot {
 	}
 }
 
+func TestConfigRefAllowsLegacyOnlyForRemoteReads(t *testing.T) {
+	legacy := ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 1}
+	if err := legacy.Validate(); err == nil {
+		t.Fatal("legacy contract was accepted for new job creation")
+	}
+	if err := legacy.ValidateRemoteRead(); err != nil {
+		t.Fatalf("attached legacy job cannot be read: %v", err)
+	}
+	for _, invalid := range []ConfigRef{
+		{Track: "v2", ParamVersion: 2, ContractVersion: 1},
+		{Track: "v3", ParamVersion: 0, ContractVersion: 1},
+		{Track: "v3", ParamVersion: 2, ContractVersion: 0},
+		{Track: "v3", ParamVersion: 2, ContractVersion: ContractVersionV3 + 1},
+	} {
+		if err := invalid.ValidateRemoteRead(); err == nil {
+			t.Fatalf("invalid remote read reference was accepted: %+v", invalid)
+		}
+	}
+}
+
 func TestPolicySnapshotRejectsUnreasonableBounds(t *testing.T) {
 	if err := validPolicySnapshot().Validate(); err != nil {
 		t.Fatalf("valid policy rejected: %v", err)

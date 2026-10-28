@@ -39,6 +39,19 @@ func (r ConfigRef) Validate() error {
 	return nil
 }
 
+func (r ConfigRef) ValidateRemoteRead() error {
+	if r.Track != "v3" {
+		return errors.New("generation jobs require config track v3")
+	}
+	if r.ParamVersion <= 0 {
+		return errors.New("param_version must be positive")
+	}
+	if r.ContractVersion != 1 && r.ContractVersion != ContractVersionV3 {
+		return fmt.Errorf("unsupported remote read contract_version %d", r.ContractVersion)
+	}
+	return nil
+}
+
 // PolicySnapshot is the immutable, non-secret server policy authorized at creation.
 // Secrets and provider endpoints intentionally cannot be represented by this type.
 type PolicySnapshot struct {

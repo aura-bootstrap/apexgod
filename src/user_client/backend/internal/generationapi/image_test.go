@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -463,5 +464,37 @@ func TestUploadImageErrorDoesNotLeakSignedURL(t *testing.T) {
 	if apiErr.Status != http.StatusForbidden || apiErr.Retryable || apiErr.Unknown ||
 		strings.Contains(err.Error(), signedURL) || strings.Contains(err.Error(), "upload-error-canary") || strings.Contains(err.Error(), "provider-response-canary") {
 		t.Fatalf("signed URL or provider response leaked: %+v", apiErr)
+	}
+}
+
+func TestUploadImageDoesNotFollowRedirects(t *testing.T) {
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			data := testImageBytes()
+			expectedSHA := testImageSHA(data)
+			targetRequests := 0
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				targetRequests++
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer target.Close()
+			signedURL := ""
+			source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", target.URL+"/receiver?from="+url.QueryEscape(signedURL))
+				w.WriteHeader(status)
+			}))
+			defer source.Close()
+			signedURL = source.URL + "/upload?signature=redirect-canary"
+			client := newTestClient(t, source)
+			err := client.UploadImage(context.Background(), ImageUpload{
+				ImageID: "image-1", UploadURL: signedURL,
+				RequiredHeaders: testImageHeaders(int64(len(data)), expectedSHA),
+			}, data, expectedSHA)
+			apiErr := requireImageAPIError(t, err, contracts.CodeTemporarilyUnavailable)
+			if apiErr.Status != status || apiErr.Retryable || apiErr.Unknown || targetRequests != 0 ||
+				strings.Contains(err.Error(), "redirect-canary") || strings.Contains(err.Error(), target.URL) {
+				t.Fatalf("redirect was followed or leaked: error=%+v target requests=%d", apiErr, targetRequests)
+			}
+		})
 	}
 }
