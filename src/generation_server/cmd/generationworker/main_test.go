@@ -62,12 +62,17 @@ func deploymentInteger(t *testing.T, section, key string) int {
 	return value
 }
 
-func TestDeploymentArtifactBudget(t *testing.T) {
+func readGenerationDeploymentTemplate(t *testing.T) string {
+	t.Helper()
 	data, err := os.ReadFile("../../deploy/template.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := string(data)
+	return string(data)
+}
+
+func TestDeploymentArtifactBudget(t *testing.T) {
+	template := readGenerationDeploymentTemplate(t)
 	worker := deploymentSection(t, template, "  GenerationWorkerFunction:", "\n  RecoverySchedulerRole:")
 	queue := deploymentSection(t, template, "  JobQueue:", "\n  ArtifactBucket:")
 	timeout := deploymentInteger(t, worker, "Timeout")
@@ -82,6 +87,74 @@ func TestDeploymentArtifactBudget(t *testing.T) {
 	}
 	if visibility := deploymentInteger(t, queue, "VisibilityTimeout"); visibility < timeout+60 {
 		t.Fatalf("queue visibility = %d, want at least worker timeout plus 60 seconds", visibility)
+	}
+}
+
+func TestDeploymentSecretsImagesAndRetentionAreLeastPrivilege(t *testing.T) {
+	template := readGenerationDeploymentTemplate(t)
+	for _, required := range []string{
+		"DeepSeekSecret:\n    Type: AWS::SecretsManager::Secret",
+		"MiniMaxSecret:\n    Type: AWS::SecretsManager::Secret",
+		"SecretString: !Ref DeepSeekAPIKey",
+		"SecretString: !Ref MiniMaxAPIKey",
+		"DeepSeekSecretArn:\n    Value: !Ref DeepSeekSecret",
+		"MiniMaxSecretArn:\n    Value: !Ref MiniMaxSecret",
+	} {
+		if !strings.Contains(template, required) {
+			t.Errorf("generation 模板缺少 %q", required)
+		}
+	}
+	for _, forbidden := range []string{"UpstreamToken", "UPSTREAM_TOKEN_SECRET_ARN"} {
+		if strings.Contains(template, forbidden) {
+			t.Fatalf("旧单一静态上游秘密依赖仍存在: %s", forbidden)
+		}
+	}
+	api := deploymentSection(t, template, "  GenerationApiFunction:", "\n  GenerationWorkerFunction:")
+	for _, required := range []string{
+		"Action: [ s3:GetObject, s3:PutObject, s3:PutObjectTagging ]",
+		"Resource: !Sub '${ArtifactBucket.Arn}/images/*'",
+		"Action: [ rekognition:DetectFaces ]",
+	} {
+		if !strings.Contains(api, required) {
+			t.Errorf("generation API 图片权限缺少 %q", required)
+		}
+	}
+	if strings.Contains(api, "secretsmanager:") {
+		t.Fatal("generation API 不得读取上游 Key 明文")
+	}
+	worker := deploymentSection(t, template, "  GenerationWorkerFunction:", "\n  RecoverySchedulerRole:")
+	for _, required := range []string{
+		"Action: [ s3:GetObject ]\n              Resource: !Sub '${ArtifactBucket.Arn}/images/*'",
+		"Action: [ secretsmanager:GetSecretValue ]",
+		"- !Ref DeepSeekSecret",
+		"- !Ref MiniMaxSecret",
+	} {
+		if !strings.Contains(worker, required) {
+			t.Errorf("generation worker 权限缺少 %q", required)
+		}
+	}
+	if strings.Contains(worker, "s3:PutObjectTagging") {
+		t.Fatal("worker 不得修改图片保留类别")
+	}
+	bucket := deploymentSection(t, template, "  ArtifactBucket:", "\n  ArtifactBucketPolicy:")
+	for _, required := range []string{
+		"Id: ExpireUnusedPortraitUploads",
+		"ExpirationInDays: 1",
+		"Prefix: images/",
+		"Key: fengshen-retention",
+		"Value: unused",
+		"Id: ExpirePrivateArtifactsAndOrphans",
+		"ExpirationInDays: 366",
+		"BlockPublicAcls: true",
+		"RestrictPublicBuckets: true",
+	} {
+		if !strings.Contains(bucket, required) {
+			t.Errorf("私有桶生命周期缺少 %q", required)
+		}
+	}
+	policy := deploymentSection(t, template, "  ArtifactBucketPolicy:", "\n  DeepSeekSecret:")
+	if !strings.Contains(policy, "Sid: DenyInsecureTransport") || !strings.Contains(policy, "'aws:SecureTransport': 'false'") {
+		t.Fatal("私有桶未强制 TLS")
 	}
 }
 

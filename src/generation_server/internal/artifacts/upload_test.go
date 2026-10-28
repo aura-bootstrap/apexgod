@@ -34,7 +34,8 @@ func TestMemoryPresignedPutBindsObjectAndRejectsReplay(t *testing.T) {
 	}
 	if authorization.RequiredHeaders["content-length"] != strconv.Itoa(len(content)) ||
 		authorization.RequiredHeaders["if-none-match"] != "*" ||
-		authorization.RequiredHeaders["x-amz-checksum-sha256"] != base64.StdEncoding.EncodeToString(digest[:]) {
+		authorization.RequiredHeaders["x-amz-checksum-sha256"] != base64.StdEncoding.EncodeToString(digest[:]) ||
+		authorization.RequiredHeaders["x-amz-tagging"] != unusedImageTag {
 		t.Fatalf("upload headers = %#v", authorization.RequiredHeaders)
 	}
 	if _, err := store.UploadURL(authorization.URL, content, authorization.RequiredHeaders); err != nil {
@@ -43,6 +44,18 @@ func TestMemoryPresignedPutBindsObjectAndRejectsReplay(t *testing.T) {
 	data, metadata, err := store.ReadObject(context.Background(), "images/image-1/source", 1024)
 	if err != nil || !bytes.Equal(data, content) || metadata.SHA256 != sha256Hex {
 		t.Fatalf("read uploaded object: metadata=%#v err=%v", metadata, err)
+	}
+	if got := store.objects["images/image-1/source"].retention; got != "unused" {
+		t.Fatalf("new image retention = %q, want unused", got)
+	}
+	if err := store.RetainImageForJob(context.Background(), "images/image-1/source"); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.objects["images/image-1/source"].retention; got != "job" {
+		t.Fatalf("bound image retention = %q, want job", got)
+	}
+	if err := store.RetainImageForJob(context.Background(), "jobs/job-1/artifact-1"); err == nil {
+		t.Fatal("job artifact was accepted by the image retention transition")
 	}
 	if _, err := store.UploadURL(authorization.URL, content, authorization.RequiredHeaders); err == nil {
 		t.Fatal("upload replay replaced or reused the object")
@@ -99,6 +112,8 @@ type fakeS3API struct {
 	body       []byte
 	headCalls  int
 	getCalls   int
+	tagCalls   int
+	tagging    *s3.PutObjectTaggingInput
 	lastBucket string
 	lastKey    string
 }
@@ -118,6 +133,11 @@ func (f *fakeS3API) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...
 	f.getCalls++
 	f.lastBucket, f.lastKey = aws.ToString(input.Bucket), aws.ToString(input.Key)
 	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(f.body))}, nil
+}
+func (f *fakeS3API) PutObjectTagging(_ context.Context, input *s3.PutObjectTaggingInput, _ ...func(*s3.Options)) (*s3.PutObjectTaggingOutput, error) {
+	f.tagCalls++
+	f.tagging = input
+	return &s3.PutObjectTaggingOutput{}, nil
 }
 
 func TestS3PresignedPutAndBoundedObjectRead(t *testing.T) {
@@ -142,7 +162,8 @@ func TestS3PresignedPutAndBoundedObjectRead(t *testing.T) {
 	}
 	if authorization.RequiredHeaders["if-none-match"] != "*" ||
 		authorization.RequiredHeaders["x-amz-checksum-sha256"] != base64.StdEncoding.EncodeToString(digest[:]) ||
-		authorization.RequiredHeaders["x-amz-server-side-encryption"] != "AES256" {
+		authorization.RequiredHeaders["x-amz-server-side-encryption"] != "AES256" ||
+		authorization.RequiredHeaders["x-amz-tagging"] != unusedImageTag {
 		t.Fatalf("S3 upload headers = %#v", authorization.RequiredHeaders)
 	}
 	fake := &fakeS3API{head: &s3.HeadObjectOutput{ContentLength: aws.Int64(int64(len(content)))}, body: content}
@@ -160,5 +181,14 @@ func TestS3PresignedPutAndBoundedObjectRead(t *testing.T) {
 	}
 	if fake.getCalls != 1 {
 		t.Fatal("oversized object body was downloaded")
+	}
+	if err := store.RetainImageForJob(context.Background(), "images/image-4/source"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.tagCalls != 1 || fake.tagging == nil || len(fake.tagging.Tagging.TagSet) != 1 ||
+		aws.ToString(fake.tagging.Tagging.TagSet[0].Key) != imageRetentionTag ||
+		aws.ToString(fake.tagging.Tagging.TagSet[0].Value) != "job" ||
+		aws.ToString(fake.tagging.Key) != "images/image-4/source" {
+		t.Fatalf("S3 job retention tagging = %#v", fake.tagging)
 	}
 }

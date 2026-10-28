@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -34,10 +35,22 @@ type Store interface {
 	PresignGet(context.Context, string, time.Duration) (string, error)
 	PresignPut(context.Context, string, int64, string, time.Duration) (UploadAuthorization, error)
 	ReadObject(context.Context, string, int64) ([]byte, ObjectMetadata, error)
+	RetainImageForJob(context.Context, string) error
+}
+
+const (
+	imageRetentionTag = "fengshen-retention"
+	unusedImageTag    = imageRetentionTag + "=unused"
+)
+
+func validImageRetentionKey(key string) bool {
+	return len(key) > len("images//source") && len(key) <= 512 &&
+		strings.HasPrefix(key, "images/") && strings.HasSuffix(key, "/source")
 }
 
 type memoryObject struct {
-	data []byte
+	data      []byte
+	retention string
 }
 
 // MemoryStore provides deterministic offline storage plus authenticated URLs that
@@ -82,6 +95,21 @@ func (s *MemoryStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	delete(s.objects, key)
 	s.mu.Unlock()
+	return nil
+}
+
+func (s *MemoryStore) RetainImageForJob(_ context.Context, key string) error {
+	if !validImageRetentionKey(key) {
+		return errors.New("invalid private image key")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	object, exists := s.objects[key]
+	if !exists {
+		return errors.New("object not found")
+	}
+	object.retention = "job"
+	s.objects[key] = object
 	return nil
 }
 

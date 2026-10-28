@@ -29,6 +29,7 @@ type S3API interface {
 	DeleteObject(context.Context, *s3.DeleteObjectInput, ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
 	HeadObject(context.Context, *s3.HeadObjectInput, ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
 	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+	PutObjectTagging(context.Context, *s3.PutObjectTaggingInput, ...func(*s3.Options)) (*s3.PutObjectTaggingOutput, error)
 }
 
 // S3Store has no public-object or bucket-list operation. Server-side encryption
@@ -67,6 +68,17 @@ func (s *S3Store) Put(ctx context.Context, key string, reader io.Reader) (Object
 
 func (s *S3Store) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	return err
+}
+
+func (s *S3Store) RetainImageForJob(ctx context.Context, key string) error {
+	if !validImageRetentionKey(key) {
+		return errors.New("invalid private image key")
+	}
+	_, err := s.client.PutObjectTagging(ctx, &s3.PutObjectTaggingInput{
+		Bucket: aws.String(s.bucket), Key: aws.String(key),
+		Tagging: &s3types.Tagging{TagSet: []s3types.Tag{{Key: aws.String(imageRetentionTag), Value: aws.String("job")}}},
+	})
 	return err
 }
 

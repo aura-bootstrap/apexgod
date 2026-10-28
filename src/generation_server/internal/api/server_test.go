@@ -129,6 +129,26 @@ func (s *presignTrackingStore) PresignGet(ctx context.Context, key string, ttl t
 	return s.Store.PresignGet(ctx, key, ttl)
 }
 
+type retentionTrackingStore struct {
+	artifacts.Store
+	calls int
+	key   string
+	err   error
+	check func()
+}
+
+func (s *retentionTrackingStore) RetainImageForJob(_ context.Context, key string) error {
+	s.calls++
+	s.key = key
+	if s.check != nil {
+		s.check()
+	}
+	if s.err != nil {
+		return s.err
+	}
+	return s.Store.RetainImageForJob(context.Background(), key)
+}
+
 func newAPIFixture(t *testing.T) *apiFixture {
 	t.Helper()
 	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
@@ -208,6 +228,9 @@ func (f *apiFixture) seedJobImage(t *testing.T, body string) {
 		ExpiresAt: f.now.Add(24 * time.Hour), CreatedAt: f.now.Add(-time.Minute), UpdatedAt: f.now.Add(-time.Minute), Version: 1,
 	}
 	if err := f.repository.CreateImage(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Put(context.Background(), record.StorageKey, bytes.NewReader([]byte{0})); err != nil {
 		t.Fatal(err)
 	}
 	validated := *record
@@ -386,6 +409,50 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 	if wrong.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong token status = %d", wrong.Code)
 	}
+}
+
+func TestCreateBindsImageRetentionBeforeJobTransaction(t *testing.T) {
+	t.Run("accepted job", func(t *testing.T) {
+		fixture := newAPIFixture(t)
+		tracker := &retentionTrackingStore{Store: fixture.store}
+		jobID, _ := createIdentity("retained-image")
+		tracker.check = func() {
+			if _, err := fixture.repository.Get(context.Background(), jobID); !errors.Is(err, jobs.ErrNotFound) {
+				t.Errorf("image retention was not bound before the Job transaction: %v", err)
+			}
+		}
+		fixture.server.artifacts = tracker
+		body := createBody("retained-image", "", "")
+		created := decodeCreate(t, fixture.create(body))
+		var input createJobRequest
+		if err := json.Unmarshal([]byte(body), &input); err != nil {
+			t.Fatal(err)
+		}
+		image, err := fixture.repository.GetImage(context.Background(), input.Input.Image.ImageID)
+		if err != nil || image.Status != contracts.ImageConsumed || image.JobID != created.JobID {
+			t.Fatalf("consumed image = %#v, %v", image, err)
+		}
+		if tracker.calls != 1 || tracker.key != image.StorageKey {
+			t.Fatalf("retention calls=%d key=%q, want %q", tracker.calls, tracker.key, image.StorageKey)
+		}
+	})
+	t.Run("tagging failure fails closed", func(t *testing.T) {
+		fixture := newAPIFixture(t)
+		tracker := &retentionTrackingStore{Store: fixture.store, err: errors.New("S3 tagging unavailable")}
+		fixture.server.artifacts = tracker
+		body := createBody("retention-failure", "", "")
+		response := fixture.create(body)
+		if response.Code != http.StatusServiceUnavailable || tracker.calls != 1 {
+			t.Fatalf("retention failure status=%d calls=%d", response.Code, tracker.calls)
+		}
+		jobID, _ := createIdentity("retention-failure")
+		if _, err := fixture.repository.Get(context.Background(), jobID); !errors.Is(err, jobs.ErrNotFound) {
+			t.Fatalf("job persisted despite retention failure: %v", err)
+		}
+		if fixture.repository.ActiveJobs("principal-a") != 0 || len(fixture.dispatcher.Messages()) != 0 {
+			t.Fatal("retention failure consumed quota or dispatched work")
+		}
+	})
 }
 
 func TestCreateRejectsLegacyTextMaterialsAndContractV1(t *testing.T) {

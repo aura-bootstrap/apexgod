@@ -28,7 +28,10 @@ param(
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
   [string]$AdminWebOrigin = '*',
-  [string]$SsmPrefix = '/fengshen-cardkey'
+  [string]$SsmPrefix = '/fengshen-cardkey',
+  [string]$GenerationApiRoleArn = $env:GENERATION_API_ROLE_ARN,
+  [string]$DeepSeekSecretArn = $env:DEEPSEEK_SECRET_ARN,
+  [string]$MiniMaxSecretArn = $env:MINIMAX_SECRET_ARN
 )
 $ErrorActionPreference = 'Stop'
 
@@ -140,7 +143,8 @@ if ($First) {
     '--resolve-s3',
     '--no-confirm-changeset',
     '--no-fail-on-empty-changeset',
-    '--parameter-overrides', "AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin"
+    '--parameter-overrides', "AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin",
+    "GenerationApiRoleArn=$GenerationApiRoleArn", "DeepSeekSecretArn=$DeepSeekSecretArn", "MiniMaxSecretArn=$MiniMaxSecretArn"
   ) + $awsBase
   if (Test-Path -LiteralPath $samconfig) { $samArgs += @('--config-file', $samconfig) }
   & sam @samArgs

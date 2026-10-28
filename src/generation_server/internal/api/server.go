@@ -381,6 +381,12 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		Principal: authorized.Principal, IdempotencyKey: input.IdempotencyKey,
 		RequestHash: hash, JobID: input.JobID, CreatedAt: now,
 	}
+	// Removing the unused-upload expiry before the transaction can leave a
+	// longer-lived orphan on failure, but can never expire an accepted Job image.
+	if err := s.artifacts.RetainImageForJob(request.Context(), validatedImage.StorageKey); err != nil {
+		s.writeError(response, http.StatusServiceUnavailable, contracts.CodeTemporarilyUnavailable, "image retention could not be bound to the job")
+		return
+	}
 	createdJob, created, err := s.repository.Create(request.Context(), job, record, validatedImage)
 	if err != nil {
 		switch {

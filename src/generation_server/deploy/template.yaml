@@ -7,11 +7,16 @@ Parameters:
     Type: String
     Description: IAM-only billing generation_auth Lambda ARN; no public billing dependency
     AllowedPattern: '^arn:[^:]+:lambda:[^:]+:[0-9]{12}:function:.+$'
-  UpstreamToken:
+  DeepSeekAPIKey:
     Type: String
     NoEcho: true
     MinLength: 1
-    Description: MiniMax-H3 API credential stored for the worker only; never passed to clients or API
+    Description: Initial DeepSeek credential; subsequent rotations use the write-only admin API
+  MiniMaxAPIKey:
+    Type: String
+    NoEcho: true
+    MinLength: 1
+    Description: Initial MiniMax-H3 credential; subsequent rotations use the write-only admin API
 
 Resources:
   GenerationTable:
@@ -85,6 +90,18 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # Uploads start with fengshen-retention=unused. The API changes that
+          # tag to job before the Job transaction, so an accepted Job image can
+          # never match this short expiry rule.
+          - Id: ExpireUnusedPortraitUploads
+            Status: Enabled
+            ExpirationInDays: 1
+            Filter:
+              And:
+                Prefix: images/
+                Tags:
+                  - Key: fengshen-retention
+                    Value: unused
           # Per-job download expiry is enforced by RetainUntil/Artifact.ExpiresAt.
           # This bucket-level safety net uses the maximum accepted policy (366
           # days), so cleanup/orphan failures cannot leave current objects forever
@@ -115,11 +132,17 @@ Resources:
             Condition:
               Bool: { 'aws:SecureTransport': 'false' }
 
-  UpstreamTokenSecret:
+  DeepSeekSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Worker-only DeepSeek API credential
+      SecretString: !Ref DeepSeekAPIKey
+
+  MiniMaxSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
       Description: Worker-only MiniMax-H3 API credential
-      SecretString: !Ref UpstreamToken
+      SecretString: !Ref MiniMaxAPIKey
 
   GenerationApiLogGroup:
     Type: AWS::Logs::LogGroup
@@ -178,6 +201,14 @@ Resources:
               Effect: Allow
               Action: [ s3:GetObject ]
               Resource: !Sub '${ArtifactBucket.Arn}/jobs/*'
+            - Sid: UploadValidateAndRetainPortraitImages
+              Effect: Allow
+              Action: [ s3:GetObject, s3:PutObject, s3:PutObjectTagging ]
+              Resource: !Sub '${ArtifactBucket.Arn}/images/*'
+            - Sid: DetectPortraitFaces
+              Effect: Allow
+              Action: [ rekognition:DetectFaces ]
+              Resource: '*'
             - Sid: WriteApiLogs
               Effect: Allow
               Action: [ logs:CreateLogStream, logs:PutLogEvents ]
@@ -202,7 +233,6 @@ Resources:
           GENERATION_TABLE: !Ref GenerationTable
           GENERATION_ARTIFACT_BUCKET: !Ref ArtifactBucket
           GENERATION_QUEUE_URL: !Ref JobQueue
-          UPSTREAM_TOKEN_SECRET_ARN: !Ref UpstreamTokenSecret
       Events:
         JobQueueEvent:
           Type: SQS
@@ -238,10 +268,16 @@ Resources:
               Effect: Allow
               Action: [ s3:PutObject, s3:DeleteObject ]
               Resource: !Sub '${ArtifactBucket.Arn}/jobs/*'
-            - Sid: ReadOnlyWorkerUpstreamSecret
+            - Sid: ReadJobPortraitImages
+              Effect: Allow
+              Action: [ s3:GetObject ]
+              Resource: !Sub '${ArtifactBucket.Arn}/images/*'
+            - Sid: ReadOnlyWorkerUpstreamSecrets
               Effect: Allow
               Action: [ secretsmanager:GetSecretValue ]
-              Resource: !Ref UpstreamTokenSecret
+              Resource:
+                - !Ref DeepSeekSecret
+                - !Ref MiniMaxSecret
             - Sid: WriteWorkerLogs
               Effect: Allow
               Action: [ logs:CreateLogStream, logs:PutLogEvents ]
@@ -369,3 +405,9 @@ Outputs:
     Value: !Ref JobQueue
   PrivateArtifactBucket:
     Value: !Ref ArtifactBucket
+  GenerationApiRoleArn:
+    Value: !GetAtt GenerationApiFunctionRole.Arn
+  DeepSeekSecretArn:
+    Value: !Ref DeepSeekSecret
+  MiniMaxSecretArn:
+    Value: !Ref MiniMaxSecret

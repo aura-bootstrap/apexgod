@@ -59,6 +59,7 @@ func (s *MemoryStore) PresignPut(_ context.Context, key string, size int64, sha2
 			"content-length":        strconv.FormatInt(size, 10),
 			"if-none-match":         "*",
 			"x-amz-checksum-sha256": checksum,
+			"x-amz-tagging":         unusedImageTag,
 		},
 		ExpiresAt: expires.UTC(),
 	}, nil
@@ -87,7 +88,8 @@ func (s *MemoryStore) UploadURL(rawURL string, body []byte, headers map[string]s
 	}
 	checksum, err := uploadParameters(key, size, sha256Hex, time.Minute)
 	if err != nil || headers["content-length"] != strconv.FormatInt(size, 10) ||
-		headers["if-none-match"] != "*" || headers["x-amz-checksum-sha256"] != checksum {
+		headers["if-none-match"] != "*" || headers["x-amz-checksum-sha256"] != checksum ||
+		headers["x-amz-tagging"] != unusedImageTag {
 		return ObjectMetadata{}, errors.New("required upload headers do not match")
 	}
 	if int64(len(body)) != size {
@@ -102,7 +104,7 @@ func (s *MemoryStore) UploadURL(rawURL string, body []byte, headers map[string]s
 	if _, exists := s.objects[key]; exists {
 		return ObjectMetadata{}, errors.New("upload replay cannot replace an object")
 	}
-	s.objects[key] = memoryObject{data: append([]byte(nil), body...)}
+	s.objects[key] = memoryObject{data: append([]byte(nil), body...), retention: "unused"}
 	return ObjectMetadata{Size: size, SHA256: sha256Hex}, nil
 }
 
@@ -134,6 +136,7 @@ func (s *S3Store) PresignPut(ctx context.Context, key string, size int64, sha256
 		ChecksumSHA256: aws.String(checksum), IfNoneMatch: aws.String("*"),
 		CacheControl:         aws.String("private, no-store"),
 		ServerSideEncryption: s3types.ServerSideEncryptionAes256,
+		Tagging:              aws.String(unusedImageTag),
 		Metadata:             map[string]string{"schema": "fengshen-v3-image-1"},
 	}, func(options *s3.PresignOptions) { options.Expires = ttl })
 	if err != nil {

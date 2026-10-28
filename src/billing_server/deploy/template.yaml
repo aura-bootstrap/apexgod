@@ -37,9 +37,22 @@ Parameters:
     Type: String
     Default: ''
     Description: generation API 执行角色 ARN;留空时暂不授予 generation_auth 调用权限
+  DeepSeekSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: generation stack 的 DeepSeek Secret ARN;留空用于首次 bootstrap
+  MiniMaxSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: generation stack 的 MiniMax Secret ARN;留空用于首次 bootstrap
 
 Conditions:
   HasGenerationApiRole: !Not [!Equals [!Ref GenerationApiRoleArn, '']]
+  HasProviderSecretArns: !And
+    - !Not [!Equals [!Ref DeepSeekSecretArn, '']]
+    - !Not [!Equals [!Ref MiniMaxSecretArn, '']]
 
 Resources:
   # redimo 单表:redimo/v2 Redis-API 存储全部业务(卡/账户/审计/参数/限频/nonce)。
@@ -80,6 +93,8 @@ Resources:
           ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
+          DEEPSEEK_SECRET_ARN: !Ref DeepSeekSecretArn
+          MINIMAX_SECRET_ARN: !Ref MiniMaxSecretArn
       # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
       # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端授权码信封);CORS 允许管理端 Web 源。
       FunctionUrlConfig:
@@ -102,6 +117,15 @@ Resources:
               Action:
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt RedimoTable.Arn
+            - !If
+              - HasProviderSecretArns
+              - Sid: WriteOnlyV3ProviderSecrets
+                Effect: Allow
+                Action: [ secretsmanager:PutSecretValue ]
+                Resource:
+                  - !Ref DeepSeekSecretArn
+                  - !Ref MiniMaxSecretArn
+              - !Ref AWS::NoValue
 
   # 内部模型授权:仅 IAM InvokeFunction,不声明 FunctionUrlConfig,不暴露公网入口。
   GenerationAuthFunction:

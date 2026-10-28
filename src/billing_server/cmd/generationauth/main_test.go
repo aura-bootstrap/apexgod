@@ -73,12 +73,38 @@ func TestGenerationAuthTemplateIsIAMOnlyAndConditional(t *testing.T) {
 	}
 }
 
+func TestProviderSecretIAMIsWriteOnlyAndScoped(t *testing.T) {
+	template := readGenerationAuthDeployFile(t, "../../deploy/template.yaml")
+	admin := templateSection(t, template, "  CardServerFunction:\n", "  # 内部模型授权")
+	for _, required := range []string{
+		"DEEPSEEK_SECRET_ARN: !Ref DeepSeekSecretArn",
+		"MINIMAX_SECRET_ARN: !Ref MiniMaxSecretArn",
+		"Action: [ secretsmanager:PutSecretValue ]",
+		"- !Ref DeepSeekSecretArn",
+		"- !Ref MiniMaxSecretArn",
+		"HasProviderSecretArns",
+	} {
+		if !strings.Contains(admin, required) {
+			t.Errorf("管理 Lambda Provider Secret wiring 缺少 %q", required)
+		}
+	}
+	if strings.Contains(admin, "secretsmanager:GetSecretValue") {
+		t.Fatal("管理 Lambda 不得读取 Provider Key 明文")
+	}
+	auth := templateSection(t, template, "  GenerationAuthFunction:\n", "  GenerationAuthInvokePermission:\n")
+	if strings.Contains(auth, "secretsmanager:") || strings.Contains(auth, "DEEPSEEK_SECRET_ARN") || strings.Contains(auth, "MINIMAX_SECRET_ARN") {
+		t.Fatal("generation_auth 只能读取 redimo 秘密元数据，不得获得 Secrets Manager 权限")
+	}
+}
+
 func TestGenerationAuthPackagingAndDirectLambdaEntrypoint(t *testing.T) {
 	script := readGenerationAuthDeployFile(t, "../../deploy/deploy.sh")
 	for _, required := range []string{
 		"-o dist/generationauth-bootstrap ./cmd/generationauth",
 		"('dist/generationauth-bootstrap', 'dist/generationauth.zip')",
 		"fileb://dist/generationauth.zip",
+		"DeepSeekSecretArn=${DEEPSEEK_SECRET_ARN:-}",
+		"MiniMaxSecretArn=${MINIMAX_SECRET_ARN:-}",
 	} {
 		if !strings.Contains(script, required) {
 			t.Errorf("deploy.sh 缺少 generation_auth 构建/打包步骤 %q", required)

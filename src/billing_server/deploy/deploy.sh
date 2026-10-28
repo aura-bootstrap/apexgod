@@ -54,7 +54,8 @@ if [ "${1:-}" = "--first" ]; then
       --capabilities CAPABILITY_IAM --region "$REGION" \
       --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
       --parameter-overrides "AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key" \
-      "GenerationApiRoleArn=${GENERATION_API_ROLE_ARN:-}"
+      "GenerationApiRoleArn=${GENERATION_API_ROLE_ARN:-}" \
+      "DeepSeekSecretArn=${DEEPSEEK_SECRET_ARN:-}" "MiniMaxSecretArn=${MINIMAX_SECRET_ARN:-}"
   else
     say "SSM 机密不全(先用 ssm_seed.ps1 种入),回退 sam deploy --guided"
     sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
