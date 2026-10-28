@@ -3,10 +3,14 @@ package v3store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,18 +48,77 @@ func openTestStore(t *testing.T, root string) *Store {
 	return store
 }
 
-func createTestJob(t *testing.T, store *Store) *Job {
+func testTemplateHash(t *testing.T, name string) string {
 	t.Helper()
-	job, err := store.CreateJob(context.Background(), CreateParams{
-		Name: "test", Input: json.RawMessage(`{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`), OutputDir: t.TempDir(),
-		Materials:    []LocalMaterial{{ID: "m1", DurationMS: 1000, Path: filepath.Join(t.TempDir(), "input.mp4")}},
-		ConfigRef:    contracts.ConfigRef{Track: "v3", ParamVersion: 8, ContractVersion: 2},
-		RunRequested: true,
+	canonical, err := json.Marshal(contracts.TextTemplate{
+		ID: "portrait-template", Version: 1, Name: name,
+		VisualRequirement: "自然光人像", CameraRequirement: "缓慢推近", DialogueText: "你好，世界",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	digest := sha256.Sum256(canonical)
+	return hex.EncodeToString(digest[:])
+}
+
+func testCreateParams(t *testing.T) CreateParams {
+	t.Helper()
+	portrait := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	portrait.Set(0, 0, color.RGBA{R: 0x20, G: 0x40, B: 0x60, A: 0xff})
+	portrait.Set(1, 0, color.RGBA{R: 0x80, G: 0x60, B: 0x40, A: 0xff})
+	portrait.Set(0, 1, color.RGBA{R: 0x40, G: 0x80, B: 0x20, A: 0xff})
+	portrait.Set(1, 1, color.RGBA{R: 0x60, G: 0x20, B: 0x80, A: 0xff})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, portrait); err != nil {
+		t.Fatal(err)
+	}
+	data := encoded.Bytes()
+	path := filepath.Join(t.TempDir(), "portrait.png")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(data)
+	return CreateParams{
+		Name: "test",
+		Input: contracts.PortraitVideoInput{
+			Image:      contracts.ImageRef{SHA256: hex.EncodeToString(digest[:])},
+			TemplateID: "portrait-template", TemplateVersion: 1,
+			Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+		},
+		LocalImagePath: path,
+		ImageSize:      int64(len(data)),
+		TemplateHash:   testTemplateHash(t, "测试模板"),
+		OutputDir:      t.TempDir(),
+		ConfigRef:      contracts.ConfigRef{Track: "v3", ParamVersion: 8, ContractVersion: contracts.ContractVersionV3},
+		RunRequested:   true,
+	}
+}
+
+func validateTestImage(t *testing.T, store *Store, localID, imageID string) *Job {
+	t.Helper()
+	if err := store.RecordImageUpload(context.Background(), localID, imageID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkImageUploaded(context.Background(), localID, imageID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkImageValidated(context.Background(), localID, imageID); err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.Get(context.Background(), localID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return job
+}
+
+func createTestJob(t *testing.T, store *Store) *Job {
+	t.Helper()
+	job, err := store.CreateJob(context.Background(), testCreateParams(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return validateTestImage(t, store, job.ID, "image-"+job.ID)
 }
 
 func prepareTestRemote(t *testing.T, store *Store, localID string) (string, []byte) {
@@ -86,7 +149,7 @@ func TestStoreIndependentSchemaAndEncryptedTokenAtRest(t *testing.T) {
 	}
 	if _, err := generationapi.ValidateCreateParams(generationapi.CreateParams{
 		IdempotencyKey: keyBefore, JobID: remoteID, JobAccessToken: string(token),
-		Input:     json.RawMessage(`{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
+		Input:     job.Input,
 		ConfigRef: job.ConfigRef, ClientVersion: "3.1.0",
 	}); err != nil {
 		t.Fatalf("generated idempotency key violates the generation contract: %v", err)
@@ -260,10 +323,9 @@ func TestStoreRemoteOwnershipArtifactImmutabilityAndRecovery(t *testing.T) {
 func TestStoreDraftRequiresExplicitRun(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
 	defer store.Close()
-	params := CreateParams{
-		Name: "draft", Input: json.RawMessage(`{"prompt":"draft","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
-		OutputDir: t.TempDir(), ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
-	}
+	params := testCreateParams(t)
+	params.Name = "draft"
+	params.RunRequested = false
 	draft, err := store.CreateJob(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)
@@ -303,26 +365,182 @@ func TestStoreDraftRequiresExplicitRun(t *testing.T) {
 	}
 }
 
+func TestStoreImageStatePersistsAcrossRestartAndRecoversUploaded(t *testing.T) {
+	root := t.TempDir()
+	store := openTestStore(t, root)
+	defer func() { _ = store.Close() }()
+	params := testCreateParams(t)
+	job, err := store.CreateJob(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertImage := func(job *Job, state string) {
+		t.Helper()
+		if job.ImageState != state || job.LocalImagePath != params.LocalImagePath || job.ImageSize != params.ImageSize ||
+			job.TemplateHash != params.TemplateHash || job.Input.Image.SHA256 != params.Input.Image.SHA256 {
+			t.Fatalf("image metadata was not persisted: %+v", job)
+		}
+		if state == "" && job.Input.Image.ImageID != "" {
+			t.Fatalf("draft unexpectedly has an image ID: %+v", job.Input.Image)
+		}
+		if state != "" && job.Input.Image.ImageID != "image-recovery" {
+			t.Fatalf("image ID was not persisted: %+v", job.Input.Image)
+		}
+	}
+	assertImage(job, "")
+	if err := store.RecordImageUpload(context.Background(), job.ID, "image-recovery"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTestStore(t, root)
+	job, err = store.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertImage(job, ImageUploading)
+	if err := store.MarkImageUploaded(context.Background(), job.ID, "image-recovery"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTestStore(t, root)
+	job, err = store.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertImage(job, ImageUploaded)
+	// A restart after upload completion must not repeat the upload or lose its ID.
+	if err := store.MarkImageValidated(context.Background(), job.ID, "image-recovery"); err != nil {
+		t.Fatalf("complete-upload recovery could not validate the image: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTestStore(t, root)
+	job, err = store.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertImage(job, ImageValidated)
+}
+
+func TestStoreBeginCreateRequiresValidatedImage(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	defer store.Close()
+	job, err := store.CreateJob(context.Background(), testCreateParams(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBlocked := func(stage string) {
+		t.Helper()
+		allowed, err := store.BeginCreate(context.Background(), job.ID)
+		if allowed || !errors.Is(err, ErrIntegrity) {
+			t.Fatalf("BeginCreate allowed %s image: allowed=%v err=%v", stage, allowed, err)
+		}
+	}
+	assertBlocked("draft")
+	if err := store.RecordImageUpload(context.Background(), job.ID, "image-create"); err != nil {
+		t.Fatal(err)
+	}
+	assertBlocked(ImageUploading)
+	if err := store.MarkImageUploaded(context.Background(), job.ID, "image-create"); err != nil {
+		t.Fatal(err)
+	}
+	assertBlocked(ImageUploaded)
+	if err := store.MarkImageValidated(context.Background(), job.ID, "image-create"); err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := store.BeginCreate(context.Background(), job.ID)
+	if err != nil || !allowed {
+		t.Fatalf("BeginCreate rejected validated image: allowed=%v err=%v", allowed, err)
+	}
+	loaded, err := store.Get(context.Background(), job.ID)
+	if err != nil || loaded.Status != contracts.JobSubmitting {
+		t.Fatalf("validated creation did not enter submitting state: job=%+v err=%v", loaded, err)
+	}
+}
+
+func TestStoreAttachRemoteRequiresValidatedImage(t *testing.T) {
+	for _, state := range []string{"", ImageUploading, ImageUploaded, ImageValidated} {
+		name := state
+		if name == "" {
+			name = "draft"
+		}
+		t.Run(name, func(t *testing.T) {
+			store := openTestStore(t, t.TempDir())
+			defer store.Close()
+			job, err := store.CreateJob(context.Background(), testCreateParams(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state != "" {
+				if err := store.RecordImageUpload(context.Background(), job.ID, "image-attach"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == ImageUploaded || state == ImageValidated {
+				if err := store.MarkImageUploaded(context.Background(), job.ID, "image-attach"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == ImageValidated {
+				if err := store.MarkImageValidated(context.Background(), job.ID, "image-attach"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			remoteID, token := prepareTestRemote(t, store, job.ID)
+			err = store.AttachRemote(context.Background(), job.ID, remoteID, token, contracts.JobQueued, time.Now())
+			if state != ImageValidated {
+				if !errors.Is(err, ErrIntegrity) {
+					t.Fatalf("AttachRemote accepted %s image: %v", name, err)
+				}
+				loaded, getErr := store.Get(context.Background(), job.ID)
+				if getErr != nil || loaded.RemoteID != "" {
+					t.Fatalf("rejected remote attachment was persisted: job=%+v err=%v", loaded, getErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("AttachRemote rejected validated image: %v", err)
+			}
+		})
+	}
+}
+
 func TestStoreConfigRefRefreshRequiresUnsubmittedQueuedJob(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
 	defer store.Close()
 	job := createTestJob(t, store)
 	next := job.ConfigRef
 	next.ParamVersion++
-	refreshed, err := store.RefreshConfigRef(context.Background(), job.ID, job.ConfigRef, next)
-	if err != nil || refreshed.ConfigRef != next {
-		t.Fatalf("queued ConfigRef refresh failed: job=%+v err=%v", refreshed, err)
+	nextHash := testTemplateHash(t, "更新后的模板")
+	refreshed, err := store.RefreshConfigRef(context.Background(), job.ID, job.ConfigRef, next, nextHash)
+	if err != nil {
+		t.Fatalf("queued ConfigRef refresh failed: %v", err)
 	}
-	if _, err := store.RefreshConfigRef(context.Background(), job.ID, job.ConfigRef, next); !errors.Is(err, ErrOwnership) {
+	if refreshed.ConfigRef != next || refreshed.TemplateHash != nextHash {
+		t.Fatalf("ConfigRef or template hash was not refreshed: %+v", refreshed)
+	}
+	if refreshed.Input.Image.ImageID != "" || refreshed.ImageState != "" {
+		t.Fatalf("ConfigRef refresh retained a stale uploaded image: %+v", refreshed)
+	}
+	if refreshed.Input.Image.SHA256 != job.Input.Image.SHA256 || refreshed.LocalImagePath != job.LocalImagePath || refreshed.ImageSize != job.ImageSize {
+		t.Fatalf("ConfigRef refresh changed local image metadata: %+v", refreshed)
+	}
+	if _, err := store.RefreshConfigRef(context.Background(), job.ID, job.ConfigRef, next, nextHash); !errors.Is(err, ErrOwnership) {
 		t.Fatalf("stale expected ConfigRef was accepted: %v", err)
 	}
+	job = validateTestImage(t, store, job.ID, "replacement-"+job.ID)
 	remoteID, token := prepareTestRemote(t, store, job.ID)
 	if err := store.AttachRemote(context.Background(), job.ID, remoteID, token, contracts.JobQueued, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	later := next
 	later.ParamVersion++
-	if _, err := store.RefreshConfigRef(context.Background(), job.ID, next, later); !errors.Is(err, ErrOwnership) {
+	if _, err := store.RefreshConfigRef(context.Background(), job.ID, next, later, testTemplateHash(t, "不允许的更新")); !errors.Is(err, ErrOwnership) {
 		t.Fatalf("attached job ConfigRef changed: %v", err)
 	}
 	unknown := createTestJob(t, store)
@@ -331,12 +549,12 @@ func TestStoreConfigRefRefreshRequiresUnsubmittedQueuedJob(t *testing.T) {
 	}
 	unknownNext := unknown.ConfigRef
 	unknownNext.ParamVersion++
-	if _, err := store.RefreshConfigRef(context.Background(), unknown.ID, unknown.ConfigRef, unknownNext); !errors.Is(err, ErrOwnership) {
+	if _, err := store.RefreshConfigRef(context.Background(), unknown.ID, unknown.ConfigRef, unknownNext, testTemplateHash(t, "不允许的更新")); !errors.Is(err, ErrOwnership) {
 		t.Fatalf("unknown creation ConfigRef changed: %v", err)
 	}
 }
 
-func TestStoreV1MigrationPreservesOnlyProvenRunIntent(t *testing.T) {
+func TestStoreV1MigrationFailsLegacyJobsWithoutRecovery(t *testing.T) {
 	root := t.TempDir()
 	db, err := sql.Open("sqlite", filepath.Join(root, DefaultFilename))
 	if err != nil {
@@ -371,9 +589,8 @@ func TestStoreV1MigrationPreservesOnlyProvenRunIntent(t *testing.T) {
 	rows := []struct {
 		id, remoteID, status, remoteStatus string
 		createUnknown                      int
-		wantRun                            bool
 	}{
-		{id: "attached", remoteID: "remote-attached", status: "running", remoteStatus: "running", wantRun: true},
+		{id: "attached", remoteID: "remote-attached", status: "running", remoteStatus: "running"},
 		{id: "unknown", status: "needs_review", createUnknown: 1},
 		{id: "draft", status: "queued"},
 	}
@@ -399,30 +616,39 @@ func TestStoreV1MigrationPreservesOnlyProvenRunIntent(t *testing.T) {
 	}
 
 	store := openTestStore(t, root)
-	var version int
-	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
-		t.Fatalf("schema version=%d err=%v", version, err)
-	}
-	for _, row := range rows {
-		job, err := store.Get(context.Background(), row.id)
-		if err != nil || job.RunRequested != row.wantRun || job.plannedRemoteID != row.remoteID || !job.AutoDownload || job.DownloadRequested {
-			t.Fatalf("migrated job %s run intent=%v want=%v planned=%q auto=%v download=%v err=%v",
-				row.id, job.RunRequested, row.wantRun, job.plannedRemoteID, job.AutoDownload, job.DownloadRequested, err)
+	assertLegacyJobs := func() {
+		t.Helper()
+		var version int
+		if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+			t.Fatalf("schema version=%d err=%v", version, err)
+		}
+		for _, row := range rows {
+			job, err := store.Get(context.Background(), row.id)
+			if err != nil {
+				t.Fatalf("load migrated job %s: %v", row.id, err)
+			}
+			if job.Status != contracts.JobFailed || job.ImageState != imageLegacy || job.RunRequested || job.CreateUnknown {
+				t.Fatalf("legacy job %s remains recoverable: %+v", row.id, job)
+			}
+			if job.LastError == nil || job.LastError.Code != string(contracts.CodeUnsupported) {
+				t.Fatalf("legacy job %s has wrong terminal error: %+v", row.id, job.LastError)
+			}
+			if job.plannedRemoteID != row.remoteID || !job.AutoDownload || job.DownloadRequested {
+				t.Fatalf("legacy job %s identity or download defaults changed: %+v", row.id, job)
+			}
+		}
+		recovery, err := store.RecoveryJobs(context.Background())
+		if err != nil || len(recovery) != 0 {
+			t.Fatalf("legacy recovery set=%+v err=%v", recovery, err)
 		}
 	}
-	recovery, err := store.RecoveryJobs(context.Background())
-	if err != nil || len(recovery) != 1 || recovery[0].ID != "attached" {
-		t.Fatalf("legacy recovery set=%+v err=%v", recovery, err)
-	}
+	assertLegacyJobs()
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
 	store = openTestStore(t, root)
 	defer store.Close()
-	unknown, err := store.Get(context.Background(), "unknown")
-	if err != nil || unknown.RunRequested || !unknown.CreateUnknown {
-		t.Fatalf("unknown legacy creation changed across restart: job=%+v err=%v", unknown, err)
-	}
+	assertLegacyJobs()
 }
 
 func TestStoreDeliveryPathOwnership(t *testing.T) {

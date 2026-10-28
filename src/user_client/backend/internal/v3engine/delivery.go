@@ -10,43 +10,14 @@ import (
 	"path/filepath"
 
 	"fengshen-slicer/generation_server/contracts"
-	"fengshen-slicer/generation_server/renderer"
-	"fengshen-slicer/generation_server/sliceplan"
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3store"
 )
-
-const maxPlanBytes = 64 << 20
-
-var localPlanLimits = sliceplan.Limits{
-	MaxMaterials: 64, MaxSourceDurationMS: 7 * 24 * 60 * 60 * 1000,
-	MaxSegments: 1024, MaxTotalDurationMS: 2 * 60 * 60 * 1000,
-	MaxWidth: 3840, MaxHeight: 2160, MaxFPS: 60,
-}
-
-type PlanRenderer interface {
-	Render(context.Context, *sliceplan.Plan, map[string]string, string, sliceplan.Limits) error
-}
-
-type SharedRenderer struct{ Renderer renderer.Renderer }
-
-func (r SharedRenderer) Render(ctx context.Context, plan *sliceplan.Plan, inputs map[string]string, output string, limits sliceplan.Limits) error {
-	return r.Renderer.Render(ctx, plan, inputs, output, limits)
-}
 
 type terminalDeliveryError struct{ err error }
 
 func (e *terminalDeliveryError) Error() string { return e.err.Error() }
 func (e *terminalDeliveryError) Unwrap() error { return e.err }
-
-// TemporaryRendererError keeps tool readiness/start failures retryable without
-// weakening SlicePlan validation or turning a permanent render failure into a retry.
-type TemporaryRendererError struct{ Err error }
-
-func (e *TemporaryRendererError) Error() string {
-	return "SlicePlan renderer is temporarily unavailable"
-}
-func (e *TemporaryRendererError) Unwrap() error { return e.Err }
 
 func digestFile(path string) (int64, string, error) {
 	file, err := os.Open(path)
@@ -306,57 +277,6 @@ func (e *Engine) deliverVideo(ctx context.Context, job *v3store.Job, artifact v3
 	return e.publish(ctx, job, artifact, finalPath, partPath)
 }
 
-func (e *Engine) deliverPlan(ctx context.Context, job *v3store.Job, artifact v3store.Artifact, sourcePath, finalPath, partPath string) error {
-	if artifact.Size > maxPlanBytes {
-		return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("slice plan exceeds the local size limit"))
-	}
-	if e.Renderer == nil {
-		return errors.New("shared SlicePlan renderer is not configured")
-	}
-	data, err := os.ReadFile(sourcePath)
-	if err != nil {
-		return err
-	}
-	plan, err := sliceplan.Parse(data)
-	if err != nil {
-		return e.failArtifact(ctx, job.ID, artifact.ID, err)
-	}
-	declared := make(map[string]int64, len(job.Materials))
-	localPaths := make(map[string]string, len(job.Materials))
-	for _, material := range job.Materials {
-		declared[material.ID] = material.DurationMS
-		localPaths[material.ID] = material.Path
-	}
-	inputs := make(map[string]string, len(plan.Materials))
-	for _, material := range plan.Materials {
-		path := localPaths[material.ID]
-		if path == "" {
-			return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("slice plan references a material outside the job"))
-		}
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("slice plan local material is unavailable"))
-		}
-		inputs[material.ID] = path
-	}
-	if err := plan.Validate(declared, localPlanLimits); err != nil {
-		return e.failArtifact(ctx, job.ID, artifact.ID, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
-		return err
-	}
-	// The shared renderer probes actual durations, validates again, and invokes
-	// ffmpeg with an argument array. No plan path, shell, or free filter is used.
-	if err := e.Renderer.Render(ctx, plan, inputs, partPath, localPlanLimits); err != nil {
-		var temporary *TemporaryRendererError
-		if errors.As(err, &temporary) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("SlicePlan validation or rendering failed"))
-	}
-	return e.publish(ctx, job, artifact, finalPath, partPath)
-}
-
 func (e *Engine) deliverArtifact(ctx context.Context, job *v3store.Job, artifact v3store.Artifact) error {
 	if artifact.State == v3store.ArtifactDone {
 		return nil
@@ -377,14 +297,10 @@ func (e *Engine) deliverArtifact(ctx context.Context, job *v3store.Job, artifact
 	if err != nil || done {
 		return err
 	}
-	switch artifact.Kind {
-	case contracts.ArtifactVideo:
-		return e.deliverVideo(ctx, job, artifact, sourcePath, finalPath, partPath)
-	case contracts.ArtifactSlicePlan:
-		return e.deliverPlan(ctx, job, artifact, sourcePath, finalPath, partPath)
-	default:
+	if artifact.Kind != contracts.ArtifactVideo {
 		return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("unsupported artifact type"))
 	}
+	return e.deliverVideo(ctx, job, artifact, sourcePath, finalPath, partPath)
 }
 
 func (e *Engine) deliverAll(ctx context.Context, localID string) error {

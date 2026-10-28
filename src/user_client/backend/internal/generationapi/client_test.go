@@ -20,7 +20,16 @@ import (
 	"fengshen-slicer/generation_server/contracts"
 )
 
-const validTestInput = `{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`
+func validTestInput() contracts.PortraitVideoInput {
+	return contracts.PortraitVideoInput{
+		Image:           contracts.ImageRef{ImageID: "image-1", SHA256: strings.Repeat("a", sha256.Size*2)},
+		TemplateID:      "portrait-template",
+		TemplateVersion: 1,
+		Resolution:      "768P",
+		DurationSeconds: 8,
+		Ratio:           "16:9",
+	}
+}
 
 func testToken() string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)) }
 func testRef() contracts.ConfigRef {
@@ -42,7 +51,7 @@ func newTestClient(t *testing.T, server *httptest.Server) *Client {
 func TestCreateLostResponseRetriesSameRequestWithFreshEnvelope(t *testing.T) {
 	var mu sync.Mutex
 	var keys []string
-	var inputs []string
+	var inputs []contracts.PortraitVideoInput
 	var envelopes []string
 	attempt := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +73,7 @@ func TestCreateLostResponseRetriesSameRequestWithFreshEnvelope(t *testing.T) {
 		attempt++
 		current := attempt
 		keys = append(keys, request.IdempotencyKey)
-		inputs = append(inputs, string(request.Input))
+		inputs = append(inputs, request.Input)
 		envelopes = append(envelopes, string(request.SignedEnvelope))
 		mu.Unlock()
 		if request.ConfigRef != testRef() || request.ClientVersion != "3.1.0" ||
@@ -88,9 +97,7 @@ func TestCreateLostResponseRetriesSameRequestWithFreshEnvelope(t *testing.T) {
 	envelopeAttempt := 0
 	response, err := client.Create(context.Background(), CreateParams{
 		IdempotencyKey: "stable-key", JobID: "preallocated-job", JobAccessToken: testToken(),
-		Input:     json.RawMessage(`{ "prompt": "hello", "resolution": "768P", "duration_seconds": 8, "ratio": "16:9" }`),
-		Materials: []contracts.Material{{ID: "m1", DurationMS: 1000}},
-		ConfigRef: testRef(), ClientVersion: "3.1.0",
+		Input: validTestInput(), ConfigRef: testRef(), ClientVersion: "3.1.0",
 	}, func(context.Context) (json.RawMessage, error) {
 		envelopeAttempt++
 		return json.RawMessage(fmt.Sprintf(`{"nonce":%d}`, envelopeAttempt)), nil
@@ -119,7 +126,7 @@ func TestCreateRequiresPreallocatedIdentity(t *testing.T) {
 	client := newTestClient(t, server)
 	envelopes := 0
 	_, err := client.Create(context.Background(), CreateParams{
-		IdempotencyKey: "stable-key", Input: json.RawMessage(validTestInput),
+		IdempotencyKey: "stable-key", Input: validTestInput(),
 		ConfigRef: testRef(), ClientVersion: "3.1.0",
 	}, func(context.Context) (json.RawMessage, error) {
 		envelopes++
@@ -157,7 +164,7 @@ func TestCreateRejectsReplacementResponseIdentity(t *testing.T) {
 			client.Attempts = 1
 			response, err := client.Create(context.Background(), CreateParams{
 				IdempotencyKey: "stable-key", JobID: "preallocated-job", JobAccessToken: testToken(),
-				Input: json.RawMessage(validTestInput), ConfigRef: testRef(), ClientVersion: "3.1.0",
+				Input: validTestInput(), ConfigRef: testRef(), ClientVersion: "3.1.0",
 			}, func(context.Context) (json.RawMessage, error) {
 				return json.RawMessage(`{"nonce":1}`), nil
 			})
@@ -169,7 +176,7 @@ func TestCreateRejectsReplacementResponseIdentity(t *testing.T) {
 	}
 }
 
-func TestCreateRejectsEnvelopeReuseAndInvalidGenericInput(t *testing.T) {
+func TestCreateRejectsEnvelopeReuseAndInvalidPortraitInput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -178,7 +185,7 @@ func TestCreateRejectsEnvelopeReuseAndInvalidGenericInput(t *testing.T) {
 	client.Attempts = 2
 	params := CreateParams{
 		IdempotencyKey: "stable-key", JobID: "preallocated-job", JobAccessToken: testToken(),
-		Input: json.RawMessage(validTestInput), ConfigRef: testRef(), ClientVersion: "3.1.0",
+		Input: validTestInput(), ConfigRef: testRef(), ClientVersion: "3.1.0",
 	}
 	_, err := client.Create(context.Background(), params, func(context.Context) (json.RawMessage, error) {
 		return json.RawMessage(`{"nonce":"same"}`), nil
@@ -187,60 +194,72 @@ func TestCreateRejectsEnvelopeReuseAndInvalidGenericInput(t *testing.T) {
 	if !errors.As(err, &apiErr) || !apiErr.Unknown || !strings.Contains(apiErr.Message, "reused") {
 		t.Fatalf("reused envelope must fail closed after an ambiguous attempt: %v", err)
 	}
-	params.Input = json.RawMessage(`{"prompt":"x","resolution":"768P","duration_seconds":8,"ratio":"16:9","upstream_token":"canary"}`)
+	invalidInput := validTestInput()
+	invalidInput.Image.SHA256 = "canary"
+	params.Input = invalidInput
 	if _, err := client.Create(context.Background(), params, func(context.Context) (json.RawMessage, error) {
 		return json.RawMessage(`{"nonce":"new"}`), nil
 	}); err == nil || strings.Contains(err.Error(), "canary") {
-		t.Fatalf("secret input must be rejected without reflection: %v", err)
+		t.Fatalf("invalid image reference must be rejected without reflection: %v", err)
 	}
 }
 
-func TestStrictGenerationInputContract(t *testing.T) {
-	base := CreateParams{IdempotencyKey: "stable-key", Input: json.RawMessage(validTestInput), ConfigRef: testRef(), ClientVersion: "3.1.0"}
+func TestStrictPortraitVideoInputContract(t *testing.T) {
+	base := CreateParams{IdempotencyKey: "stable-key", Input: validTestInput(), ConfigRef: testRef(), ClientVersion: "3.1.0"}
 	validated, err := ValidateCreateParams(base)
 	if err != nil {
 		t.Fatal(err)
 	}
+	encoded, err := json.Marshal(validated.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var fields map[string]any
-	if err := json.Unmarshal(validated.Input, &fields); err != nil || len(fields) != 4 {
+	if err := json.Unmarshal(encoded, &fields); err != nil || len(fields) != 6 {
 		t.Fatalf("canonical input fields=%v err=%v", fields, err)
 	}
-	longPrompt := strings.Repeat("界", 7000)
-	base.Input = json.RawMessage(fmt.Sprintf(`{"prompt":%q,"resolution":"2K","duration_seconds":15,"ratio":"9:16"}`, longPrompt))
+	for _, name := range []string{"image", "template_id", "template_version", "resolution", "duration_seconds", "ratio"} {
+		if _, ok := fields[name]; !ok {
+			t.Errorf("canonical input omitted %s: %v", name, fields)
+		}
+	}
+	alternate := validTestInput()
+	alternate.Resolution = "2K"
+	alternate.DurationSeconds = 15
+	alternate.Ratio = "9:16"
+	base.Input = alternate
 	if _, err := ValidateCreateParams(base); err != nil {
-		t.Fatalf("7000 Unicode characters must be accepted: %v", err)
+		t.Fatalf("valid alternate output specification was rejected: %v", err)
 	}
 
 	tests := []struct {
-		name  string
-		input string
+		name   string
+		mutate func(*contracts.PortraitVideoInput)
 	}{
-		{"empty object", `{}`},
-		{"prompt only", `{"prompt":"x"}`},
-		{"nested V2 fields", `{"prompt":"x","resolution":"768P","duration_seconds":8,"ratio":"16:9","v2":{"src_dir":"C:\\v2"}}`},
-		{"unknown transport field", `{"prompt":"x","resolution":"768P","duration_seconds":8,"ratio":"16:9","authorization":"canary"}`},
-		{"resolution", `{"prompt":"x","resolution":"1080P","duration_seconds":8,"ratio":"16:9"}`},
-		{"ratio", `{"prompt":"x","resolution":"768P","duration_seconds":8,"ratio":"2:1"}`},
-		{"duration below", `{"prompt":"x","resolution":"768P","duration_seconds":3,"ratio":"16:9"}`},
-		{"duration above", `{"prompt":"x","resolution":"768P","duration_seconds":16,"ratio":"16:9"}`},
-		{"duration fraction", `{"prompt":"x","resolution":"768P","duration_seconds":4.5,"ratio":"16:9"}`},
-		{"duration string", `{"prompt":"x","resolution":"768P","duration_seconds":"8","ratio":"16:9"}`},
-		{"blank prompt", `{"prompt":"   ","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`},
-		{"prompt too long", fmt.Sprintf(`{"prompt":%q,"resolution":"768P","duration_seconds":8,"ratio":"16:9"}`, strings.Repeat("x", 7001))},
-		{"trailing JSON", validTestInput + `{}`},
+		{"empty input", func(input *contracts.PortraitVideoInput) { *input = contracts.PortraitVideoInput{} }},
+		{"missing image identity", func(input *contracts.PortraitVideoInput) { input.Image.ImageID = "" }},
+		{"invalid image identity", func(input *contracts.PortraitVideoInput) { input.Image.ImageID = "image/1" }},
+		{"short image SHA", func(input *contracts.PortraitVideoInput) { input.Image.SHA256 = strings.Repeat("a", 63) }},
+		{"uppercase image SHA", func(input *contracts.PortraitVideoInput) { input.Image.SHA256 = strings.Repeat("A", 64) }},
+		{"missing template identity", func(input *contracts.PortraitVideoInput) { input.TemplateID = "" }},
+		{"invalid template identity", func(input *contracts.PortraitVideoInput) { input.TemplateID = "../template" }},
+		{"invalid UTF-8 template identity", func(input *contracts.PortraitVideoInput) { input.TemplateID = string([]byte{0xff}) }},
+		{"template version zero", func(input *contracts.PortraitVideoInput) { input.TemplateVersion = 0 }},
+		{"template version negative", func(input *contracts.PortraitVideoInput) { input.TemplateVersion = -1 }},
+		{"unsupported resolution", func(input *contracts.PortraitVideoInput) { input.Resolution = "1080P" }},
+		{"unsupported ratio", func(input *contracts.PortraitVideoInput) { input.Ratio = "2:1" }},
+		{"duration below", func(input *contracts.PortraitVideoInput) { input.DurationSeconds = 3 }},
+		{"duration above", func(input *contracts.PortraitVideoInput) { input.DurationSeconds = 16 }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			base.Input = json.RawMessage(test.input)
+			input := validTestInput()
+			test.mutate(&input)
+			base.Input = input
 			if _, err := ValidateCreateParams(base); err == nil {
-				t.Fatalf("invalid input was accepted: %s", test.input)
+				t.Fatalf("invalid typed input was accepted: %+v", input)
 			}
 		})
-	}
-	base.Input = json.RawMessage(append([]byte(`{"prompt":"`), 0xff))
-	base.Input = append(base.Input, []byte(`","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`)...)
-	if _, err := ValidateCreateParams(base); err == nil {
-		t.Fatal("invalid UTF-8 was accepted")
 	}
 }
 

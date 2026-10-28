@@ -25,8 +25,6 @@ import (
 const (
 	maxJSONBodyBytes = 1 << 20
 	maxEnvelopeBytes = 256 << 10
-	maxMaterials     = 64
-	maxDurationMS    = 7 * 24 * 60 * 60 * 1000
 )
 
 var idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
@@ -81,6 +79,9 @@ func knownErrorCode(code contracts.ErrorCode) bool {
 		contracts.CodeQuotaExceeded, contracts.CodeRateLimited, contracts.CodeTemporarilyUnavailable,
 		contracts.CodeTimeout, contracts.CodeSubmitUnknown, contracts.CodeUnsupported,
 		contracts.CodeProviderUnavailable, contracts.CodeProviderFailure, contracts.CodeArtifactInvalid,
+		contracts.CodeImageInvalid, contracts.CodeImageTooLarge, contracts.CodeImageChecksumMismatch,
+		contracts.CodeImageNoFace, contracts.CodeImageNotFrontal, contracts.CodeImageFaceDetection,
+		contracts.CodeImageUploadExpired, contracts.CodeImageValidationConflict,
 		contracts.CodeSlicePlanInvalid, contracts.CodeAuthorizationFailed, contracts.CodeConfigStale, contracts.CodeInternal:
 		return true
 	default:
@@ -112,6 +113,18 @@ func NormalizePublicError(raw string, fallback contracts.ErrorCode) (contracts.E
 		message = "创建结果未知；保留幂等记录等待恢复"
 	case contracts.CodeArtifactInvalid:
 		message = "产物校验或交付失败"
+	case contracts.CodeImageInvalid, contracts.CodeImageTooLarge, contracts.CodeImageChecksumMismatch:
+		message = "图片无效、过大或摘要校验失败"
+	case contracts.CodeImageNoFace:
+		message = "截图中未检测到人物人脸"
+	case contracts.CodeImageNotFrontal:
+		message = "截图中未检测到符合要求的人物正脸"
+	case contracts.CodeImageFaceDetection:
+		message = "正脸检测暂时不可用；可按原任务恢复"
+	case contracts.CodeImageUploadExpired:
+		message = "图片上传已过期；请重新上传"
+	case contracts.CodeImageValidationConflict:
+		message = "图片校验状态与任务请求冲突"
 	case contracts.CodeNotFound:
 		message = "远端任务不存在"
 	case contracts.CodeConflict, contracts.CodeIdempotencyConflict:
@@ -128,8 +141,7 @@ type CreateParams struct {
 	IdempotencyKey string
 	JobID          string
 	JobAccessToken string
-	Input          json.RawMessage
-	Materials      []contracts.Material
+	Input          contracts.PortraitVideoInput
 	ConfigRef      contracts.ConfigRef
 	ClientVersion  string
 }
@@ -137,14 +149,13 @@ type CreateParams struct {
 type EnvelopeFactory func(context.Context) (json.RawMessage, error)
 
 type createJobRequest struct {
-	IdempotencyKey string               `json:"idempotency_key"`
-	JobID          string               `json:"job_id"`
-	JobAccessToken string               `json:"job_access_token"`
-	Input          json.RawMessage      `json:"input"`
-	Materials      []contracts.Material `json:"materials"`
-	SignedEnvelope json.RawMessage      `json:"signed_envelope"`
-	ConfigRef      contracts.ConfigRef  `json:"config_ref"`
-	ClientVersion  string               `json:"client_version"`
+	IdempotencyKey string                       `json:"idempotency_key"`
+	JobID          string                       `json:"job_id"`
+	JobAccessToken string                       `json:"job_access_token"`
+	Input          contracts.PortraitVideoInput `json:"input"`
+	SignedEnvelope json.RawMessage              `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef          `json:"config_ref"`
+	ClientVersion  string                       `json:"client_version"`
 }
 
 type errorEnvelope struct {
@@ -217,52 +228,6 @@ func (c *Client) sleep(ctx context.Context, duration time.Duration) error {
 	return sleepContext(ctx, duration)
 }
 
-type generationInput struct {
-	Prompt          *string `json:"prompt"`
-	Resolution      *string `json:"resolution"`
-	DurationSeconds *int    `json:"duration_seconds"`
-	Ratio           *string `json:"ratio"`
-}
-
-func canonicalInput(raw json.RawMessage) (json.RawMessage, error) {
-	if len(raw) == 0 || !utf8.Valid(raw) {
-		return nil, errors.New("generation input must be valid UTF-8 JSON")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	var input generationInput
-	if err := decoder.Decode(&input); err != nil {
-		return nil, errors.New("generation input must contain exactly prompt, resolution, duration_seconds and ratio")
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("generation input must contain one JSON value")
-	}
-	if input.Prompt == nil || input.Resolution == nil || input.DurationSeconds == nil || input.Ratio == nil {
-		return nil, errors.New("generation input requires prompt, resolution, duration_seconds and ratio")
-	}
-	promptLength := utf8.RuneCountInString(*input.Prompt)
-	if promptLength == 0 || promptLength > 7000 || strings.TrimSpace(*input.Prompt) == "" {
-		return nil, errors.New("generation prompt must contain 1 to 7000 characters")
-	}
-	if *input.Resolution != "768P" && *input.Resolution != "2K" {
-		return nil, errors.New("generation resolution must be 768P or 2K")
-	}
-	if *input.DurationSeconds < 4 || *input.DurationSeconds > 15 {
-		return nil, errors.New("generation duration_seconds must be between 4 and 15")
-	}
-	switch *input.Ratio {
-	case "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
-	default:
-		return nil, errors.New("generation ratio is unsupported")
-	}
-	canonical, err := json.Marshal(input)
-	if err != nil || len(canonical) == 0 || len(canonical) > maxJSONBodyBytes {
-		return nil, errors.New("generation input cannot be encoded within the request limit")
-	}
-	return json.RawMessage(canonical), nil
-}
-
 // ValidateCreateParams validates draft fields; Client.Create additionally requires
 // the preallocated remote identity that is absent while a local draft is created.
 func ValidateCreateParams(params CreateParams) (CreateParams, error) { return validateCreate(params) }
@@ -288,26 +253,8 @@ func validateCreate(params CreateParams) (CreateParams, error) {
 	if params.ClientVersion == "" || len(params.ClientVersion) > 64 || !utf8.ValidString(params.ClientVersion) {
 		return CreateParams{}, errors.New("invalid generation client version")
 	}
-	input, err := canonicalInput(params.Input)
-	if err != nil {
+	if err := params.Input.Validate(); err != nil {
 		return CreateParams{}, err
-	}
-	params.Input = input
-	if len(params.Materials) > maxMaterials {
-		return CreateParams{}, errors.New("generation material count exceeds the client limit")
-	}
-	seen := make(map[string]struct{}, len(params.Materials))
-	for _, material := range params.Materials {
-		if !contracts.ValidIdentifier(material.ID) || material.DurationMS <= 0 || material.DurationMS > maxDurationMS {
-			return CreateParams{}, errors.New("generation material identity or duration is invalid")
-		}
-		if _, exists := seen[material.ID]; exists {
-			return CreateParams{}, errors.New("generation material IDs must be unique")
-		}
-		seen[material.ID] = struct{}{}
-	}
-	if params.Materials == nil {
-		params.Materials = []contracts.Material{}
 	}
 	return params, nil
 }
@@ -374,7 +321,7 @@ func (c *Client) Create(ctx context.Context, params CreateParams, envelopeFactor
 		seenEnvelopes[digest] = struct{}{}
 		requestBody, err := json.Marshal(createJobRequest{
 			IdempotencyKey: validated.IdempotencyKey, JobID: validated.JobID, JobAccessToken: validated.JobAccessToken,
-			Input: validated.Input, Materials: validated.Materials, SignedEnvelope: envelope,
+			Input: validated.Input, SignedEnvelope: envelope,
 			ConfigRef: validated.ConfigRef, ClientVersion: validated.ClientVersion,
 		})
 		if err != nil {
@@ -486,7 +433,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, token []byte, 
 		code, message := NormalizePublicError(rawCode, contracts.CodeInternal)
 		retryable := response.StatusCode >= 500 || response.StatusCode == http.StatusTooManyRequests
 		switch code {
-		case contracts.CodeRateLimited, contracts.CodeTemporarilyUnavailable, contracts.CodeTimeout, contracts.CodeProviderUnavailable:
+		case contracts.CodeRateLimited, contracts.CodeTemporarilyUnavailable, contracts.CodeTimeout, contracts.CodeProviderUnavailable, contracts.CodeImageFaceDetection:
 			retryable = true
 		}
 		return &Error{Status: response.StatusCode, Code: code, Message: message, Retryable: retryable, Unknown: response.StatusCode >= 500}
@@ -510,9 +457,8 @@ func ValidateArtifact(artifact contracts.ArtifactView) error {
 	if !contracts.ValidIdentifier(artifact.ID) || !artifact.Kind.Valid() || artifact.Size <= 0 || artifact.ExpiresAt.IsZero() {
 		return errors.New("artifact identity, type, size or expiry is invalid")
 	}
-	if artifact.Kind == contracts.ArtifactVideo && artifact.SchemaVersion != contracts.VideoSchemaV1 ||
-		artifact.Kind == contracts.ArtifactSlicePlan && artifact.SchemaVersion != contracts.SlicePlanSchemaV1 {
-		return errors.New("artifact schema version is unsupported")
+	if artifact.Kind != contracts.ArtifactVideo || artifact.SchemaVersion != contracts.VideoSchemaV1 {
+		return errors.New("only direct video artifacts are supported")
 	}
 	digest, err := hex.DecodeString(artifact.SHA256)
 	if err != nil || len(digest) != sha256.Size || artifact.SHA256 != strings.ToLower(artifact.SHA256) {

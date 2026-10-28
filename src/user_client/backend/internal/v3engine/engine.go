@@ -4,6 +4,8 @@ package v3engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,19 +35,27 @@ type Engine struct {
 	API           *generationapi.Client
 	Guard         Guard
 	ClientVersion string
-	Renderer      PlanRenderer
 	PollInterval  time.Duration
 	Sleep         func(context.Context, time.Duration) error
 	OnEvent       func(Event)
 }
 
-type CreateRequest struct {
-	Name         string
-	Input        json.RawMessage
-	Materials    []v3store.LocalMaterial
-	OutputDir    string
-	RunRequested bool
+type PortraitVideoDraft struct {
+	Name            string `json:"name"`
+	LocalImagePath  string `json:"local_image_path"`
+	ImageSHA256     string `json:"image_sha256"`
+	TemplateID      string `json:"template_id"`
+	TemplateVersion int64  `json:"template_version"`
+	Resolution      string `json:"resolution"`
+	DurationSeconds int    `json:"duration_seconds"`
+	Ratio           string `json:"ratio"`
+	OutputDir       string `json:"output_dir"`
+	RunNow          *bool  `json:"run_now"`
 }
+
+const maxPortraitImageBytes = 15 << 20
+
+var errImagePreparationRequired = errors.New("image validation is required for the refreshed configuration")
 
 func (e *Engine) emit(jobID, eventType string, jobError *contracts.JobError) {
 	if e.OnEvent == nil {
@@ -80,17 +90,54 @@ func (e *Engine) sleep(ctx context.Context) error {
 	return sleepContext(ctx, duration)
 }
 
-func genericMaterials(materials []v3store.LocalMaterial) []contracts.Material {
-	result := make([]contracts.Material, 0, len(materials))
-	for _, material := range materials {
-		result = append(result, contracts.Material{ID: material.ID, DurationMS: material.DurationMS})
+func selectTemplate(config *cardkey.V3Config, id string, version int64) (contracts.TextTemplate, error) {
+	if config != nil {
+		for _, candidate := range config.Templates {
+			if candidate.ID != id || candidate.Version != version {
+				continue
+			}
+			template := contracts.TextTemplate{
+				ID: candidate.ID, Version: candidate.Version, Name: candidate.Name,
+				VisualRequirement: candidate.VisualRequirement, CameraRequirement: candidate.CameraRequirement,
+				DialogueText: candidate.DialogueText,
+			}
+			if err := template.Validate(); err != nil {
+				return contracts.TextTemplate{}, err
+			}
+			return template, nil
+		}
 	}
-	return result
+	return contracts.TextTemplate{}, fmt.Errorf("V3 template %q version %d is not available", id, version)
 }
 
-// Create fetches and validates the V3 client projection before persisting a new
-// independent idempotency record. Run performs the actual generation request.
-func (e *Engine) Create(ctx context.Context, request CreateRequest) (*v3store.Job, error) {
+func templateDigest(template contracts.TextTemplate) (string, error) {
+	canonical, err := json.Marshal(template)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(canonical)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func readPortraitImage(path, expectedSHA string) ([]byte, int64, error) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxPortraitImageBytes {
+		return nil, 0, &generationapi.Error{Code: contracts.CodeImageInvalid, Message: "V3 portrait image must be a regular PNG/JPEG file no larger than 15 MiB"}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || int64(len(data)) != info.Size() {
+		return nil, 0, &generationapi.Error{Code: contracts.CodeImageInvalid, Message: "V3 portrait image could not be read consistently"}
+	}
+	digest := sha256.Sum256(data)
+	if hex.EncodeToString(digest[:]) != expectedSHA {
+		return nil, 0, &generationapi.Error{Code: contracts.CodeImageChecksumMismatch, Message: "V3 portrait image SHA-256 does not match the draft"}
+	}
+	return data, info.Size(), nil
+}
+
+// Create persists only a typed local draft; Run performs image validation before
+// any remote generation job or quota reservation can be created.
+func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store.Job, error) {
 	if e.Store == nil || e.Guard == nil {
 		return nil, errors.New("V3 engine is not configured")
 	}
@@ -101,24 +148,36 @@ func (e *Engine) Create(ctx context.Context, request CreateRequest) (*v3store.Jo
 	if config == nil || ref == nil {
 		return nil, errors.New("V3 configuration or reference is missing")
 	}
-	for _, material := range request.Materials {
-		info, err := os.Stat(material.Path)
-		if err != nil || !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("V3 material %q is not a readable regular file", material.ID)
-		}
-	}
-	configRef := contracts.ConfigRef{Track: ref.Track, ParamVersion: ref.ParamVersion, ContractVersion: ref.ContractVersion}
-	validated, err := generationapi.ValidateCreateParams(generationapi.CreateParams{
-		IdempotencyKey: "pending", Input: request.Input, Materials: genericMaterials(request.Materials),
-		ConfigRef: configRef, ClientVersion: e.ClientVersion,
-	})
+	template, err := selectTemplate(config, draft.TemplateID, draft.TemplateVersion)
 	if err != nil {
 		return nil, err
 	}
+	templateHash, err := templateDigest(template)
+	if err != nil {
+		return nil, err
+	}
+	_, imageSize, err := readPortraitImage(draft.LocalImagePath, draft.ImageSHA256)
+	if err != nil {
+		return nil, err
+	}
+	configRef := contracts.ConfigRef{Track: ref.Track, ParamVersion: ref.ParamVersion, ContractVersion: ref.ContractVersion}
+	input := contracts.PortraitVideoInput{
+		Image: contracts.ImageRef{SHA256: draft.ImageSHA256}, TemplateID: draft.TemplateID,
+		TemplateVersion: draft.TemplateVersion, Resolution: draft.Resolution,
+		DurationSeconds: draft.DurationSeconds, Ratio: draft.Ratio,
+	}
+	validationInput := input
+	validationInput.Image.ImageID = "local-draft"
+	if _, err := generationapi.ValidateCreateParams(generationapi.CreateParams{
+		IdempotencyKey: "pending", Input: validationInput, ConfigRef: configRef, ClientVersion: e.ClientVersion,
+	}); err != nil {
+		return nil, err
+	}
+	runRequested := draft.RunNow == nil || *draft.RunNow
 	job, err := e.Store.CreateJob(ctx, v3store.CreateParams{
-		Name: request.Name, Input: validated.Input, Materials: request.Materials,
-		OutputDir: request.OutputDir, ConfigRef: configRef, RunRequested: request.RunRequested,
-		AutoDownload: config.Client.UI.AutoDownload,
+		Name: draft.Name, Input: input, LocalImagePath: draft.LocalImagePath, ImageSize: imageSize,
+		TemplateHash: templateHash, OutputDir: draft.OutputDir, ConfigRef: configRef,
+		RunRequested: runRequested, AutoDownload: config.Client.UI.AutoDownload,
 	})
 	if err != nil {
 		return nil, err
@@ -137,7 +196,112 @@ func jobError(err error, fallback contracts.ErrorCode) *contracts.JobError {
 	return &contracts.JobError{Code: string(code), Message: message}
 }
 
-func (e *Engine) createRemote(ctx context.Context, job *v3store.Job) error {
+func (e *Engine) envelopeFactory(ref contracts.ConfigRef) generationapi.EnvelopeFactory {
+	return func(ctx context.Context) (json.RawMessage, error) {
+		return e.Guard.GenerationEnvelope(ctx, e.ClientVersion, &cardkey.V3ConfigRef{
+			Track: ref.Track, ParamVersion: ref.ParamVersion, ContractVersion: ref.ContractVersion,
+		})
+	}
+}
+
+func isConfigStale(err error) bool {
+	var apiError *generationapi.Error
+	return errors.As(err, &apiError) && apiError.Code == contracts.CodeConfigStale && !apiError.Unknown && !apiError.Retryable
+}
+
+func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool, error) {
+	config, nextRef, err := e.Guard.FetchV3(ctx, e.ClientVersion)
+	if err != nil {
+		return false, err
+	}
+	if config == nil || nextRef == nil {
+		return false, errors.New("V3 configuration or reference is missing")
+	}
+	next := contracts.ConfigRef{Track: nextRef.Track, ParamVersion: nextRef.ParamVersion, ContractVersion: nextRef.ContractVersion}
+	if err := next.Validate(); err != nil {
+		return false, err
+	}
+	if next == job.ConfigRef {
+		return false, nil
+	}
+	template, err := selectTemplate(config, job.Input.TemplateID, job.Input.TemplateVersion)
+	if err != nil {
+		return false, err
+	}
+	templateHash, err := templateDigest(template)
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.Store.RefreshConfigRef(ctx, job.ID, job.ConfigRef, next, templateHash); err != nil {
+		return false, err
+	}
+	e.emit(job.ID, "job", nil)
+	return true, nil
+}
+
+func (e *Engine) prepareImage(ctx context.Context, job *v3store.Job, allowConfigRefresh bool) error {
+	if e.API == nil || e.Guard == nil {
+		return errors.New("V3 generation API or authorization is not configured")
+	}
+	if job.ImageState == v3store.ImageValidated {
+		return nil
+	}
+	imageID := job.Input.Image.ImageID
+	if job.ImageState != v3store.ImageUploaded {
+		data, _, err := readPortraitImage(job.LocalImagePath, job.Input.Image.SHA256)
+		if err != nil {
+			return err
+		}
+		upload, err := e.API.CreateImageUpload(ctx, generationapi.ImageUploadParams{
+			Size: job.ImageSize, SHA256: job.Input.Image.SHA256,
+			ConfigRef: job.ConfigRef, ClientVersion: e.ClientVersion,
+		}, e.envelopeFactory(job.ConfigRef))
+		if isConfigStale(err) && allowConfigRefresh {
+			refreshed, refreshErr := e.refreshStaleConfig(ctx, job)
+			if refreshErr != nil {
+				return refreshErr
+			}
+			if refreshed {
+				return errImagePreparationRequired
+			}
+		}
+		if err != nil {
+			return err
+		}
+		imageID = upload.ImageID
+		if err := e.Store.RecordImageUpload(ctx, job.ID, imageID); err != nil {
+			return err
+		}
+		e.emit(job.ID, "job", nil)
+		if err := e.API.UploadImage(ctx, *upload, data, job.Input.Image.SHA256); err != nil {
+			return err
+		}
+		if err := e.Store.MarkImageUploaded(ctx, job.ID, imageID); err != nil {
+			return err
+		}
+		e.emit(job.ID, "job", nil)
+	}
+	_, err := e.API.CompleteImageUpload(ctx, imageID, job.Input.Image.SHA256, job.ConfigRef, e.ClientVersion, e.envelopeFactory(job.ConfigRef))
+	if isConfigStale(err) && allowConfigRefresh {
+		refreshed, refreshErr := e.refreshStaleConfig(ctx, job)
+		if refreshErr != nil {
+			return refreshErr
+		}
+		if refreshed {
+			return errImagePreparationRequired
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := e.Store.MarkImageValidated(ctx, job.ID, imageID); err != nil {
+		return err
+	}
+	e.emit(job.ID, "job", nil)
+	return nil
+}
+
+func (e *Engine) createRemote(ctx context.Context, job *v3store.Job, allowConfigRefresh bool) error {
 	if e.API == nil || e.Guard == nil {
 		return errors.New("V3 generation API or authorization is not configured")
 	}
@@ -154,69 +318,47 @@ func (e *Engine) createRemote(ctx context.Context, job *v3store.Job) error {
 		return err
 	}
 	defer clear(token)
-	refreshed := false
-	for {
-		ref := contracts.ConfigRef{Track: job.ConfigRef.Track, ParamVersion: job.ConfigRef.ParamVersion, ContractVersion: job.ConfigRef.ContractVersion}
-		response, err := e.API.Create(ctx, generationapi.CreateParams{
-			IdempotencyKey: key, JobID: remoteID, JobAccessToken: string(token),
-			Input: job.Input, Materials: genericMaterials(job.Materials),
-			ConfigRef: job.ConfigRef, ClientVersion: e.ClientVersion,
-		}, func(ctx context.Context) (json.RawMessage, error) {
-			return e.Guard.GenerationEnvelope(ctx, e.ClientVersion, &cardkey.V3ConfigRef{
-				Track: ref.Track, ParamVersion: ref.ParamVersion, ContractVersion: ref.ContractVersion,
-			})
-		})
+	response, err := e.API.Create(ctx, generationapi.CreateParams{
+		IdempotencyKey: key, JobID: remoteID, JobAccessToken: string(token),
+		Input: job.Input, ConfigRef: job.ConfigRef, ClientVersion: e.ClientVersion,
+	}, e.envelopeFactory(job.ConfigRef))
+	if isConfigStale(err) && allowConfigRefresh {
+		refreshed, refreshErr := e.refreshStaleConfig(ctx, job)
+		if refreshErr != nil {
+			return refreshErr
+		}
+		if refreshed {
+			return errImagePreparationRequired
+		}
+	}
+	if err != nil {
 		var apiError *generationapi.Error
-		if errors.As(err, &apiError) && apiError.Code == contracts.CodeConfigStale && !apiError.Unknown && !apiError.Retryable && !refreshed {
-			_, nextRef, fetchErr := e.Guard.FetchV3(ctx, e.ClientVersion)
-			if fetchErr != nil {
-				return fetchErr
-			}
-			if nextRef == nil {
-				return errors.New("V3 configuration reference is missing")
-			}
-			next := contracts.ConfigRef{Track: nextRef.Track, ParamVersion: nextRef.ParamVersion, ContractVersion: nextRef.ContractVersion}
-			if err := next.Validate(); err != nil {
-				return err
-			}
-			if next != job.ConfigRef {
-				updated, refreshErr := e.Store.RefreshConfigRef(ctx, job.ID, job.ConfigRef, next)
-				if refreshErr != nil {
-					return refreshErr
-				}
-				job = updated
-				refreshed = true
-				continue
-			}
-		}
-		if err != nil {
-			if errors.As(err, &apiError) && apiError.Unknown {
-				if markErr := e.Store.MarkCreateUnknown(ctx, job.ID, jobError(err, contracts.CodeSubmitUnknown)); markErr != nil {
-					return markErr
-				}
-				e.emit(job.ID, "job", jobError(err, contracts.CodeSubmitUnknown))
-				return nil
-			}
-			if errors.As(err, &apiError) && apiError.Retryable {
-				return err
-			}
-			if markErr := e.Store.MarkFailed(ctx, job.ID, jobError(err, contracts.CodeAuthorizationFailed)); markErr != nil {
-				return markErr
-			}
-			e.emit(job.ID, "job", jobError(err, contracts.CodeAuthorizationFailed))
-			return nil
-		}
-		response.JobAccessToken = ""
-		if err := e.Store.AttachRemote(ctx, job.ID, remoteID, token, response.Status, response.CreatedAt); err != nil {
+		if errors.As(err, &apiError) && apiError.Unknown {
 			if markErr := e.Store.MarkCreateUnknown(ctx, job.ID, jobError(err, contracts.CodeSubmitUnknown)); markErr != nil {
 				return markErr
 			}
 			e.emit(job.ID, "job", jobError(err, contracts.CodeSubmitUnknown))
 			return nil
 		}
-		e.emit(job.ID, "job", nil)
+		if errors.As(err, &apiError) && apiError.Retryable {
+			return err
+		}
+		if markErr := e.Store.MarkFailed(ctx, job.ID, jobError(err, contracts.CodeAuthorizationFailed)); markErr != nil {
+			return markErr
+		}
+		e.emit(job.ID, "job", jobError(err, contracts.CodeAuthorizationFailed))
 		return nil
 	}
+	response.JobAccessToken = ""
+	if err := e.Store.AttachRemote(ctx, job.ID, remoteID, token, response.Status, response.CreatedAt); err != nil {
+		if markErr := e.Store.MarkCreateUnknown(ctx, job.ID, jobError(err, contracts.CodeSubmitUnknown)); markErr != nil {
+			return markErr
+		}
+		e.emit(job.ID, "job", jobError(err, contracts.CodeSubmitUnknown))
+		return nil
+	}
+	e.emit(job.ID, "job", nil)
+	return nil
 }
 
 func clear(value []byte) {
@@ -291,6 +433,7 @@ func retryable(err error) bool {
 // recreated or resubmitted.
 func (e *Engine) Run(ctx context.Context, localID string) error {
 	cancelSent := false
+	configRefreshed := false
 	for {
 		job, err := e.Store.Get(ctx, localID)
 		if err != nil {
@@ -304,7 +447,29 @@ func (e *Engine) Run(ctx context.Context, localID string) error {
 				job.Status == contracts.JobNeedsReview && !job.CreateUnknown {
 				return nil
 			}
-			if err := e.createRemote(ctx, job); err != nil {
+			if job.ImageState != v3store.ImageValidated {
+				if err := e.prepareImage(ctx, job, !configRefreshed); err != nil {
+					if errors.Is(err, errImagePreparationRequired) {
+						configRefreshed = true
+						continue
+					}
+					var apiError *generationapi.Error
+					if !errors.As(err, &apiError) || apiError.Retryable || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					if markErr := e.Store.MarkFailed(ctx, job.ID, jobError(err, contracts.CodeImageInvalid)); markErr != nil {
+						return markErr
+					}
+					e.emit(job.ID, "job", jobError(err, contracts.CodeImageInvalid))
+					return nil
+				}
+				continue
+			}
+			if err := e.createRemote(ctx, job, !configRefreshed); err != nil {
+				if errors.Is(err, errImagePreparationRequired) {
+					configRefreshed = true
+					continue
+				}
 				return err
 			}
 			updated, err := e.Store.Get(ctx, job.ID)

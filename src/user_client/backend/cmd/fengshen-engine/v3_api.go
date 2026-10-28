@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
-	generationrenderer "fengshen-slicer/generation_server/renderer"
-	"fengshen-slicer/generation_server/sliceplan"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3engine"
@@ -29,53 +27,6 @@ const (
 	generationURLEnv      = "FENGSHEN_GENERATION_URL"
 	generationInsecureEnv = "FENGSHEN_GENERATION_ALLOW_INSECURE"
 )
-
-type localV3Renderer struct {
-	server       *server
-	readyTimeout time.Duration
-	pollInterval time.Duration
-}
-
-func (r localV3Renderer) Render(ctx context.Context, plan *sliceplan.Plan, inputs map[string]string, output string, limits sliceplan.Limits) error {
-	timeout := r.readyTimeout
-	if timeout <= 0 {
-		timeout = 10 * time.Minute
-	}
-	poll := r.pollInterval
-	if poll <= 0 {
-		poll = 100 * time.Millisecond
-	}
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	ticker := time.NewTicker(poll)
-	defer ticker.Stop()
-	for {
-		r.server.ffMu.Lock()
-		phase := r.server.ffPhase
-		r.server.ffMu.Unlock()
-		if phase == ffReady {
-			ffmpegPath, ffprobePath, _ := r.server.runner.Snapshot()
-			if ffmpegPath != "" && ffprobePath != "" {
-				shared := generationrenderer.Renderer{FFmpegPath: ffmpegPath, FFprobePath: ffprobePath}
-				err := shared.Render(ctx, plan, inputs, output, limits)
-				if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
-					return &v3engine.TemporaryRendererError{Err: err}
-				}
-				return err
-			}
-		}
-		if phase == ffFailed {
-			return &v3engine.TemporaryRendererError{}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return &v3engine.TemporaryRendererError{}
-		case <-ticker.C:
-		}
-	}
-}
 
 func (s *server) initProductionV3() {
 	root := strings.TrimSpace(os.Getenv(v3DataRootEnv))
@@ -100,8 +51,7 @@ func (s *server) initProductionV3() {
 		}
 	}
 	s.v3 = &v3engine.Engine{
-		Store: store, API: api, Guard: s.guard, ClientVersion: appVersion,
-		Renderer: localV3Renderer{server: s}, PollInterval: time.Second,
+		Store: store, API: api, Guard: s.guard, ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	if err != nil {
@@ -168,27 +118,20 @@ func (s *server) handleV3Config(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"config": config, "config_ref": ref})
 }
 
-type v3CreateRequest struct {
-	Name      string                  `json:"name"`
-	Input     json.RawMessage         `json:"input"`
-	Materials []v3store.LocalMaterial `json:"materials"`
-	OutputDir string                  `json:"output_dir"`
-	RunNow    *bool                   `json:"run_now"`
-}
-
-func decodeV3Create(r *http.Request) (*v3CreateRequest, error) {
+func decodeV3Create(r *http.Request) (*v3engine.PortraitVideoDraft, error) {
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
-	var request v3CreateRequest
+	var request v3engine.PortraitVideoDraft
 	if err := decoder.Decode(&request); err != nil {
-		return nil, errors.New("V3 创建请求必须符合通用 input/materials 合同")
+		return nil, errors.New("V3 创建请求必须符合截图模板草稿合同")
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, errors.New("V3 创建请求只能包含一个 JSON 对象")
 	}
-	if len(request.Input) == 0 {
-		return nil, errors.New("V3 input 不能为空，必须包含 prompt/resolution/duration_seconds/ratio")
+	if strings.TrimSpace(request.LocalImagePath) == "" || strings.TrimSpace(request.ImageSHA256) == "" ||
+		strings.TrimSpace(request.TemplateID) == "" || request.TemplateVersion <= 0 {
+		return nil, errors.New("V3 草稿必须包含本地图片、图片 SHA-256 和模板 ID/版本")
 	}
 	if strings.TrimSpace(request.OutputDir) == "" {
 		return nil, errors.New("output_dir 不能为空")
@@ -206,9 +149,7 @@ func (s *server) handleV3TaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runNow := request.RunNow == nil || *request.RunNow
-	job, err := s.v3.Create(r.Context(), v3engine.CreateRequest{
-		Name: request.Name, Input: request.Input, Materials: request.Materials, OutputDir: request.OutputDir, RunRequested: runNow,
-	})
+	job, err := s.v3.Create(r.Context(), *request)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, cardkey.Hint(err))
 		return
@@ -264,7 +205,6 @@ func (s *server) finishV3Job(localID string) {
 func (s *server) runV3Job(ctx context.Context, localID string) {
 	defer s.finishV3Job(localID)
 	backoff := time.Second
-	renderFailures := 0
 	for {
 		err := s.v3.Run(ctx, localID)
 		if ctx.Err() != nil {
@@ -276,21 +216,6 @@ func (s *server) runV3Job(ctx context.Context, localID string) {
 		}
 		if err == nil {
 			return
-		}
-		var temporaryRender *v3engine.TemporaryRendererError
-		if errors.As(err, &temporaryRender) {
-			renderFailures++
-			if renderFailures >= 3 {
-				failure := &contracts.JobError{Code: string(contracts.CodeTemporarilyUnavailable)}
-				if markErr := s.v3Store.MarkNeedsReview(context.Background(), localID, failure); markErr == nil {
-					if current, getErr := s.v3Store.Get(context.Background(), localID); getErr == nil {
-						s.hub.publishV3(v3engine.Event{Type: "job", JobID: localID, Job: current})
-					}
-				}
-				return
-			}
-		} else {
-			renderFailures = 0
 		}
 		// Active/unknown-create jobs retain their persisted identity. Only the
 		// same idempotency record is retried; server needs_review stops above.

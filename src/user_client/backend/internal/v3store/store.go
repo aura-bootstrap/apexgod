@@ -32,6 +32,10 @@ const (
 	ArtifactWorking = "delivering"
 	ArtifactDone    = "delivered"
 	ArtifactFailed  = "failed"
+	ImageUploading  = "uploading"
+	ImageUploaded   = "uploaded"
+	ImageValidated  = "validated"
+	imageLegacy     = "legacy"
 )
 
 var (
@@ -39,12 +43,6 @@ var (
 	ErrOwnership = errors.New("V3 job or artifact ownership mismatch")
 	ErrIntegrity = errors.New("V3 persisted metadata failed integrity checks")
 )
-
-type LocalMaterial struct {
-	ID         string `json:"id"`
-	DurationMS int64  `json:"duration_ms"`
-	Path       string `json:"path"`
-}
 
 type Artifact struct {
 	ID            string                 `json:"id"`
@@ -69,25 +67,28 @@ func (a Artifact) View() contracts.ArtifactView {
 }
 
 type Job struct {
-	Sequence          int64               `json:"sequence"`
-	ID                string              `json:"id"`
-	RemoteID          string              `json:"job_id,omitempty"`
-	Name              string              `json:"name"`
-	Status            contracts.JobStatus `json:"status"`
-	RemoteStatus      contracts.JobStatus `json:"remote_status,omitempty"`
-	ConfigRef         contracts.ConfigRef `json:"config_ref"`
-	Input             json.RawMessage     `json:"input"`
-	Materials         []LocalMaterial     `json:"materials"`
-	OutputDir         string              `json:"output_dir"`
-	Artifacts         []Artifact          `json:"artifacts"`
-	RunRequested      bool                `json:"run_requested"`
-	AutoDownload      bool                `json:"auto_download"`
-	DownloadRequested bool                `json:"download_requested,omitempty"`
-	CreateUnknown     bool                `json:"create_unknown,omitempty"`
-	LastError         *contracts.JobError `json:"last_error,omitempty"`
-	CreatedAt         time.Time           `json:"created_at"`
-	UpdatedAt         time.Time           `json:"updated_at"`
-	RemoteCreatedAt   time.Time           `json:"remote_created_at,omitempty"`
+	Sequence          int64                        `json:"sequence"`
+	ID                string                       `json:"id"`
+	RemoteID          string                       `json:"job_id,omitempty"`
+	Name              string                       `json:"name"`
+	Status            contracts.JobStatus          `json:"status"`
+	RemoteStatus      contracts.JobStatus          `json:"remote_status,omitempty"`
+	ConfigRef         contracts.ConfigRef          `json:"config_ref"`
+	Input             contracts.PortraitVideoInput `json:"input"`
+	LocalImagePath    string                       `json:"local_image_path"`
+	ImageSize         int64                        `json:"image_size"`
+	ImageState        string                       `json:"image_state"`
+	TemplateHash      string                       `json:"template_hash"`
+	OutputDir         string                       `json:"output_dir"`
+	Artifacts         []Artifact                   `json:"artifacts"`
+	RunRequested      bool                         `json:"run_requested"`
+	AutoDownload      bool                         `json:"auto_download"`
+	DownloadRequested bool                         `json:"download_requested,omitempty"`
+	CreateUnknown     bool                         `json:"create_unknown,omitempty"`
+	LastError         *contracts.JobError          `json:"last_error,omitempty"`
+	CreatedAt         time.Time                    `json:"created_at"`
+	UpdatedAt         time.Time                    `json:"updated_at"`
+	RemoteCreatedAt   time.Time                    `json:"remote_created_at,omitempty"`
 
 	idempotencyKey  string
 	plannedRemoteID string
@@ -95,13 +96,15 @@ type Job struct {
 }
 
 type CreateParams struct {
-	Name         string
-	Input        json.RawMessage
-	Materials    []LocalMaterial
-	OutputDir    string
-	ConfigRef    contracts.ConfigRef
-	RunRequested bool
-	AutoDownload bool
+	Name           string
+	Input          contracts.PortraitVideoInput
+	LocalImagePath string
+	ImageSize      int64
+	TemplateHash   string
+	OutputDir      string
+	ConfigRef      contracts.ConfigRef
+	RunRequested   bool
+	AutoDownload   bool
 }
 
 type Options struct {
@@ -131,6 +134,10 @@ CREATE TABLE IF NOT EXISTS jobs(
   name TEXT NOT NULL,
   input_json TEXT NOT NULL,
   materials_json TEXT NOT NULL,
+  local_image_path TEXT NOT NULL DEFAULT '',
+  image_size INTEGER NOT NULL DEFAULT 0,
+  image_state TEXT NOT NULL DEFAULT '',
+  template_hash TEXT NOT NULL DEFAULT '',
   output_dir TEXT NOT NULL,
   track TEXT NOT NULL,
   param_version INTEGER NOT NULL,
@@ -204,7 +211,7 @@ func Open(options Options) (*Store, error) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return closeOnError(err)
 	}
-	if version < 0 || version > 4 {
+	if version < 0 || version > 5 {
 		return closeOnError(fmt.Errorf("unsupported V3 store schema %d", version))
 	}
 	if _, err := db.Exec(schema); err != nil {
@@ -236,8 +243,28 @@ func Open(options Options) (*Store, error) {
 			return closeOnError(err)
 		}
 	}
-	if version != 4 {
-		if _, err := db.Exec(`PRAGMA user_version=4`); err != nil {
+	if version > 0 && version < 5 {
+		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN local_image_path TEXT NOT NULL DEFAULT ''`); err != nil {
+			return closeOnError(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN image_size INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return closeOnError(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN image_state TEXT NOT NULL DEFAULT ''`); err != nil {
+			return closeOnError(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE jobs ADD COLUMN template_hash TEXT NOT NULL DEFAULT ''`); err != nil {
+			return closeOnError(err)
+		}
+		legacyInput := `{"image":{"image_id":"","sha256":""},"template_id":"","template_version":0,"resolution":"768P","duration_seconds":4,"ratio":"16:9"}`
+		if _, err := db.Exec(`UPDATE jobs SET input_json=?,image_state=?,status=?,run_requested=0,create_unknown=0,
+		  last_error_code=?,last_error_message=?,updated_at=?`, legacyInput, imageLegacy, contracts.JobFailed,
+			string(contracts.CodeUnsupported), "旧版 V3 纯文本任务不能按截图模板契约恢复", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			return closeOnError(err)
+		}
+	}
+	if version != 5 {
+		if _, err := db.Exec(`PRAGMA user_version=5`); err != nil {
 			return closeOnError(err)
 		}
 	}
@@ -277,12 +304,26 @@ func randomBytes(size int) ([]byte, error) {
 	return value, nil
 }
 
+func validDigest(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+}
+
+func validatePortraitDraft(input contracts.PortraitVideoInput) error {
+	if input.Image.ImageID != "" || !validDigest(input.Image.SHA256) {
+		return errors.New("V3 draft image identity or SHA-256 is invalid")
+	}
+	candidate := input
+	candidate.Image.ImageID = "local-draft"
+	return candidate.Validate()
+}
+
 func validateLocal(params CreateParams) error {
 	if err := params.ConfigRef.Validate(); err != nil {
 		return err
 	}
-	if len(params.Input) == 0 || len(params.Input) > 1<<20 || !json.Valid(params.Input) || strings.TrimSpace(string(params.Input))[0] != '{' {
-		return errors.New("V3 input must be a JSON object")
+	if err := validatePortraitDraft(params.Input); err != nil {
+		return err
 	}
 	if !utf8.ValidString(params.Name) || len(params.Name) > 256 || strings.ContainsAny(params.Name, "\x00\r\n") {
 		return errors.New("V3 job name is invalid")
@@ -290,18 +331,11 @@ func validateLocal(params CreateParams) error {
 	if strings.TrimSpace(params.OutputDir) == "" {
 		return errors.New("V3 output directory is required")
 	}
-	if len(params.Materials) > 64 {
-		return errors.New("too many V3 materials")
+	if strings.TrimSpace(params.LocalImagePath) == "" || strings.ContainsRune(params.LocalImagePath, '\x00') || params.ImageSize <= 0 {
+		return errors.New("V3 local image is invalid")
 	}
-	seen := make(map[string]struct{}, len(params.Materials))
-	for _, material := range params.Materials {
-		if !contracts.ValidIdentifier(material.ID) || material.DurationMS <= 0 || material.DurationMS > 7*24*60*60*1000 || strings.TrimSpace(material.Path) == "" || strings.ContainsRune(material.Path, '\x00') {
-			return errors.New("V3 local material is invalid")
-		}
-		if _, exists := seen[material.ID]; exists {
-			return errors.New("V3 local material IDs must be unique")
-		}
-		seen[material.ID] = struct{}{}
+	if !validDigest(params.TemplateHash) {
+		return errors.New("V3 template digest is invalid")
 	}
 	return nil
 }
@@ -318,13 +352,11 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 		return nil, err
 	}
 	params.OutputDir = outputDir
-	for index := range params.Materials {
-		path, err := filepath.Abs(params.Materials[index].Path)
-		if err != nil {
-			return nil, err
-		}
-		params.Materials[index].Path = path
+	imagePath, err := filepath.Abs(params.LocalImagePath)
+	if err != nil {
+		return nil, err
 	}
+	params.LocalImagePath = imagePath
 	identifier, err := randomBytes(16)
 	if err != nil {
 		return nil, err
@@ -333,18 +365,17 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 	if err != nil {
 		return nil, err
 	}
-	params.Input = append(json.RawMessage(nil), params.Input...)
-	materials, err := json.Marshal(params.Materials)
+	input, err := json.Marshal(params.Input)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	id := hex.EncodeToString(identifier)
 	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs(
-	  id, idempotency_key, name, input_json, materials_json, output_dir,
+	  id, idempotency_key, name, input_json, materials_json, local_image_path, image_size, template_hash, output_dir,
 	  track, param_version, contract_version, status, run_requested, auto_download, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, hex.EncodeToString(idempotency), params.Name,
-		string(params.Input), string(materials), params.OutputDir, params.ConfigRef.Track,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, hex.EncodeToString(idempotency), params.Name,
+		string(input), "[]", params.LocalImagePath, params.ImageSize, params.TemplateHash, params.OutputDir, params.ConfigRef.Track,
 		params.ConfigRef.ParamVersion, params.ConfigRef.ContractVersion, contracts.JobQueued, params.RunRequested, params.AutoDownload, now, now)
 	if err != nil {
 		return nil, err
@@ -352,28 +383,26 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 	return s.Get(ctx, id)
 }
 
-const jobColumns = `seq,id,remote_id,planned_remote_id,idempotency_key,name,input_json,materials_json,output_dir,
+const jobColumns = `seq,id,remote_id,planned_remote_id,idempotency_key,name,input_json,materials_json,
+ local_image_path,image_size,image_state,template_hash,output_dir,
  track,param_version,contract_version,status,remote_status,create_unknown,run_requested,auto_download,download_requested,(token_dpapi IS NOT NULL),
  last_error_code,last_error_message,created_at,updated_at,remote_created_at`
 
 func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 	var job Job
-	var input, materials, remoteCreated, created, updated string
+	var input, legacyMaterials, remoteCreated, created, updated string
 	var createUnknown, runRequested, autoDownload, downloadRequested, hasToken int
 	var errorCode, errorMessage string
-	err := scanner.Scan(&job.Sequence, &job.ID, &job.RemoteID, &job.plannedRemoteID, &job.idempotencyKey, &job.Name, &input, &materials,
+	err := scanner.Scan(&job.Sequence, &job.ID, &job.RemoteID, &job.plannedRemoteID, &job.idempotencyKey, &job.Name, &input, &legacyMaterials,
+		&job.LocalImagePath, &job.ImageSize, &job.ImageState, &job.TemplateHash,
 		&job.OutputDir, &job.ConfigRef.Track, &job.ConfigRef.ParamVersion, &job.ConfigRef.ContractVersion,
 		&job.Status, &job.RemoteStatus, &createUnknown, &runRequested, &autoDownload, &downloadRequested, &hasToken,
 		&errorCode, &errorMessage, &created, &updated, &remoteCreated)
 	if err != nil {
 		return nil, err
 	}
-	job.Input = json.RawMessage(input)
-	if err := json.Unmarshal([]byte(materials), &job.Materials); err != nil {
-		return nil, fmt.Errorf("%w: local materials", ErrIntegrity)
-	}
-	if job.Materials == nil {
-		job.Materials = []LocalMaterial{}
+	if err := json.Unmarshal([]byte(input), &job.Input); err != nil {
+		return nil, fmt.Errorf("%w: portrait input", ErrIntegrity)
 	}
 	job.CreateUnknown = createUnknown != 0
 	job.RunRequested = runRequested != 0
@@ -398,6 +427,28 @@ func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 		job.plannedRemoteID != "" && !contracts.ValidIdentifier(job.plannedRemoteID) ||
 		job.RemoteID != "" && job.RemoteID != job.plannedRemoteID {
 		return nil, fmt.Errorf("%w: job state", ErrIntegrity)
+	}
+	if job.ImageState != imageLegacy {
+		if strings.TrimSpace(job.LocalImagePath) == "" || job.ImageSize <= 0 || !validDigest(job.TemplateHash) {
+			return nil, fmt.Errorf("%w: local image or template metadata", ErrIntegrity)
+		}
+		if job.Input.Image.ImageID == "" {
+			if err := validatePortraitDraft(job.Input); err != nil || job.ImageState != "" {
+				return nil, fmt.Errorf("%w: unsubmitted portrait draft", ErrIntegrity)
+			}
+		} else {
+			if err := job.Input.Validate(); err != nil {
+				return nil, fmt.Errorf("%w: portrait input", ErrIntegrity)
+			}
+			switch job.ImageState {
+			case ImageUploading, ImageUploaded, ImageValidated:
+			default:
+				return nil, fmt.Errorf("%w: image upload state", ErrIntegrity)
+			}
+		}
+		if job.RemoteID != "" && job.ImageState != ImageValidated {
+			return nil, fmt.Errorf("%w: job creation precedes image validation", ErrIntegrity)
+		}
 	}
 	return &job, nil
 }
@@ -444,6 +495,88 @@ func validToken(token []byte) bool {
 	return err == nil && len(decoded) == 32 && base64.RawURLEncoding.EncodeToString(decoded) == string(token)
 }
 
+func (s *Store) RecordImageUpload(ctx context.Context, localID, imageID string) error {
+	if !contracts.ValidIdentifier(localID) || !contracts.ValidIdentifier(imageID) {
+		return ErrOwnership
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT input_json FROM jobs WHERE id=? AND remote_id='' AND create_unknown=0
+	  AND status IN (?,?,?)`, localID, contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested).Scan(&raw); err != nil {
+		return err
+	}
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal([]byte(raw), &input); err != nil {
+		return ErrIntegrity
+	}
+	input.Image.ImageID = imageID
+	if err := input.Validate(); err != nil {
+		return ErrIntegrity
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET input_json=?,image_state=?,last_error_code='',last_error_message='',updated_at=?
+	  WHERE id=? AND remote_id='' AND create_unknown=0 AND status IN (?,?,?)`, string(encoded), ImageUploading,
+		s.now().UTC().Format(time.RFC3339Nano), localID, contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested)
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		return ErrOwnership
+	}
+	return tx.Commit()
+}
+
+func (s *Store) setImageState(ctx context.Context, localID, imageID, next string, expected ...string) error {
+	if !contracts.ValidIdentifier(localID) || !contracts.ValidIdentifier(imageID) {
+		return ErrOwnership
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var raw, current string
+	if err := tx.QueryRowContext(ctx, `SELECT input_json,image_state FROM jobs WHERE id=? AND remote_id='' AND create_unknown=0
+	  AND status IN (?,?,?)`, localID, contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested).Scan(&raw, &current); err != nil {
+		return err
+	}
+	allowed := false
+	for _, state := range expected {
+		allowed = allowed || current == state
+	}
+	if !allowed {
+		return ErrIntegrity
+	}
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal([]byte(raw), &input); err != nil || input.Image.ImageID != imageID || input.Validate() != nil {
+		return ErrIntegrity
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET image_state=?,updated_at=? WHERE id=? AND image_state=? AND remote_id=''`,
+		next, s.now().UTC().Format(time.RFC3339Nano), localID, current)
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		return ErrOwnership
+	}
+	return tx.Commit()
+}
+
+func (s *Store) MarkImageUploaded(ctx context.Context, localID, imageID string) error {
+	return s.setImageState(ctx, localID, imageID, ImageUploaded, ImageUploading)
+}
+
+func (s *Store) MarkImageValidated(ctx context.Context, localID, imageID string) error {
+	return s.setImageState(ctx, localID, imageID, ImageValidated, ImageUploaded, ImageValidated)
+}
+
 func (s *Store) BeginCreate(ctx context.Context, localID string) (bool, error) {
 	if !contracts.ValidIdentifier(localID) {
 		return false, ErrNotFound
@@ -454,10 +587,10 @@ func (s *Store) BeginCreate(ctx context.Context, localID string) (bool, error) {
 	}
 	defer tx.Rollback()
 	var status contracts.JobStatus
-	var remoteID string
+	var remoteID, imageState string
 	var runRequested, createUnknown int
-	if err := tx.QueryRowContext(ctx, `SELECT status,remote_id,run_requested,create_unknown FROM jobs WHERE id=?`, localID).
-		Scan(&status, &remoteID, &runRequested, &createUnknown); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT status,remote_id,run_requested,create_unknown,image_state FROM jobs WHERE id=?`, localID).
+		Scan(&status, &remoteID, &runRequested, &createUnknown, &imageState); errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	} else if err != nil {
 		return false, err
@@ -467,6 +600,9 @@ func (s *Store) BeginCreate(ctx context.Context, localID string) (bool, error) {
 	}
 	if runRequested == 0 || status.Terminal() || status == contracts.JobNeedsReview && createUnknown == 0 {
 		return false, nil
+	}
+	if imageState != ImageValidated {
+		return false, fmt.Errorf("%w: remote creation requires validated image", ErrIntegrity)
 	}
 	switch status {
 	case contracts.JobQueued:
@@ -601,17 +737,20 @@ func (s *Store) AttachRemote(ctx context.Context, localID, remoteID string, toke
 		return err
 	}
 	defer tx.Rollback()
-	var existing, planned string
+	var existing, planned, imageState string
 	var protected []byte
 	var current contracts.JobStatus
-	if err := tx.QueryRowContext(ctx, `SELECT remote_id,planned_remote_id,token_dpapi,status FROM jobs WHERE id=?`, localID).
-		Scan(&existing, &planned, &protected, &current); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT remote_id,planned_remote_id,token_dpapi,status,image_state FROM jobs WHERE id=?`, localID).
+		Scan(&existing, &planned, &protected, &current, &imageState); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
 	if existing != "" && existing != remoteID || planned == "" || planned != remoteID || len(protected) == 0 {
 		return ErrOwnership
+	}
+	if imageState != ImageValidated {
+		return ErrIntegrity
 	}
 	storedToken, err := s.unprotect(protected)
 	if err != nil || !validToken(storedToken) {
@@ -682,13 +821,41 @@ func (s *Store) IdempotencyKey(ctx context.Context, localID string) (string, err
 	return key, err
 }
 
-func (s *Store) RefreshConfigRef(ctx context.Context, localID string, expected, next contracts.ConfigRef) (*Job, error) {
-	if !contracts.ValidIdentifier(localID) || expected.Validate() != nil || next.Validate() != nil || expected == next {
+func (s *Store) RefreshConfigRef(ctx context.Context, localID string, expected, next contracts.ConfigRef, templateHash string) (*Job, error) {
+	if !contracts.ValidIdentifier(localID) || expected.Validate() != nil || next.Validate() != nil || expected == next || !validDigest(templateHash) {
 		return nil, ErrIntegrity
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET track=?,param_version=?,contract_version=?,updated_at=?
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var raw string
+	err = tx.QueryRowContext(ctx, `SELECT input_json FROM jobs WHERE id=? AND remote_id='' AND create_unknown=0
+	  AND status IN (?,?,?) AND track=? AND param_version=? AND contract_version=?`, localID,
+		contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested,
+		expected.Track, expected.ParamVersion, expected.ContractVersion).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrOwnership
+	}
+	if err != nil {
+		return nil, err
+	}
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal([]byte(raw), &input); err != nil {
+		return nil, ErrIntegrity
+	}
+	input.Image.ImageID = ""
+	if err := validatePortraitDraft(input); err != nil {
+		return nil, ErrIntegrity
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET track=?,param_version=?,contract_version=?,input_json=?,image_state='',template_hash=?,updated_at=?
 	  WHERE id=? AND remote_id='' AND create_unknown=0 AND status IN (?,?,?) AND track=? AND param_version=? AND contract_version=?`,
-		next.Track, next.ParamVersion, next.ContractVersion, s.now().UTC().Format(time.RFC3339Nano), localID,
+		next.Track, next.ParamVersion, next.ContractVersion, string(encoded), templateHash, s.now().UTC().Format(time.RFC3339Nano), localID,
 		contracts.JobQueued, contracts.JobSubmitting, contracts.JobCancelRequested,
 		expected.Track, expected.ParamVersion, expected.ContractVersion)
 	if err != nil {
@@ -696,6 +863,9 @@ func (s *Store) RefreshConfigRef(ctx context.Context, localID string, expected, 
 	}
 	if count, _ := result.RowsAffected(); count != 1 {
 		return nil, ErrOwnership
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	return s.Get(ctx, localID)
 }

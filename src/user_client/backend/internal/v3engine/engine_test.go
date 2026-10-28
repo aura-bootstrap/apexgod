@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,7 +50,10 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 	ref := g.ref
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
-	}}, &ref, nil
+	}, Templates: []cardkey.V3TextTemplate{{
+		ID: "portrait-template", Version: 7, Name: "正脸模板",
+		VisualRequirement: "原始画面需求", CameraRequirement: "原始运镜需求", DialogueText: "原始人物台词",
+	}}}, &ref, nil
 }
 
 func (g *fakeGuard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
@@ -73,40 +78,54 @@ type fakeJob struct {
 	pollIndex int
 }
 
+type fakeImage struct {
+	id     string
+	sha256 string
+	ref    contracts.ConfigRef
+	body   []byte
+	status contracts.ImageValidationStatus
+}
+
 type fakeGeneration struct {
 	t *testing.T
 
-	mu                   sync.Mutex
-	server               *httptest.Server
-	jobs                 map[string]*fakeJob
-	byKey                map[string]string
-	sequence             int
-	createAttempts       int
-	getAttempts          int
-	cancelAttempts       int
-	downloadAuthCalls    int
-	mediaCalls           int
-	envelopes            []string
-	idempotencyKeys      []string
-	inputs               []string
-	configRefs           []contracts.ConfigRef
-	materials            [][]contracts.Material
-	failCreateOnce       bool
-	failCreateAttempts   int
-	configStaleResponses int
-	pollSequence         []contracts.JobStatus
-	cancelSequence       []contracts.JobStatus
-	artifacts            []contracts.ArtifactView
-	bodies               map[string][]byte
-	authMetadataChange   bool
-	wrongGetID           bool
-	succeedOnReplay      bool
-	createStarted        chan struct{}
-	createBlock          chan struct{}
+	mu                    sync.Mutex
+	server                *httptest.Server
+	jobs                  map[string]*fakeJob
+	byKey                 map[string]string
+	sequence              int
+	createAttempts        int
+	getAttempts           int
+	cancelAttempts        int
+	downloadAuthCalls     int
+	mediaCalls            int
+	envelopes             []string
+	idempotencyKeys       []string
+	inputs                []string
+	configRefs            []contracts.ConfigRef
+	images                map[string]*fakeImage
+	imageCreateAttempts   int
+	imageUploadAttempts   int
+	imageCompleteAttempts int
+	failImageUploadOnce   bool
+	failImageCompleteOnce bool
+	imageRejectCode       contracts.ErrorCode
+	failCreateOnce        bool
+	failCreateAttempts    int
+	configStaleResponses  int
+	pollSequence          []contracts.JobStatus
+	cancelSequence        []contracts.JobStatus
+	artifacts             []contracts.ArtifactView
+	bodies                map[string][]byte
+	authMetadataChange    bool
+	wrongGetID            bool
+	succeedOnReplay       bool
+	createStarted         chan struct{}
+	createBlock           chan struct{}
 }
 
 func newFakeGeneration(t *testing.T) *fakeGeneration {
-	fake := &fakeGeneration{t: t, jobs: map[string]*fakeJob{}, byKey: map[string]string{}, bodies: map[string][]byte{}}
+	fake := &fakeGeneration{t: t, jobs: map[string]*fakeJob{}, byKey: map[string]string{}, bodies: map[string][]byte{}, images: map[string]*fakeImage{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serveHTTP))
 	t.Cleanup(fake.server.Close)
 	return fake
@@ -139,6 +158,12 @@ func (f *fakeGeneration) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/image-uploads":
+		f.createImage(w, r)
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/uploads/"):
+		f.uploadImage(w, r)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/image-uploads/") && strings.HasSuffix(r.URL.Path, "/complete"):
+		f.completeImage(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/jobs":
 		f.create(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/jobs/") && strings.HasSuffix(r.URL.Path, "/download"):
@@ -154,15 +179,102 @@ func (f *fakeGeneration) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type fakeImageRequest struct {
+	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef `json:"config_ref"`
+	ClientVersion  string              `json:"client_version"`
+	Size           int64               `json:"size"`
+	SHA256         string              `json:"sha256"`
+}
+
+func (f *fakeGeneration) createImage(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "" {
+		f.t.Error("image create unexpectedly used bearer authorization")
+	}
+	var request fakeImageRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.ConfigRef.Validate() != nil || request.ClientVersion != "3.1.0" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	f.imageCreateAttempts++
+	id := fmt.Sprintf("image-%d", f.imageCreateAttempts)
+	f.images[id] = &fakeImage{id: id, sha256: request.SHA256, ref: request.ConfigRef}
+	digest, _ := hex.DecodeString(request.SHA256)
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"image_id": id, "upload_url": f.server.URL + "/uploads/" + id + "?signature=upload-do-not-log",
+		"required_headers": map[string]string{
+			"content-length": fmt.Sprint(request.Size), "if-none-match": "*",
+			"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(digest),
+		}, "expires_at": time.Now().UTC().Add(time.Minute),
+	})
+}
+
+func (f *fakeGeneration) uploadImage(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "" {
+		f.t.Error("signed image PUT received authorization")
+	}
+	f.imageUploadAttempts++
+	if f.failImageUploadOnce {
+		f.failImageUploadOnce = false
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/uploads/")
+	image := f.images[id]
+	body, err := io.ReadAll(r.Body)
+	digest := sha256.Sum256(body)
+	if image == nil || err != nil || hex.EncodeToString(digest[:]) != image.sha256 || r.Header.Get("If-None-Match") != "*" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	image.body = append([]byte(nil), body...)
+	image.status = contracts.ImageUploaded
+	w.WriteHeader(http.StatusOK)
+}
+
+func (f *fakeGeneration) completeImage(w http.ResponseWriter, r *http.Request) {
+	f.imageCompleteAttempts++
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/image-uploads/"), "/complete")
+	image := f.images[id]
+	if image == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var request fakeImageRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.ConfigRef != image.ref {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if f.failImageCompleteOnce {
+		f.failImageCompleteOnce = false
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if f.imageRejectCode != "" {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": f.imageRejectCode, "message": "upstream-canary"}})
+		return
+	}
+	if image.status != contracts.ImageUploaded && image.status != contracts.ImageValidated {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	image.status = contracts.ImageValidated
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"image_id": id, "status": contracts.ImageValidated, "sha256": image.sha256,
+		"expires_at": time.Now().UTC().Add(time.Hour),
+	})
+}
+
 type fakeCreateRequest struct {
-	IdempotencyKey string               `json:"idempotency_key"`
-	JobID          string               `json:"job_id"`
-	JobAccessToken string               `json:"job_access_token"`
-	Input          json.RawMessage      `json:"input"`
-	Materials      []contracts.Material `json:"materials"`
-	SignedEnvelope json.RawMessage      `json:"signed_envelope"`
-	ConfigRef      contracts.ConfigRef  `json:"config_ref"`
-	ClientVersion  string               `json:"client_version"`
+	IdempotencyKey string              `json:"idempotency_key"`
+	JobID          string              `json:"job_id"`
+	JobAccessToken string              `json:"job_access_token"`
+	Input          json.RawMessage     `json:"input"`
+	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef `json:"config_ref"`
+	ClientVersion  string              `json:"client_version"`
 }
 
 func (f *fakeGeneration) create(w http.ResponseWriter, r *http.Request) {
@@ -180,9 +292,16 @@ func (f *fakeGeneration) create(w http.ResponseWriter, r *http.Request) {
 	f.idempotencyKeys = append(f.idempotencyKeys, request.IdempotencyKey)
 	f.inputs = append(f.inputs, string(request.Input))
 	f.configRefs = append(f.configRefs, request.ConfigRef)
-	f.materials = append(f.materials, append([]contracts.Material(nil), request.Materials...))
-	if request.ClientVersion != "3.1.0" || request.ConfigRef.Validate() != nil {
-		f.t.Errorf("invalid create identity: %+v", request)
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal(request.Input, &input); err != nil || input.Validate() != nil {
+		f.t.Error("create did not use a valid portrait input")
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	image := f.images[input.Image.ImageID]
+	if request.ClientVersion != "3.1.0" || request.ConfigRef.Validate() != nil || image == nil ||
+		image.status != contracts.ImageValidated || image.sha256 != input.Image.SHA256 || image.ref != request.ConfigRef {
+		f.t.Errorf("invalid create identity or unvalidated image: %+v", request)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -381,13 +500,27 @@ func newTestEngine(t *testing.T, store *v3store.Store, fake *fakeGeneration, gua
 		Sleep: func(context.Context, time.Duration) error { return nil }}
 }
 
-const validEngineInput = `{"prompt":"make a cut","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`
-
-func createEngineJob(t *testing.T, engine *Engine, outputDir string, materials []v3store.LocalMaterial) *v3store.Job {
+func portraitDraft(t *testing.T, outputDir string) PortraitVideoDraft {
 	t.Helper()
-	job, err := engine.Create(context.Background(), CreateRequest{
-		Name: "generic", Input: json.RawMessage(validEngineInput), OutputDir: outputDir, Materials: materials, RunRequested: true,
-	})
+	body := []byte("fake-png-portrait")
+	digest := sha256.Sum256(body)
+	path := filepath.Join(t.TempDir(), "portrait.png")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return PortraitVideoDraft{
+		Name: "portrait", LocalImagePath: path, ImageSHA256: hex.EncodeToString(digest[:]),
+		TemplateID: "portrait-template", TemplateVersion: 7, Resolution: "768P",
+		DurationSeconds: 8, Ratio: "16:9", OutputDir: outputDir,
+	}
+}
+
+func createEngineJob(t *testing.T, engine *Engine, outputDir string) *v3store.Job {
+	t.Helper()
+	runNow := true
+	draft := portraitDraft(t, outputDir)
+	draft.RunNow = &runNow
+	job, err := engine.Create(context.Background(), draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +550,7 @@ func TestCreateRecoveryPollingAndDirectVideoDelivery(t *testing.T) {
 	engine := newTestEngine(t, store, fake, guard)
 	var events []Event
 	engine.OnEvent = func(event Event) { events = append(events, event) }
-	job := createEngineJob(t, engine, output, nil)
+	job := createEngineJob(t, engine, output)
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +566,7 @@ func TestCreateRecoveryPollingAndDirectVideoDelivery(t *testing.T) {
 	if err != nil || string(data) != "direct-video" {
 		t.Fatalf("direct video=%q err=%v", data, err)
 	}
-	if fake.createAttempts != 2 || len(fake.byKey) != 1 || len(fake.jobs) != 1 || guard.envelopeCalls != 2 {
+	if fake.createAttempts != 2 || len(fake.byKey) != 1 || len(fake.jobs) != 1 || guard.envelopeCalls != fake.createAttempts+2 {
 		t.Fatalf("lost response was not recovered idempotently: creates=%d jobs=%d envelopes=%d", fake.createAttempts, len(fake.jobs), guard.envelopeCalls)
 	}
 	if fake.envelopes[0] == fake.envelopes[1] || fake.idempotencyKeys[0] != fake.idempotencyKeys[1] || fake.inputs[0] != fake.inputs[1] {
@@ -464,7 +597,7 @@ func TestAutoDownloadDisabledWaitsAcrossRestartUntilManualRequest(t *testing.T) 
 	store := openEngineStore(t, root)
 	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}, disableAutoDownload: true}
 	engine := newTestEngine(t, store, fake, guard)
-	job := createEngineJob(t, engine, output, nil)
+	job := createEngineJob(t, engine, output)
 	if job.AutoDownload {
 		t.Fatal("task did not persist the automatic-download configuration snapshot")
 	}
@@ -546,7 +679,7 @@ func TestConfigStaleRefreshesConfigAndRetriesSameIdempotencyRecord(t *testing.T)
 		{Track: "v3", ParamVersion: 3, ContractVersion: 2},
 	}}
 	engine := newTestEngine(t, store, fake, guard)
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	if job.ConfigRef.ParamVersion != 2 {
 		t.Fatalf("initial ConfigRef=%+v", job.ConfigRef)
 	}
@@ -581,7 +714,7 @@ func TestConfigStaleRetryIsBoundedAndDoesNotCreateRemoteWork(t *testing.T) {
 		{Track: "v3", ParamVersion: 3, ContractVersion: 2},
 	}}
 	engine := newTestEngine(t, store, fake, guard)
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +731,7 @@ func TestConfigStaleRetryIsBoundedAndDoesNotCreateRemoteWork(t *testing.T) {
 	if fake.createAttempts != 2 || len(fake.jobs) != 0 || len(fake.idempotencyKeys) != 2 || fake.idempotencyKeys[0] != fake.idempotencyKeys[1] {
 		t.Fatalf("stale retry was unbounded or created remote work: attempts=%d jobs=%d keys=%v", fake.createAttempts, len(fake.jobs), fake.idempotencyKeys)
 	}
-	if guard.fetchCalls != 2 || guard.envelopeCalls != 2 {
+	if guard.fetchCalls != 2 || guard.envelopeCalls != fake.createAttempts+2*fake.imageCreateAttempts {
 		t.Fatalf("stale retry billing calls=%d envelopes=%d", guard.fetchCalls, guard.envelopeCalls)
 	}
 	if err := engine.Run(context.Background(), job.ID); err != nil {
@@ -619,7 +752,7 @@ func TestExhaustedUnknownCreateRecoversAfterRestartWithSameRequest(t *testing.T)
 	t.Cleanup(func() { _ = store.Close() })
 	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -677,6 +810,10 @@ func TestExhaustedUnknownCreateRecoversAfterRestartWithSameRequest(t *testing.T)
 	if len(seenEnvelopes) != 4 {
 		t.Fatalf("expected four fresh signed envelopes, got %d", len(seenEnvelopes))
 	}
+	if fake.imageCreateAttempts != 1 || fake.imageUploadAttempts != 1 || fake.imageCompleteAttempts != 1 {
+		t.Fatalf("validated image was uploaded again after restart: create=%d put=%d complete=%d",
+			fake.imageCreateAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts)
+	}
 }
 
 func TestRestartRecoversRunningAndCompletedDownloadWithoutBilling(t *testing.T) {
@@ -688,7 +825,7 @@ func TestRestartRecoversRunningAndCompletedDownloadWithoutBilling(t *testing.T) 
 	engine := newTestEngine(t, store, fake, nil)
 	stop := errors.New("stop after running")
 	engine.Sleep = func(context.Context, time.Duration) error { return stop }
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	if err := engine.Run(context.Background(), job.ID); !errors.Is(err, stop) {
 		t.Fatalf("expected test stop, got %v", err)
 	}
@@ -729,7 +866,7 @@ func TestCancellationAndNeedsReviewSurviveRestartWithoutResubmission(t *testing.
 		engine := newTestEngine(t, store, fake, nil)
 		stop := errors.New("stop")
 		engine.Sleep = func(context.Context, time.Duration) error { return stop }
-		job := createEngineJob(t, engine, t.TempDir(), nil)
+		job := createEngineJob(t, engine, t.TempDir())
 		_ = engine.Run(context.Background(), job.ID)
 		fake.cancelSequence = []contracts.JobStatus{contracts.JobCancelRequested, contracts.JobCancelled}
 		updated, err := engine.Cancel(context.Background(), job.ID)
@@ -751,7 +888,7 @@ func TestCancellationAndNeedsReviewSurviveRestartWithoutResubmission(t *testing.
 		root := t.TempDir()
 		store := openEngineStore(t, root)
 		engine := newTestEngine(t, store, fake, nil)
-		job := createEngineJob(t, engine, t.TempDir(), nil)
+		job := createEngineJob(t, engine, t.TempDir())
 		if err := engine.Run(context.Background(), job.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -784,9 +921,11 @@ func TestCreateOnlyDoesNotSubmitAfterRestartUntilRunIsRequested(t *testing.T) {
 	store := openEngineStore(t, root)
 	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
-	job, err := engine.Create(context.Background(), CreateRequest{
-		Name: "draft", Input: json.RawMessage(validEngineInput), OutputDir: t.TempDir(), RunRequested: false,
-	})
+	runNow := false
+	draft := portraitDraft(t, t.TempDir())
+	draft.Name = "draft"
+	draft.RunNow = &runNow
+	job, err := engine.Create(context.Background(), draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,7 +985,7 @@ func TestProtectFailureBeforeCreateDoesNotSubmit(t *testing.T) {
 	}
 	defer store.Close()
 	engine := newTestEngine(t, store, fake, nil)
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	if err := engine.Run(context.Background(), job.ID); err == nil {
 		t.Fatal("DPAPI failure must stop creation before the remote request")
 	}
@@ -885,7 +1024,7 @@ func TestQueuedCancellationDoesNotCreateRemoteJob(t *testing.T) {
 	store := openEngineStore(t, t.TempDir())
 	defer store.Close()
 	engine := newTestEngine(t, store, fake, nil)
-	job := createEngineJob(t, engine, t.TempDir(), nil)
+	job := createEngineJob(t, engine, t.TempDir())
 	updated, err := engine.Cancel(context.Background(), job.ID)
 	if err != nil || updated.Status != contracts.JobCancelled {
 		t.Fatalf("local queued cancellation failed: %+v %v", updated, err)
@@ -893,8 +1032,8 @@ func TestQueuedCancellationDoesNotCreateRemoteJob(t *testing.T) {
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
-	if fake.createAttempts != 0 {
-		t.Fatal("cancelled queued job was submitted")
+	if fake.createAttempts != 0 || fake.imageCreateAttempts != 0 || fake.imageUploadAttempts != 0 {
+		t.Fatal("cancelled queued job was uploaded or submitted")
 	}
 }
 
@@ -911,7 +1050,7 @@ func TestCancelDuringCreateDoesNotAbandonRemoteJob(t *testing.T) {
 		store := openEngineStore(t, t.TempDir())
 		defer store.Close()
 		engine := newTestEngine(t, store, fake, nil)
-		job := createEngineJob(t, engine, t.TempDir(), nil)
+		job := createEngineJob(t, engine, t.TempDir())
 		done := make(chan error, 1)
 		go func() { done <- engine.Run(context.Background(), job.ID) }()
 		select {
@@ -948,7 +1087,7 @@ func TestCancelDuringCreateDoesNotAbandonRemoteJob(t *testing.T) {
 		store := openEngineStore(t, root)
 		t.Cleanup(func() { _ = store.Close() })
 		engine := newTestEngine(t, store, fake, nil)
-		job := createEngineJob(t, engine, t.TempDir(), nil)
+		job := createEngineJob(t, engine, t.TempDir())
 		done := make(chan error, 1)
 		go func() { done <- engine.Run(context.Background(), job.ID) }()
 		select {
@@ -1005,7 +1144,7 @@ func TestOldServerFetchFailureIsClosedBeforeJobCreation(t *testing.T) {
 	defer store.Close()
 	guard := &fakeGuard{fetchErr: cardkey.ErrV3ServerUpgrade}
 	engine := newTestEngine(t, store, fake, guard)
-	_, err := engine.Create(context.Background(), CreateRequest{Input: []byte(validEngineInput), OutputDir: t.TempDir()})
+	_, err := engine.Create(context.Background(), portraitDraft(t, t.TempDir()))
 	if !errors.Is(err, cardkey.ErrV3ServerUpgrade) {
 		t.Fatalf("old server must fail closed: %v", err)
 	}
@@ -1015,30 +1154,138 @@ func TestOldServerFetchFailureIsClosedBeforeJobCreation(t *testing.T) {
 	}
 }
 
-func TestGenericInputAndMaterialBoundary(t *testing.T) {
+func TestPortraitDraftTemplateAndImageBoundary(t *testing.T) {
 	fake := newFakeGeneration(t)
 	store := openEngineStore(t, t.TempDir())
 	defer store.Close()
 	engine := newTestEngine(t, store, fake, nil)
-	materialPath := filepath.Join(t.TempDir(), "local.mp4")
-	if err := os.WriteFile(materialPath, []byte("media"), 0o600); err != nil {
-		t.Fatal(err)
+	draft := portraitDraft(t, t.TempDir())
+	invalid := draft
+	invalid.ImageSHA256 = strings.Repeat("0", 64)
+	if _, err := engine.Create(context.Background(), invalid); err == nil {
+		t.Fatal("draft SHA mismatch was accepted")
 	}
-	job := createEngineJob(t, engine, t.TempDir(), []v3store.LocalMaterial{{ID: "m1", DurationMS: 1000, Path: materialPath}})
-	if _, err := engine.Cancel(context.Background(), job.ID); err != nil {
-		t.Fatal(err)
+	invalid = draft
+	invalid.TemplateVersion++
+	if _, err := engine.Create(context.Background(), invalid); err == nil {
+		t.Fatal("unknown template version was accepted")
 	}
-	// Cancel-before-submit leaves no request to inspect; run a remote job to verify
-	// that only {id,duration_ms} crosses the generic generation boundary.
-	job = createEngineJob(t, engine, t.TempDir(), []v3store.LocalMaterial{{ID: "m1", DurationMS: 1000, Path: materialPath}})
+	page, err := store.List(context.Background(), 10, 0, 0)
+	if err != nil || page.Total != 0 {
+		t.Fatalf("invalid drafts were persisted: %+v err=%v", page, err)
+	}
+	job := createEngineJob(t, engine, t.TempDir())
+	if len(job.TemplateHash) != 64 || job.ImageState != "" || job.Input.Image.ImageID != "" {
+		t.Fatalf("new portrait draft has invalid local metadata: %+v", job)
+	}
 	stop := errors.New("stop")
 	engine.Sleep = func(context.Context, time.Duration) error { return stop }
 	_ = engine.Run(context.Background(), job.ID)
-	if len(fake.materials) == 0 || len(fake.materials[0]) != 1 || fake.materials[0][0] != (contracts.Material{ID: "m1", DurationMS: 1000}) {
-		t.Fatalf("generic material boundary mismatch: %+v", fake.materials)
+	if len(fake.inputs) != 1 {
+		t.Fatalf("portrait job creates=%d", len(fake.inputs))
 	}
-	serialized, _ := json.Marshal(fake.materials)
-	if bytes.Contains(serialized, []byte(materialPath)) {
-		t.Fatal("local material path entered generation request")
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal([]byte(fake.inputs[0]), &input); err != nil || input.Validate() != nil {
+		t.Fatalf("invalid portrait request: %s err=%v", fake.inputs[0], err)
 	}
+	if input.TemplateID != draft.TemplateID || input.TemplateVersion != draft.TemplateVersion ||
+		input.Image.SHA256 != draft.ImageSHA256 || strings.Contains(fake.inputs[0], draft.LocalImagePath) ||
+		strings.Contains(fake.inputs[0], "原始运镜需求") {
+		t.Fatalf("portrait boundary crossed local paths or template text: %s", fake.inputs[0])
+	}
+	if fake.imageCreateAttempts != 1 || fake.imageUploadAttempts != 1 || fake.imageCompleteAttempts != 1 {
+		t.Fatalf("unexpected image calls: create=%d put=%d complete=%d",
+			fake.imageCreateAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts)
+	}
+}
+
+func TestImageValidationFailureKeepsLocalDraftWithoutRemoteJob(t *testing.T) {
+	fake := newFakeGeneration(t)
+	fake.imageRejectCode = contracts.CodeImageNoFace
+	store := openEngineStore(t, t.TempDir())
+	defer store.Close()
+	engine := newTestEngine(t, store, fake, nil)
+	job := createEngineJob(t, engine, t.TempDir())
+	if err := engine.Run(context.Background(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Status != contracts.JobFailed || loaded.RemoteID != "" || loaded.CreateUnknown || loaded.ImageState != v3store.ImageUploaded ||
+		loaded.LastError == nil || loaded.LastError.Code != string(contracts.CodeImageNoFace) || strings.Contains(loaded.LastError.Message, "upstream-canary") {
+		t.Fatalf("image rejection did not retain a safe local draft: %+v", loaded)
+	}
+	if fake.createAttempts != 0 || len(fake.jobs) != 0 || fake.imageCreateAttempts != 1 || fake.imageUploadAttempts != 1 || fake.imageCompleteAttempts != 1 {
+		t.Fatalf("invalid image created remote work: jobs=%d creates=%d uploads=%d completes=%d",
+			len(fake.jobs), fake.createAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts)
+	}
+	serialized, _ := json.Marshal(loaded)
+	if bytes.Contains(serialized, []byte("upload-do-not-log")) || bytes.Contains(serialized, []byte("signature=")) {
+		t.Fatalf("signed image URL entered local job JSON: %s", serialized)
+	}
+}
+
+func TestImageUploadRetryAndRestartFromUploadedState(t *testing.T) {
+	t.Run("temporary PUT failure", func(t *testing.T) {
+		fake := newFakeGeneration(t)
+		fake.failImageUploadOnce = true
+		fake.pollSequence = []contracts.JobStatus{contracts.JobSucceeded}
+		fake.setArtifacts(contracts.ArtifactVideo, []byte("retry-video"))
+		store := openEngineStore(t, t.TempDir())
+		defer store.Close()
+		engine := newTestEngine(t, store, fake, nil)
+		job := createEngineJob(t, engine, t.TempDir())
+		if err := engine.Run(context.Background(), job.ID); err == nil {
+			t.Fatal("temporary image PUT failure was hidden")
+		}
+		interrupted, _ := store.Get(context.Background(), job.ID)
+		if interrupted.ImageState != v3store.ImageUploading || interrupted.RemoteID != "" || fake.createAttempts != 0 {
+			t.Fatalf("PUT failure advanced the job: %+v", interrupted)
+		}
+		if err := engine.Run(context.Background(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+		loaded, _ := store.Get(context.Background(), job.ID)
+		if loaded.Status != contracts.JobSucceeded || fake.imageCreateAttempts != 2 || fake.imageUploadAttempts != 2 ||
+			fake.imageCompleteAttempts != 1 || fake.createAttempts != 1 {
+			t.Fatalf("PUT retry did not use a fresh signed upload: job=%+v create=%d put=%d complete=%d jobs=%d",
+				loaded, fake.imageCreateAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts, fake.createAttempts)
+		}
+	})
+
+	t.Run("restart after uploaded", func(t *testing.T) {
+		fake := newFakeGeneration(t)
+		fake.failImageCompleteOnce = true
+		fake.pollSequence = []contracts.JobStatus{contracts.JobSucceeded}
+		fake.setArtifacts(contracts.ArtifactVideo, []byte("restart-uploaded-video"))
+		root := t.TempDir()
+		store := openEngineStore(t, root)
+		guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}}
+		engine := newTestEngine(t, store, fake, guard)
+		job := createEngineJob(t, engine, t.TempDir())
+		if err := engine.Run(context.Background(), job.ID); err == nil {
+			t.Fatal("temporary complete failure was hidden")
+		}
+		interrupted, _ := store.Get(context.Background(), job.ID)
+		if interrupted.ImageState != v3store.ImageUploaded || interrupted.RemoteID != "" || fake.createAttempts != 0 {
+			t.Fatalf("complete failure did not persist uploaded state: %+v", interrupted)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store = openEngineStore(t, root)
+		defer store.Close()
+		restarted := newTestEngine(t, store, fake, guard)
+		if err := restarted.Run(context.Background(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+		loaded, _ := store.Get(context.Background(), job.ID)
+		if loaded.Status != contracts.JobSucceeded || fake.imageCreateAttempts != 1 || fake.imageUploadAttempts != 1 ||
+			fake.imageCompleteAttempts != 2 || fake.createAttempts != 1 {
+			t.Fatalf("uploaded restart repeated PUT or upload creation: job=%+v create=%d put=%d complete=%d jobs=%d",
+				loaded, fake.imageCreateAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts, fake.createAttempts)
+		}
+	})
 }

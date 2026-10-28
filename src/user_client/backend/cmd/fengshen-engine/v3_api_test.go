@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,14 +15,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
-	"fengshen-slicer/generation_server/sliceplan"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/generationapi"
@@ -31,15 +31,19 @@ import (
 )
 
 type httpV3Guard struct {
-	ref   cardkey.V3ConfigRef
-	nonce int
+	ref                 cardkey.V3ConfigRef
+	nonce               int
+	disableAutoDownload bool
 }
 
 func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardkey.V3ConfigRef, error) {
 	ref := g.ref
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
-		UI: cardkey.V3UIConfig{AutoDownload: true},
-	}}, &ref, nil
+		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
+	}, Templates: []cardkey.V3TextTemplate{{
+		ID: "portrait-template", Version: 7, Name: "正脸模板",
+		VisualRequirement: "原始画面需求", CameraRequirement: "原始运镜需求", DialogueText: "原始人物台词",
+	}}}, &ref, nil
 }
 func (g *httpV3Guard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
 	if version != "3.1.0" || ref == nil || *ref != g.ref {
@@ -50,18 +54,26 @@ func (g *httpV3Guard) GenerationEnvelope(_ context.Context, version string, ref 
 }
 
 type localGeneration struct {
-	jobID    string
-	token    string
-	ref      contracts.ConfigRef
-	artifact contracts.ArtifactView
-	body     []byte
-	created  time.Time
+	jobID          string
+	token          string
+	ref            contracts.ConfigRef
+	artifact       contracts.ArtifactView
+	body           []byte
+	created        time.Time
+	imageID        string
+	imageSHA       string
+	imageSize      int64
+	imageUploaded  bool
+	imageValidated bool
 
-	mu        sync.Mutex
-	creates   int
-	gets      int
-	downloads int
-	server    *httptest.Server
+	mu             sync.Mutex
+	creates        int
+	gets           int
+	downloads      int
+	imageCreates   int
+	imageUploads   int
+	imageCompletes int
+	server         *httptest.Server
 }
 
 func newLocalGeneration(t *testing.T) *localGeneration {
@@ -83,6 +95,64 @@ func (f *localGeneration) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/image-uploads":
+		f.imageCreates++
+		var request struct {
+			SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+			ConfigRef      contracts.ConfigRef `json:"config_ref"`
+			ClientVersion  string              `json:"client_version"`
+			Size           int64               `json:"size"`
+			SHA256         string              `json:"sha256"`
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || r.Header.Get("Authorization") != "" ||
+			len(request.SignedEnvelope) == 0 || request.ConfigRef != f.ref || request.ClientVersion != "3.1.0" || request.Size <= 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		digest, digestErr := hex.DecodeString(request.SHA256)
+		if digestErr != nil || len(digest) != sha256.Size {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.imageID, f.imageSHA, f.imageSize = "portrait-image", request.SHA256, request.Size
+		f.imageUploaded, f.imageValidated = false, false
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(generationapi.ImageUpload{
+			ImageID: f.imageID, UploadURL: f.server.URL + "/uploads/portrait-image?signature=upload-secret",
+			RequiredHeaders: map[string]string{
+				"content-length": strconv.FormatInt(request.Size, 10), "if-none-match": "*",
+				"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(digest),
+			}, ExpiresAt: time.Now().UTC().Add(time.Minute),
+		})
+	case r.Method == http.MethodPut && r.URL.Path == "/uploads/portrait-image":
+		data, err := io.ReadAll(io.LimitReader(r.Body, f.imageSize+1))
+		digest := sha256.Sum256(data)
+		expectedDigest, _ := hex.DecodeString(f.imageSHA)
+		if err != nil || r.Header.Get("Authorization") != "" || r.ContentLength != f.imageSize || int64(len(data)) != f.imageSize ||
+			r.Header.Get("If-None-Match") != "*" || r.Header.Get("X-Amz-Checksum-Sha256") != base64.StdEncoding.EncodeToString(expectedDigest) ||
+			hex.EncodeToString(digest[:]) != f.imageSHA {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.imageUploads++
+		f.imageUploaded = true
+		w.WriteHeader(http.StatusOK)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/image-uploads/portrait-image/complete":
+		var request struct {
+			SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+			ConfigRef      contracts.ConfigRef `json:"config_ref"`
+			ClientVersion  string              `json:"client_version"`
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || r.Header.Get("Authorization") != "" ||
+			len(request.SignedEnvelope) == 0 || request.ConfigRef != f.ref || request.ClientVersion != "3.1.0" || !f.imageUploaded {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.imageCompletes++
+		f.imageValidated = true
+		_ = json.NewEncoder(w).Encode(generationapi.ImageValidation{
+			ImageID: f.imageID, Status: contracts.ImageValidated, SHA256: f.imageSHA, ExpiresAt: time.Now().UTC().Add(time.Hour),
+		})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/jobs":
 		f.creates++
 		var request map[string]json.RawMessage
@@ -90,18 +160,18 @@ func (f *localGeneration) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		for _, field := range []string{"idempotency_key", "job_id", "job_access_token", "input", "materials", "signed_envelope", "config_ref", "client_version"} {
+		for _, field := range []string{"idempotency_key", "job_id", "job_access_token", "input", "signed_envelope", "config_ref", "client_version"} {
 			if len(request[field]) == 0 {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		}
-		if r.Header.Get("Authorization") != "" {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
+		var input contracts.PortraitVideoInput
 		var jobID, token string
-		if json.Unmarshal(request["job_id"], &jobID) != nil || json.Unmarshal(request["job_access_token"], &token) != nil || jobID == "" || token == "" {
+		if r.Header.Get("Authorization") != "" || json.Unmarshal(request["input"], &input) != nil || input.Validate() != nil ||
+			input.Image.ImageID != f.imageID || input.Image.SHA256 != f.imageSHA || !f.imageValidated ||
+			input.TemplateID != "portrait-template" || input.TemplateVersion != 7 ||
+			json.Unmarshal(request["job_id"], &jobID) != nil || json.Unmarshal(request["job_access_token"], &token) != nil || jobID == "" || token == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -181,6 +251,21 @@ func newHTTPV3Server(t *testing.T, fake *localGeneration) *server {
 	return s
 }
 
+func httpPortraitDraft(t *testing.T, outputDir string, runNow bool) v3engine.PortraitVideoDraft {
+	t.Helper()
+	body := []byte("http-portrait-image")
+	path := filepath.Join(t.TempDir(), "portrait.png")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(body)
+	return v3engine.PortraitVideoDraft{
+		Name: "http", LocalImagePath: path, ImageSHA256: hex.EncodeToString(digest[:]),
+		TemplateID: "portrait-template", TemplateVersion: 7, Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+		OutputDir: outputDir, RunNow: &runNow,
+	}
+}
+
 func localRequest(t *testing.T, client *http.Client, method, url, token string, body io.Reader) *http.Response {
 	t.Helper()
 	request, err := http.NewRequest(method, url, body)
@@ -228,9 +313,18 @@ func TestProductionHTTPTokenV3TaskAndSSEContracts(t *testing.T) {
 	if unauthorized.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("local token gate = %d", unauthorized.StatusCode)
 	}
+	obsolete := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token",
+		strings.NewReader(`{"input":{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":"x"}`))
+	obsolete.Body.Close()
+	if obsolete.StatusCode != http.StatusBadRequest || fake.creates != 0 || fake.imageCreates != 0 {
+		t.Fatalf("legacy text generation reached the V3 creation chain: status=%d", obsolete.StatusCode)
+	}
 	output := t.TempDir()
-	createBody := fmt.Sprintf(`{"name":"http","input":{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":%q,"run_now":true}`, output)
-	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", strings.NewReader(createBody))
+	createBody, err := json.Marshal(httpPortraitDraft(t, output, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", bytes.NewReader(createBody))
 	var createResponse struct {
 		Task v3store.Job `json:"task"`
 	}
@@ -263,7 +357,8 @@ func TestProductionHTTPTokenV3TaskAndSSEContracts(t *testing.T) {
 			succeeded = append([]byte(nil), data...)
 		}
 	}
-	if bytes.Contains(succeeded, []byte(fake.token)) || bytes.Contains(succeeded, []byte("http-secret")) || bytes.Contains(succeeded, []byte("provider_ref")) {
+	if bytes.Contains(succeeded, []byte(fake.token)) || bytes.Contains(succeeded, []byte("http-secret")) ||
+		bytes.Contains(succeeded, []byte("upload-secret")) || bytes.Contains(succeeded, []byte("provider_ref")) {
 		t.Fatalf("SSE leaked secret/platform data: %s", succeeded)
 	}
 
@@ -296,14 +391,15 @@ func TestProductionHTTPTokenV3TaskAndSSEContracts(t *testing.T) {
 	if legacy.StatusCode != http.StatusBadRequest {
 		t.Fatalf("V2 task model reached production V3 route: %d", legacy.StatusCode)
 	}
-	if fake.creates != 1 || fake.downloads != 1 {
-		t.Fatalf("unexpected generation calls creates=%d downloads=%d", fake.creates, fake.downloads)
+	if fake.creates != 1 || fake.downloads != 1 || fake.imageCreates != 1 || fake.imageUploads != 1 || fake.imageCompletes != 1 {
+		t.Fatalf("unexpected generation calls creates=%d downloads=%d image_create=%d put=%d complete=%d",
+			fake.creates, fake.downloads, fake.imageCreates, fake.imageUploads, fake.imageCompletes)
 	}
 	logData, err := os.ReadFile(filepath.Join(logRoot, "logs", "app.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(logData, []byte(fake.token)) || bytes.Contains(logData, []byte("http-secret")) {
+	if bytes.Contains(logData, []byte(fake.token)) || bytes.Contains(logData, []byte("http-secret")) || bytes.Contains(logData, []byte("upload-secret")) {
 		t.Fatalf("log leaked secret: %s", logData)
 	}
 }
@@ -314,10 +410,8 @@ func TestHTTPManualDownloadSurvivesIdleRecoveryAndRunExitRace(t *testing.T) {
 	httpServer := httptest.NewServer(withLocalToken("local-http-token", s.routes()))
 	defer httpServer.Close()
 	client := httpServer.Client()
-	job, err := s.v3Store.CreateJob(context.Background(), v3store.CreateParams{
-		Name: "manual", Input: json.RawMessage(`{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
-		OutputDir: t.TempDir(), ConfigRef: fake.ref, RunRequested: true, AutoDownload: false,
-	})
+	s.v3.Guard.(*httpV3Guard).disableAutoDownload = true
+	job, err := s.v3.Create(context.Background(), httpPortraitDraft(t, t.TempDir(), true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,8 +486,11 @@ func TestHTTPCreateOnlyRecoveryAndExplicitRun(t *testing.T) {
 	httpServer := httptest.NewServer(withLocalToken("local-http-token", s.routes()))
 	defer httpServer.Close()
 	client := httpServer.Client()
-	createBody := fmt.Sprintf(`{"name":"draft","input":{"prompt":"hello","resolution":"768P","duration_seconds":8,"ratio":"16:9"},"output_dir":%q,"run_now":false}`, t.TempDir())
-	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", strings.NewReader(createBody))
+	createBody, err := json.Marshal(httpPortraitDraft(t, t.TempDir(), false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", "local-http-token", bytes.NewReader(createBody))
 	var createResponse struct {
 		Task v3store.Job `json:"task"`
 	}
@@ -436,102 +533,6 @@ func TestHTTPCreateOnlyRecoveryAndExplicitRun(t *testing.T) {
 	fake.mu.Unlock()
 	if creates != 1 || downloads != 1 {
 		t.Fatalf("explicit generation calls creates=%d downloads=%d", creates, downloads)
-	}
-}
-
-type alwaysTemporaryRenderer struct{ calls atomic.Int32 }
-
-func (r *alwaysTemporaryRenderer) Render(context.Context, *sliceplan.Plan, map[string]string, string, sliceplan.Limits) error {
-	r.calls.Add(1)
-	return &v3engine.TemporaryRendererError{}
-}
-
-func TestLocalV3RendererReadinessAndTimeout(t *testing.T) {
-	newRenderer := func() (*server, localV3Renderer) {
-		s := &server{runner: ffmpeg.NewRunner(t.TempDir())}
-		return s, localV3Renderer{server: s, readyTimeout: 20 * time.Millisecond, pollInterval: time.Millisecond}
-	}
-	var temporary *v3engine.TemporaryRendererError
-	t.Run("timeout", func(t *testing.T) {
-		_, renderer := newRenderer()
-		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
-		if !errors.As(err, &temporary) {
-			t.Fatalf("readiness timeout error=%v", err)
-		}
-	})
-	t.Run("failed", func(t *testing.T) {
-		s, renderer := newRenderer()
-		s.ffPhase = ffFailed
-		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
-		if !errors.As(err, &temporary) {
-			t.Fatalf("failed readiness error=%v", err)
-		}
-	})
-	t.Run("ready", func(t *testing.T) {
-		s, renderer := newRenderer()
-		s.runner.FFmpeg = "missing-ffmpeg"
-		s.runner.FFprobe = "missing-ffprobe"
-		s.ffPhase = ffReady
-		err := renderer.Render(context.Background(), nil, nil, "", sliceplan.Limits{})
-		if err == nil || errors.As(err, &temporary) || !strings.Contains(err.Error(), "slice plan is nil") {
-			t.Fatalf("ready renderer did not enter shared renderer: %v", err)
-		}
-	})
-}
-
-func TestRunV3JobStopsAfterThreeTemporaryRendererFailures(t *testing.T) {
-	fake := newLocalGeneration(t)
-	plan := []byte(`{"schema_version":1,"materials":[{"id":"m1"}],"operations":[{"operation":"trim","material_id":"m1","start_ms":0,"end_ms":100}],"output":{"width":64,"height":64,"fps":10,"format":"mp4"}}`)
-	digest := sha256.Sum256(plan)
-	fake.body = plan
-	fake.artifact.Kind = contracts.ArtifactSlicePlan
-	fake.artifact.Size = int64(len(plan))
-	fake.artifact.SHA256 = hex.EncodeToString(digest[:])
-	s := newHTTPV3Server(t, fake)
-	renderer := &alwaysTemporaryRenderer{}
-	s.v3.Renderer = renderer
-	input := filepath.Join(t.TempDir(), "input.mp4")
-	if err := os.WriteFile(input, []byte("local-input"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	job, err := s.v3.Create(context.Background(), v3engine.CreateRequest{
-		Name: "render-retry", Input: json.RawMessage(`{"prompt":"plan","resolution":"768P","duration_seconds":8,"ratio":"16:9"}`),
-		Materials: []v3store.LocalMaterial{{ID: "m1", DurationMS: 1000, Path: input}}, OutputDir: t.TempDir(), RunRequested: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.startV3Job(job.ID); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(8 * time.Second)
-	for {
-		loaded, err := s.v3Store.Get(context.Background(), job.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if loaded.Status == contracts.JobNeedsReview {
-			if loaded.RemoteStatus != contracts.JobSucceeded || loaded.CreateUnknown || loaded.LastError == nil || loaded.LastError.Code != string(contracts.CodeTemporarilyUnavailable) {
-				t.Fatalf("wrong render retry terminal state: %+v", loaded)
-			}
-			if len(loaded.Artifacts) != 1 || loaded.Artifacts[0].State == v3store.ArtifactFailed {
-				t.Fatalf("temporary render failure permanently failed artifact: %+v", loaded.Artifacts)
-			}
-			break
-		}
-		if loaded.Status == contracts.JobFailed || time.Now().After(deadline) {
-			t.Fatalf("temporary renderer retries did not reach needs_review: %+v", loaded)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if calls := renderer.calls.Load(); calls != 3 {
-		t.Fatalf("temporary renderer calls=%d want 3", calls)
-	}
-	if err := s.v3.Run(context.Background(), job.ID); err != nil {
-		t.Fatal(err)
-	}
-	if calls := renderer.calls.Load(); calls != 3 {
-		t.Fatalf("needs_review job resumed rendering: calls=%d", calls)
 	}
 }
 
