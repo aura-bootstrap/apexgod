@@ -604,3 +604,52 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 		t.Fatal("V3 config history requests modified V2 tasks.db")
 	}
 }
+
+func TestNewServerDefaultV3DataRootIsolatesMutableState(t *testing.T) {
+	fake := newLocalGeneration(t)
+	exeDir := t.TempDir()
+	t.Setenv(v3DataRootEnv, "")
+	t.Setenv(v3DatabaseFileEnv, "")
+	t.Setenv(generationURLEnv, fake.server.URL)
+	t.Setenv(generationInsecureEnv, "1")
+	v2Files := map[string]string{
+		"config.json":                    "v2-config",
+		"tasks.db":                       "v2-tasks",
+		"cardkey.json":                   "v2-cardkey",
+		"device_identity.json":           "v2-device",
+		"license.json":                   "v2-license",
+		"ui_settings.json":               "v2-ui-settings",
+		filepath.Join("logs", "app.log"): "v2-log",
+	}
+	for name, content := range v2Files {
+		path := filepath.Join(exeDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := newServer(exeDir, filepath.Join(exeDir, "config.json"))
+	defer s.v3Store.Close()
+	if s.hub.logf == nil {
+		t.Fatal("V3 log file was not opened")
+	}
+	t.Cleanup(s.hub.logf.Close)
+	root := filepath.Join(exeDir, "v3-data")
+	if s.v3DataRoot != root || s.guard.ExeDir != root || s.v3Store.Root() != root ||
+		s.v3Store.DBPath() != filepath.Join(root, "v3_jobs.db") || s.v3Store.WorkRoot() != filepath.Join(root, "work") {
+		t.Fatalf("V3 mutable state is not rooted at %q: root=%q guard=%q store=%q db=%q work=%q",
+			root, s.v3DataRoot, s.guard.ExeDir, s.v3Store.Root(), s.v3Store.DBPath(), s.v3Store.WorkRoot())
+	}
+	if _, err := os.Stat(filepath.Join(root, "logs", "app.log")); err != nil {
+		t.Fatalf("V3 log is outside the independent data root: %v", err)
+	}
+	for name, want := range v2Files {
+		got, err := os.ReadFile(filepath.Join(exeDir, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("V2 file %s was modified: %q, %v", name, got, err)
+		}
+	}
+}

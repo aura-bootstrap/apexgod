@@ -74,7 +74,12 @@ func main() {
 		os.Exit(2)
 	}
 
-	unlock, err := acquireLock(filepath.Join(exeDir, "app.lock"))
+	dataRoot := resolveV3DataRoot(exeDir)
+	if err := os.MkdirAll(dataRoot, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "V3 数据目录创建失败:", err)
+		os.Exit(1)
+	}
+	unlock, err := acquireLock(filepath.Join(dataRoot, "app.lock"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "已有实例在运行")
 		os.Exit(1)
@@ -217,17 +222,18 @@ type server struct {
 
 func newServer(exeDir, cfgPath string) *server {
 	binDir := filepath.Join(exeDir, "bin")
+	dataRoot := resolveV3DataRoot(exeDir)
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
 		v3Runs:  make(map[string]context.CancelFunc),
-		guard:   cardkey.NewGuard(exeDir),
-		ffPhase: ffChecking,
+		guard:   cardkey.NewGuard(dataRoot),
+		ffPhase: ffChecking, v3DataRoot: dataRoot,
 	}
-	// 本地脱敏滚动日志(exeDir/logs/);打开失败静默降级,不影响服务
-	if lf, err := logfile.Open(exeDir); err == nil {
+	// 本地脱敏滚动日志(V3 独立数据目录);打开失败静默降级,不影响服务
+	if lf, err := logfile.Open(dataRoot); err == nil {
 		s.hub.logf = lf
 	}
 	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章

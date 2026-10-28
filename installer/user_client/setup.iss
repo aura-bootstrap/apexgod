@@ -2,7 +2,7 @@
 ; 构建: 先组装 release\user_client\, 再跑本目录 make.ps1
 ; 产物: installer\user_client\output\峰神引擎-切片生成器-用户版-v3.0.0-installer.exe(+ -1.bin…-N.bin 分卷)
 
-#define MyAppName "峰神引擎-切片生成器"
+#define MyAppName "峰神引擎-切片生成器 V3"
 #define MyAppVersion "3.0.0"
 #define MyAppBuild "1"
 #define MyAppPublisher "峰神引擎"
@@ -15,14 +15,14 @@
 #endif
 
 [Setup]
-AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}
+AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
-; 免管理员:装到用户目录
-DefaultDirName={localappdata}\Programs\FengshenSlicer
+; 免管理员:装到 V3 独立用户目录,与 V2 共存且卸载互不影响
+DefaultDirName={localappdata}\Programs\FengshenSlicerV3
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -51,7 +51,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 排除运行时产物(锁/配置/批次库/缓存/日志/已生成视频)与本地授权文件
 ; (cardkey.json/device_identity.json/license.json 是本机身份与激活态,DPAPI 绑定机器;打进安装包会污染全体用户)
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,workspace\*,output\*,logs\*,*.log,.git,*\.git\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,workspace\*,output\*,logs\*,v3-data\*,*.log,.git,*\.git\*"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -61,6 +61,6 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
-; 卸载时清掉运行时锁文件(用户产物 output/workspace 与配置保留)
+; 卸载只清理 V3 自己数据根中的锁文件,不触碰 V2 目录或授权数据
 [UninstallDelete]
-Type: files; Name: "{app}\app.lock"
+Type: files; Name: "{app}\v3-data\app.lock"

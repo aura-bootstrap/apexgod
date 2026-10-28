@@ -193,6 +193,96 @@ func TestProviderKeyLifecycleAndParamsIsolation(t *testing.T) {
 	}
 }
 
+func TestProviderSecretOperationsDoNotMutateEitherParamsTrack(t *testing.T) {
+	s := testutil.NewServer(t)
+	writer := configureRecordingSecrets(s)
+	ctx := context.Background()
+	if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "v2-admin", 0, core.ConfigTrackV2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutParams(ctx, json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-one"}}}`), "v3-admin", 0, core.ConfigTrackV3); err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range []core.ConfigTrack{core.ConfigTrackV2, core.ConfigTrackV3} {
+		if _, err := s.CreateParamLock(ctx, 1, "3.0.0", "admin", track); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type trackSnapshot struct {
+		version     int64
+		payload     string
+		history     int
+		locks       int
+		lockPayload string
+	}
+	snapshot := func(track core.ConfigTrack) trackSnapshot {
+		t.Helper()
+		current, err := s.GetParams(ctx, track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history, err := s.ParamsHistory(ctx, track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		locks, err := s.ParamLocks(ctx, track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock, err := s.GetParamLock(ctx, 1, track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return trackSnapshot{version: current.Version, payload: string(current.Payload), history: len(history), locks: len(locks), lockPayload: string(lock.Payload)}
+	}
+	v2Before := snapshot(core.ConfigTrackV2)
+	v3Before := snapshot(core.ConfigTrackV3)
+	if _, err := s.SetProviderKey(ctx, core.ConfigTrackV3, core.ProviderDeepSeek, "sk-cross-track-deepseek", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(core.ConfigTrackV2); got != v2Before {
+		t.Fatalf("DeepSeek Secret 修改了 V2 参数谱系: before=%+v after=%+v", v2Before, got)
+	}
+	if got := snapshot(core.ConfigTrackV3); got != v3Before {
+		t.Fatalf("DeepSeek Secret 消耗了 V3 普通版本: before=%+v after=%+v", v3Before, got)
+	}
+
+	if version, err := s.PutParams(ctx, json.RawMessage(`{"master":{"assembly":{"target_duration_sec":1234}}}`), "v2-admin", 1, core.ConfigTrackV2); err != nil || version != 2 {
+		t.Fatalf("V2 二版: version=%d err=%v", version, err)
+	}
+	if got := snapshot(core.ConfigTrackV3); got != v3Before {
+		t.Fatalf("V2 普通保存修改了 V3: before=%+v after=%+v", v3Before, got)
+	}
+	v2Before = snapshot(core.ConfigTrackV2)
+	if v2Before.version != 2 || v2Before.history != 2 || v2Before.locks != 1 {
+		t.Fatalf("V2 自身谱系异常: %+v", v2Before)
+	}
+	if _, err := s.SetProviderKey(ctx, core.ConfigTrackV3, core.ProviderMiniMax, "sk-cross-track-minimax", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(core.ConfigTrackV2); got != v2Before {
+		t.Fatalf("MiniMax Secret 修改了 V2 参数谱系: before=%+v after=%+v", v2Before, got)
+	}
+	if got := snapshot(core.ConfigTrackV3); got != v3Before {
+		t.Fatalf("MiniMax Secret 消耗了 V3 普通版本: before=%+v after=%+v", v3Before, got)
+	}
+
+	if version, err := s.PutParams(ctx, json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-two"}}}`), "v3-admin", 1, core.ConfigTrackV3); err != nil || version != 2 {
+		t.Fatalf("V3 二版: version=%d err=%v", version, err)
+	}
+	if got := snapshot(core.ConfigTrackV2); got != v2Before {
+		t.Fatalf("V3 普通保存修改了 V2: before=%+v after=%+v", v2Before, got)
+	}
+	v3After := snapshot(core.ConfigTrackV3)
+	if v3After.version != 2 || v3After.history != 2 || v3After.locks != 1 || v3After.lockPayload != v3Before.lockPayload {
+		t.Fatalf("V3 自身谱系或锁快照异常: before=%+v after=%+v", v3Before, v3After)
+	}
+	statuses, err := s.ProviderSecretStatuses(ctx, core.ConfigTrackV3)
+	if err != nil || !statuses.DeepSeek.IsSet || !statuses.MiniMax.IsSet || len(writer.snapshot()) != 2 {
+		t.Fatalf("普通配置交叉操作改变了 Secret 状态: statuses=%+v writes=%d err=%v", statuses, len(writer.snapshot()), err)
+	}
+}
+
 func TestProviderKeyMetadataCASConflictKeepsSingleReferencedState(t *testing.T) {
 	s := testutil.NewServer(t)
 	writer := configureRecordingSecrets(s)

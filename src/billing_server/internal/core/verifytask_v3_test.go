@@ -270,6 +270,25 @@ func TestV3RawTaskInfoVerifiedBeforeParsing(t *testing.T) {
 	}
 }
 
+func TestV3SignedLegacyContractFailsClosedWithoutV2Fallback(t *testing.T) {
+	s := testutil.NewServer(t)
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
+		t.Fatal(err)
+	}
+	saveV3Prompt(t, s, "current-v3", 0)
+	fixture := activateV3Device(t, s)
+	legacy := []byte(`{"config_track":"v3","ver":"3.0.0","contract_version":1,"prompt":"legacy text"}`)
+	response := call(t, s, v3DeviceEnvelope(t, fixture, legacy, "signed-legacy-v3"), "10.30.0.1")
+	if response.OK || response.Code != core.CodeTaskInfoInvalid || response.ParamPack != nil || response.ParamVersion != 0 {
+		t.Fatalf("已签名旧纯文本 V3 契约必须 fail-closed: %+v", response)
+	}
+	v2Task := []byte(`{"band":true,"target":100}`)
+	v2Response := call(t, s, v3DeviceEnvelope(t, fixture, v2Task, "v2-after-legacy-v3"), "10.30.0.1")
+	if !v2Response.OK || v2Response.ConfigTrack != core.ConfigTrackV2 || v2Response.ParamPack == nil {
+		t.Fatalf("旧 V3 拒绝不得影响显式 V2 请求: %+v", v2Response)
+	}
+}
+
 func TestV3MissingLockDetailFailsClosedWithoutCrossTrackFallback(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveV3Prompt(t, s, "locked-v3", 0)

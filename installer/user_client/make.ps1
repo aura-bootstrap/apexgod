@@ -17,7 +17,7 @@ foreach ($n in $residue) {
   $p = Join-Path $rel $n
   if (Test-Path $p) { Remove-Item $p -Force; Write-Host "clean $p" -ForegroundColor DarkYellow }
 }
-foreach ($d in 'logs', 'workspace', 'output') {
+foreach ($d in 'logs', 'workspace', 'output', 'v3-data') {
   $p = Join-Path $rel $d
   if (Test-Path $p) { Remove-Item $p -Recurse -Force; Write-Host "clean $p\" -ForegroundColor DarkYellow }
 }

@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-/// UI 本地偏好(主题模式),存 exe 旁 ui_settings.json。
+/// UI 本地偏好(主题模式),存 V3 独立数据目录。
 class UiSettings {
-  static File _file() {
-    final exeDir = File(Platform.resolvedExecutable).parent;
-    return File('${exeDir.path}\\ui_settings.json');
+  @visibleForTesting
+  static File fileForExecutable(String executablePath) {
+    final exeDir = File(executablePath).parent;
+    return File('${exeDir.path}\\v3-data\\ui_settings.json');
   }
+
+  static File _file() => fileForExecutable(Platform.resolvedExecutable);
 
   static Future<ThemeMode> loadThemeMode() async {
     try {
@@ -25,6 +28,7 @@ class UiSettings {
 
   static Future<void> saveThemeMode(ThemeMode m) async {
     try {
+      await _file().parent.create(recursive: true);
       await _file().writeAsString(jsonEncode({
         'theme': switch (m) {
           ThemeMode.light => 'light',

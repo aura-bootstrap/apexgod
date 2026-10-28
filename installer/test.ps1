@@ -413,6 +413,18 @@ Invoke-Test 'zip verification rejects a volume missing from the package' {
   Assert-Throws { Assert-ZipArtifacts -ZipPath $badZip -Manifest $manifest } 'Formal zip is missing'
 }
 
+Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2' {
+  $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/user_client/setup.iss'))
+  $make = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/user_client/make.ps1'))
+  Assert-True ($setup -match '#define MyAppName ".+ V3"') 'V3 shortcut identity reuses V2.'
+  Assert-True ($setup.Contains('AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}')) 'V3 AppId drifted.'
+  Assert-True (-not $setup.Contains('AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}')) 'V3 reuses the V2 AppId.'
+  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\FengshenSlicerV3')) 'V3 install directory is not independent.'
+  Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
+  Assert-True ($setup.Contains('Type: files; Name: "{app}\v3-data\app.lock"')) 'Uninstall lock cleanup escaped the V3 data root.'
+  Assert-True ($make.Contains("'v3-data'")) 'Packaging cleanup omits V3 runtime data.'
+}
+
 Invoke-Test 'changed PowerShell files parse without executing make_all' {
   foreach ($relative in @('installer/version.ps1', 'installer/make_all.ps1', 'installer/test.ps1', 'installer/user_client/make.ps1', 'installer/dev_client/make.ps1', 'installer/admin_client/make.ps1')) {
     $tokens = $null

@@ -28,12 +28,19 @@ const (
 	generationInsecureEnv = "FENGSHEN_GENERATION_ALLOW_INSECURE"
 )
 
-func (s *server) initProductionV3() {
-	root := strings.TrimSpace(os.Getenv(v3DataRootEnv))
-	if root == "" {
-		root = filepath.Join(s.exeDir, "v3-data")
+func resolveV3DataRoot(exeDir string) string {
+	if root := strings.TrimSpace(os.Getenv(v3DataRootEnv)); root != "" {
+		return root
 	}
-	s.v3DataRoot = root
+	return filepath.Join(exeDir, "v3-data")
+}
+
+func (s *server) initProductionV3() {
+	root := s.v3DataRoot
+	if root == "" {
+		root = resolveV3DataRoot(s.exeDir)
+		s.v3DataRoot = root
+	}
 	store, err := v3store.Open(v3store.Options{Root: root, Filename: strings.TrimSpace(os.Getenv(v3DatabaseFileEnv))})
 	if err != nil {
 		s.v3Err = fmt.Errorf("V3 独立任务库打开失败: %w", err)
