@@ -4,10 +4,11 @@
   Lambda provided.al2023 / arm64 + Lambda Function URL(公网 HTTPS,无 API Gateway)+ DynamoDB 单表 redimo(PROVISIONED 25/25)+ zip 直传。
 
 .DESCRIPTION
-  流程:交叉编译唯一静态二进制 bootstrap(linux/arm64)→ 打成只含 bootstrap 的 function.zip
-        (强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建 redimo 单表 + 函数 + IAM 角色 + Function URL(需要机密参数)
-    (默认)     日常:aws lambda update-function-code 仅换代码,最快,不动机密/表
+  流程:交叉编译 billingserver/generationauth 两个静态二进制(linux/arm64)→ 各打成只含 bootstrap
+        的 function.zip / generationauth.zip(强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
+    -First     首次:sam deploy 建 redimo 单表 + 两个函数 + IAM 角色 + Function URL(需要机密参数)
+    -PreviewChangeset 与 -First 同用:只创建 changeset 不执行,动线上前先审阅差异
+    (默认)     日常:aws lambda update-function-code 换两个函数的代码,最快,不动机密/表
     -BuildOnly 只编译打包自检,不碰云资源
 
   机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 同区 SSM Parameter Store
@@ -23,10 +24,12 @@
 param(
   [switch]$First,
   [switch]$BuildOnly,
+  [switch]$PreviewChangeset,
   [string]$Region       = 'ap-east-1',
   [string]$Profile      = 'default',
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
+  [string]$GenerationAuthFunctionName = 'fengshen-generation-auth',
   [string]$AdminWebOrigin = '*',
   [string]$SsmPrefix = '/fengshen-cardkey',
   [string]$GenerationApiRoleArn = $env:GENERATION_API_ROLE_ARN,
@@ -75,7 +78,7 @@ function New-Key32Base64 {
   return [Convert]::ToBase64String($b)
 }
 
-# --- 1. 交叉编译 arm64 bootstrap ---
+# --- 1. 交叉编译 arm64 bootstrap(billingserver + generationauth 两个函数)---
 Assert-Tool 'go' 'go build 需要 Go 工具链(https://go.dev/dl/)'
 Assert-Tool 'python' '打 zip 需要 python'
 Write-Host "== 交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0" -ForegroundColor Cyan
@@ -83,19 +86,27 @@ Push-Location $billingServerDir
 try {
   $env:CGO_ENABLED = '0'; $env:GOOS = 'linux'; $env:GOARCH = 'arm64'
   & go build -trimpath -ldflags '-s -w' -o dist/bootstrap ./cmd/billingserver
-  if ($LASTEXITCODE -ne 0) { throw 'go build 失败' }
+  if ($LASTEXITCODE -ne 0) { throw 'go build billingserver 失败' }
+  # template.yaml 的 GenerationAuthFunction CodeUri 指向 dist/generationauth.zip,
+  # 漏建会让 sam deploy 打包失败;日常更新也必须同步换它的代码。
+  & go build -trimpath -ldflags '-s -w' -o dist/generationauth-bootstrap ./cmd/generationauth
+  if ($LASTEXITCODE -ne 0) { throw 'go build generationauth 失败' }
 
-  # --- 2. 打包 function.zip(仅 bootstrap,强制 0755 可执行位)---
-  Write-Host "== 打包 dist/function.zip(bootstrap 0755)" -ForegroundColor Cyan
+  # --- 2. 打包 function.zip 与 generationauth.zip(各仅含 bootstrap,强制 0755 可执行位)---
+  Write-Host "== 打包 dist/function.zip 与 dist/generationauth.zip(bootstrap 0755)" -ForegroundColor Cyan
   $py = @'
 import zipfile
-with zipfile.ZipFile('dist/function.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    zi = zipfile.ZipInfo('bootstrap')
-    zi.compress_type = zipfile.ZIP_DEFLATED
-    zi.external_attr = 0o100755 << 16   # 常规文件 + rwxr-xr-x,Lambda 才能执行
-    with open('dist/bootstrap', 'rb') as f:
-        z.writestr(zi, f.read())
-print('function.zip 就绪')
+for source, target in (
+    ('dist/bootstrap', 'dist/function.zip'),
+    ('dist/generationauth-bootstrap', 'dist/generationauth.zip'),
+):
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo('bootstrap')
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        zi.external_attr = 0o100755 << 16   # 常规文件 + rwxr-xr-x,Lambda 才能执行
+        with open(source, 'rb') as f:
+            z.writestr(zi, f.read())
+    print(f'{target} 就绪')
 '@
   $py | & python -
   if ($LASTEXITCODE -ne 0) { throw 'zip 打包失败' }
@@ -105,7 +116,10 @@ print('function.zip 就绪')
 
 $boot = Get-Item (Join-Path $distDir 'bootstrap')
 $zip  = Get-Item (Join-Path $distDir 'function.zip')
+$authBoot = Get-Item (Join-Path $distDir 'generationauth-bootstrap')
+$authZip  = Get-Item (Join-Path $distDir 'generationauth.zip')
 Write-Host ("== 产物: bootstrap {0:N0}B, function.zip {1:N0}B" -f $boot.Length, $zip.Length) -ForegroundColor Green
+Write-Host ("== 产物: generationauth-bootstrap {0:N0}B, generationauth.zip {1:N0}B" -f $authBoot.Length, $authZip.Length) -ForegroundColor Green
 
 if ($BuildOnly) {
   Write-Host "BuildOnly:未部署。" -ForegroundColor Yellow
@@ -135,6 +149,16 @@ if ($First) {
   if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
 
   Write-Host "== sam deploy(建/更新 redimo 单表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
+  # sam 拒绝 "Key=" 形式的空值 override;模板对三项 ARN 已有 Default '',
+  # 故 bootstrap 阶段省略不传,回填阶段才追加。
+  $overrides = @("AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin")
+  foreach ($pair in @(
+    @{ K = 'GenerationApiRoleArn'; V = $GenerationApiRoleArn },
+    @{ K = 'DeepSeekSecretArn';    V = $DeepSeekSecretArn },
+    @{ K = 'MiniMaxSecretArn';     V = $MiniMaxSecretArn }
+  )) {
+    if ($pair.V) { $overrides += "$($pair.K)=$($pair.V)" }
+  }
   $samArgs = @(
     'deploy',
     '--template-file', $templatePath,
@@ -143,12 +167,18 @@ if ($First) {
     '--resolve-s3',
     '--no-confirm-changeset',
     '--no-fail-on-empty-changeset',
-    '--parameter-overrides', "AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin",
-    "GenerationApiRoleArn=$GenerationApiRoleArn", "DeepSeekSecretArn=$DeepSeekSecretArn", "MiniMaxSecretArn=$MiniMaxSecretArn"
-  ) + $awsBase
+    '--parameter-overrides'
+  ) + $overrides + $awsBase
   if (Test-Path -LiteralPath $samconfig) { $samArgs += @('--config-file', $samconfig) }
+  if ($PreviewChangeset) { $samArgs += '--no-execute-changeset' }
   & sam @samArgs
   if ($LASTEXITCODE -ne 0) { throw 'sam deploy 失败' }
+
+  if ($PreviewChangeset) {
+    Write-Host "== 仅预览:changeset 已创建但未执行,线上资源未改动。" -ForegroundColor Yellow
+    Write-Host "   审阅:aws cloudformation describe-change-set --stack-name $StackName --change-set-name <sam 输出的名称> @ $Region" -ForegroundColor Yellow
+    return
+  }
 
   # 部署后核验:redimo 表 TTL 必须为 ENABLED(nonce/限频/历史靠 exp 回收;漏配会无限堆积)
   $ttl = & aws dynamodb describe-time-to-live --table-name redimo @awsBase `
@@ -163,16 +193,22 @@ if ($First) {
   Write-Host "   首次:用 root / 上面的初始密码登录 → 在「账号管理」建 admin 账号 → 各管理员用 admin 账号登录管业务。" -ForegroundColor Green
   Write-Host "   root 只管账号,不碰业务;admin 只管业务,不能开账号。" -ForegroundColor Green
 } else {
-  Write-Host "== update-function-code(仅换代码)→ $FunctionName @ $Region" -ForegroundColor Cyan
-  & aws lambda get-function --function-name $FunctionName @awsBase --query 'Configuration.FunctionName' --output text 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "函数 $FunctionName 不存在于 $Region;请先跑 .\deploy.ps1 -First" }
+  $targets = @(
+    @{ Name = $FunctionName; Zip = $zip },
+    @{ Name = $GenerationAuthFunctionName; Zip = $authZip }
+  )
+  foreach ($t in $targets) {
+    Write-Host "== update-function-code(仅换代码)→ $($t.Name) @ $Region" -ForegroundColor Cyan
+    & aws lambda get-function --function-name $t.Name @awsBase --query 'Configuration.FunctionName' --output text 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "函数 $($t.Name) 不存在于 $Region;请先跑 .\deploy.ps1 -First" }
 
-  $zipPath = ($zip.FullName) -replace '\\', '/'
-  & aws lambda update-function-code --function-name $FunctionName @awsBase --zip-file "fileb://$zipPath" --publish | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'update-function-code 失败' }
+    $zipPath = ($t.Zip.FullName) -replace '\\', '/'
+    & aws lambda update-function-code --function-name $t.Name @awsBase --zip-file "fileb://$zipPath" --publish | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "update-function-code 失败: $($t.Name)" }
 
-  & aws lambda wait function-updated --function-name $FunctionName @awsBase
-  $info = & aws lambda get-function --function-name $FunctionName @awsBase `
-          --query 'Configuration.[LastModified,CodeSize,State]' --output text
-  Write-Host "== 更新完成: $info" -ForegroundColor Green
+    & aws lambda wait function-updated --function-name $t.Name @awsBase
+    $info = & aws lambda get-function --function-name $t.Name @awsBase `
+            --query 'Configuration.[LastModified,CodeSize,State]' --output text
+    Write-Host "== 更新完成: $($t.Name) $info" -ForegroundColor Green
+  }
 }

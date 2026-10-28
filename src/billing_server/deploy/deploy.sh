@@ -50,12 +50,22 @@ if [ "${1:-}" = "--first" ]; then
   master_key=${MASTER_KEY:-$(ssm_get master-key)}
   if [ -n "$root_pw" ] && [ -n "$session_key" ] && [ -n "$master_key" ]; then
     say "机密已从 SSM($SSM_PREFIX)读取,免交互 sam deploy"
+    # sam 拒绝 "Key=" 形式的空值 override;模板对三项 ARN 已有 Default '',
+    # 故 bootstrap 阶段省略不传,回填阶段才追加。
+    overrides=("AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key")
+    if [[ -n "${GENERATION_API_ROLE_ARN:-}" ]]; then
+      overrides+=("GenerationApiRoleArn=$GENERATION_API_ROLE_ARN")
+    fi
+    if [[ -n "${DEEPSEEK_SECRET_ARN:-}" ]]; then
+      overrides+=("DeepSeekSecretArn=$DEEPSEEK_SECRET_ARN")
+    fi
+    if [[ -n "${MINIMAX_SECRET_ARN:-}" ]]; then
+      overrides+=("MiniMaxSecretArn=$MINIMAX_SECRET_ARN")
+    fi
     sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
       --capabilities CAPABILITY_IAM --region "$REGION" \
       --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
-      --parameter-overrides "AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key" \
-      "GenerationApiRoleArn=${GENERATION_API_ROLE_ARN:-}" \
-      "DeepSeekSecretArn=${DEEPSEEK_SECRET_ARN:-}" "MiniMaxSecretArn=${MINIMAX_SECRET_ARN:-}"
+      --parameter-overrides "${overrides[@]}"
   else
     say "SSM 机密不全(先用 ssm_seed.ps1 种入),回退 sam deploy --guided"
     sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \

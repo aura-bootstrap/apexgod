@@ -103,11 +103,25 @@ func TestGenerationAuthPackagingAndDirectLambdaEntrypoint(t *testing.T) {
 		"-o dist/generationauth-bootstrap ./cmd/generationauth",
 		"('dist/generationauth-bootstrap', 'dist/generationauth.zip')",
 		"fileb://dist/generationauth.zip",
-		"DeepSeekSecretArn=${DEEPSEEK_SECRET_ARN:-}",
-		"MiniMaxSecretArn=${MINIMAX_SECRET_ARN:-}",
+		// 空 ARN 必须省略而非传 "Key=",否则 sam 拒绝参数格式,两栈 bootstrap 第一步走不通。
+		`if [[ -n "${GENERATION_API_ROLE_ARN:-}" ]]; then`,
+		`overrides+=("GenerationApiRoleArn=$GENERATION_API_ROLE_ARN")`,
+		`if [[ -n "${DEEPSEEK_SECRET_ARN:-}" ]]; then`,
+		`overrides+=("DeepSeekSecretArn=$DEEPSEEK_SECRET_ARN")`,
+		`if [[ -n "${MINIMAX_SECRET_ARN:-}" ]]; then`,
+		`overrides+=("MiniMaxSecretArn=$MINIMAX_SECRET_ARN")`,
 	} {
 		if !strings.Contains(script, required) {
 			t.Errorf("deploy.sh 缺少 generation_auth 构建/打包步骤 %q", required)
+		}
+	}
+	for _, forbidden := range []string{
+		`"GenerationApiRoleArn=${GENERATION_API_ROLE_ARN:-}"`,
+		`"DeepSeekSecretArn=${DEEPSEEK_SECRET_ARN:-}"`,
+		`"MiniMaxSecretArn=${MINIMAX_SECRET_ARN:-}"`,
+	} {
+		if strings.Contains(script, forbidden) {
+			t.Errorf("deploy.sh 仍把空 ARN 当 override 传给 sam %q", forbidden)
 		}
 	}
 	entrypoint := readGenerationAuthDeployFile(t, "main.go")
