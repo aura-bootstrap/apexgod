@@ -34,6 +34,8 @@ type V3ServerPolicy struct {
 	MaxFPS                   int      `json:"max_fps"`
 	MaxArtifacts             int      `json:"max_artifacts"`
 	MaxArtifactBytes         int64    `json:"max_artifact_bytes"`
+	MaxRefinementAttempts    int      `json:"max_refinement_attempts"`
+	RefineLeaseMS            int64    `json:"refine_lease_ms"`
 	MaxSubmitAttempts        int      `json:"max_submit_attempts"`
 	SubmitLeaseMS            int64    `json:"submit_lease_ms"`
 	PollInitialMS            int64    `json:"poll_initial_ms"`
@@ -152,7 +154,7 @@ func validateV3Payload(raw any) error {
 		"provider", "deepseek", "minimax", "templates", "allowed_artifact_kinds", "max_jobs_per_principal",
 		"quota_units", "max_active_quota_units", "max_input_bytes", "max_output_duration_ms",
 		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
-		"max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
+		"max_refinement_attempts", "refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
 		"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds",
 	); err != nil {
 		return err
@@ -342,11 +344,11 @@ func rejectSecretKeys(raw any) error {
 // poll_interval_seconds 得出；poll_timeout_seconds 必须是该间隔的整数倍，
 // 使 max_polls 是唯一、确定的结果，而不是另猜一个默认值。
 func v3ServerPolicyFromConfig(server map[string]any) (V3ServerPolicy, error) {
-	values := make(map[string]int64, 17)
+	values := make(map[string]int64, 19)
 	for _, field := range []string{
 		"max_jobs_per_principal", "quota_units", "max_active_quota_units", "max_input_bytes",
 		"max_output_duration_ms", "max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
-		"max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
+		"max_refinement_attempts", "refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
 		"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds",
 	} {
 		value, ok := positiveInt64(server[field])
@@ -381,6 +383,8 @@ func v3ServerPolicyFromConfig(server map[string]any) (V3ServerPolicy, error) {
 		MaxFPS:                   int(values["max_fps"]),
 		MaxArtifacts:             int(values["max_artifacts"]),
 		MaxArtifactBytes:         values["max_artifact_bytes"],
+		MaxRefinementAttempts:    int(values["max_refinement_attempts"]),
+		RefineLeaseMS:            values["refine_lease_ms"],
 		MaxSubmitAttempts:        int(values["max_submit_attempts"]),
 		SubmitLeaseMS:            values["submit_lease_ms"],
 		PollInitialMS:            intervalSeconds * v3MillisecondsPerSecond,
@@ -419,6 +423,7 @@ func (p V3ServerPolicy) validate() error {
 		{"max_input_bytes", p.MaxInputBytes, 1 << 30},
 		{"max_output_duration_ms", p.MaxOutputDurationMS, 7 * v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"max_artifact_bytes", p.MaxArtifactBytes, 1 << 40},
+		{"refine_lease_ms", p.RefineLeaseMS, v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"submit_lease_ms", p.SubmitLeaseMS, v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"poll_initial_ms", p.PollInitialMS, v3SecondsPerDay * v3MillisecondsPerSecond},
 		{"poll_max_ms", p.PollMaxMS, v3SecondsPerDay * v3MillisecondsPerSecond},
@@ -438,6 +443,7 @@ func (p V3ServerPolicy) validate() error {
 		{"max_height", p.MaxHeight, 16384},
 		{"max_fps", p.MaxFPS, 1000},
 		{"max_artifacts", p.MaxArtifacts, 1000},
+		{"max_refinement_attempts", p.MaxRefinementAttempts, 1000},
 		{"max_submit_attempts", p.MaxSubmitAttempts, 1000},
 		{"max_polls", p.MaxPolls, 100000},
 	} {

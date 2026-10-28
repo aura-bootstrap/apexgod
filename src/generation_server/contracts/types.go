@@ -54,6 +54,8 @@ type PolicySnapshot struct {
 	MaxFPS                   int            `json:"max_fps"`
 	MaxArtifacts             int            `json:"max_artifacts"`
 	MaxArtifactBytes         int64          `json:"max_artifact_bytes"`
+	MaxRefinementAttempts    int            `json:"max_refinement_attempts"`
+	RefineLeaseMS            int64          `json:"refine_lease_ms"`
 	MaxSubmitAttempts        int            `json:"max_submit_attempts"`
 	SubmitLeaseMS            int64          `json:"submit_lease_ms"`
 	PollInitialMS            int64          `json:"poll_initial_ms"`
@@ -71,8 +73,8 @@ func (p PolicySnapshot) Validate() error {
 		"quota_units": p.QuotaUnits, "max_active_quota_units": p.MaxActiveQuotaUnits,
 		"max_input_bytes":        p.MaxInputBytes,
 		"max_output_duration_ms": p.MaxOutputDurationMS, "max_artifact_bytes": p.MaxArtifactBytes,
-		"submit_lease_ms": p.SubmitLeaseMS, "poll_initial_ms": p.PollInitialMS,
-		"poll_max_ms": p.PollMaxMS, "poll_lease_ms": p.PollLeaseMS,
+		"refine_lease_ms": p.RefineLeaseMS, "submit_lease_ms": p.SubmitLeaseMS,
+		"poll_initial_ms": p.PollInitialMS, "poll_max_ms": p.PollMaxMS, "poll_lease_ms": p.PollLeaseMS,
 		"artifact_retention_seconds": p.ArtifactRetentionSeconds,
 	}
 	for name, value := range positive64 {
@@ -83,8 +85,8 @@ func (p PolicySnapshot) Validate() error {
 	positiveInt := map[string]int{
 		"max_jobs_per_principal": p.MaxJobsPerPrincipal,
 		"max_width":              p.MaxWidth, "max_height": p.MaxHeight, "max_fps": p.MaxFPS,
-		"max_artifacts": p.MaxArtifacts, "max_submit_attempts": p.MaxSubmitAttempts,
-		"max_polls": p.MaxPolls,
+		"max_artifacts": p.MaxArtifacts, "max_refinement_attempts": p.MaxRefinementAttempts,
+		"max_submit_attempts": p.MaxSubmitAttempts, "max_polls": p.MaxPolls,
 	}
 	for name, value := range positiveInt {
 		if value <= 0 {
@@ -114,11 +116,11 @@ func (p PolicySnapshot) Validate() error {
 	if p.MaxOutputDurationMS > 7*24*60*60*1000 {
 		return errors.New("media duration policy exceeds seven days")
 	}
-	if p.SubmitLeaseMS > 24*60*60*1000 || p.PollInitialMS > 24*60*60*1000 ||
-		p.PollMaxMS > 24*60*60*1000 || p.PollLeaseMS > 24*60*60*1000 {
+	if p.RefineLeaseMS > 24*60*60*1000 || p.SubmitLeaseMS > 24*60*60*1000 ||
+		p.PollInitialMS > 24*60*60*1000 || p.PollMaxMS > 24*60*60*1000 || p.PollLeaseMS > 24*60*60*1000 {
 		return errors.New("worker timing policy exceeds one day")
 	}
-	if p.MaxSubmitAttempts > 1000 || p.MaxPolls > 100000 {
+	if p.MaxRefinementAttempts > 1000 || p.MaxSubmitAttempts > 1000 || p.MaxPolls > 100000 {
 		return errors.New("unreasonable worker attempt policy")
 	}
 	if p.MaxActiveQuotaUnits > 1_000_000_000_000 {
@@ -156,6 +158,7 @@ type JobStatus string
 
 const (
 	JobQueued          JobStatus = "queued"
+	JobRefining        JobStatus = "refining"
 	JobSubmitting      JobStatus = "submitting"
 	JobRunning         JobStatus = "running"
 	JobCancelRequested JobStatus = "cancel_requested"
@@ -170,7 +173,7 @@ func (s JobStatus) Terminal() bool {
 }
 
 func (s JobStatus) Active() bool {
-	return s == JobQueued || s == JobSubmitting || s == JobRunning || s == JobCancelRequested
+	return s == JobQueued || s == JobRefining || s == JobSubmitting || s == JobRunning || s == JobCancelRequested
 }
 
 func (s JobStatus) Valid() bool {
@@ -243,32 +246,34 @@ type JobError struct {
 // Job is the server persistence model. AccessTokenHash contains a SHA-256 hash,
 // never the bearer token. Use View for all external responses.
 type Job struct {
-	ID                string            `json:"id"`
-	Principal         string            `json:"principal"`
-	IdempotencyKey    string            `json:"idempotency_key"`
-	RequestHash       string            `json:"request_hash"`
-	Status            JobStatus         `json:"status"`
-	Input             json.RawMessage   `json:"input"`
-	Materials         []Material        `json:"materials"`
-	ConfigRef         ConfigRef         `json:"config_ref"`
-	PolicySnapshot    PolicySnapshot    `json:"policy_snapshot"`
-	ExecutionSnapshot ExecutionSnapshot `json:"execution_snapshot"`
-	ProviderRef       string            `json:"provider_ref,omitempty"`
-	SubmissionState   SubmissionState   `json:"submission_state"`
-	QuotaReservation  QuotaReservation  `json:"quota_reservation"`
-	NextPollAt        time.Time         `json:"next_poll_at"`
-	LeaseID           string            `json:"lease_id,omitempty"`
-	LeaseUntil        time.Time         `json:"lease_until,omitempty"`
-	SubmitAttempts    int               `json:"submit_attempts"`
-	PollAttempts      int               `json:"poll_attempts"`
-	Artifacts         []Artifact        `json:"artifacts"`
-	AccessTokenHash   string            `json:"access_token_hash"`
-	CancelRequestedAt *time.Time        `json:"cancel_requested_at,omitempty"`
-	RetainUntil       time.Time         `json:"retain_until"`
-	LastError         *JobError         `json:"last_error,omitempty"`
-	Version           int64             `json:"version"`
-	CreatedAt         time.Time         `json:"created_at"`
-	UpdatedAt         time.Time         `json:"updated_at"`
+	ID                 string            `json:"id"`
+	Principal          string            `json:"principal"`
+	IdempotencyKey     string            `json:"idempotency_key"`
+	RequestHash        string            `json:"request_hash"`
+	Status             JobStatus         `json:"status"`
+	Input              json.RawMessage   `json:"input"`
+	Materials          []Material        `json:"materials"`
+	ConfigRef          ConfigRef         `json:"config_ref"`
+	PolicySnapshot     PolicySnapshot    `json:"policy_snapshot"`
+	ExecutionSnapshot  ExecutionSnapshot `json:"execution_snapshot"`
+	Refinement         *RefinementResult `json:"refinement,omitempty"`
+	RefinementAttempts int               `json:"refinement_attempts"`
+	ProviderRef        string            `json:"provider_ref,omitempty"`
+	SubmissionState    SubmissionState   `json:"submission_state"`
+	QuotaReservation   QuotaReservation  `json:"quota_reservation"`
+	NextPollAt         time.Time         `json:"next_poll_at"`
+	LeaseID            string            `json:"lease_id,omitempty"`
+	LeaseUntil         time.Time         `json:"lease_until,omitempty"`
+	SubmitAttempts     int               `json:"submit_attempts"`
+	PollAttempts       int               `json:"poll_attempts"`
+	Artifacts          []Artifact        `json:"artifacts"`
+	AccessTokenHash    string            `json:"access_token_hash"`
+	CancelRequestedAt  *time.Time        `json:"cancel_requested_at,omitempty"`
+	RetainUntil        time.Time         `json:"retain_until"`
+	LastError          *JobError         `json:"last_error,omitempty"`
+	Version            int64             `json:"version"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
 }
 
 type ArtifactView struct {
@@ -283,6 +288,7 @@ type ArtifactView struct {
 type JobView struct {
 	ID              string         `json:"id"`
 	Status          JobStatus      `json:"status"`
+	RefinementReady bool           `json:"refinement_ready"`
 	ConfigRef       ConfigRef      `json:"config_ref"`
 	Artifacts       []ArtifactView `json:"artifacts"`
 	CancelRequested bool           `json:"cancel_requested"`
@@ -293,7 +299,7 @@ type JobView struct {
 
 func (j *Job) View() JobView {
 	view := JobView{
-		ID: j.ID, Status: j.Status, ConfigRef: j.ConfigRef,
+		ID: j.ID, Status: j.Status, RefinementReady: j.Refinement != nil, ConfigRef: j.ConfigRef,
 		CancelRequested: j.CancelRequestedAt != nil, LastError: j.LastError,
 		CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 		Artifacts: make([]ArtifactView, 0, len(j.Artifacts)),

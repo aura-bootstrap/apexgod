@@ -32,8 +32,8 @@ func testPolicy() contracts.PolicySnapshot {
 		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 		MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 10, MaxInputBytes: 4096,
 		MaxOutputDurationMS: 60000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
-		MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 3,
-		SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
+		MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxRefinementAttempts: 3, RefineLeaseMS: 1000,
+		MaxSubmitAttempts: 3, SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
 		MaxPolls: 5, ArtifactRetentionSeconds: 3600,
 	}
 }
@@ -246,6 +246,26 @@ func (f *apiFixture) request(method, path, token string) *httptest.ResponseRecor
 	return response
 }
 
+func (f *apiFixture) persistRefinement(t *testing.T, jobID string) {
+	t.Helper()
+	job, err := f.repository.Get(context.Background(), jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refinement, err := contracts.NewRefinementResult(job.ExecutionSnapshot.Template, contracts.RefineResult{
+		RefinedVisual: "微调画面", RefinedDialogue: "微调台词", UpstreamRequestID: "refine-request-1",
+	}, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Mutate(context.Background(), f.repository, jobID, f.now, func(job *contracts.Job) error {
+		job.Refinement = &refinement
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *apiFixture) publish(t *testing.T, jobID, artifactID string, content []byte, changes ...func(*contracts.Artifact)) {
 	t.Helper()
 	storageKey := "jobs/" + jobID + "/" + artifactID
@@ -253,6 +273,14 @@ func (f *apiFixture) publish(t *testing.T, jobID, artifactID string, content []b
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := jobs.Mutate(context.Background(), f.repository, jobID, f.now, func(job *contracts.Job) error {
+		job.Status = contracts.JobRefining
+		job.RefinementAttempts = 1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.persistRefinement(t, jobID)
 	if _, err := jobs.Mutate(context.Background(), f.repository, jobID, f.now, func(job *contracts.Job) error {
 		job.Status = contracts.JobSubmitting
 		job.SubmissionState = contracts.SubmissionInFlight
@@ -456,7 +484,7 @@ func TestConcurrentHTTPCreationIsAtomic(t *testing.T) {
 			jobID = created.JobID
 		}
 		if created.JobID != jobID {
-			t.Fatalf("concurrent idempotency returned different jobs")
+			t.Fatalf("concurrent idempotency returned different jobs: first=%s current=%q status=%d body=%s", jobID, created.JobID, response.Code, response.Body.String())
 		}
 		if created.JobAccessToken == "" {
 			t.Fatal("create/recovery response omitted its replacement access token")
@@ -748,6 +776,14 @@ func TestJobLimitReplayAndTerminalRelease(t *testing.T) {
 	if response := fixture.create(secondBody); response.Code != http.StatusTooManyRequests {
 		t.Fatalf("over-limit job status = %d, body=%s", response.Code, response.Body.String())
 	}
+	if _, err := jobs.Mutate(context.Background(), fixture.repository, first.JobID, fixture.now, func(job *contracts.Job) error {
+		job.Status = contracts.JobRefining
+		job.RefinementAttempts = 1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fixture.persistRefinement(t, first.JobID)
 	if _, err := jobs.Mutate(context.Background(), fixture.repository, first.JobID, fixture.now, func(job *contracts.Job) error {
 		job.Status = contracts.JobSubmitting
 		job.SubmissionState = contracts.SubmissionInFlight

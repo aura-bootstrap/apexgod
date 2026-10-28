@@ -45,8 +45,8 @@ func testJob(id, principal, key, hash string, now time.Time) *contracts.Job {
 			Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 			MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 5, MaxInputBytes: 4096,
 			MaxOutputDurationMS: 60000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
-			MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 3,
-			SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
+			MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxRefinementAttempts: 3, RefineLeaseMS: 1000,
+			MaxSubmitAttempts: 3, SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
 			MaxPolls: 5, ArtifactRetentionSeconds: 3600,
 		},
 		SubmissionState: contracts.SubmissionNone, NextPollAt: now,
@@ -63,6 +63,41 @@ func testRecord(job *contracts.Job) *contracts.IdempotencyRecord {
 	return &contracts.IdempotencyRecord{
 		Principal: job.Principal, IdempotencyKey: job.IdempotencyKey,
 		RequestHash: job.RequestHash, JobID: job.ID, CreatedAt: job.CreatedAt,
+	}
+}
+
+func testRefinement(t *testing.T, job *contracts.Job) *contracts.RefinementResult {
+	t.Helper()
+	value, err := contracts.NewRefinementResult(job.ExecutionSnapshot.Template, contracts.RefineResult{
+		RefinedVisual: "微调画面", RefinedDialogue: "微调台词", UpstreamRequestID: "refine-request-1",
+	}, job.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &value
+}
+
+func moveTestJobToSubmitting(t *testing.T, repository *MemoryRepository, jobID string, now time.Time) {
+	t.Helper()
+	if _, err := Mutate(context.Background(), repository, jobID, now, func(job *contracts.Job) error {
+		job.Status = contracts.JobRefining
+		job.RefinementAttempts++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mutate(context.Background(), repository, jobID, now, func(job *contracts.Job) error {
+		job.Refinement = testRefinement(t, job)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mutate(context.Background(), repository, jobID, now, func(job *contracts.Job) error {
+		job.Status = contracts.JobSubmitting
+		job.SubmissionState = contracts.SubmissionInFlight
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -237,13 +272,7 @@ func TestMemoryQuotaSettlementAndNeedsReviewRetention(t *testing.T) {
 	if err != nil || thirdImage.Status != contracts.ImageValidated || thirdImage.Version != 2 {
 		t.Fatalf("quota failure consumed its image = %#v, %v", thirdImage, err)
 	}
-	if _, err := Mutate(ctx, repository, "job-a", now, func(job *contracts.Job) error {
-		job.Status = contracts.JobSubmitting
-		job.SubmissionState = contracts.SubmissionInFlight
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	moveTestJobToSubmitting(t, repository, "job-a", now)
 	if _, err := Mutate(ctx, repository, "job-a", now, func(job *contracts.Job) error {
 		job.Status = contracts.JobFailed
 		job.QuotaReservation.State = contracts.QuotaReleased
@@ -257,13 +286,7 @@ func TestMemoryQuotaSettlementAndNeedsReviewRetention(t *testing.T) {
 	if _, created, err := createMemoryJob(t, repository, third); err != nil || !created {
 		t.Fatalf("create after release: created=%v err=%v", created, err)
 	}
-	if _, err := Mutate(ctx, repository, "job-c", now, func(job *contracts.Job) error {
-		job.Status = contracts.JobSubmitting
-		job.SubmissionState = contracts.SubmissionInFlight
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	moveTestJobToSubmitting(t, repository, "job-c", now)
 	if _, err := Mutate(ctx, repository, "job-c", now, func(job *contracts.Job) error {
 		job.Status = contracts.JobNeedsReview
 		job.SubmissionState = contracts.SubmissionUnknown
@@ -308,13 +331,7 @@ func TestMemoryJobLimitReplayAndTerminalRelease(t *testing.T) {
 	if _, _, err := createMemoryJob(t, repository, second); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("job limit error = %v", err)
 	}
-	if _, err := Mutate(ctx, repository, first.ID, now, func(job *contracts.Job) error {
-		job.Status = contracts.JobSubmitting
-		job.SubmissionState = contracts.SubmissionInFlight
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	moveTestJobToSubmitting(t, repository, first.ID, now)
 	terminal, err := Mutate(ctx, repository, first.ID, now, func(job *contracts.Job) error {
 		job.Status = contracts.JobFailed
 		job.QuotaReservation.State = contracts.QuotaReleased
@@ -402,10 +419,14 @@ func TestStateMachineRejectsIllegalTransitions(t *testing.T) {
 		from, to contracts.JobStatus
 		valid    bool
 	}{
-		{contracts.JobQueued, contracts.JobSubmitting, true},
+		{contracts.JobQueued, contracts.JobRefining, true},
+		{contracts.JobRefining, contracts.JobSubmitting, true},
+		{contracts.JobRefining, contracts.JobFailed, true},
 		{contracts.JobSubmitting, contracts.JobRunning, true},
 		{contracts.JobSubmitting, contracts.JobNeedsReview, true},
 		{contracts.JobRunning, contracts.JobCancelRequested, true},
+		{contracts.JobQueued, contracts.JobSubmitting, false},
+		{contracts.JobRefining, contracts.JobRunning, false},
 		{contracts.JobCancelRequested, contracts.JobCancelled, true},
 		{contracts.JobCancelRequested, contracts.JobSucceeded, true},
 		{contracts.JobRunning, contracts.JobQueued, false},
@@ -418,6 +439,10 @@ func TestStateMachineRejectsIllegalTransitions(t *testing.T) {
 		t.Run(string(test.from)+"->"+string(test.to), func(t *testing.T) {
 			old := testJob("state-job", "principal", "key", "hash", now)
 			old.Status = test.from
+			if test.from == contracts.JobRefining && test.to == contracts.JobSubmitting {
+				old.Refinement = testRefinement(t, old)
+				old.RefinementAttempts = 1
+			}
 			next := CloneJob(old)
 			next.Status = test.to
 			switch test.to {
@@ -451,6 +476,45 @@ func TestStateMachineRejectsIllegalTransitions(t *testing.T) {
 	}
 }
 
+func TestRefinementPersistenceAndSubmissionGuards(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	queued := testJob("refinement-state", "principal", "key", "hash", now)
+	early := CloneJob(queued)
+	early.Refinement = testRefinement(t, early)
+	if err := ValidateTransition(queued, early); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("refinement persisted outside refining: %v", err)
+	}
+	refining := CloneJob(queued)
+	refining.Status = contracts.JobRefining
+	refining.RefinementAttempts = 1
+	persisted := CloneJob(refining)
+	persisted.Refinement = testRefinement(t, persisted)
+	if err := ValidateTransition(refining, persisted); err != nil {
+		t.Fatalf("valid refinement persistence rejected: %v", err)
+	}
+	changed := CloneJob(persisted)
+	changed.Refinement.RefinedDialogue = "被覆盖的台词"
+	if err := ValidateTransition(persisted, changed); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("persisted refinement overwrite error = %v", err)
+	}
+	changed = CloneJob(persisted)
+	changed.RefinementAttempts++
+	if err := ValidateTransition(persisted, changed); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("settled refinement attempt changed: %v", err)
+	}
+	withoutResult := CloneJob(refining)
+	withoutResult.Status = contracts.JobSubmitting
+	if err := ValidateTransition(refining, withoutResult); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("submitting without refinement error = %v", err)
+	}
+	submitting := CloneJob(persisted)
+	submitting.Status = contracts.JobSubmitting
+	submitting.SubmissionState = contracts.SubmissionInFlight
+	if err := ValidateTransition(persisted, submitting); err != nil {
+		t.Fatalf("submitting with persisted refinement rejected: %v", err)
+	}
+}
+
 func TestSchedulingRecoveryAndCAS(t *testing.T) {
 	repository := NewMemoryRepository()
 	ctx := context.Background()
@@ -466,9 +530,8 @@ func TestSchedulingRecoveryAndCAS(t *testing.T) {
 	if due, _ := repository.Due(ctx, now.Add(time.Minute), 10); len(due) != 1 {
 		t.Fatal("recoverable queued job was not due")
 	}
+	moveTestJobToSubmitting(t, repository, job.ID, now.Add(time.Minute))
 	updated, err := Mutate(ctx, repository, job.ID, now.Add(time.Minute), func(job *contracts.Job) error {
-		job.Status = contracts.JobSubmitting
-		job.SubmissionState = contracts.SubmissionInFlight
 		job.LeaseID = "lease-1"
 		job.LeaseUntil = now.Add(2 * time.Minute)
 		job.NextPollAt = job.LeaseUntil

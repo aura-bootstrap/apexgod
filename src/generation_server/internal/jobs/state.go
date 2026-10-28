@@ -13,10 +13,14 @@ import (
 
 var allowedTransitions = map[contracts.JobStatus]map[contracts.JobStatus]bool{
 	contracts.JobQueued: {
-		contracts.JobQueued: true, contracts.JobSubmitting: true, contracts.JobCancelRequested: true,
+		contracts.JobQueued: true, contracts.JobRefining: true, contracts.JobCancelRequested: true,
+	},
+	contracts.JobRefining: {
+		contracts.JobRefining: true, contracts.JobSubmitting: true, contracts.JobFailed: true,
+		contracts.JobCancelRequested: true,
 	},
 	contracts.JobSubmitting: {
-		contracts.JobSubmitting: true, contracts.JobQueued: true, contracts.JobRunning: true,
+		contracts.JobSubmitting: true, contracts.JobRunning: true,
 		contracts.JobSucceeded: true, contracts.JobFailed: true, contracts.JobNeedsReview: true,
 		contracts.JobCancelRequested: true,
 	},
@@ -46,6 +50,28 @@ func ValidateTransition(old, next *contracts.Job) error {
 	}
 	if old.ProviderRef != "" && next.ProviderRef != old.ProviderRef {
 		return fmt.Errorf("%w: provider_ref is immutable once accepted", ErrInvalidTransition)
+	}
+	if old.Refinement != nil && !reflect.DeepEqual(old.Refinement, next.Refinement) {
+		return fmt.Errorf("%w: persisted refinement is immutable", ErrInvalidTransition)
+	}
+	if next.Refinement != nil {
+		if err := next.Refinement.ValidateForTemplate(next.ExecutionSnapshot.Template); err != nil {
+			return fmt.Errorf("%w: invalid refinement: %v", ErrInvalidTransition, err)
+		}
+		if old.Refinement == nil && (old.Status != contracts.JobRefining || next.Status != contracts.JobRefining) {
+			return fmt.Errorf("%w: refinement must first persist while refining", ErrInvalidTransition)
+		}
+	}
+	if old.Status == contracts.JobRefining && next.Status == contracts.JobSubmitting && next.Refinement == nil {
+		return fmt.Errorf("%w: submitting requires a persisted refinement", ErrInvalidTransition)
+	}
+	if next.RefinementAttempts < old.RefinementAttempts || next.RefinementAttempts > old.RefinementAttempts+1 ||
+		next.RefinementAttempts > old.RefinementAttempts &&
+			(next.Status != contracts.JobRefining || old.Status != contracts.JobQueued && old.Status != contracts.JobRefining) {
+		return fmt.Errorf("%w: invalid refinement attempt transition", ErrInvalidTransition)
+	}
+	if old.Refinement != nil && next.RefinementAttempts != old.RefinementAttempts {
+		return fmt.Errorf("%w: refinement attempts are settled", ErrInvalidTransition)
 	}
 	switch next.Status {
 	case contracts.JobSucceeded:

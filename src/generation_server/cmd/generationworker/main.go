@@ -15,6 +15,7 @@ import (
 	"fengshen-slicer/generation_server/internal/artifacts"
 	"fengshen-slicer/generation_server/internal/jobs"
 	"fengshen-slicer/generation_server/internal/provider"
+	"fengshen-slicer/generation_server/internal/provider/deepseek"
 	"fengshen-slicer/generation_server/internal/provider/minimaxh3"
 	"fengshen-slicer/generation_server/internal/worker"
 	"github.com/aws/aws-lambda-go/events"
@@ -111,7 +112,9 @@ func main() {
 			log.Fatalf("generationworker fake provider: %v", err)
 		}
 	}
-	engine, err = worker.New(repository, registry, store)
+	engine, err = worker.New(repository, registry, store, func(snapshot contracts.ExecutionSnapshot) (contracts.TextRefiner, error) {
+		return deepseek.New(deepseek.Config{Execution: snapshot.DeepSeek, SecretResolver: resolver})
+	})
 	if err != nil {
 		log.Fatalf("generationworker: %v", err)
 	}

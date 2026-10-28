@@ -324,8 +324,8 @@ func TestLambdaAuthorizerRejectsEveryIncompletePolicyField(t *testing.T) {
 	for _, field := range []string{
 		"provider", "allowed_artifact_kinds", "max_jobs_per_principal", "quota_units",
 		"max_active_quota_units", "max_input_bytes", "max_output_duration_ms", "max_width",
-		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_submit_attempts",
-		"submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
+		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_refinement_attempts",
+		"refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
 		"artifact_retention_seconds",
 	} {
 		t.Run(field, func(t *testing.T) {
@@ -350,8 +350,8 @@ func expectedBillingWirePolicy() contracts.PolicySnapshot {
 		Provider: "minimax-h3", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 		MaxJobsPerPrincipal: 2, QuotaUnits: 1, MaxActiveQuotaUnits: 2, MaxInputBytes: 15728640,
 		MaxOutputDurationMS: 3600000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
-		MaxArtifacts: 4, MaxArtifactBytes: 1073741824, MaxSubmitAttempts: 3,
-		SubmitLeaseMS: 30000, PollInitialMS: 5000, PollMaxMS: 5000, PollLeaseMS: 30000,
+		MaxArtifacts: 4, MaxArtifactBytes: 1073741824, MaxRefinementAttempts: 3, RefineLeaseMS: 30000,
+		MaxSubmitAttempts: 3, SubmitLeaseMS: 30000, PollInitialMS: 5000, PollMaxMS: 5000, PollLeaseMS: 30000,
 		MaxPolls: 720, ArtifactRetentionSeconds: 604800,
 	}
 }

@@ -26,8 +26,8 @@ func workerPolicy() contracts.PolicySnapshot {
 		Provider: "fake", AllowedArtifactKinds: []contracts.ArtifactKind{contracts.ArtifactVideo},
 		MaxJobsPerPrincipal: 10, QuotaUnits: 3, MaxActiveQuotaUnits: 9, MaxInputBytes: 4096,
 		MaxOutputDurationMS: 10000, MaxWidth: 128, MaxHeight: 128, MaxFPS: 30,
-		MaxArtifacts: 3, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 2,
-		SubmitLeaseMS: 50, PollInitialMS: 10, PollMaxMS: 40, PollLeaseMS: 50,
+		MaxArtifacts: 3, MaxArtifactBytes: 1 << 20, MaxRefinementAttempts: 2, RefineLeaseMS: 50,
+		MaxSubmitAttempts: 2, SubmitLeaseMS: 50, PollInitialMS: 10, PollMaxMS: 40, PollLeaseMS: 50,
 		MaxPolls: 3, ArtifactRetentionSeconds: 3600,
 	}
 }
@@ -49,10 +49,53 @@ func workerExecutionSnapshot() contracts.ExecutionSnapshot {
 	}
 }
 
+type workerRefiner struct {
+	mu       sync.Mutex
+	calls    int
+	requests []contracts.RefineRequest
+	results  []contracts.RefineResult
+	errors   []*contracts.Error
+	onCall   func(int)
+}
+
+func (r *workerRefiner) Refine(_ context.Context, request contracts.RefineRequest) (contracts.RefineResult, error) {
+	r.mu.Lock()
+	r.calls++
+	call := r.calls
+	r.requests = append(r.requests, request)
+	var result contracts.RefineResult
+	if call <= len(r.results) {
+		result = r.results[call-1]
+	}
+	var err *contracts.Error
+	if call <= len(r.errors) {
+		err = r.errors[call-1]
+	}
+	onCall := r.onCall
+	r.mu.Unlock()
+	if onCall != nil {
+		onCall(call)
+	}
+	if err != nil {
+		return contracts.RefineResult{}, err
+	}
+	if result.RefinedVisual == "" {
+		result = contracts.RefineResult{RefinedVisual: "微调画面", RefinedDialogue: "微调台词", UpstreamRequestID: "refine-request-1"}
+	}
+	return result, nil
+}
+
+func (r *workerRefiner) Calls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
 type workerFixture struct {
 	repository *jobs.MemoryRepository
 	store      artifacts.Store
 	memory     *artifacts.MemoryStore
+	refiner    *workerRefiner
 	engine     *Worker
 	jobID      string
 	now        time.Time
@@ -113,17 +156,48 @@ func newWorkerFixture(t *testing.T, implementation contracts.Provider, store art
 	if store == nil {
 		store = memory
 	}
-	engine, err := New(repository, registry, store)
+	refiner := &workerRefiner{}
+	engine, err := New(repository, registry, store, func(contracts.ExecutionSnapshot) (contracts.TextRefiner, error) {
+		return refiner, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := &workerFixture{repository: repository, store: store, memory: memory, engine: engine, jobID: job.ID, now: now}
+	fixture := &workerFixture{repository: repository, store: store, memory: memory, refiner: refiner, engine: engine, jobID: job.ID, now: now}
 	engine.SetClockAndRandom(func() time.Time { return fixture.now }, nil)
 	return fixture
 }
 
 func (f *workerFixture) run() error                     { return f.engine.Process(context.Background(), f.jobID) }
 func (f *workerFixture) advance(duration time.Duration) { f.now = f.now.Add(duration) }
+
+func persistWorkerRefinement(t *testing.T, fixture *workerFixture) *contracts.RefinementResult {
+	t.Helper()
+	job := fixture.job(t)
+	refinementValue, err := contracts.NewRefinementResult(job.ExecutionSnapshot.Template, contracts.RefineResult{
+		RefinedVisual: "已持久化画面", RefinedDialogue: "已持久化台词", UpstreamRequestID: "persisted-refine",
+	}, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refinement := &refinementValue
+	if _, err := jobs.Mutate(context.Background(), fixture.repository, fixture.jobID, fixture.now, func(job *contracts.Job) error {
+		job.Status = contracts.JobRefining
+		job.RefinementAttempts = 1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Mutate(context.Background(), fixture.repository, fixture.jobID, fixture.now, func(job *contracts.Job) error {
+		job.Refinement = refinement
+		job.NextPollAt = fixture.now
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return refinement
+}
+
 func (f *workerFixture) job(t *testing.T) *contracts.Job {
 	t.Helper()
 	job, err := f.repository.Get(context.Background(), f.jobID)
@@ -131,6 +205,248 @@ func (f *workerFixture) job(t *testing.T) *contracts.Job {
 		t.Fatal(err)
 	}
 	return job
+}
+
+type refinementSaveFailureRepository struct {
+	jobs.Repository
+	beforeCommit bool
+	afterCommit  bool
+	failures     int
+}
+
+func (r *refinementSaveFailureRepository) Save(ctx context.Context, expectedVersion int64, job *contracts.Job) error {
+	if job.Status != contracts.JobRefining || job.Refinement == nil || r.failures == 0 {
+		return r.Repository.Save(ctx, expectedVersion, job)
+	}
+	r.failures--
+	if r.beforeCommit {
+		return errors.New("refinement database write failed")
+	}
+	if err := r.Repository.Save(ctx, expectedVersion, job); err != nil {
+		return err
+	}
+	if r.afterCommit {
+		return errors.New("refinement database acknowledgement lost")
+	}
+	return nil
+}
+
+func TestRefinementPersistenceFailureBlocksMiniMaxAndRecovers(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		beforeCommit      bool
+		afterCommit       bool
+		expectPersisted   bool
+		expectedRefineRun int
+	}{
+		{name: "write rejected", beforeCommit: true, expectedRefineRun: 2},
+		{name: "acknowledgement lost", afterCommit: true, expectPersisted: true, expectedRefineRun: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			implementation := fake.NewVideoImmediate([]byte("video"))
+			fixture := newWorkerFixture(t, implementation, nil)
+			repository := &refinementSaveFailureRepository{
+				Repository: fixture.repository, beforeCommit: test.beforeCommit, afterCommit: test.afterCommit, failures: 1,
+			}
+			fixture.engine.repository = repository
+			if err := fixture.run(); err == nil {
+				t.Fatal("refinement persistence failure was not returned")
+			}
+			job := fixture.job(t)
+			if job.Status != contracts.JobRefining || (job.Refinement != nil) != test.expectPersisted || job.RefinementAttempts != 1 {
+				t.Fatalf("refinement persistence failure state = %#v", job)
+			}
+			if implementation.Stats().SubmitCalls != 0 {
+				t.Fatal("MiniMax was called before the refinement database result was known")
+			}
+			if !test.expectPersisted {
+				fixture.advance(51 * time.Millisecond)
+			}
+			if err := fixture.run(); err != nil {
+				t.Fatal(err)
+			}
+			job = fixture.job(t)
+			if job.Status != contracts.JobSucceeded || job.Refinement == nil {
+				t.Fatalf("refinement recovery did not complete: %#v", job)
+			}
+			if fixture.refiner.Calls() != test.expectedRefineRun || implementation.Stats().SubmitCalls != 1 {
+				t.Fatalf("recovery calls: refine=%d submit=%d", fixture.refiner.Calls(), implementation.Stats().SubmitCalls)
+			}
+		})
+	}
+}
+
+func TestRefinementRetryBoundsAndPermanentFailure(t *testing.T) {
+	temporary := func() *contracts.Error {
+		return &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "temporary DeepSeek failure", Retryable: true}
+	}
+	t.Run("temporary error retries then succeeds", func(t *testing.T) {
+		implementation := fake.NewVideoImmediate([]byte("video"))
+		fixture := newWorkerFixture(t, implementation, nil)
+		fixture.refiner.errors = []*contracts.Error{temporary(), nil}
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		if job := fixture.job(t); job.Status != contracts.JobRefining || job.RefinementAttempts != 1 || job.LastError == nil {
+			t.Fatalf("temporary refinement retry = %#v", job)
+		}
+		if implementation.Stats().SubmitCalls != 0 {
+			t.Fatal("failed DeepSeek attempt reached MiniMax")
+		}
+		fixture.advance(40 * time.Millisecond)
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		if job := fixture.job(t); job.Status != contracts.JobSucceeded || job.RefinementAttempts != 2 {
+			t.Fatalf("refinement retry did not succeed: %#v", job)
+		}
+		if fixture.refiner.Calls() != 2 || implementation.Stats().SubmitCalls != 1 {
+			t.Fatal("successful refinement retry made an unexpected upstream call")
+		}
+	})
+	t.Run("temporary retry bound releases quota", func(t *testing.T) {
+		implementation := fake.NewVideoImmediate([]byte("video"))
+		fixture := newWorkerFixture(t, implementation, nil)
+		fixture.refiner.errors = []*contracts.Error{temporary(), temporary()}
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		fixture.advance(40 * time.Millisecond)
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		job := fixture.job(t)
+		if job.Status != contracts.JobFailed || job.RefinementAttempts != 2 || job.QuotaReservation.State != contracts.QuotaReleased {
+			t.Fatalf("exhausted refinement retries = %#v", job)
+		}
+		if fixture.refiner.Calls() != 2 || implementation.Stats().SubmitCalls != 0 || fixture.repository.ReservedUnits("principal") != 0 {
+			t.Fatal("DeepSeek retry bound or MiniMax zero-call guarantee failed")
+		}
+		fixture.advance(time.Hour)
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		if fixture.refiner.Calls() != 2 || implementation.Stats().SubmitCalls != 0 {
+			t.Fatal("terminal refinement failure retried an upstream call")
+		}
+	})
+	t.Run("permanent failure does not retry", func(t *testing.T) {
+		implementation := fake.NewVideoImmediate([]byte("video"))
+		fixture := newWorkerFixture(t, implementation, nil)
+		fixture.refiner.errors = []*contracts.Error{{Code: contracts.CodeProviderFailure, Message: "invalid DeepSeek response"}}
+		if err := fixture.run(); err != nil {
+			t.Fatal(err)
+		}
+		job := fixture.job(t)
+		if job.Status != contracts.JobFailed || job.RefinementAttempts != 1 || job.QuotaReservation.State != contracts.QuotaReleased {
+			t.Fatalf("permanent refinement failure = %#v", job)
+		}
+		if fixture.refiner.Calls() != 1 || implementation.Stats().SubmitCalls != 0 {
+			t.Fatal("permanent DeepSeek failure reached MiniMax or retried")
+		}
+	})
+}
+
+func TestCancellationDuringRefinementNeverSubmits(t *testing.T) {
+	implementation := fake.NewVideoImmediate([]byte("video"))
+	fixture := newWorkerFixture(t, implementation, nil)
+	fixture.refiner.onCall = func(int) {
+		if _, err := jobs.RequestCancel(context.Background(), fixture.repository, fixture.jobID, fixture.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	job := fixture.job(t)
+	if job.Status != contracts.JobCancelled || job.Refinement != nil || job.QuotaReservation.State != contracts.QuotaReleased {
+		t.Fatalf("cancellation during refinement = %#v", job)
+	}
+	if implementation.Stats().SubmitCalls != 0 {
+		t.Fatal("cancellation during DeepSeek refinement reached MiniMax")
+	}
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.refiner.Calls() != 1 {
+		t.Fatal("cancelled refinement was delivered to DeepSeek again")
+	}
+}
+
+func TestRefinementLeaseLossDoesNotOverwriteOrSubmit(t *testing.T) {
+	implementation := fake.NewVideoImmediate([]byte("video"))
+	fixture := newWorkerFixture(t, implementation, nil)
+	fixture.refiner.onCall = func(int) {
+		if _, err := jobs.Mutate(context.Background(), fixture.repository, fixture.jobID, fixture.now, func(job *contracts.Job) error {
+			job.LeaseID = "other-worker"
+			job.LeaseUntil = fixture.now.Add(time.Hour)
+			job.NextPollAt = job.LeaseUntil
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := fixture.run(); !errors.Is(err, jobs.ErrLeaseLost) {
+		t.Fatalf("refinement lease loss error = %v", err)
+	}
+	job := fixture.job(t)
+	if job.Status != contracts.JobRefining || job.LeaseID != "other-worker" || job.Refinement != nil {
+		t.Fatalf("stale worker overwrote refinement state: %#v", job)
+	}
+	if implementation.Stats().SubmitCalls != 0 {
+		t.Fatal("stale refining worker called MiniMax")
+	}
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.refiner.Calls() != 1 {
+		t.Fatal("active replacement lease did not suppress duplicate DeepSeek work")
+	}
+}
+
+func TestPersistedRefinementSurvivesWorkerRestartAndDuplicateDelivery(t *testing.T) {
+	implementation := fake.New(fake.Config{SubmitPending: true})
+	fixture := newWorkerFixture(t, implementation, nil)
+	persisted := persistWorkerRefinement(t, fixture)
+	registry := provider.NewRegistry()
+	if err := registry.Register("fake", implementation); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := New(fixture.repository, registry, fixture.store, func(contracts.ExecutionSnapshot) (contracts.TextRefiner, error) {
+		return fixture.refiner, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.SetClockAndRandom(func() time.Time { return fixture.now }, nil)
+	fixture.engine = restarted
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	job := fixture.job(t)
+	if job.Status != contracts.JobRunning || job.Refinement == nil || *job.Refinement != *persisted || job.RefinementAttempts != 1 {
+		t.Fatalf("worker restart did not reuse refinement: %#v", job)
+	}
+	if fixture.refiner.Calls() != 0 || implementation.Stats().SubmitCalls != 1 {
+		t.Fatal("worker restart repeated DeepSeek or MiniMax submission")
+	}
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	if implementation.Stats().StatusCalls != 0 {
+		t.Fatal("duplicate queue delivery polled before its schedule")
+	}
+	fixture.advance(10 * time.Millisecond)
+	if err := fixture.run(); err != nil {
+		t.Fatal(err)
+	}
+	if job := fixture.job(t); job.Status != contracts.JobSucceeded {
+		t.Fatalf("accepted provider reference did not recover through polling: %#v", job)
+	}
+	stats := implementation.Stats()
+	if stats.SubmitCalls != 1 || stats.StatusCalls != 1 || stats.RemoteCount != 1 || fixture.refiner.Calls() != 0 {
+		t.Fatalf("duplicate delivery repeated upstream work: stats=%#v refine=%d", stats, fixture.refiner.Calls())
+	}
 }
 
 func TestImmediateVideoAndDuplicateQueueDelivery(t *testing.T) {
@@ -430,7 +746,7 @@ func TestSubmitRetryRequiresExplicitNotSubmitted(t *testing.T) {
 		if err := fixture.run(); err != nil {
 			t.Fatal(err)
 		}
-		if job := fixture.job(t); job.Status != contracts.JobQueued || job.SubmissionState != contracts.SubmissionNotAccepted {
+		if job := fixture.job(t); job.Status != contracts.JobSubmitting || job.SubmissionState != contracts.SubmissionNotAccepted {
 			t.Fatalf("safe submit retry = %#v", job)
 		}
 		fixture.advance(40 * time.Millisecond)
@@ -467,6 +783,7 @@ func TestSubmitRetryRequiresExplicitNotSubmitted(t *testing.T) {
 func TestExpiredSubmittingLeaseNeedsReviewWithoutProviderCall(t *testing.T) {
 	implementation := fake.NewVideoImmediate([]byte("video"))
 	fixture := newWorkerFixture(t, implementation, nil)
+	persistWorkerRefinement(t, fixture)
 	if _, err := jobs.Mutate(context.Background(), fixture.repository, fixture.jobID, fixture.now, func(job *contracts.Job) error {
 		job.Status = contracts.JobSubmitting
 		job.SubmissionState = contracts.SubmissionInFlight

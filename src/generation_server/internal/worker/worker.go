@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,20 +18,26 @@ import (
 	"fengshen-slicer/generation_server/internal/provider"
 )
 
+type RefinerFactory func(contracts.ExecutionSnapshot) (contracts.TextRefiner, error)
+
 type Worker struct {
-	repository    jobs.Repository
-	registry      *provider.Registry
-	artifacts     artifacts.Store
-	now           func() time.Time
-	random        io.Reader
-	OnNeedsReview func(string)
+	repository     jobs.Repository
+	registry       *provider.Registry
+	refinerFactory RefinerFactory
+	artifacts      artifacts.Store
+	now            func() time.Time
+	random         io.Reader
+	OnNeedsReview  func(string)
 }
 
-func New(repository jobs.Repository, registry *provider.Registry, store artifacts.Store) (*Worker, error) {
-	if repository == nil || registry == nil || store == nil {
-		return nil, errors.New("worker repository, provider registry and artifact store are required")
+func New(repository jobs.Repository, registry *provider.Registry, store artifacts.Store, refinerFactory RefinerFactory) (*Worker, error) {
+	if repository == nil || registry == nil || store == nil || refinerFactory == nil {
+		return nil, errors.New("worker repository, provider registry, artifact store and refiner factory are required")
 	}
-	return &Worker{repository: repository, registry: registry, artifacts: store, now: time.Now, random: rand.Reader}, nil
+	return &Worker{
+		repository: repository, registry: registry, artifacts: store, refinerFactory: refinerFactory,
+		now: time.Now, random: rand.Reader,
+	}, nil
 }
 
 func (w *Worker) SetClockAndRandom(now func() time.Time, random io.Reader) {
@@ -57,10 +65,13 @@ func (w *Worker) Process(ctx context.Context, jobID string) error {
 		return nil
 	}
 	switch job.Status {
-	case contracts.JobQueued:
-		return w.submit(ctx, job)
+	case contracts.JobQueued, contracts.JobRefining:
+		return w.refine(ctx, job)
 	case contracts.JobSubmitting:
-		// A submitting lease can only expire after an uncertain upstream call.
+		if job.SubmissionState == contracts.SubmissionNotAccepted {
+			return w.submit(ctx, job)
+		}
+		// An expired in-flight lease cannot prove whether MiniMax accepted the request.
 		return w.finish(ctx, job.ID, job.LeaseID, contracts.JobNeedsReview, contracts.SubmissionUnknown, "", nil,
 			&contracts.JobError{Code: string(contracts.CodeSubmitUnknown), Message: "submit outcome unknown after lease expiry"})
 	case contracts.JobRunning, contracts.JobCancelRequested:
@@ -200,10 +211,10 @@ func normalizedJobError(err error, fallback contracts.ErrorCode) *contracts.JobE
 	return &contracts.JobError{Code: string(code), Message: message}
 }
 
-func (w *Worker) submit(ctx context.Context, snapshot *contracts.Job) error {
-	if snapshot.SubmissionState != contracts.SubmissionNone && snapshot.SubmissionState != contracts.SubmissionNotAccepted {
-		// Never turn an accepted/unknown upstream submission into another Submit.
-		return fmt.Errorf("queued job %s has unsafe submission state %s", snapshot.ID, snapshot.SubmissionState)
+func (w *Worker) refine(ctx context.Context, snapshot *contracts.Job) error {
+	if snapshot.Refinement == nil && snapshot.RefinementAttempts >= snapshot.PolicySnapshot.MaxRefinementAttempts {
+		return w.finish(ctx, snapshot.ID, snapshot.LeaseID, contracts.JobFailed, "", "", nil,
+			&contracts.JobError{Code: "REFINE_RETRY_EXHAUSTED", Message: "bounded text refinement attempts exhausted"})
 	}
 	lease, err := w.leaseID()
 	if err != nil {
@@ -211,7 +222,144 @@ func (w *Worker) submit(ctx context.Context, snapshot *contracts.Job) error {
 	}
 	now := w.now().UTC()
 	acquired, err := jobs.Mutate(ctx, w.repository, snapshot.ID, now, func(job *contracts.Job) error {
-		if job.Status != contracts.JobQueued || job.NextPollAt.After(now) || (job.LeaseID != "" && job.LeaseUntil.After(now)) {
+		if (job.Status != contracts.JobQueued && job.Status != contracts.JobRefining) ||
+			job.NextPollAt.After(now) || (job.LeaseID != "" && job.LeaseUntil.After(now)) {
+			return jobs.ErrLeaseLost
+		}
+		job.Status = contracts.JobRefining
+		job.LeaseID = lease
+		job.LeaseUntil = now.Add(time.Duration(job.PolicySnapshot.RefineLeaseMS) * time.Millisecond)
+		job.NextPollAt = job.LeaseUntil
+		if job.Refinement == nil {
+			job.RefinementAttempts++
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, jobs.ErrLeaseLost) {
+			return nil
+		}
+		return err
+	}
+	refinement := acquired.Refinement
+	if refinement == nil {
+		implementation, factoryErr := w.refinerFactory(acquired.ExecutionSnapshot)
+		if factoryErr != nil {
+			return w.handleRefineError(ctx, acquired, lease, &contracts.Error{
+				Code: contracts.CodeProviderUnavailable, Message: "text refiner unavailable before refinement", Retryable: true,
+			})
+		}
+		template := acquired.ExecutionSnapshot.Template
+		result, refineErr := implementation.Refine(ctx, contracts.RefineRequest{
+			JobID: acquired.ID, Model: contracts.DeepSeekModel,
+			VisualRequirement: template.VisualRequirement, DialogueText: template.DialogueText,
+		})
+		if refineErr != nil {
+			return w.handleRefineError(ctx, acquired, lease, refineErr)
+		}
+		candidate, candidateErr := contracts.NewRefinementResult(template, result, w.now().UTC())
+		if candidateErr != nil {
+			return w.handleRefineError(ctx, acquired, lease, &contracts.Error{
+				Code: contracts.CodeProviderFailure, Message: "text refinement result is invalid",
+			})
+		}
+		refinement = &candidate
+	}
+	if err := refinement.ValidateForTemplate(acquired.ExecutionSnapshot.Template); err != nil {
+		return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, "", "", nil,
+			&contracts.JobError{Code: "REFINEMENT_INVALID", Message: "persisted text refinement does not match the template snapshot"})
+	}
+	persisted, err := w.updateOwned(ctx, acquired.ID, lease, func(job *contracts.Job) error {
+		if job.Status == contracts.JobCancelRequested {
+			job.Status = contracts.JobCancelled
+			job.QuotaReservation.State = contracts.QuotaReleased
+			job.NextPollAt = time.Time{}
+			job.LastError = nil
+			clearLease(job)
+			return nil
+		}
+		if job.Status != contracts.JobRefining {
+			return jobs.ErrLeaseLost
+		}
+		if job.Refinement == nil {
+			candidate := *refinement
+			job.Refinement = &candidate
+		}
+		job.NextPollAt = w.now().UTC()
+		job.LastError = nil
+		clearLease(job)
+		return nil
+	})
+	if err != nil || persisted.Status == contracts.JobCancelled {
+		return err
+	}
+	return w.submit(ctx, persisted)
+}
+
+func (w *Worker) handleRefineError(ctx context.Context, acquired *contracts.Job, lease string, err error) error {
+	normalized := contracts.NormalizeError(err)
+	jobError := normalizedJobError(normalized, contracts.CodeProviderFailure)
+	current, getErr := w.repository.Get(ctx, acquired.ID)
+	if getErr != nil {
+		return getErr
+	}
+	if current.Status == contracts.JobCancelRequested {
+		return w.finish(ctx, acquired.ID, lease, contracts.JobCancelled, "", "", nil, jobError)
+	}
+	if normalized.Retryable && acquired.RefinementAttempts < acquired.PolicySnapshot.MaxRefinementAttempts {
+		next := w.now().UTC().Add(Backoff(acquired.PolicySnapshot, acquired.RefinementAttempts))
+		return w.deferJob(ctx, acquired.ID, lease, contracts.JobRefining, "", "", next, jobError)
+	}
+	return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, "", "", nil, jobError)
+}
+
+func videoGenerationInput(job *contracts.Job) ([]byte, error) {
+	if job.Refinement == nil {
+		return nil, errors.New("video submission requires a persisted refinement")
+	}
+	if err := job.Refinement.ValidateForTemplate(job.ExecutionSnapshot.Template); err != nil {
+		return nil, errors.New("video submission refinement is invalid")
+	}
+	var input contracts.PortraitVideoInput
+	decoder := json.NewDecoder(bytes.NewReader(job.Input))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return nil, errors.New("job input is not a portrait video request")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, errors.New("job input has trailing JSON")
+	}
+	if err := input.Validate(); err != nil || input.TemplateID != job.ExecutionSnapshot.Template.ID ||
+		input.TemplateVersion != job.ExecutionSnapshot.Template.Version {
+		return nil, errors.New("job input does not match its execution snapshot")
+	}
+	return json.Marshal(contracts.VideoGenerationInput{
+		Image: input.Image, FinalPrompt: job.Refinement.FinalPrompt,
+		Resolution: input.Resolution, DurationSeconds: input.DurationSeconds, Ratio: input.Ratio,
+	})
+}
+
+func (w *Worker) submit(ctx context.Context, snapshot *contracts.Job) error {
+	input, err := videoGenerationInput(snapshot)
+	if err != nil {
+		return w.finish(ctx, snapshot.ID, snapshot.LeaseID, contracts.JobFailed, "", "", nil,
+			&contracts.JobError{Code: "REFINEMENT_REQUIRED", Message: "video submission requires a valid persisted refinement"})
+	}
+	if snapshot.ProviderRef != "" ||
+		snapshot.SubmissionState != contracts.SubmissionNone && snapshot.SubmissionState != contracts.SubmissionNotAccepted {
+		// Never turn an accepted/unknown upstream submission into another Submit.
+		return fmt.Errorf("job %s has unsafe submission state %s", snapshot.ID, snapshot.SubmissionState)
+	}
+	lease, err := w.leaseID()
+	if err != nil {
+		return err
+	}
+	now := w.now().UTC()
+	acquired, err := jobs.Mutate(ctx, w.repository, snapshot.ID, now, func(job *contracts.Job) error {
+		fromRefining := job.Status == contracts.JobRefining && job.Refinement != nil && job.SubmissionState == contracts.SubmissionNone
+		fromSafeRetry := job.Status == contracts.JobSubmitting && job.Refinement != nil && job.SubmissionState == contracts.SubmissionNotAccepted
+		if (!fromRefining && !fromSafeRetry) || job.NextPollAt.After(now) || (job.LeaseID != "" && job.LeaseUntil.After(now)) {
 			return jobs.ErrLeaseLost
 		}
 		job.Status = contracts.JobSubmitting
@@ -245,7 +393,7 @@ func (w *Worker) submit(ctx context.Context, snapshot *contracts.Job) error {
 	}
 	result, err := implementation.Submit(ctx, contracts.SubmitRequest{
 		JobID: acquired.ID, IdempotencyKey: acquired.ID, Attempt: acquired.SubmitAttempts,
-		Input: acquired.Input, Materials: acquired.Materials, Policy: acquired.PolicySnapshot,
+		Input: input, Materials: acquired.Materials, Policy: acquired.PolicySnapshot,
 	})
 	if err != nil {
 		return w.handleSubmitError(ctx, acquired, lease, err)
@@ -292,7 +440,7 @@ func (w *Worker) handleSubmitError(ctx context.Context, acquired *contracts.Job,
 	}
 	if normalized.Retryable && acquired.SubmitAttempts < acquired.PolicySnapshot.MaxSubmitAttempts {
 		next := w.now().UTC().Add(Backoff(acquired.PolicySnapshot, acquired.SubmitAttempts))
-		return w.deferJob(ctx, acquired.ID, lease, contracts.JobQueued, contracts.SubmissionNotAccepted, "", next, jobError)
+		return w.deferJob(ctx, acquired.ID, lease, contracts.JobSubmitting, contracts.SubmissionNotAccepted, "", next, jobError)
 	}
 	return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, contracts.SubmissionNotAccepted, "", nil, jobError)
 }

@@ -41,7 +41,8 @@ func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord, ima
 		return invalid("idempotency record does not match job")
 	}
 	if job.Version != 1 || job.Status != contracts.JobQueued || job.SubmissionState != contracts.SubmissionNone ||
-		job.QuotaReservation.State != contracts.QuotaReserved || job.ProviderRef != "" || job.SubmitAttempts != 0 || job.PollAttempts != 0 ||
+		job.QuotaReservation.State != contracts.QuotaReserved || job.Refinement != nil || job.RefinementAttempts != 0 ||
+		job.ProviderRef != "" || job.SubmitAttempts != 0 || job.PollAttempts != 0 ||
 		job.LeaseID != "" || !job.LeaseUntil.IsZero() || job.CancelRequestedAt != nil || job.LastError != nil || len(job.Artifacts) != 0 {
 		return invalid("job is not in its initial queued state")
 	}
@@ -156,6 +157,10 @@ func CloneJob(job *contracts.Job) *contracts.Job {
 	if job.CancelRequestedAt != nil {
 		requestedAt := *job.CancelRequestedAt
 		clone.CancelRequestedAt = &requestedAt
+	}
+	if job.Refinement != nil {
+		refinement := *job.Refinement
+		clone.Refinement = &refinement
 	}
 	return &clone
 }

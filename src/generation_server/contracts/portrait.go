@@ -1,6 +1,9 @@
 package contracts
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -199,6 +202,27 @@ type RefinementResult struct {
 	CreatedAt         time.Time   `json:"created_at"`
 }
 
+func NewRefinementResult(template TemplateSnapshot, refined RefineResult, createdAt time.Time) (RefinementResult, error) {
+	canonical, err := json.Marshal(template)
+	if err != nil {
+		return RefinementResult{}, errors.New("template snapshot cannot be canonicalized")
+	}
+	digest := sha256.Sum256(canonical)
+	prompt, err := ComposeFinalPrompt(refined.RefinedVisual, refined.RefinedDialogue, template.CameraRequirement)
+	if err != nil {
+		return RefinementResult{}, err
+	}
+	result := RefinementResult{
+		TemplateHash: hex.EncodeToString(digest[:]), Model: DeepSeekModel,
+		RefinedVisual: refined.RefinedVisual, RefinedDialogue: refined.RefinedDialogue,
+		FinalPrompt: prompt, UpstreamRequestID: refined.UpstreamRequestID, CreatedAt: createdAt.UTC(),
+	}
+	if err := result.ValidateForTemplate(template); err != nil {
+		return RefinementResult{}, err
+	}
+	return result, nil
+}
+
 func (r RefinementResult) Validate() error {
 	if !sha256Pattern.MatchString(r.TemplateHash) || r.Model != DeepSeekModel || r.CreatedAt.IsZero() {
 		return errors.New("refinement identity or timestamp is invalid")
@@ -214,6 +238,24 @@ func (r RefinementResult) Validate() error {
 		return errors.New("upstream request id is invalid")
 	}
 	return r.FinalPrompt.Validate()
+}
+
+func (r RefinementResult) ValidateForTemplate(template TemplateSnapshot) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	canonical, err := json.Marshal(template)
+	if err != nil {
+		return errors.New("template snapshot cannot be canonicalized")
+	}
+	digest := sha256.Sum256(canonical)
+	if r.TemplateHash != hex.EncodeToString(digest[:]) {
+		return errors.New("refinement template hash does not match the execution snapshot")
+	}
+	if r.FinalPrompt.CameraRequirement != template.CameraRequirement {
+		return errors.New("refinement changed the original camera requirement")
+	}
+	return nil
 }
 
 func validNonEmptyText(value string, maxRunes int) bool {

@@ -19,6 +19,8 @@
     "max_fps": 60,
     "max_artifacts": 4,
     "max_artifact_bytes": 1073741824,
+    "max_refinement_attempts": 3,
+    "refine_lease_ms": 30000,
     "max_submit_attempts": 3,
     "submit_lease_ms": 30000,
     "poll_initial_ms": 5000,

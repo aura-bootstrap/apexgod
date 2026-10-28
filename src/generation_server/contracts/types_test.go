@@ -1,14 +1,19 @@
 package contracts
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
 
 func validPolicySnapshot() PolicySnapshot {
 	return PolicySnapshot{
 		Provider: "fake", AllowedArtifactKinds: []ArtifactKind{ArtifactVideo},
 		MaxJobsPerPrincipal: 10, QuotaUnits: 2, MaxActiveQuotaUnits: 10, MaxInputBytes: 4096,
 		MaxOutputDurationMS: 60000, MaxWidth: 1920, MaxHeight: 1080, MaxFPS: 60,
-		MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxSubmitAttempts: 3,
-		SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
+		MaxArtifacts: 4, MaxArtifactBytes: 1 << 20, MaxRefinementAttempts: 3, RefineLeaseMS: 1000,
+		MaxSubmitAttempts: 3, SubmitLeaseMS: 1000, PollInitialMS: 10, PollMaxMS: 100, PollLeaseMS: 1000,
 		MaxPolls: 5, ArtifactRetentionSeconds: 3600,
 	}
 }
@@ -22,9 +27,11 @@ func TestPolicySnapshotRejectsUnreasonableBounds(t *testing.T) {
 		change func(*PolicySnapshot)
 	}{
 		{"output duration overflow", func(policy *PolicySnapshot) { policy.MaxOutputDurationMS = 1 << 62 }},
+		{"refine lease overflow", func(policy *PolicySnapshot) { policy.RefineLeaseMS = 1 << 62 }},
 		{"submit lease overflow", func(policy *PolicySnapshot) { policy.SubmitLeaseMS = 1 << 62 }},
 		{"poll delay overflow", func(policy *PolicySnapshot) { policy.PollMaxMS = 1 << 62 }},
 		{"poll lease overflow", func(policy *PolicySnapshot) { policy.PollLeaseMS = 1 << 62 }},
+		{"refinement attempts", func(policy *PolicySnapshot) { policy.MaxRefinementAttempts = 1001 }},
 		{"submit attempts", func(policy *PolicySnapshot) { policy.MaxSubmitAttempts = 1001 }},
 		{"poll attempts", func(policy *PolicySnapshot) { policy.MaxPolls = 100001 }},
 		{"active quota", func(policy *PolicySnapshot) { policy.MaxActiveQuotaUnits = 1_000_000_000_001 }},
@@ -44,6 +51,31 @@ func TestPolicySnapshotRejectsUnreasonableBounds(t *testing.T) {
 				t.Fatal("pathological policy was accepted")
 			}
 		})
+	}
+}
+
+func TestJobViewExposesOnlyRefinementReadiness(t *testing.T) {
+	refinement, err := NewRefinementResult(validTemplate(), RefineResult{
+		RefinedVisual: "秘密画面文本", RefinedDialogue: "秘密台词文本", UpstreamRequestID: "upstream-internal-id",
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &Job{ID: "job-1", Status: JobRunning, Refinement: &refinement, ExecutionSnapshot: ExecutionSnapshot{
+		DeepSeek: ProviderExecutionConfig{SecretARN: "secret-arn"},
+	}}
+	view := job.View()
+	if !view.RefinementReady {
+		t.Fatal("persisted refinement was not projected as ready")
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"秘密画面文本", "秘密台词文本", "upstream-internal-id", "secret-arn", "refined_visual", "final_prompt"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("public job view leaked %s: %s", forbidden, encoded)
+		}
 	}
 }
 

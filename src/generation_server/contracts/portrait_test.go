@@ -120,6 +120,31 @@ func TestFinalPromptPreservesRefinedTextAndOriginalCamera(t *testing.T) {
 	}
 }
 
+func TestNewRefinementResultBindsTemplateAndOriginalCamera(t *testing.T) {
+	template := validTemplate()
+	result, err := NewRefinementResult(template, RefineResult{
+		RefinedVisual: "微调画面", RefinedDialogue: "微调台词", UpstreamRequestID: "request-1",
+	}, time.Date(2026, 10, 28, 1, 2, 3, 0, time.FixedZone("test", 8*60*60)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := result.ValidateForTemplate(template); err != nil {
+		t.Fatalf("bound refinement rejected: %v", err)
+	}
+	if result.FinalPrompt.CameraRequirement != template.CameraRequirement || result.CreatedAt.Location() != time.UTC {
+		t.Fatalf("refinement lost camera or UTC timestamp: %#v", result)
+	}
+	other := template
+	other.VisualRequirement = "另一模板"
+	if err := result.ValidateForTemplate(other); err == nil {
+		t.Fatal("refinement was accepted for a different template")
+	}
+	result.FinalPrompt.CameraRequirement = "改写运镜"
+	if err := result.ValidateForTemplate(template); err == nil {
+		t.Fatal("refinement with changed camera text was accepted")
+	}
+}
+
 func TestExecutionSnapshotAndRefinementResultValidateBoundConfiguration(t *testing.T) {
 	prompt, err := ComposeFinalPrompt("画面", "台词", "原始运镜")
 	if err != nil {

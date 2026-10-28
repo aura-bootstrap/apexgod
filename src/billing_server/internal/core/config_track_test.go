@@ -287,8 +287,8 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 	for _, field := range []string{
 		"provider", "allowed_artifact_kinds", "max_jobs_per_principal", "quota_units",
 		"max_active_quota_units", "max_input_bytes", "max_output_duration_ms", "max_width",
-		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_submit_attempts",
-		"submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
+		"max_height", "max_fps", "max_artifacts", "max_artifact_bytes", "max_refinement_attempts",
+		"refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_initial_ms", "poll_max_ms", "poll_lease_ms", "max_polls",
 		"artifact_retention_seconds",
 	} {
 		if _, present := policyFields[field]; !present {

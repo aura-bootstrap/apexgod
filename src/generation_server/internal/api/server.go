@@ -328,25 +328,7 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	tokenHash := sha256.Sum256(tokenBytes)
-	existing, lookupErr := s.repository.Get(request.Context(), input.JobID)
-	if lookupErr == nil {
-		storedHash, decodeErr := hex.DecodeString(existing.AccessTokenHash)
-		if decodeErr != nil || len(storedHash) != sha256.Size || subtle.ConstantTimeCompare(tokenHash[:], storedHash) != 1 {
-			s.writeError(response, http.StatusUnauthorized, contracts.CodeUnauthorized, "invalid job bearer token")
-			return
-		}
-		if existing.IdempotencyKey != input.IdempotencyKey || existing.RequestHash != hash {
-			s.writeError(response, http.StatusConflict, contracts.CodeIdempotencyConflict, "idempotency key belongs to a different request")
-			return
-		}
-		s.writeJSON(response, http.StatusOK, contracts.CreateJobResponse{
-			JobID: existing.ID, Status: existing.Status, CreatedAt: existing.CreatedAt,
-			JobAccessToken: input.JobAccessToken,
-		})
-		return
-	}
-	if !errors.Is(lookupErr, jobs.ErrNotFound) {
-		s.writeError(response, http.StatusServiceUnavailable, contracts.CodeTemporarilyUnavailable, "job storage unavailable")
+	if s.replayExisting(request.Context(), response, input, hash, tokenHash) {
 		return
 	}
 	now := s.now().UTC()
@@ -372,7 +354,9 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		request.Context(), input.Input.Image.ImageID, authorized.Principal, authorized.ConfigRef, input.Input.Image.SHA256,
 	)
 	if err != nil {
-		s.writeImageError(response, err)
+		if !s.replayExisting(request.Context(), response, input, hash, tokenHash) {
+			s.writeImageError(response, err)
+		}
 		return
 	}
 	reservationID, err := s.randomID(16)
@@ -420,6 +404,33 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		JobID: createdJob.ID, Status: createdJob.Status, CreatedAt: createdJob.CreatedAt,
 		JobAccessToken: input.JobAccessToken,
 	})
+}
+
+func (s *Server) replayExisting(
+	ctx context.Context, response http.ResponseWriter, input createJobRequest, hash string, tokenHash [sha256.Size]byte,
+) bool {
+	existing, err := s.repository.Get(ctx, input.JobID)
+	if errors.Is(err, jobs.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		s.writeError(response, http.StatusServiceUnavailable, contracts.CodeTemporarilyUnavailable, "job storage unavailable")
+		return true
+	}
+	storedHash, decodeErr := hex.DecodeString(existing.AccessTokenHash)
+	if decodeErr != nil || len(storedHash) != sha256.Size || subtle.ConstantTimeCompare(tokenHash[:], storedHash) != 1 {
+		s.writeError(response, http.StatusUnauthorized, contracts.CodeUnauthorized, "invalid job bearer token")
+		return true
+	}
+	if existing.IdempotencyKey != input.IdempotencyKey || existing.RequestHash != hash {
+		s.writeError(response, http.StatusConflict, contracts.CodeIdempotencyConflict, "idempotency key belongs to a different request")
+		return true
+	}
+	s.writeJSON(response, http.StatusOK, contracts.CreateJobResponse{
+		JobID: existing.ID, Status: existing.Status, CreatedAt: existing.CreatedAt,
+		JobAccessToken: input.JobAccessToken,
+	})
+	return true
 }
 
 func (s *Server) randomID(byteCount int) (string, error) {

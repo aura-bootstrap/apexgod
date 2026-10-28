@@ -198,8 +198,8 @@ func TestDynamoJSONRoundTripPreservesEmptySlicesDuringTransition(t *testing.T) {
 	client := &fakeDynamoDB{getOutputs: []*dynamodb.GetItemOutput{{Item: item}}}
 	repository, _ := NewDynamoDBRepository(client, "generation-v3")
 	updated, err := Mutate(context.Background(), repository, job.ID, now, func(next *contracts.Job) error {
-		next.Status = contracts.JobSubmitting
-		next.SubmissionState = contracts.SubmissionInFlight
+		next.Status = contracts.JobRefining
+		next.RefinementAttempts = 1
 		return nil
 	})
 	if err != nil {
