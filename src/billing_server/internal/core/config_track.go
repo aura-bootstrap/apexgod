@@ -79,15 +79,23 @@ const (
 	CodeProviderNotConfigured = "PROVIDER_NOT_CONFIGURED"
 )
 
+type GenerationAuthPurpose string
+
+const (
+	GenerationAuthCreateJob   GenerationAuthPurpose = "create_job"
+	GenerationAuthImageUpload GenerationAuthPurpose = "image_upload"
+)
+
 // GenerationAuthRequest 是 generation API 经 IAM invoke 发送的直连请求。
 // SignedEnvelope 可为原始 JSON 对象或 JSON 字符串；task_info 在解码后仍保留原始字节。
 type GenerationAuthRequest struct {
-	SignedEnvelope  json.RawMessage `json:"signed_envelope"`
-	ConfigRef       ConfigRef       `json:"config_ref"`
-	SourceIP        string          `json:"source_ip"`
-	ClientVersion   string          `json:"client_version"`
-	TemplateID      string          `json:"template_id"`
-	TemplateVersion int64           `json:"template_version"`
+	SignedEnvelope  json.RawMessage       `json:"signed_envelope"`
+	ConfigRef       ConfigRef             `json:"config_ref"`
+	SourceIP        string                `json:"source_ip"`
+	ClientVersion   string                `json:"client_version"`
+	Purpose         GenerationAuthPurpose `json:"purpose"`
+	TemplateID      string                `json:"template_id"`
+	TemplateVersion int64                 `json:"template_version"`
 }
 
 // GenerationAuthResponse 只暴露 principal、ConfigRef、server 策略和内部执行快照。

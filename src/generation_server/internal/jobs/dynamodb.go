@@ -64,6 +64,16 @@ type storedReservation struct {
 	TTL     int64  `dynamodbav:"settled_ttl,omitempty"`
 }
 
+type storedImage struct {
+	PK      string `dynamodbav:"pk"`
+	SK      string `dynamodbav:"sk"`
+	Entity  string `dynamodbav:"entity"`
+	Payload []byte `dynamodbav:"payload"`
+	State   string `dynamodbav:"state"`
+	Version int64  `dynamodbav:"version"`
+	TTL     int64  `dynamodbav:"settled_ttl"`
+}
+
 func hashKeyPart(value string) string {
 	digest := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(digest[:])
@@ -73,6 +83,13 @@ func jobKey(jobID string) map[string]ddbtypes.AttributeValue {
 	return map[string]ddbtypes.AttributeValue{
 		"pk": &ddbtypes.AttributeValueMemberS{Value: "JOB#" + jobID},
 		"sk": &ddbtypes.AttributeValueMemberS{Value: "META"},
+	}
+}
+
+func imageKey(imageID string) map[string]ddbtypes.AttributeValue {
+	return map[string]ddbtypes.AttributeValue{
+		"pk": &ddbtypes.AttributeValueMemberS{Value: "IMAGE#" + imageID},
+		"sk": &ddbtypes.AttributeValueMemberS{Value: "VALIDATION"},
 	}
 }
 
@@ -163,6 +180,20 @@ func makeReservationItem(job *contracts.Job) (map[string]ddbtypes.AttributeValue
 	return attributevalue.MarshalMap(item)
 }
 
+func makeImageItem(record *contracts.ImageValidation) (map[string]ddbtypes.AttributeValue, error) {
+	payload, err := json.Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+	key := imageKey(record.ImageID)
+	item := storedImage{
+		PK: key["pk"].(*ddbtypes.AttributeValueMemberS).Value, SK: key["sk"].(*ddbtypes.AttributeValueMemberS).Value,
+		Entity: "image_validation", Payload: payload, State: string(record.Status),
+		Version: record.Version, TTL: record.ExpiresAt.Unix(),
+	}
+	return attributevalue.MarshalMap(item)
+}
+
 func (r *DynamoDBRepository) existingIdempotency(ctx context.Context, candidate *contracts.Job, record *contracts.IdempotencyRecord) (*contracts.Job, error) {
 	output, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(r.table), Key: idempotencyKey(record.Principal, record.IdempotencyKey),
@@ -196,8 +227,8 @@ func (r *DynamoDBRepository) existingIdempotency(ctx context.Context, candidate 
 	return job, nil
 }
 
-func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, record *contracts.IdempotencyRecord) (*contracts.Job, bool, error) {
-	if err := validateCreate(job, record); err != nil {
+func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, record *contracts.IdempotencyRecord, image *contracts.ImageValidation) (*contracts.Job, bool, error) {
+	if err := validateCreate(job, record, image); err != nil {
 		return nil, false, err
 	}
 	existing, err := r.existingIdempotency(ctx, job, record)
@@ -219,6 +250,14 @@ func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, rec
 	if err != nil {
 		return nil, false, err
 	}
+	consumed, err := consumeImage(image, job)
+	if err != nil {
+		return nil, false, err
+	}
+	imageItem, err := makeImageItem(consumed)
+	if err != nil {
+		return nil, false, err
+	}
 	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
 		{Put: &ddbtypes.Put{TableName: aws.String(r.table), Item: jobItem, ConditionExpression: aws.String("attribute_not_exists(pk)")}},
 		{Put: &ddbtypes.Put{TableName: aws.String(r.table), Item: idemItem, ConditionExpression: aws.String("attribute_not_exists(pk)")}},
@@ -227,15 +266,24 @@ func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, rec
 			TableName: aws.String(r.table), Key: accountKey(job.Principal),
 			UpdateExpression: aws.String("SET reserved_units = if_not_exists(reserved_units, :zero) + :units, " +
 				"active_jobs = if_not_exists(active_jobs, :zero) + :one, updated_at = :now"),
-			ConditionExpression: aws.String("attribute_not_exists(pk) OR (reserved_units + :units <= :limit AND " +
-				"(attribute_not_exists(active_jobs) OR active_jobs + :one <= :job_limit))"),
+			ConditionExpression: aws.String("attribute_not_exists(pk) OR ((attribute_not_exists(reserved_units) OR reserved_units <= :remaining) AND " +
+				"(attribute_not_exists(active_jobs) OR active_jobs < :job_limit))"),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
 				":zero":      &ddbtypes.AttributeValueMemberN{Value: "0"},
 				":one":       &ddbtypes.AttributeValueMemberN{Value: "1"},
 				":units":     numberValue(job.QuotaReservation.Units),
-				":limit":     numberValue(job.QuotaReservation.Limit),
+				":remaining": numberValue(job.QuotaReservation.Limit - job.QuotaReservation.Units),
 				":job_limit": numberValue(int64(job.PolicySnapshot.MaxJobsPerPrincipal)),
 				":now":       numberValue(job.UpdatedAt.Unix()),
+			},
+		}},
+		{Put: &ddbtypes.Put{
+			TableName: aws.String(r.table), Item: imageItem,
+			ConditionExpression:      aws.String("version = :image_expected AND #state = :validated"),
+			ExpressionAttributeNames: map[string]string{"#state": "state"},
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
+				":image_expected": numberValue(image.Version),
+				":validated":      &ddbtypes.AttributeValueMemberS{Value: string(contracts.ImageValidated)},
 			},
 		}},
 	}})
@@ -256,6 +304,9 @@ func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, rec
 			if aws.ToString(reason.Code) == "ConditionalCheckFailed" && index == 1 {
 				return nil, false, ErrIdempotencyConflict
 			}
+			if aws.ToString(reason.Code) == "ConditionalCheckFailed" && index == 4 {
+				return nil, false, ErrImageConflict
+			}
 		}
 	}
 	return nil, false, err
@@ -263,6 +314,76 @@ func (r *DynamoDBRepository) Create(ctx context.Context, job *contracts.Job, rec
 
 func numberValue(value int64) ddbtypes.AttributeValue {
 	return &ddbtypes.AttributeValueMemberN{Value: fmt.Sprintf("%d", value)}
+}
+
+func (r *DynamoDBRepository) CreateImage(ctx context.Context, record *contracts.ImageValidation) error {
+	if record == nil || record.Status != contracts.ImageUploaded || record.Version != 1 || record.Validate() != nil {
+		return ErrImageConflict
+	}
+	item, err := makeImageItem(record)
+	if err != nil {
+		return err
+	}
+	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
+		{Put: &ddbtypes.Put{TableName: aws.String(r.table), Item: item, ConditionExpression: aws.String("attribute_not_exists(pk)")}},
+	}})
+	var cancelled *ddbtypes.TransactionCanceledException
+	if errors.As(err, &cancelled) {
+		return ErrImageConflict
+	}
+	return err
+}
+
+func (r *DynamoDBRepository) GetImage(ctx context.Context, imageID string) (*contracts.ImageValidation, error) {
+	output, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(r.table), Key: imageKey(imageID), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(output.Item) == 0 {
+		return nil, ErrImageNotFound
+	}
+	var stored storedImage
+	if err := attributevalue.UnmarshalMap(output.Item, &stored); err != nil {
+		return nil, err
+	}
+	var record contracts.ImageValidation
+	if err := json.Unmarshal(stored.Payload, &record); err != nil {
+		return nil, err
+	}
+	if record.Version != stored.Version || record.Status != contracts.ImageValidationStatus(stored.State) {
+		return nil, errors.New("image payload metadata mismatch")
+	}
+	return &record, nil
+}
+
+func (r *DynamoDBRepository) SaveImage(ctx context.Context, expectedVersion int64, next *contracts.ImageValidation) error {
+	if next == nil {
+		return ErrImageConflict
+	}
+	old, err := r.GetImage(ctx, next.ImageID)
+	if err != nil {
+		return err
+	}
+	if old.Version != expectedVersion || contracts.ValidateImageTransition(old, next) != nil {
+		return ErrImageConflict
+	}
+	item, err := makeImageItem(next)
+	if err != nil {
+		return err
+	}
+	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
+		{Put: &ddbtypes.Put{
+			TableName: aws.String(r.table), Item: item, ConditionExpression: aws.String("version = :expected"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":expected": numberValue(expectedVersion)},
+		}},
+	}})
+	var cancelled *ddbtypes.TransactionCanceledException
+	if errors.As(err, &cancelled) {
+		return ErrImageConflict
+	}
+	return err
 }
 
 func (r *DynamoDBRepository) Get(ctx context.Context, jobID string) (*contracts.Job, error) {

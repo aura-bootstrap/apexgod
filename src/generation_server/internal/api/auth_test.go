@@ -55,7 +55,7 @@ func mutateBillingWireFixture(t *testing.T, mutate func(map[string]any)) []byte 
 func billingWireRequest() AuthorizationRequest {
 	return AuthorizationRequest{
 		SignedEnvelope: json.RawMessage(`{"signed":"envelope"}`), SourceIP: "192.0.2.1",
-		ConfigRef: testPolicyConfigRef(), ClientVersion: "3.0.0",
+		ConfigRef: testPolicyConfigRef(), ClientVersion: "3.0.0", Purpose: AuthorizationCreateJob,
 		TemplateID: "template-1", TemplateVersion: 3,
 	}
 }
@@ -117,7 +117,7 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	}
 	wantRef := map[string]any{"track": "v3", "param_version": float64(7), "contract_version": float64(contracts.ContractVersionV3)}
 	wantEnvelope := map[string]any{"signed": "envelope"}
-	if wire["source_ip"] != "192.0.2.1" || wire["client_version"] != "3.0.0" ||
+	if wire["source_ip"] != "192.0.2.1" || wire["client_version"] != "3.0.0" || wire["purpose"] != "create_job" ||
 		wire["template_id"] != "template-1" || wire["template_version"] != float64(3) ||
 		!reflect.DeepEqual(wire["signed_envelope"], wantEnvelope) || !reflect.DeepEqual(wire["config_ref"], wantRef) {
 		t.Fatalf("authorization invocation changed identity fields: %#v", wire)
@@ -135,6 +135,37 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	stub.output = &lambda.InvokeOutput{Payload: valid, FunctionError: &functionError}
 	if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {
 		t.Fatal("Lambda authorization failure was not fail-closed")
+	}
+}
+
+func TestLambdaAuthorizerImageUploadRequiresNoProviderExecution(t *testing.T) {
+	request := billingWireRequest()
+	request.Purpose = AuthorizationImageUpload
+	request.TemplateID = ""
+	request.TemplateVersion = 0
+	payload := mutateBillingWireFixture(t, func(payload map[string]any) { delete(payload, "execution_snapshot") })
+	stub := &invokeStub{output: &lambda.InvokeOutput{Payload: payload}}
+	authorizer, err := NewLambdaAuthorizer(stub, "generation_auth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorized, err := authorizer.AuthorizeGeneration(context.Background(), request)
+	if err != nil || authorized.Execution != (contracts.ExecutionSnapshot{}) {
+		t.Fatalf("image upload authorization = %#v, %v", authorized, err)
+	}
+	if err := authorized.Validate(request, time.Unix(billingWireExpiresAt-1, 0)); err != nil {
+		t.Fatalf("image upload authorization did not validate: %v", err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(stub.body, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire["purpose"] != "image_upload" || wire["template_id"] != "" || wire["template_version"] != float64(0) {
+		t.Fatalf("image upload invocation leaked template selection: %#v", wire)
+	}
+	stub.output = &lambda.InvokeOutput{Payload: readBillingWireFixture(t)}
+	if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {
+		t.Fatal("image upload authorization containing provider execution was accepted")
 	}
 }
 

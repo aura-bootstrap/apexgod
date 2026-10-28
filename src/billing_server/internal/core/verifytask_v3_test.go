@@ -117,7 +117,20 @@ func authorizeV3ForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, r
 	}
 	return s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
-		TemplateID: templateID, TemplateVersion: templateVersion,
+		Purpose: core.GenerationAuthCreateJob, TemplateID: templateID, TemplateVersion: templateVersion,
+	})
+}
+
+func authorizeV3UploadForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, ref core.ConfigRef, nonce string) core.GenerationAuthResponse {
+	t.Helper()
+	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), nonce)
+	signedEnvelope, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthImageUpload,
 	})
 }
 
@@ -337,7 +350,7 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	currentRef := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 2, ContractVersion: core.V3ContractVersion}
 	mismatch := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: mismatchEnvelope, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.1",
-		TemplateID: "template-1", TemplateVersion: 1,
+		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
 	})
 	if mismatch.OK || mismatch.Code != core.CodeTaskInfoInvalid {
 		t.Fatalf("外部 client_version 不得绕过已签名版本锁路由: %+v", mismatch)
@@ -349,10 +362,44 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	stringRaw, _ := json.Marshal(string(objectRaw))
 	stringResp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: stringRaw, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
-		TemplateID: "template-1", TemplateVersion: 1,
+		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
 	})
 	if !stringResp.OK || stringResp.ConfigRef == nil || *stringResp.ConfigRef != currentRef || stringResp.Execution == nil {
 		t.Fatalf("字符串 signed_envelope 直连形态应通过: %+v", stringResp)
+	}
+}
+
+func TestGenerationAuthImageUploadNeedsNoTemplateOrProviderSecrets(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3GenerationConfig(t, s, "image-upload", 0)
+	fixture := activateV3Device(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	resp := authorizeV3UploadForTest(t, s, fixture, ref, "generation-image-upload")
+	if !resp.OK || resp.Principal != fixture.key || resp.ConfigRef == nil || *resp.ConfigRef != ref ||
+		resp.ServerPolicy == nil || resp.Execution != nil || resp.ExpiresAt != fixture.expiresAt {
+		t.Fatalf("图片上传授权不应解析模板或 Provider 秘密: %+v", resp)
+	}
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"execution_snapshot", "secret_arn", "masked_key", "param_pack", "param_key"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("图片上传授权泄露字段 %s: %s", forbidden, raw)
+		}
+	}
+	create := authorizeV3ForTest(t, s, fixture, ref, "generation-create-still-needs-secrets", "template-1", 1)
+	if create.OK || create.Code != core.CodeProviderNotConfigured {
+		t.Fatalf("创建 Job 仍须要求双 Provider 秘密: %+v", create)
+	}
+	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-image-upload-with-template")
+	signedEnvelope, _ := json.Marshal(env)
+	withTemplate := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthImageUpload, TemplateID: "template-1", TemplateVersion: 1,
+	})
+	if withTemplate.OK || withTemplate.Code != core.CodeBadRequest {
+		t.Fatalf("上传授权携带模板应拒绝: %+v", withTemplate)
 	}
 }
 

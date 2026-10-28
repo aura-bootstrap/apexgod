@@ -66,10 +66,17 @@ func newWorkerFixture(t *testing.T, implementation contracts.Provider, store art
 	}
 	repository := jobs.NewMemoryRepository()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	input, err := json.Marshal(contracts.PortraitVideoInput{
+		Image:      contracts.ImageRef{ImageID: "image-worker", SHA256: strings.Repeat("a", 64)},
+		TemplateID: "template-1", TemplateVersion: 1, Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	job := &contracts.Job{
 		ID: "job-1", Principal: "principal", IdempotencyKey: "idempotency", RequestHash: "request-hash",
-		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"test"}`),
-		Materials: []contracts.Material{{ID: "source", DurationMS: 5000}},
+		Status: contracts.JobQueued, Input: input,
+		Materials: []contracts.Material{},
 		ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2}, PolicySnapshot: policy,
 		ExecutionSnapshot: workerExecutionSnapshot(),
 		SubmissionState:   contracts.SubmissionNone, NextPollAt: now,
@@ -81,7 +88,21 @@ func newWorkerFixture(t *testing.T, implementation contracts.Provider, store art
 		RetainUntil: now.Add(time.Hour), Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	record := &contracts.IdempotencyRecord{Principal: job.Principal, IdempotencyKey: job.IdempotencyKey, RequestHash: job.RequestHash, JobID: job.ID, CreatedAt: now}
-	if _, created, err := repository.Create(context.Background(), job, record); err != nil || !created {
+	image := &contracts.ImageValidation{
+		ImageID: "image-worker", Principal: job.Principal, StorageKey: "images/image-worker/source",
+		SHA256: strings.Repeat("a", 64), Size: 1, Status: contracts.ImageUploaded, ConfigRef: job.ConfigRef,
+		ExpiresAt: now.Add(24 * time.Hour), CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute), Version: 1,
+	}
+	if err := repository.CreateImage(context.Background(), image); err != nil {
+		t.Fatal(err)
+	}
+	validated := *image
+	validated.Status = contracts.ImageValidated
+	validated.Version = 2
+	if err := repository.SaveImage(context.Background(), 1, &validated); err != nil {
+		t.Fatal(err)
+	}
+	if _, created, err := repository.Create(context.Background(), job, record, &validated); err != nil || !created {
 		t.Fatalf("create fixture: created=%v err=%v", created, err)
 	}
 	registry := provider.NewRegistry()

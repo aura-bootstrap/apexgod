@@ -1,11 +1,13 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
@@ -18,9 +20,12 @@ var (
 	ErrQuotaExceeded       = errors.New("active quota limit exceeded")
 	ErrLeaseLost           = errors.New("worker lease lost")
 	ErrInvalidTransition   = errors.New("invalid job state transition")
+	ErrImageNotFound       = errors.New("image validation not found")
+	ErrImageConflict       = errors.New("image validation conflict")
+	ErrImageExpired        = errors.New("image validation expired")
 )
 
-func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord) error {
+func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord, image *contracts.ImageValidation) error {
 	invalid := func(reason string) error {
 		return fmt.Errorf("%w: %s", ErrInvalidTransition, reason)
 	}
@@ -58,8 +63,32 @@ func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord) err
 	if err := job.ExecutionSnapshot.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidTransition, err)
 	}
-	if !json.Valid(job.Input) {
-		return invalid("job input is not valid JSON")
+	var input contracts.PortraitVideoInput
+	decoder := json.NewDecoder(bytes.NewReader(job.Input))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return invalid("job input is not a portrait video request")
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return invalid("job input has trailing JSON")
+	}
+	if err := input.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidTransition, err)
+	}
+	if input.TemplateID != job.ExecutionSnapshot.Template.ID || input.TemplateVersion != job.ExecutionSnapshot.Template.Version {
+		return invalid("job input template does not match its execution snapshot")
+	}
+	if int64(input.DurationSeconds)*1000 > job.PolicySnapshot.MaxOutputDurationMS {
+		return invalid("job output duration exceeds server policy")
+	}
+	if image == nil || image.Validate() != nil || image.Status != contracts.ImageValidated ||
+		image.ImageID != input.Image.ImageID || image.SHA256 != input.Image.SHA256 ||
+		image.Principal != job.Principal || image.ConfigRef != job.ConfigRef {
+		return ErrImageConflict
+	}
+	if !image.ExpiresAt.After(job.CreatedAt) {
+		return ErrImageExpired
 	}
 	tokenHash, err := hex.DecodeString(job.AccessTokenHash)
 	if err != nil || len(tokenHash) != 32 {
@@ -68,13 +97,35 @@ func validateCreate(job *contracts.Job, record *contracts.IdempotencyRecord) err
 	return nil
 }
 
-// Repository abstracts the atomic job/idempotency/quota transaction. Save uses
-// optimistic job versioning and persists any reservation settlement atomically.
+type ImageStore interface {
+	CreateImage(context.Context, *contracts.ImageValidation) error
+	GetImage(context.Context, string) (*contracts.ImageValidation, error)
+	SaveImage(context.Context, int64, *contracts.ImageValidation) error
+}
+
+// Repository abstracts the atomic job/idempotency/image/quota transaction. Save
+// uses optimistic job versioning and persists reservation settlement atomically.
 type Repository interface {
-	Create(context.Context, *contracts.Job, *contracts.IdempotencyRecord) (job *contracts.Job, created bool, err error)
+	ImageStore
+	Create(context.Context, *contracts.Job, *contracts.IdempotencyRecord, *contracts.ImageValidation) (job *contracts.Job, created bool, err error)
 	Get(context.Context, string) (*contracts.Job, error)
 	Save(context.Context, int64, *contracts.Job) error
 	Due(context.Context, time.Time, int) ([]*contracts.Job, error)
+}
+
+func consumeImage(image *contracts.ImageValidation, job *contracts.Job) (*contracts.ImageValidation, error) {
+	next := *image
+	next.Status = contracts.ImageConsumed
+	next.JobID = job.ID
+	next.UpdatedAt = job.UpdatedAt
+	next.Version = image.Version + 1
+	if job.RetainUntil.After(next.ExpiresAt) {
+		next.ExpiresAt = job.RetainUntil
+	}
+	if err := contracts.ValidateImageTransition(image, &next); err != nil {
+		return nil, ErrImageConflict
+	}
+	return &next, nil
 }
 
 func cloneSlice[T any](values []T) []T {

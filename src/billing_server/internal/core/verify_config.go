@@ -147,8 +147,17 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if req.ConfigRef.ContractVersion != V3ContractVersion || req.ConfigRef.ParamVersion < 1 {
 		return generationAuthError(cerr(CodeBadRequest, fmt.Sprintf("ConfigRef 须包含 V3 正整数 param_version 和 contract_version=%d", V3ContractVersion)))
 	}
-	if !v3TemplateIDPattern.MatchString(req.TemplateID) || req.TemplateVersion < 1 {
-		return generationAuthError(cerr(CodeTemplateInvalid, "模板 ID 或版本非法"))
+	switch req.Purpose {
+	case GenerationAuthCreateJob:
+		if !v3TemplateIDPattern.MatchString(req.TemplateID) || req.TemplateVersion < 1 {
+			return generationAuthError(cerr(CodeTemplateInvalid, "模板 ID 或版本非法"))
+		}
+	case GenerationAuthImageUpload:
+		if req.TemplateID != "" || req.TemplateVersion != 0 {
+			return generationAuthError(cerr(CodeBadRequest, "图片上传授权不得携带模板"))
+		}
+	default:
+		return generationAuthError(cerr(CodeBadRequest, "generation_auth purpose 非法"))
 	}
 	resolved, err := s.verifyAndResolveConfigForClient(ctx, env, req.SourceIP, req.ClientVersion)
 	if err != nil {
@@ -159,6 +168,14 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	}
 	if req.ConfigRef.ParamVersion != resolved.ParamVersion || req.ConfigRef.ContractVersion != resolved.ContractVersion {
 		return generationAuthError(&codedError{code: CodeConfigStale, msg: "配置引用已过期,请重新获取 V3 配置", track: ConfigTrackV3})
+	}
+	actualRef := ConfigRef{Track: resolved.Track, ParamVersion: resolved.ParamVersion, ContractVersion: resolved.ContractVersion}
+	if req.Purpose == GenerationAuthImageUpload {
+		policy := resolved.ServerPolicy
+		return GenerationAuthResponse{
+			OK: true, Principal: resolved.Principal, ConfigRef: &actualRef,
+			ServerPolicy: &policy, ExpiresAt: resolved.ExpiresAt,
+		}
 	}
 	detail, err := s.GetParamsHistoryDetail(ctx, resolved.ParamVersion, ConfigTrackV3)
 	if err != nil {
@@ -181,7 +198,6 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if err != nil {
 		return generationAuthError(err)
 	}
-	actualRef := ConfigRef{Track: resolved.Track, ParamVersion: resolved.ParamVersion, ContractVersion: resolved.ContractVersion}
 	return GenerationAuthResponse{
 		OK: true, Principal: resolved.Principal, ConfigRef: &actualRef,
 		ServerPolicy: &policy, Execution: &execution, ExpiresAt: resolved.ExpiresAt,

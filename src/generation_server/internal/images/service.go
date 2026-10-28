@@ -67,13 +67,19 @@ func (s *Service) CreateUpload(ctx context.Context, principal string, ref contra
 	return &Upload{Validation: record, Authorization: authorization}, nil
 }
 
-func (s *Service) Complete(ctx context.Context, imageID, principal string) (*contracts.ImageValidation, error) {
+func (s *Service) SetClock(now func() time.Time) {
+	if now != nil {
+		s.now = now
+	}
+}
+
+func (s *Service) Complete(ctx context.Context, imageID, principal string, ref contracts.ConfigRef) (*contracts.ImageValidation, error) {
 	record, err := s.repository.Get(ctx, imageID)
 	if err != nil {
 		return nil, repositoryError(err)
 	}
-	if record.Principal != principal {
-		return nil, imageError(contracts.CodeImageValidationConflict, "image belongs to another principal")
+	if record.Principal != principal || record.ConfigRef != ref {
+		return nil, imageError(contracts.CodeImageValidationConflict, "image belongs to another principal or configuration")
 	}
 	now := s.now().UTC()
 	if !now.Before(record.ExpiresAt) {
@@ -136,16 +142,21 @@ func (s *Service) reject(ctx context.Context, record *contracts.ImageValidation,
 	return normalized
 }
 
-func (s *Service) Consume(
+func (s *Service) ValidatedForJob(
 	ctx context.Context,
 	imageID, principal string,
 	ref contracts.ConfigRef,
-	sha256, jobID string,
-	retainUntil time.Time,
+	sha256 string,
 ) (*contracts.ImageValidation, error) {
-	record, err := s.repository.Consume(ctx, imageID, principal, ref, sha256, jobID, s.now().UTC(), retainUntil.UTC())
+	record, err := s.repository.Get(ctx, imageID)
 	if err != nil {
 		return nil, repositoryError(err)
+	}
+	if record.Status != contracts.ImageValidated || record.Principal != principal || record.ConfigRef != ref || record.SHA256 != sha256 {
+		return nil, imageError(contracts.CodeImageValidationConflict, "validated image does not match the job")
+	}
+	if !s.now().UTC().Before(record.ExpiresAt) {
+		return nil, imageError(contracts.CodeImageUploadExpired, "image upload has expired")
 	}
 	return record, nil
 }

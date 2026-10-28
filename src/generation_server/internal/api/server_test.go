@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	stdimage "image"
+	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/generation_server/internal/artifacts"
+	"fengshen-slicer/generation_server/internal/images"
 	"fengshen-slicer/generation_server/internal/jobs"
 	"fengshen-slicer/generation_server/internal/worker"
 )
@@ -53,16 +56,18 @@ func testExecutionSnapshot(version int64) contracts.ExecutionSnapshot {
 }
 
 type stubAuthorizer struct {
-	mu     sync.Mutex
-	result AuthorizationResult
-	err    error
-	calls  int
+	mu       sync.Mutex
+	result   AuthorizationResult
+	err      error
+	calls    int
+	requests []AuthorizationRequest
 }
 
-func (a *stubAuthorizer) AuthorizeGeneration(_ context.Context, _ AuthorizationRequest) (AuthorizationResult, error) {
+func (a *stubAuthorizer) AuthorizeGeneration(_ context.Context, request AuthorizationRequest) (AuthorizationResult, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
+	a.requests = append(a.requests, request)
 	return a.result, a.err
 }
 
@@ -78,13 +83,31 @@ func (a *stubAuthorizer) setError(err error) {
 	a.mu.Unlock()
 }
 
+type stubFaceValidator struct {
+	mu    sync.Mutex
+	err   error
+	calls int
+}
+
+func (f *stubFaceValidator) ValidateFace(context.Context, []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return f.err
+}
+
 type apiFixture struct {
-	repository *jobs.MemoryRepository
-	authorizer *stubAuthorizer
-	store      *artifacts.MemoryStore
-	dispatcher *worker.MemoryDispatcher
-	server     *Server
-	now        time.Time
+	t             *testing.T
+	repository    *jobs.MemoryRepository
+	authorizer    *stubAuthorizer
+	store         *artifacts.MemoryStore
+	faces         *stubFaceValidator
+	imageService  *images.Service
+	dispatcher    *worker.MemoryDispatcher
+	server        *Server
+	now           time.Time
+	seedMu        sync.Mutex
+	skipImageSeed bool
 }
 
 type jobOverrideRepository struct {
@@ -111,14 +134,24 @@ func newAPIFixture(t *testing.T) *apiFixture {
 	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	policy := testPolicy()
 	fixture := &apiFixture{
-		repository: jobs.NewMemoryRepository(), store: artifacts.NewMemoryStore(),
+		t: t, repository: jobs.NewMemoryRepository(), store: artifacts.NewMemoryStore(),
 		dispatcher: worker.NewMemoryDispatcher(), now: now,
 	}
 	fixture.authorizer = &stubAuthorizer{result: AuthorizationResult{
 		Principal: "principal-a", ConfigRef: contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: contracts.ContractVersionV3},
 		Policy: policy, Execution: testExecutionSnapshot(1), ExpiresAt: now.Add(30 * time.Minute),
 	}}
-	server, err := NewServer(fixture.repository, fixture.authorizer, fixture.store, fixture.dispatcher)
+	fixture.faces = &stubFaceValidator{}
+	imageService, err := images.NewService(
+		fixture.store, images.NewJobRepository(fixture.repository), fixture.faces, images.DefaultLimits(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imageService.SetClock(func() time.Time { return fixture.now })
+	fixture.imageService = imageService
+	fixture.store.SetClock(func() time.Time { return fixture.now })
+	server, err := NewServer(fixture.repository, fixture.authorizer, fixture.store, imageService, fixture.dispatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +169,14 @@ func createIdentity(key string) (string, string) {
 
 const validPortraitInputJSON = `{"image":{"image_id":"image-1","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"template_id":"template-1","template_version":1,"resolution":"768P","duration_seconds":8,"ratio":"16:9"}`
 
+func portraitInputJSON(key string) string {
+	digest := sha256.Sum256([]byte("image-id\x00" + key))
+	imageID := hex.EncodeToString(digest[:16])
+	return strings.Replace(validPortraitInputJSON, `"image_id":"image-1"`, `"image_id":"`+imageID+`"`, 1)
+}
+
 func createBody(key, _, _ string) string {
-	return createBodyWithInput(key, validPortraitInputJSON)
+	return createBodyWithInput(key, portraitInputJSON(key))
 }
 
 func createBodyWithInput(key, input string) string {
@@ -146,7 +185,41 @@ func createBodyWithInput(key, input string) string {
 		key, jobID, token, input)
 }
 
+func (f *apiFixture) seedJobImage(t *testing.T, body string) {
+	t.Helper()
+	if f.skipImageSeed {
+		return
+	}
+	var input createJobRequest
+	if err := json.Unmarshal([]byte(body), &input); err != nil || input.ConfigRef.Validate() != nil || input.Input.Validate() != nil {
+		return
+	}
+	f.seedMu.Lock()
+	defer f.seedMu.Unlock()
+	if _, err := f.repository.GetImage(context.Background(), input.Input.Image.ImageID); err == nil {
+		return
+	} else if !errors.Is(err, jobs.ErrImageNotFound) {
+		t.Fatal(err)
+	}
+	record := &contracts.ImageValidation{
+		ImageID: input.Input.Image.ImageID, Principal: "principal-a",
+		StorageKey: "images/" + input.Input.Image.ImageID + "/source", SHA256: input.Input.Image.SHA256,
+		Size: 1, Status: contracts.ImageUploaded, ConfigRef: input.ConfigRef,
+		ExpiresAt: f.now.Add(24 * time.Hour), CreatedAt: f.now.Add(-time.Minute), UpdatedAt: f.now.Add(-time.Minute), Version: 1,
+	}
+	if err := f.repository.CreateImage(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+	validated := *record
+	validated.Status = contracts.ImageValidated
+	validated.Version = 2
+	if err := f.repository.SaveImage(context.Background(), 1, &validated); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *apiFixture) create(body string) *httptest.ResponseRecorder {
+	f.seedJobImage(f.t, body)
 	request := httptest.NewRequest(http.MethodPost, "/v1/jobs", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -728,5 +801,232 @@ func TestDispatchFailureLeavesRecoverableSchedule(t *testing.T) {
 	due, err := fixture.repository.Due(context.Background(), fixture.now, 10)
 	if err != nil || len(due) != 1 || due[0].ID != created.JobID || due[0].Status != contracts.JobQueued {
 		t.Fatalf("DB-written/queue-failed job is not recoverable: %#v, %v", due, err)
+	}
+}
+
+func (f *apiFixture) post(path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	f.server.ServeHTTP(response, request)
+	return response
+}
+
+func apiTestImageBytes(t *testing.T) []byte {
+	t.Helper()
+	var content bytes.Buffer
+	if err := png.Encode(&content, stdimage.NewRGBA(stdimage.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	return content.Bytes()
+}
+
+func imageUploadBody(content []byte, ref contracts.ConfigRef) string {
+	digest := sha256.Sum256(content)
+	return fmt.Sprintf(`{"signed_envelope":{"card":"signed-test-envelope"},"config_ref":{"track":%q,"param_version":%d,"contract_version":%d},"client_version":"3.0.0","size":%d,"sha256":%q}`,
+		ref.Track, ref.ParamVersion, ref.ContractVersion, len(content), hex.EncodeToString(digest[:]))
+}
+
+func imageCompleteBody(ref contracts.ConfigRef) string {
+	return fmt.Sprintf(`{"signed_envelope":{"card":"signed-test-envelope"},"config_ref":{"track":%q,"param_version":%d,"contract_version":%d},"client_version":"3.0.0"}`,
+		ref.Track, ref.ParamVersion, ref.ContractVersion)
+}
+
+func (f *apiFixture) startImageUpload(t *testing.T, content []byte) imageUploadResponse {
+	t.Helper()
+	f.authorizer.result.Execution = contracts.ExecutionSnapshot{}
+	response := f.post("/v1/image-uploads", imageUploadBody(content, f.authorizer.result.ConfigRef))
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create image upload = %d %s", response.Code, response.Body.String())
+	}
+	var upload imageUploadResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &upload); err != nil {
+		t.Fatal(err)
+	}
+	return upload
+}
+
+func portraitInputForImage(imageID, sha256 string) string {
+	input, _ := json.Marshal(contracts.PortraitVideoInput{
+		Image:      contracts.ImageRef{ImageID: imageID, SHA256: sha256},
+		TemplateID: "template-1", TemplateVersion: 1, Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+	})
+	return string(input)
+}
+
+func TestImageUploadPrecheckDoesNotReserveQuotaAndCompletesIdempotently(t *testing.T) {
+	fixture := newAPIFixture(t)
+	content := apiTestImageBytes(t)
+	upload := fixture.startImageUpload(t, content)
+	for _, forbidden := range []string{"principal", "storage_key", "execution_snapshot", "secret_arn", "deepseek", "minimax"} {
+		if strings.Contains(strings.ToLower(upload.UploadURL), forbidden) {
+			t.Fatalf("upload URL leaked %s: %s", forbidden, upload.UploadURL)
+		}
+	}
+	if fixture.repository.ReservedUnits("principal-a") != 0 || fixture.repository.ActiveJobs("principal-a") != 0 ||
+		len(fixture.dispatcher.Messages()) != 0 {
+		t.Fatal("image upload reserved quota, created a job or dispatched model work")
+	}
+	last := fixture.authorizer.requests[len(fixture.authorizer.requests)-1]
+	if last.Purpose != AuthorizationImageUpload || last.TemplateID != "" || last.TemplateVersion != 0 {
+		t.Fatalf("image upload authorization request = %#v", last)
+	}
+	if _, err := fixture.store.UploadURL(upload.UploadURL, content, upload.RequiredHeaders); err != nil {
+		t.Fatal(err)
+	}
+	complete := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(fixture.authorizer.result.ConfigRef))
+	if complete.Code != http.StatusOK || !strings.Contains(complete.Body.String(), `"status":"validated"`) {
+		t.Fatalf("complete image upload = %d %s", complete.Code, complete.Body.String())
+	}
+	duplicate := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(fixture.authorizer.result.ConfigRef))
+	if duplicate.Code != http.StatusOK || fixture.faces.calls != 1 {
+		t.Fatalf("duplicate completion = %d %s, face calls=%d", duplicate.Code, duplicate.Body.String(), fixture.faces.calls)
+	}
+	for _, response := range []*httptest.ResponseRecorder{complete, duplicate} {
+		for _, forbidden := range []string{"principal", "storage_key", "execution_snapshot", "secret_arn", "deepseek", "minimax"} {
+			if strings.Contains(response.Body.String(), forbidden) {
+				t.Fatalf("completion leaked %s: %s", forbidden, response.Body.String())
+			}
+		}
+	}
+	if fixture.repository.ReservedUnits("principal-a") != 0 || fixture.repository.ActiveJobs("principal-a") != 0 {
+		t.Fatal("image precheck consumed generation quota")
+	}
+}
+
+func TestImageCompletionBindsPrincipalAndConfigRef(t *testing.T) {
+	fixture := newAPIFixture(t)
+	content := apiTestImageBytes(t)
+	upload := fixture.startImageUpload(t, content)
+	if _, err := fixture.store.UploadURL(upload.UploadURL, content, upload.RequiredHeaders); err != nil {
+		t.Fatal(err)
+	}
+	originalRef := fixture.authorizer.result.ConfigRef
+	fixture.authorizer.result.Principal = "principal-b"
+	crossPrincipal := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(originalRef))
+	if crossPrincipal.Code != http.StatusConflict || fixture.faces.calls != 0 {
+		t.Fatalf("cross-principal completion = %d %s, face calls=%d", crossPrincipal.Code, crossPrincipal.Body.String(), fixture.faces.calls)
+	}
+	otherRef := originalRef
+	otherRef.ParamVersion++
+	fixture.authorizer.result.Principal = "principal-a"
+	fixture.authorizer.result.ConfigRef = otherRef
+	crossConfig := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(otherRef))
+	if crossConfig.Code != http.StatusConflict || fixture.faces.calls != 0 {
+		t.Fatalf("cross-config completion = %d %s, face calls=%d", crossConfig.Code, crossConfig.Body.String(), fixture.faces.calls)
+	}
+	if fixture.repository.ActiveJobs("principal-a") != 0 || fixture.repository.ReservedUnits("principal-a") != 0 {
+		t.Fatal("failed completion created generation work")
+	}
+}
+
+func TestRejectedPrecheckCreatesNoJobOrModelWork(t *testing.T) {
+	fixture := newAPIFixture(t)
+	fixture.faces.err = &contracts.Error{Code: contracts.CodeImageNoFace, Message: "no face was detected"}
+	content := apiTestImageBytes(t)
+	upload := fixture.startImageUpload(t, content)
+	if _, err := fixture.store.UploadURL(upload.UploadURL, content, upload.RequiredHeaders); err != nil {
+		t.Fatal(err)
+	}
+	complete := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(fixture.authorizer.result.ConfigRef))
+	if complete.Code != http.StatusUnprocessableEntity || !strings.Contains(complete.Body.String(), string(contracts.CodeImageNoFace)) {
+		t.Fatalf("rejected precheck = %d %s", complete.Code, complete.Body.String())
+	}
+	fixture.authorizer.result.Execution = testExecutionSnapshot(1)
+	input := portraitInputForImage(upload.ImageID, uploadSHA256(content))
+	created := fixture.create(createBodyWithInput("rejected-image-job", input))
+	if created.Code != http.StatusConflict || fixture.faces.calls != 1 {
+		t.Fatalf("rejected image create = %d %s, face calls=%d", created.Code, created.Body.String(), fixture.faces.calls)
+	}
+	if fixture.repository.ActiveJobs("principal-a") != 0 || fixture.repository.ReservedUnits("principal-a") != 0 ||
+		len(fixture.dispatcher.Messages()) != 0 {
+		t.Fatal("rejected precheck created a job, quota or model dispatch")
+	}
+}
+
+func uploadSHA256(content []byte) string {
+	digest := sha256.Sum256(content)
+	return hex.EncodeToString(digest[:])
+}
+
+func TestValidatedImageIsConsumedOnceWithAtomicJobReplay(t *testing.T) {
+	fixture := newAPIFixture(t)
+	content := apiTestImageBytes(t)
+	upload := fixture.startImageUpload(t, content)
+	if _, err := fixture.store.UploadURL(upload.UploadURL, content, upload.RequiredHeaders); err != nil {
+		t.Fatal(err)
+	}
+	complete := fixture.post("/v1/image-uploads/"+upload.ImageID+"/complete", imageCompleteBody(fixture.authorizer.result.ConfigRef))
+	if complete.Code != http.StatusOK {
+		t.Fatalf("complete = %d %s", complete.Code, complete.Body.String())
+	}
+	fixture.authorizer.result.Execution = testExecutionSnapshot(1)
+	input := portraitInputForImage(upload.ImageID, uploadSHA256(content))
+	firstBody := createBodyWithInput("single-image-first", input)
+	first := decodeCreate(t, fixture.create(firstBody))
+	replay := fixture.create(firstBody)
+	if replay.Code != http.StatusOK || decodeCreate(t, replay).JobID != first.JobID {
+		t.Fatalf("same-request replay = %d %s", replay.Code, replay.Body.String())
+	}
+	second := fixture.create(createBodyWithInput("single-image-second", input))
+	if second.Code != http.StatusConflict {
+		t.Fatalf("second job consumed the same image = %d %s", second.Code, second.Body.String())
+	}
+	stored, err := fixture.repository.GetImage(context.Background(), upload.ImageID)
+	if err != nil || stored.Status != contracts.ImageConsumed || stored.JobID != first.JobID || stored.Version != 3 {
+		t.Fatalf("consumed image = %#v, %v", stored, err)
+	}
+	if fixture.repository.ActiveJobs("principal-a") != 1 || fixture.repository.ReservedUnits("principal-a") != 2 ||
+		len(fixture.dispatcher.Messages()) != 1 {
+		t.Fatal("image replay or conflict duplicated job, quota or dispatch")
+	}
+}
+
+func TestCreateRequiresExistingValidatedImage(t *testing.T) {
+	fixture := newAPIFixture(t)
+	fixture.skipImageSeed = true
+	response := fixture.create(createBody("missing-validated-image", "", ""))
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), string(contracts.CodeNotFound)) {
+		t.Fatalf("missing image create = %d %s", response.Code, response.Body.String())
+	}
+	if fixture.repository.ActiveJobs("principal-a") != 0 || fixture.repository.ReservedUnits("principal-a") != 0 ||
+		len(fixture.dispatcher.Messages()) != 0 {
+		t.Fatal("missing image created a job, quota or dispatch")
+	}
+}
+
+func TestCreateRequestHashCoversImageTemplateConfigAndOutput(t *testing.T) {
+	fixture := newAPIFixture(t)
+	body := createBody("request-hash-fields", "", "")
+	if response := fixture.create(body); response.Code != http.StatusAccepted {
+		t.Fatalf("initial create = %d %s", response.Code, response.Body.String())
+	}
+	fixture.skipImageSeed = true
+	calls := fixture.authorizer.callCount()
+	input := portraitInputJSON("request-hash-fields")
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "image id", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"image_id":"`, `"image_id":"other-`, 1))},
+		{name: "image sha", body: createBodyWithInput("request-hash-fields", strings.Replace(input, strings.Repeat("a", 64), strings.Repeat("b", 64), 1))},
+		{name: "template id", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"template_id":"template-1"`, `"template_id":"template-2"`, 1))},
+		{name: "template version", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"template_version":1`, `"template_version":2`, 1))},
+		{name: "resolution", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"resolution":"768P"`, `"resolution":"2K"`, 1))},
+		{name: "duration", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"duration_seconds":8`, `"duration_seconds":9`, 1))},
+		{name: "ratio", body: createBodyWithInput("request-hash-fields", strings.Replace(input, `"ratio":"16:9"`, `"ratio":"9:16"`, 1))},
+		{name: "config ref", body: strings.Replace(body, `"param_version":7`, `"param_version":8`, 1)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := fixture.create(test.body)
+			if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), string(contracts.CodeIdempotencyConflict)) {
+				t.Fatalf("changed request = %d %s", response.Code, response.Body.String())
+			}
+		})
+	}
+	if fixture.authorizer.callCount() != calls || len(fixture.dispatcher.Messages()) != 1 ||
+		fixture.repository.ReservedUnits("principal-a") != 2 {
+		t.Fatal("request-hash conflicts called billing or duplicated work")
 	}
 }

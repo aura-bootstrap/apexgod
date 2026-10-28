@@ -21,6 +21,7 @@ import (
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/generation_server/internal/artifacts"
+	"fengshen-slicer/generation_server/internal/images"
 	"fengshen-slicer/generation_server/internal/jobs"
 )
 
@@ -36,6 +37,7 @@ type Server struct {
 	repository  jobs.Repository
 	authorizer  Authorizer
 	artifacts   artifacts.Store
+	images      *images.Service
 	dispatcher  Dispatcher
 	now         func() time.Time
 	random      io.Reader
@@ -43,12 +45,12 @@ type Server struct {
 	logger      *log.Logger
 }
 
-func NewServer(repository jobs.Repository, authorizer Authorizer, store artifacts.Store, dispatcher Dispatcher) (*Server, error) {
-	if repository == nil || authorizer == nil || store == nil {
-		return nil, errors.New("repository, authorizer and artifact store are required")
+func NewServer(repository jobs.Repository, authorizer Authorizer, store artifacts.Store, imageService *images.Service, dispatcher Dispatcher) (*Server, error) {
+	if repository == nil || authorizer == nil || store == nil || imageService == nil {
+		return nil, errors.New("repository, authorizer, artifact store and image service are required")
 	}
 	return &Server{
-		repository: repository, authorizer: authorizer, artifacts: store, dispatcher: dispatcher,
+		repository: repository, authorizer: authorizer, artifacts: store, images: imageService, dispatcher: dispatcher,
 		now: time.Now, random: rand.Reader, downloadTTL: 5 * time.Minute, logger: log.Default(),
 	}, nil
 }
@@ -76,6 +78,34 @@ type createJobRequest struct {
 	ClientVersion  string                       `json:"client_version"`
 }
 
+type createImageUploadRequest struct {
+	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef `json:"config_ref"`
+	ClientVersion  string              `json:"client_version"`
+	Size           int64               `json:"size"`
+	SHA256         string              `json:"sha256"`
+}
+
+type completeImageUploadRequest struct {
+	SignedEnvelope json.RawMessage     `json:"signed_envelope"`
+	ConfigRef      contracts.ConfigRef `json:"config_ref"`
+	ClientVersion  string              `json:"client_version"`
+}
+
+type imageUploadResponse struct {
+	ImageID         string            `json:"image_id"`
+	UploadURL       string            `json:"upload_url"`
+	RequiredHeaders map[string]string `json:"required_headers"`
+	ExpiresAt       time.Time         `json:"expires_at"`
+}
+
+type imageValidationResponse struct {
+	ImageID   string                          `json:"image_id"`
+	Status    contracts.ImageValidationStatus `json:"status"`
+	SHA256    string                          `json:"sha256"`
+	ExpiresAt time.Time                       `json:"expires_at"`
+}
+
 type errorEnvelope struct {
 	Error *contracts.Error `json:"error"`
 }
@@ -91,6 +121,22 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			return
 		}
 		s.create(response, request)
+		return
+	}
+	if len(parts) == 2 && parts[0] == "v1" && parts[1] == "image-uploads" && request.URL.Path == "/v1/image-uploads" {
+		if request.Method != http.MethodPost {
+			s.writeError(response, http.StatusMethodNotAllowed, contracts.CodeInvalidRequest, "method not allowed")
+			return
+		}
+		s.createImageUpload(response, request)
+		return
+	}
+	if len(parts) == 4 && parts[0] == "v1" && parts[1] == "image-uploads" && contracts.ValidIdentifier(parts[2]) && parts[3] == "complete" {
+		if request.Method != http.MethodPost {
+			s.writeError(response, http.StatusMethodNotAllowed, contracts.CodeInvalidRequest, "method not allowed")
+			return
+		}
+		s.completeImageUpload(response, request, parts[2])
 		return
 	}
 	if len(parts) == 3 && parts[0] == "v1" && parts[1] == "jobs" && contracts.ValidIdentifier(parts[2]) {
@@ -149,15 +195,108 @@ func requestHash(input json.RawMessage, ref contracts.ConfigRef) (string, error)
 	return hex.EncodeToString(digest[:]), nil
 }
 
+func validAuthorizationFields(envelope json.RawMessage, clientVersion string) bool {
+	return len(envelope) > 0 && len(envelope) <= 256<<10 && json.Valid(envelope) &&
+		clientVersion != "" && len(clientVersion) <= 64 && utf8.ValidString(clientVersion)
+}
+
+func requestSourceIP(request *http.Request) string {
+	if host, _, err := net.SplitHostPort(request.RemoteAddr); err == nil {
+		return host
+	}
+	return request.RemoteAddr
+}
+
+func (s *Server) writeAuthorizationFailure(response http.ResponseWriter, err error) {
+	normalized := contracts.NormalizeError(err)
+	if normalized.Code == contracts.CodeConfigStale {
+		s.writeError(response, http.StatusConflict, contracts.CodeConfigStale, "generation config is stale")
+		return
+	}
+	status := http.StatusServiceUnavailable
+	if normalized.Code == contracts.CodeForbidden || normalized.Code == contracts.CodeUnauthorized {
+		status = http.StatusForbidden
+	}
+	s.writeError(response, status, contracts.CodeAuthorizationFailed, "new generation consumption was not authorized")
+}
+
+func (s *Server) authorizeImageUpload(request *http.Request, envelope json.RawMessage, ref contracts.ConfigRef, clientVersion string) (AuthorizationResult, error) {
+	return s.authorizer.AuthorizeGeneration(request.Context(), AuthorizationRequest{
+		SignedEnvelope: envelope, SourceIP: requestSourceIP(request), ConfigRef: ref,
+		ClientVersion: clientVersion, Purpose: AuthorizationImageUpload,
+	})
+}
+
+func (s *Server) createImageUpload(response http.ResponseWriter, request *http.Request) {
+	var input createImageUploadRequest
+	if err := decodeOne(http.MaxBytesReader(response, request.Body, maxCreateBodyBytes), &input); err != nil {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid image upload JSON")
+		return
+	}
+	digest, digestErr := hex.DecodeString(input.SHA256)
+	if !validAuthorizationFields(input.SignedEnvelope, input.ClientVersion) || input.ConfigRef.Validate() != nil ||
+		digestErr != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != input.SHA256 {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid image upload authorization, size or checksum")
+		return
+	}
+	authorized, err := s.authorizeImageUpload(request, input.SignedEnvelope, input.ConfigRef, input.ClientVersion)
+	if err != nil {
+		s.writeAuthorizationFailure(response, err)
+		return
+	}
+	authorizationRequest := AuthorizationRequest{ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion, Purpose: AuthorizationImageUpload}
+	if err := authorized.Validate(authorizationRequest, s.now().UTC()); err != nil {
+		s.writeError(response, http.StatusForbidden, contracts.CodeAuthorizationFailed, "authorization result is invalid or expired")
+		return
+	}
+	upload, err := s.images.CreateUpload(request.Context(), authorized.Principal, authorized.ConfigRef, input.Size, input.SHA256)
+	if err != nil {
+		s.writeImageError(response, err)
+		return
+	}
+	s.writeJSON(response, http.StatusCreated, imageUploadResponse{
+		ImageID: upload.Validation.ImageID, UploadURL: upload.Authorization.URL,
+		RequiredHeaders: upload.Authorization.RequiredHeaders, ExpiresAt: upload.Authorization.ExpiresAt,
+	})
+}
+
+func (s *Server) completeImageUpload(response http.ResponseWriter, request *http.Request, imageID string) {
+	var input completeImageUploadRequest
+	if err := decodeOne(http.MaxBytesReader(response, request.Body, maxCreateBodyBytes), &input); err != nil {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid image completion JSON")
+		return
+	}
+	if !validAuthorizationFields(input.SignedEnvelope, input.ClientVersion) || input.ConfigRef.Validate() != nil {
+		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid image completion authorization")
+		return
+	}
+	authorized, err := s.authorizeImageUpload(request, input.SignedEnvelope, input.ConfigRef, input.ClientVersion)
+	if err != nil {
+		s.writeAuthorizationFailure(response, err)
+		return
+	}
+	authorizationRequest := AuthorizationRequest{ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion, Purpose: AuthorizationImageUpload}
+	if err := authorized.Validate(authorizationRequest, s.now().UTC()); err != nil {
+		s.writeError(response, http.StatusForbidden, contracts.CodeAuthorizationFailed, "authorization result is invalid or expired")
+		return
+	}
+	validated, err := s.images.Complete(request.Context(), imageID, authorized.Principal, authorized.ConfigRef)
+	if err != nil {
+		s.writeImageError(response, err)
+		return
+	}
+	s.writeJSON(response, http.StatusOK, imageValidationResponse{
+		ImageID: validated.ImageID, Status: validated.Status, SHA256: validated.SHA256, ExpiresAt: validated.ExpiresAt,
+	})
+}
+
 func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 	var input createJobRequest
 	if err := decodeOne(http.MaxBytesReader(response, request.Body, maxCreateBodyBytes), &input); err != nil {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid create job JSON")
 		return
 	}
-	if !idempotencyPattern.MatchString(input.IdempotencyKey) || len(input.SignedEnvelope) == 0 ||
-		len(input.SignedEnvelope) > 256<<10 || !json.Valid(input.SignedEnvelope) ||
-		input.ClientVersion == "" || len(input.ClientVersion) > 64 || !utf8.ValidString(input.ClientVersion) {
+	if !idempotencyPattern.MatchString(input.IdempotencyKey) || !validAuthorizationFields(input.SignedEnvelope, input.ClientVersion) {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid idempotency key, envelope or client version")
 		return
 	}
@@ -211,29 +350,14 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	now := s.now().UTC()
-	sourceIP := ""
-	if host, _, err := net.SplitHostPort(request.RemoteAddr); err == nil {
-		sourceIP = host
-	} else {
-		sourceIP = request.RemoteAddr
-	}
 	authorizationRequest := AuthorizationRequest{
-		SignedEnvelope: input.SignedEnvelope, SourceIP: sourceIP,
-		ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion,
+		SignedEnvelope: input.SignedEnvelope, SourceIP: requestSourceIP(request),
+		ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion, Purpose: AuthorizationCreateJob,
 		TemplateID: input.Input.TemplateID, TemplateVersion: input.Input.TemplateVersion,
 	}
 	authorized, err := s.authorizer.AuthorizeGeneration(request.Context(), authorizationRequest)
 	if err != nil {
-		normalized := contracts.NormalizeError(err)
-		if normalized.Code == contracts.CodeConfigStale {
-			s.writeError(response, http.StatusConflict, contracts.CodeConfigStale, "generation config is stale")
-			return
-		}
-		status := http.StatusServiceUnavailable
-		if normalized.Code == contracts.CodeForbidden || normalized.Code == contracts.CodeUnauthorized {
-			status = http.StatusForbidden
-		}
-		s.writeError(response, status, contracts.CodeAuthorizationFailed, "new generation job was not authorized")
+		s.writeAuthorizationFailure(response, err)
 		return
 	}
 	if err := authorized.Validate(authorizationRequest, now); err != nil {
@@ -242,6 +366,13 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 	}
 	if int64(len(canonicalInput)) > authorized.Policy.MaxInputBytes {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "input exceeds server policy")
+		return
+	}
+	validatedImage, err := s.images.ValidatedForJob(
+		request.Context(), input.Input.Image.ImageID, authorized.Principal, authorized.ConfigRef, input.Input.Image.SHA256,
+	)
+	if err != nil {
+		s.writeImageError(response, err)
 		return
 	}
 	reservationID, err := s.randomID(16)
@@ -266,13 +397,15 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		Principal: authorized.Principal, IdempotencyKey: input.IdempotencyKey,
 		RequestHash: hash, JobID: input.JobID, CreatedAt: now,
 	}
-	createdJob, created, err := s.repository.Create(request.Context(), job, record)
+	createdJob, created, err := s.repository.Create(request.Context(), job, record, validatedImage)
 	if err != nil {
 		switch {
 		case errors.Is(err, jobs.ErrIdempotencyConflict):
 			s.writeError(response, http.StatusConflict, contracts.CodeIdempotencyConflict, "idempotency key belongs to a different request")
 		case errors.Is(err, jobs.ErrQuotaExceeded):
 			s.writeError(response, http.StatusTooManyRequests, contracts.CodeQuotaExceeded, "active generation quota exceeded")
+		case errors.Is(err, jobs.ErrImageNotFound), errors.Is(err, jobs.ErrImageConflict), errors.Is(err, jobs.ErrImageExpired):
+			s.writeImageError(response, err)
 		default:
 			s.writeError(response, http.StatusServiceUnavailable, contracts.CodeTemporarilyUnavailable, "job transaction failed")
 		}
@@ -408,6 +541,42 @@ func (s *Server) download(response http.ResponseWriter, request *http.Request, j
 		}
 	}
 	s.writeJSON(response, http.StatusOK, contracts.DownloadAuthorization{URL: url, ExpiresAt: now.Add(ttl), Artifact: artifactView})
+}
+
+func (s *Server) writeImageError(response http.ResponseWriter, err error) {
+	if errors.Is(err, jobs.ErrImageNotFound) {
+		s.writeError(response, http.StatusNotFound, contracts.CodeNotFound, "image validation was not found")
+		return
+	}
+	if errors.Is(err, jobs.ErrImageConflict) {
+		s.writeError(response, http.StatusConflict, contracts.CodeImageValidationConflict, "image validation state conflicts with the request")
+		return
+	}
+	if errors.Is(err, jobs.ErrImageExpired) {
+		s.writeError(response, http.StatusGone, contracts.CodeImageUploadExpired, "image upload has expired")
+		return
+	}
+	normalized := contracts.NormalizeError(err)
+	status := http.StatusBadRequest
+	switch normalized.Code {
+	case contracts.CodeImageInvalid, contracts.CodeImageChecksumMismatch:
+	case contracts.CodeImageTooLarge:
+		status = http.StatusRequestEntityTooLarge
+	case contracts.CodeImageNoFace, contracts.CodeImageNotFrontal:
+		status = http.StatusUnprocessableEntity
+	case contracts.CodeImageFaceDetection:
+		status = http.StatusServiceUnavailable
+	case contracts.CodeImageUploadExpired:
+		status = http.StatusGone
+	case contracts.CodeImageValidationConflict:
+		status = http.StatusConflict
+	case contracts.CodeNotFound:
+		status = http.StatusNotFound
+	default:
+		s.writeError(response, http.StatusServiceUnavailable, contracts.CodeTemporarilyUnavailable, "image validation is temporarily unavailable")
+		return
+	}
+	s.writeError(response, status, normalized.Code, normalized.Message)
 }
 
 func (s *Server) writeJobError(response http.ResponseWriter, err error) {

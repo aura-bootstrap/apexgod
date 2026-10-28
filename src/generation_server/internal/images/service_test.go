@@ -75,7 +75,7 @@ func testConfigRef() contracts.ConfigRef {
 	return contracts.ConfigRef{Track: "v3", ParamVersion: 7, ContractVersion: contracts.ContractVersionV3}
 }
 
-func TestImageValidationLifecycleAndSingleConsumption(t *testing.T) {
+func TestImageValidationLifecycleAndJobBinding(t *testing.T) {
 	fixture := newImageServiceFixture(t)
 	content := testImageBytes(t, "png", 3, 2)
 	ref := testConfigRef()
@@ -86,14 +86,14 @@ func TestImageValidationLifecycleAndSingleConsumption(t *testing.T) {
 		t.Fatalf("upload metadata = %#v", record)
 	}
 	fixture.write(t, upload, content)
-	validated, err := fixture.service.Complete(context.Background(), record.ImageID, "principal-a")
+	validated, err := fixture.service.Complete(context.Background(), record.ImageID, "principal-a", ref)
 	if err != nil || validated.Status != contracts.ImageValidated || validated.Version != 2 {
 		t.Fatalf("complete = %#v, %v", validated, err)
 	}
 	if fixture.faces.calls != 1 || !bytes.Equal(fixture.faces.data[0], content) {
 		t.Fatalf("face calls or bytes = %d", fixture.faces.calls)
 	}
-	duplicate, err := fixture.service.Complete(context.Background(), record.ImageID, "principal-a")
+	duplicate, err := fixture.service.Complete(context.Background(), record.ImageID, "principal-a", ref)
 	if err != nil || duplicate.Version != validated.Version || fixture.faces.calls != 1 {
 		t.Fatalf("duplicate complete = %#v, calls=%d, err=%v", duplicate, fixture.faces.calls, err)
 	}
@@ -108,21 +108,18 @@ func TestImageValidationLifecycleAndSingleConsumption(t *testing.T) {
 		{name: "错 SHA", principal: "principal-a", ref: ref, sha256: strings.Repeat("0", 64)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := fixture.service.Consume(context.Background(), record.ImageID, test.principal, test.ref, test.sha256, "job-1", fixture.now.Add(48*time.Hour)); err == nil {
+			if _, err := fixture.service.ValidatedForJob(context.Background(), record.ImageID, test.principal, test.ref, test.sha256); err == nil {
 				t.Fatal("mismatched consumption was accepted")
 			}
 		})
 	}
-	consumed, err := fixture.service.Consume(context.Background(), record.ImageID, "principal-a", ref, validated.SHA256, "job-1", fixture.now.Add(48*time.Hour))
-	if err != nil || consumed.Status != contracts.ImageConsumed || consumed.JobID != "job-1" || !consumed.ExpiresAt.Equal(fixture.now.Add(48*time.Hour)) {
-		t.Fatalf("consume = %#v, %v", consumed, err)
-	}
-	if _, err := fixture.service.Consume(context.Background(), record.ImageID, "principal-a", ref, validated.SHA256, "job-2", fixture.now.Add(72*time.Hour)); err == nil {
-		t.Fatal("one image was consumed by two jobs")
+	bound, err := fixture.service.ValidatedForJob(context.Background(), record.ImageID, "principal-a", ref, validated.SHA256)
+	if err != nil || bound.Version != validated.Version || bound.Status != contracts.ImageValidated {
+		t.Fatalf("validated job binding = %#v, %v", bound, err)
 	}
 	stored, err := fixture.repository.Get(context.Background(), record.ImageID)
-	if err != nil || stored.JobID != "job-1" || stored.Version != 3 {
-		t.Fatalf("failed replay mutated validation = %#v, %v", stored, err)
+	if err != nil || stored.Status != contracts.ImageValidated || stored.Version != 2 {
+		t.Fatalf("read-only job binding mutated validation = %#v, %v", stored, err)
 	}
 }
 
@@ -132,7 +129,7 @@ func TestImagePrecheckOwnershipExpiryAndFailures(t *testing.T) {
 		content := testImageBytes(t, "png", 2, 2)
 		upload := fixture.create(t, content, "principal-a", testConfigRef())
 		fixture.write(t, upload, content)
-		if _, err := fixture.service.Complete(context.Background(), upload.Validation.ImageID, "principal-b"); err == nil {
+		if _, err := fixture.service.Complete(context.Background(), upload.Validation.ImageID, "principal-b", testConfigRef()); err == nil {
 			t.Fatal("cross-principal completion was accepted")
 		}
 		if fixture.faces.calls != 0 {
@@ -188,7 +185,7 @@ func TestImagePrecheckOwnershipExpiryAndFailures(t *testing.T) {
 		if stored.Status != contracts.ImageUploaded {
 			t.Fatalf("temporary detection failure changed status = %#v", stored)
 		}
-		if _, err := fixture.service.Complete(context.Background(), upload.Validation.ImageID, "principal-a"); err != nil {
+		if _, err := fixture.service.Complete(context.Background(), upload.Validation.ImageID, "principal-a", testConfigRef()); err != nil {
 			t.Fatal(err)
 		}
 		if fixture.faces.calls != 2 {
@@ -219,7 +216,7 @@ func TestImageChecksumMismatchIsRejectedBeforeFaceDetection(t *testing.T) {
 }
 
 func completeError(service *Service, imageID, principal string) error {
-	_, err := service.Complete(context.Background(), imageID, principal)
+	_, err := service.Complete(context.Background(), imageID, principal, testConfigRef())
 	return err
 }
 

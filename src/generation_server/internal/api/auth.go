@@ -14,13 +14,21 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 )
 
+type AuthorizationPurpose string
+
+const (
+	AuthorizationCreateJob   AuthorizationPurpose = "create_job"
+	AuthorizationImageUpload AuthorizationPurpose = "image_upload"
+)
+
 type AuthorizationRequest struct {
-	SignedEnvelope  json.RawMessage     `json:"signed_envelope"`
-	SourceIP        string              `json:"source_ip"`
-	ConfigRef       contracts.ConfigRef `json:"config_ref"`
-	ClientVersion   string              `json:"client_version"`
-	TemplateID      string              `json:"template_id"`
-	TemplateVersion int64               `json:"template_version"`
+	SignedEnvelope  json.RawMessage      `json:"signed_envelope"`
+	SourceIP        string               `json:"source_ip"`
+	ConfigRef       contracts.ConfigRef  `json:"config_ref"`
+	ClientVersion   string               `json:"client_version"`
+	Purpose         AuthorizationPurpose `json:"purpose"`
+	TemplateID      string               `json:"template_id"`
+	TemplateVersion int64                `json:"template_version"`
 }
 
 // AuthorizationResult is the normalized in-process result. The Lambda wire
@@ -48,8 +56,8 @@ type authorizationResponseWire struct {
 	ExpiresAt *int64                       `json:"expires_at,omitempty"`
 }
 
-// Authorizer is called by POST /v1/jobs only. Existing job access uses the
-// independent job bearer token and never calls this interface.
+// Authorizer is called only for new image uploads and jobs. Existing job access
+// uses the independent job bearer token and never calls this interface.
 type Authorizer interface {
 	AuthorizeGeneration(context.Context, AuthorizationRequest) (AuthorizationResult, error)
 }
@@ -106,12 +114,15 @@ func (a *LambdaAuthorizer) AuthorizeGeneration(ctx context.Context, request Auth
 		}
 		return AuthorizationResult{}, &contracts.Error{Code: code, Message: message}
 	}
-	if wire.Code != "" || wire.Message != "" || wire.ConfigRef == nil || wire.Policy == nil || wire.Execution == nil || wire.ExpiresAt == nil {
+	if wire.Code != "" || wire.Message != "" || wire.ConfigRef == nil || wire.Policy == nil || wire.ExpiresAt == nil {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization response is missing required success fields"}
 	}
 	result := AuthorizationResult{
-		Principal: wire.Principal, ConfigRef: *wire.ConfigRef, Policy: *wire.Policy, Execution: *wire.Execution,
+		Principal: wire.Principal, ConfigRef: *wire.ConfigRef, Policy: *wire.Policy,
 		ExpiresAt: time.Unix(*wire.ExpiresAt, 0).UTC(),
+	}
+	if wire.Execution != nil {
+		result.Execution = *wire.Execution
 	}
 	if result.ConfigRef != request.ConfigRef {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeForbidden, Message: "authorization config reference mismatch"}
@@ -122,7 +133,7 @@ func (a *LambdaAuthorizer) AuthorizeGeneration(ctx context.Context, request Auth
 	if err := result.Policy.Validate(); err != nil {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization policy is invalid", Cause: err}
 	}
-	if err := validateExecutionTemplate(result.Execution, request); err != nil {
+	if err := validateAuthorizationPurpose(result.Execution, request); err != nil {
 		return AuthorizationResult{}, &contracts.Error{Code: contracts.CodeAuthorizationFailed, Message: "authorization execution snapshot is invalid", Cause: err}
 	}
 	return result, nil
@@ -133,6 +144,23 @@ func validateExecutionTemplate(execution contracts.ExecutionSnapshot, request Au
 		return errors.New("authorization template mismatch")
 	}
 	return execution.Validate()
+}
+
+func validateAuthorizationPurpose(execution contracts.ExecutionSnapshot, request AuthorizationRequest) error {
+	switch request.Purpose {
+	case AuthorizationCreateJob:
+		return validateExecutionTemplate(execution, request)
+	case AuthorizationImageUpload:
+		if request.TemplateID != "" || request.TemplateVersion != 0 {
+			return errors.New("image upload authorization cannot select a template")
+		}
+		if execution != (contracts.ExecutionSnapshot{}) {
+			return errors.New("image upload authorization cannot contain provider execution")
+		}
+		return nil
+	default:
+		return errors.New("authorization purpose is invalid")
+	}
 }
 
 func (r AuthorizationResult) Validate(request AuthorizationRequest, now time.Time) error {
@@ -148,5 +176,5 @@ func (r AuthorizationResult) Validate(request AuthorizationRequest, now time.Tim
 	if err := r.Policy.Validate(); err != nil {
 		return err
 	}
-	return validateExecutionTemplate(r.Execution, request)
+	return validateAuthorizationPurpose(r.Execution, request)
 }

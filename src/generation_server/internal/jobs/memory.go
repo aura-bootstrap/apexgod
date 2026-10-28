@@ -25,12 +25,14 @@ type MemoryRepository struct {
 	idempotency  map[string]contracts.IdempotencyRecord
 	reservations map[string]contracts.QuotaReservation
 	accounts     map[string]*quotaAccount
+	images       map[string]contracts.ImageValidation
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		jobs: make(map[string]*contracts.Job), idempotency: make(map[string]contracts.IdempotencyRecord),
 		reservations: make(map[string]contracts.QuotaReservation), accounts: make(map[string]*quotaAccount),
+		images: make(map[string]contracts.ImageValidation),
 	}
 }
 
@@ -39,8 +41,8 @@ func idempotencyMapKey(principal, key string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (r *MemoryRepository) Create(_ context.Context, job *contracts.Job, record *contracts.IdempotencyRecord) (*contracts.Job, bool, error) {
-	if err := validateCreate(job, record); err != nil {
+func (r *MemoryRepository) Create(_ context.Context, job *contracts.Job, record *contracts.IdempotencyRecord, image *contracts.ImageValidation) (*contracts.Job, bool, error) {
+	if err := validateCreate(job, record, image); err != nil {
 		return nil, false, err
 	}
 	r.mu.Lock()
@@ -65,21 +67,79 @@ func (r *MemoryRepository) Create(_ context.Context, job *contracts.Job, record 
 	if r.jobs[job.ID] != nil {
 		return nil, false, ErrVersionConflict
 	}
+	currentImage, exists := r.images[image.ImageID]
+	if !exists {
+		return nil, false, ErrImageNotFound
+	}
+	if currentImage.Version != image.Version || currentImage.Status != contracts.ImageValidated ||
+		currentImage.Principal != image.Principal || currentImage.ConfigRef != image.ConfigRef || currentImage.SHA256 != image.SHA256 {
+		return nil, false, ErrImageConflict
+	}
+	consumed, err := consumeImage(&currentImage, job)
+	if err != nil {
+		return nil, false, err
+	}
 	account := r.accounts[job.Principal]
+	reservedUnits, activeJobs := int64(0), 0
+	if account != nil {
+		reservedUnits, activeJobs = account.ReservedUnits, account.ActiveJobs
+	}
+	if job.QuotaReservation.Units <= 0 || job.QuotaReservation.Units > job.QuotaReservation.Limit-reservedUnits ||
+		activeJobs >= job.PolicySnapshot.MaxJobsPerPrincipal {
+		return nil, false, ErrQuotaExceeded
+	}
 	if account == nil {
 		account = &quotaAccount{}
 		r.accounts[job.Principal] = account
-	}
-	if job.QuotaReservation.Units <= 0 || job.QuotaReservation.Units > job.QuotaReservation.Limit-account.ReservedUnits ||
-		account.ActiveJobs >= job.PolicySnapshot.MaxJobsPerPrincipal {
-		return nil, false, ErrQuotaExceeded
 	}
 	account.ReservedUnits += job.QuotaReservation.Units
 	account.ActiveJobs++
 	r.jobs[job.ID] = CloneJob(job)
 	r.idempotency[key] = *record
 	r.reservations[job.ID] = job.QuotaReservation
+	r.images[image.ImageID] = *consumed
 	return CloneJob(job), true, nil
+}
+
+func (r *MemoryRepository) CreateImage(_ context.Context, record *contracts.ImageValidation) error {
+	if record == nil || record.Status != contracts.ImageUploaded || record.Version != 1 || record.Validate() != nil {
+		return ErrImageConflict
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.images[record.ImageID]; exists {
+		return ErrImageConflict
+	}
+	r.images[record.ImageID] = *record
+	return nil
+}
+
+func (r *MemoryRepository) GetImage(_ context.Context, imageID string) (*contracts.ImageValidation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	record, exists := r.images[imageID]
+	if !exists {
+		return nil, ErrImageNotFound
+	}
+	clone := record
+	return &clone, nil
+}
+
+func (r *MemoryRepository) SaveImage(_ context.Context, expectedVersion int64, next *contracts.ImageValidation) error {
+	if next == nil {
+		return ErrImageConflict
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	old, exists := r.images[next.ImageID]
+	if !exists {
+		return ErrImageNotFound
+	}
+	if old.Version != expectedVersion || contracts.ValidateImageTransition(&old, next) != nil {
+		return ErrImageConflict
+	}
+	r.images[next.ImageID] = *next
+	return nil
 }
 
 func (r *MemoryRepository) Get(_ context.Context, jobID string) (*contracts.Job, error) {

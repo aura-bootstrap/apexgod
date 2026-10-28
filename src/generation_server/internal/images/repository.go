@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 
 	"fengshen-slicer/generation_server/contracts"
 )
@@ -19,7 +18,6 @@ type Repository interface {
 	Create(context.Context, *contracts.ImageValidation) error
 	Get(context.Context, string) (*contracts.ImageValidation, error)
 	Save(context.Context, int64, *contracts.ImageValidation) error
-	Consume(context.Context, string, string, contracts.ConfigRef, string, string, time.Time, time.Time) (*contracts.ImageValidation, error)
 }
 
 type MemoryRepository struct {
@@ -77,37 +75,4 @@ func (r *MemoryRepository) Save(_ context.Context, expectedVersion int64, next *
 	}
 	r.records[next.ImageID] = *cloneValidation(next)
 	return nil
-}
-
-func (r *MemoryRepository) Consume(
-	_ context.Context,
-	imageID, principal string,
-	ref contracts.ConfigRef,
-	sha256, jobID string,
-	now, retainUntil time.Time,
-) (*contracts.ImageValidation, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	old, exists := r.records[imageID]
-	if !exists {
-		return nil, ErrImageNotFound
-	}
-	if old.Status != contracts.ImageValidated || old.Principal != principal || old.ConfigRef != ref || old.SHA256 != sha256 ||
-		!contracts.ValidIdentifier(jobID) || retainUntil.Before(now) {
-		return nil, ErrImageConflict
-	}
-	if !now.Before(old.ExpiresAt) {
-		return nil, ErrImageExpired
-	}
-	next := *cloneValidation(&old)
-	next.Status = contracts.ImageConsumed
-	next.JobID = jobID
-	next.ExpiresAt = retainUntil.UTC()
-	next.UpdatedAt = now.UTC()
-	next.Version = old.Version + 1
-	if contracts.ValidateImageTransition(&old, &next) != nil {
-		return nil, ErrImageConflict
-	}
-	r.records[imageID] = next
-	return cloneValidation(&next), nil
 }

@@ -56,28 +56,35 @@ func TestDynamoCreateIsOneJobIdempotencyQuotaTransaction(t *testing.T) {
 	}
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	job := testJob("ddb-job", "principal", "idem-key", "request-hash", now)
-	createdJob, created, err := repository.Create(context.Background(), job, testRecord(job))
+	createdJob, created, err := repository.Create(context.Background(), job, testRecord(job), testImage(job))
 	if err != nil || !created || createdJob.ID != job.ID {
 		t.Fatalf("DynamoDB create: created=%v job=%#v err=%v", created, createdJob, err)
 	}
-	if len(client.transactInputs) != 1 || len(client.transactInputs[0].TransactItems) != 4 {
-		t.Fatalf("create did not use one four-item transaction: %#v", client.transactInputs)
+	if len(client.transactInputs) != 1 || len(client.transactInputs[0].TransactItems) != 5 {
+		t.Fatalf("create did not use one five-item transaction: %#v", client.transactInputs)
 	}
 	items := client.transactInputs[0].TransactItems
-	if items[0].Put == nil || items[1].Put == nil || items[2].Put == nil || items[3].Update == nil {
-		t.Fatal("transaction is missing job/idempotency/reservation/account item")
+	if items[0].Put == nil || items[1].Put == nil || items[2].Put == nil || items[3].Update == nil || items[4].Put == nil {
+		t.Fatal("transaction is missing job/idempotency/reservation/account/image item")
 	}
 	for index := 0; index < 3; index++ {
 		if aws.ToString(items[index].Put.TableName) != "generation-v3" || !strings.Contains(aws.ToString(items[index].Put.ConditionExpression), "attribute_not_exists") {
 			t.Fatalf("unsafe conditional put at %d", index)
 		}
 	}
+	image := items[4].Put
+	if !strings.Contains(aws.ToString(image.ConditionExpression), "version = :image_expected") ||
+		!strings.Contains(aws.ToString(image.ConditionExpression), "#state = :validated") ||
+		image.ExpressionAttributeValues[":image_expected"].(*ddbtypes.AttributeValueMemberN).Value != "2" {
+		t.Fatalf("image consumption is not atomically guarded: %#v", image)
+	}
 	account := items[3].Update
-	if !strings.Contains(aws.ToString(account.ConditionExpression), "reserved_units + :units <= :limit") ||
-		!strings.Contains(aws.ToString(account.UpdateExpression), "if_not_exists(reserved_units") {
+	if !strings.Contains(aws.ToString(account.ConditionExpression), "reserved_units <= :remaining") ||
+		!strings.Contains(aws.ToString(account.UpdateExpression), "if_not_exists(reserved_units") ||
+		account.ExpressionAttributeValues[":remaining"].(*ddbtypes.AttributeValueMemberN).Value != "3" {
 		t.Fatalf("quota account is not atomically bounded: %#v", account)
 	}
-	if !strings.Contains(aws.ToString(account.ConditionExpression), "active_jobs + :one <= :job_limit") ||
+	if !strings.Contains(aws.ToString(account.ConditionExpression), "active_jobs < :job_limit") ||
 		!strings.Contains(aws.ToString(account.UpdateExpression), "active_jobs = if_not_exists(active_jobs, :zero) + :one") ||
 		account.ExpressionAttributeValues[":job_limit"].(*ddbtypes.AttributeValueMemberN).Value != "10" ||
 		account.ExpressionAttributeValues[":one"].(*ddbtypes.AttributeValueMemberN).Value != "1" {
@@ -99,7 +106,7 @@ func TestDynamoCreateMapsQuotaConditionAndIdempotencyConflict(t *testing.T) {
 		{}, {}, {}, {Code: aws.String("ConditionalCheckFailed")},
 	}}}
 	repository, _ := NewDynamoDBRepository(client, "generation-v3")
-	if _, _, err := repository.Create(context.Background(), job, testRecord(job)); !errors.Is(err, ErrQuotaExceeded) {
+	if _, _, err := repository.Create(context.Background(), job, testRecord(job), testImage(job)); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("quota cancellation error = %v", err)
 	}
 	existingJob := testJob("existing", "principal", "idem-key", "different-hash", now)
@@ -109,11 +116,23 @@ func TestDynamoCreateMapsQuotaConditionAndIdempotencyConflict(t *testing.T) {
 	}
 	conflictClient := &fakeDynamoDB{getOutputs: []*dynamodb.GetItemOutput{{Item: existingItem}}}
 	conflictRepository, _ := NewDynamoDBRepository(conflictClient, "generation-v3")
-	if _, _, err := conflictRepository.Create(context.Background(), job, testRecord(job)); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := conflictRepository.Create(context.Background(), job, testRecord(job), testImage(job)); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("existing different hash error = %v", err)
 	}
 	if len(conflictClient.transactInputs) != 0 {
 		t.Fatal("different request hash performed a quota transaction")
+	}
+}
+
+func TestDynamoCreateMapsImageConditionConflict(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	job := testJob("ddb-image-conflict", "principal", "idem-key", "request-hash", now)
+	client := &fakeDynamoDB{transactErr: &ddbtypes.TransactionCanceledException{CancellationReasons: []ddbtypes.CancellationReason{
+		{}, {}, {}, {}, {Code: aws.String("ConditionalCheckFailed")},
+	}}}
+	repository, _ := NewDynamoDBRepository(client, "generation-v3")
+	if _, _, err := repository.Create(context.Background(), job, testRecord(job), testImage(job)); !errors.Is(err, ErrImageConflict) {
+		t.Fatalf("image cancellation error = %v", err)
 	}
 }
 
@@ -159,7 +178,7 @@ func TestDynamoCreateRejectsMismatchedRecordBeforeIO(t *testing.T) {
 	job := testJob("ddb-job", "principal", "idem-key", "request-hash", now)
 	record := testRecord(job)
 	record.JobID = "another-job"
-	if _, _, err := repository.Create(context.Background(), job, record); !errors.Is(err, ErrInvalidTransition) {
+	if _, _, err := repository.Create(context.Background(), job, record, testImage(job)); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("mismatched create record error = %v", err)
 	}
 	if len(client.getInputs) != 0 || len(client.transactInputs) != 0 {
@@ -274,7 +293,7 @@ func TestDynamoIdempotentReplayDoesNotWriteOrRotateToken(t *testing.T) {
 	repository, _ := NewDynamoDBRepository(client, "generation-v3")
 	candidate := testJob(existing.ID, existing.Principal, existing.IdempotencyKey, existing.RequestHash, now.Add(time.Second))
 	candidate.AccessTokenHash = existing.AccessTokenHash
-	returned, created, err := repository.Create(context.Background(), candidate, testRecord(candidate))
+	returned, created, err := repository.Create(context.Background(), candidate, testRecord(candidate), testImage(candidate))
 	if err != nil || created {
 		t.Fatalf("idempotent replay: created=%v err=%v", created, err)
 	}
@@ -289,7 +308,7 @@ func TestDynamoIdempotentReplayDoesNotWriteOrRotateToken(t *testing.T) {
 	conflictClient := &fakeDynamoDB{getOutputs: []*dynamodb.GetItemOutput{{Item: idempotencyItem}, {Item: existingItem}}}
 	conflictRepository, _ := NewDynamoDBRepository(conflictClient, "generation-v3")
 	candidate.AccessTokenHash = strings.Repeat("cd", 32)
-	if _, _, err := conflictRepository.Create(context.Background(), candidate, testRecord(candidate)); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := conflictRepository.Create(context.Background(), candidate, testRecord(candidate), testImage(candidate)); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("different token replay error = %v", err)
 	}
 	if len(conflictClient.transactInputs) != 0 {

@@ -9,12 +9,14 @@ import (
 
 	"fengshen-slicer/generation_server/internal/api"
 	"fengshen-slicer/generation_server/internal/artifacts"
+	"fengshen-slicer/generation_server/internal/images"
 	"fengshen-slicer/generation_server/internal/jobs"
 	"fengshen-slicer/generation_server/internal/worker"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	lambdaservice "github.com/aws/aws-sdk-go-v2/service/lambda"
+	"github.com/aws/aws-sdk-go-v2/service/rekognition"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 )
@@ -53,7 +55,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("generationapi authorizer: %v", err)
 	}
-	server, err := api.NewServer(repository, authorizer, store, dispatcher)
+	faces, err := images.NewRekognitionFaceValidator(rekognition.NewFromConfig(cfg))
+	if err != nil {
+		log.Fatalf("generationapi face validator: %v", err)
+	}
+	imageService, err := images.NewService(store, images.NewJobRepository(repository), faces, images.DefaultLimits())
+	if err != nil {
+		log.Fatalf("generationapi image service: %v", err)
+	}
+	server, err := api.NewServer(repository, authorizer, store, imageService, dispatcher)
 	if err != nil {
 		log.Fatalf("generationapi server: %v", err)
 	}

@@ -29,10 +29,16 @@ func testExecutionSnapshot() contracts.ExecutionSnapshot {
 	}
 }
 
+const testImageSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 func testJob(id, principal, key, hash string, now time.Time) *contracts.Job {
+	input, _ := json.Marshal(contracts.PortraitVideoInput{
+		Image:      contracts.ImageRef{ImageID: "image-" + id, SHA256: testImageSHA},
+		TemplateID: "template-1", TemplateVersion: 1, Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
+	})
 	return &contracts.Job{
 		ID: id, Principal: principal, IdempotencyKey: key, RequestHash: hash,
-		Status: contracts.JobQueued, Input: json.RawMessage(`{"prompt":"x"}`), Materials: []contracts.Material{},
+		Status: contracts.JobQueued, Input: input, Materials: []contracts.Material{},
 		ConfigRef:         contracts.ConfigRef{Track: "v3", ParamVersion: 1, ContractVersion: 2},
 		ExecutionSnapshot: testExecutionSnapshot(),
 		PolicySnapshot: contracts.PolicySnapshot{
@@ -60,10 +66,45 @@ func testRecord(job *contracts.Job) *contracts.IdempotencyRecord {
 	}
 }
 
+func testImage(job *contracts.Job) *contracts.ImageValidation {
+	return &contracts.ImageValidation{
+		ImageID: "image-" + job.ID, Principal: job.Principal, StorageKey: "images/image-" + job.ID + "/source",
+		SHA256: testImageSHA, Size: 1, Status: contracts.ImageValidated, ConfigRef: job.ConfigRef,
+		ExpiresAt: job.CreatedAt.Add(24 * time.Hour), CreatedAt: job.CreatedAt.Add(-time.Minute),
+		UpdatedAt: job.CreatedAt.Add(-time.Minute), Version: 2,
+	}
+}
+
+func seedTestImage(t *testing.T, repository *MemoryRepository, job *contracts.Job) *contracts.ImageValidation {
+	t.Helper()
+	image := testImage(job)
+	if _, err := repository.GetImage(context.Background(), image.ImageID); err == nil {
+		return image
+	}
+	uploaded := *image
+	uploaded.Status = contracts.ImageUploaded
+	uploaded.Version = 1
+	if err := repository.CreateImage(context.Background(), &uploaded); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.SaveImage(context.Background(), 1, image); err != nil {
+		t.Fatal(err)
+	}
+	return image
+}
+
+func createMemoryJob(t *testing.T, repository *MemoryRepository, job *contracts.Job) (*contracts.Job, bool, error) {
+	t.Helper()
+	image := seedTestImage(t, repository, job)
+	return repository.Create(context.Background(), job, testRecord(job), image)
+}
+
 func TestMemoryConcurrentIdempotentCreate(t *testing.T) {
 	repository := NewMemoryRepository()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	const callers = 24
+	sharedJob := testJob("shared-job", "principal-a", "same-key", "same-hash", now)
+	sharedImage := seedTestImage(t, repository, sharedJob)
 	var created atomic.Int32
 	ids := make(chan string, callers)
 	errorsChannel := make(chan error, callers)
@@ -73,7 +114,7 @@ func TestMemoryConcurrentIdempotentCreate(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			job := testJob("shared-job", "principal-a", "same-key", "same-hash", now)
-			createdJob, wasCreated, err := repository.Create(context.Background(), job, testRecord(job))
+			createdJob, wasCreated, err := repository.Create(context.Background(), job, testRecord(job), sharedImage)
 			if err != nil {
 				errorsChannel <- err
 				return
@@ -110,16 +151,16 @@ func TestMemoryConcurrentIdempotentCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	conflicting := testJob("different-job", "principal-a", "same-key", "different-hash", now)
-	if _, _, err := repository.Create(context.Background(), conflicting, testRecord(conflicting)); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := createMemoryJob(t, repository, conflicting); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("same key/different hash error = %v", err)
 	}
 	differentJob := testJob("different-job", "principal-a", "same-key", "same-hash", now)
-	if _, _, err := repository.Create(context.Background(), differentJob, testRecord(differentJob)); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := createMemoryJob(t, repository, differentJob); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("same key/different job identity error = %v", err)
 	}
 	differentToken := testJob(first, "principal-a", "same-key", "same-hash", now)
 	differentToken.AccessTokenHash = "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	if _, _, err := repository.Create(context.Background(), differentToken, testRecord(differentToken)); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := createMemoryJob(t, repository, differentToken); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("same key/different token error = %v", err)
 	}
 	afterConflicts, err := repository.Get(context.Background(), first)
@@ -127,7 +168,7 @@ func TestMemoryConcurrentIdempotentCreate(t *testing.T) {
 		t.Fatalf("conflicting replay mutated the original job: %#v, %v", afterConflicts, err)
 	}
 	otherPrincipal := testJob("other-principal-job", "principal-b", "same-key", "same-hash", now)
-	if _, wasCreated, err := repository.Create(context.Background(), otherPrincipal, testRecord(otherPrincipal)); err != nil || !wasCreated {
+	if _, wasCreated, err := createMemoryJob(t, repository, otherPrincipal); err != nil || !wasCreated {
 		t.Fatalf("principal idempotency isolation: created=%v err=%v", wasCreated, err)
 	}
 	original.Input[0] = 'X'
@@ -137,19 +178,64 @@ func TestMemoryConcurrentIdempotentCreate(t *testing.T) {
 	}
 }
 
+func TestMemoryImageConsumptionAndReplayAreAtomic(t *testing.T) {
+	repository := NewMemoryRepository()
+	now := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	first := testJob("image-job-a", "principal", "image-key-a", "image-hash-a", now)
+	first.RetainUntil = now.Add(72 * time.Hour)
+	image := seedTestImage(t, repository, first)
+	createdJob, created, err := repository.Create(context.Background(), first, testRecord(first), image)
+	if err != nil || !created {
+		t.Fatalf("create image job: created=%v err=%v", created, err)
+	}
+	stored, err := repository.GetImage(context.Background(), image.ImageID)
+	if err != nil || stored.Status != contracts.ImageConsumed || stored.JobID != createdJob.ID || stored.Version != 3 ||
+		!stored.ExpiresAt.Equal(first.RetainUntil) {
+		t.Fatalf("consumed image = %#v, %v", stored, err)
+	}
+	replayed, created, err := repository.Create(context.Background(), first, testRecord(first), image)
+	if err != nil || created || replayed.ID != first.ID {
+		t.Fatalf("image job replay: created=%v job=%#v err=%v", created, replayed, err)
+	}
+	second := testJob("image-job-b", "principal", "image-key-b", "image-hash-b", now)
+	var input contracts.PortraitVideoInput
+	if err := json.Unmarshal(second.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	input.Image.ImageID = image.ImageID
+	second.Input, err = json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repository.Create(context.Background(), second, testRecord(second), image); !errors.Is(err, ErrImageConflict) {
+		t.Fatalf("second image consumer error = %v", err)
+	}
+	after, err := repository.GetImage(context.Background(), image.ImageID)
+	if err != nil || after.Version != stored.Version || after.JobID != first.ID {
+		t.Fatalf("failed replay mutated consumed image = %#v, %v", after, err)
+	}
+	if repository.ActiveJobs("principal") != 1 || repository.ReservedUnits("principal") != 2 {
+		t.Fatal("image replay or conflict changed quota")
+	}
+}
+
 func TestMemoryQuotaSettlementAndNeedsReviewRetention(t *testing.T) {
 	repository := NewMemoryRepository()
 	ctx := context.Background()
 	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	for _, id := range []string{"job-a", "job-b"} {
 		job := testJob(id, "principal", "key-"+id, "hash-"+id, now)
-		if _, created, err := repository.Create(ctx, job, testRecord(job)); err != nil || !created {
+		if _, created, err := createMemoryJob(t, repository, job); err != nil || !created {
 			t.Fatalf("create %s: %v", id, err)
 		}
 	}
 	third := testJob("job-c", "principal", "key-c", "hash-c", now)
-	if _, _, err := repository.Create(ctx, third, testRecord(third)); !errors.Is(err, ErrQuotaExceeded) {
+	if _, _, err := createMemoryJob(t, repository, third); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("quota error = %v", err)
+	}
+	thirdImage, err := repository.GetImage(context.Background(), "image-"+third.ID)
+	if err != nil || thirdImage.Status != contracts.ImageValidated || thirdImage.Version != 2 {
+		t.Fatalf("quota failure consumed its image = %#v, %v", thirdImage, err)
 	}
 	if _, err := Mutate(ctx, repository, "job-a", now, func(job *contracts.Job) error {
 		job.Status = contracts.JobSubmitting
@@ -168,7 +254,7 @@ func TestMemoryQuotaSettlementAndNeedsReviewRetention(t *testing.T) {
 	if got := repository.ReservedUnits("principal"); got != 2 {
 		t.Fatalf("reserved after release = %d, want 2", got)
 	}
-	if _, created, err := repository.Create(ctx, third, testRecord(third)); err != nil || !created {
+	if _, created, err := createMemoryJob(t, repository, third); err != nil || !created {
 		t.Fatalf("create after release: created=%v err=%v", created, err)
 	}
 	if _, err := Mutate(ctx, repository, "job-c", now, func(job *contracts.Job) error {
@@ -208,10 +294,10 @@ func TestMemoryJobLimitReplayAndTerminalRelease(t *testing.T) {
 	now := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
 	first := testJob("job-a", "principal", "key-a", "hash-a", now)
 	first.PolicySnapshot.MaxJobsPerPrincipal = 1
-	if _, created, err := repository.Create(ctx, first, testRecord(first)); err != nil || !created {
+	if _, created, err := createMemoryJob(t, repository, first); err != nil || !created {
 		t.Fatalf("first create: created=%v err=%v", created, err)
 	}
-	if _, created, err := repository.Create(ctx, first, testRecord(first)); err != nil || created {
+	if _, created, err := createMemoryJob(t, repository, first); err != nil || created {
 		t.Fatalf("replay at job limit: created=%v err=%v", created, err)
 	}
 	if got := repository.ActiveJobs(first.Principal); got != 1 {
@@ -219,7 +305,7 @@ func TestMemoryJobLimitReplayAndTerminalRelease(t *testing.T) {
 	}
 	second := testJob("job-b", "principal", "key-b", "hash-b", now)
 	second.PolicySnapshot.MaxJobsPerPrincipal = 1
-	if _, _, err := repository.Create(ctx, second, testRecord(second)); !errors.Is(err, ErrQuotaExceeded) {
+	if _, _, err := createMemoryJob(t, repository, second); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("job limit error = %v", err)
 	}
 	if _, err := Mutate(ctx, repository, first.ID, now, func(job *contracts.Job) error {
@@ -248,7 +334,7 @@ func TestMemoryJobLimitReplayAndTerminalRelease(t *testing.T) {
 	if got := repository.ActiveJobs(first.Principal); got != 0 {
 		t.Fatalf("duplicate terminal settlement changed active jobs: %d", got)
 	}
-	if _, created, err := repository.Create(ctx, second, testRecord(second)); err != nil || !created {
+	if _, created, err := createMemoryJob(t, repository, second); err != nil || !created {
 		t.Fatalf("create after terminal release: created=%v err=%v", created, err)
 	}
 	if got := repository.ActiveJobs(first.Principal); got != 1 {
@@ -371,7 +457,7 @@ func TestSchedulingRecoveryAndCAS(t *testing.T) {
 	now := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	job := testJob("scheduled", "principal", "key", "hash", now)
 	job.NextPollAt = now.Add(time.Minute)
-	if _, _, err := repository.Create(ctx, job, testRecord(job)); err != nil {
+	if _, _, err := createMemoryJob(t, repository, job); err != nil {
 		t.Fatal(err)
 	}
 	if due, _ := repository.Due(ctx, now, 10); len(due) != 0 {
@@ -407,11 +493,16 @@ func TestMemoryCreateRejectsMismatchedRecordWithoutReservingQuota(t *testing.T) 
 	job := testJob("invalid-create", "principal", "key", "hash", now)
 	record := testRecord(job)
 	record.Principal = "another-principal"
-	if _, _, err := repository.Create(context.Background(), job, record); !errors.Is(err, ErrInvalidTransition) {
+	image := seedTestImage(t, repository, job)
+	if _, _, err := repository.Create(context.Background(), job, record, image); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("mismatched create record error = %v", err)
 	}
 	if reserved := repository.ReservedUnits(job.Principal); reserved != 0 {
 		t.Fatalf("invalid create reserved %d units", reserved)
+	}
+	storedImage, err := repository.GetImage(context.Background(), image.ImageID)
+	if err != nil || storedImage.Status != contracts.ImageValidated {
+		t.Fatalf("invalid create consumed its image = %#v, %v", storedImage, err)
 	}
 	if err := repository.Save(context.Background(), 1, nil); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("nil Save error = %v", err)
