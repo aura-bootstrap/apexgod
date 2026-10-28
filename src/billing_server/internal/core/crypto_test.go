@@ -79,12 +79,20 @@ func TestParamPackRoundTrip(t *testing.T) {
 	}
 	// 篡改密文/tag/AAD 全失败
 	bad := *p1
-	bad.CT = p1.CT[:4] + "A" + p1.CT[5:]
+	ciphertextReplacement := byte('A')
+	if p1.CT[4] == ciphertextReplacement {
+		ciphertextReplacement = 'B'
+	}
+	bad.CT = p1.CT[:4] + string(ciphertextReplacement) + p1.CT[5:]
 	if UnpackParams(key, &bad, aad, &out) == nil {
 		t.Fatal("密文篡改应失败")
 	}
 	bad = *p1
-	bad.Tag = p1.Tag[:4] + "A" + p1.Tag[5:]
+	tagReplacement := byte('A')
+	if p1.Tag[4] == tagReplacement {
+		tagReplacement = 'B'
+	}
+	bad.Tag = p1.Tag[:4] + string(tagReplacement) + p1.Tag[5:]
 	if UnpackParams(key, &bad, aad, &out) == nil {
 		t.Fatal("tag 篡改应失败")
 	}

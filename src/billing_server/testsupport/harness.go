@@ -25,13 +25,14 @@ const (
 )
 
 type SecretStore struct {
-	mu       sync.Mutex
-	values   map[string]string
-	versions map[string]int
+	mu        sync.Mutex
+	values    map[string]string
+	versions  map[string]int
+	getErrors map[string]error
 }
 
 func NewSecretStore() *SecretStore {
-	return &SecretStore{values: make(map[string]string), versions: make(map[string]int)}
+	return &SecretStore{values: make(map[string]string), versions: make(map[string]int), getErrors: make(map[string]error)}
 }
 
 func (s *SecretStore) PutSecretValue(_ context.Context, input *secretsmanager.PutSecretValueInput, _ ...func(*secretsmanager.Options)) (*secretsmanager.PutSecretValueOutput, error) {
@@ -53,6 +54,9 @@ func (s *SecretStore) GetSecretValue(_ context.Context, input *secretsmanager.Ge
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.getErrors[*input.SecretId]; err != nil {
+		return nil, err
+	}
 	value, ok := s.values[*input.SecretId]
 	if !ok {
 		return nil, fmt.Errorf("secret not found")
@@ -60,11 +64,29 @@ func (s *SecretStore) GetSecretValue(_ context.Context, input *secretsmanager.Ge
 	return &secretsmanager.GetSecretValueOutput{ARN: input.SecretId, SecretString: aws.String(value)}, nil
 }
 
+func (s *SecretStore) SetGetError(arn string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		delete(s.getErrors, arn)
+		return
+	}
+	s.getErrors[arn] = err
+}
+
+type HTTPResponse struct {
+	Path string
+	Body []byte
+}
+
 type Harness struct {
 	Server  *core.Server
 	Secrets *SecretStore
 	HTTP    *httptest.Server
 	Token   string
+
+	mu        sync.Mutex
+	responses []HTTPResponse
 }
 
 func New(t *testing.T) *Harness {
@@ -89,11 +111,26 @@ func (h *Harness) serveHTTP(response http.ResponseWriter, request *http.Request)
 	result := h.Server.HandleRequest(request.Context(), core.Request{
 		Method: request.Method, Path: path, Body: body, SourceIP: ip, AuthHeader: request.Header.Get("Authorization"),
 	})
+	payload, _ := json.Marshal(result)
+	h.mu.Lock()
+	h.responses = append(h.responses, HTTPResponse{Path: path, Body: append([]byte(nil), payload...)})
+	h.mu.Unlock()
 	response.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if !result.OK {
 		response.WriteHeader(statusForCode(result.Code))
 	}
-	_ = json.NewEncoder(response).Encode(result)
+	_, _ = response.Write(append(payload, '\n'))
+}
+
+func (h *Harness) Responses() []HTTPResponse {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	responses := make([]HTTPResponse, len(h.responses))
+	for index, response := range h.responses {
+		response.Body = append([]byte(nil), response.Body...)
+		responses[index] = response
+	}
+	return responses
 }
 
 func statusForCode(code string) int {

@@ -377,6 +377,30 @@ Invoke-Test 'Web and Android generated metadata are checked for both fields' {
   } 'Android version drift'
 }
 
+Invoke-Test 'release gate rejects Provider canaries in installers and release metadata' {
+  $canaries = @('test-deepseek-key-not-for-production', 'test-minimax-key-not-for-production')
+  $installerFixture = New-GroupFixture
+  $user = $installerFixture.Receipts[0].Definition
+  $installerPath = Join-Path $user.OutputDir ($user.InstallerBaseName + '.exe')
+  Write-TestFile -Path $installerPath -Text ('fresh-installer-' + $canaries[0])
+  $evidence = [pscustomobject]@{
+    StartedUtc = [DateTime]::UtcNow.AddSeconds(-2)
+    AppSoSha256 = Get-Sha256 -Path $installerFixture.SourceAppPaths['user']
+    SourceCommit = $script:TestCommit
+  }
+  $installerFixture.Receipts[0] = New-ChannelReceipt -Definition $user -Evidence $evidence -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit
+  Assert-Throws {
+    Assert-ReleaseGroup -Receipts $installerFixture.Receipts -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit -WindowsInfoReader $installerFixture.Reader -SecretCanaries $canaries
+  } 'Provider secret canary'
+
+  $metadataFixture = New-GroupFixture
+  $metadataPath = Join-Path $metadataFixture.Receipts[1].Definition.ReleaseDir 'artifact-metadata.json'
+  Write-TestFile -Path $metadataPath -Text ('{"credential":"' + $canaries[1] + '"}')
+  Assert-Throws {
+    Assert-ReleaseGroup -Receipts $metadataFixture.Receipts -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit -WindowsInfoReader $metadataFixture.Reader -SecretCanaries $canaries
+  } 'Provider secret canary'
+}
+
 Invoke-Test 'successful group emits one-commit manifest with channels, hashes and optional artifacts' {
   $fixture = New-GroupFixture
   $adminReceipt = $fixture.Receipts[2]

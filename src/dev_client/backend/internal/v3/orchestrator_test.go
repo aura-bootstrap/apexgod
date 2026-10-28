@@ -242,6 +242,35 @@ func TestFakeChainUsesSameImageRefinedTextAndOriginalCamera(t *testing.T) {
 	}
 }
 
+func TestOfflineFakeChainDoesNotPersistProviderCanaries(t *testing.T) {
+	fixture := newOrchestratorFixture(t, DefaultConfig())
+	if err := fixture.orch.Start(fixture.job.ID); err != nil {
+		t.Fatal(err)
+	}
+	job := fixture.wait(t)
+	if job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 {
+		t.Fatal("offline fake chain did not deliver its fixture artifact")
+	}
+	serialized, err := json.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, canary := range []string{"test-deepseek-key-not-for-production", "test-minimax-key-not-for-production"} {
+		if strings.Contains(string(serialized), canary) {
+			t.Fatal("offline job metadata contains a provider canary")
+		}
+		for _, path := range []string{fixture.store.Path(), job.Artifacts[0].DeliveryPath} {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), canary) {
+				t.Fatal("offline local data contains a provider canary")
+			}
+		}
+	}
+}
+
 func TestImageAndRefinementFailuresShortCircuitProvider(t *testing.T) {
 	t.Run("portrait failure", func(t *testing.T) {
 		cfg := DefaultConfig()

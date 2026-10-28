@@ -38,6 +38,45 @@ type AuthorizationInvoker interface {
 	InvokeGenerationAuth(context.Context, []byte) ([]byte, error)
 }
 
+type faultDynamoDB struct {
+	delegate jobs.DynamoDBAPI
+	mu       sync.Mutex
+	err      error
+}
+
+func (d *faultDynamoDB) failure() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.err
+}
+
+func (d *faultDynamoDB) GetItem(ctx context.Context, input *dynamodb.GetItemInput, options ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	if err := d.failure(); err != nil {
+		return nil, err
+	}
+	return d.delegate.GetItem(ctx, input, options...)
+}
+
+func (d *faultDynamoDB) TransactWriteItems(ctx context.Context, input *dynamodb.TransactWriteItemsInput, options ...func(*dynamodb.Options)) (*dynamodb.TransactWriteItemsOutput, error) {
+	if err := d.failure(); err != nil {
+		return nil, err
+	}
+	return d.delegate.TransactWriteItems(ctx, input, options...)
+}
+
+func (d *faultDynamoDB) Query(ctx context.Context, input *dynamodb.QueryInput, options ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	if err := d.failure(); err != nil {
+		return nil, err
+	}
+	return d.delegate.Query(ctx, input, options...)
+}
+
+func (d *faultDynamoDB) SetError(err error) {
+	d.mu.Lock()
+	d.err = err
+	d.mu.Unlock()
+}
+
 type lambdaInvoker struct {
 	authorization AuthorizationInvoker
 }
@@ -56,6 +95,42 @@ func (i lambdaInvoker) Invoke(ctx context.Context, input *lambda.InvokeInput, _ 
 type loopbackStore struct {
 	*artifacts.MemoryStore
 	baseURL func() string
+
+	mu      sync.Mutex
+	readErr error
+	putErr  error
+}
+
+func (s *loopbackStore) Put(ctx context.Context, key string, reader io.Reader) (artifacts.ObjectMetadata, error) {
+	s.mu.Lock()
+	err := s.putErr
+	s.mu.Unlock()
+	if err != nil {
+		return artifacts.ObjectMetadata{}, err
+	}
+	return s.MemoryStore.Put(ctx, key, reader)
+}
+
+func (s *loopbackStore) ReadObject(ctx context.Context, key string, maxBytes int64) ([]byte, artifacts.ObjectMetadata, error) {
+	s.mu.Lock()
+	err := s.readErr
+	s.mu.Unlock()
+	if err != nil {
+		return nil, artifacts.ObjectMetadata{}, err
+	}
+	return s.MemoryStore.ReadObject(ctx, key, maxBytes)
+}
+
+func (s *loopbackStore) SetReadError(err error) {
+	s.mu.Lock()
+	s.readErr = err
+	s.mu.Unlock()
+}
+
+func (s *loopbackStore) SetPutError(err error) {
+	s.mu.Lock()
+	s.putErr = err
+	s.mu.Unlock()
 }
 
 func (s *loopbackStore) rewrite(path, rawURL string) (string, error) {
@@ -107,6 +182,7 @@ type Harness struct {
 	worker     *worker.Worker
 	dispatcher *recordingDispatcher
 	registry   *provider.Registry
+	dynamoDB   *faultDynamoDB
 	resolvers  struct {
 		deepSeek *deepseek.SecretsManagerResolver
 		miniMax  *minimaxh3.SecretsManagerResolver
@@ -165,13 +241,14 @@ func NewHarness(t *testing.T, authorization AuthorizationInvoker, secrets Secret
 		defer cancel()
 		_, _ = client.DeleteTable(cleanupCtx, &dynamodb.DeleteTableInput{TableName: aws.String(table)})
 	})
-	repository, err := jobs.NewDynamoDBRepository(client, table)
+	dynamoDB := &faultDynamoDB{delegate: client}
+	repository, err := jobs.NewDynamoDBRepository(dynamoDB, table)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &Harness{
 		Repository: repository, Upstreams: upstreams, now: time.Now().UTC(),
-		dispatcher: &recordingDispatcher{}, registry: provider.NewRegistry(),
+		dispatcher: &recordingDispatcher{}, registry: provider.NewRegistry(), dynamoDB: dynamoDB,
 	}
 	h.Store = &loopbackStore{MemoryStore: artifacts.NewMemoryStore(), baseURL: func() string { return h.HTTP.URL }}
 	h.Store.SetClock(h.Now)
@@ -285,6 +362,10 @@ func (h *Harness) AcceptFaces() {
 	h.mu.Lock()
 	h.faceError = nil
 	h.mu.Unlock()
+}
+
+func (h *Harness) SetDynamoDBError(err error) {
+	h.dynamoDB.SetError(err)
 }
 
 func (h *Harness) RebuildWorker(t *testing.T) {

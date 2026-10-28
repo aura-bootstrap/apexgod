@@ -28,15 +28,16 @@ const (
 )
 
 type realChain struct {
-	billing    *billingtest.Harness
-	generation *generationtest.Harness
-	upstreams  *generationtest.Upstreams
-	server     *server
-	root       string
-	imagePath  string
-	imagePNG   []byte
-	imageSHA   string
-	outputDir  string
+	billing       *billingtest.Harness
+	generation    *generationtest.Harness
+	upstreams     *generationtest.Upstreams
+	authorization *generationAuthorization
+	server        *server
+	root          string
+	imagePath     string
+	imagePNG      []byte
+	imageSHA      string
+	outputDir     string
 }
 
 func newRealChain(t *testing.T) *realChain {
@@ -44,7 +45,8 @@ func newRealChain(t *testing.T) *realChain {
 	billing := billingtest.New(t)
 	upstreams := generationtest.NewUpstreams(t, testDeepSeekKey, testMiniMaxKey)
 	billing.ConfigureV3(t, upstreams.DeepSeekURL(), upstreams.MiniMaxURL(), testDeepSeekKey, testMiniMaxKey)
-	generation := generationtest.NewHarness(t, billing, billing.Secrets, upstreams)
+	authorization := &generationAuthorization{delegate: billing}
+	generation := generationtest.NewHarness(t, authorization, billing.Secrets, upstreams)
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
 	t.Setenv("FENGSHEN_CARDKEY_URL", billing.HTTP.URL)
@@ -77,7 +79,7 @@ func newRealChain(t *testing.T) *realChain {
 	}
 	digest := sha256.Sum256(imagePNG)
 	chain := &realChain{
-		billing: billing, generation: generation, upstreams: upstreams, server: engineServer, root: root,
+		billing: billing, generation: generation, upstreams: upstreams, authorization: authorization, server: engineServer, root: root,
 		imagePath: imagePath, imagePNG: imagePNG, imageSHA: hex.EncodeToString(digest[:]), outputDir: t.TempDir(),
 	}
 	t.Cleanup(chain.closeEngine)

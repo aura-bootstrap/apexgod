@@ -19,6 +19,63 @@ function Get-Sha256 {
   return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Read-ReleaseSecretCanaries {
+  $path = $env:FENGSHEN_RELEASE_SECRET_CANARY_FILE
+  if ([string]::IsNullOrWhiteSpace($path)) {
+    return @()
+  }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+    throw 'Release secret canary file does not exist.'
+  }
+  return @([IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
+function Assert-TextWithoutSecretCanaries {
+  param(
+    [Parameter(Mandatory = $true)][string]$Text,
+    [Parameter(Mandatory = $true)][string[]]$Canaries,
+    [Parameter(Mandatory = $true)][string]$Label
+  )
+
+  foreach ($canary in $Canaries) {
+    if (-not [string]::IsNullOrEmpty($canary) -and $Text.IndexOf($canary, [StringComparison]::Ordinal) -ge 0) {
+      throw "Provider secret canary found in $Label."
+    }
+  }
+}
+
+function Assert-FilesWithoutSecretCanaries {
+  param(
+    [Parameter(Mandatory = $true)][string[]]$Paths,
+    [Parameter(Mandatory = $true)][string[]]$Canaries
+  )
+
+  $needles = @($Canaries | Where-Object { -not [string]::IsNullOrEmpty($_) })
+  if ($needles.Count -eq 0) {
+    return
+  }
+  $overlap = ($needles | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum - 1
+  foreach ($path in $Paths) {
+    $stream = [IO.File]::OpenRead($path)
+    $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::ASCII, $false, 1048576)
+    try {
+      $buffer = New-Object 'char[]' 1048576
+      $tail = ''
+      while (($count = $reader.Read($buffer, 0, $buffer.Length)) -gt 0) {
+        $text = $tail + [string]::new($buffer, 0, $count)
+        Assert-TextWithoutSecretCanaries -Text $text -Canaries $needles -Label $path
+        if ($overlap -gt 0) {
+          $keep = [Math]::Min($overlap, $text.Length)
+          $tail = $text.Substring($text.Length - $keep)
+        }
+      }
+    } finally {
+      $reader.Dispose()
+      $stream.Dispose()
+    }
+  }
+}
+
 function Invoke-Native {
   param(
     [Parameter(Mandatory = $true)][string]$FilePath,
@@ -560,7 +617,8 @@ function Assert-ReleaseGroup {
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][int]$Build,
     [Parameter(Mandatory = $true)][string]$SourceCommit,
-    [scriptblock]$WindowsInfoReader = $null
+    [scriptblock]$WindowsInfoReader = $null,
+    [string[]]$SecretCanaries = @()
   )
 
   if ($Receipts.Count -ne 3) {
@@ -588,12 +646,23 @@ function Assert-ReleaseGroup {
       artifacts = $artifacts
     }
   }
-  return [pscustomobject][ordered]@{
+  $manifest = [pscustomobject][ordered]@{
     version = $Version
     build = $Build
     source_commit = $SourceCommit
     channels = $channels
   }
+  if (@($SecretCanaries | Where-Object { -not [string]::IsNullOrEmpty($_) }).Count -gt 0) {
+    foreach ($receipt in $Receipts) {
+      $paths = @(
+        Get-ChildItem -LiteralPath $receipt.Definition.ReleaseDir -Recurse -File
+        Get-ChildItem -LiteralPath $receipt.Definition.OutputDir -File
+      ) | ForEach-Object { $_.FullName }
+      Assert-FilesWithoutSecretCanaries -Paths $paths -Canaries $SecretCanaries
+    }
+    Assert-TextWithoutSecretCanaries -Text ($manifest | ConvertTo-Json -Depth 8) -Canaries $SecretCanaries -Label 'release manifest'
+  }
+  return $manifest
 }
 
 function Assert-WebVersionMetadata {
@@ -819,7 +888,7 @@ function Invoke-MakeAll {
       }
     }
 
-    $manifest = Assert-ReleaseGroup -Receipts $receipts -Version $truth.Version -Build $truth.Build -SourceCommit $head
+    $manifest = Assert-ReleaseGroup -Receipts $receipts -Version $truth.Version -Build $truth.Build -SourceCommit $head -SecretCanaries @(Read-ReleaseSecretCanaries)
     Assert-HeadUnchanged -Expected $head -Actual (Get-CurrentHead -Root $root)
     Assert-WorkspaceClean -Root $root
     & (Join-Path $script:MakeAllInstallerRoot 'version.ps1') -Check -Root $root
