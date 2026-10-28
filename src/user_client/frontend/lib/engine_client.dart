@@ -145,28 +145,9 @@ class EngineClient {
   Future<TaskInfo> taskDetail(String id) async =>
       TaskInfo.fromJson(decodeJsonObject(await _get('/api/tasks/$id')));
 
-  /// 创建文生视频任务。请求只包含 V3 通用字段和严格四字段 input。
-  Future<TaskInfo> createTask({
-    String name = '',
-    required String prompt,
-    required String resolution,
-    required int durationSeconds,
-    required String ratio,
-    required String outputDir,
-    bool runNow = true,
-  }) async {
-    final input = GenerationInput(
-      prompt: prompt,
-      resolution: resolution,
-      durationSeconds: durationSeconds,
-      ratio: ratio,
-    );
-    final j = await _postJson('/api/tasks', {
-      'name': name,
-      'input': input.toJson(),
-      'output_dir': outputDir,
-      'run_now': runNow,
-    });
+  /// 创建截图模板草稿；远程图片预检和生成由 Go 引擎接续执行。
+  Future<TaskInfo> createTask(PortraitVideoDraft draft) async {
+    final j = await _postJson('/api/tasks', draft.toJson());
     final task = j['task'];
     if (task is! Map) throw const FormatException('V3 创建响应缺少 task');
     return TaskInfo.fromJson(task.cast<String, dynamic>());

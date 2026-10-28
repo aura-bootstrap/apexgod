@@ -222,6 +222,8 @@ class AppState extends ChangeNotifier {
     return _runningTaskCache?.id == runningTaskId ? _runningTaskCache : null;
   }
 
+  String get stageLabel => runningTask?.stageLabel ?? (stage.isEmpty ? '' : '任务处理中');
+
   /// 选中任务并跳转运行页(任务卡片点击)。
   void openTask(String id) {
     if (id.isEmpty) return;
@@ -247,29 +249,13 @@ class AppState extends ChangeNotifier {
   /// 排队任务可能落在滚动窗口外,不能从 taskList 派生;EvQueue 事件伴随 refreshRunState 刷新)。
   int queuedCount = 0;
 
-  /// 创建严格四字段 input 的文生视频任务。
-  Future<TaskInfo> createTask({
-    String name = '',
-    required String prompt,
-    required String resolution,
-    required int durationSeconds,
-    required String ratio,
-    required String outputDir,
-    bool runNow = true,
-  }) async {
-    final tk = await client.createTask(
-      name: name,
-      prompt: prompt,
-      resolution: resolution,
-      durationSeconds: durationSeconds,
-      ratio: ratio,
-      outputDir: outputDir,
-      runNow: runNow,
-    );
+  /// 创建单张正脸截图与文本模板草稿。
+  Future<TaskInfo> createTask(PortraitVideoDraft draft) async {
+    final tk = await client.createTask(draft);
     selectedTaskId = tk.id;
     _selectedTaskCache = tk;
     await refreshTasks(toLatest: true);
-    if (runNow) await refreshRunState();
+    if (draft.runNow) await refreshRunState();
     notifyListeners();
     return tk;
   }

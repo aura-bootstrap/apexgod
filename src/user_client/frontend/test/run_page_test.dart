@@ -132,6 +132,43 @@ void main() {
     expect(find.text('运行任务'), findsNothing);
   });
 
+  testWidgets('运行页:五阶段与截图模板恢复状态在窄窗完整展示', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(status: 'running', remoteStatus: 'refining'),
+    ];
+    state.selectedTaskId = 'job-1';
+    state.recoveredTaskIds.add('job-1');
+    await pump(t, state, size: const Size(731, 1000));
+    expect(t.takeException(), isNull);
+    for (final label in taskStageLabels) {
+      expect(find.text('${taskStageLabels.indexOf(label) + 1}. $label'), findsOneWidget);
+    }
+    expect(find.text('当前阶段：文本微调中'), findsOneWidget);
+    expect(find.text('正脸截图：正脸校验通过'), findsOneWidget);
+    expect(find.text('文本模板：portrait-ocean · v3'), findsOneWidget);
+    expect(find.text('重启恢复'), findsWidgets);
+  });
+
+  testWidgets('运行页:旧 attached 任务只提示保留远端恢复能力', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(
+        status: 'running',
+        remoteStatus: 'running',
+        remoteId: 'legacy-remote',
+        imageState: 'legacy',
+        input: const PortraitVideoInput(),
+      ),
+    ];
+    state.selectedTaskId = 'job-1';
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('正脸截图：旧任务保留远端恢复'), findsOneWidget);
+    expect(find.text('旧版任务：仅保留安全的远端恢复与本地产物交付'), findsOneWidget);
+    expect(find.text('当前阶段：视频生成中'), findsOneWidget);
+  });
+
   testWidgets('运行页:失败只展示规范化错误', (t) async {
     final state = makeState();
     state.taskList = [

@@ -1,25 +1,84 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_user_client/app_state.dart';
 import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
 import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/param_field.dart';
 import 'package:fengshen_user_client/widgets/task_wizard_dialog.dart';
 
+class _MemoryImage extends XFile {
+  final Uint8List bytes;
+  _MemoryImage(super.path, this.bytes);
+
+  @override
+  Future<int> length() => Future.value(bytes.length);
+
+  @override
+  Future<Uint8List> readAsBytes() => Future.value(bytes);
+}
+
 void main() {
-  Future<List<TaskWizardResult?>> showWizard(WidgetTester t, AppState state) async {
+  late XFile firstImage;
+  late XFile secondImage;
+  late Uint8List firstBytes;
+  late Uint8List secondBytes;
+
+  setUp(() {
+    firstBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    secondBytes = Uint8List.fromList([...firstBytes, 0]);
+    firstImage = _MemoryImage(r'W:\input\first.png', firstBytes);
+    secondImage = _MemoryImage(r'W:\input\second.png', secondBytes);
+  });
+
+  AppState makeState({bool templates = true}) {
+    final state = AppState(EngineClient());
+    state.config = {
+      'templates': templates
+          ? [
+              {
+                'id': 'portrait-ocean',
+                'version': 3,
+                'name': '海边口播',
+                'visual_requirement': '清晨海边，人物自然看向镜头',
+                'camera_requirement': '固定机位，缓慢推近，原始运镜保持不变',
+                'dialogue_text': '大家好，今天一起看看海边的风景。',
+              },
+              {
+                'id': 'portrait-studio',
+                'version': 1,
+                'name': '演播室口播',
+                'visual_requirement': '简洁演播室背景',
+                'camera_requirement': '正面中景',
+                'dialogue_text': '欢迎收看本期内容。',
+              },
+            ]
+          : [],
+    };
+    return state;
+  }
+
+  Future<List<PortraitVideoDraft?>> showWizard(
+      WidgetTester t, AppState state, PortraitImagePicker picker) async {
     t.view.physicalSize = const Size(1100, 800);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
-    final box = <TaskWizardResult?>[];
+    final box = <PortraitVideoDraft?>[];
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(
         body: Builder(
           builder: (context) => Center(
             child: FilledButton(
-              onPressed: () async => box.add(await showTaskWizard(context, state)),
+              onPressed: () async => box.add(
+                  await showTaskWizard(context, state, imagePicker: picker)),
               child: const Text('open'),
             ),
           ),
@@ -31,26 +90,47 @@ void main() {
     return box;
   }
 
-  Future<void> enterValidBasics(WidgetTester t) async {
-    await t.enterText(find.byKey(const ValueKey('generation-prompt')), '清晨海边的帆船');
-    await t.ensureVisible(find.byKey(const ValueKey('output-dir')));
-    await t.enterText(find.byKey(const ValueKey('output-dir')), r'W:\videos');
+  Future<void> pickImage(WidgetTester t) async {
+    await t.tap(find.byKey(const ValueKey('portrait-image-picker')));
+    await t.pumpAndSettle();
   }
 
-  test('官方生成枚举完整且不含其他值', () {
+  Future<void> enterOutput(WidgetTester t) async {
+    final output = find.byKey(const ValueKey('output-dir'));
+    await t.scrollUntilVisible(output, 250,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const ValueKey('task-wizard-scroll')),
+                matching: find.byType(Scrollable))
+            .first);
+    await t.enterText(output, r'W:\videos');
+  }
+
+  test('官方生成枚举与正脸模板 DTO 完整', () {
     expect(generationResolutions, ['768P', '2K']);
-    expect(generationRatios, ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
+    expect(generationRatios, ['16:9', '9:16']);
+    final state = makeState();
+    final templates = textTemplatesFromConfig(state.config);
+    expect(templates, hasLength(2));
+    expect(templates.first.selectionKey, 'portrait-ocean@3');
+    expect(templates.first.cameraRequirement, contains('原始运镜保持不变'));
+    state.dispose();
   });
 
-  testWidgets('生成表单:选择官方枚举并返回严格 V3 参数', (t) async {
-    final state = AppState(EngineClient());
-    final box = await showWizard(t, state);
-    expect(find.byType(StyledDropdown), findsNWidgets(2));
+  testWidgets('生成表单:截图模板必填并返回严格 V3 草稿', (t) async {
+    final state = makeState();
+    final box = await showWizard(t, state, () async => firstImage);
+    expect(find.byType(StyledDropdown), findsNWidgets(3));
     expect(state.ffmpegReady, isFalse);
     expect(find.text('创建并运行'), findsOneWidget);
+    expect(find.text('视频描述'), findsNothing);
+    expect(find.byKey(const ValueKey('generation-prompt')), findsNothing);
 
     await t.enterText(find.byKey(const ValueKey('task-name')), '海边测试');
-    await enterValidBasics(t);
+    await pickImage(t);
+    expect(find.byKey(const ValueKey('portrait-image-preview')), findsOneWidget);
+    expect(find.text('待服务端正脸校验'), findsOneWidget);
+    await enterOutput(t);
     await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
     await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
     await t.pumpAndSettle();
@@ -65,10 +145,14 @@ void main() {
     await t.tap(find.text('创建并运行'));
     await t.pumpAndSettle();
 
+    expect(t.takeException(), isNull);
     expect(box, hasLength(1));
     final result = box.single!;
     expect(result.name, '海边测试');
-    expect(result.prompt, '清晨海边的帆船');
+    expect(result.localImagePath, firstImage.path);
+    expect(result.imageSHA256, sha256.convert(firstBytes).toString());
+    expect(result.templateId, 'portrait-ocean');
+    expect(result.templateVersion, 3);
     expect(result.resolution, '2K');
     expect(result.ratio, '9:16');
     expect(result.durationSeconds, 15);
@@ -78,9 +162,10 @@ void main() {
   });
 
   testWidgets('生成表单:仅创建保留默认规格且 runNow=false', (t) async {
-    final state = AppState(EngineClient());
-    final box = await showWizard(t, state);
-    await enterValidBasics(t);
+    final state = makeState();
+    final box = await showWizard(t, state, () async => firstImage);
+    await pickImage(t);
+    await enterOutput(t);
     await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
     final result = box.single!;
@@ -91,37 +176,80 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('生成表单:prompt 必填且按 Unicode rune 执行 7000 上限', (t) async {
-    final state = AppState(EngineClient());
-    final box = await showWizard(t, state);
+  testWidgets('生成表单:截图和模板缺失时不能返回草稿', (t) async {
+    final state = makeState();
+    final box = await showWizard(t, state, () async => firstImage);
+    await enterOutput(t);
     await t.tap(find.text('仅创建'));
     await t.pump();
-    expect(find.text('请输入视频描述（1～7000 字符）'), findsOneWidget);
+    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
     expect(box, isEmpty);
+    state.dispose();
+  });
 
-    final tooLong = List.filled(7001, '😀').join();
-    await t.enterText(find.byKey(const ValueKey('generation-prompt')), tooLong);
-    await t.pump();
-    expect(find.text('7001 / 7000'), findsOneWidget);
-    await t.ensureVisible(find.byKey(const ValueKey('output-dir')));
-    await t.enterText(find.byKey(const ValueKey('output-dir')), r'W:\videos');
+  testWidgets('生成表单:无授权模板时明确阻止创建', (t) async {
+    final state = makeState(templates: false);
+    final box = await showWizard(t, state, () async => firstImage);
+    expect(find.text('当前授权配置没有可用模板，无法创建任务'), findsOneWidget);
+    await pickImage(t);
+    await enterOutput(t);
     await t.tap(find.text('仅创建'));
     await t.pump();
-    expect(find.text('视频描述不能超过 7000 字符'), findsOneWidget);
+    expect(find.text('请选择一个文本模板'), findsOneWidget);
     expect(box, isEmpty);
+    state.dispose();
+  });
 
-    final atLimit = List.filled(7000, '😀').join();
-    await t.enterText(find.byKey(const ValueKey('generation-prompt')), atLimit);
+  testWidgets('生成表单:换图后使用新路径与新 SHA-256', (t) async {
+    final state = makeState();
+    final files = [firstImage, secondImage];
+    var picks = 0;
+    final box = await showWizard(
+        t, state, () async => files[picks++]);
+    await pickImage(t);
+    expect(find.text('更换截图'), findsOneWidget);
+    await pickImage(t);
+    await enterOutput(t);
     await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
-    expect(box.single!.prompt.runes.length, 7000);
+    expect(picks, 2);
+    expect(box.single!.localImagePath, secondImage.path);
+    expect(box.single!.imageSHA256, sha256.convert(secondBytes).toString());
+    expect(box.single!.imageSHA256, isNot(sha256.convert(firstBytes).toString()));
+    state.dispose();
+  });
+
+  testWidgets('生成表单:拒绝非 PNG/JPEG 字节且不误当已选图', (t) async {
+    final invalid = _MemoryImage(
+        r'W:\input\fake.png', Uint8List.fromList(utf8.encode('not an image')));
+    final state = makeState();
+    final box = await showWizard(t, state, () async => invalid);
+    await pickImage(t);
+    expect(find.text('请选择有效的 PNG/JPEG 截图'), findsOneWidget);
+    expect(find.byKey(const ValueKey('portrait-image-preview')), findsNothing);
+    await enterOutput(t);
+    await t.tap(find.text('仅创建'));
+    await t.pump();
+    expect(box, isEmpty);
+    state.dispose();
+  });
+
+  testWidgets('生成表单:展示模板画面、原始运镜和台词三段全文', (t) async {
+    final state = makeState();
+    await showWizard(t, state, () async => firstImage);
+    expect(find.byKey(const ValueKey('template-details')), findsOneWidget);
+    expect(find.text('清晨海边，人物自然看向镜头'), findsOneWidget);
+    expect(find.text('固定机位，缓慢推近，原始运镜保持不变'), findsOneWidget);
+    expect(find.text('大家好，今天一起看看海边的风景。'), findsOneWidget);
+    expect(find.text('运镜需求（原文保留）'), findsOneWidget);
     state.dispose();
   });
 
   testWidgets('生成表单:时长只接受 4～15 整数', (t) async {
-    final state = AppState(EngineClient());
-    final box = await showWizard(t, state);
-    await enterValidBasics(t);
+    final state = makeState();
+    final box = await showWizard(t, state, () async => firstImage);
+    await pickImage(t);
+    await enterOutput(t);
     await t.ensureVisible(find.byKey(const ValueKey('duration-seconds')));
     for (final invalid in ['3', '16', '4.5']) {
       await t.enterText(find.byKey(const ValueKey('duration-seconds')), invalid);
@@ -134,18 +262,6 @@ void main() {
     await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
     expect(box.single!.durationSeconds, 4);
-    state.dispose();
-  });
-
-  testWidgets('生成表单:使用 V3 授权配置的通用 prompt placeholder', (t) async {
-    final state = AppState(EngineClient());
-    state.config = {
-      'client': {
-        'ui': {'prompt_placeholder': '授权服务下发的描述提示'},
-      },
-    };
-    await showWizard(t, state);
-    expect(find.text('授权服务下发的描述提示'), findsOneWidget);
     state.dispose();
   });
 }

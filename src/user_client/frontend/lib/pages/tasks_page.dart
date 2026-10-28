@@ -66,20 +66,12 @@ class _TasksPageState extends State<TasksPage> {
       final r = await showTaskWizard(context, st);
       if (r == null || !mounted) return;
       try {
-        final tk = await st.createTask(
-          name: r.name,
-          prompt: r.prompt,
-          resolution: r.resolution,
-          durationSeconds: r.durationSeconds,
-          ratio: r.ratio,
-          outputDir: r.outputDir,
-          runNow: r.runNow,
-        );
+        final tk = await st.createTask(r);
         if (!mounted) return;
         TopToast.show(
             context,
             r.runNow
-                ? '任务 ${tk.id} 已创建并请求运行'
+                ? '任务 ${tk.id} 已创建并进入图片预检队列'
                 : '任务 ${tk.id} 已创建（尚未运行）');
         if (r.runNow) st.openTask(tk.id);
       } on ApiException catch (e) {
@@ -167,7 +159,7 @@ class _TasksPageState extends State<TasksPage> {
                     style: TextStyle(
                         fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
-                Text('创建文生视频任务，分别跟踪远端生成和本地文件交付；点击卡片查看详情'
+                Text('上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'
                     '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
@@ -247,7 +239,7 @@ class _TasksPageState extends State<TasksPage> {
                 style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(height: 6),
-            Text('点右上角「创建任务」，填写视频描述、生成规格和输出目录',
+            Text('点右上角「创建任务」，选择正脸截图、文本模板和输出目录',
                 style: TextStyle(fontSize: 12.5, color: t.faint)),
           ]),
         ),
@@ -315,18 +307,23 @@ class _TaskCard extends StatelessWidget {
             Wrap(spacing: 6, runSpacing: 6, children: [
               _badge('本地：${tk.statusLabel}', statusColor, statusBg),
               _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
+              _badge('阶段：${tk.stageLabel}', t.primaryInk, t.primarySoft),
               if (active) _badge('引擎活动中', t.primary, t.primarySoft),
               if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
               if (tk.allArtifactsDelivered)
                 _badge('文件已交付', t.success, t.successSoft),
             ]),
-            if (tk.input.prompt.isNotEmpty) ...[
-              const SizedBox(height: 11),
-              Text(tk.input.prompt,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.45)),
-            ],
+            const SizedBox(height: 11),
+            Text(
+                tk.input.templateId.isEmpty
+                    ? '旧版任务输入已安全迁移'
+                    : '模板：${tk.input.templateId} · v${tk.input.templateVersion}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.45)),
+            const SizedBox(height: 5),
+            Text('截图：${tk.imageStateLabel}',
+                style: TextStyle(fontSize: 11.5, color: t.faint)),
             const SizedBox(height: 8),
             Text('${tk.input.resolution} · ${tk.input.ratio} · ${tk.input.durationSeconds} 秒',
                 style: TextStyle(fontSize: 11.5, color: t.faint)),

@@ -359,12 +359,12 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
   });
 
-  testWidgets('向导:文生视频表单不包含色带或 V2 素材选项', (t) async {
+  testWidgets('向导:截图模板表单不包含色带或 V2 素材选项', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final st = AppState(_FakeClient());
-    final box = <TaskWizardResult?>[];
+    final box = <PortraitVideoDraft?>[];
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(
@@ -382,15 +382,11 @@ void main() {
     expect(find.textContaining('色带'), findsNothing);
     expect(find.text('素材目录'), findsNothing);
     expect(find.text('母版文件'), findsNothing);
+    expect(find.byKey(const ValueKey('generation-prompt')), findsNothing);
 
-    await t.enterText(find.byKey(const ValueKey('generation-prompt')), '森林中的小屋');
-    await t.ensureVisible(find.byKey(const ValueKey('output-dir')));
-    await t.enterText(find.byKey(const ValueKey('output-dir')), r'W:\output');
-    await t.tap(find.text('仅创建'));
+    await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(box.single, isNotNull);
-    expect(box.single!.prompt, '森林中的小屋');
-    expect(box.single!.runNow, isFalse);
+    expect(box.single, isNull);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

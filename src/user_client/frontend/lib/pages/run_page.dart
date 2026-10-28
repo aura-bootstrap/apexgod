@@ -226,6 +226,8 @@ class _RunPageState extends State<RunPage> {
               if (tk.allArtifactsDelivered)
                 _badge('全部文件已交付', t.success, t.successSoft),
             ]),
+            const SizedBox(height: 16),
+            _stageProgress(tk, t),
             const SizedBox(height: 12),
             Text('远端生成完成不代表本地已完成；只有所有 Artifact 交付后，本地任务才会完成。',
                 style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45)),
@@ -282,6 +284,39 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
+  Widget _stageProgress(TaskInfo tk, AppTokens t) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('当前阶段：${tk.stageLabel}',
+          key: const ValueKey('task-current-stage'),
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
+      const SizedBox(height: 9),
+      Wrap(spacing: 6, runSpacing: 7, children: [
+        for (var i = 0; i < taskStageLabels.length; i++)
+          Container(
+            key: ValueKey('task-stage-$i'),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: i < tk.stageIndex || tk.status == 'succeeded'
+                  ? t.successSoft
+                  : i == tk.stageIndex
+                      ? t.primarySoft
+                      : t.bg,
+              border: Border.all(color: i == tk.stageIndex ? t.primary : t.border),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text('${i + 1}. ${taskStageLabels[i]}',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    color: i < tk.stageIndex || tk.status == 'succeeded'
+                        ? t.success
+                        : i == tk.stageIndex
+                            ? t.primaryInk
+                            : t.faint)),
+          ),
+      ]),
+    ]);
+  }
+
   Widget _inputCard(TaskInfo tk) {
     return Builder(builder: (context) {
       final t = context.tokens;
@@ -289,13 +324,23 @@ class _RunPageState extends State<RunPage> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('生成输入',
+            Text('截图与模板',
                 style: TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 12),
+            Text('正脸截图：${tk.imageStateLabel}',
+                style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
+            if (tk.input.image.imageId.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Text('图片 ID：${tk.input.image.imageId}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ],
             const SizedBox(height: 10),
-            Text(tk.input.prompt.isEmpty ? '（无视频描述）' : tk.input.prompt,
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
+            Text(
+                tk.input.templateId.isEmpty
+                    ? '旧版任务：仅保留安全的远端恢复与本地产物交付'
+                    : '文本模板：${tk.input.templateId} · v${tk.input.templateVersion}',
                 style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 7, children: [

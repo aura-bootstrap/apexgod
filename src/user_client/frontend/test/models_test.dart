@@ -8,10 +8,10 @@ void main() {
     final cfg = <String, dynamic>{
       'contract_version': 2,
       'client': {
-        'ui': {'prompt_placeholder': '描述要生成的切片视频'},
+        'ui': {'auto_download': true},
       },
     };
-    expect(getPath(cfg, 'client.ui.prompt_placeholder'), '描述要生成的切片视频');
+    expect(getPath(cfg, 'client.ui.auto_download'), true);
     expect(getPath(cfg, 'contract_version'), 2);
     expect(getPath(cfg, 'clip.cropping.mode'), isNull);
   });
@@ -31,12 +31,16 @@ void main() {
         'auto_download': false,
         'download_requested': true,
         'input': {
-          'prompt': '清晨海边的帆船',
+          'image': {'image_id': 'image-A', 'sha256': 'abc123'},
+          'template_id': 'portrait-ocean',
+          'template_version': 3,
           'resolution': '768P',
           'duration_seconds': 8,
           'ratio': '16:9',
           'provider_ref': '不得进入通用模型',
         },
+        'image_state': 'validated',
+        'template_hash': 'safe-template-hash',
         'output_dir': r'W:\output',
         'artifacts': [
           {
@@ -63,8 +67,18 @@ void main() {
     expect(ev.task!.input.durationSeconds, 8);
     expect(ev.task!.autoDownload, isFalse);
     expect(ev.task!.downloadRequested, isTrue);
-    expect(ev.task!.input.toJson().keys,
-        ['prompt', 'resolution', 'duration_seconds', 'ratio']);
+    expect(ev.task!.input.toJson().keys, [
+      'image',
+      'template_id',
+      'template_version',
+      'resolution',
+      'duration_seconds',
+      'ratio',
+    ]);
+    expect(ev.task!.input.image.imageId, 'image-A');
+    expect(ev.task!.input.templateId, 'portrait-ocean');
+    expect(ev.task!.input.toJson().containsKey('provider_ref'), isFalse);
+    expect(ev.task!.imageStateLabel, '正脸校验通过');
     expect(ev.task!.artifacts.single.deliveryPath, r'W:\output\video.mp4');
     expect(ev.task!.artifacts.single.delivered, isTrue);
     expect(ev.task!.remoteStatusLabel, '已完成');
@@ -95,10 +109,12 @@ void main() {
           'name': 'V3',
           'status': status,
           'input': const {
-            'prompt': 'p',
+            'image': {'image_id': 'image-A', 'sha256': 'abc123'},
+            'template_id': 'portrait-ocean',
+            'template_version': 3,
             'resolution': '2K',
             'duration_seconds': 4,
-            'ratio': '1:1',
+            'ratio': '9:16',
           },
           'artifacts': const [],
           'created_at': '2026-10-01T00:00:00Z',

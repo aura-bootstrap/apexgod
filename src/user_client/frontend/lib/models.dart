@@ -56,6 +56,7 @@ class TaskWindow {
 
 const v3JobStatuses = <String>{
   'queued',
+  'refining',
   'submitting',
   'running',
   'cancel_requested',
@@ -67,6 +68,7 @@ const v3JobStatuses = <String>{
 
 const v3ActiveJobStatuses = <String>{
   'queued',
+  'refining',
   'submitting',
   'running',
   'cancel_requested',
@@ -104,40 +106,143 @@ String _jobStatus(Object? value, {bool allowEmpty = false}) {
   return value;
 }
 
-/// 文生视频的通用四字段输入。平台私有字段不会投影到通用 UI 模型。
-class GenerationInput {
-  final String prompt;
+class ImageRefInfo {
+  final String imageId;
+  final String sha256;
+
+  const ImageRefInfo({this.imageId = '', this.sha256 = ''});
+
+  factory ImageRefInfo.fromJson(Object? value) {
+    if (value is! Map) return const ImageRefInfo();
+    return ImageRefInfo(
+      imageId: value['image_id'] is String ? value['image_id'] as String : '',
+      sha256: value['sha256'] is String ? value['sha256'] as String : '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'image_id': imageId, 'sha256': sha256};
+}
+
+/// 服务端已创建任务的安全输入投影，不包含模板全文或上游执行配置。
+class PortraitVideoInput {
+  final ImageRefInfo image;
+  final String templateId;
+  final int templateVersion;
   final String resolution;
   final int durationSeconds;
   final String ratio;
 
-  const GenerationInput({
-    this.prompt = '',
+  const PortraitVideoInput({
+    this.image = const ImageRefInfo(),
+    this.templateId = '',
+    this.templateVersion = 0,
     this.resolution = '',
     this.durationSeconds = 0,
     this.ratio = '',
   });
 
-  factory GenerationInput.fromJson(Object? value) {
-    if (value is! Map) return const GenerationInput();
-    return GenerationInput(
-      prompt: value['prompt'] is String ? value['prompt'] as String : '',
+  factory PortraitVideoInput.fromJson(Object? value) {
+    if (value is! Map) return const PortraitVideoInput();
+    return PortraitVideoInput(
+      image: ImageRefInfo.fromJson(value['image']),
+      templateId:
+          value['template_id'] is String ? value['template_id'] as String : '',
+      templateVersion: (value['template_version'] as num?)?.toInt() ?? 0,
       resolution:
           value['resolution'] is String ? value['resolution'] as String : '',
-      durationSeconds: value['duration_seconds'] is num
-          ? (value['duration_seconds'] as num).toInt()
-          : 0,
+      durationSeconds: (value['duration_seconds'] as num?)?.toInt() ?? 0,
       ratio: value['ratio'] is String ? value['ratio'] as String : '',
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'prompt': prompt,
+        'image': image.toJson(),
+        'template_id': templateId,
+        'template_version': templateVersion,
         'resolution': resolution,
         'duration_seconds': durationSeconds,
         'ratio': ratio,
       };
 }
+
+/// 用户向导创建的本地草稿；图片字节和签名上传 URL 不进入此模型。
+class PortraitVideoDraft {
+  final String name;
+  final String localImagePath;
+  final String imageSHA256;
+  final String templateId;
+  final int templateVersion;
+  final String resolution;
+  final int durationSeconds;
+  final String ratio;
+  final String outputDir;
+  final bool runNow;
+
+  const PortraitVideoDraft({
+    this.name = '',
+    required this.localImagePath,
+    required this.imageSHA256,
+    required this.templateId,
+    required this.templateVersion,
+    required this.resolution,
+    required this.durationSeconds,
+    required this.ratio,
+    required this.outputDir,
+    this.runNow = true,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'local_image_path': localImagePath,
+        'image_sha256': imageSHA256,
+        'template_id': templateId,
+        'template_version': templateVersion,
+        'resolution': resolution,
+        'duration_seconds': durationSeconds,
+        'ratio': ratio,
+        'output_dir': outputDir,
+        'run_now': runNow,
+      };
+}
+
+class TextTemplateInfo {
+  final String id;
+  final int version;
+  final String name;
+  final String visualRequirement;
+  final String cameraRequirement;
+  final String dialogueText;
+
+  const TextTemplateInfo({
+    required this.id,
+    required this.version,
+    required this.name,
+    required this.visualRequirement,
+    required this.cameraRequirement,
+    required this.dialogueText,
+  });
+
+  factory TextTemplateInfo.fromJson(Map<dynamic, dynamic> j) => TextTemplateInfo(
+        id: j['id'] as String? ?? '',
+        version: (j['version'] as num?)?.toInt() ?? 0,
+        name: j['name'] as String? ?? '',
+        visualRequirement: j['visual_requirement'] as String? ?? '',
+        cameraRequirement: j['camera_requirement'] as String? ?? '',
+        dialogueText: j['dialogue_text'] as String? ?? '',
+      );
+
+  String get selectionKey => '$id@$version';
+}
+
+List<TextTemplateInfo> textTemplatesFromConfig(Map<String, dynamic> config) =>
+    (config['templates'] as List? ?? const [])
+        .whereType<Map>()
+        .map((j) => TextTemplateInfo.fromJson(j))
+        .where((template) =>
+            template.id.isNotEmpty &&
+            template.version > 0 &&
+            template.name.trim().isNotEmpty)
+        .toList();
 
 class TaskErrorInfo {
   final String code;
@@ -208,7 +313,6 @@ class ArtifactInfo {
 
   String get kindLabel => switch (kind) {
         'video' => '视频',
-        'slice_plan' => '切片计划',
         _ => '产物',
       };
 
@@ -230,7 +334,11 @@ class TaskInfo {
   final String name;
   final String status;
   final String remoteStatus;
-  final GenerationInput input;
+  final PortraitVideoInput input;
+  final String localImagePath;
+  final int imageSize;
+  final String imageState;
+  final String templateHash;
   final String outputDir;
   final List<ArtifactInfo> artifacts;
   final bool runRequested;
@@ -251,7 +359,11 @@ class TaskInfo {
     this.sequence = 0,
     this.remoteId = '',
     this.remoteStatus = '',
-    this.input = const GenerationInput(),
+    this.input = const PortraitVideoInput(),
+    this.localImagePath = '',
+    this.imageSize = 0,
+    this.imageState = '',
+    this.templateHash = '',
     this.outputDir = '',
     this.artifacts = const [],
     this.runRequested = false,
@@ -271,7 +383,13 @@ class TaskInfo {
       name: j['name'] is String ? j['name'] as String : '',
       status: _jobStatus(j['status']),
       remoteStatus: _jobStatus(j['remote_status'], allowEmpty: true),
-      input: GenerationInput.fromJson(j['input']),
+      input: PortraitVideoInput.fromJson(j['input']),
+      localImagePath:
+          j['local_image_path'] is String ? j['local_image_path'] as String : '',
+      imageSize: (j['image_size'] as num?)?.toInt() ?? 0,
+      imageState: j['image_state'] is String ? j['image_state'] as String : '',
+      templateHash:
+          j['template_hash'] is String ? j['template_hash'] as String : '',
       outputDir:
           j['output_dir'] is String ? j['output_dir'] as String : '',
       artifacts: (j['artifacts'] as List? ?? const [])
@@ -329,11 +447,43 @@ class TaskInfo {
   String get remoteStatusLabel =>
       remoteStatus.isEmpty ? '尚未提交' : jobStatusLabel(remoteStatus);
 
+  String get imageStateLabel => switch (imageState) {
+        'uploading' => '图片上传中',
+        'uploaded' => '正脸校验中',
+        'validated' => '正脸校验通过',
+        'legacy' when remoteId.isNotEmpty || createUnknown => '旧任务保留远端恢复',
+        'legacy' => '旧任务不可恢复',
+        _ => '待服务端正脸校验',
+      };
+
+  int get stageIndex {
+    if (status == 'succeeded' || remoteStatus == 'succeeded' || artifacts.isNotEmpty) return 4;
+    if (remoteStatus == 'submitting' || remoteStatus == 'running' || remoteStatus == 'cancel_requested') return 3;
+    if (remoteStatus == 'refining' || remoteId.isNotEmpty && remoteStatus == 'queued') return 2;
+    if (imageState == 'uploaded' || imageState == 'validated') return 1;
+    return 0;
+  }
+
+  String get stageLabel {
+    if (status == 'succeeded') return '已完成';
+    if (awaitingDownload) return '等待本地下载';
+    if (remoteStatus == 'succeeded' || artifacts.any((a) => a.state == 'delivering')) return '本地下载中';
+    if (remoteStatus == 'refining' || remoteId.isNotEmpty && remoteStatus == 'queued') return '文本微调中';
+    if (remoteStatus == 'submitting' || remoteStatus == 'running') return '视频生成中';
+    if (imageState == 'uploaded') return '正脸校验中';
+    if (imageState == 'validated') return '正脸校验通过';
+    if (imageState == 'uploading' || runRequested && remoteId.isEmpty) return '图片上传中';
+    return '待上传校验';
+  }
+
   String get createdLabel => formatTaskTime(createdAt);
 }
 
+const taskStageLabels = <String>['图片上传', '正脸校验', '文本微调', '视频生成', '本地下载'];
+
 String jobStatusLabel(String status) => switch (status) {
       'queued' => '排队等待',
+      'refining' => '文本微调中',
       'submitting' => '提交中',
       'running' => '运行中',
       'cancel_requested' => '取消中',

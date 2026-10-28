@@ -14,10 +14,13 @@ TaskInfo demoTask({
   String name = '捕蟹王',
   String status = 'succeeded',
   String remoteStatus = '',
+  String remoteId = '',
+  String imageState = 'validated',
   bool runRequested = true,
   bool autoDownload = true,
   bool downloadRequested = false,
   bool createUnknown = false,
+  PortraitVideoInput? input,
   List<ArtifactInfo> artifacts = const [],
   TaskErrorInfo? lastError,
 }) =>
@@ -27,16 +30,20 @@ TaskInfo demoTask({
       name: name,
       status: status,
       remoteStatus: remoteStatus,
+      remoteId: remoteId,
       runRequested: runRequested,
       autoDownload: autoDownload,
       downloadRequested: downloadRequested,
       createUnknown: createUnknown,
-      input: const GenerationInput(
-        prompt: '清晨海边的一艘白色帆船',
+      input: input ?? const PortraitVideoInput(
+        image: ImageRefInfo(imageId: 'image-1', sha256: 'abc123'),
+        templateId: 'portrait-ocean',
+        templateVersion: 3,
         resolution: '768P',
         durationSeconds: 8,
         ratio: '16:9',
       ),
+      imageState: imageState,
       outputDir: r'W:\output',
       artifacts: artifacts,
       lastError: lastError,
@@ -71,8 +78,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
   }
 
-  testWidgets('任务页:空态打开文生视频表单，不再出现 V2 素材流程', (t) async {
+  testWidgets('任务页:空态打开截图模板表单，不再出现 Prompt 或 V2 素材流程', (t) async {
     final state = makeState();
+    state.config = {
+      'templates': [
+        {
+          'id': 'portrait-ocean',
+          'version': 3,
+          'name': '海边口播',
+          'visual_requirement': '清晨海边',
+          'camera_requirement': '固定机位',
+          'dialogue_text': '大家好',
+        },
+      ],
+    };
     state.cardkey = const CardkeyStatus(
         true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4);
     await pump(t, state);
@@ -81,12 +100,15 @@ void main() {
     await t.tap(find.text('创建任务'));
     await t.pumpAndSettle();
     expect((state.client as _FakeClient).reconcileCalls, 1);
-    expect(find.text('创建文生视频任务'), findsOneWidget);
-    expect(find.text('视频描述'), findsOneWidget);
+    expect(find.text('创建正脸截图视频任务'), findsOneWidget);
+    expect(find.text('正脸截图'), findsOneWidget);
+    expect(find.text('文本模板'), findsOneWidget);
     expect(find.text('分辨率'), findsOneWidget);
     expect(find.text('画面比例'), findsOneWidget);
     expect(find.text('时长（秒）'), findsOneWidget);
     expect(find.text('输出目录'), findsOneWidget);
+    expect(find.text('视频描述'), findsNothing);
+    expect(find.byKey(const ValueKey('generation-prompt')), findsNothing);
     expect(find.text('素材目录'), findsNothing);
     expect(find.text('母版文件'), findsNothing);
     expect(find.text('总切片数'), findsNothing);
@@ -107,7 +129,7 @@ void main() {
     expect(c.reconcileCalls, 1);
     expect(state.cardkey.isInactive, isTrue);
     expect(find.text('授权已失效,请在左侧授权卡片重新激活'), findsOneWidget);
-    expect(find.text('创建文生视频任务'), findsNothing);
+    expect(find.text('创建正脸截图视频任务'), findsNothing);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
   });
@@ -191,6 +213,20 @@ void main() {
     expect(find.textContaining('创建结果未知'), findsOneWidget);
     expect(find.textContaining('不会盲目重复创建'), findsOneWidget);
     expect(find.text('运行'), findsNothing);
+  });
+
+  testWidgets('任务页:截图模板与文本微调恢复阶段清晰可见', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(status: 'running', remoteStatus: 'refining'),
+    ];
+    state.recoveredTaskIds.add('job-1');
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('模板：portrait-ocean · v3'), findsOneWidget);
+    expect(find.text('截图：正脸校验通过'), findsOneWidget);
+    expect(find.text('阶段：文本微调中'), findsOneWidget);
+    expect(find.text('重启恢复'), findsOneWidget);
   });
 
   testWidgets('任务页:点击卡片经 onOpenTask 传出字符串 job ID', (t) async {

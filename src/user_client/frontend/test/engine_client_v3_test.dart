@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/models.dart';
 
 Map<String, dynamic> jobJson({
   String id = 'job-local_A',
@@ -19,11 +20,14 @@ Map<String, dynamic> jobJson({
       'remote_status': remoteStatus,
       'run_requested': true,
       'input': const {
-        'prompt': '一艘帆船',
+        'image': {'image_id': 'image-A', 'sha256': 'abc123'},
+        'template_id': 'portrait-ocean',
+        'template_version': 3,
         'resolution': '768P',
         'duration_seconds': 8,
         'ratio': '16:9',
       },
+      'image_state': 'validated',
       'output_dir': r'W:\output',
       'artifacts': [
         {
@@ -97,7 +101,7 @@ void main() {
           'config': {
             'contract_version': 2,
             'client': {
-              'ui': {'prompt_placeholder': '通用提示'},
+              'ui': {'auto_download': true},
             },
           },
           'config_ref': {'track': 'v3', 'param_version': 3, 'contract_version': 2},
@@ -108,32 +112,36 @@ void main() {
       await request.response.close();
     });
 
-    final created = await client.createTask(
+    final created = await client.createTask(const PortraitVideoDraft(
       name: '新任务',
-      prompt: '太空中的城市',
+      localImagePath: r'W:\input\portrait.png',
+      imageSHA256: 'abc123',
+      templateId: 'portrait-ocean',
+      templateVersion: 3,
       resolution: '2K',
       durationSeconds: 15,
-      ratio: '21:9',
+      ratio: '9:16',
       outputDir: r'W:\delivered',
       runNow: false,
-    );
+    ));
     expect(created.id, 'job-local_A');
     expect(createBody, {
       'name': '新任务',
-      'input': {
-        'prompt': '太空中的城市',
-        'resolution': '2K',
-        'duration_seconds': 15,
-        'ratio': '21:9',
-      },
+      'local_image_path': r'W:\input\portrait.png',
+      'image_sha256': 'abc123',
+      'template_id': 'portrait-ocean',
+      'template_version': 3,
+      'resolution': '2K',
+      'duration_seconds': 15,
+      'ratio': '9:16',
       'output_dir': r'W:\delivered',
       'run_now': false,
     });
     expect(createBody!.containsKey('src_dir'), isFalse);
     expect(createBody!.containsKey('master_file'), isFalse);
     expect(createBody!.containsKey('target'), isFalse);
-    expect((createBody!['input'] as Map).keys,
-        ['prompt', 'resolution', 'duration_seconds', 'ratio']);
+    expect(createBody!.containsKey('input'), isFalse);
+    expect(createBody!.containsKey('prompt'), isFalse);
 
     await client.tasks(beforeSequence: 91, limit: 50);
     await client.tasks(afterSequence: 42, limit: 25);
