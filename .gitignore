@@ -40,6 +40,11 @@ fonts/*.ttf
 fonts/*.otf
 fonts/*.ttc
 
+# 音色 sidecar 运行时载荷(venv + seed-vc 权重,约 8.5GB):不入库,
+# 但必须存在于仓根 sidecar/ 供 installer/make_all.ps1 组装,否则安装包不足 2GB 不产分卷。
+sidecar/venv/
+sidecar/seed-vc/
+
 # 模板素材独立存放，不提交二进制（包括误复制回仓库的素材）。
 *.csj
 【特制模版】*.png

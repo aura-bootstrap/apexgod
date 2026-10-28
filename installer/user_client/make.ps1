@@ -38,8 +38,12 @@ if ($fontFiles) {
   Write-Host "WARN: fonts\ 无字体,安装包将不含预植字体(跑 installer\fetch_fonts.ps1)" -ForegroundColor Yellow
 }
 
-$iscc = 'W:\localhost\tools\InnoSetup6\ISCC.exe'
-if (-not (Test-Path $iscc)) {
+# setup.iss 用 ArchitecturesAllowed=x64compatible,需 Inno Setup 6.4.3+;旧 6.1.2 会在该指令报错。
+$iscc = @(
+  'W:\QoderCN\tools\InnoSetup6\ISCC.exe',
+  'W:\localhost\tools\InnoSetup6\ISCC.exe'
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) {
     $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
 }
 if (-not $iscc) { throw 'ISCC.exe not found, install Inno Setup 6 first' }
