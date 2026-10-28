@@ -1,52 +1,61 @@
-// Package minimaxh3 implements the documented MiniMax-H3 asynchronous video API.
+// Package minimaxh3 implements the Metaso MiniMax-H3 asynchronous video API.
 package minimaxh3
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/internal/artifacts"
 )
 
 const (
 	Name                    = "minimax-h3"
-	modelID                 = "MiniMax-H3"
-	defaultEndpoint         = "https://api.minimax.cn"
+	modelID                 = contracts.MiniMaxModel
 	maxResponseBytes        = 1 << 20
+	defaultMaxImageBytes    = int64(15 << 20)
 	defaultMaxArtifactBytes = int64(1 << 30)
 )
 
-type TokenSource interface {
-	Token(context.Context) (string, error)
+type SecretResolver interface {
+	Resolve(context.Context, string) (string, error)
+}
+
+type ImageStore interface {
+	ReadObject(context.Context, string, int64) ([]byte, artifacts.ObjectMetadata, error)
 }
 
 type Config struct {
-	Endpoint           string
-	TokenSource        TokenSource
+	Execution          contracts.ProviderExecutionConfig
+	SecretResolver     SecretResolver
+	ImageStore         ImageStore
 	HTTPClient         *http.Client
 	ArtifactHTTPClient *http.Client
+	MaxImageBytes      int64
 	MaxArtifactBytes   int64
 }
 
 type Provider struct {
 	endpoint         *url.URL
-	tokenSource      TokenSource
+	secretARN        string
+	resolver         SecretResolver
+	images           ImageStore
 	client           *http.Client
 	artifactClient   *http.Client
+	maxImageBytes    int64
 	maxArtifactBytes int64
-	tokenMu          sync.Mutex
-	token            string
 }
 
 type operation int
@@ -54,52 +63,40 @@ type operation int
 const (
 	operationSubmit operation = iota
 	operationStatus
-	operationCancel
 )
 
-type generationInput struct {
-	Prompt          string `json:"prompt"`
-	Resolution      string `json:"resolution"`
-	DurationSeconds int    `json:"duration_seconds"`
-	Ratio           string `json:"ratio"`
-}
-
 type createRequest struct {
-	Model         string        `json:"model"`
-	Content       []contentItem `json:"content"`
-	Resolution    string        `json:"resolution"`
-	Duration      int           `json:"duration"`
-	Ratio         string        `json:"ratio"`
-	AIGCWatermark bool          `json:"aigc_watermark"`
+	Model          string         `json:"model"`
+	Prompt         string         `json:"prompt"`
+	Seconds        int            `json:"seconds"`
+	Size           string         `json:"size"`
+	InputReference inputReference `json:"input_reference"`
 }
 
-type contentItem struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+type inputReference struct {
+	ImageURL string `json:"image_url"`
 }
 
 type createResponse struct {
-	TaskID string `json:"task_id"`
-}
-
-type taskResponse struct {
-	Task upstreamTask `json:"task"`
+	ID    string `json:"id"`
+	Model string `json:"model"`
 }
 
 type upstreamTask struct {
-	ID      string `json:"id"`
-	Model   string `json:"model"`
-	Status  string `json:"status"`
-	Content struct {
-		URL string `json:"url"`
-	} `json:"content"`
-	Error *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-	Usage    *upstreamUsage `json:"usage"`
-	TaskType string         `json:"task_type"`
-	Modality string         `json:"modality"`
+	ID        string         `json:"id"`
+	Object    string         `json:"object"`
+	Model     string         `json:"model"`
+	Status    string         `json:"status"`
+	Progress  int            `json:"progress"`
+	CreatedAt int64          `json:"created_at"`
+	Completed int64          `json:"completed_at"`
+	Error     *upstreamError `json:"error"`
+	Usage     *upstreamUsage `json:"usage"`
+}
+
+type upstreamError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 type upstreamUsage struct {
@@ -113,28 +110,25 @@ type upstreamUsage struct {
 	CompletionTokens  int64 `json:"completion_tokens"`
 }
 
-type deleteResponse struct {
-	TaskID string `json:"task_id"`
-	Action string `json:"action"`
-	Status string `json:"status"`
-}
-
 func New(config Config) (*Provider, error) {
-	if config.TokenSource == nil {
-		return nil, errors.New("MiniMax token source is required")
+	if err := config.Execution.ValidateForModel(contracts.MiniMaxModel); err != nil {
+		return nil, errors.New("MiniMax execution configuration is invalid")
 	}
-	if config.Endpoint == "" {
-		config.Endpoint = defaultEndpoint
+	if config.SecretResolver == nil {
+		return nil, errors.New("MiniMax secret resolver is required")
 	}
-	endpoint, err := url.Parse(config.Endpoint)
-	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+	if config.ImageStore == nil {
+		return nil, errors.New("MiniMax image store is required")
+	}
+	endpoint, err := url.Parse(config.Execution.URL)
+	if err != nil {
 		return nil, errors.New("MiniMax endpoint is invalid")
 	}
-	if endpoint.Scheme != "https" && !isLoopbackHTTP(endpoint) {
-		return nil, errors.New("MiniMax endpoint must use HTTPS")
+	if config.MaxImageBytes == 0 {
+		config.MaxImageBytes = defaultMaxImageBytes
 	}
-	if endpoint.Path != "" && endpoint.Path != "/" {
-		return nil, errors.New("MiniMax endpoint must not contain a path")
+	if config.MaxImageBytes < 1 || config.MaxImageBytes > 64<<20 {
+		return nil, errors.New("MiniMax image byte limit is invalid")
 	}
 	if config.MaxArtifactBytes == 0 {
 		config.MaxArtifactBytes = defaultMaxArtifactBytes
@@ -161,32 +155,25 @@ func New(config Config) (*Provider, error) {
 		if len(via) >= 10 {
 			return fmt.Errorf("%w: redirect limit reached", errArtifactRedirect)
 		}
-		if err := validateArtifactURL(request.URL); err != nil {
+		if err := validateArtifactRedirect(request.URL); err != nil {
 			return fmt.Errorf("%w: %v", errArtifactRedirect, err)
+		}
+		if len(via) > 0 && !sameOrigin(request.URL, via[0].URL) {
+			request.Header.Del("Authorization")
 		}
 		return nil
 	}
 	return &Provider{
-		endpoint: endpoint, tokenSource: config.TokenSource, client: &client,
-		artifactClient: &artifactClient, maxArtifactBytes: config.MaxArtifactBytes,
+		endpoint: endpoint, secretARN: config.Execution.SecretARN, resolver: config.SecretResolver,
+		images: config.ImageStore, client: &client, artifactClient: &artifactClient,
+		maxImageBytes: config.MaxImageBytes, maxArtifactBytes: config.MaxArtifactBytes,
 	}, nil
-}
-
-func isLoopbackHTTP(endpoint *url.URL) bool {
-	if endpoint.Scheme != "http" {
-		return false
-	}
-	if strings.EqualFold(endpoint.Hostname(), "localhost") {
-		return true
-	}
-	ip := net.ParseIP(endpoint.Hostname())
-	return ip != nil && ip.IsLoopback()
 }
 
 func (p *Provider) Descriptor(context.Context) (contracts.ProviderDescriptor, error) {
 	return contracts.ProviderDescriptor{
 		Name: Name, Capabilities: []contracts.ArtifactKind{contracts.ArtifactVideo},
-		MaxInputBytes: 64 << 20, MaxMaterials: 0, SupportsCancel: true,
+		MaxInputBytes: 64 << 20, MaxMaterials: 0, SupportsCancel: false,
 	}, nil
 }
 
@@ -195,37 +182,50 @@ func (p *Provider) Submit(ctx context.Context, request contracts.SubmitRequest) 
 	if err != nil {
 		return contracts.SubmitResult{}, err
 	}
+	size, err := videoSize(input.Resolution, input.Ratio)
+	if err != nil {
+		return contracts.SubmitResult{}, err
+	}
+	imageURL, err := p.imageDataURI(ctx, input.Image)
+	if err != nil {
+		return contracts.SubmitResult{}, err
+	}
 	payload, err := json.Marshal(createRequest{
-		Model: modelID, Content: []contentItem{{Type: "text", Text: input.Prompt}},
-		Resolution: input.Resolution, Duration: input.DurationSeconds, Ratio: input.Ratio,
+		Model: modelID, Prompt: input.FinalPrompt.Text, Seconds: input.DurationSeconds, Size: size,
+		InputReference: inputReference{ImageURL: imageURL},
 	})
 	if err != nil {
 		return contracts.SubmitResult{}, preSubmitError(contracts.CodeInvalidRequest, "could not encode generation input", false)
 	}
-	body, err := p.call(ctx, operationSubmit, http.MethodPost, "/v2/video_generation", payload)
+	token, err := p.upstreamToken(ctx, operationSubmit)
+	if err != nil {
+		return contracts.SubmitResult{}, err
+	}
+	body, err := p.call(ctx, operationSubmit, http.MethodPost, p.endpoint.String(), payload, token)
 	if err != nil {
 		return contracts.SubmitResult{}, err
 	}
 	var response createResponse
-	if err := decodeOneJSON(body, &response); err != nil || !contracts.ValidIdentifier(response.TaskID) || p.containsUpstreamToken(response.TaskID) {
+	if err := decodeOneJSON(body, &response); err != nil || !contracts.ValidIdentifier(response.ID) ||
+		(response.Model != "" && response.Model != modelID) || strings.Contains(response.ID, token) {
 		return contracts.SubmitResult{}, &contracts.Error{
 			Code: contracts.CodeSubmitUnknown, Message: "upstream create response was invalid",
 			Retryable: true, SubmissionUnknown: true,
 		}
 	}
-	return contracts.SubmitResult{Outcome: contracts.SubmitPending, ProviderRef: response.TaskID}, nil
+	return contracts.SubmitResult{Outcome: contracts.SubmitPending, ProviderRef: response.ID}, nil
 }
 
-func decodeGenerationInput(request contracts.SubmitRequest) (generationInput, error) {
-	var input generationInput
-	invalid := func(message string) (generationInput, error) {
-		return generationInput{}, preSubmitError(contracts.CodeInvalidRequest, message, false)
+func decodeGenerationInput(request contracts.SubmitRequest) (contracts.VideoGenerationInput, error) {
+	var input contracts.VideoGenerationInput
+	invalid := func(message string) (contracts.VideoGenerationInput, error) {
+		return contracts.VideoGenerationInput{}, preSubmitError(contracts.CodeInvalidRequest, message, false)
 	}
-	if request.JobID == "" || request.IdempotencyKey == "" || request.Policy.Provider != Name {
+	if !contracts.ValidIdentifier(request.JobID) || request.IdempotencyKey == "" || request.Policy.Provider != Name {
 		return invalid("job, idempotency key and MiniMax policy are required")
 	}
 	if len(request.Materials) != 0 {
-		return invalid("MiniMax-H3 text-to-video does not accept materials")
+		return invalid("MiniMax-H3 image-to-video does not accept V2 materials")
 	}
 	if !utf8.Valid(request.Input) {
 		return invalid("generation input must be valid UTF-8")
@@ -239,21 +239,42 @@ func decodeGenerationInput(request contracts.SubmitRequest) (generationInput, er
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return invalid("generation input must contain one JSON value")
 	}
-	if !utf8.ValidString(input.Prompt) || strings.TrimSpace(input.Prompt) == "" || utf8.RuneCountInString(input.Prompt) > 7000 {
-		return invalid("prompt must contain 1 through 7000 characters")
-	}
-	if input.Resolution != "768P" && input.Resolution != "2K" {
-		return invalid("resolution must be 768P or 2K")
-	}
-	if input.DurationSeconds < 4 || input.DurationSeconds > 15 {
-		return invalid("duration_seconds must be from 4 through 15")
-	}
-	switch input.Ratio {
-	case "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
-	default:
-		return invalid("ratio is not supported for text-to-video")
+	if err := input.Validate(); err != nil {
+		return invalid("generation input requires the original image, complete final prompt and valid output options")
 	}
 	return input, nil
+}
+
+func videoSize(resolution, ratio string) (string, error) {
+	sizes := map[string]string{
+		"768P/16:9": "1280x720",
+		"768P/9:16": "720x1280",
+		"2K/16:9":   "1792x1024",
+		"2K/9:16":   "1024x1792",
+	}
+	if size := sizes[resolution+"/"+ratio]; size != "" {
+		return size, nil
+	}
+	return "", preSubmitError(contracts.CodeInvalidRequest, "resolution and ratio are not supported by the configured video API", false)
+}
+
+func (p *Provider) imageDataURI(ctx context.Context, reference contracts.ImageRef) (string, error) {
+	key := "images/" + reference.ImageID + "/source"
+	data, metadata, err := p.images.ReadObject(ctx, key, p.maxImageBytes)
+	if err != nil {
+		return "", preSubmitError(contracts.CodeTemporarilyUnavailable, "private source image could not be read", true)
+	}
+	digest := sha256.Sum256(data)
+	actualSHA256 := hex.EncodeToString(digest[:])
+	if len(data) == 0 || int64(len(data)) > p.maxImageBytes || metadata.Size != int64(len(data)) ||
+		metadata.SHA256 != reference.SHA256 || actualSHA256 != reference.SHA256 {
+		return "", preSubmitError(contracts.CodeInvalidRequest, "private source image does not match its immutable reference", false)
+	}
+	mediaType := http.DetectContentType(data)
+	if mediaType != "image/png" && mediaType != "image/jpeg" {
+		return "", preSubmitError(contracts.CodeInvalidRequest, "private source image is not PNG or JPEG", false)
+	}
+	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
 func (p *Provider) Status(ctx context.Context, providerRef string) (contracts.StatusResult, error) {
@@ -268,7 +289,7 @@ func (p *Provider) Status(ctx context.Context, providerRef string) (contracts.St
 	if result.Outcome != contracts.StatusSucceeded {
 		return result, nil
 	}
-	artifact, err := p.downloadArtifact(ctx, task)
+	artifact, err := p.downloadArtifact(ctx, providerRef)
 	if err != nil {
 		return contracts.StatusResult{}, err
 	}
@@ -280,19 +301,28 @@ func (p *Provider) queryTask(ctx context.Context, providerRef string) (upstreamT
 	if !contracts.ValidIdentifier(providerRef) {
 		return upstreamTask{}, &contracts.Error{Code: contracts.CodeInvalidRequest, Message: "upstream task reference is invalid"}
 	}
-	body, err := p.call(ctx, operationStatus, http.MethodGet, "/v2/query/video_generation/"+url.PathEscape(providerRef), nil)
+	token, err := p.upstreamToken(ctx, operationStatus)
 	if err != nil {
 		return upstreamTask{}, err
 	}
-	var response taskResponse
-	if err := decodeOneJSON(body, &response); err != nil {
+	body, err := p.call(ctx, operationStatus, http.MethodGet, p.taskURL(providerRef, ""), nil, token)
+	if err != nil {
+		return upstreamTask{}, err
+	}
+	var task upstreamTask
+	if err := decodeOneJSON(body, &task); err != nil {
 		return upstreamTask{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream query response was invalid", Retryable: true}
 	}
-	task := response.Task
-	if task.ID != providerRef || (task.Model != "" && task.Model != modelID) {
+	if task.ID != providerRef || (task.Model != "" && task.Model != modelID) || (task.Object != "" && task.Object != "video") {
 		return upstreamTask{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream query returned a different task", Retryable: true}
 	}
 	return task, nil
+}
+
+func (p *Provider) taskURL(providerRef, suffix string) string {
+	endpoint := *p.endpoint
+	endpoint.Path = strings.TrimSuffix(endpoint.Path, "/") + "/" + url.PathEscape(providerRef) + suffix
+	return endpoint.String()
 }
 
 func normalizeTask(task upstreamTask) (contracts.StatusResult, error) {
@@ -302,12 +332,9 @@ func normalizeTask(task upstreamTask) (contracts.StatusResult, error) {
 	}
 	result := contracts.StatusResult{Usage: usage}
 	switch task.Status {
-	case "queued", "running":
+	case "queued", "in_progress":
 		result.Outcome = contracts.StatusPending
-	case "succeeded":
-		if task.TaskType != "generation" || task.Modality != "video" || task.Content.URL == "" {
-			return contracts.StatusResult{}, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "succeeded task has no video artifact", Retryable: true}
-		}
+	case "completed":
 		result.Outcome = contracts.StatusSucceeded
 	case "failed":
 		result.Outcome = contracts.StatusFailed
@@ -342,69 +369,23 @@ func normalizeUsage(usage *upstreamUsage) (*contracts.ProviderUsage, error) {
 }
 
 func (p *Provider) Cancel(ctx context.Context, providerRef string) (contracts.CancelResult, error) {
-	if !contracts.ValidIdentifier(providerRef) {
-		return contracts.CancelResult{}, &contracts.Error{Code: contracts.CodeInvalidRequest, Message: "upstream task reference is invalid"}
-	}
 	task, err := p.queryTask(ctx, providerRef)
 	if err != nil {
 		return contracts.CancelResult{}, err
 	}
-	if task.Status != "queued" {
-		return cancellationState(task)
-	}
-	body, err := p.call(ctx, operationCancel, http.MethodDelete, "/v2/video_generation/"+url.PathEscape(providerRef), nil)
+	result, err := normalizeTask(task)
 	if err != nil {
-		normalized := contracts.NormalizeError(err)
-		if normalized.Code != contracts.CodeInvalidRequest && normalized.Code != contracts.CodeConflict && normalized.Code != contracts.CodeNotFound {
-			return contracts.CancelResult{}, err
-		}
-		task, queryErr := p.queryTask(ctx, providerRef)
-		if queryErr != nil {
-			return contracts.CancelResult{}, queryErr
-		}
-		return cancellationState(task)
+		return contracts.CancelResult{}, err
 	}
-	var response deleteResponse
-	if err := decodeOneJSON(body, &response); err != nil || response.TaskID != providerRef || p.containsUpstreamToken(response.TaskID) {
-		return contracts.CancelResult{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream cancel response was invalid", Retryable: true}
-	}
-	if response.Action == "deleted" && response.Status == "deleted" {
-		return contracts.CancelResult{Supported: false}, nil
-	}
-	if response.Action != "cancelled" || response.Status != "cancelled" {
-		return contracts.CancelResult{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream cancel response was inconsistent", Retryable: true}
-	}
-	return contracts.CancelResult{Supported: true, Cancelled: true}, nil
+	return contracts.CancelResult{Supported: false, Cancelled: result.Outcome == contracts.StatusCancelled}, nil
 }
 
-func cancellationState(task upstreamTask) (contracts.CancelResult, error) {
-	switch task.Status {
-	case "queued":
-		return contracts.CancelResult{}, &contracts.Error{Code: contracts.CodeConflict, Message: "upstream cancellation was rejected", Retryable: true}
-	case "running", "succeeded", "failed":
-		return contracts.CancelResult{Supported: false}, nil
-	case "cancelled":
-		return contracts.CancelResult{Supported: true, Cancelled: true}, nil
-	default:
-		return contracts.CancelResult{}, &contracts.Error{Code: contracts.CodeConflict, Message: "upstream task state is unknown", Retryable: true}
-	}
-}
-
-func (p *Provider) call(ctx context.Context, op operation, method, path string, payload []byte) ([]byte, error) {
-	token, err := p.upstreamToken(ctx)
-	if err != nil {
-		if op == operationSubmit {
-			return nil, preSubmitError(contracts.CodeProviderUnavailable, "upstream credential is unavailable", true)
-		}
-		return nil, &contracts.Error{Code: contracts.CodeProviderUnavailable, Message: "upstream credential is unavailable", Retryable: true}
-	}
+func (p *Provider) call(ctx context.Context, op operation, method, endpoint string, payload []byte, token string) ([]byte, error) {
 	var body io.Reader
 	if payload != nil {
 		body = bytes.NewReader(payload)
 	}
-	endpoint := *p.endpoint
-	endpoint.Path = strings.TrimSuffix(endpoint.Path, "/") + path
-	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), body)
+	request, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		if op == operationSubmit {
 			return nil, preSubmitError(contracts.CodeInvalidRequest, "could not construct upstream request", false)
@@ -412,6 +393,7 @@ func (p *Provider) call(ctx context.Context, op operation, method, path string, 
 		return nil, &contracts.Error{Code: contracts.CodeInvalidRequest, Message: "could not construct upstream request"}
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/json")
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -425,7 +407,7 @@ func (p *Provider) call(ctx context.Context, op operation, method, path string, 
 		return nil, statusError(op, response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
-	if err != nil || len(data) > maxResponseBytes {
+	if err != nil || len(data) > maxResponseBytes || !utf8.Valid(data) {
 		if op == operationSubmit {
 			return nil, &contracts.Error{Code: contracts.CodeSubmitUnknown, Message: "upstream create response could not be read", Retryable: true, SubmissionUnknown: true}
 		}
@@ -434,23 +416,14 @@ func (p *Provider) call(ctx context.Context, op operation, method, path string, 
 	return data, nil
 }
 
-func (p *Provider) containsUpstreamToken(value string) bool {
-	p.tokenMu.Lock()
-	defer p.tokenMu.Unlock()
-	return p.token != "" && strings.Contains(value, p.token)
-}
-
-func (p *Provider) upstreamToken(ctx context.Context) (string, error) {
-	p.tokenMu.Lock()
-	defer p.tokenMu.Unlock()
-	if p.token != "" {
-		return p.token, nil
-	}
-	token, err := p.tokenSource.Token(ctx)
+func (p *Provider) upstreamToken(ctx context.Context, op operation) (string, error) {
+	token, err := p.resolver.Resolve(ctx, p.secretARN)
 	if err != nil || !validToken(token) {
-		return "", errors.New("invalid upstream credential")
+		if op == operationSubmit {
+			return "", preSubmitError(contracts.CodeProviderUnavailable, "upstream credential is unavailable", true)
+		}
+		return "", &contracts.Error{Code: contracts.CodeProviderUnavailable, Message: "upstream credential is unavailable", Retryable: true}
 	}
-	p.token = token
 	return token, nil
 }
 

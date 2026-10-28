@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,7 +14,6 @@ import (
 	"fengshen-slicer/generation_server/internal/artifacts"
 	"fengshen-slicer/generation_server/internal/jobs"
 	"fengshen-slicer/generation_server/internal/provider"
-	"fengshen-slicer/generation_server/sliceplan"
 )
 
 type Worker struct {
@@ -239,7 +237,7 @@ func (w *Worker) submit(ctx context.Context, snapshot *contracts.Job) error {
 		return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, contracts.SubmissionNotAccepted, "", nil,
 			&contracts.JobError{Code: "SUBMIT_RETRY_EXHAUSTED", Message: "bounded submit attempts exhausted before upstream acceptance"})
 	}
-	implementation, err := w.registry.Resolve(acquired.PolicySnapshot.Provider)
+	implementation, err := w.registry.ResolveExecution(acquired.PolicySnapshot.Provider, acquired.ExecutionSnapshot)
 	if err != nil {
 		return w.handleSubmitError(ctx, acquired, lease, &contracts.Error{
 			Code: contracts.CodeProviderUnavailable, Message: "provider adapter unavailable before submission", NotSubmitted: true,
@@ -338,7 +336,7 @@ func (w *Worker) pollOrCancel(ctx context.Context, snapshot *contracts.Job) erro
 		}
 		return err
 	}
-	implementation, err := w.registry.Resolve(acquired.PolicySnapshot.Provider)
+	implementation, err := w.registry.ResolveExecution(acquired.PolicySnapshot.Provider, acquired.ExecutionSnapshot)
 	if err != nil {
 		return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, contracts.SubmissionAccepted, acquired.ProviderRef, nil,
 			normalizedJobError(err, contracts.CodeProviderUnavailable))
@@ -396,7 +394,7 @@ func (w *Worker) pollOrCancel(ctx context.Context, snapshot *contracts.Job) erro
 // publishing metadata. immediateSubmit controls the no-reference recovery case.
 func (w *Worker) completeArtifacts(ctx context.Context, acquired *contracts.Job, lease, providerRef string,
 	sources []contracts.ArtifactSource, immediateSubmit bool) error {
-	artifactList, invalid, err := w.privatize(ctx, acquired, providerRef, sources)
+	artifactList, invalid, err := w.privatize(ctx, acquired, sources)
 	if err != nil && invalid {
 		return w.finish(ctx, acquired.ID, lease, contracts.JobFailed, contracts.SubmissionAccepted, providerRef, nil,
 			normalizedJobError(err, contracts.CodeArtifactInvalid))
@@ -421,54 +419,7 @@ func (w *Worker) completeArtifacts(ctx context.Context, acquired *contracts.Job,
 	return w.finish(ctx, acquired.ID, lease, contracts.JobSucceeded, contracts.SubmissionAccepted, providerRef, artifactList, nil)
 }
 
-func (w *Worker) trustedSlicePlanDurations(ctx context.Context, job *contracts.Job, providerRef string, plan *sliceplan.Plan) (map[string]int64, bool, error) {
-	jobMaterials := make(map[string]struct{}, len(job.Materials))
-	for _, material := range job.Materials {
-		jobMaterials[material.ID] = struct{}{}
-	}
-	ids := make([]string, 0, len(plan.Materials))
-	seen := make(map[string]struct{}, len(plan.Materials))
-	for _, material := range plan.Materials {
-		if !contracts.ValidIdentifier(material.ID) {
-			return nil, true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan material id is invalid"}
-		}
-		if _, ok := jobMaterials[material.ID]; !ok {
-			return nil, true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan declares a material outside the job"}
-		}
-		if _, duplicate := seen[material.ID]; duplicate {
-			return nil, true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan declares a duplicate material"}
-		}
-		seen[material.ID] = struct{}{}
-		ids = append(ids, material.ID)
-	}
-	implementation, err := w.registry.Resolve(job.PolicySnapshot.Provider)
-	if err != nil {
-		return nil, true, err
-	}
-	prober, ok := implementation.(contracts.MaterialDurationProber)
-	if !ok {
-		return nil, true, &contracts.Error{Code: contracts.CodeUnsupported, Message: "provider has no trusted material duration probe"}
-	}
-	actual, err := prober.ProbeMaterialDurations(ctx, contracts.MaterialProbeRequest{
-		JobID: job.ID, ProviderRef: providerRef, MaterialIDs: ids,
-	})
-	if err != nil {
-		// Retry only an explicitly temporary probe failure. This is after upstream
-		// acceptance, so completeArtifacts recovers through Status, never Submit.
-		return nil, !contracts.NormalizeError(err).Retryable, err
-	}
-	if len(actual) != len(ids) {
-		return nil, true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "trusted duration probe returned the wrong material set"}
-	}
-	for _, id := range ids {
-		if _, ok := actual[id]; !ok {
-			return nil, true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "trusted duration probe omitted a declared material"}
-		}
-	}
-	return actual, false, nil
-}
-
-func (w *Worker) privatize(ctx context.Context, job *contracts.Job, providerRef string, sources []contracts.ArtifactSource) ([]contracts.Artifact, bool, error) {
+func (w *Worker) privatize(ctx context.Context, job *contracts.Job, sources []contracts.ArtifactSource) ([]contracts.Artifact, bool, error) {
 	persisted := make([]contracts.Artifact, 0, len(sources))
 	keys := make([]string, 0, len(sources))
 	closed := make([]bool, len(sources))
@@ -514,11 +465,8 @@ func (w *Worker) privatize(ctx context.Context, job *contracts.Job, providerRef 
 		if source.Content == nil || !source.Kind.Valid() || source.Size <= 0 || source.Size > job.PolicySnapshot.MaxArtifactBytes {
 			return fail(true, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "artifact stream, kind or declared size is invalid"})
 		}
-		if source.Kind == contracts.ArtifactVideo && source.SchemaVersion != contracts.VideoSchemaV1 {
-			return fail(true, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "unsupported video schema"})
-		}
-		if source.Kind == contracts.ArtifactSlicePlan && source.SchemaVersion != contracts.SlicePlanSchemaV1 {
-			return fail(true, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "unsupported slice plan schema"})
+		if source.Kind != contracts.ArtifactVideo || source.SchemaVersion != contracts.VideoSchemaV1 {
+			return fail(true, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "unsupported V3 artifact schema"})
 		}
 		declaredDigest, err := hex.DecodeString(source.SHA256)
 		if err != nil || len(declaredDigest) != 32 {
@@ -530,36 +478,7 @@ func (w *Worker) privatize(ctx context.Context, job *contracts.Job, providerRef 
 		}
 		key := "jobs/" + job.ID + "/" + artifactID
 		keys = append(keys, key)
-		var data []byte
-		reader := io.Reader(io.LimitReader(source.Content, job.PolicySnapshot.MaxArtifactBytes+1))
-		if source.Kind == contracts.ArtifactSlicePlan {
-			data, err = io.ReadAll(reader)
-			if err != nil {
-				// A stream/read failure says nothing about plan validity. Recover via
-				// the bounded Status/privatization path instead of releasing quota as
-				// a permanent schema failure or repeating an accepted Submit.
-				return fail(false, &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "slice plan stream was interrupted", Retryable: true, Cause: err})
-			}
-			if int64(len(data)) > job.PolicySnapshot.MaxArtifactBytes {
-				return fail(true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan exceeds artifact policy"})
-			}
-			plan, parseErr := sliceplan.Parse(data)
-			if parseErr != nil {
-				return fail(true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan validation failed", Cause: parseErr})
-			}
-			actual, invalid, probeErr := w.trustedSlicePlanDurations(ctx, job, providerRef, plan)
-			if probeErr != nil {
-				return fail(invalid, probeErr)
-			}
-			limits := sliceplan.Limits{
-				MaxTotalDurationMS: job.PolicySnapshot.MaxOutputDurationMS,
-				MaxWidth:           job.PolicySnapshot.MaxWidth, MaxHeight: job.PolicySnapshot.MaxHeight, MaxFPS: job.PolicySnapshot.MaxFPS,
-			}
-			if validateErr := plan.Validate(actual, limits); validateErr != nil {
-				return fail(true, &contracts.Error{Code: contracts.CodeSlicePlanInvalid, Message: "slice plan validation failed", Cause: validateErr})
-			}
-			reader = bytes.NewReader(data)
-		}
+		reader := io.LimitReader(source.Content, job.PolicySnapshot.MaxArtifactBytes+1)
 		metadata, putErr := w.artifacts.Put(ctx, key, reader)
 		closeErr := closeSource(index)
 		if err != nil {

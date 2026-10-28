@@ -65,12 +65,12 @@ func handle(ctx context.Context, raw json.RawMessage) (any, error) {
 	return response, nil
 }
 
-func registerMiniMax(registry *provider.Registry, source minimaxh3.TokenSource) error {
-	implementation, err := minimaxh3.New(minimaxh3.Config{TokenSource: source})
-	if err != nil {
-		return err
-	}
-	return registry.Register(minimaxh3.Name, implementation)
+func registerMiniMax(registry *provider.Registry, resolver minimaxh3.SecretResolver, images minimaxh3.ImageStore) error {
+	return registry.RegisterFactory(minimaxh3.Name, func(snapshot contracts.ExecutionSnapshot) (contracts.Provider, error) {
+		return minimaxh3.New(minimaxh3.Config{
+			Execution: snapshot.MiniMax, SecretResolver: resolver, ImageStore: images,
+		})
+	})
 }
 
 func main() {
@@ -78,10 +78,9 @@ func main() {
 	table := os.Getenv("GENERATION_TABLE")
 	bucket := os.Getenv("GENERATION_ARTIFACT_BUCKET")
 	queueURL := os.Getenv("GENERATION_QUEUE_URL")
-	secretARN := os.Getenv("UPSTREAM_TOKEN_SECRET_ARN")
 	fakeEnabled := os.Getenv("GENERATION_ENABLE_FAKE") == "true"
-	if table == "" || bucket == "" || queueURL == "" || (secretARN == "" && !fakeEnabled) {
-		log.Fatal("generationworker: storage, queue and MiniMax secret configuration are required")
+	if table == "" || bucket == "" || queueURL == "" {
+		log.Fatal("generationworker: storage and queue configuration are required")
 	}
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
@@ -100,14 +99,12 @@ func main() {
 		log.Fatalf("generationworker dispatcher: %v", err)
 	}
 	registry := provider.NewRegistry()
-	if secretARN != "" {
-		source, err := minimaxh3.NewSecretsManagerTokenSource(secretsmanager.NewFromConfig(cfg), secretARN)
-		if err == nil {
-			err = registerMiniMax(registry, source)
-		}
-		if err != nil {
-			log.Fatalf("generationworker MiniMax provider: %v", err)
-		}
+	resolver, err := minimaxh3.NewSecretsManagerResolver(secretsmanager.NewFromConfig(cfg))
+	if err == nil {
+		err = registerMiniMax(registry, resolver, store)
+	}
+	if err != nil {
+		log.Fatalf("generationworker MiniMax provider: %v", err)
 	}
 	if fakeEnabled {
 		if err := registry.Register("fake", fake.New(fake.Config{CancelSupported: true})); err != nil {

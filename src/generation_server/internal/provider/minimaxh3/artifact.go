@@ -18,29 +18,44 @@ import (
 
 var errArtifactRedirect = errors.New("artifact redirect is not allowed")
 
-func validateArtifactURL(value *url.URL) error {
+func validateArtifactRedirect(value *url.URL) error {
 	if value == nil || value.Scheme != "https" || value.User != nil || value.Hostname() == "" || value.Fragment != "" {
-		return errors.New("artifact URL must be an absolute HTTPS URL without credentials or fragments")
+		return errors.New("artifact redirect must be an absolute HTTPS URL without credentials or fragments")
 	}
 	if value.Port() != "" && value.Port() != "443" {
-		return errors.New("artifact URL port is not allowed")
-	}
-	host := strings.TrimSuffix(strings.ToLower(value.Hostname()), ".")
-	if host != "cdn.hailuoai.com" && !strings.HasSuffix(host, ".cdn.hailuoai.com") {
-		return errors.New("artifact URL host is not allowed")
+		return errors.New("artifact redirect port is not allowed")
 	}
 	return nil
 }
 
-func (p *Provider) downloadArtifact(ctx context.Context, task upstreamTask) (contracts.ArtifactSource, error) {
-	artifactURL, err := url.Parse(task.Content.URL)
-	if err != nil || validateArtifactURL(artifactURL) != nil {
-		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "upstream artifact URL is not allowed"}
+func sameOrigin(first, second *url.URL) bool {
+	if first == nil || second == nil || !strings.EqualFold(first.Scheme, second.Scheme) ||
+		!strings.EqualFold(first.Hostname(), second.Hostname()) {
+		return false
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, artifactURL.String(), nil)
+	port := func(value *url.URL) string {
+		if value.Port() != "" {
+			return value.Port()
+		}
+		if value.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	return port(first) == port(second)
+}
+
+func (p *Provider) downloadArtifact(ctx context.Context, providerRef string) (contracts.ArtifactSource, error) {
+	token, err := p.upstreamToken(ctx, operationStatus)
+	if err != nil {
+		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "artifact credential is unavailable", Retryable: true}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.taskURL(providerRef, "/content"), nil)
 	if err != nil {
 		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "could not construct artifact request"}
 	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "video/*, application/octet-stream")
 	response, err := p.artifactClient.Do(request)
 	if err != nil {
 		if errors.Is(err, errArtifactRedirect) {
@@ -86,7 +101,7 @@ func (p *Provider) downloadArtifact(ctx context.Context, task upstreamTask) (con
 		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "artifact spool could not be reopened", Retryable: true, Cause: err}
 	}
 	return contracts.ArtifactSource{
-		SourceID: task.ID, Kind: contracts.ArtifactVideo, SchemaVersion: contracts.VideoSchemaV1,
+		SourceID: providerRef, Kind: contracts.ArtifactVideo, SchemaVersion: contracts.VideoSchemaV1,
 		Size: written, SHA256: hex.EncodeToString(digest.Sum(nil)),
 		Content: &spooledArtifact{file: file, path: path}, OpenedAt: time.Now().UTC(),
 	}, nil

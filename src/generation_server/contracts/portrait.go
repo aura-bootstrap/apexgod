@@ -36,17 +36,39 @@ func (i PortraitVideoInput) Validate() error {
 	if !ValidIdentifier(i.TemplateID) || i.TemplateVersion <= 0 {
 		return errors.New("template identity is invalid")
 	}
-	if i.Resolution != "768P" && i.Resolution != "2K" {
+	return validateVideoOutput(i.Resolution, i.DurationSeconds, i.Ratio)
+}
+
+type VideoGenerationInput struct {
+	Image           ImageRef    `json:"image"`
+	FinalPrompt     FinalPrompt `json:"final_prompt"`
+	Resolution      string      `json:"resolution"`
+	DurationSeconds int         `json:"duration_seconds"`
+	Ratio           string      `json:"ratio"`
+}
+
+func (i VideoGenerationInput) Validate() error {
+	if err := i.Image.Validate(); err != nil {
+		return err
+	}
+	if err := i.FinalPrompt.Validate(); err != nil {
+		return err
+	}
+	return validateVideoOutput(i.Resolution, i.DurationSeconds, i.Ratio)
+}
+
+func validateVideoOutput(resolution string, durationSeconds int, ratio string) error {
+	if resolution != "768P" && resolution != "2K" {
 		return errors.New("resolution must be 768P or 2K")
 	}
-	if i.DurationSeconds < 4 || i.DurationSeconds > 15 {
+	if durationSeconds < 4 || durationSeconds > 15 {
 		return errors.New("duration_seconds must be from 4 through 15")
 	}
-	switch i.Ratio {
-	case "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
+	switch ratio {
+	case "16:9", "9:16":
 		return nil
 	default:
-		return errors.New("ratio is not supported")
+		return errors.New("ratio must be 16:9 or 9:16 for the configured video API")
 	}
 }
 

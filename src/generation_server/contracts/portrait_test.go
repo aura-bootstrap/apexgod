@@ -36,6 +36,7 @@ func TestPortraitVideoInputRequiresImageTemplateAndSupportedOutput(t *testing.T)
 		{"resolution", func(input *PortraitVideoInput) { input.Resolution = "1080P" }},
 		{"duration", func(input *PortraitVideoInput) { input.DurationSeconds = 16 }},
 		{"ratio", func(input *PortraitVideoInput) { input.Ratio = "2:1" }},
+		{"unsupported direct size", func(input *PortraitVideoInput) { input.Ratio = "4:3" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := validPortraitInput()
@@ -44,6 +45,32 @@ func TestPortraitVideoInputRequiresImageTemplateAndSupportedOutput(t *testing.T)
 				t.Fatal("invalid portrait input was accepted")
 			}
 		})
+	}
+}
+
+func TestVideoGenerationInputRequiresSameImageAndCompletePrompt(t *testing.T) {
+	prompt, err := ComposeFinalPrompt("微调画面", "微调台词", "原始运镜")
+	if err != nil {
+		t.Fatal(err)
+	}
+	portrait := validPortraitInput()
+	input := VideoGenerationInput{
+		Image: portrait.Image, FinalPrompt: prompt, Resolution: portrait.Resolution,
+		DurationSeconds: portrait.DurationSeconds, Ratio: portrait.Ratio,
+	}
+	if err := input.Validate(); err != nil {
+		t.Fatalf("valid video generation input rejected: %v", err)
+	}
+	input.FinalPrompt.RefinedDialogue = "另一段台词"
+	if err := input.Validate(); err == nil {
+		t.Fatal("inconsistent final prompt was accepted")
+	}
+	input = VideoGenerationInput{
+		FinalPrompt: prompt, Resolution: portrait.Resolution,
+		DurationSeconds: portrait.DurationSeconds, Ratio: portrait.Ratio,
+	}
+	if err := input.Validate(); err == nil {
+		t.Fatal("text-only generation input was accepted")
 	}
 }
 

@@ -1,7 +1,11 @@
 package minimaxh3
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,24 +18,63 @@ import (
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/internal/artifacts"
 )
 
 const canaryToken = "sk-minimax-canary-4e4a5c39e4f04f5392b0f210d2555b7c"
 
-type recordedTokenSource struct {
+var recordedPNG = []byte("\x89PNG\r\n\x1a\nrecorded-private-portrait")
+
+type recordedSecretResolver struct {
 	token string
 	err   error
 	calls atomic.Int32
+	arns  atomic.Value
 }
 
-func (s *recordedTokenSource) Token(context.Context) (string, error) {
+func (s *recordedSecretResolver) Resolve(_ context.Context, arn string) (string, error) {
 	s.calls.Add(1)
+	s.arns.Store(arn)
 	return s.token, s.err
 }
 
-func newRecordedProvider(t *testing.T, endpoint string, source TokenSource, changes ...func(*Config)) *Provider {
+type recordedImageStore struct {
+	data             []byte
+	err              error
+	metadataOverride *artifacts.ObjectMetadata
+	calls            atomic.Int32
+	keys             atomic.Value
+	limits           atomic.Value
+}
+
+func (s *recordedImageStore) ReadObject(_ context.Context, key string, maxBytes int64) ([]byte, artifacts.ObjectMetadata, error) {
+	s.calls.Add(1)
+	s.keys.Store(key)
+	s.limits.Store(maxBytes)
+	if s.err != nil {
+		return nil, artifacts.ObjectMetadata{}, s.err
+	}
+	digest := sha256.Sum256(s.data)
+	metadata := artifacts.ObjectMetadata{Size: int64(len(s.data)), SHA256: hex.EncodeToString(digest[:])}
+	if s.metadataOverride != nil {
+		metadata = *s.metadataOverride
+	}
+	return append([]byte(nil), s.data...), metadata, nil
+}
+
+func newRecordedProvider(t *testing.T, endpoint string, source SecretResolver, changes ...func(*Config)) *Provider {
 	t.Helper()
-	config := Config{Endpoint: endpoint, TokenSource: source}
+	if endpoint == "" {
+		endpoint = "https://metaso.cn/api/openai/v1/videos"
+	}
+	config := Config{
+		Execution: contracts.ProviderExecutionConfig{
+			URL: endpoint, Model: contracts.MiniMaxModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+		SecretResolver: source,
+		ImageStore:     &recordedImageStore{data: recordedPNG},
+	}
 	for _, change := range changes {
 		change(&config)
 	}
@@ -42,13 +85,45 @@ func newRecordedProvider(t *testing.T, endpoint string, source TokenSource, chan
 	return implementation
 }
 
+func validVideoInputForImage(data []byte) contracts.VideoGenerationInput {
+	digest := sha256.Sum256(data)
+	return contracts.VideoGenerationInput{
+		Image: contracts.ImageRef{ImageID: "image-1", SHA256: hex.EncodeToString(digest[:])},
+		FinalPrompt: contracts.FinalPrompt{
+			RefinedVisual: "微调后的画面", RefinedDialogue: "微调后的台词", CameraRequirement: "原始运镜",
+			Text: "画面需求：\n微调后的画面\n\n人物台词：\n微调后的台词\n\n运镜需求：\n原始运镜",
+		},
+		Resolution: "2K", DurationSeconds: 5, Ratio: "16:9",
+	}
+}
+
 func validSubmitRequest() contracts.SubmitRequest {
+	return submitRequestForImage(recordedPNG)
+}
+
+func submitRequestForImage(data []byte) contracts.SubmitRequest {
+	input, err := json.Marshal(validVideoInputForImage(data))
+	if err != nil {
+		panic(err)
+	}
 	return contracts.SubmitRequest{
 		JobID: "job-1", IdempotencyKey: "idempotency-1", Attempt: 1,
-		Input:     json.RawMessage(`{"prompt":"一个男孩在海边打篮球","resolution":"2K","duration_seconds":5,"ratio":"16:9"}`),
-		Materials: []contracts.Material{},
-		Policy:    contracts.PolicySnapshot{Provider: Name},
+		Input: input, Materials: []contracts.Material{}, Policy: contracts.PolicySnapshot{Provider: Name},
 	}
+}
+
+func replaceSubmitInput(t *testing.T, request *contracts.SubmitRequest, change func(*contracts.VideoGenerationInput)) {
+	t.Helper()
+	var input contracts.VideoGenerationInput
+	if err := json.Unmarshal(request.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	change(&input)
+	data, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Input = data
 }
 
 func requireMiniMaxError(t *testing.T, err error, code contracts.ErrorCode) *contracts.Error {
@@ -63,53 +138,69 @@ func requireMiniMaxError(t *testing.T, err error, code contracts.ErrorCode) *con
 	return normalized
 }
 
-func TestDescriptorIsVideoOnly(t *testing.T) {
-	implementation := newRecordedProvider(t, "", &recordedTokenSource{token: canaryToken})
+func TestDescriptorIsVideoOnlyWithoutCredentialRead(t *testing.T) {
+	source := &recordedSecretResolver{token: canaryToken}
+	images := &recordedImageStore{data: recordedPNG}
+	implementation := newRecordedProvider(t, "", source, func(config *Config) { config.ImageStore = images })
 	descriptor, err := implementation.Descriptor(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if descriptor.Name != Name || descriptor.MaxInputBytes != 64<<20 || descriptor.MaxMaterials != 0 ||
-		!descriptor.SupportsCancel || len(descriptor.Capabilities) != 1 || descriptor.Capabilities[0] != contracts.ArtifactVideo {
+		descriptor.SupportsCancel || len(descriptor.Capabilities) != 1 || descriptor.Capabilities[0] != contracts.ArtifactVideo {
 		t.Fatalf("descriptor = %#v", descriptor)
+	}
+	if source.calls.Load() != 0 || images.calls.Load() != 0 {
+		t.Fatalf("descriptor read dependencies: secrets=%d images=%d", source.calls.Load(), images.calls.Load())
 	}
 }
 
-func TestSubmitRecordedContractAndTokenCaching(t *testing.T) {
-	source := &recordedTokenSource{token: canaryToken}
+func TestSubmitRecordedImageContractAndResolvesSecretEveryTime(t *testing.T) {
+	source := &recordedSecretResolver{token: canaryToken}
+	images := &recordedImageStore{data: recordedPNG}
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		requests.Add(1)
-		if request.Method != http.MethodPost || request.URL.Path != "/v2/video_generation" {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/openai/v1/videos" {
 			t.Errorf("request = %s %s", request.Method, request.URL.Path)
 		}
 		if request.Header.Get("Authorization") != "Bearer "+canaryToken || request.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("headers = %#v", request.Header)
 		}
-		var body map[string]any
-		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+		decoder := json.NewDecoder(request.Body)
+		decoder.DisallowUnknownFields()
+		var body createRequest
+		if err := decoder.Decode(&body); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		expected := map[string]any{
-			"model":      "MiniMax-H3",
-			"content":    []any{map[string]any{"type": "text", "text": "一个男孩在海边打篮球"}},
-			"resolution": "2K", "duration": float64(5), "ratio": "16:9", "aigc_watermark": false,
-		}
-		if fmt.Sprint(body) != fmt.Sprint(expected) {
+		if body.Model != contracts.MiniMaxModel || body.Seconds != 5 || body.Size != "1792x1024" ||
+			body.Prompt != validVideoInputForImage(recordedPNG).FinalPrompt.Text {
 			t.Errorf("request body = %#v", body)
 		}
+		const prefix = "data:image/png;base64,"
+		if !strings.HasPrefix(body.InputReference.ImageURL, prefix) {
+			t.Errorf("image URL is not a PNG data URI")
+		} else {
+			decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.InputReference.ImageURL, prefix))
+			if err != nil || !bytes.Equal(decoded, recordedPNG) {
+				t.Errorf("reference image differs from private source: %v", err)
+			}
+		}
 		response.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(response, `{"task_id":"424010985738629"}`)
+		_, _ = io.WriteString(response, `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"queued","progress":0}`)
 	}))
 	defer server.Close()
-	implementation := newRecordedProvider(t, server.URL, source)
+	implementation := newRecordedProvider(t, server.URL+"/api/openai/v1/videos", source, func(config *Config) {
+		config.HTTPClient = server.Client()
+		config.ImageStore = images
+	})
 
 	const callers = 12
 	errorsChannel := make(chan error, callers)
 	for index := 0; index < callers; index++ {
 		go func() {
 			result, err := implementation.Submit(context.Background(), validSubmitRequest())
-			if err == nil && (result.Outcome != contracts.SubmitPending || result.ProviderRef != "424010985738629") {
+			if err == nil && (result.Outcome != contracts.SubmitPending || result.ProviderRef != "video_123") {
 				err = fmt.Errorf("result = %#v", result)
 			}
 			errorsChannel <- err
@@ -120,65 +211,98 @@ func TestSubmitRecordedContractAndTokenCaching(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if requests.Load() != callers || source.calls.Load() != 1 {
-		t.Fatalf("requests=%d token calls=%d", requests.Load(), source.calls.Load())
+	if requests.Load() != callers || source.calls.Load() != callers || images.calls.Load() != callers {
+		t.Fatalf("requests=%d secret calls=%d image reads=%d", requests.Load(), source.calls.Load(), images.calls.Load())
+	}
+	if source.arns.Load() != implementation.secretARN || images.keys.Load() != "images/image-1/source" || images.limits.Load() != defaultMaxImageBytes {
+		t.Fatalf("secret ARN=%v image key=%v limit=%v", source.arns.Load(), images.keys.Load(), images.limits.Load())
 	}
 }
 
-func TestSubmitRejectsInvalidInputBeforeUpstream(t *testing.T) {
-	longPrompt, err := json.Marshal(strings.Repeat("界", 7001))
-	if err != nil {
-		t.Fatal(err)
+func TestVideoSizeUsesOnlyConfirmedDirectAPISizes(t *testing.T) {
+	tests := []struct {
+		resolution string
+		ratio      string
+		want       string
+	}{
+		{"768P", "16:9", "1280x720"},
+		{"768P", "9:16", "720x1280"},
+		{"2K", "16:9", "1792x1024"},
+		{"2K", "9:16", "1024x1792"},
 	}
+	for _, test := range tests {
+		size, err := videoSize(test.resolution, test.ratio)
+		if err != nil || size != test.want {
+			t.Errorf("videoSize(%s, %s) = %q, %v; want %q", test.resolution, test.ratio, size, err, test.want)
+		}
+	}
+}
+
+func TestSubmitRejectsInvalidInputBeforeDependenciesOrUpstream(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*contracts.SubmitRequest)
+		mutate func(*testing.T, *contracts.SubmitRequest)
 	}{
-		{"missing job", func(request *contracts.SubmitRequest) { request.JobID = "" }},
-		{"missing idempotency", func(request *contracts.SubmitRequest) { request.IdempotencyKey = "" }},
-		{"wrong provider", func(request *contracts.SubmitRequest) { request.Policy.Provider = "fake" }},
-		{"materials", func(request *contracts.SubmitRequest) {
+		{"missing job", func(_ *testing.T, request *contracts.SubmitRequest) { request.JobID = "" }},
+		{"missing idempotency", func(_ *testing.T, request *contracts.SubmitRequest) { request.IdempotencyKey = "" }},
+		{"wrong provider", func(_ *testing.T, request *contracts.SubmitRequest) { request.Policy.Provider = "fake" }},
+		{"V2 materials", func(_ *testing.T, request *contracts.SubmitRequest) {
 			request.Materials = []contracts.Material{{ID: "source", DurationMS: 1000}}
 		}},
-		{"unknown V2 field", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":5,"ratio":"16:9","src_dir":"C:\\media"}`)
+		{"old text only", func(_ *testing.T, request *contracts.SubmitRequest) {
+			request.Input = json.RawMessage(`{"prompt":"一个男孩在海边打篮球","resolution":"2K","duration_seconds":5,"ratio":"16:9"}`)
 		}},
-		{"trailing JSON", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":5,"ratio":"16:9"} {}`)
+		{"unknown field", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) {})
+			request.Input = append(bytes.TrimSuffix(request.Input, []byte("}")), []byte(`,"src_dir":"C:\\media"}`)...)
 		}},
-		{"blank prompt", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"  ","resolution":"2K","duration_seconds":5,"ratio":"16:9"}`)
+		{"trailing JSON", func(_ *testing.T, request *contracts.SubmitRequest) {
+			request.Input = append(request.Input, []byte(" {}")...)
 		}},
-		{"prompt too long", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(fmt.Sprintf(`{"prompt":%s,"resolution":"2K","duration_seconds":5,"ratio":"16:9"}`, longPrompt))
+		{"missing image", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.Image = contracts.ImageRef{} })
 		}},
-		{"invalid UTF8", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage("{\"prompt\":\"" + string([]byte{0xff}) + "\",\"resolution\":\"2K\",\"duration_seconds\":5,\"ratio\":\"16:9\"}")
+		{"missing final prompt", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.FinalPrompt = contracts.FinalPrompt{} })
 		}},
-		{"resolution", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"1080P","duration_seconds":5,"ratio":"16:9"}`)
+		{"missing dialogue", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.FinalPrompt.RefinedDialogue = "" })
 		}},
-		{"duration low", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":3,"ratio":"16:9"}`)
+		{"missing camera", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.FinalPrompt.CameraRequirement = "" })
 		}},
-		{"duration high", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":16,"ratio":"16:9"}`)
+		{"prompt sections changed", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.FinalPrompt.Text = input.FinalPrompt.RefinedVisual })
 		}},
-		{"duration fraction", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":5.5,"ratio":"16:9"}`)
+		{"resolution", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.Resolution = "1080P" })
 		}},
-		{"adaptive ratio", func(request *contracts.SubmitRequest) {
-			request.Input = json.RawMessage(`{"prompt":"x","resolution":"2K","duration_seconds":5,"ratio":"adaptive"}`)
+		{"duration low", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.DurationSeconds = 3 })
+		}},
+		{"duration high", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.DurationSeconds = 16 })
+		}},
+		{"unsupported direct size", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.Ratio = "4:3" })
+		}},
+		{"invalid UTF8", func(_ *testing.T, request *contracts.SubmitRequest) {
+			request.Input = json.RawMessage("{\"image\":\"" + string([]byte{0xff}) + "\"}")
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var upstreamCalls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }))
+			server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
+			source := &recordedSecretResolver{token: canaryToken}
+			images := &recordedImageStore{data: recordedPNG}
+			implementation := newRecordedProvider(t, server.URL, source, func(config *Config) {
+				config.HTTPClient = server.Client()
+				config.ImageStore = images
+			})
 			request := validSubmitRequest()
-			test.mutate(&request)
+			test.mutate(t, &request)
 			if _, err := implementation.Submit(context.Background(), request); err == nil {
 				t.Fatal("invalid input reached upstream")
 			} else {
@@ -187,8 +311,51 @@ func TestSubmitRejectsInvalidInputBeforeUpstream(t *testing.T) {
 					t.Fatalf("submission flags = %#v", normalized)
 				}
 			}
-			if upstreamCalls.Load() != 0 {
-				t.Fatalf("upstream calls = %d", upstreamCalls.Load())
+			if upstreamCalls.Load() != 0 || source.calls.Load() != 0 || images.calls.Load() != 0 {
+				t.Fatalf("invalid input used dependencies: upstream=%d secrets=%d images=%d", upstreamCalls.Load(), source.calls.Load(), images.calls.Load())
+			}
+		})
+	}
+}
+
+func TestSubmitRejectsChangedOrUnreadablePrivateImageBeforeUpstream(t *testing.T) {
+	otherPNG := []byte("\x89PNG\r\n\x1a\nanother-image")
+	tests := []struct {
+		name     string
+		data     []byte
+		err      error
+		override *artifacts.ObjectMetadata
+		code     contracts.ErrorCode
+	}{
+		{"read failure", recordedPNG, errors.New("private storage unavailable " + canaryToken), nil, contracts.CodeTemporarilyUnavailable},
+		{"different bytes", otherPNG, nil, nil, contracts.CodeInvalidRequest},
+		{"metadata mismatch", recordedPNG, nil, &artifacts.ObjectMetadata{Size: 1, SHA256: strings.Repeat("0", 64)}, contracts.CodeInvalidRequest},
+		{"not an image", []byte("plain text"), nil, nil, contracts.CodeInvalidRequest},
+		{"empty", []byte{}, nil, nil, contracts.CodeInvalidRequest},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var upstreamCalls atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { upstreamCalls.Add(1) }))
+			defer server.Close()
+			source := &recordedSecretResolver{token: canaryToken}
+			images := &recordedImageStore{data: test.data, err: test.err, metadataOverride: test.override}
+			implementation := newRecordedProvider(t, server.URL, source, func(config *Config) {
+				config.HTTPClient = server.Client()
+				config.ImageStore = images
+			})
+			request := validSubmitRequest()
+			if test.name == "not an image" {
+				request = submitRequestForImage(test.data)
+			}
+			result, err := implementation.Submit(context.Background(), request)
+			normalized := requireMiniMaxError(t, err, test.code)
+			if !normalized.NotSubmitted || normalized.SubmissionUnknown || result.ProviderRef != "" ||
+				strings.Contains(fmt.Sprintf("%v %#v", err, result), canaryToken) {
+				t.Fatalf("result=%#v error=%#v", result, normalized)
+			}
+			if upstreamCalls.Load() != 0 || source.calls.Load() != 0 {
+				t.Fatalf("image failure reached upstream or credential: upstream=%d secrets=%d", upstreamCalls.Load(), source.calls.Load())
 			}
 		})
 	}
@@ -216,12 +383,14 @@ func TestSubmitHTTPErrorMapping(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(fmt.Sprint(test.status), func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 				response.WriteHeader(test.status)
-				_, _ = fmt.Fprintf(response, `{"type":"error","error":{"type":"recorded","message":"%s","http_code":"%d"},"request_id":"req-1"}`, canaryToken, test.status)
+				_, _ = fmt.Fprintf(response, `{"error":{"message":%q}}`, canaryToken)
 			}))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
+			implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+				config.HTTPClient = server.Client()
+			})
 			result, err := implementation.Submit(context.Background(), validSubmitRequest())
 			normalized := requireMiniMaxError(t, err, test.code)
 			if normalized.Retryable != test.retryable || normalized.NotSubmitted != test.notSubmitted || normalized.SubmissionUnknown != test.submissionUnknown {
@@ -237,13 +406,11 @@ func TestSubmitHTTPErrorMapping(t *testing.T) {
 func TestSubmitTimeoutAndMalformedSuccessAreUnknown(t *testing.T) {
 	t.Run("timeout", func(t *testing.T) {
 		release := make(chan struct{})
-		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-			<-release
-		}))
+		server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { <-release }))
 		defer server.Close()
 		defer close(release)
-		implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken}, func(config *Config) {
-			config.HTTPClient = &http.Client{Timeout: 20 * time.Millisecond}
+		implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+			config.HTTPClient = &http.Client{Transport: server.Client().Transport, Timeout: 20 * time.Millisecond}
 		})
 		_, err := implementation.Submit(context.Background(), validSubmitRequest())
 		normalized := requireMiniMaxError(t, err, contracts.CodeTimeout)
@@ -251,23 +418,26 @@ func TestSubmitTimeoutAndMalformedSuccessAreUnknown(t *testing.T) {
 			t.Fatalf("error = %#v", normalized)
 		}
 	})
-	for _, response := range []string{`{`, `{}`, `{"task_id":123}`, `{"task_id":"bad/id"}`, `{"task_id":"424010985738629"} {}`} {
+	for _, response := range []string{`{`, `{}`, `{"id":123}`, `{"id":"bad/id"}`, `{"id":"video_123","model":"Other"}`, `{"id":"video_123"} {}`, fmt.Sprintf(`{"id":%q}`, canaryToken)} {
 		t.Run(response, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(writer, response) }))
+			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(writer, response) }))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-			_, err := implementation.Submit(context.Background(), validSubmitRequest())
+			implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+				config.HTTPClient = server.Client()
+			})
+			result, err := implementation.Submit(context.Background(), validSubmitRequest())
 			normalized := requireMiniMaxError(t, err, contracts.CodeSubmitUnknown)
-			if !normalized.Retryable || !normalized.SubmissionUnknown || normalized.NotSubmitted {
-				t.Fatalf("error = %#v", normalized)
+			if !normalized.Retryable || !normalized.SubmissionUnknown || normalized.NotSubmitted || result.ProviderRef != "" ||
+				strings.Contains(fmt.Sprintf("%v %#v", err, result), canaryToken) {
+				t.Fatalf("result=%#v error=%#v", result, normalized)
 			}
 		})
 	}
 }
 
 func TestSubmitCredentialFailureIsNotSubmitted(t *testing.T) {
-	source := &recordedTokenSource{err: errors.New("secret backend unavailable " + canaryToken)}
-	implementation := newRecordedProvider(t, "https://api.minimax.cn", source)
+	source := &recordedSecretResolver{err: errors.New("secret backend unavailable " + canaryToken)}
+	implementation := newRecordedProvider(t, "", source)
 	result, err := implementation.Submit(context.Background(), validSubmitRequest())
 	normalized := requireMiniMaxError(t, err, contracts.CodeProviderUnavailable)
 	if !normalized.Retryable || !normalized.NotSubmitted || normalized.SubmissionUnknown {
@@ -278,19 +448,6 @@ func TestSubmitCredentialFailureIsNotSubmitted(t *testing.T) {
 	}
 }
 
-func TestSubmitRefusesReflectedCredential(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(response, `{"task_id":%q}`, canaryToken)
-	}))
-	defer server.Close()
-	implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-	result, err := implementation.Submit(context.Background(), validSubmitRequest())
-	requireMiniMaxError(t, err, contracts.CodeSubmitUnknown)
-	if result.ProviderRef != "" || strings.Contains(fmt.Sprintf("%#v %v", result, err), canaryToken) {
-		t.Fatalf("reflected credential escaped: result=%#v err=%v", result, err)
-	}
-}
-
 func TestStatusRecordedStates(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -298,22 +455,24 @@ func TestStatusRecordedStates(t *testing.T) {
 		outcome  contracts.StatusOutcome
 		hasError bool
 	}{
-		{"queued", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"queued","task_type":"generation","modality":"video"}}`, contracts.StatusPending, false},
-		{"running", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"running","task_type":"generation","modality":"video"}}`, contracts.StatusPending, false},
-		{"documented failure", `{"task":{"id":"424010985738629","status":"failed","error":{"code":"1026","message":"video description contains sensitive content"},"usage":{}}}`, contracts.StatusFailed, true},
-		{"cancelled", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"cancelled","task_type":"generation","modality":"video"}}`, contracts.StatusCancelled, false},
+		{"queued", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"queued","progress":0}`, contracts.StatusPending, false},
+		{"in progress", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"in_progress","progress":50}`, contracts.StatusPending, false},
+		{"failed", `{"id":"video_123","status":"failed","error":{"code":"1026","message":"sensitive content"},"usage":{}}`, contracts.StatusFailed, true},
+		{"cancelled", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"cancelled"}`, contracts.StatusCancelled, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-				if request.Method != http.MethodGet || request.URL.Path != "/v2/query/video_generation/424010985738629" {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+				if request.Method != http.MethodGet || request.URL.Path != "/api/openai/v1/videos/video_123" {
 					t.Errorf("request = %s %s", request.Method, request.URL.Path)
 				}
 				_, _ = io.WriteString(response, test.body)
 			}))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-			result, err := implementation.Status(context.Background(), "424010985738629")
+			implementation := newRecordedProvider(t, server.URL+"/api/openai/v1/videos", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+				config.HTTPClient = server.Client()
+			})
+			result, err := implementation.Status(context.Background(), "video_123")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -332,122 +491,92 @@ func TestStatusRejectsInconsistentTask(t *testing.T) {
 		name string
 		body string
 	}{
-		{"different id", `{"task":{"id":"other","model":"MiniMax-H3","status":"queued"}}`},
-		{"different model", `{"task":{"id":"424010985738629","model":"Other","status":"queued"}}`},
-		{"unknown status", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"deleted"}}`},
-		{"wrong task type", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"succeeded","task_type":"h3_context_ir","modality":"video","content":{"url":"https://cdn.hailuoai.com/video"}}}`},
-		{"wrong modality", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"succeeded","task_type":"generation","modality":"text","content":{"url":"https://cdn.hailuoai.com/video"}}}`},
-		{"missing artifact", `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"succeeded","task_type":"generation","modality":"video","content":{}}}`},
+		{"different id", `{"id":"other","model":"MiniMax-H3","status":"queued"}`},
+		{"different model", `{"id":"video_123","model":"Other","status":"queued"}`},
+		{"different object", `{"id":"video_123","object":"text","status":"queued"}`},
+		{"unknown status", `{"id":"video_123","model":"MiniMax-H3","status":"deleted"}`},
+		{"negative usage", `{"id":"video_123","status":"failed","usage":{"total_seconds":-1}}`},
 		{"malformed", `{`},
+		{"trailing", `{"id":"video_123","status":"queued"} {}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(response, test.body) }))
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(response, test.body) }))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-			if _, err := implementation.Status(context.Background(), "424010985738629"); err == nil {
+			implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+				config.HTTPClient = server.Client()
+			})
+			if _, err := implementation.Status(context.Background(), "video_123"); err == nil {
 				t.Fatal("inconsistent task was accepted")
 			}
 		})
 	}
 }
 
-func TestCancelDoesNotDeleteNonQueuedTasks(t *testing.T) {
+func TestCancelOnlyQueriesBecauseDirectAPIHasNoCancellationEndpoint(t *testing.T) {
 	tests := []struct {
 		status    string
-		supported bool
 		cancelled bool
 	}{
-		{"running", false, false},
-		{"succeeded", false, false},
-		{"failed", false, false},
-		{"cancelled", true, true},
+		{"queued", false},
+		{"in_progress", false},
+		{"completed", false},
+		{"failed", false},
+		{"cancelled", true},
 	}
 	for _, test := range tests {
 		t.Run(test.status, func(t *testing.T) {
 			var calls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 				calls.Add(1)
 				if request.Method != http.MethodGet {
 					t.Errorf("must not send %s for %s task", request.Method, test.status)
 					response.WriteHeader(http.StatusInternalServerError)
 					return
 				}
-				_, _ = fmt.Fprintf(response, `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":%q,"task_type":"generation","modality":"video","content":{"url":"https://cdn.hailuoai.com/video"}}}`, test.status)
+				_, _ = fmt.Fprintf(response, `{"id":"video_123","object":"video","model":"MiniMax-H3","status":%q}`, test.status)
 			}))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-			result, err := implementation.Cancel(context.Background(), "424010985738629")
+			implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+				config.HTTPClient = server.Client()
+			})
+			result, err := implementation.Cancel(context.Background(), "video_123")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.Supported != test.supported || result.Cancelled != test.cancelled || calls.Load() != 1 {
+			if result.Supported || result.Cancelled != test.cancelled || calls.Load() != 1 {
 				t.Fatalf("result=%#v calls=%d", result, calls.Load())
 			}
 		})
 	}
 }
 
-func TestCancelQueuedAndRaceRecovery(t *testing.T) {
-	t.Run("queued", func(t *testing.T) {
-		var calls atomic.Int32
-		server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-			switch calls.Add(1) {
-			case 1:
-				if request.Method != http.MethodGet {
-					t.Errorf("first method = %s", request.Method)
-				}
-				_, _ = io.WriteString(response, `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"queued"}}`)
-			case 2:
-				if request.Method != http.MethodDelete || request.URL.Path != "/v2/video_generation/424010985738629" {
-					t.Errorf("cancel request = %s %s", request.Method, request.URL.Path)
-				}
-				_, _ = io.WriteString(response, `{"task_id":"424010985738629","action":"cancelled","status":"cancelled"}`)
-			default:
-				t.Errorf("unexpected request %s", request.Method)
+func TestNewValidatesExecutionAndDependencies(t *testing.T) {
+	valid := Config{
+		Execution: contracts.ProviderExecutionConfig{
+			URL: "https://metaso.cn/api/openai/v1/videos", Model: contracts.MiniMaxModel, SecretARN: "secret-arn",
+		},
+		SecretResolver: &recordedSecretResolver{token: canaryToken}, ImageStore: &recordedImageStore{data: recordedPNG},
+	}
+	tests := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"http URL", func(config *Config) { config.Execution.URL = "http://metaso.cn/api/openai/v1/videos" }},
+		{"wrong model", func(config *Config) { config.Execution.Model = "sora-2" }},
+		{"missing ARN", func(config *Config) { config.Execution.SecretARN = "" }},
+		{"missing resolver", func(config *Config) { config.SecretResolver = nil }},
+		{"missing images", func(config *Config) { config.ImageStore = nil }},
+		{"image bound", func(config *Config) { config.MaxImageBytes = -1 }},
+		{"artifact bound", func(config *Config) { config.MaxArtifactBytes = -1 }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			config := valid
+			test.mutate(&config)
+			if _, err := New(config); err == nil {
+				t.Fatal("invalid config accepted")
 			}
-		}))
-		defer server.Close()
-		implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-		result, err := implementation.Cancel(context.Background(), "424010985738629")
-		if err != nil || !result.Supported || !result.Cancelled || calls.Load() != 2 {
-			t.Fatalf("result=%#v err=%v calls=%d", result, err, calls.Load())
-		}
-	})
-	t.Run("queued becomes running", func(t *testing.T) {
-		var calls atomic.Int32
-		server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-			switch calls.Add(1) {
-			case 1:
-				_, _ = io.WriteString(response, `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"queued"}}`)
-			case 2:
-				response.WriteHeader(http.StatusBadRequest)
-			case 3:
-				_, _ = io.WriteString(response, `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"running"}}`)
-			}
-		}))
-		defer server.Close()
-		implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-		result, err := implementation.Cancel(context.Background(), "424010985738629")
-		if err != nil || result.Supported || result.Cancelled || calls.Load() != 3 {
-			t.Fatalf("result=%#v err=%v calls=%d", result, err, calls.Load())
-		}
-	})
-}
-
-func TestCancelDeletedIsNotReportedAsCancelled(t *testing.T) {
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		if calls.Add(1) == 1 {
-			_, _ = io.WriteString(response, `{"task":{"id":"424010985738629","model":"MiniMax-H3","status":"queued"}}`)
-			return
-		}
-		_, _ = io.WriteString(response, `{"task_id":"424010985738629","action":"deleted","status":"deleted"}`)
-	}))
-	defer server.Close()
-	implementation := newRecordedProvider(t, server.URL, &recordedTokenSource{token: canaryToken})
-	result, err := implementation.Cancel(context.Background(), "424010985738629")
-	if err != nil || result.Supported || result.Cancelled {
-		t.Fatalf("result=%#v err=%v", result, err)
+		})
 	}
 }

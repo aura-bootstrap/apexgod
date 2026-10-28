@@ -3,6 +3,7 @@ package minimaxh3
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -12,20 +13,22 @@ type SecretsManagerAPI interface {
 	GetSecretValue(context.Context, *secretsmanager.GetSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error)
 }
 
-type SecretsManagerTokenSource struct {
-	client    SecretsManagerAPI
-	secretARN string
+type SecretsManagerResolver struct {
+	client SecretsManagerAPI
 }
 
-func NewSecretsManagerTokenSource(client SecretsManagerAPI, secretARN string) (*SecretsManagerTokenSource, error) {
-	if client == nil || secretARN == "" {
-		return nil, errors.New("Secrets Manager client and secret ARN are required")
+func NewSecretsManagerResolver(client SecretsManagerAPI) (*SecretsManagerResolver, error) {
+	if client == nil {
+		return nil, errors.New("Secrets Manager client is required")
 	}
-	return &SecretsManagerTokenSource{client: client, secretARN: secretARN}, nil
+	return &SecretsManagerResolver{client: client}, nil
 }
 
-func (s *SecretsManagerTokenSource) Token(ctx context.Context) (string, error) {
-	output, err := s.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: aws.String(s.secretARN)})
+func (s *SecretsManagerResolver) Resolve(ctx context.Context, secretARN string) (string, error) {
+	if secretARN == "" || len(secretARN) > 2048 || strings.ContainsAny(secretARN, " \t\r\n") {
+		return "", errors.New("upstream secret ARN is invalid")
+	}
+	output, err := s.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: aws.String(secretARN)})
 	if err != nil || output == nil || output.SecretString == nil {
 		return "", errors.New("upstream secret could not be read")
 	}
@@ -35,4 +38,4 @@ func (s *SecretsManagerTokenSource) Token(ctx context.Context) (string, error) {
 	return *output.SecretString, nil
 }
 
-var _ TokenSource = (*SecretsManagerTokenSource)(nil)
+var _ SecretResolver = (*SecretsManagerResolver)(nil)

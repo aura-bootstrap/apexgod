@@ -314,7 +314,7 @@ func TestArtifactStreamsCloseExactlyOnceOnEveryFailure(t *testing.T) {
 			sources = append(sources, source)
 			streams = append(streams, stream)
 		}
-		_, invalid, err := fixture.engine.privatize(context.Background(), job, "", sources)
+		_, invalid, err := fixture.engine.privatize(context.Background(), job, sources)
 		if err == nil || !invalid {
 			t.Fatalf("excessive artifact result: invalid=%v err=%v", invalid, err)
 		}
@@ -330,7 +330,7 @@ func TestArtifactStreamsCloseExactlyOnceOnEveryFailure(t *testing.T) {
 		first, firstStream := trackedVideoSource([]byte("first"))
 		second, secondStream := trackedVideoSource([]byte("second"))
 		second.SHA256 = "not-a-digest"
-		_, invalid, err := fixture.engine.privatize(context.Background(), job, "", []contracts.ArtifactSource{first, second})
+		_, invalid, err := fixture.engine.privatize(context.Background(), job, []contracts.ArtifactSource{first, second})
 		if err == nil || !invalid {
 			t.Fatalf("invalid artifact result: invalid=%v err=%v", invalid, err)
 		}
@@ -360,7 +360,7 @@ func TestArtifactKindPolicyPreflightsAllSources(t *testing.T) {
 	second, secondStream := trackedVideoSource([]byte("second"))
 	second.Kind = contracts.ArtifactSlicePlan
 	second.SchemaVersion = contracts.SlicePlanSchemaV1
-	_, invalid, err := fixture.engine.privatize(context.Background(), job, "", []contracts.ArtifactSource{first, second})
+	_, invalid, err := fixture.engine.privatize(context.Background(), job, []contracts.ArtifactSource{first, second})
 	if err == nil || !invalid {
 		t.Fatalf("forbidden artifact kind result: invalid=%v err=%v", invalid, err)
 	}

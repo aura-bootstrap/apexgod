@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/internal/artifacts"
 	"fengshen-slicer/generation_server/internal/provider"
 	"fengshen-slicer/generation_server/internal/provider/minimaxh3"
 )
@@ -84,22 +85,27 @@ func TestDeploymentArtifactBudget(t *testing.T) {
 	}
 }
 
-type workerTokenSource struct {
+type workerSecretResolver struct {
 	calls int
 }
 
-func (s *workerTokenSource) Token(context.Context) (string, error) {
+func (s *workerSecretResolver) Resolve(context.Context, string) (string, error) {
 	s.calls++
 	return "worker-only-canary-token", nil
 }
 
 func TestRegisterMiniMaxDoesNotReadOrExposeCredential(t *testing.T) {
 	registry := provider.NewRegistry()
-	source := &workerTokenSource{}
-	if err := registerMiniMax(registry, source); err != nil {
+	source := &workerSecretResolver{}
+	if err := registerMiniMax(registry, source, artifacts.NewMemoryStore()); err != nil {
 		t.Fatal(err)
 	}
-	implementation, err := registry.Resolve(minimaxh3.Name)
+	implementation, err := registry.ResolveExecution(minimaxh3.Name, contracts.ExecutionSnapshot{
+		MiniMax: contracts.ProviderExecutionConfig{
+			URL: "https://metaso.cn/api/openai/v1/videos", Model: contracts.MiniMaxModel,
+			SecretARN: "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax",
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +113,7 @@ func TestRegisterMiniMaxDoesNotReadOrExposeCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source.calls != 0 || len(descriptor.Capabilities) != 1 || descriptor.Capabilities[0] != contracts.ArtifactVideo {
-		t.Fatalf("token calls=%d descriptor=%#v", source.calls, descriptor)
+	if source.calls != 0 || descriptor.SupportsCancel || len(descriptor.Capabilities) != 1 || descriptor.Capabilities[0] != contracts.ArtifactVideo {
+		t.Fatalf("secret calls=%d descriptor=%#v", source.calls, descriptor)
 	}
 }

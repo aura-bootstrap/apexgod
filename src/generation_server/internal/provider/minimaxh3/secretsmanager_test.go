@@ -16,25 +16,37 @@ func (function secretsManagerFunc) GetSecretValue(ctx context.Context, input *se
 	return function(ctx, input, options...)
 }
 
-func TestSecretsManagerTokenSourceReadsRawSecret(t *testing.T) {
-	const arn = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax-h3"
+func TestSecretsManagerResolverReadsRequestedARNEveryTime(t *testing.T) {
+	const firstARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax"
+	const secondARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax-rotated"
+	calls := 0
 	client := secretsManagerFunc(func(_ context.Context, input *secretsmanager.GetSecretValueInput, _ ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
-		if aws.ToString(input.SecretId) != arn {
-			t.Errorf("secret id = %q", aws.ToString(input.SecretId))
+		calls++
+		expected := firstARN
+		if calls == 2 {
+			expected = secondARN
+		}
+		if aws.ToString(input.SecretId) != expected {
+			t.Errorf("secret id = %q, want %q", aws.ToString(input.SecretId), expected)
 		}
 		return &secretsmanager.GetSecretValueOutput{SecretString: aws.String(canaryToken)}, nil
 	})
-	source, err := NewSecretsManagerTokenSource(client, arn)
+	resolver, err := NewSecretsManagerResolver(client)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := source.Token(context.Background())
-	if err != nil || token != canaryToken {
-		t.Fatalf("token length=%d err=%v", len(token), err)
+	for _, arn := range []string{firstARN, secondARN} {
+		token, err := resolver.Resolve(context.Background(), arn)
+		if err != nil || token != canaryToken {
+			t.Fatalf("token length=%d err=%v", len(token), err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("secret reads = %d, want 2", calls)
 	}
 }
 
-func TestSecretsManagerTokenSourceRejectsInvalidValuesWithoutLeaks(t *testing.T) {
+func TestSecretsManagerResolverRejectsInvalidValuesWithoutLeaks(t *testing.T) {
 	tests := []struct {
 		name   string
 		output *secretsmanager.GetSecretValueOutput
@@ -50,13 +62,13 @@ func TestSecretsManagerTokenSourceRejectsInvalidValuesWithoutLeaks(t *testing.T)
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			source, err := NewSecretsManagerTokenSource(secretsManagerFunc(func(context.Context, *secretsmanager.GetSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
+			resolver, err := NewSecretsManagerResolver(secretsManagerFunc(func(context.Context, *secretsmanager.GetSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
 				return test.output, test.err
-			}), "secret-arn")
+			}))
 			if err != nil {
 				t.Fatal(err)
 			}
-			token, err := source.Token(context.Background())
+			token, err := resolver.Resolve(context.Background(), "secret-arn")
 			if err == nil || token != "" || strings.Contains(err.Error(), canaryToken) {
 				t.Fatalf("token length=%d err=%v", len(token), err)
 			}
@@ -64,14 +76,18 @@ func TestSecretsManagerTokenSourceRejectsInvalidValuesWithoutLeaks(t *testing.T)
 	}
 }
 
-func TestSecretsManagerTokenSourceRequiresClientAndARN(t *testing.T) {
+func TestSecretsManagerResolverRequiresClientAndARN(t *testing.T) {
 	client := secretsManagerFunc(func(context.Context, *secretsmanager.GetSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
 		return nil, nil
 	})
-	if _, err := NewSecretsManagerTokenSource(nil, "arn"); err == nil {
+	if _, err := NewSecretsManagerResolver(nil); err == nil {
 		t.Fatal("nil client accepted")
 	}
-	if _, err := NewSecretsManagerTokenSource(client, ""); err == nil {
+	resolver, err := NewSecretsManagerResolver(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolver.Resolve(context.Background(), ""); err == nil {
 		t.Fatal("empty ARN accepted")
 	}
 }
