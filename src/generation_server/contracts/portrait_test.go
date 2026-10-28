@@ -86,6 +86,11 @@ func TestFinalPromptPreservesRefinedTextAndOriginalCamera(t *testing.T) {
 	if err := prompt.Validate(); err == nil {
 		t.Fatal("final prompt text inconsistent with camera section was accepted")
 	}
+	for _, sections := range [][3]string{{"", "台词", "运镜"}, {"画面", "", "运镜"}, {"画面", "台词", ""}} {
+		if _, err := ComposeFinalPrompt(sections[0], sections[1], sections[2]); err == nil {
+			t.Fatalf("final prompt with a missing section was accepted: %#v", sections)
+		}
+	}
 }
 
 func TestExecutionSnapshotAndRefinementResultValidateBoundConfiguration(t *testing.T) {

@@ -129,6 +129,10 @@ type ProviderExecutionConfig struct {
 	SecretARN string `json:"secret_arn"`
 }
 
+func (c ProviderExecutionConfig) ValidateForModel(model string) error {
+	return validateProviderExecution(c, model)
+}
+
 type ExecutionSnapshot struct {
 	Template TemplateSnapshot        `json:"template"`
 	DeepSeek ProviderExecutionConfig `json:"deepseek"`
