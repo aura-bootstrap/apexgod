@@ -57,12 +57,12 @@ class AppShell extends StatelessWidget {
           child: Row(children: [
             Icon(Icons.offline_bolt, size: 14, color: t.success),
             const SizedBox(width: 6),
-            Text('严格离线 · 单一 fake Provider · 无自动下载',
+            Text('严格离线 · 单图模板链 · fake 文本微调与 video Provider · 无自动下载',
                 style: TextStyle(fontSize: 10.5, color: t.dim)),
             const Spacer(),
             Text(
-              state.tools.ready ? '本地 ffmpeg 可用' : 'video 可直接实验；plan 需要本地 ffmpeg',
-              style: TextStyle(fontSize: 10.5, color: state.tools.ready ? t.success : t.warn),
+              '不连接真实服务 · 不计真实链验收',
+              style: TextStyle(fontSize: 10.5, color: t.success),
             ),
             const SizedBox(width: 12),
             Text('v$kAppVersion', style: TextStyle(fontSize: 10.5, color: t.faint)),

@@ -27,6 +27,7 @@ class RunPage extends StatelessWidget {
     }
     return CenteredContent(
       child: ListView(
+        key: const Key('run-page-scroll'),
         padding: const EdgeInsets.all(24),
         children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -54,7 +55,7 @@ class RunPage extends StatelessWidget {
                   } catch (_) {}
                 },
                 icon: const Icon(Icons.play_arrow, size: 17),
-                label: const Text('提交任务'),
+                label: const Text('运行任务'),
               ),
             if (job.isActive) ...[
               const SizedBox(width: 8),
@@ -75,24 +76,33 @@ class RunPage extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('当前阶段', style: TextStyle(fontSize: 11.5, color: t.faint)),
+                Text('当前阶段 · ${jobPhaseLabel(job.phase)}',
+                    style: TextStyle(fontSize: 11.5, color: t.faint)),
                 const SizedBox(height: 5),
                 Text(job.stage, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.primaryInk)),
                 const SizedBox(height: 12),
-                if (job.isActive) const LinearProgressIndicator(minHeight: 5),
+                if (job.isActive && job.status != 'queued') const LinearProgressIndicator(minHeight: 5),
                 if (job.status == 'needs_review')
                   Text('提交结果未知或进程重启：不会自动重新 Submit，请核对后新建任务。',
                       style: TextStyle(fontSize: 12, color: t.danger)),
+                if (job.offlineFake)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text('offline_fake=true · 仅演示本地状态机，不计真实 Provider 链验收',
+                        style: TextStyle(fontSize: 12, color: t.warn)),
+                  ),
                 JobErrorView(title: '任务 LastError（共享 NormalizeError）', error: job.lastError),
               ]),
             ),
           ),
           const SizedBox(height: 16),
+          _phasesCard(context, job),
+          const SizedBox(height: 16),
           _detailsCard(context, job),
           const SizedBox(height: 16),
-          _cancelCard(context, job),
+          _refinementCard(context, job),
           const SizedBox(height: 16),
-          _materialsCard(context, job),
+          _cancelCard(context, job),
           const SizedBox(height: 16),
           _artifactsCard(context, job),
           const SizedBox(height: 16),
@@ -102,21 +112,109 @@ class RunPage extends StatelessWidget {
     );
   }
 
-  Widget _detailsCard(BuildContext context, V3Job job) {
-    final fake = job.config.fake;
+  Widget _phasesCard(BuildContext context, V3Job job) {
+    const phases = [
+      'image_upload',
+      'portrait_validation',
+      'text_refinement',
+      'video_generation',
+      'local_download',
+    ];
+    final current = phases.indexOf(job.phase);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('不可变 V3 快照', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
+          Text('离线五阶段', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var index = 0; index < phases.length; index++)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: index == current ? context.tokens.primarySoft : context.tokens.bg,
+                  border: Border.all(color: index == current ? context.tokens.primary : context.tokens.border),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(
+                    job.status == 'succeeded' || index < current
+                        ? Icons.check_circle_outline
+                        : index == current ? Icons.play_circle_outline : Icons.circle_outlined,
+                    size: 15,
+                    color: index <= current || job.status == 'succeeded'
+                        ? context.tokens.primaryInk : context.tokens.faint,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(jobPhaseLabel(phases[index]),
+                      style: TextStyle(fontSize: 11.5, color: context.tokens.ink)),
+                ]),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _detailsCard(BuildContext context, V3Job job) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('不可变截图与模板快照',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
           const SizedBox(height: 10),
-          KeyValueRow('Prompt', job.prompt, selectable: true),
+          KeyValueRow('本地截图', job.imagePath, selectable: true),
+          KeyValueRow('ImageRef', '${job.input.image.imageId}\n${job.input.image.sha256}', selectable: true),
+          KeyValueRow('模板', '${job.template.name} · ${job.template.id} · v${job.template.version}'),
+          KeyValueRow('画面需求', job.template.visualRequirement, selectable: true),
+          KeyValueRow('原始运镜', job.template.cameraRequirement, selectable: true),
+          KeyValueRow('原始台词', job.template.dialogueText, selectable: true),
+          KeyValueRow('输出', '${job.input.resolution} · ${job.input.ratio} · ${job.input.durationSeconds} 秒 · video'),
           KeyValueRow('Submission', '${job.submissionState} · attempts=${job.submitAttempts}'),
           KeyValueRow('Polling', '${job.pollAttempts}/${job.config.render.maxPolls} · interval=${job.config.render.pollIntervalMS}ms'),
           KeyValueRow('fake ProviderRef', job.providerRef.isEmpty ? '尚未接受' : job.providerRef, selectable: true),
-          KeyValueRow('场景', '${fake.submitMode} / ${fake.artifactKind} / pending=${fake.pendingPolls}'),
-          KeyValueRow('错误注入', 'submit=${fake.submitError} · status=${fake.statusError} · final=${fake.finalError}'),
-          KeyValueRow('输出', '${job.config.generation.width}×${job.config.generation.height} @ ${job.config.generation.fps}fps'),
+          KeyValueRow('场景', '${job.config.fake.submitMode} / pending=${job.config.fake.pendingPolls}'),
+          KeyValueRow('图片/微调注入', 'image=${job.config.fake.imageError} · refine=${job.config.fake.refineError}'),
+          KeyValueRow('视频错误注入', 'submit=${job.config.fake.submitError} · status=${job.config.fake.statusError} · final=${job.config.fake.finalError}'),
+        ]),
+      ),
+    );
+  }
+
+  Widget _refinementCard(BuildContext context, V3Job job) {
+    final refinement = job.refinement;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('fake 文本微调与最终三段指令',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
+          const SizedBox(height: 6),
+          Text('只改写画面需求与人物台词；运镜需求从原始模板保留。此处为离线 fake，不调用 DeepSeek。',
+              style: TextStyle(fontSize: 11.5, color: context.tokens.dim)),
+          const SizedBox(height: 10),
+          if (refinement == null)
+            Text('尚未产生微调结果；校验或微调失败时不会创建 fake 视频任务。',
+                style: TextStyle(fontSize: 12, color: context.tokens.faint))
+          else ...[
+            KeyValueRow('模型标识', refinement.model),
+            KeyValueRow('微调画面', refinement.refinedVisual, selectable: true),
+            KeyValueRow('微调台词', refinement.refinedDialogue, selectable: true),
+            KeyValueRow('保留运镜', refinement.finalPrompt.cameraRequirement, selectable: true),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: context.tokens.bg,
+                border: Border.all(color: context.tokens.border),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(refinement.finalPrompt.text,
+                  style: TextStyle(fontSize: 12, height: 1.5, color: context.tokens.ink)),
+            ),
+          ],
         ]),
       ),
     );
@@ -141,37 +239,15 @@ class RunPage extends StatelessWidget {
     );
   }
 
-  Widget _materialsCard(BuildContext context, V3Job job) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('本地材料 (${job.materials.length})', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
-          const SizedBox(height: 6),
-          Text('路径只交给本地 argv renderer；duration_ms 是提交提示，SlicePlan 校验使用真实 ffprobe 时长。',
-              style: TextStyle(fontSize: 11.5, color: context.tokens.dim)),
-          const SizedBox(height: 8),
-          if (job.materials.isEmpty)
-            Text('video 场景无需材料', style: TextStyle(fontSize: 12, color: context.tokens.faint))
-          else
-            for (final material in job.materials) ...[
-              KeyValueRow('${material.id} · ${material.name}', material.path, selectable: true),
-              KeyValueRow('声明大小/时长提示', '${material.size} bytes · ${material.durationMS}ms'),
-            ],
-        ]),
-      ),
-    );
-  }
-
   Widget _artifactsCard(BuildContext context, V3Job job) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Artifact 与本地交付 (${job.artifacts.length})',
+          Text('video Artifact 与本地交付 (${job.artifacts.length})',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: context.tokens.ink)),
           const SizedBox(height: 6),
-          Text('video 校验后直接交付；slice_plan 严格解析、白名单/材料/真实时长验证后由共享 renderer 生成 mp4。',
+          Text('仅接受 video/schema v1；限量读取、大小与 SHA-256 校验后原子写入本地，不进入 SlicePlan 或 V2 渲染。',
               style: TextStyle(fontSize: 11.5, color: context.tokens.dim)),
           const SizedBox(height: 10),
           if (job.artifacts.isEmpty)
@@ -230,7 +306,7 @@ class RunPage extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         if (logs.isEmpty)
-          const Text('Submit、Status、取消与交付事件会显示在这里。',
+          const Text('图片校验、文本微调、Submit、Status、取消与交付事件会显示在这里。',
               style: TextStyle(fontSize: 11.5, color: Color(0xFF9AA6BC)))
         else
           for (final event in logs.take(40))

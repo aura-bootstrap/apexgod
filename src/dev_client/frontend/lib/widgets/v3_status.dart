@@ -4,7 +4,8 @@ import '../models.dart';
 import '../theme.dart';
 
 String jobStatusLabel(String status) => switch (status) {
-  'queued' => 'queued · 待提交',
+  'queued' => 'queued · 待运行',
+  'refining' => 'refining · 文本微调中',
   'submitting' => 'submitting · 提交中',
   'running' => 'running · 运行中',
   'cancel_requested' => 'cancel_requested · 取消请求中',
@@ -13,6 +14,15 @@ String jobStatusLabel(String status) => switch (status) {
   'failed' => 'failed · 失败',
   'cancelled' => 'cancelled · 已取消',
   _ => status,
+};
+
+String jobPhaseLabel(String phase) => switch (phase) {
+  'image_upload' => '图片读取',
+  'portrait_validation' => '正脸校验',
+  'text_refinement' => '文本微调',
+  'video_generation' => '视频生成',
+  'local_download' => '本地交付',
+  _ => phase,
 };
 
 String cancelOutcomeLabel(String outcome) => switch (outcome) {
@@ -38,7 +48,8 @@ class JobStatusChip extends StatelessWidget {
       'succeeded' => (t.success, t.successSoft),
       'failed' || 'needs_review' => (t.danger, t.dangerSoft),
       'cancelled' => (t.warn, t.dangerSoft),
-      'queued' || 'submitting' || 'running' || 'cancel_requested' => (t.primaryInk, t.primarySoft),
+      'queued' || 'refining' || 'submitting' || 'running' || 'cancel_requested' =>
+        (t.primaryInk, t.primarySoft),
       _ => (t.dim, t.bg),
     };
     return Container(

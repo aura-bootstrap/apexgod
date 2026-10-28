@@ -16,7 +16,9 @@ type ArtifactProcessor interface {
 	Deliver(context.Context, *Job, []contracts.ArtifactSource) (ArtifactRecord, error)
 }
 
-type ProviderFactory func(*Job, map[string]int64) (contracts.Provider, error)
+type PortraitValidator func(context.Context, *Job) error
+type RefinerFactory func(*Job) (contracts.TextRefiner, error)
+type ProviderFactory func(*Job) (contracts.Provider, error)
 
 type Event struct {
 	Type    string    `json:"type"`
@@ -40,11 +42,12 @@ type runState struct {
 }
 
 type Orchestrator struct {
-	Store     *JobStore
-	Processor ArtifactProcessor
-	Factory   ProviderFactory
-	Prober    DurationProber
-	OnEvent   func(Event)
+	Store            *JobStore
+	Processor        ArtifactProcessor
+	Factory          ProviderFactory
+	RefinerFactory   RefinerFactory
+	ValidatePortrait PortraitValidator
+	OnEvent          func(Event)
 
 	mu      sync.Mutex
 	runs    map[string]*runState
@@ -52,11 +55,11 @@ type Orchestrator struct {
 }
 
 func NewOrchestrator(store *JobStore, processor ArtifactProcessor) *Orchestrator {
-	o := &Orchestrator{Store: store, Processor: processor, Factory: NewFakeProvider, runs: make(map[string]*runState)}
-	if manager, ok := processor.(*ArtifactManager); ok {
-		o.Prober = manager.Prober
+	return &Orchestrator{
+		Store: store, Processor: processor, Factory: NewFakeProvider,
+		RefinerFactory: NewFakeRefiner, ValidatePortrait: validateFakePortrait,
+		runs: make(map[string]*runState),
 	}
-	return o
 }
 
 func (o *Orchestrator) emit(eventType, jobID, level, message string) {
@@ -187,81 +190,33 @@ func (o *Orchestrator) locallyCancelled(ctx context.Context, id string) bool {
 	return ctx.Err() != nil && (outcome == "local_only" || outcome == "cancelled" || outcome == "unknown")
 }
 
-func (o *Orchestrator) probeForSubmit(ctx context.Context, job *Job) (map[string]int64, error) {
-	actual := make(map[string]int64, len(job.Materials))
-	if job.Config.Fake.ArtifactKind != string(contracts.ArtifactSlicePlan) {
-		return actual, nil
+func submitInput(job *Job) (json.RawMessage, error) {
+	if job.Refinement == nil {
+		return nil, errors.New("video submission requires a persisted refinement")
 	}
-	if o.Prober == nil {
-		return nil, errors.New("slice plan submission requires controlled local ffprobe")
+	if err := job.Refinement.ValidateForTemplate(job.Template); err != nil {
+		return nil, err
 	}
-	for _, material := range job.Materials {
-		duration, err := o.Prober.ProbeDuration(ctx, material.Path)
-		if err != nil {
-			return nil, fmt.Errorf("probe material %s: %w", material.ID, err)
-		}
-		if duration <= 0 || duration > job.Config.Render.MaxSourceDurationMS {
-			return nil, fmt.Errorf("actual duration for material %s is outside policy", material.ID)
-		}
-		actual[material.ID] = duration
+	video := contracts.VideoGenerationInput{
+		Image: job.Input.Image, FinalPrompt: job.Refinement.FinalPrompt,
+		Resolution: job.Input.Resolution, DurationSeconds: job.Input.DurationSeconds, Ratio: job.Input.Ratio,
 	}
-	return actual, nil
+	if err := video.Validate(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(video)
 }
 
-func validateLocalMaterials(materials []contracts.Material, render RenderConfig) error {
-	if len(materials) > render.MaxMaterials {
-		return errors.New("material count exceeds policy")
-	}
-	seen := make(map[string]struct{}, len(materials))
-	for _, material := range materials {
-		if !contracts.ValidIdentifier(material.ID) {
-			return fmt.Errorf("invalid material id %q", material.ID)
-		}
-		if _, exists := seen[material.ID]; exists {
-			return fmt.Errorf("duplicate material id %q", material.ID)
-		}
-		seen[material.ID] = struct{}{}
-		if material.DurationMS <= 0 || material.DurationMS > render.MaxSourceDurationMS {
-			return fmt.Errorf("material %q duration is outside policy", material.ID)
-		}
-	}
-	return nil
-}
-
-func submitInput(job *Job, actual map[string]int64) (json.RawMessage, []contracts.Material, error) {
-	input, err := json.Marshal(struct {
-		ContractVersion int    `json:"contract_version"`
-		Prompt          string `json:"prompt"`
-		Width           int    `json:"width"`
-		Height          int    `json:"height"`
-		FPS             int    `json:"fps"`
-	}{ConfigSchemaVersion, job.Prompt, job.Config.Generation.Width, job.Config.Generation.Height, job.Config.Generation.FPS})
-	if err != nil {
-		return nil, nil, err
-	}
-	var materials []contracts.Material
-	if job.Config.Fake.ArtifactKind == string(contracts.ArtifactSlicePlan) {
-		materials = make([]contracts.Material, 0, len(job.Materials))
-		for _, local := range job.Materials {
-			materials = append(materials, contracts.Material{ID: local.ID, DurationMS: actual[local.ID]})
-		}
-		if err := validateLocalMaterials(materials, job.Config.Render); err != nil {
-			return nil, nil, err
-		}
-	}
-	return input, materials, nil
-}
-
-func validateDescriptor(descriptor contracts.ProviderDescriptor, job *Job) error {
-	if descriptor.Name == "" || descriptor.MaxMaterials < len(job.Materials) {
-		return errors.New("fake provider descriptor violates local material policy")
+func validateDescriptor(descriptor contracts.ProviderDescriptor) error {
+	if descriptor.Name == "" {
+		return errors.New("fake provider descriptor has no name")
 	}
 	for _, capability := range descriptor.Capabilities {
-		if capability == contracts.ArtifactKind(job.Config.Fake.ArtifactKind) {
+		if capability == contracts.ArtifactVideo {
 			return nil
 		}
 	}
-	return errors.New("fake provider does not support the configured artifact kind")
+	return errors.New("fake provider does not support video")
 }
 
 func validProviderRef(ref string) bool {
@@ -281,25 +236,111 @@ func (o *Orchestrator) execute(ctx context.Context, id string, run *runState) {
 		o.emit("error", id, "error", err.Error())
 		return
 	}
-	actual, err := o.probeForSubmit(ctx, job)
+	if _, err := o.update(id, func(job *Job) {
+		job.Phase = PhaseImageUpload
+		job.Stage = "离线 fake 正在复核同一张本地图片"
+	}); err != nil {
+		return
+	}
+	sha, err := inspectLocalImage(job.ImagePath, job.Config.Render.MaxImageBytes)
+	if err == nil && sha != job.Input.Image.SHA256 {
+		err = &contracts.Error{Code: contracts.CodeImageChecksumMismatch, Message: "local image changed after job creation"}
+	}
 	if err != nil {
 		if o.locallyCancelled(ctx, id) {
-			o.cancelled(id, "已在提交前取消；未创建 fake 远端任务")
+			o.cancelled(id, "图片复核前已取消；未调用 fake 微调或视频 Provider")
 		} else {
-			o.fail(id, "本地材料真实时长探测失败", err)
+			o.fail(id, "本地图片复核失败", err)
 		}
 		return
 	}
-	provider, err := o.Factory(job, actual)
+	if o.locallyCancelled(ctx, id) {
+		o.cancelled(id, "图片复核后已取消；未调用 fake 微调或视频 Provider")
+		return
+	}
+	if _, err := o.update(id, func(job *Job) {
+		job.Phase = PhasePortraitValidation
+		job.Stage = "离线 fake 正脸校验中"
+	}); err != nil {
+		return
+	}
+	if err := o.ValidatePortrait(ctx, job); err != nil {
+		if o.locallyCancelled(ctx, id) {
+			o.cancelled(id, "正脸校验已取消；未调用 fake 微调或视频 Provider")
+		} else {
+			o.fail(id, "离线 fake 正脸校验失败", err)
+		}
+		return
+	}
+	if o.locallyCancelled(ctx, id) {
+		o.cancelled(id, "正脸校验后已取消；未调用 fake 微调或视频 Provider")
+		return
+	}
+	if _, err := o.update(id, func(job *Job) {
+		job.Status = contracts.JobRefining
+		job.Phase = PhaseTextRefinement
+		job.Stage = "离线 fake 文本微调中；不连接 DeepSeek"
+	}); err != nil {
+		return
+	}
+	refiner, err := o.RefinerFactory(job)
+	if err != nil {
+		o.fail(id, "离线 fake 文本微调器创建失败", err)
+		return
+	}
+	request := contracts.RefineRequest{
+		JobID: id, Model: contracts.DeepSeekModel,
+		VisualRequirement: job.Template.VisualRequirement, DialogueText: job.Template.DialogueText,
+	}
+	if err := request.Validate(); err != nil {
+		o.fail(id, "离线 fake 文本微调输入无效", err)
+		return
+	}
+	refined, err := refiner.Refine(ctx, request)
+	if err != nil {
+		if o.locallyCancelled(ctx, id) {
+			o.cancelled(id, "文本微调已取消；未创建 fake 视频任务")
+		} else {
+			o.fail(id, "离线 fake 文本微调失败", err)
+		}
+		return
+	}
+	if o.locallyCancelled(ctx, id) {
+		o.cancelled(id, "文本微调后已取消；未创建 fake 视频任务")
+		return
+	}
+	refinement, err := contracts.NewRefinementResult(job.Template, refined, time.Now().UTC())
+	if err != nil {
+		o.fail(id, "离线 fake 文本微调结果无效", err)
+		return
+	}
+	if _, err := o.update(id, func(job *Job) {
+		job.Refinement = &refinement
+		job.Stage = "离线 fake 文本微调已持久化；保留原始运镜"
+	}); err != nil {
+		return
+	}
+	if o.locallyCancelled(ctx, id) {
+		o.cancelled(id, "视频提交前已取消；未创建 fake 视频任务")
+		return
+	}
+	if _, err := o.update(id, func(job *Job) {
+		job.Phase = PhaseVideoGeneration
+		job.Stage = "准备离线 fake 图生视频；不连接 MiniMax"
+	}); err != nil {
+		return
+	}
+	provider, err := o.Factory(job)
 	if err != nil {
 		o.fail(id, "fake Provider 创建失败", err)
 		return
 	}
 	run.mu.Lock()
 	run.provider = provider
+	localOnly := run.localOnly
 	run.mu.Unlock()
-	if ctx.Err() != nil && o.cancelState(id) == "local_only" {
-		o.cancelled(id, "已在提交前取消；未创建 fake 远端任务")
+	if localOnly || ctx.Err() != nil && o.cancelState(id) == "local_only" {
+		o.cancelled(id, "已在提交前取消；未创建 fake 视频任务")
 		return
 	}
 	descriptor, err := provider.Descriptor(ctx)
@@ -307,18 +348,24 @@ func (o *Orchestrator) execute(ctx context.Context, id string, run *runState) {
 		o.fail(id, "fake Provider 描述读取失败", err)
 		return
 	}
-	if err := validateDescriptor(descriptor, job); err != nil {
+	if err := validateDescriptor(descriptor); err != nil {
 		o.fail(id, "fake Provider 能力校验失败", err)
 		return
 	}
-	input, materials, err := submitInput(job, actual)
+	job, err = o.Store.Get(id)
 	if err != nil {
-		o.fail(id, "V3 提交输入校验失败", err)
+		o.emit("error", id, "error", "V3 job read failed before video submission: "+err.Error())
+		return
+	}
+	input, err := submitInput(job)
+	if err != nil {
+		o.fail(id, "V3 图生视频提交输入校验失败", err)
 		return
 	}
 	if _, err := o.update(id, func(job *Job) {
 		job.Status = contracts.JobSubmitting
-		job.Stage = "提交到同一个本地 fake Provider"
+		job.Phase = PhaseVideoGeneration
+		job.Stage = "提交到同一个离线 fake 视频 Provider"
 		job.SubmissionState = contracts.SubmissionInFlight
 		job.SubmitAttempts = 1
 	}); err != nil {
@@ -330,14 +377,14 @@ func (o *Orchestrator) execute(ctx context.Context, id string, run *runState) {
 	run.mu.Lock()
 	if run.localOnly {
 		run.mu.Unlock()
-		o.cancelled(id, "已在提交前取消；未创建 fake 远端任务")
+		o.cancelled(id, "已在提交前取消；未创建 fake 视频任务")
 		return
 	}
 	run.submitStarted = true
 	run.submitAttempted = true
 	result, submitErr := provider.Submit(ctx, contracts.SubmitRequest{
 		JobID: id, IdempotencyKey: "dev-v3-" + id, Attempt: 1,
-		Input: input, Materials: materials, Policy: job.Config.Policy(),
+		Input: input, Policy: job.Config.Policy(),
 	})
 	run.submitStarted = false
 	run.providerRef = result.ProviderRef
@@ -381,7 +428,8 @@ func (o *Orchestrator) execute(ctx context.Context, id string, run *runState) {
 		job.ProviderRef = result.ProviderRef
 		job.SubmissionState = contracts.SubmissionAccepted
 		job.Status = contracts.JobRunning
-		job.Stage = "fake 已接受，等待 Artifact"
+		job.Phase = PhaseVideoGeneration
+		job.Stage = "离线 fake 视频已接受，等待 Artifact"
 	}); err != nil {
 		closeDiscarded(result.Artifacts)
 		normalized := contracts.NormalizeError(err)
@@ -424,7 +472,10 @@ func (o *Orchestrator) deliver(ctx context.Context, id string, sources []contrac
 		o.fail(id, "Artifact 处理器未配置", errors.New("nil artifact processor"))
 		return
 	}
-	if _, err := o.update(id, func(job *Job) { job.Stage = "校验 Artifact 并执行受控本地交付" }); err != nil {
+	if _, err := o.update(id, func(job *Job) {
+		job.Phase = PhaseLocalDownload
+		job.Stage = "校验离线 fake video Artifact 并执行本地交付"
+	}); err != nil {
 		closeDiscarded(sources)
 		return
 	}
@@ -450,7 +501,8 @@ func (o *Orchestrator) deliver(ctx context.Context, id string, sources []contrac
 			return
 		}
 		job.Status = contracts.JobSucceeded
-		job.Stage = "本地交付完成"
+		job.Phase = PhaseLocalDownload
+		job.Stage = "离线 fake 本地交付完成；不计真实链验收"
 		job.Artifacts = []ArtifactRecord{record}
 		job.LastError = nil
 	}); err != nil {
@@ -596,7 +648,7 @@ func (o *Orchestrator) Cancel(id string) (*Job, error) {
 	if _, err := o.update(id, func(job *Job) {
 		job.CancelRequested = true
 		job.Status = contracts.JobCancelRequested
-		job.Stage = "正在请求同一个 fake Provider 取消"
+		job.Stage = "正在取消离线 fake 任务"
 	}); err != nil {
 		return nil, err
 	}

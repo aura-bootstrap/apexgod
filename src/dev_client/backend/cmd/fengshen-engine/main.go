@@ -31,10 +31,11 @@ func main() {
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
 	headless := flag.Bool("headless", false, "run one offline V3 fake job")
 	dataRootFlag := flag.String("data-root", "", "independent V3 data directory")
-	prompt := flag.String("prompt", "", "headless generation prompt")
-	material := flag.String("material", "", "headless local material for slice_plan")
-	ffmpeg := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
-	ffprobe := flag.String("ffprobe", "", "explicit local ffprobe executable")
+	imagePath := flag.String("image", "", "headless local PNG or JPEG image")
+	templateID := flag.String("template-id", "", "headless local template id")
+	templateVersion := flag.Int64("template-version", 0, "headless local template version")
+	ffmpeg := flag.String("ffmpeg", "", "explicit local ffmpeg executable for tool inspection only")
+	ffprobe := flag.String("ffprobe", "", "explicit local ffprobe executable for tool inspection only")
 	flag.Parse()
 
 	exe, err := os.Executable()
@@ -58,7 +59,7 @@ func main() {
 	}
 	injected := v3.Toolchain{FFmpegPath: *ffmpeg, FFprobePath: *ffprobe}
 	if *headless {
-		if err := runHeadless(exeDir, dataRoot, injected, *prompt, *material); err != nil {
+		if err := runHeadless(exeDir, dataRoot, injected, *imagePath, *templateID, *templateVersion); err != nil {
 			fmt.Fprintln(os.Stderr, "V3 headless failed:", err)
 			os.Exit(1)
 		}
@@ -120,7 +121,7 @@ func localToken() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-func runHeadless(exeDir, dataRoot string, injected v3.Toolchain, prompt, material string) error {
+func runHeadless(exeDir, dataRoot string, injected v3.Toolchain, imagePath, templateID string, templateVersion int64) error {
 	srv, err := newServer(exeDir, dataRoot, injected)
 	if err != nil {
 		return err
@@ -139,12 +140,20 @@ func runHeadless(exeDir, dataRoot string, injected v3.Toolchain, prompt, materia
 	if err != nil {
 		return err
 	}
-	if prompt == "" {
-		prompt = cfg.Generation.DefaultPrompt
+	selected := cfg.Templates[0]
+	if templateID != "" || templateVersion != 0 {
+		if templateID == "" || templateVersion == 0 {
+			return errors.New("template-id and template-version must be supplied together")
+		}
+		selected, err = cfg.Template(templateID, templateVersion)
+		if err != nil {
+			return err
+		}
 	}
-	request := v3.CreateJobRequest{Name: "V3 headless", Prompt: prompt}
-	if material != "" {
-		request.Materials = []v3.LocalMaterial{{ID: "material_1", Name: filepath.Base(material), Path: material}}
+	request := v3.CreateJobRequest{
+		Name: "V3 offline fake headless", ImagePath: imagePath,
+		TemplateID: selected.ID, TemplateVersion: selected.Version,
+		Resolution: cfg.Generation.Resolution, DurationSeconds: cfg.Generation.DurationSeconds, Ratio: cfg.Generation.Ratio,
 	}
 	job, err := srv.createJob(request, true)
 	if err != nil {
@@ -202,11 +211,7 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		return nil, err
 	}
 	status := v3.InspectToolchain(exeDir, injected)
-	tools := v3.Toolchain{}
-	if status.Ready {
-		tools = v3.Toolchain{FFmpegPath: status.FFmpegPath, FFprobePath: status.FFprobePath}
-	}
-	artifacts := v3.NewArtifactManager(artifactsRoot, tools)
+	artifacts := v3.NewArtifactManager(artifactsRoot)
 	s := &server{
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected,
 		configs: configs, jobs: jobs, artifacts: artifacts, hub: newEventHub(), toolStatus: status,

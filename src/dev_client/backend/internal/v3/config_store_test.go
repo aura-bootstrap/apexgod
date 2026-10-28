@@ -23,42 +23,57 @@ func TestDefaultConfigAndStrictRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default config does not round-trip: %v", err)
 	}
-	if decoded.Fake.SubmitMode != SubmitImmediate || decoded.Fake.ArtifactKind != string(contracts.ArtifactVideo) {
+	if decoded.Fake.SubmitMode != SubmitImmediate || decoded.Fake.ImageError != FakeErrorNone || decoded.Fake.RefineError != FakeErrorNone || len(decoded.Templates) != 1 {
 		t.Fatalf("unexpected fake defaults: %+v", decoded.Fake)
 	}
-	if decoded.Policy().Provider != "fake" || decoded.Policy().MaxSubmitAttempts != 1 || decoded.Policy().MaxArtifacts != 1 {
+	if decoded.Policy().Provider != "fake" || decoded.Policy().MaxSubmitAttempts != 1 || decoded.Policy().MaxArtifacts != 1 || !decoded.Policy().AllowsArtifact(contracts.ArtifactVideo) || decoded.Policy().AllowsArtifact(contracts.ArtifactSlicePlan) {
 		t.Fatalf("unsafe provider policy: %+v", decoded.Policy())
 	}
 }
 
-func TestConfigRejectsUnknownMissingNullAndTrailingValues(t *testing.T) {
+func TestConfigRejectsLegacySecretUnknownMissingNullAndTrailingValues(t *testing.T) {
 	valid, _ := json.Marshal(DefaultConfig())
-	var object map[string]any
-	_ = json.Unmarshal(valid, &object)
-	withEndpoint, _ := json.Marshal(map[string]any{
-		"contract_version": 1, "fake": object["fake"], "generation": object["generation"], "render": object["render"],
-		"endpoint": "https://generation.example", "token": "secret",
-	})
-	var missing map[string]any
-	_ = json.Unmarshal(valid, &missing)
-	delete(missing["render"].(map[string]any), "max_polls")
-	missingData, _ := json.Marshal(missing)
-	var nullValue map[string]any
-	_ = json.Unmarshal(valid, &nullValue)
-	nullValue["fake"].(map[string]any)["cancel_mode"] = nil
-	nullData, _ := json.Marshal(nullValue)
-	var v2 map[string]any
-	_ = json.Unmarshal(valid, &v2)
-	v2["master"] = map[string]any{"src_dir": `C:\\old`}
-	v2Data, _ := json.Marshal(v2)
-
+	object := func() map[string]any {
+		var value map[string]any
+		_ = json.Unmarshal(valid, &value)
+		return value
+	}
+	mutate := func(change func(map[string]any)) []byte {
+		value := object()
+		change(value)
+		data, _ := json.Marshal(value)
+		return data
+	}
 	cases := map[string][]byte{
-		"unknown upstream fields": withEndpoint,
-		"missing required field":  missingData,
-		"null required field":     nullData,
-		"trailing JSON":           append(append([]byte(nil), valid...), []byte(` {}`)...),
-		"V2 seven-domain field":   v2Data,
-		"non-object":              []byte(`[]`),
+		"legacy contract": mutate(func(value map[string]any) { value["contract_version"] = 1 }),
+		"legacy artifact kind": mutate(func(value map[string]any) {
+			value["fake"].(map[string]any)["artifact_kind"] = "slice_plan"
+		}),
+		"legacy default prompt": mutate(func(value map[string]any) {
+			value["generation"].(map[string]any)["default_prompt"] = "old prompt"
+		}),
+		"legacy material limit": mutate(func(value map[string]any) {
+			value["render"].(map[string]any)["max_materials"] = 3
+		}),
+		"upstream endpoint": mutate(func(value map[string]any) { value["endpoint"] = "https://generation.example" }),
+		"upstream token":    mutate(func(value map[string]any) { value["token"] = "secret" }),
+		"template secret": mutate(func(value map[string]any) {
+			value["templates"].([]any)[0].(map[string]any)["secret_arn"] = "arn:aws:secretsmanager:example"
+		}),
+		"template URL": mutate(func(value map[string]any) {
+			value["templates"].([]any)[0].(map[string]any)["url"] = "https://deepseek.example"
+		}),
+		"missing required field": mutate(func(value map[string]any) {
+			delete(value["render"].(map[string]any), "max_polls")
+		}),
+		"null required field": mutate(func(value map[string]any) {
+			value["fake"].(map[string]any)["cancel_mode"] = nil
+		}),
+		"trailing JSON": append(append([]byte(nil), valid...), []byte(` {}`)...),
+		"V2 seven-domain field": mutate(func(value map[string]any) {
+			value["master"] = map[string]any{"src_dir": `C:\\old`}
+		}),
+		"non-object": []byte(`[]`),
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -127,11 +142,13 @@ func TestIndependentDataFilesAndRestartReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := DefaultConfig()
-	job, err := store.Create(CreateJobRequest{Prompt: cfg.Generation.DefaultPrompt}, cfg)
+	request := validCreateRequest(writeTestImage(t, parent), cfg)
+	job, err := store.Create(request, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	queued, err := store.Create(CreateJobRequest{Prompt: "queued must remain runnable"}, cfg)
+	request.Name = "queued must remain runnable"
+	queued, err := store.Create(request, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,8 +192,13 @@ func TestIndependentDataFilesAndRestartReview(t *testing.T) {
 		}
 	}
 	content, _ := os.ReadFile(jobsPath)
-	if strings.Contains(string(content), "legacy-must-not-be-read") {
-		t.Fatal("V2 data leaked into V3 store")
+	for _, forbidden := range []string{"legacy-must-not-be-read", "secret_arn", "upload_url", "required_headers", "real_chain_validated"} {
+		if strings.Contains(string(content), forbidden) {
+			t.Fatalf("V3 store contains forbidden data %q", forbidden)
+		}
+	}
+	if !strings.Contains(string(content), `"offline_fake": true`) {
+		t.Fatal("V3 store does not identify fake-only results")
 	}
 }
 
@@ -187,19 +209,58 @@ func TestJobSnapshotAndCorruptStoreFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := DefaultConfig()
-	job, err := store.Create(CreateJobRequest{Prompt: "snapshot"}, original)
+	job, err := store.Create(validCreateRequest(writeTestImage(t, filepath.Dir(path)), original), original)
 	if err != nil {
 		t.Fatal(err)
 	}
 	changed := original
-	changed.Generation.Width = 1280
-	if job.Config.Generation.Width == changed.Generation.Width {
-		t.Fatal("test setup did not change the snapshot")
+	changed.Generation.Resolution = "2K"
+	changed.Templates[0].Name = "changed outside snapshot"
+	if job.Config.Generation.Resolution == changed.Generation.Resolution || job.Config.Templates[0].Name == changed.Templates[0].Name {
+		t.Fatal("job did not retain an independent immutable snapshot")
 	}
-	if err := os.WriteFile(path, []byte(`{"schema_version":1,"jobs":[`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"schema_version":2,"jobs":[`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenJobStore(path); err == nil {
 		t.Fatal("corrupt jobs file was silently repaired")
+	}
+}
+
+func TestLegacyPromptJobStoreFailsClosed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	legacy := []byte(`{"schema_version":1,"jobs":[{"id":"dev-legacy","prompt":"old text generation","materials":[]}]}`)
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenJobStore(path); err == nil {
+		t.Fatal("legacy Prompt/material job was migrated into the portrait chain")
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(legacy) {
+		t.Fatal("legacy job store was repaired or rewritten")
+	}
+}
+
+func TestCreateRequiresDecodableImageAndExactTemplate(t *testing.T) {
+	root := t.TempDir()
+	store, err := OpenJobStore(filepath.Join(root, "jobs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	imagePath := writeTestImage(t, root)
+	request := validCreateRequest(imagePath, cfg)
+	request.TemplateVersion++
+	if _, err := store.Create(request, cfg); err == nil {
+		t.Fatal("unavailable template id/version was trusted")
+	}
+	request = validCreateRequest(imagePath, cfg)
+	request.ImagePath = filepath.Join(root, "not-image.png")
+	if err := os.WriteFile(request.ImagePath, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(request, cfg); err == nil {
+		t.Fatal("non-image bytes were accepted")
 	}
 }

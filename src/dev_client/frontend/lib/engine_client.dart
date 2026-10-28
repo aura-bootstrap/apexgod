@@ -142,14 +142,22 @@ class EngineClient {
 
   Future<V3Job> createTask({
     required String name,
-    required String prompt,
-    List<LocalMaterial> materials = const [],
+    required String imagePath,
+    required String templateId,
+    required int templateVersion,
+    required String resolution,
+    required int durationSeconds,
+    required String ratio,
     bool runNow = true,
   }) async {
     final response = await _send('POST', '/api/tasks', body: {
       'name': name,
-      'prompt': prompt,
-      'materials': materials.map((value) => value.toJson()).toList(),
+      'image_path': imagePath,
+      'template_id': templateId,
+      'template_version': templateVersion,
+      'resolution': resolution,
+      'duration_seconds': durationSeconds,
+      'ratio': ratio,
       'run_now': runNow,
     });
     return V3Job.fromJson(Map<String, dynamic>.from(response['task'] as Map));

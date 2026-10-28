@@ -142,15 +142,26 @@ class AppState extends ChangeNotifier {
 
   Future<V3Job> createJob({
     required String name,
-    required String prompt,
-    List<LocalMaterial> materials = const [],
+    required String imagePath,
+    required String templateId,
+    required int templateVersion,
+    required String resolution,
+    required int durationSeconds,
+    required String ratio,
     bool runNow = true,
   }) async {
     busy = true;
     notifyListeners();
     try {
       final job = await client.createTask(
-        name: name, prompt: prompt, materials: materials, runNow: runNow,
+        name: name,
+        imagePath: imagePath,
+        templateId: templateId,
+        templateVersion: templateVersion,
+        resolution: resolution,
+        durationSeconds: durationSeconds,
+        ratio: ratio,
+        runNow: runNow,
       );
       _upsert(job);
       lastError = null;

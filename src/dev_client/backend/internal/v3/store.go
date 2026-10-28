@@ -3,10 +3,14 @@ package v3
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,17 +22,15 @@ import (
 	"fengshen-slicer/generation_server/contracts"
 )
 
-const JobStoreSchemaVersion = 1
+const (
+	JobStoreSchemaVersion = 2
 
-// LocalMaterial is a development-client input. Path is never copied into a
-// SlicePlan or provider input; only the local renderer receives it as an argv.
-type LocalMaterial struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Path       string `json:"path"`
-	Size       int64  `json:"size"`
-	DurationMS int64  `json:"duration_ms"`
-}
+	PhaseImageUpload        = "image_upload"
+	PhasePortraitValidation = "portrait_validation"
+	PhaseTextRefinement     = "text_refinement"
+	PhaseVideoGeneration    = "video_generation"
+	PhaseLocalDownload      = "local_download"
+)
 
 // ArtifactRecord describes both the provider artifact and its local delivery.
 // All paths are generated below the independent V3 data root.
@@ -45,30 +47,38 @@ type ArtifactRecord struct {
 }
 
 type Job struct {
-	ID              string                    `json:"id"`
-	Name            string                    `json:"name"`
-	Prompt          string                    `json:"prompt"`
-	Materials       []LocalMaterial           `json:"materials"`
-	Config          Config                    `json:"config"`
-	Status          contracts.JobStatus       `json:"status"`
-	Stage           string                    `json:"stage"`
-	SubmissionState contracts.SubmissionState `json:"submission_state"`
-	ProviderRef     string                    `json:"provider_ref,omitempty"`
-	SubmitAttempts  int                       `json:"submit_attempts"`
-	PollAttempts    int                       `json:"poll_attempts"`
-	Artifacts       []ArtifactRecord          `json:"artifacts"`
-	CancelRequested bool                      `json:"cancel_requested"`
-	CancelOutcome   string                    `json:"cancel_outcome,omitempty"`
-	CancelError     *contracts.JobError       `json:"cancel_error,omitempty"`
-	LastError       *contracts.JobError       `json:"last_error,omitempty"`
-	CreatedAt       time.Time                 `json:"created_at"`
-	UpdatedAt       time.Time                 `json:"updated_at"`
+	ID              string                       `json:"id"`
+	Name            string                       `json:"name"`
+	ImagePath       string                       `json:"image_path"`
+	Input           contracts.PortraitVideoInput `json:"input"`
+	Template        contracts.TemplateSnapshot   `json:"template"`
+	Config          Config                       `json:"config"`
+	Refinement      *contracts.RefinementResult  `json:"refinement,omitempty"`
+	Status          contracts.JobStatus          `json:"status"`
+	Phase           string                       `json:"phase"`
+	Stage           string                       `json:"stage"`
+	OfflineFake     bool                         `json:"offline_fake"`
+	SubmissionState contracts.SubmissionState    `json:"submission_state"`
+	ProviderRef     string                       `json:"provider_ref,omitempty"`
+	SubmitAttempts  int                          `json:"submit_attempts"`
+	PollAttempts    int                          `json:"poll_attempts"`
+	Artifacts       []ArtifactRecord             `json:"artifacts"`
+	CancelRequested bool                         `json:"cancel_requested"`
+	CancelOutcome   string                       `json:"cancel_outcome,omitempty"`
+	CancelError     *contracts.JobError          `json:"cancel_error,omitempty"`
+	LastError       *contracts.JobError          `json:"last_error,omitempty"`
+	CreatedAt       time.Time                    `json:"created_at"`
+	UpdatedAt       time.Time                    `json:"updated_at"`
 }
 
 type CreateJobRequest struct {
-	Name      string          `json:"name"`
-	Prompt    string          `json:"prompt"`
-	Materials []LocalMaterial `json:"materials"`
+	Name            string `json:"name"`
+	ImagePath       string `json:"image_path"`
+	TemplateID      string `json:"template_id"`
+	TemplateVersion int64  `json:"template_version"`
+	Resolution      string `json:"resolution"`
+	DurationSeconds int    `json:"duration_seconds"`
+	Ratio           string `json:"ratio"`
 }
 
 type jobDisk struct {
@@ -107,14 +117,11 @@ func OpenJobStore(path string) (*JobStore, error) {
 			return nil, fmt.Errorf("unsupported V3 job store schema %d", disk.SchemaVersion)
 		}
 		for _, job := range disk.Jobs {
-			if job == nil || !contracts.ValidIdentifier(job.ID) || !job.Status.Valid() {
-				return nil, errors.New("V3 job store contains an invalid job")
+			if err := validateStoredJob(job); err != nil {
+				return nil, err
 			}
 			if _, exists := s.jobs[job.ID]; exists {
 				return nil, errors.New("V3 job store contains a duplicate job")
-			}
-			if err := job.Config.Validate(); err != nil {
-				return nil, fmt.Errorf("job %s has an invalid configuration snapshot: %w", job.ID, err)
 			}
 			s.jobs[job.ID] = job
 		}
@@ -126,7 +133,7 @@ func OpenJobStore(path string) (*JobStore, error) {
 				continue
 			}
 			job.Status = contracts.JobNeedsReview
-			job.Stage = "进程重启后需要人工核对；未重新提交 fake 任务"
+			job.Stage = "进程重启后需要人工核对；未重新提交离线 fake 任务"
 			job.SubmissionState = contracts.SubmissionUnknown
 			job.LastError = &contracts.JobError{Code: string(contracts.CodeSubmitUnknown), Message: "local process restarted while the fake job was active"}
 			job.UpdatedAt = s.now().UTC()
@@ -141,6 +148,46 @@ func OpenJobStore(path string) (*JobStore, error) {
 	return s, nil
 }
 
+func validPhase(phase string) bool {
+	switch phase {
+	case PhaseImageUpload, PhasePortraitValidation, PhaseTextRefinement, PhaseVideoGeneration, PhaseLocalDownload:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateStoredJob(job *Job) error {
+	if job == nil || !contracts.ValidIdentifier(job.ID) || !job.Status.Valid() {
+		return errors.New("V3 job store contains an invalid job")
+	}
+	if !job.OfflineFake || !validPhase(job.Phase) || job.ImagePath == "" || strings.ContainsRune(job.ImagePath, '\x00') {
+		return errors.New("V3 job store contains an invalid offline image job")
+	}
+	if err := job.Config.Validate(); err != nil {
+		return fmt.Errorf("job %s has an invalid configuration snapshot: %w", job.ID, err)
+	}
+	if err := job.Input.Validate(); err != nil {
+		return fmt.Errorf("job %s has invalid portrait input: %w", job.ID, err)
+	}
+	if err := job.Template.Validate(); err != nil {
+		return fmt.Errorf("job %s has an invalid template snapshot: %w", job.ID, err)
+	}
+	if job.Input.TemplateID != job.Template.ID || job.Input.TemplateVersion != job.Template.Version {
+		return errors.New("V3 job input and template snapshot do not match")
+	}
+	configured, err := job.Config.Template(job.Template.ID, job.Template.Version)
+	if err != nil || configured != job.Template {
+		return errors.New("V3 job template snapshot is not present in its configuration")
+	}
+	if job.Refinement != nil {
+		if err := job.Refinement.ValidateForTemplate(job.Template); err != nil {
+			return fmt.Errorf("job %s has an invalid refinement: %w", job.ID, err)
+		}
+	}
+	return nil
+}
+
 func (s *JobStore) Path() string { return s.path }
 
 func cloneJob(job *Job) *Job {
@@ -148,8 +195,12 @@ func cloneJob(job *Job) *Job {
 		return nil
 	}
 	copy := *job
-	copy.Materials = append([]LocalMaterial(nil), job.Materials...)
+	copy.Config.Templates = append([]contracts.TextTemplate(nil), job.Config.Templates...)
 	copy.Artifacts = append([]ArtifactRecord(nil), job.Artifacts...)
+	if job.Refinement != nil {
+		value := *job.Refinement
+		copy.Refinement = &value
+	}
 	if job.LastError != nil {
 		value := *job.LastError
 		copy.LastError = &value
@@ -187,67 +238,99 @@ func newJobID() (string, error) {
 	return "dev-" + hex.EncodeToString(value[:]), nil
 }
 
-func validateCreateRequest(req CreateJobRequest, cfg Config) error {
-	if len(req.Prompt) == 0 || len(req.Prompt) > 4096 || strings.ContainsRune(req.Prompt, '\x00') {
-		return errors.New("prompt is required, at most 4096 bytes and must not contain NUL")
+func inspectLocalImage(path string, maxBytes int64) (string, error) {
+	if path == "" || path == "-" || strings.ContainsRune(path, '\x00') {
+		return "", errors.New("a local PNG or JPEG image is required")
 	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg":
+	default:
+		return "", errors.New("image file extension must be .png, .jpg or .jpeg")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("open local image: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return "", errors.New("image is not a non-empty regular file")
+	}
+	if info.Size() > maxBytes {
+		return "", fmt.Errorf("image exceeds the %d byte local policy", maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) != info.Size() || int64(len(data)) > maxBytes {
+		return "", errors.New("image changed or exceeded policy while being read")
+	}
+	decoded, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || decoded.Width <= 0 || decoded.Height <= 0 || (format != "png" && format != "jpeg") {
+		return "", errors.New("image is not a decodable PNG or JPEG")
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func validateCreateRequest(req CreateJobRequest, cfg Config) (contracts.TemplateSnapshot, string, error) {
 	if len(req.Name) > 256 || strings.ContainsRune(req.Name, '\x00') {
-		return errors.New("name is too long or contains NUL")
+		return contracts.TemplateSnapshot{}, "", errors.New("name is too long or contains NUL")
 	}
-	if len(req.Materials) > cfg.Render.MaxMaterials {
-		return errors.New("material count exceeds the V3 policy")
+	absolute, err := filepath.Abs(req.ImagePath)
+	if err != nil {
+		return contracts.TemplateSnapshot{}, "", err
 	}
-	if cfg.Fake.ArtifactKind == string(contracts.ArtifactSlicePlan) && len(req.Materials) == 0 {
-		return errors.New("slice_plan experiments require at least one local material")
+	req.ImagePath = absolute
+	sha, err := inspectLocalImage(req.ImagePath, cfg.Render.MaxImageBytes)
+	if err != nil {
+		return contracts.TemplateSnapshot{}, "", err
 	}
-	seen := make(map[string]struct{}, len(req.Materials))
-	for _, material := range req.Materials {
-		if !contracts.ValidIdentifier(material.ID) {
-			return fmt.Errorf("invalid local material id %q", material.ID)
-		}
-		if _, ok := seen[material.ID]; ok {
-			return fmt.Errorf("duplicate local material %q", material.ID)
-		}
-		seen[material.ID] = struct{}{}
-		if material.Path == "" || material.Path == "-" || strings.ContainsRune(material.Path, '\x00') {
-			return fmt.Errorf("material %q needs a local file", material.ID)
-		}
-		if material.DurationMS < 0 || material.DurationMS > cfg.Render.MaxSourceDurationMS {
-			return fmt.Errorf("material %q duration hint is outside policy", material.ID)
-		}
-		info, err := os.Stat(material.Path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
-			return fmt.Errorf("material %q is not a readable regular file", material.ID)
-		}
-		if material.Size != 0 && material.Size != info.Size() {
-			return fmt.Errorf("material %q size changed before submission", material.ID)
-		}
+	template, err := cfg.Template(req.TemplateID, req.TemplateVersion)
+	if err != nil {
+		return contracts.TemplateSnapshot{}, "", err
 	}
-	return nil
+	return template, sha, nil
 }
 
 func (s *JobStore) Create(req CreateJobRequest, cfg Config) (*Job, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	if err := validateCreateRequest(req, cfg); err != nil {
+	absolute, err := filepath.Abs(req.ImagePath)
+	if err != nil {
+		return nil, err
+	}
+	req.ImagePath = absolute
+	req.Name = strings.TrimSpace(req.Name)
+	template, sha, err := validateCreateRequest(req, cfg)
+	if err != nil {
 		return nil, err
 	}
 	id, err := newJobID()
 	if err != nil {
 		return nil, err
 	}
-	now := s.now().UTC()
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		name = "离线 V3 实验"
+	input := contracts.PortraitVideoInput{
+		Image:      contracts.ImageRef{ImageID: id + "-image", SHA256: sha},
+		TemplateID: req.TemplateID, TemplateVersion: req.TemplateVersion,
+		Resolution: req.Resolution, DurationSeconds: req.DurationSeconds, Ratio: req.Ratio,
 	}
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	name := req.Name
+	if name == "" {
+		name = "离线 V3 正脸视频实验"
+	}
+	cfg.Templates = append([]contracts.TextTemplate(nil), cfg.Templates...)
 	job := &Job{
-		ID: id, Name: name, Prompt: req.Prompt,
-		Materials: append([]LocalMaterial(nil), req.Materials...), Config: cfg,
-		Status: contracts.JobQueued, Stage: "等待本地提交",
-		SubmissionState: contracts.SubmissionNone,
-		Artifacts:       make([]ArtifactRecord, 0), CreatedAt: now, UpdatedAt: now,
+		ID: id, Name: name, ImagePath: req.ImagePath, Input: input, Template: template, Config: cfg,
+		Status: contracts.JobQueued, Phase: PhaseImageUpload, Stage: "等待离线 fake 图片复核",
+		OfflineFake: true, SubmissionState: contracts.SubmissionNone,
+		Artifacts: make([]ArtifactRecord, 0), CreatedAt: now, UpdatedAt: now,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

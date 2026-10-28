@@ -42,8 +42,9 @@ DateTime _date(Map<String, dynamic> value, String key) {
 
 class FakePolicy {
   final String submitMode;
-  final String artifactKind;
   final int pendingPolls;
+  final String imageError;
+  final String refineError;
   final String submitError;
   final String statusError;
   final String finalError;
@@ -51,8 +52,9 @@ class FakePolicy {
 
   const FakePolicy({
     required this.submitMode,
-    required this.artifactKind,
     required this.pendingPolls,
+    required this.imageError,
+    required this.refineError,
     required this.submitError,
     required this.statusError,
     required this.finalError,
@@ -61,14 +63,15 @@ class FakePolicy {
 
   factory FakePolicy.fromJson(Map<String, dynamic> json) {
     const keys = {
-      'submit_mode', 'artifact_kind', 'pending_polls', 'submit_error',
-      'status_error', 'final_error', 'cancel_mode',
+      'submit_mode', 'pending_polls', 'image_error', 'refine_error',
+      'submit_error', 'status_error', 'final_error', 'cancel_mode',
     };
     _keys(json, keys, 'fake');
     return FakePolicy(
       submitMode: _string(json, 'submit_mode'),
-      artifactKind: _string(json, 'artifact_kind'),
       pendingPolls: _int(json, 'pending_polls'),
+      imageError: _string(json, 'image_error'),
+      refineError: _string(json, 'refine_error'),
       submitError: _string(json, 'submit_error'),
       statusError: _string(json, 'status_error'),
       finalError: _string(json, 'final_error'),
@@ -78,8 +81,9 @@ class FakePolicy {
 
   Map<String, dynamic> toJson() => {
     'submit_mode': submitMode,
-    'artifact_kind': artifactKind,
     'pending_polls': pendingPolls,
+    'image_error': imageError,
+    'refine_error': refineError,
     'submit_error': submitError,
     'status_error': statusError,
     'final_error': finalError,
@@ -88,16 +92,18 @@ class FakePolicy {
 
   FakePolicy copyWith({
     String? submitMode,
-    String? artifactKind,
     int? pendingPolls,
+    String? imageError,
+    String? refineError,
     String? submitError,
     String? statusError,
     String? finalError,
     String? cancelMode,
   }) => FakePolicy(
     submitMode: submitMode ?? this.submitMode,
-    artifactKind: artifactKind ?? this.artifactKind,
     pendingPolls: pendingPolls ?? this.pendingPolls,
+    imageError: imageError ?? this.imageError,
+    refineError: refineError ?? this.refineError,
     submitError: submitError ?? this.submitError,
     statusError: statusError ?? this.statusError,
     finalError: finalError ?? this.finalError,
@@ -105,144 +111,166 @@ class FakePolicy {
   );
 }
 
-class GenerationConfig {
-  final String defaultPrompt;
-  final int width;
-  final int height;
-  final int fps;
+class TextTemplate {
+  final String id;
+  final int version;
+  final String name;
+  final String visualRequirement;
+  final String cameraRequirement;
+  final String dialogueText;
 
-  const GenerationConfig({
-    required this.defaultPrompt,
-    required this.width,
-    required this.height,
-    required this.fps,
+  const TextTemplate({
+    required this.id,
+    required this.version,
+    required this.name,
+    required this.visualRequirement,
+    required this.cameraRequirement,
+    required this.dialogueText,
   });
 
-  factory GenerationConfig.fromJson(Map<String, dynamic> json) {
-    _keys(json, {'default_prompt', 'width', 'height', 'fps'}, 'generation');
-    return GenerationConfig(
-      defaultPrompt: _string(json, 'default_prompt'),
-      width: _int(json, 'width'),
-      height: _int(json, 'height'),
-      fps: _int(json, 'fps'),
+  factory TextTemplate.fromJson(Map<String, dynamic> json) {
+    const keys = {
+      'id', 'version', 'name', 'visual_requirement',
+      'camera_requirement', 'dialogue_text',
+    };
+    _keys(json, keys, 'template');
+    return TextTemplate(
+      id: _string(json, 'id'),
+      version: _int(json, 'version'),
+      name: _string(json, 'name'),
+      visualRequirement: _string(json, 'visual_requirement'),
+      cameraRequirement: _string(json, 'camera_requirement'),
+      dialogueText: _string(json, 'dialogue_text'),
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'default_prompt': defaultPrompt,
-    'width': width,
-    'height': height,
-    'fps': fps,
+    'id': id,
+    'version': version,
+    'name': name,
+    'visual_requirement': visualRequirement,
+    'camera_requirement': cameraRequirement,
+    'dialogue_text': dialogueText,
+  };
+}
+
+class GenerationConfig {
+  final String resolution;
+  final int durationSeconds;
+  final String ratio;
+
+  const GenerationConfig({
+    required this.resolution,
+    required this.durationSeconds,
+    required this.ratio,
+  });
+
+  factory GenerationConfig.fromJson(Map<String, dynamic> json) {
+    _keys(json, {'resolution', 'duration_seconds', 'ratio'}, 'generation');
+    return GenerationConfig(
+      resolution: _string(json, 'resolution'),
+      durationSeconds: _int(json, 'duration_seconds'),
+      ratio: _string(json, 'ratio'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'resolution': resolution,
+    'duration_seconds': durationSeconds,
+    'ratio': ratio,
   };
 }
 
 class RenderConfig {
   final int pollIntervalMS;
   final int maxPolls;
+  final int maxImageBytes;
   final int maxArtifactBytes;
-  final int maxMaterials;
-  final int maxSourceDurationMS;
-  final int maxPlanSegments;
-  final int maxOutputDurationMS;
-  final int maxWidth;
-  final int maxHeight;
-  final int maxFPS;
 
   const RenderConfig({
     required this.pollIntervalMS,
     required this.maxPolls,
+    required this.maxImageBytes,
     required this.maxArtifactBytes,
-    required this.maxMaterials,
-    required this.maxSourceDurationMS,
-    required this.maxPlanSegments,
-    required this.maxOutputDurationMS,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.maxFPS,
   });
 
   factory RenderConfig.fromJson(Map<String, dynamic> json) {
     _keys(json, const {
-      'poll_interval_ms', 'max_polls', 'max_artifact_bytes', 'max_materials',
-      'max_source_duration_ms', 'max_plan_segments', 'max_output_duration_ms',
-      'max_width', 'max_height', 'max_fps',
+      'poll_interval_ms', 'max_polls', 'max_image_bytes', 'max_artifact_bytes',
     }, 'render');
     return RenderConfig(
       pollIntervalMS: _int(json, 'poll_interval_ms'),
       maxPolls: _int(json, 'max_polls'),
+      maxImageBytes: _int(json, 'max_image_bytes'),
       maxArtifactBytes: _int(json, 'max_artifact_bytes'),
-      maxMaterials: _int(json, 'max_materials'),
-      maxSourceDurationMS: _int(json, 'max_source_duration_ms'),
-      maxPlanSegments: _int(json, 'max_plan_segments'),
-      maxOutputDurationMS: _int(json, 'max_output_duration_ms'),
-      maxWidth: _int(json, 'max_width'),
-      maxHeight: _int(json, 'max_height'),
-      maxFPS: _int(json, 'max_fps'),
     );
   }
 
   Map<String, dynamic> toJson() => {
     'poll_interval_ms': pollIntervalMS,
     'max_polls': maxPolls,
+    'max_image_bytes': maxImageBytes,
     'max_artifact_bytes': maxArtifactBytes,
-    'max_materials': maxMaterials,
-    'max_source_duration_ms': maxSourceDurationMS,
-    'max_plan_segments': maxPlanSegments,
-    'max_output_duration_ms': maxOutputDurationMS,
-    'max_width': maxWidth,
-    'max_height': maxHeight,
-    'max_fps': maxFPS,
   };
 }
 
 class V3Config {
   final int contractVersion;
   final FakePolicy fake;
+  final List<TextTemplate> templates;
   final GenerationConfig generation;
   final RenderConfig render;
 
   const V3Config({
     required this.contractVersion,
     required this.fake,
+    required this.templates,
     required this.generation,
     required this.render,
   });
 
   factory V3Config.initial() => const V3Config(
-    contractVersion: 1,
+    contractVersion: 2,
     fake: FakePolicy(
       submitMode: 'immediate',
-      artifactKind: 'video',
       pendingPolls: 2,
+      imageError: 'none',
+      refineError: 'none',
       submitError: 'none',
       statusError: 'none',
       finalError: 'none',
       cancelMode: 'supported',
     ),
+    templates: [
+      TextTemplate(
+        id: 'portrait-default',
+        version: 1,
+        name: '正脸口播模板',
+        visualRequirement: '人物处于明亮室内，保持正脸和自然表情。',
+        cameraRequirement: '固定机位，中近景，镜头不移动。',
+        dialogueText: '你好，这是一段离线 fake 文本微调演示。',
+      ),
+    ],
     generation: GenerationConfig(
-      defaultPrompt: '离线 V3 视频实验', width: 640, height: 360, fps: 30,
+      resolution: '768P', durationSeconds: 4, ratio: '9:16',
     ),
     render: RenderConfig(
       pollIntervalMS: 10,
       maxPolls: 20,
+      maxImageBytes: 15728640,
       maxArtifactBytes: 67108864,
-      maxMaterials: 8,
-      maxSourceDurationMS: 600000,
-      maxPlanSegments: 16,
-      maxOutputDurationMS: 600000,
-      maxWidth: 1920,
-      maxHeight: 1080,
-      maxFPS: 60,
     ),
   );
 
   factory V3Config.fromJson(Map<String, dynamic> json) {
-    _keys(json, {'contract_version', 'fake', 'generation', 'render'}, 'config');
+    _keys(json, {'contract_version', 'fake', 'templates', 'generation', 'render'}, 'config');
     final version = _int(json, 'contract_version');
-    if (version != 1) throw FormatException('unsupported contract_version $version');
+    if (version != 2) throw FormatException('unsupported contract_version $version');
     return V3Config(
       contractVersion: version,
       fake: FakePolicy.fromJson(_object(json['fake'], 'fake')),
+      templates: (json['templates'] as List? ?? const [])
+          .map((value) => TextTemplate.fromJson(_object(value, 'template'))).toList(),
       generation: GenerationConfig.fromJson(_object(json['generation'], 'generation')),
       render: RenderConfig.fromJson(_object(json['render'], 'render')),
     );
@@ -251,48 +279,151 @@ class V3Config {
   Map<String, dynamic> toJson() => {
     'contract_version': contractVersion,
     'fake': fake.toJson(),
+    'templates': templates.map((value) => value.toJson()).toList(),
     'generation': generation.toJson(),
     'render': render.toJson(),
   };
 
-  V3Config copyWith({FakePolicy? fake, GenerationConfig? generation, RenderConfig? render}) =>
-      V3Config(
-        contractVersion: contractVersion,
-        fake: fake ?? this.fake,
-        generation: generation ?? this.generation,
-        render: render ?? this.render,
-      );
+  V3Config copyWith({
+    FakePolicy? fake,
+    List<TextTemplate>? templates,
+    GenerationConfig? generation,
+    RenderConfig? render,
+  }) => V3Config(
+    contractVersion: contractVersion,
+    fake: fake ?? this.fake,
+    templates: templates ?? this.templates,
+    generation: generation ?? this.generation,
+    render: render ?? this.render,
+  );
 }
 
-class LocalMaterial {
-  final String id;
-  final String name;
-  final String path;
-  final int size;
-  final int durationMS;
+class ImageRef {
+  final String imageId;
+  final String sha256;
 
-  const LocalMaterial({
-    required this.id,
-    required this.name,
-    required this.path,
-    this.size = 0,
-    this.durationMS = 0,
+  const ImageRef({required this.imageId, required this.sha256});
+
+  factory ImageRef.fromJson(Map<String, dynamic> json) {
+    _keys(json, {'image_id', 'sha256'}, 'image');
+    return ImageRef(imageId: _string(json, 'image_id'), sha256: _string(json, 'sha256'));
+  }
+
+  Map<String, dynamic> toJson() => {'image_id': imageId, 'sha256': sha256};
+}
+
+class PortraitVideoInput {
+  final ImageRef image;
+  final String templateId;
+  final int templateVersion;
+  final String resolution;
+  final int durationSeconds;
+  final String ratio;
+
+  const PortraitVideoInput({
+    required this.image,
+    required this.templateId,
+    required this.templateVersion,
+    required this.resolution,
+    required this.durationSeconds,
+    required this.ratio,
   });
 
-  factory LocalMaterial.fromJson(Map<String, dynamic> json) => LocalMaterial(
-    id: _string(json, 'id'),
-    name: _string(json, 'name'),
-    path: _string(json, 'path'),
-    size: _int(json, 'size'),
-    durationMS: _int(json, 'duration_ms'),
+  factory PortraitVideoInput.fromJson(Map<String, dynamic> json) {
+    _keys(json, const {
+      'image', 'template_id', 'template_version',
+      'resolution', 'duration_seconds', 'ratio',
+    }, 'input');
+    return PortraitVideoInput(
+      image: ImageRef.fromJson(_object(json['image'], 'image')),
+      templateId: _string(json, 'template_id'),
+      templateVersion: _int(json, 'template_version'),
+      resolution: _string(json, 'resolution'),
+      durationSeconds: _int(json, 'duration_seconds'),
+      ratio: _string(json, 'ratio'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'image': image.toJson(),
+    'template_id': templateId,
+    'template_version': templateVersion,
+    'resolution': resolution,
+    'duration_seconds': durationSeconds,
+    'ratio': ratio,
+  };
+}
+
+class FinalPrompt {
+  final String refinedVisual;
+  final String refinedDialogue;
+  final String cameraRequirement;
+  final String text;
+
+  const FinalPrompt({
+    required this.refinedVisual,
+    required this.refinedDialogue,
+    required this.cameraRequirement,
+    required this.text,
+  });
+
+  factory FinalPrompt.fromJson(Map<String, dynamic> json) {
+    _keys(json, const {
+      'refined_visual', 'refined_dialogue', 'camera_requirement', 'text',
+    }, 'final_prompt');
+    return FinalPrompt(
+      refinedVisual: _string(json, 'refined_visual'),
+      refinedDialogue: _string(json, 'refined_dialogue'),
+      cameraRequirement: _string(json, 'camera_requirement'),
+      text: _string(json, 'text'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'refined_visual': refinedVisual,
+    'refined_dialogue': refinedDialogue,
+    'camera_requirement': cameraRequirement,
+    'text': text,
+  };
+}
+
+class RefinementResult {
+  final String templateHash;
+  final String model;
+  final String refinedVisual;
+  final String refinedDialogue;
+  final FinalPrompt finalPrompt;
+  final String upstreamRequestId;
+  final DateTime createdAt;
+
+  const RefinementResult({
+    required this.templateHash,
+    required this.model,
+    required this.refinedVisual,
+    required this.refinedDialogue,
+    required this.finalPrompt,
+    this.upstreamRequestId = '',
+    required this.createdAt,
+  });
+
+  factory RefinementResult.fromJson(Map<String, dynamic> json) => RefinementResult(
+    templateHash: _string(json, 'template_hash'),
+    model: _string(json, 'model'),
+    refinedVisual: _string(json, 'refined_visual'),
+    refinedDialogue: _string(json, 'refined_dialogue'),
+    finalPrompt: FinalPrompt.fromJson(_object(json['final_prompt'], 'final_prompt')),
+    upstreamRequestId: json['upstream_request_id'] as String? ?? '',
+    createdAt: _date(json, 'created_at'),
   );
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'path': path,
-    'size': size,
-    'duration_ms': durationMS,
+    'template_hash': templateHash,
+    'model': model,
+    'refined_visual': refinedVisual,
+    'refined_dialogue': refinedDialogue,
+    'final_prompt': finalPrompt.toJson(),
+    if (upstreamRequestId.isNotEmpty) 'upstream_request_id': upstreamRequestId,
+    'created_at': createdAt.toUtc().toIso8601String(),
   };
 }
 
@@ -357,11 +488,15 @@ class V3Error {
 class V3Job {
   final String id;
   final String name;
-  final String prompt;
-  final List<LocalMaterial> materials;
+  final String imagePath;
+  final PortraitVideoInput input;
+  final TextTemplate template;
   final V3Config config;
+  final RefinementResult? refinement;
   final String status;
+  final String phase;
   final String stage;
+  final bool offlineFake;
   final String submissionState;
   final String providerRef;
   final int submitAttempts;
@@ -377,11 +512,15 @@ class V3Job {
   const V3Job({
     required this.id,
     required this.name,
-    required this.prompt,
-    required this.materials,
+    required this.imagePath,
+    required this.input,
+    required this.template,
     required this.config,
+    this.refinement,
     required this.status,
+    required this.phase,
     required this.stage,
+    required this.offlineFake,
     required this.submissionState,
     this.providerRef = '',
     this.submitAttempts = 0,
@@ -395,18 +534,24 @@ class V3Job {
     required this.updatedAt,
   });
 
-  bool get isActive => const {'queued', 'submitting', 'running', 'cancel_requested'}.contains(status);
+  bool get isActive => const {
+    'queued', 'refining', 'submitting', 'running', 'cancel_requested',
+  }.contains(status);
   bool get isTerminal => const {'succeeded', 'failed', 'cancelled'}.contains(status);
 
   factory V3Job.fromJson(Map<String, dynamic> json) => V3Job(
     id: _string(json, 'id'),
     name: _string(json, 'name'),
-    prompt: _string(json, 'prompt'),
-    materials: (json['materials'] as List? ?? const [])
-        .map((value) => LocalMaterial.fromJson(_object(value, 'material'))).toList(),
+    imagePath: _string(json, 'image_path'),
+    input: PortraitVideoInput.fromJson(_object(json['input'], 'input')),
+    template: TextTemplate.fromJson(_object(json['template'], 'template')),
     config: V3Config.fromJson(_object(json['config'], 'config')),
+    refinement: json['refinement'] == null
+        ? null : RefinementResult.fromJson(_object(json['refinement'], 'refinement')),
     status: _string(json, 'status'),
+    phase: _string(json, 'phase'),
     stage: _string(json, 'stage'),
+    offlineFake: _bool(json, 'offline_fake'),
     submissionState: _string(json, 'submission_state'),
     providerRef: json['provider_ref'] as String? ?? '',
     submitAttempts: _int(json, 'submit_attempts'),
@@ -426,11 +571,15 @@ class V3Job {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
-    'prompt': prompt,
-    'materials': materials.map((value) => value.toJson()).toList(),
+    'image_path': imagePath,
+    'input': input.toJson(),
+    'template': template.toJson(),
     'config': config.toJson(),
+    if (refinement != null) 'refinement': refinement!.toJson(),
     'status': status,
+    'phase': phase,
     'stage': stage,
+    'offline_fake': offlineFake,
     'submission_state': submissionState,
     if (providerRef.isNotEmpty) 'provider_ref': providerRef,
     'submit_attempts': submitAttempts,
@@ -445,7 +594,9 @@ class V3Job {
   };
 
   V3Job copyWith({
+    RefinementResult? refinement,
     String? status,
+    String? phase,
     String? stage,
     String? submissionState,
     String? providerRef,
@@ -459,11 +610,15 @@ class V3Job {
   }) => V3Job(
     id: id,
     name: name,
-    prompt: prompt,
-    materials: materials,
+    imagePath: imagePath,
+    input: input,
+    template: template,
     config: config,
+    refinement: refinement ?? this.refinement,
     status: status ?? this.status,
+    phase: phase ?? this.phase,
     stage: stage ?? this.stage,
+    offlineFake: offlineFake,
     submissionState: submissionState ?? this.submissionState,
     providerRef: providerRef ?? this.providerRef,
     submitAttempts: submitAttempts ?? this.submitAttempts,

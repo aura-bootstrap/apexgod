@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"fengshen-slicer/generation_server/contracts"
 )
 
 func controlledIntegrationTools(t *testing.T) Toolchain {
@@ -83,69 +81,5 @@ func TestRealFFprobeRejectsNetworkReferences(t *testing.T) {
 	}
 	if got := requests.Load(); got != 0 {
 		t.Fatalf("ffprobe made %d network requests for a local material", got)
-	}
-}
-
-func TestRealFFmpegSlicePlanVerticalIntegration(t *testing.T) {
-	tools := controlledIntegrationTools(t)
-	root := t.TempDir()
-	input := filepath.Join(root, "input.mp4")
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, tools.FFmpegPath,
-		"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10",
-		"-t", "2", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", input,
-	)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("controlled ffmpeg exists but test input generation failed: %v\n%s", err, output)
-	}
-	cfg := DefaultConfig()
-	cfg.Fake.ArtifactKind = string(contracts.ArtifactSlicePlan)
-	cfg.Generation.Width, cfg.Generation.Height, cfg.Generation.FPS = 64, 64, 10
-	store, err := OpenJobStore(filepath.Join(root, "v3", "jobs.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	job, err := store.Create(CreateJobRequest{
-		Prompt:    "real controlled ffmpeg integration",
-		Materials: []LocalMaterial{{ID: "source", Name: "input.mp4", Path: input}},
-	}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager := NewArtifactManager(filepath.Join(root, "v3", "artifacts"), tools)
-	orch := NewOrchestrator(store, manager)
-	if err := orch.Start(job.ID); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-orch.Done(job.ID):
-	case <-time.After(45 * time.Second):
-		t.Fatal("real ffmpeg vertical integration timed out")
-	}
-	job, err = store.Get(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if job.Status != contracts.JobSucceeded {
-		t.Fatalf("real tools exist but V3 rendering failed: status=%s error=%+v stage=%s", job.Status, job.LastError, job.Stage)
-	}
-	if len(job.Artifacts) != 1 || job.Artifacts[0].Kind != contracts.ArtifactSlicePlan {
-		t.Fatalf("unexpected real integration artifact: %+v", job.Artifacts)
-	}
-	artifact := job.Artifacts[0]
-	if artifact.SourcePath == artifact.DeliveryPath || filepath.Ext(artifact.DeliveryPath) != ".mp4" {
-		t.Fatalf("plan was not separated from its rendered delivery: %+v", artifact)
-	}
-	duration, err := tools.ProbeDuration(ctx, artifact.DeliveryPath)
-	if err != nil {
-		t.Fatalf("controlled ffprobe could not read rendered output: %v", err)
-	}
-	if duration < 700 || duration > 1400 {
-		t.Fatalf("rendered duration %dms is outside the one-second plan tolerance", duration)
-	}
-	if artifact.DeliverySize <= 0 || len(artifact.DeliverySHA256) != 64 {
-		t.Fatalf("rendered output was not measured and hashed: %+v", artifact)
 	}
 }

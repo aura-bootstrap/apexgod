@@ -6,34 +6,21 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/internal/v3"
 )
 
-func normalizeMaterials(materials []v3.LocalMaterial) ([]v3.LocalMaterial, error) {
-	result := make([]v3.LocalMaterial, len(materials))
-	for index, material := range materials {
-		if material.ID == "" {
-			material.ID = fmt.Sprintf("material_%d", index+1)
-		}
-		absolute, err := filepath.Abs(material.Path)
-		if err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(absolute)
-		if err != nil || !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("material %q is not a local regular file", material.ID)
-		}
-		material.Path = absolute
-		material.Size = info.Size()
-		if strings.TrimSpace(material.Name) == "" {
-			material.Name = filepath.Base(absolute)
-		}
-		result[index] = material
+func normalizeImagePath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
-	return result, nil
+	info, err := os.Stat(absolute)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return "", fmt.Errorf("image is not a non-empty local regular file")
+	}
+	return absolute, nil
 }
 
 func (s *server) createJob(request v3.CreateJobRequest, runNow bool) (*v3.Job, error) {
@@ -41,10 +28,7 @@ func (s *server) createJob(request v3.CreateJobRequest, runNow bool) (*v3.Job, e
 	if err != nil {
 		return nil, err
 	}
-	if request.Prompt == "" {
-		request.Prompt = cfg.Generation.DefaultPrompt
-	}
-	request.Materials, err = normalizeMaterials(request.Materials)
+	request.ImagePath, err = normalizeImagePath(request.ImagePath)
 	if err != nil {
 		return nil, err
 	}

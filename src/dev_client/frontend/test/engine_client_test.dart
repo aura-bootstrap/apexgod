@@ -50,10 +50,17 @@ void main() {
         case 'POST /api/tasks':
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body['name'], 'created by test');
-          expect(body['prompt'], 'fake prompt');
+          expect(body['image_path'], r'C:\v3-input\portrait.png');
+          expect(body['template_id'], 'portrait-default');
+          expect(body['template_version'], 1);
+          expect(body['resolution'], '768P');
+          expect(body['duration_seconds'], 4);
+          expect(body['ratio'], '9:16');
           expect(body['run_now'], isTrue);
-          expect((body['materials'] as List).single['path'], v3Material.path);
-          return jsonResponse({'task': v3Job(name: 'created by test', status: 'running', materials: const [v3Material]).toJson()}, 201);
+          expect(body.containsKey('prompt'), isFalse);
+          expect(body.containsKey('materials'), isFalse);
+          expect(body.containsKey('execution_snapshot'), isFalse);
+          return jsonResponse({'task': v3Job(name: 'created by test', status: 'running').toJson()}, 201);
         case 'GET /api/tasks/job-1':
           return jsonResponse(v3Job(status: 'running', pollAttempts: 2).toJson());
         case 'POST /api/tasks/job-1/run':
@@ -84,10 +91,15 @@ void main() {
     expect((await client.tasks()).single.status, 'running');
     final created = await client.createTask(
       name: 'created by test',
-      prompt: 'fake prompt',
-      materials: const [v3Material],
+      imagePath: r'C:\v3-input\portrait.png',
+      templateId: 'portrait-default',
+      templateVersion: 1,
+      resolution: '768P',
+      durationSeconds: 4,
+      ratio: '9:16',
     );
-    expect(created.materials.single.id, 'source');
+    expect(created.input.templateId, 'portrait-default');
+    expect(created.offlineFake, isTrue);
     expect((await client.taskDetail('job-1')).pollAttempts, 2);
     expect((await client.runTask('job-1')).status, 'running');
     final cancelled = await client.cancelTask('job-1');

@@ -19,7 +19,7 @@ class TasksPage extends StatelessWidget {
   Future<void> _delete(BuildContext context, V3Job job) async {
     final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
       title: const Text('删除 V3 任务与本地产物'),
-      content: Text('将删除 ${job.name} 的任务记录及其独立 V3 artifacts；不会触碰输入材料或 V2 数据。'),
+      content: Text('将删除 ${job.name} 的任务记录及其独立 V3 artifacts；不会触碰输入截图或 V2 数据。'),
       actions: [
         TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('删除')),
@@ -43,7 +43,7 @@ class TasksPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('V3 fake 任务', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: t.ink)),
                 const SizedBox(height: 4),
-                Text('独立 jobs.json · 单 Provider Submit/Status/Cancel · 有界轮询 · 本地 Artifact 交付',
+                Text('单张正脸截图 · 本地模板 · fake 文本微调 · 单 Provider 视频任务 · 本地 video 交付',
                     style: TextStyle(fontSize: 12.5, color: t.dim)),
               ]),
             ),
@@ -57,7 +57,7 @@ class TasksPage extends StatelessWidget {
               key: const Key('open_task_wizard'),
               onPressed: () => _create(context),
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('创建 fake 任务'),
+              label: const Text('创建正脸视频任务'),
             ),
           ]),
           const SizedBox(height: 18),
@@ -70,7 +70,7 @@ class TasksPage extends StatelessWidget {
                   const SizedBox(height: 14),
                   Text('还没有 V3 实验', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
                   const SizedBox(height: 6),
-                  Text('创建 immediate/pending × video/slice_plan 场景，或注入失败与取消行为。',
+                  Text('选择一张 PNG/JPEG 截图和文本模板，演示五阶段成功、校验失败、微调失败、视频失败与取消。',
                       textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: t.dim)),
                 ]),
               ),
@@ -145,12 +145,14 @@ class _V3TaskCard extends StatelessWidget {
             const SizedBox(height: 5),
             Text(job.id, style: TextStyle(fontSize: 10.5, color: t.faint)),
             const SizedBox(height: 10),
-            Text(job.prompt, maxLines: 2, overflow: TextOverflow.ellipsis,
+            Text('${job.template.name} · ${job.template.visualRequirement}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, color: t.dim)),
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
-              _Badge('${job.config.fake.submitMode} / ${job.config.fake.artifactKind}'),
-              _Badge('材料 ${job.materials.length}'),
+              _Badge('${job.config.fake.submitMode} / video'),
+              _Badge('模板 ${job.template.id} · v${job.template.version}'),
               _Badge('Submit ${job.submitAttempts} · Poll ${job.pollAttempts}'),
               if (job.cancelOutcome.isNotEmpty) _Badge('Cancel ${job.cancelOutcome}'),
             ]),
@@ -164,7 +166,7 @@ class _V3TaskCard extends StatelessWidget {
             JobErrorView(title: '取消错误（独立结果）', error: job.cancelError),
             const SizedBox(height: 12),
             Row(children: [
-              Text('${job.artifacts.length} 个 Artifact',
+              Text('${job.artifacts.length} 个 video Artifact',
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
               const Spacer(),
               if (job.status == 'queued')

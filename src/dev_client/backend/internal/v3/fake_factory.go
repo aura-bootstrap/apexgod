@@ -1,13 +1,10 @@
 package v3
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
+	"context"
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/generation_server/fake"
-	"fengshen-slicer/generation_server/sliceplan"
 )
 
 func fakeSubmitError(mode string) *contracts.Error {
@@ -43,63 +40,40 @@ func fakeFinalError(mode string) *contracts.Error {
 	}
 }
 
-func fakePlan(job *Job, actual map[string]int64) ([]byte, error) {
-	if len(job.Materials) == 0 {
-		return nil, errors.New("fake slice plan needs a local material")
+func validateFakePortrait(_ context.Context, job *Job) error {
+	if job.Config.Fake.ImageError == FakeErrorFailure {
+		return &contracts.Error{Code: contracts.CodeImageNoFace, Message: "injected offline fake portrait validation failure"}
 	}
-	declarations := make([]sliceplan.Material, 0, len(job.Materials))
-	for _, material := range job.Materials {
-		if actual[material.ID] <= 0 {
-			return nil, fmt.Errorf("actual duration for %q is unavailable", material.ID)
-		}
-		declarations = append(declarations, sliceplan.Material{ID: material.ID})
-	}
-	end := actual[job.Materials[0].ID]
-	if end > 1000 {
-		end = 1000
-	}
-	if end > job.Config.Render.MaxOutputDurationMS {
-		end = job.Config.Render.MaxOutputDurationMS
-	}
-	plan := sliceplan.Plan{
-		SchemaVersion: sliceplan.SchemaVersion,
-		Materials:     declarations,
-		Operations: []sliceplan.Operation{{
-			Type: sliceplan.OperationTrim, MaterialID: job.Materials[0].ID, StartMS: 0, EndMS: end,
-		}},
-		Output: sliceplan.Output{
-			Width: job.Config.Generation.Width, Height: job.Config.Generation.Height,
-			FPS: job.Config.Generation.FPS, Format: "mp4",
-		},
-	}
-	if err := plan.Validate(actual, job.Config.SliceLimits()); err != nil {
-		return nil, err
-	}
-	return json.Marshal(plan)
+	return nil
 }
 
-// NewFakeProvider builds the single provider instance used by one job run.
-// actual durations come from local ffprobe, never from plan JSON or client hints.
-func NewFakeProvider(job *Job, actual map[string]int64) (contracts.Provider, error) {
-	policy := job.Config.Fake
-	kind := contracts.ArtifactKind(policy.ArtifactKind)
-	artifactData := []byte("fake-v3-video")
-	schema := contracts.VideoSchemaV1
-	if kind == contracts.ArtifactSlicePlan {
-		var err error
-		artifactData, err = fakePlan(job, actual)
-		if err != nil {
-			return nil, err
-		}
-		schema = contracts.SlicePlanSchemaV1
+type fakeTextRefiner struct {
+	policy FakePolicy
+}
+
+func NewFakeRefiner(job *Job) (contracts.TextRefiner, error) {
+	return &fakeTextRefiner{policy: job.Config.Fake}, nil
+}
+
+func (r *fakeTextRefiner) Refine(_ context.Context, request contracts.RefineRequest) (contracts.RefineResult, error) {
+	if err := request.Validate(); err != nil {
+		return contracts.RefineResult{}, err
 	}
+	if r.policy.RefineError == FakeErrorFailure {
+		return contracts.RefineResult{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "injected offline fake text refinement failure"}
+	}
+	return contracts.RefineResult{
+		RefinedVisual:   "[离线 fake 微调画面] " + request.VisualRequirement,
+		RefinedDialogue: "[离线 fake 微调台词] " + request.DialogueText,
+	}, nil
+}
+
+// NewFakeProvider builds one secret-free, video-only provider for a job run.
+func NewFakeProvider(job *Job) (contracts.Provider, error) {
+	policy := job.Config.Fake
 	pendingPolls := 0
 	if policy.SubmitMode == SubmitPending {
 		pendingPolls = policy.PendingPolls
-	}
-	durations := make(map[string]int64, len(actual))
-	for id, duration := range actual {
-		durations[id] = duration
 	}
 	var cancelError *contracts.Error
 	if policy.CancelMode == CancelError {
@@ -107,11 +81,11 @@ func NewFakeProvider(job *Job, actual map[string]int64) (contracts.Provider, err
 	}
 	return fake.New(fake.Config{
 		Name: "fake", PendingPolls: pendingPolls, SubmitPending: policy.SubmitMode == SubmitPending,
-		ArtifactKind: kind, ArtifactSchemaVersion: schema, ArtifactData: artifactData,
+		ArtifactKind: contracts.ArtifactVideo, ArtifactSchemaVersion: contracts.VideoSchemaV1,
+		ArtifactData:    []byte("offline-fake-v3-video-not-live-validation"),
 		SubmitErrors:    []*contracts.Error{fakeSubmitError(policy.SubmitError)},
 		StatusErrors:    []*contracts.Error{fakeStatusError(policy.StatusError)},
 		FinalError:      fakeFinalError(policy.FinalError),
 		CancelSupported: policy.CancelMode != CancelUnsupported, CancelError: cancelError,
-		ActualMaterialDurations: durations,
 	}), nil
 }

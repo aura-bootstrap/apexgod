@@ -38,8 +38,8 @@ void main() {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           currentJob = v3Job(
             name: body['name'] as String,
+            imagePath: body['image_path'] as String,
             status: body['run_now'] == true ? 'running' : 'queued',
-            materials: const [v3Material],
             config: savedConfig,
           );
           return json({'task': currentJob.toJson()}, 201);
@@ -75,16 +75,20 @@ void main() {
     expect(state.selectedJobId, 'job-1');
 
     final pending = savedConfig.copyWith(
-      fake: savedConfig.fake.copyWith(submitMode: 'pending', artifactKind: 'slice_plan'),
+      fake: savedConfig.fake.copyWith(submitMode: 'pending', refineError: 'failure'),
     );
     await state.saveConfig(pending);
-    expect(state.config.fake.artifactKind, 'slice_plan');
+    expect(state.config.fake.refineError, 'failure');
     expect(state.busy, isFalse);
 
     final created = await state.createJob(
       name: 'V3 widget-state integration',
-      prompt: 'prompt',
-      materials: const [v3Material],
+      imagePath: r'C:\v3-input\portrait.png',
+      templateId: savedConfig.templates.single.id,
+      templateVersion: savedConfig.templates.single.version,
+      resolution: savedConfig.generation.resolution,
+      durationSeconds: savedConfig.generation.durationSeconds,
+      ratio: savedConfig.generation.ratio,
       runNow: false,
     );
     expect(created.status, 'queued');

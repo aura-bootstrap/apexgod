@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -68,6 +70,32 @@ func (s *executionSpy) Deliver(ctx context.Context, job *v3.Job, sources []contr
 func (s *executionSpy) Master()  { s.master++ }
 func (s *executionSpy) Dedup()   { s.dedup++ }
 func (s *executionSpy) Compose() { s.compose++ }
+
+func writeAPIImage(t *testing.T, root string) string {
+	t.Helper()
+	path := filepath.Join(root, "portrait.png")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func apiCreateRequest(imagePath string, cfg v3.Config) v3.CreateJobRequest {
+	template := cfg.Templates[0]
+	return v3.CreateJobRequest{
+		Name: "HTTP offline V3", ImagePath: imagePath,
+		TemplateID: template.ID, TemplateVersion: template.Version,
+		Resolution: cfg.Generation.Resolution, DurationSeconds: cfg.Generation.DurationSeconds, Ratio: cfg.Generation.Ratio,
+	}
+}
 
 func localRequest(t *testing.T, client *http.Client, method, url, token string, body any) (int, []byte) {
 	t.Helper()
@@ -137,11 +165,31 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("upstream configuration was not rejected: %d", status)
 	}
+	imagePath := writeAPIImage(t, root)
+	createRequest := apiCreateRequest(imagePath, v3.DefaultConfig())
 	status, createData := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, map[string]any{
-		"name": "HTTP V3", "prompt": "offline only", "materials": []any{}, "run_now": true,
+		"name": createRequest.Name, "image_path": imagePath,
+		"template_id": createRequest.TemplateID, "template_version": createRequest.TemplateVersion,
+		"resolution": createRequest.Resolution, "duration_seconds": createRequest.DurationSeconds, "ratio": createRequest.Ratio,
+		"run_now": true,
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("create task failed: %d %s", status, createData)
+	}
+	for name, body := range map[string]map[string]any{
+		"legacy prompt": {"name": "legacy", "prompt": "offline only", "materials": []any{}, "run_now": true},
+		"provider secret": {
+			"name": "secret", "image_path": imagePath, "template_id": createRequest.TemplateID, "template_version": createRequest.TemplateVersion,
+			"resolution": createRequest.Resolution, "duration_seconds": createRequest.DurationSeconds, "ratio": createRequest.Ratio,
+			"deepseek": map[string]any{"url": "https://deepseek.invalid", "key": "must-not-persist"}, "run_now": true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, _ := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, body)
+			if status != http.StatusBadRequest {
+				t.Fatalf("invalid portrait task request was not rejected: %d", status)
+			}
+		})
 	}
 	var created struct {
 		Task v3.Job `json:"task"`
@@ -164,8 +212,11 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 		}
 		time.Sleep(3 * time.Millisecond)
 	}
-	if job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 {
-		t.Fatalf("HTTP vertical task failed: %+v", job)
+	if job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 || !job.OfflineFake || job.Phase != v3.PhaseLocalDownload || job.Refinement == nil {
+		t.Fatalf("HTTP offline portrait task failed: %+v", job)
+	}
+	if job.Artifacts[0].Kind != contracts.ArtifactVideo || job.Input.Image.SHA256 == "" || !strings.Contains(job.Stage, "不计真实链验收") {
+		t.Fatalf("HTTP task did not preserve the offline video boundary: %+v", job)
 	}
 	status, artifactData := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+job.ID+"/artifacts", srv.token, nil)
 	if status != http.StatusOK || !strings.Contains(string(artifactData), "delivery_path") {
@@ -183,8 +234,14 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 			t.Fatalf("legacy route %s still exists: %d", oldRoute, status)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "v3", "jobs.json")); err != nil {
+	jobsData, err := os.ReadFile(filepath.Join(root, "v3", "jobs.json"))
+	if err != nil {
 		t.Fatal("independent V3 jobs file was not created")
+	}
+	for _, forbidden := range []string{"must-not-persist", "deepseek.invalid", "secret_arn", "upload_url", "required_headers", "real_chain_validated"} {
+		if strings.Contains(string(jobsData), forbidden) {
+			t.Fatalf("jobs.json contains forbidden production data %q", forbidden)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(root, "v3", "tasks.db")); !os.IsNotExist(err) {
 		t.Fatal("V3 HTTP path created a V2 tasks.db")
@@ -251,8 +308,6 @@ func TestProductionEntrypointDependencyBoundary(t *testing.T) {
 	allowedGeneration := map[string]bool{
 		"fengshen-slicer/generation_server/contracts": true,
 		"fengshen-slicer/generation_server/fake":      true,
-		"fengshen-slicer/generation_server/sliceplan": true,
-		"fengshen-slicer/generation_server/renderer":  true,
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] {
@@ -278,7 +333,7 @@ func TestHeadlessCannotShareLockedServerDataRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.close)
-	if err := runHeadless(root, dataRoot, v3.Toolchain{}, "must not overwrite jobs", ""); err == nil {
+	if err := runHeadless(root, dataRoot, v3.Toolchain{}, "must not overwrite jobs", "", 0); err == nil {
 		t.Fatal("headless mode opened the same data root while serve mode held it")
 	}
 }
@@ -309,7 +364,8 @@ func TestServerCloseCancelsAndWaitsForActiveDelivery(t *testing.T) {
 	t.Cleanup(srv.close)
 	delivery := &blockingDelivery{started: make(chan struct{}), returned: make(chan struct{})}
 	srv.orchestrator.Processor = delivery
-	job, err := srv.jobs.Create(v3.CreateJobRequest{Prompt: "close must wait"}, v3.DefaultConfig())
+	cfg := v3.DefaultConfig()
+	job, err := srv.createJob(apiCreateRequest(writeAPIImage(t, root), cfg), false)
 	if err != nil {
 		t.Fatal(err)
 	}

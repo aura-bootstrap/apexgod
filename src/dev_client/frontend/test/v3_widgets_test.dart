@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
@@ -8,12 +9,29 @@ import 'package:fengshen_dev_client/pages/run_page.dart';
 import 'package:fengshen_dev_client/pages/tasks_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'v3_fixtures.dart';
+
+class _MemoryImage extends XFile {
+  final Uint8List bytes;
+  _MemoryImage(super.path, this.bytes);
+
+  @override
+  Future<int> length() => Future.value(bytes.length);
+
+  @override
+  Future<Uint8List> readAsBytes() => Future.value(bytes);
+}
+
+final testImage = _MemoryImage(
+  r'W:\input\portrait.png',
+  base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='),
+);
 
 class V3WidgetHarness {
   V3Config config;
@@ -25,7 +43,7 @@ class V3WidgetHarness {
 
   V3WidgetHarness({V3Config? config, V3Job? job})
       : config = config ?? V3Config.initial(),
-        currentJob = job ?? v3Job() {
+        currentJob = job ?? v3Job(config: config ?? V3Config.initial()) {
     final mock = MockClient((request) async {
       http.Response response(Object value, [int status = 200]) => http.Response.bytes(
         utf8.encode(jsonEncode(value)),
@@ -41,22 +59,36 @@ class V3WidgetHarness {
           return response({'tasks': [currentJob.toJson()]});
         case 'POST /api/tasks':
           createdBody = jsonDecode(request.body) as Map<String, dynamic>;
-          final materials = (createdBody!['materials'] as List)
-              .map((value) => LocalMaterial.fromJson(Map<String, dynamic>.from(value as Map)))
-              .toList();
+          final template = this.config.templates.firstWhere(
+            (item) => item.id == createdBody!['template_id'] &&
+                item.version == createdBody!['template_version'],
+          );
+          final input = PortraitVideoInput(
+            image: v3ImageRef,
+            templateId: template.id,
+            templateVersion: template.version,
+            resolution: createdBody!['resolution'] as String,
+            durationSeconds: createdBody!['duration_seconds'] as int,
+            ratio: createdBody!['ratio'] as String,
+          );
           currentJob = v3Job(
             name: createdBody!['name'] as String,
+            imagePath: createdBody!['image_path'] as String,
             status: createdBody!['run_now'] == true ? 'running' : 'queued',
             config: this.config,
-            materials: materials,
+            input: input,
+            template: template,
           );
           return response({'task': currentJob.toJson()}, 201);
         case 'POST /api/tasks/job-1/run':
-          currentJob = currentJob.copyWith(status: 'running', stage: 'fake 任务运行中');
+          currentJob = currentJob.copyWith(
+            status: 'running', phase: 'video_generation', stage: 'fake 任务运行中',
+          );
           return response({'task': currentJob.toJson()}, 202);
         case 'POST /api/tasks/job-1/cancel':
           currentJob = currentJob.copyWith(
             status: 'running',
+            phase: 'video_generation',
             stage: '取消错误已记录；任务继续有界轮询',
             cancelRequested: true,
             cancelOutcome: 'error',
@@ -109,7 +141,7 @@ Future<void> selectDropdown(WidgetTester tester, String key, String option) asyn
 Future<void> openWizard(
   WidgetTester tester,
   V3WidgetHarness harness, {
-  List<LocalMaterial>? initialMaterials,
+  PortraitImagePicker? imagePicker,
 }) async {
   await tester.pumpWidget(MaterialApp(
     theme: buildAppTheme(),
@@ -119,10 +151,7 @@ Future<void> openWizard(
           key: const Key('open_wizard'),
           onPressed: () => showDialog<V3Job>(
             context: context,
-            builder: (_) => TaskWizardDialog(
-              state: harness.state,
-              initialMaterials: initialMaterials,
-            ),
+            builder: (_) => TaskWizardDialog(state: harness.state, imagePicker: imagePicker),
           ),
           child: const Text('打开向导'),
         ),
@@ -133,103 +162,137 @@ Future<void> openWizard(
   await tester.pumpAndSettle();
 }
 
+Future<void> pickImage(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('wizard_add_image')));
+  await tester.pumpAndSettle();
+}
+
 String selectableText(WidgetTester tester) => tester
     .widgetList<SelectableText>(find.byType(SelectableText))
     .map((widget) => widget.data ?? '')
     .join('\n');
 
 void main() {
-  testWidgets('ConfigPage edits the complete fake matrix and saves strict V3 JSON', (tester) async {
+  testWidgets('ConfigPage edits the portrait fake matrix and preserves strict templates', (tester) async {
     setSurface(tester);
     final harness = V3WidgetHarness();
     addTearDown(harness.dispose);
     await tester.pumpWidget(testApp(ConfigPage(state: harness.state)));
 
     await selectDropdown(tester, 'config_submit_mode', 'pending · Status 有界轮询');
-    await selectDropdown(tester, 'config_artifact_kind', 'slice_plan · 白名单校验后受控渲染');
+    await selectDropdown(tester, 'config_image_error', 'failure · 正脸校验失败并短路');
+    await selectDropdown(tester, 'config_refine_error', 'failure · 微调失败，不创建视频任务');
     await selectDropdown(tester, 'config_submit_error', 'unknown · 结果未知 / needs_review');
     await selectDropdown(tester, 'config_status_error', 'temporary · 上限内恢复');
     await selectDropdown(tester, 'config_final_error', 'failure · 异步失败');
     await selectDropdown(tester, 'config_cancel_mode', 'error · 取消错误并继续');
     await tester.enterText(find.byKey(const Key('config_pending_polls')), '5');
+    await tester.enterText(find.byKey(const Key('config_duration_seconds')), '8');
     await tester.ensureVisible(find.byKey(const Key('save_v3_config')));
     await tester.tap(find.byKey(const Key('save_v3_config')));
     await tester.pumpAndSettle();
 
     expect(harness.savedBody, isNotNull);
-    expect(harness.savedBody!.keys, {'contract_version', 'fake', 'generation', 'render'});
+    expect(harness.savedBody!.keys, {'contract_version', 'fake', 'templates', 'generation', 'render'});
+    expect(harness.savedBody!['contract_version'], 2);
     final fake = harness.savedBody!['fake'] as Map<String, dynamic>;
     expect(fake['submit_mode'], 'pending');
-    expect(fake['artifact_kind'], 'slice_plan');
+    expect(fake['image_error'], 'failure');
+    expect(fake['refine_error'], 'failure');
     expect(fake['pending_polls'], 5);
     expect(fake['submit_error'], 'unknown');
     expect(fake['status_error'], 'temporary');
     expect(fake['final_error'], 'failure');
     expect(fake['cancel_mode'], 'error');
+    expect(fake.containsKey('artifact_kind'), isFalse);
+    expect(harness.savedBody!['templates'], V3Config.initial().toJson()['templates']);
+    expect((harness.savedBody!['generation'] as Map<String, dynamic>)['duration_seconds'], 8);
     expect(harness.savedBody!.containsKey('endpoint'), isFalse);
     expect(harness.savedBody!.containsKey('token'), isFalse);
     expect(find.text('V3 本地配置已严格校验并保存；旧任务仍使用原快照'), findsOneWidget);
   });
 
-  testWidgets('wizard creates an immediate video job without materials', (tester) async {
+  testWidgets('wizard creates a single-image video job with the selected template', (tester) async {
     setSurface(tester);
-    final harness = V3WidgetHarness();
+    final initial = V3Config.initial();
+    const second = TextTemplate(
+      id: 'portrait-studio',
+      version: 3,
+      name: '演播室口播',
+      visualRequirement: '简洁演播室背景，人物正面看向镜头',
+      cameraRequirement: '缓慢推近，原始运镜保持不变',
+      dialogueText: '欢迎收看本期内容。',
+    );
+    final config = initial.copyWith(templates: [...initial.templates, second]);
+    final harness = V3WidgetHarness(config: config);
     addTearDown(harness.dispose);
-    await openWizard(tester, harness);
-    await tester.enterText(find.byKey(const Key('wizard_task_name')), 'video 直接交付');
-    await tester.enterText(find.byKey(const Key('wizard_prompt')), 'local fake video prompt');
+    await openWizard(tester, harness, imagePicker: () async => testImage);
+    await tester.enterText(find.byKey(const Key('wizard_task_name')), '单图正脸视频');
+    await pickImage(tester);
+    expect(find.byKey(const Key('wizard_image_preview')), findsOneWidget);
+    await selectDropdown(tester, 'wizard_template', '演播室口播 · v3');
+    expect(find.text('缓慢推近，原始运镜保持不变'), findsOneWidget);
+    await selectDropdown(tester, 'wizard_resolution', '2K');
+    await selectDropdown(tester, 'wizard_ratio', '16:9');
+    await tester.enterText(find.byKey(const Key('wizard_duration_seconds')), '6');
     await tester.tap(find.byKey(const Key('wizard_next')));
     await tester.pumpAndSettle();
     expect(find.text('确认 fake 场景 · 2/2'), findsOneWidget);
-    expect(find.text('video 可直接交付 fake 字节，不选择材料也能验证完整 Artifact 链路。'), findsNothing);
+    expect(find.text('演播室口播 · portrait-studio · v3'), findsOneWidget);
     await tester.tap(find.byKey(const Key('create_v3_job')));
     await tester.pumpAndSettle();
 
     expect(harness.createdBody, isNotNull);
-    expect(harness.createdBody!['name'], 'video 直接交付');
-    expect(harness.createdBody!['prompt'], 'local fake video prompt');
+    expect(harness.createdBody!['name'], '单图正脸视频');
+    expect(harness.createdBody!['image_path'], testImage.path);
+    expect(harness.createdBody!['template_id'], 'portrait-studio');
+    expect(harness.createdBody!['template_version'], 3);
+    expect(harness.createdBody!['resolution'], '2K');
+    expect(harness.createdBody!['ratio'], '16:9');
+    expect(harness.createdBody!['duration_seconds'], 6);
     expect(harness.createdBody!['run_now'], isTrue);
-    expect(harness.createdBody!['materials'], isEmpty);
+    expect(harness.createdBody!.containsKey('prompt'), isFalse);
+    expect(harness.createdBody!.containsKey('materials'), isFalse);
+    expect(harness.createdBody!.containsKey('execution_snapshot'), isFalse);
     expect(harness.state.selectedJob!.status, 'running');
-    expect(harness.state.selectedJob!.config.fake.artifactKind, 'video');
+    expect(harness.state.selectedJob!.template.cameraRequirement, second.cameraRequirement);
+    expect(harness.state.selectedJob!.offlineFake, isTrue);
     expect(find.byType(TaskWizardDialog), findsNothing);
   });
 
-  testWidgets('wizard creates a pending slice_plan job with local material declarations', (tester) async {
+  testWidgets('wizard requires a local image before confirmation', (tester) async {
+    setSurface(tester);
+    final harness = V3WidgetHarness();
+    addTearDown(harness.dispose);
+    await openWizard(tester, harness, imagePicker: () async => testImage);
+    await tester.tap(find.byKey(const Key('wizard_next')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wizard_image_error')), findsOneWidget);
+    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
+    expect(harness.createdBody, isNull);
+  });
+
+  testWidgets('wizard can save a pending queued job without running it', (tester) async {
     setSurface(tester);
     final config = V3Config.initial().copyWith(
-      fake: V3Config.initial().fake.copyWith(submitMode: 'pending', artifactKind: 'slice_plan'),
+      fake: V3Config.initial().fake.copyWith(submitMode: 'pending', refineError: 'failure'),
     );
     final harness = V3WidgetHarness(config: config);
     addTearDown(harness.dispose);
-    await openWizard(tester, harness, initialMaterials: const [v3Material]);
-    expect(find.text('source.mp4'), findsOneWidget);
+    await openWizard(tester, harness, imagePicker: () async => testImage);
+    await pickImage(tester);
     await tester.tap(find.byKey(const Key('wizard_next')));
     await tester.pumpAndSettle();
     expect(find.text('pending'), findsOneWidget);
+    expect(find.text('failure'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('wizard_run_now')));
     await tester.tap(find.byKey(const Key('create_v3_job')));
     await tester.pumpAndSettle();
 
-    final materials = harness.createdBody!['materials'] as List;
-    expect(materials.single['id'], 'source');
-    expect(materials.single['path'], v3Material.path);
+    expect(harness.createdBody!['run_now'], isFalse);
+    expect(harness.state.selectedJob!.status, 'queued');
     expect(harness.state.selectedJob!.config.fake.submitMode, 'pending');
-    expect(harness.state.selectedJob!.config.fake.artifactKind, 'slice_plan');
-  });
-
-  testWidgets('wizard rejects a slice_plan without local materials', (tester) async {
-    setSurface(tester);
-    final config = V3Config.initial().copyWith(
-      fake: V3Config.initial().fake.copyWith(artifactKind: 'slice_plan'),
-    );
-    final harness = V3WidgetHarness(config: config);
-    addTearDown(harness.dispose);
-    await openWizard(tester, harness);
-    await tester.tap(find.byKey(const Key('wizard_next')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('wizard_error')), findsOneWidget);
-    expect(find.textContaining('slice_plan 至少需要一个本地材料'), findsOneWidget);
-    expect(harness.createdBody, isNull);
+    expect(harness.state.selectedJob!.config.fake.refineError, 'failure');
   });
 
   testWidgets('TasksPage shows running state and records cancellation failure separately', (tester) async {
@@ -254,11 +317,12 @@ void main() {
     expect(selectableText(tester), contains('injected cancel failure'));
   });
 
-  testWidgets('RunPage presents cancellation outcome, Artifact hashes and local delivery', (tester) async {
+  testWidgets('RunPage presents refinement, original camera, cancellation and video delivery', (tester) async {
     setSurface(tester);
     final delivered = v3Job(
       status: 'succeeded',
-      stage: '本地交付完成',
+      stage: '离线 fake 本地交付完成；不计真实链验收',
+      refinement: v3Refinement,
       artifacts: const [v3Artifact],
       submitAttempts: 1,
       pollAttempts: 3,
@@ -269,14 +333,27 @@ void main() {
     addTearDown(harness.dispose);
     await tester.pumpWidget(testApp(RunPage(state: harness.state)));
     expect(find.text('succeeded · 已交付'), findsOneWidget);
-    await tester.ensureVisible(find.text('未伪造取消成功；任务会继续有界轮询并可能成功交付。'));
+    expect(find.text('offline_fake=true · 仅演示本地状态机，不计真实 Provider 链验收'), findsOneWidget);
+    final scrollable = find.descendant(
+      of: find.byKey(const Key('run-page-scroll')),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(
+      find.text('未伪造取消成功；任务会继续有界轮询并可能成功交付。'), 250,
+      scrollable: scrollable,
+    );
     expect(find.text('unsupported · fake 不支持取消，任务继续'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('artifact_artifact-1')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('artifact_artifact-1')), 250,
+      scrollable: scrollable,
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('Artifact 与本地交付 (1)'), findsOneWidget);
+    expect(find.text('video Artifact 与本地交付 (1)'), findsOneWidget);
     expect(find.text('video · schema v1'), findsOneWidget);
     final text = selectableText(tester);
+    expect(text, contains(v3Refinement.finalPrompt.text));
+    expect(text, contains(delivered.template.cameraRequirement));
     expect(text, contains(v3Artifact.sourcePath));
     expect(text, contains(v3Artifact.deliveryPath));
     expect(text, contains(v3Artifact.deliverySHA256));
