@@ -90,9 +90,9 @@ class _AdminAppState extends State<AdminApp> {
   }
 }
 
-/// 响应式骨架:≥900 侧栏双栏(工作区/配置两分区),<900 AppBar+Drawer(同款分组)。
+/// 响应式骨架:≥900 固定侧栏,<900 AppBar+Drawer。
 /// 导航按角色分流:root 拥有所有功能管理权(业务 + 账号管理);admin 只见业务;
-/// 两者皆有「修改密码」与登出。配置区按 V2/V3 分轨,提供表单与 JSON 编辑。
+/// 两者皆有「修改密码」与登出。配置项使用 V3 Store,提供表单与 JSON 编辑。
 class AdminShell extends StatefulWidget {
   final AdminState state;
   const AdminShell({super.key, required this.state});
@@ -104,7 +104,6 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   /// 当前导航 id(字符串;分组顺序 = 侧栏顺序,body 按 id 命中,design §4)。
   String _page = 'cards';
-  final Set<String> _collapsedGroups = {'v3'};
 
   AdminState get st => widget.state;
 
@@ -127,12 +126,9 @@ class _AdminShellState extends State<AdminShell> {
     super.dispose();
   }
 
-  ConfigPage _cfgV2(String navId) =>
-      configPages.firstWhere((p) => p.navId == navId);
   ConfigPage _cfgV3(String navId) =>
       configPagesV3.firstWhere((p) => p.navId == navId);
 
-  /// 配置轨道只影响侧栏可见性与固定 Store 注入;body 始终从完整导航集合解析。
   List<_NavGroup> get _groups => [
     _NavGroup('workspace', '工作区', [
       _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
@@ -146,96 +142,7 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
-    _NavGroup('v2', '配置V2', [
-      _NavItem(
-        'v2:master',
-        Icons.link,
-        '母版',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:master'),
-          store: st.paramsV2,
-          page: _cfgV2('master'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:clip',
-        Icons.content_cut,
-        '裁剪',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:clip'),
-          store: st.paramsV2,
-          page: _cfgV2('clip'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:dedup',
-        Icons.tune,
-        '去重',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:dedup'),
-          store: st.paramsV2,
-          page: _cfgV2('dedup'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:overlay',
-        Icons.palette_outlined,
-        '蒙版',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:overlay'),
-          store: st.paramsV2,
-          page: _cfgV2('overlay'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:encoding',
-        Icons.memory,
-        '编码',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:encoding'),
-          store: st.paramsV2,
-          page: _cfgV2('encoding'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:spec',
-        Icons.straighten,
-        '规格',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:spec'),
-          store: st.paramsV2,
-          page: _cfgV2('spec'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:concurrency',
-        Icons.account_tree_outlined,
-        '并发',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:concurrency'),
-          store: st.paramsV2,
-          page: _cfgV2('concurrency'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:versions',
-        Icons.history,
-        '版本管理',
-        () => VersionsPage(
-          key: const ValueKey('v2:versions'),
-          state: st,
-          store: st.paramsV2,
-        ),
-      ),
-    ], collapsible: true),
-    _NavGroup('v3', '配置V3', [
+    _NavGroup('config', '', [
       _NavItem(
         'v3:ui',
         Icons.edit_note,
@@ -268,21 +175,8 @@ class _AdminShellState extends State<AdminShell> {
           store: st.paramsV3,
         ),
       ),
-    ], collapsible: true),
+    ]),
   ];
-
-  bool _groupExpanded(_NavGroup group) =>
-      !group.collapsible || !_collapsedGroups.contains(group.id);
-
-  void _toggleGroup(String id) {
-    setState(() {
-      if (_collapsedGroups.contains(id)) {
-        _collapsedGroups.remove(id);
-      } else {
-        _collapsedGroups.add(id);
-      }
-    });
-  }
 
   void _onNav(String id) {
     setState(() => _page = id);
@@ -396,14 +290,9 @@ class _AdminShellState extends State<AdminShell> {
                     _SectionLabel(
                       g.section,
                       key: Key('nav-group-${g.id}'),
-                      expanded: g.collapsible ? _groupExpanded(g) : null,
-                      onTap: g.collapsible
-                          ? () => _toggleGroup(g.id)
-                          : null,
                     ),
-                  if (_groupExpanded(g))
-                    for (final it in g.items)
-                      _navItem(t, it, currentId == it.id),
+                  for (final it in g.items)
+                    _navItem(t, it, currentId == it.id),
                   const SizedBox(height: 10),
                 ],
               ],
@@ -460,15 +349,9 @@ class _AdminShellState extends State<AdminShell> {
 
 class _NavGroup {
   final String id;
-  final String section; // 空 = 无节标题(修改密码)
+  final String section;
   final List<_NavItem> items;
-  final bool collapsible;
-  const _NavGroup(
-    this.id,
-    this.section,
-    this.items, {
-    this.collapsible = false,
-  });
+  const _NavGroup(this.id, this.section, this.items);
 }
 
 class _NavItem {
@@ -483,55 +366,36 @@ class _NavItem {
 /// 主色指示条 + 加粗墨色 + 延伸分隔线。
 class _SectionLabel extends StatelessWidget {
   final String text;
-  final VoidCallback? onTap;
-  final bool? expanded;
-  const _SectionLabel(
-    this.text, {
-    super.key,
-    this.onTap,
-    this.expanded,
-  });
+  const _SectionLabel(this.text, {super.key});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-        child: Row(
-          children: [
-            Container(
-              width: 3,
-              height: 13,
-              decoration: BoxDecoration(
-                color: t.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+              color: t.primary,
+              borderRadius: BorderRadius.circular(2),
             ),
-            const SizedBox(width: 7),
-            Text(
-              text,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-                color: t.ink,
-              ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
+              color: t.ink,
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Container(height: 1, color: t.border)),
-            if (expanded != null) ...[
-              const SizedBox(width: 6),
-              Icon(
-                expanded! ? Icons.expand_less : Icons.expand_more,
-                size: 16,
-                color: t.faint,
-              ),
-            ],
-          ],
-        ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 1, color: t.border)),
+        ],
       ),
     );
   }

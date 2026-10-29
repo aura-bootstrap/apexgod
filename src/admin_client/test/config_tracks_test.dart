@@ -811,7 +811,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('宽屏双折叠可同时展开且收起当前页不销毁 State 或保存在途任务', (
+  testWidgets('宽屏配置项平铺且不可折叠,在途保存期间页面 State 保持稳定', (
     tester,
   ) async {
     _viewport(tester, const Size(1280, 900));
@@ -821,18 +821,14 @@ void main() {
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
-    await tester.tap(find.byKey(const Key('nav-group-v3')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
-    expect(find.text('版本管理'), findsNWidgets(2));
-
-    await tester.tap(find.byKey(const Key('nav-group-v2')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
+    expect(find.byKey(const Key('nav-group-v2')), findsNothing);
+    expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
+    expect(find.text('版本管理'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
     await tester.pumpAndSettle();
     expect(find.text('任务界面'), findsWidgets);
@@ -840,15 +836,14 @@ void main() {
     final pageState = tester.state(find.byKey(const ValueKey('v3:ui')));
 
     final payload = defaultV3Config();
-    setPath(payload, 'client.ui.prompt_placeholder', '折叠期间保存');
+    setPath(payload, 'client.ui.prompt_placeholder', '平铺导航期间保存');
     api.deferPuts = true;
     late final Future<void> saving;
     await tester.runAsync(() async {
       saving = state.paramsV3.mergeConfigAndSave(payload);
     });
-    await tester.tap(find.byKey(const Key('nav-group-v3')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    await tester.pump();
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
     expect(identical(tester.state(find.byKey(const ValueKey('v3:ui'))), pageState), isTrue);
 
@@ -860,10 +855,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.paramsV3.version, 6);
     expect(state.paramsV3.savePhase, SavePhase.saved);
-    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '折叠期间保存');
+    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('窄屏 Drawer 使用相同双折叠并保留收起前的 V3 页面', (tester) async {
+  testWidgets('窄屏 Drawer 平铺相同 V3 配置项并在导航后保留页面', (tester) async {
     _viewport(tester, const Size(800, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -874,12 +869,12 @@ void main() {
     scaffold.openDrawer();
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
-    await tester.tap(find.byKey(const Key('nav-group-v3')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
+    expect(find.byKey(const Key('nav-group-v2')), findsNothing);
+    expect(find.byKey(const Key('nav-group-v3')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-item-v3:policy')));
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isFalse);
@@ -887,60 +882,13 @@ void main() {
 
     scaffold.openDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('nav-group-v3')));
-    await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:policy')), findsOneWidget);
     expect(find.text('运行策略'), findsWidgets);
     expect(api.requestTracks, [ConfigTrack.v3]);
-  });
-
-  testWidgets('V2 配置页提供动态 JSON 编辑并按 1 秒防抖独立保存', (
-    tester,
-  ) async {
-    _viewport(tester, const Size(1280, 900));
-    final api = _TrackApi();
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    await tester.pumpWidget(_app(state));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('nav-item-v2:master')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('v3-provider-secrets')), findsNothing);
-    expect(find.byKey(const Key('v3-template-summary')), findsNothing);
-    await tester.tap(find.byKey(const Key('config-json-toggle')));
-    await tester.pump();
-
-    final editor = find.byKey(const Key('config-json-editor'));
-    final editorField = tester.widget<TextField>(editor);
-    expect(editorField.controller!.text, state.paramsV2.prettyJson);
-    final payload = <String, dynamic>{
-      'marker': 'v2-json',
-      'future_domain': {'enabled': true},
-    };
-    final compact = jsonEncode(payload);
-    await tester.enterText(editor, compact);
-    expect(state.paramsV2.data, payload);
-    expect(state.paramsV2.lastOrigin, EditOrigin.json);
-    expect(editorField.controller!.text, compact);
-    expect(state.paramsV3.data, isEmpty);
-    expect(state.paramsV3.version, 0);
-
-    await tester.pump(const Duration(milliseconds: 900));
-    expect(api.putCallTracks, isEmpty);
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
-    expect(api.putCallTracks, [ConfigTrack.v2]);
-    expect(state.paramsV2.version, 3);
-    expect(state.paramsV2.savePhase, SavePhase.saved);
-    expect(editorField.controller!.text, state.paramsV2.prettyJson);
-    final saved = jsonDecode(api.values[ConfigTrack.v2]!.$2) as Map;
-    expect(saved['marker'], 'v2-json');
-    expect(getPath(saved.cast<String, dynamic>(), 'future_domain.enabled'), isTrue);
-    expect(state.paramsV3.data, isEmpty);
-    expect(state.paramsV3.version, 0);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('V3 表单与 JSON 双向同步且非法输入和远端接管不串轨', (
@@ -951,8 +899,6 @@ void main() {
     final state = await _loggedState(api);
     addTearDown(state.dispose);
     await tester.pumpWidget(_app(state));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('nav-group-v3')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
     await tester.pumpAndSettle();
