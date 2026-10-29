@@ -660,10 +660,25 @@ void main() {
     expect(find.byType(ProviderSecretField), findsNWidgets(2));
     expect(find.text('文本模型'), findsOneWidget);
     expect(find.text('视频模型'), findsOneWidget);
+    expect(find.text('模型提供方'), findsNothing);
     expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     expect(find.byIcon(Icons.visibility), findsNothing);
     expect(find.byIcon(Icons.visibility_off), findsNothing);
     expect(find.byIcon(Icons.copy), findsNothing);
+
+    for (final labels in [
+      ['DeepSeek URL', 'DeepSeek Key', 'DeepSeek 固定模型'],
+      ['MiniMax H3 URL', 'MiniMax H3 Key', 'MiniMax 固定模型'],
+    ]) {
+      final positions = [
+        for (final label in labels)
+          tester.getTopLeft(find.text(label, findRichText: true)),
+      ];
+      expect(positions[0].dy, lessThan(positions[1].dy));
+      expect(positions[1].dy, lessThan(positions[2].dy));
+      expect(positions[0].dx, positions[1].dx);
+      expect(positions[1].dx, positions[2].dx);
+    }
 
     final urlField = find.byWidgetPredicate(
       (widget) =>

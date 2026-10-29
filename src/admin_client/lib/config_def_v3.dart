@@ -46,12 +46,6 @@ final configPagesV3 = <ConfigPage>[
       ),
     ]),
     FieldGroup('视频模型', 'MiniMax H3 视频生成模型；Key 使用独立秘密通道', [
-      FieldDef(
-        'server.provider',
-        '模型提供方',
-        FieldKind.dropdown,
-        options: ['minimax-h3'],
-      ),
       FieldDef('server.minimax.url', 'MiniMax H3 URL', FieldKind.text),
       FieldDef(
         'server.minimax.model',
