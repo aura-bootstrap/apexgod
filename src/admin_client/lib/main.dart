@@ -147,7 +147,7 @@ class _AdminShellState extends State<AdminShell> {
       ),
     ]),
     if (_configVersion == 'v2')
-      _NavGroup('config', '', [
+      _NavGroup('config', '配置', [
         _NavItem(
           'v2:master',
           Icons.link,
@@ -237,7 +237,7 @@ class _AdminShellState extends State<AdminShell> {
         ),
       ])
     else
-      _NavGroup('config', '', [
+      _NavGroup('config', '配置', [
         _NavItem(
           'v3:ui',
           Icons.edit_note,

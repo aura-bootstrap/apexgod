@@ -1409,6 +1409,8 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('配置'), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-config')), findsOneWidget);
     expect(find.text('配置V2'), findsNothing);
     expect(find.text('配置V3'), findsNothing);
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
