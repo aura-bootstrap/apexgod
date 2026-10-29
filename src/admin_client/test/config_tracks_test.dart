@@ -678,7 +678,9 @@ void main() {
     expect(find.text('模型提供方'), findsNothing);
     expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     expect(find.byIcon(Icons.visibility), findsNothing);
-    expect(find.byIcon(Icons.visibility_off), findsNothing);
+    expect(find.byIcon(Icons.visibility_off), findsNWidgets(2));
+    expect(find.byKey(const Key('provider-key-save-deepseek')), findsNothing);
+    expect(find.byKey(const Key('provider-key-save-minimax')), findsNothing);
     expect(find.byIcon(Icons.copy), findsNothing);
 
     for (final labels in [
@@ -725,7 +727,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Key 设置替换成功清空输入且普通保存不覆盖另一 Provider', (
+  testWidgets('Key 输入自动保存且眼睛切换显隐,普通保存不覆盖另一 Provider', (
     tester,
   ) async {
     _viewport(tester, const Size(1280, 900));
@@ -765,31 +767,46 @@ void main() {
     await tester.pumpAndSettle();
 
     final input = find.byKey(const Key('provider-key-input-deepseek'));
-    final save = find.byKey(const Key('provider-key-save-deepseek'));
+    final visibility = find.byKey(
+      const Key('provider-key-visibility-deepseek'),
+    );
     final status = find.byKey(const Key('provider-key-status-deepseek'));
+    expect(find.byKey(const Key('provider-key-save-deepseek')), findsNothing);
     expect(tester.widget<Text>(status).data, '未设置');
     await tester.enterText(input, 'deepseek-canary-key');
-    await tester.tap(save);
+    expect(tester.widget<TextField>(input).obscureText, isTrue);
+    await tester.tap(visibility);
+    await tester.pump();
+    expect(tester.widget<TextField>(input).obscureText, isFalse);
+    await tester.tap(visibility);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
 
     expect(api.keyRequests, hasLength(1));
     expect(api.keyRequests.single.provider, Provider.deepseek);
     expect(api.keyRequests.single.key, 'deepseek-canary-key');
-    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'deepseek-canary-key',
+    );
     expect(tester.widget<TextField>(input).obscureText, isTrue);
-    expect(tester.widget<Text>(status).data, '已设置：deep***');
-    expect(find.text('已设置：mini***'), findsOneWidget);
+    expect(tester.widget<Text>(status).data, '已设置');
+    expect(find.text('已设置'), findsNWidgets(2));
+    expect(find.textContaining('mini***'), findsNothing);
     expect(state.systemConfig.providerSecretSaving(Provider.deepseek), isFalse);
     expect(jsonEncode(state.systemConfig.data), isNot(contains('deepseek-canary-key')));
 
     await tester.enterText(input, 'abcd-replacement-key');
-    await tester.tap(save);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.keyRequests, hasLength(2));
     expect(api.keyRequests.last.key, 'abcd-replacement-key');
-    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
-    expect(find.text('已设置：abcd***'), findsOneWidget);
-    expect(find.text('已设置：mini***'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'abcd-replacement-key',
+    );
+    expect(find.text('已设置'), findsNWidgets(2));
+    expect(find.textContaining('abcd***'), findsNothing);
 
     await state.systemConfig.mergeConfigAndSave(state.systemConfig.data);
     await tester.pumpAndSettle();
@@ -836,7 +853,7 @@ void main() {
     api.deferKeys = true;
     final input = find.byKey(const Key('provider-key-input-deepseek'));
     await tester.enterText(input, 'old-account-secret');
-    await tester.tap(find.byKey(const Key('provider-key-save-deepseek')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     final oldRequest = api.deferredKeys.single;
     expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isTrue);
@@ -869,8 +886,9 @@ void main() {
     expect(state.username, 'new-account');
     expect(tester.widget<TextField>(input).controller!.text, isEmpty);
     expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'new!***');
-    expect(find.text('已设置：new!***'), findsOneWidget);
-    expect(find.text('已设置：old!***'), findsNothing);
+    expect(find.text('已设置'), findsOneWidget);
+    expect(find.textContaining('new!***'), findsNothing);
+    expect(find.textContaining('old!***'), findsNothing);
     expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
     expect(tester.takeException(), isNull);
   });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -69,6 +71,8 @@ class ProviderSecretField extends StatefulWidget {
 class _ProviderSecretFieldState extends State<ProviderSecretField> {
   final TextEditingController _controller = TextEditingController();
   late int _resetRevision;
+  Timer? _debounce;
+  bool _obscure = true;
 
   @override
   void initState() {
@@ -82,6 +86,7 @@ class _ProviderSecretFieldState extends State<ProviderSecretField> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != widget.store) {
       oldWidget.store.removeListener(_onStoreChanged);
+      _debounce?.cancel();
       _controller.clear();
       _resetRevision = widget.store.secretResetRevision;
       widget.store.addListener(_onStoreChanged);
@@ -92,21 +97,25 @@ class _ProviderSecretFieldState extends State<ProviderSecretField> {
     if (!mounted) return;
     if (_resetRevision != widget.store.secretResetRevision) {
       _resetRevision = widget.store.secretResetRevision;
+      _debounce?.cancel();
       _controller.clear();
     }
     setState(() {});
   }
 
+  void _onChanged(String key) {
+    _debounce?.cancel();
+    if (key.isEmpty) return;
+    _debounce = Timer(const Duration(seconds: 1), _save);
+  }
+
   Future<void> _save() async {
-    final saved = await widget.store.saveProviderKey(
-      widget.provider,
-      _controller.text,
-    );
-    if (saved && mounted) _controller.clear();
+    await widget.store.saveProviderKey(widget.provider, _controller.text);
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     widget.store.removeListener(_onStoreChanged);
     _controller.dispose();
     super.dispose();
@@ -132,40 +141,31 @@ class _ProviderSecretFieldState extends State<ProviderSecretField> {
         ),
         const SizedBox(height: 6),
         Text(
-          status.isSet ? '已设置：${status.maskedKey}' : '未设置',
+          status.isSet ? '已设置' : '未设置',
           key: Key('provider-key-status-$name'),
           style: TextStyle(fontSize: 12, color: t.faint),
         ),
         const SizedBox(height: 9),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final button = FilledButton(
-              key: Key('provider-key-save-$name'),
-              onPressed: saving ? null : _save,
-              child: Text(saving ? '保存中…' : status.isSet ? '替换 Key' : '设置 Key'),
-            );
-            final input = TextField(
-              key: Key('provider-key-input-$name'),
-              controller: _controller,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(hintText: '输入新 Key'),
-            );
-            if (constraints.maxWidth < 360) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [input, const SizedBox(height: 8), button],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(child: input),
-                const SizedBox(width: 8),
-                button,
-              ],
-            );
-          },
+        TextField(
+          key: Key('provider-key-input-$name'),
+          controller: _controller,
+          enabled: !saving,
+          obscureText: _obscure,
+          enableSuggestions: false,
+          autocorrect: false,
+          onChanged: _onChanged,
+          decoration: InputDecoration(
+            hintText: '********',
+            suffixIcon: IconButton(
+              key: Key('provider-key-visibility-$name'),
+              tooltip: _obscure ? '显示 Key' : '隐藏 Key',
+              icon: Icon(
+                _obscure ? Icons.visibility_off : Icons.visibility,
+                size: 18,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
+          ),
         ),
         if (error.isNotEmpty)
           Padding(
