@@ -104,6 +104,8 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   /// 当前导航 id(字符串;分组顺序 = 侧栏顺序,body 按 id 命中,design §4)。
   String _page = 'cards';
+  String _configVersion = 'v3';
+  int _brandTapCount = 0;
 
   AdminState get st => widget.state;
 
@@ -126,6 +128,8 @@ class _AdminShellState extends State<AdminShell> {
     super.dispose();
   }
 
+  ConfigPage _cfgV2(String navId) =>
+      configPages.firstWhere((p) => p.navId == navId);
   ConfigPage _cfgV3(String navId) =>
       configPagesV3.firstWhere((p) => p.navId == navId);
 
@@ -142,41 +146,162 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
-    _NavGroup('config', '', [
-      _NavItem(
-        'v3:ui',
-        Icons.edit_note,
-        '任务界面',
-        () => ConfigFormPage(
-          key: const ValueKey('v3:ui'),
-          store: st.paramsV3,
-          page: _cfgV3('v3:ui'),
-          disabledRule: v3FieldDisabled,
+    if (_configVersion == 'v2')
+      _NavGroup('config', '', [
+        _NavItem(
+          'v2:master',
+          Icons.link,
+          '母版',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:master'),
+            store: st.paramsV2,
+            page: _cfgV2('master'),
+            disabledRule: fieldDisabled,
+          ),
         ),
-      ),
-      _NavItem(
-        'v3:policy',
-        Icons.tune,
-        '运行策略',
-        () => ConfigFormPage(
-          key: const ValueKey('v3:policy'),
-          store: st.paramsV3,
-          page: _cfgV3('v3:policy'),
-          disabledRule: v3FieldDisabled,
+        _NavItem(
+          'v2:clip',
+          Icons.content_cut,
+          '裁剪',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:clip'),
+            store: st.paramsV2,
+            page: _cfgV2('clip'),
+            disabledRule: fieldDisabled,
+          ),
         ),
-      ),
-      _NavItem(
-        'v3:versions',
-        Icons.history,
-        '版本管理',
-        () => VersionsPage(
-          key: const ValueKey('v3:versions'),
-          state: st,
-          store: st.paramsV3,
+        _NavItem(
+          'v2:dedup',
+          Icons.tune,
+          '去重',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:dedup'),
+            store: st.paramsV2,
+            page: _cfgV2('dedup'),
+            disabledRule: fieldDisabled,
+          ),
         ),
-      ),
-    ]),
+        _NavItem(
+          'v2:overlay',
+          Icons.palette_outlined,
+          '蒙版',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:overlay'),
+            store: st.paramsV2,
+            page: _cfgV2('overlay'),
+            disabledRule: fieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v2:encoding',
+          Icons.memory,
+          '编码',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:encoding'),
+            store: st.paramsV2,
+            page: _cfgV2('encoding'),
+            disabledRule: fieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v2:spec',
+          Icons.straighten,
+          '规格',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:spec'),
+            store: st.paramsV2,
+            page: _cfgV2('spec'),
+            disabledRule: fieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v2:concurrency',
+          Icons.account_tree_outlined,
+          '并发',
+          () => ConfigFormPage(
+            key: const ValueKey('v2:concurrency'),
+            store: st.paramsV2,
+            page: _cfgV2('concurrency'),
+            disabledRule: fieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v2:versions',
+          Icons.history,
+          '版本管理',
+          () => VersionsPage(
+            key: const ValueKey('v2:versions'),
+            state: st,
+            store: st.paramsV2,
+          ),
+        ),
+      ])
+    else
+      _NavGroup('config', '', [
+        _NavItem(
+          'v3:ui',
+          Icons.edit_note,
+          '任务界面',
+          () => ConfigFormPage(
+            key: const ValueKey('v3:ui'),
+            store: st.paramsV3,
+            page: _cfgV3('v3:ui'),
+            disabledRule: v3FieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v3:policy',
+          Icons.tune,
+          '运行策略',
+          () => ConfigFormPage(
+            key: const ValueKey('v3:policy'),
+            store: st.paramsV3,
+            page: _cfgV3('v3:policy'),
+            disabledRule: v3FieldDisabled,
+          ),
+        ),
+        _NavItem(
+          'v3:versions',
+          Icons.history,
+          '版本管理',
+          () => VersionsPage(
+            key: const ValueKey('v3:versions'),
+            state: st,
+            store: st.paramsV3,
+          ),
+        ),
+      ]),
   ];
+
+  void _onBrandTap() {
+    _brandTapCount++;
+    if (_brandTapCount < 5) return;
+    _brandTapCount = 0;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('config-version-dialog'),
+        title: const Text('切换配置版本'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final version in const ['v2', 'v3'])
+              ListTile(
+                key: Key('config-version-$version'),
+                title: Text(version.toUpperCase()),
+                onTap: () {
+                  Navigator.pop(dialogContext);
+                  setState(() {
+                    _configVersion = version;
+                    _page = version == 'v2' ? 'v2:master' : 'v3:ui';
+                  });
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _onNav(String id) {
     setState(() => _page = id);
@@ -241,46 +366,51 @@ class _AdminShellState extends State<AdminShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset(
-                    'assets/logo.png',
-                    width: 36,
-                    height: 36,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                      Icons.admin_panel_settings,
-                      size: 36,
-                      color: t.primary,
+          GestureDetector(
+            key: const Key('brand-version-switch'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _onBrandTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.asset(
+                      'assets/logo.png',
+                      width: 36,
+                      height: 36,
+                      errorBuilder: (context, error, stackTrace) => Icon(
+                        Icons.admin_panel_settings,
+                        size: 36,
+                        color: t.primary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '峰神引擎',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '峰神引擎',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: t.ink,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '切片生成器 $kAppEdition v$kAppVersion',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: t.faint),
-                      ),
-                    ],
+                        Text(
+                          '切片生成器 $kAppEdition v$kAppVersion',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: t.faint),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(
