@@ -216,6 +216,7 @@ class _AdminShellState extends State<AdminShell> {
           child: SafeArea(child: _sidebar(t, groups, cur.id)),
         ),
         body: body,
+        bottomNavigationBar: const _StatusBar(),
       );
     }
     return Scaffold(
@@ -225,6 +226,7 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(child: body),
         ],
       ),
+      bottomNavigationBar: const _StatusBar(),
     );
   }
 
@@ -342,6 +344,29 @@ class _AdminShellState extends State<AdminShell> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusBar extends StatelessWidget {
+  const _StatusBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      key: const Key('admin-status-bar'),
+      height: 34,
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(top: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: Alignment.centerRight,
+      child: Text(
+        'v$kAppVersion',
+        style: TextStyle(fontSize: 11.5, color: t.faint),
       ),
     );
   }

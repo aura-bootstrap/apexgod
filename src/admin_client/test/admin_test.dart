@@ -697,6 +697,10 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
+    expect(find.byKey(const Key('admin-status-bar')), findsOneWidget);
+    expect(t.getSize(find.byKey(const Key('admin-status-bar'))).height, 34);
+    expect(find.text('v$kAppVersion'), findsOneWidget);
+
     final scaffold = t.state<ScaffoldState>(find.byType(Scaffold).first);
     scaffold.openDrawer();
     await t.pumpAndSettle();
@@ -1411,6 +1415,14 @@ void main() {
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byIcon(Icons.expand_less), findsNothing);
     expect(find.byIcon(Icons.expand_more), findsNothing);
+    final statusBar = find.byKey(const Key('admin-status-bar'));
+    expect(statusBar, findsOneWidget);
+    expect(t.getSize(statusBar).width, 1280);
+    expect(t.getSize(statusBar).height, 34);
+    expect(
+      find.descendant(of: statusBar, matching: find.text('v$kAppVersion')),
+      findsOneWidget,
+    );
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
