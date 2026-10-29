@@ -10,11 +10,14 @@ import 'token_store.dart';
 /// 记住令牌经 remember_store 持久化(桌面/移动=应用私有目录,Web=no-op),用于启动 renew 换发新会话。
 /// 二者皆不存密码。两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
 class AdminState extends ChangeNotifier {
-  /// 固定线上服务地址(Lambda Function URL,ap-east-1 香港;无阶段前缀,结尾不加斜杠,客户端拼 /admin/...)。
   static const onlineBaseUrl =
       'https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws';
+  static const sandboxBaseUrl = String.fromEnvironment(
+    'SANDBOX_CARDKEY_URL',
+  );
 
-  final String baseUrl = onlineBaseUrl;
+  final String baseUrl =
+      sandboxBaseUrl.isEmpty ? onlineBaseUrl : sandboxBaseUrl;
   String? _session;
   String _username = '';
   String _role = '';

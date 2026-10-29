@@ -8,7 +8,9 @@ import 'package:path_provider/path_provider.dart';
 
 import 'remember_store.dart';
 
-const _fileName = 'remember.json';
+const _sandboxBaseUrl = String.fromEnvironment('SANDBOX_CARDKEY_URL');
+final _fileName =
+    _sandboxBaseUrl.isEmpty ? 'remember.json' : 'remember-sandbox.json';
 
 Directory? _dir;
 Remembered? _cached;
