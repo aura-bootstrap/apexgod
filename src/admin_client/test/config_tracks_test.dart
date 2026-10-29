@@ -858,7 +858,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('品牌区五击弹出配置版本选择并仅切换 UI 轨道', (tester) async {
+  testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -877,28 +877,37 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.text('V2'), findsOneWidget);
     expect(find.text('V3'), findsOneWidget);
+    expect(find.text('当前使用'), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('config-version-v2'))).height, 112);
+    expect(tester.getSize(find.byKey(const Key('config-version-v3'))).height, 112);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(brand, warnIfMissed: false);
+      await tester.pump();
+    }
+    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('config-version-v2')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('config-version-dialog')), findsNothing);
+    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2]);
 
-    for (var i = 0; i < 5; i++) {
-      await tester.tap(brand);
-      await tester.pump();
-    }
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('config-version-v3')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2, ConfigTrack.v3]);
+
+    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('config-version-dialog')), findsNothing);
   });
 
   testWidgets('窄屏 Drawer 平铺相同 V3 配置项并在导航后保留页面', (tester) async {

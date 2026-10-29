@@ -279,26 +279,107 @@ class _AdminShellState extends State<AdminShell> {
     _brandTapCount = 0;
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('config-version-dialog'),
-        title: const Text('切换配置版本'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final version in const ['v2', 'v3'])
-              ListTile(
-                key: Key('config-version-$version'),
-                title: Text(version.toUpperCase()),
-                onTap: () {
-                  Navigator.pop(dialogContext);
-                  setState(() {
-                    _configVersion = version;
-                    _page = version == 'v2' ? 'v2:master' : 'v3:ui';
-                  });
-                },
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final t = context.tokens;
+          return AlertDialog(
+            key: const Key('config-version-dialog'),
+            title: const Text('切换配置版本'),
+            content: SizedBox(
+              width: 420,
+              child: Row(
+                children: [
+                  for (final version in const ['v2', 'v3']) ...[
+                    if (version == 'v3') const SizedBox(width: 12),
+                    Expanded(
+                      child: SizedBox(
+                        height: 112,
+                        child: Material(
+                          color: _configVersion == version
+                              ? t.primarySoft
+                              : t.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: _configVersion == version
+                                  ? t.primary
+                                  : t.border,
+                              width: _configVersion == version ? 1.5 : 1,
+                            ),
+                          ),
+                          child: InkWell(
+                            key: Key('config-version-$version'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              setDialogState(() {});
+                              setState(() {
+                                _configVersion = version;
+                                _page = version == 'v2'
+                                    ? 'v2:master'
+                                    : 'v3:ui';
+                              });
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        version.toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: _configVersion == version
+                                              ? t.primaryInk
+                                              : t.ink,
+                                        ),
+                                      ),
+                                      Icon(
+                                        _configVersion == version
+                                            ? Icons.check_circle
+                                            : Icons.circle_outlined,
+                                        size: 20,
+                                        color: _configVersion == version
+                                            ? t.primary
+                                            : t.faint,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _configVersion == version
+                                        ? '当前使用'
+                                        : '点击切换',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: t.dim,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-          ],
-        ),
+            ),
+            actions: [
+              TextButton(
+                key: const Key('config-version-dialog-close'),
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
