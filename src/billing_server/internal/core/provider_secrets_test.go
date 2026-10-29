@@ -134,7 +134,7 @@ func TestProviderKeyLifecycleAndParamsIsolation(t *testing.T) {
 
 	callsBeforeParams := len(writer.snapshot())
 	resp = adminCall(t, s, "PUT", "/admin/params?track=v3", admin, map[string]any{
-		"payload":      json.RawMessage(`{"server":{"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"}}}`),
+		"payload":      json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-two"}}}`),
 		"base_version": 1,
 	})
 	if !resp.OK || resp.ParamVersion != 2 {

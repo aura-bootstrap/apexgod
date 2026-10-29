@@ -42,6 +42,11 @@ class AdminState extends ChangeNotifier {
     this,
     track: ConfigTrack.v3,
   );
+  late final ConfigStore systemConfig = ConfigStore(
+    this,
+    track: ConfigTrack.v3,
+    system: true,
+  );
 
   AdminState() {
     final a = loadAuth();
@@ -126,6 +131,7 @@ class AdminState extends ChangeNotifier {
     final s = await loginApi.login(user.trim(), pass);
     paramsV2.reset();
     paramsV3.reset();
+    systemConfig.reset();
     _session = s.token;
     _username = s.username;
     _role = s.role;
@@ -151,6 +157,7 @@ class AdminState extends ChangeNotifier {
   Future<void> logout({bool revoke = true, bool keepRemember = false}) async {
     paramsV2.reset();
     paramsV3.reset();
+    systemConfig.reset();
     if (revoke && _session != null && _session!.isNotEmpty) {
       try {
         // 用 api getter 惰性建实例(绑当前 session):去 project 后登录不再顺带初始化 _api,
@@ -230,6 +237,7 @@ class AdminState extends ChangeNotifier {
   void dispose() {
     paramsV2.dispose();
     paramsV3.dispose();
+    systemConfig.dispose();
     super.dispose();
   }
 }

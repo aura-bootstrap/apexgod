@@ -157,6 +157,30 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
+	case seg == "params" && len(parts) == 2 && parts[1] == "system" && req.Method == "GET":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "系统配置仅支持 V3"), track)
+		}
+		payload, err := s.GetV3SystemConfig(ctx)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		statuses, err := s.ProviderSecretStatuses(ctx, track)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		return Resp{
+			OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track),
+			Message: string(payload), ProviderSecretStatus: &statuses,
+		}
+	case seg == "params" && len(parts) == 2 && parts[1] == "system" && req.Method == "PUT":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "系统配置仅支持 V3"), track)
+		}
+		if err := s.PutV3SystemConfig(ctx, body.Payload, actor); err != nil {
+			return toRespForTrack(err, track)
+		}
+		return Resp{OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "provider-key" && req.Method == "PUT":
 		status, err := s.SetProviderKey(ctx, track, body.Provider, body.Key, actor)
 		if err != nil {

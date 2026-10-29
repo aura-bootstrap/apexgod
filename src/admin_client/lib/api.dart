@@ -453,6 +453,28 @@ class AdminApi {
     );
   }
 
+  Future<ParamsSnapshot> systemParams() async {
+    final j = await _req(
+      'GET',
+      '/admin/params/system',
+      query: {'track': ConfigTrack.v3.name},
+    );
+    return ParamsSnapshot(
+      0,
+      j['message'] as String? ?? '{}',
+      ProviderSecretStatuses.fromJson(
+        (j['provider_secret_status'] as Map?)?.cast<String, dynamic>(),
+      ),
+    );
+  }
+
+  Future<void> putSystemParams(Map<String, dynamic> payload) => _req(
+    'PUT',
+    '/admin/params/system',
+    query: {'track': ConfigTrack.v3.name},
+    body: {'payload': payload},
+  );
+
   Future<ProviderSecretStatus> putProviderKey(
     Provider provider,
     String key,

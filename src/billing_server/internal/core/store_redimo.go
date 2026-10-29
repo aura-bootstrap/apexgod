@@ -41,6 +41,7 @@ const (
 
 	// V3 是独立逻辑命名空间；V2 以上原键字节保持不变。
 	keyParamsV3         = keyNS + "params:v3:current"
+	keyParamsSystemV3   = keyNS + "params:v3:system:current"
 	keyParamsHistV3     = keyNS + "params:v3:hist:"
 	keyParamsLockIdxV3  = keyNS + "params:v3:locks"
 	keyParamsLockV3     = keyNS + "params:v3:lock:"
@@ -339,6 +340,22 @@ func (st *store) casParams(ctx context.Context, old *ParamsRow, newVersion int64
 	}
 	oldJSON := mustMarshal(paramsStored{Version: old.Version, Payload: compactRaw(old.Payload)})
 	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
+}
+
+func (st *store) getV3SystemConfig(ctx context.Context) (json.RawMessage, bool, error) {
+	rv, err := st.cli.WithContext(ctx).GET(keyParamsSystemV3)
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	return json.RawMessage(rv.String()), true, nil
+}
+
+func (st *store) putV3SystemConfig(ctx context.Context, payload json.RawMessage) error {
+	_, err := st.cli.WithContext(ctx).SET(keyParamsSystemV3, string(compactRaw(payload)))
+	return err
 }
 
 func providerSecretKey(track ConfigTrack, provider Provider) (string, error) {

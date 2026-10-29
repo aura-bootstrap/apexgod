@@ -1,5 +1,17 @@
 import 'config_def.dart';
 
+Map<String, dynamic> defaultV3SystemConfig() => <String, dynamic>{
+  'contract_version': 2,
+  'server': <String, dynamic>{
+    'provider': 'minimax-h3',
+    'deepseek': <String, dynamic>{
+      'url': '',
+      'model': 'deepseek-v4.1-flash',
+    },
+    'minimax': <String, dynamic>{'url': '', 'model': 'MiniMax-H3'},
+  },
+};
+
 Map<String, dynamic> defaultV3Config() => <String, dynamic>{
   'contract_version': 2,
   'client': <String, dynamic>{
@@ -9,12 +21,6 @@ Map<String, dynamic> defaultV3Config() => <String, dynamic>{
     },
   },
   'server': <String, dynamic>{
-    'provider': 'minimax-h3',
-    'deepseek': <String, dynamic>{
-      'url': '',
-      'model': 'deepseek-v4.1-flash',
-    },
-    'minimax': <String, dynamic>{'url': '', 'model': 'MiniMax-H3'},
     'templates': <Map<String, dynamic>>[],
     'allowed_artifact_kinds': <String>['video'],
     'max_jobs_per_principal': 2,

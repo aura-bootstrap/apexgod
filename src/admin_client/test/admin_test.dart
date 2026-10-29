@@ -156,6 +156,8 @@ class _FakeApi extends AdminApi {
   // PUT 后服务端态回调(补全后的完整 payload + 新版本):设置后 putParams 同步刷新
   // paramsValue 并返回该版本,模拟服务端「保存即补全」。
   (int, String) Function(Map<String, dynamic> payload)? putCompletes;
+  (int, String) systemParamsValue = (0, jsonEncode(defaultV3SystemConfig()));
+  Map<String, dynamic>? lastSystemPutPayload;
 
   @override
   Future<Session> login(String u, String p) async {
@@ -288,6 +290,16 @@ class _FakeApi extends AdminApi {
       return paramsValue.$1;
     }
     return putResultVersion;
+  }
+
+  @override
+  Future<ParamsSnapshot> systemParams() async =>
+      ParamsSnapshot(0, systemParamsValue.$2);
+
+  @override
+  Future<void> putSystemParams(Map<String, dynamic> payload) async {
+    lastSystemPutPayload = Map<String, dynamic>.from(payload);
+    systemParamsValue = (0, jsonEncode(payload));
   }
 
   // ---- 版本管理 ----
@@ -1399,7 +1411,7 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置导航:V3 四项平铺且无分组折叠;表单与版本页可达', (t) async {
+  testWidgets('配置导航:系统与用户分栏平铺;模型独立且用户版本页可达', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (1, jsonEncode(defaultV3Config()));
@@ -1409,8 +1421,11 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('工作区'), findsOneWidget);
-    expect(find.text('配置'), findsOneWidget);
-    expect(find.byKey(const Key('nav-group-config')), findsOneWidget);
+    expect(find.text('系统配置'), findsOneWidget);
+    expect(find.text('用户配置'), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-config')), findsNothing);
     expect(find.text('配置V2'), findsNothing);
     expect(find.text('配置V3'), findsNothing);
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
@@ -1431,6 +1446,11 @@ void main() {
     for (final label in ['任务界面', '模型配置', '运行策略', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
+    final systemY = t.getTopLeft(find.text('系统配置')).dy;
+    final modelsY = t.getTopLeft(find.text('模型配置')).dy;
+    final userY = t.getTopLeft(find.text('用户配置')).dy;
+    expect(systemY, lessThan(modelsY));
+    expect(modelsY, lessThan(userY));
 
     await t.tap(find.text('任务界面'));
     await t.pumpAndSettle();

@@ -119,12 +119,16 @@ class _AdminShellState extends State<AdminShell> {
     st.paramsV3.onToast = (m) {
       if (mounted) TopToast.show(context, m);
     };
+    st.systemConfig.onToast = (m) {
+      if (mounted) TopToast.show(context, m);
+    };
   }
 
   @override
   void dispose() {
     st.paramsV2.onToast = null;
     st.paramsV3.onToast = null;
+    st.systemConfig.onToast = null;
     super.dispose();
   }
 
@@ -146,8 +150,21 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
+    _NavGroup('system-config', '系统配置', [
+      _NavItem(
+        'v3:models',
+        Icons.smart_toy_outlined,
+        '模型配置',
+        () => ConfigFormPage(
+          key: const ValueKey('v3:models'),
+          store: st.systemConfig,
+          page: _cfgV3('v3:models'),
+          disabledRule: v3FieldDisabled,
+        ),
+      ),
+    ]),
     if (_configVersion == 'v2')
-      _NavGroup('config', '配置', [
+      _NavGroup('user-config', '用户配置', [
         _NavItem(
           'v2:master',
           Icons.link,
@@ -237,7 +254,7 @@ class _AdminShellState extends State<AdminShell> {
         ),
       ])
     else
-      _NavGroup('config', '配置', [
+      _NavGroup('user-config', '用户配置', [
         _NavItem(
           'v3:ui',
           Icons.edit_note,
@@ -246,17 +263,6 @@ class _AdminShellState extends State<AdminShell> {
             key: const ValueKey('v3:ui'),
             store: st.paramsV3,
             page: _cfgV3('v3:ui'),
-            disabledRule: v3FieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v3:models',
-          Icons.smart_toy_outlined,
-          '模型配置',
-          () => ConfigFormPage(
-            key: const ValueKey('v3:models'),
-            store: st.paramsV3,
-            page: _cfgV3('v3:models'),
             disabledRule: v3FieldDisabled,
           ),
         ),

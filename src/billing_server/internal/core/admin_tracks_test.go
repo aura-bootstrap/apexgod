@@ -7,6 +7,7 @@ import (
 
 	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
+	redimo "github.com/aura-studio/redimo/v2"
 )
 
 func requireAdminTrack(t *testing.T, resp core.Resp, track core.ConfigTrack) {
@@ -151,5 +152,108 @@ func TestAdminParamsDualTrackQueryOnlyContract(t *testing.T) {
 		if resp.OK || resp.Code != core.CodeBadRequest {
 			t.Errorf("非法 track 应 BAD_REQUEST: %s resp=%+v", path, resp)
 		}
+	}
+}
+
+func TestV3SystemConfigHasNoUserVersionHistoryOrRollback(t *testing.T) {
+	s := testutil.NewServer(t)
+	admin := seedAdmin(t, s)
+
+	system := adminCall(t, s, "GET", "/admin/params/system?track=v3", admin, nil)
+	if !system.OK || system.ParamVersion != 0 ||
+		!strings.Contains(system.Message, `"provider":"minimax-h3"`) ||
+		!strings.Contains(system.Message, `"model":"MiniMax-H3"`) {
+		t.Fatalf("无用户配置时系统首读应返回默认值: %+v", system)
+	}
+
+	resp := adminCall(t, s, "PUT", "/admin/params?track=v3", admin, map[string]any{
+		"payload": json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"user-v1"}}}`), "base_version": 0,
+	})
+	if !resp.OK || resp.ParamVersion != 1 {
+		t.Fatalf("用户首版: %+v", resp)
+	}
+	resp = adminCall(t, s, "PUT", "/admin/params/system?track=v3", admin, map[string]any{
+		"base_version": 999,
+		"payload": json.RawMessage(`{"server":{
+			"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},
+			"minimax":{"url":"https://minimax.example/v2","model":"MiniMax-H3"}
+		}}`),
+	})
+	if !resp.OK || resp.ParamVersion != 0 {
+		t.Fatalf("系统保存不得返回用户版本: %+v", resp)
+	}
+	requireAdminTrack(t, resp, core.ConfigTrackV3)
+
+	user := adminCall(t, s, "GET", "/admin/params?track=v3", admin, nil)
+	if !user.OK || user.ParamVersion != 1 {
+		t.Fatalf("系统保存不得推进用户版本: %+v", user)
+	}
+	for _, field := range []string{`"provider"`, `"deepseek"`, `"minimax"`} {
+		if strings.Contains(user.Message, field) {
+			t.Fatalf("用户 current 不得包含系统字段 %s: %s", field, user.Message)
+		}
+	}
+	history := adminCall(t, s, "GET", "/admin/params/history?track=v3", admin, nil)
+	var entries []core.ParamsHistoryEntry
+	if err := json.Unmarshal([]byte(history.Message), &entries); err != nil {
+		t.Fatal(err)
+	}
+	if !history.OK || len(entries) != 1 {
+		t.Fatalf("系统保存不得写用户历史: %+v", history)
+	}
+
+	resp = adminCall(t, s, "PUT", "/admin/params?track=v3", admin, map[string]any{
+		"payload": json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"user-v2"}}}`), "base_version": 1,
+	})
+	if !resp.OK || resp.ParamVersion != 2 {
+		t.Fatalf("用户二版: %+v", resp)
+	}
+	resp = adminCall(t, s, "POST", "/admin/params/rollback?track=v3", admin, map[string]any{"version": 1})
+	if !resp.OK || resp.ParamVersion != 3 {
+		t.Fatalf("用户回滚: %+v", resp)
+	}
+	system = adminCall(t, s, "GET", "/admin/params/system?track=v3", admin, nil)
+	if !system.OK || system.ParamVersion != 0 ||
+		!strings.Contains(system.Message, "https://deepseek.example/v1/chat/completions") ||
+		!strings.Contains(system.Message, "https://minimax.example/v2") {
+		t.Fatalf("用户保存与回滚不得改变系统配置: %+v", system)
+	}
+
+	resp = adminCall(t, s, "PUT", "/admin/params/system?track=v3", admin, map[string]any{
+		"payload": json.RawMessage(`{"server":{"deepseek":{"url":"https://deepseek-new.example/v1/chat/completions"}}}`),
+	})
+	if !resp.OK {
+		t.Fatalf("系统二存: %+v", resp)
+	}
+	user = adminCall(t, s, "GET", "/admin/params?track=v3", admin, nil)
+	system = adminCall(t, s, "GET", "/admin/params/system?track=v3", admin, nil)
+	if user.ParamVersion != 3 || !strings.Contains(system.Message, "https://deepseek-new.example/v1/chat/completions") ||
+		!strings.Contains(system.Message, "https://minimax.example/v2") {
+		t.Fatalf("系统独立覆盖或用户版本异常: user=%+v system=%+v", user, system)
+	}
+	resp = adminCall(t, s, "GET", "/admin/params/system?track=v2", admin, nil)
+	if resp.OK || resp.Code != core.CodeBadRequest {
+		t.Fatalf("V2 不得访问 V3 系统配置: %+v", resp)
+	}
+}
+
+func TestV3SystemConfigMigratesLegacyUserModelFields(t *testing.T) {
+	s := testutil.NewServer(t)
+	admin := seedAdmin(t, s)
+	legacy := json.RawMessage(`{"contract_version":2,"client":{"ui":{"prompt_placeholder":"legacy","auto_download":true}},"server":{"provider":"minimax-h3","deepseek":{"url":"https://legacy-deepseek.example/v1","model":"deepseek-v4.1-flash"},"minimax":{"url":"https://legacy-minimax.example/v2","model":"MiniMax-H3"}}}`)
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+	if _, err := cli.SET("fengshen-slicer:params:v3:current", core.MarshalStoredParams(4, legacy)); err != nil {
+		t.Fatal(err)
+	}
+	system := adminCall(t, s, "GET", "/admin/params/system?track=v3", admin, nil)
+	if !system.OK || system.ParamVersion != 0 ||
+		!strings.Contains(system.Message, "https://legacy-deepseek.example/v1") ||
+		!strings.Contains(system.Message, "https://legacy-minimax.example/v2") {
+		t.Fatalf("首次系统读取应迁移旧用户模型字段: %+v", system)
+	}
+	user := adminCall(t, s, "GET", "/admin/params?track=v3", admin, nil)
+	if !user.OK || user.ParamVersion != 4 || strings.Contains(user.Message, "legacy-deepseek") ||
+		strings.Contains(user.Message, `"provider"`) {
+		t.Fatalf("旧用户 current 对外应剥离系统字段: %+v", user)
 	}
 }

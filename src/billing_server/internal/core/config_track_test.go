@@ -78,8 +78,14 @@ func TestV3MiniMaxDefaultAllowsOnlyVideoArtifacts(t *testing.T) {
 	if got, want := payload.ContractVersion, 2; got != want || V3ContractVersion != want {
 		t.Fatalf("V3 默认契约版本错误: got=%d want=%d", got, want)
 	}
-	if payload.Server.DeepSeek.URL != "" || payload.Server.MiniMax.URL != "" || len(payload.Server.Templates) != 0 {
-		t.Fatal("默认配置不得伪造生产 URL 或模板")
+	if len(payload.Server.Templates) != 0 {
+		t.Fatal("默认用户配置不得伪造模板")
+	}
+	if err := json.Unmarshal(paramsDefaultsV3SystemJSON, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Server.DeepSeek.URL != "" || payload.Server.MiniMax.URL != "" {
+		t.Fatal("默认系统配置不得伪造生产 URL")
 	}
 	if payload.Server.DeepSeek.Model != "deepseek-v4.1-flash" || payload.Server.MiniMax.Model != "MiniMax-H3" {
 		t.Fatalf("默认固定模型错误: %+v", payload.Server)
@@ -136,7 +142,11 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	if strings.Contains(string(clientRaw), `"server"`) || strings.Contains(string(clientRaw), "minimax-h3") {
 		t.Fatalf("client 投影不得包含 server 策略: %s", clientRaw)
 	}
-	policy, err := V3ServerPolicyForRow(row)
+	runtimePayload, err := overlayV3SystemConfig(completed, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 1, Payload: runtimePayload})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +219,11 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 1, Payload: raw})
+	runtimePayload, err := overlayV3SystemConfig(raw, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 1, Payload: runtimePayload})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +242,11 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 }
 
 func TestGenerationAuthWireGolden(t *testing.T) {
-	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 7, Payload: paramsDefaultsV3JSON})
+	runtimePayload, err := overlayV3SystemConfig(paramsDefaultsV3JSON, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForRow(&ParamsRow{Version: 7, Payload: runtimePayload})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,19 +321,33 @@ func TestGenerationAuthWireGolden(t *testing.T) {
 }
 
 func TestV3ProviderAndTemplateSchema(t *testing.T) {
-	valid := `{"server":{"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},"minimax":{"url":"https://minimax.example/v2","model":"MiniMax-H3"},"templates":[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]}}`
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(valid), nil)
+	validSystem := `{"server":{"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},"minimax":{"url":"https://minimax.example/v2","model":"MiniMax-H3"}}}`
+	systemPayload, err := completeV3SystemPayload(json.RawMessage(validSystem), nil)
 	if err != nil {
-		t.Fatalf("合法 Provider 与模板配置应通过: %v", err)
+		t.Fatalf("合法系统 Provider 配置应通过: %v", err)
+	}
+	var systemRoot map[string]any
+	if err := json.Unmarshal(systemPayload, &systemRoot); err != nil {
+		t.Fatal(err)
+	}
+	systemServer := systemRoot["server"].(map[string]any)
+	if systemServer["deepseek"].(map[string]any)["model"] != "deepseek-v4.1-flash" ||
+		systemServer["minimax"].(map[string]any)["model"] != "MiniMax-H3" {
+		t.Fatalf("固定模型配置漂移: %v", systemServer)
+	}
+
+	validUser := `{"server":{"deepseek":{"url":"https://legacy.example/v1","model":"deepseek-v4.1-flash"},"templates":[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]}}`
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(validUser), nil)
+	if err != nil {
+		t.Fatalf("合法用户模板配置应通过: %v", err)
 	}
 	var root map[string]any
 	if err := json.Unmarshal(completed, &root); err != nil {
 		t.Fatal(err)
 	}
 	server := root["server"].(map[string]any)
-	if server["deepseek"].(map[string]any)["model"] != "deepseek-v4.1-flash" ||
-		server["minimax"].(map[string]any)["model"] != "MiniMax-H3" {
-		t.Fatalf("固定模型配置漂移: %v", server)
+	if _, exists := server["deepseek"]; exists {
+		t.Fatalf("用户配置不得再保存系统模型字段: %v", server)
 	}
 
 	template := `{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}`
@@ -340,6 +372,7 @@ func TestV3ProviderAndTemplateSchema(t *testing.T) {
 		}
 	}
 	for _, payload := range []string{
+		`{"server":{"provider":"other"}}`,
 		`{"server":{"deepseek":{"url":"http://deepseek.example"}}}`,
 		`{"server":{"deepseek":{"url":"https://user:pass@deepseek.example"}}}`,
 		`{"server":{"deepseek":{"url":"https://deepseek.example?key=canary"}}}`,
@@ -348,7 +381,7 @@ func TestV3ProviderAndTemplateSchema(t *testing.T) {
 		`{"server":{"minimax":{"model":"deepseek-v4.1-flash"}}}`,
 		`{"server":{"deepseek":{"headers":{"authorization":"Bearer canary"}}}}`,
 	} {
-		if _, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(payload), nil); err == nil {
+		if _, err := completeV3SystemPayload(json.RawMessage(payload), nil); err == nil {
 			t.Errorf("非法 Provider 配置应拒绝: %s", payload)
 		}
 	}
@@ -362,7 +395,6 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"contract_version":"2"}`,
 		`{"client":{"ui":{"auto_download":"true"}}}`,
 		`{"client":{"ui":{"prompt_placeholder":"` + strings.Repeat("x", 4097) + `"}}}`,
-		`{"server":{"provider":"other"}}`,
 		`{"server":{"allowed_artifact_kinds":[]}}`,
 		`{"server":{"allowed_artifact_kinds":["video","video"]}}`,
 		`{"server":{"allowed_artifact_kinds":["slice_plan"]}}`,

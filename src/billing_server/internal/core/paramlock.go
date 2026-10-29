@@ -147,6 +147,12 @@ func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track
 			return nil, err
 		}
 		if found {
+			if track == ConfigTrackV3 {
+				d.Payload, err = projectV3UserPayload(d.Payload)
+				if err != nil {
+					return nil, err
+				}
+			}
 			return &ParamsRow{Version: d.Version, Payload: d.Payload}, nil
 		}
 		if track == ConfigTrackV3 {
@@ -179,6 +185,12 @@ func (s *Server) GetParamLock(ctx context.Context, id int64, track ConfigTrack) 
 	if !found {
 		return nil, cerr(CodeBadRequest, "锁定配置 "+itoa(id)+" 不存在")
 	}
+	if track == ConfigTrackV3 {
+		d.Payload, err = projectV3UserPayload(d.Payload)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return d, nil
 }
 
@@ -195,12 +207,9 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 	if err != nil {
 		return nil, cerr(CodeBadRequest, err.Error())
 	}
-	src, found, err := s.store.getParamsHistDetail(ctx, sourceVersion, track)
+	src, err := s.GetParamsHistoryDetail(ctx, sourceVersion, track)
 	if err != nil {
 		return nil, err
-	}
-	if !found {
-		return nil, cerr(CodeBadRequest, "参数版本 "+itoa(sourceVersion)+" 不存在(或已过 180 天清理)")
 	}
 	locks, err := s.store.paramLocks(ctx, track)
 	if err != nil {

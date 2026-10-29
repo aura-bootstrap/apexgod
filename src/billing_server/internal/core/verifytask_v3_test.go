@@ -77,8 +77,6 @@ func saveV3GenerationConfig(t *testing.T, s *core.Server, prompt string, baseVer
 	payload, err := json.Marshal(map[string]any{
 		"client": map[string]any{"ui": map[string]any{"prompt_placeholder": prompt}},
 		"server": map[string]any{
-			"deepseek": map[string]any{"url": "https://deepseek.example/v1/chat/completions", "model": "deepseek-v4.1-flash"},
-			"minimax":  map[string]any{"url": "https://minimax.example/v2", "model": "MiniMax-H3"},
 			"templates": []any{map[string]any{
 				"id": "template-1", "version": 1, "name": "正脸模板",
 				"visual_requirement": "原始画面", "camera_requirement": "原始运镜", "dialogue_text": "原始台词",
@@ -90,6 +88,16 @@ func saveV3GenerationConfig(t *testing.T, s *core.Server, prompt string, baseVer
 	}
 	version, err := s.PutParams(ctx(), payload, "v3-test", baseVersion, core.ConfigTrackV3)
 	if err != nil {
+		t.Fatal(err)
+	}
+	systemPayload, err := json.Marshal(map[string]any{"server": map[string]any{
+		"deepseek": map[string]any{"url": "https://deepseek.example/v1/chat/completions", "model": "deepseek-v4.1-flash"},
+		"minimax":  map[string]any{"url": "https://minimax.example/v2", "model": "MiniMax-H3"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutV3SystemConfig(ctx(), systemPayload, "v3-test"); err != nil {
 		t.Fatal(err)
 	}
 	return version
@@ -358,6 +366,17 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 		}
 	}
 
+	updatedSystem := json.RawMessage(`{"server":{"deepseek":{"url":"https://deepseek-new.example/v1/chat/completions"},"minimax":{"url":"https://minimax-new.example/v2"}}}`)
+	if err := s.PutV3SystemConfig(ctx(), updatedSystem, "v3-test"); err != nil {
+		t.Fatal(err)
+	}
+	latestSystem := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-latest-system", "template-1", 1)
+	if !latestSystem.OK || latestSystem.Execution == nil ||
+		latestSystem.Execution.DeepSeek.URL != "https://deepseek-new.example/v1/chat/completions" ||
+		latestSystem.Execution.MiniMax.URL != "https://minimax-new.example/v2" {
+		t.Fatalf("系统保存不得使用户引用过期,执行快照须用最新系统配置: %+v", latestSystem)
+	}
+
 	saveV3Prompt(t, s, "new-current", 1)
 	stale := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-stale", "template-1", 1)
 	if stale.OK || stale.Code != core.CodeConfigStale || stale.Principal != "" || stale.ConfigRef != nil || stale.ServerPolicy != nil || stale.Execution != nil {
@@ -445,11 +464,13 @@ func TestGenerationAuthFailsClosedForTemplateProviderAndSecrets(t *testing.T) {
 	}
 	setV3GenerationKeys(t, s)
 	payload := json.RawMessage(`{"server":{"deepseek":{"url":""}}}`)
-	version, err := s.PutParams(ctx(), payload, "v3-test", 1, core.ConfigTrackV3)
-	if err != nil || version != 2 {
-		t.Fatalf("保存缺 URL 配置: version=%d err=%v", version, err)
+	if err := s.PutV3SystemConfig(ctx(), payload, "v3-test"); err != nil {
+		t.Fatalf("保存缺 URL 系统配置: %v", err)
 	}
-	ref.ParamVersion = version
+	current, err := s.GetParams(ctx(), core.ConfigTrackV3)
+	if err != nil || current.Version != 1 {
+		t.Fatalf("系统保存不得推进用户版本: current=%+v err=%v", current, err)
+	}
 	missingURL := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-no-url", "template-1", 1)
 	if missingURL.OK || missingURL.Code != core.CodeProviderNotConfigured || missingURL.Execution != nil {
 		t.Fatalf("Provider URL 缺失必须拒绝: %+v", missingURL)

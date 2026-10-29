@@ -38,7 +38,90 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 	if !found {
 		return nil, &codedError{code: CodeNoParams, msg: "本配置轨道尚未配置参数,请先保存", track: track}
 	}
+	if track == ConfigTrackV3 {
+		row.Payload, err = projectV3UserPayload(row.Payload)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return row, nil
+}
+
+// GetV3SystemConfig 读取无版本系统配置；首次读取从旧用户 current 提取模型字段。
+func (s *Server) GetV3SystemConfig(ctx context.Context) (json.RawMessage, error) {
+	payload, found, err := s.store.getV3SystemConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return payload, nil
+	}
+	current, currentFound, err := s.store.getParams(ctx, ConfigTrackV3)
+	if err != nil {
+		return nil, err
+	}
+	var seed json.RawMessage
+	if currentFound {
+		root, err := decodeDynamicObject(current.Payload)
+		if err != nil {
+			return nil, err
+		}
+		systemServer := make(map[string]any, len(v3SystemConfigKeys))
+		if server, ok := root["server"].(map[string]any); ok {
+			for _, key := range v3SystemConfigKeys {
+				if value, exists := server[key]; exists {
+					systemServer[key] = value
+				}
+			}
+		}
+		seed, err = json.Marshal(map[string]any{
+			"contract_version": root["contract_version"],
+			"server":           systemServer,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(seed) == 0 {
+		seed = json.RawMessage(`{}`)
+	}
+	return completeV3SystemPayload(seed, nil)
+}
+
+// PutV3SystemConfig 全量覆盖系统配置，不消耗用户版本号，也不写用户历史。
+func (s *Server) PutV3SystemConfig(ctx context.Context, payload json.RawMessage, actor string) error {
+	trimmed := bytes.TrimSpace(payload)
+	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
+		return cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
+	}
+	current, err := s.GetV3SystemConfig(ctx)
+	if err != nil {
+		return err
+	}
+	completed, err := completeV3SystemPayload(trimmed, current)
+	if err != nil {
+		return cerr(CodeBadRequest, "系统配置补全/校验失败: "+err.Error())
+	}
+	if err := s.store.putV3SystemConfig(ctx, completed); err != nil {
+		return err
+	}
+	s.appendAuditLog(ctx, auditParamsV3, auditEntry{
+		Actor: actor, Action: "system_params_update", CardKey: auditParamsV3,
+		Detail: "track=" + string(ConfigTrackV3) + " scope=system",
+	})
+	return nil
+}
+
+func (s *Server) v3RowWithSystem(ctx context.Context, row *ParamsRow) (*ParamsRow, error) {
+	systemPayload, err := s.GetV3SystemConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := overlayV3SystemConfig(row.Payload, systemPayload)
+	if err != nil {
+		return nil, err
+	}
+	return &ParamsRow{Version: row.Version, Payload: payload}, nil
 }
 
 // PutParams 在本轨补全、全量替换、版本自增、历史跟写与审计；baseVersion 只比较本轨 current。
@@ -135,10 +218,22 @@ func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64, trac
 			return nil, gerr
 		}
 		if cfound && cur.Version == version {
+			if track == ConfigTrackV3 {
+				cur.Payload, gerr = projectV3UserPayload(cur.Payload)
+				if gerr != nil {
+					return nil, gerr
+				}
+			}
 			e := s.store.ensureCurrentParamsHist(ctx, cur, track)
 			return &ParamsHistoryDetail{ParamsHistoryEntry: e, Payload: cur.Payload}, nil
 		}
 		return nil, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
+	}
+	if track == ConfigTrackV3 {
+		d.Payload, err = projectV3UserPayload(d.Payload)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return d, nil
 }

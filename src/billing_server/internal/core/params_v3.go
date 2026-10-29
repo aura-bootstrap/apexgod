@@ -14,10 +14,15 @@ import (
 //go:embed params_defaults_v3.json
 var paramsDefaultsV3JSON []byte
 
+//go:embed params_defaults_v3_system.json
+var paramsDefaultsV3SystemJSON []byte
+
 const (
 	v3SecondsPerDay         = 24 * 60 * 60
 	v3MillisecondsPerSecond = 1000
 )
+
+var v3SystemConfigKeys = []string{"provider", "deepseek", "minimax"}
 
 // V3ServerPolicy 是 generation_auth 的 server_policy_snapshot wire DTO。
 // 字段与 generation_server/contracts.PolicySnapshot 一一对应；字段名冻结字节、毫秒和秒单位。
@@ -82,6 +87,9 @@ func completeV3ParamsPayload(payload, current json.RawMessage) (json.RawMessage,
 	if err != nil {
 		return nil, err
 	}
+	if err := rejectSecretKeys(cur); err != nil {
+		return nil, err
+	}
 	prev, err := decodeDynamicObject(current)
 	if err != nil && len(current) != 0 {
 		return nil, err
@@ -90,12 +98,81 @@ func completeV3ParamsPayload(payload, current json.RawMessage) (json.RawMessage,
 	if err != nil {
 		return nil, fmt.Errorf("内置 V3 默认值表解析失败: %w", err)
 	}
+	stripV3SystemConfig(cur)
+	stripV3SystemConfig(prev)
 	mergeMissingObjects(cur, prev)
 	mergeMissingObjects(cur, def)
-	if err := validateV3Payload(cur); err != nil {
+	if err := validateV3UserPayload(cur); err != nil {
 		return nil, err
 	}
 	return json.Marshal(cur)
+}
+
+func completeV3SystemPayload(payload, current json.RawMessage) (json.RawMessage, error) {
+	cur, err := decodeDynamicObject(payload)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := decodeDynamicObject(current)
+	if err != nil && len(current) != 0 {
+		return nil, err
+	}
+	def, err := decodeDynamicObject(paramsDefaultsV3SystemJSON)
+	if err != nil {
+		return nil, fmt.Errorf("内置 V3 系统默认值表解析失败: %w", err)
+	}
+	mergeMissingObjects(cur, prev)
+	mergeMissingObjects(cur, def)
+	if err := validateV3SystemPayload(cur); err != nil {
+		return nil, err
+	}
+	return json.Marshal(cur)
+}
+
+func stripV3SystemConfig(root map[string]any) {
+	server, ok := root["server"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, key := range v3SystemConfigKeys {
+		delete(server, key)
+	}
+}
+
+func projectV3UserPayload(payload json.RawMessage) (json.RawMessage, error) {
+	root, err := decodeDynamicObject(payload)
+	if err != nil {
+		return nil, err
+	}
+	stripV3SystemConfig(root)
+	return json.Marshal(root)
+}
+
+func overlayV3SystemConfig(userPayload, systemPayload json.RawMessage) (json.RawMessage, error) {
+	user, err := decodeDynamicObject(userPayload)
+	if err != nil {
+		return nil, err
+	}
+	system, err := decodeDynamicObject(systemPayload)
+	if err != nil {
+		return nil, err
+	}
+	stripV3SystemConfig(user)
+	if err := validateV3UserPayload(user); err != nil {
+		return nil, err
+	}
+	if err := validateV3SystemPayload(system); err != nil {
+		return nil, err
+	}
+	userServer := user["server"].(map[string]any)
+	systemServer := system["server"].(map[string]any)
+	for _, key := range v3SystemConfigKeys {
+		userServer[key] = systemServer[key]
+	}
+	if err := validateV3Payload(user); err != nil {
+		return nil, err
+	}
+	return json.Marshal(user)
 }
 
 func mergeMissingObjects(dst, src map[string]any) {
@@ -114,6 +191,14 @@ func mergeMissingObjects(dst, src map[string]any) {
 }
 
 func validateV3Payload(raw any) error {
+	return validateV3PayloadScope(raw, true)
+}
+
+func validateV3UserPayload(raw any) error {
+	return validateV3PayloadScope(raw, false)
+}
+
+func validateV3PayloadScope(raw any, includeSystem bool) error {
 	root, ok := raw.(map[string]any)
 	if !ok {
 		return fmt.Errorf("V3 payload 须为 JSON 对象")
@@ -150,20 +235,26 @@ func validateV3Payload(raw any) error {
 	if !ok {
 		return fmt.Errorf("server 须为对象")
 	}
-	if err := allowOnlyKeys(server, "server",
-		"provider", "deepseek", "minimax", "templates", "allowed_artifact_kinds", "max_jobs_per_principal",
+	allowedServerKeys := []string{
+		"templates", "allowed_artifact_kinds", "max_jobs_per_principal",
 		"quota_units", "max_active_quota_units", "max_input_bytes", "max_output_duration_ms",
 		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
 		"max_refinement_attempts", "refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
 		"artifact_retention_days", "poll_interval_seconds", "poll_timeout_seconds",
-	); err != nil {
+	}
+	if includeSystem {
+		allowedServerKeys = append(allowedServerKeys, v3SystemConfigKeys...)
+	}
+	if err := allowOnlyKeys(server, "server", allowedServerKeys...); err != nil {
 		return err
 	}
-	if provider, ok := server["provider"].(string); !ok || provider != "minimax-h3" {
-		return fmt.Errorf("server.provider 仅支持 minimax-h3")
-	}
-	if err := validateV3ProviderConfigs(server); err != nil {
-		return err
+	if includeSystem {
+		if provider, ok := server["provider"].(string); !ok || provider != "minimax-h3" {
+			return fmt.Errorf("server.provider 仅支持 minimax-h3")
+		}
+		if err := validateV3ProviderConfigs(server); err != nil {
+			return err
+		}
 	}
 	if err := validateV3Templates(server["templates"]); err != nil {
 		return err
@@ -173,6 +264,34 @@ func validateV3Payload(raw any) error {
 		return fmt.Errorf("server.allowed_artifact_kinds 必须仅为 [video]")
 	}
 	if _, err := v3ServerPolicyFromConfig(server); err != nil {
+		return err
+	}
+	return rejectSecretKeys(root)
+}
+
+func validateV3SystemPayload(raw any) error {
+	root, ok := raw.(map[string]any)
+	if !ok {
+		return fmt.Errorf("V3 系统配置须为 JSON 对象")
+	}
+	if err := allowOnlyKeys(root, "系统配置根对象", "contract_version", "server"); err != nil {
+		return err
+	}
+	contract, ok := positiveInt64(root["contract_version"])
+	if !ok || contract != V3ContractVersion {
+		return fmt.Errorf("contract_version 须为整数 %d", V3ContractVersion)
+	}
+	server, ok := root["server"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("server 须为对象")
+	}
+	if err := allowOnlyKeys(server, "server", v3SystemConfigKeys...); err != nil {
+		return err
+	}
+	if provider, ok := server["provider"].(string); !ok || provider != "minimax-h3" {
+		return fmt.Errorf("server.provider 仅支持 minimax-h3")
+	}
+	if err := validateV3ProviderConfigs(server); err != nil {
 		return err
 	}
 	return rejectSecretKeys(root)
@@ -370,8 +489,12 @@ func v3ServerPolicyFromConfig(server map[string]any) (V3ServerPolicy, error) {
 	for _, configured := range configuredKinds {
 		kinds = append(kinds, configured.(string))
 	}
+	provider, _ := server["provider"].(string)
+	if provider == "" {
+		provider = "minimax-h3"
+	}
 	policy := V3ServerPolicy{
-		Provider:                 server["provider"].(string),
+		Provider:                 provider,
 		AllowedArtifactKinds:     kinds,
 		MaxJobsPerPrincipal:      int(values["max_jobs_per_principal"]),
 		QuotaUnits:               values["quota_units"],
@@ -460,7 +583,8 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateV3Payload(root); err != nil {
+	stripV3SystemConfig(root)
+	if err := validateV3UserPayload(root); err != nil {
 		return nil, err
 	}
 	client := root["client"].(map[string]any)

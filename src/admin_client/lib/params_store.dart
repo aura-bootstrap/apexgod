@@ -20,10 +20,11 @@ enum SavePhase { idle, saving, saved, failed }
 /// CONFLICT → 自动接管:重载最新版本 + applyRemote + Toast(FR-5,本地未保存编辑丢弃);
 /// 加载失败(非 NO_PARAMS)→ loadFailed 禁存保护(防覆盖线上版本,继承原 params_page 语义)。
 class ConfigStore extends ChangeNotifier {
-  ConfigStore(this._st, {required this.track});
+  ConfigStore(this._st, {required this.track, this.system = false});
 
   final AdminState _st;
   final ConfigTrack track;
+  final bool system;
   int _epoch = 0;
   bool _disposed = false;
 
@@ -76,6 +77,9 @@ class ConfigStore extends ChangeNotifier {
   String get prettyJson =>
       const JsonEncoder.withIndent('    ').convert(data);
 
+  Future<ParamsSnapshot> _params(AdminApi api) =>
+      system ? api.systemParams() : api.params(track: track);
+
   /// 首次进入任一配置页时拉取远端参数(仅一次;失败后手动重试走 [load])。
   Future<void> ensureLoaded() async {
     if (_disposed || _loadStarted) return;
@@ -94,7 +98,7 @@ class ConfigStore extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
-      final snapshot = await api.params(track: track);
+      final snapshot = await _params(api);
       if (!_isCurrent(epoch)) return;
       final decoded = _decodeObject(snapshot.payload);
       providerSecrets = snapshot.providerSecrets;
@@ -104,7 +108,9 @@ class ConfigStore extends ChangeNotifier {
       if (e.code == 'NO_PARAMS') {
         providerSecrets = const ProviderSecretStatuses();
         applyRemote(
-          track == ConfigTrack.v3
+          system
+              ? defaultV3SystemConfig()
+              : track == ConfigTrack.v3
               ? defaultV3Config()
               : <String, dynamic>{},
           version: 0,
@@ -261,7 +267,7 @@ class ConfigStore extends ChangeNotifier {
     required AdminApi api,
   }) async {
     try {
-      final snapshot = await api.params(track: track);
+      final snapshot = await _params(api);
       if (!_isCurrent(epoch)) return;
       providerSecrets = snapshot.providerSecrets;
     } catch (_) {
@@ -286,19 +292,22 @@ class ConfigStore extends ChangeNotifier {
     try {
       // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
       final sent = jsonEncode(data);
-      final v = await api.putParams(
-        data,
-        track: track,
-        baseVersion: version,
-      );
+      if (system) {
+        await api.putSystemParams(data);
+      } else {
+        version = await api.putParams(
+          data,
+          track: track,
+          baseVersion: version,
+        );
+      }
       if (!_isCurrent(epoch)) return;
-      version = v;
       savePhase = SavePhase.saved;
       await _refreshAfterSave(sent, epoch: epoch, api: api);
       if (!_isCurrent(epoch)) return;
     } on ApiException catch (e) {
       if (!_isCurrent(epoch)) return;
-      if (e.conflict) {
+      if (e.conflict && !system) {
         // 冲突接管(FR-5):重载最新版本,丢弃本地未保存编辑,Toast 明示
         await load();
         if (!_isCurrent(epoch)) return;
@@ -342,7 +351,7 @@ class ConfigStore extends ChangeNotifier {
     required AdminApi api,
   }) async {
     try {
-      final snapshot = await api.params(track: track);
+      final snapshot = await _params(api);
       if (!_isCurrent(epoch)) return;
       providerSecrets = snapshot.providerSecrets;
       if (snapshot.version != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖

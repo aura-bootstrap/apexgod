@@ -64,6 +64,9 @@ class _TrackApi extends AdminApi {
   final historyRequests = <ConfigTrack>[];
   final detailRequests = <String>[];
   final rollbackRequests = <({ConfigTrack track, int version})>[];
+  (int, String) systemValue = (0, jsonEncode(defaultV3SystemConfig()));
+  int systemGetCalls = 0;
+  final systemPutPayloads = <Map<String, dynamic>>[];
   final locks = <ConfigTrack, List<ParamLockEntry>>{};
   final lockRequests = <ConfigTrack>[];
   final lockCreateRequests = <({ConfigTrack track, int version, String max})>[];
@@ -102,6 +105,22 @@ class _TrackApi extends AdminApi {
     if (error != null) throw error;
     final value = values[track]!;
     return ParamsSnapshot(value.$1, value.$2, secretValues[track]!);
+  }
+
+  @override
+  Future<ParamsSnapshot> systemParams() async {
+    systemGetCalls++;
+    return ParamsSnapshot(
+      0,
+      systemValue.$2,
+      secretValues[ConfigTrack.v3]!,
+    );
+  }
+
+  @override
+  Future<void> putSystemParams(Map<String, dynamic> payload) async {
+    systemPutPayloads.add(Map<String, dynamic>.from(payload));
+    systemValue = (0, jsonEncode(payload));
   }
 
   @override
@@ -275,14 +294,18 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
-  test('V3 contract 2 默认固定双模型且仅开放视频产物', () {
+  test('V3 contract 2 用户与系统默认配置分轨且仅开放视频产物', () {
     final config = defaultV3Config();
+    final system = defaultV3SystemConfig();
     expect(config['contract_version'], 2);
     expect(getPath(config, 'client.ui.prompt_placeholder'), '选择正脸截图与文本模板');
-    expect(getPath(config, 'server.deepseek.url'), '');
-    expect(getPath(config, 'server.deepseek.model'), 'deepseek-v4.1-flash');
-    expect(getPath(config, 'server.minimax.url'), '');
-    expect(getPath(config, 'server.minimax.model'), 'MiniMax-H3');
+    expect(getPath(config, 'server.deepseek'), isNull);
+    expect(getPath(config, 'server.minimax'), isNull);
+    expect(getPath(system, 'server.provider'), 'minimax-h3');
+    expect(getPath(system, 'server.deepseek.url'), '');
+    expect(getPath(system, 'server.deepseek.model'), 'deepseek-v4.1-flash');
+    expect(getPath(system, 'server.minimax.url'), '');
+    expect(getPath(system, 'server.minimax.model'), 'MiniMax-H3');
     expect(getPath(config, 'server.templates'), isEmpty);
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
     final field = configPagesV3
@@ -293,7 +316,7 @@ void main() {
     expect(field.optionLabels, {'video': '视频'});
   });
 
-  test('AdminApi 九类配置操作只通过 query 传 v3 track', () async {
+  test('AdminApi 用户与系统配置操作只通过 query 传 v3 track', () async {
     final requests = <http.Request>[];
     Future<http.Response> handler(http.Request request) async {
       requests.add(request);
@@ -342,6 +365,8 @@ void main() {
     );
     await api.params(track: ConfigTrack.v3);
     await api.putParams({}, track: ConfigTrack.v3, baseVersion: 0);
+    await api.systemParams();
+    await api.putSystemParams(defaultV3SystemConfig());
     await api.paramsHistory(track: ConfigTrack.v3);
     await api.paramsHistoryDetail(1, track: ConfigTrack.v3);
     await api.rollbackParams(1, track: ConfigTrack.v3);
@@ -350,7 +375,7 @@ void main() {
     await api.paramLockDetail(1, track: ConfigTrack.v3);
     await api.deleteParamLock(1, track: ConfigTrack.v3);
 
-    expect(requests, hasLength(9));
+    expect(requests, hasLength(11));
     for (final request in requests) {
       expect(request.url.queryParameters['track'], 'v3');
       if (request.body.isNotEmpty) {
@@ -358,6 +383,13 @@ void main() {
         expect(body, isNot(contains('track')));
       }
     }
+    final systemPut = requests.singleWhere(
+      (request) =>
+          request.method == 'PUT' && request.url.path.endsWith('/params/system'),
+    );
+    expect(jsonDecode(systemPut.body), {
+      'payload': defaultV3SystemConfig(),
+    });
   });
 
   test('AdminApi Provider Key 走独立 V3 通道且秘密状态不混入 payload', () async {
@@ -605,31 +637,13 @@ void main() {
     });
   });
 
-  testWidgets('V3 模型 URL 使用普通配置通道且不回写秘密状态', (tester) async {
+  testWidgets('系统模型 URL 独立保存且不推进用户版本或回写秘密状态', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
-    final config = defaultV3Config();
+    final config = defaultV3SystemConfig();
     setPath(config, 'server.deepseek.url', 'https://deepseek.old');
     setPath(config, 'server.minimax.url', 'https://minimax.example');
-    setPath(config, 'server.templates', [
-      {
-        'id': 'portrait-news',
-        'version': 3,
-        'name': '正脸播报',
-        'visual_requirement': '演播室',
-        'camera_requirement': '缓慢推近',
-        'dialogue_text': '晚上好',
-      },
-      {
-        'id': 'portrait-story',
-        'version': 1,
-        'name': '人物故事',
-        'visual_requirement': '书房',
-        'camera_requirement': '固定机位',
-        'dialogue_text': '你好',
-      },
-    ]);
-    api.values[ConfigTrack.v3] = (5, jsonEncode(config));
+    api.systemValue = (0, jsonEncode(config));
     api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
       deepseek: ProviderSecretStatus(
         isSet: true,
@@ -644,11 +658,12 @@ void main() {
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
+    await state.paramsV3.load();
     await tester.pumpWidget(
       _material(
         Scaffold(
           body: ConfigFormPage(
-            store: state.paramsV3,
+            store: state.systemConfig,
             page: configPagesV3.singleWhere((p) => p.navId == 'v3:models'),
             disabledRule: v3FieldDisabled,
           ),
@@ -688,19 +703,25 @@ void main() {
     expect(urlField, findsOneWidget);
     await tester.enterText(urlField, 'https://deepseek.new');
     await tester.pump(const Duration(milliseconds: 900));
+    expect(api.systemPutPayloads, isEmpty);
     expect(api.putCallTracks, isEmpty);
     expect(api.keyRequests, isEmpty);
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
 
-    expect(api.putCallTracks, [ConfigTrack.v3]);
+    expect(api.systemPutPayloads, hasLength(1));
+    expect(api.putCallTracks, isEmpty);
+    expect(api.historyRequests, isEmpty);
+    expect(api.rollbackRequests, isEmpty);
     expect(api.keyRequests, isEmpty);
-    expect(getPath(state.paramsV3.data, 'server.deepseek.url'), 'https://deepseek.new');
-    expect(getPath(state.paramsV3.data, 'server.minimax.url'), 'https://minimax.example');
-    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'deep***');
-    expect(state.paramsV3.providerSecrets.minimax.maskedKey, 'mini***');
-    expect(jsonEncode(state.paramsV3.data), isNot(contains('masked_key')));
-    expect(jsonEncode(state.paramsV3.data), isNot(contains('deep***')));
+    expect(state.systemConfig.version, 0);
+    expect(state.paramsV3.version, 5);
+    expect(getPath(state.systemConfig.data, 'server.deepseek.url'), 'https://deepseek.new');
+    expect(getPath(state.systemConfig.data, 'server.minimax.url'), 'https://minimax.example');
+    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'deep***');
+    expect(state.systemConfig.providerSecrets.minimax.maskedKey, 'mini***');
+    expect(jsonEncode(state.systemConfig.data), isNot(contains('masked_key')));
+    expect(jsonEncode(state.systemConfig.data), isNot(contains('deep***')));
     expect(tester.takeException(), isNull);
   });
 
@@ -718,7 +739,7 @@ void main() {
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
-    await state.paramsV3.load();
+    await state.systemConfig.load();
     await tester.pumpWidget(
       _material(
         Scaffold(
@@ -726,12 +747,12 @@ void main() {
             child: Column(
               children: [
                 ProviderSecretField(
-                  store: state.paramsV3,
+                  store: state.systemConfig,
                   provider: Provider.deepseek,
                   title: 'DeepSeek Key',
                 ),
                 ProviderSecretField(
-                  store: state.paramsV3,
+                  store: state.systemConfig,
                   provider: Provider.minimax,
                   title: 'MiniMax H3 Key',
                 ),
@@ -758,8 +779,8 @@ void main() {
     expect(tester.widget<TextField>(input).obscureText, isTrue);
     expect(tester.widget<Text>(status).data, '已设置：deep***');
     expect(find.text('已设置：mini***'), findsOneWidget);
-    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
-    expect(jsonEncode(state.paramsV3.data), isNot(contains('deepseek-canary-key')));
+    expect(state.systemConfig.providerSecretSaving(Provider.deepseek), isFalse);
+    expect(jsonEncode(state.systemConfig.data), isNot(contains('deepseek-canary-key')));
 
     await tester.enterText(input, 'abcd-replacement-key');
     await tester.tap(save);
@@ -770,11 +791,14 @@ void main() {
     expect(find.text('已设置：abcd***'), findsOneWidget);
     expect(find.text('已设置：mini***'), findsOneWidget);
 
-    await state.paramsV3.mergeConfigAndSave(state.paramsV3.data);
+    await state.systemConfig.mergeConfigAndSave(state.systemConfig.data);
     await tester.pumpAndSettle();
     expect(api.keyRequests, hasLength(2));
-    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'abcd***');
-    expect(state.paramsV3.providerSecrets.minimax.maskedKey, 'mini***');
+    expect(api.systemGetCalls, greaterThanOrEqualTo(3));
+    expect(api.putCallTracks, isEmpty);
+    expect(state.systemConfig.version, 0);
+    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'abcd***');
+    expect(state.systemConfig.providerSecrets.minimax.maskedKey, 'mini***');
     expect(tester.takeException(), isNull);
   });
 
@@ -933,6 +957,7 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2]);

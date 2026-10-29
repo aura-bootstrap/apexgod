@@ -87,7 +87,11 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 		if err != nil {
 			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 		}
-		serverPolicy, err = V3ServerPolicyForRow(row)
+		runtimeRow, err := s.v3RowWithSystem(ctx, row)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+		}
+		serverPolicy, err = V3ServerPolicyForRow(runtimeRow)
 		if err != nil {
 			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 		}
@@ -182,6 +186,10 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 		return generationAuthError(err)
 	}
 	row := &ParamsRow{Version: detail.Version, Payload: detail.Payload}
+	row, err = s.v3RowWithSystem(ctx, row)
+	if err != nil {
+		return generationAuthError(cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error()))
+	}
 	execution, err := v3ExecutionSnapshotForRow(row, req.TemplateID, req.TemplateVersion)
 	if err != nil {
 		return generationAuthError(err)
