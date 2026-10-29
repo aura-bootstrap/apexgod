@@ -250,6 +250,17 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ),
         _NavItem(
+          'v3:models',
+          Icons.smart_toy_outlined,
+          '模型配置',
+          () => ConfigFormPage(
+            key: const ValueKey('v3:models'),
+            store: st.paramsV3,
+            page: _cfgV3('v3:models'),
+            disabledRule: v3FieldDisabled,
+          ),
+        ),
+        _NavItem(
           'v3:policy',
           Icons.tune,
           '运行策略',

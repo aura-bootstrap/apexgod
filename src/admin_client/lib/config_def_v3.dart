@@ -35,14 +35,22 @@ final configPagesV3 = <ConfigPage>[
       FieldDef('client.ui.auto_download', '自动下载产物', FieldKind.bool),
     ]),
   ]),
-  ConfigPage('v3:policy', '运行策略', 'V3 模型任务的服务端资源与产物策略', [
-    FieldGroup('上游模型接入', 'URL 随普通配置自动保存；Key 使用独立秘密通道', [
+  ConfigPage('v3:models', '模型配置', 'V3 文本与视频模型的接入配置', [
+    FieldGroup('文本模型', 'DeepSeek 文本生成模型；Key 使用独立秘密通道', [
       FieldDef('server.deepseek.url', 'DeepSeek URL', FieldKind.text),
       FieldDef(
         'server.deepseek.model',
         'DeepSeek 固定模型',
         FieldKind.dropdown,
         options: ['deepseek-v4.1-flash'],
+      ),
+    ]),
+    FieldGroup('视频模型', 'MiniMax H3 视频生成模型；Key 使用独立秘密通道', [
+      FieldDef(
+        'server.provider',
+        '模型提供方',
+        FieldKind.dropdown,
+        options: ['minimax-h3'],
       ),
       FieldDef('server.minimax.url', 'MiniMax H3 URL', FieldKind.text),
       FieldDef(
@@ -52,13 +60,9 @@ final configPagesV3 = <ConfigPage>[
         options: ['MiniMax-H3'],
       ),
     ]),
-    FieldGroup('模型与产物', '不包含上游密钥或未经确认的模型参数', [
-      FieldDef(
-        'server.provider',
-        '模型提供方',
-        FieldKind.dropdown,
-        options: ['minimax-h3'],
-      ),
+  ]),
+  ConfigPage('v3:policy', '运行策略', 'V3 模型任务的服务端资源与产物策略', [
+    FieldGroup('任务与产物', '任务数量与产物类型及大小限制', [
       FieldDef(
         'server.allowed_artifact_kinds',
         '允许产物类型',

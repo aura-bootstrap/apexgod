@@ -605,7 +605,7 @@ void main() {
     });
   });
 
-  testWidgets('V3 URL 与模板使用普通配置通道且不回写秘密状态', (tester) async {
+  testWidgets('V3 模型 URL 使用普通配置通道且不回写秘密状态', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
     final config = defaultV3Config();
@@ -649,7 +649,7 @@ void main() {
         Scaffold(
           body: ConfigFormPage(
             store: state.paramsV3,
-            page: configPagesV3.singleWhere((p) => p.navId == 'v3:policy'),
+            page: configPagesV3.singleWhere((p) => p.navId == 'v3:models'),
             disabledRule: v3FieldDisabled,
           ),
         ),
@@ -657,11 +657,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('v3-provider-secrets')), findsOneWidget);
-    expect(find.byKey(const Key('v3-template-summary')), findsOneWidget);
-    expect(find.text('已配置 2 个模板；完整六字段列表请使用本页 JSON 编辑'), findsOneWidget);
-    expect(find.text('portrait-news · v3 · 正脸播报'), findsOneWidget);
-    expect(find.text('portrait-story · v1 · 人物故事'), findsOneWidget);
+    expect(find.byType(ProviderSecretField), findsNWidgets(2));
+    expect(find.text('文本模型'), findsOneWidget);
+    expect(find.text('视频模型'), findsOneWidget);
+    expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     expect(find.byIcon(Icons.visibility), findsNothing);
     expect(find.byIcon(Icons.visibility_off), findsNothing);
     expect(find.byIcon(Icons.copy), findsNothing);
@@ -709,7 +708,20 @@ void main() {
       _material(
         Scaffold(
           body: SingleChildScrollView(
-            child: V3PolicyExtras(store: state.paramsV3),
+            child: Column(
+              children: [
+                ProviderSecretField(
+                  store: state.paramsV3,
+                  provider: Provider.deepseek,
+                  title: 'DeepSeek Key',
+                ),
+                ProviderSecretField(
+                  store: state.paramsV3,
+                  provider: Provider.minimax,
+                  title: 'MiniMax H3 Key',
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -763,7 +775,20 @@ void main() {
       _material(
         Scaffold(
           body: SingleChildScrollView(
-            child: V3PolicyExtras(store: state.paramsV3),
+            child: Column(
+              children: [
+                ProviderSecretField(
+                  store: state.paramsV3,
+                  provider: Provider.deepseek,
+                  title: 'DeepSeek Key',
+                ),
+                ProviderSecretField(
+                  store: state.paramsV3,
+                  provider: Provider.minimax,
+                  title: 'MiniMax H3 Key',
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -825,6 +850,7 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.text('版本管理'), findsOneWidget);
@@ -900,6 +926,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
@@ -925,6 +952,7 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-item-v3:policy')));
@@ -936,6 +964,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:policy')), findsOneWidget);

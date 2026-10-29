@@ -161,11 +161,24 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                   group: g,
                   store: store,
                   disabledRule: widget.disabledRule,
+                  footer: switch ((p.navId, g.title)) {
+                    ('v3:models', '文本模型') => ProviderSecretField(
+                      store: store,
+                      provider: Provider.deepseek,
+                      title: 'DeepSeek Key',
+                    ),
+                    ('v3:models', '视频模型') => ProviderSecretField(
+                      store: store,
+                      provider: Provider.minimax,
+                      title: 'MiniMax H3 Key',
+                    ),
+                    _ => null,
+                  },
                 ),
                 const SizedBox(height: 16),
               ],
               if (store.track == ConfigTrack.v3 && p.navId == 'v3:policy')
-                V3PolicyExtras(store: store),
+                V3TemplateSummary(store: store),
             ],
           ],
         ),
@@ -203,10 +216,12 @@ class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final ConfigStore store;
   final bool Function(Map<String, dynamic> cfg, String key) disabledRule;
+  final Widget? footer;
   const _GroupCard({
     required this.group,
     required this.store,
     required this.disabledRule,
+    this.footer,
   });
 
   @override
@@ -232,45 +247,53 @@ class _GroupCard extends StatelessWidget {
         const Divider(indent: 0),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          child: LayoutBuilder(builder: (context, c) {
-            final cols = Responsive.fieldColumns(c.maxWidth);
-            final gap = 36.0;
-            final w = (c.maxWidth - gap * (cols - 1)) / cols;
-            return Wrap(
-              spacing: gap,
-              runSpacing: 20,
-              children: [
-                for (final def in group.fields)
-                  Builder(builder: (context) {
-                    final disabled = disabledRule(store.data, def.key);
-                    final ctl = buildFieldControl(
-                      def: def,
-                      value: getPath(store.data, def.key),
-                      onChanged: (key, value) {
-                        if (def.kind == FieldKind.range && value is Map) {
-                          final lo = asDouble(value['min']);
-                          final hi = asDouble(value['max']);
-                          if (lo == null || hi == null) return;
-                          store.editFromForm(key, {
-                            'min': def.rangeInteger ? lo.round() : lo,
-                            'max': def.rangeInteger ? hi.round() : hi,
-                          });
-                        } else {
-                          store.editFromForm(key, value);
-                        }
-                      },
-                    );
-                    return SizedBox(
-                      width: w,
-                      child: disabled
-                          ? IgnorePointer(
-                              child: Opacity(opacity: 0.45, child: ctl))
-                          : ctl,
-                    );
-                  }),
+          child: Column(
+            children: [
+              LayoutBuilder(builder: (context, c) {
+                final cols = Responsive.fieldColumns(c.maxWidth);
+                final gap = 36.0;
+                final w = (c.maxWidth - gap * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: 20,
+                  children: [
+                    for (final def in group.fields)
+                      Builder(builder: (context) {
+                        final disabled = disabledRule(store.data, def.key);
+                        final ctl = buildFieldControl(
+                          def: def,
+                          value: getPath(store.data, def.key),
+                          onChanged: (key, value) {
+                            if (def.kind == FieldKind.range && value is Map) {
+                              final lo = asDouble(value['min']);
+                              final hi = asDouble(value['max']);
+                              if (lo == null || hi == null) return;
+                              store.editFromForm(key, {
+                                'min': def.rangeInteger ? lo.round() : lo,
+                                'max': def.rangeInteger ? hi.round() : hi,
+                              });
+                            } else {
+                              store.editFromForm(key, value);
+                            }
+                          },
+                        );
+                        return SizedBox(
+                          width: w,
+                          child: disabled
+                              ? IgnorePointer(
+                                  child: Opacity(opacity: 0.45, child: ctl))
+                              : ctl,
+                        );
+                      }),
+                  ],
+                );
+              }),
+              if (footer != null) ...[
+                const SizedBox(height: 20),
+                footer!,
               ],
-            );
-          }),
+            ],
+          ),
         ),
       ]),
     );

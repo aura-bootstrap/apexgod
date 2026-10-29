@@ -1399,7 +1399,7 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置导航:V3 三项平铺且无分组折叠;表单与版本页可达', (t) async {
+  testWidgets('配置导航:V3 四项平铺且无分组折叠;表单与版本页可达', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (1, jsonEncode(defaultV3Config()));
@@ -1428,7 +1428,7 @@ void main() {
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
-    for (final label in ['任务界面', '运行策略', '版本管理']) {
+    for (final label in ['任务界面', '模型配置', '运行策略', '版本管理']) {
       expect(find.text(label), findsOneWidget);
     }
 
@@ -1440,9 +1440,16 @@ void main() {
     expect(find.text('保存新版本'), findsNothing);
     expect(find.text('重新加载'), findsNothing);
 
+    await t.tap(find.text('模型配置'));
+    await t.pumpAndSettle();
+    expect(find.text('V3 文本与视频模型的接入配置'), findsOneWidget);
+    expect(find.text('文本模型'), findsOneWidget);
+    expect(find.text('视频模型'), findsOneWidget);
+
     await t.tap(find.text('运行策略'));
     await t.pumpAndSettle();
     expect(find.text('V3 模型任务的服务端资源与产物策略'), findsOneWidget);
+    expect(find.byKey(const Key('v3-template-summary')), findsOneWidget);
 
     await t.tap(find.text('版本管理'));
     await t.pumpAndSettle();

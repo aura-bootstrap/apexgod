@@ -5,56 +5,6 @@ import '../config_def.dart';
 import '../params_store.dart';
 import '../theme.dart';
 
-class V3PolicyExtras extends StatelessWidget {
-  final ConfigStore store;
-  const V3PolicyExtras({super.key, required this.store});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        V3TemplateSummary(store: store),
-        const SizedBox(height: 16),
-        Card(
-          key: const Key('v3-provider-secrets'),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth >= 760
-                    ? (constraints.maxWidth - 24) / 2
-                    : constraints.maxWidth;
-                return Wrap(
-                  spacing: 24,
-                  runSpacing: 20,
-                  children: [
-                    SizedBox(
-                      width: width,
-                      child: ProviderSecretField(
-                        store: store,
-                        provider: Provider.deepseek,
-                        title: 'DeepSeek Key',
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: ProviderSecretField(
-                        store: store,
-                        provider: Provider.minimax,
-                        title: 'MiniMax H3 Key',
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class V3TemplateSummary extends StatelessWidget {
   final ConfigStore store;
   const V3TemplateSummary({super.key, required this.store});
