@@ -861,7 +861,11 @@ function Invoke-MakeAll {
   if (Test-Path -LiteralPath $finalDirectory) {
     throw "Release destination already exists: $finalDirectory"
   }
-  $workRoot = Join-Path $releaseRoot ('.work/' + [guid]::NewGuid().ToString('N'))
+  # Scratch must stay short. The sidecar payload's longest relative path is 161
+  # chars; under release/v3/.work/<32-char guid>/release/<channel>/ the total hits
+  # 276 and blows Windows MAX_PATH (260), failing Copy-Item, ISCC and the cleanup
+  # Remove-Item alike. TEMP + an 8-char guid keeps the worst case at 228.
+  $workRoot = Join-Path $env:TEMP ('fsv3-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   $finalCreated = $false
   $succeeded = $false
   New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
