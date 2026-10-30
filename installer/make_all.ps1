@@ -226,8 +226,11 @@ function Assert-WindowsVersion {
   } else {
     $actual = & $Reader $Path
   }
-  if ([string]$actual.FileVersion -cne $Expected -or
-      [string]$actual.ProductVersion -cne $Expected) {
+  # Inno Setup pads the version strings it embeds in the installer resource table,
+  # so the raw values carry trailing spaces that are not part of the version.
+  $fileVersion = ([string]$actual.FileVersion).Trim()
+  $productVersion = ([string]$actual.ProductVersion).Trim()
+  if ($fileVersion -cne $Expected -or $productVersion -cne $Expected) {
     throw "Windows version mismatch for ${Path}: expected $Expected, found FileVersion=$($actual.FileVersion), ProductVersion=$($actual.ProductVersion)."
   }
 }

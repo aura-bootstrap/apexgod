@@ -359,6 +359,24 @@ Invoke-Test 'Windows FileVersion and ProductVersion drift is rejected' {
   } 'Windows version mismatch'
 }
 
+Invoke-Test 'Inno padded version strings are accepted' {
+  $fixture = New-GroupFixture
+  $paddedReader = {
+    param($Path)
+    $expected = '3.0.0+1'
+    if ($Path -match '[\\/]output[\\/]') {
+      $expected = '3.0.0.1'
+    }
+    return [pscustomobject]@{
+      FileVersion = $expected.PadRight(20)
+      ProductVersion = $expected.PadRight(43)
+    }
+  }
+  $manifest = Assert-ReleaseGroup -Receipts $fixture.Receipts -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit -WindowsInfoReader $paddedReader
+  Assert-Equal '3.0.0' $manifest.version 'Manifest version.'
+  Assert-Equal 3 $manifest.channels.Count 'Manifest channel count.'
+}
+
 Invoke-Test 'Web and Android generated metadata are checked for both fields' {
   $fixture = New-FixtureRoot
   $web = Join-Path $fixture 'web'
