@@ -975,7 +975,8 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2]);
@@ -983,6 +984,7 @@ void main() {
     await tester.tap(find.byKey(const Key('config-version-v3')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);

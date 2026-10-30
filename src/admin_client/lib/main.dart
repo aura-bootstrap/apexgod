@@ -150,19 +150,20 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
-    _NavGroup('system-config', '系统配置', [
-      _NavItem(
-        'v3:models',
-        Icons.smart_toy_outlined,
-        '模型配置',
-        () => ConfigFormPage(
-          key: const ValueKey('v3:models'),
-          store: st.systemConfig,
-          page: _cfgV3('v3:models'),
-          disabledRule: v3FieldDisabled,
+    if (_configVersion == 'v3')
+      _NavGroup('system-config', '系统配置', [
+        _NavItem(
+          'v3:models',
+          Icons.smart_toy_outlined,
+          '模型配置',
+          () => ConfigFormPage(
+            key: const ValueKey('v3:models'),
+            store: st.systemConfig,
+            page: _cfgV3('v3:models'),
+            disabledRule: v3FieldDisabled,
+          ),
         ),
-      ),
-    ]),
+      ]),
     if (_configVersion == 'v2')
       _NavGroup('user-config', '用户配置', [
         _NavItem(
