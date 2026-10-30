@@ -205,6 +205,9 @@ func TestParamLockAdminAPI(t *testing.T) {
 			t.Fatalf("审计缺 %s: %+v", a, r)
 		}
 	}
+	if strings.Contains(r.Message, "track=v2") {
+		t.Fatalf("V2 审计 detail 不得新增轨道前缀: %+v", r)
+	}
 }
 
 func assertBadRequest(t *testing.T, r core.Resp) {

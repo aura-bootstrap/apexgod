@@ -144,8 +144,8 @@ func TestVerifyTaskErrors(t *testing.T) {
 		Action: "verify-task", TaskInfo: ti,
 		Auth: core.Auth{CardKey: key, MachineHash: mhA, TS: ts, Nonce: "ve-3"},
 	}, "10.2.0.1")
-	if r.OK || r.Code != core.CodeNoParams {
-		t.Fatalf("无参数行应 NO_PARAMS: %+v", r)
+	if r.OK || r.Code != core.CodeNoParams || r.Message != "系统尚未配置核心参数,请联系管理员" {
+		t.Fatalf("无参数行应保持 V2 NO_PARAMS 响应: %+v", r)
 	}
 
 	// task_info 非法(缺 band)→ TASK_INFO_INVALID(在授权码校验通过之后才可见)
@@ -164,6 +164,25 @@ func TestEnvelopeGates(t *testing.T) {
 	s := testutil.NewServer(t)
 	key := newCard(t, s)
 	ts := time.Now().Unix()
+
+	empty := call(t, s, core.Envelope{
+		Action: "verify",
+		Auth:   core.Auth{MachineHash: mhA, TS: ts, Nonce: "eg-0"},
+	}, "10.4.0.1")
+	if empty.OK || empty.Code != core.CodeBadRequest || empty.Message != "缺少授权码 card_key" {
+		t.Fatalf("空授权码应保持 V2 错误响应: %+v", empty)
+	}
+	wire, err := json.Marshal(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(wire, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := fields["param_version"]; present {
+		t.Fatalf("V2 零值 param_version 必须继续省略: %s", wire)
+	}
 
 	// 机器码非 64 位十六进制 → BAD_REQUEST(共享占位符 "shared01" 这类伪造直接拒)
 	r := call(t, s, core.Envelope{

@@ -61,7 +61,7 @@ type Resp struct {
 
 	// verify-task 成功字段
 	ParamPack       *ParamPack  `json:"param_pack,omitempty"`
-	ParamVersion    int64       `json:"param_version"`
+	ParamVersion    int64       `json:"param_version,omitempty"`
 	ConfigTrack     ConfigTrack `json:"config_track,omitempty"`
 	ContractVersion int         `json:"contract_version,omitempty"`
 

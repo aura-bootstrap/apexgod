@@ -36,7 +36,11 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		return nil, err
 	}
 	if !found {
-		return nil, &codedError{code: CodeNoParams, msg: "本配置轨道尚未配置参数,请先保存", track: track}
+		msg := "系统尚未配置核心参数,请联系管理员"
+		if track == ConfigTrackV3 {
+			msg = "本配置轨道尚未配置参数,请先保存"
+		}
+		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
 	}
 	if track == ConfigTrackV3 {
 		row.Payload, err = projectV3UserPayload(row.Payload)
@@ -160,7 +164,11 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	}
 	payload, err = completeParamsPayloadForTrack(track, payload, prev)
 	if err != nil {
-		return 0, cerr(CodeBadRequest, "参数补全/校验失败: "+err.Error())
+		msg := "参数补全失败: "
+		if track == ConfigTrackV3 {
+			msg = "参数补全/校验失败: "
+		}
+		return 0, cerr(CodeBadRequest, msg+err.Error())
 	}
 	now := s.Now().Unix()
 	ok, err := s.store.casParams(ctx, cur, version, payload, !found, track)
@@ -177,9 +185,13 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	if err != nil {
 		return 0, err
 	}
+	detail := "version=" + itoa(version) + detailExtra
+	if track == ConfigTrackV3 {
+		detail = "track=" + string(track) + " " + detail
+	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: action, CardKey: auditPK,
-		Detail: "track=" + string(track) + " version=" + itoa(version) + detailExtra,
+		Detail: detail,
 	})
 	return version, nil
 }

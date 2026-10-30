@@ -239,10 +239,14 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 	if err != nil {
 		return nil, err
 	}
+	detail := "lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
+		" snapshot_version=" + itoa(sourceVersion)
+	if track == ConfigTrackV3 {
+		detail = "track=" + string(track) + " " + detail
+	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: "params_lock", CardKey: auditPK,
-		Detail: "track=" + string(track) + " lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
-			" snapshot_version=" + itoa(sourceVersion),
+		Detail: detail,
 	})
 	return &entry, nil
 }
@@ -274,9 +278,13 @@ func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string, tr
 	if err != nil {
 		return err
 	}
+	detail := "lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion
+	if track == ConfigTrackV3 {
+		detail = "track=" + string(track) + " " + detail
+	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: "params_unlock", CardKey: auditPK,
-		Detail: "track=" + string(track) + " lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion,
+		Detail: detail,
 	})
 	return nil
 }

@@ -27,6 +27,9 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	if err := json.Unmarshal(req.Body, &env); err != nil {
 		return errResp(CodeBadRequest, "请求体不是合法 JSON 信封")
 	}
+	if env.Auth.CardKey == "" {
+		return errResp(CodeBadRequest, "缺少授权码 card_key")
+	}
 	key, err := NormalizeCardKey(env.Auth.CardKey)
 	if err != nil {
 		return errResp(CodeBadRequest, err.Error())
