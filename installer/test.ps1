@@ -396,6 +396,37 @@ Invoke-Test 'Flutter generated Windows files are exempt from EOL conversion' {
   }
 }
 
+Invoke-Test 'sidecar payload is exempt from runtime junk excludes' {
+  foreach ($channel in @('user', 'dev')) {
+    $iss = Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"
+    $entries = @()
+    $current = $null
+    foreach ($line in @([IO.File]::ReadAllLines($iss))) {
+      if ($line -match '^Source:') {
+        if ($null -ne $current) { $entries += $current }
+        $current = $line
+      } elseif ($null -ne $current -and $line -match '^\s+Excludes:') {
+        $current += ' ' + $line.Trim()
+      } elseif ($line -match '^\[') {
+        if ($null -ne $current) { $entries += $current }
+        $current = $null
+      }
+    }
+    if ($null -ne $current) { $entries += $current }
+
+    $sidecar = @($entries | Where-Object { $_ -match 'sidecar\\\*' -and $_ -match 'DestDir: "\{app\}\\sidecar"' })
+    Assert-Equal 1 $sidecar.Count "$channel sidecar entry count."
+    $sidecarExcludes = [regex]::Match($sidecar[0], 'Excludes: "([^"]*)"').Groups[1].Value
+    Assert-Equal '.git,*\.git\*' $sidecarExcludes "$channel sidecar must only exclude .git."
+    Assert-True ($sidecar[0] -match 'skipifsourcedoesntexist') "$channel sidecar entry must tolerate a slim payload."
+
+    $general = @($entries | Where-Object { $_ -match '^Source: "\{#MyReleaseDir\}\\\*"' })
+    Assert-Equal 1 $general.Count "$channel general entry count."
+    $generalExcludes = [regex]::Match($general[0], 'Excludes: "([^"]*)"').Groups[1].Value
+    Assert-True ($generalExcludes -match 'sidecar\\\*') "$channel general entry must hand sidecar off, found '$generalExcludes'."
+  }
+}
+
 Invoke-Test 'Web and Android generated metadata are checked for both fields' {
   $fixture = New-FixtureRoot
   $web = Join-Path $fixture 'web'
