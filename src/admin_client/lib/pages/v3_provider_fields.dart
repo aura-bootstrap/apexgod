@@ -3,55 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
-import '../config_def.dart';
 import '../params_store.dart';
 import '../theme.dart';
-
-class V3TemplateSummary extends StatelessWidget {
-  final ConfigStore store;
-  const V3TemplateSummary({super.key, required this.store});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final raw = getPath(store.data, 'server.templates');
-    final templates = raw is List ? raw : const [];
-    return Card(
-      key: const Key('v3-template-summary'),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '文本模板',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: t.ink,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '已配置 ${templates.length} 个模板',
-              style: TextStyle(fontSize: 12, color: t.faint),
-            ),
-            for (final item in templates.take(3))
-              if (item is Map)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    '${item['id'] ?? ''} · v${item['version'] ?? ''} · ${item['name'] ?? ''}',
-                    key: Key('v3-template-${item['id'] ?? ''}'),
-                    style: TextStyle(fontSize: 12.5, color: t.dim),
-                  ),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class ProviderSecretField extends StatefulWidget {
   final ConfigStore store;

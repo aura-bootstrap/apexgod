@@ -43,7 +43,7 @@ func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *card
 	}, Templates: []cardkey.V3TextTemplate{{
 		ID: "portrait-template", Version: 7, Name: "正脸模板",
 		VisualRequirement: "原始画面需求", CameraRequirement: "原始运镜需求", DialogueText: "原始人物台词",
-	}}}, &ref, nil
+	}}, Resolutions: []string{"768P", "2K"}}, &ref, nil
 }
 func (g *httpV3Guard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
 	if version != "3.1.0" || ref == nil || *ref != g.ref {

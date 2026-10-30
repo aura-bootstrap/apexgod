@@ -294,7 +294,7 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
-  test('V3 contract 2 用户与系统默认配置分轨且仅开放视频产物', () {
+  test('V3 contract 2 用户与系统默认配置分轨且发布页默认开放两种分辨率', () {
     final config = defaultV3Config();
     final system = defaultV3SystemConfig();
     expect(config['contract_version'], 2);
@@ -307,13 +307,9 @@ void main() {
     expect(getPath(system, 'server.minimax.url'), '');
     expect(getPath(system, 'server.minimax.model'), 'MiniMax-H3');
     expect(getPath(config, 'server.templates'), isEmpty);
+    expect(getPath(config, 'server.allowed_resolutions'), ['768P', '2K']);
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
-    final field = configPagesV3
-        .expand((page) => page.groups)
-        .expand((group) => group.fields)
-        .singleWhere((field) => field.key == 'server.allowed_artifact_kinds');
-    expect(field.options, ['video']);
-    expect(field.optionLabels, {'video': '视频'});
+    expect(configPagesV3.map((page) => page.navId), ['v3:models']);
   });
 
   test('AdminApi 用户与系统配置操作只通过 query 传 v3 track', () async {
@@ -906,17 +902,17 @@ void main() {
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
-    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.text('配置发布'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
     await tester.pumpAndSettle();
-    expect(find.text('任务界面'), findsWidgets);
+    expect(find.text('用户版配置发布'), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v3]);
-    final pageState = tester.state(find.byKey(const ValueKey('v3:ui')));
+    final pageState = tester.state(find.byKey(const ValueKey('v3:publish')));
 
     final payload = defaultV3Config();
     setPath(payload, 'client.ui.prompt_placeholder', '平铺导航期间保存');
@@ -926,9 +922,9 @@ void main() {
       saving = state.paramsV3.mergeConfigAndSave(payload);
     });
     await tester.pump();
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
-    expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
-    expect(identical(tester.state(find.byKey(const ValueKey('v3:ui'))), pageState), isTrue);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
+    expect(find.byKey(const ValueKey('v3:publish')), findsOneWidget);
+    expect(identical(tester.state(find.byKey(const ValueKey('v3:publish'))), pageState), isTrue);
 
     api.values[ConfigTrack.v3] = (6, jsonEncode(payload));
     await tester.runAsync(() async {
@@ -977,7 +973,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2]);
 
@@ -985,11 +981,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
-    expect(find.byKey(const ValueKey('v3:ui')), findsOneWidget);
+    expect(find.byKey(const ValueKey('v3:publish')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2, ConfigTrack.v3]);
 
     await tester.tap(find.byKey(const Key('config-version-dialog-close')));
@@ -1011,58 +1007,114 @@ void main() {
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('nav-item-v3:policy')));
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isFalse);
-    expect(find.text('运行策略'), findsWidgets);
+    expect(find.text('用户版配置发布'), findsOneWidget);
 
     scaffold.openDrawer();
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
-    expect(find.byKey(const Key('nav-item-v3:ui')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:policy')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
-    expect(find.byKey(const ValueKey('v3:policy')), findsOneWidget);
-    expect(find.text('运行策略'), findsWidgets);
+    expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.byKey(const ValueKey('v3:publish')), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v3]);
   });
 
-  testWidgets('V3 表单自动保存且远端接管不串轨', (tester) async {
+  testWidgets('V3 分辨率自动保存且远端接管不串轨', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
     addTearDown(state.dispose);
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('nav-item-v3:ui')));
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
     await tester.pumpAndSettle();
 
-    final prompt = find.descendant(
-      of: find.byKey(const ValueKey('v3:ui')),
-      matching: find.byType(TextField),
-    );
-    expect(prompt, findsOneWidget);
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
     expect(find.text('JSON 编辑'), findsNothing);
-    await tester.enterText(prompt, '表单修改');
+    await tester.tap(find.byKey(const Key('resolution-2K')));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(state.paramsV3.version, 6);
+    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['768P']);
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+
+    await tester.tap(find.byKey(const Key('resolution-768P')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['768P']);
     expect(api.putCallTracks, [ConfigTrack.v3]);
 
     final remote = defaultV3Config();
-    setPath(remote, 'client.ui.prompt_placeholder', '远端接管');
+    setPath(remote, 'server.allowed_resolutions', ['2K']);
     state.paramsV3.applyRemote(remote, version: 10);
     await tester.pump();
-    expect(tester.widget<TextField>(prompt).controller!.text, '远端接管');
+    expect(tester.widget<CheckboxListTile>(find.byKey(const Key('resolution-2K'))).value, isTrue);
+    expect(tester.widget<CheckboxListTile>(find.byKey(const Key('resolution-768P'))).value, isFalse);
     expect(state.paramsV3.version, 10);
     expect(state.paramsV2.data, isEmpty);
     expect(state.paramsV2.version, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('V3 发布页编辑模板递增模板版本且历史默认折叠', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('v3:publish-history')), findsNothing);
+    await tester.tap(find.byKey(const Key('add-template-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('template-id-field')), 'portrait-1');
+    await tester.enterText(find.byKey(const Key('template-name-field')), '正脸模板');
+    await tester.enterText(find.byKey(const Key('template-visual-field')), '清晨海边');
+    await tester.enterText(find.byKey(const Key('template-camera-field')), '固定机位');
+    await tester.enterText(find.byKey(const Key('template-dialogue-field')), '大家好');
+    await tester.tap(find.byKey(const Key('save-template-button')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    var templates = getPath(state.paramsV3.data, 'server.templates') as List;
+    expect(templates.single['id'], 'portrait-1');
+    expect(templates.single['version'], 1);
+    expect(state.paramsV3.version, 6);
+
+    await tester.tap(find.byKey(const Key('edit-template-portrait-1')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(find.byKey(const Key('template-id-field'))).enabled, isFalse);
+    await tester.enterText(find.byKey(const Key('template-name-field')), '正脸模板二版');
+    await tester.tap(find.byKey(const Key('save-template-button')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    templates = getPath(state.paramsV3.data, 'server.templates') as List;
+    expect(templates.single['name'], '正脸模板二版');
+    expect(templates.single['version'], 2);
+    expect(state.paramsV3.version, 7);
+
+    await tester.ensureVisible(find.byKey(const Key('publish-history-toggle')));
+    await tester.tap(find.byKey(const Key('publish-history-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v3:publish-history')), findsOneWidget);
+    expect(find.byKey(const Key('paste-create-btn')), findsNothing);
+    expect(find.byKey(const Key('lock-version-button')), findsNothing);
+    expect(api.lockRequests, isEmpty);
+    expect(api.historyRequests, [ConfigTrack.v3]);
     expect(tester.takeException(), isNull);
   });
 
@@ -1122,7 +1174,8 @@ void main() {
     expect(find.byKey(const Key('v2:version-item-1')), findsOneWidget);
     expect(find.byKey(const Key('v3:version-item-1')), findsOneWidget);
     expect(find.byKey(const Key('v2:lock-chip-1')), findsOneWidget);
-    expect(find.byKey(const Key('v3:lock-chip-1')), findsOneWidget);
+    expect(find.byKey(const Key('v3:lock-chip-1')), findsNothing);
+    expect(api.lockRequests, [ConfigTrack.v2]);
     expect(find.textContaining('"marker": "v2-history"'), findsOneWidget);
     expect(find.textContaining('"marker": "v3-history"'), findsOneWidget);
     expect(api.detailRequests, containsAll(['v2:1', 'v3:1']));

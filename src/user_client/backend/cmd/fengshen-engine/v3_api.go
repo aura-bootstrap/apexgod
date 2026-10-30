@@ -47,6 +47,7 @@ func (s *server) initProductionV3() {
 		return
 	}
 	s.v3Store = store
+	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(root, "config.json"))
 	var api *generationapi.Client
 	endpoint := strings.TrimSpace(os.Getenv(generationURLEnv))
 	api, err = generationapi.NewClient(endpoint)
@@ -58,7 +59,7 @@ func (s *server) initProductionV3() {
 		}
 	}
 	s.v3 = &v3engine.Engine{
-		Store: store, API: api, Guard: s.guard, ClientVersion: appVersion, PollInterval: time.Second,
+		Store: store, API: api, Guard: s.v3Config, ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	if err != nil {
@@ -113,11 +114,20 @@ func (s *server) routesV3() http.Handler {
 }
 
 func (s *server) handleV3Config(w http.ResponseWriter, r *http.Request) {
-	if s.guard == nil {
+	if s.guard == nil || s.v3Config == nil {
 		writeErr(w, http.StatusServiceUnavailable, "V3 授权未配置")
 		return
 	}
-	config, ref, err := s.guard.FetchV3(r.Context(), appVersion)
+	refresh := true
+	if raw := r.URL.Query().Get("refresh"); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "refresh 须为 true 或 false")
+			return
+		}
+		refresh = parsed
+	}
+	config, ref, err := s.v3Config.Get(r.Context(), appVersion, refresh)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": cardkey.Hint(err)})
 		return

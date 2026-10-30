@@ -425,6 +425,21 @@ Widget _app(AdminState st) => MaterialApp(
   ),
 );
 
+Future<void> _openV2Versions(WidgetTester t) async {
+  final brand = find.byKey(const Key('brand-version-switch'));
+  for (var i = 0; i < 5; i++) {
+    await t.tap(brand);
+    await t.pump();
+  }
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const Key('config-version-v2')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const Key('config-version-dialog-close')));
+  await t.pumpAndSettle();
+  await t.tap(find.text('版本管理'));
+  await t.pumpAndSettle();
+}
+
 /// 按 labelText 定位输入框(对话框/页面里同名类型多,用标签精确取)。
 Finder _field(String label) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == label,
@@ -658,7 +673,7 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('配置发布'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
@@ -689,7 +704,7 @@ void main() {
     await t.pumpAndSettle();
     // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('配置发布'), findsOneWidget);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -1443,22 +1458,17 @@ void main() {
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
-    for (final label in ['任务界面', '模型配置', '运行策略', '版本管理']) {
+    for (final label in ['模型配置', '配置发布']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('任务界面'), findsNothing);
+    expect(find.text('运行策略'), findsNothing);
+    expect(find.text('版本管理'), findsNothing);
     final systemY = t.getTopLeft(find.text('系统配置')).dy;
     final modelsY = t.getTopLeft(find.text('模型配置')).dy;
     final userY = t.getTopLeft(find.text('用户配置')).dy;
     expect(systemY, lessThan(modelsY));
     expect(modelsY, lessThan(userY));
-
-    await t.tap(find.text('任务界面'));
-    await t.pumpAndSettle();
-    expect(find.text('V3 生成任务的界面文案与下载行为'), findsOneWidget);
-    expect(find.text('保存配置'), findsNothing);
-    expect(find.text('重置'), findsNothing);
-    expect(find.text('保存新版本'), findsNothing);
-    expect(find.text('重新加载'), findsNothing);
 
     await t.tap(find.text('模型配置'));
     await t.pumpAndSettle();
@@ -1467,19 +1477,18 @@ void main() {
     expect(find.text('文本模型'), findsOneWidget);
     expect(find.text('视频模型'), findsOneWidget);
 
-    await t.tap(find.text('运行策略'));
+    await t.tap(find.text('配置发布'));
     await t.pumpAndSettle();
-    expect(find.text('V3 模型任务的服务端资源与产物策略'), findsOneWidget);
-    expect(find.byKey(const Key('v3-template-summary')), findsOneWidget);
-
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
-    expect(find.text('拷贝配置'), findsOneWidget);
-    expect(find.text('回滚配置'), findsOneWidget);
-    expect(find.text('锁定版本'), findsOneWidget);
-    expect(find.text('解锁版本'), findsOneWidget);
-    expect(find.text('暂无历史版本'), findsOneWidget);
-    expect(find.text('保存过一版配置后,这里可查看与对比历史版本'), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsOneWidget);
+    expect(find.text('文本模板'), findsOneWidget);
+    expect(find.text('可用分辨率'), findsOneWidget);
+    expect(find.byKey(const Key('publish-history-toggle')), findsOneWidget);
+    expect(find.text('拷贝配置'), findsNothing);
+    expect(find.text('锁定版本'), findsNothing);
+    expect(find.text('保存配置'), findsNothing);
+    expect(find.text('重置'), findsNothing);
+    expect(find.text('保存新版本'), findsNothing);
+    expect(find.text('重新加载'), findsNothing);
   });
 
   testWidgets('版本管理页:当前版本徽标;防抖自动保存回传 base_version;冲突 → 自动接管 + Toast', (
@@ -1493,12 +1502,11 @@ void main() {
     await t.pumpAndSettle();
 
     // 进版本管理页:当前版本徽标 = 加载时的 3(编辑入口在表单页,与 store 同源)
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
     expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
-    st.paramsV3.editFromJsonText(_sevenDomainJson(targetDuration: 1));
+    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 1));
     await t.pump(const Duration(milliseconds: 500));
     expect(api.putBaseVersion, isNull);
     await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
@@ -1514,7 +1522,7 @@ void main() {
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
     );
-    st.paramsV3.editFromJsonText(_sevenDomainJson(targetDuration: 2));
+    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 2));
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
     await t.pump();
@@ -1603,11 +1611,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    // 先进表单页完成加载(store 进入 idle,此后不再 notify),再进版本管理页
-    await t.tap(find.text('任务界面'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
     // 默认单选最新 v3:单版本只读视图,完整展示动态 JSON
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
@@ -1618,18 +1622,18 @@ void main() {
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
-    await t.tap(find.byKey(const Key('v3:version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(api.histDetailRequests, contains(2));
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     // Ctrl+单击 v3 → 两版本对比:基线 v2 红 −(600),目标 v3 绿 +(900)
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('v3:version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('v3:sign-chip-2')), findsOneWidget);
-    expect(find.byKey(const Key('v3:sign-chip-3')), findsOneWidget);
+    expect(find.byKey(const Key('v2:sign-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('v2:sign-chip-3')), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"worker_count": 1'), findsOneWidget);
@@ -1645,7 +1649,7 @@ void main() {
       isNull,
     );
     // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
-    await t.tap(find.byKey(const Key('v3:version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
@@ -1676,13 +1680,12 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
     expect(find.text('v3'), findsOneWidget);
     expect(find.text('v2'), findsOneWidget);
 
     // 点击版本行只切换对比,不再直接弹回滚
-    await t.tap(find.byKey(const Key('v3:version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v2'), findsNothing);
     // 显式回滚按钮 → 确认对话框
@@ -1731,12 +1734,11 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
-    expect(find.byKey(const Key('v3:copy-version-3')), findsOneWidget);
-    expect(find.byKey(const Key('v3:copy-version-2')), findsOneWidget);
-    await t.tap(find.byKey(const Key('v3:copy-version-2')));
+    expect(find.byKey(const Key('v2:copy-version-3')), findsOneWidget);
+    expect(find.byKey(const Key('v2:copy-version-2')), findsOneWidget);
+    await t.tap(find.byKey(const Key('v2:copy-version-2')));
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));
     expect(find.text('已拷贝 v2 配置 JSON'), findsOneWidget);
@@ -1782,8 +1784,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
     // 默认单选 v3(未锁):锁定可用、解锁置灰;顶部拷贝 = v3(900)
     expect(
@@ -1809,7 +1810,7 @@ void main() {
 
     // 选中 v2:顶部拷贝 = v2(600);顶部锁定走阈值弹框,锁定后解锁可用、锁定置灰
     copied = null;
-    await t.tap(find.byKey(const Key('v3:version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('copy-btn')));
     await t.pumpAndSettle();
@@ -1884,12 +1885,11 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
     // 默认单选最新 v3;Ctrl+单击 v3 不退选
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('v3:version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
     expect(find.text('在左侧选择一个历史版本'), findsNothing);
@@ -1900,15 +1900,15 @@ void main() {
     );
 
     // 对比态 Ctrl+单击其一仍可退出对比回单看(不为空)
-    await t.tap(find.byKey(const Key('v3:version-item-2')));
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('v3:version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('v3:sign-chip-3')), findsOneWidget); // 对比中
+    expect(find.byKey(const Key('v2:sign-chip-3')), findsOneWidget); // 对比中
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.tap(find.byKey(const Key('v3:version-item-3')));
+    await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
     // 退掉 v3 后剩 v2 单看,仍非空且按钮可用
@@ -1955,12 +1955,11 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
     // 右键 v2(未选中)→ 菜单两项(按 Key 断言:菜单项文案与页顶回滚按钮同名)
     await t.tap(
-      find.byKey(const Key('v3:version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2007,7 +2006,7 @@ void main() {
 
     // 右键 v2 → 回滚:未选中版本详情未加载,对话框信息取自历史条目(含操作人)
     await t.tap(
-      find.byKey(const Key('v3:version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2044,12 +2043,11 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
     // v2 未锁定:锁定可用、解锁置灰
     await t.tap(
-      find.byKey(const Key('v3:version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2078,11 +2076,11 @@ void main() {
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
     await t.pumpAndSettle();
     // 锁定徽标上行
-    expect(find.byKey(const Key('v3:lock-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('v2:lock-chip-2')), findsOneWidget);
 
     // v2 已锁定:锁定置灰、解锁可用 → 二次确认 → deleteParamLock
     await t.tap(
-      find.byKey(const Key('v3:version-item-2')),
+      find.byKey(const Key('v2:version-item-2')),
       buttons: kSecondaryMouseButton,
     );
     await t.pumpAndSettle();
@@ -2105,7 +2103,7 @@ void main() {
     expect(find.textContaining('已解锁 v2'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('v3:lock-chip-2')), findsNothing);
+    expect(find.byKey(const Key('v2:lock-chip-2')), findsNothing);
   });
 
   testWidgets('版本管理:粘贴新建版本——仅校验 object 并完整替换落盘', (t) async {
@@ -2128,8 +2126,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
 
     await t.tap(find.byKey(const Key('paste-create-btn')));
     await t.pumpAndSettle();
@@ -2203,13 +2200,12 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle(); // 自动选中 v3
+    await _openV2Versions(t); // 自动选中 v3
     expect(find.textContaining('"note": "new"'), findsOneWidget);
 
-    await t.tap(find.byKey(const Key('v3:version-item-2'))); // v2 请求在途
+    await t.tap(find.byKey(const Key('v2:version-item-2'))); // v2 请求在途
     await t.pump();
-    await t.tap(find.byKey(const Key('v3:version-item-3'))); // 立即切回 v3
+    await t.tap(find.byKey(const Key('v2:version-item-3'))); // 立即切回 v3
     await t.pump();
     await t.pump(const Duration(milliseconds: 600)); // v2 旧响应到达,应被丢弃
     await t.pumpAndSettle();
@@ -2227,8 +2223,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await t.tap(find.text('版本管理'));
-    await t.pumpAndSettle();
+    await _openV2Versions(t);
     expect(find.textContaining('加载失败:db down'), findsOneWidget);
 
     api.histDetailError = null;

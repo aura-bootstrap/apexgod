@@ -50,7 +50,9 @@ class AppState extends ChangeNotifier {
   Timer? _ffmpegStartupReconcile;
   Timer? _resourceUsageTimer;
   Timer? _reconnectTimer;
+  Timer? _configRefreshTimer;
   bool _resourceUsageInFlight = false;
+  bool _configRefreshInFlight = false;
   int _ffmpegStartupGeneration = 0;
   int _retrySec = 1;
   bool _closing = false;
@@ -60,13 +62,36 @@ class AppState extends ChangeNotifier {
     _connectEvents();
     await refreshCardkey(reconcile: true);
     if (cardkey.isActive) {
-      config = await client.getConfig();
+      await refreshConfig(refresh: false);
     }
     await Future.wait([refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     await refreshTasks(toLatest: true);
     notifyListeners();
     _startFFmpegStartupReconcile();
+    _startConfigUpdates();
+  }
+
+  Future<void> refreshConfig({bool refresh = true}) async {
+    if (_closing || !cardkey.isActive || _configRefreshInFlight) return;
+    _configRefreshInFlight = true;
+    try {
+      config = await client.getConfig(refresh: refresh);
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _configRefreshInFlight = false;
+    }
+  }
+
+  void _startConfigUpdates({bool refreshNow = true}) {
+    _configRefreshTimer?.cancel();
+    if (_closing || !cardkey.isActive) return;
+    if (refreshNow) unawaited(refreshConfig());
+    _configRefreshTimer = Timer.periodic(
+      const Duration(minutes: 10),
+      (_) => unawaited(refreshConfig()),
+    );
   }
 
   void _startFFmpegStartupReconcile() {
@@ -336,17 +361,15 @@ class AppState extends ChangeNotifier {
     }
     cardkey = next;
     cardkeyError = '';
-    try {
-      config = await client.getConfig();
-    } catch (_) {
-      // 激活结果已确定；配置失败不回滚授权，创建任务时仍会重新下发并校验。
-    }
+    await refreshConfig();
+    _startConfigUpdates(refreshNow: false);
     notifyListeners();
   }
 
   /// 清除本地激活(不换绑;换绑须管理端解绑)。
   Future<void> deactivateCard() async {
     cardkey = await client.cardkeyDeactivate();
+    _configRefreshTimer?.cancel();
     notifyListeners();
   }
 
@@ -595,6 +618,7 @@ class AppState extends ChangeNotifier {
     _ffmpegStartupReconcile?.cancel();
     _resourceUsageTimer?.cancel();
     _reconnectTimer?.cancel();
+    _configRefreshTimer?.cancel();
     client.closeEvents();
     final cancellation = _sseSub?.cancel();
     if (cancellation != null) {

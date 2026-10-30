@@ -85,8 +85,9 @@ class EngineClient {
   /// 全部 HTTP 调用携带本地令牌头(引擎 withLocalToken 闸)。
   Map<String, String> get _authHeaders => {'X-Fengshen-Token': _token};
 
-  Future<Map<String, dynamic>> getConfig() async {
-    final j = decodeJsonObject(await _get('/api/config'));
+  Future<Map<String, dynamic>> getConfig({bool refresh = true}) async {
+    final j = decodeJsonObject(
+        await _get(refresh ? '/api/config' : '/api/config?refresh=false'));
     final config = j['config'];
     if (config is! Map) {
       throw const FormatException('V3 配置响应缺少 config 对象');

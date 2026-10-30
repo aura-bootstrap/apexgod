@@ -37,9 +37,10 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _duration = TextEditingController(text: '8');
   final _outputDir = TextEditingController();
   late final List<TextTemplateInfo> _templates;
+  late final List<String> _resolutions;
   String? _selectedTemplateKey;
   String? _templateError;
-  String _resolution = generationResolutions.first;
+  late String _resolution;
   String _ratio = '16:9';
   String _imagePath = '';
   String _imageSHA256 = '';
@@ -51,6 +52,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   void initState() {
     super.initState();
     _templates = textTemplatesFromConfig(widget.state.config);
+    _resolutions = resolutionsFromConfig(widget.state.config);
+    _resolution = _resolutions.first;
     if (_templates.isNotEmpty) _selectedTemplateKey = _templates.first.selectionKey;
   }
 
@@ -322,7 +325,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                     child: StyledDropdown(
                       key: const ValueKey('resolution-dropdown'),
                       value: _resolution,
-                      options: generationResolutions,
+                      options: _resolutions,
                       decoration: const InputDecoration(labelText: '分辨率'),
                       onChanged: (value) {
                         if (value != null) setState(() => _resolution = value);

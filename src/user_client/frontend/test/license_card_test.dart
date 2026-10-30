@@ -150,5 +150,6 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
+    st.dispose();
   });
 }

@@ -253,6 +253,47 @@ func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
 	}
 }
 
+func TestV3ConditionalConfigRefresh(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3Prompt(t, s, "conditional-v1", 0)
+	fixture := activateV3Device(t, s)
+	conditionalTaskInfo := func(base int64) []byte {
+		raw, err := json.Marshal(map[string]any{
+			"config_track": "v3", "ver": "3.0.0", "contract_version": core.V3ContractVersion,
+			"base_param_version": base,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	initial := call(t, s, v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "conditional-initial"), "10.30.0.1")
+	if !initial.OK || initial.ParamVersion != 1 || initial.ParamPack == nil {
+		t.Fatalf("首次应完整下发: %+v", initial)
+	}
+	unchanged := call(t, s, v3DeviceEnvelope(t, fixture, conditionalTaskInfo(1), "conditional-unchanged"), "10.30.0.1")
+	if !unchanged.OK || unchanged.ParamVersion != 1 || unchanged.ParamPack != nil || unchanged.ConfigTrack != core.ConfigTrackV3 || unchanged.ContractVersion != core.V3ContractVersion {
+		t.Fatalf("同版本应省略参数包: %+v", unchanged)
+	}
+	saveV3Prompt(t, s, "conditional-v2", 1)
+	changed := call(t, s, v3DeviceEnvelope(t, fixture, conditionalTaskInfo(1), "conditional-changed"), "10.30.0.1")
+	if !changed.OK || changed.ParamVersion != 2 || changed.ParamPack == nil {
+		t.Fatalf("版本变化应完整下发: %+v", changed)
+	}
+	var params map[string]any
+	aad, err := core.ParamAADForTrack(core.ConfigTrackV3, fixture.key, "conditional-changed", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.UnpackParams(fixture.paramKey, changed.ParamPack, aad, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params["client"].(map[string]any)["ui"].(map[string]any)["prompt_placeholder"] != "conditional-v2" {
+		t.Fatalf("应下发新版本内容: %v", params)
+	}
+}
+
 func TestV3RawTaskInfoVerifiedBeforeParsing(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveV3Prompt(t, s, "raw-task-info", 0)

@@ -215,6 +215,7 @@ type server struct {
 	// V3 生产路径使用独立 store/orchestrator；v3Runs 与 V2 runs 不共享状态。
 	v3         *v3engine.Engine
 	v3Store    *v3store.Store
+	v3Config   *cardkey.V3ConfigCache
 	v3Runs     map[string]context.CancelFunc
 	v3Err      error
 	v3DataRoot string

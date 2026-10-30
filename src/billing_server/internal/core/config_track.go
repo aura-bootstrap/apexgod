@@ -116,6 +116,7 @@ type resolvedConfig struct {
 	Track           ConfigTrack
 	ParamVersion    int64
 	ContractVersion int
+	Unchanged       bool
 	ClientParams    map[string]any
 	ServerPolicy    V3ServerPolicy
 	ParamKeyEnc     string

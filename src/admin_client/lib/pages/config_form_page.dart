@@ -119,8 +119,6 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                 ),
                 const SizedBox(height: 16),
               ],
-              if (store.track == ConfigTrack.v3 && p.navId == 'v3:policy')
-                V3TemplateSummary(store: store),
             ],
           ],
         ),

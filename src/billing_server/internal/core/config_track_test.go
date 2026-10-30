@@ -156,7 +156,7 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	}
 }
 
-func TestV3ClientParamsProjectsOnlyUIAndTemplates(t *testing.T) {
+func TestV3ClientParamsProjectsOnlyUITemplatesAndResolutions(t *testing.T) {
 	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{
 		"client":{"ui":{"prompt_placeholder":"模板提示"}},
 		"server":{
@@ -180,8 +180,12 @@ func TestV3ClientParamsProjectsOnlyUIAndTemplates(t *testing.T) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		t.Fatal(err)
 	}
-	if len(root) != 3 || root["contract_version"] == nil || root["client"] == nil || root["templates"] == nil {
-		t.Fatalf("client 投影根字段应仅为 contract/client/templates: %s", raw)
+	if len(root) != 4 || root["contract_version"] == nil || root["client"] == nil || root["templates"] == nil || root["resolutions"] == nil {
+		t.Fatalf("client 投影根字段应仅为 contract/client/templates/resolutions: %s", raw)
+	}
+	var resolutions []string
+	if err := json.Unmarshal(root["resolutions"], &resolutions); err != nil || len(resolutions) != 2 || resolutions[0] != "768P" || resolutions[1] != "2K" {
+		t.Fatalf("分辨率投影错误: %s %v", root["resolutions"], err)
 	}
 	var templates []map[string]any
 	if err := json.Unmarshal(root["templates"], &templates); err != nil {

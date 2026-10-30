@@ -35,6 +35,7 @@ type fakeGuard struct {
 	fetchErr            error
 	disableAutoDownload bool
 	omitTemplates       bool
+	resolutions         []string
 }
 
 func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardkey.V3ConfigRef, error) {
@@ -57,9 +58,13 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 	if g.omitTemplates {
 		templates = nil
 	}
+	resolutions := g.resolutions
+	if resolutions == nil {
+		resolutions = []string{"768P", "2K"}
+	}
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
-	}, Templates: templates}, &ref, nil
+	}, Templates: templates, Resolutions: resolutions}, &ref, nil
 }
 
 func (g *fakeGuard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
@@ -569,6 +574,24 @@ func waitEngineRun(t *testing.T, done <-chan error) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("engine run did not finish")
+	}
+}
+
+func TestCreateRejectsResolutionRemovedFromCurrentConfig(t *testing.T) {
+	fake := newFakeGeneration(t)
+	store := openEngineStore(t, t.TempDir())
+	defer store.Close()
+	guard := &fakeGuard{
+		ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}, resolutions: []string{"768P"},
+	}
+	engine := newTestEngine(t, store, fake, guard)
+	draft := portraitDraft(t, t.TempDir())
+	draft.Resolution = "2K"
+	if _, err := engine.Create(context.Background(), draft); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("当前配置不允许的分辨率应拒绝: %v", err)
+	}
+	if fake.createAttempts != 0 {
+		t.Fatalf("本地校验失败不得创建远程任务: %d", fake.createAttempts)
 	}
 }
 

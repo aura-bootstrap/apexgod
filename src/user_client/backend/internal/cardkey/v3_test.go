@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ func v3ConfigObject() map[string]any {
 				"auto_download":      false,
 			},
 		},
+		"resolutions": []any{"768P", "2K"},
 		"templates": []any{
 			map[string]any{
 				"id": "template-1", "version": 1, "name": "正脸模板",
@@ -70,6 +72,10 @@ func TestV3TaskInfoVersion(t *testing.T) {
 	want := `{"config_track":"v3","ver":"3.11.11","contract_version":2}`
 	if string(got) != want {
 		t.Fatalf("task_info=%s want %s", got, want)
+	}
+	conditional, err := V3TaskInfoAt("3.11.11", 7)
+	if err != nil || string(conditional) != `{"config_track":"v3","ver":"3.11.11","contract_version":2,"base_param_version":7}` {
+		t.Fatalf("条件 task_info=%s err=%v", conditional, err)
 	}
 	for _, version := range []string{"", "v3.0.0", "2.14.4", "3.0", "3.0.0+1", "3.a.0", "4.0.0"} {
 		if _, err := V3TaskInfo(version); err == nil {
@@ -159,6 +165,82 @@ func TestGuardFetchV3BindsSignedTaskInfoAndSuccessfulNonce(t *testing.T) {
 	}
 }
 
+func TestV3ConfigCacheConditionalRefreshAndOfflineFallback(t *testing.T) {
+	dir := t.TempDir()
+	identity, err := LoadOrCreateDeviceIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := v3TestKey()
+	kf, err := NewKeyFile(v3TestCard, identity.DeviceID, key, 1, 999, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kf.DeviceVersion = deviceIdentityVersion
+	kf.DeviceID = identity.DeviceID
+	if err := SaveKeyFile(dir, kf); err != nil {
+		t.Fatal(err)
+	}
+	version := int64(4)
+	calls := 0
+	offline := false
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if offline {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		var env envelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var taskInfo struct {
+			BaseParamVersion int64 `json:"base_param_version"`
+		}
+		if err := json.Unmarshal(env.TaskInfo, &taskInfo); err != nil {
+			t.Error(err)
+		}
+		response := map[string]any{
+			"ok": true, "config_track": "v3", "contract_version": 2, "param_version": version,
+		}
+		if taskInfo.BaseParamVersion != version {
+			response["param_pack"] = packForTest(t, key, v3ConfigObject(), V3ParamAAD(env.Auth.CardKey, env.Auth.Nonce, version))
+		}
+		json.NewEncoder(w).Encode(response)
+	}))
+	defer srv.Close()
+	guard := &Guard{
+		ExeDir: dir, Client: &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}, HardwareFunc: testHardware,
+	}
+	cachePath := filepath.Join(dir, "cache", "config.json")
+	cache := OpenV3ConfigCache(guard, cachePath)
+	config, ref, err := cache.Get(context.Background(), "3.11.11", false)
+	if err != nil || config == nil || ref.ParamVersion != 4 || calls != 1 {
+		t.Fatalf("无缓存时应联网完整获取: config=%+v ref=%+v calls=%d err=%v", config, ref, calls, err)
+	}
+	config, ref, err = cache.FetchV3(context.Background(), "3.11.11")
+	if err != nil || config == nil || ref.ParamVersion != 4 || calls != 2 {
+		t.Fatalf("同版本应复用缓存: config=%+v ref=%+v calls=%d err=%v", config, ref, calls, err)
+	}
+	version = 5
+	_, ref, err = cache.FetchV3(context.Background(), "3.11.11")
+	if err != nil || ref.ParamVersion != 5 || calls != 3 {
+		t.Fatalf("版本变化应下载新包: ref=%+v calls=%d err=%v", ref, calls, err)
+	}
+	offline = true
+	config, ref, err = cache.FetchV3(context.Background(), "3.11.11")
+	if err != nil || config == nil || ref.ParamVersion != 5 {
+		t.Fatalf("刷新失败应回退最后有效配置: config=%+v ref=%+v err=%v", config, ref, err)
+	}
+	reopened := OpenV3ConfigCache(guard, cachePath)
+	_, ref, err = reopened.Get(context.Background(), "3.11.11", false)
+	if err != nil || ref.ParamVersion != 5 {
+		t.Fatalf("重启后应读取持久缓存: ref=%+v err=%v", ref, err)
+	}
+}
+
 func TestV3ErrorHints(t *testing.T) {
 	if got := Hint(ErrV3ServerUpgrade); got != "服务器需升级以支持 V3 ["+codeLocalV3ServerUpgrade+"]" {
 		t.Fatalf("旧服务器提示错误: %q", got)
@@ -207,7 +289,7 @@ func TestFetchV3RejectsInvalidResponse(t *testing.T) {
 			}))
 			defer srv.Close()
 			client := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(time.Duration) {}}
-			_, err := client.fetchV3ParamsDevice(context.Background(), v3TestCard, identity.DeviceID, "3.0.0", identity, fingerprints)
+			_, err := client.fetchV3ParamsDevice(context.Background(), v3TestCard, identity.DeviceID, "3.0.0", 0, identity, fingerprints)
 			if err == nil {
 				t.Fatal("非法响应应失败")
 			}

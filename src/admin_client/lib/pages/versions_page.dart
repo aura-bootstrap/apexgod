@@ -20,10 +20,12 @@ import '../widgets/top_toast.dart';
 class VersionsPage extends StatefulWidget {
   final AdminState state;
   final ConfigStore store;
+  final bool embedded;
   const VersionsPage({
     super.key,
     required this.state,
     required this.store,
+    this.embedded = false,
   });
 
   @override
@@ -43,6 +45,7 @@ class _VersionsPageState extends State<VersionsPage> {
   bool _busy = false; // 锁定/解锁请求进行中,防重复点击
 
   ConfigStore get store => widget.store;
+  bool get _simplified => store.track == ConfigTrack.v3;
 
   bool get _comparing => _picked.length == 2;
   int get _base => _comparing ? math.min(_picked[0], _picked[1]) : -1;
@@ -66,8 +69,10 @@ class _VersionsPageState extends State<VersionsPage> {
     store.ensureLoaded();
     // ignore: discarded_futures
     _loadHist();
-    // ignore: discarded_futures
-    _loadLocks();
+    if (!_simplified) {
+      // ignore: discarded_futures
+      _loadLocks();
+    }
   }
 
   @override
@@ -125,7 +130,7 @@ class _VersionsPageState extends State<VersionsPage> {
 
   void _pick(int version, bool ctrl) {
     setState(() {
-      if (!ctrl) {
+      if (_simplified || !ctrl) {
         _picked = [version];
       } else if (_picked.contains(version)) {
         // 单选态再 Ctrl+点击不退选:任何时刻都保持至少一个选中版本
@@ -197,6 +202,7 @@ class _VersionsPageState extends State<VersionsPage> {
   /// 版本行/版本片右键菜单:拷贝配置 / 回滚配置 / 锁定版本 / 解锁版本
   /// (不改动当前选中态;锁定/解锁按该版本现有锁定线互斥置灰)。
   Future<void> _rowMenu(Offset pos, int v) async {
+    if (_simplified) return;
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final locked = _lockOf(v) != null;
     final picked = await showMenu<String>(
@@ -479,16 +485,18 @@ class _VersionsPageState extends State<VersionsPage> {
       builder: (context, _) {
         final narrow = MediaQuery.of(context).size.width < 720;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          padding: widget.embedded
+              ? const EdgeInsets.fromLTRB(16, 0, 16, 16)
+              : const EdgeInsets.fromLTRB(24, 20, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Text(
-                    '版本管理',
+                    widget.embedded ? '发布记录' : '版本管理',
                     style: TextStyle(
-                      fontSize: 21,
+                      fontSize: widget.embedded ? 14 : 21,
                       fontWeight: FontWeight.w700,
                       color: t.ink,
                     ),
@@ -519,57 +527,62 @@ class _VersionsPageState extends State<VersionsPage> {
                     runSpacing: 8,
                     alignment: WrapAlignment.end,
                     children: [
-                      OutlinedButton.icon(
-                        key: const Key('copy-btn'),
-                        onPressed: _singlePicked
-                            ? () => _copyVersion(_picked.single)
-                            : null,
-                        icon: const Icon(Icons.copy_all, size: 15),
-                        label: const Text('拷贝配置'),
-                      ),
+                      if (!_simplified)
+                        OutlinedButton.icon(
+                          key: const Key('copy-btn'),
+                          onPressed: _singlePicked
+                              ? () => _copyVersion(_picked.single)
+                              : null,
+                          icon: const Icon(Icons.copy_all, size: 15),
+                          label: const Text('拷贝配置'),
+                        ),
                       OutlinedButton.icon(
                         key: const Key('rollback-btn'),
                         onPressed: _singlePicked ? _rollback : null,
                         icon: const Icon(Icons.history, size: 15),
                         label: const Text('回滚配置'),
                       ),
-                      OutlinedButton.icon(
-                        key: const Key('lock-version-button'),
-                        onPressed: (_singlePicked &&
-                                !_busy &&
-                                _lockOf(_picked.single) == null)
-                            ? () => _lockVersion(_picked.single)
-                            : null,
-                        icon: const Icon(Icons.lock_outline, size: 15),
-                        label: const Text('锁定版本'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('unlock-version-button'),
-                        onPressed: (_singlePicked &&
-                                !_busy &&
-                                _lockOf(_picked.single) != null)
-                            ? () => _unlockVersion(_picked.single)
-                            : null,
-                        icon: const Icon(Icons.lock_open, size: 15),
-                        label: const Text('解锁版本'),
-                      ),
-                      FilledButton.icon(
-                        key: const Key('paste-create-btn'),
-                        onPressed: store.loading ? null : _pasteCreate,
-                        icon: const Icon(Icons.content_paste_go, size: 15),
-                        label: const Text('新建版本'),
-                      ),
+                      if (!_simplified) ...[
+                        OutlinedButton.icon(
+                          key: const Key('lock-version-button'),
+                          onPressed: (_singlePicked &&
+                                  !_busy &&
+                                  _lockOf(_picked.single) == null)
+                              ? () => _lockVersion(_picked.single)
+                              : null,
+                          icon: const Icon(Icons.lock_outline, size: 15),
+                          label: const Text('锁定版本'),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('unlock-version-button'),
+                          onPressed: (_singlePicked &&
+                                  !_busy &&
+                                  _lockOf(_picked.single) != null)
+                              ? () => _unlockVersion(_picked.single)
+                              : null,
+                          icon: const Icon(Icons.lock_open, size: 15),
+                          label: const Text('解锁版本'),
+                        ),
+                        FilledButton.icon(
+                          key: const Key('paste-create-btn'),
+                          onPressed: store.loading ? null : _pasteCreate,
+                          icon: const Icon(Icons.content_paste_go, size: 15),
+                          label: const Text('新建版本'),
+                        ),
+                      ],
                     ],
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
-                '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
-                '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚/锁定/解锁版本;'
-                '锁定后客户端版本不高于阈值的请求固定读该快照,'
-                '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
-                '新建版本(粘贴 JSON)会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
+                _simplified
+                    ? '每次发布都会保留不可变快照；选择历史版本可回滚为新的发布版本。'
+                    : '单击版本行单独查看该版本;Ctrl+单击点选两个版本做红−/绿+对比;'
+                        '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚/锁定/解锁版本;'
+                        '锁定后客户端版本不高于阈值的请求固定读该快照,'
+                        '解锁需二次确认;表单页改动防抖 1s 自动保存并产生新版本;'
+                        '新建版本(粘贴 JSON)会将完整 JSON 对象保存为新版本(未填写的配置项自动补全:优先沿用当前值,缺省用默认值)',
                 style: TextStyle(fontSize: 12, color: t.dim),
               ),
               const SizedBox(height: 14),
@@ -635,7 +648,9 @@ class _VersionsPageState extends State<VersionsPage> {
             padding: const EdgeInsets.symmetric(vertical: 1),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
+              onSecondaryTapUp: _simplified
+                  ? null
+                  : (d) => _rowMenu(d.globalPosition, e.version),
               child: InkWell(
                 key: Key('${store.track.name}:version-item-${e.version}'),
                 borderRadius: BorderRadius.circular(8),
@@ -689,19 +704,21 @@ class _VersionsPageState extends State<VersionsPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 2),
-                      SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: IconButton(
-                          key: Key('${store.track.name}:copy-version-${e.version}'),
-                          padding: EdgeInsets.zero,
-                          iconSize: 12.5,
-                          tooltip: '拷贝配置',
-                          onPressed: () => _copyVersion(e.version),
-                          icon: Icon(Icons.copy_all, color: t.faint),
+                      if (!_simplified) ...[
+                        const SizedBox(width: 2),
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: IconButton(
+                            key: Key('${store.track.name}:copy-version-${e.version}'),
+                            padding: EdgeInsets.zero,
+                            iconSize: 12.5,
+                            tooltip: '拷贝配置',
+                            onPressed: () => _copyVersion(e.version),
+                            icon: Icon(Icons.copy_all, color: t.faint),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

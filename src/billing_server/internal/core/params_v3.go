@@ -236,7 +236,7 @@ func validateV3PayloadScope(raw any, includeSystem bool) error {
 		return fmt.Errorf("server 须为对象")
 	}
 	allowedServerKeys := []string{
-		"templates", "allowed_artifact_kinds", "max_jobs_per_principal",
+		"templates", "allowed_resolutions", "allowed_artifact_kinds", "max_jobs_per_principal",
 		"quota_units", "max_active_quota_units", "max_input_bytes", "max_output_duration_ms",
 		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
 		"max_refinement_attempts", "refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
@@ -257,6 +257,9 @@ func validateV3PayloadScope(raw any, includeSystem bool) error {
 		}
 	}
 	if err := validateV3Templates(server["templates"]); err != nil {
+		return err
+	}
+	if err := validateV3Resolutions(server["allowed_resolutions"]); err != nil {
 		return err
 	}
 	kinds, ok := server["allowed_artifact_kinds"].([]any)
@@ -365,6 +368,25 @@ func validateV3Templates(raw any) error {
 				return fmt.Errorf("%s.%s 须为非空且不超过 %d 字符的字符串", path, field.name, field.maxRunes)
 			}
 		}
+	}
+	return nil
+}
+
+func validateV3Resolutions(raw any) error {
+	resolutions, ok := raw.([]any)
+	if !ok || len(resolutions) == 0 {
+		return fmt.Errorf("server.allowed_resolutions 须为非空数组")
+	}
+	seen := make(map[string]struct{}, len(resolutions))
+	for _, rawResolution := range resolutions {
+		resolution, ok := rawResolution.(string)
+		if !ok || resolution != "768P" && resolution != "2K" {
+			return fmt.Errorf("server.allowed_resolutions 仅支持 768P、2K")
+		}
+		if _, exists := seen[resolution]; exists {
+			return fmt.Errorf("server.allowed_resolutions 含重复项 %s", resolution)
+		}
+		seen[resolution] = struct{}{}
 	}
 	return nil
 }
@@ -595,6 +617,11 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	for _, rawTemplate := range rawTemplates {
 		templates = append(templates, v3TextTemplateFromConfig(rawTemplate.(map[string]any)))
 	}
+	rawResolutions := server["allowed_resolutions"].([]any)
+	resolutions := make([]string, 0, len(rawResolutions))
+	for _, rawResolution := range rawResolutions {
+		resolutions = append(resolutions, rawResolution.(string))
+	}
 	return map[string]any{
 		"contract_version": V3ContractVersion,
 		"client": map[string]any{
@@ -603,7 +630,8 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 				"auto_download":      ui["auto_download"],
 			},
 		},
-		"templates": templates,
+		"templates":   templates,
+		"resolutions": resolutions,
 	}, nil
 }
 

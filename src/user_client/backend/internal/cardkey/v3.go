@@ -33,6 +33,7 @@ type V3Config struct {
 	ContractVersion int              `json:"contract_version"`
 	Client          V3ClientConfig   `json:"client"`
 	Templates       []V3TextTemplate `json:"templates"`
+	Resolutions     []string         `json:"resolutions"`
 }
 
 type V3ClientConfig struct {
@@ -60,15 +61,17 @@ type V3ConfigRef struct {
 }
 
 type v3ParamDownload struct {
-	Pack  *ParamPack
-	Nonce string
-	Ref   V3ConfigRef
+	Pack      *ParamPack
+	Nonce     string
+	Ref       V3ConfigRef
+	Unchanged bool
 }
 
 type v3ConfigWire struct {
 	ContractVersion *int              `json:"contract_version"`
 	Client          *v3ClientWire     `json:"client"`
 	Templates       *[]V3TextTemplate `json:"templates"`
+	Resolutions     *[]string         `json:"resolutions"`
 }
 
 type v3ClientWire struct {
@@ -104,16 +107,41 @@ func validateV3TemplatesForClient(templates []V3TextTemplate) error {
 	return nil
 }
 
+func validateV3ResolutionsForClient(resolutions []string) error {
+	if len(resolutions) == 0 {
+		return fmt.Errorf("%w: resolutions 不得为空", ErrV3Config)
+	}
+	seen := make(map[string]struct{}, len(resolutions))
+	for _, resolution := range resolutions {
+		if resolution != "768P" && resolution != "2K" {
+			return fmt.Errorf("%w: resolutions 含不支持的分辨率", ErrV3Config)
+		}
+		if _, exists := seen[resolution]; exists {
+			return fmt.Errorf("%w: resolutions 含重复项", ErrV3Config)
+		}
+		seen[resolution] = struct{}{}
+	}
+	return nil
+}
+
 func V3TaskInfo(clientVersion string) (json.RawMessage, error) {
+	return V3TaskInfoAt(clientVersion, 0)
+}
+
+func V3TaskInfoAt(clientVersion string, baseParamVersion int64) (json.RawMessage, error) {
 	clientVersion = strings.TrimSpace(clientVersion)
 	if !validV3ClientVersion(clientVersion) {
 		return nil, fmt.Errorf("V3 客户端版本须为 3.x.y 数字形式")
 	}
+	if baseParamVersion < 0 {
+		return nil, fmt.Errorf("V3 基准参数版本不得为负数")
+	}
 	return json.Marshal(struct {
-		ConfigTrack     string `json:"config_track"`
-		Version         string `json:"ver"`
-		ContractVersion int    `json:"contract_version"`
-	}{ConfigTrack: V3ConfigTrack, Version: clientVersion, ContractVersion: V3ContractVersion})
+		ConfigTrack      string `json:"config_track"`
+		Version          string `json:"ver"`
+		ContractVersion  int    `json:"contract_version"`
+		BaseParamVersion int64  `json:"base_param_version,omitempty"`
+	}{ConfigTrack: V3ConfigTrack, Version: clientVersion, ContractVersion: V3ContractVersion, BaseParamVersion: baseParamVersion})
 }
 
 func validV3ClientVersion(version string) bool {
@@ -139,8 +167,8 @@ func V3ParamAAD(cardKey, taskNonce string, paramVersion int64) string {
 	return v3ParamAADPrefix + ParamAAD(cardKey, taskNonce, paramVersion)
 }
 
-func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, clientVersion string, identity *DeviceIdentity, fingerprints []HardwareFingerprint) (*v3ParamDownload, error) {
-	taskInfo, err := V3TaskInfo(clientVersion)
+func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, clientVersion string, baseParamVersion int64, identity *DeviceIdentity, fingerprints []HardwareFingerprint) (*v3ParamDownload, error) {
+	taskInfo, err := V3TaskInfoAt(clientVersion, baseParamVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +194,11 @@ func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, 
 		return nil, fmt.Errorf("%w: param_version 须为正整数", ErrV3Config)
 	}
 	if r.ParamPack == nil {
+		if baseParamVersion > 0 && r.ParamVersion == baseParamVersion {
+			return &v3ParamDownload{Unchanged: true, Nonce: used.Nonce, Ref: V3ConfigRef{
+				Track: V3ConfigTrack, ParamVersion: r.ParamVersion, ContractVersion: r.ContractVersion,
+			}}, nil
+		}
 		return nil, fmt.Errorf("%w: 服务端未回传参数包", ErrV3Config)
 	}
 	if r.ParamPack.V != v3ParamPackVersion {
@@ -243,18 +276,30 @@ func decodeV3Config(plaintext []byte) (*V3Config, error) {
 	if err := validateV3TemplatesForClient(templates); err != nil {
 		return nil, err
 	}
+	if wire.Resolutions == nil {
+		return nil, fmt.Errorf("%w: resolutions 缺失或类型非法", ErrV3Config)
+	}
+	resolutions := append([]string(nil), (*wire.Resolutions)...)
+	if err := validateV3ResolutionsForClient(resolutions); err != nil {
+		return nil, err
+	}
 	return &V3Config{
 		ContractVersion: *wire.ContractVersion,
 		Client: V3ClientConfig{UI: V3UIConfig{
 			PromptPlaceholder: *wire.Client.UI.PromptPlaceholder,
 			AutoDownload:      *wire.Client.UI.AutoDownload,
 		}},
-		Templates: templates,
+		Templates:   templates,
+		Resolutions: resolutions,
 	}, nil
 }
 
 func (g *Guard) FetchV3(ctx context.Context, clientVersion string) (*V3Config, *V3ConfigRef, error) {
-	if _, err := V3TaskInfo(clientVersion); err != nil {
+	return g.fetchV3(ctx, clientVersion, 0)
+}
+
+func (g *Guard) fetchV3(ctx context.Context, clientVersion string, baseParamVersion int64) (*V3Config, *V3ConfigRef, error) {
+	if _, err := V3TaskInfoAt(clientVersion, baseParamVersion); err != nil {
 		return nil, nil, err
 	}
 	if err := g.checkServer(); err != nil {
@@ -273,9 +318,12 @@ func (g *Guard) FetchV3(ctx context.Context, clientVersion string) (*V3Config, *
 		return nil, nil, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
 	}
 	defer zeroBytes(paramKey)
-	download, err := g.client().fetchV3ParamsDevice(ctx, kf.CardKey, kf.MachineHash, clientVersion, identity, fingerprints)
+	download, err := g.client().fetchV3ParamsDevice(ctx, kf.CardKey, kf.MachineHash, clientVersion, baseParamVersion, identity, fingerprints)
 	if err != nil {
 		return nil, nil, err
+	}
+	if download.Unchanged {
+		return nil, &download.Ref, nil
 	}
 	config, err := unpackV3Config(paramKey, download.Pack, kf.CardKey, download.Nonce, download.Ref.ParamVersion)
 	if err != nil {

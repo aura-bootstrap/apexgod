@@ -10,6 +10,7 @@ import 'pages/change_password_page.dart';
 import 'pages/config_form_page.dart';
 import 'pages/login_page.dart';
 import 'pages/users_page.dart';
+import 'pages/v3_publish_page.dart';
 import 'pages/versions_page.dart';
 import 'remember_store.dart';
 import 'state.dart';
@@ -257,33 +258,11 @@ class _AdminShellState extends State<AdminShell> {
     else
       _NavGroup('user-config', '用户配置', [
         _NavItem(
-          'v3:ui',
-          Icons.edit_note,
-          '任务界面',
-          () => ConfigFormPage(
-            key: const ValueKey('v3:ui'),
-            store: st.paramsV3,
-            page: _cfgV3('v3:ui'),
-            disabledRule: v3FieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v3:policy',
-          Icons.tune,
-          '运行策略',
-          () => ConfigFormPage(
-            key: const ValueKey('v3:policy'),
-            store: st.paramsV3,
-            page: _cfgV3('v3:policy'),
-            disabledRule: v3FieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v3:versions',
-          Icons.history,
-          '版本管理',
-          () => VersionsPage(
-            key: const ValueKey('v3:versions'),
+          'v3:publish',
+          Icons.publish_outlined,
+          '配置发布',
+          () => V3PublishPage(
+            key: const ValueKey('v3:publish'),
             state: st,
             store: st.paramsV3,
           ),
@@ -335,7 +314,7 @@ class _AdminShellState extends State<AdminShell> {
                                 _configVersion = version;
                                 _page = version == 'v2'
                                     ? 'v2:master'
-                                    : 'v3:ui';
+                                    : 'v3:publish';
                               });
                             },
                             child: Padding(

@@ -357,6 +357,7 @@ void main() {
     await t.pumpAndSettle();
     expect(box, [true]);
     expect(st.cardkey.isActive, isTrue);
+    st.dispose();
   });
 
   testWidgets('向导:截图模板表单不包含色带或 V2 素材选项', (t) async {

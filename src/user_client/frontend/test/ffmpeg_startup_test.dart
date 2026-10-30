@@ -12,6 +12,8 @@ class _StartupClient extends EngineClient {
   final List<String> order = [];
   int ffmpegCalls = 0;
   int configCalls = 0;
+  final configRefreshes = <bool>[];
+  Object? configError;
   int eventCancels = 0;
   int eventTransportCloses = 0;
   Future<void>? eventCancelBarrier;
@@ -36,9 +38,12 @@ class _StartupClient extends EngineClient {
   }
 
   @override
-  Future<Map<String, dynamic>> getConfig() async {
+  Future<Map<String, dynamic>> getConfig({bool refresh = true}) async {
     order.add('config');
     configCalls++;
+    configRefreshes.add(refresh);
+    final error = configError;
+    if (error != null) throw error;
     return {'ui': {'prompt_placeholder': '本地 V3 配置'}};
   }
 
@@ -108,6 +113,22 @@ void main() {
 
     await Future<void>.delayed(const Duration(milliseconds: 600));
     expect(client.ffmpegCalls, 4);
+
+    state.dispose();
+    await client.close();
+  });
+
+  test('激活启动先读缓存再后台刷新,刷新失败保留最后有效配置', () async {
+    final client = _StartupClient()..active = true;
+    final state = AppState(client);
+
+    await state.init();
+
+    expect(client.configRefreshes, [false, true]);
+    final cached = state.config;
+    client.configError = StateError('offline');
+    await state.refreshConfig();
+    expect(state.config, cached);
 
     state.dispose();
     await client.close();

@@ -244,6 +244,16 @@ List<TextTemplateInfo> textTemplatesFromConfig(Map<String, dynamic> config) =>
             template.name.trim().isNotEmpty)
         .toList();
 
+List<String> resolutionsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['768P', '2K'];
+  final resolutions = (config['resolutions'] as List? ?? const [])
+      .whereType<String>()
+      .where((resolution) => fallback.contains(resolution))
+      .toSet()
+      .toList();
+  return resolutions.isEmpty ? fallback : resolutions;
+}
+
 class TaskErrorInfo {
   final String code;
   final String message;

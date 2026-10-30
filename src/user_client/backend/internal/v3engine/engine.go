@@ -149,6 +149,16 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 	if config == nil || ref == nil {
 		return nil, errors.New("V3 configuration or reference is missing")
 	}
+	allowedResolution := false
+	for _, resolution := range config.Resolutions {
+		if resolution == draft.Resolution {
+			allowedResolution = true
+			break
+		}
+	}
+	if !allowedResolution {
+		return nil, fmt.Errorf("V3 resolution %q is not allowed by the current configuration", draft.Resolution)
+	}
 	template, err := selectTemplate(config, draft.TemplateID, draft.TemplateVersion)
 	if err != nil {
 		return nil, err

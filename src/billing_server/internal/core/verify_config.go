@@ -57,6 +57,7 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 
 	var paramVersion int64
 	var contractVersion int
+	var unchanged bool
 	var clientParams map[string]any
 	var serverPolicy V3ServerPolicy
 	switch track {
@@ -83,6 +84,10 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 		}
 		paramVersion = row.Version
 		contractVersion = V3ContractVersion
+		if rawBase, present := ti["base_param_version"]; present {
+			base, _ := positiveInt64(rawBase)
+			unchanged = base == row.Version
+		}
 		clientParams, err = V3ClientParams(row)
 		if err != nil {
 			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
@@ -99,7 +104,7 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 		return nil, cerr(CodeBadRequest, "config_track 非法")
 	}
 	return &resolvedConfig{
-		Track: track, ParamVersion: paramVersion, ContractVersion: contractVersion,
+		Track: track, ParamVersion: paramVersion, ContractVersion: contractVersion, Unchanged: unchanged,
 		ClientParams: clientParams, ServerPolicy: serverPolicy,
 		ParamKeyEnc: c.ParamKeyEnc, Principal: c.PK, ExpiresAt: c.ExpiresAt,
 	}, nil
@@ -128,6 +133,11 @@ func validateV3TaskInfo(ti map[string]any) error {
 	ver, ok := ti["ver"].(string)
 	if !ok || strings.TrimSpace(ver) == "" {
 		return fmt.Errorf("V3 请求必须携带非空 task_info.ver 字符串")
+	}
+	if rawBase, present := ti["base_param_version"]; present {
+		if _, ok := positiveInt64(rawBase); !ok {
+			return fmt.Errorf("V3 base_param_version 须为正整数")
+		}
 	}
 	return nil
 }

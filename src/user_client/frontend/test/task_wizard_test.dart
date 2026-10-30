@@ -38,7 +38,7 @@ void main() {
     secondImage = _MemoryImage(r'W:\input\second.png', secondBytes);
   });
 
-  AppState makeState({bool templates = true}) {
+  AppState makeState({bool templates = true, List<String>? resolutions}) {
     final state = AppState(EngineClient());
     state.config = {
       'templates': templates
@@ -61,6 +61,7 @@ void main() {
               },
             ]
           : [],
+      if (resolutions != null) 'resolutions': resolutions,
     };
     return state;
   }
@@ -109,6 +110,8 @@ void main() {
   test('官方生成枚举与正脸模板 DTO 完整', () {
     expect(generationResolutions, ['768P', '2K']);
     expect(generationRatios, ['16:9', '9:16']);
+    expect(resolutionsFromConfig({'resolutions': ['2K']}), ['2K']);
+    expect(resolutionsFromConfig({'resolutions': ['4K']}), ['768P', '2K']);
     final state = makeState();
     final templates = textTemplatesFromConfig(state.config);
     expect(templates, hasLength(2));
@@ -173,6 +176,23 @@ void main() {
     expect(result.ratio, '16:9');
     expect(result.durationSeconds, 8);
     expect(result.runNow, isFalse);
+    state.dispose();
+  });
+
+  testWidgets('生成表单:分辨率选项跟随当前授权配置', (t) async {
+    final state = makeState(resolutions: ['2K']);
+    final box = await showWizard(t, state, () async => firstImage);
+    await pickImage(t);
+    await enterOutput(t);
+    await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
+    await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
+    await t.pumpAndSettle();
+    expect(find.text('768P'), findsNothing);
+    await t.tap(find.text('2K').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('仅创建'));
+    await t.pumpAndSettle();
+    expect(box.single!.resolution, '2K');
     state.dispose();
   });
 
