@@ -1462,7 +1462,8 @@ void main() {
 
     await t.tap(find.text('模型配置'));
     await t.pumpAndSettle();
-    expect(find.text('V3 文本与视频模型的接入配置'), findsOneWidget);
+    expect(find.text('V3 文本与视频模型的接入配置'), findsNothing);
+    expect(find.byKey(const Key('config-json-toggle')), findsNothing);
     expect(find.text('文本模型'), findsOneWidget);
     expect(find.text('视频模型'), findsOneWidget);
 

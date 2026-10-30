@@ -9,7 +9,7 @@ import '../widgets/param_field.dart';
 import 'v3_provider_fields.dart';
 
 /// 配置区通用配置页(dev ConfigPageView 移植版,config-zone-dual-view T3):
-/// 页头(标题/副标题/自动保存状态)+ 表单分组或动态 JSON 编辑器。
+/// 页头(标题/副标题/自动保存状态)+ 表单分组。
 /// 无保存/重置按钮——任一改动经 ConfigStore 防抖 1s 自动落盘(FR-5/FR-6)。
 class ConfigFormPage extends StatefulWidget {
   final ConfigStore store;
@@ -28,14 +28,10 @@ class ConfigFormPage extends StatefulWidget {
 
 class _ConfigFormPageState extends State<ConfigFormPage> {
   ConfigStore get store => widget.store;
-  final _jsonController = TextEditingController();
-  bool _jsonMode = false;
 
   @override
   void initState() {
     super.initState();
-    _jsonController.text = store.prettyJson;
-    store.addListener(_syncJsonFromStore);
     // ignore: discarded_futures
     store.ensureLoaded();
   }
@@ -44,30 +40,9 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
   void didUpdateWidget(ConfigFormPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != widget.store) {
-      oldWidget.store.removeListener(_syncJsonFromStore);
-      _jsonController.text = store.prettyJson;
-      store.addListener(_syncJsonFromStore);
       // ignore: discarded_futures
       store.ensureLoaded();
     }
-  }
-
-  void _syncJsonFromStore() {
-    // 本地 JSON 输入期间不回写控制器，避免光标跳动。
-    if (store.lastOrigin == EditOrigin.json) return;
-    final pretty = store.prettyJson;
-    if (_jsonController.text == pretty) return;
-    _jsonController.value = TextEditingValue(
-      text: pretty,
-      selection: TextSelection.collapsed(offset: pretty.length),
-    );
-  }
-
-  @override
-  void dispose() {
-    store.removeListener(_syncJsonFromStore);
-    _jsonController.dispose();
-    super.dispose();
   }
 
   @override
@@ -90,25 +65,14 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                               fontSize: 21,
                               fontWeight: FontWeight.w700,
                               color: t.ink)),
-                      const SizedBox(height: 4),
-                      Text(
-                          _jsonMode
-                              ? '完整 JSON 对象;与各表单页双向同步,改动 1 秒后自动保存'
-                              : p.subtitle,
-                          style: TextStyle(fontSize: 12.5, color: t.dim)),
+                      if (p.subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(p.subtitle,
+                            style: TextStyle(fontSize: 12.5, color: t.dim)),
+                      ],
                     ]),
               ),
               SaveStateText(store: store),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                key: const Key('config-json-toggle'),
-                onPressed: () => setState(() => _jsonMode = !_jsonMode),
-                icon: Icon(
-                  _jsonMode ? Icons.view_list_outlined : Icons.data_object,
-                  size: 16,
-                ),
-                label: Text(_jsonMode ? '返回表单' : 'JSON 编辑'),
-              ),
             ]),
             const SizedBox(height: 18),
             if (store.jsonError.isNotEmpty ||
@@ -133,28 +97,6 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
               const Padding(
                   padding: EdgeInsets.all(40),
                   child: Center(child: CircularProgressIndicator()))
-            else if (_jsonMode)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: TextField(
-                    key: const Key('config-json-editor'),
-                    controller: _jsonController,
-                    maxLines: null,
-                    minLines: 18,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontFamily: AppConst.fontMono,
-                      color: t.ink,
-                    ),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      hintText: '全量配置 JSON;与表单页双向同步',
-                    ),
-                    onChanged: store.editFromJsonText,
-                  ),
-                ),
-              )
             else ...[
               for (final g in p.groups) ...[
                 _GroupCard(
@@ -188,7 +130,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
 }
 
 /// 自动保存状态文本(页头右侧):saving=『自动保存…』、saved=『已自动保存 · 版本 N』、
-/// failed=『● 保存失败』。表单页与 JSON 页共用(FR-5 可见性)。
+/// failed=『● 保存失败』(FR-5 可见性)。
 class SaveStateText extends StatelessWidget {
   final ConfigStore store;
   const SaveStateText({super.key, required this.store});

@@ -41,7 +41,7 @@ final configPagesV3 = <ConfigPage>[
       FieldDef('client.ui.auto_download', '自动下载产物', FieldKind.bool),
     ]),
   ]),
-  ConfigPage('v3:models', '模型配置', 'V3 文本与视频模型的接入配置', [
+  ConfigPage('v3:models', '模型配置', '', [
     FieldGroup('文本模型', 'DeepSeek 文本生成模型；Key 使用独立秘密通道', [
       FieldDef('server.deepseek.url', 'DeepSeek URL', FieldKind.text),
       FieldDef(

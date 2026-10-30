@@ -92,7 +92,7 @@ class _AdminAppState extends State<AdminApp> {
 
 /// 响应式骨架:≥900 固定侧栏,<900 AppBar+Drawer。
 /// 导航按角色分流:root 拥有所有功能管理权(业务 + 账号管理);admin 只见业务;
-/// 两者皆有「修改密码」与登出。配置项使用 V3 Store,提供表单与 JSON 编辑。
+/// 两者皆有「修改密码」与登出。配置项使用 V3 Store,提供表单自动保存。
 class AdminShell extends StatefulWidget {
   final AdminState state;
   const AdminShell({super.key, required this.state});

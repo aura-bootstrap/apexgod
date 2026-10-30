@@ -33,7 +33,7 @@ class V3TemplateSummary extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '已配置 ${templates.length} 个模板；完整六字段列表请使用本页 JSON 编辑',
+              '已配置 ${templates.length} 个模板',
               style: TextStyle(fontSize: 12, color: t.faint),
             ),
             for (final item in templates.take(3))

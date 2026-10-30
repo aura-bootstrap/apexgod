@@ -1030,9 +1030,7 @@ void main() {
     expect(api.requestTracks, [ConfigTrack.v3]);
   });
 
-  testWidgets('V3 表单与 JSON 双向同步且非法输入和远端接管不串轨', (
-    tester,
-  ) async {
+  testWidgets('V3 表单自动保存且远端接管不串轨', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -1047,55 +1045,19 @@ void main() {
       matching: find.byType(TextField),
     );
     expect(prompt, findsOneWidget);
+    expect(find.byKey(const Key('config-json-toggle')), findsNothing);
+    expect(find.text('JSON 编辑'), findsNothing);
     await tester.enterText(prompt, '表单修改');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(state.paramsV3.version, 6);
     expect(api.putCallTracks, [ConfigTrack.v3]);
 
-    await tester.tap(find.byKey(const Key('config-json-toggle')));
-    await tester.pump();
-    final editor = find.byKey(const Key('config-json-editor'));
-    final editorField = tester.widget<TextField>(editor);
-    expect(editorField.controller!.text, state.paramsV3.prettyJson);
-    expect(editorField.controller!.text, contains('表单修改'));
-    final beforeInvalid = jsonEncode(state.paramsV3.data);
-
-    await tester.enterText(editor, '{broken');
-    expect(editorField.controller!.text, '{broken');
-    expect(state.paramsV3.jsonError, contains('语法错误'));
-    expect(jsonEncode(state.paramsV3.data), beforeInvalid);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    expect(api.putCallTracks, [ConfigTrack.v3]);
-
-    await tester.enterText(editor, '[]');
-    expect(editorField.controller!.text, '[]');
-    expect(state.paramsV3.jsonError, contains('顶层不是 object'));
-    expect(jsonEncode(state.paramsV3.data), beforeInvalid);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    expect(api.putCallTracks, [ConfigTrack.v3]);
-
-    final payload = defaultV3Config();
-    setPath(payload, 'client.ui.prompt_placeholder', 'JSON 修改');
-    await tester.enterText(editor, jsonEncode(payload));
-    expect(state.paramsV3.jsonError, isEmpty);
-    expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), 'JSON 修改');
-    expect(state.paramsV2.data, isEmpty);
-    expect(state.paramsV2.version, 0);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.putCallTracks, [ConfigTrack.v3, ConfigTrack.v3]);
-    expect(state.paramsV3.version, 7);
-    expect(editorField.controller!.text, state.paramsV3.prettyJson);
-
     final remote = defaultV3Config();
     setPath(remote, 'client.ui.prompt_placeholder', '远端接管');
     state.paramsV3.applyRemote(remote, version: 10);
     await tester.pump();
-    expect(editorField.controller!.text, state.paramsV3.prettyJson);
-    expect(editorField.controller!.text, contains('远端接管'));
+    expect(tester.widget<TextField>(prompt).controller!.text, '远端接管');
     expect(state.paramsV3.version, 10);
     expect(state.paramsV2.data, isEmpty);
     expect(state.paramsV2.version, 0);
