@@ -1420,7 +1420,7 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
-    expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('授权管理'), findsOneWidget);
     expect(find.text('系统配置'), findsOneWidget);
     expect(find.text('用户配置'), findsOneWidget);
     expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);

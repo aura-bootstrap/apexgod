@@ -138,7 +138,7 @@ class _AdminShellState extends State<AdminShell> {
       configPagesV3.firstWhere((p) => p.navId == navId);
 
   List<_NavGroup> get _groups => [
-    _NavGroup('workspace', '工作区', [
+    _NavGroup('workspace', '授权管理', [
       _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
       _NavItem('audit', Icons.receipt_long, '审计', () => AuditPage(state: st)),
       if (st.isRoot)
