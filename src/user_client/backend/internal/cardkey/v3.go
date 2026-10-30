@@ -30,10 +30,10 @@ var ErrV3ServerUpgrade = errors.New("服务器需升级以支持 V3")
 var ErrV3Config = errors.New("V3 配置校验失败")
 
 type V3Config struct {
-	ContractVersion int              `json:"contract_version"`
-	Client          V3ClientConfig   `json:"client"`
-	Templates       []V3TextTemplate `json:"templates"`
-	Resolutions     []string         `json:"resolutions"`
+	ContractVersion int            `json:"contract_version"`
+	Client          V3ClientConfig `json:"client"`
+	Templates       []string       `json:"templates"`
+	Resolutions     []string       `json:"resolutions"`
 }
 
 type V3ClientConfig struct {
@@ -54,6 +54,12 @@ type V3TextTemplate struct {
 	DialogueText      string `json:"dialogue_text"`
 }
 
+type V3TemplateSummary struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+	Name    string `json:"name"`
+}
+
 type V3ConfigRef struct {
 	Track           string `json:"track"`
 	ParamVersion    int64  `json:"param_version"`
@@ -68,10 +74,10 @@ type v3ParamDownload struct {
 }
 
 type v3ConfigWire struct {
-	ContractVersion *int              `json:"contract_version"`
-	Client          *v3ClientWire     `json:"client"`
-	Templates       *[]V3TextTemplate `json:"templates"`
-	Resolutions     *[]string         `json:"resolutions"`
+	ContractVersion *int          `json:"contract_version"`
+	Client          *v3ClientWire `json:"client"`
+	Templates       *[]string     `json:"templates"`
+	Resolutions     *[]string     `json:"resolutions"`
 }
 
 type v3ClientWire struct {
@@ -103,6 +109,20 @@ func validateV3TemplatesForClient(templates []V3TextTemplate) error {
 				return fmt.Errorf("%w: 模板文本缺失或超长", ErrV3Config)
 			}
 		}
+	}
+	return nil
+}
+
+func validateV3TemplateIDsForClient(templates []string) error {
+	seen := make(map[string]struct{}, len(templates))
+	for _, id := range templates {
+		if !v3TemplateIDPattern.MatchString(id) {
+			return fmt.Errorf("%w: 模板 ID 非法", ErrV3Config)
+		}
+		if _, exists := seen[id]; exists {
+			return fmt.Errorf("%w: 模板 ID 重复", ErrV3Config)
+		}
+		seen[id] = struct{}{}
 	}
 	return nil
 }
@@ -144,6 +164,27 @@ func V3TaskInfoAt(clientVersion string, baseParamVersion int64) (json.RawMessage
 	}{ConfigTrack: V3ConfigTrack, Version: clientVersion, ContractVersion: V3ContractVersion, BaseParamVersion: baseParamVersion})
 }
 
+func V3TemplateTaskInfo(clientVersion, query, templateID string, baseParamVersion int64) (json.RawMessage, error) {
+	if _, err := V3TaskInfoAt(clientVersion, baseParamVersion); err != nil {
+		return nil, err
+	}
+	if query != "summaries" && query != "detail" {
+		return nil, fmt.Errorf("V3 模板查询类型非法")
+	}
+	if query == "summaries" && templateID != "" || query == "detail" && !v3TemplateIDPattern.MatchString(templateID) {
+		return nil, fmt.Errorf("V3 模板查询 ID 非法")
+	}
+	return json.Marshal(struct {
+		ConfigTrack      string `json:"config_track"`
+		Version          string `json:"ver"`
+		ContractVersion  int    `json:"contract_version"`
+		BaseParamVersion int64  `json:"base_param_version,omitempty"`
+		TemplateQuery    string `json:"template_query"`
+		TemplateID       string `json:"template_id,omitempty"`
+	}{ConfigTrack: V3ConfigTrack, Version: clientVersion, ContractVersion: V3ContractVersion,
+		BaseParamVersion: baseParamVersion, TemplateQuery: query, TemplateID: templateID})
+}
+
 func validV3ClientVersion(version string) bool {
 	parts := strings.Split(version, ".")
 	if len(parts) != 3 || parts[0] != "3" {
@@ -172,6 +213,10 @@ func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, 
 	if err != nil {
 		return nil, err
 	}
+	return c.fetchV3TaskDevice(ctx, cardKey, machineHash, baseParamVersion, taskInfo, identity, fingerprints)
+}
+
+func (c *Client) fetchV3TaskDevice(ctx context.Context, cardKey, machineHash string, baseParamVersion int64, taskInfo json.RawMessage, identity *DeviceIdentity, fingerprints []HardwareFingerprint) (*v3ParamDownload, error) {
 	r, used, err := c.call(ctx, "verify-task", taskInfo, func() (auth, error) {
 		return c.newDeviceAuth("verify-task", cardKey, machineHash, identity, fingerprints, taskInfo, nil)
 	})
@@ -215,7 +260,7 @@ func (c *Client) fetchV3ParamsDevice(ctx context.Context, cardKey, machineHash, 
 	}, nil
 }
 
-func unpackV3Config(paramKey []byte, pack *ParamPack, cardKey, taskNonce string, paramVersion int64) (*V3Config, error) {
+func unpackV3Payload(paramKey []byte, pack *ParamPack, cardKey, taskNonce string, paramVersion int64) ([]byte, error) {
 	if pack == nil || pack.V != v3ParamPackVersion || paramVersion < 1 {
 		return nil, fmt.Errorf("%w: 参数包头非法", ErrV3Config)
 	}
@@ -242,6 +287,14 @@ func unpackV3Config(paramKey []byte, pack *ParamPack, cardKey, taskNonce string,
 	plaintext, err := gcm.Open(nil, iv, append(ct, tag...), []byte(V3ParamAAD(cardKey, taskNonce, paramVersion)))
 	if err != nil {
 		return nil, fmt.Errorf("%w: 参数包认证失败", ErrV3Config)
+	}
+	return plaintext, nil
+}
+
+func unpackV3Config(paramKey []byte, pack *ParamPack, cardKey, taskNonce string, paramVersion int64) (*V3Config, error) {
+	plaintext, err := unpackV3Payload(paramKey, pack, cardKey, taskNonce, paramVersion)
+	if err != nil {
+		return nil, err
 	}
 	return decodeV3Config(plaintext)
 }
@@ -272,8 +325,8 @@ func decodeV3Config(plaintext []byte) (*V3Config, error) {
 	if wire.Templates == nil {
 		return nil, fmt.Errorf("%w: templates 缺失或类型非法", ErrV3Config)
 	}
-	templates := append(make([]V3TextTemplate, 0, len(*wire.Templates)), (*wire.Templates)...)
-	if err := validateV3TemplatesForClient(templates); err != nil {
+	templates := append(make([]string, 0, len(*wire.Templates)), (*wire.Templates)...)
+	if err := validateV3TemplateIDsForClient(templates); err != nil {
 		return nil, err
 	}
 	if wire.Resolutions == nil {
@@ -330,6 +383,99 @@ func (g *Guard) fetchV3(ctx context.Context, clientVersion string, baseParamVers
 		return nil, nil, err
 	}
 	return config, &download.Ref, nil
+}
+
+func (g *Guard) fetchV3TemplatePayload(ctx context.Context, clientVersion string, expected *V3ConfigRef, query, templateID string, baseParamVersion int64) ([]byte, *V3ConfigRef, error) {
+	taskInfo, err := V3TemplateTaskInfo(clientVersion, query, templateID, baseParamVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := g.checkServer(); err != nil {
+		return nil, nil, err
+	}
+	kf, err := LoadKeyFile(g.ExeDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
+		return nil, nil, err
+	}
+	paramKey, err := kf.ParamKey()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: param_key DPAPI 解密失败", ErrCredentialInvalid)
+	}
+	defer zeroBytes(paramKey)
+	download, err := g.client().fetchV3TaskDevice(ctx, kf.CardKey, kf.MachineHash, baseParamVersion, taskInfo, identity, fingerprints)
+	if err != nil {
+		return nil, nil, err
+	}
+	if expected != nil && download.Ref != *expected {
+		return nil, nil, fmt.Errorf("%w: 模板查询配置版本已变化", ErrV3Config)
+	}
+	if download.Unchanged {
+		return nil, &download.Ref, nil
+	}
+	plaintext, err := unpackV3Payload(paramKey, download.Pack, kf.CardKey, download.Nonce, download.Ref.ParamVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	return plaintext, &download.Ref, nil
+}
+
+func decodeV3TemplateSummaries(plaintext []byte) ([]V3TemplateSummary, error) {
+	decoder := json.NewDecoder(bytes.NewReader(plaintext))
+	decoder.DisallowUnknownFields()
+	var wire struct {
+		ContractVersion *int                 `json:"contract_version"`
+		Templates       *[]V3TemplateSummary `json:"templates"`
+	}
+	if err := decoder.Decode(&wire); err != nil {
+		return nil, fmt.Errorf("%w: 模板摘要 schema 非法", ErrV3Config)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("%w: 模板摘要只能包含一个 JSON 对象", ErrV3Config)
+	}
+	if wire.ContractVersion == nil || *wire.ContractVersion != V3ContractVersion || wire.Templates == nil {
+		return nil, fmt.Errorf("%w: 模板摘要字段缺失", ErrV3Config)
+	}
+	summaries := append(make([]V3TemplateSummary, 0, len(*wire.Templates)), (*wire.Templates)...)
+	seen := make(map[string]struct{}, len(summaries))
+	for _, summary := range summaries {
+		if !v3TemplateIDPattern.MatchString(summary.ID) || summary.Version < 1 || summary.Version > 1<<31-1 ||
+			!utf8.ValidString(summary.Name) || strings.TrimSpace(summary.Name) == "" || utf8.RuneCountInString(summary.Name) > 256 {
+			return nil, fmt.Errorf("%w: 模板摘要内容非法", ErrV3Config)
+		}
+		if _, exists := seen[summary.ID]; exists {
+			return nil, fmt.Errorf("%w: 模板摘要 ID 重复", ErrV3Config)
+		}
+		seen[summary.ID] = struct{}{}
+	}
+	return summaries, nil
+}
+
+func decodeV3TemplateDetail(plaintext []byte) (*V3TextTemplate, error) {
+	decoder := json.NewDecoder(bytes.NewReader(plaintext))
+	decoder.DisallowUnknownFields()
+	var wire struct {
+		ContractVersion *int            `json:"contract_version"`
+		Template        *V3TextTemplate `json:"template"`
+	}
+	if err := decoder.Decode(&wire); err != nil {
+		return nil, fmt.Errorf("%w: 模板详情 schema 非法", ErrV3Config)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("%w: 模板详情只能包含一个 JSON 对象", ErrV3Config)
+	}
+	if wire.ContractVersion == nil || *wire.ContractVersion != V3ContractVersion || wire.Template == nil {
+		return nil, fmt.Errorf("%w: 模板详情字段缺失", ErrV3Config)
+	}
+	if err := validateV3TemplatesForClient([]V3TextTemplate{*wire.Template}); err != nil {
+		return nil, err
+	}
+	return wire.Template, nil
 }
 
 // GenerationEnvelope creates a new, locally signed verify-task envelope for

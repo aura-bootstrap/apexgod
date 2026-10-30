@@ -95,6 +95,24 @@ class EngineClient {
     return config.cast<String, dynamic>();
   }
 
+  Future<List<TextTemplateInfo>> getTemplates() async {
+    final j = decodeJsonObject(await _get('/api/templates'));
+    return (j['templates'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => TextTemplateInfo.fromJson(item))
+        .toList();
+  }
+
+  Future<TextTemplateDetailInfo> getTemplateDetail(String id) async {
+    final j = decodeJsonObject(
+        await _get('/api/templates/${Uri.encodeComponent(id)}'));
+    final template = j['template'];
+    if (template is! Map) {
+      throw const FormatException('V3 模板详情响应缺少 template 对象');
+    }
+    return TextTemplateDetailInfo.fromJson(template);
+  }
+
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
 
   /// 智能扫描:识别目录下所有视频的自增命名分组。

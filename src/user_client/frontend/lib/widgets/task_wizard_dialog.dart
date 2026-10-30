@@ -46,12 +46,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   String _imageSHA256 = '';
   Uint8List? _imageBytes;
   String? _imageError;
+  String? _templateDetailError;
   bool _readingImage = false;
+  bool _loadingTemplateDetail = false;
 
   @override
   void initState() {
     super.initState();
-    _templates = textTemplatesFromConfig(widget.state.config);
+    _templates = List.of(widget.state.templates);
     _resolutions = resolutionsFromConfig(widget.state.config);
     _resolution = _resolutions.first;
     if (_templates.isNotEmpty) _selectedTemplateKey = _templates.first.selectionKey;
@@ -143,6 +145,64 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       });
     } finally {
       if (mounted) setState(() => _readingImage = false);
+    }
+  }
+
+  Future<void> _showTemplateDetail() async {
+    final template = _selectedTemplate;
+    if (template == null || _loadingTemplateDetail) return;
+    setState(() {
+      _loadingTemplateDetail = true;
+      _templateDetailError = null;
+    });
+    try {
+      final detail = await widget.state.templateDetail(template.id);
+      if (!mounted) return;
+      setState(() => _loadingTemplateDetail = false);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final t = dialogContext.tokens;
+          return AlertDialog(
+            title: Text(detail.name),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: SizedBox(
+                  key: const ValueKey('template-details'),
+                  width: double.infinity,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${detail.id} · v${detail.version}',
+                          style: TextStyle(fontSize: 11.5, color: t.faint)),
+                      const SizedBox(height: 14),
+                      _templateText('画面需求', detail.visualRequirement, t),
+                      const SizedBox(height: 12),
+                      _templateText(
+                          '运镜需求（原文保留）', detail.cameraRequirement, t),
+                      const SizedBox(height: 12),
+                      _templateText('人物台词', detail.dialogueText, t),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _templateDetailError = '模板详情加载失败，请重试');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingTemplateDetail = false);
     }
   }
 
@@ -279,6 +339,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                 onChanged: (value) => setState(() {
                   _selectedTemplateKey = value;
                   _templateError = null;
+                  _templateDetailError = null;
                 }),
               ),
               if (_templateError != null) ...[
@@ -288,13 +349,18 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               if (_templates.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('当前授权配置没有可用模板，无法创建任务',
+                  child: Text(
+                      widget.state.templatesLoading
+                          ? '正在加载模板标题…'
+                          : widget.state.templatesError.isNotEmpty
+                              ? widget.state.templatesError
+                              : '当前授权配置没有可用模板，无法创建任务',
                       style: TextStyle(fontSize: 12, color: t.danger)),
                 ),
               if (template != null) ...[
                 const SizedBox(height: 10),
                 Container(
-                  key: const ValueKey('template-details'),
+                  key: const ValueKey('template-summary'),
                   width: double.infinity,
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
@@ -302,17 +368,44 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                     border: Border.all(color: t.border),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${template.name} · ${template.id} · v${template.version}',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
-                    const SizedBox(height: 10),
-                    _templateText('画面需求', template.visualRequirement, t),
-                    const SizedBox(height: 9),
-                    _templateText('运镜需求（原文保留）', template.cameraRequirement, t),
-                    const SizedBox(height: 9),
-                    _templateText('人物台词', template.dialogueText, t),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(template.name,
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.ink)),
+                            const SizedBox(height: 4),
+                            Text('${template.id} · v${template.version}',
+                                style:
+                                    TextStyle(fontSize: 11.5, color: t.faint)),
+                          ]),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      key: const ValueKey('template-detail-button'),
+                      onPressed:
+                          _loadingTemplateDetail ? null : _showTemplateDetail,
+                      icon: _loadingTemplateDetail
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.article_outlined, size: 16),
+                      label: const Text('查看完整模板'),
+                    ),
                   ]),
                 ),
+                if (_templateDetailError != null) ...[
+                  const SizedBox(height: 7),
+                  Text(_templateDetailError!,
+                      style: TextStyle(fontSize: 12, color: t.danger)),
+                ],
               ],
               const SizedBox(height: 18),
               LayoutBuilder(builder: (context, constraints) {

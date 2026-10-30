@@ -88,17 +88,25 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 			base, _ := positiveInt64(rawBase)
 			unchanged = base == row.Version
 		}
-		clientParams, err = V3ClientParams(row)
+		templateQuery, _ := ti["template_query"].(string)
+		templateID, _ := ti["template_id"].(string)
+		if templateQuery == "" {
+			clientParams, err = V3ClientParams(row)
+		} else {
+			clientParams, err = V3ClientTemplateParams(row, templateQuery, templateID)
+		}
 		if err != nil {
 			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 		}
-		runtimeRow, err := s.v3RowWithSystem(ctx, row)
-		if err != nil {
-			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
-		}
-		serverPolicy, err = V3ServerPolicyForRow(runtimeRow)
-		if err != nil {
-			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+		if templateQuery == "" {
+			runtimeRow, err := s.v3RowWithSystem(ctx, row)
+			if err != nil {
+				return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+			}
+			serverPolicy, err = V3ServerPolicyForRow(runtimeRow)
+			if err != nil {
+				return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+			}
 		}
 	default:
 		return nil, cerr(CodeBadRequest, "config_track 非法")
@@ -139,7 +147,23 @@ func validateV3TaskInfo(ti map[string]any) error {
 			return fmt.Errorf("V3 base_param_version 须为正整数")
 		}
 	}
-	return nil
+	templateQuery := ""
+	if rawQuery, present := ti["template_query"]; present {
+		var ok bool
+		templateQuery, ok = rawQuery.(string)
+		if !ok {
+			return fmt.Errorf("V3 template_query 须为字符串")
+		}
+	}
+	templateID := ""
+	if rawID, present := ti["template_id"]; present {
+		var ok bool
+		templateID, ok = rawID.(string)
+		if !ok {
+			return fmt.Errorf("V3 template_id 须为字符串")
+		}
+	}
+	return validateV3TemplateQuery(templateQuery, templateID)
 }
 
 // AuthorizeGeneration 复用 verify-task 的授权/TS/nonce/配置解析，并核对 ConfigRef。

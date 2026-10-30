@@ -20,6 +20,12 @@ class AppState extends ChangeNotifier {
   AppState(this.client);
 
   Map<String, dynamic> config = {};
+  List<TextTemplateInfo> templates = const [];
+  bool templatesLoading = false;
+  String templatesError = '';
+  final Map<String, TextTemplateDetailInfo> _templateDetails = {};
+  final Map<String, Future<TextTemplateDetailInfo>> _templateDetailRequests = {};
+  bool _templateRefreshInFlight = false;
   CardkeyStatus cardkey = CardkeyStatus.inactive;
   String cardkeyError = '';
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
@@ -77,11 +83,94 @@ class AppState extends ChangeNotifier {
     _configRefreshInFlight = true;
     try {
       config = await client.getConfig(refresh: refresh);
+      await refreshTemplates();
       notifyListeners();
     } catch (_) {
     } finally {
       _configRefreshInFlight = false;
     }
+  }
+
+  Future<void> refreshTemplates() async {
+    if (_closing || _templateRefreshInFlight) return;
+    final ids = templateIDsFromConfig(config);
+    if (ids.isEmpty) {
+      templates = const [];
+      templatesError = '';
+      templatesLoading = false;
+      _templateDetails.clear();
+      notifyListeners();
+      return;
+    }
+    _templateRefreshInFlight = true;
+    templatesLoading = true;
+    templatesError = '';
+    if (!listEquals(templates.map((item) => item.id).toList(), ids)) {
+      templates = const [];
+      _templateDetails.clear();
+    }
+    notifyListeners();
+    try {
+      final items = await client.getTemplates();
+      if (items.length != ids.length) {
+        throw const FormatException('模板摘要数量与配置不一致');
+      }
+      final byID = {for (final item in items) item.id: item};
+      final ordered = <TextTemplateInfo>[];
+      for (final id in ids) {
+        final item = byID[id];
+        if (item == null || item.version <= 0 || item.name.trim().isEmpty) {
+          throw FormatException('模板摘要缺少或无效: $id');
+        }
+        ordered.add(item);
+      }
+      templates = ordered;
+      _templateDetails.removeWhere((id, detail) {
+        final summary = byID[id];
+        return summary == null ||
+            detail.version != summary.version ||
+            detail.name != summary.name;
+      });
+    } catch (_) {
+      templatesError = '模板标题加载失败，请稍后重试';
+    } finally {
+      templatesLoading = false;
+      _templateRefreshInFlight = false;
+      notifyListeners();
+    }
+  }
+
+  Future<TextTemplateDetailInfo> templateDetail(String id) async {
+    final cached = _templateDetails[id];
+    if (cached != null) return cached;
+    final pending = _templateDetailRequests[id];
+    if (pending != null) return pending;
+    final request = _fetchTemplateDetail(id);
+    _templateDetailRequests[id] = request;
+    try {
+      return await request;
+    } finally {
+      _templateDetailRequests.remove(id);
+    }
+  }
+
+  Future<TextTemplateDetailInfo> _fetchTemplateDetail(String id) async {
+    TextTemplateInfo? summary;
+    for (final item in templates) {
+      if (item.id == id) {
+        summary = item;
+        break;
+      }
+    }
+    if (summary == null) throw StateError('模板不在当前配置中');
+    final detail = await client.getTemplateDetail(id);
+    if (detail.id != summary.id ||
+        detail.version != summary.version ||
+        detail.name != summary.name) {
+      throw const FormatException('模板详情与摘要不一致');
+    }
+    _templateDetails[id] = detail;
+    return detail;
   }
 
   void _startConfigUpdates({bool refreshNow = true}) {

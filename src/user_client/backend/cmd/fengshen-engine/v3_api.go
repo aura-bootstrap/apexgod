@@ -48,6 +48,7 @@ func (s *server) initProductionV3() {
 	}
 	s.v3Store = store
 	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(root, "config.json"))
+	s.v3Templates = cardkey.OpenV3TemplateCache(s.guard, filepath.Join(root, "templates.json"))
 	var api *generationapi.Client
 	endpoint := strings.TrimSpace(os.Getenv(generationURLEnv))
 	api, err = generationapi.NewClient(endpoint)
@@ -59,7 +60,8 @@ func (s *server) initProductionV3() {
 		}
 	}
 	s.v3 = &v3engine.Engine{
-		Store: store, API: api, Guard: s.v3Config, ClientVersion: appVersion, PollInterval: time.Second,
+		Store: store, API: api, Guard: s.v3Config, Templates: s.v3Templates,
+		ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	if err != nil {
@@ -87,6 +89,8 @@ func (s *server) routesV3() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleV3Config)
 	mux.HandleFunc("GET /api/v3/config", s.handleV3Config)
+	mux.HandleFunc("GET /api/templates", s.handleV3Templates)
+	mux.HandleFunc("GET /api/templates/{id}", s.handleV3TemplateDetail)
 	mux.HandleFunc("PUT /api/config", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusGone, "V3 配置由授权服务下发，不能写入 V2 配置")
 	})
@@ -133,6 +137,42 @@ func (s *server) handleV3Config(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"config": config, "config_ref": ref})
+}
+
+func (s *server) handleV3Templates(w http.ResponseWriter, r *http.Request) {
+	if s.guard == nil || s.v3Config == nil || s.v3Templates == nil {
+		writeErr(w, http.StatusServiceUnavailable, "V3 授权未配置")
+		return
+	}
+	config, ref, err := s.v3Config.Get(r.Context(), appVersion, false)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": cardkey.Hint(err)})
+		return
+	}
+	templates, err := s.v3Templates.Summaries(r.Context(), appVersion, config, ref)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": cardkey.Hint(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"templates": templates, "config_ref": ref})
+}
+
+func (s *server) handleV3TemplateDetail(w http.ResponseWriter, r *http.Request) {
+	if s.guard == nil || s.v3Config == nil || s.v3Templates == nil {
+		writeErr(w, http.StatusServiceUnavailable, "V3 授权未配置")
+		return
+	}
+	_, ref, err := s.v3Config.Get(r.Context(), appVersion, false)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": cardkey.Hint(err)})
+		return
+	}
+	template, err := s.v3Templates.Detail(r.Context(), appVersion, r.PathValue("id"), ref)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": cardkey.Hint(err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"template": template})
 }
 
 func decodeV3Create(r *http.Request) (*v3engine.PortraitVideoDraft, error) {

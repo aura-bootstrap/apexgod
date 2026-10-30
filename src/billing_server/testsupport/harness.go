@@ -188,8 +188,6 @@ func (h *Harness) ConfigureV3(t *testing.T, deepSeekURL, miniMaxURL, deepSeekKey
 	payload := map[string]any{
 		"contract_version": 2,
 		"server": map[string]any{
-			"deepseek": map[string]any{"url": deepSeekURL, "model": "deepseek-v4.1-flash"},
-			"minimax":  map[string]any{"url": miniMaxURL, "model": "MiniMax-H3"},
 			"templates": []any{map[string]any{
 				"id": "portrait-template", "version": 7, "name": "正脸模板",
 				"visual_requirement": "原始画面需求", "camera_requirement": "原始运镜需求", "dialogue_text": "原始人物台词",
@@ -198,6 +196,11 @@ func (h *Harness) ConfigureV3(t *testing.T, deepSeekURL, miniMaxURL, deepSeekKey
 		},
 	}
 	h.Admin(t, http.MethodPut, "/admin/params?track=v3", map[string]any{"payload": payload, "base_version": 0})
+	system := map[string]any{"server": map[string]any{
+		"deepseek": map[string]any{"url": deepSeekURL, "model": "deepseek-v4.1-flash"},
+		"minimax":  map[string]any{"url": miniMaxURL, "model": "MiniMax-H3"},
+	}}
+	h.Admin(t, http.MethodPut, "/admin/params/system?track=v3", map[string]any{"payload": system})
 	h.Admin(t, http.MethodPut, "/admin/params/provider-key?track=v3", map[string]any{"provider": "deepseek", "key": deepSeekKey})
 	h.Admin(t, http.MethodPut, "/admin/params/provider-key?track=v3", map[string]any{"provider": "minimax", "key": miniMaxKey})
 }

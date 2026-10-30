@@ -209,20 +209,38 @@ class TextTemplateInfo {
   final String id;
   final int version;
   final String name;
-  final String visualRequirement;
-  final String cameraRequirement;
-  final String dialogueText;
 
   const TextTemplateInfo({
     required this.id,
     required this.version,
     required this.name,
+  });
+
+  factory TextTemplateInfo.fromJson(Map<dynamic, dynamic> j) => TextTemplateInfo(
+        id: j['id'] as String? ?? '',
+        version: (j['version'] as num?)?.toInt() ?? 0,
+        name: j['name'] as String? ?? '',
+      );
+
+  String get selectionKey => '$id@$version';
+}
+
+class TextTemplateDetailInfo extends TextTemplateInfo {
+  final String visualRequirement;
+  final String cameraRequirement;
+  final String dialogueText;
+
+  const TextTemplateDetailInfo({
+    required super.id,
+    required super.version,
+    required super.name,
     required this.visualRequirement,
     required this.cameraRequirement,
     required this.dialogueText,
   });
 
-  factory TextTemplateInfo.fromJson(Map<dynamic, dynamic> j) => TextTemplateInfo(
+  factory TextTemplateDetailInfo.fromJson(Map<dynamic, dynamic> j) =>
+      TextTemplateDetailInfo(
         id: j['id'] as String? ?? '',
         version: (j['version'] as num?)?.toInt() ?? 0,
         name: j['name'] as String? ?? '',
@@ -230,18 +248,12 @@ class TextTemplateInfo {
         cameraRequirement: j['camera_requirement'] as String? ?? '',
         dialogueText: j['dialogue_text'] as String? ?? '',
       );
-
-  String get selectionKey => '$id@$version';
 }
 
-List<TextTemplateInfo> textTemplatesFromConfig(Map<String, dynamic> config) =>
+List<String> templateIDsFromConfig(Map<String, dynamic> config) =>
     (config['templates'] as List? ?? const [])
-        .whereType<Map>()
-        .map((j) => TextTemplateInfo.fromJson(j))
-        .where((template) =>
-            template.id.isNotEmpty &&
-            template.version > 0 &&
-            template.name.trim().isNotEmpty)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
         .toList();
 
 List<String> resolutionsFromConfig(Map<String, dynamic> config) {

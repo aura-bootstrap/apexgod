@@ -51,10 +51,7 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 		g.ref = g.fetchRefs[index]
 	}
 	ref := g.ref
-	templates := []cardkey.V3TextTemplate{{
-		ID: "portrait-template", Version: 7, Name: "正脸模板",
-		VisualRequirement: "原始画面需求", CameraRequirement: "原始运镜需求", DialogueText: "原始人物台词",
-	}}
+	templates := []string{"portrait-template"}
 	if g.omitTemplates {
 		templates = nil
 	}
@@ -65,6 +62,12 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
 	}, Templates: templates, Resolutions: resolutions}, &ref, nil
+}
+
+type fakeTemplateCatalog struct{}
+
+func (*fakeTemplateCatalog) Summaries(context.Context, string, *cardkey.V3Config, *cardkey.V3ConfigRef) ([]cardkey.V3TemplateSummary, error) {
+	return []cardkey.V3TemplateSummary{{ID: "portrait-template", Version: 7, Name: "正脸模板"}}, nil
 }
 
 func (g *fakeGuard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
@@ -534,7 +537,7 @@ func newTestEngine(t *testing.T, store *v3store.Store, fake *fakeGeneration, gua
 	api.AllowInsecure = true
 	api.HTTP = fake.server.Client()
 	api.Sleep = func(context.Context, time.Duration) error { return nil }
-	return &Engine{Store: store, API: api, Guard: guard, ClientVersion: "3.1.0",
+	return &Engine{Store: store, API: api, Guard: guard, Templates: &fakeTemplateCatalog{}, ClientVersion: "3.1.0",
 		Sleep: func(context.Context, time.Duration) error { return nil }}
 }
 

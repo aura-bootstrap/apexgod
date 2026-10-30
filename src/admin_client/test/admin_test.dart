@@ -1463,7 +1463,7 @@ void main() {
     }
     expect(find.text('任务界面'), findsNothing);
     expect(find.text('运行策略'), findsNothing);
-    expect(find.text('版本管理'), findsNothing);
+    expect(find.text('版本管理'), findsOneWidget);
     final systemY = t.getTopLeft(find.text('系统配置')).dy;
     final modelsY = t.getTopLeft(find.text('模型配置')).dy;
     final userY = t.getTopLeft(find.text('用户配置')).dy;
@@ -1482,7 +1482,7 @@ void main() {
     expect(find.text('用户版配置发布'), findsOneWidget);
     expect(find.text('文本模板'), findsOneWidget);
     expect(find.text('可用分辨率'), findsOneWidget);
-    expect(find.byKey(const Key('publish-history-toggle')), findsOneWidget);
+    expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
     expect(find.text('拷贝配置'), findsNothing);
     expect(find.text('锁定版本'), findsNothing);
     expect(find.text('保存配置'), findsNothing);

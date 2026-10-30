@@ -175,7 +175,7 @@ func TestV3RealChainPortraitTemplateToPrivateVideo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if local.Status != contracts.JobSucceeded || local.RemoteID == "" || len(local.Artifacts) != 1 {
-		t.Fatalf("local task did not finish with one video: %+v", local)
+		t.Fatalf("local task did not finish with one video: %+v lastError=%+v", local, local.LastError)
 	}
 	remote := chain.generation.Job(ctx, local.RemoteID)
 	if remote == nil || remote.Status != contracts.JobSucceeded || remote.Refinement == nil || remote.ProviderRef != "video-test-1" {

@@ -102,6 +102,9 @@ func completeV3ParamsPayload(payload, current json.RawMessage) (json.RawMessage,
 	stripV3SystemConfig(prev)
 	mergeMissingObjects(cur, prev)
 	mergeMissingObjects(cur, def)
+	if err := hydrateV3TemplateRefs(cur, prev); err != nil {
+		return nil, err
+	}
 	if err := validateV3UserPayload(cur); err != nil {
 		return nil, err
 	}
@@ -145,7 +148,74 @@ func projectV3UserPayload(payload json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	stripV3SystemConfig(root)
+	if err := projectV3TemplateIDs(root); err != nil {
+		return nil, err
+	}
 	return json.Marshal(root)
+}
+
+func projectV3TemplateIDs(root map[string]any) error {
+	server, ok := root["server"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("server 须为对象")
+	}
+	rawTemplates, present := server["templates"]
+	if !present {
+		return nil
+	}
+	templates, ok := rawTemplates.([]any)
+	if !ok {
+		return fmt.Errorf("server.templates 须为数组")
+	}
+	ids := make([]any, 0, len(templates))
+	for _, rawTemplate := range templates {
+		template, ok := rawTemplate.(map[string]any)
+		if !ok {
+			return fmt.Errorf("server.templates 含非法模板")
+		}
+		id, ok := template["id"].(string)
+		if !ok || !v3TemplateIDPattern.MatchString(id) {
+			return fmt.Errorf("server.templates 含非法模板 ID")
+		}
+		ids = append(ids, id)
+	}
+	server["templates"] = ids
+	return nil
+}
+
+func hydrateV3TemplateRefs(cur, prev map[string]any) error {
+	server, ok := cur["server"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("server 须为对象")
+	}
+	rawTemplates, ok := server["templates"].([]any)
+	if !ok {
+		return fmt.Errorf("server.templates 须为数组")
+	}
+	byID := make(map[string]any)
+	if previousServer, ok := prev["server"].(map[string]any); ok {
+		if previousTemplates, ok := previousServer["templates"].([]any); ok {
+			for _, rawTemplate := range previousTemplates {
+				if template, ok := rawTemplate.(map[string]any); ok {
+					if id, ok := template["id"].(string); ok {
+						byID[id] = template
+					}
+				}
+			}
+		}
+	}
+	for index, rawTemplate := range rawTemplates {
+		id, ok := rawTemplate.(string)
+		if !ok {
+			continue
+		}
+		template, exists := byID[id]
+		if !exists {
+			return fmt.Errorf("server.templates[%d] 引用了当前配置中不存在的模板 %s", index, id)
+		}
+		rawTemplates[index] = template
+	}
+	return nil
 }
 
 func overlayV3SystemConfig(userPayload, systemPayload json.RawMessage) (json.RawMessage, error) {
@@ -449,6 +519,9 @@ func allowOnlyKeys(object map[string]any, path string, allowed ...string) error 
 }
 
 func positiveInt64(raw any) (int64, bool) {
+	if value, ok := raw.(int64); ok {
+		return value, value >= 1 && value <= math.MaxInt32
+	}
 	value, ok := raw.(float64)
 	if !ok || value < 1 || value > math.MaxInt32 || value != math.Trunc(value) {
 		return 0, false
@@ -461,7 +534,7 @@ func rejectSecretKeys(raw any) error {
 	case map[string]any:
 		for key, child := range value {
 			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "_", ""), "-", ""))
-			for _, secret := range []string{"token", "secret", "password", "authorization", "apikey", "credential", "headers", "privatekey", "accesskey"} {
+			for _, secret := range []string{"key", "token", "secret", "password", "authorization", "apikey", "credential", "headers", "privatekey", "accesskey"} {
 				if strings.Contains(normalized, secret) {
 					return fmt.Errorf("字段 %s 可能承载秘密材料,禁止进入配置", key)
 				}
@@ -613,9 +686,9 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	ui := client["ui"].(map[string]any)
 	server := root["server"].(map[string]any)
 	rawTemplates := server["templates"].([]any)
-	templates := make([]V3TextTemplate, 0, len(rawTemplates))
+	templates := make([]string, 0, len(rawTemplates))
 	for _, rawTemplate := range rawTemplates {
-		templates = append(templates, v3TextTemplateFromConfig(rawTemplate.(map[string]any)))
+		templates = append(templates, rawTemplate.(map[string]any)["id"].(string))
 	}
 	rawResolutions := server["allowed_resolutions"].([]any)
 	resolutions := make([]string, 0, len(rawResolutions))

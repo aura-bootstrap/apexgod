@@ -30,10 +30,15 @@ type Event struct {
 	Error *contracts.JobError `json:"error,omitempty"`
 }
 
+type TemplateCatalog interface {
+	Summaries(context.Context, string, *cardkey.V3Config, *cardkey.V3ConfigRef) ([]cardkey.V3TemplateSummary, error)
+}
+
 type Engine struct {
 	Store         *v3store.Store
 	API           *generationapi.Client
 	Guard         Guard
+	Templates     TemplateCatalog
 	ClientVersion string
 	PollInterval  time.Duration
 	Sleep         func(context.Context, time.Duration) error
@@ -91,24 +96,31 @@ func (e *Engine) sleep(ctx context.Context) error {
 	return sleepContext(ctx, duration)
 }
 
-func selectTemplate(config *cardkey.V3Config, id string, version int64) (contracts.TextTemplate, error) {
-	if config != nil {
-		for _, candidate := range config.Templates {
-			if candidate.ID != id || candidate.Version != version {
+func selectTemplate(config *cardkey.V3Config, summaries []cardkey.V3TemplateSummary, id string, version int64) (contracts.TextTemplate, error) {
+	if config != nil && version > 0 {
+		for _, candidateID := range config.Templates {
+			if candidateID != id {
 				continue
 			}
-			template := contracts.TextTemplate{
-				ID: candidate.ID, Version: candidate.Version, Name: candidate.Name,
-				VisualRequirement: candidate.VisualRequirement, CameraRequirement: candidate.CameraRequirement,
-				DialogueText: candidate.DialogueText,
+			for _, summary := range summaries {
+				if summary.ID == id && summary.Version == version {
+					return contracts.TextTemplate{ID: id, Version: version}, nil
+				}
 			}
-			if err := template.Validate(); err != nil {
-				return contracts.TextTemplate{}, err
-			}
-			return template, nil
 		}
 	}
 	return contracts.TextTemplate{}, fmt.Errorf("V3 template %q version %d is not available", id, version)
+}
+
+func (e *Engine) selectTemplate(ctx context.Context, config *cardkey.V3Config, ref *cardkey.V3ConfigRef, id string, version int64) (contracts.TextTemplate, error) {
+	if e.Templates == nil {
+		return contracts.TextTemplate{}, errors.New("V3 template catalog is not configured")
+	}
+	summaries, err := e.Templates.Summaries(ctx, e.ClientVersion, config, ref)
+	if err != nil {
+		return contracts.TextTemplate{}, err
+	}
+	return selectTemplate(config, summaries, id, version)
 }
 
 func templateDigest(template contracts.TextTemplate) (string, error) {
@@ -159,7 +171,7 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 	if !allowedResolution {
 		return nil, fmt.Errorf("V3 resolution %q is not allowed by the current configuration", draft.Resolution)
 	}
-	template, err := selectTemplate(config, draft.TemplateID, draft.TemplateVersion)
+	template, err := e.selectTemplate(ctx, config, ref, draft.TemplateID, draft.TemplateVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +247,7 @@ func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool
 	if next == job.ConfigRef {
 		return false, nil
 	}
-	template, err := selectTemplate(config, job.Input.TemplateID, job.Input.TemplateVersion)
+	template, err := e.selectTemplate(ctx, config, nextRef, job.Input.TemplateID, job.Input.TemplateVersion)
 	if err != nil {
 		return false, &generationapi.Error{Code: contracts.CodeInvalidRequest, Message: "selected template is unavailable in the refreshed V3 configuration"}
 	}

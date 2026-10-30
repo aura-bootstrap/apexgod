@@ -42,12 +42,6 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		}
 		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
 	}
-	if track == ConfigTrackV3 {
-		row.Payload, err = projectV3UserPayload(row.Payload)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return row, nil
 }
 
@@ -230,22 +224,10 @@ func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64, trac
 			return nil, gerr
 		}
 		if cfound && cur.Version == version {
-			if track == ConfigTrackV3 {
-				cur.Payload, gerr = projectV3UserPayload(cur.Payload)
-				if gerr != nil {
-					return nil, gerr
-				}
-			}
 			e := s.store.ensureCurrentParamsHist(ctx, cur, track)
 			return &ParamsHistoryDetail{ParamsHistoryEntry: e, Payload: cur.Payload}, nil
 		}
 		return nil, cerr(CodeBadRequest, "历史版本 "+itoa(version)+" 不存在(或已过 180 天清理)")
-	}
-	if track == ConfigTrackV3 {
-		d.Payload, err = projectV3UserPayload(d.Payload)
-		if err != nil {
-			return nil, err
-		}
 	}
 	return d, nil
 }

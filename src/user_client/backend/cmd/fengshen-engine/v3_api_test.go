@@ -40,11 +40,15 @@ func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *card
 	ref := g.ref
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
-	}, Templates: []cardkey.V3TextTemplate{{
-		ID: "portrait-template", Version: 7, Name: "正脸模板",
-		VisualRequirement: "原始画面需求", CameraRequirement: "原始运镜需求", DialogueText: "原始人物台词",
-	}}, Resolutions: []string{"768P", "2K"}}, &ref, nil
+	}, Templates: []string{"portrait-template"}, Resolutions: []string{"768P", "2K"}}, &ref, nil
 }
+
+type httpTemplateCatalog struct{}
+
+func (*httpTemplateCatalog) Summaries(context.Context, string, *cardkey.V3Config, *cardkey.V3ConfigRef) ([]cardkey.V3TemplateSummary, error) {
+	return []cardkey.V3TemplateSummary{{ID: "portrait-template", Version: 7, Name: "正脸模板"}}, nil
+}
+
 func (g *httpV3Guard) GenerationEnvelope(_ context.Context, version string, ref *cardkey.V3ConfigRef) (json.RawMessage, error) {
 	if version != "3.1.0" || ref == nil || *ref != g.ref {
 		return nil, errors.New("wrong signed envelope identity")
@@ -244,8 +248,8 @@ func newHTTPV3Server(t *testing.T, fake *localGeneration) *server {
 	s := &server{exeDir: root, binDir: filepath.Join(root, "bin"), runner: ffmpeg.NewRunner(filepath.Join(root, "bin")),
 		hub: newEventHub(), runs: map[int64]*taskRunState{}, v3Runs: map[string]context.CancelFunc{}, v3Store: store}
 	s.v3 = &v3engine.Engine{Store: store, API: api, ClientVersion: "3.1.0",
-		Guard: &httpV3Guard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 2}},
-		Sleep: func(context.Context, time.Duration) error { return nil }}
+		Guard:     &httpV3Guard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 6, ContractVersion: 2}},
+		Templates: &httpTemplateCatalog{}, Sleep: func(context.Context, time.Duration) error { return nil }}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	t.Cleanup(func() { _ = store.Close() })
 	return s

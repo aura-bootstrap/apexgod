@@ -24,6 +24,35 @@ class _MemoryImage extends XFile {
   Future<Uint8List> readAsBytes() => Future.value(bytes);
 }
 
+class _FakeEngineClient extends EngineClient {
+  int detailCalls = 0;
+
+  static const details = <String, TextTemplateDetailInfo>{
+    'portrait-ocean': TextTemplateDetailInfo(
+      id: 'portrait-ocean',
+      version: 3,
+      name: '海边口播',
+      visualRequirement: '清晨海边，人物自然看向镜头',
+      cameraRequirement: '固定机位，缓慢推近，原始运镜保持不变',
+      dialogueText: '大家好，今天一起看看海边的风景。',
+    ),
+    'portrait-studio': TextTemplateDetailInfo(
+      id: 'portrait-studio',
+      version: 1,
+      name: '演播室口播',
+      visualRequirement: '简洁演播室背景',
+      cameraRequirement: '正面中景',
+      dialogueText: '欢迎收看本期内容。',
+    ),
+  };
+
+  @override
+  Future<TextTemplateDetailInfo> getTemplateDetail(String id) async {
+    detailCalls++;
+    return details[id]!;
+  }
+}
+
 void main() {
   late XFile firstImage;
   late XFile secondImage;
@@ -39,30 +68,17 @@ void main() {
   });
 
   AppState makeState({bool templates = true, List<String>? resolutions}) {
-    final state = AppState(EngineClient());
+    final state = AppState(_FakeEngineClient());
     state.config = {
-      'templates': templates
-          ? [
-              {
-                'id': 'portrait-ocean',
-                'version': 3,
-                'name': '海边口播',
-                'visual_requirement': '清晨海边，人物自然看向镜头',
-                'camera_requirement': '固定机位，缓慢推近，原始运镜保持不变',
-                'dialogue_text': '大家好，今天一起看看海边的风景。',
-              },
-              {
-                'id': 'portrait-studio',
-                'version': 1,
-                'name': '演播室口播',
-                'visual_requirement': '简洁演播室背景',
-                'camera_requirement': '正面中景',
-                'dialogue_text': '欢迎收看本期内容。',
-              },
-            ]
-          : [],
+      'templates': templates ? ['portrait-ocean', 'portrait-studio'] : [],
       if (resolutions != null) 'resolutions': resolutions,
     };
+    state.templates = templates
+        ? const [
+            TextTemplateInfo(id: 'portrait-ocean', version: 3, name: '海边口播'),
+            TextTemplateInfo(id: 'portrait-studio', version: 1, name: '演播室口播'),
+          ]
+        : const [];
     return state;
   }
 
@@ -107,16 +123,16 @@ void main() {
     await t.enterText(output, r'W:\videos');
   }
 
-  test('官方生成枚举与正脸模板 DTO 完整', () {
+  test('官方生成枚举与正脸模板 ID 及摘要 DTO 完整', () {
     expect(generationResolutions, ['768P', '2K']);
     expect(generationRatios, ['16:9', '9:16']);
     expect(resolutionsFromConfig({'resolutions': ['2K']}), ['2K']);
     expect(resolutionsFromConfig({'resolutions': ['4K']}), ['768P', '2K']);
     final state = makeState();
-    final templates = textTemplatesFromConfig(state.config);
-    expect(templates, hasLength(2));
-    expect(templates.first.selectionKey, 'portrait-ocean@3');
-    expect(templates.first.cameraRequirement, contains('原始运镜保持不变'));
+    expect(templateIDsFromConfig(state.config), ['portrait-ocean', 'portrait-studio']);
+    expect(state.templates, hasLength(2));
+    expect(state.templates.first.selectionKey, 'portrait-ocean@3');
+    expect(state.templates.first.name, '海边口播');
     state.dispose();
   });
 
@@ -254,14 +270,26 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('生成表单:展示模板画面、原始运镜和台词三段全文', (t) async {
+  testWidgets('生成表单:标题常驻且完整模板按需查看并复用缓存', (t) async {
     final state = makeState();
     await showWizard(t, state, () async => firstImage);
+    expect(find.byKey(const ValueKey('template-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('template-details')), findsNothing);
+    expect(find.text('海边口播'), findsWidgets);
+    expect(find.text('清晨海边，人物自然看向镜头'), findsNothing);
+
+    await t.tap(find.text('查看完整模板'));
+    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('template-details')), findsOneWidget);
     expect(find.text('清晨海边，人物自然看向镜头'), findsOneWidget);
     expect(find.text('固定机位，缓慢推近，原始运镜保持不变'), findsOneWidget);
     expect(find.text('大家好，今天一起看看海边的风景。'), findsOneWidget);
     expect(find.text('运镜需求（原文保留）'), findsOneWidget);
+    await t.tap(find.text('关闭'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('查看完整模板'));
+    await t.pumpAndSettle();
+    expect((state.client as _FakeEngineClient).detailCalls, 1);
     state.dispose();
   });
 

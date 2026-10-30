@@ -147,12 +147,6 @@ func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track
 			return nil, err
 		}
 		if found {
-			if track == ConfigTrackV3 {
-				d.Payload, err = projectV3UserPayload(d.Payload)
-				if err != nil {
-					return nil, err
-				}
-			}
 			return &ParamsRow{Version: d.Version, Payload: d.Payload}, nil
 		}
 		if track == ConfigTrackV3 {
@@ -184,12 +178,6 @@ func (s *Server) GetParamLock(ctx context.Context, id int64, track ConfigTrack) 
 	}
 	if !found {
 		return nil, cerr(CodeBadRequest, "锁定配置 "+itoa(id)+" 不存在")
-	}
-	if track == ConfigTrackV3 {
-		d.Payload, err = projectV3UserPayload(d.Payload)
-		if err != nil {
-			return nil, err
-		}
 	}
 	return d, nil
 }

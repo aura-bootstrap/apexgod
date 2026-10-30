@@ -157,6 +157,60 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
+	case seg == "params" && len(parts) == 2 && parts[1] == "templates" && req.Method == "GET":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "模板查询仅支持 V3"), track)
+		}
+		version := int64(0)
+		if raw := q["version"]; raw != "" {
+			parsed, parseErr := strconv.ParseInt(raw, 10, 64)
+			if parseErr != nil || parsed < 1 {
+				return toRespForTrack(cerr(CodeBadRequest, "配置版本 version 须为正整数"), track)
+			}
+			version = parsed
+		}
+		rowVersion, templates, err := s.V3TemplateSummaries(ctx, version)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		b, _ := json.Marshal(map[string]any{"templates": templates})
+		return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "templates" && req.Method == "GET":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "模板查询仅支持 V3"), track)
+		}
+		version := int64(0)
+		if raw := q["version"]; raw != "" {
+			parsed, parseErr := strconv.ParseInt(raw, 10, 64)
+			if parseErr != nil || parsed < 1 {
+				return toRespForTrack(cerr(CodeBadRequest, "配置版本 version 须为正整数"), track)
+			}
+			version = parsed
+		}
+		rowVersion, template, err := s.V3TemplateDetail(ctx, version, parts[2])
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		b, _ := json.Marshal(map[string]any{"template": template})
+		return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "templates" && req.Method == "PUT":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "模板编辑仅支持 V3"), track)
+		}
+		version, err := s.PutV3Template(ctx, parts[2], body.Payload, actor, body.BaseVersion)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		return Resp{OK: true, ParamVersion: version, ConfigTrack: track, ContractVersion: V3ContractVersion}
+	case seg == "params" && len(parts) == 4 && parts[1] == "templates" && parts[3] == "delete" && req.Method == "POST":
+		if track != ConfigTrackV3 {
+			return toRespForTrack(cerr(CodeBadRequest, "模板编辑仅支持 V3"), track)
+		}
+		version, err := s.DeleteV3Template(ctx, parts[2], actor, body.BaseVersion)
+		if err != nil {
+			return toRespForTrack(err, track)
+		}
+		return Resp{OK: true, ParamVersion: version, ConfigTrack: track, ContractVersion: V3ContractVersion}
 	case seg == "params" && len(parts) == 2 && parts[1] == "system" && req.Method == "GET":
 		if track != ConfigTrackV3 {
 			return toRespForTrack(cerr(CodeBadRequest, "系统配置仅支持 V3"), track)
@@ -260,6 +314,12 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		if err != nil {
 			return toRespForTrack(err, track)
 		}
+		if track == ConfigTrackV3 {
+			row.Payload, err = projectV3UserPayload(row.Payload)
+			if err != nil {
+				return toRespForTrack(err, track)
+			}
+		}
 		resp := Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
 		if track == ConfigTrackV3 {
 			statuses, statusErr := s.ProviderSecretStatuses(ctx, track)
@@ -284,6 +344,12 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		d, err := s.GetParamsHistoryDetail(ctx, v, track)
 		if err != nil {
 			return toRespForTrack(err, track)
+		}
+		if track == ConfigTrackV3 {
+			d.Payload, err = projectV3UserPayload(d.Payload)
+			if err != nil {
+				return toRespForTrack(err, track)
+			}
 		}
 		b, _ := json.Marshal(d)
 		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
@@ -316,6 +382,12 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		d, err := s.GetParamLock(ctx, id, track)
 		if err != nil {
 			return toRespForTrack(err, track)
+		}
+		if track == ConfigTrackV3 {
+			d.Payload, err = projectV3UserPayload(d.Payload)
+			if err != nil {
+				return toRespForTrack(err, track)
+			}
 		}
 		b, _ := json.Marshal(d)
 		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}

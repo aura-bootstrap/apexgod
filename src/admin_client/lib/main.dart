@@ -267,6 +267,16 @@ class _AdminShellState extends State<AdminShell> {
             store: st.paramsV3,
           ),
         ),
+        _NavItem(
+          'v3:versions',
+          Icons.history,
+          '版本管理',
+          () => VersionsPage(
+            key: const ValueKey('v3:versions'),
+            state: st,
+            store: st.paramsV3,
+          ),
+        ),
       ]),
   ];
 

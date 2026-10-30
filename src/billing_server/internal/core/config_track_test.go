@@ -187,13 +187,12 @@ func TestV3ClientParamsProjectsOnlyUITemplatesAndResolutions(t *testing.T) {
 	if err := json.Unmarshal(root["resolutions"], &resolutions); err != nil || len(resolutions) != 2 || resolutions[0] != "768P" || resolutions[1] != "2K" {
 		t.Fatalf("分辨率投影错误: %s %v", root["resolutions"], err)
 	}
-	var templates []map[string]any
+	var templates []string
 	if err := json.Unmarshal(root["templates"], &templates); err != nil {
 		t.Fatal(err)
 	}
-	if len(templates) != 1 || len(templates[0]) != 6 || templates[0]["id"] != "portrait-1" ||
-		templates[0]["version"] != float64(2) || templates[0]["camera_requirement"] != "原始运镜" {
-		t.Fatalf("模板展示投影错误: %s", root["templates"])
+	if !reflect.DeepEqual(templates, []string{"portrait-1"}) || strings.Contains(string(root["templates"]), "原始运镜") {
+		t.Fatalf("模板投影应仅包含索引 ID: %s", root["templates"])
 	}
 	for _, leaked := range []string{"deepseek", "minimax", "secret_arn", "secret_version", "api_key", "https://"} {
 		if strings.Contains(string(raw), leaked) {
@@ -426,7 +425,7 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 			t.Errorf("非法 V3 payload 应拒绝: %s", payload)
 		}
 	}
-	for _, key := range []string{"token", "upstream_secret", "password", "authorization", "api_key", "credential", "headers"} {
+	for _, key := range []string{"key", "token", "upstream_secret", "password", "authorization", "api_key", "credential", "headers"} {
 		raw := map[string]any{"client": map[string]any{"nested": map[string]any{key: "do-not-store"}}}
 		if err := rejectSecretKeys(raw); err == nil {
 			t.Errorf("嵌套秘密字段 %s 应拒绝", key)

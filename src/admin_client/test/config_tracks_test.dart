@@ -71,6 +71,11 @@ class _TrackApi extends AdminApi {
   final lockRequests = <ConfigTrack>[];
   final lockCreateRequests = <({ConfigTrack track, int version, String max})>[];
   final lockDeleteRequests = <({ConfigTrack track, int id})>[];
+  final templateSummaries = <Map<String, dynamic>>[];
+  final templateDetails = <String, Map<String, dynamic>>{};
+  final templateSummaryRequests = <int>[];
+  final templateDetailRequests = <({String id, int version})>[];
+  final templatePutRequests = <({Map<String, dynamic> payload, int baseVersion})>[];
 
   @override
   Future<Session> login(String user, String password) async {
@@ -263,6 +268,38 @@ class _TrackApi extends AdminApi {
       for (final entry in locks[track] ?? const <ParamLockEntry>[])
         if (entry.id != id) entry,
     ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> v3TemplateSummaries({int version = 0}) async {
+    templateSummaryRequests.add(version);
+    return [for (final item in templateSummaries) Map<String, dynamic>.from(item)];
+  }
+
+  @override
+  Future<Map<String, dynamic>> v3TemplateDetail(String id, {int version = 0}) async {
+    templateDetailRequests.add((id: id, version: version));
+    return Map<String, dynamic>.from(templateDetails[id]!);
+  }
+
+  @override
+  Future<int> putV3Template(
+    Map<String, dynamic> template, {
+    required int baseVersion,
+  }) async {
+    final payload = Map<String, dynamic>.from(template);
+    templatePutRequests.add((payload: payload, baseVersion: baseVersion));
+    final id = payload['id'] as String;
+    final previous = templateDetails[id];
+    payload['version'] = previous == null ? 1 : (previous['version'] as int) + 1;
+    templateDetails[id] = payload;
+    templateSummaries.removeWhere((item) => item['id'] == id);
+    templateSummaries.add({'id': id, 'version': payload['version'], 'name': payload['name']});
+    final next = values[ConfigTrack.v3]!.$1 + 1;
+    final config = jsonDecode(values[ConfigTrack.v3]!.$2) as Map<String, dynamic>;
+    setPath(config, 'server.templates', [for (final item in templateSummaries) item['id']]);
+    values[ConfigTrack.v3] = (next, jsonEncode(config));
+    return next;
   }
 }
 
@@ -905,7 +942,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.text('配置发布'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
@@ -983,7 +1020,7 @@ void main() {
     expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const ValueKey('v3:publish')), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v2, ConfigTrack.v3]);
@@ -1010,7 +1047,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isFalse);
@@ -1022,7 +1059,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v3:publish')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:versions')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:publish')), findsOneWidget);
     expect(find.text('用户版配置发布'), findsOneWidget);
     expect(api.requestTracks, [ConfigTrack.v3]);
@@ -1067,7 +1104,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('V3 发布页编辑模板递增模板版本且历史默认折叠', (tester) async {
+  testWidgets('V3 模板走专用接口递增版本且完整版本管理保持独立', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -1078,6 +1115,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('v3:publish-history')), findsNothing);
+    expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
     await tester.tap(find.byKey(const Key('add-template-button')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('template-id-field')), 'portrait-1');
@@ -1090,9 +1128,11 @@ void main() {
     await tester.pumpAndSettle();
 
     var templates = getPath(state.paramsV3.data, 'server.templates') as List;
-    expect(templates.single['id'], 'portrait-1');
-    expect(templates.single['version'], 1);
+    expect(templates, ['portrait-1']);
+    expect(api.templatePutRequests.single.baseVersion, 5);
+    expect(api.templatePutRequests.single.payload['version'], 1);
     expect(state.paramsV3.version, 6);
+    expect(find.text('正脸模板'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('edit-template-portrait-1')));
     await tester.pumpAndSettle();
@@ -1103,19 +1143,24 @@ void main() {
     await tester.pumpAndSettle();
 
     templates = getPath(state.paramsV3.data, 'server.templates') as List;
-    expect(templates.single['name'], '正脸模板二版');
-    expect(templates.single['version'], 2);
+    expect(templates, ['portrait-1']);
+    expect(api.templatePutRequests.last.baseVersion, 6);
+    expect(api.templatePutRequests.last.payload['version'], 2);
+    expect(api.templatePutRequests.last.payload['visual_requirement'], '清晨海边');
     expect(state.paramsV3.version, 7);
+    expect(find.text('正脸模板二版'), findsOneWidget);
+    expect(jsonEncode(state.paramsV3.data), isNot(contains('清晨海边')));
 
-    await tester.ensureVisible(find.byKey(const Key('publish-history-toggle')));
-    await tester.tap(find.byKey(const Key('publish-history-toggle')));
+    await tester.tap(find.byKey(const Key('nav-item-v3:versions')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('v3:publish-history')), findsOneWidget);
-    expect(find.byKey(const Key('paste-create-btn')), findsNothing);
-    expect(find.byKey(const Key('lock-version-button')), findsNothing);
-    expect(api.lockRequests, isEmpty);
+    expect(find.byKey(const Key('paste-create-btn')), findsOneWidget);
+    expect(find.byKey(const Key('lock-version-button')), findsOneWidget);
+    expect(find.byKey(const Key('copy-btn')), findsOneWidget);
+    expect(api.lockRequests, [ConfigTrack.v3]);
     expect(api.historyRequests, [ConfigTrack.v3]);
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('两个版本页同版本号和同锁 ID 不串详情且回滚只写本轨', (
@@ -1174,8 +1219,8 @@ void main() {
     expect(find.byKey(const Key('v2:version-item-1')), findsOneWidget);
     expect(find.byKey(const Key('v3:version-item-1')), findsOneWidget);
     expect(find.byKey(const Key('v2:lock-chip-1')), findsOneWidget);
-    expect(find.byKey(const Key('v3:lock-chip-1')), findsNothing);
-    expect(api.lockRequests, [ConfigTrack.v2]);
+    expect(find.byKey(const Key('v3:lock-chip-1')), findsOneWidget);
+    expect(api.lockRequests, [ConfigTrack.v2, ConfigTrack.v3]);
     expect(find.textContaining('"marker": "v2-history"'), findsOneWidget);
     expect(find.textContaining('"marker": "v3-history"'), findsOneWidget);
     expect(api.detailRequests, containsAll(['v2:1', 'v3:1']));

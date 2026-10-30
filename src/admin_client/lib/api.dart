@@ -504,6 +504,67 @@ class AdminApi {
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
+  Future<List<Map<String, dynamic>>> v3TemplateSummaries({int version = 0}) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/templates',
+      query: {
+        'track': ConfigTrack.v3.name,
+        if (version > 0) 'version': '$version',
+      },
+    );
+    final message =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return [
+      for (final item in message['templates'] as List? ?? const [])
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Future<Map<String, dynamic>> v3TemplateDetail(
+    String id, {
+    int version = 0,
+  }) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/templates/$id',
+      query: {
+        'track': ConfigTrack.v3.name,
+        if (version > 0) 'version': '$version',
+      },
+    );
+    final message =
+        jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
+    return Map<String, dynamic>.from(message['template'] as Map);
+  }
+
+  Future<int> putV3Template(
+    Map<String, dynamic> template, {
+    required int baseVersion,
+  }) async {
+    final id = template['id'] as String;
+    final j = await _req(
+      'PUT',
+      '/admin/params/templates/$id',
+      query: {'track': ConfigTrack.v3.name},
+      body: {'payload': template, 'base_version': baseVersion},
+    );
+    return (j['param_version'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> deleteV3Template(
+    String id, {
+    required int baseVersion,
+  }) async {
+    final j = await _req(
+      'POST',
+      '/admin/params/templates/$id/delete',
+      query: {'track': ConfigTrack.v3.name},
+      body: {'base_version': baseVersion},
+    );
+    return (j['param_version'] as num?)?.toInt() ?? 0;
+  }
+
   /// 参数历史索引(新→旧;版本管理列表用)。
   Future<List<ParamHistEntry>> paramsHistory({
     required ConfigTrack track,
