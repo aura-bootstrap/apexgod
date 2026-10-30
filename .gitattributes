@@ -1,0 +1,11 @@
+# Flutter 每次构建都会用 LF 重写这些生成文件。若让 git 按 core.autocrlf 做行尾转换,
+# 构建成功后工作区会被判脏,发布门禁 Assert-WorkspaceClean 必然失败。
+src/admin_client/windows/flutter/generated_plugin_registrant.cc -text
+src/admin_client/windows/flutter/generated_plugin_registrant.h -text
+src/admin_client/windows/flutter/generated_plugins.cmake -text
+src/dev_client/frontend/windows/flutter/generated_plugin_registrant.cc -text
+src/dev_client/frontend/windows/flutter/generated_plugin_registrant.h -text
+src/dev_client/frontend/windows/flutter/generated_plugins.cmake -text
+src/user_client/frontend/windows/flutter/generated_plugin_registrant.cc -text
+src/user_client/frontend/windows/flutter/generated_plugin_registrant.h -text
+src/user_client/frontend/windows/flutter/generated_plugins.cmake -text

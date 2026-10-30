@@ -377,6 +377,25 @@ Invoke-Test 'Inno padded version strings are accepted' {
   Assert-Equal 3 $manifest.channels.Count 'Manifest channel count.'
 }
 
+Invoke-Test 'Flutter generated Windows files are exempt from EOL conversion' {
+  $paths = @(
+    'src/admin_client/windows/flutter/generated_plugin_registrant.cc',
+    'src/admin_client/windows/flutter/generated_plugin_registrant.h',
+    'src/admin_client/windows/flutter/generated_plugins.cmake',
+    'src/dev_client/frontend/windows/flutter/generated_plugin_registrant.cc',
+    'src/dev_client/frontend/windows/flutter/generated_plugin_registrant.h',
+    'src/dev_client/frontend/windows/flutter/generated_plugins.cmake',
+    'src/user_client/frontend/windows/flutter/generated_plugin_registrant.cc',
+    'src/user_client/frontend/windows/flutter/generated_plugin_registrant.h',
+    'src/user_client/frontend/windows/flutter/generated_plugins.cmake'
+  )
+  foreach ($relative in $paths) {
+    $lines = @(git -C $script:RepoRoot check-attr text -- $relative)
+    Assert-Equal 1 $lines.Count "check-attr line count for $relative."
+    Assert-True ($lines[0] -like '*: text: unset') "EOL conversion must stay disabled for $relative, found '$($lines[0])'."
+  }
+}
+
 Invoke-Test 'Web and Android generated metadata are checked for both fields' {
   $fixture = New-FixtureRoot
   $web = Join-Path $fixture 'web'
