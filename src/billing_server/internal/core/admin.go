@@ -169,6 +169,28 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			}
 			version = parsed
 		}
+		if q["page"] != "" || q["page_size"] != "" {
+			page, pageSize := 1, 50
+			var parseErr error
+			if raw := q["page"]; raw != "" {
+				page, parseErr = strconv.Atoi(raw)
+				if parseErr != nil {
+					return toRespForTrack(cerr(CodeBadRequest, "模板分页 page 须为正整数"), track)
+				}
+			}
+			if raw := q["page_size"]; raw != "" {
+				pageSize, parseErr = strconv.Atoi(raw)
+				if parseErr != nil {
+					return toRespForTrack(cerr(CodeBadRequest, "模板分页 page_size 须为 1~100"), track)
+				}
+			}
+			rowVersion, templatePage, err := s.V3TemplateSummariesPage(ctx, version, page, pageSize)
+			if err != nil {
+				return toRespForTrack(err, track)
+			}
+			b, _ := json.Marshal(templatePage)
+			return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
+		}
 		rowVersion, templates, err := s.V3TemplateSummaries(ctx, version)
 		if err != nil {
 			return toRespForTrack(err, track)

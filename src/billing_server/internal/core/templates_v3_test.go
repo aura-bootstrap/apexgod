@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -93,5 +94,42 @@ func TestV3TemplateCatalogVersioningProjectionAndRollback(t *testing.T) {
 	_, detail, err = s.V3TemplateDetail(ctx, 4, "portrait-1")
 	if err != nil || detail.Name != "正脸模板" {
 		t.Fatalf("删除不得改历史快照: %+v err=%v", detail, err)
+	}
+}
+
+func TestV3TemplateSummariesPageSlicesLargeCatalogAndClampsDeletedPage(t *testing.T) {
+	s := newParamsTrackServer(t)
+	ctx := context.Background()
+	templates := make([]any, 0, 123)
+	for index := 1; index <= 123; index++ {
+		id := fmt.Sprintf("template-%03d", index)
+		templates = append(templates, map[string]any{
+			"id": id, "version": 1, "name": "模板 " + id,
+			"visual_requirement": "画面", "camera_requirement": "运镜", "dialogue_text": "台词",
+		})
+	}
+	payload, _ := json.Marshal(map[string]any{"server": map[string]any{"templates": templates}})
+	if _, err := s.PutParams(ctx, payload, "admin", 0, ConfigTrackV3); err != nil {
+		t.Fatal(err)
+	}
+	_, legacy, err := s.V3TemplateSummaries(ctx, 0)
+	if err != nil || len(legacy) != 123 {
+		t.Fatalf("旧管理端完整摘要兼容性破坏: len=%d err=%v", len(legacy), err)
+	}
+	_, page, err := s.V3TemplateSummariesPage(ctx, 0, 2, 50)
+	if err != nil || page.Page != 2 || page.PageSize != 50 || page.Total != 123 || page.TotalPages != 3 ||
+		len(page.Templates) != 50 || page.Templates[0].ID != "template-051" || page.Templates[49].ID != "template-100" {
+		t.Fatalf("第二页摘要错误: %+v err=%v", page, err)
+	}
+	_, page, err = s.V3TemplateSummariesPage(ctx, 0, 99, 50)
+	if err != nil || page.Page != 3 || len(page.Templates) != 23 ||
+		page.Templates[0].ID != "template-101" || page.Templates[22].ID != "template-123" {
+		t.Fatalf("超出末页应收敛到最后一页: %+v err=%v", page, err)
+	}
+	if _, _, err := s.V3TemplateSummariesPage(ctx, 0, 0, 50); err == nil {
+		t.Fatal("页码零值应拒绝")
+	}
+	if _, _, err := s.V3TemplateSummariesPage(ctx, 0, 1, 101); err == nil {
+		t.Fatal("超大分页应拒绝")
 	}
 }

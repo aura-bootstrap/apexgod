@@ -12,6 +12,14 @@ type V3TemplateSummary struct {
 	Name    string `json:"name"`
 }
 
+type V3TemplateSummaryPage struct {
+	Templates  []V3TemplateSummary `json:"templates"`
+	Page       int                 `json:"page"`
+	PageSize   int                 `json:"page_size"`
+	Total      int                 `json:"total"`
+	TotalPages int                 `json:"total_pages"`
+}
+
 func v3TemplatesFromRow(row *ParamsRow) ([]V3TextTemplate, error) {
 	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
 	if err != nil {
@@ -84,6 +92,36 @@ func (s *Server) V3TemplateSummaries(ctx context.Context, version int64) (int64,
 		return 0, nil, err
 	}
 	return row.Version, v3TemplateSummaries(templates), nil
+}
+
+func (s *Server) V3TemplateSummariesPage(ctx context.Context, version int64, page, pageSize int) (int64, V3TemplateSummaryPage, error) {
+	if page < 1 || pageSize < 1 || pageSize > 100 {
+		return 0, V3TemplateSummaryPage{}, cerr(CodeBadRequest, "模板分页 page 须为正整数且 page_size 须为 1~100")
+	}
+	row, err := s.v3TemplateRow(ctx, version)
+	if err != nil {
+		return 0, V3TemplateSummaryPage{}, err
+	}
+	templates, err := v3TemplatesFromRow(row)
+	if err != nil {
+		return 0, V3TemplateSummaryPage{}, err
+	}
+	total := len(templates)
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages == 0 {
+		totalPages = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	start := (page - 1) * pageSize
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return row.Version, V3TemplateSummaryPage{
+		Templates: v3TemplateSummaries(templates[start:end]), Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages,
+	}, nil
 }
 
 func (s *Server) V3TemplateDetail(ctx context.Context, version int64, templateID string) (int64, V3TextTemplate, error) {

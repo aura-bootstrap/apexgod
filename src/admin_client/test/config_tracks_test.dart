@@ -74,9 +74,10 @@ class _TrackApi extends AdminApi {
   final lockDeleteRequests = <({ConfigTrack track, int id})>[];
   final templateSummaries = <Map<String, dynamic>>[];
   final templateDetails = <String, Map<String, dynamic>>{};
-  final templateSummaryRequests = <int>[];
+  final templateSummaryRequests = <({int version, int page, int pageSize})>[];
   final templateDetailRequests = <({String id, int version})>[];
   final templatePutRequests = <({Map<String, dynamic> payload, int baseVersion})>[];
+  final templateDeleteRequests = <({String id, int baseVersion})>[];
 
   @override
   Future<Session> login(String user, String password) async {
@@ -272,9 +273,25 @@ class _TrackApi extends AdminApi {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> v3TemplateSummaries({int version = 0}) async {
-    templateSummaryRequests.add(version);
-    return [for (final item in templateSummaries) Map<String, dynamic>.from(item)];
+  Future<V3TemplateSummaryPage> v3TemplateSummaries({
+    int version = 0,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    templateSummaryRequests.add((version: version, page: page, pageSize: pageSize));
+    final totalPages = templateSummaries.isEmpty ? 1 : (templateSummaries.length + pageSize - 1) ~/ pageSize;
+    final currentPage = page > totalPages ? totalPages : page;
+    final start = (currentPage - 1) * pageSize;
+    final end = start + pageSize > templateSummaries.length ? templateSummaries.length : start + pageSize;
+    return V3TemplateSummaryPage(
+      templates: [
+        for (final item in templateSummaries.sublist(start, end)) Map<String, dynamic>.from(item),
+      ],
+      page: currentPage,
+      pageSize: pageSize,
+      total: templateSummaries.length,
+      totalPages: totalPages,
+    );
   }
 
   @override
@@ -302,6 +319,30 @@ class _TrackApi extends AdminApi {
     values[ConfigTrack.v3] = (next, jsonEncode(config));
     return next;
   }
+
+  @override
+  Future<int> deleteV3Template(String id, {required int baseVersion}) async {
+    templateDeleteRequests.add((id: id, baseVersion: baseVersion));
+    templateSummaries.removeWhere((item) => item['id'] == id);
+    templateDetails.remove(id);
+    final next = values[ConfigTrack.v3]!.$1 + 1;
+    final config = jsonDecode(values[ConfigTrack.v3]!.$2) as Map<String, dynamic>;
+    setPath(config, 'server.templates', [for (final item in templateSummaries) item['id']]);
+    values[ConfigTrack.v3] = (next, jsonEncode(config));
+    return next;
+  }
+}
+
+void _seedTemplates(_TrackApi api, int count) {
+  final remote = defaultV3Config();
+  final ids = <String>[];
+  for (var index = 1; index <= count; index++) {
+    final id = 'template-$index';
+    ids.add(id);
+    api.templateSummaries.add({'id': id, 'version': 1, 'name': '模板 $index'});
+  }
+  setPath(remote, 'server.templates', ids);
+  api.values[ConfigTrack.v3] = (5, jsonEncode(remote));
 }
 
 Future<AdminState> _loggedState(_TrackApi api, [String user = 'admin1']) async {
@@ -430,6 +471,61 @@ void main() {
     expect(jsonDecode(systemPut.body), {
       'payload': defaultV3SystemConfig(),
     });
+  });
+
+  test('AdminApi 模板摘要分页参数与旧响应回退', () async {
+    var legacy = false;
+    final requests = <http.Request>[];
+    final api = AdminApi(
+      'https://example.test',
+      'token',
+      clientFactory: () => MockClient((request) async {
+        requests.add(request);
+        final message = legacy
+            ? {
+                'templates': [
+                  {'id': 'template-1', 'version': 1, 'name': '模板一'},
+                  {'id': 'template-2', 'version': 1, 'name': '模板二'},
+                ],
+              }
+            : {
+                'templates': [
+                  {'id': 'template-51', 'version': 1, 'name': '模板五十一'},
+                ],
+                'page': 2,
+                'page_size': 50,
+                'total': 51,
+                'total_pages': 2,
+              };
+        return http.Response(
+          jsonEncode({'ok': true, 'param_version': 5, 'message': jsonEncode(message)}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final page = await api.v3TemplateSummaries(version: 5, page: 2, pageSize: 50);
+    expect(page.page, 2);
+    expect(page.pageSize, 50);
+    expect(page.total, 51);
+    expect(page.totalPages, 2);
+    expect(page.templates.single['id'], 'template-51');
+
+    legacy = true;
+    final fallback = await api.v3TemplateSummaries(version: 5, page: 2, pageSize: 50);
+    expect(fallback.page, 1);
+    expect(fallback.pageSize, 2);
+    expect(fallback.total, 2);
+    expect(fallback.totalPages, 1);
+    expect(fallback.templates, hasLength(2));
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(request.url.queryParameters['track'], 'v3');
+      expect(request.url.queryParameters['version'], '5');
+      expect(request.url.queryParameters['page'], '2');
+      expect(request.url.queryParameters['page_size'], '50');
+    }
   });
 
   test('AdminApi Provider Key 走独立 V3 通道且秘密状态不混入 payload', () async {
@@ -1145,6 +1241,73 @@ void main() {
     await tester.tap(find.byKey(const Key('publish-tab-templates')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('add-template-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('V3 模板管理分页且删除末页后自动回退', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    _seedTemplates(api, 51);
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('共 51 个模板 · 每页 50 条'), findsOneWidget);
+    expect(find.text('第 1 / 2 页'), findsOneWidget);
+    expect(find.byKey(const Key('template-row-template-1')), findsOneWidget);
+    expect(find.byKey(const Key('template-row-template-51')), findsNothing);
+    expect(api.templateSummaryRequests.single, (version: 5, page: 1, pageSize: 50));
+
+    await tester.ensureVisible(find.byKey(const Key('template-next-page')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('template-next-page')));
+    await tester.pumpAndSettle();
+    expect(api.templateSummaryRequests.last, (version: 5, page: 2, pageSize: 50));
+    expect(find.text('第 2 / 2 页'), findsOneWidget);
+    expect(find.byKey(const Key('template-row-template-51')), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('template-next-page'))).onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('delete-template-template-51')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('delete-template-confirm')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.templateDeleteRequests.single, (id: 'template-51', baseVersion: 5));
+    expect(api.templateSummaryRequests.last.page, 2);
+    expect(find.text('共 50 个模板 · 每页 50 条'), findsOneWidget);
+    expect(find.text('第 1 / 1 页'), findsOneWidget);
+    expect(find.byKey(const Key('template-row-template-51')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('V3 新增模板使用完整配置 ID 集跨页查重', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    _seedTemplates(api, 51);
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('template-row-template-51')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('add-template-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('template-id-field')), 'template-51');
+    await tester.enterText(find.byKey(const Key('template-name-field')), '重复模板');
+    await tester.enterText(find.byKey(const Key('template-visual-field')), '画面');
+    await tester.enterText(find.byKey(const Key('template-camera-field')), '运镜');
+    await tester.enterText(find.byKey(const Key('template-dialogue-field')), '台词');
+    await tester.tap(find.byKey(const Key('save-template-button')));
+    await tester.pump();
+    expect(find.text('模板 ID 已存在'), findsOneWidget);
+    expect(api.templatePutRequests, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

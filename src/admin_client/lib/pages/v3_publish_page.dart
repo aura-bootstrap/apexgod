@@ -25,10 +25,15 @@ class V3PublishPage extends StatefulWidget {
 }
 
 class _V3PublishPageState extends State<V3PublishPage> {
+  static const _pageSize = 50;
+
   List<Map<String, dynamic>> _summaries = const [];
   final Map<String, Map<String, dynamic>> _details = {};
   final Set<String> _detailLoading = {};
   int _summaryVersion = -1;
+  int _page = 1;
+  int _total = 0;
+  int _totalPages = 1;
   bool _summaryLoading = false;
   bool _busy = false;
   String _summaryError = '';
@@ -64,22 +69,30 @@ class _V3PublishPageState extends State<V3PublishPage> {
     }
   }
 
-  Future<void> _loadSummaries() async {
+  Future<void> _loadSummaries([int? requestedPage]) async {
     if (_summaryLoading || !mounted) return;
     final version = store.version;
+    final page = requestedPage ?? _page;
     setState(() {
       _summaryLoading = true;
       _summaryError = '';
       if (_summaryVersion != version) _details.clear();
     });
     try {
-      final items = version == 0
-          ? <Map<String, dynamic>>[]
-          : await widget.state.api.v3TemplateSummaries(version: version);
+      final result = version == 0
+          ? null
+          : await widget.state.api.v3TemplateSummaries(
+              version: version,
+              page: page,
+              pageSize: _pageSize,
+            );
       if (!mounted) return;
       setState(() {
-        _summaries = items;
+        _summaries = result?.templates ?? const [];
         _summaryVersion = version;
+        _page = result?.page ?? 1;
+        _total = result?.total ?? 0;
+        _totalPages = result?.totalPages ?? 1;
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -87,7 +100,12 @@ class _V3PublishPageState extends State<V3PublishPage> {
         _summaryVersion = version;
         _summaries = version == 0 ? const [] : _summaries;
         _summaryError = error.code == 'NO_PARAMS' ? '' : error.message;
-        if (error.code == 'NO_PARAMS') _summaries = const [];
+        if (error.code == 'NO_PARAMS') {
+          _summaries = const [];
+          _page = 1;
+          _total = 0;
+          _totalPages = 1;
+        }
       });
     } catch (error) {
       if (!mounted) return;
@@ -104,6 +122,11 @@ class _V3PublishPageState extends State<V3PublishPage> {
         }
       }
     }
+  }
+
+  Future<void> _goToPage(int page) async {
+    if (_summaryLoading || _busy || page < 1 || page > _totalPages || page == _page) return;
+    await _loadSummaries(page);
   }
 
   Future<Map<String, dynamic>?> _templateDetail(String id) async {
@@ -150,6 +173,20 @@ class _V3PublishPageState extends State<V3PublishPage> {
     );
   }
 
+  List<String> get _configuredTemplateIds {
+    final raw = getPath(store.data, 'server.templates');
+    if (raw is List) {
+      return [
+        for (final item in raw)
+          if (item is String)
+            item
+          else if (item is Map && item['id'] is String)
+            item['id'] as String,
+      ];
+    }
+    return [for (final item in _summaries) item['id'] as String];
+  }
+
   Future<void> _editTemplate([Map<String, dynamic>? summary]) async {
     if (_busy) return;
     final detail = summary == null
@@ -160,7 +197,7 @@ class _V3PublishPageState extends State<V3PublishPage> {
       context: context,
       builder: (context) => _TemplateDialog(
         template: detail,
-        existingIds: [for (final item in _summaries) item['id'] as String],
+        existingIds: _configuredTemplateIds,
       ),
     );
     if (result == null || !mounted) return;
@@ -327,6 +364,11 @@ class _V3PublishPageState extends State<V3PublishPage> {
                                 error: _summaryError,
                                 busy: _busy,
                                 detailLoading: _detailLoading,
+                                page: _page,
+                                pageSize: _pageSize,
+                                total: _total,
+                                totalPages: _totalPages,
+                                onPage: _goToPage,
                                 onRetry: _loadSummaries,
                                 onAdd: _editTemplate,
                                 onView: _viewTemplate,
@@ -356,6 +398,11 @@ class _TemplateCard extends StatelessWidget {
   final bool busy;
   final String error;
   final Set<String> detailLoading;
+  final int page;
+  final int pageSize;
+  final int total;
+  final int totalPages;
+  final Future<void> Function(int page) onPage;
   final Future<void> Function() onRetry;
   final Future<void> Function([Map<String, dynamic>? template]) onAdd;
   final Future<void> Function(Map<String, dynamic> template) onView;
@@ -368,6 +415,11 @@ class _TemplateCard extends StatelessWidget {
     required this.busy,
     required this.error,
     required this.detailLoading,
+    required this.page,
+    required this.pageSize,
+    required this.total,
+    required this.totalPages,
+    required this.onPage,
     required this.onRetry,
     required this.onAdd,
     required this.onView,
@@ -400,7 +452,7 @@ class _TemplateCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '日常列表仅显示标题与索引；编辑已有模板会递增模板版本。',
+                        '分页显示标题与索引；编辑已有模板会递增模板版本。',
                         style: TextStyle(fontSize: 12, color: t.dim),
                       ),
                     ],
@@ -466,6 +518,38 @@ class _TemplateCard extends StatelessWidget {
                 ),
                 if (template != templates.last) const SizedBox(height: 8),
               ],
+            if (error.isEmpty && total > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  runSpacing: 12,
+                  children: [
+                    Text('共 $total 个模板 · 每页 $pageSize 条', style: TextStyle(fontSize: 12, color: t.dim)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton(
+                          key: const Key('template-previous-page'),
+                          onPressed: loading || busy || page <= 1 ? null : () => onPage(page - 1),
+                          child: const Text('上一页'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text('第 $page / $totalPages 页', style: TextStyle(fontSize: 12.5, color: t.dim)),
+                        ),
+                        OutlinedButton(
+                          key: const Key('template-next-page'),
+                          onPressed: loading || busy || page >= totalPages ? null : () => onPage(page + 1),
+                          child: const Text('下一页'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

@@ -327,6 +327,22 @@ class CardFilter {
   };
 }
 
+class V3TemplateSummaryPage {
+  final List<Map<String, dynamic>> templates;
+  final int page;
+  final int pageSize;
+  final int total;
+  final int totalPages;
+
+  const V3TemplateSummaryPage({
+    required this.templates,
+    required this.page,
+    required this.pageSize,
+    required this.total,
+    required this.totalPages,
+  });
+}
+
 /// billingserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
 class AdminApi {
   final String
@@ -504,21 +520,34 @@ class AdminApi {
     return (j['param_version'] as num?)?.toInt() ?? 0;
   }
 
-  Future<List<Map<String, dynamic>>> v3TemplateSummaries({int version = 0}) async {
+  Future<V3TemplateSummaryPage> v3TemplateSummaries({
+    int version = 0,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
     final j = await _req(
       'GET',
       '/admin/params/templates',
       query: {
         'track': ConfigTrack.v3.name,
         if (version > 0) 'version': '$version',
+        'page': '$page',
+        'page_size': '$pageSize',
       },
     );
     final message =
         jsonDecode(j['message'] as String? ?? '{}') as Map<String, dynamic>;
-    return [
+    final templates = [
       for (final item in message['templates'] as List? ?? const [])
         if (item is Map) Map<String, dynamic>.from(item),
     ];
+    return V3TemplateSummaryPage(
+      templates: templates,
+      page: (message['page'] as num?)?.toInt() ?? 1,
+      pageSize: (message['page_size'] as num?)?.toInt() ?? (templates.isEmpty ? pageSize : templates.length),
+      total: (message['total'] as num?)?.toInt() ?? templates.length,
+      totalPages: (message['total_pages'] as num?)?.toInt() ?? 1,
+    );
   }
 
   Future<Map<String, dynamic>> v3TemplateDetail(
