@@ -103,7 +103,7 @@ void main() {
     expect(find.text('创建正脸截图视频任务'), findsOneWidget);
     expect(find.text('正脸截图'), findsOneWidget);
     expect(find.text('文本模板'), findsOneWidget);
-    expect(find.text('生成分辨率'), findsOneWidget);
+    expect(find.text('AI生成分辨率'), findsOneWidget);
     expect(find.text('成品分辨率'), findsOneWidget);
     expect(find.text('画面比例'), findsOneWidget);
     expect(find.text('时长（秒）'), findsOneWidget);
