@@ -91,6 +91,30 @@ func sampleCard(key string) *Card {
 	}
 }
 
+func TestCardStoredGenerationDevRoundTripAndLegacyDefault(t *testing.T) {
+	original := sampleCard("EZEY-0000-0000-00D0")
+	original.GenerationDev = true
+	raw, err := json.Marshal(cardToStored(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored cardStored
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if roundTripped := storedToCard(&stored); !roundTripped.GenerationDev {
+		t.Fatalf("generation_dev 未通过 cardStored 往返保留: %+v", roundTripped)
+	}
+
+	var legacy cardStored
+	if err := json.Unmarshal([]byte(`{"pk":"EZEY-0000-0000-00D1","status":"inactive"}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if oldCard := storedToCard(&legacy); oldCard.GenerationDev {
+		t.Fatalf("缺少 generation_dev 的旧卡必须默认 false: %+v", oldCard)
+	}
+}
+
 func TestStoreCardGetMissing(t *testing.T) {
 	st := newTestStore(t)
 	c, err := st.getCard(context.Background(), "AAAA-BBBB-CCCC-DDDD")

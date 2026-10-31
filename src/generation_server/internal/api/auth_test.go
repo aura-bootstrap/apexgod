@@ -177,9 +177,62 @@ func TestLambdaAuthorizerImageUploadRequiresNoProviderExecution(t *testing.T) {
 	if _, present := wire["ratio"]; present {
 		t.Fatalf("image upload invocation leaked generation ratio: %#v", wire)
 	}
+	request.DevelopmentTemplate = &contracts.TextTemplate{}
+	if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {
+		t.Fatal("image upload authorization containing a development template was accepted")
+	}
+	request.DevelopmentTemplate = nil
 	stub.output = &lambda.InvokeOutput{Payload: readBillingWireFixture(t)}
 	if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {
 		t.Fatal("image upload authorization containing provider execution was accepted")
+	}
+}
+
+func TestLambdaAuthorizerDevelopmentTemplateFullRoundTrip(t *testing.T) {
+	development := contracts.TextTemplate{
+		ID: "template-1", Version: 3, Name: "开发模板全文",
+		VisualRequirement: "开发画面需求全文", CameraRequirement: "开发运镜需求全文", DialogueText: "开发台词全文",
+	}
+	developmentWire := func() map[string]any {
+		return map[string]any{
+			"id": development.ID, "version": development.Version, "name": development.Name,
+			"visual_requirement": development.VisualRequirement,
+			"camera_requirement": development.CameraRequirement,
+			"dialogue_text":      development.DialogueText,
+		}
+	}
+	request := billingWireRequest()
+	request.DevelopmentTemplate = &development
+	stub := &invokeStub{output: &lambda.InvokeOutput{Payload: mutateBillingWireFixture(t, func(payload map[string]any) {
+		payload["execution_snapshot"].(map[string]any)["template"] = developmentWire()
+	})}}
+	authorizer, err := NewLambdaAuthorizer(stub, "generation_auth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorized, err := authorizer.AuthorizeGeneration(context.Background(), request)
+	if err != nil || authorized.Execution.Template != development {
+		t.Fatalf("Lambda 开发模板全文往返失败: got=%+v err=%v", authorized.Execution.Template, err)
+	}
+	var forwarded AuthorizationRequest
+	if err := json.Unmarshal(stub.body, &forwarded); err != nil {
+		t.Fatal(err)
+	}
+	if forwarded.DevelopmentTemplate == nil || *forwarded.DevelopmentTemplate != development {
+		t.Fatalf("Lambda 调用未透传开发模板全文: %+v", forwarded.DevelopmentTemplate)
+	}
+
+	for _, field := range []string{"name", "visual_requirement", "camera_requirement", "dialogue_text"} {
+		t.Run(field, func(t *testing.T) {
+			stub.output = &lambda.InvokeOutput{Payload: mutateBillingWireFixture(t, func(payload map[string]any) {
+				template := developmentWire()
+				template[field] = "被篡改的模板正文"
+				payload["execution_snapshot"].(map[string]any)["template"] = template
+			})}
+			if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {
+				t.Fatalf("Lambda 返回的开发模板字段 %s 与请求不一致仍被接受", field)
+			}
+		})
 	}
 }
 

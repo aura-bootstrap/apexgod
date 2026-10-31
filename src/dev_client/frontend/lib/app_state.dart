@@ -2,233 +2,550 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'cardkey.dart';
 import 'engine_client.dart';
 import 'models.dart';
+
+class LogLine {
+  final String ts;
+  final String text;
+  final LogKind kind;
+
+  const LogLine(this.ts, this.text, this.kind);
+}
+
+enum LogKind { plain, stage, ok, err, warn, debug }
 
 class AppState extends ChangeNotifier {
   final EngineClient client;
   final bool enablePolling;
 
-  V3Config config = V3Config.initial();
-  List<V3Job> jobs = const [];
-  ToolStatus tools = const ToolStatus(ready: false, message: '尚未读取本地工具状态');
-  List<EngineEvent> logs = const [];
-  String? selectedJobId;
-  String? lastError;
-  bool busy = false;
-
-  Timer? _timer;
-  StreamSubscription<EngineEvent>? _events;
-  Future<void>? _closing;
-  bool _refreshingTasks = false;
-
-  void Function(V3Job job)? onOpenTask;
-  ValueChanged<String>? onErrorToast;
-
   AppState(this.client, {this.enablePolling = true});
 
-  V3Job? get selectedJob {
-    for (final job in jobs) {
-      if (job.id == selectedJobId) return job;
-    }
-    return null;
-  }
+  CardkeyStatus cardkey = CardkeyStatus.inactive;
+  String cardkeyError = '';
+  bool engineConnected = false;
 
-  int get activeCount => jobs.where((job) => job.isActive).length;
+  List<TemplateSummary> templates = const [];
+  bool templatesLoading = false;
+  String templatesError = '';
+  int templateTotal = 0;
+  int templatePage = 1;
+  int templatePageSize = 20;
+  String templateQuery = '';
+  String selectedTemplateId = '';
+  final Map<String, TemplateDetail> _templateDetails = {};
+  final Map<String, Future<TemplateDetail>> _templateDetailRequests = {};
+  bool _templateRefreshInFlight = false;
+
+  List<TaskInfo> taskList = [];
+  static const taskWindowSize = 100;
+  static const _taskPageStep = 50;
+  int taskTotal = 0;
+  bool hasNewerTasks = false;
+  bool hasOlderTasks = false;
+  bool _loadingOlder = false;
+  bool _loadingNewer = false;
+  String selectedTaskId = '';
+  String runningTaskId = '';
+  TaskInfo? _selectedTaskCache;
+  TaskInfo? _runningTaskCache;
+  final Set<String> recoveredTaskIds = {};
+  bool _recoverySnapshotPending = true;
+
+  bool running = false;
+  String stage = '';
+  int queuedCount = 0;
+  List<String> activeTaskIds = const [];
+  final List<LogLine> logs = [];
+  static const maxLogs = 500;
+
+  void Function(String id)? onOpenTask;
+  void Function(String message)? onErrorToast;
+
+  StreamSubscription<EngineEvent>? _events;
+  Timer? _pollTimer;
+  Timer? _reconnectTimer;
+  var _retrySeconds = 1;
+  var _closing = false;
+  Future<void>? _closingFuture;
+
+  bool isRecoveredTask(String id) => recoveredTaskIds.contains(id);
 
   Future<void> init() async {
-    config = await client.getConfig();
-    jobs = await client.tasks();
-    tools = await client.tools();
-    if (jobs.isNotEmpty) selectedJobId ??= jobs.first.id;
+    _connectEvents();
+    await refreshCardkey();
+    await Future.wait([refreshTemplates(), refreshTasks(toLatest: true), refreshRunState()]);
+    engineConnected = true;
     notifyListeners();
-    _events = client.events().listen(
-      _onEvent,
-      onError: (Object error) => _setError('V3 事件流中断: $error'),
-    );
     if (enablePolling) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        unawaited(refreshTasks(silent: true));
+      _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (_closing) return;
+        unawaited(refreshRunState());
+        if (running) unawaited(refreshTasks());
       });
     }
   }
 
-  void _onEvent(EngineEvent event) {
-    if (event.message.isNotEmpty) {
-      logs = [event, ...logs].take(200).toList();
-    }
-    notifyListeners();
-    if (event.type == 'job' || event.type == 'artifact' || event.type == 'error') {
-      unawaited(refreshTasks(silent: true));
-    }
-  }
-
-  void _setError(String message) {
-    lastError = message;
-    onErrorToast?.call(message);
-    notifyListeners();
-  }
-
-  Future<void> refreshConfig() async {
+  Future<void> refreshCardkey({bool reconcile = false}) async {
     try {
-      config = await client.getConfig();
-      lastError = null;
-      notifyListeners();
-    } catch (error) {
-      _setError('$error');
-      rethrow;
-    }
-  }
-
-  Future<void> refreshTools() async {
-    try {
-      tools = await client.tools();
-      notifyListeners();
-    } catch (error) {
-      _setError('$error');
-      rethrow;
-    }
-  }
-
-  Future<void> refreshTasks({bool silent = false}) async {
-    if (_refreshingTasks) return;
-    _refreshingTasks = true;
-    try {
-      final refreshed = await client.tasks();
-      jobs = refreshed;
-      if (refreshed.isEmpty) {
-        selectedJobId = null;
-      } else if (selectedJobId == null || !refreshed.any((job) => job.id == selectedJobId)) {
-        selectedJobId = refreshed.first.id;
+      final next = reconcile ? await client.cardkeyReconcile() : await client.cardkeyStatus();
+      if (next.isActive || next.isInactive) {
+        cardkey = next;
+        cardkeyError = '';
+      } else {
+        cardkeyError = next.displayMessage;
       }
-      if (!silent) lastError = null;
-      notifyListeners();
-    } catch (error) {
-      if (!silent) {
-        _setError('$error');
-        rethrow;
-      }
-    } finally {
-      _refreshingTasks = false;
+    } on ApiException catch (error) {
+      cardkeyError = error.message.trim().isEmpty ? '授权状态查询失败，请重试' : error.message.trim();
+    } catch (_) {
+      cardkeyError = '授权状态查询失败，请重试';
     }
+    notifyListeners();
   }
 
-  Future<void> saveConfig(V3Config value) async {
-    busy = true;
+  Future<void> activateCard(String key) async {
+    final next = await client.cardkeyActivate(key);
+    if (!next.isActive) throw const ApiException(200, '激活未完成，请重试');
+    cardkey = next;
+    cardkeyError = '';
+    notifyListeners();
+  }
+
+  Future<void> deactivateCard() async {
+    cardkey = await client.cardkeyDeactivate();
+    cardkeyError = '';
+    notifyListeners();
+  }
+
+  Future<void> refreshTemplates({int? page, String? query, int? pageSize}) async {
+    if (_closing || _templateRefreshInFlight) return;
+    _templateRefreshInFlight = true;
+    templatesLoading = true;
+    templatesError = '';
+    templatePage = page ?? templatePage;
+    templateQuery = query ?? templateQuery;
+    templatePageSize = pageSize ?? templatePageSize;
     notifyListeners();
     try {
-      config = await client.putConfig(value);
-      lastError = null;
-    } catch (error) {
-      _setError('$error');
-      rethrow;
-    } finally {
-      busy = false;
-      notifyListeners();
-    }
-  }
-
-  void _upsert(V3Job job) {
-    final next = [...jobs];
-    final index = next.indexWhere((value) => value.id == job.id);
-    if (index >= 0) {
-      next[index] = job;
-    } else {
-      next.insert(0, job);
-    }
-    jobs = next;
-    selectedJobId = job.id;
-  }
-
-  Future<V3Job> createJob({
-    required String name,
-    required String imagePath,
-    required String templateId,
-    required int templateVersion,
-    required String resolution,
-    required int durationSeconds,
-    required String ratio,
-    bool runNow = true,
-  }) async {
-    busy = true;
-    notifyListeners();
-    try {
-      final job = await client.createTask(
-        name: name,
-        imagePath: imagePath,
-        templateId: templateId,
-        templateVersion: templateVersion,
-        resolution: resolution,
-        durationSeconds: durationSeconds,
-        ratio: ratio,
-        runNow: runNow,
+      var result = await client.templates(
+        query: templateQuery,
+        page: templatePage,
+        pageSize: templatePageSize,
       );
-      _upsert(job);
-      lastError = null;
-      notifyListeners();
-      unawaited(refreshTasks(silent: true));
-      return job;
-    } catch (error) {
-      _setError('$error');
-      rethrow;
+      if (result.templates.isEmpty && result.total > 0 && templatePage > 1) {
+        templatePage = (result.total + templatePageSize - 1) ~/ templatePageSize;
+        result = await client.templates(
+          query: templateQuery,
+          page: templatePage,
+          pageSize: templatePageSize,
+        );
+      }
+      templates = result.templates;
+      templateTotal = result.total;
+      templatePage = result.page;
+      templatePageSize = result.pageSize;
+      if (selectedTemplateId.isEmpty && templates.isNotEmpty) {
+        selectedTemplateId = templates.first.id;
+      }
+      if (templates.isEmpty && templateTotal == 0) selectedTemplateId = '';
+      for (final summary in templates) {
+        final key = '${summary.id}@${summary.version}';
+        final cached = _templateDetails['${summary.id}@${summary.version}'];
+        if (cached != null && cached.template.name != summary.name) _templateDetails.remove(key);
+      }
+    } on ApiException catch (error) {
+      templatesError = error.message;
+    } catch (_) {
+      templatesError = '本地模板读取失败，请重试';
     } finally {
-      busy = false;
+      templatesLoading = false;
+      _templateRefreshInFlight = false;
       notifyListeners();
     }
   }
 
-  Future<V3Job> runJob(String id) async {
+  void selectTemplate(String id) {
+    if (selectedTemplateId == id) return;
+    selectedTemplateId = id;
+    notifyListeners();
+    if (id.isNotEmpty) unawaited(templateDetail(id).catchError((_) => _emptyDetail));
+  }
+
+  static final _emptyDetail = TemplateDetail(
+    template: TextTemplateDetailInfo(id: '', version: 0, name: ''),
+  );
+
+  Future<TemplateDetail> templateDetail(String id, [int? version]) async {
+    var resolvedVersion = version ?? 0;
+    if (resolvedVersion <= 0) {
+      for (final item in templates) {
+        if (item.id == id) resolvedVersion = item.version;
+      }
+    }
+    if (resolvedVersion <= 0) {
+      final cached = _templateDetails.entries
+          .where((entry) => entry.value.template.id == id)
+          .map((entry) => entry.value.template.version)
+          .fold<int>(0, (best, value) => value > best ? value : best);
+      resolvedVersion = cached;
+    }
+    if (resolvedVersion <= 0) throw StateError('模板不在当前本地目录中');
+    final key = '$id@$resolvedVersion';
+    final cached = _templateDetails[key];
+    if (cached != null) return cached;
+    final pending = _templateDetailRequests[key];
+    if (pending != null) return pending;
+    final request = client.templateDetail(id, resolvedVersion).then((detail) {
+      _templateDetails[key] = detail;
+      return detail;
+    });
+    _templateDetailRequests[key] = request;
     try {
-      final job = await client.runTask(id);
-      _upsert(job);
-      notifyListeners();
-      unawaited(refreshTasks(silent: true));
-      return job;
-    } catch (error) {
-      _setError('$error');
-      rethrow;
+      return await request;
+    } finally {
+      _templateDetailRequests.remove(key);
     }
   }
 
-  Future<V3Job> cancelJob(String id) async {
+  TemplateDetail? get selectedTemplateDetail {
+    TemplateDetail? best;
+    for (final detail in _templateDetails.values) {
+      if (detail.template.id != selectedTemplateId) continue;
+      if (best == null || detail.template.version > best.template.version) best = detail;
+    }
+    return best;
+  }
+
+  Future<TemplateDetail> _acceptTemplate(Future<TemplateDetail> request, {bool resetPage = false}) async {
+    final detail = await request;
+    _templateDetails['${detail.template.id}@${detail.template.version}'] = detail;
+    selectedTemplateId = detail.template.id;
+    await refreshTemplates(page: resetPage ? 1 : templatePage, query: resetPage ? '' : templateQuery);
+    notifyListeners();
+    return detail;
+  }
+
+  Future<TemplateDetail> createTemplate(Map<String, dynamic> input) =>
+      _acceptTemplate(client.createTemplate(input), resetPage: true);
+
+  Future<TemplateDetail> updateTemplate(String id, Map<String, dynamic> input) =>
+      _acceptTemplate(client.updateTemplate(id, input));
+
+  Future<TemplateDetail> saveGeneration(String id, GenerationConfig generation) =>
+      _acceptTemplate(client.saveGeneration(id, generation));
+
+  Future<TemplateDetail> duplicateTemplate(String id, String newId, {int? version}) =>
+      _acceptTemplate(
+        version == null
+            ? client.duplicateTemplate(id, newId)
+            : client.duplicateTemplateVersion(id, version, newId),
+        resetPage: true,
+      );
+
+  Future<TemplateDetail> rollbackTemplate(String id, int version) =>
+      _acceptTemplate(client.rollbackTemplate(id, version));
+
+  Future<TemplateDetail> importTemplate(Map<String, dynamic> data) =>
+      _acceptTemplate(client.importTemplate(data), resetPage: true);
+
+  Future<TemplateDetail> pasteTemplate(Map<String, dynamic> data, String newId) =>
+      _acceptTemplate(client.pasteTemplate(data, newId), resetPage: true);
+
+  Future<void> deleteTemplate(String id) async {
+    await client.deleteTemplate(id);
+    _templateDetails.removeWhere((key, detail) => detail.template.id == id);
+    if (selectedTemplateId == id) selectedTemplateId = '';
+    await refreshTemplates();
+  }
+
+  Future<List<TemplateSummary>> templateHistory(String id) => client.templateHistory(id);
+  Future<TemplateDiff> templateDiff(String id, int from, int to) => client.templateDiff(id, from, to);
+  Future<Map<String, dynamic>> exportTemplate(String id, int version) => client.exportTemplate(id, version);
+
+  Future<void> refreshTasks({bool toLatest = false}) async {
     try {
-      final job = await client.cancelTask(id);
-      _upsert(job);
+      final window = await client.tasks(
+        beforeSequence: (toLatest || taskList.isEmpty) ? 0 : taskList.first.sequence + 1,
+        limit: taskWindowSize,
+      );
+      if (_recoverySnapshotPending) {
+        for (final task in window.tasks) {
+          if (task.runRequested && (task.active || task.createUnknown)) recoveredTaskIds.add(task.id);
+        }
+        _recoverySnapshotPending = false;
+      }
+      taskList = window.tasks;
+      taskTotal = window.total;
+      hasNewerTasks = window.hasNewer;
+      hasOlderTasks = window.hasOlder;
+      _fillCachesFromWindow();
       notifyListeners();
-      unawaited(refreshTasks(silent: true));
-      return job;
-    } catch (error) {
-      _setError('$error');
-      rethrow;
-    }
+    } catch (_) {}
   }
 
-  Future<void> deleteJob(String id) async {
+  Future<void> loadOlderTasks() async {
+    if (_loadingOlder || !hasOlderTasks || taskList.isEmpty) return;
+    _loadingOlder = true;
     try {
-      await client.deleteTask(id);
-      jobs = jobs.where((job) => job.id != id).toList();
-      if (selectedJobId == id) selectedJobId = jobs.isEmpty ? null : jobs.first.id;
+      final window = await client.tasks(beforeSequence: taskList.last.sequence, limit: _taskPageStep);
+      taskTotal = window.total;
+      hasOlderTasks = window.hasOlder;
+      if (window.tasks.isNotEmpty) {
+        taskList = [...taskList, ...window.tasks];
+        if (taskList.length > taskWindowSize) {
+          taskList = taskList.sublist(taskList.length - taskWindowSize);
+          hasNewerTasks = true;
+        }
+      }
       notifyListeners();
-    } catch (error) {
-      _setError('$error');
-      rethrow;
+    } catch (_) {
+    } finally {
+      _loadingOlder = false;
     }
   }
 
-  void selectJob(String id) {
-    selectedJobId = id;
+  Future<void> loadNewerTasks() async {
+    if (_loadingNewer || !hasNewerTasks || taskList.isEmpty) return;
+    _loadingNewer = true;
+    try {
+      final window = await client.tasks(afterSequence: taskList.first.sequence, limit: _taskPageStep);
+      taskTotal = window.total;
+      hasNewerTasks = window.hasNewer;
+      if (window.tasks.isNotEmpty) {
+        taskList = [...window.tasks, ...taskList];
+        if (taskList.length > taskWindowSize) {
+          taskList = taskList.sublist(0, taskWindowSize);
+          hasOlderTasks = true;
+        }
+      }
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _loadingNewer = false;
+    }
+  }
+
+  void _fillCachesFromWindow() {
+    for (final task in taskList) {
+      if (task.id == selectedTaskId) _selectedTaskCache = task;
+      if (task.id == runningTaskId) _runningTaskCache = task;
+    }
+  }
+
+  TaskInfo? get selectedTask {
+    for (final task in taskList) {
+      if (task.id == selectedTaskId) return task;
+    }
+    return _selectedTaskCache?.id == selectedTaskId ? _selectedTaskCache : null;
+  }
+
+  TaskInfo? get runningTask {
+    for (final task in taskList) {
+      if (task.id == runningTaskId) return task;
+    }
+    return _runningTaskCache?.id == runningTaskId ? _runningTaskCache : null;
+  }
+
+  String get stageLabel => runningTask?.stageLabel ?? (stage.isEmpty ? '' : '任务处理中');
+
+  void openTask(String id) {
+    if (id.isEmpty) return;
+    selectedTaskId = id;
+    var found = false;
+    for (final task in taskList) {
+      if (task.id == id) {
+        _selectedTaskCache = task;
+        found = true;
+      }
+    }
+    if (!found) {
+      client.taskDetail(id).then((task) {
+        if (selectedTaskId == id) _selectedTaskCache = task;
+        notifyListeners();
+      }).catchError((_) {});
+    }
+    notifyListeners();
+    onOpenTask?.call(id);
+  }
+
+  Future<TaskInfo> createTask(PortraitVideoDraft draft) async {
+    final task = await client.createTask(draft);
+    selectedTaskId = task.id;
+    _selectedTaskCache = task;
+    _mergeTaskSnapshot(task);
+    await refreshTasks(toLatest: true);
+    if (draft.runNow) await refreshRunState();
+    notifyListeners();
+    return task;
+  }
+
+  Future<TaskInfo> runTask(String id) async {
+    final task = await client.runTask(id);
+    selectedTaskId = id;
+    _mergeTaskSnapshot(task);
+    await Future.wait([refreshTasks(), refreshRunState()]);
+    notifyListeners();
+    return task;
+  }
+
+  Future<void> stopTask(String id) async {
+    final task = await client.stopTask(id);
+    _mergeTaskSnapshot(task, logTransitions: false);
+    await Future.wait([refreshTasks(), refreshRunState()]);
     notifyListeners();
   }
 
-  void openJob(V3Job job) {
-    selectJob(job.id);
-    onOpenTask?.call(job);
+  Future<void> downloadTask(String id) async {
+    final task = await client.downloadTask(id);
+    _mergeTaskSnapshot(task, logTransitions: false);
+    await Future.wait([refreshTasks(), refreshRunState()]);
+    notifyListeners();
   }
 
-  Future<void> close() => _closing ??= _cancelSubscriptions();
+  Future<void> deleteTask(String id) async {
+    await client.deleteTask(id);
+    if (selectedTaskId == id) {
+      selectedTaskId = '';
+      _selectedTaskCache = null;
+    }
+    if (runningTaskId == id) {
+      runningTaskId = '';
+      _runningTaskCache = null;
+    }
+    recoveredTaskIds.remove(id);
+    activeTaskIds = activeTaskIds.where((activeId) => activeId != id).toList();
+    await refreshTasks();
+  }
 
-  Future<void> _cancelSubscriptions() async {
-    _timer?.cancel();
+  Future<void> refreshRunState() async {
+    try {
+      final next = await client.runState();
+      running = next.running;
+      activeTaskIds = List<String>.unmodifiable(next.activeTaskIds);
+      stage = next.stage;
+      runningTaskId = next.primaryTaskId;
+      queuedCount = next.queued;
+      if (runningTaskId.isNotEmpty && selectedTaskId.isEmpty) selectedTaskId = runningTaskId;
+      if (runningTaskId.isNotEmpty &&
+          !taskList.any((task) => task.id == runningTaskId) &&
+          _runningTaskCache?.id != runningTaskId) {
+        final id = runningTaskId;
+        client.taskDetail(id).then((task) {
+          if (runningTaskId == id) _runningTaskCache = task;
+          if (selectedTaskId == id) _selectedTaskCache = task;
+          notifyListeners();
+        }).catchError((_) {});
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void _connectEvents() {
+    if (_closing) return;
+    _events?.cancel();
+    _events = client.events().listen(
+      _onEvent,
+      onError: (_) {},
+      onDone: _reconnect,
+    );
+  }
+
+  void _reconnect() {
+    if (_closing || _reconnectTimer?.isActive == true) return;
+    engineConnected = false;
+    notifyListeners();
+    _reconnectTimer = Timer(Duration(seconds: _retrySeconds), () {
+      if (_closing) return;
+      _retrySeconds = (_retrySeconds * 2).clamp(1, 8);
+      _connectEvents();
+    });
+  }
+
+  @visibleForTesting
+  void handleEvent(EngineEvent event) => _onEvent(event);
+
+  void _onEvent(EngineEvent event) {
+    final task = event.task;
+    if (task != null) _mergeTaskSnapshot(task);
+    final error = event.error;
+    if (error != null && error.label.isNotEmpty) {
+      _appendLog(
+        formatTaskTime(DateTime.now(), seconds: true),
+        '任务 ${event.jobId}: ${error.label}',
+        LogKind.err,
+      );
+      onErrorToast?.call(error.label);
+    }
+    notifyListeners();
+  }
+
+  TaskInfo? _mergeTaskSnapshot(TaskInfo task, {bool logTransitions = true}) {
+    TaskInfo? previous;
+    final index = taskList.indexWhere((item) => item.id == task.id);
+    if (index >= 0) previous = taskList[index];
+    previous ??= _selectedTaskCache?.id == task.id ? _selectedTaskCache : null;
+    previous ??= _runningTaskCache?.id == task.id ? _runningTaskCache : null;
+    if (index >= 0) {
+      taskList = [...taskList]..[index] = task;
+    } else if (taskList.isEmpty || task.sequence > taskList.first.sequence) {
+      taskList = [task, ...taskList];
+      if (taskList.length > taskWindowSize) {
+        taskList = taskList.sublist(0, taskWindowSize);
+        hasOlderTasks = true;
+      }
+      taskTotal++;
+    }
+    if (selectedTaskId == task.id) _selectedTaskCache = task;
+    if (runningTaskId == task.id) _runningTaskCache = task;
+    final active = [...activeTaskIds];
+    if (!task.runRequested || task.terminal || (task.needsReview && !task.createUnknown)) {
+      active.remove(task.id);
+    } else if (task.active && !active.contains(task.id)) {
+      active.add(task.id);
+    }
+    activeTaskIds = List<String>.unmodifiable(active);
+    running = activeTaskIds.isNotEmpty;
+    if (runningTaskId == task.id && !activeTaskIds.contains(task.id)) {
+      runningTaskId = activeTaskIds.isEmpty ? '' : activeTaskIds.first;
+    }
+    if (logTransitions && previous?.status != task.status) {
+      final kind = switch (task.status) {
+        'succeeded' => LogKind.ok,
+        'failed' => LogKind.err,
+        'needs_review' || 'cancel_requested' => LogKind.warn,
+        _ => LogKind.stage,
+      };
+      _appendLog(formatTaskTime(task.updatedAt, seconds: true), '任务 ${task.id}: ${task.statusLabel}', kind);
+    }
+    if (logTransitions && previous?.remoteStatus != task.remoteStatus && task.remoteStatus.isNotEmpty) {
+      _appendLog(
+        formatTaskTime(task.updatedAt, seconds: true),
+        '任务 ${task.id} 远端状态: ${task.remoteStatusLabel}',
+        LogKind.plain,
+      );
+    }
+    if (logTransitions && previous != null && previous.deliveredCount != task.deliveredCount) {
+      _appendLog(
+        formatTaskTime(task.updatedAt, seconds: true),
+        '任务 ${task.id} 产物交付: ${task.deliveredCount}/${task.artifacts.length}',
+        task.allArtifactsDelivered ? LogKind.ok : LogKind.plain,
+      );
+    }
+    return previous;
+  }
+
+  void _appendLog(String ts, String text, LogKind kind) {
+    logs.add(LogLine(ts, text, kind));
+    if (logs.length > maxLogs) logs.removeRange(0, logs.length - maxLogs);
+  }
+
+  Future<void> close() => _closingFuture ??= _closeSubscriptions();
+
+  Future<void> _closeSubscriptions() async {
+    _closing = true;
+    _pollTimer?.cancel();
+    _reconnectTimer?.cancel();
     await _events?.cancel();
   }
 

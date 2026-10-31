@@ -156,6 +156,7 @@ type cardStored struct {
 	CreatedAt            int64                 `json:"created_at"`
 	Degraded             bool                  `json:"degraded,omitempty"`
 	VMHint               bool                  `json:"vm_hint,omitempty"`
+	GenerationDev        bool                  `json:"generation_dev,omitempty"`
 	ParamKeyEnc          string                `json:"param_key_enc,omitempty"` // 密文落库,但响应层仍由 Card(json:"-")拦截
 	VerifyCount          int64                 `json:"verify_count"`
 	FirstVerifyAt        int64                 `json:"first_verify_at,omitempty"`
@@ -170,7 +171,7 @@ func cardToStored(c *Card) cardStored {
 		HardwareFingerprints: c.HardwareFingerprints, HardwareUpdatedAt: c.HardwareUpdatedAt,
 		DeviceMigratedAt: c.DeviceMigratedAt, Gen: c.Gen, ValidDays: c.ValidDays,
 		ActivatedAt: c.ActivatedAt, ExpiresAt: c.ExpiresAt, Batch: c.Batch, Note: c.Note,
-		CreatedAt: c.CreatedAt, Degraded: c.Degraded, VMHint: c.VMHint, ParamKeyEnc: c.ParamKeyEnc,
+		CreatedAt: c.CreatedAt, Degraded: c.Degraded, VMHint: c.VMHint, GenerationDev: c.GenerationDev, ParamKeyEnc: c.ParamKeyEnc,
 		VerifyCount: c.VerifyCount, FirstVerifyAt: c.FirstVerifyAt, LastVerifyAt: c.LastVerifyAt,
 		UnbindCount: c.UnbindCount,
 	}
@@ -183,7 +184,7 @@ func storedToCard(cs *cardStored) *Card {
 		HardwareFingerprints: cs.HardwareFingerprints, HardwareUpdatedAt: cs.HardwareUpdatedAt,
 		DeviceMigratedAt: cs.DeviceMigratedAt, Gen: cs.Gen, ValidDays: cs.ValidDays,
 		ActivatedAt: cs.ActivatedAt, ExpiresAt: cs.ExpiresAt, Batch: cs.Batch, Note: cs.Note,
-		CreatedAt: cs.CreatedAt, Degraded: cs.Degraded, VMHint: cs.VMHint, ParamKeyEnc: cs.ParamKeyEnc,
+		CreatedAt: cs.CreatedAt, Degraded: cs.Degraded, VMHint: cs.VMHint, GenerationDev: cs.GenerationDev, ParamKeyEnc: cs.ParamKeyEnc,
 		VerifyCount: cs.VerifyCount, FirstVerifyAt: cs.FirstVerifyAt, LastVerifyAt: cs.LastVerifyAt,
 		UnbindCount: cs.UnbindCount,
 	}

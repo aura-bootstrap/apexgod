@@ -74,8 +74,9 @@ type createJobRequest struct {
 	JobAccessToken string                       `json:"job_access_token"`
 	Input          contracts.PortraitVideoInput `json:"input"`
 	SignedEnvelope json.RawMessage              `json:"signed_envelope"`
-	ConfigRef      contracts.ConfigRef          `json:"config_ref"`
-	ClientVersion  string                       `json:"client_version"`
+	ConfigRef           contracts.ConfigRef          `json:"config_ref"`
+	ClientVersion       string                       `json:"client_version"`
+	DevelopmentTemplate *contracts.TextTemplate      `json:"development_template,omitempty"`
 }
 
 type createImageUploadRequest struct {
@@ -183,11 +184,12 @@ func decodeOne(reader io.Reader, destination any) error {
 	return nil
 }
 
-func requestHash(input json.RawMessage, ref contracts.ConfigRef) (string, error) {
+func requestHash(input json.RawMessage, ref contracts.ConfigRef, developmentTemplate *contracts.TextTemplate) (string, error) {
 	canonical, err := json.Marshal(struct {
-		Input     json.RawMessage     `json:"input"`
-		ConfigRef contracts.ConfigRef `json:"config_ref"`
-	}{Input: input, ConfigRef: ref})
+		Input               json.RawMessage         `json:"input"`
+		ConfigRef           contracts.ConfigRef     `json:"config_ref"`
+		DevelopmentTemplate *contracts.TextTemplate `json:"development_template,omitempty"`
+	}{Input: input, ConfigRef: ref, DevelopmentTemplate: developmentTemplate})
 	if err != nil {
 		return "", err
 	}
@@ -308,12 +310,22 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, err.Error())
 		return
 	}
+	if input.DevelopmentTemplate != nil {
+		if err := input.DevelopmentTemplate.Validate(); err != nil {
+			s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "invalid development template")
+			return
+		}
+		if input.DevelopmentTemplate.ID != input.Input.TemplateID || input.DevelopmentTemplate.Version != input.Input.TemplateVersion {
+			s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "development template does not match input")
+			return
+		}
+	}
 	canonicalInput, err := json.Marshal(input.Input)
 	if err != nil {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "cannot encode generation input")
 		return
 	}
-	hash, err := requestHash(canonicalInput, input.ConfigRef)
+	hash, err := requestHash(canonicalInput, input.ConfigRef, input.DevelopmentTemplate)
 	if err != nil {
 		s.writeError(response, http.StatusBadRequest, contracts.CodeInvalidRequest, "cannot hash request")
 		return
@@ -337,6 +349,7 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion, Purpose: AuthorizationCreateJob,
 		TemplateID: input.Input.TemplateID, TemplateVersion: input.Input.TemplateVersion,
 		Resolution: input.Input.Resolution, DurationSeconds: input.Input.DurationSeconds, Ratio: input.Input.Ratio,
+		DevelopmentTemplate: input.DevelopmentTemplate,
 	}
 	authorized, err := s.authorizer.AuthorizeGeneration(request.Context(), authorizationRequest)
 	if err != nil {

@@ -1,6 +1,4 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
@@ -12,56 +10,58 @@ import 'package:http/testing.dart';
 import 'v3_fixtures.dart';
 
 http.Response json(Object value, [int status = 200]) => http.Response.bytes(
-  utf8.encode(jsonEncode(value)),
-  status,
-  headers: {'content-type': 'application/json; charset=utf-8'},
-);
+      utf8.encode(jsonEncode(value)),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
 
 void main() {
-  test('AppState initializes, saves config, creates, runs and cancels a V3 job', () async {
-    var currentJob = v3Job();
-    var savedConfig = V3Config.initial();
+  test('AppState init uses current APIs without config or automatic reconcile', () async {
     final requests = <String>[];
     final mock = MockClient((request) async {
-      requests.add('${request.method} ${request.url.path}');
-      switch ('${request.method} ${request.url.path}') {
-        case 'GET /api/config':
-          return json(savedConfig.toJson());
-        case 'PUT /api/config':
-          savedConfig = V3Config.fromJson(jsonDecode(request.body) as Map<String, dynamic>);
-          return json({'config': savedConfig.toJson()});
-        case 'GET /api/tools':
-          return json({'ready': false, 'message': 'only local tool inspection'});
+      final route = '${request.method} ${request.url.path}';
+      requests.add(route);
+      switch (route) {
+        case 'GET /api/cardkey/status':
+          return json({'status': 'inactive', 'activated': false});
+        case 'GET /api/templates':
+          expect(request.url.queryParameters, {'page': '1', 'page_size': '20'});
+          return json({
+            'templates': [v3TemplateSummaryJson()],
+            'total': 1,
+            'page': 1,
+            'page_size': 20,
+          });
         case 'GET /api/tasks':
-          return json({'tasks': [currentJob.toJson()]});
-        case 'POST /api/tasks':
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          currentJob = v3Job(
-            name: body['name'] as String,
-            imagePath: body['image_path'] as String,
-            status: body['run_now'] == true ? 'running' : 'queued',
-            config: savedConfig,
-          );
-          return json({'task': currentJob.toJson()}, 201);
-        case 'POST /api/tasks/job-1/run':
-          currentJob = currentJob.copyWith(status: 'running', stage: 'fake Status 有界轮询');
-          return json({'task': currentJob.toJson()}, 202);
-        case 'POST /api/tasks/job-1/cancel':
-          currentJob = currentJob.copyWith(
-            status: 'running',
-            stage: '取消失败；任务继续',
-            cancelRequested: true,
-            cancelOutcome: 'error',
-            cancelError: const V3Error('provider_failure', 'injected cancel failure'),
-          );
-          return json({'task': currentJob.toJson()}, 202);
-        case 'GET /events':
-          return http.Response('', 200);
+          expect(request.url.queryParameters, {'limit': '100'});
+          return json({
+            'tasks': [v3TaskJson()],
+            'total': 1,
+            'has_newer': false,
+            'has_older': false,
+          });
+        case 'GET /api/run/state':
+          return json({
+            'running': false,
+            'active_task_ids': <String>[],
+            'queued': 0,
+            'stage': 'generation',
+            'task_id': '',
+          });
         default:
-          return json({'error': 'unexpected ${request.method} ${request.url.path}'}, 404);
+          return json({'error': 'unexpected $route'}, 404);
       }
     });
-    final client = EngineClient(httpClient: mock, baseUrl: 'http://localhost:43210', token: 'local');
+    final events = MockClient((request) async {
+      expect(request.url.path, '/events');
+      return http.Response('', 200, headers: {'content-type': 'text/event-stream'});
+    });
+    final client = EngineClient(
+      httpClient: mock,
+      eventsHttpClient: events,
+      baseUrl: 'http://localhost:43210',
+      token: 'local',
+    );
     final state = AppState(client, enablePolling: false);
     addTearDown(() async {
       state.dispose();
@@ -69,82 +69,168 @@ void main() {
     });
 
     await state.init();
-    expect(state.config.fake.submitMode, 'immediate');
-    expect(state.jobs.single.status, 'queued');
-    expect(state.tools.message, contains('local'));
-    expect(state.selectedJobId, 'job-1');
 
-    final pending = savedConfig.copyWith(
-      fake: savedConfig.fake.copyWith(submitMode: 'pending', refineError: 'failure'),
-    );
-    await state.saveConfig(pending);
-    expect(state.config.fake.refineError, 'failure');
-    expect(state.busy, isFalse);
-
-    final created = await state.createJob(
-      name: 'V3 widget-state integration',
-      imagePath: r'C:\v3-input\portrait.png',
-      templateId: savedConfig.templates.single.id,
-      templateVersion: savedConfig.templates.single.version,
-      resolution: savedConfig.generation.resolution,
-      durationSeconds: savedConfig.generation.durationSeconds,
-      ratio: savedConfig.generation.ratio,
-      runNow: false,
-    );
-    expect(created.status, 'queued');
-    expect(created.config.fake.submitMode, 'pending');
-    expect(state.selectedJobId, created.id);
-
-    final running = await state.runJob(created.id);
-    expect(running.status, 'running');
-    final cancelResult = await state.cancelJob(created.id);
-    expect(cancelResult.status, 'running');
-    expect(cancelResult.cancelOutcome, 'error');
-    expect(cancelResult.cancelError!.code, 'provider_failure');
-    expect(state.selectedJob!.isActive, isTrue);
-    expect(requests.where((call) => call == 'POST /api/tasks/job-1/cancel').length, 1);
+    expect(state.engineConnected, isTrue);
+    expect(state.cardkey.isInactive, isTrue);
+    expect(state.templates.single.id, 'portrait-template');
+    expect(state.selectedTemplateId, 'portrait-template');
+    expect(state.taskList.single.id, 'task-1');
+    expect(state.running, isFalse);
+    expect(requests.where((route) => route.endsWith('/api/config')), isEmpty);
+    expect(requests.where((route) => route == 'POST /api/cardkey/reconcile'), isEmpty);
+    expect(requests, containsAll([
+      'GET /api/cardkey/status',
+      'GET /api/templates',
+      'GET /api/tasks',
+      'GET /api/run/state',
+    ]));
   });
 
-  test('window close does not leave an unhandled SSE error', () async {
-    final eventConnected = Completer<void>();
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((request) async {
-      if (request.uri.path == '/events') {
-        request.response.headers.contentType = ContentType('text', 'event-stream');
-        request.response.write(': connected\n\n');
-        await request.response.flush();
-        if (!eventConnected.isCompleted) eventConnected.complete();
-        return;
+  test('job SSE event merges its job snapshot into task state', () {
+    final client = EngineClient(
+      httpClient: MockClient((_) async => json({'error': 'unused'}, 500)),
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+    state.taskList = [v3Task()];
+    state.selectedTaskId = 'task-1';
+
+    final event = EngineEvent.fromJson({
+      'type': 'job',
+      'job_id': 'task-1',
+      'job': v3TaskJson(
+        remoteId: 'remote-job-1',
+        status: 'running',
+        remoteStatus: 'refining',
+        runRequested: true,
+        updatedAt: '2026-01-02T03:05:05Z',
+      ),
+    });
+    state.handleEvent(event);
+
+    expect(state.taskList, hasLength(1));
+    expect(state.selectedTask!.id, 'task-1');
+    expect(state.selectedTask!.remoteId, 'remote-job-1');
+    expect(state.selectedTask!.status, 'running');
+    expect(state.selectedTask!.remoteStatus, 'refining');
+    expect(state.selectedTask!.input.image.sha256, v3ImageSHA256);
+    expect(state.selectedTask!.updatedAt, DateTime.utc(2026, 1, 2, 3, 5, 5));
+    expect(state.activeTaskIds, ['task-1']);
+    expect(state.running, isTrue);
+    expect(
+      state.logs.map((line) => line.text).join('\n'),
+      allOf(contains('任务 task-1'), contains('远端状态')),
+    );
+  });
+
+  test('AppState runs, cancels, downloads and deletes real task DTOs', () async {
+    Map<String, dynamic>? current = v3TaskJson();
+    final requests = <String>[];
+    final mock = MockClient((request) async {
+      final route = '${request.method} ${request.url.path}';
+      requests.add(route);
+      switch (route) {
+        case 'POST /api/tasks/task-1/run':
+          current = v3TaskJson(
+            remoteId: 'remote-job-1',
+            status: 'running',
+            remoteStatus: 'queued',
+            runRequested: true,
+          );
+          return json({'task': current}, 202);
+        case 'POST /api/tasks/task-1/cancel':
+          current = v3TaskJson(
+            remoteId: 'remote-job-1',
+            status: 'cancel_requested',
+            remoteStatus: 'running',
+            runRequested: true,
+          );
+          return json({'task': current}, 202);
+        case 'POST /api/tasks/task-1/download':
+          current = v3TaskJson(
+            remoteId: 'remote-job-1',
+            status: 'succeeded',
+            remoteStatus: 'succeeded',
+            downloadRequested: true,
+            artifacts: [v3ArtifactJson(state: 'ready', deliveryPath: '')],
+          );
+          return json({'task': current}, 202);
+        case 'DELETE /api/tasks/task-1':
+          current = null;
+          return json({'status': 'deleted'});
+        case 'GET /api/tasks':
+          return json({
+            'tasks': current == null ? <Map<String, dynamic>>[] : [current],
+            'total': current == null ? 0 : 1,
+            'has_newer': false,
+            'has_older': false,
+          });
+        case 'GET /api/run/state':
+          final active = current != null &&
+              current!['run_requested'] == true &&
+              const {'queued', 'refining', 'submitting', 'running', 'cancel_requested'}
+                  .contains(current!['status']);
+          return json({
+            'running': active,
+            'active_task_ids': active ? ['task-1'] : <String>[],
+            'queued': 0,
+            'stage': 'generation',
+            'task_id': active ? 'task-1' : '',
+          });
+        default:
+          return json({'error': 'unexpected $route'}, 404);
       }
-      request.response.headers.contentType = ContentType.json;
-      final body = switch (request.uri.path) {
-        '/api/config' => V3Config.initial().toJson(),
-        '/api/tools' => {'ready': false, 'message': 'local'},
-        '/api/tasks' => {'tasks': <Object>[]},
-        _ => {'error': 'unexpected route'},
-      };
-      request.response.write(jsonEncode(body));
-      await request.response.close();
     });
     final client = EngineClient(
-      baseUrl: 'http://127.0.0.1:${server.port}',
+      httpClient: mock,
+      baseUrl: 'http://127.0.0.1:43210',
       token: 'local',
     );
     final state = AppState(client, enablePolling: false);
-    var disposed = false;
     addTearDown(() async {
-      if (!disposed) {
-        state.dispose();
-        await client.dispose();
-      }
-      await server.close(force: true);
+      state.dispose();
+      await client.dispose();
     });
+    state.taskList = [v3Task()];
 
-    await state.init();
-    await eventConnected.future.timeout(const Duration(seconds: 2));
-    await state.close();
-    state.dispose();
-    await client.dispose();
-    disposed = true;
+    final running = await state.runTask('task-1');
+    expect(running.status, 'running');
+    expect(state.selectedTaskId, 'task-1');
+    expect(state.selectedTask!.remoteId, 'remote-job-1');
+    expect(state.running, isTrue);
+
+    await state.stopTask('task-1');
+    expect(state.selectedTask!.status, 'cancel_requested');
+    expect(state.selectedTask!.remoteStatus, 'running');
+
+    await state.downloadTask('task-1');
+    expect(state.selectedTask!.status, 'succeeded');
+    expect(state.selectedTask!.downloadRequested, isTrue);
+    expect(state.selectedTask!.artifacts.single.state, 'ready');
+    expect(state.running, isFalse);
+
+    await state.deleteTask('task-1');
+    expect(state.selectedTaskId, isEmpty);
+    expect(state.selectedTask, isNull);
+    expect(state.taskList, isEmpty);
+    expect(
+      requests.where((route) => route == 'POST /api/tasks/task-1/run'),
+      hasLength(1),
+    );
+    expect(
+      requests.where((route) => route == 'POST /api/tasks/task-1/cancel'),
+      hasLength(1),
+    );
+    expect(
+      requests.where((route) => route == 'POST /api/tasks/task-1/download'),
+      hasLength(1),
+    );
+    expect(
+      requests.where((route) => route == 'DELETE /api/tasks/task-1'),
+      hasLength(1),
+    );
   });
 }

@@ -2,89 +2,93 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 
-	"fengshen-slicer/generation_server/contracts"
-	"fengshen-slicer/internal/v3"
+	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/v3engine"
+	"fengshen-slicer/internal/v3store"
 )
 
-func normalizeImagePath(path string) (string, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
+func decodeTaskDraft(r *http.Request) (*v3engine.PortraitVideoDraft, error) {
+	var draft v3engine.PortraitVideoDraft
+	if err := decodeBody(r, &draft); err != nil {
+		return nil, errors.New("V3 创建请求必须符合截图模板草稿合同")
 	}
-	info, err := os.Stat(absolute)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
-		return "", fmt.Errorf("image is not a non-empty local regular file")
+	if strings.TrimSpace(draft.LocalImagePath) == "" || strings.TrimSpace(draft.ImageSHA256) == "" ||
+		strings.TrimSpace(draft.TemplateID) == "" || draft.TemplateVersion <= 0 {
+		return nil, errors.New("V3 草稿必须包含本地图片、图片 SHA-256 和模板 ID/版本")
 	}
-	return absolute, nil
-}
-
-func (s *server) createJob(request v3.CreateJobRequest, runNow bool) (*v3.Job, error) {
-	cfg, err := s.configs.Load()
-	if err != nil {
-		return nil, err
+	if strings.TrimSpace(draft.OutputDir) == "" {
+		return nil, errors.New("output_dir 不能为空")
 	}
-	request.ImagePath, err = normalizeImagePath(request.ImagePath)
-	if err != nil {
-		return nil, err
-	}
-	job, err := s.jobs.Create(request, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if runNow {
-		if err := s.orchestrator.Start(job.ID); err != nil {
-			return nil, err
-		}
-	}
-	return job, nil
+	return &draft, nil
 }
 
 func taskHTTPError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, os.ErrNotExist):
-		writeErr(w, http.StatusNotFound, "V3 task does not exist")
+	case errors.Is(err, v3store.ErrNotFound), errors.Is(err, os.ErrNotExist):
+		writeErr(w, http.StatusNotFound, "V3 任务不存在")
 	default:
-		writeErr(w, http.StatusConflict, err.Error())
+		writeErr(w, http.StatusConflict, cardkey.Hint(err))
 	}
 }
 
 func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		v3.CreateJobRequest
-		RunNow bool `json:"run_now"`
-	}
-	if err := decodeBody(r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid V3 task request: "+err.Error())
+	if err := s.requireV3Store(); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, cardkey.Hint(err))
 		return
 	}
-	job, err := s.createJob(body.CreateJobRequest, body.RunNow)
+	draft, err := decodeTaskDraft(r)
 	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	runNow := draft.RunNow == nil || *draft.RunNow
+	job, err := s.v3.Create(r.Context(), *draft)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, cardkey.Hint(err))
+		return
+	}
+	if runNow {
+		if err := s.startV3Job(job.ID); err != nil {
+			taskHTTPError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"task": job})
 }
 
+func parseSequence(value string) int64 {
+	sequence, _ := strconv.ParseInt(value, 10, 64)
+	return sequence
+}
+
 func (s *server) handleTasksList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": s.jobs.List()})
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	page, err := s.v3Store.List(r.Context(), limit, parseSequence(r.URL.Query().Get("before_id")), parseSequence(r.URL.Query().Get("after_id")))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "V3 任务列表读取失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (s *server) handleTaskLatest(w http.ResponseWriter, r *http.Request) {
-	list := s.jobs.List()
-	var latest *v3.Job
-	if len(list) > 0 {
-		latest = list[0]
+	job, err := s.v3Store.Latest(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "V3 任务读取失败")
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"task": latest})
+	writeJSON(w, http.StatusOK, map[string]any{"task": job})
 }
 
 func (s *server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
-	job, err := s.jobs.Get(r.PathValue("id"))
+	job, err := s.v3Store.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		taskHTTPError(w, err)
 		return
@@ -93,13 +97,16 @@ func (s *server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := s.orchestrator.Start(id); err != nil {
+	if err := s.requireV3(); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, cardkey.Hint(err))
+		return
+	}
+	job, err := s.v3Store.RequestRun(r.Context(), r.PathValue("id"))
+	if err != nil {
 		taskHTTPError(w, err)
 		return
 	}
-	job, err := s.jobs.Get(id)
-	if err != nil {
+	if err := s.startV3Job(job.ID); err != nil {
 		taskHTTPError(w, err)
 		return
 	}
@@ -107,7 +114,11 @@ func (s *server) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleTaskCancel(w http.ResponseWriter, r *http.Request) {
-	job, err := s.orchestrator.Cancel(r.PathValue("id"))
+	if err := s.requireV3(); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, cardkey.Hint(err))
+		return
+	}
+	job, err := s.v3.Cancel(r.Context(), r.PathValue("id"))
 	if err != nil {
 		taskHTTPError(w, err)
 		return
@@ -115,32 +126,73 @@ func (s *server) handleTaskCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"task": job})
 }
 
-func (s *server) handleTaskArtifacts(w http.ResponseWriter, r *http.Request) {
-	job, err := s.jobs.Get(r.PathValue("id"))
+func (s *server) handleTaskDownload(w http.ResponseWriter, r *http.Request) {
+	if err := s.requireV3(); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, cardkey.Hint(err))
+		return
+	}
+	job, err := s.v3Store.RequestDownload(r.Context(), r.PathValue("id"))
 	if err != nil {
 		taskHTTPError(w, err)
 		return
 	}
-	artifacts := job.Artifacts
-	if artifacts == nil {
-		artifacts = make([]v3.ArtifactRecord, 0)
+	if err := s.startV3Job(job.ID); err != nil {
+		taskHTTPError(w, err)
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"artifacts": artifacts})
+	writeJSON(w, http.StatusAccepted, map[string]any{"task": job})
+}
+
+func (s *server) handleTaskArtifacts(w http.ResponseWriter, r *http.Request) {
+	job, err := s.v3Store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		taskHTTPError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"artifacts": job.Artifacts})
 }
 
 func (s *server) handleTaskDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !contracts.ValidIdentifier(id) {
-		writeErr(w, http.StatusBadRequest, "invalid V3 task id")
+	s.mu.Lock()
+	_, running := s.v3Runs[id]
+	s.mu.Unlock()
+	if running {
+		writeErr(w, http.StatusConflict, "V3 任务正在运行")
 		return
 	}
-	if err := s.jobs.Delete(id); err != nil {
+	if err := s.v3Store.Delete(r.Context(), id); err != nil {
 		taskHTTPError(w, err)
 		return
 	}
-	if err := os.RemoveAll(filepath.Join(s.dataRoot, "artifacts", id)); err != nil {
-		writeErr(w, http.StatusInternalServerError, "task deleted but local artifacts could not be removed: "+err.Error())
+	if err := os.RemoveAll(filepath.Join(s.v3Store.WorkRoot(), "jobs", id)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "任务已删除，但本地工作目录清理失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	active := make([]string, 0, len(s.v3Runs))
+	for id := range s.v3Runs {
+		active = append(active, id)
+	}
+	s.mu.Unlock()
+	sort.Strings(active)
+	jobs, err := s.v3Store.RecoveryJobs(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "V3 活动任务读取失败")
+		return
+	}
+	queued := 0
+	for _, job := range jobs {
+		if job.Status == "queued" {
+			queued++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"running": len(active) > 0, "active_task_ids": active, "queued": queued,
+		"done": 0, "total": 0, "stage": "generation", "task_id": "",
+	})
 }

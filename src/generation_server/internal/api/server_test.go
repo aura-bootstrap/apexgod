@@ -205,6 +205,16 @@ func createBodyWithInput(key, input string) string {
 		key, jobID, token, input)
 }
 
+func createBodyWithDevelopmentTemplate(t *testing.T, key string, template contracts.TextTemplate) string {
+	t.Helper()
+	raw, err := json.Marshal(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Replace(createBody(key, "", ""), `,"signed_envelope"`,
+		`,"development_template":`+string(raw)+`,"signed_envelope"`, 1)
+}
+
 func (f *apiFixture) seedJobImage(t *testing.T, body string) {
 	t.Helper()
 	if f.skipImageSeed {
@@ -500,6 +510,61 @@ func TestCreateRejectsInvalidOrMismatchedExecutionSnapshot(t *testing.T) {
 			}
 			if fixture.repository.ActiveJobs("principal-a") != 0 || len(fixture.dispatcher.Messages()) != 0 {
 				t.Fatal("invalid execution snapshot persisted or dispatched a job")
+			}
+		})
+	}
+}
+
+func TestCreateDevelopmentTemplateValidationAndAuthorization(t *testing.T) {
+	template := contracts.TextTemplate{
+		ID: "template-1", Version: 1, Name: "开发模板全文",
+		VisualRequirement: "开发画面需求全文", CameraRequirement: "开发运镜需求全文", DialogueText: "开发台词全文",
+	}
+	fixture := newAPIFixture(t)
+	fixture.authorizer.result.Execution.Template = template
+	response := fixture.create(createBodyWithDevelopmentTemplate(t, "development-create", template))
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("开发模板创建状态 = %d body=%s", response.Code, response.Body.String())
+	}
+	authorization := fixture.authorizer.requests[0]
+	if authorization.DevelopmentTemplate == nil || *authorization.DevelopmentTemplate != template {
+		t.Fatalf("开发模板未完整透传 AuthorizationRequest: %#v", authorization)
+	}
+	created := decodeCreate(t, response)
+	job, err := fixture.repository.Get(context.Background(), created.JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.ExecutionSnapshot.Template != template {
+		t.Fatalf("任务冻结的开发模板全文不一致: %#v", job.ExecutionSnapshot.Template)
+	}
+}
+
+func TestCreateRejectsInvalidDevelopmentTemplate(t *testing.T) {
+	valid := contracts.TextTemplate{
+		ID: "template-1", Version: 1, Name: "开发模板",
+		VisualRequirement: "开发画面", CameraRequirement: "开发运镜", DialogueText: "开发台词",
+	}
+	for _, test := range []struct {
+		name   string
+		mutate func(*contracts.TextTemplate)
+	}{
+		{name: "invalid id", mutate: func(template *contracts.TextTemplate) { template.ID = "" }},
+		{name: "invalid version", mutate: func(template *contracts.TextTemplate) { template.Version = 0 }},
+		{name: "invalid body", mutate: func(template *contracts.TextTemplate) { template.DialogueText = "" }},
+		{name: "input id mismatch", mutate: func(template *contracts.TextTemplate) { template.ID = "template-2" }},
+		{name: "input version mismatch", mutate: func(template *contracts.TextTemplate) { template.Version = 2 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newAPIFixture(t)
+			template := valid
+			test.mutate(&template)
+			response := fixture.create(createBodyWithDevelopmentTemplate(t, "invalid-development-"+strings.ReplaceAll(test.name, " ", "-"), template))
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("非法开发模板创建状态 = %d body=%s", response.Code, response.Body.String())
+			}
+			if fixture.authorizer.callCount() != 0 || fixture.repository.ActiveJobs("principal-a") != 0 {
+				t.Fatal("本地非法开发模板不得进入授权或创建任务")
 			}
 		})
 	}
@@ -1135,5 +1200,43 @@ func TestCreateRequestHashCoversImageTemplateConfigAndOutput(t *testing.T) {
 	if fixture.authorizer.callCount() != calls || len(fixture.dispatcher.Messages()) != 1 ||
 		fixture.repository.ReservedUnits("principal-a") != 2 {
 		t.Fatal("request-hash conflicts called billing or duplicated work")
+	}
+}
+
+func TestRequestHashDevelopmentTemplateCompatibility(t *testing.T) {
+	input := json.RawMessage(validPortraitInputJSON)
+	ref := testPolicyConfigRef()
+	legacyCanonical, err := json.Marshal(struct {
+		Input     json.RawMessage     `json:"input"`
+		ConfigRef contracts.ConfigRef `json:"config_ref"`
+	}{Input: input, ConfigRef: ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyDigest := sha256.Sum256(legacyCanonical)
+	withoutDevelopment, err := requestHash(input, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withoutDevelopment != hex.EncodeToString(legacyDigest[:]) {
+		t.Fatalf("nil development_template 改变了旧请求哈希: got=%s want=%s", withoutDevelopment, hex.EncodeToString(legacyDigest[:]))
+	}
+
+	template := testExecutionSnapshot(1).Template
+	withDevelopment, err := requestHash(input, ref, &template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withDevelopment == withoutDevelopment {
+		t.Fatal("有无 development_template 必须产生不同请求哈希")
+	}
+	changed := template
+	changed.DialogueText = "不同的开发台词"
+	differentDevelopment, err := requestHash(input, ref, &changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if differentDevelopment == withDevelopment || differentDevelopment == withoutDevelopment {
+		t.Fatal("不同 development_template 必须产生不同请求哈希")
 	}
 }

@@ -26,7 +26,22 @@ type v3DeviceFixture struct {
 
 func activateV3Device(t *testing.T, s *core.Server) v3DeviceFixture {
 	t.Helper()
-	key := newCard(t, s)
+	return activateV3Card(t, s, newCard(t, s))
+}
+
+func activateV3DevelopmentDevice(t *testing.T, s *core.Server) v3DeviceFixture {
+	t.Helper()
+	keys, err := s.GenerateCards(ctx(), core.GenerateSpec{
+		Count: 1, Batch: "v3-development", ValidDays: 30, GenerationDev: true, Actor: "v3-test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return activateV3Card(t, s, keys[0])
+}
+
+func activateV3Card(t *testing.T, s *core.Server, key string) v3DeviceFixture {
+	t.Helper()
 	_, private := deviceKeys(t)
 	fps := []core.HardwareFingerprint{fp("disk_serial", "A"), fp("smbios_uuid", "B")}
 	auth := signedDeviceAuth(t, private, "activate", key, mhA, "v3-device-activate", fps, nil)
@@ -116,18 +131,22 @@ func setV3GenerationKeys(t *testing.T, s *core.Server) {
 	}
 }
 
-func authorizeV3ForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, ref core.ConfigRef, nonce, templateID string, templateVersion int64) core.GenerationAuthResponse {
+func authorizeV3ForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, ref core.ConfigRef, nonce, templateID string, templateVersion int64, developmentTemplates ...core.V3TextTemplate) core.GenerationAuthResponse {
 	t.Helper()
 	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), nonce)
 	signedEnvelope, err := json.Marshal(env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+	request := core.GenerationAuthRequest{
 		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
 		Purpose: core.GenerationAuthCreateJob, TemplateID: templateID, TemplateVersion: templateVersion,
 		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
-	})
+	}
+	if len(developmentTemplates) > 0 {
+		request.DevelopmentTemplate = &developmentTemplates[0]
+	}
+	return s.AuthorizeGeneration(ctx(), request)
 }
 
 func authorizeV3UploadForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, ref core.ConfigRef, nonce string) core.GenerationAuthResponse {
@@ -546,6 +565,72 @@ func TestGenerationAuthFailsClosedForTemplateProviderAndSecrets(t *testing.T) {
 	missingURL := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-no-url", "template-1", 1)
 	if missingURL.OK || missingURL.Code != core.CodeProviderNotConfigured || missingURL.Execution != nil {
 		t.Fatalf("Provider URL 缺失必须拒绝: %+v", missingURL)
+	}
+}
+
+func TestGenerationAuthDevelopmentTemplateAuthorization(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3GenerationConfig(t, s, "development-template", 0)
+	setV3GenerationKeys(t, s)
+	normal := activateV3Device(t, s)
+	development := activateV3DevelopmentDevice(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	template := core.V3TextTemplate{
+		ID: "template-1", Version: 1, Name: "开发模板全文",
+		VisualRequirement: "开发画面需求全文", CameraRequirement: "开发运镜需求全文", DialogueText: "开发台词全文",
+	}
+
+	forbidden := authorizeV3ForTest(t, s, normal, ref, "development-normal-forbidden", "template-1", 1, template)
+	if forbidden.OK || forbidden.Code != core.CodeForbidden || forbidden.Execution != nil {
+		t.Fatalf("普通卡携带 development_template 必须 FORBIDDEN: %+v", forbidden)
+	}
+
+	allowed := authorizeV3ForTest(t, s, development, ref, "development-card-allowed", "template-1", 1, template)
+	if !allowed.OK || allowed.Execution == nil || allowed.ServerPolicy == nil {
+		t.Fatalf("开发卡使用开发模板授权失败: %+v", allowed)
+	}
+	if allowed.Execution.Template != template {
+		t.Fatalf("执行快照必须保留开发模板全文:\n got=%+v\nwant=%+v", allowed.Execution.Template, template)
+	}
+	if allowed.ServerPolicy.Provider != "minimax-h3" || allowed.ServerPolicy.QuotaUnits != 1 ||
+		allowed.Execution.DeepSeek.URL != "https://deepseek.example/v1/chat/completions" ||
+		allowed.Execution.DeepSeek.Model != "deepseek-v4.1-flash" ||
+		allowed.Execution.DeepSeek.SecretARN != "arn:aws:secretsmanager:ap-east-1:123456789012:secret:deepseek" ||
+		allowed.Execution.MiniMax.URL != "https://minimax.example/v2" || allowed.Execution.MiniMax.Model != "MiniMax-H3" ||
+		allowed.Execution.MiniMax.SecretARN != "arn:aws:secretsmanager:ap-east-1:123456789012:secret:minimax" {
+		t.Fatalf("开发模板不得覆盖服务端 Provider 或 Policy: %+v", allowed)
+	}
+
+	for _, test := range []struct {
+		name   string
+		nonce  string
+		mutate func(*core.V3TextTemplate)
+	}{
+		{name: "模板 ID 不一致", nonce: "development-id-mismatch", mutate: func(candidate *core.V3TextTemplate) { candidate.ID = "template-2" }},
+		{name: "模板版本不一致", nonce: "development-version-mismatch", mutate: func(candidate *core.V3TextTemplate) { candidate.Version = 2 }},
+		{name: "模板正文非法", nonce: "development-empty-body", mutate: func(candidate *core.V3TextTemplate) { candidate.VisualRequirement = "" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := template
+			test.mutate(&candidate)
+			response := authorizeV3ForTest(t, s, development, ref, test.nonce, "template-1", 1, candidate)
+			if response.OK || response.Code != core.CodeTemplateInvalid || response.Execution != nil {
+				t.Fatalf("非法开发模板必须 TEMPLATE_INVALID: %+v", response)
+			}
+		})
+	}
+
+	env := v3DeviceEnvelope(t, development, v3TaskInfo(t, "3.0.0"), "development-upload-template")
+	signedEnvelope, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthImageUpload, DevelopmentTemplate: &template,
+	})
+	if upload.OK || upload.Code != core.CodeBadRequest || upload.Execution != nil {
+		t.Fatalf("上传 purpose 携带 development_template 必须拒绝: %+v", upload)
 	}
 }
 

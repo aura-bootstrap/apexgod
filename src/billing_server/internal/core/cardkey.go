@@ -36,7 +36,8 @@ type Card struct {
 	CreatedAt            int64                 `dynamodbav:"created_at" json:"created_at"`
 	Degraded             bool                  `dynamodbav:"degraded,omitempty" json:"degraded,omitempty"` // 激活时机器码降级采集
 	VMHint               bool                  `dynamodbav:"vm_hint,omitempty" json:"vm_hint,omitempty"`   // 激活时客户端自检疑似虚拟环境
-	ParamKeyEnc          string                `dynamodbav:"param_key_enc,omitempty" json:"-"`             // 密文不下发管理端
+	GenerationDev        bool                  `dynamodbav:"generation_dev,omitempty" json:"generation_dev,omitempty"`
+	ParamKeyEnc          string                `dynamodbav:"param_key_enc,omitempty" json:"-"` // 密文不下发管理端
 	VerifyCount          int64                 `dynamodbav:"verify_count" json:"verify_count"`
 	FirstVerifyAt        int64                 `dynamodbav:"first_verify_at,omitempty" json:"first_verify_at,omitempty"`
 	LastVerifyAt         int64                 `dynamodbav:"last_verify_at,omitempty" json:"last_verify_at,omitempty"`
@@ -50,11 +51,12 @@ func (c *Card) Expired(now time.Time) bool {
 
 // GenerateSpec 生成请求(管理端)。
 type GenerateSpec struct {
-	Count     int    `json:"count"`
-	Batch     string `json:"batch"`
-	ValidDays int64  `json:"valid_days"`
-	Note      string `json:"note"`
-	Actor     string `json:"-"`
+	Count         int    `json:"count"`
+	Batch         string `json:"batch"`
+	ValidDays     int64  `json:"valid_days"`
+	Note          string `json:"note"`
+	GenerationDev bool   `json:"generation_dev"`
+	Actor         string `json:"-"`
 }
 
 // GenCardKey 授权码生成注入点(测试碰撞重试用),默认 GenerateCardKey。
@@ -129,7 +131,7 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 		}
 		created, err := s.store.createCard(ctx, &Card{
 			PK: k, Status: StatusInactive, Gen: 0,
-			ValidDays: spec.ValidDays, Batch: spec.Batch, Note: spec.Note,
+			ValidDays: spec.ValidDays, Batch: spec.Batch, Note: spec.Note, GenerationDev: spec.GenerationDev,
 			CreatedAt: now,
 		})
 		if err != nil {
@@ -141,9 +143,13 @@ func (s *Server) GenerateCards(ctx context.Context, spec GenerateSpec) ([]string
 		keys = append(keys, k)
 		if !audited {
 			audited = true
+			detail := fmt.Sprintf("count=%d batch=%s days=%d", spec.Count, spec.Batch, spec.ValidDays)
+			if spec.GenerationDev {
+				detail += " generation_dev=true"
+			}
 			if err := s.store.appendAudit(ctx, "*", auditEntry{
 				Actor: spec.Actor, Action: "generate",
-				CardKey: "*", Detail: fmt.Sprintf("count=%d batch=%s days=%d", spec.Count, spec.Batch, spec.ValidDays),
+				CardKey: "*", Detail: detail,
 			}); err != nil {
 				log.Printf("cardkey: 生成审计追加失败 batch=%s: %v", spec.Batch, err)
 			}

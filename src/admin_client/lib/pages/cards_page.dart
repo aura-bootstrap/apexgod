@@ -1145,6 +1145,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
   final _count = TextEditingController(text: '1');
   final _days = TextEditingController(text: '365');
   final _note = TextEditingController();
+  bool _generationDev = false;
   bool _busy = false;
   String _error = '';
 
@@ -1177,6 +1178,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
         batch: '',
         validDays: _daysNum,
         note: _note.text.trim(),
+        generationDev: _generationDev,
       );
       if (mounted) Navigator.of(context).pop(keys);
     } on ApiException catch (e) {
@@ -1234,6 +1236,16 @@ class _GenerateDialogState extends State<GenerateDialog> {
             TextField(
               controller: _note,
               decoration: const InputDecoration(labelText: '备注(可选)'),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('专用开发授权'),
+              subtitle: const Text('允许开发版提交本地模板；仍受服务端活动配额、限流和审计约束'),
+              value: _generationDev,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _generationDev = value ?? false),
             ),
             if (_error.isNotEmpty) ...[
               const SizedBox(height: 12),

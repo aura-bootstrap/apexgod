@@ -114,7 +114,7 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 	return &resolvedConfig{
 		Track: track, ParamVersion: paramVersion, ContractVersion: contractVersion, Unchanged: unchanged,
 		ClientParams: clientParams, ServerPolicy: serverPolicy,
-		ParamKeyEnc: c.ParamKeyEnc, Principal: c.PK, ExpiresAt: c.ExpiresAt,
+		ParamKeyEnc: c.ParamKeyEnc, GenerationDev: c.GenerationDev, Principal: c.PK, ExpiresAt: c.ExpiresAt,
 	}, nil
 }
 
@@ -195,7 +195,7 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 			return generationAuthError(cerr(CodeBadRequest, "创建任务授权必须携带合法生成分辨率、时长和画面比例"))
 		}
 	case GenerationAuthImageUpload:
-		if req.TemplateID != "" || req.TemplateVersion != 0 {
+		if req.TemplateID != "" || req.TemplateVersion != 0 || req.DevelopmentTemplate != nil {
 			return generationAuthError(cerr(CodeBadRequest, "图片上传授权不得携带模板"))
 		}
 		if req.Resolution != "" || req.DurationSeconds != 0 || req.Ratio != "" {
@@ -210,6 +210,9 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	}
 	if resolved.Track != ConfigTrackV3 {
 		return generationAuthError(cerr(CodeForbidden, "generation_auth 仅接受 V3 配置轨道"))
+	}
+	if req.DevelopmentTemplate != nil && !resolved.GenerationDev {
+		return generationAuthError(cerr(CodeForbidden, "当前授权码没有开发生成资格"))
 	}
 	if req.ConfigRef.ParamVersion != resolved.ParamVersion || req.ConfigRef.ContractVersion != resolved.ContractVersion {
 		return generationAuthError(&codedError{code: CodeConfigStale, msg: "配置引用已过期,请重新获取 V3 配置", track: ConfigTrackV3})
@@ -231,7 +234,18 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if err != nil {
 		return generationAuthError(cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error()))
 	}
-	execution, err := v3ExecutionSnapshotForRow(row, req.TemplateID, req.TemplateVersion)
+	var execution V3ExecutionSnapshot
+	if req.DevelopmentTemplate != nil {
+		if req.DevelopmentTemplate.ID != req.TemplateID || req.DevelopmentTemplate.Version != req.TemplateVersion {
+			return generationAuthError(cerr(CodeTemplateInvalid, "开发模板与生成输入的模板 ID 或版本不一致"))
+		}
+		if err := validateDevelopmentV3Template(*req.DevelopmentTemplate); err != nil {
+			return generationAuthError(cerr(CodeTemplateInvalid, "开发模板校验失败: "+err.Error()))
+		}
+		execution, err = v3ExecutionSnapshotForDevelopmentRow(row, *req.DevelopmentTemplate)
+	} else {
+		execution, err = v3ExecutionSnapshotForRow(row, req.TemplateID, req.TemplateVersion)
+	}
 	if err != nil {
 		return generationAuthError(err)
 	}

@@ -104,6 +104,9 @@ func TestGenerateCards(t *testing.T) {
 	if err != nil || len(audit) != 1 || audit[0]["action"] != "generate" {
 		t.Fatalf("生成审计缺失: %v %v", err, audit)
 	}
+	if detail := audit[0]["detail"]; detail != "count=201 batch=b1 days=30" {
+		t.Fatalf("普通建卡审计 detail 不得被开发字段污染: %q", detail)
+	}
 }
 
 func TestGenerateCardsCollisionRetry(t *testing.T) {

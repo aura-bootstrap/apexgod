@@ -162,6 +162,26 @@ func TestAdminGenerateValidation(t *testing.T) {
 	}
 }
 
+func TestAdminGenerateGenerationDev(t *testing.T) {
+	s := testutil.NewServer(t)
+	admin := seedAdmin(t, s)
+	response := adminCall(t, s, "POST", "/admin/cards/generate", admin, map[string]any{
+		"count": 1, "batch": "generation-dev", "valid_days": 30, "generation_dev": true,
+	})
+	if !response.OK {
+		t.Fatalf("生成开发授权码失败: %+v", response)
+	}
+	key := strings.Split(response.Message, "\n")[0]
+	card, err := s.GetCard(ctx(), key)
+	if err != nil || card == nil || !card.GenerationDev {
+		t.Fatalf("开发资格未随授权码创建并落库: card=%+v err=%v", card, err)
+	}
+	audit, err := s.AuditList(ctx(), "*")
+	if err != nil || len(audit) != 1 || audit[0]["detail"] != "count=1 batch=generation-dev days=30 generation_dev=true" {
+		t.Fatalf("开发建卡审计未记录资格: audit=%+v err=%v", audit, err)
+	}
+}
+
 func TestAdminReasonRequired(t *testing.T) {
 	s := testutil.NewServer(t)
 	admin := seedAdmin(t, s)

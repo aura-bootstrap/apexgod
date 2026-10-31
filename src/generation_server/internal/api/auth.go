@@ -29,9 +29,10 @@ type AuthorizationRequest struct {
 	Purpose         AuthorizationPurpose `json:"purpose"`
 	TemplateID      string               `json:"template_id"`
 	TemplateVersion int64                `json:"template_version"`
-	Resolution      string               `json:"resolution,omitempty"`
-	DurationSeconds int                  `json:"duration_seconds,omitempty"`
-	Ratio           string               `json:"ratio,omitempty"`
+	Resolution          string                  `json:"resolution,omitempty"`
+	DurationSeconds     int                     `json:"duration_seconds,omitempty"`
+	Ratio               string                  `json:"ratio,omitempty"`
+	DevelopmentTemplate *contracts.TextTemplate `json:"development_template,omitempty"`
 }
 
 // AuthorizationResult is the normalized in-process result. The Lambda wire
@@ -146,6 +147,9 @@ func validateExecutionTemplate(execution contracts.ExecutionSnapshot, request Au
 	if execution.Template.ID != request.TemplateID || execution.Template.Version != request.TemplateVersion {
 		return errors.New("authorization template mismatch")
 	}
+	if request.DevelopmentTemplate != nil && execution.Template != *request.DevelopmentTemplate {
+		return errors.New("authorization development template mismatch")
+	}
 	return execution.Validate()
 }
 
@@ -158,7 +162,7 @@ func validateAuthorizationPurpose(execution contracts.ExecutionSnapshot, request
 		}
 		return validateExecutionTemplate(execution, request)
 	case AuthorizationImageUpload:
-		if request.TemplateID != "" || request.TemplateVersion != 0 {
+		if request.TemplateID != "" || request.TemplateVersion != 0 || request.DevelopmentTemplate != nil {
 			return errors.New("image upload authorization cannot select a template")
 		}
 		if request.Resolution != "" || request.DurationSeconds != 0 || request.Ratio != "" {

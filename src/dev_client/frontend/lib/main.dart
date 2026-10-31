@@ -7,9 +7,11 @@ import 'app_shell.dart';
 import 'app_state.dart';
 import 'engine_client.dart';
 import 'error_widget_capture.dart';
-import 'pages/config_page.dart';
+import 'pages/generation_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
+import 'pages/templates_page.dart';
+import 'pages/versions_page.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets/top_toast.dart';
@@ -33,7 +35,7 @@ class FengshenApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神引擎 · 离线 V3 实验室(开发版)',
+      title: '峰神引擎 · 切片生成器(开发版)',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeMode: ThemeMode.light,
@@ -92,7 +94,7 @@ class _RootState extends State<Root> with WindowListener {
       if (widget.startSidecar) {
         final executable = File(Platform.resolvedExecutable);
         final engineExe = '${executable.parent.path}${Platform.pathSeparator}fengshen-engine.exe';
-        await client.start(engineExe);
+        await client.start(engineExe, appVersion: kAppVersion);
       }
       await state.init();
     } catch (error) {
@@ -106,9 +108,10 @@ class _RootState extends State<Root> with WindowListener {
     if (!widget.startSidecar || closing) return;
     closing = true;
     try {
-      await state.close();
-      state.dispose();
+      final subscriptionsClosed = state.close();
       await client.dispose();
+      await subscriptionsClosed;
+      state.dispose();
     } finally {
       await windowManager.setPreventClose(false);
       await windowManager.close();
@@ -152,7 +155,9 @@ class _RootState extends State<Root> with WindowListener {
       builder: (context, _) {
         final page = switch (nav) {
           'run' => RunPage(state: state),
-          'config' => ConfigPage(state: state),
+          'templates' => TemplatesPage(state: state),
+          'generation' => GenerationPage(state: state),
+          'versions' => VersionsPage(state: state),
           _ => TasksPage(state: state),
         };
         return AppShell(
@@ -162,6 +167,9 @@ class _RootState extends State<Root> with WindowListener {
             setState(() => nav = id);
             if (id == 'tasks' || id == 'run') {
               state.refreshTasks().catchError((_) {});
+            }
+            if (id == 'templates' || id == 'generation' || id == 'versions') {
+              state.refreshTemplates().catchError((_) {});
             }
           },
           child: page,

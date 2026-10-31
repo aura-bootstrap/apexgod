@@ -3,7 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -22,6 +23,8 @@ import (
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/internal/v3"
+	"fengshen-slicer/internal/v3engine"
+	"fengshen-slicer/internal/v3store"
 )
 
 type guardedTransport struct {
@@ -34,7 +37,7 @@ type guardedTransport struct {
 func (t *guardedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	host := request.URL.Hostname()
 	ip := net.ParseIP(host)
-	loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+	loopback := strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 	t.mu.Lock()
 	if loopback {
 		t.loopback++
@@ -42,8 +45,8 @@ func (t *guardedTransport) RoundTrip(request *http.Request) (*http.Response, err
 		t.forbidden = append(t.forbidden, request.URL.String())
 	}
 	t.mu.Unlock()
-	if !loopback || strings.Contains(strings.ToLower(host), "minimax") || strings.Contains(strings.ToLower(host), "billing") || strings.Contains(strings.ToLower(host), "generation") {
-		return nil, fmt.Errorf("non-loopback/upstream request blocked by test: %s", request.URL)
+	if !loopback {
+		return nil, fmt.Errorf("non-loopback request blocked by test: %s", request.URL)
 	}
 	return t.base.RoundTrip(request)
 }
@@ -54,54 +57,14 @@ func (t *guardedTransport) counts() (int, int) {
 	return t.loopback, len(t.forbidden)
 }
 
-type executionSpy struct {
-	processor v3.ArtifactProcessor
-	deliver   int
-	master    int
-	dedup     int
-	compose   int
-}
-
-func (s *executionSpy) Deliver(ctx context.Context, job *v3.Job, sources []contracts.ArtifactSource) (v3.ArtifactRecord, error) {
-	s.deliver++
-	return s.processor.Deliver(ctx, job, sources)
-}
-
-func (s *executionSpy) Master()  { s.master++ }
-func (s *executionSpy) Dedup()   { s.dedup++ }
-func (s *executionSpy) Compose() { s.compose++ }
-
-func writeAPIImage(t *testing.T, root string) string {
-	t.Helper()
-	path := filepath.Join(root, "portrait.png")
-	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
-		file.Close()
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func apiCreateRequest(imagePath string, cfg v3.Config) v3.CreateJobRequest {
-	template := cfg.Templates[0]
-	return v3.CreateJobRequest{
-		Name: "HTTP offline V3", ImagePath: imagePath,
-		TemplateID: template.ID, TemplateVersion: template.Version,
-		Resolution: cfg.Generation.Resolution, DurationSeconds: cfg.Generation.DurationSeconds, Ratio: cfg.Generation.Ratio,
-	}
-}
-
 func localRequest(t *testing.T, client *http.Client, method, url, token string, body any) (int, []byte) {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
-		data, _ := json.Marshal(body)
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
 		reader = bytes.NewReader(data)
 	}
 	request, err := http.NewRequest(method, url, reader)
@@ -122,7 +85,47 @@ func localRequest(t *testing.T, client *http.Client, method, url, token string, 
 	return response.StatusCode, data
 }
 
-func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
+func writeAPIImage(t *testing.T, root string) (string, string) {
+	t.Helper()
+	path := filepath.Join(root, "portrait.png")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(data)
+	return path, hex.EncodeToString(digest[:])
+}
+
+func templateInput(id string) v3.TemplateInput {
+	return v3.TemplateInput{
+		ID: id, Name: "本地人物模板", VisualRequirement: "人物处于明亮室内",
+		CameraRequirement: "固定镜头", DialogueText: "开发版离线模板",
+		Generation: v3.DefaultDevelopmentGenerationConfig(),
+	}
+}
+
+func decodeDetail(t *testing.T, data []byte) v3.TemplateDetail {
+	t.Helper()
+	var detail v3.TemplateDetail
+	if err := json.Unmarshal(data, &detail); err != nil {
+		t.Fatal(err)
+	}
+	return detail
+}
+
+func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
+	t.Setenv(generationURLEnv, "")
 	root := t.TempDir()
 	srv, err := newServer(root, filepath.Join(root, "v3"), v3.Toolchain{})
 	if err != nil {
@@ -130,8 +133,6 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 	}
 	t.Cleanup(srv.close)
 	srv.token = "local-test-token"
-	spy := &executionSpy{processor: srv.orchestrator.Processor}
-	srv.orchestrator.Processor = spy
 	httpServer := httptest.NewServer(srv.routes())
 	defer httpServer.Close()
 	guard := &guardedTransport{base: http.DefaultTransport}
@@ -140,7 +141,7 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 	defer func() { http.DefaultTransport = oldDefault }()
 	client := &http.Client{Transport: guard, Timeout: 3 * time.Second}
 
-	request, _ := http.NewRequest(http.MethodGet, httpServer.URL+"/api/config", nil)
+	request, _ := http.NewRequest(http.MethodGet, httpServer.URL+"/api/templates", nil)
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -149,106 +150,143 @@ func TestV3HTTPAuthTasksArtifactsAndZeroUpstreamNetwork(t *testing.T) {
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("local API accepted a request without TOKEN: %d", response.StatusCode)
 	}
-	status, configData := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/config", srv.token, nil)
+	status, data := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/cardkey/status", srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), `"status":"inactive"`) {
+		t.Fatalf("local authorization status failed: %d %s", status, data)
+	}
+
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates", srv.token, templateInput("portrait-template"))
+	if status != http.StatusCreated {
+		t.Fatalf("create template failed: %d %s", status, data)
+	}
+	created := decodeDetail(t, data)
+	edited := templateInput("portrait-template")
+	edited.Name = "第二版模板"
+	edited.DialogueText = "第二版台词"
+	status, data = localRequest(t, client, http.MethodPut, httpServer.URL+"/api/templates/portrait-template", srv.token, edited)
+	if status != http.StatusOK || decodeDetail(t, data).Template.Version != 2 {
+		t.Fatalf("update template failed: %d %s", status, data)
+	}
+	generation := edited.Generation
+	generation.Resolution = "2K"
+	generation.Credits = 2
+	generation.OutputResolution = "1080P"
+	status, data = localRequest(t, client, http.MethodPut, httpServer.URL+"/api/templates/portrait-template/generation", srv.token, generation)
+	if status != http.StatusOK || decodeDetail(t, data).Template.Version != 3 {
+		t.Fatalf("save generation failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/templates/portrait-template/history", srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), `"version":3`) {
+		t.Fatalf("history failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/templates/portrait-template/diff?from=1&to=3", srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), `"from"`) || !strings.Contains(string(data), `"to"`) {
+		t.Fatalf("diff failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates/portrait-template/versions/1/rollback", srv.token, map[string]any{})
+	if status != http.StatusOK || decodeDetail(t, data).Template.Version != 4 {
+		t.Fatalf("rollback failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates/portrait-template/duplicate", srv.token, map[string]any{"new_id": "copied-template"})
+	if status != http.StatusCreated || decodeDetail(t, data).Template.ID != "copied-template" {
+		t.Fatalf("duplicate failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates/portrait-template/versions/2/duplicate", srv.token, map[string]any{"new_id": "copied-version"})
+	if status != http.StatusCreated || decodeDetail(t, data).Template.Name != "第二版模板" {
+		t.Fatalf("duplicate version failed: %d %s", status, data)
+	}
+	status, exported := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/templates/portrait-template/versions/2/export", srv.token, nil)
 	if status != http.StatusOK {
-		t.Fatalf("GET config failed: %d %s", status, configData)
+		t.Fatalf("export failed: %d %s", status, exported)
 	}
-	lowerConfig := strings.ToLower(string(configData))
-	for _, forbidden := range []string{"endpoint", "token", "master", "dedup", "compose", "episode_regex"} {
-		if strings.Contains(lowerConfig, forbidden) {
-			t.Fatalf("V3 config exposes forbidden field %q: %s", forbidden, configData)
-		}
-	}
-	status, _ = localRequest(t, client, http.MethodPut, httpServer.URL+"/api/config", srv.token, map[string]any{
-		"contract_version": 1, "endpoint": "https://generation.invalid", "token": "upstream-secret",
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates/paste", srv.token, map[string]any{
+		"data": json.RawMessage(exported), "new_id": "pasted-template",
 	})
-	if status != http.StatusUnprocessableEntity {
-		t.Fatalf("upstream configuration was not rejected: %d", status)
+	if status != http.StatusCreated || decodeDetail(t, data).Template.ID != "pasted-template" {
+		t.Fatalf("paste failed: %d %s", status, data)
 	}
-	imagePath := writeAPIImage(t, root)
-	createRequest := apiCreateRequest(imagePath, v3.DefaultConfig())
-	status, createData := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, map[string]any{
-		"name": createRequest.Name, "image_path": imagePath,
-		"template_id": createRequest.TemplateID, "template_version": createRequest.TemplateVersion,
-		"resolution": createRequest.Resolution, "duration_seconds": createRequest.DurationSeconds, "ratio": createRequest.Ratio,
-		"run_now": true,
+	var imported map[string]any
+	if err := json.Unmarshal(exported, &imported); err != nil {
+		t.Fatal(err)
+	}
+	imported["template"].(map[string]any)["id"] = "imported-template"
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates/import", srv.token, map[string]any{"data": imported})
+	if status != http.StatusCreated || decodeDetail(t, data).Template.ID != "imported-template" {
+		t.Fatalf("import failed: %d %s", status, data)
+	}
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/templates?page=1&page_size=2&query=template", srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), `"page_size":2`) {
+		t.Fatalf("template page failed: %d %s", status, data)
+	}
+	status, _ = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates", srv.token, map[string]any{
+		"id": "provider-secret", "name": "非法", "visual_requirement": "x", "camera_requirement": "x", "dialogue_text": "x",
+		"generation": map[string]any{"resolution": "768P", "credits": 1, "duration_seconds": 4, "ratio": "9:16", "output_resolution": "original", "auto_download": true, "provider_key": "must-not-persist"},
+	})
+	if status != http.StatusBadRequest {
+		t.Fatalf("provider configuration was accepted: %d", status)
+	}
+
+	imagePath, imageSHA := writeAPIImage(t, root)
+	runNow := false
+	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, map[string]any{
+		"name": "离线草稿", "local_image_path": imagePath, "image_sha256": imageSHA,
+		"template_id": created.Template.ID, "template_version": 2,
+		"resolution": "2K", "duration_seconds": 15, "ratio": "16:9", "output_resolution": "4K",
+		"output_dir": filepath.Join(root, "output"), "run_now": runNow,
 	})
 	if status != http.StatusCreated {
-		t.Fatalf("create task failed: %d %s", status, createData)
+		t.Fatalf("offline draft failed without generation endpoint: %d %s", status, data)
 	}
-	for name, body := range map[string]map[string]any{
-		"legacy prompt": {"name": "legacy", "prompt": "offline only", "materials": []any{}, "run_now": true},
-		"provider secret": {
-			"name": "secret", "image_path": imagePath, "template_id": createRequest.TemplateID, "template_version": createRequest.TemplateVersion,
-			"resolution": createRequest.Resolution, "duration_seconds": createRequest.DurationSeconds, "ratio": createRequest.Ratio,
-			"deepseek": map[string]any{"url": "https://deepseek.invalid", "key": "must-not-persist"}, "run_now": true,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			status, _ := localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, body)
-			if status != http.StatusBadRequest {
-				t.Fatalf("invalid portrait task request was not rejected: %d", status)
-			}
-		})
+	var createdTask struct {
+		Task *v3store.Job `json:"task"`
 	}
-	var created struct {
-		Task v3.Job `json:"task"`
-	}
-	if err := json.Unmarshal(createData, &created); err != nil {
+	if err := json.Unmarshal(data, &createdTask); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	var job v3.Job
-	for time.Now().Before(deadline) {
-		status, data := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+created.Task.ID, srv.token, nil)
-		if status != http.StatusOK {
-			t.Fatalf("task detail failed: %d %s", status, data)
-		}
-		if err := json.Unmarshal(data, &job); err != nil {
-			t.Fatal(err)
-		}
-		if job.Status == contracts.JobSucceeded || job.Status == contracts.JobFailed {
-			break
-		}
-		time.Sleep(3 * time.Millisecond)
+	job := createdTask.Task
+	if job.RunRequested || job.DevelopmentTemplate == nil || job.DevelopmentTemplate.Name != "第二版模板" ||
+		job.Input.Resolution != "768P" || job.Input.DurationSeconds != 4 || job.Input.Ratio != "9:16" || job.OutputResolution != "original" {
+		t.Fatalf("draft did not freeze the selected revision: %+v", job)
 	}
-	if job.Status != contracts.JobSucceeded || len(job.Artifacts) != 1 || !job.OfflineFake || job.Phase != v3.PhaseLocalDownload || job.Refinement == nil {
-		t.Fatalf("HTTP offline portrait task failed: %+v", job)
+	if job.ConfigRef != (contracts.ConfigRef{}) {
+		t.Fatalf("offline draft fetched a server config: %+v", job.ConfigRef)
 	}
-	if job.Artifacts[0].Kind != contracts.ArtifactVideo || job.Input.Image.SHA256 == "" || !strings.Contains(job.Stage, "不计真实链验收") {
-		t.Fatalf("HTTP task did not preserve the offline video boundary: %+v", job)
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+job.ID, srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), job.ID) {
+		t.Fatalf("task detail failed: %d %s", status, data)
 	}
-	status, artifactData := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+job.ID+"/artifacts", srv.token, nil)
-	if status != http.StatusOK || !strings.Contains(string(artifactData), "delivery_path") {
-		t.Fatalf("artifact API missing local delivery: %d %s", status, artifactData)
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/"+job.ID+"/artifacts", srv.token, nil)
+	if status != http.StatusOK || !strings.Contains(string(data), `"artifacts":[]`) {
+		t.Fatalf("empty artifacts failed: %d %s", status, data)
 	}
-	if _, err := os.Stat(job.Artifacts[0].DeliveryPath); err != nil {
-		t.Fatal(err)
+	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/tasks/"+job.ID, srv.token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("draft delete failed: %d", status)
 	}
-	if spy.deliver != 1 || spy.master != 0 || spy.dedup != 0 || spy.compose != 0 {
-		t.Fatalf("execution spy observed a V2 pipeline call: %+v", spy)
+	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/templates/portrait-template", srv.token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("template delete failed: %d", status)
 	}
-	for _, oldRoute := range []string{"/api/scan", "/api/run", "/api/stop", "/api/ffmpeg/download", "/api/config/history"} {
-		status, _ := localRequest(t, client, http.MethodPost, httpServer.URL+oldRoute, srv.token, map[string]any{})
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/templates/portrait-template/2", srv.token, nil)
+	if status != http.StatusOK || decodeDetail(t, data).Template.Name != "第二版模板" {
+		t.Fatalf("delete erased immutable history: %d %s", status, data)
+	}
+	for _, oldRoute := range []string{"/api/config", "/api/scan", "/api/run", "/api/stop", "/api/ffmpeg/download", "/api/config/history"} {
+		status, _ = localRequest(t, client, http.MethodPost, httpServer.URL+oldRoute, srv.token, map[string]any{})
 		if status != http.StatusNotFound {
 			t.Fatalf("legacy route %s still exists: %d", oldRoute, status)
 		}
 	}
-	jobsData, err := os.ReadFile(filepath.Join(root, "v3", "jobs.json"))
-	if err != nil {
-		t.Fatal("independent V3 jobs file was not created")
-	}
-	for _, forbidden := range []string{"must-not-persist", "deepseek.invalid", "secret_arn", "upload_url", "required_headers", "real_chain_validated"} {
-		if strings.Contains(string(jobsData), forbidden) {
-			t.Fatalf("jobs.json contains forbidden production data %q", forbidden)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(root, "v3", "tasks.db")); !os.IsNotExist(err) {
-		t.Fatal("V3 HTTP path created a V2 tasks.db")
-	}
 	loopback, forbidden := guard.counts()
 	if loopback == 0 || forbidden != 0 {
 		t.Fatalf("unexpected network requests: loopback=%d forbidden=%d (%v)", loopback, forbidden, guard.forbidden)
+	}
+	repositoryData, err := os.ReadFile(v3.RepositoryDataPath(filepath.Join(root, "v3")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(repositoryData), "must-not-persist") {
+		t.Fatal("provider secret entered the local repository")
 	}
 }
 
@@ -283,7 +321,7 @@ func TestV3SSEUsesLocalTokenAndPublishesJobEvents(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	srv.hub.publish(v3.Event{Type: "job", JobID: "dev_test", Message: "snapshot", Time: time.Now()})
+	srv.hub.publishV3(v3engine.Event{Type: "job", JobID: "dev_test"})
 	reader := bufio.NewReader(response.Body)
 	for {
 		line, err := reader.ReadString('\n')
@@ -316,83 +354,11 @@ func TestProductionEntrypointDependencyBoundary(t *testing.T) {
 		for _, forbidden := range []string{
 			"fengshen-slicer/internal/engine", "fengshen-slicer/internal/master", "fengshen-slicer/internal/dedup",
 			"fengshen-slicer/internal/compose", "fengshen-slicer/internal/timbre", "fengshen-slicer/internal/fingerprint",
-			"generation_server/internal/worker", "minimax", "generationapi", "billing_server", "aws-sdk",
+			"generation_server/internal/worker", "minimax", "billing_server", "aws-sdk",
 		} {
 			if strings.Contains(strings.ToLower(dependency), forbidden) {
 				t.Fatalf("forbidden production dependency %s contains %s", dependency, forbidden)
 			}
 		}
-	}
-}
-
-func TestHeadlessCannotShareLockedServerDataRoot(t *testing.T) {
-	root := t.TempDir()
-	dataRoot := filepath.Join(root, "v3")
-	srv, err := newServer(root, dataRoot, v3.Toolchain{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.close)
-	if err := runHeadless(root, dataRoot, v3.Toolchain{}, "must not overwrite jobs", "", 0); err == nil {
-		t.Fatal("headless mode opened the same data root while serve mode held it")
-	}
-}
-
-type blockingDelivery struct {
-	started  chan struct{}
-	returned chan struct{}
-}
-
-func (p *blockingDelivery) Deliver(ctx context.Context, _ *v3.Job, sources []contracts.ArtifactSource) (v3.ArtifactRecord, error) {
-	close(p.started)
-	<-ctx.Done()
-	for index := range sources {
-		if sources[index].Content != nil {
-			_ = sources[index].Content.Close()
-		}
-	}
-	close(p.returned)
-	return v3.ArtifactRecord{}, ctx.Err()
-}
-
-func TestServerCloseCancelsAndWaitsForActiveDelivery(t *testing.T) {
-	root := t.TempDir()
-	srv, err := newServer(root, filepath.Join(root, "v3"), v3.Toolchain{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.close)
-	delivery := &blockingDelivery{started: make(chan struct{}), returned: make(chan struct{})}
-	srv.orchestrator.Processor = delivery
-	cfg := v3.DefaultConfig()
-	job, err := srv.createJob(apiCreateRequest(writeAPIImage(t, root), cfg), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.orchestrator.Start(job.ID); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-delivery.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("delivery did not reach the shutdown gate")
-	}
-	closed := make(chan struct{})
-	go func() {
-		srv.close()
-		close(closed)
-	}()
-	select {
-	case <-closed:
-		select {
-		case <-delivery.returned:
-		default:
-			_, _ = srv.orchestrator.Cancel(job.ID)
-			<-srv.orchestrator.Done(job.ID)
-			t.Fatal("server close returned before the active delivery exited")
-		}
-	case <-time.After(2 * time.Second):
-		_, _ = srv.orchestrator.Cancel(job.ID)
-		t.Fatal("server close did not cancel and wait for active delivery")
 	}
 }

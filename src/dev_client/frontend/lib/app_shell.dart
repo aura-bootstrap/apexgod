@@ -3,6 +3,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
 import 'theme.dart';
+import 'widgets/license_card.dart';
 
 class NavItem {
   final String id;
@@ -13,9 +14,11 @@ class NavItem {
 
 const kAppVersion = '3.2.0';
 const v3NavItems = [
-  NavItem('tasks', 'fake 任务', Icons.task_alt),
+  NavItem('tasks', '任务', Icons.task_alt),
   NavItem('run', '运行与交付', Icons.play_circle_outline),
-  NavItem('config', 'V3 配置', Icons.tune),
+  NavItem('templates', '模板管理', Icons.article_outlined),
+  NavItem('generation', '生成配置', Icons.tune),
+  NavItem('versions', '版本管理', Icons.history),
 ];
 
 class AppShell extends StatelessWidget {
@@ -42,7 +45,7 @@ class AppShell extends StatelessWidget {
           child: LayoutBuilder(builder: (context, constraints) {
             final compact = constraints.maxWidth < 720;
             return Row(children: [
-              _Sidebar(current: currentNav, onNav: onNav, compact: compact),
+              _Sidebar(state: state, current: currentNav, onNav: onNav, compact: compact),
               Expanded(child: child),
             ]);
           }),
@@ -57,11 +60,11 @@ class AppShell extends StatelessWidget {
           child: Row(children: [
             Icon(Icons.offline_bolt, size: 14, color: t.success),
             const SizedBox(width: 6),
-            Text('严格离线 · 单图模板链 · fake 文本微调与 video Provider · 无自动下载',
+            Text('模板编辑、版本管理与草稿创建离线 · 运行时提交单任务不可变快照',
                 style: TextStyle(fontSize: 10.5, color: t.dim)),
             const Spacer(),
             Text(
-              '不连接真实服务 · 不计真实链验收',
+              '专用开发授权免点数 · 保留活动配额、限流与审计',
               style: TextStyle(fontSize: 10.5, color: t.success),
             ),
             const SizedBox(width: 12),
@@ -94,7 +97,7 @@ class _V3TitleBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 9),
                 Flexible(
-                  child: Text('峰神引擎 · 离线 V3 实验室',
+                  child: Text('峰神引擎 · 切片生成器',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
                 ),
@@ -146,50 +149,59 @@ class _WindowButton extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
+  final AppState state;
   final String current;
   final ValueChanged<String> onNav;
   final bool compact;
-  const _Sidebar({required this.current, required this.onNav, required this.compact});
+  const _Sidebar({required this.state, required this.current, required this.onNav, required this.compact});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Container(
-      width: compact ? 64 : 172,
+      width: compact ? 64 : 196,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
       decoration: BoxDecoration(color: t.surface, border: Border(right: BorderSide(color: t.border))),
-      child: ListView(children: [
-        for (final item in v3NavItems)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Material(
-              color: current == item.id ? t.primarySoft : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                key: Key('nav_${item.id}'),
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => onNav(item.id),
-                child: SizedBox(
-                  height: 42,
-                  child: Row(
-                    mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: compact ? 48 : 40,
-                        child: Icon(item.icon, size: 19,
-                            color: current == item.id ? t.primaryInk : t.dim),
+      child: Column(children: [
+        Expanded(
+          child: ListView(children: [
+            for (final item in v3NavItems)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: current == item.id ? t.primarySoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    key: Key('nav_${item.id}'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => onNav(item.id),
+                    child: SizedBox(
+                      height: 42,
+                      child: Row(
+                        mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: compact ? 48 : 40,
+                            child: Icon(item.icon, size: 19,
+                                color: current == item.id ? t.primaryInk : t.dim),
+                          ),
+                          if (!compact)
+                            Text(item.label,
+                                style: TextStyle(fontSize: 12.5,
+                                    fontWeight: current == item.id ? FontWeight.w700 : FontWeight.w500,
+                                    color: current == item.id ? t.primaryInk : t.dim)),
+                        ],
                       ),
-                      if (!compact)
-                        Text(item.label,
-                            style: TextStyle(fontSize: 12.5,
-                                fontWeight: current == item.id ? FontWeight.w700 : FontWeight.w500,
-                                color: current == item.id ? t.primaryInk : t.dim)),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+          ]),
+        ),
+        if (!compact) ...[
+          const SizedBox(height: 12),
+          LicenseCard(state: state),
+        ],
       ]),
     );
   }

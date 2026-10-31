@@ -20,8 +20,11 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/v3"
+	"fengshen-slicer/internal/v3engine"
+	"fengshen-slicer/internal/v3store"
 )
 
 const maxRequestBytes = 1 << 20
@@ -29,14 +32,13 @@ const maxRequestBytes = 1 << 20
 func main() {
 	serve := flag.Bool("serve", false, "run the V3 localhost sidecar")
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
-	headless := flag.Bool("headless", false, "run one offline V3 fake job")
+	headless := flag.Bool("headless", false, "unsupported; use the local task API")
 	dataRootFlag := flag.String("data-root", "", "independent V3 data directory")
-	imagePath := flag.String("image", "", "headless local PNG or JPEG image")
-	templateID := flag.String("template-id", "", "headless local template id")
-	templateVersion := flag.Int64("template-version", 0, "headless local template version")
-	ffmpeg := flag.String("ffmpeg", "", "explicit local ffmpeg executable for tool inspection only")
-	ffprobe := flag.String("ffprobe", "", "explicit local ffprobe executable for tool inspection only")
+	appVersionFlag := flag.String("app-version", "3.2.0", "client version sent during generation authorization")
+	ffmpeg := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
+	ffprobe := flag.String("ffprobe", "", "explicit local ffprobe executable")
 	flag.Parse()
+	appVersion = strings.TrimSpace(*appVersionFlag)
 
 	exe, err := os.Executable()
 	if err != nil {
@@ -59,14 +61,11 @@ func main() {
 	}
 	injected := v3.Toolchain{FFmpegPath: *ffmpeg, FFprobePath: *ffprobe}
 	if *headless {
-		if err := runHeadless(exeDir, dataRoot, injected, *imagePath, *templateID, *templateVersion); err != nil {
-			fmt.Fprintln(os.Stderr, "V3 headless failed:", err)
-			os.Exit(1)
-		}
-		return
+		fmt.Fprintln(os.Stderr, "V3 headless is unsupported; use -serve and the local task API")
+		os.Exit(2)
 	}
 	if !*serve {
-		fmt.Fprintln(os.Stderr, "specify -serve or -headless")
+		fmt.Fprintln(os.Stderr, "specify -serve")
 		os.Exit(2)
 	}
 	srv, err := newServer(exeDir, dataRoot, injected)
@@ -87,6 +86,7 @@ func main() {
 	}
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", srv.token)
+	go srv.startV3Recovery()
 	stdinClosed := make(chan struct{})
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
@@ -121,74 +121,28 @@ func localToken() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-func runHeadless(exeDir, dataRoot string, injected v3.Toolchain, imagePath, templateID string, templateVersion int64) error {
-	srv, err := newServer(exeDir, dataRoot, injected)
-	if err != nil {
-		return err
-	}
-	defer srv.close()
-	previous := srv.orchestrator.OnEvent
-	srv.orchestrator.OnEvent = func(event v3.Event) {
-		if previous != nil {
-			previous(event)
-		}
-		if event.Message != "" {
-			fmt.Printf("[%s] %s\n", event.Time.Format("15:04:05"), event.Message)
-		}
-	}
-	cfg, err := srv.configs.Load()
-	if err != nil {
-		return err
-	}
-	selected := cfg.Templates[0]
-	if templateID != "" || templateVersion != 0 {
-		if templateID == "" || templateVersion == 0 {
-			return errors.New("template-id and template-version must be supplied together")
-		}
-		selected, err = cfg.Template(templateID, templateVersion)
-		if err != nil {
-			return err
-		}
-	}
-	request := v3.CreateJobRequest{
-		Name: "V3 offline fake headless", ImagePath: imagePath,
-		TemplateID: selected.ID, TemplateVersion: selected.Version,
-		Resolution: cfg.Generation.Resolution, DurationSeconds: cfg.Generation.DurationSeconds, Ratio: cfg.Generation.Ratio,
-	}
-	job, err := srv.createJob(request, true)
-	if err != nil {
-		return err
-	}
-	<-srv.orchestrator.Done(job.ID)
-	job, err = srv.jobs.Get(job.ID)
-	if err != nil {
-		return err
-	}
-	if job.Status != "succeeded" {
-		if job.LastError != nil {
-			return fmt.Errorf("%s: %s", job.LastError.Code, job.LastError.Message)
-		}
-		return fmt.Errorf("job ended with status %s", job.Status)
-	}
-	for _, artifact := range job.Artifacts {
-		fmt.Println("DELIVERY=" + artifact.DeliveryPath)
-	}
-	return nil
-}
+var appVersion string
 
 type server struct {
-	exeDir       string
-	dataRoot     string
-	injected     v3.Toolchain
-	configs      *v3.ConfigStore
-	jobs         *v3.JobStore
-	artifacts    *v3.ArtifactManager
-	orchestrator *v3.Orchestrator
-	hub          *eventHub
-	toolStatus   v3.ToolStatus
-	token        string
-	unlock       func()
-	closeOnce    sync.Once
+	exeDir     string
+	dataRoot   string
+	injected   v3.Toolchain
+	repository *v3.Repository
+	hub        *eventHub
+	toolStatus v3.ToolStatus
+	token      string
+	unlock     func()
+	closeOnce  sync.Once
+
+	mu       sync.Mutex
+	closing  bool
+	v3Runs   map[string]context.CancelFunc
+	v3WG     sync.WaitGroup
+	guard    *cardkey.Guard
+	v3Config *cardkey.V3ConfigCache
+	v3Store  *v3store.Store
+	v3       *v3engine.Engine
+	v3Err    error
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
@@ -199,26 +153,29 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	if err != nil {
 		return nil, fmt.Errorf("another V3 development sidecar is already running: %w", err)
 	}
-	configPath, jobsPath, artifactsRoot := v3.DataPaths(dataRoot)
-	configs := v3.OpenConfigStore(configPath)
-	if _, err := configs.Load(); err != nil {
-		unlock()
-		return nil, err
-	}
-	jobs, err := v3.OpenJobStore(jobsPath)
+	repository, err := v3.OpenRepository(v3.RepositoryDataPath(dataRoot))
 	if err != nil {
 		unlock()
 		return nil, err
 	}
-	status := v3.InspectToolchain(exeDir, injected)
-	artifacts := v3.NewArtifactManager(artifactsRoot)
-	s := &server{
-		exeDir: exeDir, dataRoot: dataRoot, injected: injected,
-		configs: configs, jobs: jobs, artifacts: artifacts, hub: newEventHub(), toolStatus: status,
-		unlock: unlock,
+	store, err := v3store.Open(v3store.Options{Root: dataRoot})
+	if err != nil {
+		unlock()
+		return nil, err
 	}
-	s.orchestrator = v3.NewOrchestrator(jobs, artifacts)
-	s.orchestrator.OnEvent = s.hub.publish
+	s := &server{
+		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
+		hub: newEventHub(), toolStatus: v3.InspectToolchain(exeDir, injected), unlock: unlock,
+		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
+	}
+	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(dataRoot, "server-config.json"))
+	s.v3 = &v3engine.Engine{
+		Store: store, Guard: s.v3Config, Development: repository,
+		Converter:     &localVideoConverter{exeDir: exeDir, injected: injected},
+		ClientVersion: appVersion, PollInterval: time.Second,
+	}
+	s.v3.OnEvent = s.hub.publishV3
+	s.v3.API, s.v3Err = newGenerationClient()
 	if logger, err := logfile.Open(dataRoot); err == nil {
 		s.hub.logf = logger
 	}
@@ -227,12 +184,24 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 
 func (s *server) close() {
 	s.closeOnce.Do(func() {
-		if s.orchestrator != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			if err := s.orchestrator.Shutdown(ctx); err != nil {
-				fmt.Fprintln(os.Stderr, "V3 shutdown failed:", err)
-			}
+		s.mu.Lock()
+		s.closing = true
+		for _, cancel := range s.v3Runs {
 			cancel()
+		}
+		s.mu.Unlock()
+		done := make(chan struct{})
+		go func() {
+			s.v3WG.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			fmt.Fprintln(os.Stderr, "V3 shutdown timed out waiting for active jobs")
+		}
+		if s.v3Store != nil {
+			_ = s.v3Store.Close()
 		}
 		if s.hub != nil && s.hub.logf != nil {
 			s.hub.logf.Close()
@@ -275,17 +244,36 @@ func decodeBody(r *http.Request, target any) error {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/config", s.handleGetConfig)
-	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("GET /api/tools", s.handleTools)
+	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
+	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
+	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)
+	mux.HandleFunc("POST /api/templates/paste", s.handleTemplatePaste)
+	mux.HandleFunc("GET /api/templates/{id}/history", s.handleTemplateHistory)
+	mux.HandleFunc("GET /api/templates/{id}/diff", s.handleTemplateDiff)
+	mux.HandleFunc("POST /api/templates/{id}/duplicate", s.handleTemplateDuplicate)
+	mux.HandleFunc("PUT /api/templates/{id}/generation", s.handleTemplateGeneration)
+	mux.HandleFunc("GET /api/templates/{id}/versions/{version}/export", s.handleTemplateExport)
+	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/duplicate", s.handleTemplateDuplicateVersion)
+	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/rollback", s.handleTemplateRollback)
+	mux.HandleFunc("GET /api/templates/{id}/{version}", s.handleTemplateDetail)
+	mux.HandleFunc("PUT /api/templates/{id}", s.handleTemplateUpdate)
+	mux.HandleFunc("DELETE /api/templates/{id}", s.handleTemplateDelete)
 	mux.HandleFunc("POST /api/tasks", s.handleTaskCreate)
 	mux.HandleFunc("GET /api/tasks", s.handleTasksList)
 	mux.HandleFunc("GET /api/tasks/latest", s.handleTaskLatest)
 	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskDetail)
 	mux.HandleFunc("POST /api/tasks/{id}/run", s.handleTaskRun)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleTaskCancel)
+	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleTaskCancel)
+	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleTaskDownload)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.handleTaskArtifacts)
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
+	mux.HandleFunc("GET /api/run/state", s.handleRunState)
+	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
+	mux.HandleFunc("POST /api/cardkey/reconcile", s.handleCardkeyReconcile)
+	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
+	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
 	mux.HandleFunc("GET /events", s.hub.handleSSE)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Host != "" || !strings.HasPrefix(r.URL.Path, "/") {
@@ -309,49 +297,19 @@ func (s *server) routes() http.Handler {
 	})
 }
 
-func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.configs.Load()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, cfg)
-}
-
-func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
-	if err != nil || len(data) > maxRequestBytes {
-		writeErr(w, http.StatusBadRequest, "invalid or oversized V3 configuration")
-		return
-	}
-	cfg, err := v3.DecodeConfig(data)
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	if err := s.configs.Save(cfg); err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "config": cfg})
-}
-
 type eventHub struct {
 	mu      sync.Mutex
-	clients map[chan v3.Event]struct{}
+	clients map[chan v3engine.Event]struct{}
 	logf    *logfile.Logger
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{clients: make(map[chan v3.Event]struct{})}
+	return &eventHub{clients: make(map[chan v3engine.Event]struct{})}
 }
 
-func (h *eventHub) publish(event v3.Event) {
-	if event.Time.IsZero() {
-		event.Time = time.Now().UTC()
-	}
-	if h.logf != nil && event.Message != "" && (event.Type == "log" || event.Type == "error" || event.Type == "artifact") {
-		h.logf.Write(event.Level, event.Message)
+func (h *eventHub) publishV3(event v3engine.Event) {
+	if h.logf != nil && event.Error != nil {
+		h.logf.Write("error", event.Error.Message)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -375,7 +333,7 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
-	events := make(chan v3.Event, 128)
+	events := make(chan v3engine.Event, 128)
 	h.mu.Lock()
 	h.clients[events] = struct{}{}
 	h.mu.Unlock()

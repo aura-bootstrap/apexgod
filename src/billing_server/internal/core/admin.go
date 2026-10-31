@@ -20,9 +20,10 @@ type AdminReq struct {
 	Reason    string          `json:"reason"`
 	Count     int             `json:"count"`
 	Batch     string          `json:"batch"`
-	ValidDays int64           `json:"valid_days"`
-	Note      string          `json:"note"`
-	Payload   json.RawMessage `json:"payload"`
+	ValidDays     int64           `json:"valid_days"`
+	Note          string          `json:"note"`
+	GenerationDev bool            `json:"generation_dev"`
+	Payload       json.RawMessage `json:"payload"`
 	Provider  Provider        `json:"provider"`
 	Key       string          `json:"key"`
 
@@ -277,7 +278,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 	case seg == "cards" && len(parts) == 2 && parts[1] == "generate" && req.Method == "POST":
 		keys, err := s.GenerateCards(ctx, GenerateSpec{
 			Count: body.Count, Batch: body.Batch,
-			ValidDays: body.ValidDays, Note: body.Note, Actor: actor,
+			ValidDays: body.ValidDays, Note: body.Note, GenerationDev: body.GenerationDev, Actor: actor,
 		})
 		if err != nil {
 			return toResp(err)

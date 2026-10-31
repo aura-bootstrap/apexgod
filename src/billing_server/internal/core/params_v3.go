@@ -668,17 +668,45 @@ func v3ExecutionSnapshotForRow(row *ParamsRow, templateID string, templateVersio
 		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 	}
 	server := root["server"].(map[string]any)
-	execution := V3ExecutionSnapshot{}
+	var selected *V3TextTemplate
 	for _, rawTemplate := range server["templates"].([]any) {
 		template := v3TextTemplateFromConfig(rawTemplate.(map[string]any))
 		if template.ID == templateID && template.Version == templateVersion {
-			execution.Template = template
+			selected = &template
 			break
 		}
 	}
-	if execution.Template.ID == "" {
+	if selected == nil {
 		return V3ExecutionSnapshot{}, cerr(CodeTemplateInvalid, "所选模板不存在或版本不匹配")
 	}
+	return v3ExecutionSnapshotForTemplate(server, *selected)
+}
+
+func v3ExecutionSnapshotForDevelopmentRow(row *ParamsRow, template V3TextTemplate) (V3ExecutionSnapshot, error) {
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
+	if err != nil {
+		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	if err := validateV3Payload(root); err != nil {
+		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	return v3ExecutionSnapshotForTemplate(root["server"].(map[string]any), template)
+}
+
+func validateDevelopmentV3Template(template V3TextTemplate) error {
+	raw, err := json.Marshal(template)
+	if err != nil {
+		return err
+	}
+	decoded, err := decodeDynamicObject(raw)
+	if err != nil {
+		return err
+	}
+	return validateV3Templates([]any{decoded})
+}
+
+func v3ExecutionSnapshotForTemplate(server map[string]any, template V3TextTemplate) (V3ExecutionSnapshot, error) {
+	execution := V3ExecutionSnapshot{Template: template}
 	for _, provider := range []struct {
 		name        string
 		destination *V3ProviderExecution

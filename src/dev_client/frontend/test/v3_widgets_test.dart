@@ -1,21 +1,22 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:fengshen_dev_client/app_state.dart';
+import 'package:fengshen_dev_client/cardkey.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
 import 'package:fengshen_dev_client/models.dart';
-import 'package:fengshen_dev_client/pages/config_page.dart';
-import 'package:fengshen_dev_client/pages/run_page.dart';
-import 'package:fengshen_dev_client/pages/tasks_page.dart';
+import 'package:fengshen_dev_client/pages/generation_page.dart';
+import 'package:fengshen_dev_client/pages/templates_page.dart';
+import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
+import 'package:fengshen_dev_client/widgets/activate_dialog.dart';
 import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-
-import 'v3_fixtures.dart';
 
 class _MemoryImage extends XFile {
   final Uint8List bytes;
@@ -28,88 +29,193 @@ class _MemoryImage extends XFile {
   Future<Uint8List> readAsBytes() => Future.value(bytes);
 }
 
-final testImage = _MemoryImage(
-  r'W:\input\portrait.png',
-  base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='),
+final testImageBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 );
 
-class V3WidgetHarness {
-  V3Config config;
-  V3Job currentJob;
+final testImage = _MemoryImage(r'W:\input\portrait.png', testImageBytes);
+
+final initialDetail = TemplateDetail(
+  template: const TextTemplateDetailInfo(
+    id: 'portrait-default',
+    version: 1,
+    name: '默认正脸模板',
+    visualRequirement: '明亮室内，人物保持正脸',
+    cameraRequirement: '固定机位，中近景',
+    dialogueText: '欢迎收看本期内容。',
+  ),
+  generation: const GenerationConfig(
+    resolution: '768P',
+    credits: 1,
+    durationSeconds: 4,
+    ratio: '9:16',
+    outputResolution: 'original',
+    autoDownload: true,
+  ),
+  savedAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+);
+
+Map<String, dynamic> summaryJson(TemplateDetail detail) => {
+      'id': detail.template.id,
+      'version': detail.template.version,
+      'name': detail.template.name,
+      'saved_at': detail.savedAt?.toIso8601String(),
+    };
+
+Map<String, dynamic> detailJson(TemplateDetail detail) => {
+      'template': {
+        ...summaryJson(detail),
+        'visual_requirement': detail.template.visualRequirement,
+        'camera_requirement': detail.template.cameraRequirement,
+        'dialogue_text': detail.template.dialogueText,
+      },
+      'generation': detail.generation.toJson(),
+      'saved_at': detail.savedAt?.toIso8601String(),
+    };
+
+TemplateDetail detailWith({
+  String id = 'portrait-default',
+  int version = 1,
+  String name = '默认正脸模板',
+  GenerationConfig generation = const GenerationConfig(),
+}) =>
+    TemplateDetail(
+      template: TextTemplateDetailInfo(
+        id: id,
+        version: version,
+        name: name,
+        visualRequirement: initialDetail.template.visualRequirement,
+        cameraRequirement: initialDetail.template.cameraRequirement,
+        dialogueText: initialDetail.template.dialogueText,
+      ),
+      generation: generation,
+      savedAt: initialDetail.savedAt,
+    );
+
+http.Response jsonResponse(Object value, [int status = 200]) => http.Response.bytes(
+      utf8.encode(jsonEncode(value)),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+class WidgetHarness {
+  final List<TemplateDetail> currentDetails;
+  final List<TemplateDetail> archivedDetails;
+  final bool active;
   Map<String, dynamic>? createdBody;
-  Map<String, dynamic>? savedBody;
+  Map<String, dynamic>? generationBody;
   late final EngineClient client;
   late final AppState state;
 
-  V3WidgetHarness({V3Config? config, V3Job? job})
-      : config = config ?? V3Config.initial(),
-        currentJob = job ?? v3Job(config: config ?? V3Config.initial()) {
+  WidgetHarness({
+    List<TemplateDetail>? details,
+    List<TemplateDetail> archived = const [],
+    this.active = false,
+  })  : currentDetails = details ?? [initialDetail],
+        archivedDetails = archived {
     final mock = MockClient((request) async {
-      http.Response response(Object value, [int status = 200]) => http.Response.bytes(
-        utf8.encode(jsonEncode(value)),
-        status,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
-      switch ('${request.method} ${request.url.path}') {
-        case 'PUT /api/config':
-          savedBody = jsonDecode(request.body) as Map<String, dynamic>;
-          this.config = V3Config.fromJson(savedBody!);
-          return response({'config': this.config.toJson()});
-        case 'GET /api/tasks':
-          return response({'tasks': [currentJob.toJson()]});
-        case 'POST /api/tasks':
-          createdBody = jsonDecode(request.body) as Map<String, dynamic>;
-          final template = this.config.templates.firstWhere(
-            (item) => item.id == createdBody!['template_id'] &&
-                item.version == createdBody!['template_version'],
-          );
-          final input = PortraitVideoInput(
-            image: v3ImageRef,
-            templateId: template.id,
-            templateVersion: template.version,
-            resolution: createdBody!['resolution'] as String,
-            durationSeconds: createdBody!['duration_seconds'] as int,
-            ratio: createdBody!['ratio'] as String,
-          );
-          currentJob = v3Job(
-            name: createdBody!['name'] as String,
-            imagePath: createdBody!['image_path'] as String,
-            status: createdBody!['run_now'] == true ? 'running' : 'queued',
-            config: this.config,
-            input: input,
-            template: template,
-          );
-          return response({'task': currentJob.toJson()}, 201);
-        case 'POST /api/tasks/job-1/run':
-          currentJob = currentJob.copyWith(
-            status: 'running', phase: 'video_generation', stage: 'fake 任务运行中',
-          );
-          return response({'task': currentJob.toJson()}, 202);
-        case 'POST /api/tasks/job-1/cancel':
-          currentJob = currentJob.copyWith(
-            status: 'running',
-            phase: 'video_generation',
-            stage: '取消错误已记录；任务继续有界轮询',
-            cancelRequested: true,
-            cancelOutcome: 'error',
-            cancelError: const V3Error('provider_failure', 'injected cancel failure'),
-          );
-          return response({'task': currentJob.toJson()}, 202);
-        case 'GET /events':
-          return http.Response('', 200);
-        default:
-          return response({'error': 'unexpected ${request.method} ${request.url.path}'}, 404);
+      final path = request.url.path;
+      final allDetails = [...currentDetails, ...archivedDetails];
+      if (request.method == 'GET' && path == '/api/templates') {
+        return jsonResponse({
+          'templates': currentDetails.map(summaryJson).toList(),
+          'total': currentDetails.length,
+          'page': 1,
+          'page_size': 20,
+        });
       }
+      if (request.method == 'GET' && path.startsWith('/api/templates/')) {
+        final parts = path.split('/');
+        final id = Uri.decodeComponent(parts[3]);
+        if (parts.length == 5 && parts[4] == 'history') {
+          final history = allDetails.where((item) => item.template.id == id).toList()
+            ..sort((a, b) => b.template.version.compareTo(a.template.version));
+          return jsonResponse({'history': history.map(summaryJson).toList()});
+        }
+        if (parts.length == 5 && parts[4] == 'diff') {
+          final from = int.parse(request.url.queryParameters['from']!);
+          final to = int.parse(request.url.queryParameters['to']!);
+          return jsonResponse({
+            'from': detailJson(allDetails.firstWhere(
+              (item) => item.template.id == id && item.template.version == from,
+            )),
+            'to': detailJson(allDetails.firstWhere(
+              (item) => item.template.id == id && item.template.version == to,
+            )),
+          });
+        }
+        if (parts.length == 5) {
+          final version = int.parse(parts[4]);
+          final detail = allDetails.firstWhere(
+            (item) => item.template.id == id && item.template.version == version,
+          );
+          return jsonResponse(detailJson(detail));
+        }
+      }
+      if (request.method == 'POST' && path == '/api/templates') {
+        createdBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final detail = TemplateDetail(
+          template: TextTemplateDetailInfo(
+            id: createdBody!['id'] as String,
+            version: 1,
+            name: createdBody!['name'] as String,
+            visualRequirement: createdBody!['visual_requirement'] as String,
+            cameraRequirement: createdBody!['camera_requirement'] as String,
+            dialogueText: createdBody!['dialogue_text'] as String,
+          ),
+          generation: GenerationConfig.fromJson(
+            createdBody!['generation'] as Map<String, dynamic>,
+          ),
+          savedAt: initialDetail.savedAt,
+        );
+        currentDetails.add(detail);
+        return jsonResponse(detailJson(detail), 201);
+      }
+      if (request.method == 'PUT' && path.endsWith('/generation')) {
+        generationBody = jsonDecode(request.body) as Map<String, dynamic>;
+        final id = Uri.decodeComponent(path.split('/')[3]);
+        final previous = currentDetails.firstWhere((item) => item.template.id == id);
+        final saved = detailWith(
+          id: id,
+          version: previous.template.version + 1,
+          name: previous.template.name,
+          generation: GenerationConfig.fromJson(generationBody!),
+        );
+        currentDetails
+          ..removeWhere((item) => item.template.id == id)
+          ..add(saved);
+        return jsonResponse(detailJson(saved));
+      }
+      return jsonResponse({'error': 'unexpected ${request.method} $path'}, 404);
     });
     client = EngineClient(
       httpClient: mock,
+      eventsHttpClient: MockClient((_) async => http.Response('', 200)),
       baseUrl: 'http://127.0.0.1:45678',
       token: 'widget-local-token',
     );
     state = AppState(client, enablePolling: false);
-    state.config = this.config;
-    state.jobs = [currentJob];
-    state.selectedJobId = currentJob.id;
+    state.templates = currentDetails
+        .map((detail) => TemplateSummary(
+              id: detail.template.id,
+              version: detail.template.version,
+              name: detail.template.name,
+              savedAt: detail.savedAt,
+            ))
+        .toList();
+    state.templateTotal = state.templates.length;
+    state.selectedTemplateId = state.templates.first.id;
+    if (active) {
+      state.cardkey = const CardkeyStatus(
+        true,
+        '****',
+        'ABCD-EFGH-IJKL-MNOP',
+        1,
+        2,
+        3,
+        'active',
+      );
+    }
   }
 
   Future<void> dispose() async {
@@ -126,11 +232,40 @@ void setSurface(WidgetTester tester) {
 }
 
 Widget testApp(Widget child) => MaterialApp(
-  theme: buildAppTheme(),
-  home: Scaffold(body: child),
-);
+      theme: buildAppTheme(),
+      home: Scaffold(body: child),
+    );
 
-Future<void> selectDropdown(WidgetTester tester, String key, String option) async {
+Future<PortraitVideoDraft?> Function() openWizard(
+  WidgetTester tester,
+  WidgetHarness harness, {
+  PortraitImagePicker? imagePicker,
+}) {
+  PortraitVideoDraft? result;
+  return () async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              key: const Key('open-wizard'),
+              onPressed: () async {
+                result = await showTaskWizard(context, harness.state, imagePicker: imagePicker);
+              },
+              child: const Text('打开向导'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-wizard')));
+    await tester.pumpAndSettle();
+    return result;
+  };
+}
+
+Future<void> selectStyledDropdown(WidgetTester tester, String key, String option) async {
   await tester.ensureVisible(find.byKey(Key(key)));
   await tester.tap(find.byKey(Key(key)));
   await tester.pumpAndSettle();
@@ -138,225 +273,277 @@ Future<void> selectDropdown(WidgetTester tester, String key, String option) asyn
   await tester.pumpAndSettle();
 }
 
-Future<void> openWizard(
-  WidgetTester tester,
-  V3WidgetHarness harness, {
-  PortraitImagePicker? imagePicker,
-}) async {
-  await tester.pumpWidget(MaterialApp(
-    theme: buildAppTheme(),
-    home: Builder(builder: (context) => Scaffold(
-      body: Center(
-        child: FilledButton(
-          key: const Key('open_wizard'),
-          onPressed: () => showDialog<V3Job>(
-            context: context,
-            builder: (_) => TaskWizardDialog(state: harness.state, imagePicker: imagePicker),
+void main() {
+  testWidgets('activation key is masked by default and only revealed by the eye toggle', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-activation'),
+            onPressed: () => showActivateDialog(context, harness.state),
+            child: const Text('打开激活'),
           ),
-          child: const Text('打开向导'),
         ),
       ),
-    )),
-  ));
-  await tester.tap(find.byKey(const Key('open_wizard')));
-  await tester.pumpAndSettle();
-}
-
-Future<void> pickImage(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('wizard_add_image')));
-  await tester.pumpAndSettle();
-}
-
-String selectableText(WidgetTester tester) => tester
-    .widgetList<SelectableText>(find.byType(SelectableText))
-    .map((widget) => widget.data ?? '')
-    .join('\n');
-
-void main() {
-  testWidgets('ConfigPage edits the portrait fake matrix and preserves strict templates', (tester) async {
-    setSurface(tester);
-    final harness = V3WidgetHarness();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(testApp(ConfigPage(state: harness.state)));
-
-    await selectDropdown(tester, 'config_submit_mode', 'pending · Status 有界轮询');
-    await selectDropdown(tester, 'config_image_error', 'failure · 正脸校验失败并短路');
-    await selectDropdown(tester, 'config_refine_error', 'failure · 微调失败，不创建视频任务');
-    await selectDropdown(tester, 'config_submit_error', 'unknown · 结果未知 / needs_review');
-    await selectDropdown(tester, 'config_status_error', 'temporary · 上限内恢复');
-    await selectDropdown(tester, 'config_final_error', 'failure · 异步失败');
-    await selectDropdown(tester, 'config_cancel_mode', 'error · 取消错误并继续');
-    await tester.enterText(find.byKey(const Key('config_pending_polls')), '5');
-    await tester.enterText(find.byKey(const Key('config_duration_seconds')), '8');
-    await tester.ensureVisible(find.byKey(const Key('save_v3_config')));
-    await tester.tap(find.byKey(const Key('save_v3_config')));
+    ));
+    await tester.tap(find.byKey(const Key('open-activation')));
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('card-key-field')),
+      'ABCD-EFGH-IJKL-MNOP',
+    );
 
-    expect(harness.savedBody, isNotNull);
-    expect(harness.savedBody!.keys, {'contract_version', 'fake', 'templates', 'generation', 'render'});
-    expect(harness.savedBody!['contract_version'], 2);
-    final fake = harness.savedBody!['fake'] as Map<String, dynamic>;
-    expect(fake['submit_mode'], 'pending');
-    expect(fake['image_error'], 'failure');
-    expect(fake['refine_error'], 'failure');
-    expect(fake['pending_polls'], 5);
-    expect(fake['submit_error'], 'unknown');
-    expect(fake['status_error'], 'temporary');
-    expect(fake['final_error'], 'failure');
-    expect(fake['cancel_mode'], 'error');
-    expect(fake.containsKey('artifact_kind'), isFalse);
-    expect(harness.savedBody!['templates'], V3Config.initial().toJson()['templates']);
-    expect((harness.savedBody!['generation'] as Map<String, dynamic>)['duration_seconds'], 8);
-    expect(harness.savedBody!.containsKey('endpoint'), isFalse);
-    expect(harness.savedBody!.containsKey('token'), isFalse);
-    expect(find.text('V3 本地配置已严格校验并保存；旧任务仍使用原快照'), findsOneWidget);
+    TextField field() => tester.widget<TextField>(
+          find.byKey(const Key('card-key-field')),
+        );
+    expect(field().obscureText, isTrue);
+    expect(field().obscuringCharacter, '*');
+    await tester.tap(find.byKey(const Key('toggle-card-key-visibility')));
+    await tester.pump();
+    expect(field().obscureText, isFalse);
+    await tester.tap(find.byKey(const Key('toggle-card-key-visibility')));
+    await tester.pump();
+    expect(field().obscureText, isTrue);
   });
 
-  testWidgets('wizard creates a single-image video job with the selected template', (tester) async {
+  testWidgets('wizard creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
-    final initial = V3Config.initial();
-    const second = TextTemplate(
-      id: 'portrait-studio',
+    final detail = detailWith(
       version: 3,
-      name: '演播室口播',
-      visualRequirement: '简洁演播室背景，人物正面看向镜头',
-      cameraRequirement: '缓慢推近，原始运镜保持不变',
-      dialogueText: '欢迎收看本期内容。',
+      generation: const GenerationConfig(
+        resolution: '2K',
+        credits: 2,
+        durationSeconds: 8,
+        ratio: '16:9',
+        outputResolution: '1080P',
+        autoDownload: false,
+      ),
     );
-    final config = initial.copyWith(templates: [...initial.templates, second]);
-    final harness = V3WidgetHarness(config: config);
+    final harness = WidgetHarness(details: [detail]);
     addTearDown(harness.dispose);
-    await openWizard(tester, harness, imagePicker: () async => testImage);
-    await tester.enterText(find.byKey(const Key('wizard_task_name')), '单图正脸视频');
-    await pickImage(tester);
-    expect(find.byKey(const Key('wizard_image_preview')), findsOneWidget);
-    await selectDropdown(tester, 'wizard_template', '演播室口播 · v3');
-    expect(find.text('缓慢推近，原始运镜保持不变'), findsOneWidget);
-    await selectDropdown(tester, 'wizard_resolution', '2K');
-    await selectDropdown(tester, 'wizard_ratio', '16:9');
-    await tester.enterText(find.byKey(const Key('wizard_duration_seconds')), '6');
-    await tester.tap(find.byKey(const Key('wizard_next')));
+    PortraitVideoDraft? result;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-wizard'),
+            onPressed: () async {
+              result = await showTaskWizard(
+                context,
+                harness.state,
+                imagePicker: () async => testImage,
+              );
+            },
+            child: const Text('打开向导'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-wizard')));
     await tester.pumpAndSettle();
-    expect(find.text('确认 fake 场景 · 2/2'), findsOneWidget);
-    expect(find.text('演播室口播 · portrait-studio · v3'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('create_v3_job')));
+
+    expect(find.text('默认正脸模板 · v3'), findsOneWidget);
+    expect(find.text('AI 2K · 2 credits'), findsOneWidget);
+    expect(find.text('8 秒 · 24 帧'), findsOneWidget);
+    expect(find.text('成品 1080P'), findsOneWidget);
+    expect(find.text('手动下载'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('task-name')), '离线草稿');
+    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('output-dir')),
+      260,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('task-wizard-scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    await tester.tap(find.byKey(const Key('create-draft')));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result!.runNow, isFalse);
+    expect(result!.localImagePath, testImage.path);
+    expect(result!.imageSHA256, sha256.convert(testImageBytes).toString());
+    expect(result!.templateId, 'portrait-default');
+    expect(result!.templateVersion, 3);
+    expect(result!.resolution, '2K');
+    expect(result!.durationSeconds, 8);
+    expect(result!.ratio, '16:9');
+    expect(result!.outputResolution, '1080P');
+    expect(result!.outputDir, r'W:\output');
+  });
+
+  testWidgets('wizard requires an image and enables real run only with development authorization', (tester) async {
+    setSurface(tester);
+    final inactive = WidgetHarness();
+    addTearDown(inactive.dispose);
+    PortraitVideoDraft? inactiveResult;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-inactive-wizard'),
+            onPressed: () async {
+              inactiveResult = await showTaskWizard(
+                context,
+                inactive.state,
+                imagePicker: () async => testImage,
+              );
+            },
+            child: const Text('打开向导'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-inactive-wizard')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('output-dir')),
+      260,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('task-wizard-scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    await tester.tap(find.byKey(const Key('create-draft')));
+    await tester.pumpAndSettle();
+    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
+    expect(inactiveResult, isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    final active = WidgetHarness(active: true);
+    addTearDown(active.dispose);
+    PortraitVideoDraft? activeResult;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-active-wizard'),
+            onPressed: () async {
+              activeResult = await showTaskWizard(
+                context,
+                active.state,
+                imagePicker: () async => testImage,
+              );
+            },
+            child: const Text('打开向导'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-active-wizard')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('output-dir')),
+      260,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('task-wizard-scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    await tester.tap(find.byKey(const Key('create-and-run')));
+    await tester.pumpAndSettle();
+    expect(activeResult!.runNow, isTrue);
+  });
+
+  testWidgets('TemplatesPage creates a local template without provider settings', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(testApp(TemplatesPage(state: harness.state)));
+    await tester.tap(find.byKey(const Key('add-template-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('template-id-field')), 'studio-local');
+    await tester.enterText(find.byKey(const Key('template-name-field')), '本地演播室');
+    await tester.enterText(find.byKey(const Key('template-visual-field')), '简洁演播室背景');
+    await tester.enterText(find.byKey(const Key('template-camera-field')), '缓慢推近');
+    await tester.enterText(find.byKey(const Key('template-dialogue-field')), '本地模板台词');
+    await tester.tap(find.byKey(const Key('save-template-button')));
     await tester.pumpAndSettle();
 
     expect(harness.createdBody, isNotNull);
-    expect(harness.createdBody!['name'], '单图正脸视频');
-    expect(harness.createdBody!['image_path'], testImage.path);
-    expect(harness.createdBody!['template_id'], 'portrait-studio');
-    expect(harness.createdBody!['template_version'], 3);
-    expect(harness.createdBody!['resolution'], '2K');
-    expect(harness.createdBody!['ratio'], '16:9');
-    expect(harness.createdBody!['duration_seconds'], 6);
-    expect(harness.createdBody!['run_now'], isTrue);
-    expect(harness.createdBody!.containsKey('prompt'), isFalse);
-    expect(harness.createdBody!.containsKey('materials'), isFalse);
-    expect(harness.createdBody!.containsKey('execution_snapshot'), isFalse);
-    expect(harness.state.selectedJob!.status, 'running');
-    expect(harness.state.selectedJob!.template.cameraRequirement, second.cameraRequirement);
-    expect(harness.state.selectedJob!.offlineFake, isTrue);
-    expect(find.byType(TaskWizardDialog), findsNothing);
+    expect(harness.createdBody!.keys, {
+      'id',
+      'name',
+      'visual_requirement',
+      'camera_requirement',
+      'dialogue_text',
+      'generation',
+    });
+    expect(harness.createdBody!['generation'], const GenerationConfig().toJson());
+    expect(harness.state.selectedTemplateId, 'studio-local');
+    expect(harness.state.templates.any((item) => item.id == 'studio-local'), isTrue);
+    expect(find.text('本地演播室'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 
-  testWidgets('wizard requires a local image before confirmation', (tester) async {
+  testWidgets('GenerationPage saves credits and delivery settings as a new immutable version', (tester) async {
     setSurface(tester);
-    final harness = V3WidgetHarness();
+    final harness = WidgetHarness();
     addTearDown(harness.dispose);
-    await openWizard(tester, harness, imagePicker: () async => testImage);
-    await tester.tap(find.byKey(const Key('wizard_next')));
+    await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('wizard_image_error')), findsOneWidget);
-    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
-    expect(harness.createdBody, isNull);
+    expect(find.text('AI生成帧率（固定24帧）'), findsOneWidget);
+    expect(find.text('768P'), findsOneWidget);
+
+    await selectStyledDropdown(tester, 'generation-resolution', '2K');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('generation-credits'))).controller!.text, '2');
+    await tester.tap(find.byKey(const Key('generation-auto-download')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save-generation-button')));
+    await tester.pumpAndSettle();
+
+    expect(harness.generationBody, isNotNull);
+    expect(harness.generationBody!['resolution'], '2K');
+    expect(harness.generationBody!['credits'], 2);
+    expect(harness.generationBody!['auto_download'], isFalse);
+    expect(harness.generationBody!['duration_seconds'], 4);
+    expect(harness.state.selectedTemplateDetail!.template.version, 2);
+    expect(find.textContaining('当前编辑：默认正脸模板 · portrait-default · v2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 
-  testWidgets('wizard can save a pending queued job without running it', (tester) async {
+  testWidgets('VersionsPage reads immutable history and compares two versions offline', (tester) async {
     setSurface(tester);
-    final config = V3Config.initial().copyWith(
-      fake: V3Config.initial().fake.copyWith(submitMode: 'pending', refineError: 'failure'),
+    final current = detailWith(
+      version: 2,
+      generation: const GenerationConfig(resolution: '2K', credits: 2),
     );
-    final harness = V3WidgetHarness(config: config);
+    final harness = WidgetHarness(details: [current], archived: [initialDetail]);
     addTearDown(harness.dispose);
-    await openWizard(tester, harness, imagePicker: () async => testImage);
-    await pickImage(tester);
-    await tester.tap(find.byKey(const Key('wizard_next')));
-    await tester.pumpAndSettle();
-    expect(find.text('pending'), findsOneWidget);
-    expect(find.text('failure'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('wizard_run_now')));
-    await tester.tap(find.byKey(const Key('create_v3_job')));
+    await tester.pumpWidget(testApp(VersionsPage(state: harness.state)));
     await tester.pumpAndSettle();
 
-    expect(harness.createdBody!['run_now'], isFalse);
-    expect(harness.state.selectedJob!.status, 'queued');
-    expect(harness.state.selectedJob!.config.fake.submitMode, 'pending');
-    expect(harness.state.selectedJob!.config.fake.refineError, 'failure');
-  });
-
-  testWidgets('TasksPage shows running state and records cancellation failure separately', (tester) async {
-    setSurface(tester);
-    final running = v3Job(status: 'running', stage: 'pending 轮询中', submitAttempts: 1, pollAttempts: 2);
-    final harness = V3WidgetHarness(job: running);
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(testApp(AnimatedBuilder(
-      animation: harness.state,
-      builder: (_, __) => TasksPage(state: harness.state),
-    )));
-    expect(find.text('running · 运行中'), findsOneWidget);
-    expect(find.text('Submit 1 · Poll 2'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('cancel_job-1')));
+    expect(find.text('v2 · 默认正脸模板'), findsOneWidget);
+    expect(find.text('v1 · 默认正脸模板'), findsOneWidget);
+    expect(find.textContaining('单版本只读详情'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('version-compare-1')));
     await tester.pumpAndSettle();
 
-    expect(harness.state.selectedJob!.status, 'running');
-    expect(harness.state.selectedJob!.cancelOutcome, 'error');
-    expect(harness.state.selectedJob!.cancelError!.message, 'injected cancel failure');
-    expect(find.text('error · 取消请求失败，任务继续'), findsOneWidget);
-    expect(selectableText(tester), contains('取消错误（独立结果）'));
-    expect(selectableText(tester), contains('injected cancel failure'));
-  });
-
-  testWidgets('RunPage presents refinement, original camera, cancellation and video delivery', (tester) async {
-    setSurface(tester);
-    final delivered = v3Job(
-      status: 'succeeded',
-      stage: '离线 fake 本地交付完成；不计真实链验收',
-      refinement: v3Refinement,
-      artifacts: const [v3Artifact],
-      submitAttempts: 1,
-      pollAttempts: 3,
-      cancelRequested: true,
-      cancelOutcome: 'unsupported',
-    );
-    final harness = V3WidgetHarness(job: delivered);
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
-    expect(find.text('succeeded · 已交付'), findsOneWidget);
-    expect(find.text('offline_fake=true · 仅演示本地状态机，不计真实 Provider 链验收'), findsOneWidget);
-    final scrollable = find.descendant(
-      of: find.byKey(const Key('run-page-scroll')),
-      matching: find.byType(Scrollable),
-    ).first;
-    await tester.scrollUntilVisible(
-      find.text('未伪造取消成功；任务会继续有界轮询并可能成功交付。'), 250,
-      scrollable: scrollable,
-    );
-    expect(find.text('unsupported · fake 不支持取消，任务继续'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('artifact_artifact-1')), 250,
-      scrollable: scrollable,
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('video Artifact 与本地交付 (1)'), findsOneWidget);
-    expect(find.text('video · schema v1'), findsOneWidget);
-    final text = selectableText(tester);
-    expect(text, contains(v3Refinement.finalPrompt.text));
-    expect(text, contains(delivered.template.cameraRequirement));
-    expect(text, contains(v3Artifact.sourcePath));
-    expect(text, contains(v3Artifact.deliveryPath));
-    expect(text, contains(v3Artifact.deliverySHA256));
-    expect(text, contains(v3Artifact.sha256));
+    expect(find.text('统一行级 diff · v1 → v2'), findsOneWidget);
+    expect(find.text('− v1 删除'), findsOneWidget);
+    expect(find.text('+ v2 新增'), findsOneWidget);
+    expect(find.textContaining('"resolution": "768P"'), findsOneWidget);
+    expect(find.textContaining('"resolution": "2K"'), findsOneWidget);
   });
 }
