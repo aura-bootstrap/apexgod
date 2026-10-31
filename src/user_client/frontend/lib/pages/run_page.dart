@@ -109,8 +109,8 @@ class _RunPageState extends State<RunPage> {
                 _inputCard(tk),
                 const SizedBox(height: 16),
                 _artifactsCard(tk),
-                const SizedBox(height: 16),
               ],
+              const SizedBox(height: 16),
               _logConsole(),
             ],
           ),
@@ -126,7 +126,7 @@ class _RunPageState extends State<RunPage> {
       Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('运行与交付',
+            Text('运行',
                 style: TextStyle(
                     fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(height: 4),
@@ -188,6 +188,7 @@ class _RunPageState extends State<RunPage> {
     return Builder(builder: (context) {
       final t = context.tokens;
       return Card(
+        key: const Key('run-empty-selection'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
           child: Column(children: [
@@ -483,6 +484,7 @@ class _RunPageState extends State<RunPage> {
     return Builder(builder: (context) {
       final t = context.tokens;
       return Container(
+        key: const Key('run-log-console'),
         decoration: BoxDecoration(
           color: t.consoleBg,
           borderRadius: BorderRadius.circular(AppConst.radiusCard),

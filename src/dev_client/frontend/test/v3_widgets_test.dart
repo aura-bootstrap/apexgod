@@ -8,6 +8,7 @@ import 'package:fengshen_dev_client/cardkey.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
 import 'package:fengshen_dev_client/models.dart';
 import 'package:fengshen_dev_client/pages/generation_page.dart';
+import 'package:fengshen_dev_client/pages/run_page.dart';
 import 'package:fengshen_dev_client/pages/templates_page.dart';
 import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
@@ -299,12 +300,26 @@ void main() {
     expect(find.byKey(const Key('nav-group-workspace')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
     final workspaceY = tester.getTopLeft(find.text('工作区')).dy;
-    final runY = tester.getTopLeft(find.text('运行与交付')).dy;
+    final runY = tester.getTopLeft(find.text('运行')).dy;
     final userConfigY = tester.getTopLeft(find.text('用户配置')).dy;
     final templatesY = tester.getTopLeft(find.text('模板管理')).dy;
     expect(workspaceY, lessThan(runY));
     expect(runY, lessThan(userConfigY));
     expect(userConfigY, lessThan(templatesY));
+  });
+
+  testWidgets('RunPage separates the empty task card from logs', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('运行'), findsOneWidget);
+    expect(find.text('运行与交付'), findsNothing);
+    final selectionBottom = tester.getBottomLeft(find.byKey(const Key('run-empty-selection'))).dy;
+    final logTop = tester.getTopLeft(find.byKey(const Key('run-log-console'))).dy;
+    expect(logTop - selectionBottom, 16);
   });
 
   testWidgets('activation key is masked by default and only revealed by the eye toggle', (tester) async {

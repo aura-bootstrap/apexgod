@@ -206,8 +206,13 @@ void main() {
     final state = makeState();
     await pump(t, state, size: const Size(731, 860));
     expect(t.takeException(), isNull);
+    expect(find.text('运行'), findsOneWidget);
+    expect(find.text('运行与交付'), findsNothing);
     expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
     expect(find.text('选择任务后查看生成与交付详情'), findsOneWidget);
+    final selectionBottom = t.getBottomLeft(find.byKey(const Key('run-empty-selection'))).dy;
+    final logTop = t.getTopLeft(find.byKey(const Key('run-log-console'))).dy;
+    expect(logTop - selectionBottom, 16);
   });
 
   test('V3 SSE 合并完整 Job：字符串 ID、交付状态和日志同步', () {
