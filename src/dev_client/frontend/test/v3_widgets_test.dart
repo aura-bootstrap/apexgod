@@ -265,6 +265,11 @@ Future<PortraitVideoDraft?> Function() openWizard(
   };
 }
 
+Future<void> nextWizardStep(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('wizard-next')));
+  await tester.pumpAndSettle();
+}
+
 Future<void> selectStyledDropdown(WidgetTester tester, String key, String option) async {
   await tester.ensureVisible(find.byKey(Key(key)));
   await tester.tap(find.byKey(Key(key)));
@@ -310,7 +315,7 @@ void main() {
     expect(field().obscureText, isTrue);
   });
 
-  testWidgets('wizard creates an offline draft from one immutable template version', (tester) async {
+  testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
     final detail = detailWith(
       version: 3,
@@ -347,26 +352,49 @@ void main() {
     await tester.tap(find.byKey(const Key('open-wizard')));
     await tester.pumpAndSettle();
 
+    expect(find.text('第 1 步 / 共 4 步 · 正脸截图'), findsOneWidget);
+    expect(find.byKey(const Key('template-dropdown')), findsNothing);
+    expect(find.byKey(const Key('output-dir')), findsNothing);
+    expect(find.byKey(const Key('create-draft')), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNotNull);
+    await nextWizardStep(tester);
+
+    expect(find.text('第 2 步 / 共 4 步 · 选择模板'), findsOneWidget);
     expect(find.text('默认正脸模板 · v3'), findsOneWidget);
     expect(find.text('AI 2K · 2 credits'), findsOneWidget);
     expect(find.text('8 秒 · 24 帧'), findsOneWidget);
     expect(find.text('成品 1080P'), findsOneWidget);
     expect(find.text('手动下载'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNull);
+    expect(find.byKey(const Key('output-dir')), findsNothing);
+    expect(find.byKey(const Key('create-and-run')), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('task-name')), '离线草稿');
-    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.tap(find.byKey(const Key('wizard-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('output-dir')),
-      260,
-      scrollable: find.descendant(
-        of: find.byKey(const Key('task-wizard-scroll')),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
+    expect(find.byKey(const Key('template-dropdown')), findsNothing);
+    await nextWizardStep(tester);
+    await nextWizardStep(tester);
+
+    expect(find.text('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
+    expect(find.byKey(const Key('portrait-image-picker')), findsNothing);
+    expect(find.byKey(const Key('template-dropdown')), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('task-name')), '离线草稿');
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNotNull);
+    await nextWizardStep(tester);
+
+    expect(find.text('第 4 步 / 共 4 步 · 确认创建'), findsOneWidget);
+    expect(find.text('离线草稿'), findsOneWidget);
+    expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
+    expect(find.text(r'W:\output'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNull);
     await tester.tap(find.byKey(const Key('create-draft')));
     await tester.pumpAndSettle();
 
@@ -408,18 +436,8 @@ void main() {
     ));
     await tester.tap(find.byKey(const Key('open-inactive-wizard')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('output-dir')),
-      260,
-      scrollable: find.descendant(
-        of: find.byKey(const Key('task-wizard-scroll')),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
-    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
-    await tester.tap(find.byKey(const Key('create-draft')));
-    await tester.pumpAndSettle();
-    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
+    expect(find.byKey(const Key('create-draft')), findsNothing);
     expect(inactiveResult, isNull);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
@@ -447,18 +465,14 @@ void main() {
     ));
     await tester.tap(find.byKey(const Key('open-active-wizard')));
     await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('portrait-image-picker')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('output-dir')),
-      260,
-      scrollable: find.descendant(
-        of: find.byKey(const Key('task-wizard-scroll')),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
+    await nextWizardStep(tester);
+    await nextWizardStep(tester);
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    await tester.pump();
+    await nextWizardStep(tester);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-and-run')));
     await tester.pumpAndSettle();
     expect(activeResult!.runNow, isTrue);
