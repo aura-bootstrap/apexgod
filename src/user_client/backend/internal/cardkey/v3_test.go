@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,8 +30,13 @@ func v3ConfigObject() map[string]any {
 				"auto_download":      false,
 			},
 		},
-		"resolutions": []any{"768P", "2K"},
-		"templates":   []any{"template-1"},
+		"resolutions":                []any{"768P", "2K"},
+		"templates":                  []any{"template-1"},
+		"resolution_credits":         map[string]any{"768P": 1, "2K": 2},
+		"duration_seconds":           map[string]any{"min": 4, "max": 15, "default": 8},
+		"allowed_ratios":             []any{"16:9", "9:16"},
+		"allowed_output_resolutions": []any{"original", "720P", "1080P", "2K", "4K"},
+		"default_output_resolution":  "original",
 	}
 }
 
@@ -235,6 +241,33 @@ func TestV3ConfigCacheConditionalRefreshAndOfflineFallback(t *testing.T) {
 	}
 }
 
+func TestV3LegacyCacheLoadsOfflineWithGenerationDefaults(t *testing.T) {
+	legacy := v3ConfigObject()
+	for _, key := range []string{"resolution_credits", "duration_seconds", "allowed_ratios", "allowed_output_resolutions", "default_output_resolution"} {
+		delete(legacy, key)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"config":     legacy,
+		"config_ref": &V3ConfigRef{Track: V3ConfigTrack, ParamVersion: 7, ContractVersion: V3ContractVersion},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := OpenV3ConfigCache(nil, path)
+	config, ref, err := cache.Get(context.Background(), "3.1.0", false)
+	if err != nil || config == nil || ref.ParamVersion != 7 {
+		t.Fatalf("旧缓存应可离线迁移: config=%+v ref=%+v err=%v", config, ref, err)
+	}
+	if config.ResolutionCredits["2K"] != 2 || config.DurationSeconds.Default != 8 ||
+		config.DefaultOutputResolution != "original" || len(config.AllowedOutputResolutions) != 5 {
+		t.Fatalf("旧缓存生成配置默认值错误: %+v", config)
+	}
+}
+
 func TestV3ErrorHints(t *testing.T) {
 	if got := Hint(ErrV3ServerUpgrade); got != "服务器需升级以支持 V3 ["+codeLocalV3ServerUpgrade+"]" {
 		t.Fatalf("旧服务器提示错误: %q", got)
@@ -388,6 +421,55 @@ func TestUnpackV3ConfigStrictClientOnlySchema(t *testing.T) {
 		if _, err := unpackV3Config(key, pack, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
 			t.Fatalf("非法 JSON %q 应拒绝: %v", raw, err)
 		}
+	}
+}
+
+func TestUnpackV3ConfigRejectsInvalidGenerationConfig(t *testing.T) {
+	key := v3TestKey()
+	const nonce = "nonce-generation"
+	const version = int64(1)
+	aad := V3ParamAAD(v3TestCard, nonce, version)
+	tests := []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{name: "credits 缺失", mutate: func(payload map[string]any) { delete(payload, "resolution_credits") }},
+		{name: "时长缺失", mutate: func(payload map[string]any) { delete(payload, "duration_seconds") }},
+		{name: "比例缺失", mutate: func(payload map[string]any) { delete(payload, "allowed_ratios") }},
+		{name: "成品选项缺失", mutate: func(payload map[string]any) { delete(payload, "allowed_output_resolutions") }},
+		{name: "默认成品缺失", mutate: func(payload map[string]any) { delete(payload, "default_output_resolution") }},
+		{name: "credit 非正数", mutate: func(payload map[string]any) {
+			payload["resolution_credits"].(map[string]any)["2K"] = 0
+		}},
+		{name: "credit 分辨率未知", mutate: func(payload map[string]any) {
+			payload["resolution_credits"].(map[string]any)["4K"] = 4
+		}},
+		{name: "开放分辨率缺少 credit", mutate: func(payload map[string]any) {
+			delete(payload["resolution_credits"].(map[string]any), "2K")
+		}},
+		{name: "时长下限非法", mutate: func(payload map[string]any) {
+			payload["duration_seconds"] = map[string]any{"min": 3, "max": 15, "default": 8}
+		}},
+		{name: "默认时长越界", mutate: func(payload map[string]any) {
+			payload["duration_seconds"] = map[string]any{"min": 4, "max": 15, "default": 16}
+		}},
+		{name: "比例不支持", mutate: func(payload map[string]any) { payload["allowed_ratios"] = []any{"1:1"} }},
+		{name: "比例重复", mutate: func(payload map[string]any) { payload["allowed_ratios"] = []any{"16:9", "16:9"} }},
+		{name: "成品选项为空", mutate: func(payload map[string]any) { payload["allowed_output_resolutions"] = []any{} }},
+		{name: "成品选项不支持", mutate: func(payload map[string]any) { payload["allowed_output_resolutions"] = []any{"8K"} }},
+		{name: "默认成品未开放", mutate: func(payload map[string]any) {
+			payload["allowed_output_resolutions"] = []any{"720P"}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := v3ConfigObject()
+			tc.mutate(payload)
+			pack := packForTest(t, key, payload, aad)
+			if _, err := unpackV3Config(key, pack, v3TestCard, nonce, version); !errors.Is(err, ErrV3Config) {
+				t.Fatalf("非法生成配置应拒绝: %v", err)
+			}
+		})
 	}
 }
 

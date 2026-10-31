@@ -638,12 +638,12 @@ func TestStoreV1MigrationPreservesRemoteRecoveryAndBlocksLegacyDrafts(t *testing
 	assertMigrated := func() {
 		t.Helper()
 		var version int
-		if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+		if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
 			t.Fatalf("schema version=%d err=%v", version, err)
 		}
 		attached, err := store.Get(context.Background(), "attached")
 		if err != nil || attached.Status != contracts.JobRunning || attached.RemoteStatus != contracts.JobRunning ||
-			attached.RemoteID != "remote-attached" || !attached.RunRequested || attached.ImageState != ImageLegacy {
+			attached.RemoteID != "remote-attached" || !attached.RunRequested || attached.ImageState != ImageLegacy || attached.OutputResolution != "original" {
 			t.Fatalf("attached legacy job lost recovery: job=%+v err=%v", attached, err)
 		}
 		succeeded, err := store.Get(context.Background(), "succeeded")
@@ -712,7 +712,7 @@ func TestStoreMigrationRollsBackSchemaAndDataOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name IN
-	  ('run_requested','planned_remote_id','auto_download','download_requested','local_image_path','image_size','image_state','image_expires_at','template_hash')`).Scan(&addedColumns); err != nil {
+	  ('run_requested','planned_remote_id','auto_download','download_requested','local_image_path','image_size','image_state','image_expires_at','template_hash','output_resolution')`).Scan(&addedColumns); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT input_json FROM jobs WHERE id='attached'`).Scan(&input); err != nil {
@@ -731,6 +731,35 @@ func TestStoreMigrationRollsBackSchemaAndDataOnFailure(t *testing.T) {
 	defer store.Close()
 	if _, err := store.Get(context.Background(), "attached"); err != nil {
 		t.Fatalf("database did not reopen after rolled-back migration: %v", err)
+	}
+}
+
+func TestStoreOutputResolutionDefaultsPersistsAndRejectsUnknownValues(t *testing.T) {
+	root := t.TempDir()
+	store := openTestStore(t, root)
+	params := testCreateParams(t)
+	params.OutputResolution = "1080P"
+	job, err := store.CreateJob(context.Background(), params)
+	if err != nil || job.OutputResolution != "1080P" {
+		t.Fatalf("custom output resolution was not persisted: job=%+v err=%v", job, err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTestStore(t, root)
+	defer store.Close()
+	loaded, err := store.Get(context.Background(), job.ID)
+	if err != nil || loaded.OutputResolution != "1080P" {
+		t.Fatalf("output resolution did not survive restart: job=%+v err=%v", loaded, err)
+	}
+	legacy, err := store.CreateJob(context.Background(), testCreateParams(t))
+	if err != nil || legacy.OutputResolution != "original" {
+		t.Fatalf("empty output resolution must retain original behavior: job=%+v err=%v", legacy, err)
+	}
+	invalid := testCreateParams(t)
+	invalid.OutputResolution = "8K"
+	if _, err := store.CreateJob(context.Background(), invalid); err == nil {
+		t.Fatal("unknown output resolution was accepted")
 	}
 }
 

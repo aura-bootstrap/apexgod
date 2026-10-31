@@ -34,14 +34,19 @@ class _TaskWizardDialog extends StatefulWidget {
 class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _duration = TextEditingController(text: '8');
+  late final TextEditingController _duration;
   final _outputDir = TextEditingController();
   late final List<TextTemplateInfo> _templates;
   late final List<String> _resolutions;
+  late final Map<String, int> _resolutionCredits;
+  late final GenerationDurationConfig _durationConfig;
+  late final List<String> _ratios;
+  late final List<String> _outputResolutions;
   String? _selectedTemplateKey;
   String? _templateError;
   late String _resolution;
-  String _ratio = '16:9';
+  late String _ratio;
+  late String _outputResolution;
   String _imagePath = '';
   String _imageSHA256 = '';
   Uint8List? _imageBytes;
@@ -55,7 +60,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     super.initState();
     _templates = List.of(widget.state.templates);
     _resolutions = resolutionsFromConfig(widget.state.config);
+    _resolutionCredits = resolutionCreditsFromConfig(widget.state.config);
+    _durationConfig = durationFromConfig(widget.state.config);
+    _duration = TextEditingController(text: _durationConfig.defaultSeconds.toString());
+    _ratios = ratiosFromConfig(widget.state.config);
+    _outputResolutions = outputResolutionsFromConfig(widget.state.config);
     _resolution = _resolutions.first;
+    _ratio = _ratios.first;
+    _outputResolution = defaultOutputResolutionFromConfig(widget.state.config);
     if (_templates.isNotEmpty) _selectedTemplateKey = _templates.first.selectionKey;
   }
 
@@ -76,8 +88,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   String? _validateDuration(String? value) {
     final seconds = int.tryParse((value ?? '').trim());
-    if (seconds == null || seconds < 4 || seconds > 15) {
-      return '时长必须是 4～15 秒的整数';
+    if (seconds == null || seconds < _durationConfig.min || seconds > _durationConfig.max) {
+      return '时长必须是 ${_durationConfig.min}～${_durationConfig.max} 秒的整数';
     }
     return null;
   }
@@ -224,6 +236,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       durationSeconds: int.parse(_duration.text.trim()),
       ratio: _ratio,
       outputDir: _outputDir.text.trim(),
+      outputResolution: _outputResolution,
       runNow: runNow,
     ));
   }
@@ -419,7 +432,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                       key: const ValueKey('resolution-dropdown'),
                       value: _resolution,
                       options: _resolutions,
-                      decoration: const InputDecoration(labelText: '分辨率'),
+                      labelOf: (resolution) =>
+                          '$resolution · ${_resolutionCredits[resolution] ?? 1} credits',
+                      decoration: const InputDecoration(labelText: '生成分辨率'),
                       onChanged: (value) {
                         if (value != null) setState(() => _resolution = value);
                       },
@@ -430,7 +445,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                     child: StyledDropdown(
                       key: const ValueKey('ratio-dropdown'),
                       value: _ratio,
-                      options: generationRatios,
+                      options: _ratios,
                       decoration: const InputDecoration(labelText: '画面比例'),
                       onChanged: (value) {
                         if (value != null) setState(() => _ratio = value);
@@ -446,11 +461,29 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       validator: _validateDuration,
                       style: TextStyle(fontSize: 13, color: t.ink),
-                      decoration: const InputDecoration(labelText: '时长（秒）', hintText: '4～15'),
+                      decoration: InputDecoration(
+                          labelText: '时长（秒）',
+                          hintText: '${_durationConfig.min}～${_durationConfig.max}'),
+                    ),
+                  ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: StyledDropdown(
+                      key: const ValueKey('output-resolution-dropdown'),
+                      value: _outputResolution,
+                      options: _outputResolutions,
+                      labelOf: (output) => output == 'original' ? '原始尺寸' : output,
+                      decoration: const InputDecoration(labelText: '成品分辨率'),
+                      onChanged: (value) {
+                        if (value != null) setState(() => _outputResolution = value);
+                      },
                     ),
                   ),
                 ]);
               }),
+              const SizedBox(height: 8),
+              Text('成品分辨率只影响下载后的本地转换，不进入上游生成请求，也不改变 credit。',
+                  style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.4)),
               const SizedBox(height: 16),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(

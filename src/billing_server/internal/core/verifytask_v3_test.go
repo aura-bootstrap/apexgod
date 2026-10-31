@@ -126,6 +126,7 @@ func authorizeV3ForTest(t *testing.T, s *core.Server, fixture v3DeviceFixture, r
 	return s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
 		Purpose: core.GenerationAuthCreateJob, TemplateID: templateID, TemplateVersion: templateVersion,
+		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
 	})
 }
 
@@ -377,7 +378,7 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
 	resp := authorizeV3ForTest(t, s, fixture, ref, "generation-auth-ok", "template-1", 1)
 	if !resp.OK || resp.Principal != fixture.key || resp.ConfigRef == nil || *resp.ConfigRef != ref ||
-		resp.ServerPolicy == nil || resp.ServerPolicy.Provider != "minimax-h3" || resp.ExpiresAt != fixture.expiresAt ||
+		resp.ServerPolicy == nil || resp.ServerPolicy.Provider != "minimax-h3" || resp.ServerPolicy.QuotaUnits != 1 || resp.ExpiresAt != fixture.expiresAt ||
 		resp.Execution == nil || resp.Execution.Template.ID != "template-1" || resp.Execution.Template.Version != 1 ||
 		resp.Execution.Template.CameraRequirement != "原始运镜" ||
 		resp.Execution.DeepSeek.URL != "https://deepseek.example/v1/chat/completions" ||
@@ -430,6 +431,7 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	mismatch := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: mismatchEnvelope, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.1",
 		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
+		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
 	})
 	if mismatch.OK || mismatch.Code != core.CodeTaskInfoInvalid {
 		t.Fatalf("外部 client_version 不得绕过已签名版本锁路由: %+v", mismatch)
@@ -442,6 +444,7 @@ func TestGenerationAuthConfigRefStaleAndSecretNonLeakage(t *testing.T) {
 	stringResp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
 		SignedEnvelope: stringRaw, ConfigRef: currentRef, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
 		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
+		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
 	})
 	if !stringResp.OK || stringResp.ConfigRef == nil || *stringResp.ConfigRef != currentRef || stringResp.Execution == nil {
 		t.Fatalf("字符串 signed_envelope 直连形态应通过: %+v", stringResp)
@@ -479,6 +482,34 @@ func TestGenerationAuthImageUploadNeedsNoTemplateOrProviderSecrets(t *testing.T)
 	})
 	if withTemplate.OK || withTemplate.Code != core.CodeBadRequest {
 		t.Fatalf("上传授权携带模板应拒绝: %+v", withTemplate)
+	}
+}
+
+func TestGenerationAuthFreezesResolutionCreditAndRejectsConfigOutsideSelection(t *testing.T) {
+	s := testutil.NewServer(t)
+	saveV3GenerationConfig(t, s, "generation-settings", 0)
+	setV3GenerationKeys(t, s)
+	fixture := activateV3Device(t, s)
+	ref := core.ConfigRef{Track: core.ConfigTrackV3, ParamVersion: 1, ContractVersion: core.V3ContractVersion}
+	env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-2k-credit")
+	signedEnvelope, _ := json.Marshal(env)
+	resp := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: signedEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
+		Resolution: "2K", DurationSeconds: 12, Ratio: "9:16",
+	})
+	if !resp.OK || resp.ServerPolicy == nil || resp.ServerPolicy.QuotaUnits != 2 {
+		t.Fatalf("2K 创建授权未按配置冻结 2 credit: %+v", resp)
+	}
+	invalidEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-invalid-duration")
+	invalidEnvelope, _ := json.Marshal(invalidEnv)
+	invalid := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: invalidEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
+		Resolution: "768P", DurationSeconds: 3, Ratio: "16:9",
+	})
+	if invalid.OK || invalid.Code != core.CodeBadRequest {
+		t.Fatalf("非法时长不得进入 Provider 执行授权: %+v", invalid)
 	}
 }
 

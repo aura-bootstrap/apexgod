@@ -67,11 +67,15 @@ void main() {
     secondImage = _MemoryImage(r'W:\input\second.png', secondBytes);
   });
 
-  AppState makeState({bool templates = true, List<String>? resolutions}) {
+  AppState makeState(
+      {bool templates = true,
+      List<String>? resolutions,
+      Map<String, dynamic>? generation}) {
     final state = AppState(_FakeEngineClient());
     state.config = {
       'templates': templates ? ['portrait-ocean', 'portrait-studio'] : [],
       if (resolutions != null) 'resolutions': resolutions,
+      ...?generation,
     };
     state.templates = templates
         ? const [
@@ -139,7 +143,7 @@ void main() {
   testWidgets('生成表单:截图模板必填并返回严格 V3 草稿', (t) async {
     final state = makeState();
     final box = await showWizard(t, state, () async => firstImage);
-    expect(find.byType(StyledDropdown), findsNWidgets(3));
+    expect(find.byType(StyledDropdown), findsNWidgets(4));
     expect(state.ffmpegReady, isFalse);
     expect(find.text('创建并运行'), findsOneWidget);
     expect(find.text('视频描述'), findsNothing);
@@ -153,7 +157,7 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
     await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
     await t.pumpAndSettle();
-    await t.tap(find.text('2K').last);
+    await t.tap(find.text('2K · 2 credits').last);
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('ratio-dropdown')));
     await t.pumpAndSettle();
@@ -175,6 +179,7 @@ void main() {
     expect(result.resolution, '2K');
     expect(result.ratio, '9:16');
     expect(result.durationSeconds, 15);
+    expect(result.outputResolution, 'original');
     expect(result.outputDir, r'W:\videos');
     expect(result.runNow, isTrue);
     state.dispose();
@@ -203,12 +208,45 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
     await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
     await t.pumpAndSettle();
-    expect(find.text('768P'), findsNothing);
-    await t.tap(find.text('2K').last);
+    expect(find.text('768P · 1 credits'), findsNothing);
+    await t.tap(find.text('2K · 2 credits').last);
     await t.pumpAndSettle();
     await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
     expect(box.single!.resolution, '2K');
+    state.dispose();
+  });
+
+  testWidgets('生成表单:credit、时长、比例与成品默认值跟随授权配置', (t) async {
+    final state = makeState(generation: {
+      'resolutions': ['2K'],
+      'resolution_credits': {'768P': 1, '2K': 3},
+      'duration_seconds': {'min': 6, 'max': 12, 'default': 10},
+      'allowed_ratios': ['9:16'],
+      'allowed_output_resolutions': ['original', '1080P'],
+      'default_output_resolution': '1080P',
+    });
+    final box = await showWizard(t, state, () async => firstImage);
+    expect(find.text('2K · 3 credits'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+    expect(find.text('9:16'), findsOneWidget);
+    await pickImage(t);
+    await enterOutput(t);
+    await t.ensureVisible(find.byKey(const ValueKey('output-resolution-dropdown')));
+    await t.tap(find.byKey(const ValueKey('output-resolution-dropdown')));
+    await t.pumpAndSettle();
+    expect(find.text('720P'), findsNothing);
+    expect(find.text('4K'), findsNothing);
+    await t.tap(find.text('1080P').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('仅创建'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final result = box.single!;
+    expect(result.resolution, '2K');
+    expect(result.durationSeconds, 10);
+    expect(result.ratio, '9:16');
+    expect(result.outputResolution, '1080P');
     state.dispose();
   });
 

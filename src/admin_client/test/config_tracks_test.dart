@@ -17,6 +17,7 @@ import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 class _ParamsRequest {
   final ConfigTrack track;
@@ -345,6 +346,12 @@ void main() {
     expect(getPath(system, 'server.minimax.model'), 'MiniMax-H3');
     expect(getPath(config, 'server.templates'), isEmpty);
     expect(getPath(config, 'server.allowed_resolutions'), ['768P', '2K']);
+    expect(getPath(config, 'server.resolution_credits.768P'), 1);
+    expect(getPath(config, 'server.resolution_credits.2K'), 2);
+    expect(getPath(config, 'server.duration_seconds'), {'min': 4, 'max': 15, 'default': 8});
+    expect(getPath(config, 'server.allowed_ratios'), ['16:9', '9:16']);
+    expect(getPath(config, 'server.allowed_output_resolutions'), ['original', '720P', '1080P', '2K', '4K']);
+    expect(getPath(config, 'server.default_output_resolution'), 'original');
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
     expect(configPagesV3.map((page) => page.navId), ['v3:models']);
   });
@@ -1074,6 +1081,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('publish-tab-generation')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
     expect(find.text('JSON 编辑'), findsNothing);
@@ -1102,6 +1111,40 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('V3 配置发布分栏编辑完整生成配置', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:publish')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-template-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('publish-tab-generation')));
+    await tester.pumpAndSettle();
+    expect(find.text('生成分辨率与 credit'), findsOneWidget);
+    expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-2K'))).value, '2');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-min'))).value, '4');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-default'))).value, '8');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-max'))).value, '15');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
+
+    await tester.tap(find.byKey(const Key('output-original')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(getPath(state.paramsV3.data, 'server.allowed_output_resolutions'), ['720P', '1080P', '2K', '4K']);
+    expect(getPath(state.paramsV3.data, 'server.default_output_resolution'), '720P');
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+
+    await tester.tap(find.byKey(const Key('publish-tab-templates')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-template-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('V3 模板走专用接口递增版本且完整版本管理保持独立', (tester) async {

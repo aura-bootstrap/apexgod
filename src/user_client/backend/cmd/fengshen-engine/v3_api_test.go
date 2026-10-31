@@ -40,7 +40,9 @@ func (g *httpV3Guard) FetchV3(context.Context, string) (*cardkey.V3Config, *card
 	ref := g.ref
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
-	}, Templates: []string{"portrait-template"}, Resolutions: []string{"768P", "2K"}}, &ref, nil
+	}, Templates: []string{"portrait-template"}, Resolutions: []string{"768P", "2K"}, ResolutionCredits: map[string]int{"768P": 1, "2K": 2},
+		DurationSeconds: cardkey.V3DurationConfig{Min: 4, Max: 15, Default: 8}, AllowedRatios: []string{"16:9", "9:16"},
+		AllowedOutputResolutions: []string{"original", "720P", "1080P", "2K", "4K"}, DefaultOutputResolution: "original"}, &ref, nil
 }
 
 type httpTemplateCatalog struct{}

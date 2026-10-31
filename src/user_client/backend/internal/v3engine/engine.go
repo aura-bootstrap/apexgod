@@ -34,11 +34,16 @@ type TemplateCatalog interface {
 	Summaries(context.Context, string, *cardkey.V3Config, *cardkey.V3ConfigRef) ([]cardkey.V3TemplateSummary, error)
 }
 
+type VideoConverter interface {
+	Convert(context.Context, string, string, string) error
+}
+
 type Engine struct {
 	Store         *v3store.Store
 	API           *generationapi.Client
 	Guard         Guard
 	Templates     TemplateCatalog
+	Converter     VideoConverter
 	ClientVersion string
 	PollInterval  time.Duration
 	Sleep         func(context.Context, time.Duration) error
@@ -46,16 +51,17 @@ type Engine struct {
 }
 
 type PortraitVideoDraft struct {
-	Name            string `json:"name"`
-	LocalImagePath  string `json:"local_image_path"`
-	ImageSHA256     string `json:"image_sha256"`
-	TemplateID      string `json:"template_id"`
-	TemplateVersion int64  `json:"template_version"`
-	Resolution      string `json:"resolution"`
-	DurationSeconds int    `json:"duration_seconds"`
-	Ratio           string `json:"ratio"`
-	OutputDir       string `json:"output_dir"`
-	RunNow          *bool  `json:"run_now"`
+	Name             string `json:"name"`
+	LocalImagePath   string `json:"local_image_path"`
+	ImageSHA256      string `json:"image_sha256"`
+	TemplateID       string `json:"template_id"`
+	TemplateVersion  int64  `json:"template_version"`
+	Resolution       string `json:"resolution"`
+	DurationSeconds  int    `json:"duration_seconds"`
+	Ratio            string `json:"ratio"`
+	OutputDir        string `json:"output_dir"`
+	OutputResolution string `json:"output_resolution"`
+	RunNow           *bool  `json:"run_now"`
 }
 
 const maxPortraitImageBytes = 15 << 20
@@ -148,6 +154,28 @@ func readPortraitImage(path, expectedSHA string) ([]byte, int64, error) {
 	return data, info.Size(), nil
 }
 
+func containsString(values []string, expected string) bool {
+	for _, value := range values {
+		if value == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func validateUpstreamSelection(config *cardkey.V3Config, resolution string, durationSeconds int, ratio string) error {
+	if !containsString(config.Resolutions, resolution) {
+		return fmt.Errorf("V3 resolution %q is not allowed by the current configuration", resolution)
+	}
+	if durationSeconds < config.DurationSeconds.Min || durationSeconds > config.DurationSeconds.Max {
+		return fmt.Errorf("V3 duration %d is not allowed by the current configuration", durationSeconds)
+	}
+	if !containsString(config.AllowedRatios, ratio) {
+		return fmt.Errorf("V3 ratio %q is not allowed by the current configuration", ratio)
+	}
+	return nil
+}
+
 // Create persists only a typed local draft; Run performs image validation before
 // any remote generation job or quota reservation can be created.
 func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store.Job, error) {
@@ -161,15 +189,14 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 	if config == nil || ref == nil {
 		return nil, errors.New("V3 configuration or reference is missing")
 	}
-	allowedResolution := false
-	for _, resolution := range config.Resolutions {
-		if resolution == draft.Resolution {
-			allowedResolution = true
-			break
-		}
+	if err := validateUpstreamSelection(config, draft.Resolution, draft.DurationSeconds, draft.Ratio); err != nil {
+		return nil, err
 	}
-	if !allowedResolution {
-		return nil, fmt.Errorf("V3 resolution %q is not allowed by the current configuration", draft.Resolution)
+	if draft.OutputResolution == "" {
+		draft.OutputResolution = "original"
+	}
+	if !containsString(config.AllowedOutputResolutions, draft.OutputResolution) {
+		return nil, fmt.Errorf("V3 output resolution %q is not allowed by the current configuration", draft.OutputResolution)
 	}
 	template, err := e.selectTemplate(ctx, config, ref, draft.TemplateID, draft.TemplateVersion)
 	if err != nil {
@@ -199,7 +226,7 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 	runRequested := draft.RunNow == nil || *draft.RunNow
 	job, err := e.Store.CreateJob(ctx, v3store.CreateParams{
 		Name: draft.Name, Input: input, LocalImagePath: draft.LocalImagePath, ImageSize: imageSize,
-		TemplateHash: templateHash, OutputDir: draft.OutputDir, ConfigRef: configRef,
+		TemplateHash: templateHash, OutputDir: draft.OutputDir, OutputResolution: draft.OutputResolution, ConfigRef: configRef,
 		RunRequested: runRequested, AutoDownload: config.Client.UI.AutoDownload,
 	})
 	if err != nil {
@@ -233,12 +260,12 @@ func isConfigStale(err error) bool {
 }
 
 func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool, error) {
-	config, nextRef, err := e.Guard.FetchV3(ctx, e.ClientVersion)
+	_, nextRef, err := e.Guard.FetchV3(ctx, e.ClientVersion)
 	if err != nil {
 		return false, err
 	}
-	if config == nil || nextRef == nil {
-		return false, errors.New("V3 configuration or reference is missing")
+	if nextRef == nil {
+		return false, errors.New("V3 configuration reference is missing")
 	}
 	next := contracts.ConfigRef{Track: nextRef.Track, ParamVersion: nextRef.ParamVersion, ContractVersion: nextRef.ContractVersion}
 	if err := next.Validate(); err != nil {
@@ -247,19 +274,7 @@ func (e *Engine) refreshStaleConfig(ctx context.Context, job *v3store.Job) (bool
 	if next == job.ConfigRef {
 		return false, nil
 	}
-	template, err := e.selectTemplate(ctx, config, nextRef, job.Input.TemplateID, job.Input.TemplateVersion)
-	if err != nil {
-		return false, &generationapi.Error{Code: contracts.CodeInvalidRequest, Message: "selected template is unavailable in the refreshed V3 configuration"}
-	}
-	templateHash, err := templateDigest(template)
-	if err != nil {
-		return false, err
-	}
-	if _, err := e.Store.RefreshConfigRef(ctx, job.ID, job.ConfigRef, next, templateHash); err != nil {
-		return false, err
-	}
-	e.emit(job.ID, "job", nil)
-	return true, nil
+	return false, &generationapi.Error{Code: contracts.CodeConfigStale, Message: "created jobs keep their immutable config snapshot; create a new job for the latest config"}
 }
 
 func isImageMissing(err error) bool {

@@ -29,6 +29,7 @@ Map<String, dynamic> jobJson({
       },
       'image_state': 'validated',
       'output_dir': r'W:\output',
+      'output_resolution': '1080P',
       'artifacts': [
         {
           'id': 'artifact-video',
@@ -121,10 +122,12 @@ void main() {
       resolution: '2K',
       durationSeconds: 15,
       ratio: '9:16',
+      outputResolution: '1080P',
       outputDir: r'W:\delivered',
       runNow: false,
     ));
     expect(created.id, 'job-local_A');
+    expect(created.outputResolution, '1080P');
     expect(createBody, {
       'name': '新任务',
       'local_image_path': r'W:\input\portrait.png',
@@ -134,6 +137,7 @@ void main() {
       'resolution': '2K',
       'duration_seconds': 15,
       'ratio': '9:16',
+      'output_resolution': '1080P',
       'output_dir': r'W:\delivered',
       'run_now': false,
     });

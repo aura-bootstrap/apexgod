@@ -665,15 +665,20 @@ class _StyledDropdownState extends State<StyledDropdown> {
                     color: t.primarySoft, borderRadius: BorderRadius.circular(8))
                 : null,
             child: Row(children: [
-              Text(_label(o),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: sel ? t.primaryInk : t.ink,
-                    fontWeight: sel ? FontWeight.w600 : null,
-                    fontFamily: AppConst.fontFamily,
-                  )),
-              const Spacer(),
-              if (sel) Icon(Icons.check, size: 15, color: t.primary),
+              Expanded(
+                child: Text(_label(o),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: sel ? t.primaryInk : t.ink,
+                      fontWeight: sel ? FontWeight.w600 : null,
+                      fontFamily: AppConst.fontFamily,
+                    )),
+              ),
+              if (sel) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.check, size: 15, color: t.primary),
+              ],
             ]),
           ),
         ),

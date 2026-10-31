@@ -29,6 +29,9 @@ type AuthorizationRequest struct {
 	Purpose         AuthorizationPurpose `json:"purpose"`
 	TemplateID      string               `json:"template_id"`
 	TemplateVersion int64                `json:"template_version"`
+	Resolution      string               `json:"resolution,omitempty"`
+	DurationSeconds int                  `json:"duration_seconds,omitempty"`
+	Ratio           string               `json:"ratio,omitempty"`
 }
 
 // AuthorizationResult is the normalized in-process result. The Lambda wire
@@ -149,10 +152,17 @@ func validateExecutionTemplate(execution contracts.ExecutionSnapshot, request Au
 func validateAuthorizationPurpose(execution contracts.ExecutionSnapshot, request AuthorizationRequest) error {
 	switch request.Purpose {
 	case AuthorizationCreateJob:
+		if request.Resolution != "768P" && request.Resolution != "2K" || request.DurationSeconds < 4 || request.DurationSeconds > 15 ||
+			request.Ratio != "16:9" && request.Ratio != "9:16" {
+			return errors.New("create job authorization requires valid generation settings")
+		}
 		return validateExecutionTemplate(execution, request)
 	case AuthorizationImageUpload:
 		if request.TemplateID != "" || request.TemplateVersion != 0 {
 			return errors.New("image upload authorization cannot select a template")
+		}
+		if request.Resolution != "" || request.DurationSeconds != 0 || request.Ratio != "" {
+			return errors.New("image upload authorization cannot contain generation settings")
 		}
 		if execution != (contracts.ExecutionSnapshot{}) {
 			return errors.New("image upload authorization cannot contain provider execution")

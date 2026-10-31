@@ -57,6 +57,7 @@ func billingWireRequest() AuthorizationRequest {
 		SignedEnvelope: json.RawMessage(`{"signed":"envelope"}`), SourceIP: "192.0.2.1",
 		ConfigRef: testPolicyConfigRef(), ClientVersion: "3.0.0", Purpose: AuthorizationCreateJob,
 		TemplateID: "template-1", TemplateVersion: 3,
+		Resolution: "768P", DurationSeconds: 8, Ratio: "16:9",
 	}
 }
 
@@ -119,6 +120,7 @@ func TestLambdaAuthorizerStrictContractAndSecretRejection(t *testing.T) {
 	wantEnvelope := map[string]any{"signed": "envelope"}
 	if wire["source_ip"] != "192.0.2.1" || wire["client_version"] != "3.0.0" || wire["purpose"] != "create_job" ||
 		wire["template_id"] != "template-1" || wire["template_version"] != float64(3) ||
+		wire["resolution"] != "768P" || wire["duration_seconds"] != float64(8) || wire["ratio"] != "16:9" ||
 		!reflect.DeepEqual(wire["signed_envelope"], wantEnvelope) || !reflect.DeepEqual(wire["config_ref"], wantRef) {
 		t.Fatalf("authorization invocation changed identity fields: %#v", wire)
 	}
@@ -143,6 +145,9 @@ func TestLambdaAuthorizerImageUploadRequiresNoProviderExecution(t *testing.T) {
 	request.Purpose = AuthorizationImageUpload
 	request.TemplateID = ""
 	request.TemplateVersion = 0
+	request.Resolution = ""
+	request.DurationSeconds = 0
+	request.Ratio = ""
 	payload := mutateBillingWireFixture(t, func(payload map[string]any) { delete(payload, "execution_snapshot") })
 	stub := &invokeStub{output: &lambda.InvokeOutput{Payload: payload}}
 	authorizer, err := NewLambdaAuthorizer(stub, "generation_auth")
@@ -162,6 +167,15 @@ func TestLambdaAuthorizerImageUploadRequiresNoProviderExecution(t *testing.T) {
 	}
 	if wire["purpose"] != "image_upload" || wire["template_id"] != "" || wire["template_version"] != float64(0) {
 		t.Fatalf("image upload invocation leaked template selection: %#v", wire)
+	}
+	if _, present := wire["resolution"]; present {
+		t.Fatalf("image upload invocation leaked generation resolution: %#v", wire)
+	}
+	if _, present := wire["duration_seconds"]; present {
+		t.Fatalf("image upload invocation leaked generation duration: %#v", wire)
+	}
+	if _, present := wire["ratio"]; present {
+		t.Fatalf("image upload invocation leaked generation ratio: %#v", wire)
 	}
 	stub.output = &lambda.InvokeOutput{Payload: readBillingWireFixture(t)}
 	if _, err := authorizer.AuthorizeGeneration(context.Background(), request); err == nil {

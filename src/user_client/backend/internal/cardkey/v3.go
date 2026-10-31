@@ -30,10 +30,21 @@ var ErrV3ServerUpgrade = errors.New("服务器需升级以支持 V3")
 var ErrV3Config = errors.New("V3 配置校验失败")
 
 type V3Config struct {
-	ContractVersion int            `json:"contract_version"`
-	Client          V3ClientConfig `json:"client"`
-	Templates       []string       `json:"templates"`
-	Resolutions     []string       `json:"resolutions"`
+	ContractVersion          int              `json:"contract_version"`
+	Client                   V3ClientConfig   `json:"client"`
+	Templates                []string         `json:"templates"`
+	Resolutions              []string         `json:"resolutions"`
+	ResolutionCredits        map[string]int   `json:"resolution_credits"`
+	DurationSeconds          V3DurationConfig `json:"duration_seconds"`
+	AllowedRatios            []string         `json:"allowed_ratios"`
+	AllowedOutputResolutions []string         `json:"allowed_output_resolutions"`
+	DefaultOutputResolution  string           `json:"default_output_resolution"`
+}
+
+type V3DurationConfig struct {
+	Min     int `json:"min"`
+	Max     int `json:"max"`
+	Default int `json:"default"`
 }
 
 type V3ClientConfig struct {
@@ -74,10 +85,21 @@ type v3ParamDownload struct {
 }
 
 type v3ConfigWire struct {
-	ContractVersion *int          `json:"contract_version"`
-	Client          *v3ClientWire `json:"client"`
-	Templates       *[]string     `json:"templates"`
-	Resolutions     *[]string     `json:"resolutions"`
+	ContractVersion          *int            `json:"contract_version"`
+	Client                   *v3ClientWire   `json:"client"`
+	Templates                *[]string       `json:"templates"`
+	Resolutions              *[]string       `json:"resolutions"`
+	ResolutionCredits        *map[string]int `json:"resolution_credits"`
+	DurationSeconds          *v3DurationWire `json:"duration_seconds"`
+	AllowedRatios            *[]string       `json:"allowed_ratios"`
+	AllowedOutputResolutions *[]string       `json:"allowed_output_resolutions"`
+	DefaultOutputResolution  *string         `json:"default_output_resolution"`
+}
+
+type v3DurationWire struct {
+	Min     *int `json:"min"`
+	Max     *int `json:"max"`
+	Default *int `json:"default"`
 }
 
 type v3ClientWire struct {
@@ -142,6 +164,63 @@ func validateV3ResolutionsForClient(resolutions []string) error {
 		seen[resolution] = struct{}{}
 	}
 	return nil
+}
+
+func validateV3OptionsForClient(field string, values, allowed []string) error {
+	if len(values) == 0 {
+		return fmt.Errorf("%w: %s 不得为空", ErrV3Config, field)
+	}
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		valid := false
+		for _, candidate := range allowed {
+			if value == candidate {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return fmt.Errorf("%w: %s 含不支持的选项", ErrV3Config, field)
+		}
+		if _, exists := seen[value]; exists {
+			return fmt.Errorf("%w: %s 含重复项", ErrV3Config, field)
+		}
+		seen[value] = struct{}{}
+	}
+	return nil
+}
+
+func validateV3GenerationConfigForClient(config *V3Config) error {
+	if len(config.ResolutionCredits) == 0 {
+		return fmt.Errorf("%w: resolution_credits 不得为空", ErrV3Config)
+	}
+	for resolution, credits := range config.ResolutionCredits {
+		if resolution != "768P" && resolution != "2K" || credits <= 0 {
+			return fmt.Errorf("%w: resolution_credits 内容非法", ErrV3Config)
+		}
+	}
+	for _, resolution := range config.Resolutions {
+		if config.ResolutionCredits[resolution] <= 0 {
+			return fmt.Errorf("%w: 已开放分辨率缺少 credit", ErrV3Config)
+		}
+	}
+	duration := config.DurationSeconds
+	if duration.Min < 4 || duration.Min > duration.Default || duration.Default > duration.Max || duration.Max > 15 {
+		return fmt.Errorf("%w: duration_seconds 范围非法", ErrV3Config)
+	}
+	if err := validateV3OptionsForClient("allowed_ratios", config.AllowedRatios, []string{"16:9", "9:16"}); err != nil {
+		return err
+	}
+	outputs := []string{"original", "720P", "1080P", "2K", "4K"}
+	if err := validateV3OptionsForClient("allowed_output_resolutions", config.AllowedOutputResolutions, outputs); err != nil {
+		return err
+	}
+	for _, output := range config.AllowedOutputResolutions {
+		if config.DefaultOutputResolution == output {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: default_output_resolution 不在允许列表", ErrV3Config)
 }
 
 func V3TaskInfo(clientVersion string) (json.RawMessage, error) {
@@ -336,15 +415,33 @@ func decodeV3Config(plaintext []byte) (*V3Config, error) {
 	if err := validateV3ResolutionsForClient(resolutions); err != nil {
 		return nil, err
 	}
-	return &V3Config{
+	if wire.ResolutionCredits == nil || wire.DurationSeconds == nil || wire.DurationSeconds.Min == nil ||
+		wire.DurationSeconds.Max == nil || wire.DurationSeconds.Default == nil || wire.AllowedRatios == nil ||
+		wire.AllowedOutputResolutions == nil || wire.DefaultOutputResolution == nil {
+		return nil, fmt.Errorf("%w: 生成配置字段缺失或类型非法", ErrV3Config)
+	}
+	credits := make(map[string]int, len(*wire.ResolutionCredits))
+	for resolution, value := range *wire.ResolutionCredits {
+		credits[resolution] = value
+	}
+	config := &V3Config{
 		ContractVersion: *wire.ContractVersion,
 		Client: V3ClientConfig{UI: V3UIConfig{
 			PromptPlaceholder: *wire.Client.UI.PromptPlaceholder,
 			AutoDownload:      *wire.Client.UI.AutoDownload,
 		}},
-		Templates:   templates,
-		Resolutions: resolutions,
-	}, nil
+		Templates:                templates,
+		Resolutions:              resolutions,
+		ResolutionCredits:        credits,
+		DurationSeconds:          V3DurationConfig{Min: *wire.DurationSeconds.Min, Max: *wire.DurationSeconds.Max, Default: *wire.DurationSeconds.Default},
+		AllowedRatios:            append([]string(nil), (*wire.AllowedRatios)...),
+		AllowedOutputResolutions: append([]string(nil), (*wire.AllowedOutputResolutions)...),
+		DefaultOutputResolution:  *wire.DefaultOutputResolution,
+	}
+	if err := validateV3GenerationConfigForClient(config); err != nil {
+		return nil, err
+	}
+	return config, nil
 }
 
 func (g *Guard) FetchV3(ctx context.Context, clientVersion string) (*V3Config, *V3ConfigRef, error) {

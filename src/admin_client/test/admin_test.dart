@@ -1481,7 +1481,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('用户版配置发布'), findsOneWidget);
     expect(find.text('文本模板'), findsOneWidget);
-    expect(find.text('可用分辨率'), findsOneWidget);
+    expect(find.text('模板管理'), findsOneWidget);
+    expect(find.text('生成配置'), findsOneWidget);
     expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
     expect(find.text('拷贝配置'), findsNothing);
     expect(find.text('锁定版本'), findsNothing);

@@ -96,6 +96,9 @@ type GenerationAuthRequest struct {
 	Purpose         GenerationAuthPurpose `json:"purpose"`
 	TemplateID      string                `json:"template_id"`
 	TemplateVersion int64                 `json:"template_version"`
+	Resolution      string                `json:"resolution,omitempty"`
+	DurationSeconds int                   `json:"duration_seconds,omitempty"`
+	Ratio           string                `json:"ratio,omitempty"`
 }
 
 // GenerationAuthResponse 只暴露 principal、ConfigRef、server 策略和内部执行快照。

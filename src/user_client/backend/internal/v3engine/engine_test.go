@@ -36,6 +36,9 @@ type fakeGuard struct {
 	disableAutoDownload bool
 	omitTemplates       bool
 	resolutions         []string
+	duration            *cardkey.V3DurationConfig
+	ratios              []string
+	outputResolutions   []string
 }
 
 func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardkey.V3ConfigRef, error) {
@@ -59,9 +62,22 @@ func (g *fakeGuard) FetchV3(context.Context, string) (*cardkey.V3Config, *cardke
 	if resolutions == nil {
 		resolutions = []string{"768P", "2K"}
 	}
+	duration := cardkey.V3DurationConfig{Min: 4, Max: 15, Default: 8}
+	if g.duration != nil {
+		duration = *g.duration
+	}
+	ratios := g.ratios
+	if ratios == nil {
+		ratios = []string{"16:9", "9:16"}
+	}
+	outputs := g.outputResolutions
+	if outputs == nil {
+		outputs = []string{"original", "720P", "1080P", "2K", "4K"}
+	}
 	return &cardkey.V3Config{ContractVersion: 2, Client: cardkey.V3ClientConfig{
 		UI: cardkey.V3UIConfig{AutoDownload: !g.disableAutoDownload},
-	}, Templates: templates, Resolutions: resolutions}, &ref, nil
+	}, Templates: templates, Resolutions: resolutions, ResolutionCredits: map[string]int{"768P": 1, "2K": 2},
+		DurationSeconds: duration, AllowedRatios: ratios, AllowedOutputResolutions: outputs, DefaultOutputResolution: "original"}, &ref, nil
 }
 
 type fakeTemplateCatalog struct{}
@@ -726,11 +742,9 @@ func TestAutoDownloadDisabledWaitsAcrossRestartUntilManualRequest(t *testing.T) 
 	}
 }
 
-func TestConfigStaleRefreshesConfigAndRetriesSameIdempotencyRecord(t *testing.T) {
+func TestConfigStaleKeepsCreatedJobSnapshot(t *testing.T) {
 	fake := newFakeGeneration(t)
 	fake.configStaleResponses = 1
-	fake.pollSequence = []contracts.JobStatus{contracts.JobSucceeded}
-	fake.setArtifacts(contracts.ArtifactVideo, []byte("config-stale-video"))
 	store := openEngineStore(t, t.TempDir())
 	defer store.Close()
 	guard := &fakeGuard{fetchRefs: []cardkey.V3ConfigRef{
@@ -739,9 +753,6 @@ func TestConfigStaleRefreshesConfigAndRetriesSameIdempotencyRecord(t *testing.T)
 	}}
 	engine := newTestEngine(t, store, fake, guard)
 	job := createEngineJob(t, engine, t.TempDir())
-	if job.ConfigRef.ParamVersion != 2 {
-		t.Fatalf("initial ConfigRef=%+v", job.ConfigRef)
-	}
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -749,21 +760,21 @@ func TestConfigStaleRefreshesConfigAndRetriesSameIdempotencyRecord(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Status != contracts.JobSucceeded || loaded.ConfigRef.ParamVersion != 3 || loaded.RemoteID == "" {
-		t.Fatalf("stale config was not refreshed and delivered: %+v", loaded)
+	if loaded.Status != contracts.JobFailed || loaded.ConfigRef != job.ConfigRef || loaded.TemplateHash != job.TemplateHash || loaded.ImageState == "" {
+		t.Fatalf("CONFIG_STALE 改写了已创建任务快照: before=%+v after=%+v", job, loaded)
 	}
-	if fake.createAttempts != 2 || len(fake.jobs) != 1 || len(fake.idempotencyKeys) != 2 || fake.idempotencyKeys[0] != fake.idempotencyKeys[1] {
-		t.Fatalf("stale retry duplicated remote work: attempts=%d jobs=%d keys=%v", fake.createAttempts, len(fake.jobs), fake.idempotencyKeys)
+	if loaded.RemoteID != "" || loaded.LastError == nil || loaded.LastError.Code != string(contracts.CodeConfigStale) {
+		t.Fatalf("CONFIG_STALE 应终止旧快照任务: %+v", loaded)
 	}
-	if len(fake.configRefs) != 2 || fake.configRefs[0].ParamVersion != 2 || fake.configRefs[1].ParamVersion != 3 {
-		t.Fatalf("stale retry ConfigRefs=%+v", fake.configRefs)
+	if fake.createAttempts != 1 || len(fake.jobs) != 0 || len(fake.idempotencyKeys) != 1 {
+		t.Fatalf("CONFIG_STALE 不应换版本重试或创建远程任务: attempts=%d jobs=%d keys=%v", fake.createAttempts, len(fake.jobs), fake.idempotencyKeys)
 	}
-	if len(fake.envelopes) != 2 || fake.envelopes[0] == fake.envelopes[1] || guard.fetchCalls != 2 {
-		t.Fatalf("stale retry did not use fresh signed envelopes: envelopes=%v fetches=%d", fake.envelopes, guard.fetchCalls)
+	if len(fake.configRefs) != 1 || fake.configRefs[0] != job.ConfigRef || guard.fetchCalls != 2 {
+		t.Fatalf("任务使用了新配置快照: refs=%+v fetches=%d", fake.configRefs, guard.fetchCalls)
 	}
 }
 
-func TestConfigStaleRetryIsBoundedAndDoesNotCreateRemoteWork(t *testing.T) {
+func TestConfigStaleFailureIsTerminalAndDoesNotCreateRemoteWork(t *testing.T) {
 	fake := newFakeGeneration(t)
 	fake.configStaleResponses = 2
 	store := openEngineStore(t, t.TempDir())
@@ -781,22 +792,22 @@ func TestConfigStaleRetryIsBoundedAndDoesNotCreateRemoteWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Status != contracts.JobFailed || loaded.RemoteID != "" || loaded.CreateUnknown || loaded.ConfigRef.ParamVersion != 3 {
-		t.Fatalf("repeated stale response left an ambiguous or runnable job: %+v", loaded)
+	if loaded.Status != contracts.JobFailed || loaded.RemoteID != "" || loaded.CreateUnknown || loaded.ConfigRef.ParamVersion != 2 {
+		t.Fatalf("stale response left an ambiguous or migrated job: %+v", loaded)
 	}
 	if loaded.LastError == nil || loaded.LastError.Code != string(contracts.CodeConfigStale) || strings.Contains(loaded.LastError.Message, "upstream-canary") {
-		t.Fatalf("repeated stale response crossed the public error boundary: %+v", loaded.LastError)
+		t.Fatalf("stale response crossed the public error boundary: %+v", loaded.LastError)
 	}
-	if fake.createAttempts != 2 || len(fake.jobs) != 0 || len(fake.idempotencyKeys) != 2 || fake.idempotencyKeys[0] != fake.idempotencyKeys[1] {
-		t.Fatalf("stale retry was unbounded or created remote work: attempts=%d jobs=%d keys=%v", fake.createAttempts, len(fake.jobs), fake.idempotencyKeys)
+	if fake.createAttempts != 1 || len(fake.jobs) != 0 || len(fake.idempotencyKeys) != 1 {
+		t.Fatalf("stale response created remote work: attempts=%d jobs=%d keys=%v", fake.createAttempts, len(fake.jobs), fake.idempotencyKeys)
 	}
-	if guard.fetchCalls != 2 || guard.envelopeCalls != fake.createAttempts+2*fake.imageCreateAttempts {
-		t.Fatalf("stale retry billing calls=%d envelopes=%d", guard.fetchCalls, guard.envelopeCalls)
+	if guard.fetchCalls != 2 {
+		t.Fatalf("stale response did not refresh the local config cache: fetches=%d", guard.fetchCalls)
 	}
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
-	if fake.createAttempts != 2 {
+	if fake.createAttempts != 1 {
 		t.Fatalf("terminal stale job was submitted again: attempts=%d", fake.createAttempts)
 	}
 }
@@ -1585,7 +1596,61 @@ func TestValidatedImageExpiryReuploadsOnlyOncePerRun(t *testing.T) {
 	}
 }
 
-func TestConfigRefreshWithoutSelectedTemplateFailsClosed(t *testing.T) {
+func TestCreateRejectsDurationRatioAndOutputOutsideCurrentConfig(t *testing.T) {
+	tests := []struct {
+		name   string
+		guard  *fakeGuard
+		mutate func(*PortraitVideoDraft)
+	}{
+		{name: "duration", guard: &fakeGuard{duration: &cardkey.V3DurationConfig{Min: 6, Max: 10, Default: 8}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.DurationSeconds = 11
+		}},
+		{name: "ratio", guard: &fakeGuard{ratios: []string{"16:9"}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.Ratio = "9:16"
+		}},
+		{name: "output", guard: &fakeGuard{outputResolutions: []string{"original"}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.OutputResolution = "1080P"
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fake := newFakeGeneration(t)
+			store := openEngineStore(t, t.TempDir())
+			defer store.Close()
+			test.guard.ref = cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}
+			engine := newTestEngine(t, store, fake, test.guard)
+			draft := portraitDraft(t, t.TempDir())
+			test.mutate(&draft)
+			if _, err := engine.Create(context.Background(), draft); err == nil || !strings.Contains(err.Error(), "not allowed") {
+				t.Fatalf("配置外生成选择应拒绝: %v", err)
+			}
+			if fake.createAttempts != 0 {
+				t.Fatalf("本地校验失败不得创建远程任务: %d", fake.createAttempts)
+			}
+		})
+	}
+}
+
+func TestCreateFreezesOutputResolutionOutsideUpstreamInput(t *testing.T) {
+	fake := newFakeGeneration(t)
+	store := openEngineStore(t, t.TempDir())
+	defer store.Close()
+	engine := newTestEngine(t, store, fake, nil)
+	runNow := false
+	draft := portraitDraft(t, t.TempDir())
+	draft.OutputResolution = "1080P"
+	draft.RunNow = &runNow
+	job, err := engine.Create(context.Background(), draft)
+	if err != nil || job.OutputResolution != "1080P" {
+		t.Fatalf("成品规格未冻结到本地任务: job=%+v err=%v", job, err)
+	}
+	input, err := json.Marshal(job.Input)
+	if err != nil || bytes.Contains(input, []byte("output_resolution")) || bytes.Contains(input, []byte("1080P")) {
+		t.Fatalf("成品规格进入上游生成 input: %s err=%v", input, err)
+	}
+}
+
+func TestConfigStaleDoesNotRewriteOutputResolution(t *testing.T) {
 	fake := newFakeGeneration(t)
 	fake.configStaleResponses = 1
 	store := openEngineStore(t, t.TempDir())
@@ -1595,14 +1660,23 @@ func TestConfigRefreshWithoutSelectedTemplateFailsClosed(t *testing.T) {
 		{Track: "v3", ParamVersion: 3, ContractVersion: 2},
 	}}
 	engine := newTestEngine(t, store, fake, guard)
-	job := createEngineJob(t, engine, t.TempDir())
-	guard.omitTemplates = true
+	runNow := true
+	draft := portraitDraft(t, t.TempDir())
+	draft.OutputResolution = "1080P"
+	draft.RunNow = &runNow
+	job, err := engine.Create(context.Background(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.duration = &cardkey.V3DurationConfig{Min: 4, Max: 6, Default: 6}
+	guard.outputResolutions = []string{"original"}
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
 	loaded, _ := store.Get(context.Background(), job.ID)
 	if loaded.Status != contracts.JobFailed || loaded.RemoteID != "" || loaded.LastError == nil ||
-		loaded.LastError.Code != string(contracts.CodeInvalidRequest) || guard.fetchCalls != 2 || fake.createAttempts != 1 {
-		t.Fatalf("missing refreshed template did not fail closed: job=%+v fetches=%d creates=%d", loaded, guard.fetchCalls, fake.createAttempts)
+		loaded.LastError.Code != string(contracts.CodeConfigStale) || loaded.ConfigRef.ParamVersion != 2 ||
+		loaded.OutputResolution != "1080P" {
+		t.Fatalf("CONFIG_STALE 破坏了生成参数或成品分辨率快照: %+v", loaded)
 	}
 }

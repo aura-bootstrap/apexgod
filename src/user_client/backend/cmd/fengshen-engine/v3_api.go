@@ -16,6 +16,7 @@ import (
 
 	"fengshen-slicer/generation_server/contracts"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
@@ -27,6 +28,26 @@ const (
 	generationURLEnv      = "FENGSHEN_GENERATION_URL"
 	generationInsecureEnv = "FENGSHEN_GENERATION_ALLOW_INSECURE"
 )
+
+type localVideoConverter struct{ runner *ffmpeg.Runner }
+
+func (c *localVideoConverter) Convert(ctx context.Context, sourcePath, partPath, outputResolution string) error {
+	heights := map[string]int{"720P": 720, "1080P": 1080, "2K": 1440, "4K": 2160}
+	height, ok := heights[outputResolution]
+	if !ok || c.runner == nil {
+		return errors.New("local output resolution is unsupported")
+	}
+	_, _, source := c.runner.Snapshot()
+	if source == "" {
+		return errors.New("ffmpeg is not ready")
+	}
+	scale := fmt.Sprintf(`scale=if(gt(iw\,ih)\,-2\,%d):if(gt(iw\,ih)\,%d\,-2)`, height, height)
+	return c.runner.Run(ctx, []string{
+		"-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", scale,
+		"-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+		"-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", partPath,
+	}, partPath+".ffmpeg.log")
+}
 
 func resolveV3DataRoot(exeDir string) string {
 	if root := strings.TrimSpace(os.Getenv(v3DataRootEnv)); root != "" {
@@ -61,7 +82,7 @@ func (s *server) initProductionV3() {
 	}
 	s.v3 = &v3engine.Engine{
 		Store: store, API: api, Guard: s.v3Config, Templates: s.v3Templates,
-		ClientVersion: appVersion, PollInterval: time.Second,
+		Converter: &localVideoConverter{runner: s.runner}, ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	if err != nil {

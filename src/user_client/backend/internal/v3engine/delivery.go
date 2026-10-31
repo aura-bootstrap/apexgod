@@ -203,7 +203,7 @@ func (e *Engine) publish(ctx context.Context, job *v3store.Job, artifact v3store
 	if err != nil || size <= 0 {
 		return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("completed delivery output is empty or unreadable"))
 	}
-	if artifact.Kind == contracts.ArtifactVideo && (size != artifact.Size || digest != artifact.SHA256) {
+	if artifact.Kind == contracts.ArtifactVideo && job.OutputResolution == "original" && (size != artifact.Size || digest != artifact.SHA256) {
 		return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("direct video delivery does not match artifact metadata"))
 	}
 	exists, valid, err := existingFile(finalPath, size, digest)
@@ -226,6 +226,15 @@ func (e *Engine) publish(ctx context.Context, job *v3store.Job, artifact v3store
 }
 
 func (e *Engine) deliverVideo(ctx context.Context, job *v3store.Job, artifact v3store.Artifact, sourcePath, finalPath, partPath string) error {
+	if job.OutputResolution != "original" {
+		if e.Converter == nil {
+			return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("local video converter is unavailable"))
+		}
+		if err := e.Converter.Convert(ctx, sourcePath, partPath, job.OutputResolution); err != nil {
+			return e.failArtifact(ctx, job.ID, artifact.ID, errors.New("local video conversion failed"))
+		}
+		return e.publish(ctx, job, artifact, finalPath, partPath)
+	}
 	if artifact.DeliverySHA == "" {
 		exists, valid, err := existingFile(finalPath, artifact.Size, artifact.SHA256)
 		if err != nil {

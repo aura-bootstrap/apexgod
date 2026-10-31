@@ -23,6 +23,10 @@ const (
 )
 
 var v3SystemConfigKeys = []string{"provider", "deepseek", "minimax"}
+var v3GenerationConfigKeys = []string{
+	"resolution_credits", "duration_seconds", "allowed_ratios",
+	"allowed_output_resolutions", "default_output_resolution",
+}
 
 // V3ServerPolicy 是 generation_auth 的 server_policy_snapshot wire DTO。
 // 字段与 generation_server/contracts.PolicySnapshot 一一对应；字段名冻结字节、毫秒和秒单位。
@@ -147,6 +151,9 @@ func projectV3UserPayload(payload json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := applyV3GenerationDefaults(root); err != nil {
+		return nil, err
+	}
 	stripV3SystemConfig(root)
 	if err := projectV3TemplateIDs(root); err != nil {
 		return nil, err
@@ -223,6 +230,9 @@ func overlayV3SystemConfig(userPayload, systemPayload json.RawMessage) (json.Raw
 	if err != nil {
 		return nil, err
 	}
+	if err := applyV3GenerationDefaults(user); err != nil {
+		return nil, err
+	}
 	system, err := decodeDynamicObject(systemPayload)
 	if err != nil {
 		return nil, err
@@ -258,6 +268,52 @@ func mergeMissingObjects(dst, src map[string]any) {
 			mergeMissingObjects(dstObject, srcObject)
 		}
 	}
+}
+
+func applyV3GenerationDefaults(root map[string]any) error {
+	server, ok := root["server"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	defaults, err := decodeDynamicObject(paramsDefaultsV3JSON)
+	if err != nil {
+		return fmt.Errorf("内置 V3 默认值表解析失败: %w", err)
+	}
+	defaultServer := defaults["server"].(map[string]any)
+	for _, key := range v3GenerationConfigKeys {
+		if key != "resolution_credits" {
+			if _, present := server[key]; !present {
+				server[key] = defaultServer[key]
+			}
+		}
+	}
+	if _, present := server["resolution_credits"]; !present {
+		credits := defaultServer["resolution_credits"]
+		if quota, ok := positiveInt64(server["quota_units"]); ok {
+			if resolutions, ok := server["allowed_resolutions"].([]any); ok {
+				legacyCredits := map[string]any{}
+				for _, rawResolution := range resolutions {
+					if resolution, ok := rawResolution.(string); ok {
+						legacyCredits[resolution] = quota
+					}
+				}
+				credits = legacyCredits
+			}
+		}
+		server["resolution_credits"] = credits
+	}
+	return nil
+}
+
+func decodeV3PayloadWithGenerationDefaults(payload json.RawMessage) (map[string]any, error) {
+	root, err := decodeDynamicObject(payload)
+	if err != nil {
+		return nil, err
+	}
+	if err := applyV3GenerationDefaults(root); err != nil {
+		return nil, err
+	}
+	return root, nil
 }
 
 func validateV3Payload(raw any) error {
@@ -306,7 +362,8 @@ func validateV3PayloadScope(raw any, includeSystem bool) error {
 		return fmt.Errorf("server 须为对象")
 	}
 	allowedServerKeys := []string{
-		"templates", "allowed_resolutions", "allowed_artifact_kinds", "max_jobs_per_principal",
+		"templates", "allowed_resolutions", "resolution_credits", "duration_seconds", "allowed_ratios",
+		"allowed_output_resolutions", "default_output_resolution", "allowed_artifact_kinds", "max_jobs_per_principal",
 		"quota_units", "max_active_quota_units", "max_input_bytes", "max_output_duration_ms",
 		"max_width", "max_height", "max_fps", "max_artifacts", "max_artifact_bytes",
 		"max_refinement_attempts", "refine_lease_ms", "max_submit_attempts", "submit_lease_ms", "poll_lease_ms",
@@ -330,6 +387,9 @@ func validateV3PayloadScope(raw any, includeSystem bool) error {
 		return err
 	}
 	if err := validateV3Resolutions(server["allowed_resolutions"]); err != nil {
+		return err
+	}
+	if err := validateV3GenerationConfig(server); err != nil {
 		return err
 	}
 	kinds, ok := server["allowed_artifact_kinds"].([]any)
@@ -461,6 +521,134 @@ func validateV3Resolutions(raw any) error {
 	return nil
 }
 
+func validateV3GenerationConfig(server map[string]any) error {
+	credits, err := v3ResolutionCredits(server)
+	if err != nil {
+		return err
+	}
+	maxActive, maxOK := positiveInt64(server["max_active_quota_units"])
+	for _, rawResolution := range server["allowed_resolutions"].([]any) {
+		resolution := rawResolution.(string)
+		credit, present := credits[resolution]
+		if !present {
+			return fmt.Errorf("server.resolution_credits 缺少 %s", resolution)
+		}
+		if maxOK && credit > maxActive {
+			return fmt.Errorf("server.resolution_credits.%s 不得超过 max_active_quota_units", resolution)
+		}
+	}
+	duration, ok := server["duration_seconds"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("server.duration_seconds 须为对象")
+	}
+	if err := allowOnlyKeys(duration, "server.duration_seconds", "min", "max", "default"); err != nil {
+		return err
+	}
+	minimum, minOK := positiveInt64(duration["min"])
+	maximum, maxOK := positiveInt64(duration["max"])
+	defaultDuration, defaultOK := positiveInt64(duration["default"])
+	if !minOK || !maxOK || !defaultOK || minimum < 4 || maximum > 15 || minimum > maximum || defaultDuration < minimum || defaultDuration > maximum {
+		return fmt.Errorf("server.duration_seconds 须满足 4 ≤ min ≤ default ≤ max ≤ 15")
+	}
+	if err := validateV3StringOptions(server["allowed_ratios"], "server.allowed_ratios", []string{"16:9", "9:16"}); err != nil {
+		return err
+	}
+	if err := validateV3StringOptions(server["allowed_output_resolutions"], "server.allowed_output_resolutions", []string{"original", "720P", "1080P", "2K", "4K"}); err != nil {
+		return err
+	}
+	defaultOutput, ok := server["default_output_resolution"].(string)
+	if !ok || !v3StringOptionAllowed(server["allowed_output_resolutions"], defaultOutput) {
+		return fmt.Errorf("server.default_output_resolution 必须属于 allowed_output_resolutions")
+	}
+	return nil
+}
+
+func validateV3StringOptions(raw any, path string, allowed []string) error {
+	items, ok := raw.([]any)
+	if !ok || len(items) == 0 {
+		return fmt.Errorf("%s 须为非空数组", path)
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, rawItem := range items {
+		item, ok := rawItem.(string)
+		if !ok {
+			return fmt.Errorf("%s 含非法选项", path)
+		}
+		valid := false
+		for _, candidate := range allowed {
+			if item == candidate {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return fmt.Errorf("%s 含不支持的选项 %s", path, item)
+		}
+		if _, exists := seen[item]; exists {
+			return fmt.Errorf("%s 含重复项 %s", path, item)
+		}
+		seen[item] = struct{}{}
+	}
+	return nil
+}
+
+func v3StringOptionAllowed(raw any, wanted string) bool {
+	items, ok := raw.([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		if item == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func v3StringOptions(raw any) []string {
+	items := raw.([]any)
+	options := make([]string, 0, len(items))
+	for _, item := range items {
+		options = append(options, item.(string))
+	}
+	return options
+}
+
+func v3ResolutionCredits(server map[string]any) (map[string]int64, error) {
+	raw, ok := server["resolution_credits"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("server.resolution_credits 须为对象")
+	}
+	if err := allowOnlyKeys(raw, "server.resolution_credits", "768P", "2K"); err != nil {
+		return nil, err
+	}
+	credits := make(map[string]int64, len(raw))
+	for resolution, rawCredit := range raw {
+		credit, ok := positiveInt64(rawCredit)
+		if !ok {
+			return nil, fmt.Errorf("server.resolution_credits.%s 须为正整数", resolution)
+		}
+		credits[resolution] = credit
+	}
+	return credits, nil
+}
+
+func validateV3GenerationSelection(server map[string]any, resolution string, durationSeconds int, ratio string) error {
+	if !v3StringOptionAllowed(server["allowed_resolutions"], resolution) {
+		return fmt.Errorf("所选生成分辨率不在当前配置允许范围")
+	}
+	duration := server["duration_seconds"].(map[string]any)
+	minimum, _ := positiveInt64(duration["min"])
+	maximum, _ := positiveInt64(duration["max"])
+	if int64(durationSeconds) < minimum || int64(durationSeconds) > maximum {
+		return fmt.Errorf("所选时长不在当前配置允许范围")
+	}
+	if !v3StringOptionAllowed(server["allowed_ratios"], ratio) {
+		return fmt.Errorf("所选画面比例不在当前配置允许范围")
+	}
+	return nil
+}
+
 func v3TextTemplateFromConfig(raw map[string]any) V3TextTemplate {
 	version, _ := positiveInt64(raw["version"])
 	return V3TextTemplate{
@@ -472,7 +660,7 @@ func v3TextTemplateFromConfig(raw map[string]any) V3TextTemplate {
 }
 
 func v3ExecutionSnapshotForRow(row *ParamsRow, templateID string, templateVersion int64) (V3ExecutionSnapshot, error) {
-	root, err := decodeDynamicObject(row.Payload)
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
 	if err != nil {
 		return V3ExecutionSnapshot{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 	}
@@ -674,7 +862,7 @@ func (p V3ServerPolicy) validate() error {
 
 // V3ClientParams 输出 client-only 投影，绝不携带 server 策略、Provider 配置或上游秘密。
 func V3ClientParams(row *ParamsRow) (map[string]any, error) {
-	root, err := decodeDynamicObject(row.Payload)
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
 	if err != nil {
 		return nil, err
 	}
@@ -695,6 +883,11 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 	for _, rawResolution := range rawResolutions {
 		resolutions = append(resolutions, rawResolution.(string))
 	}
+	credits, _ := v3ResolutionCredits(server)
+	duration := server["duration_seconds"].(map[string]any)
+	minimum, _ := positiveInt64(duration["min"])
+	maximum, _ := positiveInt64(duration["max"])
+	defaultDuration, _ := positiveInt64(duration["default"])
 	return map[string]any{
 		"contract_version": V3ContractVersion,
 		"client": map[string]any{
@@ -703,14 +896,19 @@ func V3ClientParams(row *ParamsRow) (map[string]any, error) {
 				"auto_download":      ui["auto_download"],
 			},
 		},
-		"templates":   templates,
-		"resolutions": resolutions,
+		"templates":                  templates,
+		"resolutions":                resolutions,
+		"resolution_credits":         credits,
+		"duration_seconds":           map[string]int64{"min": minimum, "max": maximum, "default": defaultDuration},
+		"allowed_ratios":             v3StringOptions(server["allowed_ratios"]),
+		"allowed_output_resolutions": v3StringOptions(server["allowed_output_resolutions"]),
+		"default_output_resolution":  server["default_output_resolution"],
 	}, nil
 }
 
 // V3ServerPolicyForRow 输出仅用于 generation_auth 的完整服务端策略快照。
 func V3ServerPolicyForRow(row *ParamsRow) (V3ServerPolicy, error) {
-	root, err := decodeDynamicObject(row.Payload)
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
 	if err != nil {
 		return V3ServerPolicy{}, err
 	}
@@ -718,4 +916,28 @@ func V3ServerPolicyForRow(row *ParamsRow) (V3ServerPolicy, error) {
 		return V3ServerPolicy{}, err
 	}
 	return v3ServerPolicyFromConfig(root["server"].(map[string]any))
+}
+
+func V3ServerPolicyForGeneration(row *ParamsRow, resolution string, durationSeconds int, ratio string) (V3ServerPolicy, error) {
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
+	if err != nil {
+		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	if err := validateV3Payload(root); err != nil {
+		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	server := root["server"].(map[string]any)
+	if err := validateV3GenerationSelection(server, resolution, durationSeconds, ratio); err != nil {
+		return V3ServerPolicy{}, cerr(CodeBadRequest, err.Error())
+	}
+	policy, err := v3ServerPolicyFromConfig(server)
+	if err != nil {
+		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	credits, _ := v3ResolutionCredits(server)
+	policy.QuotaUnits = credits[resolution]
+	if err := policy.validate(); err != nil {
+		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+	}
+	return policy, nil
 }

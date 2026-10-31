@@ -176,6 +176,7 @@ class PortraitVideoDraft {
   final int durationSeconds;
   final String ratio;
   final String outputDir;
+  final String outputResolution;
   final bool runNow;
 
   const PortraitVideoDraft({
@@ -188,6 +189,7 @@ class PortraitVideoDraft {
     required this.durationSeconds,
     required this.ratio,
     required this.outputDir,
+    this.outputResolution = 'original',
     this.runNow = true,
   });
 
@@ -201,6 +203,7 @@ class PortraitVideoDraft {
         'duration_seconds': durationSeconds,
         'ratio': ratio,
         'output_dir': outputDir,
+        'output_resolution': outputResolution,
         'run_now': runNow,
       };
 }
@@ -264,6 +267,65 @@ List<String> resolutionsFromConfig(Map<String, dynamic> config) {
       .toSet()
       .toList();
   return resolutions.isEmpty ? fallback : resolutions;
+}
+
+Map<String, int> resolutionCreditsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String, int>{'768P': 1, '2K': 2};
+  final raw = config['resolution_credits'];
+  if (raw is! Map) return fallback;
+  final credits = <String, int>{};
+  for (final resolution in const ['768P', '2K']) {
+    final value = (raw[resolution] as num?)?.toInt();
+    if (value != null && value > 0) credits[resolution] = value;
+  }
+  return credits.isEmpty ? fallback : credits;
+}
+
+class GenerationDurationConfig {
+  final int min, max, defaultSeconds;
+  const GenerationDurationConfig(this.min, this.max, this.defaultSeconds);
+}
+
+GenerationDurationConfig durationFromConfig(Map<String, dynamic> config) {
+  const fallback = GenerationDurationConfig(4, 15, 8);
+  final raw = config['duration_seconds'];
+  if (raw is! Map) return fallback;
+  final min = (raw['min'] as num?)?.toInt();
+  final max = (raw['max'] as num?)?.toInt();
+  final defaultSeconds = (raw['default'] as num?)?.toInt();
+  if (min == null || max == null || defaultSeconds == null ||
+      min < 4 || min > defaultSeconds || defaultSeconds > max || max > 15) {
+    return fallback;
+  }
+  return GenerationDurationConfig(min, max, defaultSeconds);
+}
+
+List<String> ratiosFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['16:9', '9:16'];
+  final ratios = (config['allowed_ratios'] as List? ?? const [])
+      .whereType<String>()
+      .where((ratio) => fallback.contains(ratio))
+      .toSet()
+      .toList();
+  return ratios.isEmpty ? fallback : ratios;
+}
+
+List<String> outputResolutionsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['original', '720P', '1080P', '2K', '4K'];
+  final outputs = (config['allowed_output_resolutions'] as List? ?? const [])
+      .whereType<String>()
+      .where((output) => fallback.contains(output))
+      .toSet()
+      .toList();
+  return outputs.isEmpty ? fallback : outputs;
+}
+
+String defaultOutputResolutionFromConfig(Map<String, dynamic> config) {
+  final outputs = outputResolutionsFromConfig(config);
+  final configured = config['default_output_resolution'];
+  return configured is String && outputs.contains(configured)
+      ? configured
+      : outputs.first;
 }
 
 class TaskErrorInfo {
@@ -362,6 +424,7 @@ class TaskInfo {
   final String imageState;
   final String templateHash;
   final String outputDir;
+  final String outputResolution;
   final List<ArtifactInfo> artifacts;
   final bool runRequested;
   final bool autoDownload;
@@ -387,6 +450,7 @@ class TaskInfo {
     this.imageState = '',
     this.templateHash = '',
     this.outputDir = '',
+    this.outputResolution = 'original',
     this.artifacts = const [],
     this.runRequested = false,
     this.autoDownload = true,
@@ -414,6 +478,9 @@ class TaskInfo {
           j['template_hash'] is String ? j['template_hash'] as String : '',
       outputDir:
           j['output_dir'] is String ? j['output_dir'] as String : '',
+      outputResolution: j['output_resolution'] is String
+          ? j['output_resolution'] as String
+          : 'original',
       artifacts: (j['artifacts'] as List? ?? const [])
           .whereType<Map>()
           .map((e) => ArtifactInfo.fromJson(e.cast<String, dynamic>()))

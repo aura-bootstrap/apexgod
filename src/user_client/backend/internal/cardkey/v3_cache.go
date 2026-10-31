@@ -18,8 +18,8 @@ type V3ConfigCache struct {
 }
 
 type v3ConfigCacheFile struct {
-	Config *V3Config    `json:"config"`
-	Ref    *V3ConfigRef `json:"config_ref"`
+	Config json.RawMessage `json:"config"`
+	Ref    *V3ConfigRef    `json:"config_ref"`
 }
 
 func OpenV3ConfigCache(guard *Guard, path string) *V3ConfigCache {
@@ -29,15 +29,11 @@ func OpenV3ConfigCache(guard *Guard, path string) *V3ConfigCache {
 		return cache
 	}
 	var stored v3ConfigCacheFile
-	if json.Unmarshal(raw, &stored) != nil || stored.Config == nil || stored.Ref == nil ||
+	if json.Unmarshal(raw, &stored) != nil || len(stored.Config) == 0 || stored.Ref == nil ||
 		stored.Ref.Track != V3ConfigTrack || stored.Ref.ParamVersion < 1 || stored.Ref.ContractVersion != V3ContractVersion {
 		return cache
 	}
-	plaintext, err := json.Marshal(stored.Config)
-	if err != nil {
-		return cache
-	}
-	config, err := decodeV3Config(plaintext)
+	config, err := decodeV3CachedConfig(stored.Config)
 	if err != nil {
 		return cache
 	}
@@ -45,6 +41,35 @@ func OpenV3ConfigCache(guard *Guard, path string) *V3ConfigCache {
 	ref := *stored.Ref
 	cache.ref = &ref
 	return cache
+}
+
+func decodeV3CachedConfig(plaintext []byte) (*V3Config, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(plaintext, &root); err != nil {
+		return nil, err
+	}
+	defaults := map[string]any{
+		"resolution_credits":         map[string]int{"768P": 1, "2K": 2},
+		"duration_seconds":           map[string]int{"min": 4, "max": 15, "default": 8},
+		"allowed_ratios":             []string{"16:9", "9:16"},
+		"allowed_output_resolutions": []string{"original", "720P", "1080P", "2K", "4K"},
+		"default_output_resolution":  "original",
+	}
+	for key, value := range defaults {
+		if _, present := root[key]; present {
+			continue
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		root[key] = raw
+	}
+	migrated, err := json.Marshal(root)
+	if err != nil {
+		return nil, err
+	}
+	return decodeV3Config(migrated)
 }
 
 func (c *V3ConfigCache) FetchV3(ctx context.Context, clientVersion string) (*V3Config, *V3ConfigRef, error) {
@@ -80,7 +105,11 @@ func (c *V3ConfigCache) Get(ctx context.Context, clientVersion string, refresh b
 	if ref == nil || ref.Track != V3ConfigTrack || ref.ParamVersion < 1 || ref.ContractVersion != V3ContractVersion {
 		return nil, nil, fmt.Errorf("%w: ConfigRef 非法", ErrV3Config)
 	}
-	stored, err := json.Marshal(v3ConfigCacheFile{Config: config, Ref: ref})
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return nil, nil, err
+	}
+	stored, err := json.Marshal(v3ConfigCacheFile{Config: configJSON, Ref: ref})
 	if err != nil {
 		return nil, nil, err
 	}

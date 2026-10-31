@@ -336,6 +336,7 @@ func (s *Server) create(response http.ResponseWriter, request *http.Request) {
 		SignedEnvelope: input.SignedEnvelope, SourceIP: requestSourceIP(request),
 		ConfigRef: input.ConfigRef, ClientVersion: input.ClientVersion, Purpose: AuthorizationCreateJob,
 		TemplateID: input.Input.TemplateID, TemplateVersion: input.Input.TemplateVersion,
+		Resolution: input.Input.Resolution, DurationSeconds: input.Input.DurationSeconds, Ratio: input.Input.Ratio,
 	}
 	authorized, err := s.authorizer.AuthorizeGeneration(request.Context(), authorizationRequest)
 	if err != nil {

@@ -81,6 +81,7 @@ type Job struct {
 	ImageExpiresAt    time.Time                    `json:"image_expires_at,omitempty"`
 	TemplateHash      string                       `json:"template_hash"`
 	OutputDir         string                       `json:"output_dir"`
+	OutputResolution  string                       `json:"output_resolution"`
 	Artifacts         []Artifact                   `json:"artifacts"`
 	RunRequested      bool                         `json:"run_requested"`
 	AutoDownload      bool                         `json:"auto_download"`
@@ -97,15 +98,16 @@ type Job struct {
 }
 
 type CreateParams struct {
-	Name           string
-	Input          contracts.PortraitVideoInput
-	LocalImagePath string
-	ImageSize      int64
-	TemplateHash   string
-	OutputDir      string
-	ConfigRef      contracts.ConfigRef
-	RunRequested   bool
-	AutoDownload   bool
+	Name             string
+	Input            contracts.PortraitVideoInput
+	LocalImagePath   string
+	ImageSize        int64
+	TemplateHash     string
+	OutputDir        string
+	OutputResolution string
+	ConfigRef        contracts.ConfigRef
+	RunRequested     bool
+	AutoDownload     bool
 }
 
 type Options struct {
@@ -141,6 +143,7 @@ CREATE TABLE IF NOT EXISTS jobs(
   image_expires_at TEXT NOT NULL DEFAULT '',
   template_hash TEXT NOT NULL DEFAULT '',
   output_dir TEXT NOT NULL,
+  output_resolution TEXT NOT NULL DEFAULT 'original',
   track TEXT NOT NULL,
   param_version INTEGER NOT NULL,
   contract_version INTEGER NOT NULL,
@@ -213,7 +216,7 @@ func Open(options Options) (*Store, error) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return closeOnError(err)
 	}
-	if version < 0 || version > 6 {
+	if version < 0 || version > 7 {
 		return closeOnError(fmt.Errorf("unsupported V3 store schema %d", version))
 	}
 	tx, err := db.Begin()
@@ -282,8 +285,13 @@ func Open(options Options) (*Store, error) {
 			return closeOnError(err)
 		}
 	}
-	if version != 6 {
-		if _, err := tx.Exec(`PRAGMA user_version=6`); err != nil {
+	if version > 0 && version < 7 {
+		if _, err := tx.Exec(`ALTER TABLE jobs ADD COLUMN output_resolution TEXT NOT NULL DEFAULT 'original'`); err != nil {
+			return closeOnError(err)
+		}
+	}
+	if version != 7 {
+		if _, err := tx.Exec(`PRAGMA user_version=7`); err != nil {
 			return closeOnError(err)
 		}
 	}
@@ -340,6 +348,15 @@ func validatePortraitDraft(input contracts.PortraitVideoInput) error {
 	return candidate.Validate()
 }
 
+func validOutputResolution(value string) bool {
+	switch value {
+	case "original", "720P", "1080P", "2K", "4K":
+		return true
+	default:
+		return false
+	}
+}
+
 func validateLocal(params CreateParams) error {
 	if err := params.ConfigRef.Validate(); err != nil {
 		return err
@@ -353,6 +370,9 @@ func validateLocal(params CreateParams) error {
 	if strings.TrimSpace(params.OutputDir) == "" {
 		return errors.New("V3 output directory is required")
 	}
+	if !validOutputResolution(params.OutputResolution) {
+		return errors.New("V3 output resolution is invalid")
+	}
 	if strings.TrimSpace(params.LocalImagePath) == "" || strings.ContainsRune(params.LocalImagePath, '\x00') || params.ImageSize <= 0 {
 		return errors.New("V3 local image is invalid")
 	}
@@ -363,6 +383,9 @@ func validateLocal(params CreateParams) error {
 }
 
 func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error) {
+	if params.OutputResolution == "" {
+		params.OutputResolution = "original"
+	}
 	if err := validateLocal(params); err != nil {
 		return nil, err
 	}
@@ -394,10 +417,10 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	id := hex.EncodeToString(identifier)
 	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs(
-	  id, idempotency_key, name, input_json, materials_json, local_image_path, image_size, template_hash, output_dir,
+	  id, idempotency_key, name, input_json, materials_json, local_image_path, image_size, template_hash, output_dir, output_resolution,
 	  track, param_version, contract_version, status, run_requested, auto_download, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, hex.EncodeToString(idempotency), params.Name,
-		string(input), "[]", params.LocalImagePath, params.ImageSize, params.TemplateHash, params.OutputDir, params.ConfigRef.Track,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, hex.EncodeToString(idempotency), params.Name,
+		string(input), "[]", params.LocalImagePath, params.ImageSize, params.TemplateHash, params.OutputDir, params.OutputResolution, params.ConfigRef.Track,
 		params.ConfigRef.ParamVersion, params.ConfigRef.ContractVersion, contracts.JobQueued, params.RunRequested, params.AutoDownload, now, now)
 	if err != nil {
 		return nil, err
@@ -406,7 +429,7 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 }
 
 const jobColumns = `seq,id,remote_id,planned_remote_id,idempotency_key,name,input_json,materials_json,
- local_image_path,image_size,image_state,image_expires_at,template_hash,output_dir,
+ local_image_path,image_size,image_state,image_expires_at,template_hash,output_dir,output_resolution,
  track,param_version,contract_version,status,remote_status,create_unknown,run_requested,auto_download,download_requested,(token_dpapi IS NOT NULL),
  last_error_code,last_error_message,created_at,updated_at,remote_created_at`
 
@@ -417,7 +440,7 @@ func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 	var errorCode, errorMessage string
 	err := scanner.Scan(&job.Sequence, &job.ID, &job.RemoteID, &job.plannedRemoteID, &job.idempotencyKey, &job.Name, &input, &legacyMaterials,
 		&job.LocalImagePath, &job.ImageSize, &job.ImageState, &imageExpires, &job.TemplateHash,
-		&job.OutputDir, &job.ConfigRef.Track, &job.ConfigRef.ParamVersion, &job.ConfigRef.ContractVersion,
+		&job.OutputDir, &job.OutputResolution, &job.ConfigRef.Track, &job.ConfigRef.ParamVersion, &job.ConfigRef.ContractVersion,
 		&job.Status, &job.RemoteStatus, &createUnknown, &runRequested, &autoDownload, &downloadRequested, &hasToken,
 		&errorCode, &errorMessage, &created, &updated, &remoteCreated)
 	if err != nil {
@@ -452,7 +475,7 @@ func scanJob(scanner interface{ Scan(...any) error }) (*Job, error) {
 	}
 	if !contracts.ValidIdentifier(job.ID) || !job.Status.Valid() || job.RemoteStatus != "" && !job.RemoteStatus.Valid() ||
 		job.plannedRemoteID != "" && !contracts.ValidIdentifier(job.plannedRemoteID) ||
-		job.RemoteID != "" && job.RemoteID != job.plannedRemoteID {
+		job.RemoteID != "" && job.RemoteID != job.plannedRemoteID || !validOutputResolution(job.OutputResolution) {
 		return nil, fmt.Errorf("%w: job state", ErrIntegrity)
 	}
 	if job.ImageState != ImageLegacy {

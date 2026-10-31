@@ -13,7 +13,7 @@ type V3TemplateSummary struct {
 }
 
 func v3TemplatesFromRow(row *ParamsRow) ([]V3TextTemplate, error) {
-	root, err := decodeDynamicObject(row.Payload)
+	root, err := decodeV3PayloadWithGenerationDefaults(row.Payload)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +128,9 @@ func (s *Server) PutV3Template(ctx context.Context, templateID string, payload j
 		root, err = decodeDynamicObject(paramsDefaultsV3JSON)
 	}
 	if err != nil {
+		return 0, err
+	}
+	if err := applyV3GenerationDefaults(root); err != nil {
 		return 0, err
 	}
 	if err := validateV3UserPayload(root); err != nil {

@@ -42,6 +42,7 @@ void main() {
         'image_state': 'validated',
         'template_hash': 'safe-template-hash',
         'output_dir': r'W:\output',
+        'output_resolution': '1080P',
         'artifacts': [
           {
             'id': 'artifact-1',
@@ -77,6 +78,7 @@ void main() {
     ]);
     expect(ev.task!.input.image.imageId, 'image-A');
     expect(ev.task!.input.templateId, 'portrait-ocean');
+    expect(ev.task!.outputResolution, '1080P');
     expect(ev.task!.input.toJson().containsKey('provider_ref'), isFalse);
     expect(ev.task!.imageStateLabel, '正脸校验通过');
     expect(ev.task!.artifacts.single.deliveryPath, r'W:\output\video.mp4');
@@ -123,6 +125,7 @@ void main() {
     for (final status in v3JobStatuses) {
       expect(TaskInfo.fromJson(job(status)).status, status);
     }
+    expect(TaskInfo.fromJson(job('queued')).outputResolution, 'original');
     expect(() => TaskInfo.fromJson(job('done')), throwsFormatException);
     final numericId = job('queued')..['id'] = 3;
     expect(() => TaskInfo.fromJson(numericId), throwsFormatException);

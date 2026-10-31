@@ -156,7 +156,7 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	}
 }
 
-func TestV3ClientParamsProjectsOnlyUITemplatesAndResolutions(t *testing.T) {
+func TestV3ClientParamsProjectsGenerationConfigWithoutServerSecrets(t *testing.T) {
 	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{
 		"client":{"ui":{"prompt_placeholder":"模板提示"}},
 		"server":{
@@ -180,12 +180,26 @@ func TestV3ClientParamsProjectsOnlyUITemplatesAndResolutions(t *testing.T) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		t.Fatal(err)
 	}
-	if len(root) != 4 || root["contract_version"] == nil || root["client"] == nil || root["templates"] == nil || root["resolutions"] == nil {
-		t.Fatalf("client 投影根字段应仅为 contract/client/templates/resolutions: %s", raw)
+	if len(root) != 9 || root["contract_version"] == nil || root["client"] == nil || root["templates"] == nil || root["resolutions"] == nil ||
+		root["resolution_credits"] == nil || root["duration_seconds"] == nil || root["allowed_ratios"] == nil ||
+		root["allowed_output_resolutions"] == nil || root["default_output_resolution"] == nil {
+		t.Fatalf("client 投影根字段不完整或泄露了额外字段: %s", raw)
 	}
 	var resolutions []string
 	if err := json.Unmarshal(root["resolutions"], &resolutions); err != nil || len(resolutions) != 2 || resolutions[0] != "768P" || resolutions[1] != "2K" {
 		t.Fatalf("分辨率投影错误: %s %v", root["resolutions"], err)
+	}
+	var credits map[string]int64
+	if err := json.Unmarshal(root["resolution_credits"], &credits); err != nil || credits["768P"] != 1 || credits["2K"] != 2 {
+		t.Fatalf("credit 投影错误: %s %v", root["resolution_credits"], err)
+	}
+	var duration map[string]int
+	if err := json.Unmarshal(root["duration_seconds"], &duration); err != nil || duration["min"] != 4 || duration["max"] != 15 || duration["default"] != 8 {
+		t.Fatalf("时长投影错误: %s %v", root["duration_seconds"], err)
+	}
+	var outputs []string
+	if err := json.Unmarshal(root["allowed_output_resolutions"], &outputs); err != nil || !reflect.DeepEqual(outputs, []string{"original", "720P", "1080P", "2K", "4K"}) {
+		t.Fatalf("成品分辨率投影错误: %s %v", root["allowed_output_resolutions"], err)
 	}
 	var templates []string
 	if err := json.Unmarshal(root["templates"], &templates); err != nil {
@@ -241,6 +255,106 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 	}
 	if policy.PollInitialMS != 3000 || policy.PollMaxMS != 3000 || policy.MaxPolls != 10 || policy.PollLeaseMS != 7000 {
 		t.Fatalf("固定轮询的秒/毫秒/次数换算错误: %+v", policy)
+	}
+}
+
+func TestV3GenerationPolicyUsesResolutionCreditsAndValidatesSelection(t *testing.T) {
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(completed, &payload); err != nil {
+		t.Fatal(err)
+	}
+	server := payload["server"].(map[string]any)
+	server["resolution_credits"] = map[string]any{"768P": float64(2), "2K": float64(4)}
+	server["max_active_quota_units"] = float64(6)
+	server["duration_seconds"] = map[string]any{"min": float64(6), "max": float64(10), "default": float64(8)}
+	server["allowed_ratios"] = []any{"9:16"}
+	raw, _ := json.Marshal(payload)
+	runtimePayload, err := overlayV3SystemConfig(raw, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &ParamsRow{Version: 1, Payload: runtimePayload}
+	policy, err := V3ServerPolicyForGeneration(row, "2K", 10, "9:16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.QuotaUnits != 4 || policy.MaxActiveQuotaUnits != 6 {
+		t.Fatalf("生成策略未按分辨率冻结 credit: %+v", policy)
+	}
+	for _, selection := range []struct {
+		resolution string
+		duration   int
+		ratio      string
+	}{{"768P", 5, "9:16"}, {"768P", 8, "16:9"}, {"1K", 8, "9:16"}} {
+		if _, err := V3ServerPolicyForGeneration(row, selection.resolution, selection.duration, selection.ratio); err == nil {
+			t.Fatalf("配置外生成选择应拒绝: %+v", selection)
+		}
+	}
+}
+
+func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(completed, &payload); err != nil {
+		t.Fatal(err)
+	}
+	server := payload["server"].(map[string]any)
+	for _, key := range v3GenerationConfigKeys {
+		delete(server, key)
+	}
+	legacy, _ := json.Marshal(payload)
+	client, err := V3ClientParams(&ParamsRow{Version: 1, Payload: legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client["default_output_resolution"] != "original" || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"768P": 1, "2K": 1}) {
+		t.Fatalf("旧快照应按原 quota_units 补全分辨率价格: %+v", client)
+	}
+	runtimePayload, err := overlayV3SystemConfig(legacy, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForGeneration(&ParamsRow{Version: 1, Payload: runtimePayload}, "2K", 8, "16:9")
+	if err != nil || policy.QuotaUnits != 1 {
+		t.Fatalf("旧快照执行授权未保留原分辨率价格: policy=%+v err=%v", policy, err)
+	}
+}
+
+func TestV3LegacySingleResolutionQuotaRemainsValid(t *testing.T) {
+	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(completed, &payload); err != nil {
+		t.Fatal(err)
+	}
+	server := payload["server"].(map[string]any)
+	for _, key := range v3GenerationConfigKeys {
+		delete(server, key)
+	}
+	server["allowed_resolutions"] = []any{"2K"}
+	server["quota_units"] = float64(1)
+	server["max_active_quota_units"] = float64(1)
+	legacy, _ := json.Marshal(payload)
+	client, err := V3ClientParams(&ParamsRow{Version: 1, Payload: legacy})
+	if err != nil || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"2K": 1}) {
+		t.Fatalf("旧 2K 单分辨率快照迁移失败: client=%+v err=%v", client, err)
+	}
+	runtimePayload, err := overlayV3SystemConfig(legacy, paramsDefaultsV3SystemJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := V3ServerPolicyForGeneration(&ParamsRow{Version: 1, Payload: runtimePayload}, "2K", 8, "16:9")
+	if err != nil || policy.QuotaUnits != 1 || policy.MaxActiveQuotaUnits != 1 {
+		t.Fatalf("旧合法配额边界在迁移后失效: policy=%+v err=%v", policy, err)
 	}
 }
 
@@ -405,6 +519,14 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"server":{"allowed_artifact_kinds":["image"]}}`,
 		`{"server":{"max_jobs_per_principal":0}}`,
 		`{"server":{"quota_units":3,"max_active_quota_units":2}}`,
+		`{"server":{"resolution_credits":{"4K":1}}}`,
+		`{"server":{"resolution_credits":{"768P":3,"2K":2},"max_active_quota_units":2}}`,
+		`{"server":{"duration_seconds":{"min":3,"max":15,"default":8}}}`,
+		`{"server":{"duration_seconds":{"min":4,"max":15,"default":16}}}`,
+		`{"server":{"allowed_ratios":[]}}`,
+		`{"server":{"allowed_ratios":["1:1"]}}`,
+		`{"server":{"allowed_output_resolutions":["original","original"]}}`,
+		`{"server":{"allowed_output_resolutions":["720P"],"default_output_resolution":"original"}}`,
 		`{"server":{"max_input_bytes":1073741825}}`,
 		`{"server":{"max_materials":10001}}`,
 		`{"server":{"max_source_duration_ms":604800001}}`,

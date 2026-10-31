@@ -190,9 +190,16 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 		if !v3TemplateIDPattern.MatchString(req.TemplateID) || req.TemplateVersion < 1 {
 			return generationAuthError(cerr(CodeTemplateInvalid, "模板 ID 或版本非法"))
 		}
+		if req.Resolution != "768P" && req.Resolution != "2K" || req.DurationSeconds < 4 || req.DurationSeconds > 15 ||
+			req.Ratio != "16:9" && req.Ratio != "9:16" {
+			return generationAuthError(cerr(CodeBadRequest, "创建任务授权必须携带合法生成分辨率、时长和画面比例"))
+		}
 	case GenerationAuthImageUpload:
 		if req.TemplateID != "" || req.TemplateVersion != 0 {
 			return generationAuthError(cerr(CodeBadRequest, "图片上传授权不得携带模板"))
+		}
+		if req.Resolution != "" || req.DurationSeconds != 0 || req.Ratio != "" {
+			return generationAuthError(cerr(CodeBadRequest, "图片上传授权不得携带生成参数"))
 		}
 	default:
 		return generationAuthError(cerr(CodeBadRequest, "generation_auth purpose 非法"))
@@ -228,9 +235,9 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 	if err != nil {
 		return generationAuthError(err)
 	}
-	policy, err := V3ServerPolicyForRow(row)
+	policy, err := V3ServerPolicyForGeneration(row, req.Resolution, req.DurationSeconds, req.Ratio)
 	if err != nil {
-		return generationAuthError(cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error()))
+		return generationAuthError(err)
 	}
 	execution.DeepSeek.SecretARN, err = s.providerExecutionSecretARN(ctx, ProviderDeepSeek)
 	if err != nil {

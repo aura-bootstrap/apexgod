@@ -6,6 +6,7 @@ import '../params_store.dart';
 import '../responsive.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../widgets/param_field.dart';
 import '../widgets/top_toast.dart';
 import 'config_form_page.dart';
 
@@ -237,109 +238,112 @@ class _V3PublishPageState extends State<V3PublishPage> {
     }
   }
 
-  List<String> get _resolutions {
-    final raw = getPath(store.data, 'server.allowed_resolutions');
-    if (raw is! List) return const ['768P', '2K'];
-    return [for (final item in raw) if (item is String) item];
-  }
-
-  void _toggleResolution(String resolution, bool selected) {
-    final current = _resolutions;
-    if (!selected && current.length == 1 && current.contains(resolution)) {
-      TopToast.show(context, '至少保留一种可用分辨率', error: true);
-      return;
-    }
-    final next = <String>[
-      for (final item in const ['768P', '2K'])
-        if (item == resolution ? selected : current.contains(item)) item,
-    ];
-    store.editFromForm('server.allowed_resolutions', next);
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => CenteredContent(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '用户版配置发布',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
+      builder: (context, _) => DefaultTabController(
+        length: 2,
+        child: CenteredContent(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
+                child: Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '用户版配置发布',
+                                style: TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
+                                style: TextStyle(fontSize: 12.5, color: t.dim),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SaveStateText(store: store),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    if (store.jsonError.isNotEmpty ||
+                        store.loadFailed ||
+                        (store.savePhase == SavePhase.failed &&
+                            store.saveError.isNotEmpty))
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.dangerSoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          store.jsonError.isNotEmpty
+                              ? store.jsonError
+                              : store.loadFailed
+                                  ? '参数加载失败，禁止自动发布：${store.saveError}'
+                                  : store.saveError,
+                          style: TextStyle(fontSize: 12.5, color: t.danger),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '配置只保存模板索引；标题批量加载，完整内容在查看或编辑时读取。',
-                        style: TextStyle(fontSize: 12.5, color: t.dim),
+                  ],
+                ),
+              ),
+              const TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: [
+                  Tab(key: Key('publish-tab-templates'), text: '模板管理'),
+                  Tab(key: Key('publish-tab-generation'), text: '生成配置'),
+                ],
+              ),
+              Expanded(
+                child: store.loading && store.data.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : TabBarView(
+                        children: [
+                          ListView(
+                            padding: const EdgeInsets.all(28),
+                            children: [
+                              _TemplateCard(
+                                templates: _summaries,
+                                loading: _summaryLoading,
+                                error: _summaryError,
+                                busy: _busy,
+                                detailLoading: _detailLoading,
+                                onRetry: _loadSummaries,
+                                onAdd: _editTemplate,
+                                onView: _viewTemplate,
+                                onEdit: _editTemplate,
+                                onDelete: _deleteTemplate,
+                              ),
+                            ],
+                          ),
+                          ListView(
+                            padding: const EdgeInsets.all(28),
+                            children: [_GenerationConfigCard(store: store)],
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                SaveStateText(store: store),
-              ],
-            ),
-            const SizedBox(height: 18),
-            if (store.jsonError.isNotEmpty ||
-                store.loadFailed ||
-                (store.savePhase == SavePhase.failed &&
-                    store.saveError.isNotEmpty))
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: t.dangerSoft,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  store.jsonError.isNotEmpty
-                      ? store.jsonError
-                      : store.loadFailed
-                          ? '参数加载失败，禁止自动发布：${store.saveError}'
-                          : store.saveError,
-                  style: TextStyle(fontSize: 12.5, color: t.danger),
-                ),
-              ),
-            if (store.loading && store.data.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else ...[
-              _TemplateCard(
-                templates: _summaries,
-                loading: _summaryLoading,
-                error: _summaryError,
-                busy: _busy,
-                detailLoading: _detailLoading,
-                onRetry: _loadSummaries,
-                onAdd: _editTemplate,
-                onView: _viewTemplate,
-                onEdit: _editTemplate,
-                onDelete: _deleteTemplate,
-              ),
-              const SizedBox(height: 16),
-              _ResolutionCard(
-                selected: _resolutions,
-                onChanged: _toggleResolution,
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -553,44 +557,227 @@ class _TemplateRow extends StatelessWidget {
   }
 }
 
-class _ResolutionCard extends StatelessWidget {
-  final List<String> selected;
-  final void Function(String resolution, bool selected) onChanged;
+class _GenerationConfigCard extends StatelessWidget {
+  final ConfigStore store;
 
-  const _ResolutionCard({required this.selected, required this.onChanged});
+  const _GenerationConfigCard({required this.store});
+
+  List<String> _options(String path, List<String> fallback) {
+    final raw = getPath(store.data, path);
+    if (raw is! List) return fallback;
+    return [for (final item in raw) if (item is String) item];
+  }
+
+  int _number(String path, int fallback) {
+    final raw = getPath(store.data, path);
+    return raw is num ? raw.toInt() : fallback;
+  }
+
+  Map<String, dynamic> get _duration {
+    final raw = getPath(store.data, 'server.duration_seconds');
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return const {'min': 4, 'max': 15, 'default': 8};
+  }
+
+  void _toggleResolution(BuildContext context, String resolution, bool selected) {
+    final current = _options('server.allowed_resolutions', const ['768P', '2K']);
+    if (!selected && current.length == 1 && current.contains(resolution)) {
+      TopToast.show(context, '至少保留一种生成分辨率', error: true);
+      return;
+    }
+    store.editFromForm('server.allowed_resolutions', <String>[
+      for (final item in const ['768P', '2K'])
+        if (item == resolution ? selected : current.contains(item)) item,
+    ]);
+  }
+
+  void _toggleRatio(BuildContext context, String ratio, bool selected) {
+    final current = _options('server.allowed_ratios', const ['16:9', '9:16']);
+    if (!selected && current.length == 1 && current.contains(ratio)) {
+      TopToast.show(context, '至少保留一种画面比例', error: true);
+      return;
+    }
+    store.editFromForm('server.allowed_ratios', <String>[
+      for (final item in const ['16:9', '9:16'])
+        if (item == ratio ? selected : current.contains(item)) item,
+    ]);
+  }
+
+  void _toggleOutput(BuildContext context, String resolution, bool selected) {
+    const order = ['original', '720P', '1080P', '2K', '4K'];
+    final current = _options('server.allowed_output_resolutions', order);
+    if (!selected && current.length == 1 && current.contains(resolution)) {
+      TopToast.show(context, '至少保留一种成品分辨率', error: true);
+      return;
+    }
+    final next = <String>[
+      for (final item in order)
+        if (item == resolution ? selected : current.contains(item)) item,
+    ];
+    store.editFromForm('server.allowed_output_resolutions', next);
+    final defaultResolution = getPath(store.data, 'server.default_output_resolution');
+    if (!next.contains(defaultResolution)) {
+      store.editFromForm('server.default_output_resolution', next.first);
+    }
+  }
+
+  String _outputLabel(String resolution) => switch (resolution) {
+        'original' => '原始（不转换）',
+        _ => resolution,
+      };
+
+  Widget _section(BuildContext context, String title, String subtitle, List<Widget> children) {
+    final t = context.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
+        ),
+        const SizedBox(height: 4),
+        Text(subtitle, style: TextStyle(fontSize: 12, color: t.dim)),
+        const SizedBox(height: 12),
+        ...children,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final resolutions = _options('server.allowed_resolutions', const ['768P', '2K']);
+    final ratios = _options('server.allowed_ratios', const ['16:9', '9:16']);
+    final outputs = _options(
+      'server.allowed_output_resolutions',
+      const ['original', '720P', '1080P', '2K', '4K'],
+    );
+    final duration = _duration;
+    final minimum = duration['min'] is num ? (duration['min'] as num).toInt() : 4;
+    final maximum = duration['max'] is num ? (duration['max'] as num).toInt() : 15;
+    final defaultDuration = duration['default'] is num ? (duration['default'] as num).toInt() : 8;
+    final defaultOutput = getPath(store.data, 'server.default_output_resolution') as String? ?? 'original';
+    final maxActive = _number('server.max_active_quota_units', 2);
+    final creditUpper = maxActive < 8 ? maxActive : 8;
+    final creditOptions = [for (var value = 1; value <= creditUpper; value++) '$value'];
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '可用分辨率',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: t.ink,
+            _section(context, '生成分辨率与 credit', '分辨率单价在创建任务时由服务端校验并冻结。', [
+              for (final resolution in const ['768P', '2K'])
+                Row(
+                  children: [
+                    Expanded(
+                      child: CheckboxListTile(
+                        key: Key('resolution-$resolution'),
+                        value: resolutions.contains(resolution),
+                        onChanged: (value) => _toggleResolution(context, resolution, value ?? false),
+                        title: Text(resolution),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 170,
+                      child: StyledDropdown(
+                        key: Key('credit-$resolution'),
+                        value: '${_number('server.resolution_credits.$resolution', resolution == '2K' ? 2 : 1)}',
+                        options: creditOptions,
+                        decoration: const InputDecoration(labelText: 'credit/任务'),
+                        onChanged: (value) {
+                          if (value != null) {
+                            store.editFromForm('server.resolution_credits.$resolution', int.parse(value));
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+            ]),
+            const SizedBox(height: 18),
+            Divider(color: t.border),
+            const SizedBox(height: 18),
+            _section(context, '时长', '用户版只能在最小与最大时长之间选择，默认时长也必须落在范围内。', [
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  for (final field in [
+                    ('min', '最短时长（秒）', minimum, 4, maximum),
+                    ('default', '默认时长（秒）', defaultDuration, minimum, maximum),
+                    ('max', '最长时长（秒）', maximum, minimum, 15),
+                  ])
+                    SizedBox(
+                      width: 190,
+                      child: StyledDropdown(
+                        key: Key('duration-${field.$1}'),
+                        value: '${field.$3}',
+                        options: [for (var value = field.$4; value <= field.$5; value++) '$value'],
+                        decoration: InputDecoration(labelText: field.$2),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          final next = Map<String, dynamic>.from(duration);
+                          next[field.$1] = int.parse(value);
+                          store.editFromForm('server.duration_seconds', next);
+                        },
+                      ),
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '至少保留一种；新建任务只能选择这里开放的分辨率。',
-              style: TextStyle(fontSize: 12, color: t.dim),
-            ),
-            const SizedBox(height: 10),
-            for (final resolution in const ['768P', '2K'])
-              CheckboxListTile(
-                key: Key('resolution-$resolution'),
-                value: selected.contains(resolution),
-                onChanged: (value) => onChanged(resolution, value ?? false),
-                title: Text(resolution),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
+            ]),
+            const SizedBox(height: 18),
+            Divider(color: t.border),
+            const SizedBox(height: 18),
+            _section(context, '画面比例', '至少开放一种；新建任务只能选择这里允许的比例。', [
+              for (final ratio in const ['16:9', '9:16'])
+                CheckboxListTile(
+                  key: Key('ratio-$ratio'),
+                  value: ratios.contains(ratio),
+                  onChanged: (value) => _toggleRatio(context, ratio, value ?? false),
+                  title: Text(ratio),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                ),
+            ]),
+            const SizedBox(height: 18),
+            Divider(color: t.border),
+            const SizedBox(height: 18),
+            _section(context, '成品分辨率（本地转换）', '仅在下载后由用户版本地转换，不进入上游请求，也不改变 credit；已创建任务沿用原设置。', [
+              Wrap(
+                children: [
+                  for (final resolution in const ['original', '720P', '1080P', '2K', '4K'])
+                    SizedBox(
+                      width: 210,
+                      child: CheckboxListTile(
+                        key: Key('output-$resolution'),
+                        value: outputs.contains(resolution),
+                        onChanged: (value) => _toggleOutput(context, resolution, value ?? false),
+                        title: Text(_outputLabel(resolution)),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                ],
               ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: 280,
+                child: StyledDropdown(
+                  key: const Key('default-output-resolution'),
+                  value: defaultOutput,
+                  options: outputs,
+                  labelOf: _outputLabel,
+                  decoration: const InputDecoration(labelText: '默认成品分辨率'),
+                  onChanged: (value) {
+                    if (value != null) store.editFromForm('server.default_output_resolution', value);
+                  },
+                ),
+              ),
+            ]),
           ],
         ),
       ),

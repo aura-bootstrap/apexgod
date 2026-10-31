@@ -337,6 +337,10 @@ func TestCreateIdempotencyAccessTokenAndQueries(t *testing.T) {
 		t.Fatalf("create status = %d, body=%s", first.Code, first.Body.String())
 	}
 	created := decodeCreate(t, first)
+	authorization := fixture.authorizer.requests[0]
+	if authorization.Resolution != "768P" || authorization.DurationSeconds != 8 || authorization.Ratio != "16:9" {
+		t.Fatalf("create generation settings did not reach billing authorization: %#v", authorization)
+	}
 	expectedJobID, expectedToken := createIdentity("retry-key-1")
 	if created.JobID != expectedJobID || created.JobAccessToken != expectedToken {
 		t.Fatalf("server replaced the preallocated identity: %#v", created)

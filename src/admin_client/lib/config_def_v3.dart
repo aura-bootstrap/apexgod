@@ -23,6 +23,17 @@ Map<String, dynamic> defaultV3Config() => <String, dynamic>{
   'server': <String, dynamic>{
     'templates': <Map<String, dynamic>>[],
     'allowed_resolutions': <String>['768P', '2K'],
+    'resolution_credits': <String, int>{'768P': 1, '2K': 2},
+    'duration_seconds': <String, int>{'min': 4, 'max': 15, 'default': 8},
+    'allowed_ratios': <String>['16:9', '9:16'],
+    'allowed_output_resolutions': <String>[
+      'original',
+      '720P',
+      '1080P',
+      '2K',
+      '4K',
+    ],
+    'default_output_resolution': 'original',
     'allowed_artifact_kinds': <String>['video'],
     'max_jobs_per_principal': 2,
     'max_artifacts': 4,
