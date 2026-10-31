@@ -667,7 +667,7 @@ class _GenerationConfigCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _section(context, '生成分辨率与 credit', '分辨率单价在创建任务时由服务端校验并冻结。', [
+            _section(context, 'AI生成分辨率（影响 credit 计费）', '分辨率单价在创建任务时由服务端校验并冻结。', [
               for (final resolution in const ['768P', '2K'])
                 Row(
                   children: [
@@ -698,6 +698,10 @@ class _GenerationConfigCard extends StatelessWidget {
                   ],
                 ),
             ]),
+            const SizedBox(height: 18),
+            Divider(color: t.border),
+            const SizedBox(height: 18),
+            _section(context, 'AI生成帧率（固定24帧）', '所有 AI 生成任务固定为 24 帧/秒，不参与 credit 计费。', const []),
             const SizedBox(height: 18),
             Divider(color: t.border),
             const SizedBox(height: 18),

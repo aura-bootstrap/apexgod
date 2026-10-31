@@ -228,6 +228,8 @@ void main() {
     });
     final box = await showWizard(t, state, () async => firstImage);
     expect(find.text('2K · 3 credits'), findsOneWidget);
+    expect(find.text('AI生成分辨率'), findsOneWidget);
+    expect(find.text('AI生成分辨率（影响 credit 计费） · AI生成帧率（固定24帧）'), findsOneWidget);
     expect(find.text('10'), findsOneWidget);
     expect(find.text('9:16'), findsOneWidget);
     await pickImage(t);

@@ -1126,7 +1126,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('publish-tab-generation')));
     await tester.pumpAndSettle();
-    expect(find.text('生成分辨率与 credit'), findsOneWidget);
+    expect(find.text('AI生成分辨率（影响 credit 计费）'), findsOneWidget);
+    expect(find.text('AI生成帧率（固定24帧）'), findsOneWidget);
     expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-2K'))).value, '2');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-min'))).value, '4');
