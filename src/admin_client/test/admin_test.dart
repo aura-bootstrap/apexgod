@@ -256,6 +256,7 @@ class _FakeApi extends AdminApi {
     required String batch,
     required int validDays,
     String note = '',
+    bool generationDev = false,
   }) async {
     final e = generateError;
     if (e != null) throw e;
