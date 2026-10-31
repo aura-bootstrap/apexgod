@@ -97,10 +97,21 @@ function Get-VersionFixturePaths {
 function New-VersionFixture {
   param([string]$Truth = '{"version":"3.0.0","build":1}')
   $root = New-FixtureRoot
+  $current = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'version.json') -Raw | ConvertFrom-Json
+  $curVersion = [string]$current.version
+  $curBuild = [string]$current.build
   foreach ($relative in (Get-VersionFixturePaths)) {
     $destination = Join-Path $root $relative
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $script:RepoRoot $relative) -Destination $destination
+    if ($relative -like '*pubspec.yaml') {
+      Replace-TestText -Path $destination -Old "$curVersion+$curBuild" -New '3.0.0+1'
+    } elseif ($relative -like '*.dart') {
+      Replace-TestText -Path $destination -Old "const kAppVersion = '$curVersion';" -New "const kAppVersion = '3.0.0';"
+    } else {
+      Replace-TestText -Path $destination -Old "#define MyAppVersion `"$curVersion`"" -New '#define MyAppVersion "3.0.0"'
+      Replace-TestText -Path $destination -Old "#define MyAppBuild `"$curBuild`"" -New '#define MyAppBuild "1"'
+    }
   }
   Write-TestFile -Path (Join-Path $root 'version.json') -Text $Truth
   return $root
