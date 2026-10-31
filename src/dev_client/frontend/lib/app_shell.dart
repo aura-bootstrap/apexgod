@@ -11,7 +11,7 @@ class NavItem {
   const NavItem(this.id, this.label, this.icon);
 }
 
-const kAppVersion = '3.1.0';
+const kAppVersion = '3.2.0';
 const v3NavItems = [
   NavItem('tasks', 'fake 任务', Icons.task_alt),
   NavItem('run', '运行与交付', Icons.play_circle_outline),
