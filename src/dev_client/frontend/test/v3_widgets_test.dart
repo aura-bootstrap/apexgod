@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:fengshen_dev_client/app_shell.dart';
 import 'package:fengshen_dev_client/app_state.dart';
 import 'package:fengshen_dev_client/cardkey.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
@@ -279,6 +280,33 @@ Future<void> selectStyledDropdown(WidgetTester tester, String key, String option
 }
 
 void main() {
+  testWidgets('sidebar separates workspace pages from user configuration', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: AppShell(
+        state: harness.state,
+        currentNav: 'tasks',
+        onNav: (_) {},
+        child: const Placeholder(),
+      ),
+    ));
+
+    expect(navWorkspace.map((item) => item.id), ['tasks', 'run']);
+    expect(navUserConfig.map((item) => item.id), ['templates', 'generation', 'versions']);
+    expect(find.byKey(const Key('nav-group-workspace')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
+    final workspaceY = tester.getTopLeft(find.text('工作区')).dy;
+    final runY = tester.getTopLeft(find.text('运行与交付')).dy;
+    final userConfigY = tester.getTopLeft(find.text('用户配置')).dy;
+    final templatesY = tester.getTopLeft(find.text('模板管理')).dy;
+    expect(workspaceY, lessThan(runY));
+    expect(runY, lessThan(userConfigY));
+    expect(userConfigY, lessThan(templatesY));
+  });
+
   testWidgets('activation key is masked by default and only revealed by the eye toggle', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
@@ -534,6 +562,52 @@ void main() {
     expect(harness.state.selectedTemplateDetail!.template.version, 2);
     expect(find.textContaining('当前编辑：默认正脸模板 · portrait-default · v2'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('workspace wizard reads the latest saved user configuration', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await harness.state.saveGeneration(
+      'portrait-default',
+      const GenerationConfig(
+        resolution: '2K',
+        credits: 2,
+        durationSeconds: 12,
+        ratio: '16:9',
+        outputResolution: '720P',
+        autoDownload: false,
+      ),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-updated-wizard'),
+            onPressed: () => showTaskWizard(
+              context,
+              harness.state,
+              imagePicker: () async => testImage,
+            ),
+            child: const Text('打开向导'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-updated-wizard')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.pumpAndSettle();
+    await nextWizardStep(tester);
+
+    expect(find.text('默认正脸模板 · v2'), findsOneWidget);
+    expect(find.text('AI 2K · 2 credits'), findsOneWidget);
+    expect(find.text('12 秒 · 24 帧'), findsOneWidget);
+    expect(find.text('成品 720P'), findsOneWidget);
+    expect(find.text('手动下载'), findsOneWidget);
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
   });
 

@@ -13,9 +13,11 @@ class NavItem {
 }
 
 const kAppVersion = '3.3.0';
-const v3NavItems = [
+const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
   NavItem('run', '运行与交付', Icons.play_circle_outline),
+];
+const navUserConfig = [
   NavItem('templates', '模板管理', Icons.article_outlined),
   NavItem('generation', '生成配置', Icons.tune),
   NavItem('versions', '版本管理', Icons.history),
@@ -165,36 +167,21 @@ class _Sidebar extends StatelessWidget {
       child: Column(children: [
         Expanded(
           child: ListView(children: [
-            for (final item in v3NavItems)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Material(
-                  color: current == item.id ? t.primarySoft : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    key: Key('nav_${item.id}'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => onNav(item.id),
-                    child: SizedBox(
-                      height: 42,
-                      child: Row(
-                        mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: compact ? 48 : 40,
-                            child: Icon(item.icon, size: 19,
-                                color: current == item.id ? t.primaryInk : t.dim),
-                          ),
-                          if (!compact)
-                            Text(item.label,
-                                style: TextStyle(fontSize: 12.5,
-                                    fontWeight: current == item.id ? FontWeight.w700 : FontWeight.w500,
-                                    color: current == item.id ? t.primaryInk : t.dim)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+            if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
+            for (final item in navWorkspace)
+              _NavTile(
+                item: item,
+                on: current == item.id,
+                compact: compact,
+                onTap: () => onNav(item.id),
+              ),
+            if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
+            for (final item in navUserConfig)
+              _NavTile(
+                item: item,
+                on: current == item.id,
+                compact: compact,
+                onTap: () => onNav(item.id),
               ),
           ]),
         ),
@@ -203,6 +190,79 @@ class _Sidebar extends StatelessWidget {
           LicenseCard(state: state),
         ],
       ]),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+      child: Row(children: [
+        Container(
+          width: 3,
+          height: 13,
+          decoration: BoxDecoration(color: t.primary, borderRadius: BorderRadius.circular(2)),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          text,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, letterSpacing: 1.5, color: t.ink),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Container(height: 1, color: t.border)),
+      ]),
+    );
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  final NavItem item;
+  final bool on;
+  final bool compact;
+  final VoidCallback onTap;
+  const _NavTile({required this.item, required this.on, required this.compact, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: on ? t.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          key: Key('nav_${item.id}'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: SizedBox(
+            height: 42,
+            child: Row(
+              mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: compact ? 48 : 40,
+                  child: Icon(item.icon, size: 19, color: on ? t.primaryInk : t.dim),
+                ),
+                if (!compact)
+                  Text(
+                    item.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                      color: on ? t.primaryInk : t.dim,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
