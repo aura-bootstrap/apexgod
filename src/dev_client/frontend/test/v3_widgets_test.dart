@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:fengshen_dev_client/app_shell.dart';
@@ -14,6 +13,7 @@ import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -310,6 +310,7 @@ void main() {
 
     expect(navWorkspace.map((item) => item.id), ['tasks', 'run']);
     expect(navUserConfig.map((item) => item.id), ['templates', 'generation', 'versions']);
+    expect(tester.getSize(find.byKey(const Key('app-sidebar'))).width, 236);
     expect(find.byKey(const Key('sidebar-brand-logo')), findsOneWidget);
     expect(find.text('峰神引擎'), findsOneWidget);
     expect(find.text('切片生成器 开发版 v$kAppVersion'), findsOneWidget);
@@ -621,15 +622,20 @@ void main() {
     await tester.pumpWidget(testApp(VersionsPage(state: harness.state)));
     await tester.pumpAndSettle();
 
-    expect(find.text('v2 · 默认正脸模板'), findsOneWidget);
-    expect(find.text('v1 · 默认正脸模板'), findsOneWidget);
-    expect(find.textContaining('单版本只读详情'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('version-compare-1')));
+    expect(find.text('版本管理'), findsOneWidget);
+    expect(find.text('当前版本 2'), findsOneWidget);
+    expect(find.text('v2'), findsOneWidget);
+    expect(find.text('v1'), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('single-version-panel')), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(find.byKey(const Key('version-item-1')));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
 
-    expect(find.text('统一行级 diff · v1 → v2'), findsOneWidget);
-    expect(find.text('− v1 删除'), findsOneWidget);
-    expect(find.text('+ v2 新增'), findsOneWidget);
+    expect(find.byKey(const Key('diff-panel')), findsOneWidget);
+    expect(find.byKey(const Key('sign-chip-1')), findsOneWidget);
+    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
     expect(find.textContaining('"resolution": "768P"'), findsOneWidget);
     expect(find.textContaining('"resolution": "2K"'), findsOneWidget);
   });

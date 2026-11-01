@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../diff.dart';
 import '../models.dart';
-import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/styled_dropdown.dart';
 import '../widgets/top_toast.dart';
@@ -320,168 +319,181 @@ class _VersionsPageState extends State<VersionsPage> {
             _activeId,
           for (final item in st.templates) item.id,
         ];
-        return CenteredContent(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 16,
-                  runSpacing: 12,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '本地历史与版本管理',
-                          style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                            color: t.ink,
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 10,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '版本管理',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      if (_history.isNotEmpty) ...[
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: t.primarySoft,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            '当前版本 ${_history.first.version}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: t.primaryInk,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '历史详情与对比在本地浏览，支持离线操作；版本不可变，旧任务快照不变。',
-                          style: TextStyle(fontSize: 12.5, color: t.dim),
-                        ),
                       ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          key: const Key('copy-version-button'),
-                          onPressed: !_busy && _picked.length == 1
-                              ? () => _copyVersion(_picked.single)
-                              : null,
-                          icon: const Icon(Icons.copy_all, size: 16),
-                          label: const Text('复制版本 JSON'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('duplicate-template-button'),
-                          onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
-                              ? _duplicate
-                              : null,
-                          icon: const Icon(Icons.content_copy, size: 16),
-                          label: Text(_picked.length == 1 ? '复制此版本为新 ID' : '复制当前版本为新 ID'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('rollback-template-button'),
-                          onPressed: !_busy && _picked.length == 1 ? _rollback : null,
-                          icon: const Icon(Icons.history, size: 16),
-                          label: const Text('回滚到此版本'),
-                        ),
-                        FilledButton.icon(
-                          key: const Key('paste-template-button'),
-                          onPressed: _busy ? null : _pasteCreate,
-                          icon: const Icon(Icons.content_paste_go, size: 16),
-                          label: const Text('粘贴 JSON 新建'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final selector = StyledDropdown(
-                          key: const Key('version-template-selector'),
-                          value: _activeId.isEmpty ? null : _activeId,
-                          options: options,
-                          labelOf: _templateLabel,
-                          showValue: _activeId.isNotEmpty,
-                          decoration: const InputDecoration(
-                            labelText: '当前模板',
-                            hintText: '选择当前分页中的模板',
-                          ),
-                          onChanged: (id) => unawaited(_chooseTemplate(id)),
-                        );
-                        final direct = Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                key: const Key('version-template-id-field'),
-                                controller: _id,
-                                enabled: !_busy,
-                                decoration: const InputDecoration(
-                                  labelText: '按模板 ID 读取历史',
-                                  hintText: '也可输入已删除模板的 ID',
-                                ),
-                                onSubmitted: (_) => _loadHistory(),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: OutlinedButton(
-                                key: const Key('load-template-history-button'),
-                                onPressed: _busy || _historyLoading
-                                    ? null
-                                    : () => _loadHistory(),
-                                child: const Text('读取历史'),
-                              ),
-                            ),
-                          ],
-                        );
-                        if (constraints.maxWidth < 720) {
-                          return Column(children: [
-                            selector,
-                            const SizedBox(height: 12),
-                            direct,
-                          ]);
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: selector),
-                            const SizedBox(width: 18),
-                            Expanded(child: direct),
-                          ],
-                        );
-                      },
-                    ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '单击版本只读查看；按住 Ctrl 单击或勾选两个版本进行统一行级 diff。'
-                  '红色为旧版本删除行，绿色为新版本新增行。',
-                  style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (constraints.maxWidth < 720) {
-                        return Column(children: [
-                          SizedBox(height: 210, child: _historyPanel()),
-                          const SizedBox(height: 12),
-                          Expanded(child: _content()),
-                        ]);
-                      }
-                      return Row(children: [
-                        SizedBox(width: 300, child: _historyPanel()),
-                        const SizedBox(width: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('copy-version-button'),
+                        onPressed: !_busy && _picked.length == 1
+                            ? () => _copyVersion(_picked.single)
+                            : null,
+                        icon: const Icon(Icons.copy_all, size: 15),
+                        label: const Text('复制 JSON'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('duplicate-template-button'),
+                        onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
+                            ? _duplicate
+                            : null,
+                        icon: const Icon(Icons.content_copy, size: 15),
+                        label: const Text('复制新 ID'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('rollback-template-button'),
+                        onPressed: !_busy && _picked.length == 1 ? _rollback : null,
+                        icon: const Icon(Icons.history, size: 15),
+                        label: const Text('回滚版本'),
+                      ),
+                      FilledButton.icon(
+                        key: const Key('paste-template-button'),
+                        onPressed: _busy ? null : _pasteCreate,
+                        icon: const Icon(Icons.content_paste_go, size: 15),
+                        label: const Text('新建版本'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '单击版本行只读查看；Ctrl+单击选择两个版本进行红−/绿+对比。'
+                '历史版本不可变，回滚会追加新版本，旧任务快照不变。',
+                style: TextStyle(fontSize: 12, color: t.dim),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final selector = StyledDropdown(
+                    key: const Key('version-template-selector'),
+                    value: _activeId.isEmpty ? null : _activeId,
+                    options: options,
+                    labelOf: _templateLabel,
+                    showValue: _activeId.isNotEmpty,
+                    decoration: const InputDecoration(
+                      labelText: '当前模板',
+                      hintText: '选择当前分页中的模板',
+                    ),
+                    onChanged: (id) => unawaited(_chooseTemplate(id)),
+                  );
+                  final direct = Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('version-template-id-field'),
+                          controller: _id,
+                          enabled: !_busy,
+                          decoration: const InputDecoration(
+                            labelText: '按模板 ID 读取历史',
+                            hintText: '也可输入已删除模板的 ID',
+                          ),
+                          onSubmitted: (_) => _loadHistory(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: OutlinedButton(
+                          key: const Key('load-template-history-button'),
+                          onPressed: _busy || _historyLoading
+                              ? null
+                              : () => _loadHistory(),
+                          child: const Text('读取历史'),
+                        ),
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth < 720) {
+                    return Column(children: [
+                      selector,
+                      const SizedBox(height: 12),
+                      direct,
+                    ]);
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: selector),
+                      const SizedBox(width: 18),
+                      Expanded(child: direct),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 720) {
+                      return Column(children: [
+                        SizedBox(height: 44, child: _versionChips()),
+                        const SizedBox(height: 10),
                         Expanded(child: _content()),
                       ]);
-                    },
-                  ),
+                    }
+                    return Row(children: [
+                      SizedBox(width: 256, child: _historyPanel()),
+                      const SizedBox(width: 14),
+                      Expanded(child: _content()),
+                    ]);
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
     );
+  }
+
+  String _fmtFull(DateTime? value) {
+    if (value == null) return '时间未知';
+    final d = value.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 
   Widget _historyPanel() {
@@ -513,24 +525,12 @@ class _VersionsPageState extends State<VersionsPage> {
         ),
       );
     } else {
-      child = ListView.builder(
+      child = ListView(
         padding: const EdgeInsets.all(8),
-        itemCount: _history.length,
-        itemBuilder: (context, index) {
-          final item = _history[index];
-          final selected = _picked.contains(item.version);
-          final background = !selected
-              ? Colors.transparent
-              : !_comparing
-                  ? t.primarySoft
-                  : item.version == _base
-                      ? t.dangerSoft
-                      : t.successSoft;
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Material(
-              color: background,
-              borderRadius: BorderRadius.circular(8),
+        children: [
+          for (final item in _history)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1),
               child: InkWell(
                 key: Key('version-item-${item.version}'),
                 borderRadius: BorderRadius.circular(8),
@@ -540,54 +540,61 @@ class _VersionsPageState extends State<VersionsPage> {
                           item.version,
                           additive: HardwareKeyboard.instance.isControlPressed,
                         ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _rowBackground(item.version),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                   child: Row(children: [
+                    if (_comparing && _picked.contains(item.version)) ...[
+                      _signChip(item.version),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      'v${item.version}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _picked.contains(item.version) ? t.primaryInk : t.ink,
+                      ),
+                    ),
+                    if (item.version == _history.first.version) ...[
+                      const SizedBox(width: 7),
+                      _currentVersionChip(item.version),
+                    ],
+                    const Spacer(),
                     SizedBox(
-                      width: 32,
-                      height: 32,
-                      child: Checkbox(
-                        key: Key('version-compare-${item.version}'),
-                        value: selected,
-                        onChanged: _busy
-                            ? null
-                            : (_) => _pick(item.version, additive: true),
+                      width: 96,
+                      child: Text(
+                        _fmtFull(item.savedAt),
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: AppConst.fontMono,
+                          color: t.faint,
+                        ),
                       ),
                     ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'v${item.version} · ${item.name}',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: selected ? t.primaryInk : t.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            item.savedAt == null ? '保存时间未知' : formatTaskTime(item.savedAt!),
-                            style: TextStyle(fontSize: 10.5, color: t.faint),
-                          ),
-                        ],
+                    const SizedBox(width: 2),
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: IconButton(
+                        key: Key('copy-version-${item.version}'),
+                        padding: EdgeInsets.zero,
+                        iconSize: 12.5,
+                        tooltip: '复制此版本导出 JSON',
+                        onPressed: _busy ? null : () => _copyVersion(item.version),
+                        icon: Icon(Icons.copy_all, color: t.faint),
                       ),
-                    ),
-                    IconButton(
-                      key: Key('copy-version-${item.version}'),
-                      onPressed: _busy ? null : () => _copyVersion(item.version),
-                      tooltip: '复制此版本导出 JSON',
-                      icon: Icon(Icons.copy_all, size: 16, color: t.faint),
-                      visualDensity: VisualDensity.compact,
                     ),
                   ]),
                 ),
               ),
             ),
-          );
-        },
+        ],
       );
     }
     return Container(
@@ -598,6 +605,91 @@ class _VersionsPageState extends State<VersionsPage> {
       ),
       clipBehavior: Clip.antiAlias,
       child: child,
+    );
+  }
+
+  Color _rowBackground(int version) {
+    final t = context.tokens;
+    if (!_picked.contains(version)) return Colors.transparent;
+    if (!_comparing) return t.primarySoft;
+    return version == _base ? t.dangerSoft : t.successSoft;
+  }
+
+  Widget _currentVersionChip(int version) {
+    final t = context.tokens;
+    return Container(
+      key: Key('current-version-chip-$version'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: t.primarySoft,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        '使用中',
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: t.primaryInk),
+      ),
+    );
+  }
+
+  Widget _signChip(int version) {
+    final t = context.tokens;
+    final isBase = version == _base;
+    return Container(
+      key: Key('sign-chip-$version'),
+      width: 14,
+      height: 14,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isBase ? t.danger : t.success,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        isBase ? '−' : '+',
+        style: const TextStyle(
+          fontSize: 10,
+          height: 1,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  Widget _versionChips() {
+    final t = context.tokens;
+    if (_historyError.isNotEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '历史版本读取失败：$_historyError',
+          style: TextStyle(fontSize: 12, color: t.danger),
+        ),
+      );
+    }
+    if (_historyLoading) return const Center(child: CircularProgressIndicator());
+    return ListView(
+      scrollDirection: Axis.horizontal,
+      children: [
+        for (final item in _history)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              key: Key('version-item-${item.version}'),
+              label: Text(
+                item.version == _history.first.version
+                    ? 'v${item.version} · 使用中'
+                    : 'v${item.version}',
+              ),
+              selected: _picked.contains(item.version),
+              onSelected: _busy
+                  ? null
+                  : (_) => _pick(
+                        item.version,
+                        additive: HardwareKeyboard.instance.isControlPressed,
+                      ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -629,7 +721,7 @@ class _VersionsPageState extends State<VersionsPage> {
       }
       final diff = _diff;
       if (diff == null) return const _PanelMessage(message: '暂无对比内容');
-      return _DiffPanel(from: _base, to: _target, diff: diff);
+      return _DiffPanel(diff: diff);
     }
     final version = _picked.single;
     final error = _detailErrors[version];
@@ -648,86 +740,40 @@ class _VersionsPageState extends State<VersionsPage> {
     if (detail == null || _detailLoading.contains(version)) {
       return _PanelMessage(message: '正在读取版本 v$version…');
     }
-    return _SingleVersionPanel(version: version, detail: detail);
+    return _SingleVersionPanel(detail: detail);
   }
 }
 
 class _SingleVersionPanel extends StatelessWidget {
-  final int version;
   final TemplateDetail detail;
-  const _SingleVersionPanel({required this.version, required this.detail});
+  const _SingleVersionPanel({required this.detail});
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     final lines = const JsonEncoder.withIndent('  ')
         .convert(detail.toInputJson())
         .split('\n');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${detail.template.name} · v$version',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${detail.template.id} · 单版本只读详情，包含文本字段与完整生成配置',
-              style: TextStyle(fontSize: 11.5, color: t.dim),
-            ),
-            const SizedBox(height: 12),
-            Expanded(child: _CodeLines(lines: lines)),
-          ],
-        ),
-      ),
-    );
+    return _CodeLines(key: const Key('single-version-panel'), lines: lines);
   }
 }
 
 class _DiffPanel extends StatelessWidget {
-  final int from;
-  final int to;
   final TemplateDiff diff;
-  const _DiffPanel({required this.from, required this.to, required this.diff});
+  const _DiffPanel({required this.diff});
 
   List<String> _lines(TemplateDetail detail) =>
       const JsonEncoder.withIndent('  ').convert(detail.toInputJson()).split('\n');
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     final rows = diffLines(_lines(diff.from), _lines(diff.to));
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '统一行级 diff · v$from → v$to',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
-            ),
-            const SizedBox(height: 4),
-            Row(children: [
-              Text('− v$from 删除', style: TextStyle(fontSize: 11.5, color: t.danger)),
-              const SizedBox(width: 16),
-              Text('+ v$to 新增', style: TextStyle(fontSize: 11.5, color: t.success)),
-            ]),
-            const SizedBox(height: 12),
-            Expanded(child: _DiffLines(rows: rows)),
-          ],
-        ),
-      ),
-    );
+    return _DiffLines(key: const Key('diff-panel'), rows: rows);
   }
 }
 
 class _CodeLines extends StatelessWidget {
   final List<String> lines;
-  const _CodeLines({required this.lines});
+  const _CodeLines({super.key, required this.lines});
 
   @override
   Widget build(BuildContext context) {
@@ -741,9 +787,9 @@ class _CodeLines extends StatelessWidget {
         final width = math.max(constraints.maxWidth, 76 + maxLength * 7.3).ceilToDouble();
         return Container(
           decoration: BoxDecoration(
-            color: t.bg,
+            color: t.surface,
             border: Border.all(color: t.border),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppConst.radiusCard),
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
@@ -754,18 +800,8 @@ class _CodeLines extends StatelessWidget {
                 itemCount: lines.length,
                 itemExtent: 21,
                 itemBuilder: (context, index) => Row(children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${index + 1}',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontFamily: AppConst.fontMono,
-                        color: t.faint,
-                      ),
-                    ),
-                  ),
+                  const SizedBox(width: 3),
+                  _LineNumber(value: index + 1),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Text(
@@ -792,7 +828,7 @@ class _CodeLines extends StatelessWidget {
 
 class _DiffLines extends StatelessWidget {
   final List<DiffRow> rows;
-  const _DiffLines({required this.rows});
+  const _DiffLines({super.key, required this.rows});
 
   @override
   Widget build(BuildContext context) {
@@ -806,9 +842,9 @@ class _DiffLines extends StatelessWidget {
         final width = math.max(constraints.maxWidth, 119 + maxLength * 7.3).ceilToDouble();
         return Container(
           decoration: BoxDecoration(
-            color: t.bg,
+            color: t.surface,
             border: Border.all(color: t.border),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppConst.radiusCard),
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
@@ -830,13 +866,19 @@ class _DiffLines extends StatelessWidget {
                     DiffKind.added => t.success,
                     DiffKind.context => t.ink,
                   };
+                  final bar = switch (row.kind) {
+                    DiffKind.removed => t.danger,
+                    DiffKind.added => t.success,
+                    DiffKind.context => Colors.transparent,
+                  };
                   return Container(
                     color: background,
                     child: Row(children: [
+                      Container(width: 3, height: 21, color: bar),
                       _LineNumber(value: row.oldLine),
                       _LineNumber(value: row.newLine),
                       SizedBox(
-                        width: 19,
+                        width: 16,
                         child: Text(
                           switch (row.kind) {
                             DiffKind.removed => '−',
@@ -884,7 +926,7 @@ class _LineNumber extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 44,
+      width: 40,
       child: Text(
         value == null ? '' : '$value',
         textAlign: TextAlign.right,

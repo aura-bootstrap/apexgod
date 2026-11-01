@@ -42,13 +42,10 @@ class AppShell extends StatelessWidget {
       body: Column(children: [
         const _V3TitleBar(),
         Expanded(
-          child: LayoutBuilder(builder: (context, constraints) {
-            final compact = constraints.maxWidth < 720;
-            return Row(children: [
-              _Sidebar(current: currentNav, onNav: onNav, compact: compact),
-              Expanded(child: child),
-            ]);
-          }),
+          child: Row(children: [
+            _Sidebar(current: currentNav, onNav: onNav),
+            Expanded(child: child),
+          ]),
         ),
         _StatusBar(state: state),
       ]),
@@ -295,69 +292,83 @@ class _WindowButton extends StatelessWidget {
 class _Sidebar extends StatelessWidget {
   final String current;
   final ValueChanged<String> onNav;
-  final bool compact;
-  const _Sidebar({required this.current, required this.onNav, required this.compact});
+  const _Sidebar({required this.current, required this.onNav});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Container(
-      width: compact ? 64 : 196,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-      decoration: BoxDecoration(color: t.surface, border: Border(right: BorderSide(color: t.border))),
-      child: Column(children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 0 : 4, 2, compact ? 0 : 4, 16),
-          child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset(
-                'assets/logo.png',
-                key: const Key('sidebar-brand-logo'),
-                width: 36,
-                height: 36,
-              ),
+      key: const Key('app-sidebar'),
+      width: 236,
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(right: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/logo.png',
+                    key: const Key('sidebar-brand-logo'),
+                    width: 36,
+                    height: 36,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '峰神引擎',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      Text(
+                        '切片生成器 开发版 v$kAppVersion',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: t.faint),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            if (!compact) ...[
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(
-                    '峰神引擎',
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
+          ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                const _SectionLabel('工作区', key: Key('nav-group-workspace')),
+                for (final item in navWorkspace)
+                  _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id),
                   ),
-                  Text(
-                    '切片生成器 开发版 v$kAppVersion',
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: t.faint),
+                const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
+                for (final item in navUserConfig)
+                  _NavTile(
+                    item: item,
+                    on: current == item.id,
+                    onTap: () => onNav(item.id),
                   ),
-                ]),
-              ),
-            ],
-          ]),
-        ),
-        Expanded(
-          child: ListView(children: [
-            if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
-            for (final item in navWorkspace)
-              _NavTile(
-                item: item,
-                on: current == item.id,
-                compact: compact,
-                onTap: () => onNav(item.id),
-              ),
-            if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
-            for (final item in navUserConfig)
-              _NavTile(
-                item: item,
-                on: current == item.id,
-                compact: compact,
-                onTap: () => onNav(item.id),
-              ),
-          ]),
-        ),
-      ]),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -392,42 +403,40 @@ class _SectionLabel extends StatelessWidget {
 class _NavTile extends StatelessWidget {
   final NavItem item;
   final bool on;
-  final bool compact;
   final VoidCallback onTap;
-  const _NavTile({required this.item, required this.on, required this.compact, required this.onTap});
+  const _NavTile({required this.item, required this.on, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: on ? t.primarySoft : Colors.transparent,
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: InkWell(
+        key: Key('nav_${item.id}'),
         borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          key: Key('nav_${item.id}'),
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: SizedBox(
-            height: 42,
-            child: Row(
-              mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: compact ? 48 : 40,
-                  child: Icon(item.icon, size: 19, color: on ? t.primaryInk : t.dim),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: on ? t.primarySoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
+          ),
+          child: Row(
+            children: [
+              Icon(item.icon, size: 17, color: on ? t.primaryInk : t.faint),
+              const SizedBox(width: 11),
+              Text(
+                item.label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                  color: on ? t.primaryInk : t.dim,
                 ),
-                if (!compact)
-                  Text(
-                    item.label,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                      color: on ? t.primaryInk : t.dim,
-                    ),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
