@@ -203,23 +203,58 @@ class _Sidebar extends StatelessWidget {
       width: compact ? 64 : 196,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
       decoration: BoxDecoration(color: t.surface, border: Border(right: BorderSide(color: t.border))),
-      child: ListView(children: [
-        if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
-        for (final item in navWorkspace)
-          _NavTile(
-            item: item,
-            on: current == item.id,
-            compact: compact,
-            onTap: () => onNav(item.id),
-          ),
-        if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
-        for (final item in navUserConfig)
-          _NavTile(
-            item: item,
-            on: current == item.id,
-            compact: compact,
-            onTap: () => onNav(item.id),
-          ),
+      child: Column(children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(compact ? 0 : 4, 2, compact ? 0 : 4, 16),
+          child: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/logo.png',
+                key: const Key('sidebar-brand-logo'),
+                width: 36,
+                height: 36,
+              ),
+            ),
+            if (!compact) ...[
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    '峰神引擎',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
+                  ),
+                  Text(
+                    '切片生成器 开发版 v$kAppVersion',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: t.faint),
+                  ),
+                ]),
+              ),
+            ],
+          ]),
+        ),
+        Expanded(
+          child: ListView(children: [
+            if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
+            for (final item in navWorkspace)
+              _NavTile(
+                item: item,
+                on: current == item.id,
+                compact: compact,
+                onTap: () => onNav(item.id),
+              ),
+            if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
+            for (final item in navUserConfig)
+              _NavTile(
+                item: item,
+                on: current == item.id,
+                compact: compact,
+                onTap: () => onNav(item.id),
+              ),
+          ]),
+        ),
       ]),
     );
   }

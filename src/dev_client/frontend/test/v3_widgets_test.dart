@@ -305,12 +305,17 @@ void main() {
 
     expect(navWorkspace.map((item) => item.id), ['tasks', 'run']);
     expect(navUserConfig.map((item) => item.id), ['templates', 'generation', 'versions']);
+    expect(find.byKey(const Key('sidebar-brand-logo')), findsOneWidget);
+    expect(find.text('峰神引擎'), findsOneWidget);
+    expect(find.text('切片生成器 开发版 v$kAppVersion'), findsOneWidget);
     expect(find.byKey(const Key('nav-group-workspace')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
+    final brandY = tester.getTopLeft(find.byKey(const Key('sidebar-brand-logo'))).dy;
     final workspaceY = tester.getTopLeft(find.text('工作区')).dy;
     final runY = tester.getTopLeft(find.text('运行')).dy;
     final userConfigY = tester.getTopLeft(find.text('用户配置')).dy;
     final templatesY = tester.getTopLeft(find.text('模板管理')).dy;
+    expect(brandY, lessThan(workspaceY));
     expect(workspaceY, lessThan(runY));
     expect(runY, lessThan(userConfigY));
     expect(userConfigY, lessThan(templatesY));
