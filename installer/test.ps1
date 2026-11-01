@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
@@ -526,6 +526,20 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
   Assert-True ($setup.Contains('Type: files; Name: "{app}\v3-data\app.lock"')) 'Uninstall lock cleanup escaped the V3 data root.'
   Assert-True ($make.Contains("'v3-data'")) 'Packaging cleanup omits V3 runtime data.'
+}
+
+Invoke-Test 'development build credentials are validated and normalized to base64' {
+  $raw = ('dev' + 'key with spaces').PadRight(32, 'x')
+  Assert-Equal 32 ([Text.Encoding]::UTF8.GetByteCount($raw)) 'Raw credential fixture size.'
+  Assert-Equal ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($raw))) (ConvertTo-DevelopmentKeyBase64 -Key $raw) 'Raw credential normalization.'
+
+  $bytes = [byte[]](0..31)
+  $encoded = [Convert]::ToBase64String($bytes)
+  Assert-Equal $encoded (ConvertTo-DevelopmentKeyBase64 -Key $encoded) 'Base64 credential normalization.'
+  Assert-Throws { ConvertTo-DevelopmentKeyBase64 -Key '' } '32'
+  Assert-Throws { ConvertTo-DevelopmentKeyBase64 -Key 'short' } '32'
+  Assert-Throws { ConvertTo-DevelopmentKeyBase64 -Key ([Convert]::ToBase64String([byte[]](0..15))) } '32'
+  Assert-Throws { ConvertTo-DevelopmentKeyBase64 -Key ('开'.PadRight(32, '发')) } '32'
 }
 
 Invoke-Test 'changed PowerShell files parse without executing make_all' {

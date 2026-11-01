@@ -43,6 +43,8 @@ type auth struct {
 	HardwareFingerprints []HardwareFingerprint `json:"hardware_fingerprints,omitempty"`
 	DeviceSignature      string                `json:"device_signature,omitempty"`
 	MigrationProof       string                `json:"migration_proof,omitempty"`
+	DevelopmentID        string                `json:"development_id,omitempty"`
+	DevelopmentSignature string                `json:"development_signature,omitempty"`
 }
 
 type envelope struct {

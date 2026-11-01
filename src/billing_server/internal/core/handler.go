@@ -27,6 +27,9 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	if err := json.Unmarshal(req.Body, &env); err != nil {
 		return errResp(CodeBadRequest, "请求体不是合法 JSON 信封")
 	}
+	if env.Action == "development-v3" {
+		return s.handleDevelopmentV3(ctx, env, req.SourceIP)
+	}
 	if env.Auth.CardKey == "" {
 		return errResp(CodeBadRequest, "缺少授权码 card_key")
 	}
@@ -143,6 +146,18 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 		}
 	case "verify-task":
 		if n, err := s.Hit(ctx, "verify-task", key+":"+ip, 60); err != nil {
+			return busy(err)
+		} else if n > 30 {
+			return rateLimitedResp(60), true
+		}
+	case "development-v3-preauth":
+		if n, err := s.Hit(ctx, "development-v3-preauth", ip, 60); err != nil {
+			return busy(err)
+		} else if n > 60 {
+			return rateLimitedResp(60), true
+		}
+	case "development-v3":
+		if n, err := s.Hit(ctx, "development-v3", key+":"+ip, 60); err != nil {
 			return busy(err)
 		} else if n > 30 {
 			return rateLimitedResp(60), true

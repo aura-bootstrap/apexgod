@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 
-import 'cardkey.dart';
 import 'models.dart';
 
 class ApiException implements Exception {
@@ -306,24 +305,6 @@ class EngineClient {
 
   Future<RunStateInfo> runState() async =>
       RunStateInfo.fromJson(await _send('GET', '/api/run/state'));
-
-  Future<CardkeyStatus> cardkeyStatus() async =>
-      CardkeyStatus.fromJson(await _send('GET', '/api/cardkey/status'));
-
-  Future<CardkeyStatus> cardkeyActivate(String cardKey) async {
-    final status = CardkeyStatus.fromJson(
-        await _send('POST', '/api/cardkey/activate', body: {'card_key': cardKey}));
-    if (!status.isActive) {
-      throw ApiException(200, status.message.trim().isNotEmpty ? status.message.trim() : '激活未完成，请重试', status.code);
-    }
-    return status;
-  }
-
-  Future<CardkeyStatus> cardkeyReconcile() async =>
-      CardkeyStatus.fromJson(await _send('POST', '/api/cardkey/reconcile', body: const {}));
-
-  Future<CardkeyStatus> cardkeyDeactivate() async =>
-      CardkeyStatus.fromJson(await _send('POST', '/api/cardkey/deactivate', body: const {}));
 
   Stream<EngineEvent> events() async* {
     final request = http.Request('GET', _uri('/events'));

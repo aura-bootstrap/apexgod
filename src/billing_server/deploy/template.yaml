@@ -29,6 +29,11 @@ Parameters:
     NoEcho: true
     MinLength: 32
     Description: param_key 信封加密主密钥(32 字节原文或 base64(32 字节))
+  DevelopmentKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: 开发版独立 HMAC 凭证(32 字节原文或 base64(32 字节);留空关闭 development-v3)
   AdminWebOrigin:
     Type: String
     Default: '*'
@@ -93,6 +98,7 @@ Resources:
           ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
+          DEVELOPMENT_KEY: !Ref DevelopmentKey
           DEEPSEEK_SECRET_ARN: !Ref DeepSeekSecretArn
           MINIMAX_SECRET_ARN: !Ref MiniMaxSecretArn
       # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
@@ -144,6 +150,7 @@ Resources:
           TABLE_REDIMO: !Ref RedimoTable
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey
+          DEVELOPMENT_KEY: !Ref DevelopmentKey
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref RedimoTable

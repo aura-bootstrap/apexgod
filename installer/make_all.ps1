@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [switch]$WithWeb,
   [switch]$WithAndroid
@@ -411,6 +411,25 @@ function Get-ChannelDefinitions {
   return $definitions
 }
 
+function ConvertTo-DevelopmentKeyBase64 {
+  param([string]$Key)
+  $normalized = if ($null -eq $Key) { '' } else { $Key.Trim() }
+  if ($normalized) {
+    try {
+      $decoded = [Convert]::FromBase64String($normalized)
+      if ($decoded.Length -eq 32) {
+        return [Convert]::ToBase64String($decoded)
+      }
+    } catch {
+    }
+  }
+  $raw = [Text.Encoding]::UTF8.GetBytes($normalized)
+  if ($raw.Length -ne 32) {
+    throw '开发版构建需要 FENGSHEN_DEVELOPMENT_KEY（32 字节原文或 base64(32 字节)）'
+  }
+  return [Convert]::ToBase64String($raw)
+}
+
 function Build-WindowsChannel {
   param(
     [Parameter(Mandatory = $true)][string]$Root,
@@ -429,7 +448,8 @@ function Build-WindowsChannel {
     $enginePath = Join-Path $Definition.ReleaseDir 'fengshen-engine.exe'
     $arguments = @('build', '-trimpath')
     if ($Definition.InternalFlavor) {
-      $arguments += @('-ldflags', '-X fengshen-slicer/internal/build.Flavor=internal')
+      $developmentKey = ConvertTo-DevelopmentKeyBase64 -Key ([Environment]::GetEnvironmentVariable('FENGSHEN_DEVELOPMENT_KEY'))
+      $arguments += @('-ldflags', "-X fengshen-slicer/internal/build.Flavor=internal -X fengshen-slicer/internal/build.DevelopmentKey=$developmentKey")
     }
     $arguments += @('-o', $enginePath, './cmd/fengshen-engine')
     Invoke-Native -FilePath 'go' -WorkingDirectory $Definition.BackendDir -Arguments $arguments

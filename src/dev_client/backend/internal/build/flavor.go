@@ -13,5 +13,8 @@ package build
 // Flavor 构建变体;ldflags -X 注入 "internal" 得内部版,其余一律视为 user。
 var Flavor = "user"
 
+// DevelopmentKey 仅由开发版发布构建注入;运行时沙盒可用环境变量覆盖。
+var DevelopmentKey string
+
 // IsInternal 内部版(true 时保留 debug 日志)。
 func IsInternal() bool { return Flavor == "internal" }

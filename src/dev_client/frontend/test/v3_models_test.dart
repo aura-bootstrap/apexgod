@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:fengshen_dev_client/cardkey.dart';
 import 'package:fengshen_dev_client/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -145,25 +144,6 @@ void main() {
       expect(body.containsKey('prompt'), isFalse);
       expect(body.containsKey('materials'), isFalse);
       expect(body.containsKey('execution_snapshot'), isFalse);
-    });
-
-    test('cardkey active state requires explicit active status and activated flag', () {
-      final active = CardkeyStatus.fromJson(const {
-        'status': 'active',
-        'activated': true,
-        'card_key': '****',
-        'machine_hash': 'ABCD-EF01-2345-6789',
-      });
-      final inconsistent = CardkeyStatus.fromJson(const {
-        'status': 'error',
-        'activated': true,
-        'code': 'LOCAL_AUTH_ERROR',
-      });
-
-      expect(active.isActive, isTrue);
-      expect(active.machineHash, 'ABCD-EF01-2345-6789');
-      expect(inconsistent.isActive, isFalse);
-      expect(inconsistent.isError, isTrue);
     });
   });
 }

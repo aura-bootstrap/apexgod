@@ -16,14 +16,12 @@ http.Response json(Object value, [int status = 200]) => http.Response.bytes(
     );
 
 void main() {
-  test('AppState init uses current APIs without config or automatic reconcile', () async {
+  test('AppState init uses current APIs without activation, config or reconcile', () async {
     final requests = <String>[];
     final mock = MockClient((request) async {
       final route = '${request.method} ${request.url.path}';
       requests.add(route);
       switch (route) {
-        case 'GET /api/cardkey/status':
-          return json({'status': 'inactive', 'activated': false});
         case 'GET /api/templates':
           expect(request.url.queryParameters, {'page': '1', 'page_size': '20'});
           return json({
@@ -71,15 +69,13 @@ void main() {
     await state.init();
 
     expect(state.engineConnected, isTrue);
-    expect(state.cardkey.isInactive, isTrue);
     expect(state.templates.single.id, 'portrait-template');
     expect(state.selectedTemplateId, 'portrait-template');
     expect(state.taskList.single.id, 'task-1');
     expect(state.running, isFalse);
+    expect(requests.where((route) => route.contains('/api/cardkey/')), isEmpty);
     expect(requests.where((route) => route.endsWith('/api/config')), isEmpty);
-    expect(requests.where((route) => route == 'POST /api/cardkey/reconcile'), isEmpty);
     expect(requests, containsAll([
-      'GET /api/cardkey/status',
       'GET /api/templates',
       'GET /api/tasks',
       'GET /api/run/state',

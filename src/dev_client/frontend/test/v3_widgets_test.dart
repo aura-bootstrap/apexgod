@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:fengshen_dev_client/app_shell.dart';
 import 'package:fengshen_dev_client/app_state.dart';
-import 'package:fengshen_dev_client/cardkey.dart';
 import 'package:fengshen_dev_client/engine_client.dart';
 import 'package:fengshen_dev_client/models.dart';
 import 'package:fengshen_dev_client/pages/generation_page.dart';
@@ -12,7 +11,6 @@ import 'package:fengshen_dev_client/pages/run_page.dart';
 import 'package:fengshen_dev_client/pages/templates_page.dart';
 import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/activate_dialog.dart';
 import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -103,7 +101,6 @@ http.Response jsonResponse(Object value, [int status = 200]) => http.Response.by
 class WidgetHarness {
   final List<TemplateDetail> currentDetails;
   final List<TemplateDetail> archivedDetails;
-  final bool active;
   Map<String, dynamic>? createdBody;
   Map<String, dynamic>? generationBody;
   late final EngineClient client;
@@ -112,7 +109,6 @@ class WidgetHarness {
   WidgetHarness({
     List<TemplateDetail>? details,
     List<TemplateDetail> archived = const [],
-    this.active = false,
   })  : currentDetails = details ?? [initialDetail],
         archivedDetails = archived {
     final mock = MockClient((request) async {
@@ -207,17 +203,6 @@ class WidgetHarness {
         .toList();
     state.templateTotal = state.templates.length;
     state.selectedTemplateId = state.templates.first.id;
-    if (active) {
-      state.cardkey = const CardkeyStatus(
-        true,
-        '****',
-        'ABCD-EFGH-IJKL-MNOP',
-        1,
-        2,
-        3,
-        'active',
-      );
-    }
   }
 
   Future<void> dispose() async {
@@ -281,7 +266,7 @@ Future<void> selectStyledDropdown(WidgetTester tester, String key, String option
 }
 
 void main() {
-  testWidgets('sidebar separates workspace pages from user configuration', (tester) async {
+  testWidgets('sidebar separates workspace pages from user configuration without activation UI', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
@@ -306,6 +291,10 @@ void main() {
     expect(workspaceY, lessThan(runY));
     expect(runY, lessThan(userConfigY));
     expect(userConfigY, lessThan(templatesY));
+    expect(find.text('无需激活 · 在线生成保留活动配额、限流与审计'), findsOneWidget);
+    expect(find.text('未激活'), findsNothing);
+    expect(find.text('立即激活 ›'), findsNothing);
+    expect(find.text('商业授权'), findsNothing);
   });
 
   testWidgets('RunPage separates the empty task card from logs', (tester) async {
@@ -322,41 +311,6 @@ void main() {
     expect(logTop - selectionBottom, 16);
   });
 
-  testWidgets('activation key is masked by default and only revealed by the eye toggle', (tester) async {
-    setSurface(tester);
-    final harness = WidgetHarness();
-    addTearDown(harness.dispose);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-activation'),
-            onPressed: () => showActivateDialog(context, harness.state),
-            child: const Text('打开激活'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-activation')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('card-key-field')),
-      'ABCD-EFGH-IJKL-MNOP',
-    );
-
-    TextField field() => tester.widget<TextField>(
-          find.byKey(const Key('card-key-field')),
-        );
-    expect(field().obscureText, isTrue);
-    expect(field().obscuringCharacter, '*');
-    await tester.tap(find.byKey(const Key('toggle-card-key-visibility')));
-    await tester.pump();
-    expect(field().obscureText, isFalse);
-    await tester.tap(find.byKey(const Key('toggle-card-key-visibility')));
-    await tester.pump();
-    expect(field().obscureText, isTrue);
-  });
 
   testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
@@ -437,7 +391,8 @@ void main() {
     expect(find.text('离线草稿'), findsOneWidget);
     expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
     expect(find.text(r'W:\output'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNull);
+    expect(find.text('无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-draft')));
     await tester.pumpAndSettle();
 
@@ -454,21 +409,21 @@ void main() {
     expect(result!.outputDir, r'W:\output');
   });
 
-  testWidgets('wizard requires an image and enables real run only with development authorization', (tester) async {
+  testWidgets('wizard requires an image and creates a real run without activation', (tester) async {
     setSurface(tester);
-    final inactive = WidgetHarness();
-    addTearDown(inactive.dispose);
-    PortraitVideoDraft? inactiveResult;
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    PortraitVideoDraft? result;
     await tester.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Builder(
         builder: (context) => Scaffold(
           body: FilledButton(
-            key: const Key('open-inactive-wizard'),
+            key: const Key('open-wizard'),
             onPressed: () async {
-              inactiveResult = await showTaskWizard(
+              result = await showTaskWizard(
                 context,
-                inactive.state,
+                harness.state,
                 imagePicker: () async => testImage,
               );
             },
@@ -477,37 +432,12 @@ void main() {
         ),
       ),
     ));
-    await tester.tap(find.byKey(const Key('open-inactive-wizard')));
+    await tester.tap(find.byKey(const Key('open-wizard')));
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
     expect(find.byKey(const Key('create-draft')), findsNothing);
-    expect(inactiveResult, isNull);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
+    expect(result, isNull);
 
-    final active = WidgetHarness(active: true);
-    addTearDown(active.dispose);
-    PortraitVideoDraft? activeResult;
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-active-wizard'),
-            onPressed: () async {
-              activeResult = await showTaskWizard(
-                context,
-                active.state,
-                imagePicker: () async => testImage,
-              );
-            },
-            child: const Text('打开向导'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-active-wizard')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('portrait-image-picker')));
     await tester.pumpAndSettle();
     await nextWizardStep(tester);
@@ -515,10 +445,11 @@ void main() {
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
     await tester.pump();
     await nextWizardStep(tester);
+    expect(find.text('运行需开发授权'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-and-run')));
     await tester.pumpAndSettle();
-    expect(activeResult!.runNow, isTrue);
+    expect(result!.runNow, isTrue);
   });
 
   testWidgets('TemplatesPage creates a local template without provider settings', (tester) async {

@@ -36,11 +36,6 @@ class _RunPageState extends State<RunPage> {
       return;
     }
     try {
-      await st.refreshCardkey(reconcile: true);
-      if (!st.cardkey.isActive) {
-        _toast('真实生成需要有效的专用开发授权', error: true);
-        return;
-      }
       await st.runTask(id);
       _toast('任务 $id 已请求运行');
     } on ApiException catch (e) {

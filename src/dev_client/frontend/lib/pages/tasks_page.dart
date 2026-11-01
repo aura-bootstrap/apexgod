@@ -59,14 +59,6 @@ class _TasksPageState extends State<TasksPage> {
     try {
       final r = await showTaskWizard(context, st);
       if (r == null || !mounted) return;
-      if (r.runNow) {
-        await st.refreshCardkey(reconcile: true);
-        if (!mounted) return;
-        if (!st.cardkey.isActive) {
-          TopToast.show(context, '真实生成需要有效的专用开发授权；可改用「仅创建」保存离线草稿', error: true);
-          return;
-        }
-      }
       try {
         final tk = await st.createTask(r);
         if (!mounted) return;
@@ -88,11 +80,6 @@ class _TasksPageState extends State<TasksPage> {
 
   Future<void> _run(TaskInfo tk) async {
     try {
-      await st.refreshCardkey(reconcile: true);
-      if (!st.cardkey.isActive) {
-        _toast('真实生成需要有效的专用开发授权', error: true);
-        return;
-      }
       await st.runTask(tk.id);
       if (!mounted) return;
       TopToast.show(context, '任务 ${tk.id} 已请求运行');

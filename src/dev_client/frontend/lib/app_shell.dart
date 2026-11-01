@@ -3,7 +3,6 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
 import 'theme.dart';
-import 'widgets/license_card.dart';
 
 class NavItem {
   final String id;
@@ -47,7 +46,7 @@ class AppShell extends StatelessWidget {
           child: LayoutBuilder(builder: (context, constraints) {
             final compact = constraints.maxWidth < 720;
             return Row(children: [
-              _Sidebar(state: state, current: currentNav, onNav: onNav, compact: compact),
+              _Sidebar(current: currentNav, onNav: onNav, compact: compact),
               Expanded(child: child),
             ]);
           }),
@@ -66,7 +65,7 @@ class AppShell extends StatelessWidget {
                 style: TextStyle(fontSize: 10.5, color: t.dim)),
             const Spacer(),
             Text(
-              '专用开发授权免点数 · 保留活动配额、限流与审计',
+              '无需激活 · 在线生成保留活动配额、限流与审计',
               style: TextStyle(fontSize: 10.5, color: t.success),
             ),
             const SizedBox(width: 12),
@@ -151,11 +150,10 @@ class _WindowButton extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  final AppState state;
   final String current;
   final ValueChanged<String> onNav;
   final bool compact;
-  const _Sidebar({required this.state, required this.current, required this.onNav, required this.compact});
+  const _Sidebar({required this.current, required this.onNav, required this.compact});
 
   @override
   Widget build(BuildContext context) {
@@ -164,31 +162,23 @@ class _Sidebar extends StatelessWidget {
       width: compact ? 64 : 196,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
       decoration: BoxDecoration(color: t.surface, border: Border(right: BorderSide(color: t.border))),
-      child: Column(children: [
-        Expanded(
-          child: ListView(children: [
-            if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
-            for (final item in navWorkspace)
-              _NavTile(
-                item: item,
-                on: current == item.id,
-                compact: compact,
-                onTap: () => onNav(item.id),
-              ),
-            if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
-            for (final item in navUserConfig)
-              _NavTile(
-                item: item,
-                on: current == item.id,
-                compact: compact,
-                onTap: () => onNav(item.id),
-              ),
-          ]),
-        ),
-        if (!compact) ...[
-          const SizedBox(height: 12),
-          LicenseCard(state: state),
-        ],
+      child: ListView(children: [
+        if (!compact) const _SectionLabel('工作区', key: Key('nav-group-workspace')),
+        for (final item in navWorkspace)
+          _NavTile(
+            item: item,
+            on: current == item.id,
+            compact: compact,
+            onTap: () => onNav(item.id),
+          ),
+        if (!compact) const _SectionLabel('用户配置', key: Key('nav-group-user-config')),
+        for (final item in navUserConfig)
+          _NavTile(
+            item: item,
+            on: current == item.id,
+            compact: compact,
+            onTap: () => onNav(item.id),
+          ),
       ]),
     );
   }

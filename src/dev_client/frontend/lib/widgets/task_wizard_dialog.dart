@@ -279,9 +279,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             const SizedBox(width: 10),
             FilledButton.icon(
               key: const ValueKey('create-and-run'),
-              onPressed: !_loadingTemplate && widget.state.cardkey.isActive ? () => _finish(true) : null,
+              onPressed: _loadingTemplate ? null : () => _finish(true),
               icon: const Icon(Icons.play_arrow, size: 17),
-              label: Text(widget.state.cardkey.isActive ? '创建并运行' : '运行需开发授权'),
+              label: const Text('创建并运行'),
             ),
           ],
         ]),
@@ -416,7 +416,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             ]),
           ),
           const SizedBox(height: 8),
-          Text('AI生成分辨率影响 credit 计费；开发授权免收点数，但仍受活动配额、限流和审计约束。成品分辨率只用于下载后的本地转换。',
+          Text('AI生成分辨率影响 credit 计费；开发版无需激活，在线生成仍受活动配额、限流和审计约束。成品分辨率只用于下载后的本地转换。',
               style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45)),
         ],
       ]),
@@ -497,16 +497,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: widget.state.cardkey.isActive ? t.successSoft : t.bg,
+            color: t.successSoft,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Text(
-            widget.state.cardkey.isActive
-                ? '开发授权有效，可创建并运行；仍受活动配额、限流和审计约束。'
-                : '当前未激活开发授权，只能离线创建草稿；稍后可激活并运行。',
+            '无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。',
             style: TextStyle(
               fontSize: 12,
-              color: widget.state.cardkey.isActive ? t.success : t.dim,
+              color: t.success,
               height: 1.4,
             ),
           ),

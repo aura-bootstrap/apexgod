@@ -9,8 +9,13 @@ import (
 	"sync"
 )
 
+type v3ConfigGuard interface {
+	fetchV3(context.Context, string, int64) (*V3Config, *V3ConfigRef, error)
+	GenerationEnvelope(context.Context, string, *V3ConfigRef) (json.RawMessage, error)
+}
+
 type V3ConfigCache struct {
-	guard  *Guard
+	guard  v3ConfigGuard
 	path   string
 	mu     sync.Mutex
 	config *V3Config
@@ -22,7 +27,7 @@ type v3ConfigCacheFile struct {
 	Ref    *V3ConfigRef    `json:"config_ref"`
 }
 
-func OpenV3ConfigCache(guard *Guard, path string) *V3ConfigCache {
+func OpenV3ConfigCache(guard v3ConfigGuard, path string) *V3ConfigCache {
 	cache := &V3ConfigCache{guard: guard, path: path}
 	raw, err := os.ReadFile(path)
 	if err != nil {

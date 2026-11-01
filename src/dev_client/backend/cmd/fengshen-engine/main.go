@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/v3"
@@ -168,7 +169,17 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		hub: newEventHub(), toolStatus: v3.InspectToolchain(exeDir, injected), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
 	}
-	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(dataRoot, "server-config.json"))
+	developmentKey := strings.TrimSpace(build.DevelopmentKey)
+	if override := strings.TrimSpace(os.Getenv("FENGSHEN_DEVELOPMENT_KEY")); override != "" {
+		developmentKey = override
+	}
+	developmentGuard, err := cardkey.NewDevelopmentGuard(dataRoot, developmentKey)
+	if err != nil {
+		_ = store.Close()
+		unlock()
+		return nil, err
+	}
+	s.v3Config = cardkey.OpenV3ConfigCache(developmentGuard, filepath.Join(dataRoot, "server-config.json"))
 	s.v3 = &v3engine.Engine{
 		Store: store, Guard: s.v3Config, Development: repository,
 		Converter:     &localVideoConverter{exeDir: exeDir, injected: injected},
@@ -270,10 +281,6 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.handleTaskArtifacts)
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("GET /api/run/state", s.handleRunState)
-	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
-	mux.HandleFunc("POST /api/cardkey/reconcile", s.handleCardkeyReconcile)
-	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
-	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
 	mux.HandleFunc("GET /events", s.hub.handleSSE)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Host != "" || !strings.HasPrefix(r.URL.Path, "/") {

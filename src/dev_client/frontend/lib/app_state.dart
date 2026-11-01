@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'cardkey.dart';
 import 'engine_client.dart';
 import 'models.dart';
 
@@ -22,8 +21,6 @@ class AppState extends ChangeNotifier {
 
   AppState(this.client, {this.enablePolling = true});
 
-  CardkeyStatus cardkey = CardkeyStatus.inactive;
-  String cardkeyError = '';
   bool engineConnected = false;
 
   List<TemplateSummary> templates = const [];
@@ -74,7 +71,6 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    await refreshCardkey();
     await Future.wait([refreshTemplates(), refreshTasks(toLatest: true), refreshRunState()]);
     engineConnected = true;
     notifyListeners();
@@ -85,37 +81,6 @@ class AppState extends ChangeNotifier {
         if (running) unawaited(refreshTasks());
       });
     }
-  }
-
-  Future<void> refreshCardkey({bool reconcile = false}) async {
-    try {
-      final next = reconcile ? await client.cardkeyReconcile() : await client.cardkeyStatus();
-      if (next.isActive || next.isInactive) {
-        cardkey = next;
-        cardkeyError = '';
-      } else {
-        cardkeyError = next.displayMessage;
-      }
-    } on ApiException catch (error) {
-      cardkeyError = error.message.trim().isEmpty ? '授权状态查询失败，请重试' : error.message.trim();
-    } catch (_) {
-      cardkeyError = '授权状态查询失败，请重试';
-    }
-    notifyListeners();
-  }
-
-  Future<void> activateCard(String key) async {
-    final next = await client.cardkeyActivate(key);
-    if (!next.isActive) throw const ApiException(200, '激活未完成，请重试');
-    cardkey = next;
-    cardkeyError = '';
-    notifyListeners();
-  }
-
-  Future<void> deactivateCard() async {
-    cardkey = await client.cardkeyDeactivate();
-    cardkeyError = '';
-    notifyListeners();
   }
 
   Future<void> refreshTemplates({int? page, String? query, int? pageSize}) async {

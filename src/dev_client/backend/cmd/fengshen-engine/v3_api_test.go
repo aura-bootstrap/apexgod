@@ -151,8 +151,8 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 		t.Fatalf("local API accepted a request without TOKEN: %d", response.StatusCode)
 	}
 	status, data := localRequest(t, client, http.MethodGet, httpServer.URL+"/api/cardkey/status", srv.token, nil)
-	if status != http.StatusOK || !strings.Contains(string(data), `"status":"inactive"`) {
-		t.Fatalf("local authorization status failed: %d %s", status, data)
+	if status != http.StatusNotFound {
+		t.Fatalf("development activation route must not exist: %d %s", status, data)
 	}
 
 	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/templates", srv.token, templateInput("portrait-template"))

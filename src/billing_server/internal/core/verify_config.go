@@ -17,25 +17,40 @@ func (s *Server) verifyAndResolveConfig(ctx context.Context, env Envelope, sourc
 // verifyAndResolveConfigForClient 在 generation_auth 场景额外核对未签名的 client_version
 // 与已签名 task_info.ver 一致，防止调用方用外部字段绕过版本锁路由。
 func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelope, sourceIP, requiredClientVersion string) (*resolvedConfig, error) {
-	key, err := NormalizeCardKey(env.Auth.CardKey)
-	if err != nil {
-		return nil, cerr(CodeBadRequest, err.Error())
-	}
-	env.Auth.CardKey = key
-	mh, err := NormalizeMachineHash(env.Auth.MachineHash)
-	if err != nil {
-		return nil, cerr(CodeBadRequest, err.Error())
-	}
-	env.Auth.MachineHash = mh
-	if env.Action != "verify-task" {
-		return nil, cerr(CodeBadRequest, "配置解析仅接受 verify-task")
-	}
-	if resp, limited := s.authorizeEnvelopeGates(ctx, env, sourceIP); limited {
-		return nil, &codedError{code: resp.Code, msg: resp.Message}
-	}
-	c, err := s.verifyAction(ctx, env.Auth, "verify-task", env.TaskInfo)
-	if err != nil {
-		return nil, err
+	development := env.Action == "development-v3"
+	var developmentID, principal, paramKeyEnc string
+	var generationDev bool
+	var expiresAt int64
+	if development {
+		var err error
+		developmentID, expiresAt, err = s.authorizeDevelopmentV3(ctx, env, sourceIP)
+		if err != nil {
+			return nil, err
+		}
+		principal = "dev:" + developmentID
+		generationDev = true
+	} else {
+		key, err := NormalizeCardKey(env.Auth.CardKey)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, err.Error())
+		}
+		env.Auth.CardKey = key
+		mh, err := NormalizeMachineHash(env.Auth.MachineHash)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, err.Error())
+		}
+		env.Auth.MachineHash = mh
+		if env.Action != "verify-task" {
+			return nil, cerr(CodeBadRequest, "配置解析仅接受 verify-task")
+		}
+		if resp, limited := s.authorizeEnvelopeGates(ctx, env, sourceIP); limited {
+			return nil, &codedError{code: resp.Code, msg: resp.Message}
+		}
+		c, err := s.verifyAction(ctx, env.Auth, "verify-task", env.TaskInfo)
+		if err != nil {
+			return nil, err
+		}
+		principal, paramKeyEnc, generationDev, expiresAt = c.PK, c.ParamKeyEnc, c.GenerationDev, c.ExpiresAt
 	}
 
 	var ti map[string]any
@@ -47,6 +62,9 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 	track, err := configTrackFromTaskInfo(ti)
 	if err != nil {
 		return nil, cerr(CodeTaskInfoInvalid, err.Error())
+	}
+	if development && track != ConfigTrackV3 {
+		return nil, cerr(CodeForbidden, "开发凭证仅接受 V3 配置轨道")
 	}
 	if requiredClientVersion != "" {
 		signedVersion, ok := ti["ver"].(string)
@@ -114,7 +132,8 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 	return &resolvedConfig{
 		Track: track, ParamVersion: paramVersion, ContractVersion: contractVersion, Unchanged: unchanged,
 		ClientParams: clientParams, ServerPolicy: serverPolicy,
-		ParamKeyEnc: c.ParamKeyEnc, GenerationDev: c.GenerationDev, Principal: c.PK, ExpiresAt: c.ExpiresAt,
+		ParamKeyEnc: paramKeyEnc, GenerationDev: generationDev, Principal: principal, ExpiresAt: expiresAt,
+		DevelopmentID: developmentID,
 	}, nil
 }
 

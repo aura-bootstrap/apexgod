@@ -134,9 +134,10 @@ if ($Profile) { $awsBase += @('--profile', $Profile) }
 if ($First) {
   Assert-Tool 'sam' 'sam cli 缺失(choco install awssamcli)'
   $env:PYTHONUTF8 = '1'   # 中文 Windows 下强制 sam(Python)以 UTF-8 读取含中文注释的 template.yaml,否则报 gbk 解码错
-  $rootPw     = Get-Secret 'ADMIN_ROOT_PASSWORD' 'admin-root-password'
-  $sessionKey = Get-Secret 'SESSION_KEY' 'session-key'
-  $masterKey  = Get-Secret 'MASTER_KEY' 'master-key'
+  $rootPw         = Get-Secret 'ADMIN_ROOT_PASSWORD' 'admin-root-password'
+  $sessionKey     = Get-Secret 'SESSION_KEY' 'session-key'
+  $masterKey      = Get-Secret 'MASTER_KEY' 'master-key'
+  $developmentKey = Get-Secret 'DEVELOPMENT_KEY' 'development-key'
   if (-not $rootPw) { $rootPw = Read-Host 'AdminRootPassword (>=8 位,超级管理员 root 初始密码;首次登录后请改密;或用 ssm_seed.ps1 预先种入 SSM)' }
   if (-not $masterKey) { $masterKey = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份;或用 ssm_seed.ps1 预先种入 SSM)' }
   if (-not $sessionKey) {
@@ -147,6 +148,7 @@ if ($First) {
   if ($rootPw.Length -lt 8) { throw 'AdminRootPassword 至少 8 位' }
   if (-not (Test-Key32 $sessionKey)) { throw 'SessionKey 须为 32 字节原文或 base64(32字节)' }
   if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
+  if ($developmentKey -and -not (Test-Key32 $developmentKey)) { throw 'DevelopmentKey 须为 32 字节原文或 base64(32字节)' }
 
   Write-Host "== sam deploy(建/更新 redimo 单表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
   # sam 拒绝 "Key=" 形式的空值 override;模板对三项 ARN 已有 Default '',
@@ -155,7 +157,8 @@ if ($First) {
   foreach ($pair in @(
     @{ K = 'GenerationApiRoleArn'; V = $GenerationApiRoleArn },
     @{ K = 'DeepSeekSecretArn';    V = $DeepSeekSecretArn },
-    @{ K = 'MiniMaxSecretArn';     V = $MiniMaxSecretArn }
+    @{ K = 'MiniMaxSecretArn';     V = $MiniMaxSecretArn },
+    @{ K = 'DevelopmentKey';       V = $developmentKey }
   )) {
     if ($pair.V) { $overrides += "$($pair.K)=$($pair.V)" }
   }
