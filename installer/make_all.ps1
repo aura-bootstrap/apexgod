@@ -425,7 +425,7 @@ function ConvertTo-DevelopmentKeyBase64 {
   }
   $raw = [Text.Encoding]::UTF8.GetBytes($normalized)
   if ($raw.Length -ne 32) {
-    throw '开发版构建需要 FENGSHEN_DEVELOPMENT_KEY（32 字节原文或 base64(32 字节)）'
+    throw '开发版构建密钥须为 32 字节原文或 base64(32 字节)'
   }
   return [Convert]::ToBase64String($raw)
 }
@@ -448,7 +448,7 @@ function Build-WindowsChannel {
     $enginePath = Join-Path $Definition.ReleaseDir 'fengshen-engine.exe'
     $arguments = @('build', '-trimpath')
     if ($Definition.InternalFlavor) {
-      $developmentKey = ConvertTo-DevelopmentKeyBase64 -Key ([Environment]::GetEnvironmentVariable('FENGSHEN_DEVELOPMENT_KEY'))
+      $developmentKey = ConvertTo-DevelopmentKeyBase64 -Key '3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk='
       $arguments += @('-ldflags', "-X fengshen-slicer/internal/build.Flavor=internal -X fengshen-slicer/internal/build.DevelopmentKey=$developmentKey")
     }
     $arguments += @('-o', $enginePath, './cmd/fengshen-engine')
