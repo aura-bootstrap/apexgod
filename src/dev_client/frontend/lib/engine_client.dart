@@ -258,6 +258,15 @@ class EngineClient {
     return TaskInfo.fromJson(task.cast<String, dynamic>());
   }
 
+  Future<String> nextTaskName() async {
+    final response = await _send('GET', '/api/tasks/next-name');
+    final name = response['name'];
+    if (name is! String || name.trim().isEmpty) {
+      throw const FormatException('V3 默认任务名响应缺少 name');
+    }
+    return name;
+  }
+
   Future<TaskInfo> taskDetail(String id) async =>
       TaskInfo.fromJson(await _send('GET', '/api/tasks/${Uri.encodeComponent(id)}'));
 

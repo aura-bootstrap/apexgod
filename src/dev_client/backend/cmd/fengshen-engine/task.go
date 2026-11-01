@@ -87,6 +87,15 @@ func (s *server) handleTaskLatest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"task": job})
 }
 
+func (s *server) handleTaskNextName(w http.ResponseWriter, r *http.Request) {
+	name, err := s.v3Store.NextJobName(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "V3 默认任务名读取失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"name": name})
+}
+
 func (s *server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
 	job, err := s.v3Store.Get(r.Context(), r.PathValue("id"))
 	if err != nil {

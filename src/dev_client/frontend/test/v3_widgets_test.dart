@@ -101,6 +101,7 @@ http.Response jsonResponse(Object value, [int status = 200]) => http.Response.by
 class WidgetHarness {
   final List<TemplateDetail> currentDetails;
   final List<TemplateDetail> archivedDetails;
+  final String nextTaskName;
   Map<String, dynamic>? createdBody;
   Map<String, dynamic>? generationBody;
   late final EngineClient client;
@@ -109,11 +110,15 @@ class WidgetHarness {
   WidgetHarness({
     List<TemplateDetail>? details,
     List<TemplateDetail> archived = const [],
+    this.nextTaskName = '任务1',
   })  : currentDetails = details ?? [initialDetail],
         archivedDetails = archived {
     final mock = MockClient((request) async {
       final path = request.url.path;
       final allDetails = [...currentDetails, ...archivedDetails];
+      if (request.method == 'GET' && path == '/api/tasks/next-name') {
+        return jsonResponse({'name': nextTaskName});
+      }
       if (request.method == 'GET' && path == '/api/templates') {
         return jsonResponse({
           'templates': currentDetails.map(summaryJson).toList(),
@@ -426,7 +431,7 @@ void main() {
 
   testWidgets('wizard requires an image and creates a real run without activation', (tester) async {
     setSurface(tester);
-    final harness = WidgetHarness();
+    final harness = WidgetHarness(nextTaskName: '任务7');
     addTearDown(harness.dispose);
     PortraitVideoDraft? result;
     await tester.pumpWidget(MaterialApp(
@@ -460,7 +465,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
     await tester.pump();
     await nextWizardStep(tester);
-    expect(find.text('按本地顺序自动命名'), findsOneWidget);
+    expect(find.text('任务7'), findsOneWidget);
+    expect(find.text('按本地顺序自动命名'), findsNothing);
     expect(find.text('运行需开发授权'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-and-run')));

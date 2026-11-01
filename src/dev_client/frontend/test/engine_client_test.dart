@@ -27,6 +27,8 @@ void main() {
       final route = '${request.method} ${request.url.path}';
       requests.add(route);
       switch (route) {
+        case 'GET /api/tasks/next-name':
+          return jsonResponse({'name': '任务3'});
         case 'POST /api/tasks':
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body, v3TaskDraft().toJson());
@@ -80,6 +82,7 @@ void main() {
     );
     addTearDown(client.dispose);
 
+    expect(await client.nextTaskName(), '任务3');
     final created = await client.createTask(v3TaskDraft());
     expect(created.status, 'queued');
     expect(created.canRun, isTrue);
@@ -91,6 +94,7 @@ void main() {
     expect((await client.artifacts(created.id)).single.canOpen, isTrue);
     await client.deleteTask(created.id);
     expect(requests, [
+      'GET /api/tasks/next-name',
       'POST /api/tasks',
       'POST /api/tasks/task-1/run',
       'POST /api/tasks/task-1/cancel',

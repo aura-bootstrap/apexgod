@@ -324,9 +324,17 @@ func TestStoreRemoteOwnershipArtifactImmutabilityAndRecovery(t *testing.T) {
 func TestStoreDefaultJobNamesUseLocalSequence(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
 	defer store.Close()
+	expectNextName := func(want string) {
+		t.Helper()
+		actual, err := store.NextJobName(context.Background())
+		if err != nil || actual != want {
+			t.Fatalf("unexpected next default name: got=%q want=%q err=%v", actual, want, err)
+		}
+	}
 	params := testCreateParams(t)
 	params.Name = ""
 	params.RunRequested = false
+	expectNextName("任务1")
 	first, err := store.CreateJob(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)
@@ -341,9 +349,11 @@ func TestStoreDefaultJobNamesUseLocalSequence(t *testing.T) {
 	if len(first.ID) != 32 || len(second.ID) != 32 || first.ID == second.ID {
 		t.Fatalf("default naming changed job identifiers: %q, %q", first.ID, second.ID)
 	}
+	expectNextName("任务3")
 	if err := store.Delete(context.Background(), second.ID); err != nil {
 		t.Fatal(err)
 	}
+	expectNextName("任务3")
 	third, err := store.CreateJob(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)

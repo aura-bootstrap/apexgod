@@ -226,6 +226,10 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 		t.Fatalf("provider configuration was accepted: %d", status)
 	}
 
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/next-name", srv.token, nil)
+	if status != http.StatusOK || string(data) != "{\"name\":\"任务1\"}\n" {
+		t.Fatalf("next default task name failed: %d %s", status, data)
+	}
 	imagePath, imageSHA := writeAPIImage(t, root)
 	runNow := false
 	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, map[string]any{
@@ -262,6 +266,10 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/tasks/"+job.ID, srv.token, nil)
 	if status != http.StatusOK {
 		t.Fatalf("draft delete failed: %d", status)
+	}
+	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/next-name", srv.token, nil)
+	if status != http.StatusOK || string(data) != "{\"name\":\"任务2\"}\n" {
+		t.Fatalf("next default task name reused a deleted sequence: %d %s", status, data)
 	}
 	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/templates/portrait-template", srv.token, nil)
 	if status != http.StatusOK {

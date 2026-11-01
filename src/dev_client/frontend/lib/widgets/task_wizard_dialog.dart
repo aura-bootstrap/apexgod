@@ -52,6 +52,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   String _imageError = '';
   var _readingImage = false;
   var _step = 0;
+  String _nextTaskName = '';
+  var _loadingNextTaskName = false;
+  var _nextTaskNameRequestSerial = 0;
 
   @override
   void initState() {
@@ -80,6 +83,27 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   void _next() {
     if (!_canNext) return;
     setState(() => _step++);
+    if (_step == 3 && _name.text.trim().isEmpty) _loadNextTaskName();
+  }
+
+  Future<void> _loadNextTaskName() async {
+    final serial = ++_nextTaskNameRequestSerial;
+    setState(() {
+      _nextTaskName = '';
+      _loadingNextTaskName = true;
+    });
+    try {
+      final name = await widget.state.client.nextTaskName();
+      if (!mounted || serial != _nextTaskNameRequestSerial) return;
+      setState(() => _nextTaskName = name);
+    } catch (_) {
+      if (!mounted || serial != _nextTaskNameRequestSerial) return;
+      setState(() => _nextTaskName = '');
+    } finally {
+      if (mounted && serial == _nextTaskNameRequestSerial) {
+        setState(() => _loadingNextTaskName = false);
+      }
+    }
   }
 
   Future<void> _loadTemplate(TemplateSummary summary) async {
@@ -464,6 +488,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     );
   }
 
+  String get _confirmedTaskName {
+    final customName = _name.text.trim();
+    if (customName.isNotEmpty) return customName;
+    if (_loadingNextTaskName) return '正在读取…';
+    return _nextTaskName.isEmpty ? '默认名称读取失败' : _nextTaskName;
+  }
+
   Widget _stepConfirm(AppTokens t) {
     final detail = _detail!;
     final generation = detail.generation;
@@ -472,7 +503,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         Text('确认本次任务快照，然后选择仅离线创建，或创建并立即运行。',
             style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.45)),
         const SizedBox(height: 16),
-        _summaryRow(t, '任务名称', _name.text.trim().isEmpty ? '按本地顺序自动命名' : _name.text.trim()),
+        _summaryRow(t, '任务名称', _confirmedTaskName),
         _summaryRow(t, '正脸截图', _imagePath),
         _summaryRow(t, '模板版本', '${detail.template.name} · ${detail.template.id} · v${detail.template.version}'),
         _summaryRow(t, 'AI 生成', '${generation.resolution} · ${generation.credits} credits · ${generation.durationSeconds} 秒 · 24 帧 · ${generation.ratio}'),
