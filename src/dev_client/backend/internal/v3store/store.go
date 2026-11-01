@@ -413,9 +413,6 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 	if err := validateLocal(params); err != nil {
 		return nil, err
 	}
-	if params.Name == "" {
-		params.Name = "V3 任务"
-	}
 	outputDir, err := filepath.Abs(params.OutputDir)
 	if err != nil {
 		return nil, err
@@ -451,7 +448,11 @@ func (s *Store) CreateJob(ctx context.Context, params CreateParams) (*Job, error
 	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs(
 	  id, idempotency_key, name, input_json, materials_json, local_image_path, image_size, template_hash, output_dir, output_resolution,
 	  track, param_version, contract_version, status, run_requested, auto_download, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, hex.EncodeToString(idempotency), params.Name,
+	) VALUES(
+	  ?,?,COALESCE(NULLIF(?,''),'任务' || COALESCE((SELECT seq+1 FROM sqlite_sequence WHERE name='jobs'),1)),
+	  ?,?,?,?,?,?,?,
+	  ?,?,?,?,?,?,?,?
+	)`, id, hex.EncodeToString(idempotency), params.Name,
 		string(input), materials, params.LocalImagePath, params.ImageSize, params.TemplateHash, params.OutputDir, params.OutputResolution, params.ConfigRef.Track,
 		params.ConfigRef.ParamVersion, params.ConfigRef.ContractVersion, contracts.JobQueued, params.RunRequested, params.AutoDownload, now, now)
 	if err != nil {

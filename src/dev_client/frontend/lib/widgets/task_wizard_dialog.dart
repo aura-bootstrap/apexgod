@@ -428,7 +428,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           controller: _name,
           decoration: const InputDecoration(
             labelText: '任务名称（可选）',
-            hintText: '留空由引擎使用默认名称',
+            hintText: '留空按本地顺序命名为任务1、任务2…',
           ),
         ),
         const SizedBox(height: 18),
@@ -467,7 +467,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         Text('确认本次任务快照，然后选择仅离线创建，或创建并立即运行。',
             style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.45)),
         const SizedBox(height: 16),
-        _summaryRow(t, '任务名称', _name.text.trim().isEmpty ? '由引擎自动命名' : _name.text.trim()),
+        _summaryRow(t, '任务名称', _name.text.trim().isEmpty ? '按本地顺序自动命名' : _name.text.trim()),
         _summaryRow(t, '正脸截图', _imagePath),
         _summaryRow(t, '模板版本', '${detail.template.name} · ${detail.template.id} · v${detail.template.version}'),
         _summaryRow(t, 'AI 生成', '${generation.resolution} · ${generation.credits} credits · ${generation.durationSeconds} 秒 · 24 帧 · ${generation.ratio}'),

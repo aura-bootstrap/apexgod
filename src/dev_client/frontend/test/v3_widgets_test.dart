@@ -449,6 +449,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
     await tester.pump();
     await nextWizardStep(tester);
+    expect(find.text('按本地顺序自动命名'), findsOneWidget);
     expect(find.text('运行需开发授权'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-and-run')));

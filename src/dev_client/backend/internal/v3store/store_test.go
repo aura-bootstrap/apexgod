@@ -321,6 +321,46 @@ func TestStoreRemoteOwnershipArtifactImmutabilityAndRecovery(t *testing.T) {
 	}
 }
 
+func TestStoreDefaultJobNamesUseLocalSequence(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	defer store.Close()
+	params := testCreateParams(t)
+	params.Name = ""
+	params.RunRequested = false
+	first, err := store.CreateJob(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.CreateJob(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Name != "任务1" || second.Name != "任务2" {
+		t.Fatalf("unexpected default names: %q, %q", first.Name, second.Name)
+	}
+	if len(first.ID) != 32 || len(second.ID) != 32 || first.ID == second.ID {
+		t.Fatalf("default naming changed job identifiers: %q, %q", first.ID, second.ID)
+	}
+	if err := store.Delete(context.Background(), second.ID); err != nil {
+		t.Fatal(err)
+	}
+	third, err := store.CreateJob(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Name != "任务3" {
+		t.Fatalf("deleted job caused a duplicate default name: %q", third.Name)
+	}
+	params.Name = "自定义任务"
+	custom, err := store.CreateJob(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Name != params.Name {
+		t.Fatalf("custom name was replaced: %q", custom.Name)
+	}
+}
+
 func TestStoreDraftRequiresExplicitRun(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
 	defer store.Close()
