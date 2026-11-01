@@ -258,13 +258,25 @@ class _AdminShellState extends State<AdminShell> {
     else
       _NavGroup('user-config', '用户配置', [
         _NavItem(
-          'v3:publish',
-          Icons.publish_outlined,
-          '配置发布',
+          'v3:templates',
+          Icons.article_outlined,
+          '模板管理',
           () => V3PublishPage(
-            key: const ValueKey('v3:publish'),
+            key: const ValueKey('v3:templates'),
             state: st,
             store: st.paramsV3,
+            section: V3PublishSection.templates,
+          ),
+        ),
+        _NavItem(
+          'v3:generation',
+          Icons.tune,
+          '生成配置',
+          () => V3PublishPage(
+            key: const ValueKey('v3:generation'),
+            state: st,
+            store: st.paramsV3,
+            section: V3PublishSection.generation,
           ),
         ),
         _NavItem(
@@ -324,7 +336,7 @@ class _AdminShellState extends State<AdminShell> {
                                 _configVersion = version;
                                 _page = version == 'v2'
                                     ? 'v2:master'
-                                    : 'v3:publish';
+                                    : 'v3:templates';
                               });
                             },
                             child: Padding(

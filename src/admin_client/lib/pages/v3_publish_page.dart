@@ -10,14 +10,18 @@ import '../widgets/param_field.dart';
 import '../widgets/top_toast.dart';
 import 'config_form_page.dart';
 
+enum V3PublishSection { templates, generation }
+
 class V3PublishPage extends StatefulWidget {
   final AdminState state;
   final ConfigStore store;
+  final V3PublishSection section;
 
   const V3PublishPage({
     super.key,
     required this.state,
     required this.store,
+    required this.section,
   });
 
   @override
@@ -280,112 +284,98 @@ class _V3PublishPageState extends State<V3PublishPage> {
     final t = context.tokens;
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => DefaultTabController(
-        length: 2,
-        child: CenteredContent(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-                child: Column(
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '用户版配置发布',
-                                style: TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w700,
-                                  color: t.ink,
-                                ),
+      builder: (context, _) => CenteredContent(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '用户版配置发布',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
-                                style: TextStyle(fontSize: 12.5, color: t.dim),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SaveStateText(store: store),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    if (store.jsonError.isNotEmpty ||
-                        store.loadFailed ||
-                        (store.savePhase == SavePhase.failed &&
-                            store.saveError.isNotEmpty))
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: t.dangerSoft,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          store.jsonError.isNotEmpty
-                              ? store.jsonError
-                              : store.loadFailed
-                                  ? '参数加载失败，禁止自动发布：${store.saveError}'
-                                  : store.saveError,
-                          style: TextStyle(fontSize: 12.5, color: t.danger),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
+                              style: TextStyle(fontSize: 12.5, color: t.dim),
+                            ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-              ),
-              const TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [
-                  Tab(key: Key('publish-tab-templates'), text: '模板管理'),
-                  Tab(key: Key('publish-tab-generation'), text: '生成配置'),
+                      SaveStateText(store: store),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (store.jsonError.isNotEmpty ||
+                      store.loadFailed ||
+                      (store.savePhase == SavePhase.failed &&
+                          store.saveError.isNotEmpty))
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.dangerSoft,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        store.jsonError.isNotEmpty
+                            ? store.jsonError
+                            : store.loadFailed
+                                ? '参数加载失败，禁止自动发布：${store.saveError}'
+                                : store.saveError,
+                        style: TextStyle(fontSize: 12.5, color: t.danger),
+                      ),
+                    ),
                 ],
               ),
-              Expanded(
-                child: store.loading && store.data.isEmpty
-                    ? const Center(child: CircularProgressIndicator())
-                    : TabBarView(
-                        children: [
-                          ListView(
-                            padding: const EdgeInsets.all(28),
-                            children: [
-                              _TemplateCard(
-                                templates: _summaries,
-                                loading: _summaryLoading,
-                                error: _summaryError,
-                                busy: _busy,
-                                detailLoading: _detailLoading,
-                                page: _page,
-                                pageSize: _pageSize,
-                                total: _total,
-                                totalPages: _totalPages,
-                                onPage: _goToPage,
-                                onRetry: _loadSummaries,
-                                onAdd: _editTemplate,
-                                onView: _viewTemplate,
-                                onEdit: _editTemplate,
-                                onDelete: _deleteTemplate,
-                              ),
-                            ],
-                          ),
-                          ListView(
-                            padding: const EdgeInsets.all(28),
-                            children: [_GenerationConfigCard(store: store)],
-                          ),
-                        ],
-                      ),
-              ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: store.loading && store.data.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : widget.section == V3PublishSection.templates
+                      ? ListView(
+                          padding: const EdgeInsets.all(28),
+                          children: [
+                            _TemplateCard(
+                              templates: _summaries,
+                              loading: _summaryLoading,
+                              error: _summaryError,
+                              busy: _busy,
+                              detailLoading: _detailLoading,
+                              page: _page,
+                              pageSize: _pageSize,
+                              total: _total,
+                              totalPages: _totalPages,
+                              onPage: _goToPage,
+                              onRetry: _loadSummaries,
+                              onAdd: _editTemplate,
+                              onView: _viewTemplate,
+                              onEdit: _editTemplate,
+                              onDelete: _deleteTemplate,
+                            ),
+                          ],
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.all(28),
+                          children: [_GenerationConfigCard(store: store)],
+                        ),
+            ),
+          ],
         ),
       ),
     );

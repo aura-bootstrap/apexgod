@@ -674,7 +674,9 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('配置发布'), findsOneWidget);
+    expect(find.text('模板管理'), findsOneWidget);
+    expect(find.text('生成配置'), findsOneWidget);
+    expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
     expect(find.text('账号管理'), findsNothing);
@@ -705,7 +707,9 @@ void main() {
     await t.pumpAndSettle();
     // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('配置发布'), findsOneWidget);
+    expect(find.text('模板管理'), findsOneWidget);
+    expect(find.text('生成配置'), findsOneWidget);
+    expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -1459,9 +1463,10 @@ void main() {
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
-    for (final label in ['模型配置', '配置发布']) {
+    for (final label in ['模型配置', '模板管理', '生成配置']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('配置发布'), findsNothing);
     expect(find.text('任务界面'), findsNothing);
     expect(find.text('运行策略'), findsNothing);
     expect(find.text('版本管理'), findsOneWidget);
@@ -1478,7 +1483,7 @@ void main() {
     expect(find.text('文本模型'), findsOneWidget);
     expect(find.text('视频模型'), findsOneWidget);
 
-    await t.tap(find.text('配置发布'));
+    await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();
     expect(find.text('用户版配置发布'), findsOneWidget);
     expect(find.text('文本模板'), findsOneWidget);
