@@ -354,6 +354,7 @@ void main() {
     expect(find.byKey(const Key('template-dropdown')), findsNothing);
     expect(find.byKey(const Key('output-dir')), findsNothing);
     expect(find.byKey(const Key('create-draft')), findsNothing);
+    expect(find.text('仅支持单张 PNG/JPEG，最大 15 MiB；未通过服务端正脸校验不会创建远程任务。'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
 
     await tester.tap(find.byKey(const Key('portrait-image-picker')));
@@ -370,6 +371,7 @@ void main() {
     expect(find.text('手动下载'), findsOneWidget);
     expect(find.byKey(const Key('output-dir')), findsNothing);
     expect(find.byKey(const Key('create-and-run')), findsNothing);
+    expect(find.text('AI生成分辨率影响 credit 计费；开发版无需激活，在线生成仍受活动配额、限流和审计约束。成品分辨率只用于下载后的本地转换。'), findsNothing);
 
     await tester.tap(find.byKey(const Key('wizard-back')));
     await tester.pumpAndSettle();
@@ -381,6 +383,7 @@ void main() {
     expect(find.text('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
     expect(find.byKey(const Key('portrait-image-picker')), findsNothing);
     expect(find.byKey(const Key('template-dropdown')), findsNothing);
+    expect(find.textContaining('生成参数已随'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
     await tester.enterText(find.byKey(const Key('task-name')), '离线草稿');
     await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
@@ -392,7 +395,7 @@ void main() {
     expect(find.text('离线草稿'), findsOneWidget);
     expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
     expect(find.text(r'W:\output'), findsOneWidget);
-    expect(find.text('无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。'), findsOneWidget);
+    expect(find.text('无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('create-draft')));
     await tester.pumpAndSettle();

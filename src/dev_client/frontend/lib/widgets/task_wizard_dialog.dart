@@ -336,9 +336,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           const SizedBox(height: 7),
           Text(_imagePath, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: t.faint)),
         ],
-        const SizedBox(height: 12),
-        Text('仅支持单张 PNG/JPEG，最大 15 MiB；未通过服务端正脸校验不会创建远程任务。',
-            style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.4)),
       ]),
     );
   }
@@ -415,16 +412,12 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               _templateText('人物台词', detail.template.dialogueText, t),
             ]),
           ),
-          const SizedBox(height: 8),
-          Text('AI生成分辨率影响 credit 计费；开发版无需激活，在线生成仍受活动配额、限流和审计约束。成品分辨率只用于下载后的本地转换。',
-              style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45)),
         ],
       ]),
     );
   }
 
   Widget _stepInfo(AppTokens t) {
-    final detail = _detail;
     return SingleChildScrollView(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('填写任务名称和本地产物目录。任务名称可留空，输出目录用于保存已交付视频。',
@@ -462,18 +455,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             ),
           ),
         ]),
-        if (detail != null) ...[
-          const SizedBox(height: 18),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(9)),
-            child: Text(
-              '生成参数已随 ${detail.template.name} · v${detail.template.version} 锁定，无需在此重复设置。',
-              style: TextStyle(fontSize: 12, color: t.dim, height: 1.4),
-            ),
-          ),
-        ],
       ]),
     );
   }
@@ -492,23 +473,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         _summaryRow(t, 'AI 生成', '${generation.resolution} · ${generation.credits} credits · ${generation.durationSeconds} 秒 · 24 帧 · ${generation.ratio}'),
         _summaryRow(t, '成品设置', '${generation.outputResolution} · ${generation.autoDownload ? '自动下载' : '手动下载'}'),
         _summaryRow(t, '输出目录', _outputDir.text.trim()),
-        const SizedBox(height: 14),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: t.successSoft,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Text(
-            '无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。',
-            style: TextStyle(
-              fontSize: 12,
-              color: t.success,
-              height: 1.4,
-            ),
-          ),
-        ),
       ]),
     );
   }
