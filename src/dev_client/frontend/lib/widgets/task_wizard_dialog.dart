@@ -476,6 +476,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         _summaryRow(t, '正脸截图', _imagePath),
         _summaryRow(t, '模板版本', '${detail.template.name} · ${detail.template.id} · v${detail.template.version}'),
         _summaryRow(t, 'AI 生成', '${generation.resolution} · ${generation.credits} credits · ${generation.durationSeconds} 秒 · 24 帧 · ${generation.ratio}'),
+        _summaryRow(t, '计费', '${generation.credits * generation.durationSeconds} credits = ${generation.credits} credits / 秒 * ${generation.durationSeconds} 秒'),
         _summaryRow(t, '成品设置', '${generation.outputResolution} · ${generation.autoDownload ? '自动下载' : '手动下载'}'),
         _summaryRow(t, '输出目录', _outputDir.text.trim()),
       ]),

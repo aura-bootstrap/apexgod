@@ -404,6 +404,7 @@ void main() {
     expectWizardHasNoScrollbar(tester);
     expect(find.text('离线草稿'), findsOneWidget);
     expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
+    expect(find.text('16 credits = 2 credits / 秒 * 8 秒'), findsOneWidget);
     expect(find.text(r'W:\output'), findsOneWidget);
     expect(find.text('无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。'), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
