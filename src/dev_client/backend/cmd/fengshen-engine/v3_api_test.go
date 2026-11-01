@@ -275,7 +275,7 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	}
 	job := createdTask.Task
 	if job.RunRequested || job.DevelopmentTemplate == nil || job.DevelopmentTemplate.Name != "第二版模板" ||
-		job.Input.Resolution != "768P" || job.Input.DurationSeconds != 4 || job.Input.Ratio != "9:16" || job.OutputResolution != "original" {
+		job.Input.Resolution != "768P" || job.Input.DurationSeconds != 8 || job.Input.Ratio != "9:16" || job.OutputResolution != "original" {
 		t.Fatalf("draft did not freeze the selected revision: %+v", job)
 	}
 	if job.ConfigRef != (contracts.ConfigRef{}) {

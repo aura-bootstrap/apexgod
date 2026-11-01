@@ -33,6 +33,8 @@ type MiniMaxSubmission struct {
 	ImagePNG   []byte
 }
 
+const signedArtifactURL = "https://cdn.example.com/signed/video-test-1?signature=test"
+
 type Upstreams struct {
 	mu                sync.Mutex
 	sequence          atomic.Int64
@@ -66,6 +68,14 @@ func NewUpstreams(t *testing.T, deepSeekKey, miniMaxKey string) *Upstreams {
 	u.miniMaxURL = u.miniMax.URL + "/api/minimax/v2/video_generation"
 	u.deepSeekClient = u.deepSeek.Client()
 	u.miniMaxClient = u.miniMax.Client()
+	transport := u.miniMaxClient.Transport
+	u.miniMaxClient.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host == "cdn.example.com" {
+			request = request.Clone(request.Context())
+			request.URL.Host = strings.TrimPrefix(u.miniMax.URL, "https://")
+		}
+		return transport.RoundTrip(request)
+	})
 	t.Cleanup(u.deepSeek.Close)
 	t.Cleanup(u.miniMax.Close)
 	return u
@@ -95,6 +105,12 @@ func (u *Upstreams) record(provider, operation string) {
 	u.mu.Lock()
 	u.calls = append(u.calls, Call{Sequence: u.sequence.Add(1), Provider: provider, Operation: operation})
 	u.mu.Unlock()
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
 }
 
 type observingTransport struct {
@@ -297,7 +313,7 @@ func (u *Upstreams) serveMiniMax(response http.ResponseWriter, request *http.Req
 		u.mu.Unlock()
 		task := map[string]any{"id": "video-test-1", "model": "MiniMax-H3", "status": status}
 		if status == "succeeded" {
-			task["content"] = map[string]string{"url": u.miniMax.URL + "/signed/video-test-1?signature=test"}
+			task["content"] = map[string]string{"url": signedArtifactURL}
 		}
 		response.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(response).Encode(map[string]any{"task": task})
