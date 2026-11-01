@@ -528,7 +528,7 @@ void main() {
     addTearDown(harness.dispose);
     await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
     await tester.pumpAndSettle();
-    expect(find.text('AI生成帧率（固定24帧）'), findsOneWidget);
+    expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
     expect(find.text('768P'), findsOneWidget);
 
     await selectStyledDropdown(tester, 'generation-resolution', '2K');

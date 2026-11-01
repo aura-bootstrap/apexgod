@@ -482,7 +482,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                 ]);
               }),
               const SizedBox(height: 8),
-              Text('AI生成分辨率（影响 credit 计费） · AI生成帧率（固定24帧）',
+              Text('AI生成分辨率（影响 credit 计费）',
                   style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.4)),
               const SizedBox(height: 4),
               Text('成品分辨率只影响下载后的本地转换，不进入上游生成请求，也不改变 credit。',

@@ -318,8 +318,6 @@ class _GenerationPageState extends State<GenerationPage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const _FrameRateCard(),
-                  const SizedBox(height: 16),
                   _GenerationSection(
                     title: '时长与画面比例',
                     subtitle: '生成时长限制为 4～15 秒，画面比例按模板版本保存。',
@@ -449,50 +447,6 @@ class _GenerationSection extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FrameRateCard extends StatelessWidget {
-  const _FrameRateCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AI生成帧率（固定24帧）',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '所有 AI 生成任务固定为 24 帧/秒，不提供修改项，也不参与 credit 计费。',
-                  style: TextStyle(fontSize: 12, color: t.dim, height: 1.45),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: t.primarySoft,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(
-              '24 帧/秒',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.primaryInk),
-            ),
-          ),
-        ]),
       ),
     );
   }

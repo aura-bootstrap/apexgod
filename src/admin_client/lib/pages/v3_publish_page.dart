@@ -775,10 +775,6 @@ class _GenerationConfigCard extends StatelessWidget {
             const SizedBox(height: 18),
             Divider(color: t.border),
             const SizedBox(height: 18),
-            _section(context, 'AI生成帧率（固定24帧）', '所有 AI 生成任务固定为 24 帧/秒，不参与 credit 计费。', const []),
-            const SizedBox(height: 18),
-            Divider(color: t.border),
-            const SizedBox(height: 18),
             _section(context, '时长', '用户版只能在最小与最大时长之间选择，默认时长也必须落在范围内。', [
               Wrap(
                 spacing: 16,
