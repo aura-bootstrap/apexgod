@@ -350,6 +350,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('第 1 步 / 共 4 步 · 正脸截图'), findsOneWidget);
+    expect(tester.getSize(find.byType(SingleChildScrollView)), const Size(560, 320));
     expect(find.byKey(const Key('template-dropdown')), findsNothing);
     expect(find.byKey(const Key('output-dir')), findsNothing);
     expect(find.byKey(const Key('create-draft')), findsNothing);

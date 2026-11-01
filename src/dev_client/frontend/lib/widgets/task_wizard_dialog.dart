@@ -214,8 +214,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final screen = MediaQuery.sizeOf(context);
-    final width = (screen.width - 96).clamp(320.0, 680.0).toDouble();
-    final height = (screen.height - 220).clamp(340.0, 540.0).toDouble();
+    final width = (screen.width - 96).clamp(320.0, 560.0).toDouble();
+    final height = (screen.height - 220).clamp(280.0, 320.0).toDouble();
     return AlertDialog(
       backgroundColor: t.surface,
       titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
