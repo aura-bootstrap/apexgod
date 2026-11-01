@@ -66,7 +66,7 @@ class _TasksPageState extends State<TasksPage> {
             context,
             r.runNow
                 ? '任务 ${tk.id} 已创建并进入图片预检队列'
-                : '任务 ${tk.id} 已离线创建（尚未运行）');
+                : '任务 ${tk.id} 已创建（尚未运行）');
         if (r.runNow) st.openTask(tk.id);
       } on ApiException catch (e) {
         await st.refreshTasks();
