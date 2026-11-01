@@ -190,17 +190,17 @@ class _RunPageState extends State<RunPage> {
       return Card(
         key: const Key('run-empty-selection'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 56),
           child: Column(children: [
-            Icon(Icons.video_library_outlined, size: 38, color: t.faint),
-            const SizedBox(height: 12),
+            Icon(Icons.video_library_outlined, size: 40, color: t.faint),
+            const SizedBox(height: 14),
             Text('选择任务后查看生成与交付详情',
                 style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
             const SizedBox(height: 6),
             Text('这里会显示远端状态、本地产物文件、取消/失败和重启恢复状态。',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: t.faint)),
+                style: TextStyle(fontSize: 12.5, color: t.faint)),
           ]),
         ),
       );
