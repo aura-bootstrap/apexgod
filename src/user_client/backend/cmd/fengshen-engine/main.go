@@ -102,7 +102,7 @@ func main() {
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", token)
 
-	// V3 ffmpeg 仅服务共享 SlicePlan renderer，不探测或运行 V2 编码/OpenCL 调度。
+	// V3 ffmpeg 仅服务共享 SlicePlan renderer；OpenCL 只探测能力，不恢复 V2 编码调度。
 	go srv.ffPipelineV3(0)
 	// 已接受任务仅凭持久化 job token 恢复；只有创建响应未知的记录会用同一
 	// 幂等键换新信封恢复，绝不自动重交 needs_review 的上游提交。
@@ -194,11 +194,12 @@ type server struct {
 	dispatchMu sync.Mutex
 
 	// ffmpeg 就绪状态机(见 ffmpeg_state.go):启动后后台静默推进,不阻塞 UI
-	ffMu     sync.Mutex
-	ffPhase  string // checking | downloading | ready | failed
-	ffErr    string
-	ffPct    float64
-	ffOpenCL bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+	ffMu            sync.Mutex
+	ffPhase         string // checking | downloading | ready | failed
+	ffErr           string
+	ffPct           float64
+	ffOpenCL        bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+	ffOpenCLChecked bool
 
 	// OpenCL 可用性:机器能力固定,只探测一次(见 openclAvailable);
 	// 随 hw 上报,服务端据此决定是否下发 GPU 色彩流水线

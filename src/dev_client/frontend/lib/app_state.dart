@@ -25,11 +25,29 @@ class AppState extends ChangeNotifier {
   bool generationStatusChecked = false;
   bool generationConnected = false;
   bool faceDetectionAvailable = false;
+  bool toolsStatusChecked = false;
+  bool ffmpegChecking = true;
+  bool ffmpegReady = false;
+  bool ffmpegOpenCL = false;
+  bool ffmpegOpenCLChecked = false;
 
   String get faceDetectionStatusLabel {
-    if (!generationStatusChecked) return '正脸检测检查中…';
-    if (generationConnected && faceDetectionAvailable) return '正脸检测已连接';
-    return '正脸检测未连接或不可用';
+    if (!generationStatusChecked) return 'OpenCV 检查中…';
+    if (generationConnected && faceDetectionAvailable) return 'OpenCV 已连接';
+    return 'OpenCV 未连接或不可用';
+  }
+
+  String get ffmpegStatusLabel {
+    if (!toolsStatusChecked || ffmpegChecking) return 'FFmpeg 检查中…';
+    return ffmpegReady ? 'FFmpeg 已连接' : 'FFmpeg 未连接';
+  }
+
+  String get openCLStatusLabel {
+    if (!ffmpegOpenCLChecked) {
+      if (ffmpegChecking || ffmpegReady) return 'OpenCL 检查中…';
+      return 'OpenCL 未检测';
+    }
+    return ffmpegOpenCL ? 'OpenCL 可用' : 'OpenCL 不可用';
   }
 
   List<TemplateSummary> templates = const [];
@@ -72,9 +90,12 @@ class AppState extends ChangeNotifier {
   StreamSubscription<EngineEvent>? _events;
   Timer? _pollTimer;
   Timer? _generationStatusTimer;
+  Timer? _toolsStartupReconcile;
   Timer? _reconnectTimer;
   var _retrySeconds = 1;
+  var _toolsStartupAttempts = 0;
   bool _generationStatusInFlight = false;
+  bool _toolsStatusInFlight = false;
   var _closing = false;
   Future<void>? _closingFuture;
 
@@ -84,12 +105,14 @@ class AppState extends ChangeNotifier {
     _connectEvents();
     await Future.wait([
       refreshGenerationStatus(),
+      refreshToolsStatus(),
       refreshTemplates(),
       refreshTasks(toLatest: true),
       refreshRunState(),
     ]);
     engineConnected = true;
     notifyListeners();
+    _startToolsStartupReconcile();
     if (enablePolling) {
       _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
         if (_closing) return;
@@ -101,6 +124,46 @@ class AppState extends ChangeNotifier {
         (_) => unawaited(refreshGenerationStatus()),
       );
     }
+  }
+
+  Future<void> refreshToolsStatus() async {
+    if (_closing || _toolsStatusInFlight) return;
+    _toolsStatusInFlight = true;
+    try {
+      final status = await client.toolsStatus();
+      ffmpegChecking = status['checking'] == true;
+      ffmpegReady = status['ready'] == true;
+      ffmpegOpenCL = status['opencl'] == true;
+      ffmpegOpenCLChecked = status['opencl_checked'] == true;
+    } catch (_) {
+      ffmpegChecking = false;
+      ffmpegReady = false;
+      ffmpegOpenCL = false;
+      ffmpegOpenCLChecked = false;
+    } finally {
+      toolsStatusChecked = true;
+      _toolsStatusInFlight = false;
+      notifyListeners();
+    }
+  }
+
+  void _startToolsStartupReconcile() {
+    _toolsStartupReconcile?.cancel();
+    _toolsStartupAttempts = 0;
+    _scheduleToolsStartupReconcile();
+  }
+
+  void _scheduleToolsStartupReconcile() {
+    if (_closing ||
+        _toolsStartupAttempts >= 60 ||
+        (!ffmpegChecking && (!ffmpegReady || ffmpegOpenCLChecked))) {
+      return;
+    }
+    _toolsStartupReconcile = Timer(const Duration(milliseconds: 500), () async {
+      _toolsStartupAttempts++;
+      await refreshToolsStatus();
+      _scheduleToolsStartupReconcile();
+    });
   }
 
   Future<void> refreshGenerationStatus() async {
@@ -479,6 +542,7 @@ class AppState extends ChangeNotifier {
       );
       onErrorToast?.call(error.label);
     }
+    if (event.type == 'ffmpeg') unawaited(refreshToolsStatus());
     notifyListeners();
   }
 
@@ -548,6 +612,7 @@ class AppState extends ChangeNotifier {
     _closing = true;
     _pollTimer?.cancel();
     _generationStatusTimer?.cancel();
+    _toolsStartupReconcile?.cancel();
     _reconnectTimer?.cancel();
     await _events?.cancel();
   }

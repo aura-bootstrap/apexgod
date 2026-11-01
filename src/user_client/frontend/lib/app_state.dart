@@ -34,8 +34,9 @@ class AppState extends ChangeNotifier {
   double ffmpegPct = 0; // downloading 进度 0~1
   String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
   String ffmpegError = ''; // failed 时的错误细节
-  String ffmpegInfo = 'ffmpeg 检查中…';
+  String ffmpegInfo = 'FFmpeg 检查中…';
   bool ffmpegOpenCL = false; // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+  bool ffmpegOpenCLChecked = false;
   // 编码能力判定 + 本引擎 ffmpeg/ffprobe 子进程实时资源占用。
   String encodeMode = '';
   String encodeCodec = '';
@@ -49,9 +50,19 @@ class AppState extends ChangeNotifier {
   bool faceDetectionAvailable = false;
 
   String get faceDetectionStatusLabel {
-    if (!generationStatusChecked) return '正脸检测检查中…';
-    if (generationConnected && faceDetectionAvailable) return '正脸检测已连接';
-    return '正脸检测未连接或不可用';
+    if (!generationStatusChecked) return 'OpenCV 检查中…';
+    if (generationConnected && faceDetectionAvailable) return 'OpenCV 已连接';
+    return 'OpenCV 未连接或不可用';
+  }
+
+  String get openCLStatusLabel {
+    if (!ffmpegOpenCLChecked) {
+      if (ffmpegReady || ffmpegPhase == 'checking' || ffmpegPhase == 'downloading') {
+        return 'OpenCL 检查中…';
+      }
+      return 'OpenCL 未检测';
+    }
+    return ffmpegOpenCL ? 'OpenCL 可用' : 'OpenCL 不可用';
   }
 
   // V3 运行状态：活动任务由 run/state 的字符串 ID 数组给出。
@@ -506,16 +517,18 @@ class AppState extends ChangeNotifier {
       encodeMode = j['encode_mode'] as String? ?? '';
       encodeCodec = j['encode_codec'] as String? ?? '';
       ffmpegOpenCL = j['opencl'] as bool? ?? false;
+      ffmpegOpenCLChecked = j['opencl_checked'] as bool? ?? false;
       _applyResourceUsage(j);
       ffmpegInfo = switch (ffmpegPhase) {
-        'ready' => ffmpegSource.isEmpty ? 'ffmpeg 就绪' : 'ffmpeg 就绪($ffmpegSource)',
-        'checking' => 'ffmpeg 检查中…',
-        'downloading' => 'ffmpeg 安装中 ${(ffmpegPct * 100).round()}%',
-        _ => 'ffmpeg 未就绪',
+        'ready' => ffmpegSource.isEmpty ? 'FFmpeg 已连接' : 'FFmpeg 已连接($ffmpegSource)',
+        'checking' => 'FFmpeg 检查中…',
+        'downloading' => 'FFmpeg 安装中 ${(ffmpegPct * 100).round()}%',
+        _ => 'FFmpeg 未连接',
       };
     } catch (_) {
       ffmpegReady = false;
-      ffmpegInfo = 'ffmpeg 状态未知';
+      ffmpegOpenCLChecked = false;
+      ffmpegInfo = 'FFmpeg 状态未知';
     }
     notifyListeners();
   }

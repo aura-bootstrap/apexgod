@@ -315,6 +315,8 @@ class EngineClient {
   Future<RunStateInfo> runState() async =>
       RunStateInfo.fromJson(await _send('GET', '/api/run/state'));
 
+  Future<Map<String, dynamic>> toolsStatus() => _send('GET', '/api/tools');
+
   Future<Map<String, dynamic>> generationStatus() =>
       _send('GET', '/api/generation/status');
 

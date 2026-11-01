@@ -87,6 +87,7 @@ func main() {
 	}
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", srv.token)
+	go srv.startToolChecks()
 	go srv.startV3Recovery()
 	stdinClosed := make(chan struct{})
 	go func() {
@@ -130,6 +131,7 @@ type server struct {
 	injected   v3.Toolchain
 	repository *v3.Repository
 	hub        *eventHub
+	toolMu     sync.RWMutex
 	toolStatus v3.ToolStatus
 	token      string
 	unlock     func()
@@ -166,7 +168,7 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	}
 	s := &server{
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
-		hub: newEventHub(), toolStatus: v3.InspectToolchain(exeDir, injected), unlock: unlock,
+		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"}, unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
 	}
 	developmentKey := strings.TrimSpace(build.DevelopmentKey)

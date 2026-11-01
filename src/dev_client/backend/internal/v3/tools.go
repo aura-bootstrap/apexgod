@@ -73,10 +73,13 @@ func ResolveToolchain(exeDir string, injected Toolchain) (Toolchain, error) {
 }
 
 type ToolStatus struct {
-	Ready       bool   `json:"ready"`
-	FFmpegPath  string `json:"ffmpeg_path,omitempty"`
-	FFprobePath string `json:"ffprobe_path,omitempty"`
-	Message     string `json:"message"`
+	Ready         bool   `json:"ready"`
+	Checking      bool   `json:"checking"`
+	OpenCL        bool   `json:"opencl"`
+	OpenCLChecked bool   `json:"opencl_checked"`
+	FFmpegPath    string `json:"ffmpeg_path,omitempty"`
+	FFprobePath   string `json:"ffprobe_path,omitempty"`
+	Message       string `json:"message"`
 }
 
 func InspectToolchain(exeDir string, injected Toolchain) ToolStatus {

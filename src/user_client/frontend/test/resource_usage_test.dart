@@ -107,12 +107,14 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
 
     final state = AppState(EngineClient())
+      ..engineConnected = true
       ..generationStatusChecked = true
       ..generationConnected = true
       ..faceDetectionAvailable = true
       ..ffmpegReady = true
       ..ffmpegPhase = 'ready'
-      ..ffmpegInfo = 'ffmpeg 就绪(内置)'
+      ..ffmpegInfo = 'FFmpeg 已连接(内置)'
+      ..ffmpegOpenCLChecked = true
       ..ffmpegCpuUsage = 27.4
       ..ffmpegGpuUsage = 63.6
       ..ffmpegMemUsage = 18.2
@@ -132,7 +134,10 @@ void main() {
     ));
     await t.pump();
 
-    expect(find.text('正脸检测已连接'), findsOneWidget);
+    expect(find.text('引擎连接状态'), findsOneWidget);
+    expect(find.text('FFmpeg 已连接(内置)'), findsOneWidget);
+    expect(find.text('OpenCL 不可用'), findsOneWidget);
+    expect(find.text('OpenCV 已连接'), findsOneWidget);
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);
@@ -170,7 +175,7 @@ void main() {
       final state = AppState(EngineClient())
         ..ffmpegReady = true
         ..ffmpegPhase = 'ready'
-        ..ffmpegInfo = 'ffmpeg 就绪(内置)'
+        ..ffmpegInfo = 'FFmpeg 已连接(内置)'
         ..ffmpegCpuUsage = value
         ..ffmpegGpuUsage = value
         ..ffmpegMemUsage = value;

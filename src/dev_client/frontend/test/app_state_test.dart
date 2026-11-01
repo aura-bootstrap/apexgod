@@ -48,6 +48,13 @@ void main() {
           });
         case 'GET /api/generation/status':
           return json({'connected': true, 'face_detection_available': true});
+        case 'GET /api/tools':
+          return json({
+            'ready': true,
+            'checking': false,
+            'opencl': true,
+            'opencl_checked': true,
+          });
         default:
           return json({'error': 'unexpected $route'}, 404);
       }
@@ -77,7 +84,9 @@ void main() {
     expect(state.running, isFalse);
     expect(state.generationConnected, isTrue);
     expect(state.faceDetectionAvailable, isTrue);
-    expect(state.faceDetectionStatusLabel, '正脸检测已连接');
+    expect(state.faceDetectionStatusLabel, 'OpenCV 已连接');
+    expect(state.ffmpegStatusLabel, 'FFmpeg 已连接');
+    expect(state.openCLStatusLabel, 'OpenCL 可用');
     expect(requests.where((route) => route.contains('/api/cardkey/')), isEmpty);
     expect(requests.where((route) => route.endsWith('/api/config')), isEmpty);
     expect(requests, containsAll([
@@ -85,7 +94,56 @@ void main() {
       'GET /api/tasks',
       'GET /api/run/state',
       'GET /api/generation/status',
+      'GET /api/tools',
     ]));
+  });
+
+  test('startup reconciles FFmpeg and OpenCL until checks finish', () async {
+    var toolCalls = 0;
+    final mock = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/tools':
+          toolCalls++;
+          if (toolCalls < 4) {
+            return json({'ready': false, 'checking': true, 'opencl': false, 'opencl_checked': false});
+          }
+          return json({'ready': true, 'checking': false, 'opencl': true, 'opencl_checked': true});
+        case '/api/generation/status':
+          return json({'connected': true, 'face_detection_available': true});
+        case '/api/templates':
+          return json({'templates': <Map<String, dynamic>>[], 'total': 0, 'page': 1, 'page_size': 20});
+        case '/api/tasks':
+          return json({'tasks': <Map<String, dynamic>>[], 'total': 0, 'has_newer': false, 'has_older': false});
+        case '/api/run/state':
+          return json({'running': false, 'active_task_ids': <String>[], 'queued': 0, 'stage': '', 'task_id': ''});
+        default:
+          return json({'error': 'unexpected ${request.url.path}'}, 404);
+      }
+    });
+    final client = EngineClient(
+      httpClient: mock,
+      eventsHttpClient: MockClient((_) async => http.Response('', 200)),
+      baseUrl: 'http://127.0.0.1:43210',
+      token: 'local',
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+
+    await state.init();
+    expect(toolCalls, 1);
+    expect(state.ffmpegStatusLabel, 'FFmpeg 检查中…');
+    expect(state.openCLStatusLabel, 'OpenCL 检查中…');
+
+    await Future<void>.delayed(const Duration(milliseconds: 1700));
+    expect(toolCalls, 4);
+    expect(state.ffmpegStatusLabel, 'FFmpeg 已连接');
+    expect(state.openCLStatusLabel, 'OpenCL 可用');
+
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(toolCalls, 4);
   });
 
   test('job SSE event merges its job snapshot into task state', () {

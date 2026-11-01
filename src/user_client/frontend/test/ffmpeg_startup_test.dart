@@ -74,6 +74,8 @@ class _StartupClient extends EngineClient {
       'ready': true,
       'pct': 1,
       'source': '内置',
+      'opencl': true,
+      'opencl_checked': true,
       'encode_mode': 'gpu',
       'encode_codec': 'h264_nvenc',
     };
@@ -108,7 +110,8 @@ void main() {
     expect(client.ffmpegCalls, 4);
     expect(state.ffmpegReady, isTrue);
     expect(state.ffmpegPhase, 'ready');
-    expect(state.ffmpegInfo, 'ffmpeg 就绪(内置)');
+    expect(state.ffmpegInfo, 'FFmpeg 已连接(内置)');
+    expect(state.openCLStatusLabel, 'OpenCL 可用');
     expect(state.encodeMode, 'gpu');
 
     await Future<void>.delayed(const Duration(milliseconds: 600));

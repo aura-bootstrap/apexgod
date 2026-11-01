@@ -59,23 +59,33 @@ class AppShell extends StatelessWidget {
             border: Border(top: BorderSide(color: t.border)),
           ),
           child: Row(children: [
-            Icon(Icons.offline_bolt, size: 14, color: t.success),
-            const SizedBox(width: 6),
-            Text('模板编辑、版本管理与草稿创建离线 · 运行时提交单任务不可变快照',
-                style: TextStyle(fontSize: 10.5, color: t.dim)),
-            const SizedBox(width: 16),
-            Icon(
-              Icons.circle,
-              size: 7,
-              color: !state.generationStatusChecked
-                  ? t.warn
-                  : state.generationConnected && state.faceDetectionAvailable
-                      ? t.success
-                      : t.danger,
+            Tooltip(
+              message: '模板编辑、版本管理与草稿创建离线 · 运行时提交单任务不可变快照',
+              child: Icon(Icons.offline_bolt, size: 14, color: t.success),
             ),
-            const SizedBox(width: 6),
-            Text(state.faceDetectionStatusLabel,
-                style: TextStyle(fontSize: 10.5, color: t.dim)),
+            const SizedBox(width: 12),
+            _StatusItem(
+              label: state.engineConnected ? '引擎连接状态' : '引擎连接状态：重连中…',
+              ok: state.engineConnected,
+            ),
+            const SizedBox(width: 14),
+            _StatusItem(
+              label: state.ffmpegStatusLabel,
+              ok: state.ffmpegReady,
+              warn: !state.toolsStatusChecked || state.ffmpegChecking,
+            ),
+            const SizedBox(width: 14),
+            _StatusItem(
+              label: state.openCLStatusLabel,
+              ok: state.ffmpegOpenCLChecked && state.ffmpegOpenCL,
+              warn: !state.ffmpegOpenCLChecked && (state.ffmpegChecking || state.ffmpegReady),
+            ),
+            const SizedBox(width: 14),
+            _StatusItem(
+              label: state.faceDetectionStatusLabel,
+              ok: state.generationConnected && state.faceDetectionAvailable,
+              warn: !state.generationStatusChecked,
+            ),
             const Spacer(),
             Text(
               '无需激活 · 在线生成保留活动配额、限流与审计',
@@ -87,6 +97,24 @@ class AppShell extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+class _StatusItem extends StatelessWidget {
+  final String label;
+  final bool ok;
+  final bool warn;
+
+  const _StatusItem({required this.label, required this.ok, this.warn = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.circle, size: 7, color: ok ? t.success : warn ? t.warn : t.danger),
+      const SizedBox(width: 6),
+      Text(label, style: TextStyle(fontSize: 10.5, color: t.dim)),
+    ]);
   }
 }
 

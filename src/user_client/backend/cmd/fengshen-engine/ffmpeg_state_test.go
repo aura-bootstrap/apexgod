@@ -132,7 +132,7 @@ func TestFFSetOpenCLPublishesUpdatedSnapshot(t *testing.T) {
 	}()
 
 	s.ffSetOpenCL(true)
-	if snap := s.ffSnapshot(); snap["opencl"] != true {
+	if snap := s.ffSnapshot(); snap["opencl"] != true || snap["opencl_checked"] != true {
 		t.Fatalf("opencl snapshot=%v", snap)
 	}
 	select {

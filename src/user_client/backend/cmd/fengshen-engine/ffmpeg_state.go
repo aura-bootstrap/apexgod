@@ -48,6 +48,8 @@ func (s *server) ffSet(phase, errStr string) {
 	s.ffMu.Lock()
 	s.ffPhase = phase
 	s.ffErr = errStr
+	s.ffOpenCL = false
+	s.ffOpenCLChecked = false
 	switch phase {
 	case ffReady:
 		s.ffPct = 1
@@ -99,6 +101,7 @@ func (s *server) ffReadyNow() {
 func (s *server) ffSetOpenCL(available bool) {
 	s.ffMu.Lock()
 	s.ffOpenCL = available
+	s.ffOpenCLChecked = true
 	s.ffMu.Unlock()
 	s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 }
@@ -201,12 +204,12 @@ func (s *server) ffPipeline(build int) {
 	s.ffReadyNow()
 }
 
-// ffPipelineV3 keeps the existing readiness/download shell but never reads V2
-// config, probes OpenCL/encoder policy, or schedules a V2 queue.
+// ffPipelineV3 keeps the existing readiness/download shell and V2's startup
+// OpenCL probe, but never reads V2 config, probes encoder policy, or schedules a V2 queue.
 func (s *server) ffPipelineV3(build int) {
 	s.ffSet(ffChecking, "")
 	if err := s.runner.Exist(); err == nil {
-		s.ffSet(ffReady, "")
+		s.ffReadyV3()
 		return
 	}
 	s.ffSet(ffDownloading, "")
@@ -225,7 +228,12 @@ func (s *server) ffPipelineV3(build int) {
 		s.ffSet(ffFailed, err.Error())
 		return
 	}
+	s.ffReadyV3()
+}
+
+func (s *server) ffReadyV3() {
 	s.ffSet(ffReady, "")
+	s.ffSetOpenCL(s.openclAvailable())
 }
 
 func (s *server) ffInstallV3(ctx context.Context, build int, cb func(float64)) error {
@@ -279,10 +287,10 @@ func (s *server) ffInstall(ctx context.Context, build int, cb func(float64)) err
 // ready 兼容字段保持旧前端可用;last 为 sqlite 里的上次连接记忆。
 func (s *server) ffSnapshot() map[string]any {
 	s.ffMu.Lock()
-	phase, errStr, pct, opencl := s.ffPhase, s.ffErr, s.ffPct, s.ffOpenCL
+	phase, errStr, pct, opencl, openclChecked := s.ffPhase, s.ffErr, s.ffPct, s.ffOpenCL, s.ffOpenCLChecked
 	s.ffMu.Unlock()
 
-	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct, "opencl": opencl}
+	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct, "opencl": opencl, "opencl_checked": openclChecked}
 	usage := s.runner.ResourceUsage()
 	resp["cpu_usage"] = usage.CPU
 	resp["gpu_usage"] = usage.GPU
