@@ -38,7 +38,6 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     return Scaffold(
       body: Column(children: [
         const _V3TitleBar(),
@@ -51,51 +50,116 @@ class AppShell extends StatelessWidget {
             ]);
           }),
         ),
-        Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: t.surface,
-            border: Border(top: BorderSide(color: t.border)),
-          ),
-          child: Row(children: [
-            _StatusItem(label: '引擎', ok: state.engineConnected),
-            const SizedBox(width: 14),
-            _StatusItem(
-              label: 'FFmpeg',
-              ok: state.ffmpegReady,
-              warn: !state.toolsStatusChecked || state.ffmpegChecking,
-            ),
-            const SizedBox(width: 14),
-            _StatusItem(
-              label: 'OpenCL',
-              ok: state.ffmpegOpenCLChecked && state.ffmpegOpenCL,
-              warn: !state.ffmpegOpenCLChecked && (state.ffmpegChecking || state.ffmpegReady),
-            ),
-            const SizedBox(width: 14),
-            _StatusItem(
-              label: 'OpenCV',
-              ok: state.generationConnected && state.faceDetectionAvailable,
-              warn: !state.generationStatusChecked,
-            ),
-            if (state.ffmpegReady) ...[
-              const SizedBox(width: 12),
-              _usageBadge('CPU ${state.ffmpegCpuUsage.round()}%', state.ffmpegCpuUsage, t),
-              const SizedBox(width: 5),
-              _usageBadge('GPU ${state.ffmpegGpuUsage.round()}%', state.ffmpegGpuUsage, t),
-              const SizedBox(width: 5),
-              _usageBadge('MEM ${state.ffmpegMemUsage.round()}%', state.ffmpegMemUsage, t),
-            ],
-            const Spacer(),
-            Text(
-              '无需激活 · 在线生成保留活动配额、限流与审计',
-              style: TextStyle(fontSize: 10.5, color: t.success),
-            ),
-            const SizedBox(width: 12),
-            Text('v$kAppVersion', style: TextStyle(fontSize: 10.5, color: t.faint)),
-          ]),
-        ),
+        _StatusBar(state: state),
       ]),
+    );
+  }
+}
+
+class _StatusBar extends StatelessWidget {
+  final AppState state;
+  const _StatusBar({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = state;
+    final t = context.tokens;
+    return Container(
+      height: 34,
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(top: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          _Dot(ok: st.engineConnected),
+          Text(
+            st.engineConnected ? '引擎连接状态' : '引擎连接状态:重连中…',
+            style: TextStyle(fontSize: 11.5, color: t.dim),
+          ),
+          const SizedBox(width: 18),
+          _Dot(
+            ok: st.ffmpegReady,
+            warn: !st.toolsStatusChecked || st.ffmpegChecking,
+          ),
+          st.toolsStatusChecked && !st.ffmpegChecking && !st.ffmpegReady
+              ? InkWell(
+                  onTap: () => st.refreshToolsStatus(),
+                  child: Tooltip(
+                    message: 'FFmpeg 未连接,点击重新检查',
+                    child: Text(
+                      st.ffmpegStatusLabel,
+                      style: TextStyle(fontSize: 11.5, color: t.danger),
+                    ),
+                  ),
+                )
+              : Text(
+                  st.ffmpegStatusLabel,
+                  style: TextStyle(fontSize: 11.5, color: t.dim),
+                  overflow: TextOverflow.ellipsis,
+                ),
+          const SizedBox(width: 18),
+          _Dot(
+            ok: st.ffmpegOpenCLChecked && st.ffmpegOpenCL,
+            warn: !st.ffmpegOpenCLChecked &&
+                (st.ffmpegChecking || st.ffmpegReady),
+          ),
+          Text(
+            st.openCLStatusLabel,
+            style: TextStyle(fontSize: 11.5, color: t.dim),
+          ),
+          const SizedBox(width: 18),
+          _Dot(
+            ok: st.generationConnected && st.faceDetectionAvailable,
+            warn: !st.generationStatusChecked,
+          ),
+          Text(
+            st.faceDetectionStatusLabel,
+            style: TextStyle(fontSize: 11.5, color: t.dim),
+          ),
+          if (st.ffmpegReady) ...[
+            const SizedBox(width: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _usageBadge(
+                  'CPU ${st.ffmpegCpuUsage.round()}%',
+                  st.ffmpegCpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'GPU ${st.ffmpegGpuUsage.round()}%',
+                  st.ffmpegGpuUsage,
+                  t,
+                ),
+                const SizedBox(width: 5),
+                _usageBadge(
+                  'MEM ${st.ffmpegMemUsage.round()}%',
+                  st.ffmpegMemUsage,
+                  t,
+                ),
+              ],
+            ),
+          ],
+          const Spacer(),
+          if (st.running)
+            Text(
+              '运行中 · ${st.stage}',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: t.primaryInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          const SizedBox(width: 16),
+          Text(
+            'v$kAppVersion',
+            style: TextStyle(fontSize: 11.5, color: t.faint),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -135,21 +199,24 @@ Widget _usageBadge(String label, double value, AppTokens t) {
   );
 }
 
-class _StatusItem extends StatelessWidget {
-  final String label;
+class _Dot extends StatelessWidget {
   final bool ok;
   final bool warn;
-
-  const _StatusItem({required this.label, required this.ok, this.warn = false});
+  const _Dot({required this.ok, this.warn = false});
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.circle, size: 7, color: ok ? t.success : warn ? t.warn : t.danger),
-      const SizedBox(width: 6),
-      Text(label, style: TextStyle(fontSize: 10.5, color: t.dim)),
-    ]);
+    return Container(
+      width: 7,
+      height: 7,
+      margin: const EdgeInsets.only(right: 6),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: ok
+            ? context.tokens.success
+            : (warn ? context.tokens.warn : context.tokens.danger),
+      ),
+    );
   }
 }
 

@@ -296,6 +296,8 @@ void main() {
     harness.state.ffmpegCpuUsage = 7;
     harness.state.ffmpegGpuUsage = 23;
     harness.state.ffmpegMemUsage = 41;
+    harness.state.running = true;
+    harness.state.stage = '上传图片';
     await tester.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: AppShell(
@@ -322,21 +324,19 @@ void main() {
     expect(workspaceY, lessThan(runY));
     expect(runY, lessThan(userConfigY));
     expect(userConfigY, lessThan(templatesY));
-    expect(find.text('无需激活 · 在线生成保留活动配额、限流与审计'), findsOneWidget);
+    expect(find.text('无需激活 · 在线生成保留活动配额、限流与审计'), findsNothing);
     expect(find.text('未激活'), findsNothing);
     expect(find.text('立即激活 ›'), findsNothing);
     expect(find.text('商业授权'), findsNothing);
-    expect(find.text('引擎'), findsOneWidget);
-    expect(find.text('FFmpeg'), findsOneWidget);
-    expect(find.text('OpenCL'), findsOneWidget);
-    expect(find.text('OpenCV'), findsOneWidget);
+    expect(find.text('引擎连接状态'), findsOneWidget);
+    expect(find.text('FFmpeg 已连接'), findsOneWidget);
+    expect(find.text('OpenCL 可用'), findsOneWidget);
+    expect(find.text('OpenCV 已连接'), findsOneWidget);
     expect(find.text('CPU 7%'), findsOneWidget);
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);
-    expect(find.text('引擎连接状态'), findsNothing);
-    expect(find.text('FFmpeg 已连接'), findsNothing);
-    expect(find.text('OpenCL 可用'), findsNothing);
-    expect(find.text('OpenCV 已连接'), findsNothing);
+    expect(find.text('运行中 · 上传图片'), findsOneWidget);
+    expect(find.text('v$kAppVersion'), findsOneWidget);
   });
 
   testWidgets('RunPage hides logs until a task is selected', (tester) async {
