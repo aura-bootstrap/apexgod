@@ -1,4 +1,4 @@
-// fengshen-engine is the V3-only offline development sidecar.
+// fengshen-engine is the V3 development sidecar.
 // It serves localhost HTTP+SSE and never reads or migrates V2 data.
 package main
 

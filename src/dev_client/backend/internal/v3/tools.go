@@ -82,7 +82,7 @@ type ToolStatus struct {
 func InspectToolchain(exeDir string, injected Toolchain) ToolStatus {
 	tools, err := ResolveToolchain(exeDir, injected)
 	if err != nil {
-		return ToolStatus{Ready: false, Message: err.Error() + "; offline V3 never downloads tools"}
+		return ToolStatus{Ready: false, Message: err.Error() + "; automatic tool download is unavailable"}
 	}
 	return ToolStatus{Ready: true, FFmpegPath: tools.FFmpegPath, FFprobePath: tools.FFprobePath, Message: "local ffmpeg/ffprobe available"}
 }

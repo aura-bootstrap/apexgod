@@ -345,7 +345,6 @@ func TestProductionEntrypointDependencyBoundary(t *testing.T) {
 	}
 	allowedGeneration := map[string]bool{
 		"fengshen-slicer/generation_server/contracts": true,
-		"fengshen-slicer/generation_server/fake":      true,
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] {

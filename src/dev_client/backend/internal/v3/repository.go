@@ -20,6 +20,70 @@ import (
 
 const RepositorySchemaVersion = 1
 
+func oneOf(value string, allowed ...string) bool {
+	for _, candidate := range allowed {
+		if value == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func requireKeys(object map[string]json.RawMessage, path string, keys ...string) error {
+	if object == nil {
+		return fmt.Errorf("%s must be an object", path)
+	}
+	expected := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		expected[key] = struct{}{}
+		raw, ok := object[key]
+		if !ok {
+			return fmt.Errorf("%s is missing field %s", path, key)
+		}
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("%s.%s must not be null", path, key)
+		}
+	}
+	for key := range object {
+		if _, ok := expected[key]; !ok {
+			return fmt.Errorf("%s contains unsupported field %s", path, key)
+		}
+	}
+	return nil
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	temporary := path + ".tmp"
+	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			file.Close()
+			os.Remove(temporary)
+		}
+	}()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+
 var (
 	ErrTemplateNotFound  = errors.New("local V3 template not found")
 	ErrTemplateExists    = errors.New("local V3 template id already exists")

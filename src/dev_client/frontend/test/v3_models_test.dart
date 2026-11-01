@@ -97,7 +97,7 @@ void main() {
 
       final emptyId = v3TaskJson()..['id'] = '';
       expect(() => TaskInfo.fromJson(emptyId), throwsFormatException);
-      final unknownStatus = v3TaskJson()..['status'] = 'offline_fake';
+      final unknownStatus = v3TaskJson()..['status'] = 'not_a_status';
       expect(() => TaskInfo.fromJson(unknownStatus), throwsFormatException);
       final invalidTime = v3TaskJson()..['created_at'] = 'not-a-time';
       expect(() => TaskInfo.fromJson(invalidTime), throwsFormatException);
