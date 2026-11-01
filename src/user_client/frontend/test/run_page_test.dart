@@ -210,9 +210,8 @@ void main() {
     expect(find.text('运行与交付'), findsNothing);
     expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
     expect(find.text('选择任务后查看生成与交付详情'), findsOneWidget);
-    final selectionBottom = t.getBottomLeft(find.byKey(const Key('run-empty-selection'))).dy;
-    final logTop = t.getTopLeft(find.byKey(const Key('run-log-console'))).dy;
-    expect(logTop - selectionBottom, 16);
+    expect(find.byKey(const Key('run-empty-selection')), findsOneWidget);
+    expect(find.byKey(const Key('run-log-console')), findsNothing);
   });
 
   test('V3 SSE 合并完整 Job：字符串 ID、交付状态和日志同步', () {
@@ -253,6 +252,8 @@ void main() {
 
   testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
     final state = makeState();
+    state.taskList = [demoTask(id: 'job-1')];
+    state.selectedTaskId = 'job-1';
     state.logs.add(const LogLine('12:49:16', '任务 job-1: 运行中', LogKind.stage));
     state.logs.add(const LogLine('12:49:20', '任务 job-1: 已完成', LogKind.ok));
     String? clip;
@@ -266,6 +267,7 @@ void main() {
     addTearDown(() => t.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
     await pump(t, state);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
     await t.tap(find.byTooltip('复制全部日志'));
     await t.pump();
     expect(clip, '[12:49:16] 任务 job-1: 运行中\n[12:49:20] 任务 job-1: 已完成');
