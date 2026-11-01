@@ -26,7 +26,7 @@ type v3DeviceFixture struct {
 
 func activateV3Device(t *testing.T, s *core.Server) v3DeviceFixture {
 	t.Helper()
-	return activateV3Card(t, s, newCard(t, s))
+	return activateV3Card(t, s, newCard(t, s), "v3-device-activate")
 }
 
 func activateV3DevelopmentDevice(t *testing.T, s *core.Server) v3DeviceFixture {
@@ -37,14 +37,14 @@ func activateV3DevelopmentDevice(t *testing.T, s *core.Server) v3DeviceFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return activateV3Card(t, s, keys[0])
+	return activateV3Card(t, s, keys[0], "v3-development-device-activate")
 }
 
-func activateV3Card(t *testing.T, s *core.Server, key string) v3DeviceFixture {
+func activateV3Card(t *testing.T, s *core.Server, key, nonce string) v3DeviceFixture {
 	t.Helper()
 	_, private := deviceKeys(t)
 	fps := []core.HardwareFingerprint{fp("disk_serial", "A"), fp("smbios_uuid", "B")}
-	auth := signedDeviceAuth(t, private, "activate", key, mhA, "v3-device-activate", fps, nil)
+	auth := signedDeviceAuth(t, private, "activate", key, mhA, nonce, fps, nil)
 	resp := call(t, s, core.Envelope{Action: "activate", Auth: auth}, "10.30.0.1")
 	if !resp.OK {
 		t.Fatalf("设备激活失败: %+v", resp)
