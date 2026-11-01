@@ -257,6 +257,12 @@ Future<void> nextWizardStep(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+void expectWizardHasNoScrollbar(WidgetTester tester) {
+  expect(find.byType(Scrollbar), findsNothing);
+  final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+  expect(position.maxScrollExtent, 0);
+}
+
 Future<void> selectStyledDropdown(WidgetTester tester, String key, String option) async {
   await tester.ensureVisible(find.byKey(Key(key)));
   await tester.tap(find.byKey(Key(key)));
@@ -297,7 +303,7 @@ void main() {
     expect(find.text('商业授权'), findsNothing);
   });
 
-  testWidgets('RunPage separates the empty task card from logs', (tester) async {
+  testWidgets('RunPage hides logs until a task is selected', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
@@ -306,9 +312,8 @@ void main() {
 
     expect(find.text('运行'), findsOneWidget);
     expect(find.text('运行与交付'), findsNothing);
-    final selectionBottom = tester.getBottomLeft(find.byKey(const Key('run-empty-selection'))).dy;
-    final logTop = tester.getTopLeft(find.byKey(const Key('run-log-console'))).dy;
-    expect(logTop - selectionBottom, 16);
+    expect(find.byKey(const Key('run-empty-selection')), findsOneWidget);
+    expect(find.byKey(const Key('run-log-console')), findsNothing);
   });
 
 
@@ -350,7 +355,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('第 1 步 / 共 4 步 · 正脸截图'), findsOneWidget);
-    expect(tester.getSize(find.byType(SingleChildScrollView)), const Size(560, 320));
+    expect(tester.getSize(find.byType(SingleChildScrollView)).width, 560);
+    expectWizardHasNoScrollbar(tester);
     expect(find.byKey(const Key('template-dropdown')), findsNothing);
     expect(find.byKey(const Key('output-dir')), findsNothing);
     expect(find.byKey(const Key('create-draft')), findsNothing);
@@ -360,10 +366,12 @@ void main() {
     await tester.tap(find.byKey(const Key('portrait-image-picker')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
+    expectWizardHasNoScrollbar(tester);
     expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNotNull);
     await nextWizardStep(tester);
 
     expect(find.text('第 2 步 / 共 4 步 · 选择模板'), findsOneWidget);
+    expectWizardHasNoScrollbar(tester);
     expect(find.text('默认正脸模板 · v3'), findsOneWidget);
     expect(find.text('AI 2K · 2 credits'), findsOneWidget);
     expect(find.text('8 秒 · 24 帧'), findsOneWidget);
@@ -381,6 +389,7 @@ void main() {
     await nextWizardStep(tester);
 
     expect(find.text('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
+    expectWizardHasNoScrollbar(tester);
     expect(find.byKey(const Key('portrait-image-picker')), findsNothing);
     expect(find.byKey(const Key('template-dropdown')), findsNothing);
     expect(find.textContaining('生成参数已随'), findsNothing);
@@ -392,6 +401,7 @@ void main() {
     await nextWizardStep(tester);
 
     expect(find.text('第 4 步 / 共 4 步 · 确认创建'), findsOneWidget);
+    expectWizardHasNoScrollbar(tester);
     expect(find.text('离线草稿'), findsOneWidget);
     expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
     expect(find.text(r'W:\output'), findsOneWidget);

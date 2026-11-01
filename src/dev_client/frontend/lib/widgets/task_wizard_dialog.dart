@@ -215,7 +215,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     final t = context.tokens;
     final screen = MediaQuery.sizeOf(context);
     final width = (screen.width - 96).clamp(320.0, 560.0).toDouble();
-    final height = (screen.height - 220).clamp(280.0, 320.0).toDouble();
+    final maxHeight = (screen.height - 220).clamp(280.0, 560.0).toDouble();
     return AlertDialog(
       backgroundColor: t.surface,
       titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
@@ -241,15 +241,20 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           ],
         ]),
       ]),
-      content: SizedBox(
-        width: width,
-        height: height,
-        child: switch (_step) {
-          0 => _stepImage(t),
-          1 => _stepTemplate(t),
-          2 => _stepInfo(t),
-          _ => _stepConfirm(t),
-        },
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SizedBox(
+          width: width,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: switch (_step) {
+              0 => _stepImage(t),
+              1 => _stepTemplate(t),
+              2 => _stepInfo(t),
+              _ => _stepConfirm(t),
+            },
+          ),
+        ),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       actionsAlignment: MainAxisAlignment.spaceBetween,
