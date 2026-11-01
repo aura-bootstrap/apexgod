@@ -59,33 +59,33 @@ class AppShell extends StatelessWidget {
             border: Border(top: BorderSide(color: t.border)),
           ),
           child: Row(children: [
-            Tooltip(
-              message: '模板编辑、版本管理与草稿创建离线 · 运行时提交单任务不可变快照',
-              child: Icon(Icons.offline_bolt, size: 14, color: t.success),
-            ),
-            const SizedBox(width: 12),
-            _StatusItem(
-              label: state.engineConnected ? '引擎连接状态' : '引擎连接状态：重连中…',
-              ok: state.engineConnected,
-            ),
+            _StatusItem(label: '引擎', ok: state.engineConnected),
             const SizedBox(width: 14),
             _StatusItem(
-              label: state.ffmpegStatusLabel,
+              label: 'FFmpeg',
               ok: state.ffmpegReady,
               warn: !state.toolsStatusChecked || state.ffmpegChecking,
             ),
             const SizedBox(width: 14),
             _StatusItem(
-              label: state.openCLStatusLabel,
+              label: 'OpenCL',
               ok: state.ffmpegOpenCLChecked && state.ffmpegOpenCL,
               warn: !state.ffmpegOpenCLChecked && (state.ffmpegChecking || state.ffmpegReady),
             ),
             const SizedBox(width: 14),
             _StatusItem(
-              label: state.faceDetectionStatusLabel,
+              label: 'OpenCV',
               ok: state.generationConnected && state.faceDetectionAvailable,
               warn: !state.generationStatusChecked,
             ),
+            if (state.ffmpegReady) ...[
+              const SizedBox(width: 12),
+              _usageBadge('CPU ${state.ffmpegCpuUsage.round()}%', state.ffmpegCpuUsage, t),
+              const SizedBox(width: 5),
+              _usageBadge('GPU ${state.ffmpegGpuUsage.round()}%', state.ffmpegGpuUsage, t),
+              const SizedBox(width: 5),
+              _usageBadge('MEM ${state.ffmpegMemUsage.round()}%', state.ffmpegMemUsage, t),
+            ],
             const Spacer(),
             Text(
               '无需激活 · 在线生成保留活动配额、限流与审计',
@@ -98,6 +98,41 @@ class AppShell extends StatelessWidget {
       ]),
     );
   }
+}
+
+Color usageBadgeColor(double value) {
+  final ratio = value.clamp(0, 100).toDouble() / 100;
+  return HSVColor.fromAHSV(1, 240 * (1 - ratio), 0.72, 0.92).toColor();
+}
+
+Widget _usageBadge(String label, double value, AppTokens t) {
+  final background = usageBadgeColor(value);
+  final foreground = ThemeData.estimateBrightnessForColor(background) == Brightness.dark ? t.surface : t.ink;
+  final style = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    color: foreground,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+  final prefix = label.split(' ').first;
+  final probe = '$prefix 99%';
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: Color.lerp(background, t.ink, 0.18)!),
+    ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        ExcludeSemantics(
+          child: Opacity(opacity: 0, child: Text(probe, style: style)),
+        ),
+        Text(label, style: style),
+      ],
+    ),
+  );
 }
 
 class _StatusItem extends StatelessWidget {

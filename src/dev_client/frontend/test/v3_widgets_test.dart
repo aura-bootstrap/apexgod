@@ -293,6 +293,9 @@ void main() {
     harness.state.ffmpegReady = true;
     harness.state.ffmpegOpenCLChecked = true;
     harness.state.ffmpegOpenCL = true;
+    harness.state.ffmpegCpuUsage = 7;
+    harness.state.ffmpegGpuUsage = 23;
+    harness.state.ffmpegMemUsage = 41;
     await tester.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: AppShell(
@@ -323,10 +326,17 @@ void main() {
     expect(find.text('未激活'), findsNothing);
     expect(find.text('立即激活 ›'), findsNothing);
     expect(find.text('商业授权'), findsNothing);
-    expect(find.text('引擎连接状态'), findsOneWidget);
-    expect(find.text('FFmpeg 已连接'), findsOneWidget);
-    expect(find.text('OpenCL 可用'), findsOneWidget);
-    expect(find.text('OpenCV 已连接'), findsOneWidget);
+    expect(find.text('引擎'), findsOneWidget);
+    expect(find.text('FFmpeg'), findsOneWidget);
+    expect(find.text('OpenCL'), findsOneWidget);
+    expect(find.text('OpenCV'), findsOneWidget);
+    expect(find.text('CPU 7%'), findsOneWidget);
+    expect(find.text('GPU 23%'), findsOneWidget);
+    expect(find.text('MEM 41%'), findsOneWidget);
+    expect(find.text('引擎连接状态'), findsNothing);
+    expect(find.text('FFmpeg 已连接'), findsNothing);
+    expect(find.text('OpenCL 可用'), findsNothing);
+    expect(find.text('OpenCV 已连接'), findsNothing);
   });
 
   testWidgets('RunPage hides logs until a task is selected', (tester) async {

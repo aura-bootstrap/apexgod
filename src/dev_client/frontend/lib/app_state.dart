@@ -30,6 +30,10 @@ class AppState extends ChangeNotifier {
   bool ffmpegReady = false;
   bool ffmpegOpenCL = false;
   bool ffmpegOpenCLChecked = false;
+  double ffmpegCpuUsage = 0;
+  double ffmpegGpuUsage = 0;
+  double ffmpegMemUsage = 0;
+  int ffmpegProcessCount = 0;
 
   String get faceDetectionStatusLabel {
     if (!generationStatusChecked) return 'OpenCV 检查中…';
@@ -91,11 +95,13 @@ class AppState extends ChangeNotifier {
   Timer? _pollTimer;
   Timer? _generationStatusTimer;
   Timer? _toolsStartupReconcile;
+  Timer? _resourceUsageTimer;
   Timer? _reconnectTimer;
   var _retrySeconds = 1;
   var _toolsStartupAttempts = 0;
   bool _generationStatusInFlight = false;
   bool _toolsStatusInFlight = false;
+  bool _resourceUsageInFlight = false;
   var _closing = false;
   Future<void>? _closingFuture;
 
@@ -144,6 +150,44 @@ class AppState extends ChangeNotifier {
       toolsStatusChecked = true;
       _toolsStatusInFlight = false;
       notifyListeners();
+    }
+  }
+
+  void _applyResourceUsage(Map<String, dynamic> status) {
+    ffmpegCpuUsage = ((status['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegGpuUsage = ((status['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegMemUsage = ((status['mem_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+    ffmpegProcessCount = (status['process_count'] as num?)?.toInt() ?? 0;
+  }
+
+  void _syncResourceUsagePolling() {
+    if (_closing) return;
+    if (running) {
+      if (_resourceUsageTimer != null) return;
+      unawaited(_refreshResourceUsage());
+      _resourceUsageTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => unawaited(_refreshResourceUsage()),
+      );
+      return;
+    }
+    _resourceUsageTimer?.cancel();
+    _resourceUsageTimer = null;
+    ffmpegCpuUsage = 0;
+    ffmpegGpuUsage = 0;
+    ffmpegMemUsage = 0;
+    ffmpegProcessCount = 0;
+  }
+
+  Future<void> _refreshResourceUsage() async {
+    if (_closing || _resourceUsageInFlight || !running) return;
+    _resourceUsageInFlight = true;
+    try {
+      _applyResourceUsage(await client.toolsStatus());
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _resourceUsageInFlight = false;
     }
   }
 
@@ -491,6 +535,7 @@ class AppState extends ChangeNotifier {
       stage = next.stage;
       runningTaskId = next.primaryTaskId;
       queuedCount = next.queued;
+      _syncResourceUsagePolling();
       if (runningTaskId.isNotEmpty && selectedTaskId.isEmpty) selectedTaskId = runningTaskId;
       if (runningTaskId.isNotEmpty &&
           !taskList.any((task) => task.id == runningTaskId) &&
@@ -572,6 +617,7 @@ class AppState extends ChangeNotifier {
     }
     activeTaskIds = List<String>.unmodifiable(active);
     running = activeTaskIds.isNotEmpty;
+    _syncResourceUsagePolling();
     if (runningTaskId == task.id && !activeTaskIds.contains(task.id)) {
       runningTaskId = activeTaskIds.isEmpty ? '' : activeTaskIds.first;
     }
@@ -613,6 +659,7 @@ class AppState extends ChangeNotifier {
     _pollTimer?.cancel();
     _generationStatusTimer?.cancel();
     _toolsStartupReconcile?.cancel();
+    _resourceUsageTimer?.cancel();
     _reconnectTimer?.cancel();
     await _events?.cancel();
   }

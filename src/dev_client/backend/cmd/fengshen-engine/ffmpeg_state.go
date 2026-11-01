@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 
-	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
 )
@@ -13,10 +11,9 @@ import (
 func (s *server) startToolChecks() {
 	status := v3.InspectToolchain(s.exeDir, s.injected)
 	if status.Ready {
-		runner := ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
-		runner.FFmpeg = status.FFmpegPath
-		runner.FFprobe = status.FFprobePath
-		status.OpenCL = runner.ProbeOpenCL(context.Background())
+		s.runner.FFmpeg = status.FFmpegPath
+		s.runner.FFprobe = status.FFprobePath
+		status.OpenCL = s.runner.ProbeOpenCL(context.Background())
 		status.OpenCLChecked = true
 	}
 	s.toolMu.Lock()
@@ -29,5 +26,18 @@ func (s *server) handleTools(w http.ResponseWriter, r *http.Request) {
 	s.toolMu.RLock()
 	status := s.toolStatus
 	s.toolMu.RUnlock()
-	writeJSON(w, http.StatusOK, status)
+	usage := s.runner.ResourceUsage()
+	writeJSON(w, http.StatusOK, struct {
+		v3.ToolStatus
+		CPUUsage     float64 `json:"cpu_usage"`
+		GPUUsage     float64 `json:"gpu_usage"`
+		MemoryUsage  float64 `json:"mem_usage"`
+		ProcessCount int     `json:"process_count"`
+	}{
+		ToolStatus:   status,
+		CPUUsage:     usage.CPU,
+		GPUUsage:     usage.GPU,
+		MemoryUsage:  usage.Memory,
+		ProcessCount: usage.Processes,
+	})
 }

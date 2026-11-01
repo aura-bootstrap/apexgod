@@ -125,6 +125,29 @@ func decodeDetail(t *testing.T, data []byte) v3.TemplateDetail {
 	return detail
 }
 
+func TestToolsStatusIncludesResourceUsage(t *testing.T) {
+	root := t.TempDir()
+	srv, err := newServer(root, filepath.Join(root, "v3"), v3.Toolchain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.close)
+	response := httptest.NewRecorder()
+	srv.handleTools(response, httptest.NewRequest(http.MethodGet, "/api/tools", nil))
+	var status map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || status["checking"] != true {
+		t.Fatalf("unexpected tools status: %d %s", response.Code, response.Body.String())
+	}
+	for _, key := range []string{"cpu_usage", "gpu_usage", "mem_usage", "process_count"} {
+		if _, ok := status[key].(float64); !ok {
+			t.Fatalf("tools status missing numeric %s: %s", key, response.Body.String())
+		}
+	}
+}
+
 func TestGenerationStatusProxy(t *testing.T) {
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{

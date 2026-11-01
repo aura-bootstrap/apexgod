@@ -146,6 +146,73 @@ void main() {
     expect(toolCalls, 4);
   });
 
+  test('resource usage polls only while tasks are running', () async {
+    var active = true;
+    var toolCalls = 0;
+    final mock = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/tools':
+          toolCalls++;
+          return json({
+            'ready': true,
+            'checking': false,
+            'opencl': true,
+            'opencl_checked': true,
+            'cpu_usage': 12.5,
+            'gpu_usage': 34.5,
+            'mem_usage': 56.5,
+            'process_count': 2,
+          });
+        case '/api/generation/status':
+          return json({'connected': true, 'face_detection_available': true});
+        case '/api/templates':
+          return json({'templates': <Map<String, dynamic>>[], 'total': 0, 'page': 1, 'page_size': 20});
+        case '/api/tasks':
+          return json({'tasks': <Map<String, dynamic>>[], 'total': 0, 'has_newer': false, 'has_older': false});
+        case '/api/run/state':
+          return json({
+            'running': active,
+            'active_task_ids': active ? ['task-1'] : <String>[],
+            'queued': 0,
+            'stage': 'generation',
+            'task_id': active ? 'task-1' : '',
+          });
+        default:
+          return json({'error': 'unexpected ${request.url.path}'}, 404);
+      }
+    });
+    final client = EngineClient(
+      httpClient: mock,
+      eventsHttpClient: MockClient((_) async => http.Response('', 200)),
+      baseUrl: 'http://127.0.0.1:43210',
+      token: 'local',
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+
+    await state.init();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(state.ffmpegCpuUsage, 12.5);
+    expect(state.ffmpegGpuUsage, 34.5);
+    expect(state.ffmpegMemUsage, 56.5);
+    expect(state.ffmpegProcessCount, 2);
+    await Future<void>.delayed(const Duration(milliseconds: 1050));
+    expect(toolCalls, greaterThanOrEqualTo(3));
+
+    active = false;
+    await state.refreshRunState();
+    expect(state.ffmpegCpuUsage, 0);
+    expect(state.ffmpegGpuUsage, 0);
+    expect(state.ffmpegMemUsage, 0);
+    expect(state.ffmpegProcessCount, 0);
+    final stoppedCalls = toolCalls;
+    await Future<void>.delayed(const Duration(milliseconds: 1050));
+    expect(toolCalls, stoppedCalls);
+  });
+
   test('job SSE event merges its job snapshot into task state', () {
     final client = EngineClient(
       httpClient: MockClient((_) async => json({'error': 'unused'}, 500)),

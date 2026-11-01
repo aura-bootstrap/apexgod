@@ -22,6 +22,7 @@ import (
 
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
@@ -133,6 +134,7 @@ type server struct {
 	hub        *eventHub
 	toolMu     sync.RWMutex
 	toolStatus v3.ToolStatus
+	runner     *ffmpeg.Runner
 	token      string
 	unlock     func()
 	closeOnce  sync.Once
@@ -168,7 +170,8 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	}
 	s := &server{
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
-		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"}, unlock: unlock,
+		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
+		runner: ffmpeg.NewRunner(filepath.Join(exeDir, "bin")), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
 	}
 	developmentKey := strings.TrimSpace(build.DevelopmentKey)
