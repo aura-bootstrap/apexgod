@@ -22,13 +22,13 @@ const (
 )
 
 type AuthorizationRequest struct {
-	SignedEnvelope  json.RawMessage      `json:"signed_envelope"`
-	SourceIP        string               `json:"source_ip"`
-	ConfigRef       contracts.ConfigRef  `json:"config_ref"`
-	ClientVersion   string               `json:"client_version"`
-	Purpose         AuthorizationPurpose `json:"purpose"`
-	TemplateID      string               `json:"template_id"`
-	TemplateVersion int64                `json:"template_version"`
+	SignedEnvelope      json.RawMessage         `json:"signed_envelope"`
+	SourceIP            string                  `json:"source_ip"`
+	ConfigRef           contracts.ConfigRef     `json:"config_ref"`
+	ClientVersion       string                  `json:"client_version"`
+	Purpose             AuthorizationPurpose    `json:"purpose"`
+	TemplateID          string                  `json:"template_id"`
+	TemplateVersion     int64                   `json:"template_version"`
 	Resolution          string                  `json:"resolution,omitempty"`
 	DurationSeconds     int                     `json:"duration_seconds,omitempty"`
 	Ratio               string                  `json:"ratio,omitempty"`
@@ -153,11 +153,29 @@ func validateExecutionTemplate(execution contracts.ExecutionSnapshot, request Au
 	return execution.Validate()
 }
 
+func validGenerationResolution(value string) bool {
+	switch value {
+	case "480p", "768P", "1080p", "2K":
+		return true
+	default:
+		return false
+	}
+}
+
+func validGenerationRatio(value string) bool {
+	switch value {
+	case "adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
+		return true
+	default:
+		return false
+	}
+}
+
 func validateAuthorizationPurpose(execution contracts.ExecutionSnapshot, request AuthorizationRequest) error {
 	switch request.Purpose {
 	case AuthorizationCreateJob:
-		if request.Resolution != "768P" && request.Resolution != "2K" || request.DurationSeconds < 4 || request.DurationSeconds > 15 ||
-			request.Ratio != "16:9" && request.Ratio != "9:16" {
+		if !validGenerationResolution(request.Resolution) || request.DurationSeconds < 4 || request.DurationSeconds > 30 ||
+			!validGenerationRatio(request.Ratio) {
 			return errors.New("create job authorization requires valid generation settings")
 		}
 		return validateExecutionTemplate(execution, request)

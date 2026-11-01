@@ -103,23 +103,23 @@ type DevelopmentGenerationConfig struct {
 
 func DefaultDevelopmentGenerationConfig() DevelopmentGenerationConfig {
 	return DevelopmentGenerationConfig{
-		Resolution: "768P", Credits: 1, DurationSeconds: 4, Ratio: "9:16",
+		Resolution: "768P", Credits: 1, DurationSeconds: 8, Ratio: "9:16",
 		OutputResolution: "original", AutoDownload: true,
 	}
 }
 
 func (c DevelopmentGenerationConfig) Validate() error {
-	if c.Resolution != "768P" && c.Resolution != "2K" {
-		return errors.New("generation resolution must be 768P or 2K")
+	if !oneOf(c.Resolution, "480p", "768P", "1080p", "2K") {
+		return errors.New("generation resolution must be 480p, 768P, 1080p or 2K")
 	}
 	if c.Credits < 1 || c.Credits > 1000000 {
 		return errors.New("generation credits must be between 1 and 1000000")
 	}
-	if c.DurationSeconds < 4 || c.DurationSeconds > 15 {
-		return errors.New("generation duration_seconds must be from 4 through 15")
+	if c.DurationSeconds < 4 || c.DurationSeconds > 30 {
+		return errors.New("generation duration_seconds must be from 4 through 30")
 	}
-	if c.Ratio != "16:9" && c.Ratio != "9:16" {
-		return errors.New("generation ratio must be 16:9 or 9:16")
+	if !oneOf(c.Ratio, "adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16") {
+		return errors.New("generation ratio is unsupported")
 	}
 	if !oneOf(c.OutputResolution, "original", "720P", "1080P", "2K", "4K") {
 		return errors.New("generation output_resolution is unsupported")

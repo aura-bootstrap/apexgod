@@ -510,8 +510,8 @@ func validateV3Resolutions(raw any) error {
 	seen := make(map[string]struct{}, len(resolutions))
 	for _, rawResolution := range resolutions {
 		resolution, ok := rawResolution.(string)
-		if !ok || resolution != "768P" && resolution != "2K" {
-			return fmt.Errorf("server.allowed_resolutions 仅支持 768P、2K")
+		if !ok || !v3GenerationResolutionAllowed(resolution) {
+			return fmt.Errorf("server.allowed_resolutions 仅支持 480p、768P、1080p、2K")
 		}
 		if _, exists := seen[resolution]; exists {
 			return fmt.Errorf("server.allowed_resolutions 含重复项 %s", resolution)
@@ -519,6 +519,24 @@ func validateV3Resolutions(raw any) error {
 		seen[resolution] = struct{}{}
 	}
 	return nil
+}
+
+func v3GenerationResolutionAllowed(value string) bool {
+	switch value {
+	case "480p", "768P", "1080p", "2K":
+		return true
+	default:
+		return false
+	}
+}
+
+func v3GenerationRatioAllowed(value string) bool {
+	switch value {
+	case "adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
+		return true
+	default:
+		return false
+	}
 }
 
 func validateV3GenerationConfig(server map[string]any) error {
@@ -547,10 +565,10 @@ func validateV3GenerationConfig(server map[string]any) error {
 	minimum, minOK := positiveInt64(duration["min"])
 	maximum, maxOK := positiveInt64(duration["max"])
 	defaultDuration, defaultOK := positiveInt64(duration["default"])
-	if !minOK || !maxOK || !defaultOK || minimum < 4 || maximum > 15 || minimum > maximum || defaultDuration < minimum || defaultDuration > maximum {
-		return fmt.Errorf("server.duration_seconds 须满足 4 ≤ min ≤ default ≤ max ≤ 15")
+	if !minOK || !maxOK || !defaultOK || minimum < 4 || maximum > 30 || minimum > maximum || defaultDuration < minimum || defaultDuration > maximum {
+		return fmt.Errorf("server.duration_seconds 须满足 4 ≤ min ≤ default ≤ max ≤ 30")
 	}
-	if err := validateV3StringOptions(server["allowed_ratios"], "server.allowed_ratios", []string{"16:9", "9:16"}); err != nil {
+	if err := validateV3StringOptions(server["allowed_ratios"], "server.allowed_ratios", []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}); err != nil {
 		return err
 	}
 	if err := validateV3StringOptions(server["allowed_output_resolutions"], "server.allowed_output_resolutions", []string{"original", "720P", "1080P", "2K", "4K"}); err != nil {
@@ -619,7 +637,7 @@ func v3ResolutionCredits(server map[string]any) (map[string]int64, error) {
 	if !ok {
 		return nil, fmt.Errorf("server.resolution_credits 须为对象")
 	}
-	if err := allowOnlyKeys(raw, "server.resolution_credits", "768P", "2K"); err != nil {
+	if err := allowOnlyKeys(raw, "server.resolution_credits", "480p", "768P", "1080p", "2K"); err != nil {
 		return nil, err
 	}
 	credits := make(map[string]int64, len(raw))

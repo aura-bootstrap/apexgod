@@ -61,6 +61,26 @@ func billingWireRequest() AuthorizationRequest {
 	}
 }
 
+func TestAuthorizationAcceptsOfficialGenerationRanges(t *testing.T) {
+	for _, resolution := range []string{"480p", "768P", "1080p", "2K"} {
+		if !validGenerationResolution(resolution) {
+			t.Errorf("official resolution %q rejected", resolution)
+		}
+	}
+	for _, ratio := range []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"} {
+		if !validGenerationRatio(ratio) {
+			t.Errorf("official ratio %q rejected", ratio)
+		}
+	}
+	for _, duration := range []int{4, 30} {
+		request := billingWireRequest()
+		request.DurationSeconds = duration
+		if err := validateAuthorizationPurpose(testExecutionSnapshot(3), request); err != nil {
+			t.Errorf("official duration %d rejected: %v", duration, err)
+		}
+	}
+}
+
 func TestBillingWirePolicyFieldSetMatchesPolicySnapshot(t *testing.T) {
 	var response map[string]json.RawMessage
 	if err := json.Unmarshal(readBillingWireFixture(t), &response); err != nil {

@@ -260,7 +260,7 @@ List<String> templateIDsFromConfig(Map<String, dynamic> config) =>
         .toList();
 
 List<String> resolutionsFromConfig(Map<String, dynamic> config) {
-  const fallback = <String>['768P', '2K'];
+  const fallback = <String>['480p', '768P', '1080p', '2K'];
   final resolutions = (config['resolutions'] as List? ?? const [])
       .whereType<String>()
       .where((resolution) => fallback.contains(resolution))
@@ -270,11 +270,11 @@ List<String> resolutionsFromConfig(Map<String, dynamic> config) {
 }
 
 Map<String, int> resolutionCreditsFromConfig(Map<String, dynamic> config) {
-  const fallback = <String, int>{'768P': 1, '2K': 2};
+  const fallback = <String, int>{'480p': 1, '768P': 1, '1080p': 2, '2K': 2};
   final raw = config['resolution_credits'];
   if (raw is! Map) return fallback;
   final credits = <String, int>{};
-  for (final resolution in const ['768P', '2K']) {
+  for (final resolution in const ['480p', '768P', '1080p', '2K']) {
     final value = (raw[resolution] as num?)?.toInt();
     if (value != null && value > 0) credits[resolution] = value;
   }
@@ -287,21 +287,21 @@ class GenerationDurationConfig {
 }
 
 GenerationDurationConfig durationFromConfig(Map<String, dynamic> config) {
-  const fallback = GenerationDurationConfig(4, 15, 8);
+  const fallback = GenerationDurationConfig(4, 30, 8);
   final raw = config['duration_seconds'];
   if (raw is! Map) return fallback;
   final min = (raw['min'] as num?)?.toInt();
   final max = (raw['max'] as num?)?.toInt();
   final defaultSeconds = (raw['default'] as num?)?.toInt();
   if (min == null || max == null || defaultSeconds == null ||
-      min < 4 || min > defaultSeconds || defaultSeconds > max || max > 15) {
+      min < 4 || min > defaultSeconds || defaultSeconds > max || max > 30) {
     return fallback;
   }
   return GenerationDurationConfig(min, max, defaultSeconds);
 }
 
 List<String> ratiosFromConfig(Map<String, dynamic> config) {
-  const fallback = <String>['16:9', '9:16'];
+  const fallback = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
   final ratios = (config['allowed_ratios'] as List? ?? const [])
       .whereType<String>()
       .where((ratio) => fallback.contains(ratio))

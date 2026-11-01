@@ -120,8 +120,8 @@ class _GenerationPageState extends State<GenerationPage> {
   void _changeResolution(String? resolution) {
     if (resolution == null || _busy || resolution == _config.resolution) return;
     final currentCredits = int.tryParse(_credits.text.trim());
-    final previousDefault = _config.resolution == '2K' ? 2 : 1;
-    final nextDefault = resolution == '2K' ? 2 : 1;
+    final previousDefault = _config.resolution == '1080p' || _config.resolution == '2K' ? 2 : 1;
+    final nextDefault = resolution == '1080p' || resolution == '2K' ? 2 : 1;
     final credits = currentCredits == previousDefault ? nextDefault : currentCredits;
     setState(() {
       _config = _config.copyWith(
@@ -291,12 +291,12 @@ class _GenerationPageState extends State<GenerationPage> {
                 if (_detail != null) ...[
                   _GenerationSection(
                     title: 'AI生成分辨率（影响 credit 计费）',
-                    subtitle: '默认 768P 每任务 1 credit、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
+                    subtitle: '默认 480p、768P 每任务 1 credit，1080p、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
                     children: [
                       StyledDropdown(
                         key: const Key('generation-resolution'),
                         value: _config.resolution,
-                        options: const ['768P', '2K'],
+                        options: const ['480p', '768P', '1080p', '2K'],
                         decoration: const InputDecoration(labelText: 'AI 生成分辨率'),
                         onChanged: _changeResolution,
                       ),
@@ -320,12 +320,12 @@ class _GenerationPageState extends State<GenerationPage> {
                   const SizedBox(height: 16),
                   _GenerationSection(
                     title: '时长与画面比例',
-                    subtitle: '生成时长限制为 4～15 秒，画面比例按模板版本保存。',
+                    subtitle: '生成时长限制为 4～30 秒，画面比例按模板版本保存。',
                     children: [
                       StyledDropdown(
                         key: const Key('generation-duration-seconds'),
                         value: '${_config.durationSeconds}',
-                        options: [for (var value = 4; value <= 15; value++) '$value'],
+                        options: [for (var value = 4; value <= 30; value++) '$value'],
                         decoration: const InputDecoration(labelText: '时长（秒）'),
                         onChanged: (value) {
                           if (value == null || _busy) return;
@@ -337,7 +337,8 @@ class _GenerationPageState extends State<GenerationPage> {
                       StyledDropdown(
                         key: const Key('generation-ratio'),
                         value: _config.ratio,
-                        options: const ['16:9', '9:16'],
+                        options: const ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+                        labelOf: (value) => value == 'adaptive' ? '自动' : value,
                         decoration: const InputDecoration(labelText: '画面比例'),
                         onChanged: (value) {
                           if (value == null || _busy) return;

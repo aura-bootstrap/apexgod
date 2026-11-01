@@ -91,7 +91,7 @@ func assertTreeNoProviderCanaries(t *testing.T, root string) {
 
 func runRealChainToSucceeded(t *testing.T, chain *realChain, name string) string {
 	t.Helper()
-	chain.upstreams.SetMiniMaxTaskStatus("completed")
+	chain.upstreams.SetMiniMaxTaskStatus("succeeded")
 	local, err := chain.server.v3.Create(context.Background(), *chain.createDraft(t, name))
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestV3SecurityGateDynamoDBFailureBlocksModelsAndRecoversOnce(t *testing.T) 
 		t.Fatal("DynamoDB failure reached an upstream model")
 	}
 	chain.generation.SetDynamoDBError(nil)
-	chain.upstreams.SetMiniMaxTaskStatus("completed")
+	chain.upstreams.SetMiniMaxTaskStatus("succeeded")
 	chain.driveWorkerOnPoll(localID)
 	if err := chain.server.v3.Run(context.Background(), localID); err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestV3SecurityGateBillingOutagePreservesOldJobAndV2Authorization(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain.upstreams.SetMiniMaxTaskStatus("completed")
+	chain.upstreams.SetMiniMaxTaskStatus("succeeded")
 	var remote *contracts.Job
 	for attempt := 0; attempt < 5; attempt++ {
 		chain.generation.Advance(time.Second)

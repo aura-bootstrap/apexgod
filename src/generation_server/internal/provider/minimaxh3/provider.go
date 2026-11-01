@@ -66,32 +66,43 @@ const (
 )
 
 type createRequest struct {
-	Model          string         `json:"model"`
-	Prompt         string         `json:"prompt"`
-	Seconds        int            `json:"seconds"`
-	Size           string         `json:"size"`
-	InputReference inputReference `json:"input_reference"`
+	Model      string        `json:"model"`
+	Content    []contentPart `json:"content"`
+	Resolution string        `json:"resolution"`
+	Duration   int           `json:"duration"`
+	Ratio      string        `json:"ratio"`
+}
+
+type contentPart struct {
+	Type     string          `json:"type"`
+	Text     string          `json:"text,omitempty"`
+	ImageURL *inputReference `json:"image_url,omitempty"`
+	Role     string          `json:"role,omitempty"`
 }
 
 type inputReference struct {
-	ImageURL string `json:"image_url"`
+	URL string `json:"url"`
 }
 
 type createResponse struct {
-	ID    string `json:"id"`
-	Model string `json:"model"`
+	TaskID string `json:"task_id"`
+}
+
+type queryResponse struct {
+	Task upstreamTask `json:"task"`
 }
 
 type upstreamTask struct {
-	ID        string         `json:"id"`
-	Object    string         `json:"object"`
-	Model     string         `json:"model"`
-	Status    string         `json:"status"`
-	Progress  int            `json:"progress"`
-	CreatedAt int64          `json:"created_at"`
-	Completed int64          `json:"completed_at"`
-	Error     *upstreamError `json:"error"`
-	Usage     *upstreamUsage `json:"usage"`
+	ID      string           `json:"id"`
+	Model   string           `json:"model"`
+	Status  string           `json:"status"`
+	Content *upstreamContent `json:"content"`
+	Error   *upstreamError   `json:"error"`
+	Usage   *upstreamUsage   `json:"usage"`
+}
+
+type upstreamContent struct {
+	URL string `json:"url"`
 }
 
 type upstreamError struct {
@@ -123,6 +134,9 @@ func New(config Config) (*Provider, error) {
 	endpoint, err := url.Parse(config.Execution.URL)
 	if err != nil {
 		return nil, errors.New("MiniMax endpoint is invalid")
+	}
+	if strings.TrimSuffix(endpoint.Path, "/") == "/api/openai/v1/videos" {
+		endpoint.Path = "/api/minimax/v2/video_generation"
 	}
 	if config.MaxImageBytes == 0 {
 		config.MaxImageBytes = defaultMaxImageBytes
@@ -182,17 +196,17 @@ func (p *Provider) Submit(ctx context.Context, request contracts.SubmitRequest) 
 	if err != nil {
 		return contracts.SubmitResult{}, err
 	}
-	size, err := videoSize(input.Resolution, input.Ratio)
-	if err != nil {
-		return contracts.SubmitResult{}, err
-	}
 	imageURL, err := p.imageDataURI(ctx, input.Image)
 	if err != nil {
 		return contracts.SubmitResult{}, err
 	}
 	payload, err := json.Marshal(createRequest{
-		Model: modelID, Prompt: input.FinalPrompt.Text, Seconds: input.DurationSeconds, Size: size,
-		InputReference: inputReference{ImageURL: imageURL},
+		Model: modelID,
+		Content: []contentPart{
+			{Type: "text", Text: input.FinalPrompt.Text},
+			{Type: "image_url", ImageURL: &inputReference{URL: imageURL}, Role: "reference_image"},
+		},
+		Resolution: input.Resolution, Duration: input.DurationSeconds, Ratio: input.Ratio,
 	})
 	if err != nil {
 		return contracts.SubmitResult{}, preSubmitError(contracts.CodeInvalidRequest, "could not encode generation input", false)
@@ -206,14 +220,13 @@ func (p *Provider) Submit(ctx context.Context, request contracts.SubmitRequest) 
 		return contracts.SubmitResult{}, err
 	}
 	var response createResponse
-	if err := decodeOneJSON(body, &response); err != nil || !contracts.ValidIdentifier(response.ID) ||
-		(response.Model != "" && response.Model != modelID) || strings.Contains(response.ID, token) {
+	if err := decodeOneJSON(body, &response); err != nil || !contracts.ValidIdentifier(response.TaskID) || strings.Contains(response.TaskID, token) {
 		return contracts.SubmitResult{}, &contracts.Error{
 			Code: contracts.CodeSubmitUnknown, Message: "upstream create response was invalid",
 			Retryable: true, SubmissionUnknown: true,
 		}
 	}
-	return contracts.SubmitResult{Outcome: contracts.SubmitPending, ProviderRef: response.ID}, nil
+	return contracts.SubmitResult{Outcome: contracts.SubmitPending, ProviderRef: response.TaskID}, nil
 }
 
 func decodeGenerationInput(request contracts.SubmitRequest) (contracts.VideoGenerationInput, error) {
@@ -243,19 +256,6 @@ func decodeGenerationInput(request contracts.SubmitRequest) (contracts.VideoGene
 		return invalid("generation input requires the original image, complete final prompt and valid output options")
 	}
 	return input, nil
-}
-
-func videoSize(resolution, ratio string) (string, error) {
-	sizes := map[string]string{
-		"768P/16:9": "1280x720",
-		"768P/9:16": "720x1280",
-		"2K/16:9":   "1792x1024",
-		"2K/9:16":   "1024x1792",
-	}
-	if size := sizes[resolution+"/"+ratio]; size != "" {
-		return size, nil
-	}
-	return "", preSubmitError(contracts.CodeInvalidRequest, "resolution and ratio are not supported by the configured video API", false)
 }
 
 func (p *Provider) imageDataURI(ctx context.Context, reference contracts.ImageRef) (string, error) {
@@ -289,7 +289,10 @@ func (p *Provider) Status(ctx context.Context, providerRef string) (contracts.St
 	if result.Outcome != contracts.StatusSucceeded {
 		return result, nil
 	}
-	artifact, err := p.downloadArtifact(ctx, providerRef)
+	if task.Content == nil || task.Content.URL == "" {
+		return contracts.StatusResult{}, &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "artifact URL is not available", Retryable: true}
+	}
+	artifact, err := p.downloadArtifact(ctx, providerRef, task.Content.URL)
 	if err != nil {
 		return contracts.StatusResult{}, err
 	}
@@ -305,23 +308,30 @@ func (p *Provider) queryTask(ctx context.Context, providerRef string) (upstreamT
 	if err != nil {
 		return upstreamTask{}, err
 	}
-	body, err := p.call(ctx, operationStatus, http.MethodGet, p.taskURL(providerRef, ""), nil, token)
+	body, err := p.call(ctx, operationStatus, http.MethodGet, p.taskURL(providerRef), nil, token)
 	if err != nil {
 		return upstreamTask{}, err
 	}
-	var task upstreamTask
-	if err := decodeOneJSON(body, &task); err != nil {
+	var response queryResponse
+	if err := decodeOneJSON(body, &response); err != nil {
 		return upstreamTask{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream query response was invalid", Retryable: true}
 	}
-	if task.ID != providerRef || (task.Model != "" && task.Model != modelID) || (task.Object != "" && task.Object != "video") {
+	task := response.Task
+	if task.ID != providerRef || (task.Model != "" && task.Model != modelID) {
 		return upstreamTask{}, &contracts.Error{Code: contracts.CodeProviderFailure, Message: "upstream query returned a different task", Retryable: true}
 	}
 	return task, nil
 }
 
-func (p *Provider) taskURL(providerRef, suffix string) string {
+func (p *Provider) taskURL(providerRef string) string {
 	endpoint := *p.endpoint
-	endpoint.Path = strings.TrimSuffix(endpoint.Path, "/") + "/" + url.PathEscape(providerRef) + suffix
+	path := strings.TrimSuffix(endpoint.Path, "/")
+	if strings.HasSuffix(path, "/video_generation") {
+		path = strings.TrimSuffix(path, "/video_generation") + "/query/video_generation"
+	} else {
+		path += "/query/video_generation"
+	}
+	endpoint.Path = path + "/" + url.PathEscape(providerRef)
 	return endpoint.String()
 }
 
@@ -332,9 +342,9 @@ func normalizeTask(task upstreamTask) (contracts.StatusResult, error) {
 	}
 	result := contracts.StatusResult{Usage: usage}
 	switch task.Status {
-	case "queued", "in_progress":
+	case "queued", "processing", "running":
 		result.Outcome = contracts.StatusPending
-	case "completed":
+	case "succeeded":
 		result.Outcome = contracts.StatusSucceeded
 	case "failed":
 		result.Outcome = contracts.StatusFailed

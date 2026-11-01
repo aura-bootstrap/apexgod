@@ -78,7 +78,7 @@ class GenerationConfig {
   const GenerationConfig({
     this.resolution = '768P',
     this.credits = 1,
-    this.durationSeconds = 4,
+    this.durationSeconds = 8,
     this.ratio = '9:16',
     this.outputResolution = 'original',
     this.autoDownload = true,
@@ -87,7 +87,7 @@ class GenerationConfig {
   factory GenerationConfig.fromJson(Map<String, dynamic> j) => GenerationConfig(
         resolution: j['resolution'] as String? ?? '768P',
         credits: (j['credits'] as num?)?.toInt() ?? 1,
-        durationSeconds: (j['duration_seconds'] as num?)?.toInt() ?? 4,
+        durationSeconds: (j['duration_seconds'] as num?)?.toInt() ?? 8,
         ratio: j['ratio'] as String? ?? '9:16',
         outputResolution: j['output_resolution'] as String? ?? 'original',
         autoDownload: j['auto_download'] as bool? ?? true,

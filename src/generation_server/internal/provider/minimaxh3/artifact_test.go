@@ -61,16 +61,17 @@ func requireEmptyDirectory(t *testing.T, directory string) {
 func TestArtifactDownloadComputesIntegrityAndCleansSpool(t *testing.T) {
 	directory := useTemporarySpoolDirectory(t)
 	content := []byte("recorded-private-video")
+	const artifactURL = "https://cdn.example.com/video.mp4?signature=recorded"
 	implementation := newArtifactProvider(t, 1024, roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.Method != http.MethodGet || request.URL.String() != "https://metaso.cn/api/openai/v1/videos/video_123/content" {
+		if request.Method != http.MethodGet || request.URL.String() != artifactURL {
 			t.Errorf("artifact request = %s %s", request.Method, request.URL)
 		}
-		if request.Header.Get("Authorization") != "Bearer "+canaryToken {
-			t.Errorf("artifact request did not authenticate to the configured MiniMax API")
+		if request.Header.Get("Authorization") != "" {
+			t.Errorf("signed artifact request leaked authorization: %#v", request.Header)
 		}
 		return recordedResponse(http.StatusOK, io.NopCloser(bytes.NewReader(content)), int64(len(content))), nil
 	}))
-	artifact, err := implementation.downloadArtifact(context.Background(), "video_123")
+	artifact, err := implementation.downloadArtifact(context.Background(), "video_123", artifactURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestArtifactDownloadComputesIntegrityAndCleansSpool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(serialized, "/content") || strings.Contains(serialized, canaryToken) {
+	if strings.Contains(serialized, artifactURL) || strings.Contains(serialized, canaryToken) {
 		t.Fatalf("artifact metadata leaked source data: %s", serialized)
 	}
 	spool := artifact.Content.(*spooledArtifact)
@@ -109,7 +110,7 @@ func jsonMarshalWithoutContent(artifact contracts.ArtifactSource) (string, error
 
 func TestArtifactRedirectValidation(t *testing.T) {
 	valid := []string{
-		"https://metaso.cn/api/openai/v1/videos/video_123/content?part=1",
+		"https://metaso.cn/api/minimax/v2/video_generation/result?part=1",
 		"https://cdn.example.com/video.mp4?signature=recorded",
 		"https://CDN.EXAMPLE.COM.:443/video.mp4",
 	}
@@ -153,7 +154,7 @@ func TestArtifactDownloadHTTPFailures(t *testing.T) {
 			implementation := newArtifactProvider(t, 1024, roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return recordedResponse(test.status, io.NopCloser(strings.NewReader(canaryToken)), int64(len(canaryToken))), nil
 			}))
-			_, err := implementation.downloadArtifact(context.Background(), "video_123")
+			_, err := implementation.downloadArtifact(context.Background(), "video_123", "https://cdn.example.com/video.mp4?signature=recorded")
 			normalized := requireMiniMaxError(t, err, test.code)
 			if normalized.Retryable != test.retryable || strings.Contains(fmt.Sprintf("%v", err), canaryToken) {
 				t.Fatalf("error = %#v", normalized)
@@ -181,7 +182,7 @@ func TestArtifactDownloadSizeAndReadFailuresCleanSpool(t *testing.T) {
 			implementation := newArtifactProvider(t, 4, roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return recordedResponse(http.StatusOK, test.body, test.length), nil
 			}))
-			_, err := implementation.downloadArtifact(context.Background(), "video_123")
+			_, err := implementation.downloadArtifact(context.Background(), "video_123", "https://cdn.example.com/video.mp4?signature=recorded")
 			requireMiniMaxError(t, err, test.code)
 			requireEmptyDirectory(t, directory)
 		})
@@ -207,7 +208,7 @@ func TestArtifactRejectsNonHTTPSRedirectWithoutLeaks(t *testing.T) {
 		response.Header.Set("Location", "http://example.com/ stolen="+canaryToken)
 		return response, nil
 	}))
-	_, err := implementation.downloadArtifact(context.Background(), "video_123")
+	_, err := implementation.downloadArtifact(context.Background(), "video_123", "https://cdn.example.com/video.mp4?signature=recorded")
 	normalized := requireMiniMaxError(t, err, contracts.CodeArtifactInvalid)
 	if normalized.Retryable || strings.Contains(fmt.Sprintf("%v", err), canaryToken) {
 		t.Fatalf("error = %#v", normalized)
@@ -215,15 +216,15 @@ func TestArtifactRejectsNonHTTPSRedirectWithoutLeaks(t *testing.T) {
 	requireEmptyDirectory(t, directory)
 }
 
-func TestArtifactRedirectDropsCredentialOnCrossOriginDownload(t *testing.T) {
+func TestArtifactRedirectDoesNotAddCredentialOnCrossOriginDownload(t *testing.T) {
 	directory := useTemporarySpoolDirectory(t)
 	content := []byte("redirected-video")
 	var requests atomic.Int32
 	implementation := newArtifactProvider(t, 1024, roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		switch requests.Add(1) {
 		case 1:
-			if request.Header.Get("Authorization") != "Bearer "+canaryToken {
-				t.Error("initial content request was not authenticated")
+			if request.Header.Get("Authorization") != "" {
+				t.Errorf("initial signed request contained authorization: %#v", request.Header)
 			}
 			response := recordedResponse(http.StatusFound, io.NopCloser(strings.NewReader("")), 0)
 			response.Header.Set("Location", "https://cdn.example.com/private-video?signature=recorded")
@@ -238,7 +239,7 @@ func TestArtifactRedirectDropsCredentialOnCrossOriginDownload(t *testing.T) {
 			return nil, errors.New("unexpected request")
 		}
 	}))
-	artifact, err := implementation.downloadArtifact(context.Background(), "video_123")
+	artifact, err := implementation.downloadArtifact(context.Background(), "video_123", "https://origin.example.com/video.mp4?signature=recorded")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,19 +252,24 @@ func TestArtifactRedirectDropsCredentialOnCrossOriginDownload(t *testing.T) {
 	requireEmptyDirectory(t, directory)
 }
 
-func TestStatusCompletedDownloadsAndRetriesWithoutResubmission(t *testing.T) {
+func TestStatusSucceededDownloadsSignedURLAndRetriesWithoutResubmission(t *testing.T) {
 	directory := useTemporarySpoolDirectory(t)
 	var queries atomic.Int32
 	var downloads atomic.Int32
-	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		if request.Header.Get("Authorization") != "Bearer "+canaryToken {
-			t.Error("MiniMax request was not authenticated")
-		}
+	var server *httptest.Server
+	server = httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
-		case "/api/openai/v1/videos/video_123":
+		case "/api/minimax/v2/query/video_generation/video_123":
+			if request.Header.Get("Authorization") != "Bearer "+canaryToken {
+				t.Error("MiniMax query was not authenticated")
+			}
 			queries.Add(1)
-			_, _ = io.WriteString(response, `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"completed","progress":100,"usage":{"total_seconds":5,"output_seconds":5,"total_tokens":20,"completion_tokens":20}}`)
-		case "/api/openai/v1/videos/video_123/content":
+			const artifactURL = "https://cdn.example.com/signed/video_123?signature=recorded"
+			_, _ = fmt.Fprintf(response, `{"task":{"id":"video_123","model":"MiniMax-H3","status":"succeeded","content":{"url":%q},"error":null,"usage":{"total_seconds":5,"output_seconds":5,"total_tokens":20,"completion_tokens":20}}}`, artifactURL)
+		case "/signed/video_123":
+			if request.Header.Get("Authorization") != "" {
+				t.Errorf("signed artifact request leaked authorization: %#v", request.Header)
+			}
 			if downloads.Add(1) == 1 {
 				response.WriteHeader(http.StatusForbidden)
 				_, _ = io.WriteString(response, "expired")
@@ -276,9 +282,15 @@ func TestStatusCompletedDownloadsAndRetriesWithoutResubmission(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	implementation := newRecordedProvider(t, server.URL+"/api/openai/v1/videos", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+	transport := server.Client().Transport
+	implementation := newRecordedProvider(t, server.URL+"/api/minimax/v2/video_generation", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
 		config.HTTPClient = server.Client()
-		config.ArtifactHTTPClient = server.Client()
+		config.ArtifactHTTPClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			request = request.Clone(request.Context())
+			request.URL.Scheme = "https"
+			request.URL.Host = strings.TrimPrefix(server.URL, "https://")
+			return transport.RoundTrip(request)
+		})}
 	})
 	if _, err := implementation.Status(context.Background(), "video_123"); err == nil {
 		t.Fatal("failed content download was not surfaced")

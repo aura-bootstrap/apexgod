@@ -30,11 +30,11 @@ func v3ConfigObject() map[string]any {
 				"auto_download":      false,
 			},
 		},
-		"resolutions":                []any{"768P", "2K"},
+		"resolutions":                []any{"480p", "768P", "1080p", "2K"},
 		"templates":                  []any{"template-1"},
-		"resolution_credits":         map[string]any{"768P": 1, "2K": 2},
-		"duration_seconds":           map[string]any{"min": 4, "max": 15, "default": 8},
-		"allowed_ratios":             []any{"16:9", "9:16"},
+		"resolution_credits":         map[string]any{"480p": 1, "768P": 1, "1080p": 2, "2K": 2},
+		"duration_seconds":           map[string]any{"min": 4, "max": 30, "default": 8},
+		"allowed_ratios":             []any{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"},
 		"allowed_output_resolutions": []any{"original", "720P", "1080P", "2K", "4K"},
 		"default_output_resolution":  "original",
 	}
@@ -450,10 +450,13 @@ func TestUnpackV3ConfigRejectsInvalidGenerationConfig(t *testing.T) {
 		{name: "时长下限非法", mutate: func(payload map[string]any) {
 			payload["duration_seconds"] = map[string]any{"min": 3, "max": 15, "default": 8}
 		}},
+		{name: "时长上限非法", mutate: func(payload map[string]any) {
+			payload["duration_seconds"] = map[string]any{"min": 4, "max": 31, "default": 8}
+		}},
 		{name: "默认时长越界", mutate: func(payload map[string]any) {
 			payload["duration_seconds"] = map[string]any{"min": 4, "max": 15, "default": 16}
 		}},
-		{name: "比例不支持", mutate: func(payload map[string]any) { payload["allowed_ratios"] = []any{"1:1"} }},
+		{name: "比例不支持", mutate: func(payload map[string]any) { payload["allowed_ratios"] = []any{"2:1"} }},
 		{name: "比例重复", mutate: func(payload map[string]any) { payload["allowed_ratios"] = []any{"16:9", "16:9"} }},
 		{name: "成品选项为空", mutate: func(payload map[string]any) { payload["allowed_output_resolutions"] = []any{} }},
 		{name: "成品选项不支持", mutate: func(payload map[string]any) { payload["allowed_output_resolutions"] = []any{"8K"} }},

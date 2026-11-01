@@ -22,10 +22,10 @@ Map<String, dynamic> defaultV3Config() => <String, dynamic>{
   },
   'server': <String, dynamic>{
     'templates': <Map<String, dynamic>>[],
-    'allowed_resolutions': <String>['768P', '2K'],
-    'resolution_credits': <String, int>{'768P': 1, '2K': 2},
-    'duration_seconds': <String, int>{'min': 4, 'max': 15, 'default': 8},
-    'allowed_ratios': <String>['16:9', '9:16'],
+    'allowed_resolutions': <String>['480p', '768P', '1080p', '2K'],
+    'resolution_credits': <String, int>{'480p': 1, '768P': 1, '1080p': 2, '2K': 2},
+    'duration_seconds': <String, int>{'min': 4, 'max': 30, 'default': 8},
+    'allowed_ratios': <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     'allowed_output_resolutions': <String>[
       'original',
       '720P',

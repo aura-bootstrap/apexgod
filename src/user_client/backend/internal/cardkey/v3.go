@@ -155,7 +155,7 @@ func validateV3ResolutionsForClient(resolutions []string) error {
 	}
 	seen := make(map[string]struct{}, len(resolutions))
 	for _, resolution := range resolutions {
-		if resolution != "768P" && resolution != "2K" {
+		if !v3GenerationResolutionAllowedForClient(resolution) {
 			return fmt.Errorf("%w: resolutions 含不支持的分辨率", ErrV3Config)
 		}
 		if _, exists := seen[resolution]; exists {
@@ -164,6 +164,15 @@ func validateV3ResolutionsForClient(resolutions []string) error {
 		seen[resolution] = struct{}{}
 	}
 	return nil
+}
+
+func v3GenerationResolutionAllowedForClient(value string) bool {
+	switch value {
+	case "480p", "768P", "1080p", "2K":
+		return true
+	default:
+		return false
+	}
 }
 
 func validateV3OptionsForClient(field string, values, allowed []string) error {
@@ -195,7 +204,7 @@ func validateV3GenerationConfigForClient(config *V3Config) error {
 		return fmt.Errorf("%w: resolution_credits 不得为空", ErrV3Config)
 	}
 	for resolution, credits := range config.ResolutionCredits {
-		if resolution != "768P" && resolution != "2K" || credits <= 0 {
+		if !v3GenerationResolutionAllowedForClient(resolution) || credits <= 0 {
 			return fmt.Errorf("%w: resolution_credits 内容非法", ErrV3Config)
 		}
 	}
@@ -205,10 +214,10 @@ func validateV3GenerationConfigForClient(config *V3Config) error {
 		}
 	}
 	duration := config.DurationSeconds
-	if duration.Min < 4 || duration.Min > duration.Default || duration.Default > duration.Max || duration.Max > 15 {
+	if duration.Min < 4 || duration.Min > duration.Default || duration.Default > duration.Max || duration.Max > 30 {
 		return fmt.Errorf("%w: duration_seconds 范围非法", ErrV3Config)
 	}
-	if err := validateV3OptionsForClient("allowed_ratios", config.AllowedRatios, []string{"16:9", "9:16"}); err != nil {
+	if err := validateV3OptionsForClient("allowed_ratios", config.AllowedRatios, []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}); err != nil {
 		return err
 	}
 	outputs := []string{"original", "720P", "1080P", "2K", "4K"}

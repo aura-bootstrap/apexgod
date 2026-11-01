@@ -48,6 +48,11 @@ void main() {
       expect(task.allArtifactsDelivered, isTrue);
     });
 
+    test('GenerationConfig defaults and missing duration fall back to 8 seconds', () {
+      expect(const GenerationConfig().durationSeconds, 8);
+      expect(GenerationConfig.fromJson(const <String, dynamic>{}).durationSeconds, 8);
+    });
+
     test('TemplateDetail and GenerationConfig preserve their editable JSON', () {
       final wire = jsonRoundTrip(v3TemplateDetailJson());
       final detail = TemplateDetail.fromJson(wire);

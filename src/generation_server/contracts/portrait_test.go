@@ -25,6 +25,27 @@ func TestPortraitVideoInputRequiresImageTemplateAndSupportedOutput(t *testing.T)
 	if err := validPortraitInput().Validate(); err != nil {
 		t.Fatalf("valid portrait input rejected: %v", err)
 	}
+	for _, resolution := range []string{"480p", "768P", "1080p", "2K"} {
+		input := validPortraitInput()
+		input.Resolution = resolution
+		if err := input.Validate(); err != nil {
+			t.Errorf("official resolution %q rejected: %v", resolution, err)
+		}
+	}
+	for _, duration := range []int{4, 30} {
+		input := validPortraitInput()
+		input.DurationSeconds = duration
+		if err := input.Validate(); err != nil {
+			t.Errorf("official duration %d rejected: %v", duration, err)
+		}
+	}
+	for _, ratio := range []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"} {
+		input := validPortraitInput()
+		input.Ratio = ratio
+		if err := input.Validate(); err != nil {
+			t.Errorf("official ratio %q rejected: %v", ratio, err)
+		}
+	}
 	for _, test := range []struct {
 		name   string
 		change func(*PortraitVideoInput)
@@ -34,9 +55,8 @@ func TestPortraitVideoInputRequiresImageTemplateAndSupportedOutput(t *testing.T)
 		{"missing template", func(input *PortraitVideoInput) { input.TemplateID = "" }},
 		{"template version", func(input *PortraitVideoInput) { input.TemplateVersion = 0 }},
 		{"resolution", func(input *PortraitVideoInput) { input.Resolution = "1080P" }},
-		{"duration", func(input *PortraitVideoInput) { input.DurationSeconds = 16 }},
+		{"duration", func(input *PortraitVideoInput) { input.DurationSeconds = 31 }},
 		{"ratio", func(input *PortraitVideoInput) { input.Ratio = "2:1" }},
-		{"unsupported direct size", func(input *PortraitVideoInput) { input.Ratio = "4:3" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := validPortraitInput()

@@ -8,8 +8,8 @@ import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
 
-const generationResolutions = <String>['768P', '2K'];
-const generationRatios = <String>['16:9', '9:16'];
+const generationResolutions = <String>['480p', '768P', '1080p', '2K'];
+const generationRatios = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
 const maxPortraitImageBytes = 15 * 1024 * 1024;
 
 typedef PortraitImagePicker = Future<XFile?> Function();

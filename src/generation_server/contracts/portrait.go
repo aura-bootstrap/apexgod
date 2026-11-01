@@ -61,17 +61,19 @@ func (i VideoGenerationInput) Validate() error {
 }
 
 func validateVideoOutput(resolution string, durationSeconds int, ratio string) error {
-	if resolution != "768P" && resolution != "2K" {
-		return errors.New("resolution must be 768P or 2K")
+	switch resolution {
+	case "480p", "768P", "1080p", "2K":
+	default:
+		return errors.New("resolution must be 480p, 768P, 1080p or 2K")
 	}
-	if durationSeconds < 4 || durationSeconds > 15 {
-		return errors.New("duration_seconds must be from 4 through 15")
+	if durationSeconds < 4 || durationSeconds > 30 {
+		return errors.New("duration_seconds must be from 4 through 30")
 	}
 	switch ratio {
-	case "16:9", "9:16":
+	case "adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16":
 		return nil
 	default:
-		return errors.New("ratio must be 16:9 or 9:16 for the configured video API")
+		return errors.New("ratio is not supported by the configured video API")
 	}
 }
 

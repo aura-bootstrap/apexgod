@@ -54,9 +54,9 @@ func decodeV3CachedConfig(plaintext []byte) (*V3Config, error) {
 		return nil, err
 	}
 	defaults := map[string]any{
-		"resolution_credits":         map[string]int{"768P": 1, "2K": 2},
-		"duration_seconds":           map[string]int{"min": 4, "max": 15, "default": 8},
-		"allowed_ratios":             []string{"16:9", "9:16"},
+		"resolution_credits":         map[string]int{"480p": 1, "768P": 1, "1080p": 2, "2K": 2},
+		"duration_seconds":           map[string]int{"min": 4, "max": 30, "default": 8},
+		"allowed_ratios":             []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"},
 		"allowed_output_resolutions": []string{"original", "720P", "1080P", "2K", "4K"},
 		"default_output_resolution":  "original",
 	}

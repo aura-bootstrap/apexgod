@@ -25,11 +25,12 @@ type DeepSeekSubmission struct {
 }
 
 type MiniMaxSubmission struct {
-	Model    string
-	Prompt   string
-	Seconds  int
-	Size     string
-	ImagePNG []byte
+	Model      string
+	Prompt     string
+	Duration   int
+	Resolution string
+	Ratio      string
+	ImagePNG   []byte
 }
 
 type Upstreams struct {
@@ -56,13 +57,13 @@ type Upstreams struct {
 func NewUpstreams(t *testing.T, deepSeekKey, miniMaxKey string) *Upstreams {
 	t.Helper()
 	u := &Upstreams{
-		deepSeekStatus: http.StatusOK, miniMaxSubmitCode: http.StatusOK, miniMaxTaskStatus: "in_progress",
+		deepSeekStatus: http.StatusOK, miniMaxSubmitCode: http.StatusOK, miniMaxTaskStatus: "processing",
 		video: []byte("private-video-from-real-worker"), deepSeekKey: deepSeekKey, miniMaxKey: miniMaxKey,
 	}
 	u.deepSeek = httptest.NewTLSServer(http.HandlerFunc(u.serveDeepSeek))
 	u.miniMax = httptest.NewTLSServer(http.HandlerFunc(u.serveMiniMax))
 	u.deepSeekURL = u.deepSeek.URL + "/v1/chat/completions"
-	u.miniMaxURL = u.miniMax.URL + "/v1/videos"
+	u.miniMaxURL = u.miniMax.URL + "/api/minimax/v2/video_generation"
 	u.deepSeekClient = u.deepSeek.Client()
 	u.miniMaxClient = u.miniMax.Client()
 	t.Cleanup(u.deepSeek.Close)
@@ -143,39 +144,46 @@ func (u *Upstreams) observeDeepSeek(request *http.Request) {
 }
 
 func (u *Upstreams) observeMiniMax(request *http.Request) {
-	operation := "status"
+	operation := "content"
 	if request.Method == http.MethodPost {
 		operation = "submit"
-	} else if strings.HasSuffix(request.URL.Path, "/content") {
-		operation = "content"
+	} else if strings.Contains(request.URL.Path, "/query/video_generation/") {
+		operation = "status"
 	}
 	u.record("minimax", operation)
 	if operation != "submit" {
 		return
 	}
 	var payload struct {
-		Model          string `json:"model"`
-		Prompt         string `json:"prompt"`
-		Seconds        int    `json:"seconds"`
-		Size           string `json:"size"`
-		InputReference struct {
-			ImageURL string `json:"image_url"`
-		} `json:"input_reference"`
+		Model   string `json:"model"`
+		Content []struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			ImageURL *struct {
+				URL string `json:"url"`
+			} `json:"image_url"`
+			Role string `json:"role"`
+		} `json:"content"`
+		Resolution string `json:"resolution"`
+		Duration   int    `json:"duration"`
+		Ratio      string `json:"ratio"`
 	}
-	if err := json.Unmarshal(observedRequestBody(request), &payload); err != nil {
+	if err := json.Unmarshal(observedRequestBody(request), &payload); err != nil || len(payload.Content) != 2 || payload.Content[1].ImageURL == nil {
 		return
 	}
-	marker := strings.Index(payload.InputReference.ImageURL, ";base64,")
-	if !strings.HasPrefix(payload.InputReference.ImageURL, "data:image/") || marker < 0 {
+	imageURL := payload.Content[1].ImageURL.URL
+	marker := strings.Index(imageURL, ";base64,")
+	if !strings.HasPrefix(imageURL, "data:image/") || marker < 0 {
 		return
 	}
-	image, err := base64.StdEncoding.DecodeString(payload.InputReference.ImageURL[marker+len(";base64,"):])
+	image, err := base64.StdEncoding.DecodeString(imageURL[marker+len(";base64,"):])
 	if err != nil {
 		return
 	}
 	u.mu.Lock()
 	u.miniMaxRequests = append(u.miniMaxRequests, MiniMaxSubmission{
-		Model: payload.Model, Prompt: payload.Prompt, Seconds: payload.Seconds, Size: payload.Size, ImagePNG: image,
+		Model: payload.Model, Prompt: payload.Content[0].Text, Duration: payload.Duration,
+		Resolution: payload.Resolution, Ratio: payload.Ratio, ImagePNG: image,
 	})
 	u.mu.Unlock()
 }
@@ -221,39 +229,55 @@ func (u *Upstreams) serveDeepSeek(response http.ResponseWriter, request *http.Re
 }
 
 func (u *Upstreams) serveMiniMax(response http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet && request.URL.Path == "/signed/video-test-1" {
+		u.record("minimax", "content")
+		u.mu.Lock()
+		video := append([]byte(nil), u.video...)
+		u.mu.Unlock()
+		response.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = response.Write(video)
+		return
+	}
 	if request.Header.Get("Authorization") != "Bearer "+u.miniMaxKey {
 		response.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	switch {
-	case request.Method == http.MethodPost && request.URL.Path == "/v1/videos":
+	case request.Method == http.MethodPost && request.URL.Path == "/api/minimax/v2/video_generation":
 		u.record("minimax", "submit")
 		var payload struct {
-			Model          string `json:"model"`
-			Prompt         string `json:"prompt"`
-			Seconds        int    `json:"seconds"`
-			Size           string `json:"size"`
-			InputReference struct {
-				ImageURL string `json:"image_url"`
-			} `json:"input_reference"`
+			Model   string `json:"model"`
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				ImageURL *struct {
+					URL string `json:"url"`
+				} `json:"image_url"`
+				Role string `json:"role"`
+			} `json:"content"`
+			Resolution string `json:"resolution"`
+			Duration   int    `json:"duration"`
+			Ratio      string `json:"ratio"`
 		}
-		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil || len(payload.Content) != 2 || payload.Content[1].ImageURL == nil {
 			response.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		const prefix = "data:image/png;base64,"
-		if !strings.HasPrefix(payload.InputReference.ImageURL, prefix) {
+		imageURL := payload.Content[1].ImageURL.URL
+		if !strings.HasPrefix(imageURL, prefix) || payload.Content[1].Role != "reference_image" {
 			response.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		image, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(payload.InputReference.ImageURL, prefix))
+		image, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(imageURL, prefix))
 		if err != nil {
 			response.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		u.mu.Lock()
 		u.miniMaxRequests = append(u.miniMaxRequests, MiniMaxSubmission{
-			Model: payload.Model, Prompt: payload.Prompt, Seconds: payload.Seconds, Size: payload.Size, ImagePNG: image,
+			Model: payload.Model, Prompt: payload.Content[0].Text, Duration: payload.Duration,
+			Resolution: payload.Resolution, Ratio: payload.Ratio, ImagePNG: image,
 		})
 		status := u.miniMaxSubmitCode
 		u.mu.Unlock()
@@ -265,23 +289,18 @@ func (u *Upstreams) serveMiniMax(response http.ResponseWriter, request *http.Req
 			return
 		}
 		response.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(response).Encode(map[string]any{"id": "video-test-1", "object": "video", "model": "MiniMax-H3", "status": "queued"})
-	case request.Method == http.MethodGet && request.URL.Path == "/v1/videos/video-test-1":
+		_ = json.NewEncoder(response).Encode(map[string]any{"task_id": "video-test-1"})
+	case request.Method == http.MethodGet && request.URL.Path == "/api/minimax/v2/query/video_generation/video-test-1":
 		u.record("minimax", "status")
 		u.mu.Lock()
 		status := u.miniMaxTaskStatus
 		u.mu.Unlock()
+		task := map[string]any{"id": "video-test-1", "model": "MiniMax-H3", "status": status}
+		if status == "succeeded" {
+			task["content"] = map[string]string{"url": u.miniMax.URL + "/signed/video-test-1?signature=test"}
+		}
 		response.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(response).Encode(map[string]any{
-			"id": "video-test-1", "object": "video", "model": "MiniMax-H3", "status": status,
-		})
-	case request.Method == http.MethodGet && request.URL.Path == "/v1/videos/video-test-1/content":
-		u.record("minimax", "content")
-		u.mu.Lock()
-		video := append([]byte(nil), u.video...)
-		u.mu.Unlock()
-		response.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = response.Write(video)
+		_ = json.NewEncoder(response).Encode(map[string]any{"task": task})
 	default:
 		response.WriteHeader(http.StatusNotFound)
 	}

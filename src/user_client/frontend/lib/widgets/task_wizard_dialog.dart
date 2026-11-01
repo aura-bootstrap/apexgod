@@ -8,8 +8,8 @@ import '../models.dart';
 import '../theme.dart';
 import 'param_field.dart';
 
-const generationResolutions = <String>['768P', '2K'];
-const generationRatios = <String>['16:9', '9:16'];
+const generationResolutions = <String>['480p', '768P', '1080p', '2K'];
+const generationRatios = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
 const maxPortraitImageBytes = 15 * 1024 * 1024;
 
 typedef PortraitImagePicker = Future<XFile?> Function();
@@ -65,8 +65,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _duration = TextEditingController(text: _durationConfig.defaultSeconds.toString());
     _ratios = ratiosFromConfig(widget.state.config);
     _outputResolutions = outputResolutionsFromConfig(widget.state.config);
-    _resolution = _resolutions.first;
-    _ratio = _ratios.first;
+    _resolution = _resolutions.contains('768P') ? '768P' : _resolutions.first;
+    _ratio = _ratios.contains('16:9') ? '16:9' : _ratios.first;
     _outputResolution = defaultOutputResolutionFromConfig(widget.state.config);
     if (_templates.isNotEmpty) _selectedTemplateKey = _templates.first.selectionKey;
   }
@@ -446,6 +446,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                       key: const ValueKey('ratio-dropdown'),
                       value: _ratio,
                       options: _ratios,
+                      labelOf: (ratio) => ratio == 'adaptive' ? '自动' : ratio,
                       decoration: const InputDecoration(labelText: '画面比例'),
                       onChanged: (value) {
                         if (value != null) setState(() => _ratio = value);

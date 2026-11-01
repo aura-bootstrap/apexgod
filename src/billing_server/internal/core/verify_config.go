@@ -209,8 +209,8 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 		if !v3TemplateIDPattern.MatchString(req.TemplateID) || req.TemplateVersion < 1 {
 			return generationAuthError(cerr(CodeTemplateInvalid, "模板 ID 或版本非法"))
 		}
-		if req.Resolution != "768P" && req.Resolution != "2K" || req.DurationSeconds < 4 || req.DurationSeconds > 15 ||
-			req.Ratio != "16:9" && req.Ratio != "9:16" {
+		if !v3GenerationResolutionAllowed(req.Resolution) || req.DurationSeconds < 4 || req.DurationSeconds > 30 ||
+			!v3GenerationRatioAllowed(req.Ratio) {
 			return generationAuthError(cerr(CodeBadRequest, "创建任务授权必须携带合法生成分辨率、时长和画面比例"))
 		}
 	case GenerationAuthImageUpload:

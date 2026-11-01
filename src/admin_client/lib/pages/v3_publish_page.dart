@@ -631,6 +631,9 @@ class _TemplateRow extends StatelessWidget {
   }
 }
 
+const _generationResolutions = ['480p', '768P', '1080p', '2K'];
+const _generationRatios = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
+
 class _GenerationConfigCard extends StatelessWidget {
   final ConfigStore store;
 
@@ -650,29 +653,29 @@ class _GenerationConfigCard extends StatelessWidget {
   Map<String, dynamic> get _duration {
     final raw = getPath(store.data, 'server.duration_seconds');
     if (raw is Map) return Map<String, dynamic>.from(raw);
-    return const {'min': 4, 'max': 15, 'default': 8};
+    return const {'min': 4, 'max': 30, 'default': 8};
   }
 
   void _toggleResolution(BuildContext context, String resolution, bool selected) {
-    final current = _options('server.allowed_resolutions', const ['768P', '2K']);
+    final current = _options('server.allowed_resolutions', _generationResolutions);
     if (!selected && current.length == 1 && current.contains(resolution)) {
       TopToast.show(context, '至少保留一种生成分辨率', error: true);
       return;
     }
     store.editFromForm('server.allowed_resolutions', <String>[
-      for (final item in const ['768P', '2K'])
+      for (final item in _generationResolutions)
         if (item == resolution ? selected : current.contains(item)) item,
     ]);
   }
 
   void _toggleRatio(BuildContext context, String ratio, bool selected) {
-    final current = _options('server.allowed_ratios', const ['16:9', '9:16']);
+    final current = _options('server.allowed_ratios', _generationRatios);
     if (!selected && current.length == 1 && current.contains(ratio)) {
       TopToast.show(context, '至少保留一种画面比例', error: true);
       return;
     }
     store.editFromForm('server.allowed_ratios', <String>[
-      for (final item in const ['16:9', '9:16'])
+      for (final item in _generationRatios)
         if (item == ratio ? selected : current.contains(item)) item,
     ]);
   }
@@ -720,15 +723,15 @@ class _GenerationConfigCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final resolutions = _options('server.allowed_resolutions', const ['768P', '2K']);
-    final ratios = _options('server.allowed_ratios', const ['16:9', '9:16']);
+    final resolutions = _options('server.allowed_resolutions', _generationResolutions);
+    final ratios = _options('server.allowed_ratios', _generationRatios);
     final outputs = _options(
       'server.allowed_output_resolutions',
       const ['original', '720P', '1080P', '2K', '4K'],
     );
     final duration = _duration;
     final minimum = duration['min'] is num ? (duration['min'] as num).toInt() : 4;
-    final maximum = duration['max'] is num ? (duration['max'] as num).toInt() : 15;
+    final maximum = duration['max'] is num ? (duration['max'] as num).toInt() : 30;
     final defaultDuration = duration['default'] is num ? (duration['default'] as num).toInt() : 8;
     final defaultOutput = getPath(store.data, 'server.default_output_resolution') as String? ?? 'original';
     final maxActive = _number('server.max_active_quota_units', 2);
@@ -742,7 +745,7 @@ class _GenerationConfigCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _section(context, 'AI生成分辨率（影响 credit 计费）', '分辨率单价在创建任务时由服务端校验并冻结。', [
-              for (final resolution in const ['768P', '2K'])
+              for (final resolution in _generationResolutions)
                 Row(
                   children: [
                     Expanded(
@@ -759,7 +762,7 @@ class _GenerationConfigCard extends StatelessWidget {
                       width: 170,
                       child: StyledDropdown(
                         key: Key('credit-$resolution'),
-                        value: '${_number('server.resolution_credits.$resolution', resolution == '2K' ? 2 : 1)}',
+                        value: '${_number('server.resolution_credits.$resolution', resolution == '1080p' || resolution == '2K' ? 2 : 1)}',
                         options: creditOptions,
                         decoration: const InputDecoration(labelText: 'credit/任务'),
                         onChanged: (value) {
@@ -783,7 +786,7 @@ class _GenerationConfigCard extends StatelessWidget {
                   for (final field in [
                     ('min', '最短时长（秒）', minimum, 4, maximum),
                     ('default', '默认时长（秒）', defaultDuration, minimum, maximum),
-                    ('max', '最长时长（秒）', maximum, minimum, 15),
+                    ('max', '最长时长（秒）', maximum, minimum, 30),
                   ])
                     SizedBox(
                       width: 190,
@@ -807,12 +810,12 @@ class _GenerationConfigCard extends StatelessWidget {
             Divider(color: t.border),
             const SizedBox(height: 18),
             _section(context, '画面比例', '至少开放一种；新建任务只能选择这里允许的比例。', [
-              for (final ratio in const ['16:9', '9:16'])
+              for (final ratio in _generationRatios)
                 CheckboxListTile(
                   key: Key('ratio-$ratio'),
                   value: ratios.contains(ratio),
                   onChanged: (value) => _toggleRatio(context, ratio, value ?? false),
-                  title: Text(ratio),
+                  title: Text(ratio == 'adaptive' ? '自动' : ratio),
                   controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
                 ),

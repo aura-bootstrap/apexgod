@@ -520,6 +520,16 @@ func TestGenerationAuthFreezesResolutionCreditAndRejectsConfigOutsideSelection(t
 	if !resp.OK || resp.ServerPolicy == nil || resp.ServerPolicy.QuotaUnits != 2 {
 		t.Fatalf("2K 创建授权未按配置冻结 2 credit: %+v", resp)
 	}
+	officialEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-official-range")
+	officialEnvelope, _ := json.Marshal(officialEnv)
+	official := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{
+		SignedEnvelope: officialEnvelope, ConfigRef: ref, SourceIP: "10.30.0.1", ClientVersion: "3.0.0",
+		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
+		Resolution: "480p", DurationSeconds: 30, Ratio: "adaptive",
+	})
+	if !official.OK || official.ServerPolicy == nil || official.ServerPolicy.QuotaUnits != 1 {
+		t.Fatalf("480p/adaptive/30 秒创建授权未按配置冻结 1 credit: %+v", official)
+	}
 	invalidEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-invalid-duration")
 	invalidEnvelope, _ := json.Marshal(invalidEnv)
 	invalid := s.AuthorizeGeneration(ctx(), core.GenerationAuthRequest{

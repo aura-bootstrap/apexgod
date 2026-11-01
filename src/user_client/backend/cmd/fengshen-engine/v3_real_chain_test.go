@@ -162,7 +162,7 @@ func (c *realChain) createRemote(t *testing.T, name string) string {
 func TestV3RealChainPortraitTemplateToPrivateVideo(t *testing.T) {
 	chain := newRealChain(t)
 	ctx := context.Background()
-	chain.upstreams.SetMiniMaxTaskStatus("completed")
+	chain.upstreams.SetMiniMaxTaskStatus("succeeded")
 	local, err := chain.server.v3.Create(ctx, *chain.createDraft(t, "真实整链"))
 	if err != nil {
 		t.Fatalf("create local task: %v", err)
@@ -203,7 +203,8 @@ func TestV3RealChainPortraitTemplateToPrivateVideo(t *testing.T) {
 	}
 	wantPrompt := "画面需求：\n微调后的正脸画面\n\n人物台词：\n微调后的自然台词\n\n运镜需求：\n原始运镜需求"
 	if !bytes.Equal(miniMaxCalls[0].ImagePNG, chain.imagePNG) || miniMaxCalls[0].Prompt != wantPrompt ||
-		miniMaxCalls[0].Model != contracts.MiniMaxModel || miniMaxCalls[0].Seconds != 8 {
+		miniMaxCalls[0].Model != contracts.MiniMaxModel || miniMaxCalls[0].Duration != 8 ||
+		miniMaxCalls[0].Resolution != "768P" || miniMaxCalls[0].Ratio != "16:9" {
 		t.Fatalf("MiniMax did not receive the original image and complete prompt: %+v", miniMaxCalls[0])
 	}
 	wantCalls := []generationtest.Call{
@@ -377,7 +378,7 @@ func TestV3RealChainRestartRecoveryDoesNotRepeatAcceptedSubmission(t *testing.T)
 		t.Fatalf("task was not accepted before restart: %+v", remote)
 	}
 	chain.generation.RebuildWorker(t)
-	chain.upstreams.SetMiniMaxTaskStatus("completed")
+	chain.upstreams.SetMiniMaxTaskStatus("succeeded")
 	chain.restartEngine(t)
 	chain.driveWorkerOnPoll(localID)
 	chain.server.startV3Recovery()

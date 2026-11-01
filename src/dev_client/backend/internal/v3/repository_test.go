@@ -35,6 +35,33 @@ func openTestRepository(t *testing.T) (*Repository, string) {
 	return repository, path
 }
 
+func TestDevelopmentGenerationConfigAcceptsOfficialRanges(t *testing.T) {
+	if defaults := DefaultDevelopmentGenerationConfig(); defaults.DurationSeconds != 8 {
+		t.Fatalf("default duration = %d, want 8", defaults.DurationSeconds)
+	}
+	for _, resolution := range []string{"480p", "768P", "1080p", "2K"} {
+		config := DefaultDevelopmentGenerationConfig()
+		config.Resolution = resolution
+		if err := config.Validate(); err != nil {
+			t.Errorf("official resolution %q rejected: %v", resolution, err)
+		}
+	}
+	for _, ratio := range []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"} {
+		config := DefaultDevelopmentGenerationConfig()
+		config.Ratio = ratio
+		if err := config.Validate(); err != nil {
+			t.Errorf("official ratio %q rejected: %v", ratio, err)
+		}
+	}
+	for _, duration := range []int{4, 30} {
+		config := DefaultDevelopmentGenerationConfig()
+		config.DurationSeconds = duration
+		if err := config.Validate(); err != nil {
+			t.Errorf("official duration %d rejected: %v", duration, err)
+		}
+	}
+}
+
 func TestRepositoryCRUDPaginationAndDeleteRetainsHistory(t *testing.T) {
 	repository, path := openTestRepository(t)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

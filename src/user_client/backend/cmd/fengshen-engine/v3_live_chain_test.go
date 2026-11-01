@@ -114,7 +114,9 @@ func TestV3LiveProviderChainAcceptance(t *testing.T) {
 	chain.imagePNG = imagePNG
 	chain.imageSHA = hex.EncodeToString(imageDigest[:])
 	draft := chain.createDraft(t, "真实 Provider 验收")
+	draft.Resolution = "480p"
 	draft.DurationSeconds = 4
+	draft.Ratio = "adaptive"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
@@ -170,8 +172,8 @@ func TestV3LiveProviderChainAcceptance(t *testing.T) {
 	miniMaxCalls := chain.upstreams.MiniMaxSubmissions()
 	if len(miniMaxCalls) != 1 || !bytes.Equal(miniMaxCalls[0].ImagePNG, imagePNG) ||
 		miniMaxCalls[0].Prompt != remote.Refinement.FinalPrompt.Text || miniMaxCalls[0].Model != contracts.MiniMaxModel ||
-		miniMaxCalls[0].Seconds != 4 || miniMaxCalls[0].Size != "1280x720" {
-		t.Fatal("LIVE FAILED: MiniMax request did not contain the original image, complete prompt and small output options")
+		miniMaxCalls[0].Duration != 4 || miniMaxCalls[0].Resolution != "480p" || miniMaxCalls[0].Ratio != "adaptive" {
+		t.Fatal("LIVE FAILED: MiniMax request did not contain the original image, complete prompt and native output options")
 	}
 	if got := chain.upstreams.Count("deepseek", "refine"); got != 1 {
 		t.Fatalf("LIVE FAILED: DeepSeek calls=%d", got)

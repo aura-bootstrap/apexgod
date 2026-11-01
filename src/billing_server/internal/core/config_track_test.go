@@ -186,15 +186,15 @@ func TestV3ClientParamsProjectsGenerationConfigWithoutServerSecrets(t *testing.T
 		t.Fatalf("client 投影根字段不完整或泄露了额外字段: %s", raw)
 	}
 	var resolutions []string
-	if err := json.Unmarshal(root["resolutions"], &resolutions); err != nil || len(resolutions) != 2 || resolutions[0] != "768P" || resolutions[1] != "2K" {
+	if err := json.Unmarshal(root["resolutions"], &resolutions); err != nil || !reflect.DeepEqual(resolutions, []string{"480p", "768P", "1080p", "2K"}) {
 		t.Fatalf("分辨率投影错误: %s %v", root["resolutions"], err)
 	}
 	var credits map[string]int64
-	if err := json.Unmarshal(root["resolution_credits"], &credits); err != nil || credits["768P"] != 1 || credits["2K"] != 2 {
+	if err := json.Unmarshal(root["resolution_credits"], &credits); err != nil || !reflect.DeepEqual(credits, map[string]int64{"480p": 1, "768P": 1, "1080p": 2, "2K": 2}) {
 		t.Fatalf("credit 投影错误: %s %v", root["resolution_credits"], err)
 	}
 	var duration map[string]int
-	if err := json.Unmarshal(root["duration_seconds"], &duration); err != nil || duration["min"] != 4 || duration["max"] != 15 || duration["default"] != 8 {
+	if err := json.Unmarshal(root["duration_seconds"], &duration); err != nil || duration["min"] != 4 || duration["max"] != 30 || duration["default"] != 8 {
 		t.Fatalf("时长投影错误: %s %v", root["duration_seconds"], err)
 	}
 	var outputs []string
@@ -268,6 +268,7 @@ func TestV3GenerationPolicyUsesResolutionCreditsAndValidatesSelection(t *testing
 		t.Fatal(err)
 	}
 	server := payload["server"].(map[string]any)
+	server["allowed_resolutions"] = []any{"768P", "2K"}
 	server["resolution_credits"] = map[string]any{"768P": float64(2), "2K": float64(4)}
 	server["max_active_quota_units"] = float64(6)
 	server["duration_seconds"] = map[string]any{"min": float64(6), "max": float64(10), "default": float64(8)}
@@ -314,7 +315,7 @@ func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client["default_output_resolution"] != "original" || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"768P": 1, "2K": 1}) {
+	if client["default_output_resolution"] != "original" || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"480p": 1, "768P": 1, "1080p": 1, "2K": 1}) {
 		t.Fatalf("旧快照应按原 quota_units 补全分辨率价格: %+v", client)
 	}
 	runtimePayload, err := overlayV3SystemConfig(legacy, paramsDefaultsV3SystemJSON)
@@ -522,9 +523,10 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"server":{"resolution_credits":{"4K":1}}}`,
 		`{"server":{"resolution_credits":{"768P":3,"2K":2},"max_active_quota_units":2}}`,
 		`{"server":{"duration_seconds":{"min":3,"max":15,"default":8}}}`,
+		`{"server":{"duration_seconds":{"min":4,"max":31,"default":8}}}`,
 		`{"server":{"duration_seconds":{"min":4,"max":15,"default":16}}}`,
 		`{"server":{"allowed_ratios":[]}}`,
-		`{"server":{"allowed_ratios":["1:1"]}}`,
+		`{"server":{"allowed_ratios":["2:1"]}}`,
 		`{"server":{"allowed_output_resolutions":["original","original"]}}`,
 		`{"server":{"allowed_output_resolutions":["720P"],"default_output_resolution":"original"}}`,
 		`{"server":{"max_input_bytes":1073741825}}`,

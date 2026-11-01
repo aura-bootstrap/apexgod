@@ -65,7 +65,7 @@ func (s *recordedImageStore) ReadObject(_ context.Context, key string, maxBytes 
 func newRecordedProvider(t *testing.T, endpoint string, source SecretResolver, changes ...func(*Config)) *Provider {
 	t.Helper()
 	if endpoint == "" {
-		endpoint = "https://metaso.cn/api/openai/v1/videos"
+		endpoint = "https://metaso.cn/api/minimax/v2/video_generation"
 	}
 	config := Config{
 		Execution: contracts.ProviderExecutionConfig{
@@ -161,7 +161,7 @@ func TestSubmitRecordedImageContractAndResolvesSecretEveryTime(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		requests.Add(1)
-		if request.Method != http.MethodPost || request.URL.Path != "/api/openai/v1/videos" {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/minimax/v2/video_generation" {
 			t.Errorf("request = %s %s", request.Method, request.URL.Path)
 		}
 		if request.Header.Get("Authorization") != "Bearer "+canaryToken || request.Header.Get("Content-Type") != "application/json" {
@@ -173,21 +173,23 @@ func TestSubmitRecordedImageContractAndResolvesSecretEveryTime(t *testing.T) {
 		if err := decoder.Decode(&body); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if body.Model != contracts.MiniMaxModel || body.Seconds != 5 || body.Size != "1792x1024" ||
-			body.Prompt != validVideoInputForImage(recordedPNG).FinalPrompt.Text {
+		if body.Model != contracts.MiniMaxModel || body.Resolution != "2K" || body.Duration != 5 || body.Ratio != "16:9" ||
+			len(body.Content) != 2 || body.Content[0].Type != "text" ||
+			body.Content[0].Text != validVideoInputForImage(recordedPNG).FinalPrompt.Text ||
+			body.Content[1].Type != "image_url" || body.Content[1].Role != "reference_image" || body.Content[1].ImageURL == nil {
 			t.Errorf("request body = %#v", body)
 		}
 		const prefix = "data:image/png;base64,"
-		if !strings.HasPrefix(body.InputReference.ImageURL, prefix) {
+		if len(body.Content) != 2 || body.Content[1].ImageURL == nil || !strings.HasPrefix(body.Content[1].ImageURL.URL, prefix) {
 			t.Errorf("image URL is not a PNG data URI")
 		} else {
-			decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.InputReference.ImageURL, prefix))
+			decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Content[1].ImageURL.URL, prefix))
 			if err != nil || !bytes.Equal(decoded, recordedPNG) {
 				t.Errorf("reference image differs from private source: %v", err)
 			}
 		}
 		response.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(response, `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"queued","progress":0}`)
+		_, _ = io.WriteString(response, `{"task_id":"video_123"}`)
 	}))
 	defer server.Close()
 	implementation := newRecordedProvider(t, server.URL+"/api/openai/v1/videos", source, func(config *Config) {
@@ -219,22 +221,33 @@ func TestSubmitRecordedImageContractAndResolvesSecretEveryTime(t *testing.T) {
 	}
 }
 
-func TestVideoSizeUsesOnlyConfirmedDirectAPISizes(t *testing.T) {
-	tests := []struct {
-		resolution string
-		ratio      string
-		want       string
-	}{
-		{"768P", "16:9", "1280x720"},
-		{"768P", "9:16", "720x1280"},
-		{"2K", "16:9", "1792x1024"},
-		{"2K", "9:16", "1024x1792"},
-	}
-	for _, test := range tests {
-		size, err := videoSize(test.resolution, test.ratio)
-		if err != nil || size != test.want {
-			t.Errorf("videoSize(%s, %s) = %q, %v; want %q", test.resolution, test.ratio, size, err, test.want)
+func TestSubmitAcceptsNative480pAdaptive30SecondRequest(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/minimax/v2/video_generation" {
+			t.Errorf("request = %s %s", request.Method, request.URL.Path)
 		}
+		var body createRequest
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if body.Resolution != "480p" || body.Ratio != "adaptive" || body.Duration != 30 {
+			t.Errorf("native output options = %#v", body)
+		}
+		_, _ = io.WriteString(response, `{"task_id":"video_123"}`)
+	}))
+	defer server.Close()
+	implementation := newRecordedProvider(t, server.URL+"/api/minimax/v2/video_generation", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+		config.HTTPClient = server.Client()
+	})
+	request := validSubmitRequest()
+	replaceSubmitInput(t, &request, func(input *contracts.VideoGenerationInput) {
+		input.Resolution = "480p"
+		input.Ratio = "adaptive"
+		input.DurationSeconds = 30
+	})
+	result, err := implementation.Submit(context.Background(), request)
+	if err != nil || result.Outcome != contracts.SubmitPending || result.ProviderRef != "video_123" {
+		t.Fatalf("result=%#v err=%v", result, err)
 	}
 }
 
@@ -280,11 +293,11 @@ func TestSubmitRejectsInvalidInputBeforeDependenciesOrUpstream(t *testing.T) {
 		{"duration low", func(t *testing.T, request *contracts.SubmitRequest) {
 			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.DurationSeconds = 3 })
 		}},
-		{"duration high", func(t *testing.T, request *contracts.SubmitRequest) {
-			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.DurationSeconds = 16 })
+		{"duration 31 seconds", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.DurationSeconds = 31 })
 		}},
-		{"unsupported direct size", func(t *testing.T, request *contracts.SubmitRequest) {
-			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.Ratio = "4:3" })
+		{"unsupported ratio", func(t *testing.T, request *contracts.SubmitRequest) {
+			replaceSubmitInput(t, request, func(input *contracts.VideoGenerationInput) { input.Ratio = "2:3" })
 		}},
 		{"invalid UTF8", func(_ *testing.T, request *contracts.SubmitRequest) {
 			request.Input = json.RawMessage("{\"image\":\"" + string([]byte{0xff}) + "\"}")
@@ -418,7 +431,7 @@ func TestSubmitTimeoutAndMalformedSuccessAreUnknown(t *testing.T) {
 			t.Fatalf("error = %#v", normalized)
 		}
 	})
-	for _, response := range []string{`{`, `{}`, `{"id":123}`, `{"id":"bad/id"}`, `{"id":"video_123","model":"Other"}`, `{"id":"video_123"} {}`, fmt.Sprintf(`{"id":%q}`, canaryToken)} {
+	for _, response := range []string{`{`, `{}`, `{"task_id":123}`, `{"task_id":"bad/id"}`, `{"task_id":"video_123"} {}`, fmt.Sprintf(`{"task_id":%q}`, canaryToken)} {
 		t.Run(response, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(writer, response) }))
 			defer server.Close()
@@ -455,21 +468,22 @@ func TestStatusRecordedStates(t *testing.T) {
 		outcome  contracts.StatusOutcome
 		hasError bool
 	}{
-		{"queued", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"queued","progress":0}`, contracts.StatusPending, false},
-		{"in progress", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"in_progress","progress":50}`, contracts.StatusPending, false},
-		{"failed", `{"id":"video_123","status":"failed","error":{"code":"1026","message":"sensitive content"},"usage":{}}`, contracts.StatusFailed, true},
-		{"cancelled", `{"id":"video_123","object":"video","model":"MiniMax-H3","status":"cancelled"}`, contracts.StatusCancelled, false},
+		{"queued", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"queued","content":null,"error":null,"usage":null}}`, contracts.StatusPending, false},
+		{"processing", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"processing","content":null,"error":null,"usage":null}}`, contracts.StatusPending, false},
+		{"running", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"running","content":null,"error":null,"usage":null}}`, contracts.StatusPending, false},
+		{"failed", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"failed","content":null,"error":{"code":"1026","message":"sensitive content"},"usage":{}}}`, contracts.StatusFailed, true},
+		{"cancelled", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"cancelled","content":null,"error":null,"usage":null}}`, contracts.StatusCancelled, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-				if request.Method != http.MethodGet || request.URL.Path != "/api/openai/v1/videos/video_123" {
+				if request.Method != http.MethodGet || request.URL.Path != "/api/minimax/v2/query/video_generation/video_123" {
 					t.Errorf("request = %s %s", request.Method, request.URL.Path)
 				}
 				_, _ = io.WriteString(response, test.body)
 			}))
 			defer server.Close()
-			implementation := newRecordedProvider(t, server.URL+"/api/openai/v1/videos", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
+			implementation := newRecordedProvider(t, server.URL+"/api/minimax/v2/video_generation", &recordedSecretResolver{token: canaryToken}, func(config *Config) {
 				config.HTTPClient = server.Client()
 			})
 			result, err := implementation.Status(context.Background(), "video_123")
@@ -491,13 +505,13 @@ func TestStatusRejectsInconsistentTask(t *testing.T) {
 		name string
 		body string
 	}{
-		{"different id", `{"id":"other","model":"MiniMax-H3","status":"queued"}`},
-		{"different model", `{"id":"video_123","model":"Other","status":"queued"}`},
-		{"different object", `{"id":"video_123","object":"text","status":"queued"}`},
-		{"unknown status", `{"id":"video_123","model":"MiniMax-H3","status":"deleted"}`},
-		{"negative usage", `{"id":"video_123","status":"failed","usage":{"total_seconds":-1}}`},
+		{"different id", `{"task":{"id":"other","model":"MiniMax-H3","status":"queued"}}`},
+		{"different model", `{"task":{"id":"video_123","model":"Other","status":"queued"}}`},
+		{"missing task", `{}`},
+		{"unknown status", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"deleted"}}`},
+		{"negative usage", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"failed","usage":{"total_seconds":-1}}}`},
 		{"malformed", `{`},
-		{"trailing", `{"id":"video_123","status":"queued"} {}`},
+		{"trailing", `{"task":{"id":"video_123","model":"MiniMax-H3","status":"queued"}} {}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -519,8 +533,9 @@ func TestCancelOnlyQueriesBecauseDirectAPIHasNoCancellationEndpoint(t *testing.T
 		cancelled bool
 	}{
 		{"queued", false},
-		{"in_progress", false},
-		{"completed", false},
+		{"processing", false},
+		{"running", false},
+		{"succeeded", false},
 		{"failed", false},
 		{"cancelled", true},
 	}
@@ -534,7 +549,7 @@ func TestCancelOnlyQueriesBecauseDirectAPIHasNoCancellationEndpoint(t *testing.T
 					response.WriteHeader(http.StatusInternalServerError)
 					return
 				}
-				_, _ = fmt.Fprintf(response, `{"id":"video_123","object":"video","model":"MiniMax-H3","status":%q}`, test.status)
+				_, _ = fmt.Fprintf(response, `{"task":{"id":"video_123","model":"MiniMax-H3","status":%q}}`, test.status)
 			}))
 			defer server.Close()
 			implementation := newRecordedProvider(t, server.URL, &recordedSecretResolver{token: canaryToken}, func(config *Config) {
@@ -554,7 +569,7 @@ func TestCancelOnlyQueriesBecauseDirectAPIHasNoCancellationEndpoint(t *testing.T
 func TestNewValidatesExecutionAndDependencies(t *testing.T) {
 	valid := Config{
 		Execution: contracts.ProviderExecutionConfig{
-			URL: "https://metaso.cn/api/openai/v1/videos", Model: contracts.MiniMaxModel, SecretARN: "secret-arn",
+			URL: "https://metaso.cn/api/minimax/v2/video_generation", Model: contracts.MiniMaxModel, SecretARN: "secret-arn",
 		},
 		SecretResolver: &recordedSecretResolver{token: canaryToken}, ImageStore: &recordedImageStore{data: recordedPNG},
 	}
@@ -562,7 +577,7 @@ func TestNewValidatesExecutionAndDependencies(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
-		{"http URL", func(config *Config) { config.Execution.URL = "http://metaso.cn/api/openai/v1/videos" }},
+		{"http URL", func(config *Config) { config.Execution.URL = "http://metaso.cn/api/minimax/v2/video_generation" }},
 		{"wrong model", func(config *Config) { config.Execution.Model = "sora-2" }},
 		{"missing ARN", func(config *Config) { config.Execution.SecretARN = "" }},
 		{"missing resolver", func(config *Config) { config.SecretResolver = nil }},

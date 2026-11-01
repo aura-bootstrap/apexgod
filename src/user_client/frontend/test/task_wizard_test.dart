@@ -128,10 +128,10 @@ void main() {
   }
 
   test('官方生成枚举与正脸模板 ID 及摘要 DTO 完整', () {
-    expect(generationResolutions, ['768P', '2K']);
-    expect(generationRatios, ['16:9', '9:16']);
+    expect(generationResolutions, ['480p', '768P', '1080p', '2K']);
+    expect(generationRatios, ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
     expect(resolutionsFromConfig({'resolutions': ['2K']}), ['2K']);
-    expect(resolutionsFromConfig({'resolutions': ['4K']}), ['768P', '2K']);
+    expect(resolutionsFromConfig({'resolutions': ['4K']}), ['480p', '768P', '1080p', '2K']);
     final state = makeState();
     expect(templateIDsFromConfig(state.config), ['portrait-ocean', 'portrait-studio']);
     expect(state.templates, hasLength(2));
@@ -334,23 +334,23 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('生成表单:时长只接受 4～15 整数', (t) async {
+  testWidgets('生成表单:时长只接受 4～30 整数', (t) async {
     final state = makeState();
     final box = await showWizard(t, state, () async => firstImage);
     await pickImage(t);
     await enterOutput(t);
     await t.ensureVisible(find.byKey(const ValueKey('duration-seconds')));
-    for (final invalid in ['3', '16', '4.5']) {
+    for (final invalid in ['3', '31', '4.5']) {
       await t.enterText(find.byKey(const ValueKey('duration-seconds')), invalid);
       await t.tap(find.text('仅创建'));
       await t.pump();
-      expect(find.text('时长必须是 4～15 秒的整数'), findsOneWidget);
+      expect(find.text('时长必须是 4～30 秒的整数'), findsOneWidget);
       expect(box, isEmpty);
     }
-    await t.enterText(find.byKey(const ValueKey('duration-seconds')), '4');
+    await t.enterText(find.byKey(const ValueKey('duration-seconds')), '30');
     await t.tap(find.text('仅创建'));
     await t.pumpAndSettle();
-    expect(box.single!.durationSeconds, 4);
+    expect(box.single!.durationSeconds, 30);
     state.dispose();
   });
 }

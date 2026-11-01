@@ -373,7 +373,7 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
-  test('V3 contract 2 用户与系统默认配置分轨且发布页默认开放两种分辨率', () {
+  test('V3 contract 2 用户与系统默认配置分轨且发布页默认开放官方生成范围', () {
     final config = defaultV3Config();
     final system = defaultV3SystemConfig();
     expect(config['contract_version'], 2);
@@ -386,11 +386,13 @@ void main() {
     expect(getPath(system, 'server.minimax.url'), '');
     expect(getPath(system, 'server.minimax.model'), 'MiniMax-H3');
     expect(getPath(config, 'server.templates'), isEmpty);
-    expect(getPath(config, 'server.allowed_resolutions'), ['768P', '2K']);
+    expect(getPath(config, 'server.allowed_resolutions'), ['480p', '768P', '1080p', '2K']);
+    expect(getPath(config, 'server.resolution_credits.480p'), 1);
     expect(getPath(config, 'server.resolution_credits.768P'), 1);
+    expect(getPath(config, 'server.resolution_credits.1080p'), 2);
     expect(getPath(config, 'server.resolution_credits.2K'), 2);
-    expect(getPath(config, 'server.duration_seconds'), {'min': 4, 'max': 15, 'default': 8});
-    expect(getPath(config, 'server.allowed_ratios'), ['16:9', '9:16']);
+    expect(getPath(config, 'server.duration_seconds'), {'min': 4, 'max': 30, 'default': 8});
+    expect(getPath(config, 'server.allowed_ratios'), ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
     expect(getPath(config, 'server.allowed_output_resolutions'), ['original', '720P', '1080P', '2K', '4K']);
     expect(getPath(config, 'server.default_output_resolution'), 'original');
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
@@ -1188,14 +1190,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(state.paramsV3.version, 6);
-    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['768P']);
+    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['480p', '768P', '1080p']);
     expect(api.putCallTracks, [ConfigTrack.v3]);
 
     await tester.tap(find.byKey(const Key('resolution-768P')));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['768P']);
-    expect(api.putCallTracks, [ConfigTrack.v3]);
+    expect(getPath(state.paramsV3.data, 'server.allowed_resolutions'), ['480p', '1080p']);
+    expect(api.putCallTracks, [ConfigTrack.v3, ConfigTrack.v3]);
 
     final remote = defaultV3Config();
     setPath(remote, 'server.allowed_resolutions', ['2K']);
@@ -1229,12 +1231,18 @@ void main() {
     expect(find.text('AI生成分辨率（影响 credit 计费）'), findsOneWidget);
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
     expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
+    expect(find.text('自动'), findsOneWidget);
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-480p'))).value, '1');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-768P'))).value, '1');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-1080p'))).value, '2');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-2K'))).value, '2');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-min'))).value, '4');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-default'))).value, '8');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-max'))).value, '15');
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-max'))).value, '30');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
 
+    await tester.ensureVisible(find.byKey(const Key('output-original')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('output-original')));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();

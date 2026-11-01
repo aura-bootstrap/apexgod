@@ -45,16 +45,15 @@ func sameOrigin(first, second *url.URL) bool {
 	return port(first) == port(second)
 }
 
-func (p *Provider) downloadArtifact(ctx context.Context, providerRef string) (contracts.ArtifactSource, error) {
-	token, err := p.upstreamToken(ctx, operationStatus)
-	if err != nil {
-		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeTemporarilyUnavailable, Message: "artifact credential is unavailable", Retryable: true}
+func (p *Provider) downloadArtifact(ctx context.Context, providerRef, artifactURL string) (contracts.ArtifactSource, error) {
+	parsed, err := url.Parse(artifactURL)
+	if err != nil || validateArtifactRedirect(parsed) != nil {
+		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "artifact URL is invalid"}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.taskURL(providerRef, "/content"), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return contracts.ArtifactSource{}, &contracts.Error{Code: contracts.CodeArtifactInvalid, Message: "could not construct artifact request"}
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "video/*, application/octet-stream")
 	response, err := p.artifactClient.Do(request)
 	if err != nil {

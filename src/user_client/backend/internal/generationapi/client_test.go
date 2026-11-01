@@ -268,7 +268,7 @@ func TestStrictPortraitVideoInputContract(t *testing.T) {
 		{"unsupported resolution", func(input *contracts.PortraitVideoInput) { input.Resolution = "1080P" }},
 		{"unsupported ratio", func(input *contracts.PortraitVideoInput) { input.Ratio = "2:1" }},
 		{"duration below", func(input *contracts.PortraitVideoInput) { input.DurationSeconds = 3 }},
-		{"duration above", func(input *contracts.PortraitVideoInput) { input.DurationSeconds = 16 }},
+		{"duration above", func(input *contracts.PortraitVideoInput) { input.DurationSeconds = 31 }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
