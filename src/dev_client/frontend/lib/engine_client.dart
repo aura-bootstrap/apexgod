@@ -315,6 +315,9 @@ class EngineClient {
   Future<RunStateInfo> runState() async =>
       RunStateInfo.fromJson(await _send('GET', '/api/run/state'));
 
+  Future<Map<String, dynamic>> generationStatus() =>
+      _send('GET', '/api/generation/status');
+
   Stream<EngineEvent> events() async* {
     final request = http.Request('GET', _uri('/events'));
     request.followRedirects = false;

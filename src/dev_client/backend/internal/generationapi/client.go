@@ -164,6 +164,15 @@ type errorEnvelope struct {
 	Error *contracts.Error `json:"error"`
 }
 
+type Health struct {
+	FaceDetection FaceDetectionHealth `json:"face_detection"`
+}
+
+type FaceDetectionHealth struct {
+	Ready  bool   `json:"ready"`
+	Engine string `json:"engine"`
+}
+
 // Client has no production endpoint default. AllowInsecure is intended only for
 // explicitly injected local test servers; production construction leaves it false.
 type Client struct {
@@ -396,6 +405,17 @@ func (c *Client) endpoint(path string) string {
 	copy.Path = c.base.Path + path
 	copy.RawPath = ""
 	return copy.String()
+}
+
+func (c *Client) Health(ctx context.Context) (*Health, error) {
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	var health Health
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/health", nil, nil, &health, http.StatusOK); err != nil {
+		return nil, err
+	}
+	return &health, nil
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, token []byte, body []byte, destination any, success ...int) error {

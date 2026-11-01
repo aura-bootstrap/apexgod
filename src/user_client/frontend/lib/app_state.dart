@@ -44,6 +44,15 @@ class AppState extends ChangeNotifier {
   double ffmpegMemUsage = 0;
   int ffmpegProcessCount = 0;
   bool engineConnected = false;
+  bool generationStatusChecked = false;
+  bool generationConnected = false;
+  bool faceDetectionAvailable = false;
+
+  String get faceDetectionStatusLabel {
+    if (!generationStatusChecked) return '正脸检测检查中…';
+    if (generationConnected && faceDetectionAvailable) return '正脸检测已连接';
+    return '正脸检测未连接或不可用';
+  }
 
   // V3 运行状态：活动任务由 run/state 的字符串 ID 数组给出。
   bool running = false;
@@ -57,8 +66,10 @@ class AppState extends ChangeNotifier {
   Timer? _resourceUsageTimer;
   Timer? _reconnectTimer;
   Timer? _configRefreshTimer;
+  Timer? _generationStatusTimer;
   bool _resourceUsageInFlight = false;
   bool _configRefreshInFlight = false;
+  bool _generationStatusInFlight = false;
   int _ffmpegStartupGeneration = 0;
   int _retrySec = 1;
   bool _closing = false;
@@ -66,7 +77,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    await refreshCardkey(reconcile: true);
+    await Future.wait([refreshGenerationStatus(), refreshCardkey(reconcile: true)]);
     if (cardkey.isActive) {
       await refreshConfig(refresh: false);
     }
@@ -76,6 +87,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _startFFmpegStartupReconcile();
     _startConfigUpdates();
+    _generationStatusTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(refreshGenerationStatus()),
+    );
+  }
+
+  Future<void> refreshGenerationStatus() async {
+    if (_closing || _generationStatusInFlight) return;
+    _generationStatusInFlight = true;
+    try {
+      final status = await client.generationStatus();
+      generationConnected = status['connected'] == true;
+      faceDetectionAvailable = status['face_detection_available'] == true;
+    } catch (_) {
+      generationConnected = false;
+      faceDetectionAvailable = false;
+    } finally {
+      generationStatusChecked = true;
+      _generationStatusInFlight = false;
+      notifyListeners();
+    }
   }
 
   Future<void> refreshConfig({bool refresh = true}) async {
@@ -708,6 +740,7 @@ class AppState extends ChangeNotifier {
     _resourceUsageTimer?.cancel();
     _reconnectTimer?.cancel();
     _configRefreshTimer?.cancel();
+    _generationStatusTimer?.cancel();
     client.closeEvents();
     final cancellation = _sseSub?.cancel();
     if (cancellation != null) {

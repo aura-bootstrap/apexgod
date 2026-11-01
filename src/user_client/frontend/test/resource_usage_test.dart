@@ -107,6 +107,9 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
 
     final state = AppState(EngineClient())
+      ..generationStatusChecked = true
+      ..generationConnected = true
+      ..faceDetectionAvailable = true
       ..ffmpegReady = true
       ..ffmpegPhase = 'ready'
       ..ffmpegInfo = 'ffmpeg 就绪(内置)'
@@ -129,6 +132,7 @@ void main() {
     ));
     await t.pump();
 
+    expect(find.text('正脸检测已连接'), findsOneWidget);
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);

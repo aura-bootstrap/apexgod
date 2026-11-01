@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	lambdaservice "github.com/aws/aws-sdk-go-v2/service/lambda"
-	"github.com/aws/aws-sdk-go-v2/service/rekognition"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 )
@@ -55,9 +54,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("generationapi authorizer: %v", err)
 	}
-	faces, err := images.NewRekognitionFaceValidator(rekognition.NewFromConfig(cfg))
+	faces, err := images.NewOpenCVFaceValidator()
 	if err != nil {
-		log.Fatalf("generationapi face validator: %v", err)
+		log.Fatalf("generationapi local OpenCV face validator: %v", err)
 	}
 	imageService, err := images.NewService(store, images.NewJobRepository(repository), faces, images.DefaultLimits())
 	if err != nil {

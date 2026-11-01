@@ -74,6 +74,8 @@ void main() {
         createBody = jsonDecode(await utf8.decoder.bind(request).join())
             as Map<String, dynamic>;
         writeJson(request, {'task': jobJson()}, status: 202);
+      } else if (request.method == 'GET' && path == '/api/generation/status') {
+        writeJson(request, {'connected': true, 'face_detection_available': true});
       } else if (request.method == 'GET' && path == '/api/tasks') {
         listQueries.add(request.uri);
         writeJson(request, {
@@ -146,6 +148,10 @@ void main() {
     expect(createBody!.containsKey('target'), isFalse);
     expect(createBody!.containsKey('input'), isFalse);
     expect(createBody!.containsKey('prompt'), isFalse);
+    expect(await client.generationStatus(), {
+      'connected': true,
+      'face_detection_available': true,
+    });
 
     await client.tasks(beforeSequence: 91, limit: 50);
     await client.tasks(afterSequence: 42, limit: 25);
@@ -168,6 +174,7 @@ void main() {
 
     expect(calls, containsAll([
       'POST /api/tasks',
+      'GET /api/generation/status',
       'GET /api/tasks',
       'GET /api/tasks/job-local_A',
       'POST /api/tasks/job-local_A/run',

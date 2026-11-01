@@ -1,22 +1,29 @@
 package images
 
 import (
+	"bytes"
 	"context"
-	"errors"
-	"math"
+	_ "embed"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 
 	"fengshen-slicer/generation_server/contracts"
-
-	"github.com/aws/aws-sdk-go-v2/service/rekognition"
-	"github.com/aws/aws-sdk-go-v2/service/rekognition/types"
 )
 
-const (
-	minimumFaceConfidence = 90.0
-	maximumYaw            = 30.0
-	maximumPitch          = 25.0
-	maximumRoll           = 20.0
+const OpenCVHaarEngine = "opencv_haar"
+
+var (
+	//go:embed models/haarcascade_frontalface_default.xml
+	frontalFaceModel []byte
+	//go:embed models/haarcascade_profileface.xml
+	profileFaceModel []byte
 )
+
+type FaceDetectionStatus struct {
+	Ready  bool   `json:"ready"`
+	Engine string `json:"engine"`
+}
 
 type FaceValidator interface {
 	ValidateFace(context.Context, []byte) error
@@ -28,61 +35,70 @@ func (f FaceValidatorFunc) ValidateFace(ctx context.Context, data []byte) error 
 	return f(ctx, data)
 }
 
-type RekognitionAPI interface {
-	DetectFaces(context.Context, *rekognition.DetectFacesInput, ...func(*rekognition.Options)) (*rekognition.DetectFacesOutput, error)
+type faceCascade interface {
+	detect(context.Context, *image.Gray) (bool, error)
 }
 
-type RekognitionFaceValidator struct {
-	client RekognitionAPI
+type OpenCVFaceValidator struct {
+	frontal faceCascade
+	profile faceCascade
 }
 
-func NewRekognitionFaceValidator(client RekognitionAPI) (*RekognitionFaceValidator, error) {
-	if client == nil {
-		return nil, errors.New("Rekognition client is required")
+func NewOpenCVFaceValidator() (*OpenCVFaceValidator, error) {
+	frontal, err := parseHaarCascade(frontalFaceModel)
+	if err != nil {
+		return nil, err
 	}
-	return &RekognitionFaceValidator{client: client}, nil
+	profile, err := parseHaarCascade(profileFaceModel)
+	if err != nil {
+		return nil, err
+	}
+	return &OpenCVFaceValidator{frontal: frontal, profile: profile}, nil
 }
 
-func (v *RekognitionFaceValidator) ValidateFace(ctx context.Context, data []byte) error {
+func (v *OpenCVFaceValidator) FaceDetectionStatus() FaceDetectionStatus {
+	return FaceDetectionStatus{
+		Ready:  v != nil && v.frontal != nil && v.profile != nil,
+		Engine: OpenCVHaarEngine,
+	}
+}
+
+func (v *OpenCVFaceValidator) ValidateFace(ctx context.Context, data []byte) error {
 	if len(data) == 0 {
 		return imageError(contracts.CodeImageInvalid, "image is empty")
 	}
-	output, err := v.client.DetectFaces(ctx, &rekognition.DetectFacesInput{
-		Image: &types.Image{Bytes: data}, Attributes: []types.Attribute{types.AttributeDefault},
-	})
+	if v == nil || v.frontal == nil || v.profile == nil {
+		return faceDetectionError()
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return &contracts.Error{Code: contracts.CodeImageFaceDetection, Message: "face detection failed", Retryable: true}
+		return imageError(contracts.CodeImageInvalid, "image cannot be decoded")
 	}
-	if output == nil || len(output.FaceDetails) == 0 {
-		return imageError(contracts.CodeImageNoFace, "no face was detected")
+	gray := detectionGray(decoded)
+	frontal, err := v.frontal.detect(ctx, gray)
+	if err != nil {
+		return faceDetectionError()
 	}
-	for _, face := range output.FaceDetails {
-		if frontalFace(face) {
-			return nil
+	if frontal {
+		return nil
+	}
+	profile, err := v.profile.detect(ctx, gray)
+	if err != nil {
+		return faceDetectionError()
+	}
+	if !profile {
+		flipped := flipGray(gray)
+		profile, err = v.profile.detect(ctx, flipped)
+		if err != nil {
+			return faceDetectionError()
 		}
 	}
-	return imageError(contracts.CodeImageNotFrontal, "no sufficiently frontal face was detected")
-}
-
-func frontalFace(face types.FaceDetail) bool {
-	if face.Confidence == nil || face.Pose == nil || !finite(*face.Confidence) || *face.Confidence < minimumFaceConfidence {
-		return false
+	if profile {
+		return imageError(contracts.CodeImageNotFrontal, "no sufficiently frontal face was detected")
 	}
-	pose := face.Pose
-	if pose.Yaw == nil || pose.Pitch == nil || pose.Roll == nil ||
-		!finite(*pose.Yaw) || !finite(*pose.Pitch) || !finite(*pose.Roll) {
-		return false
-	}
-	return math.Abs(float64(*pose.Yaw)) <= maximumYaw &&
-		math.Abs(float64(*pose.Pitch)) <= maximumPitch && math.Abs(float64(*pose.Roll)) <= maximumRoll
+	return imageError(contracts.CodeImageNoFace, "no face was detected")
 }
 
-func finite(value float32) bool {
-	return !float32IsNaN(value) && !float32IsInf(value)
-}
-
-func float32IsNaN(value float32) bool { return value != value }
-
-func float32IsInf(value float32) bool {
-	return value > math.MaxFloat32 || value < -math.MaxFloat32
+func faceDetectionError() *contracts.Error {
+	return &contracts.Error{Code: contracts.CodeImageFaceDetection, Message: "local OpenCV face detection failed", Retryable: true}
 }

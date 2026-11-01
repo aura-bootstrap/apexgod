@@ -29,6 +29,8 @@ void main() {
       switch (route) {
         case 'GET /api/tasks/next-name':
           return jsonResponse({'name': '任务3'});
+        case 'GET /api/generation/status':
+          return jsonResponse({'connected': true, 'face_detection_available': true});
         case 'POST /api/tasks':
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body, v3TaskDraft().toJson());
@@ -83,6 +85,10 @@ void main() {
     addTearDown(client.dispose);
 
     expect(await client.nextTaskName(), '任务3');
+    expect(await client.generationStatus(), {
+      'connected': true,
+      'face_detection_available': true,
+    });
     final created = await client.createTask(v3TaskDraft());
     expect(created.status, 'queued');
     expect(created.canRun, isTrue);
@@ -95,6 +101,7 @@ void main() {
     await client.deleteTask(created.id);
     expect(requests, [
       'GET /api/tasks/next-name',
+      'GET /api/generation/status',
       'POST /api/tasks',
       'POST /api/tasks/task-1/run',
       'POST /api/tasks/task-1/cancel',

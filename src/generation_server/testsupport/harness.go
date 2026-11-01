@@ -170,6 +170,25 @@ func (d *recordingDispatcher) Dispatch(_ context.Context, jobID string) error {
 	return nil
 }
 
+type controlledFaceValidator struct {
+	harness *Harness
+	local   *images.OpenCVFaceValidator
+}
+
+func (v controlledFaceValidator) ValidateFace(ctx context.Context, data []byte) error {
+	v.harness.mu.Lock()
+	forced, err := v.harness.faceForced, v.harness.faceError
+	v.harness.mu.Unlock()
+	if forced {
+		return err
+	}
+	return v.local.ValidateFace(ctx, data)
+}
+
+func (v controlledFaceValidator) FaceDetectionStatus() images.FaceDetectionStatus {
+	return v.local.FaceDetectionStatus()
+}
+
 type Harness struct {
 	Repository *jobs.DynamoDBRepository
 	Store      *loopbackStore
@@ -179,6 +198,7 @@ type Harness struct {
 	mu         sync.Mutex
 	now        time.Time
 	faceError  error
+	faceForced bool
 	worker     *worker.Worker
 	dispatcher *recordingDispatcher
 	registry   *provider.Registry
@@ -252,11 +272,11 @@ func NewHarness(t *testing.T, authorization AuthorizationInvoker, secrets Secret
 	}
 	h.Store = &loopbackStore{MemoryStore: artifacts.NewMemoryStore(), baseURL: func() string { return h.HTTP.URL }}
 	h.Store.SetClock(h.Now)
-	faces := images.FaceValidatorFunc(func(context.Context, []byte) error {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		return h.faceError
-	})
+	localFaces, err := images.NewOpenCVFaceValidator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := controlledFaceValidator{harness: h, local: localFaces}
 	imageService, err := images.NewService(h.Store, images.NewJobRepository(repository), faces, images.DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -354,12 +374,14 @@ func (h *Harness) Advance(duration time.Duration) {
 
 func (h *Harness) RejectFaces(code contracts.ErrorCode) {
 	h.mu.Lock()
+	h.faceForced = true
 	h.faceError = &contracts.Error{Code: code, Message: "test face rejection"}
 	h.mu.Unlock()
 }
 
 func (h *Harness) AcceptFaces() {
 	h.mu.Lock()
+	h.faceForced = true
 	h.faceError = nil
 	h.mu.Unlock()
 }

@@ -22,6 +22,15 @@ class AppState extends ChangeNotifier {
   AppState(this.client, {this.enablePolling = true});
 
   bool engineConnected = false;
+  bool generationStatusChecked = false;
+  bool generationConnected = false;
+  bool faceDetectionAvailable = false;
+
+  String get faceDetectionStatusLabel {
+    if (!generationStatusChecked) return '正脸检测检查中…';
+    if (generationConnected && faceDetectionAvailable) return '正脸检测已连接';
+    return '正脸检测未连接或不可用';
+  }
 
   List<TemplateSummary> templates = const [];
   bool templatesLoading = false;
@@ -62,8 +71,10 @@ class AppState extends ChangeNotifier {
 
   StreamSubscription<EngineEvent>? _events;
   Timer? _pollTimer;
+  Timer? _generationStatusTimer;
   Timer? _reconnectTimer;
   var _retrySeconds = 1;
+  bool _generationStatusInFlight = false;
   var _closing = false;
   Future<void>? _closingFuture;
 
@@ -71,7 +82,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    await Future.wait([refreshTemplates(), refreshTasks(toLatest: true), refreshRunState()]);
+    await Future.wait([
+      refreshGenerationStatus(),
+      refreshTemplates(),
+      refreshTasks(toLatest: true),
+      refreshRunState(),
+    ]);
     engineConnected = true;
     notifyListeners();
     if (enablePolling) {
@@ -80,6 +96,27 @@ class AppState extends ChangeNotifier {
         unawaited(refreshRunState());
         if (running) unawaited(refreshTasks());
       });
+      _generationStatusTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(refreshGenerationStatus()),
+      );
+    }
+  }
+
+  Future<void> refreshGenerationStatus() async {
+    if (_closing || _generationStatusInFlight) return;
+    _generationStatusInFlight = true;
+    try {
+      final status = await client.generationStatus();
+      generationConnected = status['connected'] == true;
+      faceDetectionAvailable = status['face_detection_available'] == true;
+    } catch (_) {
+      generationConnected = false;
+      faceDetectionAvailable = false;
+    } finally {
+      generationStatusChecked = true;
+      _generationStatusInFlight = false;
+      notifyListeners();
     }
   }
 
@@ -510,6 +547,7 @@ class AppState extends ChangeNotifier {
   Future<void> _closeSubscriptions() async {
     _closing = true;
     _pollTimer?.cancel();
+    _generationStatusTimer?.cancel();
     _reconnectTimer?.cancel();
     await _events?.cancel();
   }

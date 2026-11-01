@@ -46,6 +46,8 @@ void main() {
             'stage': 'generation',
             'task_id': '',
           });
+        case 'GET /api/generation/status':
+          return json({'connected': true, 'face_detection_available': true});
         default:
           return json({'error': 'unexpected $route'}, 404);
       }
@@ -73,12 +75,16 @@ void main() {
     expect(state.selectedTemplateId, 'portrait-template');
     expect(state.taskList.single.id, 'task-1');
     expect(state.running, isFalse);
+    expect(state.generationConnected, isTrue);
+    expect(state.faceDetectionAvailable, isTrue);
+    expect(state.faceDetectionStatusLabel, '正脸检测已连接');
     expect(requests.where((route) => route.contains('/api/cardkey/')), isEmpty);
     expect(requests.where((route) => route.endsWith('/api/config')), isEmpty);
     expect(requests, containsAll([
       'GET /api/templates',
       'GET /api/tasks',
       'GET /api/run/state',
+      'GET /api/generation/status',
     ]));
   });
 

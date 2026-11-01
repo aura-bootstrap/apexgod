@@ -208,6 +208,9 @@ class EngineClient {
   Future<RunStateInfo> runState() async =>
       RunStateInfo.fromJson(decodeJsonObject(await _get('/api/run/state')));
 
+  Future<Map<String, dynamic>> generationStatus() async =>
+      decodeJsonObject(await _get('/api/generation/status'));
+
   Future<Map<String, dynamic>> ffmpegStatus() async =>
       decodeJsonObject(await _get('/api/ffmpeg/status'));
 

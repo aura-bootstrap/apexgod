@@ -73,6 +73,13 @@ func (s *Service) SetClock(now func() time.Time) {
 	}
 }
 
+func (s *Service) FaceDetectionStatus() FaceDetectionStatus {
+	if provider, ok := s.faces.(interface{ FaceDetectionStatus() FaceDetectionStatus }); ok {
+		return provider.FaceDetectionStatus()
+	}
+	return FaceDetectionStatus{Ready: true, Engine: "test"}
+}
+
 func (s *Service) Complete(ctx context.Context, imageID, principal string, ref contracts.ConfigRef) (*contracts.ImageValidation, error) {
 	record, err := s.repository.Get(ctx, imageID)
 	if err != nil {

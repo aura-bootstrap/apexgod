@@ -256,6 +256,7 @@ func decodeBody(r *http.Request, target any) error {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/tools", s.handleTools)
+	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
 	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
 	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
 	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)

@@ -119,6 +119,9 @@ class WidgetHarness {
       if (request.method == 'GET' && path == '/api/tasks/next-name') {
         return jsonResponse({'name': nextTaskName});
       }
+      if (request.method == 'GET' && path == '/api/generation/status') {
+        return jsonResponse({'connected': true, 'face_detection_available': true});
+      }
       if (request.method == 'GET' && path == '/api/templates') {
         return jsonResponse({
           'templates': currentDetails.map(summaryJson).toList(),
@@ -281,6 +284,9 @@ void main() {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
+    harness.state.generationStatusChecked = true;
+    harness.state.generationConnected = true;
+    harness.state.faceDetectionAvailable = true;
     await tester.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: AppShell(
@@ -306,6 +312,7 @@ void main() {
     expect(find.text('未激活'), findsNothing);
     expect(find.text('立即激活 ›'), findsNothing);
     expect(find.text('商业授权'), findsNothing);
+    expect(find.text('正脸检测已连接'), findsOneWidget);
   });
 
   testWidgets('RunPage hides logs until a task is selected', (tester) async {

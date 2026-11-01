@@ -421,6 +421,15 @@ class _StatusBar extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: t.dim),
           ),
           const SizedBox(width: 18),
+          _Dot(
+            ok: st.generationConnected && st.faceDetectionAvailable,
+            warn: !st.generationStatusChecked,
+          ),
+          Text(
+            st.faceDetectionStatusLabel,
+            style: TextStyle(fontSize: 11.5, color: t.dim),
+          ),
+          const SizedBox(width: 18),
           // ffmpeg 就绪状态机:检查/安装=黄点静默推进;就绪=绿点;
           // 失败=红点可点击重试(重新走 内置→系统→静默安装 流水线)
           _Dot(

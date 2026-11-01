@@ -48,6 +48,25 @@ func newTestClient(t *testing.T, server *httptest.Server) *Client {
 	return client
 }
 
+func TestHealthReadsLocalOpenCVStatusWithoutAuthorization(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/health" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected health request: %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"face_detection": map[string]any{"ready": true, "engine": "opencv_haar"},
+		})
+	}))
+	defer server.Close()
+	health, err := newTestClient(t, server).Health(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !health.FaceDetection.Ready || health.FaceDetection.Engine != "opencv_haar" {
+		t.Fatalf("unexpected health response: %+v", health)
+	}
+}
+
 func TestCreateLostResponseRetriesSameRequestWithFreshEnvelope(t *testing.T) {
 	var mu sync.Mutex
 	var keys []string

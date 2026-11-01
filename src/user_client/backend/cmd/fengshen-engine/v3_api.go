@@ -92,6 +92,23 @@ func (s *server) initProductionV3() {
 
 func (s *server) productionV3() bool { return s.v3 != nil || s.v3Store != nil || s.v3Err != nil }
 
+func (s *server) handleGenerationStatus(w http.ResponseWriter, r *http.Request) {
+	connected := false
+	available := false
+	if s.v3 != nil && s.v3.API != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		health, err := s.v3.API.Health(ctx)
+		cancel()
+		if err == nil {
+			connected = true
+			available = health.FaceDetection.Ready && health.FaceDetection.Engine == "opencv_haar"
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"connected": connected, "face_detection_available": available,
+	})
+}
+
 func (s *server) requireV3Store() bool { return s.v3Store != nil && s.v3 != nil }
 
 func (s *server) v3Unavailable(w http.ResponseWriter) bool {
@@ -119,6 +136,7 @@ func (s *server) routesV3() http.Handler {
 	mux.HandleFunc("POST /api/run", s.handleRun)
 	mux.HandleFunc("POST /api/stop", s.handleV3StopAll)
 	mux.HandleFunc("GET /api/run/state", s.handleV3RunState)
+	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
 	mux.HandleFunc("POST /api/tasks", s.handleV3TaskCreate)
 	mux.HandleFunc("GET /api/tasks", s.handleV3TasksList)
 	mux.HandleFunc("GET /api/tasks/latest", s.handleV3TaskLatest)

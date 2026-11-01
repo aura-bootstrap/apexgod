@@ -181,6 +181,24 @@ func newAPIFixture(t *testing.T) *apiFixture {
 	return fixture
 }
 
+func TestHealthReportsLocalFaceDetectorWithoutAuthorization(t *testing.T) {
+	fixture := newAPIFixture(t)
+	response := httptest.NewRecorder()
+	fixture.server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/health", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("health status = %d: %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Face images.FaceDetectionStatus `json:"face_detection"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.Face.Ready || body.Face.Engine == "" || fixture.authorizer.callCount() != 0 {
+		t.Fatalf("unexpected health response or authorization: %+v, calls=%d", body, fixture.authorizer.callCount())
+	}
+}
+
 func createIdentity(key string) (string, string) {
 	jobDigest := sha256.Sum256([]byte("job-id\x00" + key))
 	tokenDigest := sha256.Sum256([]byte("job-token\x00" + key))

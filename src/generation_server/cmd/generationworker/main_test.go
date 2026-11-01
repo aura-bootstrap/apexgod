@@ -113,11 +113,13 @@ func TestDeploymentSecretsImagesAndRetentionAreLeastPrivilege(t *testing.T) {
 	for _, required := range []string{
 		"Action: [ s3:GetObject, s3:PutObject, s3:PutObjectTagging ]",
 		"Resource: !Sub '${ArtifactBucket.Arn}/images/*'",
-		"Action: [ rekognition:DetectFaces ]",
 	} {
 		if !strings.Contains(api, required) {
 			t.Errorf("generation API 图片权限缺少 %q", required)
 		}
+	}
+	if strings.Contains(api, "rekognition:") {
+		t.Fatal("本地 OpenCV 检测不得保留 Rekognition 权限")
 	}
 	if strings.Contains(api, "secretsmanager:") {
 		t.Fatal("generation API 不得读取上游 Key 明文")

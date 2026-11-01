@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
@@ -122,6 +123,31 @@ func decodeDetail(t *testing.T, data []byte) v3.TemplateDetail {
 		t.Fatal(err)
 	}
 	return detail
+}
+
+func TestGenerationStatusProxy(t *testing.T) {
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"face_detection": map[string]any{"ready": true, "engine": "opencv_haar"},
+		})
+	}))
+	defer remote.Close()
+	client, err := generationapi.NewClient(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AllowInsecure = true
+	client.HTTP = remote.Client()
+	srv := &server{v3: &v3engine.Engine{API: client}}
+	response := httptest.NewRecorder()
+	srv.handleGenerationStatus(response, httptest.NewRequest(http.MethodGet, "/api/generation/status", nil))
+	var status map[string]bool
+	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !status["connected"] || !status["face_detection_available"] {
+		t.Fatalf("unexpected generation status: %d %s", response.Code, response.Body.String())
+	}
 }
 
 func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {

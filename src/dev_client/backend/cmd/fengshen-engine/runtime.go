@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -33,6 +34,23 @@ func newGenerationClient() (*generationapi.Client, error) {
 		client.AllowInsecure = host == "127.0.0.1" || host == "localhost" || host == "::1"
 	}
 	return client, nil
+}
+
+func (s *server) handleGenerationStatus(w http.ResponseWriter, r *http.Request) {
+	connected := false
+	available := false
+	if s.v3 != nil && s.v3.API != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		health, err := s.v3.API.Health(ctx)
+		cancel()
+		if err == nil {
+			connected = true
+			available = health.FaceDetection.Ready && health.FaceDetection.Engine == "opencv_haar"
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"connected": connected, "face_detection_available": available,
+	})
 }
 
 type localVideoConverter struct {

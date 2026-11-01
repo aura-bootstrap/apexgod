@@ -63,6 +63,19 @@ class AppShell extends StatelessWidget {
             const SizedBox(width: 6),
             Text('模板编辑、版本管理与草稿创建离线 · 运行时提交单任务不可变快照',
                 style: TextStyle(fontSize: 10.5, color: t.dim)),
+            const SizedBox(width: 16),
+            Icon(
+              Icons.circle,
+              size: 7,
+              color: !state.generationStatusChecked
+                  ? t.warn
+                  : state.generationConnected && state.faceDetectionAvailable
+                      ? t.success
+                      : t.danger,
+            ),
+            const SizedBox(width: 6),
+            Text(state.faceDetectionStatusLabel,
+                style: TextStyle(fontSize: 10.5, color: t.dim)),
             const Spacer(),
             Text(
               '无需激活 · 在线生成保留活动配额、限流与审计',

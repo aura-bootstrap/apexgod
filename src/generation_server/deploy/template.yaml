@@ -205,10 +205,6 @@ Resources:
               Effect: Allow
               Action: [ s3:GetObject, s3:PutObject, s3:PutObjectTagging ]
               Resource: !Sub '${ArtifactBucket.Arn}/images/*'
-            - Sid: DetectPortraitFaces
-              Effect: Allow
-              Action: [ rekognition:DetectFaces ]
-              Resource: '*'
             - Sid: WriteApiLogs
               Effect: Allow
               Action: [ logs:CreateLogStream, logs:PutLogEvents ]

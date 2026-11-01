@@ -52,6 +52,7 @@ func newRealChainWithUpstreams(t *testing.T, upstreams *generationtest.Upstreams
 	billing.ConfigureV3(t, upstreams.DeepSeekURL(), upstreams.MiniMaxURL(), deepSeekKey, miniMaxKey)
 	authorization := &generationAuthorization{delegate: billing}
 	generation := generationtest.NewHarness(t, authorization, billing.Secrets, upstreams)
+	generation.AcceptFaces()
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
 	t.Setenv("FENGSHEN_CARDKEY_URL", billing.HTTP.URL)

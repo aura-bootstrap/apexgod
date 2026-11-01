@@ -69,11 +69,11 @@ func (s *Server) SetClockAndRandom(now func() time.Time, random io.Reader) {
 func (s *Server) SetLogger(logger *log.Logger) { s.logger = logger }
 
 type createJobRequest struct {
-	IdempotencyKey string                       `json:"idempotency_key"`
-	JobID          string                       `json:"job_id"`
-	JobAccessToken string                       `json:"job_access_token"`
-	Input          contracts.PortraitVideoInput `json:"input"`
-	SignedEnvelope json.RawMessage              `json:"signed_envelope"`
+	IdempotencyKey      string                       `json:"idempotency_key"`
+	JobID               string                       `json:"job_id"`
+	JobAccessToken      string                       `json:"job_access_token"`
+	Input               contracts.PortraitVideoInput `json:"input"`
+	SignedEnvelope      json.RawMessage              `json:"signed_envelope"`
 	ConfigRef           contracts.ConfigRef          `json:"config_ref"`
 	ClientVersion       string                       `json:"client_version"`
 	DevelopmentTemplate *contracts.TextTemplate      `json:"development_template,omitempty"`
@@ -115,6 +115,16 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 	response.Header().Set("Content-Type", "application/json; charset=utf-8")
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
+	if request.URL.Path == "/v1/health" {
+		if request.Method != http.MethodGet {
+			s.writeError(response, http.StatusMethodNotAllowed, contracts.CodeInvalidRequest, "method not allowed")
+			return
+		}
+		s.writeJSON(response, http.StatusOK, map[string]images.FaceDetectionStatus{
+			"face_detection": s.images.FaceDetectionStatus(),
+		})
+		return
+	}
 	parts := strings.Split(strings.Trim(request.URL.Path, "/"), "/")
 	if len(parts) == 2 && parts[0] == "v1" && parts[1] == "jobs" && request.URL.Path == "/v1/jobs" {
 		if request.Method != http.MethodPost {
