@@ -325,7 +325,7 @@ class _TaskCard extends StatelessWidget {
             Text('截图：${tk.imageStateLabel}',
                 style: TextStyle(fontSize: 11.5, color: t.faint)),
             const SizedBox(height: 8),
-            Text('${tk.input.resolution} · ${tk.input.ratio} · ${tk.input.durationSeconds} 秒',
+            Text('${tk.input.resolution.toUpperCase()} · ${tk.input.ratio} · ${tk.input.durationSeconds} 秒',
                 style: TextStyle(fontSize: 11.5, color: t.faint)),
             const SizedBox(height: 12),
             ClipRRect(

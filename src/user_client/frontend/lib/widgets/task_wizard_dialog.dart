@@ -433,7 +433,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                       value: _resolution,
                       options: _resolutions,
                       labelOf: (resolution) =>
-                          '$resolution · ${_resolutionCredits[resolution] ?? 1} credits',
+                          '${resolution.toUpperCase()} · ${_resolutionCredits[resolution] ?? 1} credits',
                       decoration: const InputDecoration(labelText: 'AI生成分辨率'),
                       onChanged: (value) {
                         if (value != null) setState(() => _resolution = value);

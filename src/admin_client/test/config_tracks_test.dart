@@ -1244,7 +1244,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('resolution-1080p')));
     await tester.pumpAndSettle();
-    expect(find.text('480p'), findsOneWidget);
+    expect(find.text('480P'), findsOneWidget);
+    expect(find.text('480p'), findsNothing);
     expect(find.text('768P'), findsOneWidget);
     expect(find.text('2K'), findsNWidgets(2));
     await tester.tap(find.text('2K').last);

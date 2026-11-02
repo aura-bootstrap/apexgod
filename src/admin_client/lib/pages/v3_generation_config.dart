@@ -156,6 +156,7 @@ class _GenerationSectionBuilder {
                               decoration: const InputDecoration(
                                 labelText: '分辨率',
                               ),
+                              labelOf: (value) => value.toUpperCase(),
                               options: [
                                 resolution,
                                 for (final item in _generationResolutions)

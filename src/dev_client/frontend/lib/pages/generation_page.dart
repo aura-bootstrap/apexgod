@@ -291,12 +291,13 @@ class _GenerationPageState extends State<GenerationPage> {
                 if (_detail != null) ...[
                   _GenerationSection(
                     title: 'AI生成分辨率（影响 credit 计费）',
-                    subtitle: '默认 480p、768P 每任务 1 credit，1080p、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
+                    subtitle: '默认 480P、768P 每任务 1 credit，1080P、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
                     children: [
                       StyledDropdown(
                         key: const Key('generation-resolution'),
                         value: _config.resolution,
                         options: const ['480p', '768P', '1080p', '2K'],
+                        labelOf: (value) => value.toUpperCase(),
                         decoration: const InputDecoration(labelText: 'AI 生成分辨率'),
                         onChanged: _changeResolution,
                       ),

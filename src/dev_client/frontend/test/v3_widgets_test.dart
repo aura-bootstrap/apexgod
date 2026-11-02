@@ -10,6 +10,7 @@ import 'package:fengshen_dev_client/pages/run_page.dart';
 import 'package:fengshen_dev_client/pages/templates_page.dart';
 import 'package:fengshen_dev_client/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
+import 'package:fengshen_dev_client/widgets/styled_dropdown.dart';
 import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -546,6 +547,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
     expect(find.text('768P'), findsOneWidget);
+    final resolutionDropdown = tester.widget<StyledDropdown>(
+      find.byKey(const Key('generation-resolution')),
+    );
+    expect(resolutionDropdown.labelOf!('480p'), '480P');
+    expect(resolutionDropdown.labelOf!('1080p'), '1080P');
 
     await selectStyledDropdown(tester, 'generation-resolution', '2K');
     expect(tester.widget<TextFormField>(find.byKey(const Key('generation-credits'))).controller!.text, '2');

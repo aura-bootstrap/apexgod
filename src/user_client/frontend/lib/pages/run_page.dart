@@ -345,7 +345,7 @@ class _RunPageState extends State<RunPage> {
                 style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 7, children: [
-              _badge('分辨率 ${tk.input.resolution}', t.dim, t.bg),
+              _badge('分辨率 ${tk.input.resolution.toUpperCase()}', t.dim, t.bg),
               _badge('比例 ${tk.input.ratio}', t.dim, t.bg),
               _badge('时长 ${tk.input.durationSeconds} 秒', t.dim, t.bg),
             ]),

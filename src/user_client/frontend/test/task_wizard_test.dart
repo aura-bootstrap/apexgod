@@ -157,6 +157,8 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
     await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
     await t.pumpAndSettle();
+    expect(find.text('480P · 1 credits'), findsOneWidget);
+    expect(find.text('480p · 1 credits'), findsNothing);
     await t.tap(find.text('2K · 2 credits').last);
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('ratio-dropdown')));
