@@ -1309,6 +1309,30 @@ void main() {
     expect(find.text('分辨率'), findsNWidgets(4));
     expect(find.text('credit/秒'), findsNWidgets(4));
     expect(find.text('1–2'), findsNothing);
+    final resolutionsNav = find.byKey(
+      const Key('config-section-nav-generation-resolutions'),
+    );
+    final durationNav = find.byKey(
+      const Key('config-section-nav-generation-duration'),
+    );
+    expect(
+      tester.getCenter(resolutionsNav).dy,
+      tester.getCenter(durationNav).dy,
+    );
+    expect(
+      tester.getTopLeft(resolutionsNav).dx,
+      lessThan(tester.getTopLeft(durationNav).dx),
+    );
+    expect(
+      tester.getBottomLeft(resolutionsNav).dy,
+      lessThan(
+        tester
+            .getTopLeft(
+              find.byKey(const Key('config-section-generation-resolutions')),
+            )
+            .dy,
+      ),
+    );
     expect(
       tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dx,
       lessThan(tester.getTopLeft(find.byKey(const Key('credit-480p'))).dx),
