@@ -7,6 +7,7 @@ class ConfigSectionCard extends StatelessWidget {
   final String title;
   final String caption;
   final IconData icon;
+  final AppAccent accent;
   final bool collapsed;
   final VoidCallback onToggle;
   final Widget child;
@@ -18,6 +19,7 @@ class ConfigSectionCard extends StatelessWidget {
     required this.title,
     required this.caption,
     required this.icon,
+    this.accent = AppAccent.primary,
     required this.collapsed,
     required this.onToggle,
     required this.child,
@@ -27,6 +29,7 @@ class ConfigSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final accentColors = t.accent(accent);
     return Card(
       key: Key('config-section-$id'),
       clipBehavior: Clip.antiAlias,
@@ -48,10 +51,10 @@ class ConfigSectionCard extends StatelessWidget {
                           width: 34,
                           height: 34,
                           decoration: BoxDecoration(
-                            color: t.primarySoft,
+                            color: accentColors.soft,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Icon(icon, size: 18, color: t.primaryInk),
+                          child: Icon(icon, size: 18, color: accentColors.ink),
                         ),
                         const SizedBox(width: 12),
                         Expanded(

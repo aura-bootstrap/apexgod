@@ -304,6 +304,7 @@ class _V3PublishPageState extends State<V3PublishPage> {
                   title: '文本模板',
                   caption: '分页显示标题与索引；编辑已有模板会递增模板版本',
                   icon: Icons.article_outlined,
+                  accent: AppAccent.violet,
                   action: FilledButton.icon(
                     key: const Key('add-template-button'),
                     onPressed: _busy ? null : () => _editTemplate(),
@@ -403,7 +404,8 @@ class _TemplateCard extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 28),
                 decoration: BoxDecoration(
-                  color: t.bg,
+                  color: t.surface,
+                  border: Border.all(color: t.border),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -486,7 +488,8 @@ class _TemplateRow extends StatelessWidget {
       key: Key('template-row-$id'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: t.bg,
+        color: t.surface,
+        border: Border.all(color: t.border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -620,7 +623,8 @@ class _TemplateDetailText extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: t.bg,
+            color: t.surface,
+            border: Border.all(color: t.border),
             borderRadius: BorderRadius.circular(8),
           ),
           child: SelectableText(

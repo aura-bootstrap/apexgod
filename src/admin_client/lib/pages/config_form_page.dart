@@ -75,6 +75,11 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                 '视频模型' => Icons.videocam_outlined,
                 _ => Icons.tune,
               },
+              accent: switch (g.title) {
+                '文本模型' => AppAccent.info,
+                '视频模型' => AppAccent.violet,
+                _ => AppAccent.primary,
+              },
               child: _GroupFields(
                 group: g,
                 store: store,

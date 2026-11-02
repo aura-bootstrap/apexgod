@@ -10,13 +10,16 @@ abstract final class AppConst {
   static const fontMono = 'Cascadia Code';
 }
 
+enum AppAccent { primary, info, warning, violet }
+
 /// 主题色板(ThemeExtension):浅色/深色两套,组件经 context.tokens 取色。
 class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg, surface, border, ink, dim, faint;
   final Color primary, primaryInk, primarySoft;
   final Color primaryAction, onPrimaryAction;
-  final Color success, successSoft, warn, danger, dangerSoft;
-  final Color violet;
+  final Color success, successSoft, warn, warnSoft, danger, dangerSoft;
+  final Color info, infoSoft;
+  final Color violet, violetSoft;
   final Color consoleBg;
   final Color brandA, brandB; // 品牌 logo 渐变起止
 
@@ -35,9 +38,13 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.success,
     required this.successSoft,
     required this.warn,
+    required this.warnSoft,
     required this.danger,
     required this.dangerSoft,
+    required this.info,
+    required this.infoSoft,
     required this.violet,
+    required this.violetSoft,
     required this.consoleBg,
     required this.brandA,
     required this.brandB,
@@ -45,7 +52,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   /// 浅色(方案 B:ModelSurge Upstream 翡翠绿控制台)。
   static const light = AppTokens(
-    bg: Color(0xFFF3F4F7),
+    bg: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
     border: Color(0xFFE3E6ED),
     ink: Color(0xFF191C24),
@@ -58,10 +65,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
     onPrimaryAction: Color(0xFFFFFFFF),
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
-    warn: Color(0xFFC98A0B),
+    warn: Color(0xFF9A6700),
+    warnSoft: Color(0xFFFFF4D6),
     danger: Color(0xFFC03535),
     dangerSoft: Color(0xFFFBEAEA),
-    violet: Color(0xFF7A5AF8),
+    info: Color(0xFF2563EB),
+    infoSoft: Color(0xFFE8F0FE),
+    violet: Color(0xFF6D28D9),
+    violetSoft: Color(0xFFF0EBFF),
     consoleBg: Color(0xFF101623),
     brandA: Color(0xFF16A249),
     brandB: Color(0xFF147638),
@@ -83,9 +94,13 @@ class AppTokens extends ThemeExtension<AppTokens> {
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
     warn: Color(0xFFE0A83C),
+    warnSoft: Color(0xFF3A2E15),
     danger: Color(0xFFE26868),
     dangerSoft: Color(0xFF3D2020),
+    info: Color(0xFF7DD3FC),
+    infoSoft: Color(0xFF172D44),
     violet: Color(0xFF9E8CFC),
+    violetSoft: Color(0xFF2B2547),
     consoleBg: Color(0xFF0A0F17),
     brandA: Color(0xFF38C276),
     brandB: Color(0xFF147638),
@@ -96,6 +111,15 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   @override
   AppTokens lerp(AppTokens? other, double t) => t < 0.5 ? this : other!;
+}
+
+extension AppAccentX on AppTokens {
+  ({Color ink, Color soft}) accent(AppAccent accent) => switch (accent) {
+    AppAccent.primary => (ink: primaryInk, soft: primarySoft),
+    AppAccent.info => (ink: info, soft: infoSoft),
+    AppAccent.warning => (ink: warn, soft: warnSoft),
+    AppAccent.violet => (ink: violet, soft: violetSoft),
+  };
 }
 
 extension AppTokensX on BuildContext {

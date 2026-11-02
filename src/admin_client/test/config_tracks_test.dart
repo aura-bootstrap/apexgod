@@ -1353,6 +1353,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('V3 配置工作区使用白底与多色分区点缀', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
+    await tester.pumpAndSettle();
+
+    expect(buildAppTheme().scaffoldBackgroundColor, const Color(0xFFFFFFFF));
+    for (final (id, icon, expectedColor) in [
+      ('generation-resolutions', Icons.view_module_outlined, AppTokens.light.violet),
+      ('generation-duration', Icons.schedule_outlined, AppTokens.light.info),
+      ('generation-ratios', Icons.crop_outlined, AppTokens.light.warn),
+      ('generation-output', Icons.download_outlined, AppTokens.light.primaryInk),
+    ]) {
+      final finder = find.descendant(
+        of: find.byKey(Key('config-section-$id')),
+        matching: find.byIcon(icon),
+      );
+      expect(tester.widget<Icon>(finder).color, expectedColor);
+    }
+
+    await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
+    await tester.pumpAndSettle();
+    final emptyText = find.text('暂无模板，点击“添加模板”开始配置');
+    final emptyContainer = tester.widget<Container>(
+      find.ancestor(of: emptyText, matching: find.byType(Container)).first,
+    );
+    final decoration = emptyContainer.decoration! as BoxDecoration;
+    expect(decoration.color, AppTokens.light.surface);
+    expect(decoration.border, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('V3 分区互斥展开带动画且折叠保留编辑状态', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();

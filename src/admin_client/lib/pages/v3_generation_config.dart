@@ -126,6 +126,7 @@ class _GenerationSectionBuilder {
         navTitle: 'AI 生成分辨率',
         caption: '${resolutions.length} 种分辨率 · 按秒计费 · 创建任务时冻结单价',
         icon: Icons.view_module_outlined,
+        accent: AppAccent.violet,
         child: Builder(
           builder: (context) {
             final t = context.tokens;
@@ -226,6 +227,7 @@ class _GenerationSectionBuilder {
         title: '时长',
         caption: '新建任务仅可选择范围内时长，默认时长也必须落在范围内',
         icon: Icons.schedule_outlined,
+        accent: AppAccent.info,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final fields = [
@@ -266,6 +268,7 @@ class _GenerationSectionBuilder {
         title: '画面比例',
         caption: '已开放 ${ratios.length} 种比例 · 新建任务只能选择这里允许的比例',
         icon: Icons.crop_outlined,
+        accent: AppAccent.warning,
         child: Builder(
           builder: (context) {
             final t = context.tokens;

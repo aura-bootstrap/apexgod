@@ -10,6 +10,7 @@ class ConfigWorkspaceSection {
   final String? navTitle;
   final String caption;
   final IconData icon;
+  final AppAccent accent;
   final Widget child;
   final Widget? action;
 
@@ -19,6 +20,7 @@ class ConfigWorkspaceSection {
     this.navTitle,
     required this.caption,
     required this.icon,
+    this.accent = AppAccent.primary,
     required this.child,
     this.action,
   });
@@ -156,6 +158,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
   Widget _navItem(ConfigWorkspaceSection section, bool compact) {
     final t = context.tokens;
     final active = section.id == _activeId;
+    final accentColors = t.accent(section.accent);
     return SizedBox(
       width: compact ? null : double.infinity,
       child: Padding(
@@ -167,7 +170,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(
-              color: active ? t.primarySoft : Colors.transparent,
+              color: active ? accentColors.soft : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
@@ -176,7 +179,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                 Icon(
                   section.icon,
                   size: 16,
-                  color: active ? t.primaryInk : t.faint,
+                  color: accentColors.ink,
                 ),
                 const SizedBox(width: 8),
                 Flexible(
@@ -186,7 +189,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? t.primaryInk : t.dim,
+                      color: active ? accentColors.ink : t.dim,
                     ),
                   ),
                 ),
@@ -206,6 +209,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
             title: widget.sections[i].title,
             caption: widget.sections[i].caption,
             icon: widget.sections[i].icon,
+            accent: widget.sections[i].accent,
             collapsed: _collapsed.contains(widget.sections[i].id),
             onToggle: () => _toggle(widget.sections[i].id),
             action: widget.sections[i].action,
