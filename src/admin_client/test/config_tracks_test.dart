@@ -1480,7 +1480,14 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('credit-480p')), '0');
     await tester.pump();
-    expect(find.text('请输入自然数'), findsOneWidget);
+    expect(find.text('请输入自然数'), findsNothing);
+    final creditDecoration = tester.widget<InputDecorator>(
+      find.descendant(
+        of: find.byKey(const Key('credit-480p')),
+        matching: find.byType(InputDecorator),
+      ),
+    );
+    expect(creditDecoration.decoration.errorText, '');
     await tester.pump(const Duration(milliseconds: 1100));
     expect(api.putCallTracks, isEmpty);
     expect(getPath(state.paramsV3.data, 'server.resolution_credits.480p'), 1);

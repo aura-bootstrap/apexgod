@@ -175,6 +175,7 @@ class _GenerationSectionBuilder {
                               fieldKey: Key('credit-$resolution'),
                               label: 'credit/秒',
                               showLabel: false,
+                              showErrorText: false,
                               value: _number(
                                 'server.resolution_credits.$resolution',
                                 resolution == '1080p' || resolution == '2K' ? 2 : 1,
@@ -423,6 +424,7 @@ class _IntegerConfigField extends StatefulWidget {
   final Key fieldKey;
   final String label;
   final bool showLabel;
+  final bool showErrorText;
   final int value;
   final int minimum;
   final int? maximum;
@@ -432,6 +434,7 @@ class _IntegerConfigField extends StatefulWidget {
     required this.fieldKey,
     required this.label,
     this.showLabel = true,
+    this.showErrorText = true,
     required this.value,
     required this.minimum,
     this.maximum,
@@ -507,9 +510,12 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
             helperMaxLines: 1,
             helperStyle: TextStyle(fontSize: 11, color: t.faint),
             errorMaxLines: 1,
-            errorStyle: const TextStyle(fontSize: 11),
+            errorStyle: TextStyle(fontSize: widget.showErrorText ? 11 : 0),
           ),
           validator: (text) {
+            if (!widget.showErrorText && _validValue(text ?? '') == null) {
+              return '';
+            }
             if (int.tryParse(text ?? '') == null) return '请输入整数';
             if (_validValue(text ?? '') == null) {
               return maximum == null
