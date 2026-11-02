@@ -8,9 +8,17 @@ import 'theme.dart';
 Future<void> initAdminWindow() async {
   if (!Platform.isWindows) return;
   await windowManager.ensureInitialized();
-  await windowManager.setTitleBarStyle(
-    TitleBarStyle.hidden,
-    windowButtonVisibility: false,
+  await windowManager.waitUntilReadyToShow(
+    const WindowOptions(
+      size: Size(1180, 760),
+      minimumSize: Size(900, 600),
+      titleBarStyle: TitleBarStyle.hidden,
+      windowButtonVisibility: false,
+    ),
+    () async {
+      await windowManager.show();
+      await windowManager.focus();
+    },
   );
 }
 
