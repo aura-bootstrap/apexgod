@@ -1208,6 +1208,12 @@ void main() {
     );
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
     expect(find.text('JSON 编辑'), findsNothing);
+    expect(
+      tester.widget<Container>(
+        find.byKey(const Key('resolution-row-480p')),
+      ).decoration,
+      isNull,
+    );
 
     await tester.tap(find.byKey(const Key('add-resolution')));
     await tester.pump();

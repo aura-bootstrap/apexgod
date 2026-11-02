@@ -139,11 +139,6 @@ class _GenerationSectionBuilder {
                     child: Container(
                       key: Key('resolution-row-$resolution'),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: t.surface,
-                        border: Border.all(color: t.border),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
