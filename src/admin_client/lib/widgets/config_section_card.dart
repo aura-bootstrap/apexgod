@@ -34,12 +34,12 @@ class ConfigSectionCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  key: Key('config-section-toggle-$id'),
-                  onTap: onToggle,
+          InkWell(
+            key: Key('config-section-toggle-$id'),
+            onTap: onToggle,
+            child: Row(
+              children: [
+                Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
                     child: Row(
@@ -80,22 +80,27 @@ class ConfigSectionCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-              if (action != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: action!,
+                if (action != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: action!,
+                  ),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Tooltip(
+                      message: collapsed ? '展开$title' : '折叠$title',
+                      child: Icon(
+                        collapsed ? Icons.expand_more : Icons.expand_less,
+                        color: t.dim,
+                      ),
+                    ),
+                  ),
                 ),
-              IconButton(
-                onPressed: onToggle,
-                tooltip: collapsed ? '展开$title' : '折叠$title',
-                icon: Icon(
-                  collapsed ? Icons.expand_more : Icons.expand_less,
-                  color: t.dim,
-                ),
-              ),
-              const SizedBox(width: 10),
-            ],
+                const SizedBox(width: 10),
+              ],
+            ),
           ),
           ClipRect(
             child: AnimatedAlign(

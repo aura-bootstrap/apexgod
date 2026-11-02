@@ -1372,6 +1372,16 @@ void main() {
     final outputBody = find.byKey(
       const Key('config-section-body-generation-output'),
     );
+    final resolutionsToggle = find.byKey(
+      const Key('config-section-toggle-generation-resolutions'),
+    );
+    expect(
+      find.descendant(
+        of: resolutionsToggle,
+        matching: find.byTooltip('折叠AI生成分辨率（按秒计费）'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.enterText(find.byKey(const Key('credit-480p')), '0');
     await tester.pump();
