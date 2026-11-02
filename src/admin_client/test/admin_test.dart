@@ -1485,9 +1485,17 @@ void main() {
 
     await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();
-    expect(find.text('用户版配置发布'), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsNothing);
     expect(find.text('文本模板'), findsOneWidget);
-    expect(find.text('模板管理'), findsOneWidget);
+    expect(find.text('模板管理'), findsNWidgets(2));
+    final templateTitle = t.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('v3:templates')),
+        matching: find.text('模板管理'),
+      ),
+    );
+    expect(templateTitle.style?.fontSize, 21);
+    expect(templateTitle.style?.fontWeight, FontWeight.w700);
     expect(find.text('生成配置'), findsOneWidget);
     expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
     expect(find.text('拷贝配置'), findsNothing);

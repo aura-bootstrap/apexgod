@@ -299,7 +299,9 @@ class _V3PublishPageState extends State<V3PublishPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '用户版配置发布',
+                              widget.section == V3PublishSection.templates
+                                  ? '模板管理'
+                                  : '生成配置',
                               style: TextStyle(
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,

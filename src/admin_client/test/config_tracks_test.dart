@@ -1054,7 +1054,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
     await tester.pumpAndSettle();
-    expect(find.text('用户版配置发布'), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('v3:templates')),
+        matching: find.text('模板管理'),
+      ),
+      findsOneWidget,
+    );
     expect(api.requestTracks, [ConfigTrack.v3]);
     final pageState = tester.state(find.byKey(const ValueKey('v3:templates')));
 
@@ -1158,7 +1165,14 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isFalse);
-    expect(find.text('用户版配置发布'), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('v3:templates')),
+        matching: find.text('模板管理'),
+      ),
+      findsOneWidget,
+    );
 
     scaffold.openDrawer();
     await tester.pumpAndSettle();
@@ -1168,7 +1182,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:templates')), findsOneWidget);
-    expect(find.text('用户版配置发布'), findsOneWidget);
+    expect(find.text('用户版配置发布'), findsNothing);
     expect(api.requestTracks, [ConfigTrack.v3]);
   });
 
@@ -1184,6 +1198,14 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
     await tester.pumpAndSettle();
 
+    expect(find.text('用户版配置发布'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('v3:generation')),
+        matching: find.text('生成配置'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
     expect(find.text('JSON 编辑'), findsNothing);
     await tester.tap(find.byKey(const Key('resolution-2K')));
