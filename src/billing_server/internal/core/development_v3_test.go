@@ -68,7 +68,7 @@ func TestDevelopmentV3ConfigAndGenerationWithoutCard(t *testing.T) {
 		Resolution: "2K", DurationSeconds: 8, Ratio: "16:9", DevelopmentTemplate: &template,
 	})
 	if !create.OK || create.Principal != "dev:"+installationID || create.Execution == nil || create.Execution.Template != template ||
-		create.ServerPolicy == nil || create.ServerPolicy.QuotaUnits != 2 || create.ExpiresAt <= s.Now().Unix() {
+		create.ServerPolicy == nil || create.ServerPolicy.QuotaUnits != 1 || create.ExpiresAt <= s.Now().Unix() {
 		t.Fatalf("无卡密开发任务授权失败: %+v", create)
 	}
 	if create.ExpiresAt > s.Now().Add(5*time.Minute).Unix() {

@@ -258,7 +258,7 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 	}
 }
 
-func TestV3GenerationPolicyUsesResolutionCreditsAndValidatesSelection(t *testing.T) {
+func TestV3GenerationPolicySeparatesResolutionCreditsFromQuotaAndValidatesSelection(t *testing.T) {
 	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +270,8 @@ func TestV3GenerationPolicyUsesResolutionCreditsAndValidatesSelection(t *testing
 	server := payload["server"].(map[string]any)
 	server["allowed_resolutions"] = []any{"768P", "2K"}
 	server["resolution_credits"] = map[string]any{"768P": float64(2), "2K": float64(4)}
-	server["max_active_quota_units"] = float64(6)
+	server["quota_units"] = float64(1)
+	server["max_active_quota_units"] = float64(1)
 	server["duration_seconds"] = map[string]any{"min": float64(6), "max": float64(10), "default": float64(8)}
 	server["allowed_ratios"] = []any{"9:16"}
 	raw, _ := json.Marshal(payload)
@@ -283,8 +284,8 @@ func TestV3GenerationPolicyUsesResolutionCreditsAndValidatesSelection(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if policy.QuotaUnits != 4 || policy.MaxActiveQuotaUnits != 6 {
-		t.Fatalf("生成策略未按分辨率冻结 credit: %+v", policy)
+	if policy.QuotaUnits != 1 || policy.MaxActiveQuotaUnits != 1 {
+		t.Fatalf("分辨率价格不得改写独立并发 quota: %+v", policy)
 	}
 	for _, selection := range []struct {
 		resolution string
@@ -521,7 +522,8 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"server":{"max_jobs_per_principal":0}}`,
 		`{"server":{"quota_units":3,"max_active_quota_units":2}}`,
 		`{"server":{"resolution_credits":{"4K":1}}}`,
-		`{"server":{"resolution_credits":{"768P":3,"2K":2},"max_active_quota_units":2}}`,
+		`{"server":{"resolution_credits":{"480p":0}}}`,
+		`{"server":{"resolution_credits":{"480p":1.5}}}`,
 		`{"server":{"duration_seconds":{"min":3,"max":15,"default":8}}}`,
 		`{"server":{"duration_seconds":{"min":4,"max":31,"default":8}}}`,
 		`{"server":{"duration_seconds":{"min":4,"max":15,"default":16}}}`,

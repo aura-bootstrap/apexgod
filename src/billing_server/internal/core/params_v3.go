@@ -544,15 +544,10 @@ func validateV3GenerationConfig(server map[string]any) error {
 	if err != nil {
 		return err
 	}
-	maxActive, maxOK := positiveInt64(server["max_active_quota_units"])
 	for _, rawResolution := range server["allowed_resolutions"].([]any) {
 		resolution := rawResolution.(string)
-		credit, present := credits[resolution]
-		if !present {
+		if _, present := credits[resolution]; !present {
 			return fmt.Errorf("server.resolution_credits 缺少 %s", resolution)
-		}
-		if maxOK && credit > maxActive {
-			return fmt.Errorf("server.resolution_credits.%s 不得超过 max_active_quota_units", resolution)
 		}
 	}
 	duration, ok := server["duration_seconds"].(map[string]any)
@@ -978,11 +973,6 @@ func V3ServerPolicyForGeneration(row *ParamsRow, resolution string, durationSeco
 	}
 	policy, err := v3ServerPolicyFromConfig(server)
 	if err != nil {
-		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
-	}
-	credits, _ := v3ResolutionCredits(server)
-	policy.QuotaUnits = credits[resolution]
-	if err := policy.validate(); err != nil {
 		return V3ServerPolicy{}, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
 	}
 	return policy, nil

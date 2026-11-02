@@ -504,7 +504,7 @@ func TestGenerationAuthImageUploadNeedsNoTemplateOrProviderSecrets(t *testing.T)
 	}
 }
 
-func TestGenerationAuthFreezesResolutionCreditAndRejectsConfigOutsideSelection(t *testing.T) {
+func TestGenerationAuthUsesIndependentQuotaAndRejectsConfigOutsideSelection(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveV3GenerationConfig(t, s, "generation-settings", 0)
 	setV3GenerationKeys(t, s)
@@ -517,8 +517,8 @@ func TestGenerationAuthFreezesResolutionCreditAndRejectsConfigOutsideSelection(t
 		Purpose: core.GenerationAuthCreateJob, TemplateID: "template-1", TemplateVersion: 1,
 		Resolution: "2K", DurationSeconds: 12, Ratio: "9:16",
 	})
-	if !resp.OK || resp.ServerPolicy == nil || resp.ServerPolicy.QuotaUnits != 2 {
-		t.Fatalf("2K 创建授权未按配置冻结 2 credit: %+v", resp)
+	if !resp.OK || resp.ServerPolicy == nil || resp.ServerPolicy.QuotaUnits != 1 {
+		t.Fatalf("2K 创建授权应使用独立并发 quota: %+v", resp)
 	}
 	officialEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-official-range")
 	officialEnvelope, _ := json.Marshal(officialEnv)
@@ -528,7 +528,7 @@ func TestGenerationAuthFreezesResolutionCreditAndRejectsConfigOutsideSelection(t
 		Resolution: "480p", DurationSeconds: 30, Ratio: "adaptive",
 	})
 	if !official.OK || official.ServerPolicy == nil || official.ServerPolicy.QuotaUnits != 1 {
-		t.Fatalf("480p/adaptive/30 秒创建授权未按配置冻结 1 credit: %+v", official)
+		t.Fatalf("480p/adaptive/30 秒创建授权应使用独立并发 quota: %+v", official)
 	}
 	invalidEnv := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "generation-auth-invalid-duration")
 	invalidEnvelope, _ := json.Marshal(invalidEnv)

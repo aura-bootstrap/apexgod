@@ -659,15 +659,34 @@ class _GenerationConfigCard extends StatelessWidget {
     return const {'min': 4, 'max': 30, 'default': 8};
   }
 
-  void _toggleResolution(BuildContext context, String resolution, bool selected) {
+  void _addResolution(BuildContext context) {
     final current = _options('server.allowed_resolutions', _generationResolutions);
-    if (!selected && current.length == 1 && current.contains(resolution)) {
+    final resolution = _generationResolutions.where((item) => !current.contains(item)).firstOrNull;
+    if (resolution == null) {
+      TopToast.show(context, '四种分辨率均已添加，请先移除一行', error: true);
+      return;
+    }
+    store.editFromForm('server.allowed_resolutions', [...current, resolution]);
+  }
+
+  void _changeResolution(String resolution, String? next) {
+    if (next == null || next == resolution) return;
+    final current = _options('server.allowed_resolutions', _generationResolutions);
+    store.editFromForm('server.allowed_resolutions', <String>[
+      for (final item in current)
+        if (item == resolution) next else item,
+    ]);
+  }
+
+  void _removeResolution(BuildContext context, String resolution) {
+    final current = _options('server.allowed_resolutions', _generationResolutions);
+    if (current.length == 1 && current.contains(resolution)) {
       TopToast.show(context, '至少保留一种生成分辨率', error: true);
       return;
     }
     store.editFromForm('server.allowed_resolutions', <String>[
-      for (final item in _generationResolutions)
-        if (item == resolution ? selected : current.contains(item)) item,
+      for (final item in current)
+        if (item != resolution) item,
     ]);
   }
 
@@ -737,8 +756,6 @@ class _GenerationConfigCard extends StatelessWidget {
     final maximum = duration['max'] is num ? (duration['max'] as num).toInt() : 30;
     final defaultDuration = duration['default'] is num ? (duration['default'] as num).toInt() : 8;
     final defaultOutput = getPath(store.data, 'server.default_output_resolution') as String? ?? 'original';
-    final maxActive = _number('server.max_active_quota_units', 2);
-    final creditUpper = maxActive < 8 ? maxActive : 8;
 
     return Card(
       child: Padding(
@@ -746,55 +763,84 @@ class _GenerationConfigCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _section(context, 'AI生成分辨率（影响 credit 计费）', '分辨率单价在创建任务时由服务端校验并冻结。', [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 620 ? 2 : 1;
-                  final itemWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      for (final resolution in _generationResolutions)
-                        SizedBox(
-                          width: itemWidth,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: CheckboxListTile(
-                                  key: Key('resolution-$resolution'),
-                                  value: resolutions.contains(resolution),
-                                  onChanged: (value) => _toggleResolution(context, resolution, value ?? false),
-                                  title: Text(resolution),
-                                  controlAffinity: ListTileControlAffinity.leading,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                              ),
-                              SizedBox(
-                                width: 132,
-                                child: _IntegerConfigField(
-                                  fieldKey: Key('credit-$resolution'),
-                                  label: 'credit/任务',
-                                  value: _number(
-                                    'server.resolution_credits.$resolution',
-                                    resolution == '1080p' || resolution == '2K' ? 2 : 1,
-                                  ),
-                                  minimum: 1,
-                                  maximum: creditUpper,
-                                  onChanged: (value) => store.editFromForm(
-                                    'server.resolution_credits.$resolution',
-                                    value,
-                                  ),
-                                ),
-                              ),
-                            ],
+            _section(
+              context,
+              'AI生成分辨率（按秒计费）',
+              '任务费用 = 每秒 credit × 生成时长；分辨率单价在创建任务时由服务端校验并冻结。',
+              [
+                for (final resolution in resolutions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      key: Key('resolution-row-$resolution'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: t.bg,
+                        border: Border.all(color: t.border),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 240,
+                            child: StyledDropdown(
+                              key: Key('resolution-$resolution'),
+                              value: resolution,
+                              options: [
+                                resolution,
+                                for (final item in _generationResolutions)
+                                  if (item != resolution && !resolutions.contains(item)) item,
+                              ],
+                              onChanged: (value) => _changeResolution(resolution, value),
+                            ),
                           ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ]),
+                          const SizedBox(width: 16),
+                          SizedBox(
+                            width: 220,
+                            child: _IntegerConfigField(
+                              fieldKey: Key('credit-$resolution'),
+                              label: 'credit/秒',
+                              value: _number(
+                                'server.resolution_credits.$resolution',
+                                resolution == '1080p' || resolution == '2K' ? 2 : 1,
+                              ),
+                              minimum: 1,
+                              onChanged: (value) => store.editFromForm(
+                                'server.resolution_credits.$resolution',
+                                value,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: OutlinedButton(
+                              key: Key('remove-resolution-$resolution'),
+                              onPressed: () => _removeResolution(context, resolution),
+                              child: const Text('移除'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      key: const Key('add-resolution'),
+                      onPressed: () => _addResolution(context),
+                      child: const Text('添加分辨率'),
+                    ),
+                    const SizedBox(width: 16),
+                    Text(
+                      '已添加 ${resolutions.length}/${_generationResolutions.length} 种',
+                      style: TextStyle(fontSize: 12, color: t.faint),
+                    ),
+                  ],
+                ),
+              ],
+            ),
             const SizedBox(height: 14),
             Divider(color: t.border),
             const SizedBox(height: 14),
@@ -896,7 +942,7 @@ class _IntegerConfigField extends StatefulWidget {
   final String label;
   final int value;
   final int minimum;
-  final int maximum;
+  final int? maximum;
   final ValueChanged<int> onChanged;
 
   const _IntegerConfigField({
@@ -904,7 +950,7 @@ class _IntegerConfigField extends StatefulWidget {
     required this.label,
     required this.value,
     required this.minimum,
-    required this.maximum,
+    this.maximum,
     required this.onChanged,
   });
 
@@ -941,13 +987,16 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
 
   int? _validValue(String text) {
     final value = int.tryParse(text);
-    if (value == null || value < widget.minimum || value > widget.maximum) return null;
+    if (value == null || value < widget.minimum) return null;
+    final maximum = widget.maximum;
+    if (maximum != null && value > maximum) return null;
     return value;
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final maximum = widget.maximum;
     return TextFormField(
       key: widget.fieldKey,
       controller: _controller,
@@ -957,7 +1006,7 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
       style: TextStyle(fontSize: 13, color: t.ink),
       decoration: InputDecoration(
         labelText: widget.label,
-        helperText: '${widget.minimum}–${widget.maximum}',
+        helperText: maximum == null ? null : '${widget.minimum}–$maximum',
         helperMaxLines: 1,
         helperStyle: TextStyle(fontSize: 11, color: t.faint),
         errorMaxLines: 1,
@@ -966,7 +1015,7 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
       validator: (text) {
         if (int.tryParse(text ?? '') == null) return '请输入整数';
         if (_validValue(text ?? '') == null) {
-          return '请输入 ${widget.minimum}–${widget.maximum} 的整数';
+          return maximum == null ? '请输入自然数' : '请输入 ${widget.minimum}–$maximum 的整数';
         }
         return null;
       },
