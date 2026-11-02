@@ -811,8 +811,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ProviderSecretField), findsNWidgets(2));
-    expect(find.text('文本模型'), findsOneWidget);
-    expect(find.text('视频模型'), findsOneWidget);
+    expect(find.text('文本模型'), findsNWidgets(2));
+    expect(find.text('视频模型'), findsNWidgets(2));
     expect(find.text('模型提供方'), findsNothing);
     expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     expect(find.byIcon(Icons.visibility), findsNothing);
@@ -1031,7 +1031,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('宽屏配置项平铺且不可折叠,在途保存期间页面 State 保持稳定', (
+  testWidgets('宽屏配置项平铺,在途保存期间页面 State 保持稳定', (
     tester,
   ) async {
     _viewport(tester, const Size(1280, 900));
@@ -1276,8 +1276,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('AI生成分辨率（按秒计费）'), findsOneWidget);
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
-    expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
-    expect(find.text('自动'), findsOneWidget);
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('resolution-480p'))).value, '480p');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('resolution-768P'))).value, '768P');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('resolution-1080p'))).value, '1080p');
@@ -1288,10 +1286,6 @@ void main() {
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-2K'))).controller!.text, '2');
     expect(find.text('credit/秒'), findsNWidgets(4));
     expect(find.text('1–2'), findsNothing);
-    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-min'))).controller!.text, '4');
-    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-default'))).controller!.text, '8');
-    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-max'))).controller!.text, '30');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
     expect(
       tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dx,
       lessThan(tester.getTopLeft(find.byKey(const Key('credit-480p'))).dx),
@@ -1308,6 +1302,20 @@ void main() {
       tester.getTopLeft(find.byKey(const Key('resolution-1080p'))).dy,
       greaterThan(tester.getTopLeft(find.byKey(const Key('resolution-768P'))).dy),
     );
+
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-output')));
+    await tester.pumpAndSettle();
+    final directOutputRect = tester.getRect(
+      find.byKey(const Key('config-section-generation-output')),
+    );
+    expect(directOutputRect.top, greaterThanOrEqualTo(0));
+    expect(directOutputRect.bottom, lessThanOrEqualTo(1000));
+
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-min'))).controller!.text, '4');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-default'))).controller!.text, '8');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-max'))).controller!.text, '30');
     expect(
       tester.getTopLeft(find.byKey(const Key('duration-min'))).dy,
       tester.getTopLeft(find.byKey(const Key('duration-default'))).dy,
@@ -1316,11 +1324,19 @@ void main() {
       tester.getTopLeft(find.byKey(const Key('duration-default'))).dy,
       tester.getTopLeft(find.byKey(const Key('duration-max'))).dy,
     );
+
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-ratios')));
+    await tester.pumpAndSettle();
+    expect(find.text('自动'), findsOneWidget);
     expect(
       tester.getTopLeft(find.byKey(const Key('ratio-adaptive'))).dy,
       tester.getTopLeft(find.byKey(const Key('ratio-21:9'))).dy,
     );
 
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-output')));
+    await tester.pumpAndSettle();
+    expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
+    expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
     await tester.ensureVisible(find.byKey(const Key('output-original')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('output-original')));
@@ -1333,6 +1349,70 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('add-template-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('V3 分区导览自动展开且折叠保留编辑状态', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('credit-480p')), '0');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('config-section-toggle-generation-resolutions')));
+    await tester.pump();
+    expect(
+      tester.widget<Offstage>(
+        find.byKey(const Key('config-section-body-generation-resolutions')),
+      ).offstage,
+      isTrue,
+    );
+    expect(
+      tester.widget<TextFormField>(
+        find.byKey(const Key('credit-480p'), skipOffstage: false),
+      ).controller!.text,
+      '0',
+    );
+
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-resolutions')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Offstage>(
+        find.byKey(const Key('config-section-body-generation-resolutions')),
+      ).offstage,
+      isFalse,
+    );
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('credit-480p'))).controller!.text,
+      '0',
+    );
+
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-section-toggle-generation-duration')));
+    await tester.pump();
+    expect(
+      tester.widget<Offstage>(
+        find.byKey(const Key('config-section-body-generation-duration')),
+      ).offstage,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-resolutions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Offstage>(
+        find.byKey(const Key('config-section-body-generation-duration')),
+      ).offstage,
+      isFalse,
+    );
+    expect(api.putCallTracks, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

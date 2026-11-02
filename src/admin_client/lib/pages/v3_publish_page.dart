@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../config_def.dart';
 import '../params_store.dart';
-import '../responsive.dart';
 import '../state.dart';
 import '../theme.dart';
-import '../widgets/param_field.dart';
+import '../widgets/config_workspace.dart';
 import '../widgets/top_toast.dart';
 import 'config_form_page.dart';
+import 'v3_generation_config.dart';
 
 enum V3PublishSection { templates, generation }
 
@@ -282,104 +281,54 @@ class _V3PublishPageState extends State<V3PublishPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
+    final templates = widget.section == V3PublishSection.templates;
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => CenteredContent(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.section == V3PublishSection.templates
-                                  ? '模板管理'
-                                  : '生成配置',
-                              style: TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                                color: t.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
-                              style: TextStyle(fontSize: 12.5, color: t.dim),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SaveStateText(store: store),
-                    ],
+      builder: (context, _) => ConfigWorkspace(
+        title: templates ? '模板管理' : '生成配置',
+        sectionLabel: '用户配置',
+        subtitle: '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
+        trailing: SaveStateText(store: store),
+        loading: store.loading && store.data.isEmpty,
+        errorMessage: store.jsonError.isNotEmpty
+            ? store.jsonError
+            : store.loadFailed
+                ? '参数加载失败，禁止自动发布：${store.saveError}'
+                : store.savePhase == SavePhase.failed
+                    ? store.saveError
+                    : '',
+        sections: templates
+            ? [
+                ConfigWorkspaceSection(
+                  id: 'templates',
+                  title: '文本模板',
+                  caption: '分页显示标题与索引；编辑已有模板会递增模板版本',
+                  icon: Icons.article_outlined,
+                  action: FilledButton.icon(
+                    key: const Key('add-template-button'),
+                    onPressed: _busy ? null : () => _editTemplate(),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('添加模板'),
                   ),
-                  const SizedBox(height: 18),
-                  if (store.jsonError.isNotEmpty ||
-                      store.loadFailed ||
-                      (store.savePhase == SavePhase.failed &&
-                          store.saveError.isNotEmpty))
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.dangerSoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        store.jsonError.isNotEmpty
-                            ? store.jsonError
-                            : store.loadFailed
-                                ? '参数加载失败，禁止自动发布：${store.saveError}'
-                                : store.saveError,
-                        style: TextStyle(fontSize: 12.5, color: t.danger),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: store.loading && store.data.isEmpty
-                  ? const Center(child: CircularProgressIndicator())
-                  : widget.section == V3PublishSection.templates
-                      ? ListView(
-                          padding: const EdgeInsets.all(28),
-                          children: [
-                            _TemplateCard(
-                              templates: _summaries,
-                              loading: _summaryLoading,
-                              error: _summaryError,
-                              busy: _busy,
-                              detailLoading: _detailLoading,
-                              page: _page,
-                              pageSize: _pageSize,
-                              total: _total,
-                              totalPages: _totalPages,
-                              onPage: _goToPage,
-                              onRetry: _loadSummaries,
-                              onAdd: _editTemplate,
-                              onView: _viewTemplate,
-                              onEdit: _editTemplate,
-                              onDelete: _deleteTemplate,
-                            ),
-                          ],
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.all(28),
-                          children: [_GenerationConfigCard(store: store)],
-                        ),
-            ),
-          ],
-        ),
+                  child: _TemplateCard(
+                    templates: _summaries,
+                    loading: _summaryLoading,
+                    error: _summaryError,
+                    busy: _busy,
+                    detailLoading: _detailLoading,
+                    page: _page,
+                    pageSize: _pageSize,
+                    total: _total,
+                    totalPages: _totalPages,
+                    onPage: _goToPage,
+                    onRetry: _loadSummaries,
+                    onView: _viewTemplate,
+                    onEdit: _editTemplate,
+                    onDelete: _deleteTemplate,
+                  ),
+                ),
+              ]
+            : buildV3GenerationSections(store),
       ),
     );
   }
@@ -397,7 +346,6 @@ class _TemplateCard extends StatelessWidget {
   final int totalPages;
   final Future<void> Function(int page) onPage;
   final Future<void> Function() onRetry;
-  final Future<void> Function([Map<String, dynamic>? template]) onAdd;
   final Future<void> Function(Map<String, dynamic> template) onView;
   final Future<void> Function(Map<String, dynamic> template) onEdit;
   final Future<void> Function(Map<String, dynamic> template) onDelete;
@@ -414,7 +362,6 @@ class _TemplateCard extends StatelessWidget {
     required this.totalPages,
     required this.onPage,
     required this.onRetry,
-    required this.onAdd,
     required this.onView,
     required this.onEdit,
     required this.onDelete,
@@ -423,43 +370,9 @@ class _TemplateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '文本模板',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '分页显示标题与索引；编辑已有模板会递增模板版本。',
-                        style: TextStyle(fontSize: 12, color: t.dim),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton.icon(
-                  key: const Key('add-template-button'),
-                  onPressed: busy ? null : () => onAdd(),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('添加模板'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
             if (error.isNotEmpty)
               Container(
                 width: double.infinity,
@@ -543,9 +456,7 @@ class _TemplateCard extends StatelessWidget {
                   ],
                 ),
               ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
@@ -630,399 +541,6 @@ class _TemplateRow extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-const _generationResolutions = ['480p', '768P', '1080p', '2K'];
-const _generationRatios = ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
-
-class _GenerationConfigCard extends StatelessWidget {
-  final ConfigStore store;
-
-  const _GenerationConfigCard({required this.store});
-
-  List<String> _options(String path, List<String> fallback) {
-    final raw = getPath(store.data, path);
-    if (raw is! List) return fallback;
-    return [for (final item in raw) if (item is String) item];
-  }
-
-  int _number(String path, int fallback) {
-    final raw = getPath(store.data, path);
-    return raw is num ? raw.toInt() : fallback;
-  }
-
-  Map<String, dynamic> get _duration {
-    final raw = getPath(store.data, 'server.duration_seconds');
-    if (raw is Map) return Map<String, dynamic>.from(raw);
-    return const {'min': 4, 'max': 30, 'default': 8};
-  }
-
-  void _addResolution(BuildContext context) {
-    final current = _options('server.allowed_resolutions', _generationResolutions);
-    final resolution = _generationResolutions.where((item) => !current.contains(item)).firstOrNull;
-    if (resolution == null) {
-      TopToast.show(context, '四种分辨率均已添加，请先移除一行', error: true);
-      return;
-    }
-    store.editFromForm('server.allowed_resolutions', [...current, resolution]);
-  }
-
-  void _changeResolution(String resolution, String? next) {
-    if (next == null || next == resolution) return;
-    final current = _options('server.allowed_resolutions', _generationResolutions);
-    store.editFromForm('server.allowed_resolutions', <String>[
-      for (final item in current)
-        if (item == resolution) next else item,
-    ]);
-  }
-
-  void _removeResolution(BuildContext context, String resolution) {
-    final current = _options('server.allowed_resolutions', _generationResolutions);
-    if (current.length == 1 && current.contains(resolution)) {
-      TopToast.show(context, '至少保留一种生成分辨率', error: true);
-      return;
-    }
-    store.editFromForm('server.allowed_resolutions', <String>[
-      for (final item in current)
-        if (item != resolution) item,
-    ]);
-  }
-
-  void _toggleRatio(BuildContext context, String ratio, bool selected) {
-    final current = _options('server.allowed_ratios', _generationRatios);
-    if (!selected && current.length == 1 && current.contains(ratio)) {
-      TopToast.show(context, '至少保留一种画面比例', error: true);
-      return;
-    }
-    store.editFromForm('server.allowed_ratios', <String>[
-      for (final item in _generationRatios)
-        if (item == ratio ? selected : current.contains(item)) item,
-    ]);
-  }
-
-  void _toggleOutput(BuildContext context, String resolution, bool selected) {
-    const order = ['original', '720P', '1080P', '2K', '4K'];
-    final current = _options('server.allowed_output_resolutions', order);
-    if (!selected && current.length == 1 && current.contains(resolution)) {
-      TopToast.show(context, '至少保留一种成品分辨率', error: true);
-      return;
-    }
-    final next = <String>[
-      for (final item in order)
-        if (item == resolution ? selected : current.contains(item)) item,
-    ];
-    store.editFromForm('server.allowed_output_resolutions', next);
-    final defaultResolution = getPath(store.data, 'server.default_output_resolution');
-    if (!next.contains(defaultResolution)) {
-      store.editFromForm('server.default_output_resolution', next.first);
-    }
-  }
-
-  String _outputLabel(String resolution) => switch (resolution) {
-        'original' => '原始（不转换）',
-        _ => resolution,
-      };
-
-  Widget _section(BuildContext context, String title, String subtitle, List<Widget> children) {
-    final t = context.tokens;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
-        ),
-        const SizedBox(height: 4),
-        Text(subtitle, style: TextStyle(fontSize: 12, color: t.dim)),
-        const SizedBox(height: 12),
-        ...children,
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final resolutions = _options('server.allowed_resolutions', _generationResolutions);
-    final ratios = _options('server.allowed_ratios', _generationRatios);
-    final outputs = _options(
-      'server.allowed_output_resolutions',
-      const ['original', '720P', '1080P', '2K', '4K'],
-    );
-    final duration = _duration;
-    final minimum = duration['min'] is num ? (duration['min'] as num).toInt() : 4;
-    final maximum = duration['max'] is num ? (duration['max'] as num).toInt() : 30;
-    final defaultDuration = duration['default'] is num ? (duration['default'] as num).toInt() : 8;
-    final defaultOutput = getPath(store.data, 'server.default_output_resolution') as String? ?? 'original';
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _section(
-              context,
-              'AI生成分辨率（按秒计费）',
-              '任务费用 = 每秒 credit × 生成时长；分辨率单价在创建任务时由服务端校验并冻结。',
-              [
-                for (final resolution in resolutions)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Container(
-                      key: Key('resolution-row-$resolution'),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: t.bg,
-                        border: Border.all(color: t.border),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 240,
-                            child: StyledDropdown(
-                              key: Key('resolution-$resolution'),
-                              value: resolution,
-                              options: [
-                                resolution,
-                                for (final item in _generationResolutions)
-                                  if (item != resolution && !resolutions.contains(item)) item,
-                              ],
-                              onChanged: (value) => _changeResolution(resolution, value),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          SizedBox(
-                            width: 220,
-                            child: _IntegerConfigField(
-                              fieldKey: Key('credit-$resolution'),
-                              label: 'credit/秒',
-                              value: _number(
-                                'server.resolution_credits.$resolution',
-                                resolution == '1080p' || resolution == '2K' ? 2 : 1,
-                              ),
-                              minimum: 1,
-                              onChanged: (value) => store.editFromForm(
-                                'server.resolution_credits.$resolution',
-                                value,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: OutlinedButton(
-                              key: Key('remove-resolution-$resolution'),
-                              onPressed: () => _removeResolution(context, resolution),
-                              child: const Text('移除'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                Row(
-                  children: [
-                    OutlinedButton(
-                      key: const Key('add-resolution'),
-                      onPressed: () => _addResolution(context),
-                      child: const Text('添加分辨率'),
-                    ),
-                    const SizedBox(width: 16),
-                    Text(
-                      '已添加 ${resolutions.length}/${_generationResolutions.length} 种',
-                      style: TextStyle(fontSize: 12, color: t.faint),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Divider(color: t.border),
-            const SizedBox(height: 14),
-            _section(context, '时长', '用户版只能在最小与最大时长之间选择，默认时长也必须落在范围内。', [
-              Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                children: [
-                  for (final field in [
-                    ('min', '最短时长（秒）', minimum, 4, defaultDuration),
-                    ('default', '默认时长（秒）', defaultDuration, minimum, maximum),
-                    ('max', '最长时长（秒）', maximum, defaultDuration, 30),
-                  ])
-                    SizedBox(
-                      width: 180,
-                      child: _IntegerConfigField(
-                        fieldKey: Key('duration-${field.$1}'),
-                        label: field.$2,
-                        value: field.$3,
-                        minimum: field.$4,
-                        maximum: field.$5,
-                        onChanged: (value) {
-                          final next = Map<String, dynamic>.from(duration);
-                          next[field.$1] = value;
-                          store.editFromForm('server.duration_seconds', next);
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ]),
-            const SizedBox(height: 14),
-            Divider(color: t.border),
-            const SizedBox(height: 14),
-            _section(context, '画面比例', '至少开放一种；新建任务只能选择这里允许的比例。', [
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final ratio in _generationRatios)
-                    SizedBox(
-                      width: 136,
-                      child: CheckboxListTile(
-                        key: Key('ratio-$ratio'),
-                        value: ratios.contains(ratio),
-                        onChanged: (value) => _toggleRatio(context, ratio, value ?? false),
-                        title: Text(ratio == 'adaptive' ? '自动' : ratio),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                ],
-              ),
-            ]),
-            const SizedBox(height: 14),
-            Divider(color: t.border),
-            const SizedBox(height: 14),
-            _section(context, '成品分辨率（本地转换）', '仅在下载后由用户版本地转换，不进入上游请求，也不改变 credit；已创建任务沿用原设置。', [
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final resolution in const ['original', '720P', '1080P', '2K', '4K'])
-                    SizedBox(
-                      width: 180,
-                      child: CheckboxListTile(
-                        key: Key('output-$resolution'),
-                        value: outputs.contains(resolution),
-                        onChanged: (value) => _toggleOutput(context, resolution, value ?? false),
-                        title: Text(_outputLabel(resolution)),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: 240,
-                child: StyledDropdown(
-                  key: const Key('default-output-resolution'),
-                  value: defaultOutput,
-                  options: outputs,
-                  labelOf: _outputLabel,
-                  decoration: const InputDecoration(labelText: '默认成品分辨率'),
-                  onChanged: (value) {
-                    if (value != null) store.editFromForm('server.default_output_resolution', value);
-                  },
-                ),
-              ),
-            ]),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _IntegerConfigField extends StatefulWidget {
-  final Key fieldKey;
-  final String label;
-  final int value;
-  final int minimum;
-  final int? maximum;
-  final ValueChanged<int> onChanged;
-
-  const _IntegerConfigField({
-    required this.fieldKey,
-    required this.label,
-    required this.value,
-    required this.minimum,
-    this.maximum,
-    required this.onChanged,
-  });
-
-  @override
-  State<_IntegerConfigField> createState() => _IntegerConfigFieldState();
-}
-
-class _IntegerConfigFieldState extends State<_IntegerConfigField> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: '${widget.value}');
-  }
-
-  @override
-  void didUpdateWidget(covariant _IntegerConfigField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final text = '${widget.value}';
-    if (oldWidget.value != widget.value && _controller.text != text) {
-      _controller.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  int? _validValue(String text) {
-    final value = int.tryParse(text);
-    if (value == null || value < widget.minimum) return null;
-    final maximum = widget.maximum;
-    if (maximum != null && value > maximum) return null;
-    return value;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final maximum = widget.maximum;
-    return TextFormField(
-      key: widget.fieldKey,
-      controller: _controller,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      autovalidateMode: AutovalidateMode.onUserInteraction,
-      style: TextStyle(fontSize: 13, color: t.ink),
-      decoration: InputDecoration(
-        labelText: widget.label,
-        helperText: maximum == null ? null : '${widget.minimum}–$maximum',
-        helperMaxLines: 1,
-        helperStyle: TextStyle(fontSize: 11, color: t.faint),
-        errorMaxLines: 1,
-        errorStyle: const TextStyle(fontSize: 11),
-      ),
-      validator: (text) {
-        if (int.tryParse(text ?? '') == null) return '请输入整数';
-        if (_validValue(text ?? '') == null) {
-          return maximum == null ? '请输入自然数' : '请输入 ${widget.minimum}–$maximum 的整数';
-        }
-        return null;
-      },
-      onChanged: (text) {
-        final value = _validValue(text);
-        if (value != null && value != widget.value) widget.onChanged(value);
-      },
     );
   }
 }

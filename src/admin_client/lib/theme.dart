@@ -4,8 +4,8 @@ import 'widgets/slider_thumb.dart';
 
 /// 非颜色常量(不随明暗变化)。
 abstract final class AppConst {
-  static const radiusCard = 12.0;
-  static const radiusCtrl = 8.0;
+  static const radiusCard = 16.0;
+  static const radiusCtrl = 10.0;
   static const fontFamily = 'Microsoft YaHei';
   static const fontMono = 'Cascadia Code';
 }
@@ -14,6 +14,7 @@ abstract final class AppConst {
 class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg, surface, border, ink, dim, faint;
   final Color primary, primaryInk, primarySoft;
+  final Color primaryAction, onPrimaryAction;
   final Color success, successSoft, warn, danger, dangerSoft;
   final Color violet;
   final Color consoleBg;
@@ -29,6 +30,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.primary,
     required this.primaryInk,
     required this.primarySoft,
+    required this.primaryAction,
+    required this.onPrimaryAction,
     required this.success,
     required this.successSoft,
     required this.warn,
@@ -40,17 +43,19 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.brandB,
   });
 
-  /// 浅色(方案 A:现代轻量 SaaS 控制台)。
+  /// 浅色(方案 B:ModelSurge Upstream 翡翠绿控制台)。
   static const light = AppTokens(
-    bg: Color(0xFFF0F2F5),
+    bg: Color(0xFFF3F4F7),
     surface: Color(0xFFFFFFFF),
-    border: Color(0xFFB4BDCC), // 白底对比度 ≈1.9:1(第二档加深)
-    ink: Color(0xFF161C28),
-    dim: Color(0xFF5B6472),
-    faint: Color(0xFF66717F), // 白底对比度 ≈4.8:1(原 8A93A3 仅 3.3:1,不达标)
-    primary: Color(0xFF3B5BFD),
-    primaryInk: Color(0xFF2E49D6),
-    primarySoft: Color(0xFFDEE6FF), // 选中底色加深(原 EDF1FF 对比太弱)
+    border: Color(0xFFE3E6ED),
+    ink: Color(0xFF191C24),
+    dim: Color(0xFF58616F),
+    faint: Color(0xFF6A7381),
+    primary: Color(0xFF16A249),
+    primaryInk: Color(0xFF147638),
+    primarySoft: Color(0xFFDEF2E2),
+    primaryAction: Color(0xFF157E3C),
+    onPrimaryAction: Color(0xFFFFFFFF),
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
     warn: Color(0xFFC98A0B),
@@ -58,8 +63,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     dangerSoft: Color(0xFFFBEAEA),
     violet: Color(0xFF7A5AF8),
     consoleBg: Color(0xFF101623),
-    brandA: Color(0xFF3B5BFD),
-    brandB: Color(0xFF2E49D6),
+    brandA: Color(0xFF16A249),
+    brandB: Color(0xFF147638),
   );
 
   /// 深色(跟随系统)。
@@ -70,9 +75,11 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFFE9EDF5),
     dim: Color(0xFFB4BDCC),
     faint: Color(0xFF98A2B6),
-    primary: Color(0xFF6B85FF),
-    primaryInk: Color(0xFFC3CFFF),
-    primarySoft: Color(0xFF24305C),
+    primary: Color(0xFF38C276),
+    primaryInk: Color(0xFFA2E6BB),
+    primarySoft: Color(0xFF173626),
+    primaryAction: Color(0xFF38C276),
+    onPrimaryAction: Color(0xFF0E1219),
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
     warn: Color(0xFFE0A83C),
@@ -80,8 +87,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     dangerSoft: Color(0xFF3D2020),
     violet: Color(0xFF9E8CFC),
     consoleBg: Color(0xFF0A0F17),
-    brandA: Color(0xFF5E79F0),
-    brandB: Color(0xFF3B5BFD),
+    brandA: Color(0xFF38C276),
+    brandB: Color(0xFF147638),
   );
 
   @override
@@ -101,8 +108,8 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true);
   final scheme = (isDark ? ColorScheme.dark : ColorScheme.light)(
-    primary: t.primary,
-    onPrimary: isDark ? const Color(0xFF101528) : Colors.white,
+    primary: t.primaryAction,
+    onPrimary: t.onPrimaryAction,
     primaryContainer: t.primarySoft,
     onPrimaryContainer: t.primaryInk,
     surface: t.bg,
@@ -129,8 +136,8 @@ ThemeData _build(AppTokens t, Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: t.primary,
-        foregroundColor: isDark ? const Color(0xFF101528) : Colors.white,
+        backgroundColor: t.primaryAction,
+        foregroundColor: t.onPrimaryAction,
         // 显式钉字体族:按钮 textStyle 若缺 fontFamily,合并链上会丢掉
         // textTheme 的族设置回退 Roboto(中文 tofu;golden 离屏渲染实锤)
         textStyle: const TextStyle(

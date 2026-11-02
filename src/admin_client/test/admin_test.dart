@@ -1480,13 +1480,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('V3 文本与视频模型的接入配置'), findsNothing);
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
-    expect(find.text('文本模型'), findsOneWidget);
-    expect(find.text('视频模型'), findsOneWidget);
+    expect(find.text('文本模型'), findsNWidgets(2));
+    expect(find.text('视频模型'), findsNWidgets(2));
 
     await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();
     expect(find.text('用户版配置发布'), findsNothing);
-    expect(find.text('文本模板'), findsOneWidget);
+    expect(find.text('文本模板'), findsNWidgets(2));
     expect(find.text('模板管理'), findsNWidgets(2));
     final templateTitle = t.widget<Text>(
       find.descendant(
