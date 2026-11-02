@@ -153,6 +153,9 @@ class _GenerationSectionBuilder {
                             child: StyledDropdown(
                               key: Key('resolution-$resolution'),
                               value: resolution,
+                              decoration: const InputDecoration(
+                                labelText: '分辨率',
+                              ),
                               options: [
                                 resolution,
                                 for (final item in _generationResolutions)
@@ -501,6 +504,7 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
           autovalidateMode: AutovalidateMode.onUserInteraction,
           style: TextStyle(fontSize: 13, color: t.ink),
           decoration: InputDecoration(
+            labelText: widget.showLabel ? null : widget.label,
             helperText: maximum == null ? null : '${widget.minimum}–$maximum',
             helperMaxLines: 1,
             helperStyle: TextStyle(fontSize: 11, color: t.faint),

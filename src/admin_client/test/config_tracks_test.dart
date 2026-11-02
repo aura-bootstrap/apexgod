@@ -1214,6 +1214,21 @@ void main() {
       ).decoration,
       isNull,
     );
+    expect(
+      tester.widget<StyledDropdown>(
+        find.byKey(const Key('resolution-480p')),
+      ).decoration?.labelText,
+      '分辨率',
+    );
+    expect(
+      tester.widget<InputDecorator>(
+        find.descendant(
+          of: find.byKey(const Key('credit-480p')),
+          matching: find.byType(InputDecorator),
+        ),
+      ).decoration.labelText,
+      'credit/秒',
+    );
 
     await tester.tap(find.byKey(const Key('add-resolution')));
     await tester.pump();
@@ -1290,8 +1305,8 @@ void main() {
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-768P'))).controller!.text, '1');
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-1080p'))).controller!.text, '2');
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-2K'))).controller!.text, '2');
-    expect(find.text('分辨率'), findsNothing);
-    expect(find.text('credit/秒'), findsNothing);
+    expect(find.text('分辨率'), findsNWidgets(4));
+    expect(find.text('credit/秒'), findsNWidgets(4));
     expect(find.text('1–2'), findsNothing);
     expect(
       tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dx,
