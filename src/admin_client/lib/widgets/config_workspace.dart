@@ -85,7 +85,15 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
 
   void _toggle(String id) {
     setState(() {
-      _collapsed.contains(id) ? _collapsed.remove(id) : _collapsed.add(id);
+      _activeId = id;
+      if (!_collapsed.contains(id)) {
+        _collapsed.add(id);
+        return;
+      }
+      _collapsed.remove(id);
+      for (final section in widget.sections) {
+        if (section.id != id) _collapsed.add(section.id);
+      }
     });
   }
 
@@ -93,6 +101,9 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
     setState(() {
       _activeId = id;
       _collapsed.remove(id);
+      for (final section in widget.sections) {
+        if (section.id != id) _collapsed.add(section.id);
+      }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = _sectionKeys[id]?.currentContext;

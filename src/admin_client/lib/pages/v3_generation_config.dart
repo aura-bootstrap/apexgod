@@ -144,45 +144,28 @@ class _GenerationSectionBuilder {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 32),
-                            child: SizedBox(
-                              width: 22,
-                              child: Text(
-                                '${index + 1}',
-                                style: TextStyle(fontSize: 12, color: t.faint),
-                              ),
+                          SizedBox(
+                            width: 22,
+                            child: Text(
+                              '${index + 1}',
+                              style: TextStyle(fontSize: 12, color: t.faint),
                             ),
                           ),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '分辨率',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: t.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 9),
-                                StyledDropdown(
-                                  key: Key('resolution-$resolution'),
-                                  value: resolution,
-                                  options: [
-                                    resolution,
-                                    for (final item in _generationResolutions)
-                                      if (item != resolution &&
-                                          !resolutions.contains(item))
-                                        item,
-                                  ],
-                                  onChanged: (value) =>
-                                      _changeResolution(resolution, value),
-                                ),
+                            child: StyledDropdown(
+                              key: Key('resolution-$resolution'),
+                              value: resolution,
+                              options: [
+                                resolution,
+                                for (final item in _generationResolutions)
+                                  if (item != resolution &&
+                                      !resolutions.contains(item))
+                                    item,
                               ],
+                              onChanged: (value) =>
+                                  _changeResolution(resolution, value),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -190,6 +173,7 @@ class _GenerationSectionBuilder {
                             child: _IntegerConfigField(
                               fieldKey: Key('credit-$resolution'),
                               label: 'credit/秒',
+                              showLabel: false,
                               value: _number(
                                 'server.resolution_credits.$resolution',
                                 resolution == '1080p' || resolution == '2K' ? 2 : 1,
@@ -202,14 +186,11 @@ class _GenerationSectionBuilder {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 28),
-                            child: OutlinedButton(
-                              key: Key('remove-resolution-$resolution'),
-                              onPressed: () =>
-                                  _removeResolution(context, resolution),
-                              child: const Text('移除'),
-                            ),
+                          OutlinedButton(
+                            key: Key('remove-resolution-$resolution'),
+                            onPressed: () =>
+                                _removeResolution(context, resolution),
+                            child: const Text('移除'),
                           ),
                         ],
                       ),
@@ -438,6 +419,7 @@ class _GenerationSectionBuilder {
 class _IntegerConfigField extends StatefulWidget {
   final Key fieldKey;
   final String label;
+  final bool showLabel;
   final int value;
   final int minimum;
   final int? maximum;
@@ -446,6 +428,7 @@ class _IntegerConfigField extends StatefulWidget {
   const _IntegerConfigField({
     required this.fieldKey,
     required this.label,
+    this.showLabel = true,
     required this.value,
     required this.minimum,
     this.maximum,
@@ -498,15 +481,17 @@ class _IntegerConfigFieldState extends State<_IntegerConfigField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          widget.label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: t.ink,
+        if (widget.showLabel) ...[
+          Text(
+            widget.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: t.ink,
+            ),
           ),
-        ),
-        const SizedBox(height: 9),
+          const SizedBox(height: 9),
+        ],
         TextFormField(
           key: widget.fieldKey,
           controller: _controller,

@@ -1284,15 +1284,16 @@ void main() {
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-768P'))).controller!.text, '1');
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-1080p'))).controller!.text, '2');
     expect(tester.widget<TextFormField>(find.byKey(const Key('credit-2K'))).controller!.text, '2');
-    expect(find.text('credit/秒'), findsNWidgets(4));
+    expect(find.text('分辨率'), findsNothing);
+    expect(find.text('credit/秒'), findsNothing);
     expect(find.text('1–2'), findsNothing);
     expect(
       tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dx,
       lessThan(tester.getTopLeft(find.byKey(const Key('credit-480p'))).dx),
     );
     expect(
-      tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dy,
-      tester.getTopLeft(find.byKey(const Key('credit-480p'))).dy,
+      tester.getCenter(find.byKey(const Key('resolution-480p'))).dy,
+      tester.getCenter(find.byKey(const Key('credit-480p'))).dy,
     );
     expect(
       tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dy,
@@ -1352,7 +1353,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('V3 分区导览自动展开且折叠保留编辑状态', (tester) async {
+  testWidgets('V3 分区互斥展开带动画且折叠保留编辑状态', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -1362,16 +1363,28 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
     await tester.pumpAndSettle();
 
+    final resolutionsBody = find.byKey(
+      const Key('config-section-body-generation-resolutions'),
+    );
+    final durationBody = find.byKey(
+      const Key('config-section-body-generation-duration'),
+    );
+    final outputBody = find.byKey(
+      const Key('config-section-body-generation-output'),
+    );
+
     await tester.enterText(find.byKey(const Key('credit-480p')), '0');
     await tester.pump();
+    final expandedHeight = tester.getSize(resolutionsBody).height;
     await tester.tap(find.byKey(const Key('config-section-toggle-generation-resolutions')));
     await tester.pump();
-    expect(
-      tester.widget<Offstage>(
-        find.byKey(const Key('config-section-body-generation-resolutions')),
-      ).offstage,
-      isTrue,
-    );
+    await tester.pump(const Duration(milliseconds: 120));
+    final collapsingHeight = tester.getSize(resolutionsBody).height;
+    expect(collapsingHeight, greaterThan(0));
+    expect(collapsingHeight, lessThan(expandedHeight));
+    expect(tester.widget<AnimatedAlign>(resolutionsBody).heightFactor, 0);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(resolutionsBody).height, 0);
     expect(
       tester.widget<TextFormField>(
         find.byKey(const Key('credit-480p'), skipOffstage: false),
@@ -1381,12 +1394,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('config-section-nav-generation-resolutions')));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<Offstage>(
-        find.byKey(const Key('config-section-body-generation-resolutions')),
-      ).offstage,
-      isFalse,
-    );
+    expect(tester.widget<AnimatedAlign>(resolutionsBody).heightFactor, 1);
+    expect(tester.widget<AnimatedAlign>(durationBody).heightFactor, 0);
+    expect(tester.widget<AnimatedAlign>(outputBody).heightFactor, 0);
     expect(
       tester.widget<TextFormField>(find.byKey(const Key('credit-480p'))).controller!.text,
       '0',
@@ -1394,24 +1404,18 @@ void main() {
 
     await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('config-section-toggle-generation-duration')));
-    await tester.pump();
-    expect(
-      tester.widget<Offstage>(
-        find.byKey(const Key('config-section-body-generation-duration')),
-      ).offstage,
-      isTrue,
-    );
-    await tester.tap(find.byKey(const Key('config-section-nav-generation-resolutions')));
+    expect(tester.widget<AnimatedAlign>(durationBody).heightFactor, 1);
+    expect(tester.widget<AnimatedAlign>(resolutionsBody).heightFactor, 0);
+
+    await tester.tap(find.byKey(const Key('config-section-toggle-generation-resolutions')));
     await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedAlign>(resolutionsBody).heightFactor, 1);
+    expect(tester.widget<AnimatedAlign>(durationBody).heightFactor, 0);
+
     await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<Offstage>(
-        find.byKey(const Key('config-section-body-generation-duration')),
-      ).offstage,
-      isFalse,
-    );
+    expect(tester.widget<AnimatedAlign>(durationBody).heightFactor, 1);
+    expect(tester.widget<AnimatedAlign>(resolutionsBody).heightFactor, 0);
     expect(api.putCallTracks, isEmpty);
     expect(tester.takeException(), isNull);
   });

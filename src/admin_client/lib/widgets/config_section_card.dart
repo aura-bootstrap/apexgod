@@ -97,20 +97,33 @@ class ConfigSectionCard extends StatelessWidget {
               const SizedBox(width: 10),
             ],
           ),
-          // Offstage 保留控制器与编辑状态，只隐藏并禁用命中测试。
-          Offstage(
-            key: Key('config-section-body-$id'),
-            offstage: collapsed,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Divider(color: t.border, height: 1),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: child,
+          ClipRect(
+            child: AnimatedAlign(
+              key: Key('config-section-body-$id'),
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeInOutCubic,
+              alignment: Alignment.topCenter,
+              heightFactor: collapsed ? 0 : 1,
+              child: IgnorePointer(
+                ignoring: collapsed,
+                child: ExcludeFocus(
+                  excluding: collapsed,
+                  child: ExcludeSemantics(
+                    excluding: collapsed,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Divider(color: t.border, height: 1),
+                        Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: child,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
