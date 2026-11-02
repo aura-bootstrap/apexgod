@@ -1254,14 +1254,34 @@ void main() {
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
     expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
     expect(find.text('自动'), findsOneWidget);
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-480p'))).value, '1');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-768P'))).value, '1');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-1080p'))).value, '2');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('credit-2K'))).value, '2');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-min'))).value, '4');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-default'))).value, '8');
-    expect(tester.widget<StyledDropdown>(find.byKey(const Key('duration-max'))).value, '30');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('credit-480p'))).controller!.text, '1');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('credit-768P'))).controller!.text, '1');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('credit-1080p'))).controller!.text, '2');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('credit-2K'))).controller!.text, '2');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-min'))).controller!.text, '4');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-default'))).controller!.text, '8');
+    expect(tester.widget<TextFormField>(find.byKey(const Key('duration-max'))).controller!.text, '30');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
+    expect(
+      tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dy,
+      tester.getTopLeft(find.byKey(const Key('resolution-768P'))).dy,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('resolution-1080p'))).dy,
+      greaterThan(tester.getTopLeft(find.byKey(const Key('resolution-480p'))).dy),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('duration-min'))).dy,
+      tester.getTopLeft(find.byKey(const Key('duration-default'))).dy,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('duration-default'))).dy,
+      tester.getTopLeft(find.byKey(const Key('duration-max'))).dy,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('ratio-adaptive'))).dy,
+      tester.getTopLeft(find.byKey(const Key('ratio-21:9'))).dy,
+    );
 
     await tester.ensureVisible(find.byKey(const Key('output-original')));
     await tester.pumpAndSettle();
@@ -1275,6 +1295,72 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('add-template-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('V3 数字编辑框阻止非法值并保存合法值', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('credit-480p')), '0');
+    await tester.pump();
+    expect(find.text('请输入 1–2 的整数'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(api.putCallTracks, isEmpty);
+    expect(getPath(state.paramsV3.data, 'server.resolution_credits.480p'), 1);
+
+    await tester.enterText(find.byKey(const Key('credit-480p')), '3');
+    await tester.pump();
+    expect(find.text('请输入 1–2 的整数'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(api.putCallTracks, isEmpty);
+    expect(getPath(state.paramsV3.data, 'server.resolution_credits.480p'), 1);
+
+    await tester.enterText(find.byKey(const Key('credit-480p')), '2');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(getPath(state.paramsV3.data, 'server.resolution_credits.480p'), 2);
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+    expect(state.paramsV3.version, 6);
+
+    await tester.ensureVisible(find.byKey(const Key('duration-min')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('duration-min')), '9');
+    await tester.pump();
+    expect(find.text('请输入 4–8 的整数'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(api.putCallTracks, [ConfigTrack.v3]);
+    expect(getPath(state.paramsV3.data, 'server.duration_seconds.min'), 4);
+
+    await tester.enterText(find.byKey(const Key('duration-min')), '4');
+    await tester.enterText(find.byKey(const Key('duration-default')), '10');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(getPath(state.paramsV3.data, 'server.duration_seconds'), {
+      'min': 4,
+      'default': 10,
+      'max': 30,
+    });
+    expect(api.putCallTracks, [ConfigTrack.v3, ConfigTrack.v3]);
+
+    await tester.enterText(find.byKey(const Key('duration-min')), '9');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(getPath(state.paramsV3.data, 'server.duration_seconds'), {
+      'min': 9,
+      'default': 10,
+      'max': 30,
+    });
+    expect(api.putCallTracks, [ConfigTrack.v3, ConfigTrack.v3, ConfigTrack.v3]);
+    expect(state.paramsV3.version, 8);
     expect(tester.takeException(), isNull);
   });
 

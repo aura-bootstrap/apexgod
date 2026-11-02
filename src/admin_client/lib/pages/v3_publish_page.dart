@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../config_def.dart';
@@ -738,7 +739,6 @@ class _GenerationConfigCard extends StatelessWidget {
     final defaultOutput = getPath(store.data, 'server.default_output_resolution') as String? ?? 'original';
     final maxActive = _number('server.max_active_quota_units', 2);
     final creditUpper = maxActive < 8 ? maxActive : 8;
-    final creditOptions = [for (var value = 1; value <= creditUpper; value++) '$value'];
 
     return Card(
       child: Padding(
@@ -747,60 +747,78 @@ class _GenerationConfigCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _section(context, 'AI生成分辨率（影响 credit 计费）', '分辨率单价在创建任务时由服务端校验并冻结。', [
-              for (final resolution in _generationResolutions)
-                Row(
-                  children: [
-                    Expanded(
-                      child: CheckboxListTile(
-                        key: Key('resolution-$resolution'),
-                        value: resolutions.contains(resolution),
-                        onChanged: (value) => _toggleResolution(context, resolution, value ?? false),
-                        title: Text(resolution),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    SizedBox(
-                      width: 170,
-                      child: StyledDropdown(
-                        key: Key('credit-$resolution'),
-                        value: '${_number('server.resolution_credits.$resolution', resolution == '1080p' || resolution == '2K' ? 2 : 1)}',
-                        options: creditOptions,
-                        decoration: const InputDecoration(labelText: 'credit/任务'),
-                        onChanged: (value) {
-                          if (value != null) {
-                            store.editFromForm('server.resolution_credits.$resolution', int.parse(value));
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 620 ? 2 : 1;
+                  final itemWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      for (final resolution in _generationResolutions)
+                        SizedBox(
+                          width: itemWidth,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: CheckboxListTile(
+                                  key: Key('resolution-$resolution'),
+                                  value: resolutions.contains(resolution),
+                                  onChanged: (value) => _toggleResolution(context, resolution, value ?? false),
+                                  title: Text(resolution),
+                                  controlAffinity: ListTileControlAffinity.leading,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                              SizedBox(
+                                width: 132,
+                                child: _IntegerConfigField(
+                                  fieldKey: Key('credit-$resolution'),
+                                  label: 'credit/任务',
+                                  value: _number(
+                                    'server.resolution_credits.$resolution',
+                                    resolution == '1080p' || resolution == '2K' ? 2 : 1,
+                                  ),
+                                  minimum: 1,
+                                  maximum: creditUpper,
+                                  onChanged: (value) => store.editFromForm(
+                                    'server.resolution_credits.$resolution',
+                                    value,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ]),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Divider(color: t.border),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             _section(context, '时长', '用户版只能在最小与最大时长之间选择，默认时长也必须落在范围内。', [
               Wrap(
                 spacing: 16,
                 runSpacing: 12,
                 children: [
                   for (final field in [
-                    ('min', '最短时长（秒）', minimum, 4, maximum),
+                    ('min', '最短时长（秒）', minimum, 4, defaultDuration),
                     ('default', '默认时长（秒）', defaultDuration, minimum, maximum),
-                    ('max', '最长时长（秒）', maximum, minimum, 30),
+                    ('max', '最长时长（秒）', maximum, defaultDuration, 30),
                   ])
                     SizedBox(
-                      width: 190,
-                      child: StyledDropdown(
-                        key: Key('duration-${field.$1}'),
-                        value: '${field.$3}',
-                        options: [for (var value = field.$4; value <= field.$5; value++) '$value'],
-                        decoration: InputDecoration(labelText: field.$2),
+                      width: 180,
+                      child: _IntegerConfigField(
+                        fieldKey: Key('duration-${field.$1}'),
+                        label: field.$2,
+                        value: field.$3,
+                        minimum: field.$4,
+                        maximum: field.$5,
                         onChanged: (value) {
-                          if (value == null) return;
                           final next = Map<String, dynamic>.from(duration);
-                          next[field.$1] = int.parse(value);
+                          next[field.$1] = value;
                           store.editFromForm('server.duration_seconds', next);
                         },
                       ),
@@ -808,29 +826,38 @@ class _GenerationConfigCard extends StatelessWidget {
                 ],
               ),
             ]),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Divider(color: t.border),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             _section(context, '画面比例', '至少开放一种；新建任务只能选择这里允许的比例。', [
-              for (final ratio in _generationRatios)
-                CheckboxListTile(
-                  key: Key('ratio-$ratio'),
-                  value: ratios.contains(ratio),
-                  onChanged: (value) => _toggleRatio(context, ratio, value ?? false),
-                  title: Text(ratio == 'adaptive' ? '自动' : ratio),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final ratio in _generationRatios)
+                    SizedBox(
+                      width: 136,
+                      child: CheckboxListTile(
+                        key: Key('ratio-$ratio'),
+                        value: ratios.contains(ratio),
+                        onChanged: (value) => _toggleRatio(context, ratio, value ?? false),
+                        title: Text(ratio == 'adaptive' ? '自动' : ratio),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                ],
+              ),
             ]),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Divider(color: t.border),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             _section(context, '成品分辨率（本地转换）', '仅在下载后由用户版本地转换，不进入上游请求，也不改变 credit；已创建任务沿用原设置。', [
               Wrap(
+                spacing: 8,
                 children: [
                   for (final resolution in const ['original', '720P', '1080P', '2K', '4K'])
                     SizedBox(
-                      width: 210,
+                      width: 180,
                       child: CheckboxListTile(
                         key: Key('output-$resolution'),
                         value: outputs.contains(resolution),
@@ -844,7 +871,7 @@ class _GenerationConfigCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               SizedBox(
-                width: 280,
+                width: 240,
                 child: StyledDropdown(
                   key: const Key('default-output-resolution'),
                   value: defaultOutput,
@@ -860,6 +887,93 @@ class _GenerationConfigCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _IntegerConfigField extends StatefulWidget {
+  final Key fieldKey;
+  final String label;
+  final int value;
+  final int minimum;
+  final int maximum;
+  final ValueChanged<int> onChanged;
+
+  const _IntegerConfigField({
+    required this.fieldKey,
+    required this.label,
+    required this.value,
+    required this.minimum,
+    required this.maximum,
+    required this.onChanged,
+  });
+
+  @override
+  State<_IntegerConfigField> createState() => _IntegerConfigFieldState();
+}
+
+class _IntegerConfigFieldState extends State<_IntegerConfigField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.value}');
+  }
+
+  @override
+  void didUpdateWidget(covariant _IntegerConfigField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final text = '${widget.value}';
+    if (oldWidget.value != widget.value && _controller.text != text) {
+      _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int? _validValue(String text) {
+    final value = int.tryParse(text);
+    if (value == null || value < widget.minimum || value > widget.maximum) return null;
+    return value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return TextFormField(
+      key: widget.fieldKey,
+      controller: _controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      style: TextStyle(fontSize: 13, color: t.ink),
+      decoration: InputDecoration(
+        labelText: widget.label,
+        helperText: '${widget.minimum}–${widget.maximum}',
+        helperMaxLines: 1,
+        helperStyle: TextStyle(fontSize: 11, color: t.faint),
+        errorMaxLines: 1,
+        errorStyle: const TextStyle(fontSize: 11),
+      ),
+      validator: (text) {
+        if (int.tryParse(text ?? '') == null) return '请输入整数';
+        if (_validValue(text ?? '') == null) {
+          return '请输入 ${widget.minimum}–${widget.maximum} 的整数';
+        }
+        return null;
+      },
+      onChanged: (text) {
+        final value = _validValue(text);
+        if (value != null && value != widget.value) widget.onChanged(value);
+      },
     );
   }
 }
