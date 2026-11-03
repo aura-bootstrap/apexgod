@@ -1098,10 +1098,24 @@ void main() {
 
     final entry = find.byKey(const Key('status-version-switch'));
     expect(entry, findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('admin-status-bar'))).height, 34);
     expect(
-      find.descendant(of: entry, matching: find.text('V3 · 产品版本')),
+      find.descendant(of: entry, matching: find.text('V3')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: entry, matching: find.text('产品版本')),
+      findsOneWidget,
+    );
+    final capsule = tester.widget<Material>(
+      find.byKey(const Key('status-version-capsule')),
+    );
+    expect(capsule.shape, isA<StadiumBorder>());
+    final badge = tester.widget<Container>(
+      find.byKey(const Key('status-version-badge')),
+    );
+    final badgeDecoration = badge.decoration! as BoxDecoration;
+    expect(badgeDecoration.color, tester.element(entry).tokens.primary);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
@@ -1111,7 +1125,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(
-      find.descendant(of: entry, matching: find.text('V2 · 产品版本')),
+      find.descendant(of: entry, matching: find.text('V2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: entry, matching: find.text('产品版本')),
       findsOneWidget,
     );
 
@@ -1125,7 +1143,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
     expect(
-      find.descendant(of: entry, matching: find.text('V3 · 产品版本')),
+      find.descendant(of: entry, matching: find.text('V3')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: entry, matching: find.text('产品版本')),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('config-version-dialog-close')));
@@ -1148,9 +1170,10 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsNothing);
     await tester.tap(brand);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
-    expect(find.text('V2'), findsOneWidget);
-    expect(find.text('V3'), findsOneWidget);
+    final dialog = find.byKey(const Key('config-version-dialog'));
+    expect(dialog, findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('V2')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('V3')), findsOneWidget);
     expect(find.text('当前使用'), findsOneWidget);
     expect(tester.getSize(find.byKey(const Key('config-version-v2'))).height, 112);
     expect(tester.getSize(find.byKey(const Key('config-version-v3'))).height, 112);

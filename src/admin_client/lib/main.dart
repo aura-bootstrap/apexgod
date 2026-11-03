@@ -606,38 +606,61 @@ class _StatusBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          InkWell(
-            key: const Key('status-version-switch'),
-            onTap: onVersionTap,
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: t.primarySoft,
-            child: SizedBox(
-              height: 26,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: t.primary,
-                        shape: BoxShape.circle,
+          Material(
+            key: const Key('status-version-capsule'),
+            color: t.primarySoft.withValues(alpha: .45),
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('status-version-switch'),
+              onTap: onVersionTap,
+              customBorder: const StadiumBorder(),
+              hoverColor: t.primarySoft.withValues(alpha: .65),
+              child: SizedBox(
+                height: 26,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        key: const Key('status-version-badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.primary,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          configVersion.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontFamily: AppConst.fontMono,
+                            fontWeight: FontWeight.w800,
+                            height: 1,
+                            color: t.surface,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      '${configVersion.toUpperCase()} · 产品版本',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.dim,
+                      const SizedBox(width: 7),
+                      Text(
+                        '产品版本',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: t.primaryInk,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.keyboard_arrow_down, size: 14, color: t.faint),
-                  ],
+                      const SizedBox(width: 7),
+                      Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 13,
+                        color: t.faint,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
