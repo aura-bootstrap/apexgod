@@ -1460,6 +1460,12 @@ void main() {
       find.descendant(of: statusBar, matching: find.text('v$kAppVersion')),
       findsOneWidget,
     );
+    final logoutButton = find.byKey(const Key('admin-logout-button'));
+    expect(t.getSize(logoutButton).width, 211);
+    expect(
+      find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
+      findsNothing,
+    );
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }

@@ -296,6 +296,10 @@ class _AdminShellState extends State<AdminShell> {
     _brandTapCount++;
     if (_brandTapCount < 5) return;
     _brandTapCount = 0;
+    _showConfigVersionDialog();
+  }
+
+  void _showConfigVersionDialog() {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -441,7 +445,10 @@ class _AdminShellState extends State<AdminShell> {
           child: SafeArea(child: _sidebar(t, groups, cur.id)),
         ),
         body: body,
-        bottomNavigationBar: const _StatusBar(),
+        bottomNavigationBar: _StatusBar(
+          configVersion: _configVersion,
+          onVersionTap: _showConfigVersionDialog,
+        ),
       );
     }
     return Scaffold(
@@ -451,7 +458,10 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(child: body),
         ],
       ),
-      bottomNavigationBar: const _StatusBar(),
+      bottomNavigationBar: _StatusBar(
+        configVersion: _configVersion,
+        onVersionTap: _showConfigVersionDialog,
+      ),
     );
   }
 
@@ -530,11 +540,12 @@ class _AdminShellState extends State<AdminShell> {
               ],
             ),
           ),
-          Center(
-            child: OutlinedButton.icon(
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              key: const Key('admin-logout-button'),
               onPressed: st.logout,
-              icon: const Icon(Icons.logout, size: 15),
-              label: const Text('退出登录'),
+              child: const Text('退出登录'),
             ),
           ),
         ],
@@ -577,7 +588,9 @@ class _AdminShellState extends State<AdminShell> {
 }
 
 class _StatusBar extends StatelessWidget {
-  const _StatusBar();
+  final String configVersion;
+  final VoidCallback onVersionTap;
+  const _StatusBar({required this.configVersion, required this.onVersionTap});
 
   @override
   Widget build(BuildContext context) {
@@ -590,10 +603,51 @@ class _StatusBar extends StatelessWidget {
         border: Border(top: BorderSide(color: t.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      alignment: Alignment.centerRight,
-      child: Text(
-        'v$kAppVersion',
-        style: TextStyle(fontSize: 11.5, color: t.faint),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          InkWell(
+            key: const Key('status-version-switch'),
+            onTap: onVersionTap,
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: t.primarySoft,
+            child: SizedBox(
+              height: 26,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: t.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      '${configVersion.toUpperCase()} · 产品版本',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.dim,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.keyboard_arrow_down, size: 14, color: t.faint),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            'v$kAppVersion',
+            style: TextStyle(fontSize: 11.5, color: t.faint),
+          ),
+        ],
       ),
     );
   }

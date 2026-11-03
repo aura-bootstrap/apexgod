@@ -1088,6 +1088,50 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
+  testWidgets('状态栏版本入口打开现有对话框并同步当前轨道', (tester) async {
+    _viewport(tester, const Size(1280, 900));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+
+    final entry = find.byKey(const Key('status-version-switch'));
+    expect(entry, findsOneWidget);
+    expect(
+      find.descendant(of: entry, matching: find.text('V3 · 产品版本')),
+      findsOneWidget,
+    );
+
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('config-version-v2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(
+      find.descendant(of: entry, matching: find.text('V2 · 产品版本')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('config-version-dialog')), findsNothing);
+
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-version-v3')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
+    expect(
+      find.descendant(of: entry, matching: find.text('V3 · 产品版本')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
