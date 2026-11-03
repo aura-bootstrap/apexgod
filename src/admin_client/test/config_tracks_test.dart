@@ -1316,21 +1316,21 @@ void main() {
       const Key('config-section-nav-generation-duration'),
     );
     expect(
-      tester.getCenter(resolutionsNav).dy,
-      tester.getCenter(durationNav).dy,
-    );
-    expect(
       tester.getTopLeft(resolutionsNav).dx,
-      lessThan(tester.getTopLeft(durationNav).dx),
+      tester.getTopLeft(durationNav).dx,
     );
     expect(
       tester.getBottomLeft(resolutionsNav).dy,
+      lessThan(tester.getTopLeft(durationNav).dy),
+    );
+    expect(
+      tester.getTopLeft(resolutionsNav).dx,
       lessThan(
         tester
             .getTopLeft(
               find.byKey(const Key('config-section-generation-resolutions')),
             )
-            .dy,
+            .dx,
       ),
     );
     expect(

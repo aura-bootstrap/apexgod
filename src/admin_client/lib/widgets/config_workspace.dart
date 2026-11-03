@@ -119,7 +119,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
     });
   }
 
-  Widget _navigation() {
+  Widget _navigation(bool compact) {
     final t = context.tokens;
     return Card(
       child: Padding(
@@ -138,56 +138,63 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                 ),
               ),
             ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final section in widget.sections) _navItem(section),
-              ],
-            ),
+            if (compact)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final section in widget.sections)
+                    _navItem(section, true),
+                ],
+              )
+            else
+              for (final section in widget.sections) _navItem(section, false),
           ],
         ),
       ),
     );
   }
 
-  Widget _navItem(ConfigWorkspaceSection section) {
+  Widget _navItem(ConfigWorkspaceSection section, bool compact) {
     final t = context.tokens;
     final active = section.id == _activeId;
     final accentColors = t.accent(section.accent);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: InkWell(
-        key: Key('config-section-nav-${section.id}'),
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => _goTo(section.id),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            color: active ? accentColors.soft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                section.icon,
-                size: 16,
-                color: accentColors.ink,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  section.navTitle ?? section.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    color: active ? accentColors.ink : t.dim,
+    return SizedBox(
+      width: compact ? null : double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        child: InkWell(
+          key: Key('config-section-nav-${section.id}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _goTo(section.id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: active ? accentColors.soft : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  section.icon,
+                  size: 16,
+                  color: accentColors.ink,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    section.navTitle ?? section.title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? accentColors.ink : t.dim,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -284,15 +291,11 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
           Expanded(
             child: widget.loading
                 ? const Center(child: CircularProgressIndicator())
-                : Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 28),
-                        child: _navigation(),
-                      ),
-                      const SizedBox(height: 18),
-                      Expanded(
-                        child: Scrollbar(
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final compact = constraints.maxWidth < 760;
+                      if (compact) {
+                        return Scrollbar(
                           controller: _scrollController,
                           thumbVisibility: true,
                           child: SingleChildScrollView(
@@ -300,12 +303,46 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                             padding: const EdgeInsets.fromLTRB(28, 0, 28, 28),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: _cards(),
+                              children: [
+                                _navigation(true),
+                                const SizedBox(height: 18),
+                                ..._cards(),
+                              ],
                             ),
                           ),
-                        ),
-                      ),
-                    ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 212,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(28, 0, 0, 28),
+                              child: SizedBox(
+                                width: 184,
+                                child: _navigation(false),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 22),
+                          Expanded(
+                            child: Scrollbar(
+                              controller: _scrollController,
+                              thumbVisibility: true,
+                              child: SingleChildScrollView(
+                                controller: _scrollController,
+                                padding: const EdgeInsets.fromLTRB(0, 0, 28, 28),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: _cards(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],
