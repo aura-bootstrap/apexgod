@@ -1,48 +1,234 @@
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
+import '../app_shell.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/param_field.dart';
 
-/// 通用配置页:页头(标题/副标题)+ 分组卡片 + 响应式字段网格。
-/// 无保存/重置按钮——任一改动经 AppState 防抖 1s 自动落盘(FR-6/FR-8,
-/// 自动保存态见底部状态栏)。「项目」相关字段不在此——由任务向导按任务录入。
-class ConfigPageView extends StatelessWidget {
+/// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
+const Map<String, IconData> kGroupIcons = {
+  '拼接': Icons.call_merge,
+  '重叠检测': Icons.layers,
+  '裁剪': Icons.content_cut,
+  '片头片尾拼接': Icons.movie_creation,
+  '段间转场': Icons.gradient,
+  '镜头吸附': Icons.center_focus_strong,
+  '帧缺陷避开': Icons.visibility_off,
+  '几何变换': Icons.transform,
+  '时域处理': Icons.timeline,
+  '色彩微调': Icons.colorize,
+  '噪点扰动': Icons.grain,
+  '分层柔光': Icons.flare,
+  '音频微调': Icons.equalizer,
+  '音色处理': Icons.graphic_eq,
+  '编码扰动': Icons.shuffle,
+  '曲线与自然饱和度': Icons.show_chart,
+  '色彩平衡': Icons.balance,
+  '容器时长改写': Icons.hourglass_empty,
+  '容器元数据': Icons.info_outline,
+  '显示矩阵': Icons.grid_on,
+  '局部扰动': Icons.blur_on,
+  '画面结构': Icons.grid_view,
+  '模板融合': Icons.auto_awesome,
+  '上色带': Icons.vertical_align_top,
+  '下色带': Icons.vertical_align_bottom,
+  '标题': Icons.title,
+  '滚动字幕': Icons.subtitles,
+  '自动编码': Icons.autorenew,
+  '编码器': Icons.memory,
+  'GPU 色彩流水线': Icons.bolt,
+  '产出规格': Icons.straighten,
+  '自动并发': Icons.account_tree_outlined,
+  '任务调度': Icons.schedule,
+  'FFmpeg 线程': Icons.dns,
+  '编码': Icons.memory,
+};
+
+/// 通用配置工作区:页头(标题/副标题/导航开关)+ 页内导航卡 + 分组卡片。
+/// 导航设计参照管理版 ConfigWorkspace:宽窗口显示可隐藏的页内导航,
+/// 每个配置区块卡头带独立图标。无保存/重置按钮——任一改动经 AppState
+/// 防抖 1s 自动落盘(FR-6/FR-8,自动保存态见底部状态栏)。
+class ConfigPageView extends StatefulWidget {
   final AppState state;
   final ConfigPage page;
-  const ConfigPageView({super.key, required this.state, required this.page});
+  final ValueChanged<String>? onNavigate;
+  const ConfigPageView({
+    super.key,
+    required this.state,
+    required this.page,
+    this.onNavigate,
+  });
+
+  @override
+  State<ConfigPageView> createState() => _ConfigPageViewState();
+}
+
+class _ConfigPageViewState extends State<ConfigPageView> {
+  bool _navVisible = true;
+  String? _localId;
+
+  @override
+  void didUpdateWidget(ConfigPageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.page.navId != oldWidget.page.navId) {
+      _localId = null;
+    }
+  }
+
+  void _go(String id) {
+    final onNavigate = widget.onNavigate;
+    if (onNavigate != null) {
+      onNavigate(id);
+    } else {
+      setState(() => _localId = id);
+    }
+  }
+
+  IconData _navIcon(String navId) {
+    for (final item in navConfig) {
+      if (item.id == navId) return item.icon;
+    }
+    return Icons.settings;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final p = page;
-    final st = state;
     final t = context.tokens;
-    // 开发版:最终七域配置全部可调,无服务器托管只读页。
+    final localId = _localId;
+    final active = localId == null
+        ? widget.page
+        : configPages.firstWhere((p) => p.navId == localId,
+            orElse: () => widget.page);
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final showNav = _navVisible && wide;
     return CenteredContent(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.title,
-                    style: TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-                const SizedBox(height: 4),
-                Text(p.subtitle,
-                    style: TextStyle(fontSize: 12.5, color: t.dim)),
-              ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(active.title,
+                          style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                              color: t.ink)),
+                      const SizedBox(height: 4),
+                      Text(active.subtitle,
+                          style: TextStyle(fontSize: 12.5, color: t.dim)),
+                    ]),
+              ),
+              if (wide)
+                IconButton(
+                  key: const Key('config-navigation-toggle'),
+                  tooltip: _navVisible ? '隐藏导航' : '显示导航',
+                  icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
+                      size: 20, color: t.dim),
+                  onPressed: () => setState(() => _navVisible = !_navVisible),
+                ),
+            ]),
+          ),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (showNav)
+                  SizedBox(
+                    width: 208,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: ListView(
+                            padding: EdgeInsets.zero,
+                            children: [
+                              for (final p in configPages)
+                                _NavTile(
+                                  label: p.title,
+                                  icon: _navIcon(p.navId),
+                                  active: p.navId == active.navId,
+                                  onTap: () => _go(p.navId),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView(
+                    key: ValueKey('config-body-${active.navId}'),
+                    padding: showNav
+                        ? const EdgeInsets.fromLTRB(4, 14, 28, 24)
+                        : const EdgeInsets.fromLTRB(28, 14, 28, 24),
+                    children: [
+                      for (final g in active.groups) ...[
+                        _GroupCard(
+                          group: g,
+                          state: widget.state,
+                          icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ]),
-          const SizedBox(height: 18),
-          for (final g in p.groups) ...[
-            _GroupCard(group: g, state: st),
-            const SizedBox(height: 16),
-          ],
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _NavTile extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  const _NavTile({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: active ? t.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(children: [
+              Icon(icon, size: 16, color: active ? t.primaryInk : t.faint),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? t.primaryInk : t.dim)),
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -51,7 +237,12 @@ class ConfigPageView extends StatelessWidget {
 class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final AppState state;
-  const _GroupCard({required this.group, required this.state});
+  final IconData icon;
+  const _GroupCard({
+    required this.group,
+    required this.state,
+    required this.icon,
+  });
 
   Future<void> _browse(BuildContext context, FieldDef def) async {
     try {
@@ -80,8 +271,18 @@ class _GroupCard extends StatelessWidget {
     return Card(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 15, 20, 13),
+          padding: const EdgeInsets.fromLTRB(18, 14, 20, 12),
           child: Row(children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: t.primarySoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, size: 17, color: t.primaryInk),
+            ),
+            const SizedBox(width: 12),
             Text(group.title,
                 style: TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),

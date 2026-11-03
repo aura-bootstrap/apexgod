@@ -202,9 +202,10 @@ class _RootState extends State<Root> {
             state: state,
           ),
           _ => ConfigPageView(
-            key: ValueKey(nav),
+            key: const ValueKey('config-workspace'),
             state: state,
             page: configPages.firstWhere((p) => p.navId == nav),
+            onNavigate: (id) => setState(() => nav = id),
           ),
         };
         return AppShell(

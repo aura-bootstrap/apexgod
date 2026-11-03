@@ -551,6 +551,8 @@ void main() {
     await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
     await tester.pumpAndSettle();
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('generation-nav-resolution')));
+    await tester.pumpAndSettle();
     expect(find.text('768P'), findsOneWidget);
     final resolutionDropdown = tester.widget<StyledDropdown>(
       find.byKey(const Key('generation-resolution')),
@@ -560,6 +562,8 @@ void main() {
 
     await selectStyledDropdown(tester, 'generation-resolution', '2K');
     expect(tester.widget<TextFormField>(find.byKey(const Key('generation-credits'))).controller!.text, '2');
+    await tester.tap(find.byKey(const ValueKey('generation-nav-download')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('generation-auto-download')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save-generation-button')));
@@ -649,5 +653,32 @@ void main() {
     expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
     expect(find.textContaining('"resolution": "768P"'), findsOneWidget);
     expect(find.textContaining('"resolution": "2K"'), findsOneWidget);
+  });
+
+  testWidgets('GenerationPage navigation workspace lists sections with icons and hides on toggle', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
+    await tester.pumpAndSettle();
+    for (final id in ['template', 'resolution', 'duration', 'output', 'download']) {
+      expect(find.byKey(ValueKey('generation-nav-$id')), findsOneWidget);
+    }
+    expect(find.byIcon(Icons.article_outlined), findsWidgets);
+    expect(find.byIcon(Icons.hd), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('generation-nav-duration')));
+    await tester.pumpAndSettle();
+    expect(find.text('时长与画面比例'), findsOneWidget);
+    expect(find.byKey(const Key('generation-duration-seconds')), findsOneWidget);
+    expect(find.byKey(const Key('generation-resolution')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('config-navigation-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('generation-nav-duration')), findsNothing);
+    expect(find.byKey(const Key('generation-duration-seconds')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('config-navigation-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('generation-nav-duration')), findsOneWidget);
   });
 }

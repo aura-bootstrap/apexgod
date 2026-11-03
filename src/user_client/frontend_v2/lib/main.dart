@@ -194,13 +194,14 @@ class _RootState extends State<Root> {
             state: state,
           ),
           _ => ConfigPageView(
-            key: ValueKey(nav),
+            key: const ValueKey('config-workspace'),
             state: state,
             // 兜底:nav 落在界面未开启(侧栏不可见)的配置页时,回到色带页
             page: configPages.firstWhere(
               (p) => p.navId == nav,
               orElse: () => configPages.firstWhere((p) => p.navId == 'overlay'),
             ),
+            onNavigate: (id) => setState(() => nav = id),
           ),
         };
         return AppShell(

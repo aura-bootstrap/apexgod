@@ -28,6 +28,8 @@ class _GenerationPageState extends State<GenerationPage> {
   bool _loading = false;
   bool _busy = false;
   int _loadSerial = 0;
+  bool _navVisible = true;
+  String _section = 'template';
 
   AppState get st => widget.state;
 
@@ -187,35 +189,37 @@ class _GenerationPageState extends State<GenerationPage> {
           for (final item in st.templates) item.id,
         ];
         final selected = st.selectedTemplateId.isEmpty ? null : st.selectedTemplateId;
+        final hasDetail = _detail != null;
+        final section = hasDetail ? _section : 'template';
+        final wide = MediaQuery.sizeOf(context).width >= 900;
+        final showNav = _navVisible && wide;
         return Form(
           key: _formKey,
           child: CenteredContent(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 16,
-                  runSpacing: 12,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '生成配置',
-                          style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                            color: t.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
-                          style: TextStyle(fontSize: 12.5, color: t.dim),
-                        ),
-                      ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '生成配置',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                color: t.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
+                              style: TextStyle(fontSize: 12.5, color: t.dim),
+                            ),
+                          ]),
                     ),
                     FilledButton.icon(
                       key: const Key('save-generation-button'),
@@ -229,176 +233,74 @@ class _GenerationPageState extends State<GenerationPage> {
                           : const Icon(Icons.save_outlined, size: 18),
                       label: Text(_busy ? '保存中…' : '保存并追加版本'),
                     ),
-                  ],
+                    if (wide)
+                      IconButton(
+                        key: const Key('config-navigation-toggle'),
+                        tooltip: _navVisible ? '隐藏导航' : '显示导航',
+                        icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
+                            size: 20, color: t.dim),
+                        onPressed: () => setState(() => _navVisible = !_navVisible),
+                      ),
+                  ]),
                 ),
-                const SizedBox(height: 18),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '选择模板',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: t.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '下拉列表显示当前分页模板；已选模板不在本页时仍会保留。每个模板独立保存生成配置。',
-                          style: TextStyle(fontSize: 12, color: t.dim),
-                        ),
-                        const SizedBox(height: 14),
-                        StyledDropdown(
-                          key: const Key('generation-template-selector'),
-                          value: selected,
-                          options: options,
-                          labelOf: _templateLabel,
-                          showValue: selected != null,
-                          decoration: const InputDecoration(
-                            labelText: '文本模板',
-                            hintText: '请先在模板管理中创建模板',
-                          ),
-                          onChanged: _selectTemplate,
-                        ),
-                        if (_loading) ...[
-                          const SizedBox(height: 14),
-                          const LinearProgressIndicator(minHeight: 2),
-                        ],
-                        if (_loadError.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Row(children: [
-                            Expanded(
-                              child: Text(
-                                '生成配置读取失败：$_loadError',
-                                style: TextStyle(fontSize: 12, color: t.danger),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (showNav)
+                        SizedBox(
+                          width: 208,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: ListView(
+                                  padding: EdgeInsets.zero,
+                                  children: [
+                                    for (final s in _kSections)
+                                      _NavTile(
+                                        key: ValueKey('generation-nav-${s.id}'),
+                                        label: s.label,
+                                        icon: s.icon,
+                                        active: s.id == section,
+                                        onTap: () => setState(() => _section = s.id),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
-                            TextButton(
-                              onPressed: _busy ? null : _loadSelection,
-                              child: const Text('重试'),
-                            ),
-                          ]),
-                        ],
-                      ],
-                    ),
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView(
+                          key: ValueKey('generation-body-$section'),
+                          padding: showNav
+                              ? const EdgeInsets.fromLTRB(4, 14, 28, 24)
+                              : const EdgeInsets.fromLTRB(28, 14, 28, 24),
+                          children: [
+                            if (section == 'template') ...[
+                              _templateCard(options, selected),
+                              const SizedBox(height: 16),
+                              if (!hasDetail && !_loading && _loadError.isEmpty)
+                                _emptyHint(),
+                              if (hasDetail) _editNote(t),
+                            ] else ...[
+                              switch (section) {
+                                'resolution' => _resolutionSection(),
+                                'duration' => _durationSection(),
+                                'output' => _outputSection(),
+                                _ => _downloadCard(),
+                              },
+                              const SizedBox(height: 12),
+                              _editNote(t),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 16),
-                if (_detail != null) ...[
-                  _GenerationSection(
-                    title: 'AI生成分辨率（影响 credit 计费）',
-                    subtitle: '默认 480P、768P 每任务 1 credit，1080P、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
-                    children: [
-                      StyledDropdown(
-                        key: const Key('generation-resolution'),
-                        value: _config.resolution,
-                        options: const ['480p', '768P', '1080p', '2K'],
-                        labelOf: (value) => value.toUpperCase(),
-                        decoration: const InputDecoration(labelText: 'AI 生成分辨率'),
-                        onChanged: _changeResolution,
-                      ),
-                      TextFormField(
-                        key: const Key('generation-credits'),
-                        controller: _credits,
-                        enabled: !_busy,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'credit / 任务',
-                          hintText: '正整数',
-                        ),
-                        validator: (value) {
-                          final parsed = int.tryParse(value?.trim() ?? '');
-                          if (parsed == null || parsed <= 0) return '请输入正整数';
-                          return null;
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _GenerationSection(
-                    title: '时长与画面比例',
-                    subtitle: '生成时长限制为 4～30 秒，画面比例按模板版本保存。',
-                    children: [
-                      StyledDropdown(
-                        key: const Key('generation-duration-seconds'),
-                        value: '${_config.durationSeconds}',
-                        options: [for (var value = 4; value <= 30; value++) '$value'],
-                        decoration: const InputDecoration(labelText: '时长（秒）'),
-                        onChanged: (value) {
-                          if (value == null || _busy) return;
-                          setState(() {
-                            _config = _config.copyWith(durationSeconds: int.parse(value));
-                          });
-                        },
-                      ),
-                      StyledDropdown(
-                        key: const Key('generation-ratio'),
-                        value: _config.ratio,
-                        options: const ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-                        labelOf: (value) => value == 'adaptive' ? '自动' : value,
-                        decoration: const InputDecoration(labelText: '画面比例'),
-                        onChanged: (value) {
-                          if (value == null || _busy) return;
-                          setState(() => _config = _config.copyWith(ratio: value));
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _GenerationSection(
-                    title: '成品分辨率只用于下载后的本地转换',
-                    subtitle: '不改变 AI 生成分辨率，也不影响 credit 计费；原始模式不进行本地转换。',
-                    children: [
-                      StyledDropdown(
-                        key: const Key('generation-output-resolution'),
-                        value: _config.outputResolution,
-                        options: const ['original', '720P', '1080P', '2K', '4K'],
-                        labelOf: (value) => value == 'original' ? '原始（不转换）' : value,
-                        decoration: const InputDecoration(labelText: '成品分辨率'),
-                        onChanged: (value) {
-                          if (value == null || _busy) return;
-                          setState(() => _config = _config.copyWith(outputResolution: value));
-                        },
-                      ),
-                      const SizedBox.shrink(),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: SwitchListTile(
-                      key: const Key('generation-auto-download'),
-                      value: _config.autoDownload,
-                      onChanged: _busy
-                          ? null
-                          : (value) {
-                              setState(() => _config = _config.copyWith(autoDownload: value));
-                            },
-                      title: const Text('自动下载'),
-                      subtitle: const Text('远端生成完成后自动下载并交付到本地；关闭后可稍后手动下载。'),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '当前编辑：${_detail!.template.name} · ${_detail!.template.id} · v${_detail!.template.version}。'
-                    '保存后生成新版本，历史版本与已创建任务的快照均不会被覆盖。',
-                    style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.5),
-                  ),
-                ] else if (!_loading && _loadError.isEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
-                      child: Text(
-                        '选择模板后，在这里编辑该模板的生成配置',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12.5, color: t.faint),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -406,13 +308,316 @@ class _GenerationPageState extends State<GenerationPage> {
       },
     );
   }
+
+  Widget _editNote(AppTokens t) {
+    return Text(
+      '当前编辑：${_detail!.template.name} · ${_detail!.template.id} · v${_detail!.template.version}。'
+      '保存后生成新版本，历史版本与已创建任务的快照均不会被覆盖。',
+      style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.5),
+    );
+  }
+
+  Widget _templateCard(List<String> options, String? selected) {
+    final t = context.tokens;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 20, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: t.primarySoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.article_outlined, size: 17),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '选择模板',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '下拉列表显示当前分页模板；已选模板不在本页时仍会保留。每个模板独立保存生成配置。',
+                        style: TextStyle(fontSize: 12, color: t.dim, height: 1.45),
+                      ),
+                    ]),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            StyledDropdown(
+              key: const Key('generation-template-selector'),
+              value: selected,
+              options: options,
+              labelOf: _templateLabel,
+              showValue: selected != null,
+              decoration: const InputDecoration(
+                labelText: '文本模板',
+                hintText: '请先在模板管理中创建模板',
+              ),
+              onChanged: _selectTemplate,
+            ),
+            if (_loading) ...[
+              const SizedBox(height: 14),
+              const LinearProgressIndicator(minHeight: 2),
+            ],
+            if (_loadError.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    '生成配置读取失败：$_loadError',
+                    style: TextStyle(fontSize: 12, color: t.danger),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _loadSelection,
+                  child: const Text('重试'),
+                ),
+              ]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyHint() {
+    final t = context.tokens;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
+        child: Text(
+          '选择模板后，在这里编辑该模板的生成配置',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, color: t.faint),
+        ),
+      ),
+    );
+  }
+
+  Widget _resolutionSection() {
+    return _GenerationSection(
+      icon: Icons.hd,
+      title: 'AI生成分辨率（影响 credit 计费）',
+      subtitle: '默认 480P、768P 每任务 1 credit，1080P、2K 每任务 2 credit；也可填写其他正整数作为显式值。',
+      children: [
+        StyledDropdown(
+          key: const Key('generation-resolution'),
+          value: _config.resolution,
+          options: const ['480p', '768P', '1080p', '2K'],
+          labelOf: (value) => value.toUpperCase(),
+          decoration: const InputDecoration(labelText: 'AI 生成分辨率'),
+          onChanged: _changeResolution,
+        ),
+        TextFormField(
+          key: const Key('generation-credits'),
+          controller: _credits,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'credit / 任务',
+            hintText: '正整数',
+          ),
+          validator: (value) {
+            final parsed = int.tryParse(value?.trim() ?? '');
+            if (parsed == null || parsed <= 0) return '请输入正整数';
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _durationSection() {
+    return _GenerationSection(
+      icon: Icons.aspect_ratio,
+      title: '时长与画面比例',
+      subtitle: '生成时长限制为 4～30 秒，画面比例按模板版本保存。',
+      children: [
+        StyledDropdown(
+          key: const Key('generation-duration-seconds'),
+          value: '${_config.durationSeconds}',
+          options: [for (var value = 4; value <= 30; value++) '$value'],
+          decoration: const InputDecoration(labelText: '时长（秒）'),
+          onChanged: (value) {
+            if (value == null || _busy) return;
+            setState(() {
+              _config = _config.copyWith(durationSeconds: int.parse(value));
+            });
+          },
+        ),
+        StyledDropdown(
+          key: const Key('generation-ratio'),
+          value: _config.ratio,
+          options: const ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+          labelOf: (value) => value == 'adaptive' ? '自动' : value,
+          decoration: const InputDecoration(labelText: '画面比例'),
+          onChanged: (value) {
+            if (value == null || _busy) return;
+            setState(() => _config = _config.copyWith(ratio: value));
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _outputSection() {
+    return _GenerationSection(
+      icon: Icons.photo_size_select_large,
+      title: '成品分辨率只用于下载后的本地转换',
+      subtitle: '不改变 AI 生成分辨率，也不影响 credit 计费；原始模式不进行本地转换。',
+      children: [
+        StyledDropdown(
+          key: const Key('generation-output-resolution'),
+          value: _config.outputResolution,
+          options: const ['original', '720P', '1080P', '2K', '4K'],
+          labelOf: (value) => value == 'original' ? '原始（不转换）' : value,
+          decoration: const InputDecoration(labelText: '成品分辨率'),
+          onChanged: (value) {
+            if (value == null || _busy) return;
+            setState(() => _config = _config.copyWith(outputResolution: value));
+          },
+        ),
+        const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  Widget _downloadCard() {
+    final t = context.tokens;
+    return Card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 20, 12),
+          child: Row(children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: t.primarySoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(Icons.download_outlined, size: 17),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '自动下载',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '远端生成完成后自动下载并交付到本地；关闭后可稍后手动下载。',
+                      style: TextStyle(fontSize: 12, color: t.dim, height: 1.45),
+                    ),
+                  ]),
+            ),
+          ]),
+        ),
+        const Divider(indent: 0),
+        SwitchListTile(
+          key: const Key('generation-auto-download'),
+          value: _config.autoDownload,
+          onChanged: _busy
+              ? null
+              : (value) {
+                  setState(() => _config = _config.copyWith(autoDownload: value));
+                },
+          title: const Text('启用自动下载交付'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        ),
+      ]),
+    );
+  }
+}
+
+class _SectionDef {
+  final String id;
+  final String label;
+  final IconData icon;
+  const _SectionDef(this.id, this.label, this.icon);
+}
+
+const _kSections = <_SectionDef>[
+  _SectionDef('template', '选择模板', Icons.article_outlined),
+  _SectionDef('resolution', '生成分辨率', Icons.hd),
+  _SectionDef('duration', '时长与比例', Icons.aspect_ratio),
+  _SectionDef('output', '成品分辨率', Icons.photo_size_select_large),
+  _SectionDef('download', '自动下载', Icons.download_outlined),
+];
+
+class _NavTile extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  const _NavTile({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: active ? t.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(children: [
+              Icon(icon, size: 16, color: active ? t.primaryInk : t.faint),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? t.primaryInk : t.dim)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _GenerationSection extends StatelessWidget {
+  final IconData icon;
   final String title;
   final String subtitle;
   final List<Widget> children;
   const _GenerationSection({
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.children,
@@ -423,16 +628,36 @@ class _GenerationSection extends StatelessWidget {
     final t = context.tokens;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(18, 14, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
-            ),
-            const SizedBox(height: 4),
-            Text(subtitle, style: TextStyle(fontSize: 12, color: t.dim, height: 1.45)),
+            Row(children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: t.primarySoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 17, color: t.primaryInk),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700, color: t.ink),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(subtitle,
+                          style: TextStyle(fontSize: 12, color: t.dim, height: 1.45)),
+                    ]),
+              ),
+            ]),
             const SizedBox(height: 18),
             LayoutBuilder(
               builder: (context, constraints) {
