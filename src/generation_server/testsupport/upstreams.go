@@ -56,7 +56,7 @@ type Upstreams struct {
 	miniMaxClient     *http.Client
 }
 
-func NewUpstreams(t *testing.T, deepSeekKey, miniMaxKey string) *Upstreams {
+func NewUpstreams(t TestContext, deepSeekKey, miniMaxKey string) *Upstreams {
 	t.Helper()
 	u := &Upstreams{
 		deepSeekStatus: http.StatusOK, miniMaxSubmitCode: http.StatusOK, miniMaxTaskStatus: "processing",

@@ -2,7 +2,7 @@
 // 与 remember_store_io.dart 接口同构,仅实现为空操作。
 import 'remember_store.dart';
 
-Future<void> rememberInit({String? overrideDirPath}) async {}
+Future<void> rememberInit({String? overrideDirPath, bool? testRuntime}) async {}
 
 Remembered? loadRemembered() => null;
 

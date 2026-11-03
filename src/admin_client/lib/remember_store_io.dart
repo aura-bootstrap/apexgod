@@ -7,17 +7,19 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'remember_store.dart';
+import 'runtime_config.dart';
 
-const _sandboxBaseUrl = String.fromEnvironment('SANDBOX_CARDKEY_URL');
-final _fileName =
-    _sandboxBaseUrl.isEmpty ? 'remember.json' : 'remember-sandbox.json';
+var _fileName = 'remember.json';
 
 Directory? _dir;
 Remembered? _cached;
 
 /// 启动初始化:解析私有目录(override 优先,否则 path_provider)→ 读 remember.json 入缓存。
 /// 任何异常 → 降级(_dir=null、_cached=null),记住功能静默不可用,不影响正常登录(FR-4)。
-Future<void> rememberInit({String? overrideDirPath}) async {
+Future<void> rememberInit({String? overrideDirPath, bool? testRuntime}) async {
+  _fileName = (testRuntime ?? isTestRuntime())
+      ? 'remember-sandbox.json'
+      : 'remember.json';
   try {
     _dir = overrideDirPath != null
         ? Directory(overrideDirPath)

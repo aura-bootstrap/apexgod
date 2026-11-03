@@ -44,11 +44,34 @@ param(
   [string]$MiniMaxKeyFile
 )
 $ErrorActionPreference = 'Stop'
+$runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_SLICER_RUNTIME)) { 'prod' } else { $env:FENGSHEN_SLICER_RUNTIME.Trim().ToLowerInvariant() }
+if ($runtimeEnvironment -notin @('test', 'prod')) { throw "FENGSHEN_SLICER_RUNTIME 仅支持 test/prod,实际: $runtimeEnvironment" }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $generationDir = Join-Path $repoRoot 'src\generation_server'
 $distDir = Join-Path $generationDir 'dist'
 $templatePath = Join-Path $generationDir 'deploy\template.yaml'
+
+if ($runtimeEnvironment -eq 'test') {
+  if ([string]::IsNullOrWhiteSpace($env:DDB_ENDPOINT)) { $env:DDB_ENDPOINT = 'http://127.0.0.1:8000' }
+  if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_CARDKEY_URL)) { $env:FENGSHEN_CARDKEY_URL = 'http://127.0.0.1:18090' }
+  if ([string]::IsNullOrWhiteSpace($env:ADMIN_ROOT_PASSWORD)) { $env:ADMIN_ROOT_PASSWORD = 'qweasdzx' }
+  if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_SECRET_ARN)) { $env:DEEPSEEK_SECRET_ARN = 'sandbox:deepseek' }
+  if ([string]::IsNullOrWhiteSpace($env:MINIMAX_SECRET_ARN)) { $env:MINIMAX_SECRET_ARN = 'sandbox:minimax' }
+  Push-Location $generationDir
+  try {
+    if ($BuildOnly) {
+      & go test -run '^$' ./cmd/devlocal
+      if ($LASTEXITCODE -ne 0) { throw '本地 generation 构建失败' }
+      return
+    }
+    & go run ./cmd/devlocal
+    if ($LASTEXITCODE -ne 0) { throw '本地 generation 服务退出' }
+  } finally {
+    Pop-Location
+  }
+  return
+}
 
 function Assert-Tool([string]$name, [string]$hint) {
   if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "未找到 $name。$hint" }

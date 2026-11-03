@@ -11,6 +11,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+runtime=${FENGSHEN_SLICER_RUNTIME:-prod}
+runtime=${runtime,,}
+case "$runtime" in
+  test)
+    : "${DDB_ENDPOINT:=http://127.0.0.1:8000}"
+    : "${CARDKEY_ADDR:=127.0.0.1:18090}"
+    : "${ADMIN_ROOT_PASSWORD:=qweasdzx}"
+    : "${SESSION_KEY:=fedcba9876543210fedcba9876543210}"
+    : "${MASTER_KEY:=0123456789abcdef0123456789abcdef}"
+    : "${DEVELOPMENT_KEY:=00112233445566778899aabbccddeeff}"
+    : "${DEEPSEEK_SECRET_ARN:=sandbox:deepseek}"
+    : "${MINIMAX_SECRET_ARN:=sandbox:minimax}"
+    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY DEVELOPMENT_KEY DEEPSEEK_SECRET_ARN MINIMAX_SECRET_ARN
+    go run ./cmd/mktables
+    exec go run ./cmd/devlocal
+    ;;
+  prod) ;;
+  *) echo "FENGSHEN_SLICER_RUNTIME 仅支持 test/prod: $runtime" >&2; exit 2 ;;
+esac
+
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
 GENERATION_AUTH_FN=${GENERATION_AUTH_FUNCTION:-fengshen-generation-auth}
 REGION=${AWS_REGION:-ap-east-1}

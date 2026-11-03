@@ -23,10 +23,9 @@ import (
 )
 
 const (
-	v3DataRootEnv         = "FENGSHEN_V3_DATA_ROOT"
-	v3DatabaseFileEnv     = "FENGSHEN_V3_DB_FILENAME"
-	generationURLEnv      = "FENGSHEN_GENERATION_URL"
-	generationInsecureEnv = "FENGSHEN_GENERATION_ALLOW_INSECURE"
+	v3DataRootEnv     = "FENGSHEN_V3_DATA_ROOT"
+	v3DatabaseFileEnv = "FENGSHEN_V3_DB_FILENAME"
+	generationURLEnv  = "FENGSHEN_GENERATION_URL"
 )
 
 type localVideoConverter struct{ runner *ffmpeg.Runner }
@@ -75,7 +74,7 @@ func (s *server) initProductionV3() {
 	api, err = generationapi.NewClient(endpoint)
 	if err == nil {
 		parsed, parseErr := url.Parse(endpoint)
-		if parseErr == nil && os.Getenv(generationInsecureEnv) == "1" &&
+		if parseErr == nil && cardkey.IsTestRuntime() &&
 			(parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost" || parsed.Hostname() == "::1") {
 			api.AllowInsecure = true
 		}

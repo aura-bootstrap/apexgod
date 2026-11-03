@@ -173,6 +173,39 @@ func TestGenerationStatusProxy(t *testing.T) {
 	}
 }
 
+func TestNewGenerationClientAllowsLoopbackHTTPOnlyInTestRuntime(t *testing.T) {
+	for _, runtime := range []string{"", "prod", "PROD"} {
+		t.Run("online_"+runtime, func(t *testing.T) {
+			t.Setenv("FENGSHEN_SLICER_RUNTIME", runtime)
+			t.Setenv(generationURLEnv, "http://127.0.0.1:18091")
+			client, err := newGenerationClient()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client.AllowInsecure {
+				t.Fatal("prod or empty runtime enabled local HTTP")
+			}
+		})
+	}
+	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv(generationURLEnv, "http://127.0.0.1:18091")
+	client, err := newGenerationClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !client.AllowInsecure {
+		t.Fatal("test runtime rejected loopback HTTP")
+	}
+	t.Setenv(generationURLEnv, "http://example.com")
+	client, err = newGenerationClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.AllowInsecure {
+		t.Fatal("test runtime enabled non-loopback HTTP")
+	}
+}
+
 func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	t.Setenv(generationURLEnv, "")
 	root := t.TempDir()

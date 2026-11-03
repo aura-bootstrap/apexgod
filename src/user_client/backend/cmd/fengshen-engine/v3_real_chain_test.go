@@ -55,9 +55,9 @@ func newRealChainWithUpstreams(t *testing.T, upstreams *generationtest.Upstreams
 	generation.AcceptFaces()
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
+	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
 	t.Setenv("FENGSHEN_CARDKEY_URL", billing.HTTP.URL)
 	t.Setenv(generationURLEnv, generation.URL())
-	t.Setenv(generationInsecureEnv, "1")
 	previousVersion := appVersion
 	appVersion = "3.1.0"
 	t.Cleanup(func() { appVersion = previousVersion })

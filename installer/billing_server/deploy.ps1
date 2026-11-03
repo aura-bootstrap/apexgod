@@ -37,6 +37,8 @@ param(
   [string]$MiniMaxSecretArn = $env:MINIMAX_SECRET_ARN
 )
 $ErrorActionPreference = 'Stop'
+$runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_SLICER_RUNTIME)) { 'prod' } else { $env:FENGSHEN_SLICER_RUNTIME.Trim().ToLowerInvariant() }
+if ($runtimeEnvironment -notin @('test', 'prod')) { throw "FENGSHEN_SLICER_RUNTIME 仅支持 test/prod,实际: $runtimeEnvironment" }
 
 # --- 路径解析(脚本在 installer\billing_server\,上溯两级到仓根)---
 $repoRoot     = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -44,6 +46,32 @@ $billingServerDir = Join-Path $repoRoot 'src\billing_server'
 $distDir      = Join-Path $billingServerDir 'dist'
 $templatePath = Join-Path $billingServerDir 'deploy\template.yaml'
 $samconfig    = Join-Path $PSScriptRoot 'samconfig.toml'
+
+if ($runtimeEnvironment -eq 'test') {
+  if ([string]::IsNullOrWhiteSpace($env:DDB_ENDPOINT)) { $env:DDB_ENDPOINT = 'http://127.0.0.1:8000' }
+  if ([string]::IsNullOrWhiteSpace($env:CARDKEY_ADDR)) { $env:CARDKEY_ADDR = '127.0.0.1:18090' }
+  if ([string]::IsNullOrWhiteSpace($env:ADMIN_ROOT_PASSWORD)) { $env:ADMIN_ROOT_PASSWORD = 'qweasdzx' }
+  if ([string]::IsNullOrWhiteSpace($env:SESSION_KEY)) { $env:SESSION_KEY = 'fedcba9876543210fedcba9876543210' }
+  if ([string]::IsNullOrWhiteSpace($env:MASTER_KEY)) { $env:MASTER_KEY = '0123456789abcdef0123456789abcdef' }
+  if ([string]::IsNullOrWhiteSpace($env:DEVELOPMENT_KEY)) { $env:DEVELOPMENT_KEY = '00112233445566778899aabbccddeeff' }
+  if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_SECRET_ARN)) { $env:DEEPSEEK_SECRET_ARN = 'sandbox:deepseek' }
+  if ([string]::IsNullOrWhiteSpace($env:MINIMAX_SECRET_ARN)) { $env:MINIMAX_SECRET_ARN = 'sandbox:minimax' }
+  Push-Location $billingServerDir
+  try {
+    if ($BuildOnly) {
+      & go test -run '^$' ./cmd/devlocal ./cmd/mktables
+      if ($LASTEXITCODE -ne 0) { throw '本地 billing 构建失败' }
+      return
+    }
+    & go run ./cmd/mktables
+    if ($LASTEXITCODE -ne 0) { throw '本地 billing 建表失败' }
+    & go run ./cmd/devlocal
+    if ($LASTEXITCODE -ne 0) { throw '本地 billing 服务退出' }
+  } finally {
+    Pop-Location
+  }
+  return
+}
 
 function Assert-Tool([string]$name, [string]$hint) {
   if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "未找到 $name。$hint" }

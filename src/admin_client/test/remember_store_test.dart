@@ -13,7 +13,7 @@ void main() {
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('remember_store_test');
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
   });
 
   tearDown(() async {
@@ -30,7 +30,7 @@ void main() {
     ));
     final raw = await File('${tmp.path}/remember.json').readAsString();
     expect(raw, isNot(contains('baseUrl')));
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     final r = loadRemembered();
     expect(r, isNotNull);
     expect(r!.token, 'rt-abc');
@@ -44,7 +44,7 @@ void main() {
       '{"token":"rt-old","username":"a","role":"admin",'
       '"baseUrl":"https://legacy.invalid","savedAt":1}',
     );
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     final r = loadRemembered();
     expect(r?.token, 'rt-old');
   });
@@ -60,25 +60,50 @@ void main() {
     await clearRemembered();
     expect(loadRemembered(), isNull);
     // 重启后仍为 null(文件已删)
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     expect(loadRemembered(), isNull);
   });
 
   test('损坏 JSON→load null 且不抛(FR-4 降级)', () async {
     await File('${tmp.path}/remember.json').writeAsString('{ 这不是合法 JSON ');
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     expect(loadRemembered(), isNull);
   });
 
   test('空 token→load null(拒绝无意义记录)', () async {
     await File('${tmp.path}/remember.json')
         .writeAsString('{"token":"","username":"a","role":"admin"}');
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     expect(loadRemembered(), isNull);
   });
 
   test('文件不存在→load null(首启无记录)', () async {
-    await rememberInit(overrideDirPath: tmp.path);
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
     expect(loadRemembered(), isNull);
+  });
+
+  test('沙盒与线上记住令牌分文件隔离', () async {
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: true);
+    await saveRemembered((
+      token: 'rt-sandbox',
+      username: 'root',
+      role: 'root',
+      savedAt: 1,
+    ));
+    expect(await File('${tmp.path}/remember-sandbox.json').exists(), isTrue);
+
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
+    expect(loadRemembered(), isNull);
+    await saveRemembered((
+      token: 'rt-online',
+      username: 'admin',
+      role: 'admin',
+      savedAt: 2,
+    ));
+
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: true);
+    expect(loadRemembered()?.token, 'rt-sandbox');
+    await rememberInit(overrideDirPath: tmp.path, testRuntime: false);
+    expect(loadRemembered()?.token, 'rt-online');
   });
 }

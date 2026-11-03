@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
@@ -29,6 +28,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
+
+type TestContext interface {
+	Helper()
+	Fatal(...any)
+	Fatalf(string, ...any)
+	Cleanup(func())
+}
 
 type SecretStore interface {
 	GetSecretValue(context.Context, *secretsmanager.GetSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error)
@@ -209,7 +215,7 @@ type Harness struct {
 	}
 }
 
-func NewHarness(t *testing.T, authorization AuthorizationInvoker, secrets SecretStore, upstreams *Upstreams) *Harness {
+func NewHarness(t TestContext, authorization AuthorizationInvoker, secrets SecretStore, upstreams *Upstreams) *Harness {
 	t.Helper()
 	if authorization == nil || secrets == nil || upstreams == nil {
 		t.Fatal("generation harness requires billing authorization, secrets and upstreams")
@@ -390,7 +396,7 @@ func (h *Harness) SetDynamoDBError(err error) {
 	h.dynamoDB.SetError(err)
 }
 
-func (h *Harness) RebuildWorker(t *testing.T) {
+func (h *Harness) RebuildWorker(t TestContext) {
 	t.Helper()
 	implementation, err := worker.New(h.Repository, h.registry, h.Store, func(snapshot contracts.ExecutionSnapshot) (contracts.TextRefiner, error) {
 		return deepseek.New(deepseek.Config{

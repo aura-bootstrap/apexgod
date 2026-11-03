@@ -1,34 +1,75 @@
 // devlocal 本地 HTTP 入口:复用 HandleRequest,环境变量 DDB_ENDPOINT 指向
-// DynamoDB Local(默认 http://127.0.0.1:8000),监听 CARDKEY_ADDR(默认 :18090)。
+// DynamoDB Local,监听 CARDKEY_ADDR(默认 127.0.0.1:18090)。
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
 
+const generationAuthPath = "/internal/generation-auth"
+
+type memoryProviderSecrets struct {
+	mu       sync.Mutex
+	versions map[string]int
+}
+
+func (s *memoryProviderSecrets) PutSecretValue(_ context.Context, input *secretsmanager.PutSecretValueInput, _ ...func(*secretsmanager.Options)) (*secretsmanager.PutSecretValueOutput, error) {
+	if input == nil || input.SecretId == nil || input.SecretString == nil {
+		return nil, fmt.Errorf("secret id and value are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.versions == nil {
+		s.versions = make(map[string]int)
+	}
+	s.versions[*input.SecretId]++
+	version := fmt.Sprintf("sandbox-%d", s.versions[*input.SecretId])
+	return &secretsmanager.PutSecretValueOutput{ARN: input.SecretId, VersionId: aws.String(version)}, nil
+}
+
 func main() {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")), "test") {
+		log.Fatal("devlocal 仅允许 FENGSHEN_SLICER_RUNTIME=test")
+	}
+	if !loopbackHTTPURL(os.Getenv("DDB_ENDPOINT")) {
+		log.Fatal("devlocal 的 DDB_ENDPOINT 必须是回环 HTTP 地址")
+	}
 	srv, err := core.NewServerFromEnv(context.Background())
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
-	// 幂等种入 root(读 ADMIN_ROOT_PASSWORD);best-effort,失败仅日志。
+	srv.ConfigureProviderSecrets(&memoryProviderSecrets{},
+		envOr("DEEPSEEK_SECRET_ARN", "sandbox:deepseek"),
+		envOr("MINIMAX_SECRET_ARN", "sandbox:minimax"),
+	)
 	if err := srv.EnsureRoot(context.Background()); err != nil {
 		log.Printf("devlocal: 种入 root 跳过/失败: %v", err)
 	}
-	addr := os.Getenv("CARDKEY_ADDR")
-	if addr == "" {
-		addr = ":18090"
+	addr := envOr("CARDKEY_ADDR", "127.0.0.1:18090")
+	server := &http.Server{
+		Addr: addr, Handler: localHandler(srv), ReadHeaderTimeout: 5 * time.Second,
 	}
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		// 管理端 Web 跨域直调:线上由 Function URL 配 CORS,本地由 devlocal 自答预检。
+	log.Printf("devlocal 监听 %s (DDB_ENDPOINT=%s)", addr, os.Getenv("DDB_ENDPOINT"))
+	log.Fatal(server.ListenAndServe())
+}
+
+func localHandler(srv *core.Server) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("access-control-allow-origin", "*")
 		w.Header().Set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("access-control-allow-headers", "authorization, content-type")
@@ -36,27 +77,52 @@ func main() {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		body, _ := io.ReadAll(r.Body)
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 		path := r.URL.Path
 		if r.URL.RawQuery != "" {
 			path += "?" + r.URL.RawQuery
 		}
-		resp := srv.HandleRequest(r.Context(), core.Request{
-			Method:     r.Method,
-			Path:       path,
-			Body:       body,
-			SourceIP:   ip,
-			AuthHeader: r.Header.Get("Authorization"),
-		})
 		w.Header().Set("content-type", "application/json; charset=utf-8")
+		if r.URL.Path == generationAuthPath {
+			if r.Method != http.MethodPost || !net.ParseIP(ip).IsLoopback() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			var request core.GenerationAuthRequest
+			decoder := json.NewDecoder(strings.NewReader(string(body)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&request); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(srv.AuthorizeGeneration(r.Context(), request))
+			return
+		}
+		resp := srv.HandleRequest(r.Context(), core.Request{
+			Method: r.Method, Path: path, Body: body, SourceIP: ip, AuthHeader: r.Header.Get("Authorization"),
+		})
 		if !resp.OK {
 			w.WriteHeader(statusOfLocal(resp.Code))
 		}
 		_ = json.NewEncoder(w).Encode(resp)
 	})
-	log.Printf("devlocal 监听 %s (DDB_ENDPOINT=%s)", addr, os.Getenv("DDB_ENDPOINT"))
-	log.Fatal(http.ListenAndServe(addr, nil))
+}
+
+func loopbackHTTPURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
+}
+
+func envOr(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func statusOfLocal(code string) int {

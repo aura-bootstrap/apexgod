@@ -574,7 +574,7 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	t.Setenv(v3DataRootEnv, dataRoot)
 	t.Setenv(v3DatabaseFileEnv, "custom-v3.sqlite")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv(generationInsecureEnv, "1")
+	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
 	configPath := filepath.Join(exeDir, "config.json")
 	taskPath := filepath.Join(exeDir, "tasks.db")
 	configBytes := []byte("v2-config-must-not-be-read-or-migrated")
@@ -642,7 +642,7 @@ func TestNewServerDefaultV3DataRootIsolatesMutableState(t *testing.T) {
 	t.Setenv(v3DataRootEnv, "")
 	t.Setenv(v3DatabaseFileEnv, "")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv(generationInsecureEnv, "1")
+	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
 	v2Files := map[string]string{
 		"config.json":                    "v2-config",
 		"tasks.db":                       "v2-tasks",

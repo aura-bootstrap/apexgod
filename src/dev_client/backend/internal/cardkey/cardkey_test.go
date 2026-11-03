@@ -895,11 +895,35 @@ func TestSaveKeyFileAtomicOverwrite(t *testing.T) {
 
 // checkServer 强制 https;NewGuard 固定使用线上地址。
 func TestCheckServerHTTPS(t *testing.T) {
+	t.Setenv(runtimeEnvironmentVariable, "prod")
 	g := &Guard{Client: &Client{BaseURL: "http://invalid.example"}}
 	if err := g.checkServer(); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("http 应拒: %v", err)
 	}
 	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != ServerURL {
 		t.Fatalf("服务地址=%s, want %s", gu.Client.BaseURL, ServerURL)
+	}
+}
+
+func TestRuntimeSelectsServer(t *testing.T) {
+	for _, runtime := range []string{"", "prod"} {
+		t.Setenv(runtimeEnvironmentVariable, runtime)
+		t.Setenv(sandboxURLEnv, "http://127.0.0.1:19999")
+		if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != ServerURL {
+			t.Fatalf("runtime=%q 服务地址=%s, want %s", runtime, gu.Client.BaseURL, ServerURL)
+		}
+	}
+	t.Setenv(runtimeEnvironmentVariable, "test")
+	t.Setenv(sandboxURLEnv, "")
+	if gu := NewGuard(t.TempDir()); gu.Client.BaseURL != localServerURL {
+		t.Fatalf("test 默认服务地址=%s, want %s", gu.Client.BaseURL, localServerURL)
+	}
+	t.Setenv(sandboxURLEnv, "http://127.0.0.1:19999")
+	gu := NewGuard(t.TempDir())
+	if gu.Client.BaseURL != "http://127.0.0.1:19999" {
+		t.Fatalf("test 覆盖服务地址=%s", gu.Client.BaseURL)
+	}
+	if err := gu.checkServer(); err != nil {
+		t.Fatalf("test 本地 http 应可用: %v", err)
 	}
 }

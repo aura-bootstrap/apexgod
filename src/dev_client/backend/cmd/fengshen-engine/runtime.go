@@ -12,15 +12,13 @@ import (
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
 )
 
-const (
-	generationURLEnv      = "FENGSHEN_GENERATION_URL"
-	generationInsecureEnv = "FENGSHEN_GENERATION_ALLOW_INSECURE"
-)
+const generationURLEnv = "FENGSHEN_GENERATION_URL"
 
 func newGenerationClient() (*generationapi.Client, error) {
 	endpoint := strings.TrimSpace(os.Getenv(generationURLEnv))
@@ -29,7 +27,7 @@ func newGenerationClient() (*generationapi.Client, error) {
 		return nil, err
 	}
 	parsed, parseErr := url.Parse(endpoint)
-	if parseErr == nil && os.Getenv(generationInsecureEnv) == "1" {
+	if parseErr == nil && cardkey.IsTestRuntime() {
 		host := parsed.Hostname()
 		client.AllowInsecure = host == "127.0.0.1" || host == "localhost" || host == "::1"
 	}

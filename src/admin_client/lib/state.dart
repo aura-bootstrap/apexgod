@@ -3,21 +3,18 @@ import 'package:flutter/foundation.dart';
 import 'api.dart';
 import 'params_store.dart';
 import 'remember_store.dart';
+import 'runtime_config.dart';
 import 'token_store.dart';
 
-/// 管理端全局状态:固定线上服务地址 + 会话(session/username/role)+ 记住令牌。
+/// 管理端全局状态:按运行环境选择服务地址 + 会话(session/username/role)+ 记住令牌。
 /// 会话经 token_store 存放(桌面/移动=内存,Web=sessionStorage),不落盘;
 /// 记住令牌经 remember_store 持久化(桌面/移动=应用私有目录,Web=no-op),用于启动 renew 换发新会话。
 /// 二者皆不存密码。两级角色:root 拥有所有功能管理权(账号 + 业务),admin 只管业务;UI 据 role 分流导航。
 class AdminState extends ChangeNotifier {
   static const onlineBaseUrl =
       'https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws';
-  static const sandboxBaseUrl = String.fromEnvironment(
-    'SANDBOX_CARDKEY_URL',
-  );
 
-  final String baseUrl =
-      sandboxBaseUrl.isEmpty ? onlineBaseUrl : sandboxBaseUrl;
+  final String baseUrl = resolveAdminBaseUrl(onlineBaseUrl: onlineBaseUrl);
   String? _session;
   String _username = '';
   String _role = '';
