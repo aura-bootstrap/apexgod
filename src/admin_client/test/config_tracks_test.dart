@@ -1115,7 +1115,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: entry, matching: find.byIcon(Icons.swap_horiz)),
+      find.descendant(of: entry, matching: find.byIcon(Icons.repeat)),
       findsOneWidget,
     );
     expect(

@@ -373,13 +373,17 @@ class _NavTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
+            // 与管理版侧栏同构:圆角容器仅描左边框,左缘自然收成弧线
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
           ),
           child: Row(
             children: [

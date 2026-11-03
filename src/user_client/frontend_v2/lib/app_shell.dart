@@ -731,6 +731,7 @@ class _StatusBar extends StatelessWidget {
                           'V2',
                           style: TextStyle(
                             fontSize: 10,
+                            fontFamily: AppConst.fontMono,
                             fontWeight: FontWeight.w800,
                             height: 1,
                             color: t.surface,

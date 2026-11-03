@@ -46,17 +46,17 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFF161C28),
     dim: Color(0xFF5B6472),
     faint: Color(0xFF66717F), // 白底对比度 ≈4.8:1(原 8A93A3 仅 3.3:1,不达标)
-    primary: Color(0xFF3B5BFD),
-    primaryInk: Color(0xFF2E49D6),
-    primarySoft: Color(0xFFDEE6FF), // 选中底色加深(原 EDF1FF 对比太弱)
+    primary: Color(0xFF16A249),
+    primaryInk: Color(0xFF147638),
+    primarySoft: Color(0xFFDEF2E2), // 选中底色加深(原 EDF1FF 对比太弱)
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
     warn: Color(0xFFC98A0B),
     danger: Color(0xFFC03535),
     dangerSoft: Color(0xFFFBEAEA),
     consoleBg: Color(0xFF101623),
-    brandA: Color(0xFF3B5BFD),
-    brandB: Color(0xFF2E49D6),
+    brandA: Color(0xFF16A249),
+    brandB: Color(0xFF147638),
   );
 
   /// 深色(跟随系统)。
@@ -67,17 +67,17 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFFE9EDF5),
     dim: Color(0xFFB4BDCC),
     faint: Color(0xFF98A2B6),
-    primary: Color(0xFF6B85FF),
-    primaryInk: Color(0xFFC3CFFF),
-    primarySoft: Color(0xFF24305C),
+    primary: Color(0xFF38C276),
+    primaryInk: Color(0xFFA2E6BB),
+    primarySoft: Color(0xFF173626),
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
     warn: Color(0xFFE0A83C),
     danger: Color(0xFFE26868),
     dangerSoft: Color(0xFF3D2020),
     consoleBg: Color(0xFF0A0F17),
-    brandA: Color(0xFF5E79F0),
-    brandB: Color(0xFF3B5BFD),
+    brandA: Color(0xFF38C276),
+    brandB: Color(0xFF147638),
   );
 
   @override

@@ -50,7 +50,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.brandB,
   });
 
-  /// 浅色(方案 B:ModelSurge Upstream 翡翠绿控制台)。
+  /// 浅色(方案 B:ModelSurge Upstream 紫罗兰控制台)。
   static const light = AppTokens(
     bg: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
@@ -58,10 +58,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFF191C24),
     dim: Color(0xFF58616F),
     faint: Color(0xFF6A7381),
-    primary: Color(0xFF16A249),
-    primaryInk: Color(0xFF147638),
-    primarySoft: Color(0xFFDEF2E2),
-    primaryAction: Color(0xFF157E3C),
+    primary: Color(0xFF7C3AED),
+    primaryInk: Color(0xFF5B21B6),
+    primarySoft: Color(0xFFE6E1FB),
+    primaryAction: Color(0xFF6D28D9),
     onPrimaryAction: Color(0xFFFFFFFF),
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
@@ -74,8 +74,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     violet: Color(0xFF6D28D9),
     violetSoft: Color(0xFFF0EBFF),
     consoleBg: Color(0xFF101623),
-    brandA: Color(0xFF16A249),
-    brandB: Color(0xFF147638),
+    brandA: Color(0xFF8B5CF6),
+    brandB: Color(0xFF6D28D9),
   );
 
   /// 深色(跟随系统)。
@@ -86,10 +86,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFFE9EDF5),
     dim: Color(0xFFB4BDCC),
     faint: Color(0xFF98A2B6),
-    primary: Color(0xFF38C276),
-    primaryInk: Color(0xFFA2E6BB),
-    primarySoft: Color(0xFF173626),
-    primaryAction: Color(0xFF38C276),
+    primary: Color(0xFFA78BFA),
+    primaryInk: Color(0xFFD8CCFA),
+    primarySoft: Color(0xFF2A2347),
+    primaryAction: Color(0xFF9E8CFC),
     onPrimaryAction: Color(0xFF0E1219),
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
@@ -102,8 +102,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     violet: Color(0xFF9E8CFC),
     violetSoft: Color(0xFF2B2547),
     consoleBg: Color(0xFF0A0F17),
-    brandA: Color(0xFF38C276),
-    brandB: Color(0xFF147638),
+    brandA: Color(0xFFA78BFA),
+    brandB: Color(0xFF6D28D9),
   );
 
   @override
