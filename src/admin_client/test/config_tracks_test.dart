@@ -1107,6 +1107,17 @@ void main() {
       find.descendant(of: entry, matching: find.text('产品版本')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: entry, matching: find.byIcon(Icons.swap_horiz)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: entry,
+        matching: find.byIcon(Icons.keyboard_arrow_down),
+      ),
+      findsNothing,
+    );
     final capsule = tester.widget<Material>(
       find.byKey(const Key('status-version-capsule')),
     );

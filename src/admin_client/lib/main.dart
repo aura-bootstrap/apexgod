@@ -655,7 +655,7 @@ class _StatusBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 7),
                       Icon(
-                        Icons.keyboard_arrow_down,
+                        Icons.swap_horiz,
                         size: 13,
                         color: t.faint,
                       ),
