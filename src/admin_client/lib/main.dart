@@ -558,13 +558,17 @@ class _AdminShellState extends State<AdminShell> {
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: InkWell(
         key: Key('nav-item-${item.id}'),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         onTap: () => _onNav(item.id),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: on ? t.primarySoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
+            // 与 V2 侧栏同构:圆角容器仅描左边框,左缘自然收成弧线
+            border: on
+                ? Border(left: BorderSide(color: t.primary, width: 3))
+                : null,
           ),
           child: Row(
             children: [
@@ -660,7 +664,7 @@ class _StatusBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 7),
                       Icon(
-                        Icons.swap_horiz,
+                        Icons.repeat,
                         size: 13,
                         color: t.faint,
                       ),
