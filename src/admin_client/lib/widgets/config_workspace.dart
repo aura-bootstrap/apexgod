@@ -322,61 +322,54 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
     );
   }
 
-  /// 方案 A 页头:沉浸式紫渐变横幅(面包屑/标题/副标题/保存状态/导航开关)。
+  /// 方案 C 页头:品牌浅色渐变横幅 + 装饰圆弧 + 白面控件(面包屑/标题/副标题/保存状态/导航开关)。
   Widget _headerBanner() {
+    final t = context.tokens;
+    // 浅色底随品牌色派生:紫主题得淡紫、蓝主题得淡蓝。
+    final softBorder = Color.lerp(t.primarySoft, t.primary, 0.10)!;
+    final softDeco = Color.lerp(t.primarySoft, t.primary, 0.30)!;
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment(-1.0, -0.35),
-          end: Alignment(1.0, 0.35),
-          colors: [Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFF8B5CF6)],
-          stops: [0.0, 0.48, 1.0],
+          begin: const Alignment(-1.0, -0.35),
+          end: const Alignment(1.0, 0.35),
+          colors: [
+            Color.lerp(t.surface, t.primarySoft, 0.35)!,
+            Color.lerp(t.surface, t.primarySoft, 0.68)!,
+            t.primarySoft,
+          ],
+          stops: const [0.0, 0.55, 1.0],
         ),
+        border: Border.all(color: softBorder),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Stack(
         children: [
-          const Positioned(
-            right: -50,
-            top: -80,
-            width: 240,
-            height: 240,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [Color(0x4DFFFFFF), Colors.transparent],
-                ),
-              ),
-            ),
+          Positioned(
+            right: -30,
+            top: -46,
+            child: _decoArc(150, softDeco.withValues(alpha: .55)),
           ),
           Positioned(
-            right: 110,
-            bottom: -90,
-            width: 170,
-            height: 170,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0x38FFFFFF), width: 1.5),
-              ),
-            ),
+            right: 26,
+            bottom: -70,
+            child: _decoArc(120, softDeco.withValues(alpha: .40)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: const Color(0x29FFFFFF),
-                    border: Border.all(color: const Color(0x47FFFFFF)),
-                    borderRadius: BorderRadius.circular(11),
+                    color: t.surface,
+                    border: Border.all(color: softBorder),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.tune, size: 20, color: Colors.white),
+                  child: Icon(Icons.tune, size: 19, color: t.primaryAction),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -389,24 +382,24 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                           children: [
                             Text(
                               widget.sectionLabel,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: Color(0xB3FFFFFF),
+                                color: t.primaryAction.withValues(alpha: .85),
                               ),
                             ),
-                            const Icon(
+                            Icon(
                               Icons.chevron_right,
                               size: 12,
-                              color: Color(0x8CFFFFFF),
+                              color: t.primaryAction.withValues(alpha: .6),
                             ),
                           ],
                         ),
                       Text(
                         widget.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          color: t.ink,
                         ),
                       ),
                       if (widget.subtitle.isNotEmpty)
@@ -414,10 +407,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             widget.subtitle,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xCCFFFFFF),
-                            ),
+                            style: TextStyle(fontSize: 12, color: t.dim),
                           ),
                         ),
                     ],
@@ -433,9 +423,9 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                       () => _navigationVisible = !_navigationVisible,
                     ),
                     style: IconButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: const Color(0x24FFFFFF),
-                      side: const BorderSide(color: Color(0x42FFFFFF)),
+                      foregroundColor: t.dim,
+                      backgroundColor: t.surface,
+                      side: BorderSide(color: softBorder),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -452,4 +442,14 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
       ),
     );
   }
+
+  /// 方案 C 装饰圆弧:仅描边的半透明圆,压低存在感。
+  Widget _decoArc(double size, Color color) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: color, width: 1.5),
+        ),
+      );
 }

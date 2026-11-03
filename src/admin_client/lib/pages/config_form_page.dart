@@ -126,16 +126,13 @@ class SaveStateText extends StatelessWidget {
       SavePhase.idle => ('', t.faint),
     };
     if (text.isEmpty) return const SizedBox.shrink();
+    final failed = store.savePhase == SavePhase.failed;
     final label = Text(
       text,
       style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        color: onBanner
-            ? (store.savePhase == SavePhase.failed
-                ? const Color(0xFFFFD7D7)
-                : const Color(0xEBFFFFFF))
-            : color,
+        color: onBanner ? (failed ? t.danger : t.dim) : color,
       ),
     );
     if (!onBanner) {
@@ -144,8 +141,10 @@ class SaveStateText extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0x24FFFFFF),
-        border: Border.all(color: const Color(0x3DFFFFFF)),
+        color: failed ? t.dangerSoft : t.surface,
+        border: failed
+            ? null
+            : Border.all(color: Color.lerp(t.primarySoft, t.primary, 0.10)!),
         borderRadius: BorderRadius.circular(999),
       ),
       child: label,
