@@ -604,8 +604,13 @@ class _StatusBar extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
         children: [
+          _usageBadge('CPU 0%', 0, t),
+          const SizedBox(width: 5),
+          _usageBadge('GPU 0%', 0, t),
+          const SizedBox(width: 5),
+          _usageBadge('MEM 0%', 0, t),
+          const Spacer(),
           Material(
             key: const Key('status-version-capsule'),
             color: t.primarySoft.withValues(alpha: .45),
@@ -669,6 +674,44 @@ class _StatusBar extends StatelessWidget {
       ),
     );
   }
+}
+
+Color usageBadgeColor(double value) {
+  final ratio = value.clamp(0, 100).toDouble() / 100;
+  return HSVColor.fromAHSV(1, 240 * (1 - ratio), 0.72, 0.92).toColor();
+}
+
+Widget _usageBadge(String label, double value, AppTokens t) {
+  final background = usageBadgeColor(value);
+  final foreground =
+      ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+      ? t.surface
+      : t.ink;
+  final style = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    color: foreground,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+  final prefix = label.split(' ').first;
+  final probe = '$prefix 99%';
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: Color.lerp(background, t.ink, 0.18)!),
+    ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        ExcludeSemantics(
+          child: Opacity(opacity: 0, child: Text(probe, style: style)),
+        ),
+        Text(label, style: style),
+      ],
+    ),
+  );
 }
 
 class _NavGroup {

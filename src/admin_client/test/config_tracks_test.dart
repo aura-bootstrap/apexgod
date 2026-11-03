@@ -1088,7 +1088,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('状态栏版本入口打开现有对话框并同步当前轨道', (tester) async {
+  testWidgets('状态栏展示资源指标且版本入口同步当前轨道', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -1096,9 +1096,16 @@ void main() {
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
+    final statusBar = find.byKey(const Key('admin-status-bar'));
     final entry = find.byKey(const Key('status-version-switch'));
     expect(entry, findsOneWidget);
-    expect(tester.getSize(find.byKey(const Key('admin-status-bar'))).height, 34);
+    expect(tester.getSize(statusBar).height, 34);
+    for (final label in ['CPU 0%', 'GPU 0%', 'MEM 0%']) {
+      expect(
+        find.descendant(of: statusBar, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
     expect(
       find.descendant(of: entry, matching: find.text('V3')),
       findsOneWidget,
