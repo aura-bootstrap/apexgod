@@ -2,9 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_user_client/responsive.dart';
 
 void main() {
-  test('内容区限宽:≥1500 限 1100,否则铺满', () {
-    expect(Responsive.contentMaxWidth(2560), 1100);
-    expect(Responsive.contentMaxWidth(1500), 1100);
+  test('内容区在窗口与全屏均使用可用宽度', () {
+    expect(Responsive.contentMaxWidth(2560), 2560);
+    expect(Responsive.contentMaxWidth(1500), 1500);
     expect(Responsive.contentMaxWidth(1280), 1280);
     expect(Responsive.contentMaxWidth(1100), 1100);
   });
