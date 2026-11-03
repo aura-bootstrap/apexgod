@@ -527,7 +527,7 @@ class AppState extends ChangeNotifier {
     await refreshTasks();
   }
 
-  Future<void> refreshRunState() async {
+  Future<bool> refreshRunState() async {
     try {
       final next = await client.runState();
       running = next.running;
@@ -548,7 +548,10 @@ class AppState extends ChangeNotifier {
         }).catchError((_) {});
       }
       notifyListeners();
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _connectEvents() {

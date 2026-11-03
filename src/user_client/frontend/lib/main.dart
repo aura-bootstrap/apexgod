@@ -10,6 +10,7 @@ import 'engine_client.dart';
 import 'error_widget_capture.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
+import 'product_version_switch.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets/ffmpeg_help_dialog.dart';
@@ -114,6 +115,32 @@ class _RootState extends State<Root> with WindowListener {
     if (mounted) setState(() => booting = false);
   }
 
+  Future<String?> _switchProductVersion(String targetVersion) {
+    return switchProductVersion(
+      currentVersion: 'v3',
+      targetVersion: targetVersion,
+      refreshRunState: state.refreshRunState,
+      hasActiveTasks: () =>
+          state.running || state.activeTaskIds.isNotEmpty || state.queuedCount > 0,
+      launchTarget: () async {
+        final executable = File(Platform.resolvedExecutable);
+        final target = File(
+          '${executable.parent.path}${Platform.pathSeparator}v2${Platform.pathSeparator}fengshen-slicer-ui.exe',
+        );
+        if (!await target.exists()) {
+          throw StateError('未找到 V2 程序，请重新安装完整客户端。');
+        }
+        await Process.start(
+          target.path,
+          const [],
+          workingDirectory: target.parent.path,
+          mode: ProcessStartMode.detached,
+        );
+      },
+      closeCurrent: onWindowClose,
+    );
+  }
+
   @override
   Future<void> onWindowClose() async {
     if (_closing) return;
@@ -191,6 +218,7 @@ class _RootState extends State<Root> with WindowListener {
           },
           themeMode: widget.themeMode,
           onCycleTheme: widget.onCycleTheme,
+          onSwitchProductVersion: _switchProductVersion,
           child: page,
         );
       },

@@ -129,6 +129,7 @@ void main() {
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
+        onSwitchProductVersion: (_) async => null,
         child: const SizedBox(),
       ),
     ));
@@ -189,6 +190,7 @@ void main() {
           onNav: (_) {},
           themeMode: ThemeMode.light,
           onCycleTheme: () {},
+          onSwitchProductVersion: (_) async => null,
           child: const SizedBox(),
         ),
       ));

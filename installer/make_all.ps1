@@ -249,16 +249,18 @@ function Copy-DirectoryContents {
 function Copy-WhitelistedFlutter {
   param(
     [Parameter(Mandatory = $true)]$Definition,
-    [Parameter(Mandatory = $true)][datetime]$StartedUtc
+    [Parameter(Mandatory = $true)][datetime]$StartedUtc,
+    [switch]$V2
   )
 
-  $source = $Definition.FlutterReleaseDir
-  $destination = $Definition.ReleaseDir
+  $source = if ($V2) { $Definition.V2FlutterReleaseDir } else { $Definition.FlutterReleaseDir }
+  $destination = if ($V2) { Join-Path $Definition.ReleaseDir 'v2' } else { $Definition.ReleaseDir }
   $sourceUi = Join-Path $source $Definition.SourceUiName
   $sourceAppSo = Join-Path $source 'data/app.so'
   Assert-FreshFile -Path $sourceUi -NotBefore $StartedUtc
   Assert-FreshFile -Path $sourceAppSo -NotBefore $StartedUtc
 
+  New-Item -ItemType Directory -Path $destination -Force | Out-Null
   Copy-Item -LiteralPath $sourceUi -Destination (Join-Path $destination $Definition.DeployedUiName)
   $dlls = @(Get-ChildItem -LiteralPath $source -Filter '*.dll' -File)
   if ($dlls.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $source 'flutter_windows.dll') -PathType Leaf)) {
@@ -347,6 +349,21 @@ function Get-InstallerBaseName {
   return $base
 }
 
+function Read-PubspecVersion {
+  param([Parameter(Mandatory = $true)][string]$FrontendDir)
+
+  $path = Join-Path $FrontendDir 'pubspec.yaml'
+  $text = [IO.File]::ReadAllText($path)
+  $matches = [regex]::Matches($text, '(?m)^version:[ \t]*(?<version>[^+\s]+)\+(?<build>[0-9]+)[ \t]*(?:#.*)?\r?$')
+  if ($matches.Count -ne 1) {
+    throw "Expected exactly one pubspec version in $path."
+  }
+  return [pscustomobject]@{
+    Version = $matches[0].Groups['version'].Value
+    Build = [int]$matches[0].Groups['build'].Value
+  }
+}
+
 function Get-ChannelDefinitions {
   param(
     [Parameter(Mandatory = $true)][string]$Root,
@@ -361,6 +378,10 @@ function Get-ChannelDefinitions {
       FrontendDir = Join-Path $Root 'src/user_client/frontend'
       BackendDir = Join-Path $Root 'src/user_client/backend'
       FlutterReleaseDir = Join-Path $Root 'src/user_client/frontend/build/windows/x64/runner/Release'
+      IncludeV2 = $true
+      V2FrontendDir = Join-Path $Root 'src/user_client/frontend_v2'
+      V2BackendDir = Join-Path $Root 'src/user_client/backend_v2'
+      V2FlutterReleaseDir = Join-Path $Root 'src/user_client/frontend_v2/build/windows/x64/runner/Release'
       ReleaseDir = Join-Path $WorkRoot 'release/user_client'
       OutputDir = Join-Path $WorkRoot 'output/user'
       SetupPath = Join-Path $Root 'installer/user_client/setup.iss'
@@ -377,6 +398,10 @@ function Get-ChannelDefinitions {
       FrontendDir = Join-Path $Root 'src/dev_client/frontend'
       BackendDir = Join-Path $Root 'src/dev_client/backend'
       FlutterReleaseDir = Join-Path $Root 'src/dev_client/frontend/build/windows/x64/runner/Release'
+      IncludeV2 = $true
+      V2FrontendDir = Join-Path $Root 'src/dev_client/frontend_v2'
+      V2BackendDir = Join-Path $Root 'src/dev_client/backend_v2'
+      V2FlutterReleaseDir = Join-Path $Root 'src/dev_client/frontend_v2/build/windows/x64/runner/Release'
       ReleaseDir = Join-Path $WorkRoot 'release/dev_client'
       OutputDir = Join-Path $WorkRoot 'output/dev'
       SetupPath = Join-Path $Root 'installer/dev_client/setup.iss'
@@ -393,6 +418,10 @@ function Get-ChannelDefinitions {
       FrontendDir = Join-Path $Root 'src/admin_client'
       BackendDir = $null
       FlutterReleaseDir = Join-Path $Root 'src/admin_client/build/windows/x64/runner/Release'
+      IncludeV2 = $false
+      V2FrontendDir = $null
+      V2BackendDir = $null
+      V2FlutterReleaseDir = $null
       ReleaseDir = Join-Path $WorkRoot 'release/admin_client/windows'
       OutputDir = Join-Path $WorkRoot 'output/admin'
       SetupPath = Join-Path $Root 'installer/admin_client/setup.iss'
@@ -406,6 +435,14 @@ function Get-ChannelDefinitions {
     }
   )
   foreach ($definition in $definitions) {
+    if ($definition.IncludeV2) {
+      $v2 = Read-PubspecVersion -FrontendDir $definition.V2FrontendDir
+      $definition | Add-Member -NotePropertyName V2Version -NotePropertyValue $v2.Version
+      $definition | Add-Member -NotePropertyName V2Build -NotePropertyValue $v2.Build
+    } else {
+      $definition | Add-Member -NotePropertyName V2Version -NotePropertyValue $null
+      $definition | Add-Member -NotePropertyName V2Build -NotePropertyValue 0
+    }
     $definition | Add-Member -NotePropertyName InstallerBaseName -NotePropertyValue (Get-InstallerBaseName -SetupPath $definition.SetupPath -Version $Version -Build $Build)
   }
   return $definitions
@@ -455,6 +492,16 @@ function Build-WindowsChannel {
     Invoke-Native -FilePath 'go' -WorkingDirectory $Definition.BackendDir -Arguments $arguments
     Assert-FreshFile -Path $enginePath -NotBefore $started
   }
+  if ($Definition.IncludeV2) {
+    $engineV2Path = Join-Path $Definition.ReleaseDir 'fengshen-engine-v2.exe'
+    $v2Arguments = @('build', '-trimpath')
+    if ($Definition.InternalFlavor) {
+      $v2Arguments += @('-ldflags', '-X fengshen-slicer/internal/build.Flavor=internal')
+    }
+    $v2Arguments += @('-o', $engineV2Path, './cmd/fengshen-engine')
+    Invoke-Native -FilePath 'go' -WorkingDirectory $Definition.V2BackendDir -Arguments $v2Arguments
+    Assert-FreshFile -Path $engineV2Path -NotBefore $started
+  }
 
   Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @('clean')
   Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @(
@@ -463,6 +510,16 @@ function Build-WindowsChannel {
   $sourceUi = Join-Path $Definition.FlutterReleaseDir $Definition.SourceUiName
   Assert-WindowsVersion -Path $sourceUi -Expected "$Version+$Build"
   $appSoHash = Copy-WhitelistedFlutter -Definition $Definition -StartedUtc $started
+  $v2AppSoHash = $null
+  if ($Definition.IncludeV2) {
+    Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.V2FrontendDir -Arguments @('clean')
+    Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.V2FrontendDir -Arguments @(
+      'build', 'windows', '--release', '--build-name', $Definition.V2Version, '--build-number', [string]$Definition.V2Build
+    )
+    $sourceV2Ui = Join-Path $Definition.V2FlutterReleaseDir $Definition.SourceUiName
+    Assert-WindowsVersion -Path $sourceV2Ui -Expected "$($Definition.V2Version)+$($Definition.V2Build)"
+    $v2AppSoHash = Copy-WhitelistedFlutter -Definition $Definition -StartedUtc $started -V2
+  }
   if ($Definition.IncludeEngine) {
     Copy-RuntimeAssets -Root $Root -ReleaseDir $Definition.ReleaseDir
   }
@@ -472,6 +529,7 @@ function Build-WindowsChannel {
   return [pscustomobject]@{
     StartedUtc = $started
     AppSoSha256 = $appSoHash
+    V2AppSoSha256 = $v2AppSoHash
     SourceCommit = Get-CurrentHead -Root $Root
   }
 }
@@ -552,6 +610,15 @@ function New-ChannelReceipt {
   if ($appSoHash -cne $Evidence.AppSoSha256) {
     throw "data/app.so changed during $($Definition.Channel) assembly."
   }
+  $v2AppSoHash = $null
+  if ($Definition.IncludeV2) {
+    $v2AppSoPath = Join-Path $Definition.ReleaseDir 'v2/data/app.so'
+    Assert-FreshFile -Path $v2AppSoPath -NotBefore $Evidence.StartedUtc
+    $v2AppSoHash = Get-Sha256 -Path $v2AppSoPath
+    if ($v2AppSoHash -cne $Evidence.V2AppSoSha256) {
+      throw "v2/data/app.so changed during $($Definition.Channel) assembly."
+    }
+  }
   $files = @(Get-ChildItem -LiteralPath $Definition.OutputDir -File)
   $names = @($files | ForEach-Object { $_.Name })
   Assert-InstallerSet -Definition $Definition -Names $names
@@ -566,6 +633,7 @@ function New-ChannelReceipt {
     SourceCommit = $SourceCommit
     StartedUtc = $Evidence.StartedUtc
     AppSoSha256 = $appSoHash
+    V2AppSoSha256 = $v2AppSoHash
     Artifacts = $artifacts
   }
 }
@@ -606,6 +674,17 @@ function Assert-ChannelRelease {
   Assert-FreshFile -Path $appSoPath -NotBefore $Receipt.StartedUtc
   if ((Get-Sha256 -Path $appSoPath) -cne $Receipt.AppSoSha256) {
     throw "data/app.so hash mismatch for $($definition.Channel)."
+  }
+  if ($definition.IncludeV2) {
+    $v2UiPath = Join-Path $definition.ReleaseDir "v2/$($definition.DeployedUiName)"
+    Assert-FreshFile -Path $v2UiPath -NotBefore $Receipt.StartedUtc
+    Assert-WindowsVersion -Path $v2UiPath -Expected "$($definition.V2Version)+$($definition.V2Build)" -Reader $WindowsInfoReader
+    Assert-FreshFile -Path (Join-Path $definition.ReleaseDir 'fengshen-engine-v2.exe') -NotBefore $Receipt.StartedUtc
+    $v2AppSoPath = Join-Path $definition.ReleaseDir 'v2/data/app.so'
+    Assert-FreshFile -Path $v2AppSoPath -NotBefore $Receipt.StartedUtc
+    if ((Get-Sha256 -Path $v2AppSoPath) -cne $Receipt.V2AppSoSha256) {
+      throw "v2/data/app.so hash mismatch for $($definition.Channel)."
+    }
   }
 
   $actualFiles = @(Get-ChildItem -LiteralPath $definition.OutputDir -File)

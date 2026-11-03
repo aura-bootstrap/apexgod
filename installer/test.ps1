@@ -131,6 +131,9 @@ function New-TestDefinition {
     OutputDir = Join-Path $Root "output/$Channel"
     DeployedUiName = "$Channel-ui.exe"
     IncludeEngine = $Channel -ne 'admin'
+    IncludeV2 = $Channel -ne 'admin'
+    V2Version = '2.0.0'
+    V2Build = 1
     RequiresVolumes = $requiresVolumes
     ExtraArtifacts = @()
     InstallerBaseName = "$Channel-v3.0.0-installer"
@@ -141,6 +144,7 @@ function New-GroupFixture {
   $root = New-FixtureRoot
   $receipts = @()
   $sourceAppPaths = @{}
+  $sourceV2AppPaths = @{}
   foreach ($channel in @('user', 'dev', 'admin')) {
     $definition = New-TestDefinition -Root $root -Channel $channel
     New-Item -ItemType Directory -Path (Join-Path $definition.ReleaseDir 'data') -Force | Out-Null
@@ -153,6 +157,16 @@ function New-GroupFixture {
     Write-TestFile -Path $sourceApp -Text "fresh-app-so-$channel"
     $sourceAppPaths[$channel] = $sourceApp
     Write-TestFile -Path (Join-Path $definition.ReleaseDir 'data/app.so') -Text "fresh-app-so-$channel"
+    $v2AppSoHash = $null
+    if ($definition.IncludeV2) {
+      Write-TestFile -Path (Join-Path $definition.ReleaseDir 'fengshen-engine-v2.exe') -Text "fresh-engine-v2-$channel"
+      Write-TestFile -Path (Join-Path $definition.ReleaseDir "v2/$($definition.DeployedUiName)") -Text "fresh-ui-v2-$channel"
+      $sourceV2App = Join-Path $root "built/$channel/v2/data/app.so"
+      Write-TestFile -Path $sourceV2App -Text "fresh-app-so-v2-$channel"
+      $sourceV2AppPaths[$channel] = $sourceV2App
+      Write-TestFile -Path (Join-Path $definition.ReleaseDir 'v2/data/app.so') -Text "fresh-app-so-v2-$channel"
+      $v2AppSoHash = Get-Sha256 -Path $sourceV2App
+    }
     Write-TestFile -Path (Join-Path $definition.OutputDir ($definition.InstallerBaseName + '.exe')) -Text "fresh-installer-$channel"
     if ($definition.RequiresVolumes) {
       Write-TestFile -Path (Join-Path $definition.OutputDir ($definition.InstallerBaseName + '-1.bin')) -Text "volume-1-$channel"
@@ -161,6 +175,7 @@ function New-GroupFixture {
     $evidence = [pscustomobject]@{
       StartedUtc = [DateTime]::UtcNow.AddSeconds(-2)
       AppSoSha256 = Get-Sha256 -Path $sourceApp
+      V2AppSoSha256 = $v2AppSoHash
       SourceCommit = $script:TestCommit
     }
     $receipts += New-ChannelReceipt -Definition $definition -Evidence $evidence -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit
@@ -170,6 +185,8 @@ function New-GroupFixture {
     $expected = '3.0.0+1'
     if ($Path -match '[\\/]output[\\/]') {
       $expected = '3.0.0.1'
+    } elseif ($Path -match '[\\/]v2[\\/]') {
+      $expected = '2.0.0+1'
     }
     return [pscustomobject]@{ FileVersion = $expected; ProductVersion = $expected }
   }
@@ -178,6 +195,7 @@ function New-GroupFixture {
     Receipts = $receipts
     Reader = $reader
     SourceAppPaths = $sourceAppPaths
+    SourceV2AppPaths = $sourceV2AppPaths
   }
 }
 
@@ -352,6 +370,35 @@ Invoke-Test 'wrong deployed app.so hash is rejected' {
   Assert-Throws { Assert-GroupFixture -Fixture $fixture } 'app.so hash mismatch'
 }
 
+Invoke-Test 'missing V2 engine is rejected' {
+  $fixture = New-GroupFixture
+  $dev = $fixture.Receipts[1].Definition
+  Remove-Item -LiteralPath (Join-Path $dev.ReleaseDir 'fengshen-engine-v2.exe')
+  Assert-Throws { Assert-GroupFixture -Fixture $fixture } 'Missing required artifact'
+}
+
+Invoke-Test 'wrong deployed V2 app.so hash is rejected' {
+  $fixture = New-GroupFixture
+  $dev = $fixture.Receipts[1].Definition
+  Write-TestFile -Path (Join-Path $dev.ReleaseDir 'v2/data/app.so') -Text 'wrong-v2-app-so'
+  Assert-Throws { Assert-GroupFixture -Fixture $fixture } 'v2/data/app.so hash mismatch'
+}
+
+Invoke-Test 'V2 Windows version drift is rejected' {
+  $fixture = New-GroupFixture
+  $originalReader = $fixture.Reader
+  $badReader = {
+    param($Path)
+    if ($Path -match '[\\/]v2[\\/]') {
+      return [pscustomobject]@{ FileVersion = '2.0.1+1'; ProductVersion = '2.0.1+1' }
+    }
+    return & $originalReader $Path
+  }
+  Assert-Throws {
+    Assert-ReleaseGroup -Receipts $fixture.Receipts -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit -WindowsInfoReader $badReader
+  } 'Windows version mismatch'
+}
+
 Invoke-Test 'missing installer volume is rejected' {
   $fixture = New-GroupFixture
   $user = $fixture.Receipts[0].Definition
@@ -377,6 +424,8 @@ Invoke-Test 'Inno padded version strings are accepted' {
     $expected = '3.0.0+1'
     if ($Path -match '[\\/]output[\\/]') {
       $expected = '3.0.0.1'
+    } elseif ($Path -match '[\\/]v2[\\/]') {
+      $expected = '2.0.0+1'
     }
     return [pscustomobject]@{
       FileVersion = $expected.PadRight(20)
@@ -465,6 +514,7 @@ Invoke-Test 'release gate rejects Provider canaries in installers and release me
   $evidence = [pscustomobject]@{
     StartedUtc = [DateTime]::UtcNow.AddSeconds(-2)
     AppSoSha256 = Get-Sha256 -Path $installerFixture.SourceAppPaths['user']
+    V2AppSoSha256 = Get-Sha256 -Path $installerFixture.SourceV2AppPaths['user']
     SourceCommit = $script:TestCommit
   }
   $installerFixture.Receipts[0] = New-ChannelReceipt -Definition $user -Evidence $evidence -Version '3.0.0' -Build 1 -SourceCommit $script:TestCommit
@@ -526,6 +576,33 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
   Assert-True ($setup.Contains('Type: files; Name: "{app}\v3-data\app.lock"')) 'Uninstall lock cleanup escaped the V3 data root.'
   Assert-True ($make.Contains("'v3-data'")) 'Packaging cleanup omits V3 runtime data.'
+}
+
+Invoke-Test 'dual-track definitions retain independent V2 pubspec versions' {
+  $truth = Read-VersionTruth -Root $script:RepoRoot
+  $workRoot = New-FixtureRoot
+  $definitions = @(Get-ChannelDefinitions -Root $script:RepoRoot -WorkRoot $workRoot -Version $truth.Version -Build $truth.Build)
+  foreach ($channel in @('user', 'dev')) {
+    $definition = @($definitions | Where-Object { $_.Channel -ceq $channel })[0]
+    $v2 = Read-PubspecVersion -FrontendDir $definition.V2FrontendDir
+    Assert-True $definition.IncludeV2 "$channel must include V2."
+    Assert-Equal $v2.Version $definition.V2Version "$channel V2 version."
+    Assert-Equal $v2.Build $definition.V2Build "$channel V2 build."
+    Assert-True ($definition.V2Version -ne $truth.Version) "$channel V2 version must remain independent from V3."
+  }
+  $admin = @($definitions | Where-Object { $_.Channel -ceq 'admin' })[0]
+  Assert-True (-not $admin.IncludeV2) 'Admin must remain V3-only.'
+}
+
+Invoke-Test 'user and dev installers default to V3 and clean the V2 root lock' {
+  foreach ($channel in @('user', 'dev')) {
+    $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
+    Assert-True ($setup.Contains('#define MyAppExeName "fengshen-slicer-ui.exe"')) "$channel default executable drifted."
+    Assert-True ($setup.Contains('Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon')) "$channel desktop shortcut must open root V3."
+    Assert-True ($setup.Contains('Type: files; Name: "{app}\app.lock"')) "$channel uninstall must clean the V2 root lock."
+    $general = [regex]::Match($setup, '(?m)^Source: "\{#MyReleaseDir\}\\\*"; DestDir: "\{app\}"; Flags: .*recursesubdirs.*$')
+    Assert-True $general.Success "$channel installer must recursively include the v2 payload."
+  }
 }
 
 Invoke-Test 'development build credentials are validated and normalized to base64' {

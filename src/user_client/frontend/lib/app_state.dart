@@ -575,7 +575,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshRunState() async {
+  Future<bool> refreshRunState() async {
     try {
       final next = await client.runState();
       running = next.running;
@@ -598,7 +598,10 @@ class AppState extends ChangeNotifier {
         }).catchError((_) {});
       }
       notifyListeners();
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Map<String, dynamic>> scan() => client.scan();

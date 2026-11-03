@@ -305,6 +305,7 @@ void main() {
         state: harness.state,
         currentNav: 'tasks',
         onNav: (_) {},
+        onSwitchProductVersion: (_) async => null,
         child: const Placeholder(),
       ),
     ));
@@ -338,7 +339,11 @@ void main() {
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
-    expect(find.text('v$kAppVersion'), findsOneWidget);
+    expect(find.byKey(const Key('status-version-capsule')), findsOneWidget);
+    expect(find.text('V3'), findsOneWidget);
+    expect(find.text('产品版本'), findsOneWidget);
+    expect(find.byIcon(Icons.repeat), findsOneWidget);
+    expect(find.text('v$kAppVersion'), findsNothing);
   });
 
   testWidgets('RunPage hides logs until a task is selected', (tester) async {

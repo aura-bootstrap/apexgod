@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
+import 'product_version_switch.dart';
 import 'theme.dart';
 
 class NavItem {
@@ -27,6 +28,7 @@ class AppShell extends StatelessWidget {
   final String currentNav;
   final ValueChanged<String> onNav;
   final Widget child;
+  final ProductVersionSwitchHandler onSwitchProductVersion;
 
   const AppShell({
     super.key,
@@ -34,6 +36,7 @@ class AppShell extends StatelessWidget {
     required this.currentNav,
     required this.onNav,
     required this.child,
+    required this.onSwitchProductVersion,
   });
 
   @override
@@ -47,7 +50,10 @@ class AppShell extends StatelessWidget {
             Expanded(child: child),
           ]),
         ),
-        _StatusBar(state: state),
+        _StatusBar(
+          state: state,
+          onSwitchProductVersion: onSwitchProductVersion,
+        ),
       ]),
     );
   }
@@ -55,7 +61,11 @@ class AppShell extends StatelessWidget {
 
 class _StatusBar extends StatelessWidget {
   final AppState state;
-  const _StatusBar({required this.state});
+  final ProductVersionSwitchHandler onSwitchProductVersion;
+  const _StatusBar({
+    required this.state,
+    required this.onSwitchProductVersion,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -151,9 +161,9 @@ class _StatusBar extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 16),
-          Text(
-            'v$kAppVersion',
-            style: TextStyle(fontSize: 11.5, color: t.faint),
+          ProductVersionCapsule(
+            currentVersion: 'v3',
+            onSwitch: onSwitchProductVersion,
           ),
         ],
       ),

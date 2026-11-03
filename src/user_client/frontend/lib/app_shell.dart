@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../app_state.dart';
+import '../product_version_switch.dart';
 import '../theme.dart';
 import '../widgets/license_card.dart';
 
@@ -32,6 +33,7 @@ class AppShell extends StatelessWidget {
   final Widget child;
   final ThemeMode themeMode;
   final VoidCallback onCycleTheme;
+  final ProductVersionSwitchHandler onSwitchProductVersion;
   const AppShell({
     super.key,
     required this.state,
@@ -40,6 +42,7 @@ class AppShell extends StatelessWidget {
     required this.child,
     required this.themeMode,
     required this.onCycleTheme,
+    required this.onSwitchProductVersion,
   });
 
   @override
@@ -60,7 +63,10 @@ class AppShell extends StatelessWidget {
               ],
             ),
           ),
-          _StatusBar(state: state),
+          _StatusBar(
+            state: state,
+            onSwitchProductVersion: onSwitchProductVersion,
+          ),
         ],
       ),
     );
@@ -397,7 +403,11 @@ class _NavTile extends StatelessWidget {
 
 class _StatusBar extends StatelessWidget {
   final AppState state;
-  const _StatusBar({required this.state});
+  final ProductVersionSwitchHandler onSwitchProductVersion;
+  const _StatusBar({
+    required this.state,
+    required this.onSwitchProductVersion,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -496,9 +506,9 @@ class _StatusBar extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 16),
-          Text(
-            'v$kAppVersion',
-            style: TextStyle(fontSize: 11.5, color: t.faint),
+          ProductVersionCapsule(
+            currentVersion: 'v3',
+            onSwitch: onSwitchProductVersion,
           ),
         ],
       ),

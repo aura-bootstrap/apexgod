@@ -56,6 +56,7 @@ void main() {
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
+        onSwitchProductVersion: (_) async => null,
         child: TasksPage(state: state),
       ),
     ));
@@ -87,6 +88,7 @@ void main() {
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
+        onSwitchProductVersion: (_) async => null,
         child: RunPage(state: state),
       ),
     ));

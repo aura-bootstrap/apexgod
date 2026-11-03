@@ -66,6 +66,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
-; 卸载只清理 V3 自己数据根中的锁文件,不触碰 V2 目录或授权数据
+; 卸载清理 V3 数据根与 V2 根锁,不删除配置或授权数据
 [UninstallDelete]
 Type: files; Name: "{app}\v3-data\app.lock"
+Type: files; Name: "{app}\app.lock"
