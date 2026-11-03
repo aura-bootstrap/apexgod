@@ -7,6 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
@@ -34,6 +38,42 @@ func NewDynamoDBRepository(client DynamoDBAPI, table string) (*DynamoDBRepositor
 		return nil, errors.New("DynamoDB client and table are required")
 	}
 	return &DynamoDBRepository{client: client, table: table}, nil
+}
+
+func NewDynamoDBClient(cfg aws.Config) (*dynamodb.Client, error) {
+	runtime := strings.ToLower(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")))
+	if runtime != "" && runtime != "test" && runtime != "prod" {
+		return nil, fmt.Errorf("FENGSHEN_SLICER_RUNTIME 仅支持 test/prod: %s", runtime)
+	}
+	if runtime != "test" {
+		return dynamodb.NewFromConfig(cfg), nil
+	}
+	endpoint := strings.TrimSpace(os.Getenv("DDB_ENDPOINT"))
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:8000"
+	}
+	if !loopbackHTTPURL(endpoint) {
+		return nil, fmt.Errorf("test 环境的 DDB_ENDPOINT 必须是回环 HTTP 地址")
+	}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	return dynamodb.NewFromConfig(cfg, func(options *dynamodb.Options) {
+		options.BaseEndpoint = aws.String(endpoint)
+		options.Credentials = aws.NewCredentialsCache(aws.CredentialsProviderFunc(
+			func(context.Context) (aws.Credentials, error) {
+				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
+			}))
+	}), nil
+}
+
+func loopbackHTTPURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 type storedJob struct {

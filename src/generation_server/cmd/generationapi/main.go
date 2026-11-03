@@ -14,7 +14,6 @@ import (
 	"fengshen-slicer/generation_server/internal/worker"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	lambdaservice "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -38,7 +37,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("generationapi AWS config: %v", err)
 	}
-	repository, err := jobs.NewDynamoDBRepository(dynamodb.NewFromConfig(cfg), table)
+	database, err := jobs.NewDynamoDBClient(cfg)
+	if err != nil {
+		log.Fatalf("generationapi database: %v", err)
+	}
+	repository, err := jobs.NewDynamoDBRepository(database, table)
 	if err != nil {
 		log.Fatalf("generationapi repository: %v", err)
 	}

@@ -2,7 +2,11 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -29,8 +33,8 @@ type Server struct {
 	Now func() time.Time // 时钟注入点(测试固定时钟)
 }
 
-// NewServerFromEnv 按环境变量构建:TABLE_REDIMO/SESSION_KEY/ADMIN_ROOT_PASSWORD/MASTER_KEY,
-// DDB_ENDPOINT 非空走本地(开发/测试),AWS_REGION 缺省 us-east-1。
+// NewServerFromEnv 按环境变量构建:TABLE_REDIMO/SESSION_KEY/ADMIN_ROOT_PASSWORD/MASTER_KEY。
+// FENGSHEN_SLICER_RUNTIME=test 只连回环 DynamoDB Local，prod 或空值使用线上 AWS。
 func NewServerFromEnv(ctx context.Context) (*Server, error) {
 	mk, err := DecodeKey("MASTER_KEY", os.Getenv("MASTER_KEY"))
 	if err != nil {
@@ -40,19 +44,9 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	var opts []func(*config.LoadOptions) error
-	if ep := os.Getenv("DDB_ENDPOINT"); ep != "" {
-		// 本地 DynamoDB Local:固定 endpoint + 假凭据(不碰 IMDS/真实凭证链)。
-		// 注意:DDB Local 未开 -sharedDb 时按 AccessKeyID 分库,
-		// 这里必须与 testutil/mktables 用同一对("x"),否则互相看不见表。
-		opts = append(opts,
-			config.WithBaseEndpoint(ep),
-			config.WithRegion(envOr("AWS_REGION", "us-east-1")),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})),
-		)
+	opts, err := dynamoDBLoadOptions()
+	if err != nil {
+		return nil, err
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
@@ -77,6 +71,41 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		os.Getenv("MINIMAX_SECRET_ARN"),
 	)
 	return s, nil
+}
+
+func dynamoDBLoadOptions() ([]func(*config.LoadOptions) error, error) {
+	runtime := strings.ToLower(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")))
+	if runtime != "" && runtime != "test" && runtime != "prod" {
+		return nil, fmt.Errorf("FENGSHEN_SLICER_RUNTIME 仅支持 test/prod: %s", runtime)
+	}
+	if runtime != "test" {
+		return nil, nil
+	}
+	endpoint := strings.TrimSpace(os.Getenv("DDB_ENDPOINT"))
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:8000"
+	}
+	if !loopbackHTTPURL(endpoint) {
+		return nil, fmt.Errorf("test 环境的 DDB_ENDPOINT 必须是回环 HTTP 地址")
+	}
+	// DDB Local 未开 -sharedDb 时按 AccessKeyID 分库，必须沿用 testutil/mktables 的 "x"。
+	return []func(*config.LoadOptions) error{
+		config.WithBaseEndpoint(endpoint),
+		config.WithRegion(envOr("AWS_REGION", "us-east-1")),
+		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
+			func(context.Context) (aws.Credentials, error) {
+				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
+			})),
+	}, nil
+}
+
+func loopbackHTTPURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 // AttachStore 装配单表存储(NewServerFromEnv 与测试基座共用)。

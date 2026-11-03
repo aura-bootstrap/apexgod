@@ -10,7 +10,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -46,9 +45,6 @@ func main() {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")), "test") {
 		log.Fatal("devlocal 仅允许 FENGSHEN_SLICER_RUNTIME=test")
 	}
-	if !loopbackHTTPURL(os.Getenv("DDB_ENDPOINT")) {
-		log.Fatal("devlocal 的 DDB_ENDPOINT 必须是回环 HTTP 地址")
-	}
 	srv, err := core.NewServerFromEnv(context.Background())
 	if err != nil {
 		log.Fatalf("init: %v", err)
@@ -64,7 +60,7 @@ func main() {
 	server := &http.Server{
 		Addr: addr, Handler: localHandler(srv), ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("devlocal 监听 %s (DDB_ENDPOINT=%s)", addr, os.Getenv("DDB_ENDPOINT"))
+	log.Printf("devlocal 监听 %s (DDB_ENDPOINT=%s)", addr, aws.ToString(srv.DB.Options().BaseEndpoint))
 	log.Fatal(server.ListenAndServe())
 }
 
@@ -107,15 +103,6 @@ func localHandler(srv *core.Server) http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(resp)
 	})
-}
-
-func loopbackHTTPURL(raw string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.Scheme != "http" {
-		return false
-	}
-	host := parsed.Hostname()
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 func envOr(key, fallback string) string {
