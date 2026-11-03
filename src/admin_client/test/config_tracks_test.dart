@@ -1579,6 +1579,7 @@ void main() {
     expect(navigation, findsNothing);
     expect(tester.widget<IconButton>(toggle).tooltip, '显示导航');
     expect(tester.getTopLeft(firstCard).dx, lessThan(expandedLeft));
+    expect(tester.getTopLeft(firstCard).dx, 264);
 
     await tester.tap(toggle);
     await tester.pumpAndSettle();

@@ -359,7 +359,11 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                               thumbVisibility: true,
                               child: SingleChildScrollView(
                                 controller: _scrollController,
-                                padding: const EdgeInsets.fromLTRB(0, 0, 28, 28),
+                                padding: EdgeInsets.only(
+                                  left: _navigationVisible ? 0 : 28,
+                                  right: 28,
+                                  bottom: 28,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: _cards(),
