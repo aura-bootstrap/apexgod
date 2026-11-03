@@ -227,74 +227,14 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
             child: Column(
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (widget.sectionLabel.isNotEmpty)
-                                Text(
-                                  '${widget.sectionLabel} /',
-                                  style: TextStyle(fontSize: 13, color: t.dim),
-                                ),
-                              Text(
-                                widget.title,
-                                style: TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w700,
-                                  color: t.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (widget.subtitle.isNotEmpty) ...[
-                            const SizedBox(height: 5),
-                            Text(
-                              widget.subtitle,
-                              style: TextStyle(fontSize: 12.5, color: t.dim),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    ?widget.trailing,
-                    if (widget.sections.isNotEmpty) ...[
-                      if (widget.trailing != null)
-                        const SizedBox(width: 12),
-                      IconButton(
-                        key: const Key('config-navigation-toggle'),
-                        tooltip: _navigationVisible ? '隐藏导航' : '显示导航',
-                        onPressed: () => setState(
-                          () => _navigationVisible = !_navigationVisible,
-                        ),
-                        style: IconButton.styleFrom(
-                          foregroundColor: t.dim,
-                          side: BorderSide(color: t.border),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        icon: Icon(
-                          _navigationVisible ? Icons.menu_open : Icons.menu,
-                          size: 20,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                _headerBanner(),
                 if (widget.errorMessage.isNotEmpty)
                   Container(
                     width: double.infinity,
-                    margin: const EdgeInsets.only(top: 16),
+                    margin: const EdgeInsets.only(top: 12),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
@@ -308,6 +248,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                       style: TextStyle(fontSize: 12.5, color: t.danger),
                     ),
                   ),
+                const SizedBox(height: 18),
               ],
             ),
           ),
@@ -375,6 +316,137 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                       );
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 方案 A 页头:沉浸式紫渐变横幅(面包屑/标题/副标题/保存状态/导航开关)。
+  Widget _headerBanner() {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        gradient: LinearGradient(
+          begin: Alignment(-1.0, -0.35),
+          end: Alignment(1.0, 0.35),
+          colors: [Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFF8B5CF6)],
+          stops: [0.0, 0.48, 1.0],
+        ),
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            right: -50,
+            top: -80,
+            width: 240,
+            height: 240,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [Color(0x4DFFFFFF), Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 110,
+            bottom: -90,
+            width: 170,
+            height: 170,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0x38FFFFFF), width: 1.5),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0x29FFFFFF),
+                    border: Border.all(color: const Color(0x47FFFFFF)),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(Icons.tune, size: 20, color: Colors.white),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (widget.sectionLabel.isNotEmpty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.sectionLabel,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xB3FFFFFF),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.chevron_right,
+                              size: 12,
+                              color: Color(0x8CFFFFFF),
+                            ),
+                          ],
+                        ),
+                      Text(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      if (widget.subtitle.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            widget.subtitle,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xCCFFFFFF),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                ?widget.trailing,
+                if (widget.trailing != null) const SizedBox(width: 12),
+                if (widget.sections.isNotEmpty)
+                  IconButton(
+                    key: const Key('config-navigation-toggle'),
+                    tooltip: _navigationVisible ? '隐藏导航' : '显示导航',
+                    onPressed: () => setState(
+                      () => _navigationVisible = !_navigationVisible,
+                    ),
+                    style: IconButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: const Color(0x24FFFFFF),
+                      side: const BorderSide(color: Color(0x42FFFFFF)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: Icon(
+                      _navigationVisible ? Icons.menu_open : Icons.menu,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),

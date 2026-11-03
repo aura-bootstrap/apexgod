@@ -288,7 +288,7 @@ class _V3PublishPageState extends State<V3PublishPage> {
         title: templates ? '模板管理' : '生成配置',
         sectionLabel: '用户配置',
         subtitle: '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',
-        trailing: SaveStateText(store: store),
+        trailing: SaveStateText(store: store, onBanner: true),
         loading: store.loading && store.data.isEmpty,
         errorMessage: store.jsonError.isNotEmpty
             ? store.jsonError

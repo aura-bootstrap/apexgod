@@ -55,7 +55,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
         title: p.title,
         sectionLabel: p.navId == 'v3:models' ? '系统配置' : '用户配置',
         subtitle: p.subtitle,
-        trailing: SaveStateText(store: store),
+        trailing: SaveStateText(store: store, onBanner: true),
         loading: store.loading && store.data.isEmpty,
         errorMessage: store.jsonError.isNotEmpty
             ? store.jsonError
@@ -109,7 +109,12 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
 /// failed=『● 保存失败』(FR-5 可见性)。
 class SaveStateText extends StatelessWidget {
   final ConfigStore store;
-  const SaveStateText({super.key, required this.store});
+  final bool onBanner;
+  const SaveStateText({
+    super.key,
+    required this.store,
+    this.onBanner = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +126,29 @@ class SaveStateText extends StatelessWidget {
       SavePhase.idle => ('', t.faint),
     };
     if (text.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(text,
-          style: TextStyle(
-              fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+    final label = Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: onBanner
+            ? (store.savePhase == SavePhase.failed
+                ? const Color(0xFFFFD7D7)
+                : const Color(0xEBFFFFFF))
+            : color,
+      ),
+    );
+    if (!onBanner) {
+      return Padding(padding: const EdgeInsets.only(top: 4), child: label);
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0x24FFFFFF),
+        border: Border.all(color: const Color(0x3DFFFFFF)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: label,
     );
   }
 }
