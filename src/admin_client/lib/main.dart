@@ -665,11 +665,6 @@ class _StatusBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            'v$kAppVersion',
-            style: TextStyle(fontSize: 11.5, color: t.faint),
-          ),
         ],
       ),
     );

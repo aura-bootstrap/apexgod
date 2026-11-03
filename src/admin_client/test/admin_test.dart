@@ -731,7 +731,7 @@ void main() {
 
     expect(find.byKey(const Key('admin-status-bar')), findsOneWidget);
     expect(t.getSize(find.byKey(const Key('admin-status-bar'))).height, 34);
-    expect(find.text('v$kAppVersion'), findsOneWidget);
+    expect(find.text('v$kAppVersion'), findsNothing);
 
     final scaffold = t.state<ScaffoldState>(find.byType(Scaffold).first);
     scaffold.openDrawer();
@@ -1458,7 +1458,7 @@ void main() {
     expect(t.getSize(statusBar).height, 34);
     expect(
       find.descendant(of: statusBar, matching: find.text('v$kAppVersion')),
-      findsOneWidget,
+      findsNothing,
     );
     final logoutButton = find.byKey(const Key('admin-logout-button'));
     expect(t.getSize(logoutButton).width, 211);
