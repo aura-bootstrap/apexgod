@@ -6,6 +6,7 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/ffmpeg_help_dialog.dart';
 import '../widgets/top_toast.dart';
 
@@ -123,33 +124,31 @@ class _RunPageState extends State<RunPage> {
     final t = context.tokens;
     final active = tk != null && st.activeTaskIds.contains(tk.id);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('运行',
-                style: TextStyle(
-                    fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-            const SizedBox(height: 4),
-            Text(
-                tk == null
-                    ? '尚未选择任务——到「任务」页创建或点击一个任务'
-                    : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
-                style: TextStyle(fontSize: 12.5, color: t.dim),
-                overflow: TextOverflow.ellipsis),
-          ]),
-        ),
-        if (active)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            decoration: BoxDecoration(
-                color: t.primarySoft, borderRadius: BorderRadius.circular(99)),
-            child: Text('引擎活动中',
-                style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: t.primaryInk)),
-          ),
-      ]),
+      PageBanner(
+        icon: Icons.play_circle_outline,
+        title: '运行',
+        subtitle: Text(
+            tk == null
+                ? '尚未选择任务——到「任务」页创建或点击一个任务'
+                : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
+            style: TextStyle(fontSize: 12, color: t.dim),
+            overflow: TextOverflow.ellipsis),
+        trailing: active
+            ? Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                    color: t.surface,
+                    border: Border.all(color: PageBanner.softBorder(t)),
+                    borderRadius: BorderRadius.circular(99)),
+                child: Text('引擎活动中',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk)),
+              )
+            : null,
+      ),
       if (tk != null) ...[
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [

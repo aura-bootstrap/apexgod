@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../diff.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 /// 版本管理页(与管理版同构):二级侧栏列历史版本。单击版本行单独查看该版本(只读);
@@ -258,17 +259,10 @@ class _VersionsPageState extends State<VersionsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '版本管理',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: t.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+              PageBanner(
+                icon: Icons.history,
+                title: '版本管理',
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (_hist.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -288,7 +282,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         ),
                       ),
                     ),
-                  const Spacer(),
+                  if (_hist.isNotEmpty) const SizedBox(width: 12),
                   OutlinedButton.icon(
                     key: const Key('copy-btn'),
                     onPressed: _picked.length == 1
@@ -313,7 +307,7 @@ class _VersionsPageState extends State<VersionsPage> {
                     icon: const Icon(Icons.content_paste_go, size: 15),
                     label: const Text('新建版本'),
                   ),
-                ],
+                ]),
               ),
               const SizedBox(height: 6),
               Text(

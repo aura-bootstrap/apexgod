@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/param_field.dart';
 
 /// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
@@ -110,30 +111,31 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(active.title,
-                          style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.w700,
-                              color: t.ink)),
-                      const SizedBox(height: 4),
-                      Text(active.subtitle,
-                          style: TextStyle(fontSize: 12.5, color: t.dim)),
-                    ]),
-              ),
-              if (wide)
-                IconButton(
-                  key: const Key('config-navigation-toggle'),
-                  tooltip: _navVisible ? '隐藏导航' : '显示导航',
-                  icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
-                      size: 20, color: t.dim),
-                  onPressed: () => setState(() => _navVisible = !_navVisible),
-                ),
-            ]),
+            child: PageBanner(
+              icon: _navIcon(active.navId),
+              breadcrumb: '配置',
+              title: active.title,
+              subtitle: Text(active.subtitle,
+                  style: TextStyle(fontSize: 12, color: t.dim)),
+              trailing: wide
+                  ? IconButton(
+                      key: const Key('config-navigation-toggle'),
+                      tooltip: _navVisible ? '隐藏导航' : '显示导航',
+                      onPressed: () =>
+                          setState(() => _navVisible = !_navVisible),
+                      style: IconButton.styleFrom(
+                        foregroundColor: t.dim,
+                        backgroundColor: t.surface,
+                        side: BorderSide(color: PageBanner.softBorder(t)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
+                          size: 20),
+                    )
+                  : null,
+            ),
           ),
           Expanded(
             child: Row(

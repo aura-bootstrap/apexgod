@@ -5,6 +5,7 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../widgets/top_toast.dart';
 
@@ -174,23 +175,17 @@ class _TasksPageState extends State<TasksPage> {
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
         children: [
-          Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text('任务',
-                    style: TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-                const SizedBox(height: 4),
-                Text('创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
-                    '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
-                    style: TextStyle(fontSize: 12.5, color: t.dim)),
-              ]),
-            ),
+          PageBanner(
+            icon: Icons.task_alt,
+            title: '任务',
+            subtitle: Text(
+                '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
+                '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
+                style: TextStyle(fontSize: 12, color: t.dim)),
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
             // 未激活授权码时禁用(授权闸门:引擎也会 409,前端先拦)
-            Tooltip(
+            trailing: Tooltip(
               message: st.cardkeyError.isNotEmpty
                   ? '授权状态查询失败,请在左侧授权卡片重试'
                   : st.cardkey.isActive
@@ -207,7 +202,7 @@ class _TasksPageState extends State<TasksPage> {
                 ),
               ),
             ),
-          ]),
+          ),
           const SizedBox(height: 18),
           if (tasks.isEmpty)
             _emptyCard(t)

@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../engine_client.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 版本卡滚动窗(固定高度,内部滚动,不挤压日志区) + 深色日志控制台。
@@ -145,7 +146,7 @@ class _RunPageState extends State<RunPage> {
           child: Text(
             '正在运行:$name · 目标 ${rt?.target ?? st.targetTotal} 版本$queue',
             style: TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w600, color: t.primaryInk),
+                fontSize: 12, fontWeight: FontWeight.w600, color: t.primaryInk),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -157,73 +158,68 @@ class _RunPageState extends State<RunPage> {
             : tk.status == 'done'
                 ? '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 已完成'
                 : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
-        style: TextStyle(fontSize: 12.5, color: t.dim),
+        style: TextStyle(fontSize: 12, color: t.dim),
         overflow: TextOverflow.ellipsis,
       );
     }
-    // 右侧组与标题块纵向居中对齐
-    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('运行',
-              style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(height: 4),
-          subtitle,
-        ]),
-      ),
-      // 只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发)、右目标数(任务快照)。
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        decoration: BoxDecoration(
-          color: t.surface,
-          border: Border.all(color: t.border),
-          borderRadius: BorderRadius.circular(99),
+    return PageBanner(
+      icon: Icons.play_circle_outline,
+      title: '运行',
+      subtitle: subtitle,
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        // 只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发)、右目标数(任务快照)。
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+          decoration: BoxDecoration(
+            color: t.surface,
+            border: Border.all(color: t.border),
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
+            Container(
+                width: 1,
+                height: 26,
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+                color: t.border),
+            Builder(builder: (context) {
+              final showTk = st.running ? rt : tk;
+              return _miniStat('目标数',
+                  showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
+            }),
+          ]),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
-          Container(
-              width: 1,
-              height: 26,
-              margin: const EdgeInsets.symmetric(horizontal: 14),
-              color: t.border),
-          Builder(builder: (context) {
-            final showTk = st.running ? rt : tk;
-            return _miniStat('目标数',
-                showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
-          }),
-        ]),
-      ),
-      const SizedBox(width: 12),
-      // 主按钮=开始生成/暂停同一颗的两种状态:
-      // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
-      // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
-      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
-      // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
-      // 切换 开始/暂停/已完成 状态时大小位置不变
-      SizedBox(
-        width: 132,
-        height: 40,
-        child: FilledButton.icon(
-          onPressed: busy ? _stop : (canRun ? _start : null),
-          icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
-          label: Text(busy
-              ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-              : (tk != null && tk.status == 'done'
-                  ? '已完成'
-                  : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                      ? '续跑任务'
-                      : '开始生成'))),
-          style: FilledButton.styleFrom(
-            backgroundColor: busy ? t.danger : null,
-            foregroundColor: busy ? Colors.white : null,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppConst.radiusCard)),
+        const SizedBox(width: 12),
+        // 主按钮=开始生成/暂停同一颗的两种状态:
+        // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
+        // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
+        // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
+        // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
+        // 切换 开始/暂停/已完成 状态时大小位置不变
+        SizedBox(
+          width: 132,
+          height: 40,
+          child: FilledButton.icon(
+            onPressed: busy ? _stop : (canRun ? _start : null),
+            icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
+            label: Text(busy
+                ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
+                : (tk != null && tk.status == 'done'
+                    ? '已完成'
+                    : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                        ? '续跑任务'
+                        : '开始生成'))),
+            style: FilledButton.styleFrom(
+              backgroundColor: busy ? t.danger : null,
+              foregroundColor: busy ? Colors.white : null,
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppConst.radiusCard)),
+            ),
           ),
         ),
-      ),
-    ]);
+      ]),
+    );
   }
 
   /// 头部参数胶囊内的迷你指标:小标签 + 粗体值

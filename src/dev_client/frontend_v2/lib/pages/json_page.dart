@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 /// 「文本配置」页(config-zone-dual-view T8):AppState.config 的全文 JSON 投影。
@@ -62,27 +63,17 @@ class _JsonPageViewState extends State<JsonPageView> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
         children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('文本配置',
-                        style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                            color: t.ink)),
-                    const SizedBox(height: 4),
-                    Text('与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
-                        style: TextStyle(fontSize: 12.5, color: t.dim)),
-                  ]),
-            ),
-            OutlinedButton.icon(
+          PageBanner(
+            icon: Icons.data_object,
+            title: '文本配置',
+            subtitle: Text('与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
+                style: TextStyle(fontSize: 12, color: t.dim)),
+            trailing: OutlinedButton.icon(
               onPressed: _copy,
               icon: const Icon(Icons.copy_all, size: 15),
               label: const Text('拷贝'),
             ),
-          ]),
+          ),
           const SizedBox(height: 18),
           if (err.isNotEmpty)
             Container(

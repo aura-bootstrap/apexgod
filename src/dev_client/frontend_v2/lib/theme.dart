@@ -14,6 +14,7 @@ abstract final class AppConst {
 class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg, surface, border, ink, dim, faint;
   final Color primary, primaryInk, primarySoft;
+  final Color primaryAction, onPrimaryAction;
   final Color success, successSoft, warn, danger, dangerSoft;
   final Color consoleBg;
   final Color brandA, brandB; // 品牌 logo 渐变起止
@@ -28,6 +29,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.primary,
     required this.primaryInk,
     required this.primarySoft,
+    required this.primaryAction,
+    required this.onPrimaryAction,
     required this.success,
     required this.successSoft,
     required this.warn,
@@ -49,6 +52,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     primary: Color(0xFF16A249),
     primaryInk: Color(0xFF147638),
     primarySoft: Color(0xFFDEF2E2), // 选中底色加深(原 EDF1FF 对比太弱)
+    primaryAction: Color(0xFF157E3C),
+    onPrimaryAction: Color(0xFFFFFFFF),
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
     warn: Color(0xFFC98A0B),
@@ -70,6 +75,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     primary: Color(0xFF38C276),
     primaryInk: Color(0xFFA2E6BB),
     primarySoft: Color(0xFF173626),
+    primaryAction: Color(0xFF38C276),
+    onPrimaryAction: Color(0xFF0E1219),
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
     warn: Color(0xFFE0A83C),

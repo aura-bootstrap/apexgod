@@ -9,6 +9,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 class TemplatesPage extends StatefulWidget {
@@ -217,57 +218,39 @@ class _TemplatesPageState extends State<TemplatesPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 16,
-                runSpacing: 12,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '模板管理',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '模板在本地编辑和浏览，支持离线操作；每次保存都会追加不可变版本。',
-                        style: TextStyle(fontSize: 12.5, color: t.dim),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const Key('import-template-button'),
-                        onPressed: _busy ? null : _importTemplate,
-                        icon: const Icon(Icons.file_open_outlined, size: 17),
-                        label: const Text('导入 JSON'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('export-template-button'),
-                        onPressed: _busy || _selectedSummary == null
-                            ? null
-                            : _exportSelected,
-                        icon: const Icon(Icons.download_outlined, size: 17),
-                        label: const Text('导出当前版本'),
-                      ),
-                      FilledButton.icon(
-                        key: const Key('add-template-button'),
-                        onPressed: _busy ? null : () => _editTemplate(),
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('新建模板'),
-                      ),
-                    ],
-                  ),
-                ],
+              PageBanner(
+                icon: Icons.article_outlined,
+                title: '模板管理',
+                subtitle: Text(
+                  '模板在本地编辑和浏览，支持离线操作；每次保存都会追加不可变版本。',
+                  style: TextStyle(fontSize: 12, color: t.dim),
+                ),
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('import-template-button'),
+                      onPressed: _busy ? null : _importTemplate,
+                      icon: const Icon(Icons.file_open_outlined, size: 17),
+                      label: const Text('导入 JSON'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('export-template-button'),
+                      onPressed: _busy || _selectedSummary == null
+                          ? null
+                          : _exportSelected,
+                      icon: const Icon(Icons.download_outlined, size: 17),
+                      label: const Text('导出当前版本'),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('add-template-button'),
+                      onPressed: _busy ? null : () => _editTemplate(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('新建模板'),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 18),
               Card(

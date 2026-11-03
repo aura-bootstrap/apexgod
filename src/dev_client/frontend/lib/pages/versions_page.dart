@@ -9,6 +9,7 @@ import '../app_state.dart';
 import '../diff.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/styled_dropdown.dart';
 import '../widgets/top_toast.dart';
 
@@ -324,78 +325,60 @@ class _VersionsPageState extends State<VersionsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 16,
-                runSpacing: 10,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '版本管理',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
+              PageBanner(
+                icon: Icons.history,
+                title: '版本管理',
+                trailing: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (_history.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          border: Border.all(color: PageBanner.softBorder(t)),
+                          borderRadius: BorderRadius.circular(99),
                         ),
-                      ),
-                      if (_history.isNotEmpty) ...[
-                        const SizedBox(width: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: t.primarySoft,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            '当前版本 ${_history.first.version}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: t.primaryInk,
-                            ),
+                        child: Text(
+                          '当前版本 ${_history.first.version}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: t.primaryInk,
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const Key('copy-version-button'),
-                        onPressed: !_busy && _picked.length == 1
-                            ? () => _copyVersion(_picked.single)
-                            : null,
-                        icon: const Icon(Icons.copy_all, size: 15),
-                        label: const Text('复制 JSON'),
                       ),
-                      OutlinedButton.icon(
-                        key: const Key('duplicate-template-button'),
-                        onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
-                            ? _duplicate
-                            : null,
-                        icon: const Icon(Icons.content_copy, size: 15),
-                        label: const Text('复制新 ID'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('rollback-template-button'),
-                        onPressed: !_busy && _picked.length == 1 ? _rollback : null,
-                        icon: const Icon(Icons.history, size: 15),
-                        label: const Text('回滚版本'),
-                      ),
-                      FilledButton.icon(
-                        key: const Key('paste-template-button'),
-                        onPressed: _busy ? null : _pasteCreate,
-                        icon: const Icon(Icons.content_paste_go, size: 15),
-                        label: const Text('新建版本'),
-                      ),
-                    ],
-                  ),
-                ],
+                    OutlinedButton.icon(
+                      key: const Key('copy-version-button'),
+                      onPressed: !_busy && _picked.length == 1
+                          ? () => _copyVersion(_picked.single)
+                          : null,
+                      icon: const Icon(Icons.copy_all, size: 15),
+                      label: const Text('复制 JSON'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('duplicate-template-button'),
+                      onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
+                          ? _duplicate
+                          : null,
+                      icon: const Icon(Icons.content_copy, size: 15),
+                      label: const Text('复制新 ID'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('rollback-template-button'),
+                      onPressed: !_busy && _picked.length == 1 ? _rollback : null,
+                      icon: const Icon(Icons.history, size: 15),
+                      label: const Text('回滚版本'),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('paste-template-button'),
+                      onPressed: _busy ? null : _pasteCreate,
+                      icon: const Icon(Icons.content_paste_go, size: 15),
+                      label: const Text('新建版本'),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 6),
               Text(

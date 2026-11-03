@@ -6,6 +6,7 @@ import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/local_path.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../widgets/top_toast.dart';
 
@@ -146,19 +147,14 @@ class _TasksPageState extends State<TasksPage> {
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
         children: [
-          Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('任务',
-                    style: TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-                const SizedBox(height: 4),
-                Text('上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'
-                    '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
-                    style: TextStyle(fontSize: 12.5, color: t.dim)),
-              ]),
-            ),
-            Tooltip(
+          PageBanner(
+            icon: Icons.task_alt,
+            title: '任务',
+            subtitle: Text(
+                '上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'
+                '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
+                style: TextStyle(fontSize: 12, color: t.dim)),
+            trailing: Tooltip(
               message: st.templates.isEmpty ? '请先在「模板管理」创建本地模板' : '草稿离线创建；运行时才连接生成服务',
               child: FilledButton.icon(
                 onPressed: (_busy || st.templates.isEmpty) ? null : _create,
@@ -170,7 +166,7 @@ class _TasksPageState extends State<TasksPage> {
                 ),
               ),
             ),
-          ]),
+          ),
           const SizedBox(height: 18),
           if (tasks.isEmpty)
             _emptyCard(t)

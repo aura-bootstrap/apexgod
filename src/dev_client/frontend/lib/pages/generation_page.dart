@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../responsive.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/styled_dropdown.dart';
 import '../widgets/top_toast.dart';
 
@@ -201,47 +202,52 @@ class _GenerationPageState extends State<GenerationPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '生成配置',
-                              style: TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                                color: t.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
-                              style: TextStyle(fontSize: 12.5, color: t.dim),
-                            ),
-                          ]),
+                  child: PageBanner(
+                    icon: _kSections.firstWhere((s) => s.id == section).icon,
+                    breadcrumb: '配置',
+                    title: '生成配置',
+                    subtitle: Text(
+                      '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
+                      style: TextStyle(fontSize: 12, color: t.dim),
                     ),
-                    FilledButton.icon(
-                      key: const Key('save-generation-button'),
-                      onPressed: _busy || _detail == null || _loading ? null : _save,
-                      icon: _busy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.save_outlined, size: 18),
-                      label: Text(_busy ? '保存中…' : '保存并追加版本'),
-                    ),
-                    if (wide)
-                      IconButton(
-                        key: const Key('config-navigation-toggle'),
-                        tooltip: _navVisible ? '隐藏导航' : '显示导航',
-                        icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
-                            size: 20, color: t.dim),
-                        onPressed: () => setState(() => _navVisible = !_navVisible),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      FilledButton.icon(
+                        key: const Key('save-generation-button'),
+                        onPressed:
+                            _busy || _detail == null || _loading ? null : _save,
+                        icon: _busy
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2),
+                              )
+                            : const Icon(Icons.save_outlined, size: 18),
+                        label: Text(_busy ? '保存中…' : '保存并追加版本'),
                       ),
-                  ]),
+                      if (wide) ...[
+                        const SizedBox(width: 12),
+                        IconButton(
+                          key: const Key('config-navigation-toggle'),
+                          tooltip: _navVisible ? '隐藏导航' : '显示导航',
+                          onPressed: () =>
+                              setState(() => _navVisible = !_navVisible),
+                          style: IconButton.styleFrom(
+                            foregroundColor: t.dim,
+                            backgroundColor: t.surface,
+                            side: BorderSide(
+                                color: PageBanner.softBorder(t)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: Icon(
+                              _navVisible ? Icons.menu_open : Icons.menu,
+                              size: 20),
+                        ),
+                      ],
+                    ]),
+                  ),
                 ),
                 Expanded(
                   child: Row(
