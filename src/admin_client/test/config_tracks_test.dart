@@ -1340,7 +1340,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
     await tester.pumpAndSettle();
-    expect(find.text('AI生成分辨率（按秒计费）'), findsOneWidget);
+    expect(find.text('生成分辨率'), findsOneWidget);
     expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('resolution-480p'))).value, '480p');
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('resolution-768P'))).value, '768P');
@@ -1426,7 +1426,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('config-section-nav-generation-output')));
     await tester.pumpAndSettle();
-    expect(find.text('成品分辨率（本地转换）'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('config-section-generation-output')),
+        matching: find.text('成品分辨率'),
+      ),
+      findsOneWidget,
+    );
     expect(tester.widget<StyledDropdown>(find.byKey(const Key('default-output-resolution'))).value, 'original');
     await tester.ensureVisible(find.byKey(const Key('output-original')));
     await tester.pumpAndSettle();
@@ -1504,7 +1510,7 @@ void main() {
     expect(
       find.descendant(
         of: resolutionsToggle,
-        matching: find.byTooltip('折叠AI生成分辨率（按秒计费）'),
+        matching: find.byTooltip('折叠生成分辨率'),
       ),
       findsOneWidget,
     );

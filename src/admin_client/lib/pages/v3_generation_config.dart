@@ -122,7 +122,7 @@ class _GenerationSectionBuilder {
     return [
       ConfigWorkspaceSection(
         id: 'generation-resolutions',
-        title: 'AI生成分辨率（按秒计费）',
+        title: '生成分辨率',
         navTitle: 'AI 生成分辨率',
         caption: '${resolutions.length} 种分辨率 · 按秒计费 · 创建任务时冻结单价',
         icon: Icons.view_module_outlined,
@@ -314,7 +314,7 @@ class _GenerationSectionBuilder {
       ),
       ConfigWorkspaceSection(
         id: 'generation-output',
-        title: '成品分辨率（本地转换）',
+        title: '成品分辨率',
         navTitle: '成品分辨率',
         caption: '下载后由用户版本地转换 · 不进入上游请求 · 不改变 credit',
         icon: Icons.download_outlined,
