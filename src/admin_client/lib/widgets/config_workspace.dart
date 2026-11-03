@@ -130,7 +130,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
               child: Text(
-                '本页分区',
+                '导航',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,

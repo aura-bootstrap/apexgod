@@ -1491,6 +1491,8 @@ void main() {
 
     await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();
+    expect(find.text('导航'), findsOneWidget);
+    expect(find.text('本页分区'), findsNothing);
     expect(find.text('用户版配置发布'), findsNothing);
     expect(find.text('文本模板'), findsNWidgets(2));
     expect(find.text('模板管理'), findsNWidgets(2));
