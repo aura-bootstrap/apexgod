@@ -331,10 +331,10 @@ void main() {
     expect(find.text('未激活'), findsNothing);
     expect(find.text('立即激活 ›'), findsNothing);
     expect(find.text('商业授权'), findsNothing);
-    expect(find.text('引擎连接状态'), findsOneWidget);
-    expect(find.text('FFmpeg 已连接'), findsOneWidget);
-    expect(find.text('OpenCL 可用'), findsOneWidget);
-    expect(find.text('OpenCV 已连接'), findsOneWidget);
+    expect(find.text('引擎连接状态'), findsNothing);
+    expect(find.text('FFmpeg 已连接'), findsNothing);
+    expect(find.text('OpenCL 可用'), findsNothing);
+    expect(find.text('OpenCV 已连接'), findsNothing);
     expect(find.text('CPU 7%'), findsOneWidget);
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);

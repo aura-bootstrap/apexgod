@@ -135,10 +135,10 @@ void main() {
     ));
     await t.pump();
 
-    expect(find.text('引擎连接状态'), findsOneWidget);
-    expect(find.text('FFmpeg 已连接(内置)'), findsOneWidget);
-    expect(find.text('OpenCL 不可用'), findsOneWidget);
-    expect(find.text('OpenCV 已连接'), findsOneWidget);
+    expect(find.text('引擎连接状态'), findsNothing);
+    expect(find.text('FFmpeg 已连接(内置)'), findsNothing);
+    expect(find.text('OpenCL 不可用'), findsNothing);
+    expect(find.text('OpenCV 已连接'), findsNothing);
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);

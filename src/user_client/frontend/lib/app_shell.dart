@@ -426,52 +426,6 @@ class _StatusBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
         children: [
-          _Dot(ok: st.engineConnected),
-          Text(
-            st.engineConnected ? '引擎连接状态' : '引擎连接状态:重连中…',
-            style: TextStyle(fontSize: 11.5, color: t.dim),
-          ),
-          const SizedBox(width: 18),
-          _Dot(
-            ok: st.ffmpegReady,
-            warn:
-                st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading',
-          ),
-          st.ffmpegPhase == 'failed'
-              ? InkWell(
-                  onTap: () => st.client.ffmpegRecheck().catchError((_) {}),
-                  child: Tooltip(
-                    message: 'FFmpeg 未连接,点击重新检查/安装',
-                    child: Text(
-                      st.ffmpegInfo,
-                      style: TextStyle(fontSize: 11.5, color: t.danger),
-                    ),
-                  ),
-                )
-              : Text(
-                  st.ffmpegInfo,
-                  style: TextStyle(fontSize: 11.5, color: t.dim),
-                  overflow: TextOverflow.ellipsis,
-                ),
-          const SizedBox(width: 18),
-          _Dot(
-            ok: st.ffmpegOpenCLChecked && st.ffmpegOpenCL,
-            warn: !st.ffmpegOpenCLChecked &&
-                (st.ffmpegReady ||
-                    st.ffmpegPhase == 'checking' ||
-                    st.ffmpegPhase == 'downloading'),
-          ),
-          Text(st.openCLStatusLabel,
-              style: TextStyle(fontSize: 11.5, color: t.dim)),
-          const SizedBox(width: 18),
-          _Dot(
-            ok: st.generationConnected && st.faceDetectionAvailable,
-            warn: !st.generationStatusChecked,
-          ),
-          Text(
-            st.faceDetectionStatusLabel,
-            style: TextStyle(fontSize: 11.5, color: t.dim),
-          ),
           // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe
           // 子任务进程(MEM 为工作集之和占总物理内存)。
           if (st.ffmpegReady) ...[
@@ -562,22 +516,3 @@ Widget _usageBadge(String label, double value, AppTokens t) {
   );
 }
 
-class _Dot extends StatelessWidget {
-  final bool ok;
-  final bool warn; // 中间态(检查/安装中):黄点
-  const _Dot({required this.ok, this.warn = false});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 7,
-      height: 7,
-      margin: const EdgeInsets.only(right: 6),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: ok
-            ? context.tokens.success
-            : (warn ? context.tokens.warn : context.tokens.danger),
-      ),
-    );
-  }
-}

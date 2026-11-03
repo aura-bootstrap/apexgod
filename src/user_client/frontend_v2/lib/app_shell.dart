@@ -608,44 +608,6 @@ class _StatusBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
         children: [
-          _Dot(ok: st.engineConnected),
-          Text(
-            st.engineConnected ? '引擎已连接' : '连接中断,重连中…',
-            style: TextStyle(fontSize: 11.5, color: t.dim),
-          ),
-          const SizedBox(width: 18),
-          // ffmpeg 就绪状态机:检查/安装=黄点静默推进;就绪=绿点;
-          // 失败=红点可点击重试(重新走 内置→系统→静默安装 流水线)
-          _Dot(
-            ok: st.ffmpegReady,
-            warn:
-                st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading',
-          ),
-          st.ffmpegPhase == 'failed'
-              ? InkWell(
-                  onTap: () => st.client.ffmpegRecheck().catchError((_) {}),
-                  child: Tooltip(
-                    message: 'ffmpeg 未就绪,点击重新检查/安装',
-                    child: Text(
-                      st.ffmpegInfo,
-                      style: TextStyle(fontSize: 11.5, color: t.danger),
-                    ),
-                  ),
-                )
-              : Text(
-                  st.ffmpegInfo,
-                  style: TextStyle(fontSize: 11.5, color: t.dim),
-                  overflow: TextOverflow.ellipsis,
-                ),
-          // OpenCL(GPU 色彩流水线)可用性:引擎就绪时一次性真跑探测的结果
-          if (st.ffmpegReady) ...[
-            const SizedBox(width: 18),
-            _Dot(ok: st.ffmpegOpenCL),
-            Text(
-              st.ffmpegOpenCL ? 'OpenCL 可用' : 'OpenCL 不可用',
-              style: TextStyle(fontSize: 11.5, color: t.dim),
-            ),
-          ],
           // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe
           // 子任务进程(MEM 为工作集之和占总物理内存)。
           if (st.ffmpegReady) ...[
@@ -801,24 +763,4 @@ Widget _usageBadge(String label, double value, AppTokens t) {
       ],
     ),
   );
-}
-
-class _Dot extends StatelessWidget {
-  final bool ok;
-  final bool warn; // 中间态(检查/安装中):黄点
-  const _Dot({required this.ok, this.warn = false});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 7,
-      height: 7,
-      margin: const EdgeInsets.only(right: 6),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: ok
-            ? context.tokens.success
-            : (warn ? context.tokens.warn : context.tokens.danger),
-      ),
-    );
-  }
 }
