@@ -1485,6 +1485,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('V3 配置工作区可隐藏并恢复分区导航', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:generation')));
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const Key('config-navigation-toggle'));
+    final navigation = find.byKey(
+      const Key('config-section-nav-generation-resolutions'),
+    );
+    final firstCard = find.byKey(
+      const Key('config-section-generation-resolutions'),
+    );
+    expect(tester.widget<IconButton>(toggle).tooltip, '隐藏导航');
+    expect(navigation, findsOneWidget);
+    final expandedLeft = tester.getTopLeft(firstCard).dx;
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(navigation, findsNothing);
+    expect(tester.widget<IconButton>(toggle).tooltip, '显示导航');
+    expect(tester.getTopLeft(firstCard).dx, lessThan(expandedLeft));
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(navigation, findsOneWidget);
+    expect(tester.widget<IconButton>(toggle).tooltip, '隐藏导航');
+    expect(tester.getTopLeft(firstCard).dx, expandedLeft);
+
+    await tester.tap(find.byKey(const Key('nav-item-v3:versions')));
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('V3 分区互斥展开带动画且折叠保留编辑状态', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();

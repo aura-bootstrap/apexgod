@@ -55,6 +55,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
   final Map<String, GlobalKey> _sectionKeys = {};
   final Set<String> _collapsed = {};
   String _activeId = '';
+  bool _navigationVisible = true;
 
   @override
   void initState() {
@@ -266,6 +267,28 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                       ),
                     ),
                     ?widget.trailing,
+                    if (widget.sections.isNotEmpty) ...[
+                      if (widget.trailing != null)
+                        const SizedBox(width: 12),
+                      IconButton(
+                        key: const Key('config-navigation-toggle'),
+                        tooltip: _navigationVisible ? '隐藏导航' : '显示导航',
+                        onPressed: () => setState(
+                          () => _navigationVisible = !_navigationVisible,
+                        ),
+                        style: IconButton.styleFrom(
+                          foregroundColor: t.dim,
+                          side: BorderSide(color: t.border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: Icon(
+                          _navigationVisible ? Icons.menu_open : Icons.menu,
+                          size: 20,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 if (widget.errorMessage.isNotEmpty)
@@ -304,8 +327,10 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _navigation(true),
-                                const SizedBox(height: 18),
+                                if (_navigationVisible) ...[
+                                  _navigation(true),
+                                  const SizedBox(height: 18),
+                                ],
                                 ..._cards(),
                               ],
                             ),
@@ -315,17 +340,19 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(
-                            width: 212,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(28, 0, 0, 28),
-                              child: SizedBox(
-                                width: 184,
-                                child: _navigation(false),
+                          if (_navigationVisible) ...[
+                            SizedBox(
+                              width: 212,
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(28, 0, 0, 28),
+                                child: SizedBox(
+                                  width: 184,
+                                  child: _navigation(false),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 22),
+                            const SizedBox(width: 22),
+                          ],
                           Expanded(
                             child: Scrollbar(
                               controller: _scrollController,
