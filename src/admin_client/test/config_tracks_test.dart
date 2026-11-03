@@ -1508,6 +1508,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('V3 配置工作区在全屏保持边距并扩展配置卡片', (tester) async {
+    _viewport(tester, const Size(1280, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const Key('config-section-templates'));
+    final navigation = find.byKey(const Key('config-section-nav-templates'));
+    final windowCard = tester.getRect(card);
+    final windowNavigationLeft = tester.getTopLeft(navigation).dx;
+    expect(windowCard.right, 1252);
+
+    tester.view.physicalSize = const Size(2560, 1080);
+    await tester.pumpAndSettle();
+
+    final fullscreenCard = tester.getRect(card);
+    expect(fullscreenCard.left, windowCard.left);
+    expect(fullscreenCard.right, 2532);
+    expect(fullscreenCard.width - windowCard.width, 1280);
+    expect(tester.getTopLeft(navigation).dx, windowNavigationLeft);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('V3 配置工作区可隐藏并恢复分区导航', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
