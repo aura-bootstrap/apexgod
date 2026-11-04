@@ -50,10 +50,11 @@ void main() {
   testWidgets('失败引导框:官方地址可点文案+安装提示+错误详情+已安装按钮', (t) async {
     await openDialog(t, makeState());
 
-    expect(find.text('ffmpeg 自动安装失败'), findsOneWidget);
+    expect(find.text('ffmpeg 本地检查未通过'), findsOneWidget);
     expect(find.text(kFfmpegDownloadUrl), findsOneWidget);
     expect(find.textContaining('官方下载地址'), findsOneWidget);
     expect(find.textContaining('系统 PATH'), findsWidgets);
+    expect(find.textContaining('开发版不会联网下载'), findsOneWidget);
     expect(find.textContaining('bin 文件夹'), findsOneWidget);
     expect(find.text('下载 ffmpeg 失败: 连接超时'), findsOneWidget);
     expect(find.text('已安装,重新检查'), findsOneWidget);
@@ -103,7 +104,7 @@ void main() {
     expect(btn.onPressed, isNotNull);
   });
 
-  testWidgets('重新检查中(checking/downloading)按钮禁用并显示进度文案', (t) async {
+  testWidgets('重新检查中按钮禁用并显示检查文案', (t) async {
     final st = makeState();
     await openDialog(t, st);
 
@@ -113,15 +114,6 @@ void main() {
     expect(find.text('正在重新检查…'), findsOneWidget);
     FilledButton btn = t.widget(find.ancestor(
         of: find.text('正在重新检查…'), matching: find.byType(FilledButton)));
-    expect(btn.onPressed, isNull);
-
-    st.ffmpegPhase = 'downloading';
-    st.ffmpegPct = 0.35;
-    st.notifyListeners();
-    await t.pumpAndSettle();
-    expect(find.text('正在重试自动安装 35%…'), findsOneWidget);
-    btn = t.widget(find.ancestor(
-        of: find.text('正在重试自动安装 35%…'), matching: find.byType(FilledButton)));
     expect(btn.onPressed, isNull);
   });
 }

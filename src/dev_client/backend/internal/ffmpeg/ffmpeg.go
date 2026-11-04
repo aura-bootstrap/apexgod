@@ -1,14 +1,11 @@
 package ffmpeg
 
 import (
-	"archive/zip"
 	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -526,128 +523,4 @@ func ParseFrameLine(line string) (int64, bool) {
 		return 0, false
 	}
 	return n, true
-}
-
-// Downloader 带代理的下载器。
-type Downloader struct {
-	Proxy string // 空=直连
-}
-
-func (d *Downloader) client() *http.Client {
-	tr := &http.Transport{}
-	if d.Proxy != "" {
-		if u, err := url.Parse(d.Proxy); err == nil {
-			tr.Proxy = http.ProxyURL(u)
-		}
-	}
-	return &http.Client{Transport: tr, Timeout: 30 * time.Minute}
-}
-
-// Download 下载 URL 到 destPath（重试 3 次，cb 收百分比，总长未知时 cb 收 -1×已下载MB）。
-func (d *Downloader) Download(ctx context.Context, urlStr, destPath string, cb func(pct float64)) error {
-	var lastErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if err := d.downloadOnce(ctx, urlStr, destPath, cb); err != nil {
-			lastErr = err
-			if attempt < 3 { // 末次失败后不再空等:没有第 4 次尝试,sleep 纯属延迟报错
-				time.Sleep(time.Duration(attempt) * 2 * time.Second)
-			}
-			continue
-		}
-		return nil
-	}
-	return fmt.Errorf("下载失败（3 次重试后）: %v", lastErr)
-}
-
-func (d *Downloader) downloadOnce(ctx context.Context, urlStr, destPath string, cb func(pct float64)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := d.client().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
-		return err
-	}
-	f, err := os.Create(destPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	total := resp.ContentLength
-	var got int64
-	buf := make([]byte, 256*1024)
-	for {
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				return werr
-			}
-			got += int64(n)
-			if cb != nil && total > 0 {
-				cb(float64(got) / float64(total))
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ExtractFFmpeg 从 zip 中仅提取 ffmpeg.exe/ffprobe.exe 到 destDir，拒绝 ZipSlip。
-func ExtractFFmpeg(zipPath, destDir string) error {
-	zr, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return err
-	}
-	defer zr.Close()
-	destAbs, err := filepath.Abs(destDir)
-	if err != nil {
-		return err
-	}
-	found := map[string]bool{}
-	for _, f := range zr.File {
-		base := filepath.Base(f.Name)
-		if base != "ffmpeg.exe" && base != "ffprobe.exe" {
-			continue
-		}
-		dst := filepath.Join(destAbs, base)
-		// ZipSlip 防护：目标必须位于 destDir 内
-		if !strings.HasPrefix(dst, destAbs+string(os.PathSeparator)) && dst != destAbs {
-			return fmt.Errorf("拒绝 ZipSlip 路径: %s", f.Name)
-		}
-		if err := os.MkdirAll(destAbs, 0o755); err != nil {
-			return err
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		w, err := os.Create(dst)
-		if err != nil {
-			rc.Close()
-			return err
-		}
-		_, err = io.Copy(w, rc)
-		w.Close()
-		rc.Close()
-		if err != nil {
-			return err
-		}
-		found[base] = true
-	}
-	if !found["ffmpeg.exe"] || !found["ffprobe.exe"] {
-		return fmt.Errorf("zip 中未找到 ffmpeg.exe/ffprobe.exe")
-	}
-	return nil
 }

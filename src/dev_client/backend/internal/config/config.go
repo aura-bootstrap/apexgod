@@ -310,9 +310,8 @@ type FFmpegThreadsCfg struct {
 	EncoderThreads       int `json:"encoder_threads"`
 }
 type EnvCfg struct {
-	Font      string `json:"font"`
-	Proxy     string `json:"proxy"`
-	FFmpegURL string `json:"ffmpeg_url"`
+	Font  string `json:"font"`
+	Proxy string `json:"proxy"`
 }
 type CoreProfile struct {
 	Master      MasterCfg      `json:"master"`
@@ -355,8 +354,6 @@ func DefaultConcurrency() ConcurrencyCfg {
 	return ConcurrencyCfg{AutomaticConcurrency: AutomaticConcurrencyCfg{Enabled: true}, TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
 }
 
-var FFmpegBuilds = []struct{ Name, URL, Note string }{{"n8.0", "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2025-09-30-13-19/ffmpeg-n8.0-16-gd8605a6b55-win64-gpl-8.0.zip", "推荐"}, {"9.x", "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", "新驱动"}}
-
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
@@ -396,7 +393,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, ""}}
 }
 
 var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"}

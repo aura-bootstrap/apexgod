@@ -50,8 +50,8 @@ func LocalGenerationConfigPath(exeDir string) string {
 	return filepath.Join(exeDir, "generation-config.json")
 }
 
-// DefaultLocalGenerationConfig 开发版本地生成配置默认值:生成参数取与远端 V3Config
-// 一致的允许范围(见 decodeV3CachedConfig 默认),Provider 留空待开发者就地填写。
+// DefaultLocalGenerationConfig 开发版本地生成配置默认值:生成参数使用 V3 出片链支持的
+// 完整允许范围,Provider 留空待开发者就地填写。
 func DefaultLocalGenerationConfig() LocalGenerationConfig {
 	return LocalGenerationConfig{
 		Version:                  1,

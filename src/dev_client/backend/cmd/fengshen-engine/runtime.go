@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,18 +35,23 @@ func (s *server) resolveGenerationEndpoint() string {
 	return strings.TrimSpace(os.Getenv(generationURLEnv))
 }
 
-// newGenerationClient 用已解析端点构造生成 API 客户端。开发版全本地:端点恒指向本机回环
-// http(本地 devlocal 生成服务),AllowInsecure 只放行回环主机且与运行时(test/prod)无关——
-// 发行构建同样连本地生成服务,不再要求 FENGSHEN_SLICER_RUNTIME=test(旧 IsTestRuntime 门禁去除)。
+// newGenerationClient 构造全本地客户端:基地址、签名上传/下载及重定向均只允许回环地址。
 func newGenerationClient(endpoint string) (*generationapi.Client, error) {
 	client, err := generationapi.NewClient(endpoint)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("本地生成端点无效: %w", err)
 	}
-	if parsed, parseErr := url.Parse(endpoint); parseErr == nil {
-		host := parsed.Hostname()
-		client.AllowInsecure = host == "127.0.0.1" || host == "localhost" || host == "::1"
+	parsed, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return nil, fmt.Errorf("本地生成端点无效: %w", err)
 	}
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+		return nil, errors.New("本地生成端点必须指向本机回环地址(127.0.0.1、localhost 或 ::1),不允许连接远端")
+	}
+	client.AllowInsecure = true
+	client.RequireLoopback()
 	return client, nil
 }
 

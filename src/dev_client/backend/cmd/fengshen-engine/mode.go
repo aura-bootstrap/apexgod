@@ -132,7 +132,6 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("POST /api/stop", s.traditionalOnly(s.handleStop))
 	mux.HandleFunc("GET /api/ffmpeg/status", s.traditionalOnly(s.handleFFStatus))
 	mux.HandleFunc("GET /api/fonts", s.traditionalOnly(s.handleFonts))
-	mux.HandleFunc("POST /api/ffmpeg/download", s.traditionalOnly(s.handleFFDownload))
 	mux.HandleFunc("POST /api/ffmpeg/recheck", s.traditionalOnly(s.handleFFRecheck))
 
 	// —— 工作模式控制(单程序双模式切换入口) ——
@@ -251,6 +250,6 @@ func (s *server) ensureModeReady(target string) {
 	ready := s.ffPhase == ffReady
 	s.ffMu.Unlock()
 	if !ready {
-		go s.ffPipeline(0)
+		go s.ffPipeline()
 	}
 }

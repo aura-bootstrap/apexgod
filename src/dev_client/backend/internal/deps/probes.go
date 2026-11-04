@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/fusion"
 	"fengshen-slicer/internal/generationapi"
@@ -26,11 +25,10 @@ import (
 type Env struct {
 	Edition  Edition
 	ExeDir   string
-	VoiceDir string // 音色库目录(相对路径相对 ExeDir 解析);空 = "voices"
-	FontPath string // 全局字体回落(config env.font);exeDir/fonts 有字体时优先用目录内字体
+	VoiceDir string                // 音色库目录(相对路径相对 ExeDir 解析);空 = "voices"
+	FontPath string                // 全局字体回落(config env.font);exeDir/fonts 有字体时优先用目录内字体
 	Runner   *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
-	Guard    *cardkey.Guard        // cardkey 服务端真实往返(共享探针,两模式同一实现)
-	GenAPI   *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号(user 版)
+	GenAPI   *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号
 	Local    LocalChecks           // dev 版本地能力项闭包(不做远端往返)
 }
 
@@ -52,8 +50,6 @@ func NewProductionRegistry(env Env) *Registry {
 	r.Register(IDSideModel, sideModelProbe(env.ExeDir))
 	r.Register(IDVoices, voicesProbe(env.Runner, env.ExeDir, env.VoiceDir))
 	r.Register(IDFonts, fontsProbe(env.ExeDir, env.FontPath))
-	// 共享探针:cardkey 只此一份,traditional(user) 与 ai(user) 清单引用同一 id。
-	r.Register(IDCardKey, cardKeyProbe(env.Guard))
 	if env.Edition == EditionDev {
 		r.Register(IDGeneration, localProbe("生成栈本地就绪", env.Local.Generation))
 		r.Register(IDModelConfig, localProbe("模型/Provider 配置本地就绪", env.Local.ModelConfig))
@@ -207,31 +203,6 @@ func pickFont(exeDir, fallbackFont string) (string, error) {
 		}
 	}
 	return "", errors.New("无可用字体(fonts/ 目录与系统字体均缺失)")
-}
-
-// cardKeyProbe internal/cardkey:本地凭据在场 + 与服务端真实往返对账一次
-// (Guard.Reconcile,与 /api/cardkey/reconcile 同判据)。共享探针,只此一份实现。
-func cardKeyProbe(guard *cardkey.Guard) Probe {
-	return func(ctx context.Context) Result {
-		if guard == nil {
-			return Result{Status: StatusFail, Detail: "授权守护未配置"}
-		}
-		if _, err := guard.Status(); err != nil {
-			if errors.Is(err, cardkey.ErrNotActivated) {
-				return Result{Status: StatusFail, Detail: "卡密未激活"}
-			}
-			return Result{Status: StatusFail, Detail: "本地授权凭据读取失败: " + err.Error()}
-		}
-		tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if _, err := guard.Reconcile(tctx); err != nil {
-			if errors.Is(err, cardkey.ErrNotActivated) {
-				return Result{Status: StatusFail, Detail: "卡密未激活"}
-			}
-			return Result{Status: StatusFail, Detail: "授权服务真实往返失败: " + err.Error()}
-		}
-		return Result{Status: StatusPass, Detail: "卡密已激活且服务端真实往返对账通过"}
-	}
 }
 
 // generationProbe internal/generationapi(user 版):生成服务 Health 真实往返。

@@ -10,16 +10,27 @@ package cardkey
 //     产出 action=development-v3 的信封,交本地生成服务(devlocal)验签——不做 checkServer
 //     (无远端服务地址/https 门禁),开发版离线可签。
 //
-// LocalV3Guard 同时满足 v3engine.Guard(FetchV3/GenerationEnvelope)与 v3ConfigGuard,
-// 直接作为引擎 Guard 使用;开发版不再经 V3ConfigCache/server-config.json 缓存远端配置。
+// LocalV3Guard 满足 v3engine.Guard(FetchV3/GenerationEnvelope),直接作为引擎 Guard 使用;
+// 开发版不缓存或拉取远端配置。
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 )
+
+// developmentV3Proof 本地 development-v3 信封的 HMAC-SHA256 持有证明
+// (与远端同构:installationID/ts/nonce/taskInfo 绑定,供本地生成服务验签)。
+func developmentV3Proof(key []byte, installationID string, ts int64, nonce string, taskInfo json.RawMessage) string {
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "development-v3\x00%s\x00%d\x00%s\x00", installationID, ts, nonce)
+	_, _ = mac.Write(taskInfo)
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
 
 // LocalV3Guard 开发版本地生成授权面(替代远端 DevelopmentGuard)。
 // ExeDir 为引擎数据根(generation-config.json / device_identity.json 同根);
@@ -44,7 +55,7 @@ func decodeDevelopmentKey(encodedKey string) ([]byte, error) {
 	return []byte(encodedKey), nil
 }
 
-// NewLocalV3Guard 构造本地授权面;encodedKey 语义同 NewDevelopmentGuard。
+// NewLocalV3Guard 构造本地授权面;encodedKey 为 32 字节开发凭证原文或其 base64。
 func NewLocalV3Guard(exeDir, encodedKey string) (*LocalV3Guard, error) {
 	key, err := decodeDevelopmentKey(encodedKey)
 	if err != nil {

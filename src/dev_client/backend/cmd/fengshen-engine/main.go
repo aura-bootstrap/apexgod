@@ -226,7 +226,7 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	s.developmentKey = developmentKey
 	s.ensureLocalAuth()
 	// 开发版全本地授权面:FetchV3 直读本地 generation-config.json,GenerationEnvelope 走本地
-	// HMAC 开发凭证签名,均无远端往返(替代旧 DevelopmentGuard + V3ConfigCache/server-config.json)。
+	// HMAC 开发凭证签名,均无远端往返。
 	localGuard, err := cardkey.NewLocalV3Guard(dataRoot, developmentKey)
 	if err != nil {
 		_ = store.Close()

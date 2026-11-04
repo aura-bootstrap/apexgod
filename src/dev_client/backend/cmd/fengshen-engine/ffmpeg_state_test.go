@@ -1,13 +1,13 @@
 package main
 
-// ffmpeg 就绪状态机测试:状态迁移/快照/kv 记忆/启动互斥/任务闸门。
-// 全程下载链路(内置/系统全缺 → 静默安装 → 连接)由真机验收覆盖:
+// ffmpeg 就绪状态机测试:状态迁移/快照/kv 记忆/启动互斥/任务闸门/本地缺失失败。
 // Windows 主机上无法伪造可执行假 exe(ffmpeg 包同款限制,见 TestExistGarbageExitCode)。
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -26,10 +26,8 @@ func newFFTestServer(t *testing.T) *server {
 	root := t.TempDir()
 	binDir := filepath.Join(root, "bin")
 	cfgPath := filepath.Join(root, "config.json")
-	// 防真网络:流水线(若被触发)下载阶段指向不可达地址秒失败,绝不碰 GitHub;
-	// 显式清空代理，避免调用方配置影响故障探测。
+	// 显式清空代理,避免调用方配置影响故障探测。
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Env.FFmpegURL = "http://127.0.0.1:1/ffmpeg-test.zip"
 	cfg.Env.Proxy = ""
 	cfg.Encoding.Encoder.Codec = ffmpeg.GPUCodec
 	cfg.Encoding.Encoder.Preset = ffmpeg.GPUPreset
@@ -269,8 +267,36 @@ func TestStartTaskRunFFmpegGate(t *testing.T) {
 	}
 }
 
+func TestFFPipelineMissingFailsLocallyWithoutNetwork(t *testing.T) {
+	t.Setenv("PATH", "")
+	s := newFFTestServer(t)
+	guard := &guardedTransport{base: http.DefaultTransport}
+	previous := http.DefaultTransport
+	http.DefaultTransport = guard
+	t.Cleanup(func() { http.DefaultTransport = previous })
+
+	s.ffPipeline()
+	snap := s.ffSnapshot()
+	if snap["phase"] != ffFailed || snap["ready"] != false {
+		t.Fatalf("missing ffmpeg snapshot=%v", snap)
+	}
+	message, _ := snap["error"].(string)
+	for _, want := range []string{"手动安装 ffmpeg 8.x", "系统 PATH", "bin 文件夹", "不会联网下载"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("local failure %q missing %q", message, want)
+		}
+	}
+	if loopback, forbidden := guard.counts(); loopback != 0 || forbidden != 0 {
+		t.Fatalf("ffmpeg local failure made network requests: loopback=%d forbidden=%d", loopback, forbidden)
+	}
+	if _, err := os.Stat(filepath.Join(s.binDir, "ffmpeg-download.zip")); !os.IsNotExist(err) {
+		t.Fatalf("ffmpeg local failure left a download artifact: %v", err)
+	}
+}
+
 // recheck HTTP 语义:进行中 409;且状态接口秒回(读状态机不跑自检)。
 func TestFFRecheckAPI(t *testing.T) {
+	t.Setenv("PATH", "")
 	s := newFFTestServer(t)
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -297,8 +323,7 @@ func TestFFRecheckAPI(t *testing.T) {
 		t.Fatalf("recheck while checking should 409, got %d", rec.Code)
 	}
 
-	// 失败态:recheck 202 并立即转入 checking(流水线 goroutine 异步跑;
-	// 本机系统 PATH 无 ffmpeg 时会进入下载——测试随即结束,goroutine 随进程退出)
+	// 失败态:recheck 202 并立即转入 checking(本地检查 goroutine 异步跑)。
 	s.ffSet(ffFailed, "x")
 	if rec := post("/api/ffmpeg/recheck"); rec.Code != 202 {
 		t.Fatalf("recheck while failed should 202, got %d body=%s", rec.Code, rec.Body.String())
@@ -313,8 +338,7 @@ func TestFFRecheckAPI(t *testing.T) {
 	if rec := post("/api/ffmpeg/recheck"); rec.Code != 409 {
 		t.Fatalf("second recheck should 409, got %d", rec.Code)
 	}
-	// 等流水线 goroutine 收敛(下载指向不可达地址,重试 backoff 2s+4s 后 failed),
-	// 避免测试结束后异步落库打到已关闭的 db
+	// 等本地检查 goroutine 收敛,避免测试结束后异步落库打到已关闭的 db。
 	for range 100 {
 		s.ffMu.Lock()
 		done := s.ffPhase == ffFailed

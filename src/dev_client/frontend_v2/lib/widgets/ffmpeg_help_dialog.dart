@@ -8,9 +8,9 @@ import '../theme.dart';
 /// ffmpeg 官方下载页(引导用户手动安装的目标)。
 const kFfmpegDownloadUrl = 'https://ffmpeg.org/download.html';
 
-/// ffmpeg 自动安装最终失败(failed)时弹出的居中引导框:
+/// ffmpeg 本地检查失败(failed)时弹出的居中引导框:
 /// 显示官方下载地址(点击用默认浏览器打开),引导用户手动安装;
-/// 「已安装,重新检查」触发引擎重走 内置→系统→静默安装 流水线——
+/// 「已安装,重新检查」触发引擎重走 内置→系统 本地检查——
 /// 检查通过(ready)框自动关闭,仍未就绪(failed)框保持不消失。
 Future<void> showFFmpegHelpDialog(BuildContext context, AppState state) {
   return showDialog(
@@ -65,8 +65,7 @@ class _FFmpegHelpDialogState extends State<_FFmpegHelpDialog> {
       builder: (context, _) {
         // 重新检查通过(ready):框自动消失;仍 failed:保持显示并刷新错误
         if (st.ffmpegReady) _closeOnce();
-        final busy =
-            st.ffmpegPhase == 'checking' || st.ffmpegPhase == 'downloading';
+        final busy = st.ffmpegPhase == 'checking';
         return AlertDialog(
           backgroundColor: t.surface,
           shape: RoundedRectangleBorder(
@@ -75,7 +74,7 @@ class _FFmpegHelpDialogState extends State<_FFmpegHelpDialog> {
           title: Row(children: [
             Icon(Icons.error_outline, size: 20, color: t.danger),
             const SizedBox(width: 8),
-            Text('ffmpeg 自动安装失败',
+            Text('ffmpeg 本地检查未通过',
                 style: TextStyle(
                     fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
           ]),
@@ -85,8 +84,8 @@ class _FFmpegHelpDialogState extends State<_FFmpegHelpDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('程序内置与系统 PATH 均未找到 ffmpeg,后台自动安装也未成功。'
-                    '请手动下载安装,完成后点击下方「已安装」重新检查。',
+                Text('程序内置与系统 PATH 均未找到可用的 ffmpeg。'
+                    '请手动安装 ffmpeg 8.x,完成后点击下方「已安装」重新检查;开发版不会联网下载。',
                     style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
                 if (st.ffmpegError.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -137,11 +136,7 @@ class _FFmpegHelpDialogState extends State<_FFmpegHelpDialog> {
                 Center(
                   child: FilledButton(
                     onPressed: busy ? null : _recheck,
-                    child: Text(busy
-                        ? (st.ffmpegPhase == 'downloading'
-                            ? '正在重试自动安装 ${(st.ffmpegPct * 100).round()}%…'
-                            : '正在重新检查…')
-                        : '已安装,重新检查'),
+                    child: Text(busy ? '正在重新检查…' : '已安装,重新检查'),
                   ),
                 ),
               ],

@@ -175,31 +175,46 @@ func TestGenerationStatusProxy(t *testing.T) {
 	}
 }
 
-func TestNewGenerationClientAllowsLoopbackHTTPRegardlessOfRuntime(t *testing.T) {
-	// 开发版全本地生成:回环 http 恒放行,不再受 FENGSHEN_SLICER_RUNTIME 约束
-	// (发行构建同样连本地 devlocal 生成服务);非回环 http 仍拒绝。
+func TestNewGenerationClientRequiresLoopbackEndpoint(t *testing.T) {
 	for _, runtime := range []string{"", "prod", "PROD", "test"} {
 		t.Run("loopback_"+runtime, func(t *testing.T) {
 			t.Setenv("FENGSHEN_SLICER_RUNTIME", runtime)
-			client, err := newGenerationClient("http://127.0.0.1:18091")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !client.AllowInsecure {
-				t.Fatalf("runtime %q rejected loopback HTTP", runtime)
+			for _, endpoint := range []string{
+				"http://127.0.0.1:18091", "http://localhost:18091", "http://[::1]:18091", "https://127.0.0.1:18091",
+			} {
+				client, err := newGenerationClient(endpoint)
+				if err != nil {
+					t.Fatalf("runtime %q rejected local endpoint %q: %v", runtime, endpoint, err)
+				}
+				if !client.AllowInsecure {
+					t.Fatalf("runtime %q disabled local HTTP for %q", runtime, endpoint)
+				}
 			}
 		})
 	}
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
-	client, err := newGenerationClient("http://example.com")
+	for _, endpoint := range []string{
+		"http://example.com", "https://example.com", "http://192.168.1.20:18093", "https://10.0.0.8:18093", "",
+	} {
+		t.Run("reject_"+endpoint, func(t *testing.T) {
+			if _, err := newGenerationClient(endpoint); err == nil || !strings.Contains(err.Error(), "本地生成端点") {
+				t.Fatalf("remote or empty endpoint must fail locally: endpoint=%q err=%v", endpoint, err)
+			}
+		})
+	}
+}
+
+func TestNewGenerationClientBlocksNonLoopbackSecondaryURLs(t *testing.T) {
+	client, err := newGenerationClient("http://127.0.0.1:18091")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client.AllowInsecure {
-		t.Fatal("non-loopback HTTP enabled AllowInsecure")
+	guard := &guardedTransport{base: http.DefaultTransport}
+	client.HTTP = &http.Client{Transport: guard}
+	if err := client.Download(context.Background(), "https://192.0.2.10/signed-download", 1, io.Discard); err == nil {
+		t.Fatal("development client must reject a non-loopback signed download")
 	}
-	if _, err := newGenerationClient(""); err == nil {
-		t.Fatal("empty endpoint should fail construction")
+	if loopback, forbidden := guard.counts(); loopback != 0 || forbidden != 0 {
+		t.Fatalf("secondary URL escaped the loopback transport: loopback=%d forbidden=%d", loopback, forbidden)
 	}
 }
 
@@ -225,6 +240,21 @@ func TestResolveGenerationEndpointPriority(t *testing.T) {
 	t.Setenv(generationURLEnv, "")
 	if got := srv.resolveGenerationEndpoint(); got != "http://127.0.0.1:18093" {
 		t.Fatalf("local provider.endpoint should resolve without env, got %q", got)
+	}
+}
+
+func TestLocalModelConfigReadyRejectsRemoteEndpointsWithoutFallback(t *testing.T) {
+	srv := &server{dataRoot: t.TempDir()}
+	t.Setenv(generationURLEnv, "http://127.0.0.1:18093")
+	for _, endpoint := range []string{"http://example.com", "https://example.com"} {
+		config := cardkey.DefaultLocalGenerationConfig()
+		config.Provider.Endpoint = endpoint
+		if err := cardkey.SaveLocalGenerationConfig(srv.dataRoot, config); err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.localModelConfigReady(context.Background()); err == nil || !strings.Contains(err.Error(), "回环地址") {
+			t.Fatalf("remote endpoint must fail locally without env fallback: endpoint=%q err=%v", endpoint, err)
+		}
 	}
 }
 

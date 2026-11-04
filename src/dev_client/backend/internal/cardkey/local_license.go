@@ -9,7 +9,7 @@ package cardkey
 //
 // 记录不含机密:device_id 由设备公钥派生、key_fingerprint 为开发密钥的 SHA-256(不可逆,
 // 且开发密钥本为构建常量),activated_at 为本地激活时刻。落盘仍走 DPAPI 保护,与
-// device_identity.json/cardkey.json 同约定,拷到异机因 device_id 不匹配而失效。
+// device_identity.json 同约定,拷到异机因 device_id 不匹配而失效。
 
 import (
 	"crypto/sha256"

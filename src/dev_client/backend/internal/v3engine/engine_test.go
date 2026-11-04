@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,36 @@ import (
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3store"
 )
+
+type offlineNetworkGuard struct {
+	base      http.RoundTripper
+	mu        sync.Mutex
+	loopback  int
+	forbidden []string
+}
+
+func (g *offlineNetworkGuard) RoundTrip(request *http.Request) (*http.Response, error) {
+	host := request.URL.Hostname()
+	ip := net.ParseIP(host)
+	loopback := strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
+	g.mu.Lock()
+	if loopback {
+		g.loopback++
+	} else {
+		g.forbidden = append(g.forbidden, request.URL.String())
+	}
+	g.mu.Unlock()
+	if !loopback {
+		return nil, fmt.Errorf("non-loopback request blocked by offline test: %s", request.URL)
+	}
+	return g.base.RoundTrip(request)
+}
+
+func (g *offlineNetworkGuard) counts() (int, int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.loopback, len(g.forbidden)
+}
 
 type fakeGuard struct {
 	ref                 cardkey.V3ConfigRef
@@ -631,7 +662,7 @@ func TestCreateRejectsResolutionRemovedFromCurrentConfig(t *testing.T) {
 	}
 }
 
-func TestDevelopmentDraftIsOfflineAndRunSubmitsFrozenTemplate(t *testing.T) {
+func TestDevelopmentDraftAndGenerationRunAreOffline(t *testing.T) {
 	fake := newFakeGeneration(t)
 	fake.pollSequence = []contracts.JobStatus{contracts.JobSucceeded}
 	fake.setArtifacts(contracts.ArtifactVideo, []byte("development-video"))
@@ -639,6 +670,13 @@ func TestDevelopmentDraftIsOfflineAndRunSubmitsFrozenTemplate(t *testing.T) {
 	defer store.Close()
 	guard := &fakeGuard{ref: cardkey.V3ConfigRef{Track: "v3", ParamVersion: 9, ContractVersion: 2}}
 	engine := newTestEngine(t, store, fake, guard)
+	engine.API.RequireLoopback()
+	baseTransport := engine.API.HTTP.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	network := &offlineNetworkGuard{base: baseTransport}
+	engine.API.HTTP.Transport = network
 	template := contracts.TextTemplate{
 		ID: "portrait-template", Version: 7, Name: "本地模板",
 		VisualRequirement: "创建时的画面要求", CameraRequirement: "固定镜头", DialogueText: "创建时的台词",
@@ -646,7 +684,8 @@ func TestDevelopmentDraftIsOfflineAndRunSubmitsFrozenTemplate(t *testing.T) {
 	catalog := &fakeDevelopmentCatalog{template: template, config: json.RawMessage(`{"resolution":"768P","duration_seconds":4,"ratio":"9:16","output_resolution":"original"}`)}
 	engine.Development = catalog
 	runNow := false
-	draft := portraitDraft(t, t.TempDir())
+	output := t.TempDir()
+	draft := portraitDraft(t, output)
 	draft.RunNow = &runNow
 	draft.Resolution = "2K"
 	draft.DurationSeconds = 15
@@ -676,8 +715,28 @@ func TestDevelopmentDraftIsOfflineAndRunSubmitsFrozenTemplate(t *testing.T) {
 		t.Fatalf("run did not submit the frozen template: fetch=%d templates=%+v", guard.fetchCalls, fake.developmentTemplates)
 	}
 	loaded, err := store.Get(context.Background(), job.ID)
-	if err != nil || loaded.Status != contracts.JobSucceeded || loaded.ConfigRef.ParamVersion != 9 {
-		t.Fatalf("development job did not finish with its run-time config ref: %+v err=%v", loaded, err)
+	if err != nil || loaded.Status != contracts.JobSucceeded || loaded.ConfigRef.ParamVersion != 9 ||
+		len(loaded.Artifacts) != 1 || loaded.Artifacts[0].State != v3store.ArtifactDone {
+		t.Fatalf("development job did not finish local delivery: %+v err=%v", loaded, err)
+	}
+	if fake.imageCreateAttempts != 1 || fake.imageUploadAttempts != 1 || fake.imageCompleteAttempts != 1 ||
+		fake.createAttempts != 1 || fake.getAttempts == 0 || fake.downloadAuthCalls != 1 || fake.mediaCalls != 1 {
+		t.Fatalf("offline generation did not exercise the full local protocol: images=%d/%d/%d create=%d polls=%d auth=%d media=%d",
+			fake.imageCreateAttempts, fake.imageUploadAttempts, fake.imageCompleteAttempts,
+			fake.createAttempts, fake.getAttempts, fake.downloadAuthCalls, fake.mediaCalls)
+	}
+	delivery, err := store.DeliveryPath(loaded, "artifact-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(delivery)
+	if err != nil || !bytes.Equal(body, []byte("development-video")) {
+		t.Fatalf("local delivery body mismatch: path=%q body=%q err=%v", delivery, body, err)
+	}
+	loopback, forbidden := network.counts()
+	if loopback < 7 || forbidden != 0 {
+		t.Fatalf("offline AI regression made remote requests: loopback=%d forbidden=%d (%v)",
+			loopback, forbidden, network.forbidden)
 	}
 }
 

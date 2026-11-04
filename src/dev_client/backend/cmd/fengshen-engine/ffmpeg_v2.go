@@ -1,8 +1,8 @@
 package main
 
-// ffmpeg 就绪状态机:启动后后台静默推进,不阻塞 UI 启动。
-// 流水线: 1) 检查程序内置 exe 对 → 2) 检查系统 PATH(Exist 内部回退)
-// → 3) 后台静默下载安装到 bin\,装好再连接(Exist 重检命中内置)。
+// ffmpeg 就绪状态机:启动后后台检查,不阻塞 UI 启动。
+// 流水线:检查程序内置 exe 对 → 检查系统 PATH(Exist 内部回退)。
+// 开发版不联网安装;本地能力缺失直接进入 failed,由用户手动安装后重检。
 // 每次状态迁移: 落 SQLite kv 记忆(键 ffmpeg_state) + 广播 SSE「ffmpeg」事件。
 // 就绪时唤醒排队任务(startNextQueued)。
 
@@ -11,11 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
-	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 )
@@ -23,13 +20,12 @@ import (
 // ffmpeg 状态机阶段(/api/ffmpeg/status 的 phase 字段)。
 const (
 	ffChecking    = "checking"    // 正在检查内置/系统
-	ffDownloading = "downloading" // 后台静默下载安装中
-	ffReady       = "ready"       // 已连接(内置/系统 PATH/静默安装命中内置)
-	ffFailed      = "failed"      // 全部途径失败
+	ffDownloading = "downloading" // 兼容旧状态快照;开发版不再进入联网下载
+	ffReady       = "ready"       // 已连接(内置/系统 PATH)
+	ffFailed      = "failed"      // 本地检查失败
 )
 
-// ffTryStart 原子抢占流水线启动权:检查/安装进行中返回 false,否则置 checking 返回 true。
-// 防止 recheck 与 download 并发双跑(同时下载同一 zip 会互踩)。
+// ffTryStart 原子抢占本地检查启动权:检查中或旧下载态返回 false,否则置 checking。
 func (s *server) ffTryStart() bool {
 	s.ffMu.Lock()
 	defer s.ffMu.Unlock()
@@ -166,66 +162,16 @@ func (s *server) encodeModeChanged(codec string) {
 	s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 }
 
-// ffPipeline 完整就绪流水线(启动自检与手动重试共用):
-// 内置/系统检查 →(失败)后台静默安装 → 连接安装的 exe。
-// build 仅下载阶段使用(自动流水线固定 0=默认构建)。
-func (s *server) ffPipeline(build int) {
+// ffPipeline 完整就绪流水线(启动自检与手动重试共用):只检查内置与系统 PATH。
+func (s *server) ffPipeline() {
 	s.ffSet(ffChecking, "")
-	// 1)+2):内置对 → 系统 PATH(Exist 内部依次尝试)
 	if err := s.runner.Exist(); err == nil {
 		s.ffReadyNow()
 		return
 	}
-	// 3):后台静默安装,装好再连接(解压到 bin\ 后 Exist 命中内置对)
-	s.ffSet(ffDownloading, "")
-	s.hub.publish(engine.Event{Type: engine.EvLog,
-		Msg: "未检测到可用的 ffmpeg/ffprobe,开始后台静默安装…"})
-	lastPct := -1.0
-	err := s.ffInstall(context.Background(), build, func(pct float64) {
-		s.ffMu.Lock()
-		s.ffPct = pct
-		s.ffMu.Unlock()
-		// 下载回调每 chunk 一次,节流到每 1% 推一次状态事件
-		if pct-lastPct >= 0.01 || pct >= 1 {
-			lastPct = pct
-			s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
-		}
-	})
-	if err != nil {
-		s.ffSet(ffFailed, err.Error())
-		s.hub.publish(engine.Event{Type: engine.EvLog,
-			Msg: "ffmpeg 静默安装失败: " + err.Error()})
-		return
-	}
-	s.hub.publish(engine.Event{Type: engine.EvLog, Msg: "ffmpeg 静默安装完成,自检通过"})
-	s.ffReadyNow()
-}
-
-// ffInstall 下载指定构建并解压到 bin 目录,随后重连(Exist)。
-// 界面配置的自定义下载地址/代理优先于内置构建;cb 报下载进度 0~1。
-func (s *server) ffInstall(ctx context.Context, build int, cb func(float64)) error {
-	if build < 0 || build >= len(config.FFmpegBuilds) {
-		build = 0
-	}
-	b := config.FFmpegBuilds[build]
-	proxy := ""
-	if cfg, err := s.loadConfig(); err == nil && cfg != nil {
-		proxy = cfg.Env.Proxy
-		if cfg.Env.FFmpegURL != "" {
-			b.URL = cfg.Env.FFmpegURL // 自定义下载地址优先于内置构建
-		}
-	}
-	os.MkdirAll(s.binDir, 0o755)
-	tmpZip := filepath.Join(s.binDir, "ffmpeg-download.zip")
-	defer os.Remove(tmpZip)
-	dl := &ffmpeg.Downloader{Proxy: proxy}
-	if err := dl.Download(ctx, b.URL, tmpZip, cb); err != nil {
-		return err
-	}
-	if err := ffmpeg.ExtractFFmpeg(tmpZip, s.binDir); err != nil {
-		return err
-	}
-	return s.runner.Exist()
+	const message = "未检测到可用的 ffmpeg/ffprobe。请手动安装 ffmpeg 8.x，并将 ffmpeg.exe 与 ffprobe.exe 加入系统 PATH，或放进本程序目录的 bin 文件夹后重新检查；开发版不会联网下载。"
+	s.ffSet(ffFailed, message)
+	s.hub.publish(engine.Event{Type: engine.EvLog, Msg: message})
 }
 
 // ffSnapshot 状态机快照:/api/ffmpeg/status 响应主体。
@@ -273,63 +219,13 @@ func (s *server) handleFFStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.ffSnapshot())
 }
 
-// handleFFRecheck POST /api/ffmpeg/recheck — 手动重试:重跑完整流水线。
-// 检查/安装进行中时 409;ready 也可重跑(用户换了 exe 想重连)。
+// handleFFRecheck POST /api/ffmpeg/recheck — 手动重试:重跑本地检查。
+// 检查进行中时 409;ready 也可重跑(用户换了 exe 想重连)。
 func (s *server) handleFFRecheck(w http.ResponseWriter, r *http.Request) {
 	if !s.ffTryStart() {
-		writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中,请稍候")
+		writeErr(w, http.StatusConflict, "ffmpeg 本地检查进行中,请稍候")
 		return
 	}
-	go s.ffPipeline(0)
+	go s.ffPipeline()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "rechecking"})
-}
-
-// handleFFDownload POST /api/ffmpeg/download {build} — 手动下载指定构建。
-// 与自动流水线共用安装逻辑,同样驱动状态机(下载中重复请求 409)。
-func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Build int `json:"build"`
-	}
-	json.NewDecoder(r.Body).Decode(&req)
-	if req.Build < 0 || req.Build >= len(config.FFmpegBuilds) {
-		req.Build = 0
-	}
-
-	s.mu.Lock()
-	running := len(s.runs) > 0
-	s.mu.Unlock()
-	if running {
-		writeErr(w, http.StatusConflict, "任务运行中,暂不能下载")
-		return
-	}
-
-	if !s.ffTryStart() {
-		writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中,请稍候")
-		return
-	}
-
-	b := config.FFmpegBuilds[req.Build]
-	go func() {
-		s.ffSet(ffDownloading, "")
-		s.hub.publish(engine.Event{Type: engine.EvStage, Msg: "下载 ffmpeg " + b.Name})
-		lastPct := -1.0
-		err := s.ffInstall(context.Background(), req.Build, func(pct float64) {
-			s.ffMu.Lock()
-			s.ffPct = pct
-			s.ffMu.Unlock()
-			if pct-lastPct >= 0.01 || pct >= 1 {
-				lastPct = pct
-				s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
-				s.hub.publish(engine.Event{Type: engine.EvStageProgress, Pct: pct})
-			}
-		})
-		if err != nil {
-			s.ffSet(ffFailed, err.Error())
-			s.hub.publish(engine.Event{Type: engine.EvError, Msg: "ffmpeg 下载失败: " + err.Error()})
-			return
-		}
-		s.hub.publish(engine.Event{Type: engine.EvAllDone, Msg: "ffmpeg 下载完成,自检通过"})
-		s.ffReadyNow()
-	}()
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading", "name": b.Name})
 }

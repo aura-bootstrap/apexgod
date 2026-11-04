@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -182,7 +183,8 @@ type Client struct {
 	Attempts      int
 	Sleep         func(context.Context, time.Duration) error
 
-	base *url.URL
+	base         *url.URL
+	loopbackOnly bool
 }
 
 func NewClient(baseURL string) (*Client, error) {
@@ -214,11 +216,39 @@ func (c *Client) validate() error {
 	return nil
 }
 
-func (c *Client) httpClient() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
+// RequireLoopback 在并发使用前启用:签名上传/下载与重定向等所有请求均只允许回环地址。
+func (c *Client) RequireLoopback() {
+	c.loopbackOnly = true
+}
+
+type loopbackTransport struct {
+	base http.RoundTripper
+}
+
+func (t loopbackTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	host := request.URL.Hostname()
+	ip := net.ParseIP(host)
+	if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+		return nil, errors.New("本地生成请求只允许本机回环地址，已拒绝远端连接")
 	}
-	return &http.Client{Timeout: 60 * time.Second}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(request)
+}
+
+func (c *Client) httpClient() *http.Client {
+	client := c.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
+	}
+	if !c.loopbackOnly {
+		return client
+	}
+	clone := *client
+	clone.Transport = loopbackTransport{base: client.Transport}
+	return &clone
 }
 
 func sleepContext(ctx context.Context, duration time.Duration) error {

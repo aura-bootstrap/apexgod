@@ -48,6 +48,55 @@ func newTestClient(t *testing.T, server *httptest.Server) *Client {
 	return client
 }
 
+type countingTransport struct {
+	calls int
+}
+
+func (t *countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	t.calls++
+	return nil, errors.New("unexpected network request")
+}
+
+func TestRequireLoopbackBlocksSignedUploadAndDownloadURLs(t *testing.T) {
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"face_detection": map[string]any{"ready": true, "engine": "opencv_haar"},
+		})
+	}))
+	defer local.Close()
+	localClient := newTestClient(t, local)
+	localClient.RequireLoopback()
+	if _, err := localClient.Health(context.Background()); err != nil {
+		t.Fatalf("loopback health request should remain available: %v", err)
+	}
+
+	transport := &countingTransport{}
+	client, err := NewClient("http://127.0.0.1:18091")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AllowInsecure = true
+	client.HTTP = &http.Client{Transport: transport}
+	client.RequireLoopback()
+
+	data := []byte("image")
+	digest := sha256.Sum256(data)
+	sha256Hex := hex.EncodeToString(digest[:])
+	err = client.UploadImage(context.Background(), ImageUpload{
+		ImageID: "image-1", UploadURL: "https://192.0.2.10/signed-upload",
+		RequiredHeaders: testImageHeaders(int64(len(data)), sha256Hex),
+	}, data, sha256Hex)
+	if err == nil {
+		t.Fatal("non-loopback signed upload should be rejected")
+	}
+	if err := client.Download(context.Background(), "https://192.0.2.10/signed-download", 1, io.Discard); err == nil {
+		t.Fatal("non-loopback signed download should be rejected")
+	}
+	if transport.calls != 0 {
+		t.Fatalf("non-loopback secondary URLs reached the network %d times", transport.calls)
+	}
+}
+
 func TestHealthReadsLocalOpenCVStatusWithoutAuthorization(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/health" || r.Header.Get("Authorization") != "" {
