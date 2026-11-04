@@ -19,10 +19,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
   await windowManager.ensureInitialized();
-  // 隐藏原生标题栏(主题融合由 AppShell 的自定义标题栏接管)
-  await windowManager.setTitleBarStyle(
-    TitleBarStyle.hidden,
-    windowButtonVisibility: false,
+  await windowManager.waitUntilReadyToShow(
+    const WindowOptions(
+      size: Size(1180, 760),
+      minimumSize: Size(900, 600),
+      titleBarStyle: TitleBarStyle.hidden,
+      windowButtonVisibility: false,
+    ),
+    () async {
+      await windowManager.show();
+      await windowManager.focus();
+    },
   );
   final themeMode = await UiSettings.loadThemeMode();
   final themeColor = await UiSettings.loadThemeColor();

@@ -70,6 +70,42 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.of(context).size.width >= 900;
+    final items = [...navWorkspace, ...navConfig];
+    final currentItem = items.firstWhere(
+      (item) => item.id == currentNav,
+      orElse: () => items.first,
+    );
+    final content = wide
+        ? Row(
+            children: [
+              _Sidebar(current: currentNav, onNav: onNav),
+              Expanded(child: child),
+            ],
+          )
+        : Scaffold(
+            appBar: AppBar(
+              title: Text(
+                currentItem.label,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+            drawer: Drawer(
+              width: 236,
+              child: SafeArea(
+                child: Builder(
+                  builder: (drawerContext) => _Sidebar(
+                    current: currentNav,
+                    onNav: (id) {
+                      onNav(id);
+                      Navigator.pop(drawerContext);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            body: child,
+          );
     return Scaffold(
       body: Column(
         children: [
@@ -78,14 +114,7 @@ class AppShell extends StatelessWidget {
             themeMode: themeMode,
             onCycleTheme: onCycleTheme,
           ),
-          Expanded(
-            child: Row(
-              children: [
-                _Sidebar(current: currentNav, onNav: onNav),
-                Expanded(child: child),
-              ],
-            ),
-          ),
+          Expanded(child: content),
           _StatusBar(
             state: state,
             workMode: workMode,
