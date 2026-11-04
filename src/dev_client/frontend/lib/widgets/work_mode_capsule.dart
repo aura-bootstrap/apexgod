@@ -1,64 +1,28 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import '../theme.dart';
+import '../work_mode.dart';
 
-/// 热重载 debug 产物位于 `<repo>/src/<端>/frontend/build/.../Debug/`，发布根的
-/// v2/ 兄弟目录不存在；仅 debug 回退到同仓 frontend_v2 的构建产物。
-String? debugV2ExecutableFor(String v3Executable) {
-  if (!kDebugMode) return null;
-  const needle = r'\frontend\build\';
-  final index = v3Executable.toLowerCase().indexOf(needle);
-  if (index < 0) return null;
-  final sibling = v3Executable.replaceRange(
-    index,
-    index + needle.length,
-    r'\frontend_v2\build\',
-  );
-  return File(sibling).existsSync() ? sibling : null;
-}
+/// 切换回调:成功返回 null,失败返回用户可见原因(进程内换根,不新建进程)。
+/// Phase 3 会在此回调内串接依赖检查(引擎侧真跑),失败原因透传给用户。
+typedef WorkModeSwitchHandler = Future<String?> Function(WorkMode target);
 
-typedef ProductVersionSwitchHandler = Future<String?> Function(
-  String targetVersion,
-);
+/// 各模式一句话简介(对话框卡片用)。
+const Map<WorkMode, String> _kModeIntro = {
+  WorkMode.traditional: '母版拼接 · 重叠检测 · 批量切片',
+  WorkMode.ai: '模板编排 · 素材生成 · 下载分发',
+};
 
-Future<String?> switchProductVersion({
-  required String currentVersion,
-  required String targetVersion,
-  required Future<bool> Function() refreshRunState,
-  required bool Function() hasActiveTasks,
-  required Future<void> Function() launchTarget,
-  required Future<void> Function() closeCurrent,
-}) async {
-  if (currentVersion == targetVersion) return null;
-  final bool stateConfirmed;
-  try {
-    stateConfirmed = await refreshRunState();
-  } catch (_) {
-    return '无法确认任务状态，请恢复引擎连接后重试。';
-  }
-  if (!stateConfirmed) return '无法确认任务状态，请恢复引擎连接后重试。';
-  if (hasActiveTasks()) {
-    return '当前有运行中或排队的任务，请先停止或等待完成后再切换。';
-  }
-  try {
-    await launchTarget();
-  } catch (error) {
-    return '启动 ${targetVersion.toUpperCase()} 失败：$error';
-  }
-  await closeCurrent();
-  return null;
-}
+/// 右下角工作模式胶囊(需求 2:展示「传统模式/AI模式」,不再展示「产品版本 V2/V3」)。
+///
+/// 单击弹出对话框,进程内切换工作模式(单一引擎、单一窗口不换)。
+class WorkModeCapsule extends StatelessWidget {
+  final WorkMode currentMode;
+  final WorkModeSwitchHandler onSwitch;
 
-class ProductVersionCapsule extends StatelessWidget {
-  final String currentVersion;
-  final ProductVersionSwitchHandler onSwitch;
-
-  const ProductVersionCapsule({
+  const WorkModeCapsule({
     super.key,
-    required this.currentVersion,
+    required this.currentMode,
     required this.onSwitch,
   });
 
@@ -66,15 +30,15 @@ class ProductVersionCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Material(
-      key: const Key('status-version-capsule'),
+      key: const Key('work-mode-capsule'),
       color: t.primarySoft.withValues(alpha: .45),
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        key: const Key('status-version-switch'),
-        onTap: () => showProductVersionDialog(
+        key: const Key('work-mode-switch'),
+        onTap: () => showWorkModeDialog(
           context,
-          currentVersion: currentVersion,
+          currentMode: currentMode,
           onSwitch: onSwitch,
         ),
         customBorder: const StadiumBorder(),
@@ -87,7 +51,7 @@ class ProductVersionCapsule extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  key: const Key('status-version-badge'),
+                  key: const Key('work-mode-badge'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
                     vertical: 4,
@@ -97,7 +61,7 @@ class ProductVersionCapsule extends StatelessWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    currentVersion.toUpperCase(),
+                    currentMode.badge,
                     style: TextStyle(
                       fontSize: 10,
                       fontFamily: AppConst.fontMono,
@@ -109,7 +73,7 @@ class ProductVersionCapsule extends StatelessWidget {
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  '产品版本',
+                  '工作模式',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
@@ -127,10 +91,10 @@ class ProductVersionCapsule extends StatelessWidget {
   }
 }
 
-void showProductVersionDialog(
+void showWorkModeDialog(
   BuildContext context, {
-  required String currentVersion,
-  required ProductVersionSwitchHandler onSwitch,
+  required WorkMode currentMode,
+  required WorkModeSwitchHandler onSwitch,
 }) {
   var switching = false;
   String? error;
@@ -140,14 +104,18 @@ void showProductVersionDialog(
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setDialogState) {
         final t = context.tokens;
-        Future<void> select(String version) async {
-          if (switching || version == currentVersion) return;
+        Future<void> select(WorkMode target) async {
+          if (switching || target == currentMode) return;
           setDialogState(() {
             switching = true;
             error = null;
           });
-          final failure = await onSwitch(version);
+          final failure = await onSwitch(target);
           if (!dialogContext.mounted) return;
+          if (failure == null) {
+            Navigator.pop(dialogContext);
+            return;
+          }
           setDialogState(() {
             switching = false;
             error = failure;
@@ -155,37 +123,33 @@ void showProductVersionDialog(
         }
 
         return AlertDialog(
-          key: const Key('product-version-dialog'),
-          title: const Text('切换产品版本'),
+          key: const Key('work-mode-dialog'),
+          title: const Text('切换工作模式'),
           content: SizedBox(
-            width: 420,
+            width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
-                    for (final version in const ['v2', 'v3']) ...[
-                      if (version == 'v3') const SizedBox(width: 12),
+                    for (final mode in WorkMode.values) ...[
+                      if (mode != WorkMode.values.first) const SizedBox(width: 12),
                       Expanded(
                         child: SizedBox(
-                          height: 112,
+                          height: 140,
                           child: Material(
-                            color: currentVersion == version
-                                ? t.primarySoft
-                                : t.surface,
+                            color: currentMode == mode ? t.primarySoft : t.surface,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                               side: BorderSide(
-                                color: currentVersion == version
-                                    ? t.primary
-                                    : t.border,
-                                width: currentVersion == version ? 1.5 : 1,
+                                color: currentMode == mode ? t.primary : t.border,
+                                width: currentMode == mode ? 1.5 : 1,
                               ),
                             ),
                             child: InkWell(
-                              key: Key('product-version-$version'),
+                              key: Key('work-mode-${mode.wire}'),
                               borderRadius: BorderRadius.circular(12),
-                              onTap: switching ? null : () => select(version),
+                              onTap: switching ? null : () => select(mode),
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
@@ -196,37 +160,38 @@ void showProductVersionDialog(
                                           MainAxisAlignment.spaceBetween,
                                       children: [
                                         Text(
-                                          version.toUpperCase(),
+                                          mode.label,
                                           style: TextStyle(
-                                            fontSize: 22,
+                                            fontSize: 18,
                                             fontWeight: FontWeight.w800,
-                                            color: currentVersion == version
+                                            color: currentMode == mode
                                                 ? t.primaryInk
                                                 : t.ink,
                                           ),
                                         ),
                                         Icon(
-                                          currentVersion == version
+                                          currentMode == mode
                                               ? Icons.check_circle
                                               : Icons.circle_outlined,
                                           size: 20,
-                                          color: currentVersion == version
-                                              ? t.primary
-                                              : t.faint,
+                                          color: currentMode == mode ? t.primary : t.faint,
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 12),
+                                    const SizedBox(height: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _kModeIntro[mode] ?? '',
+                                        style: TextStyle(fontSize: 11.5, height: 1.4, color: t.dim),
+                                      ),
+                                    ),
                                     Text(
-                                      currentVersion == version
+                                      currentMode == mode
                                           ? '当前使用'
                                           : switching
                                               ? '正在切换…'
                                               : '点击切换',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: t.dim,
-                                      ),
+                                      style: TextStyle(fontSize: 12, color: t.dim),
                                     ),
                                   ],
                                 ),
@@ -244,7 +209,7 @@ void showProductVersionDialog(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       error!,
-                      key: const Key('product-version-error'),
+                      key: const Key('work-mode-error'),
                       style: TextStyle(fontSize: 12, color: t.danger),
                     ),
                   ),
@@ -254,7 +219,7 @@ void showProductVersionDialog(
           ),
           actions: [
             TextButton(
-              key: const Key('product-version-dialog-close'),
+              key: const Key('work-mode-dialog-close'),
               onPressed: switching ? null : () => Navigator.pop(dialogContext),
               child: const Text('关闭'),
             ),

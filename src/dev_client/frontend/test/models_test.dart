@@ -1,0 +1,196 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_dev_client/modes/traditional/models.dart';
+
+void main() {
+  test('getPath/setPath 嵌套读写', () {
+    final cfg = <String, dynamic>{
+      'master': {'assembly': {'target_duration_sec': 900.0}},
+      'dedup': {
+        'geometry_transform': {
+          'pixel_shift_px': {'min': 1.0, 'max': 2.0},
+        },
+      },
+    };
+    expect(getPath(cfg, 'master.assembly.target_duration_sec'), 900.0);
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 1.0, 'max': 2.0});
+    expect(getPath(cfg, 'missing.path'), isNull);
+    setPath(cfg, 'encoding.encoder.codec', 'libx264');
+    expect(getPath(cfg, 'encoding.encoder.codec'), 'libx264');
+    setPath(cfg, 'dedup.geometry_transform.pixel_shift_px',
+        {'min': 2.0, 'max': 3.0});
+    expect(getPath(cfg, 'dedup.geometry_transform.pixel_shift_px'),
+        {'min': 2.0, 'max': 3.0});
+  });
+
+  test('EngineEvent 反序列化', () {
+    final ev = EngineEvent.fromJson(
+        {'type': 'task_progress', 'taskId': 3, 'pct': 0.62, 'msg': '', 'ts': '14:32:07'});
+    expect(ev.type, 'task_progress');
+    expect(ev.taskId, 3);
+    expect(ev.pct, 0.62);
+  });
+
+  test('字段定义覆盖:七个配置页 155 个字段,并发/编码各带自动开关', () {
+    final total = configPages.fold<int>(
+        0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
+    expect(total, 155);
+    final fields = configPages
+        .expand((page) => page.groups)
+        .expand((group) => group.fields)
+        .toList();
+    expect(fields.every((field) => field.key.split('.').length <= 4), isTrue);
+    expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
+    expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
+    expect(runFields.map((f) => f.key), ['versions_per_process']);
+    expect(configTopKeys, contains('concurrency'));
+    expect(configTopKeys, isNot(contains('workers')));
+    expect(configPages.map((p) => p.navId),
+        ['master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
+    final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
+      'clip.cropping.mode',
+      'clip.cropping.window_duration_sec',
+      'clip.cropping.max_head_trim_sec',
+      'clip.cropping.shuffle_segment_count',
+      'clip.cropping.micro_segment_count',
+      'clip.bookends.intro_enabled',
+      'clip.bookends.intro_path',
+      'clip.bookends.outro_enabled',
+      'clip.bookends.outro_path',
+      'clip.transition.probability',
+      'clip.transition.kind',
+      'clip.transition.frames',
+      'clip.shuffle_align_shot',
+      'clip.scene_threshold',
+      'clip.avoid_bad_frames',
+      'clip.black_min_dur',
+      'clip.black_pix_th',
+      'clip.freeze_min_dur',
+      'clip.seg_black_budget',
+    ]);
+    final range = clip.groups
+        .expand((g) => g.fields)
+        .singleWhere((f) => f.key == 'clip.cropping.window_duration_sec');
+    expect(range.kind, FieldKind.range);
+    expect(range.rangeInteger, isTrue);
+    expect(range.expandableRange, isTrue);
+    final texts = configPages.singleWhere((p) => p.navId == 'overlay');
+    expect(texts.title, '蒙版');
+    final textKeys = texts.groups.expand((g) => g.fields).map((f) => f.key);
+    expect(textKeys,
+        containsAll(['overlay.top_band.enabled', 'overlay.bottom_band.enabled']));
+    // 模板融合独立分组；四个文字层开关齐备
+    expect(texts.groups.map((g) => g.title), ['模板融合', '上色带', '下色带', '标题', '滚动字幕']);
+    expect(
+        textKeys,
+        containsAll([
+          'overlay.title.top_enabled',
+          'overlay.title.bottom_enabled',
+          'overlay.scrolling_text.top_enabled',
+          'overlay.scrolling_text.bottom_enabled',
+        ]));
+    final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
+    final dedupFields = dedup.groups.expand((g) => g.fields).toList();
+    expect(dedupFields.length, 80);
+    expect(dedupFields.map((f) => f.key),
+        isNot(contains('overlay.top_band.enabled')));
+    final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
+    expect(dedupFields.sublist(fps + 1, fps + 6).map((f) => f.key), [
+      'dedup.temporal_processing.interpolation_probability',
+      'dedup.temporal_processing.interpolation_mode',
+      'dedup.temporal_processing.black_frame_ratio',
+      'dedup.temporal_processing.drop_probability',
+      'dedup.temporal_processing.drop_candidates_fps',
+    ]);
+    final mode = dedupFields
+        .singleWhere((f) => f.key == 'dedup.temporal_processing.interpolation_mode');
+    expect(mode.kind, FieldKind.dropdown);
+    expect(mode.options, ['linear', 'blend', 'duplicate', 'black']);
+    expect(mode.optionLabels, {
+      'linear': '线性插值',
+      'blend': '帧混合插值',
+      'duplicate': '重复帧插值',
+      'black': '黑屏帧插值',
+    });
+    final geometry = dedup.groups.singleWhere((g) => g.title == '几何变换');
+    expect(geometry.fields.map((f) => f.key), containsAll([
+      'dedup.geometry_transform.drift_amplitude_px',
+      'dedup.geometry_transform.drift_speed_px_per_sec',
+      'dedup.geometry_transform.drift_path',
+      'dedup.geometry_transform.zoom_keyframe_ratio',
+      'dedup.geometry_transform.zoom_ease',
+    ]));
+    final driftPath =
+        geometry.fields.singleWhere((f) => f.key == 'dedup.geometry_transform.drift_path');
+    expect(driftPath.kind, FieldKind.dropdown);
+    expect(driftPath.options, ['lissajous', 'random_walk', 'linear']);
+    final zoomEase =
+        geometry.fields.singleWhere((f) => f.key == 'dedup.geometry_transform.zoom_ease');
+    expect(zoomEase.kind, FieldKind.dropdown);
+    expect(zoomEase.options, ['sine', 'linear', 'ease_in_out']);
+    final softGlow = dedup.groups.singleWhere((g) => g.title == '分层柔光');
+    expect(softGlow.fields.map((f) => f.key), [
+      'dedup.soft_glow.probability',
+      'dedup.soft_glow.blend_mode',
+      'dedup.soft_glow.opacity',
+      'dedup.soft_glow.implementation',
+      'dedup.soft_glow.sigma',
+    ]);
+    final blendMode =
+        softGlow.fields.singleWhere((f) => f.key == 'dedup.soft_glow.blend_mode');
+    expect(blendMode.kind, FieldKind.dropdown);
+    expect(blendMode.options, ['softlight', 'overlay', 'screen']);
+    final glowImpl =
+        softGlow.fields.singleWhere((f) => f.key == 'dedup.soft_glow.implementation');
+    expect(glowImpl.kind, FieldKind.dropdown);
+    expect(glowImpl.options, ['tblend', 'gblur']);
+    final encode = configPages.singleWhere((p) => p.navId == 'encoding');
+    expect(encode.groups.expand((g) => g.fields).map((f) => f.key), [
+      'encoding.automatic_encoding.enabled',
+      'encoding.encoder.codec',
+      'encoding.encoder.preset',
+      'encoding.encoder.timeout_sec',
+      'encoding.gpu_color_pipeline.enabled',
+    ]);
+    final spec = configPages.singleWhere((p) => p.navId == 'spec');
+    expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [
+      'spec.output_spec.video_target_bitrate',
+      'spec.output_spec.video_max_bitrate',
+      'spec.output_spec.video_buffer_size',
+      'spec.output_spec.audio_bitrate',
+      'spec.output_spec.audio_sample_rate_hz',
+      'spec.output_spec.minimum_file_size_mb',
+    ]);
+    final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
+    expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
+      'concurrency.automatic_concurrency.enabled',
+      'concurrency.task_scheduling.worker_count',
+      'concurrency.task_scheduling.versions_per_task',
+      'concurrency.ffmpeg_threads.decoder_threads',
+      'concurrency.ffmpeg_threads.filter_threads',
+      'concurrency.ffmpeg_threads.complex_filter_threads',
+      'concurrency.ffmpeg_threads.encoder_threads',
+    ]);
+  });
+
+  test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
+    final tk = TaskInfo.fromJson({
+      'id': 3, 'name': '捕蟹王', 'src_dir': r'W:\s',
+      'episode_regex': '', 'episode_files': r'["W:\\s\\第1集.mp4"]',
+      'out_dir': r'W:\s\切片', 'out_name': 'a-{seq}.mp4',
+      'status': 'running', 'target': 30, 'done': 12, 'failed': 1,
+      'created_at': 1756700000, 'workdir': r'W:\ws\tasks\3',
+    });
+    expect(tk.id, 3);
+    expect(tk.manual, isTrue);
+    expect(tk.modeLabel, '手动指定');
+    expect(tk.episodeFiles, [r'W:\s\第1集.mp4']);
+    expect(tk.progress, closeTo(0.4, 0.001));
+    expect(tk.statusLabel, '运行中');
+    // 空/坏 episode_files → 自动识别模式
+    expect(TaskInfo.fromJson(const {}).manual, isFalse);
+    expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
+        '自动识别');
+  });
+}

@@ -8,10 +8,10 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../diff.dart';
 import '../models.dart';
-import '../theme.dart';
-import '../widgets/page_banner.dart';
+import '../../../theme.dart';
+import '../../../widgets/page_banner.dart';
 import '../widgets/styled_dropdown.dart';
-import '../widgets/top_toast.dart';
+import '../../../widgets/top_toast.dart';
 
 class VersionsPage extends StatefulWidget {
   final AppState state;

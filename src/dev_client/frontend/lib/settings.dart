@@ -3,35 +3,55 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-/// UI 本地偏好(主题模式),存 exe 旁 ui_settings.json。
+import 'work_mode.dart';
+
+/// UI 本地偏好(主题模式 / 工作模式),存 exe 旁 ui_settings.json。
+///
+/// 单一文件多键,读-改-写合并,互不覆盖(主题模式、工作模式,及后续主题色)。
 class UiSettings {
   static File _file() {
     final exeDir = File(Platform.resolvedExecutable).parent;
     return File('${exeDir.path}\\ui_settings.json');
   }
 
-  static Future<ThemeMode> loadThemeMode() async {
+  static Future<Map<String, dynamic>> _readAll() async {
     try {
-      final j = jsonDecode(await _file().readAsString());
-      return switch (j['theme']) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
+      final decoded = jsonDecode(await _file().readAsString());
+      return decoded is Map ? decoded.cast<String, dynamic>() : <String, dynamic>{};
     } catch (_) {
-      return ThemeMode.light; // 默认浅色
+      return <String, dynamic>{};
     }
   }
 
-  static Future<void> saveThemeMode(ThemeMode m) async {
+  static Future<void> _writeAll(Map<String, dynamic> patch) async {
     try {
-      await _file().writeAsString(jsonEncode({
+      final merged = await _readAll();
+      merged.addAll(patch);
+      await _file().writeAsString(jsonEncode(merged));
+    } catch (_) {}
+  }
+
+  static Future<ThemeMode> loadThemeMode() async {
+    final j = await _readAll();
+    return switch (j['theme']) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.light, // 默认浅色
+    };
+  }
+
+  static Future<void> saveThemeMode(ThemeMode m) => _writeAll({
         'theme': switch (m) {
           ThemeMode.light => 'light',
           ThemeMode.dark => 'dark',
           _ => 'system',
         },
-      }));
-    } catch (_) {}
-  }
+      });
+
+  /// 上次的工作模式(缺省 AI,与单引擎默认一致)。
+  static Future<WorkMode> loadWorkMode() async =>
+      WorkMode.fromWire((await _readAll())['work_mode'] as String?);
+
+  static Future<void> saveWorkMode(WorkMode mode) =>
+      _writeAll({'work_mode': mode.wire});
 }

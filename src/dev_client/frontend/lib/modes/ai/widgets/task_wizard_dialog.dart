@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models.dart';
-import '../theme.dart';
+import '../../../theme.dart';
 
 const generationResolutions = <String>['480p', '768P', '1080p', '2K'];
 const generationRatios = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];

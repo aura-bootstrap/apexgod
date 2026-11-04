@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fengshen_dev_client/engine_client.dart';
-import 'package:fengshen_dev_client/models.dart';
+import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
+import 'package:fengshen_dev_client/modes/ai/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

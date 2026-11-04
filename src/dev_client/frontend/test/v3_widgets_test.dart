@@ -1,17 +1,18 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:fengshen_dev_client/app_shell.dart';
-import 'package:fengshen_dev_client/app_state.dart';
-import 'package:fengshen_dev_client/engine_client.dart';
-import 'package:fengshen_dev_client/models.dart';
-import 'package:fengshen_dev_client/pages/generation_page.dart';
-import 'package:fengshen_dev_client/pages/run_page.dart';
-import 'package:fengshen_dev_client/pages/templates_page.dart';
-import 'package:fengshen_dev_client/pages/versions_page.dart';
+import 'package:fengshen_dev_client/modes/ai/app_shell.dart';
+import 'package:fengshen_dev_client/modes/ai/app_state.dart';
+import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
+import 'package:fengshen_dev_client/modes/ai/models.dart';
+import 'package:fengshen_dev_client/modes/ai/pages/generation_page.dart';
+import 'package:fengshen_dev_client/modes/ai/pages/run_page.dart';
+import 'package:fengshen_dev_client/modes/ai/pages/templates_page.dart';
+import 'package:fengshen_dev_client/modes/ai/pages/versions_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/styled_dropdown.dart';
-import 'package:fengshen_dev_client/widgets/task_wizard_dialog.dart';
+import 'package:fengshen_dev_client/work_mode.dart';
+import 'package:fengshen_dev_client/modes/ai/widgets/styled_dropdown.dart';
+import 'package:fengshen_dev_client/modes/ai/widgets/task_wizard_dialog.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -305,7 +306,8 @@ void main() {
         state: harness.state,
         currentNav: 'tasks',
         onNav: (_) {},
-        onSwitchProductVersion: (_) async => null,
+        workMode: WorkMode.ai,
+        onSwitchWorkMode: (_) async => null,
         child: const Placeholder(),
       ),
     ));
@@ -339,9 +341,9 @@ void main() {
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
-    expect(find.byKey(const Key('status-version-capsule')), findsOneWidget);
-    expect(find.text('V3'), findsOneWidget);
-    expect(find.text('产品版本'), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
+    expect(find.text('AI'), findsOneWidget);
+    expect(find.text('工作模式'), findsOneWidget);
     expect(find.byIcon(Icons.repeat), findsOneWidget);
     expect(find.text('v$kAppVersion'), findsNothing);
   });

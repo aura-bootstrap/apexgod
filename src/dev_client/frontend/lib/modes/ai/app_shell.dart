@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
-import 'product_version_switch.dart';
-import 'theme.dart';
+import '../../theme.dart';
+import '../../widgets/work_mode_capsule.dart';
+import '../../work_mode.dart';
 
 class NavItem {
   final String id;
@@ -28,7 +29,8 @@ class AppShell extends StatelessWidget {
   final String currentNav;
   final ValueChanged<String> onNav;
   final Widget child;
-  final ProductVersionSwitchHandler onSwitchProductVersion;
+  final WorkMode workMode;
+  final WorkModeSwitchHandler onSwitchWorkMode;
 
   const AppShell({
     super.key,
@@ -36,7 +38,8 @@ class AppShell extends StatelessWidget {
     required this.currentNav,
     required this.onNav,
     required this.child,
-    required this.onSwitchProductVersion,
+    required this.workMode,
+    required this.onSwitchWorkMode,
   });
 
   @override
@@ -52,7 +55,8 @@ class AppShell extends StatelessWidget {
         ),
         _StatusBar(
           state: state,
-          onSwitchProductVersion: onSwitchProductVersion,
+          workMode: workMode,
+          onSwitchWorkMode: onSwitchWorkMode,
         ),
       ]),
     );
@@ -61,10 +65,12 @@ class AppShell extends StatelessWidget {
 
 class _StatusBar extends StatelessWidget {
   final AppState state;
-  final ProductVersionSwitchHandler onSwitchProductVersion;
+  final WorkMode workMode;
+  final WorkModeSwitchHandler onSwitchWorkMode;
   const _StatusBar({
     required this.state,
-    required this.onSwitchProductVersion,
+    required this.workMode,
+    required this.onSwitchWorkMode,
   });
 
   @override
@@ -116,9 +122,9 @@ class _StatusBar extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 16),
-          ProductVersionCapsule(
-            currentVersion: 'v3',
-            onSwitch: onSwitchProductVersion,
+          WorkModeCapsule(
+            currentMode: workMode,
+            onSwitch: onSwitchWorkMode,
           ),
         ],
       ),

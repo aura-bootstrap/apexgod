@@ -7,10 +7,10 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models.dart';
-import '../responsive.dart';
-import '../theme.dart';
-import '../widgets/page_banner.dart';
-import '../widgets/top_toast.dart';
+import '../../../responsive.dart';
+import '../../../theme.dart';
+import '../../../widgets/page_banner.dart';
+import '../../../widgets/top_toast.dart';
 
 class TemplatesPage extends StatefulWidget {
   final AppState state;
