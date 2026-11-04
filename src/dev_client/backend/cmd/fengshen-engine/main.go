@@ -23,6 +23,7 @@ import (
 
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/deps"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/logfile"
@@ -182,6 +183,9 @@ type server struct {
 	modeMu        sync.RWMutex
 	mode          string
 	v3RecoverOnce sync.Once
+
+	// 测试缝:非 nil 时 POST /api/deps/check 用注入的注册表替代生产接线(见 deps_api_test.go)
+	depsOverride *deps.Registry
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {

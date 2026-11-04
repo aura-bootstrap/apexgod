@@ -136,6 +136,9 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("GET /api/mode", s.handleGetMode)
 	mux.HandleFunc("POST /api/mode", s.handleSetMode)
 
+	// —— Phase 3 依赖检查(两模式都可达,故不包 traditionalOnly;SSE 逐项增量回传) ——
+	mux.HandleFunc("POST /api/deps/check", s.handleDepsCheck)
+
 	return mux
 }
 
