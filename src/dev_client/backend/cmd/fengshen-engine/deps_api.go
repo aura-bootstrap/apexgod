@@ -87,14 +87,15 @@ func (s *server) depsEdition() deps.Edition {
 	return deps.EditionDev
 }
 
-// depsEnv 生产接线:全部取真实子系统句柄(共享 Runner/Guard,与出片链同一实例)。
+// depsEnv 生产接线:全部取真实子系统句柄(共享 Runner,与出片链同一实例)。
+// 开发版不挂远端 cardkey 授权(Env.Guard 留空:cardkey 探针不在任何开发版清单,永不触发);
+// 传统模式本地授权就绪由 local_auth.go 的 localAuthReady 判据承载(T4.13 接入清单)。
 func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	env := deps.Env{
 		Edition:  edition,
 		ExeDir:   s.exeDir,
 		VoiceDir: "voices",
 		Runner:   s.depsRunner(),
-		Guard:    s.guard,
 		Local: deps.LocalChecks{
 			Generation:  s.localGenerationReady,
 			ModelConfig: s.localModelConfigReady,

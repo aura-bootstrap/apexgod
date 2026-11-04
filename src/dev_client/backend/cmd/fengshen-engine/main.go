@@ -156,7 +156,6 @@ type server struct {
 	closing  bool
 	v3Runs   map[string]context.CancelFunc
 	v3WG     sync.WaitGroup
-	guard    *cardkey.Guard
 	v3Config *cardkey.V3ConfigCache
 	v3Store  *v3store.Store
 	v3       *v3engine.Engine
@@ -186,6 +185,10 @@ type server struct {
 
 	// 测试缝:非 nil 时 POST /api/deps/check 用注入的注册表替代生产接线(见 deps_api_test.go)
 	depsOverride *deps.Registry
+
+	// 开发版本地授权凭据(build.DevelopmentKey,或 FENGSHEN_DEVELOPMENT_KEY 沙盒覆盖);
+	// 空=非 internal 构建。传统模式本地授权就绪判据据此就地校验,不连任何远端(见 local_auth.go)。
+	developmentKey string
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
@@ -210,7 +213,7 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(filepath.Join(exeDir, "bin")), unlock: unlock,
-		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
+		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
 		// 传统模式(V2 切片链)底座:数据根锚定 exeDir,首启模式由 -mode 旗标决定
 		cfgPath: filepath.Join(exeDir, "config.json"), binDir: filepath.Join(exeDir, "bin"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
@@ -219,6 +222,9 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	if override := strings.TrimSpace(os.Getenv("FENGSHEN_DEVELOPMENT_KEY")); override != "" {
 		developmentKey = override
 	}
+	// 开发版本地授权:凭据落在 server 上供就绪校验,并就地自绑本机设备身份(T4.04,零远端)。
+	s.developmentKey = developmentKey
+	s.ensureLocalAuth()
 	developmentGuard, err := cardkey.NewDevelopmentGuard(dataRoot, developmentKey)
 	if err != nil {
 		_ = store.Close()
