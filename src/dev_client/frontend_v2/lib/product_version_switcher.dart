@@ -1,5 +1,22 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
+/// 热重载 debug 产物位于 `<repo>/src/<端>/frontend_v2/build/.../Debug/`，发布根
+/// 没有 fengshen-slicer-ui.exe；仅 debug 回退到同仓 frontend 的构建产物。
+String? debugV3ExecutableFor(String v2Executable) {
+  if (!kDebugMode) return null;
+  const needle = r'\frontend_v2\build\';
+  final index = v2Executable.toLowerCase().indexOf(needle);
+  if (index < 0) return null;
+  final sibling = v2Executable.replaceRange(
+    index,
+    index + needle.length,
+    r'\frontend\build\',
+  );
+  return File(sibling).existsSync() ? sibling : null;
+}
+
 /// V2 UI 位于发布根目录的 v2/ 子目录；引擎与 V3 UI 均位于发布根目录。
 String releaseRootExecutable(String currentExecutable, String fileName) {
   final releaseRoot = File(currentExecutable).absolute.parent.parent;
@@ -44,12 +61,16 @@ class ProductVersionSwitcher {
       return '当前有运行中或排队任务，请等待任务完成或暂停后再切换到 V3。';
     }
 
-    final target = releaseRootExecutable(
+    var target = releaseRootExecutable(
       currentExecutablePath(),
       'fengshen-slicer-ui.exe',
     );
     if (!await fileExists(target)) {
-      return '未找到 V3 程序：$target，已保留 V2。';
+      final sibling = debugV3ExecutableFor(currentExecutablePath());
+      if (sibling == null) {
+        return '未找到 V3 程序：$target，已保留 V2。';
+      }
+      target = sibling;
     }
     try {
       await launchProcess(target, File(target).parent.absolute.path);

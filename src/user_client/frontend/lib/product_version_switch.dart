@@ -1,6 +1,24 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+
+/// 热重载 debug 产物位于 `<repo>/src/<端>/frontend/build/.../Debug/`，发布根的
+/// v2/ 兄弟目录不存在；仅 debug 回退到同仓 frontend_v2 的构建产物。
+String? debugV2ExecutableFor(String v3Executable) {
+  if (!kDebugMode) return null;
+  const needle = r'\frontend\build\';
+  final index = v3Executable.toLowerCase().indexOf(needle);
+  if (index < 0) return null;
+  final sibling = v3Executable.replaceRange(
+    index,
+    index + needle.length,
+    r'\frontend_v2\build\',
+  );
+  return File(sibling).existsSync() ? sibling : null;
+}
 
 typedef ProductVersionSwitchHandler = Future<String?> Function(
   String targetVersion,

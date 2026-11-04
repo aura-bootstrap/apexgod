@@ -127,13 +127,18 @@ class _RootState extends State<Root> with WindowListener {
         final target = File(
           '${executable.parent.path}${Platform.pathSeparator}v2${Platform.pathSeparator}fengshen-slicer-ui.exe',
         );
+        var targetPath = target.path;
         if (!await target.exists()) {
-          throw StateError('未找到 V2 程序，请重新安装完整客户端。');
+          final sibling = debugV2ExecutableFor(executable.path);
+          if (sibling == null) {
+            throw StateError('未找到 V2 程序，请重新安装完整客户端。');
+          }
+          targetPath = sibling;
         }
         await Process.start(
-          target.path,
+          targetPath,
           const [],
-          workingDirectory: target.parent.path,
+          workingDirectory: File(targetPath).parent.path,
           mode: ProcessStartMode.detached,
         );
       },
