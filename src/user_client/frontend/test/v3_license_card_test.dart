@@ -152,4 +152,55 @@ void main() {
     await t.pumpAndSettle();
     st.dispose();
   });
+
+  testWidgets('授权卡几何冻结，六套主题仅改变 token 派生渐变', (t) async {
+    final st = AppState(_FakeClient());
+    addTearDown(st.dispose);
+    Size? baseline;
+    for (final brightness in Brightness.values) {
+      for (final color in ThemeColor.values) {
+        await t.pumpWidget(MaterialApp(
+          theme: buildAppTheme(color),
+          darkTheme: buildAppDarkTheme(color),
+          themeMode: brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: 236, child: LicenseCard(state: st)),
+            ),
+          ),
+        ));
+        await t.pumpAndSettle();
+
+        final finder = find.byType(LicenseCard);
+        final size = t.getSize(finder);
+        baseline ??= size;
+        expect(size, baseline);
+        final container = t.widget<Container>(
+          find.descendant(of: finder, matching: find.byType(Container)).first,
+        );
+        expect(container.padding, const EdgeInsets.all(14));
+        final decoration = container.decoration! as BoxDecoration;
+        expect(decoration.borderRadius, BorderRadius.circular(10));
+        expect((decoration.border! as Border).top.width, 1.4);
+        final gradient = decoration.gradient! as LinearGradient;
+        final tokens = appTokensFor(color, brightness);
+        expect(gradient.begin, Alignment.topLeft);
+        expect(gradient.end, Alignment.bottomRight);
+        expect(gradient.colors, [
+          Color.lerp(
+            tokens.primarySoft,
+            tokens.surface,
+            brightness == Brightness.dark ? .18 : .38,
+          ),
+          Color.lerp(
+            tokens.primarySoft,
+            tokens.bg,
+            brightness == Brightness.dark ? .22 : .08,
+          ),
+        ]);
+        expect(t.takeException(), isNull);
+      }
+    }
+  });
 }

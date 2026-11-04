@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app_state.dart';
 import '../../deps_check.dart';
 import '../../theme.dart';
+import '../../widgets/theme_color_capsule.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
 
@@ -30,6 +31,10 @@ class AppShell extends StatelessWidget {
   final String currentNav;
   final ValueChanged<String> onNav;
   final Widget child;
+  final ThemeMode themeMode;
+  final ThemeColor themeColor;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
+  final VoidCallback? onCycleTheme;
   final WorkMode workMode;
   final WorkModeSwitchHandler onSwitchWorkMode;
   final DepsCheckHandler? onCheckDeps;
@@ -40,6 +45,10 @@ class AppShell extends StatelessWidget {
     required this.currentNav,
     required this.onNav,
     required this.child,
+    this.themeMode = ThemeMode.light,
+    this.themeColor = ThemeColor.green,
+    this.onThemeColorChanged,
+    this.onCycleTheme,
     required this.workMode,
     required this.onSwitchWorkMode,
     this.onCheckDeps,
@@ -61,6 +70,9 @@ class AppShell extends StatelessWidget {
           workMode: workMode,
           onSwitchWorkMode: onSwitchWorkMode,
           onCheckDeps: onCheckDeps,
+          themeColor: themeColor,
+          onThemeColorChanged: onThemeColorChanged,
+          onCycleTheme: onCycleTheme ?? () {},
         ),
       ]),
     );
@@ -72,11 +84,17 @@ class _StatusBar extends StatelessWidget {
   final WorkMode workMode;
   final WorkModeSwitchHandler onSwitchWorkMode;
   final DepsCheckHandler? onCheckDeps;
+  final ThemeColor themeColor;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
+  final VoidCallback onCycleTheme;
   const _StatusBar({
     required this.state,
     required this.workMode,
     required this.onSwitchWorkMode,
     this.onCheckDeps,
+    this.themeColor = ThemeColor.green,
+    this.onThemeColorChanged,
+    required this.onCycleTheme,
   });
 
   @override
@@ -128,6 +146,12 @@ class _StatusBar extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 16),
+          ThemeColorCapsule(
+            currentColor: themeColor,
+            onColorChanged: onThemeColorChanged ?? (_) {},
+            onCycleTheme: onCycleTheme,
+          ),
+          const SizedBox(width: 8),
           WorkModeCapsule(
             currentMode: workMode,
             onSwitch: onSwitchWorkMode,

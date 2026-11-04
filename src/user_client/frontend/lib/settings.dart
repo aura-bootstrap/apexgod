@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'theme.dart';
 import 'work_mode.dart';
 
 /// UI 本地偏好(主题模式 / 工作模式),存 V3 独立数据目录 ui_settings.json。
@@ -10,12 +11,15 @@ import 'work_mode.dart';
 /// 单一文件多键,读-改-写合并,互不覆盖(主题模式、工作模式,及后续主题色)。
 class UiSettings {
   @visibleForTesting
+  static File? debugFile;
+
+  @visibleForTesting
   static File fileForExecutable(String executablePath) {
     final exeDir = File(executablePath).parent;
     return File('${exeDir.path}\\v3-data\\ui_settings.json');
   }
 
-  static File _file() => fileForExecutable(Platform.resolvedExecutable);
+  static File _file() => debugFile ?? fileForExecutable(Platform.resolvedExecutable);
 
   static Future<Map<String, dynamic>> _readAll() async {
     try {
@@ -53,6 +57,12 @@ class UiSettings {
           _ => 'system',
         },
       });
+
+  static Future<ThemeColor> loadThemeColor() async =>
+      ThemeColor.fromWire((await _readAll())['theme_color'], ThemeColor.purple);
+
+  static Future<void> saveThemeColor(ThemeColor color) =>
+      _writeAll({'theme_color': color.wire});
 
   /// 上次的工作模式(缺省 AI,与单引擎默认一致)。
   static Future<WorkMode> loadWorkMode() async =>

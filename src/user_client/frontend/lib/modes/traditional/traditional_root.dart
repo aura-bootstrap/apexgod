@@ -26,6 +26,10 @@ class TraditionalRoot extends StatefulWidget {
   final EngineBootstrap? bootstrap;
   final Future<String?> Function(WorkMode target)? onSwitchWorkMode;
   final DepsCheckHandler? onCheckDeps;
+  final ThemeMode themeMode;
+  final ThemeColor themeColor;
+  final VoidCallback? onCycleTheme;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
 
@@ -34,6 +38,10 @@ class TraditionalRoot extends StatefulWidget {
     this.bootstrap,
     this.onSwitchWorkMode,
     this.onCheckDeps,
+    this.themeMode = ThemeMode.light,
+    this.themeColor = ThemeColor.purple,
+    this.onCycleTheme,
+    this.onThemeColorChanged,
     this.onRegisterTeardown,
     this.engineClient,
   });
@@ -209,11 +217,13 @@ class _TraditionalRootState extends State<TraditionalRoot> {
               state.refreshRunState();
             }
           },
-          themeMode: ThemeMode.light, // 永久浅色(用户指定;暗色 token 保留备用)
-          onCycleTheme: () {},
+          themeMode: widget.themeMode,
+          onCycleTheme: widget.onCycleTheme ?? () {},
           workMode: WorkMode.traditional,
           onSwitchWorkMode: _handleSwitch,
           onCheckDeps: widget.onCheckDeps,
+          themeColor: widget.themeColor,
+          onThemeColorChanged: widget.onThemeColorChanged,
           child: page,
         );
       },

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'widgets/slider_thumb.dart';
+import 'theme_color.dart';
+
+export 'theme_color.dart';
 
 /// 非颜色常量(不随明暗变化)。
 abstract final class AppConst {
@@ -107,7 +110,41 @@ class AppTokens extends ThemeExtension<AppTokens> {
   );
 
   @override
-  AppTokens copyWith() => this; // 不可变,不支持部分覆盖
+  AppTokens copyWith({
+    Color? primary,
+    Color? primaryInk,
+    Color? primarySoft,
+    Color? primaryAction,
+    Color? onPrimaryAction,
+    Color? brandA,
+    Color? brandB,
+  }) =>
+      AppTokens(
+        bg: bg,
+        surface: surface,
+        border: border,
+        ink: ink,
+        dim: dim,
+        faint: faint,
+        primary: primary ?? this.primary,
+        primaryInk: primaryInk ?? this.primaryInk,
+        primarySoft: primarySoft ?? this.primarySoft,
+        primaryAction: primaryAction ?? this.primaryAction,
+        onPrimaryAction: onPrimaryAction ?? this.onPrimaryAction,
+        success: success,
+        successSoft: successSoft,
+        warn: warn,
+        warnSoft: warnSoft,
+        danger: danger,
+        dangerSoft: dangerSoft,
+        info: info,
+        infoSoft: infoSoft,
+        violet: violet,
+        violetSoft: violetSoft,
+        consoleBg: consoleBg,
+        brandA: brandA ?? this.brandA,
+        brandB: brandB ?? this.brandB,
+      );
 
   @override
   AppTokens lerp(AppTokens? other, double t) => t < 0.5 ? this : other!;
@@ -249,5 +286,28 @@ ThemeData _build(AppTokens t, Brightness brightness) {
   );
 }
 
-ThemeData buildAppTheme() => _build(AppTokens.light, Brightness.light);
-ThemeData buildAppDarkTheme() => _build(AppTokens.dark, Brightness.dark);
+AppTokens appTokensFor(ThemeColor color, Brightness brightness) {
+  final palette = ThemePalette.of(color, brightness);
+  final base = brightness == Brightness.dark ? AppTokens.dark : AppTokens.light;
+  return base.copyWith(
+    primary: palette.primary,
+    primaryInk: palette.primaryInk,
+    primarySoft: palette.primarySoft,
+    primaryAction: palette.primaryAction,
+    onPrimaryAction: palette.onPrimaryAction,
+    brandA: palette.brandA,
+    brandB: palette.brandB,
+  );
+}
+
+ThemeData buildAppTheme([ThemeColor? color]) => _build(
+      color == null
+          ? AppTokens.light
+          : appTokensFor(color, Brightness.light),
+      Brightness.light,
+    );
+
+ThemeData buildAppDarkTheme([ThemeColor? color]) => _build(
+      color == null ? AppTokens.dark : appTokensFor(color, Brightness.dark),
+      Brightness.dark,
+    );

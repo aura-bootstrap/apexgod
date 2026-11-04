@@ -13,9 +13,11 @@ import 'pages/login_page.dart';
 import 'pages/users_page.dart';
 import 'pages/v3_publish_page.dart';
 import 'pages/versions_page.dart';
+import 'settings.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'window_frame.dart';
+import 'widgets/theme_color_capsule.dart';
 import 'widgets/top_toast.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
@@ -28,31 +30,48 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
   await initAdminWindow();
+  final themeMode = await UiSettings.loadThemeMode();
+  final themeColor = await UiSettings.loadThemeColor();
   final engine = AdminEngineBootstrap();
   try {
     await engine.start();
   } catch (error) {
-    runApp(EngineUnavailableApp(message: error.toString(), onRetry: main));
+    runApp(EngineUnavailableApp(
+      message: error.toString(),
+      onRetry: main,
+      themeMode: themeMode,
+      themeColor: themeColor,
+    ));
     return;
   }
   final state = AdminState(baseUrl: engine.baseUrl, localToken: engine.token);
-  runApp(AdminApp(state: state));
+  runApp(AdminApp(
+    state: state,
+    initialThemeMode: themeMode,
+    initialThemeColor: themeColor,
+  ));
 }
 
 class EngineUnavailableApp extends StatelessWidget {
   final String message;
   final Future<void> Function() onRetry;
+  final ThemeMode themeMode;
+  final ThemeColor themeColor;
   const EngineUnavailableApp({
     super.key,
     required this.message,
     required this.onRetry,
+    this.themeMode = ThemeMode.light,
+    this.themeColor = ThemeColor.blue,
   });
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: buildAppTheme(themeColor),
+      darkTheme: buildAppDarkTheme(themeColor),
+      themeMode: themeMode,
       home: Scaffold(
         body: Center(
           child: ConstrainedBox(
@@ -84,7 +103,14 @@ class EngineUnavailableApp extends StatelessWidget {
 /// 否则登录页。会话恢复统一在此 initState 触发一次(不再由 AdminShell 触发,避免重复 resume)。
 class AdminApp extends StatefulWidget {
   final AdminState state;
-  const AdminApp({super.key, required this.state});
+  final ThemeMode initialThemeMode;
+  final ThemeColor initialThemeColor;
+  const AdminApp({
+    super.key,
+    required this.state,
+    this.initialThemeMode = ThemeMode.light,
+    this.initialThemeColor = ThemeColor.blue,
+  });
 
   @override
   State<AdminApp> createState() => _AdminAppState();
@@ -92,13 +118,29 @@ class AdminApp extends StatefulWidget {
 
 class _AdminAppState extends State<AdminApp> {
   AdminState get st => widget.state;
+  late ThemeMode _themeMode;
+  late ThemeColor _themeColor;
 
   @override
   void initState() {
     super.initState();
+    _themeMode = widget.initialThemeMode;
+    _themeColor = widget.initialThemeColor;
     // 启动恢复:有内存会话则 me() 校验;有记住令牌则 renew 换发新会话;401 自动回登录。
     // booting 期间显示 splash,收敛后再定去向(见 build 三分支)。
     st.resume().catchError((_) {});
+  }
+
+  void _cycleTheme() {
+    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    setState(() => _themeMode = next);
+    UiSettings.saveThemeMode(next);
+  }
+
+  void _changeThemeColor(ThemeColor color) {
+    if (_themeColor == color) return;
+    setState(() => _themeColor = color);
+    UiSettings.saveThemeColor(color);
   }
 
   @override
@@ -114,14 +156,20 @@ class _AdminAppState extends State<AdminApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      theme: buildAppTheme(),
-      darkTheme: buildAppDarkTheme(),
+      theme: buildAppTheme(_themeColor),
+      darkTheme: buildAppDarkTheme(_themeColor),
+      themeMode: _themeMode,
       home: AnimatedBuilder(
         animation: st,
         builder: (context, _) {
           final Widget page;
           if (st.loggedIn) {
-            page = AdminShell(state: st);
+            page = AdminShell(
+              state: st,
+              themeColor: _themeColor,
+              onThemeColorChanged: _changeThemeColor,
+              onCycleTheme: _cycleTheme,
+            );
           } else if (st.booting) {
             page = const Scaffold(
               body: Center(child: CircularProgressIndicator()),
@@ -141,7 +189,16 @@ class _AdminAppState extends State<AdminApp> {
 /// 两者皆有「修改密码」与登出。配置项使用 V3 Store,提供表单自动保存。
 class AdminShell extends StatefulWidget {
   final AdminState state;
-  const AdminShell({super.key, required this.state});
+  final ThemeColor themeColor;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
+  final VoidCallback? onCycleTheme;
+  const AdminShell({
+    super.key,
+    required this.state,
+    this.themeColor = ThemeColor.blue,
+    this.onThemeColorChanged,
+    this.onCycleTheme,
+  });
 
   @override
   State<AdminShell> createState() => _AdminShellState();
@@ -493,6 +550,9 @@ class _AdminShellState extends State<AdminShell> {
         bottomNavigationBar: _StatusBar(
           configVersion: _configVersion,
           onVersionTap: _showConfigVersionDialog,
+          themeColor: widget.themeColor,
+          onThemeColorChanged: widget.onThemeColorChanged,
+          onCycleTheme: widget.onCycleTheme ?? () {},
         ),
       );
     }
@@ -506,6 +566,9 @@ class _AdminShellState extends State<AdminShell> {
       bottomNavigationBar: _StatusBar(
         configVersion: _configVersion,
         onVersionTap: _showConfigVersionDialog,
+        themeColor: widget.themeColor,
+        onThemeColorChanged: widget.onThemeColorChanged,
+        onCycleTheme: widget.onCycleTheme ?? () {},
       ),
     );
   }
@@ -639,7 +702,16 @@ class _AdminShellState extends State<AdminShell> {
 class _StatusBar extends StatelessWidget {
   final String configVersion;
   final VoidCallback onVersionTap;
-  const _StatusBar({required this.configVersion, required this.onVersionTap});
+  final ThemeColor themeColor;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
+  final VoidCallback onCycleTheme;
+  const _StatusBar({
+    required this.configVersion,
+    required this.onVersionTap,
+    this.themeColor = ThemeColor.blue,
+    this.onThemeColorChanged,
+    required this.onCycleTheme,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -660,6 +732,12 @@ class _StatusBar extends StatelessWidget {
           const SizedBox(width: 5),
           _usageBadge('MEM 0%', 0, t),
           const Spacer(),
+          ThemeColorCapsule(
+            currentColor: themeColor,
+            onColorChanged: onThemeColorChanged ?? (_) {},
+            onCycleTheme: onCycleTheme,
+          ),
+          const SizedBox(width: 8),
           Material(
             key: const Key('status-version-capsule'),
             color: t.primarySoft.withValues(alpha: .45),

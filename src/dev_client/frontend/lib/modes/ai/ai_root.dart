@@ -24,6 +24,10 @@ class AiRoot extends StatefulWidget {
   final EngineBootstrap? bootstrap;
   final Future<String?> Function(WorkMode target)? onSwitchWorkMode;
   final DepsCheckHandler? onCheckDeps;
+  final ThemeMode themeMode;
+  final ThemeColor themeColor;
+  final VoidCallback? onCycleTheme;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
   final bool enablePolling;
@@ -33,6 +37,10 @@ class AiRoot extends StatefulWidget {
     this.bootstrap,
     this.onSwitchWorkMode,
     this.onCheckDeps,
+    this.themeMode = ThemeMode.light,
+    this.themeColor = ThemeColor.green,
+    this.onCycleTheme,
+    this.onThemeColorChanged,
     this.onRegisterTeardown,
     this.engineClient,
     this.enablePolling = true,
@@ -173,6 +181,10 @@ class _AiRootState extends State<AiRoot> {
           workMode: WorkMode.ai,
           onSwitchWorkMode: _handleSwitch,
           onCheckDeps: widget.onCheckDeps,
+          themeMode: widget.themeMode,
+          themeColor: widget.themeColor,
+          onCycleTheme: widget.onCycleTheme ?? () {},
+          onThemeColorChanged: widget.onThemeColorChanged,
           child: page,
         );
       },

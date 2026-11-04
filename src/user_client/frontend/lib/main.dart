@@ -25,27 +25,68 @@ Future<void> main() async {
     windowButtonVisibility: false,
   );
   final themeMode = await UiSettings.loadThemeMode();
+  final themeColor = await UiSettings.loadThemeColor();
   final workMode = await UiSettings.loadWorkMode();
-  runApp(FengshenApp(initialThemeMode: themeMode, initialWorkMode: workMode));
+  runApp(FengshenApp(
+    initialThemeMode: themeMode,
+    initialThemeColor: themeColor,
+    initialWorkMode: workMode,
+  ));
 }
 
-class FengshenApp extends StatelessWidget {
+class FengshenApp extends StatefulWidget {
   final ThemeMode initialThemeMode;
+  final ThemeColor initialThemeColor;
   final WorkMode initialWorkMode;
   const FengshenApp({
     super.key,
     required this.initialThemeMode,
+    this.initialThemeColor = ThemeColor.purple,
     required this.initialWorkMode,
   });
+
+  @override
+  State<FengshenApp> createState() => _FengshenAppState();
+}
+
+class _FengshenAppState extends State<FengshenApp> {
+  late ThemeMode _themeMode;
+  late ThemeColor _themeColor;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = widget.initialThemeMode;
+    _themeColor = widget.initialThemeColor;
+  }
+
+  void _cycleTheme() {
+    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    setState(() => _themeMode = next);
+    UiSettings.saveThemeMode(next);
+  }
+
+  void _changeThemeColor(ThemeColor color) {
+    if (_themeColor == color) return;
+    setState(() => _themeColor = color);
+    UiSettings.saveThemeColor(color);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: '峰神引擎 · 切片生成器(用户版)',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
-      themeMode: ThemeMode.light, // 永久浅色(用户指定;暗色 token 保留备用)
-      home: MergedRoot(initialWorkMode: initialWorkMode),
+      theme: buildAppTheme(_themeColor),
+      darkTheme: buildAppDarkTheme(_themeColor),
+      themeMode: _themeMode,
+      home: MergedRoot(
+        initialWorkMode: widget.initialWorkMode,
+        themeMode: _themeMode,
+        themeColor: _themeColor,
+        onCycleTheme: _cycleTheme,
+        onThemeColorChanged: _changeThemeColor,
+      ),
     );
   }
 }
@@ -58,7 +99,18 @@ class FengshenApp extends StatelessWidget {
 ///   不新建进程、不重载、不重建窗口(需求 1.1/1.2)。
 class MergedRoot extends StatefulWidget {
   final WorkMode initialWorkMode;
-  const MergedRoot({super.key, required this.initialWorkMode});
+  final ThemeMode themeMode;
+  final ThemeColor themeColor;
+  final VoidCallback? onCycleTheme;
+  final ValueChanged<ThemeColor>? onThemeColorChanged;
+  const MergedRoot({
+    super.key,
+    required this.initialWorkMode,
+    this.themeMode = ThemeMode.light,
+    this.themeColor = ThemeColor.purple,
+    this.onCycleTheme,
+    this.onThemeColorChanged,
+  });
 
   @override
   State<MergedRoot> createState() => _MergedRootState();
@@ -193,6 +245,10 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
             onCheckDeps: _checkDeps,
+            themeMode: widget.themeMode,
+            themeColor: widget.themeColor,
+            onCycleTheme: widget.onCycleTheme,
+            onThemeColorChanged: widget.onThemeColorChanged,
           )
         : AiRoot(
             key: const ValueKey('ai-root'),
@@ -200,6 +256,10 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
             onCheckDeps: _checkDeps,
+            themeMode: widget.themeMode,
+            themeColor: widget.themeColor,
+            onCycleTheme: widget.onCycleTheme,
+            onThemeColorChanged: widget.onThemeColorChanged,
           );
   }
 }
