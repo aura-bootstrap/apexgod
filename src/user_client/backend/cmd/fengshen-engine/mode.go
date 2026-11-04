@@ -124,6 +124,8 @@ func (s *server) unifiedRoutes() http.Handler {
 	// —— 工作模式控制(单程序双模式切换入口) ——
 	mux.HandleFunc("GET /api/mode", s.handleGetMode)
 	mux.HandleFunc("POST /api/mode", s.handleSetMode)
+	// 依赖检查:两模式都可达(不包 traditionalOnly),经当前唯一引擎进程内并发探测(需求 3.5)。
+	mux.HandleFunc("POST /api/deps/check", s.handleDepsCheck)
 
 	return mux
 }

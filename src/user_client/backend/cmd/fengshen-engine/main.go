@@ -27,6 +27,7 @@ import (
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/deps"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/license"
@@ -233,6 +234,10 @@ type server struct {
 	v3Runs      map[string]context.CancelFunc
 	v3Err       error
 	v3DataRoot  string
+
+	// depsOverride 依赖检查探针注册表测试缝:nil=用生产注册表(depsEnv 接线)。
+	// 单程序双模式:同一引擎进程内按目标模式并发探测,切换不换进程(需求 3.5)。
+	depsOverride *deps.Registry
 }
 
 func newServer(exeDir, cfgPath string) *server {
