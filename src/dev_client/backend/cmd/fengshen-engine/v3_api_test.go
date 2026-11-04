@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/generationapi"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
@@ -173,36 +175,124 @@ func TestGenerationStatusProxy(t *testing.T) {
 	}
 }
 
-func TestNewGenerationClientAllowsLoopbackHTTPOnlyInTestRuntime(t *testing.T) {
-	for _, runtime := range []string{"", "prod", "PROD"} {
-		t.Run("online_"+runtime, func(t *testing.T) {
+func TestNewGenerationClientAllowsLoopbackHTTPRegardlessOfRuntime(t *testing.T) {
+	// 开发版全本地生成:回环 http 恒放行,不再受 FENGSHEN_SLICER_RUNTIME 约束
+	// (发行构建同样连本地 devlocal 生成服务);非回环 http 仍拒绝。
+	for _, runtime := range []string{"", "prod", "PROD", "test"} {
+		t.Run("loopback_"+runtime, func(t *testing.T) {
 			t.Setenv("FENGSHEN_SLICER_RUNTIME", runtime)
-			t.Setenv(generationURLEnv, "http://127.0.0.1:18091")
-			client, err := newGenerationClient()
+			client, err := newGenerationClient("http://127.0.0.1:18091")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if client.AllowInsecure {
-				t.Fatal("prod or empty runtime enabled local HTTP")
+			if !client.AllowInsecure {
+				t.Fatalf("runtime %q rejected loopback HTTP", runtime)
 			}
 		})
 	}
 	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
-	t.Setenv(generationURLEnv, "http://127.0.0.1:18091")
-	client, err := newGenerationClient()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !client.AllowInsecure {
-		t.Fatal("test runtime rejected loopback HTTP")
-	}
-	t.Setenv(generationURLEnv, "http://example.com")
-	client, err = newGenerationClient()
+	client, err := newGenerationClient("http://example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if client.AllowInsecure {
-		t.Fatal("test runtime enabled non-loopback HTTP")
+		t.Fatal("non-loopback HTTP enabled AllowInsecure")
+	}
+	if _, err := newGenerationClient(""); err == nil {
+		t.Fatal("empty endpoint should fail construction")
+	}
+}
+
+func TestResolveGenerationEndpointPriority(t *testing.T) {
+	// 本地 generation-config.json 的 provider.endpoint 优先于 FENGSHEN_GENERATION_URL 注入。
+	root := t.TempDir()
+	srv := &server{dataRoot: root}
+
+	t.Setenv(generationURLEnv, "http://127.0.0.1:19000")
+	if got := srv.resolveGenerationEndpoint(); got != "http://127.0.0.1:19000" {
+		t.Fatalf("no local config should fall back to env, got %q", got)
+	}
+
+	config := cardkey.DefaultLocalGenerationConfig()
+	config.Provider.Endpoint = "http://127.0.0.1:18093"
+	if err := cardkey.SaveLocalGenerationConfig(root, config); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.resolveGenerationEndpoint(); got != "http://127.0.0.1:18093" {
+		t.Fatalf("local provider.endpoint should win over env, got %q", got)
+	}
+
+	t.Setenv(generationURLEnv, "")
+	if got := srv.resolveGenerationEndpoint(); got != "http://127.0.0.1:18093" {
+		t.Fatalf("local provider.endpoint should resolve without env, got %q", got)
+	}
+}
+
+// TestLocalEndpointDrivesConnectedEngineAndFaceDetect 覆盖 T4.10/T4.11 接线:本地
+// generation-config.json 的 provider.endpoint(回环 http)驱动引擎连本地生成服务,
+// 端点来自本地配置而非环境注入;Health 往返取 opencv_haar 就绪信号,状态代理与
+// localFaceDetectReady 探针均经本地端点通过。
+func TestLocalEndpointDrivesConnectedEngineAndFaceDetect(t *testing.T) {
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"face_detection": map[string]any{"ready": true, "engine": "opencv_haar"},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer fake.Close()
+
+	root := t.TempDir()
+	dataRoot := filepath.Join(root, "v3")
+	if err := os.MkdirAll(dataRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := cardkey.DefaultLocalGenerationConfig()
+	config.Provider.Endpoint = fake.URL
+	if err := cardkey.SaveLocalGenerationConfig(dataRoot, config); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", localAuthTestKey)
+	t.Setenv(generationURLEnv, "") // 端点须来自本地配置,非环境注入
+	srv, err := newServer(root, dataRoot, v3.Toolchain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.close)
+
+	if srv.v3Err != nil {
+		t.Fatalf("local endpoint should construct a generation client: %v", srv.v3Err)
+	}
+	if srv.v3 == nil || srv.v3.API == nil {
+		t.Fatal("engine API not wired to local endpoint")
+	}
+	if got := srv.v3.API.BaseURL; got != fake.URL {
+		t.Fatalf("engine API base = %q, want local endpoint %q", got, fake.URL)
+	}
+	if !srv.v3.API.AllowInsecure {
+		t.Fatal("loopback http endpoint should set AllowInsecure regardless of runtime")
+	}
+
+	response := httptest.NewRecorder()
+	srv.handleGenerationStatus(response, httptest.NewRequest(http.MethodGet, "/api/generation/status", nil))
+	var status map[string]bool
+	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status["connected"] || !status["face_detection_available"] {
+		t.Fatalf("local health round-trip failed: %s", response.Body.String())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := srv.localFaceDetectReady(ctx); err != nil {
+		t.Fatalf("localFaceDetectReady via local endpoint: %v", err)
+	}
+	if err := srv.localModelConfigReady(ctx); err != nil {
+		t.Fatalf("localModelConfigReady via local endpoint: %v", err)
 	}
 }
 

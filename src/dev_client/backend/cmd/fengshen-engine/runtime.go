@@ -20,14 +20,29 @@ import (
 
 const generationURLEnv = "FENGSHEN_GENERATION_URL"
 
-func newGenerationClient() (*generationapi.Client, error) {
-	endpoint := strings.TrimSpace(os.Getenv(generationURLEnv))
+// resolveGenerationEndpoint 解析本地生成服务端点,优先级:数据根 generation-config.json 的
+// provider.endpoint(开发者就地配置的本地生成服务/devlocal)> FENGSHEN_GENERATION_URL(沙盒注入)> 空。
+// 端点在启动时一次性解析,不做运行期热切换:v3engine.Engine.API 被多 goroutine 无锁读取
+// (delivery/engine 多处),换端点会数据竞争;生成参数经 LocalV3Guard 每次 FetchV3 重读即时生效,
+// 端点改向则需重启引擎(spec 需求 5「开发版全本地」/ T4.10)。
+func (s *server) resolveGenerationEndpoint() string {
+	if config, err := cardkey.LoadLocalGenerationConfig(s.dataRoot); err == nil {
+		if endpoint := strings.TrimSpace(config.Provider.Endpoint); endpoint != "" {
+			return endpoint
+		}
+	}
+	return strings.TrimSpace(os.Getenv(generationURLEnv))
+}
+
+// newGenerationClient 用已解析端点构造生成 API 客户端。开发版全本地:端点恒指向本机回环
+// http(本地 devlocal 生成服务),AllowInsecure 只放行回环主机且与运行时(test/prod)无关——
+// 发行构建同样连本地生成服务,不再要求 FENGSHEN_SLICER_RUNTIME=test(旧 IsTestRuntime 门禁去除)。
+func newGenerationClient(endpoint string) (*generationapi.Client, error) {
 	client, err := generationapi.NewClient(endpoint)
 	if err != nil {
 		return nil, err
 	}
-	parsed, parseErr := url.Parse(endpoint)
-	if parseErr == nil && cardkey.IsTestRuntime() {
+	if parsed, parseErr := url.Parse(endpoint); parseErr == nil {
 		host := parsed.Hostname()
 		client.AllowInsecure = host == "127.0.0.1" || host == "localhost" || host == "::1"
 	}

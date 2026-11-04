@@ -240,7 +240,9 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = s.hub.publishV3
-	s.v3.API, s.v3Err = newGenerationClient()
+	// 开发版全本地生成:端点启动时一次性解析(本地 generation-config.json provider.endpoint >
+	// FENGSHEN_GENERATION_URL 沙盒注入 > 空),连本地 devlocal 生成服务(见 resolveGenerationEndpoint)。
+	s.v3.API, s.v3Err = newGenerationClient(s.resolveGenerationEndpoint())
 	if logger, err := logfile.Open(dataRoot); err == nil {
 		s.hub.logf = logger
 	}

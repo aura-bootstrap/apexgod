@@ -152,10 +152,11 @@ func (s *server) localModelConfigReady(_ context.Context) error {
 	return nil
 }
 
-// localFaceDetectReady 开发版正脸检测本地信号:显式配置了(本地)生成端点时走真实
-// Health 往返取 opencv_haar 信号;未配置时退回本地生成栈就绪判定。
-// 注:引擎尚无纯本地 OpenCV 人脸检测实现(spec 附录 B 现状差),本地实现落地后
-// 此闭包应改接本地探针。
+// localFaceDetectReady 开发版正脸检测本地信号:s.v3.API 现指向本地生成端点(devlocal,
+// 见 resolveGenerationEndpoint),Health 往返即本地探测,取 opencv_haar 就绪信号;端点未配置
+// (s.v3.API 为 nil)时退回本地生成栈就绪判定。正脸检测本体在本地生成服务侧(devlocal 内嵌
+// 本地 OpenCV haar),引擎自身不持 OpenCV(spec 附录 B:引擎内无纯本地 OpenCV 实现,信号经
+// 本地生成服务的 Health 提供,T4.11)。
 func (s *server) localFaceDetectReady(ctx context.Context) error {
 	if s.v3 != nil && s.v3.API != nil {
 		health, err := s.v3.API.Health(ctx)
