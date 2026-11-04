@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
+import '../../deps_check.dart';
 import '../../theme.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
@@ -36,6 +37,7 @@ class AppShell extends StatelessWidget {
   final VoidCallback onCycleTheme;
   final WorkMode workMode;
   final WorkModeSwitchHandler onSwitchWorkMode;
+  final DepsCheckHandler? onCheckDeps;
   const AppShell({
     super.key,
     required this.state,
@@ -46,6 +48,7 @@ class AppShell extends StatelessWidget {
     required this.onCycleTheme,
     required this.workMode,
     required this.onSwitchWorkMode,
+    this.onCheckDeps,
   });
 
   @override
@@ -70,6 +73,7 @@ class AppShell extends StatelessWidget {
             state: state,
             workMode: workMode,
             onSwitchWorkMode: onSwitchWorkMode,
+            onCheckDeps: onCheckDeps,
           ),
         ],
       ),
@@ -413,10 +417,12 @@ class _StatusBar extends StatelessWidget {
   final AppState state;
   final WorkMode workMode;
   final WorkModeSwitchHandler onSwitchWorkMode;
+  final DepsCheckHandler? onCheckDeps;
   const _StatusBar({
     required this.state,
     required this.workMode,
     required this.onSwitchWorkMode,
+    this.onCheckDeps,
   });
 
   @override
@@ -473,6 +479,7 @@ class _StatusBar extends StatelessWidget {
           WorkModeCapsule(
             currentMode: workMode,
             onSwitch: onSwitchWorkMode,
+            onCheckDeps: onCheckDeps,
           ),
         ],
       ),
