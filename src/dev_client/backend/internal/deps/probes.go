@@ -33,8 +33,9 @@ type Env struct {
 }
 
 // LocalChecks 开发版本地就绪检查闭包;cmd 侧接真实本地子系统
-// (V3 引擎/存储/开发模板仓库、V3 配置缓存本地读、本地生成端点 Health)。
+// (本地授权、V3 引擎/存储/开发模板仓库、V3 配置本地读、本地生成端点 Health)。
 type LocalChecks struct {
+	Auth        func(ctx context.Context) error
 	Generation  func(ctx context.Context) error
 	ModelConfig func(ctx context.Context) error
 	FaceDetect  func(ctx context.Context) error
@@ -51,6 +52,7 @@ func NewProductionRegistry(env Env) *Registry {
 	r.Register(IDVoices, voicesProbe(env.Runner, env.ExeDir, env.VoiceDir))
 	r.Register(IDFonts, fontsProbe(env.ExeDir, env.FontPath))
 	if env.Edition == EditionDev {
+		r.Register(IDLocalAuth, localProbe("本地授权就绪", env.Local.Auth))
 		r.Register(IDGeneration, localProbe("生成栈本地就绪", env.Local.Generation))
 		r.Register(IDModelConfig, localProbe("模型/Provider 配置本地就绪", env.Local.ModelConfig))
 		r.Register(IDFaceDetect, localProbe("正脸检测本地信号", env.Local.FaceDetect))

@@ -188,7 +188,7 @@ func TestChecksForModeLists(t *testing.T) {
 		{"traditional user", deps.ModeTraditional, deps.EditionUser,
 			[]string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "cardkey"}},
 		{"traditional dev", deps.ModeTraditional, deps.EditionDev,
-			[]string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts"}},
+			[]string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "localauth"}},
 		{"ai user", deps.ModeAI, deps.EditionUser,
 			[]string{"cardkey", "generation", "facedetect", "ffmpeg"}},
 		{"ai dev", deps.ModeAI, deps.EditionDev,

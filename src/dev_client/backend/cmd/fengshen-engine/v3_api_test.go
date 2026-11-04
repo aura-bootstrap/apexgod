@@ -258,6 +258,22 @@ func TestLocalModelConfigReadyRejectsRemoteEndpointsWithoutFallback(t *testing.T
 	}
 }
 
+// TestLocalFaceDetectReadyRequiresHealthSignal 验证本地生成栈就绪不能替代真实 Health 信号。
+func TestLocalFaceDetectReadyRequiresHealthSignal(t *testing.T) {
+	t.Setenv(generationURLEnv, "")
+	srv := newLocalAuthTestServer(t, localAuthTestKey)
+	if err := srv.localGenerationReady(context.Background()); err != nil {
+		t.Fatalf("precondition: local generation stack should be ready: %v", err)
+	}
+	if srv.v3 == nil || srv.v3.API != nil {
+		t.Fatal("precondition: generation stack without an endpoint must have no API")
+	}
+	if err := srv.localFaceDetectReady(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "opencv_haar") || !strings.Contains(err.Error(), "本地生成服务") {
+		t.Fatalf("missing local health signal must fail face detection independently: %v", err)
+	}
+}
+
 // TestLocalEndpointDrivesConnectedEngineAndFaceDetect 覆盖 T4.10/T4.11 接线:本地
 // generation-config.json 的 provider.endpoint(回环 http)驱动引擎连本地生成服务,
 // 端点来自本地配置而非环境注入;Health 往返取 opencv_haar 就绪信号,状态代理与

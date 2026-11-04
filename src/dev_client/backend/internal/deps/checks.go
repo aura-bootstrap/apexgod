@@ -17,8 +17,8 @@ const (
 	EditionDev  Edition = "dev"
 )
 
-// 依赖 id(注册表键名)。ffmpeg 与 cardkey 为两模式共享探针(同项同检)。
-// modelconfig 仅开发版 AI 清单引用(模型/Provider 配置本地就绪)。
+// 依赖 id(注册表键名)。ffmpeg 为两模式共享探针(同项同检)。
+// localauth/modelconfig 仅开发版清单引用(本地授权、模型/Provider 配置就绪)。
 const (
 	IDFFmpeg      = "ffmpeg"
 	IDOpenCL      = "opencl"
@@ -27,6 +27,7 @@ const (
 	IDVoices      = "voices"
 	IDFonts       = "fonts"
 	IDCardKey     = "cardkey"
+	IDLocalAuth   = "localauth"
 	IDGeneration  = "generation"
 	IDFaceDetect  = "facedetect"
 	IDModelConfig = "modelconfig"
@@ -35,15 +36,17 @@ const (
 // ChecksFor 返回 (mode, edition) 的依赖检查清单;未知 mode 返回 error(端点据此 400)。
 //
 //	traditional(user) = [ffmpeg opencl mask sidemodel voices fonts cardkey]
-//	traditional(dev)  = [ffmpeg opencl mask sidemodel voices fonts]        (开发版不挂远端卡密)
-//	ai(user)          = [cardkey generation facedetect ffmpeg]             (生成/正脸检测真实往返)
-//	ai(dev)           = [ffmpeg generation modelconfig facedetect]         (本地能力项替换远端往返,3.13)
+//	traditional(dev)  = [ffmpeg opencl mask sidemodel voices fonts localauth]
+//	ai(user)          = [cardkey generation facedetect ffmpeg]
+//	ai(dev)           = [ffmpeg generation modelconfig facedetect]
 func ChecksFor(mode string, edition Edition) ([]string, error) {
 	switch mode {
 	case ModeTraditional:
 		ids := []string{IDFFmpeg, IDOpenCL, IDMask, IDSideModel, IDVoices, IDFonts}
 		if edition == EditionUser {
 			ids = append(ids, IDCardKey)
+		} else {
+			ids = append(ids, IDLocalAuth)
 		}
 		return ids, nil
 	case ModeAI:

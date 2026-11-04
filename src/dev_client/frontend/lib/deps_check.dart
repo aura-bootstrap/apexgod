@@ -151,6 +151,7 @@ const Map<String, String> kDepsLabels = {
   'voices': '音色库 voices 抽样解码',
   'fonts': '字体目录最小文字渲染',
   'cardkey': '卡密服务真实往返',
+  'localauth': '本地授权就绪',
   'generation': '生成服务连通',
   'facedetect': 'OpenCV 正脸检测(opencv_haar)',
   'modelconfig': '模型 / Provider 配置就绪',
@@ -167,8 +168,8 @@ const DepsEdition kDepsEdition = DepsEdition.dev;
 
 /// (mode, [kDepsEdition]) 的依赖 id 清单,与引擎 `internal/deps/checks.go` 严格一致:
 ///
-///   traditional(dev)  = ffmpeg opencl mask sidemodel voices fonts
-///   traditional(user) = 上 + cardkey
+///   traditional(dev)  = ffmpeg opencl mask sidemodel voices fonts localauth
+///   traditional(user) = ffmpeg opencl mask sidemodel voices fonts cardkey
 ///   ai(dev)           = ffmpeg generation modelconfig facedetect
 ///   ai(user)          = cardkey generation facedetect ffmpeg
 ///
@@ -178,7 +179,7 @@ List<String> depsIdsFor(WorkMode mode) {
   switch (mode) {
     case WorkMode.traditional:
       final ids = <String>['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts'];
-      if (kDepsEdition == DepsEdition.user) ids.add('cardkey');
+      ids.add(kDepsEdition == DepsEdition.user ? 'cardkey' : 'localauth');
       return ids;
     case WorkMode.ai:
       if (kDepsEdition == DepsEdition.dev) {

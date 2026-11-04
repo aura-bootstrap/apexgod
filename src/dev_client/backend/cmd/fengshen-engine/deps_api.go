@@ -89,8 +89,7 @@ func (s *server) depsEdition() deps.Edition {
 }
 
 // depsEnv 生产接线:全部取真实子系统句柄(共享 Runner,与出片链同一实例)。
-// 开发版不提供远端 cardkey 探针;传统模式本地授权就绪由 local_auth.go 的
-// localAuthReady 判据承载(T4.13 接入清单)。
+// 开发版传统模式由 localAuthReady 提供本地授权判据,不注册远端 cardkey 探针。
 func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	env := deps.Env{
 		Edition:  edition,
@@ -98,6 +97,7 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 		VoiceDir: "voices",
 		Runner:   s.depsRunner(),
 		Local: deps.LocalChecks{
+			Auth:        s.localAuthReady,
 			Generation:  s.localGenerationReady,
 			ModelConfig: s.localModelConfigReady,
 			FaceDetect:  s.localFaceDetectReady,
@@ -155,22 +155,19 @@ func (s *server) localModelConfigReady(_ context.Context) error {
 	return nil
 }
 
-// localFaceDetectReady 开发版正脸检测本地信号:s.v3.API 现指向本地生成端点(devlocal,
-// 见 resolveGenerationEndpoint),Health 往返即本地探测,取 opencv_haar 就绪信号;端点未配置
-// (s.v3.API 为 nil)时退回本地生成栈就绪判定。正脸检测本体在本地生成服务侧(devlocal 内嵌
-// 本地 OpenCV haar),引擎自身不持 OpenCV(spec 附录 B:引擎内无纯本地 OpenCV 实现,信号经
-// 本地生成服务的 Health 提供,T4.11)。
+// localFaceDetectReady 开发版正脸检测本地信号:s.v3.API 指向本地生成端点(devlocal),
+// Health 往返即本地探测;必须取得 opencv_haar 就绪信号,不得以生成栈就绪替代。
 func (s *server) localFaceDetectReady(ctx context.Context) error {
-	if s.v3 != nil && s.v3.API != nil {
-		health, err := s.v3.API.Health(ctx)
-		if err != nil {
-			return fmt.Errorf("正脸检测健康信号往返失败: %w", err)
-		}
-		if !health.FaceDetection.Ready || health.FaceDetection.Engine != "opencv_haar" {
-			return fmt.Errorf("正脸检测未就绪(ready=%v engine=%q)",
-				health.FaceDetection.Ready, health.FaceDetection.Engine)
-		}
-		return nil
+	if s.v3 == nil || s.v3.API == nil {
+		return errors.New("本地生成服务未配置或未连接,无法取得 opencv_haar 正脸检测信号")
 	}
-	return s.localGenerationReady(ctx)
+	health, err := s.v3.API.Health(ctx)
+	if err != nil {
+		return fmt.Errorf("正脸检测健康信号往返失败: %w", err)
+	}
+	if !health.FaceDetection.Ready || health.FaceDetection.Engine != "opencv_haar" {
+		return fmt.Errorf("正脸检测未就绪(ready=%v engine=%q)",
+			health.FaceDetection.Ready, health.FaceDetection.Engine)
+	}
+	return nil
 }

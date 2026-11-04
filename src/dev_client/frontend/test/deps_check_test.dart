@@ -139,11 +139,20 @@ void main() {
     test('kDepsEdition = dev', () {
       expect(kDepsEdition, DepsEdition.dev);
     });
-    test('traditional(dev) = ffmpeg opencl mask sidemodel voices fonts', () {
+    test('traditional(dev) = 本地六项 + localauth', () {
       expect(
         depsIdsFor(WorkMode.traditional),
-        ['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts'],
+        [
+          'ffmpeg',
+          'opencl',
+          'mask',
+          'sidemodel',
+          'voices',
+          'fonts',
+          'localauth',
+        ],
       );
+      expect(depsLabel('localauth'), '本地授权就绪');
     });
     test('ai(dev) = ffmpeg generation modelconfig facedetect', () {
       expect(

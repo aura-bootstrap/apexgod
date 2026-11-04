@@ -58,7 +58,8 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 	status := map[string]string{
 		"ffmpeg": deps.StatusPass, "opencl": deps.StatusDegraded, "mask": deps.StatusPass,
 		"sidemodel": deps.StatusDegraded, "voices": deps.StatusPass, "fonts": deps.StatusPass,
-		"generation": deps.StatusPass, "modelconfig": deps.StatusDegraded, "facedetect": deps.StatusFail,
+		"localauth": deps.StatusPass, "generation": deps.StatusPass,
+		"modelconfig": deps.StatusDegraded, "facedetect": deps.StatusFail,
 	}
 	for id, st := range status {
 		id, st := id, st
@@ -179,27 +180,27 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 		return resp
 	}
 
-	// 传统模式进程内可达(路由未包 traditionalOnly):dev 版传统清单 6 项、无 cardkey。
+	// 传统模式进程内可达(路由未包 traditionalOnly):dev 版传统清单 7 项、本地授权替代 cardkey。
 	srv.setMode(modeTraditional)
 	resp := post("traditional")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("传统模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
 	start := time.Now()
-	frames := readSSE(t, resp.Body, start, 7)
+	frames := readSSE(t, resp.Body, start, 8)
 	resp.Body.Close()
-	if len(frames) != 7 {
-		t.Fatalf("传统清单应回 6 dep-result + done,实得 %d", len(frames))
+	if len(frames) != 8 {
+		t.Fatalf("传统清单应回 7 dep-result + done,实得 %d", len(frames))
 	}
 	ids := map[string]bool{}
-	for _, f := range frames[:6] {
+	for _, f := range frames[:7] {
 		var res deps.Result
 		if err := json.Unmarshal([]byte(f.Data), &res); err != nil {
 			t.Fatal(err)
 		}
 		ids[res.ID] = true
 	}
-	for _, want := range []string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts"} {
+	for _, want := range []string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "localauth"} {
 		if !ids[want] {
 			t.Fatalf("传统清单缺 %s(实收 %v)", want, ids)
 		}
@@ -207,8 +208,8 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 	if ids["cardkey"] {
 		t.Fatal("开发版传统清单不应含 cardkey")
 	}
-	if frames[6].Event != "done" {
-		t.Fatalf("终止帧应为 done,实为 %q", frames[6].Event)
+	if frames[7].Event != "done" {
+		t.Fatalf("终止帧应为 done,实为 %q", frames[7].Event)
 	}
 
 	// AI 模式同样可达。
