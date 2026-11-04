@@ -147,7 +147,7 @@ func TestGenParamsPitch(t *testing.T) {
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{}
 	onCfg := *base
-	onCfg.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{-0.3, 0.3}
+	onCfg.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{Min: -0.3, Max: 0.3}
 
 	off := GenParams(rand.New(rand.NewSource(42)), &offCfg, 981.4, nil, nil, nil)
 	on := GenParams(rand.New(rand.NewSource(42)), &onCfg, 981.4, nil, nil, nil)
@@ -179,7 +179,7 @@ func TestGenParamsPitch(t *testing.T) {
 	}
 	// 采样率未知(Spec 零值)时变调整体归零,与关闭档逐字段一致
 	noSR := *base
-	noSR.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{-0.3, 0.3}
+	noSR.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{Min: -0.3, Max: 0.3}
 	noSR.Spec.OutputSpec.AudioSampleRateHz = 0
 	zero := GenParams(rand.New(rand.NewSource(42)), &noSR, 981.4, nil, nil, nil)
 	if zero.PitchSemitone != 0 || zero.Asetrate != 0 || zero.Aresample != 0 {
@@ -828,7 +828,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	newCfg := func(mode string) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 		cfg.Clip.Cropping.Mode = mode
-		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 4}
+		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 4}
 		return cfg
 	}
 	// window 保留既有微裁行为,仅统计成功样本校验时长与段间隙。
@@ -878,7 +878,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	// full 即使显式开启微裁也必须忽略。
 	cfg := newCfg("full")
 	cfg.Clip.Cropping.MaxHeadTrimSec = 0
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{2, 2}
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 2}
 	for i := 0; i < 20; i++ {
 		if p := GenParams(rand.New(rand.NewSource(int64(100+i))), cfg, 3900, nil, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("zero slack master must abandon micro cut")
@@ -886,8 +886,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	}
 	// 放弃路径 2:段均值 <6s(TargetDuration 8 拆 4 段)→ 放弃
 	cfg = newCfg("window")
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{8, 8}
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 8, Max: 8}
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
 	for i := 0; i < 20; i++ {
 		if p := GenParams(rand.New(rand.NewSource(int64(200+i))), cfg, 3900.9, nil, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("avg<6s must abandon micro cut")
@@ -908,7 +908,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	cfg = newCfg("window")
 	cfg.Clip.Transition.Probability = 1
 	cfg.Clip.Transition.Kind = "fade"
-	cfg.Clip.Transition.Frames = config.RangeF{3, 3}
+	cfg.Clip.Transition.Frames = config.RangeF{Min: 3, Max: 3}
 	rng := rand.New(rand.NewSource(13))
 	merged := 0
 	for i := 0; i < 200; i++ {
@@ -1708,7 +1708,7 @@ func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	cfg.Clip.Cropping.MaxHeadTrimSec = 12
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{4, 4}
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
 	cfg.Clip.Transition.Probability = 1
 	for seed := int64(0); seed < 100; seed++ {
 		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 3900.9, nil, nil, nil)

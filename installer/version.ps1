@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [switch]$Check,
   [string]$Root = ''
@@ -52,10 +52,12 @@ function Get-VersionProjections {
 
   return @(
     [pscustomobject]@{ Name = 'user pubspec'; Kind = 'Pubspec'; Path = (Join-Path $Root 'src/user_client/frontend/pubspec.yaml') },
-    [pscustomobject]@{ Name = 'user app'; Kind = 'App'; Path = (Join-Path $Root 'src/user_client/frontend/lib/app_shell.dart') },
+    [pscustomobject]@{ Name = 'user AI app'; Kind = 'App'; Path = (Join-Path $Root 'src/user_client/frontend/lib/modes/ai/app_shell.dart') },
+    [pscustomobject]@{ Name = 'user traditional app'; Kind = 'App'; Path = (Join-Path $Root 'src/user_client/frontend/lib/modes/traditional/app_shell.dart') },
     [pscustomobject]@{ Name = 'user Inno'; Kind = 'Inno'; Path = (Join-Path $Root 'installer/user_client/setup.iss') },
     [pscustomobject]@{ Name = 'dev pubspec'; Kind = 'Pubspec'; Path = (Join-Path $Root 'src/dev_client/frontend/pubspec.yaml') },
-    [pscustomobject]@{ Name = 'dev app'; Kind = 'App'; Path = (Join-Path $Root 'src/dev_client/frontend/lib/app_shell.dart') },
+    [pscustomobject]@{ Name = 'dev AI app'; Kind = 'App'; Path = (Join-Path $Root 'src/dev_client/frontend/lib/modes/ai/app_shell.dart') },
+    [pscustomobject]@{ Name = 'dev traditional app'; Kind = 'App'; Path = (Join-Path $Root 'src/dev_client/frontend/lib/modes/traditional/app_shell.dart') },
     [pscustomobject]@{ Name = 'dev Inno'; Kind = 'Inno'; Path = (Join-Path $Root 'installer/dev_client/setup.iss') },
     [pscustomobject]@{ Name = 'admin pubspec'; Kind = 'Pubspec'; Path = (Join-Path $Root 'src/admin_client/pubspec.yaml') },
     [pscustomobject]@{ Name = 'admin app'; Kind = 'App'; Path = (Join-Path $Root 'src/admin_client/lib/main.dart') },
