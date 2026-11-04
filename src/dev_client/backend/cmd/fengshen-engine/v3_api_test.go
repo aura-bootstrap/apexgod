@@ -361,10 +361,19 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	if status != http.StatusOK || decodeDetail(t, data).Template.Name != "第二版模板" {
 		t.Fatalf("delete erased immutable history: %d %s", status, data)
 	}
-	for _, oldRoute := range []string{"/api/config", "/api/scan", "/api/run", "/api/stop", "/api/ffmpeg/download", "/api/config/history"} {
-		status, _ = localRequest(t, client, http.MethodPost, httpServer.URL+oldRoute, srv.token, map[string]any{})
+	// AI模式(默认)下 V2 专属端点须不可达:用各自注册方法请求,traditionalOnly 返回 404
+	// (若用错方法会得 405 而非 404,故按注册方法逐一探测)。
+	for _, probe := range []struct{ method, path string }{
+		{http.MethodGet, "/api/config"},
+		{http.MethodPost, "/api/scan"},
+		{http.MethodPost, "/api/run"},
+		{http.MethodPost, "/api/stop"},
+		{http.MethodPost, "/api/ffmpeg/download"},
+		{http.MethodGet, "/api/config/history"},
+	} {
+		status, _ = localRequest(t, client, probe.method, httpServer.URL+probe.path, srv.token, map[string]any{})
 		if status != http.StatusNotFound {
-			t.Fatalf("legacy route %s still exists: %d", oldRoute, status)
+			t.Fatalf("legacy route %s %s still reachable in AI mode: %d", probe.method, probe.path, status)
 		}
 	}
 	loopback, forbidden := guard.counts()
@@ -427,7 +436,11 @@ func TestV3SSEUsesLocalTokenAndPublishesJobEvents(t *testing.T) {
 	}
 }
 
-func TestProductionEntrypointDependencyBoundary(t *testing.T) {
+// TestEngineExcludesServerSideInternals 单程序双模式合并后,引擎合法吸收 V2 切片链
+// (internal/engine、master、dedup、compose、timbre、fingerprint 现为正当依赖,见 design §3.2),
+// 但开发版引擎仍须保持全本地:不得内嵌任何服务端内部包(billing/生成 worker/云 SDK)。
+// 该边界在 Phase 4「开发版全本地化」进一步强化,故保留为回归护栏。
+func TestEngineExcludesServerSideInternals(t *testing.T) {
 	command := exec.Command("go", "list", "-deps", ".")
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -438,15 +451,13 @@ func TestProductionEntrypointDependencyBoundary(t *testing.T) {
 	}
 	for _, dependency := range strings.Fields(string(output)) {
 		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] {
-			t.Fatalf("sidecar imports an unapproved generation_server package: %s", dependency)
+			t.Fatalf("engine imports an unapproved generation_server package: %s", dependency)
 		}
 		for _, forbidden := range []string{
-			"fengshen-slicer/internal/engine", "fengshen-slicer/internal/master", "fengshen-slicer/internal/dedup",
-			"fengshen-slicer/internal/compose", "fengshen-slicer/internal/timbre", "fengshen-slicer/internal/fingerprint",
 			"generation_server/internal/worker", "minimax", "billing_server", "aws-sdk",
 		} {
 			if strings.Contains(strings.ToLower(dependency), forbidden) {
-				t.Fatalf("forbidden production dependency %s contains %s", dependency, forbidden)
+				t.Fatalf("dev engine must stay local; forbidden server-side dependency %s contains %s", dependency, forbidden)
 			}
 		}
 	}

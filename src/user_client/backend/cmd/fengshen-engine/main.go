@@ -58,7 +58,11 @@ func main() {
 	headless := flag.Bool("headless", false, "无界面跑一轮(调试用)")
 	flag.Int("target", 0, "已废弃的 V2 headless 参数")
 	flag.StringVar(&appVersion, "app-version", "", "客户端版本号(壳传入,随 verify-task 上报)")
+	mode := flag.String("mode", modeAI, "初始工作模式(traditional|ai);壳按上次记忆传入")
 	flag.Parse()
+	if m := strings.TrimSpace(strings.ToLower(*mode)); m == modeTraditional || m == modeAI {
+		initialMode = m
+	}
 
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
@@ -79,7 +83,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "V3 数据目录创建失败:", err)
 		os.Exit(1)
 	}
-	unlock, err := acquireLock(filepath.Join(dataRoot, "app.lock"))
+	// 单实例锁落 exeDir(两模式共用一个引擎进程):无论当前模式,同目录只允许一个引擎。
+	unlock, err := acquireLock(filepath.Join(exeDir, "app.lock"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "已有实例在运行")
 		os.Exit(1)
@@ -90,8 +95,10 @@ func main() {
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
-	// V3 不读取、迁移或修复 V2 config.json/tasks.db；客户端投影在创建任务时
-	// 通过 FetchV3 获取，通用任务状态只进入独立 V3 store。
+	// 启动期配置处理(传统模式 config.json/tasks.db):引擎不因模式切换重启,故无论
+	// 首启模式为何,传统模式数据须常备就绪。AI模式仍走独立 V3 store,不读 V2 配置。
+	srv.startupConfig()
+	srv.reconcileConfigHistoryAtStartup()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "监听失败:", err)
@@ -102,11 +109,9 @@ func main() {
 	fmt.Printf("PORT=%d\n", ln.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", token)
 
-	// V3 ffmpeg 仅服务共享 SlicePlan renderer；OpenCL 只探测能力，不恢复 V2 编码调度。
-	go srv.ffPipelineV3(0)
-	// 已接受任务仅凭持久化 job token 恢复；只有创建响应未知的记录会用同一
-	// 幂等键换新信封恢复，绝不自动重交 needs_review 的上游提交。
-	go srv.startV3Recovery()
+	// 按当前工作模式推进就绪:AI模式→V3 ffmpeg 流水线 + 首次 V3 任务恢复;
+	// 传统模式→V2 ffmpeg 流水线(就绪后唤醒排队任务)。ffmpeg 就绪两模式共享,只推进一次。
+	srv.ensureModeReady(srv.activeMode())
 
 	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin
 	go func() {
@@ -193,6 +198,13 @@ type server struct {
 	runs       map[int64]*taskRunState
 	dispatchMu sync.Mutex
 
+	// 单程序双模式：当前工作模式(traditional|ai)与其读写锁。冲突路由与 ffmpeg
+	// 状态机按 activeMode() 分发；切换是进程内状态翻转，不重启引擎(需求 1.2)。
+	modeMu sync.RWMutex
+	mode   string
+	// v3RecoverOnce 保证 AI 恢复只在首次进入 AI 模式时跑一次(切换不重复恢复)。
+	v3RecoverOnce sync.Once
+
 	// ffmpeg 就绪状态机(见 ffmpeg_state.go):启动后后台静默推进,不阻塞 UI
 	ffMu            sync.Mutex
 	ffPhase         string // checking | downloading | ready | failed
@@ -232,17 +244,19 @@ func newServer(exeDir, cfgPath string) *server {
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
 		v3Runs:  make(map[string]context.CancelFunc),
-		guard:   cardkey.NewGuard(dataRoot),
+		guard:   cardkey.NewGuard(exeDir), // 共享激活:一机一密、双轨共列(cardkey 落 exeDir)
 		ffPhase: ffChecking, v3DataRoot: dataRoot,
+		mode: initialMode,
 	}
-	// 本地脱敏滚动日志(V3 独立数据目录);打开失败静默降级,不影响服务
-	if lf, err := logfile.Open(dataRoot); err == nil {
+	// 本地脱敏滚动日志(共享于 exeDir/logs);打开失败静默降级,不影响服务
+	if lf, err := logfile.Open(exeDir); err == nil {
 		s.hub.logf = lf
 	}
 	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章
 	s.runner.OnModeChange = s.encodeModeChanged
-	// Production never opens or migrates tasks.db. Legacy task helpers remain
-	// isolated for their regression tests and are not reachable through routes().
+	// 单程序双模式:两套子系统同时在线但数据根分轨——传统模式 tasks.db/config.json
+	// 落 exeDir，AI模式 v3_jobs.db 落 v3-data；冲突路由按 activeMode() 分发(见 mode.go)。
+	s.initTaskDB()
 	s.initProductionV3()
 	return s
 }
@@ -267,46 +281,10 @@ func (s *server) logInfo(msg string) {
 	s.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelInfo, Msg: msg})
 }
 
+// routes 返回统一路由：单端口同时挂载传统模式(V2 切片链)与 AI模式(V3 生成链)，
+// 冲突端点按 activeMode() 分发(见 mode.go)。模式切换不重启进程、不重建路由。
 func (s *server) routes() http.Handler {
-	if s.productionV3() {
-		return s.routesV3()
-	}
-	return s.legacyRoutes()
-}
-
-// legacyRoutes is reachable only by manually constructed legacy regression
-// fixtures. newServer always selects routesV3.
-func (s *server) legacyRoutes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/config", s.handleGetConfig)
-	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
-	mux.HandleFunc("GET /api/config/history", s.handleConfigHistory)
-	mux.HandleFunc("GET /api/config/history/{version}", s.handleConfigHistoryGet)
-	mux.HandleFunc("POST /api/scan", s.handleScan)
-	mux.HandleFunc("POST /api/scan/preview", s.handleScanPreview)
-	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
-	mux.HandleFunc("POST /api/scan/smart", s.handleSmartScan)
-	mux.HandleFunc("POST /api/run", s.handleRun)
-	mux.HandleFunc("POST /api/stop", s.handleStop)
-	mux.HandleFunc("GET /api/run/state", s.handleRunState)
-	mux.HandleFunc("POST /api/tasks", s.handleTaskCreate)
-	mux.HandleFunc("GET /api/tasks", s.handleTasksList)
-	mux.HandleFunc("GET /api/tasks/latest", s.handleTaskLatest)
-	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskDetail)
-	mux.HandleFunc("POST /api/tasks/{id}/run", s.handleTaskRun)
-	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleTaskStop)
-	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
-	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
-	mux.HandleFunc("GET /api/fonts", s.handleFonts)
-	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
-	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
-	mux.HandleFunc("GET /api/license", s.handleLicense)
-	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
-	mux.HandleFunc("POST /api/cardkey/reconcile", s.handleCardkeyReconcile)
-	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
-	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
-	mux.HandleFunc("GET /events", s.hub.handleSSE)
-	return mux
+	return s.unifiedRoutes()
 }
 
 func (s *server) loadConfig() (*config.Config, error) {

@@ -590,8 +590,12 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	if s.hub.logf != nil {
 		t.Cleanup(s.hub.logf.Close)
 	}
-	if !s.productionV3() || s.v3 == nil || s.taskDB != nil || s.taskMode {
-		t.Fatalf("production constructor retained V2 state: %+v", s)
+	// 双模式:AI 子系统恒在线;损坏的 V2 tasks.db 须优雅降级(无任务模式),不阻断 V3。
+	if !s.productionV3() || s.v3 == nil {
+		t.Fatalf("dual-mode constructor did not bring V3 online: %+v", s)
+	}
+	if s.taskMode || s.taskDB != nil {
+		t.Fatalf("corrupt V2 tasks.db must degrade to no-task mode: taskMode=%v taskDB=%v", s.taskMode, s.taskDB)
 	}
 	if got, want := s.v3Store.DBPath(), filepath.Join(dataRoot, "custom-v3.sqlite"); got != want {
 		t.Fatalf("V3 DB path=%q want %q", got, want)
@@ -636,51 +640,57 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	}
 }
 
-func TestNewServerDefaultV3DataRootIsolatesMutableState(t *testing.T) {
+func TestNewServerDualModeSharesGuardAtExeDirAndIsolatesV3Store(t *testing.T) {
 	fake := newLocalGeneration(t)
 	exeDir := t.TempDir()
 	t.Setenv(v3DataRootEnv, "")
 	t.Setenv(v3DatabaseFileEnv, "")
 	t.Setenv(generationURLEnv, fake.server.URL)
 	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
-	v2Files := map[string]string{
-		"config.json":                    "v2-config",
-		"tasks.db":                       "v2-tasks",
-		"cardkey.json":                   "v2-cardkey",
-		"device_identity.json":           "v2-device",
-		"license.json":                   "v2-license",
-		"ui_settings.json":               "v2-ui-settings",
-		filepath.Join("logs", "app.log"): "v2-log",
-	}
-	for name, content := range v2Files {
-		path := filepath.Join(exeDir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	s := newServer(exeDir, filepath.Join(exeDir, "config.json"))
 	defer s.v3Store.Close()
+	defer s.taskDB.Close()
 	if s.hub.logf == nil {
-		t.Fatal("V3 log file was not opened")
+		t.Fatal("shared log file was not opened")
 	}
 	t.Cleanup(s.hub.logf.Close)
+
+	// AI模式默认在线:V3 子系统就绪,默认工作模式为 ai。
+	if !s.productionV3() || s.v3 == nil || s.v3Store == nil {
+		t.Fatalf("dual-mode constructor did not bring V3 online: %+v", s)
+	}
+	if s.activeMode() != modeAI || !s.aiActive() {
+		t.Fatalf("default active mode should be ai, got %q", s.activeMode())
+	}
+	// 传统模式 tasks.db 在 exeDir(全新目录→建库成功,taskMode 真);
+	// V3 job store 隔离在 exeDir/v3-data,两轨数据根分离(需求 1.4)。
+	if !s.taskMode || s.taskDB == nil {
+		t.Fatalf("traditional task subsystem must initialize at exeDir: taskMode=%v", s.taskMode)
+	}
 	root := filepath.Join(exeDir, "v3-data")
-	if s.v3DataRoot != root || s.guard.ExeDir != root || s.v3Store.Root() != root ||
+	if s.v3DataRoot != root || s.v3Store.Root() != root ||
 		s.v3Store.DBPath() != filepath.Join(root, "v3_jobs.db") || s.v3Store.WorkRoot() != filepath.Join(root, "work") {
-		t.Fatalf("V3 mutable state is not rooted at %q: root=%q guard=%q store=%q db=%q work=%q",
-			root, s.v3DataRoot, s.guard.ExeDir, s.v3Store.Root(), s.v3Store.DBPath(), s.v3Store.WorkRoot())
+		t.Fatalf("V3 store not isolated at %q: root=%q store=%q db=%q work=%q",
+			root, s.v3DataRoot, s.v3Store.Root(), s.v3Store.DBPath(), s.v3Store.WorkRoot())
 	}
-	if _, err := os.Stat(filepath.Join(root, "logs", "app.log")); err != nil {
-		t.Fatalf("V3 log is outside the independent data root: %v", err)
+	// guard 与日志共享于 exeDir(cardkey 一机一密、双轨共列),不随 V3 数据根隔离。
+	if s.guard.ExeDir != exeDir {
+		t.Fatalf("shared guard must live at exeDir %q, got %q", exeDir, s.guard.ExeDir)
 	}
-	for name, want := range v2Files {
-		got, err := os.ReadFile(filepath.Join(exeDir, name))
-		if err != nil || string(got) != want {
-			t.Fatalf("V2 file %s was modified: %q, %v", name, got, err)
-		}
+	if _, err := os.Stat(filepath.Join(exeDir, "logs", "app.log")); err != nil {
+		t.Fatalf("shared log not opened at exeDir/logs: %v", err)
+	}
+	// 模式切换是进程内翻转,不重建 server:切到传统后冲突路由分发到 V2,V3 子系统仍在线。
+	// 预置 ffmpeg 就绪,避免 ensureModeReady 在单测里触发后台下载。
+	s.ffMu.Lock()
+	s.ffPhase = ffReady
+	s.ffMu.Unlock()
+	s.switchMode(modeTraditional)
+	if s.aiActive() || s.activeMode() != modeTraditional {
+		t.Fatalf("switch to traditional did not take: mode=%q", s.activeMode())
+	}
+	if s.v3 == nil || s.v3Store == nil {
+		t.Fatal("V3 subsystem must stay online across mode switch (no engine restart)")
 	}
 }

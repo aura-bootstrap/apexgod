@@ -302,8 +302,8 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["source"] = src
 		resp["ffmpeg"] = ff
 		resp["ffprobe"] = fp
-		// V2 编码模式只属于 legacyRoutes；V3 状态不读取 config.json。
-		if !s.productionV3() {
+		// V2 编码模式只属于传统模式；AI模式状态不读取 config.json。
+		if !s.aiActive() {
 			if cfg, err := s.loadConfig(); err == nil && cfg != nil {
 				resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
 				resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
@@ -344,7 +344,7 @@ func (s *server) handleFFRecheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "ffmpeg 检查/安装进行中,请稍候")
 		return
 	}
-	if s.productionV3() {
+	if s.aiActive() {
 		go s.ffPipelineV3(0)
 	} else {
 		go s.ffPipeline(0)
@@ -362,7 +362,7 @@ func (s *server) handleFFDownload(w http.ResponseWriter, r *http.Request) {
 	if req.Build < 0 || req.Build >= len(config.FFmpegBuilds) {
 		req.Build = 0
 	}
-	if s.productionV3() {
+	if s.aiActive() {
 		s.mu.Lock()
 		running := len(s.v3Runs) > 0
 		s.mu.Unlock()

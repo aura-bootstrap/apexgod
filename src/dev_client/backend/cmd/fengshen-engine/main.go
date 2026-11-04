@@ -1,5 +1,6 @@
-// fengshen-engine is the V3 development sidecar.
-// It serves localhost HTTP+SSE and never reads or migrates V2 data.
+// fengshen-engine is the development dual-mode engine: traditional (V2 slicing) + AI (V3 generation).
+// It serves localhost HTTP+SSE on a single port; the active work mode routes conflicting paths in-process
+// (no restart on switch). V2 data roots at exeDir; V3 data roots at dataRoot (exeDir/v3).
 package main
 
 import (
@@ -22,8 +23,10 @@ import (
 
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/logfile"
+	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
@@ -32,15 +35,19 @@ import (
 const maxRequestBytes = 1 << 20
 
 func main() {
-	serve := flag.Bool("serve", false, "run the V3 localhost sidecar")
+	serve := flag.Bool("serve", false, "run the localhost dual-mode engine")
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
 	headless := flag.Bool("headless", false, "unsupported; use the local task API")
 	dataRootFlag := flag.String("data-root", "", "independent V3 data directory")
 	appVersionFlag := flag.String("app-version", "3.2.0", "client version sent during generation authorization")
-	ffmpeg := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
-	ffprobe := flag.String("ffprobe", "", "explicit local ffprobe executable")
+	modeFlag := flag.String("mode", modeAI, "initial work mode: traditional (V2 slicing) or ai (V3 generation)")
+	ffmpegFlag := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
+	ffprobeFlag := flag.String("ffprobe", "", "explicit local ffprobe executable")
 	flag.Parse()
 	appVersion = strings.TrimSpace(*appVersionFlag)
+	if m := strings.TrimSpace(strings.ToLower(*modeFlag)); m == modeTraditional || m == modeAI {
+		initialMode = m
+	}
 
 	exe, err := os.Executable()
 	if err != nil {
@@ -61,7 +68,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	injected := v3.Toolchain{FFmpegPath: *ffmpeg, FFprobePath: *ffprobe}
+	injected := v3.Toolchain{FFmpegPath: *ffmpegFlag, FFprobePath: *ffprobeFlag}
 	if *headless {
 		fmt.Fprintln(os.Stderr, "V3 headless is unsupported; use -serve and the local task API")
 		os.Exit(2)
@@ -72,10 +79,15 @@ func main() {
 	}
 	srv, err := newServer(exeDir, dataRoot, injected)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "V3 startup failed:", err)
+		fmt.Fprintln(os.Stderr, "engine startup failed:", err)
 		os.Exit(1)
 	}
 	defer srv.close()
+	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
+	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug, Msg: "构建变体: " + build.Flavor})
+	// 传统模式(V2 切片链)启动对账:命名模板迁移 + 配置历史追平(数据根锚定 exeDir)
+	migrateOutNamePrefix(srv.cfgPath)
+	srv.reconcileConfigHistoryAtStartup()
 	srv.token, err = localToken()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -88,8 +100,8 @@ func main() {
 	}
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", srv.token)
-	go srv.startToolChecks()
-	go srv.startV3Recovery()
+	// 按首启模式推进就绪(AI=V3 工具自检+恢复;传统=V2 ffmpeg 流水线);模式切换不重启进程
+	srv.ensureModeReady(srv.activeMode())
 	stdinClosed := make(chan struct{})
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
@@ -148,6 +160,28 @@ type server struct {
 	v3Store  *v3store.Store
 	v3       *v3engine.Engine
 	v3Err    error
+
+	// —— 传统模式(原 V2 切片链)状态:数据根锚定 exeDir(config.json/tasks.db/workspace) ——
+	cfgPath    string
+	binDir     string
+	runs       map[int64]*taskRunState
+	dispatchMu sync.Mutex
+
+	// ffmpeg 就绪状态机(见 ffmpeg_v2.go):启动后后台静默推进,不阻塞 UI
+	ffMu     sync.Mutex
+	ffPhase  string // checking | downloading | ready | failed
+	ffErr    string
+	ffPct    float64
+	ffOpenCL bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+
+	// 任务体系(V2)
+	taskDB   *store.TaskDB
+	taskMode bool // false=降级无任务模式
+
+	// —— 单程序双模式:当前工作模式(进程内翻转,不重启不重建窗口) ——
+	modeMu        sync.RWMutex
+	mode          string
+	v3RecoverOnce sync.Once
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
@@ -173,6 +207,9 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(filepath.Join(exeDir, "bin")), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), guard: cardkey.NewGuard(dataRoot), v3Store: store,
+		// 传统模式(V2 切片链)底座:数据根锚定 exeDir,首启模式由 -mode 旗标决定
+		cfgPath: filepath.Join(exeDir, "config.json"), binDir: filepath.Join(exeDir, "bin"),
+		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
 	developmentKey := strings.TrimSpace(build.DevelopmentKey)
 	if override := strings.TrimSpace(os.Getenv("FENGSHEN_DEVELOPMENT_KEY")); override != "" {
@@ -195,6 +232,9 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	if logger, err := logfile.Open(dataRoot); err == nil {
 		s.hub.logf = logger
 	}
+	// 传统模式(V2 切片链)底座:硬编模式变化回调同步记忆 + 打开任务库(失败降级无任务模式)
+	s.runner.OnModeChange = s.encodeModeChanged
+	s.initTaskDB()
 	return s, nil
 }
 
@@ -204,6 +244,11 @@ func (s *server) close() {
 		s.closing = true
 		for _, cancel := range s.v3Runs {
 			cancel()
+		}
+		for _, run := range s.runs {
+			if run.cancel != nil {
+				run.cancel()
+			}
 		}
 		s.mu.Unlock()
 		done := make(chan struct{})
@@ -218,6 +263,9 @@ func (s *server) close() {
 		}
 		if s.v3Store != nil {
 			_ = s.v3Store.Close()
+		}
+		if s.taskDB != nil {
+			_ = s.taskDB.Close()
 		}
 		if s.hub != nil && s.hub.logf != nil {
 			s.hub.logf.Close()
@@ -259,36 +307,7 @@ func decodeBody(r *http.Request, target any) error {
 }
 
 func (s *server) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/tools", s.handleTools)
-	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
-	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
-	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
-	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)
-	mux.HandleFunc("POST /api/templates/paste", s.handleTemplatePaste)
-	mux.HandleFunc("GET /api/templates/{id}/history", s.handleTemplateHistory)
-	mux.HandleFunc("GET /api/templates/{id}/diff", s.handleTemplateDiff)
-	mux.HandleFunc("POST /api/templates/{id}/duplicate", s.handleTemplateDuplicate)
-	mux.HandleFunc("PUT /api/templates/{id}/generation", s.handleTemplateGeneration)
-	mux.HandleFunc("GET /api/templates/{id}/versions/{version}/export", s.handleTemplateExport)
-	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/duplicate", s.handleTemplateDuplicateVersion)
-	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/rollback", s.handleTemplateRollback)
-	mux.HandleFunc("GET /api/templates/{id}/{version}", s.handleTemplateDetail)
-	mux.HandleFunc("PUT /api/templates/{id}", s.handleTemplateUpdate)
-	mux.HandleFunc("DELETE /api/templates/{id}", s.handleTemplateDelete)
-	mux.HandleFunc("POST /api/tasks", s.handleTaskCreate)
-	mux.HandleFunc("GET /api/tasks", s.handleTasksList)
-	mux.HandleFunc("GET /api/tasks/latest", s.handleTaskLatest)
-	mux.HandleFunc("GET /api/tasks/next-name", s.handleTaskNextName)
-	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskDetail)
-	mux.HandleFunc("POST /api/tasks/{id}/run", s.handleTaskRun)
-	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleTaskCancel)
-	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleTaskCancel)
-	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleTaskDownload)
-	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.handleTaskArtifacts)
-	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleTaskDelete)
-	mux.HandleFunc("GET /api/run/state", s.handleRunState)
-	mux.HandleFunc("GET /events", s.hub.handleSSE)
+	mux := s.unifiedRoutes()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Host != "" || !strings.HasPrefix(r.URL.Path, "/") {
 			writeErr(w, http.StatusBadRequest, "invalid local request")
@@ -303,7 +322,7 @@ func (s *server) routes() http.Handler {
 				}
 			}
 			if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
-				writeErr(w, http.StatusUnauthorized, "local V3 handshake required")
+				writeErr(w, http.StatusUnauthorized, "local handshake required")
 				return
 			}
 		}
@@ -311,51 +330,99 @@ func (s *server) routes() http.Handler {
 	})
 }
 
+// eventHub 单进程双通道事件中心:clients 承载传统模式(V2 engine.Event),
+// v3Clients 承载 AI模式(V3 v3engine.Event)。两模式共用一条 /events SSE 流,
+// 各自扇出到对应通道,互不阻塞(慢客户端丢事件)。
 type eventHub struct {
-	mu      sync.Mutex
-	clients map[chan v3engine.Event]struct{}
-	logf    *logfile.Logger
+	mu        sync.Mutex
+	clients   map[chan engine.Event]struct{}
+	v3Clients map[chan v3engine.Event]struct{}
+	logf      *logfile.Logger
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{clients: make(map[chan v3engine.Event]struct{})}
+	return &eventHub{clients: make(map[chan engine.Event]struct{}), v3Clients: make(map[chan v3engine.Event]struct{})}
 }
 
+// publish 传统模式(V2)事件:EvError 归一 error 级;user flavor 丢 debug;落本地日志;扇出。
+func (h *eventHub) publish(ev engine.Event) {
+	if ev.Type == engine.EvError && ev.Level == "" {
+		ev.Level = engine.LevelError
+	}
+	if ev.Level == engine.LevelDebug && !build.IsInternal() {
+		return
+	}
+	if h.logf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError) && ev.Msg != "" {
+		h.logf.Write(ev.Level, ev.Msg)
+	}
+	ev.Ts = time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.clients {
+		select {
+		case ch <- ev:
+		default: // 慢客户端丢事件,不阻塞引擎
+		}
+	}
+}
+
+type sseEvent struct {
+	Type   string  `json:"type"`
+	Level  string  `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
+	TaskID int     `json:"taskId,omitempty"`
+	Pct    float64 `json:"pct,omitempty"`
+	Msg    string  `json:"msg,omitempty"`
+	Ts     string  `json:"ts"`
+}
+
+var eventTypeNames = map[engine.EventType]string{
+	engine.EvLog: "log", engine.EvStage: "stage", engine.EvStageProgress: "stage_progress",
+	engine.EvTaskStart: "task_start", engine.EvTaskProgress: "task_progress",
+	engine.EvTaskDone: "task_done", engine.EvAllDone: "all_done", engine.EvError: "error",
+	engine.EvQueue: "queue", engine.EvFfmpeg: "ffmpeg",
+}
+
+// publishV3 AI模式(V3)事件:错误落本地日志;扇出到 V3 通道。
 func (h *eventHub) publishV3(event v3engine.Event) {
 	if h.logf != nil && event.Error != nil {
 		h.logf.Write("error", event.Error.Message)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for client := range h.clients {
+	for ch := range h.v3Clients {
 		select {
-		case client <- event:
+		case ch <- event:
 		default:
 		}
 	}
 }
 
+// handleSSE 单流承载两模式事件:V2 帧用 sseEvent 格式;V3 帧保持开发版既有原样 JSON
+// (不包裹 type 外层,兼容开发版 V3 前端解析与既有 SSE 契约)。
 func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "streaming is unavailable")
 		return
 	}
+	ch := make(chan engine.Event, 512)
+	v3ch := make(chan v3engine.Event, 128)
+	h.mu.Lock()
+	h.clients[ch] = struct{}{}
+	h.v3Clients[v3ch] = struct{}{}
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.clients, ch)
+		delete(h.v3Clients, v3ch)
+		h.mu.Unlock()
+	}()
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
-	events := make(chan v3engine.Event, 128)
-	h.mu.Lock()
-	h.clients[events] = struct{}{}
-	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		delete(h.clients, events)
-		h.mu.Unlock()
-	}()
 	keepAlive := time.NewTicker(15 * time.Second)
 	defer keepAlive.Stop()
 	for {
@@ -365,7 +432,15 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 		case <-keepAlive.C:
 			_, _ = fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
-		case event := <-events:
+		case ev := <-ch:
+			out := sseEvent{
+				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
+				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
+			}
+			data, _ := json.Marshal(out)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		case event := <-v3ch:
 			data, _ := json.Marshal(event)
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
 			flusher.Flush()

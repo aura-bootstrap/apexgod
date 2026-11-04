@@ -122,39 +122,6 @@ func (s *server) v3Unavailable(w http.ResponseWriter) bool {
 	return true
 }
 
-func (s *server) routesV3() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/config", s.handleV3Config)
-	mux.HandleFunc("GET /api/v3/config", s.handleV3Config)
-	mux.HandleFunc("GET /api/templates", s.handleV3Templates)
-	mux.HandleFunc("GET /api/templates/{id}", s.handleV3TemplateDetail)
-	mux.HandleFunc("PUT /api/config", func(w http.ResponseWriter, _ *http.Request) {
-		writeErr(w, http.StatusGone, "V3 配置由授权服务下发，不能写入 V2 配置")
-	})
-	mux.HandleFunc("POST /api/scan/files", s.handleScanFiles)
-	mux.HandleFunc("POST /api/run", s.handleRun)
-	mux.HandleFunc("POST /api/stop", s.handleV3StopAll)
-	mux.HandleFunc("GET /api/run/state", s.handleV3RunState)
-	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
-	mux.HandleFunc("POST /api/tasks", s.handleV3TaskCreate)
-	mux.HandleFunc("GET /api/tasks", s.handleV3TasksList)
-	mux.HandleFunc("GET /api/tasks/latest", s.handleV3TaskLatest)
-	mux.HandleFunc("GET /api/tasks/{id}", s.handleV3TaskDetail)
-	mux.HandleFunc("POST /api/tasks/{id}/run", s.handleV3TaskRun)
-	mux.HandleFunc("POST /api/tasks/{id}/stop", s.handleV3TaskStop)
-	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleV3TaskDownload)
-	mux.HandleFunc("DELETE /api/tasks/{id}", s.handleV3TaskDelete)
-	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
-	mux.HandleFunc("POST /api/ffmpeg/download", s.handleFFDownload)
-	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
-	mux.HandleFunc("GET /api/cardkey/status", s.handleCardkeyStatus)
-	mux.HandleFunc("POST /api/cardkey/reconcile", s.handleCardkeyReconcile)
-	mux.HandleFunc("POST /api/cardkey/activate", s.handleCardkeyActivate)
-	mux.HandleFunc("POST /api/cardkey/deactivate", s.handleCardkeyDeactivate)
-	mux.HandleFunc("GET /events", s.hub.handleSSE)
-	return mux
-}
-
 func (s *server) handleV3Config(w http.ResponseWriter, r *http.Request) {
 	if s.guard == nil || s.v3Config == nil {
 		writeErr(w, http.StatusServiceUnavailable, "V3 授权未配置")
