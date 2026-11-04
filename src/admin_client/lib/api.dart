@@ -9,7 +9,13 @@ class ApiException implements Exception {
   final int status;
   final String code;
   final String message;
-  const ApiException(this.status, this.code, this.message);
+  final ParamsSnapshot? conflictSnapshot;
+  const ApiException(
+    this.status,
+    this.code,
+    this.message, {
+    this.conflictSnapshot,
+  });
 
   bool get unauthorized => status == 401 || code == 'UNAUTHORIZED';
   bool get forbidden => status == 403 || code == 'FORBIDDEN';
@@ -19,9 +25,8 @@ class ApiException implements Exception {
   String toString() => '$code: $message';
 }
 
-/// 登录会话:会话令牌 + 用户名 + 角色(root|admin)+ 记住令牌。
-/// 会话令牌只进 Authorization 头、不落盘;记住令牌(kind=r,30d)由 state 持久化到应用私有目录,
-/// 供下次启动经 renew 换发新会话——始终不存密码。第四位置参数可选,旧响应/旧调用无此字段则为空。
+/// 登录会话:引擎签发的本地不透明句柄 + 用户名 + 角色(root|admin)。
+/// 远端会话与记住令牌仅存在 Go 引擎；第四个兼容字段不再承载真实记住令牌。
 class Session {
   final String token;
   final String username;
@@ -343,14 +348,20 @@ class V3TemplateSummaryPage {
   });
 }
 
-/// billingserver /admin/* 客户端。session 令牌只进 Authorization 头,不落盘;不存密码。
+/// 本地管理引擎 /admin/* 客户端。远端连接与续期由 Go 引擎承载。
 class AdminApi {
   final String
-  baseUrl; // 例:https://xxx.lambda-url.ap-east-1.on.aws(无阶段前缀;与 /admin/... 拼接)
+  baseUrl; // 本地引擎回环地址(无阶段前缀;与 /admin/... 拼接)
   final String session; // 登录换来的会话令牌;登录前为空
   final http.Client Function()? clientFactory; // 测试注入
+  final String localToken;
 
-  const AdminApi(this.baseUrl, this.session, {this.clientFactory});
+  const AdminApi(
+    this.baseUrl,
+    this.session, {
+    this.clientFactory,
+    this.localToken = '',
+  });
 
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: q);
@@ -367,6 +378,9 @@ class AdminApi {
       if (session.isNotEmpty) {
         req.headers['Authorization'] = 'Bearer $session';
       }
+      if (localToken.isNotEmpty) {
+        req.headers['X-Fengshen-Token'] = localToken;
+      }
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(body);
@@ -379,10 +393,21 @@ class AdminApi {
         throw ApiException(res.statusCode, '', '服务返回非 JSON(${res.statusCode})');
       }
       if (j['ok'] != true) {
+        final latestPayload = j['latest_payload'] as String?;
         throw ApiException(
           res.statusCode,
           j['code'] as String? ?? '',
           j['message'] as String? ?? '操作失败(${res.statusCode})',
+          conflictSnapshot: latestPayload == null
+              ? null
+              : ParamsSnapshot(
+                  (j['param_version'] as num?)?.toInt() ?? 0,
+                  latestPayload,
+                  ProviderSecretStatuses.fromJson(
+                    (j['provider_secret_status'] as Map?)
+                        ?.cast<String, dynamic>(),
+                  ),
+                ),
         );
       }
       return j;
@@ -730,9 +755,7 @@ class AdminApi {
     );
   }
 
-  /// 记住令牌换发新会话(免会话鉴权端点 /admin/renew):Bearer 头复用构造参数 session,
-  /// 故调用方须以「记住令牌」构造临时 AdminApi(见 state.dart resume/_recoverViaRemember)。
-  /// 成功返回新 12h 会话 + 旋转后的新 30d 记住令牌;失败(过期/吊销/禁用)抛 401。
+  /// 启动恢复:引擎读取并旋转持久化的记住令牌，返回新的本地会话句柄。
   Future<Session> renew() async {
     final j = await _req('POST', '/admin/renew');
     final m =
@@ -756,9 +779,12 @@ class AdminApi {
     );
   }
 
-  /// 登出:服务端吊销会话(bump pass_epoch → 该账号所有在途令牌立即失效);
-  /// 调用方随后丢弃本地令牌。网络失败不影响本地登出(由调用方兜底)。
-  Future<void> logout() => _req('POST', '/admin/logout');
+  /// 登出由引擎清会话与记住令牌；revoke=false 只清本地，不再请求已失效的上游会话。
+  Future<void> logout({bool revoke = true}) => _req(
+    'POST',
+    '/admin/logout',
+    query: {if (!revoke) 'revoke': 'false'},
+  );
 
   /// 改自己密码(当前+新);成功后旧会话立即失效,须重新登录。
   Future<void> changePassword(String current, String next) => _req(

@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config_def.dart';
 import 'config_def_v3.dart';
+import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
@@ -12,7 +13,6 @@ import 'pages/login_page.dart';
 import 'pages/users_page.dart';
 import 'pages/v3_publish_page.dart';
 import 'pages/versions_page.dart';
-import 'remember_store.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'window_frame.dart';
@@ -28,11 +28,56 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
   await initAdminWindow();
-  // 先初始化记住令牌存储(解析私有目录 + 读回缓存),再构造 AdminState(据缓存定 booting 初值)。
-  // Web 下 rememberInit 为 no-op;内部全路径降级,绝不阻断启动。
-  await rememberInit();
-  final state = AdminState();
+  final engine = AdminEngineBootstrap();
+  try {
+    await engine.start();
+  } catch (error) {
+    runApp(EngineUnavailableApp(message: error.toString(), onRetry: main));
+    return;
+  }
+  final state = AdminState(baseUrl: engine.baseUrl, localToken: engine.token);
   runApp(AdminApp(state: state));
+}
+
+class EngineUnavailableApp extends StatelessWidget {
+  final String message;
+  final Future<void> Function() onRetry;
+  const EngineUnavailableApp({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.cloud_off, size: 48),
+                const SizedBox(height: 20),
+                Text('引擎未连接', style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 12),
+                Text(message, textAlign: TextAlign.center),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重新连接'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 应用外壳:据登录态三分支——已登录进主壳;启动还原中(booting)先显示 splash 再定去向(FR-10);

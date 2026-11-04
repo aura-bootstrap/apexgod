@@ -96,7 +96,7 @@ class _TrackApi extends AdminApi {
   }
 
   @override
-  Future<void> logout() async {
+  Future<void> logout({bool revoke = true}) async {
     logoutCalls++;
   }
 
@@ -675,10 +675,11 @@ void main() {
     final remote = defaultV3Config();
     setPath(remote, 'client.ui.prompt_placeholder', '远端 V3');
     api.values[ConfigTrack.v3] = (9, jsonEncode(remote));
-    api.putErrors[ConfigTrack.v3] = const ApiException(
+    api.putErrors[ConfigTrack.v3] = ApiException(
       409,
       'CONFLICT',
       '版本冲突',
+      conflictSnapshot: ParamsSnapshot(9, jsonEncode(remote)),
     );
     var toast = '';
     state.paramsV3.onToast = (message) => toast = message;
@@ -693,7 +694,7 @@ void main() {
     expect(state.paramsV2.data['marker'], 'v2-local');
     expect(state.paramsV2.version, 2);
     expect(toast, contains('已加载最新版本'));
-    expect(api.requestTracks, [ConfigTrack.v3]);
+    expect(api.requestTracks, isEmpty);
   });
 
   testWidgets('登出使两轨在途加载失效且迟到 401 不再触发会话处理', (tester) async {

@@ -14,7 +14,6 @@ import 'package:fengshen_admin_client/diff.dart';
 import 'package:fengshen_admin_client/main.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/remember_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
@@ -168,7 +167,7 @@ class _FakeApi extends AdminApi {
 
   // ---- 记住令牌换发(T8/T11)----
   String loginRemember = ''; // login 返回的记住令牌(空=不触发持久化,兼容既有测试)
-  Object? renewError; // 注入 401/NETWORK 等,模拟换发失败
+  Object? renewError = const ApiException(401, 'UNAUTHORIZED', '无记住会话');
   int renewCalls = 0; // renew 被调次数(启动还原/在途自愈断言点)
   String renewToken = 'tok-renewed'; // 换发返回的新会话令牌
   String renewRemember = 'rtok-rotated'; // 换发返回的旋转后新记住令牌
@@ -189,7 +188,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<void> logout() async {
+  Future<void> logout({bool revoke = true}) async {
     logoutCalls++;
   }
 
@@ -473,10 +472,8 @@ AdminCard demoCard({
 );
 
 void main() {
-  // token_store / remember_store 均为进程级静态,跨 testWidgets 会残留会话或记住令牌 → 每例前清空。
-  setUp(() async {
+  setUp(() {
     clearAuth();
-    await clearRemembered(); // 复位内存 _cached,避免 seed 记录污染后续用例
   });
 
   test('配置 Schema 审计:155 字段/最多四级/范围单键/插帧归时域处理', () {
@@ -531,7 +528,7 @@ void main() {
     api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
     await st.resume();
     expect(st.loggedIn, isFalse);
-    expect(api.logoutCalls, 0); // 服务端已判死,再吊销纯属浪费
+    expect(api.logoutCalls, 1); // 服务端已判死,再吊销纯属浪费
   });
 
   test('主动登出仍先吊销服务端会话', () async {
@@ -1540,10 +1537,11 @@ void main() {
 
     // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
     api.paramsValue = (9, _sevenDomainJson(targetDuration: 9));
-    api.putParamsError = const ApiException(
+    api.putParamsError = ApiException(
       409,
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
+      conflictSnapshot: ParamsSnapshot(9, _sevenDomainJson(targetDuration: 9)),
     );
     st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 2));
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
@@ -2403,7 +2401,12 @@ void main() {
       final toasts = <String>[];
       store.onToast = toasts.add;
       api.paramsValue = (9, _sevenDomainJson(targetDuration: 999));
-      api.putParamsError = const ApiException(409, 'CONFLICT', '参数已被他人修改');
+      api.putParamsError = ApiException(
+        409,
+        'CONFLICT',
+        '参数已被他人修改',
+        conflictSnapshot: ParamsSnapshot(9, _sevenDomainJson(targetDuration: 999)),
+      );
       store.editFromForm('master.assembly.target_duration_sec', 555);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(store.version, 9);
@@ -2584,102 +2587,66 @@ void main() {
     await t.pump(const Duration(milliseconds: 2600)); // 放完 TopToast 定时器
   });
 
-  // ==================== 记住登录态(T11 P2 场景)====================
-  // 说明:测试环境未调 rememberInit,_dir 为 null,save/clear 仅更新内存 _cached、不触发
-  // path_provider 与磁盘 IO(磁盘往返已由 remember_store_test.dart 覆盖)。此处聚焦 state 还原/自愈逻辑。
+  // ==================== 引擎会话边界 ====================
 
-  testWidgets('①启动直进:seed 记住令牌 → booting → renew 换发 → 主壳 + 新令牌回写', (t) async {
+  testWidgets('启动恢复成功直接进主壳', (t) async {
     _wide(t);
-    final api = _FakeApi();
-    await saveRemembered((
-      token: 'rt-seed',
-      username: 'admin1',
-      role: 'admin',
-      savedAt: 1,
-    ));
-    final st = _stateWith(
-      api,
-    ); // 构造读 loadRemembered → _rememberToken, booting=true
-    expect(st.booting, isTrue); // 首帧据此显示 splash
+    final api = _FakeApi()..renewError = null;
+    final st = _stateWith(api);
+    expect(st.booting, isTrue);
     expect(st.loggedIn, isFalse);
-    expect(st.baseUrl, AdminState.onlineBaseUrl);
     await t.pumpWidget(AdminApp(state: st));
     await t.pumpAndSettle();
-    expect(api.renewCalls, 1); // 用记住令牌换发一次
-    expect(st.booting, isFalse); // 还原收敛
+    expect(api.renewCalls, 1);
+    expect(st.booting, isFalse);
     expect(st.loggedIn, isTrue);
-    expect(st.session, 'tok-renewed'); // 会话已换发
-    expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
-    expect(find.text('授权码'), findsWidgets); // 进主壳(admin 业务三段)
+    expect(st.session, 'tok-renewed');
+    expect(find.text('授权码'), findsWidgets);
   });
 
-  testWidgets('②启动 renew 401:记住令牌失效 → 登录页 + 持久化已清(FR-5)', (t) async {
+  testWidgets('启动无可恢复会话回登录页', (t) async {
     _wide(t);
-    final api = _FakeApi()
-      ..renewError = const ApiException(401, 'UNAUTHORIZED', '记住令牌已失效');
-    await saveRemembered((
-      token: 'rt-dead',
-      username: 'admin1',
-      role: 'admin',
-      savedAt: 1,
-    ));
+    final api = _FakeApi();
     final st = _stateWith(api);
     await t.pumpWidget(AdminApp(state: st));
     await t.pumpAndSettle();
     expect(api.renewCalls, 1);
     expect(st.loggedIn, isFalse);
     expect(st.booting, isFalse);
-    expect(loadRemembered(), isNull); // 失效即清持久化,不反复重试
-    expect(find.text('用户名'), findsOneWidget); // 回登录页
+    expect(find.text('用户名'), findsOneWidget);
   });
 
-  test('③登出清除记住令牌持久化(FR-7)', () async {
-    final api = _FakeApi()..loginRemember = 'rt-issued';
+  test('登出只委托引擎并清本地句柄', () async {
+    final api = _FakeApi();
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
-    expect(loadRemembered()?.token, 'rt-issued'); // 登录签发即持久化
     await st.logout();
-    expect(loadRemembered(), isNull); // 登出即清
+    expect(api.logoutCalls, 1);
     expect(st.loggedIn, isFalse);
+    expect(st.session, isNull);
   });
 
-  testWidgets(
-    '④在途 401 自愈:me 401 → handleUnauthorized 单飞 renew → 仍登录、会话已换(FR-8)',
-    (t) async {
-      final api = _FakeApi()..loginRemember = 'rt-issued';
-      final st = _stateWith(api);
-      await st.login('admin1', 'pw');
-      final oldSession = st.session; // 'tok-admin1'
-      await t.pumpWidget(_app(st));
-      await t.pumpAndSettle();
-      // 会话被服务端判死:下次 me() 命中 401
-      api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
-      await st.resume(); // me 401 → handleUnauthorized 触发后台自愈(fire-and-forget)
-      await t.pumpAndSettle(); // 让自愈 renew 跑完
-      expect(api.renewCalls, 1);
-      expect(st.loggedIn, isTrue); // 自愈成功:未掉登录
-      expect(st.session, 'tok-renewed'); // 会话已换
-      expect(st.session, isNot(oldSession));
-      expect(loadRemembered()?.token, 'rtok-rotated'); // 记住令牌旋转回写
-    },
-  );
+  test('引擎返回最终 401 后 Flutter 不再自行续期', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    api.meError = const ApiException(401, 'UNAUTHORIZED', '会话已失效');
+    await st.resume();
+    expect(api.renewCalls, 0);
+    expect(api.logoutCalls, 1);
+    expect(st.loggedIn, isFalse);
+    expect(st.session, isNull);
+  });
 
-  testWidgets('⑤启动 renew 网络失败:→ 登录页但持久化保留(下次再试,FR-5)', (t) async {
+  testWidgets('启动恢复网络失败回登录页', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..renewError = const ApiException(0, 'NETWORK', '网络请求失败');
-    await saveRemembered((
-      token: 'rt-seed',
-      username: 'admin1',
-      role: 'admin',
-      savedAt: 1,
-    ));
     final st = _stateWith(api);
     await t.pumpWidget(AdminApp(state: st));
     await t.pumpAndSettle();
     expect(api.renewCalls, 1);
-    expect(st.loggedIn, isFalse); // 换发失败 → 登录页
-    expect(loadRemembered()?.token, 'rt-seed'); // 网络失败保留持久化,不误清
+    expect(st.loggedIn, isFalse);
     expect(find.text('用户名'), findsOneWidget);
   });
 }

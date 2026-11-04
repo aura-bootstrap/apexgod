@@ -308,10 +308,15 @@ class ConfigStore extends ChangeNotifier {
     } on ApiException catch (e) {
       if (!_isCurrent(epoch)) return;
       if (e.conflict && !system) {
-        // 冲突接管(FR-5):重载最新版本,丢弃本地未保存编辑,Toast 明示
-        await load();
-        if (!_isCurrent(epoch)) return;
-        onToast?.call('参数已被他人修改,已加载最新版本');
+        final latest = e.conflictSnapshot;
+        if (latest != null) {
+          providerSecrets = latest.providerSecrets;
+          applyRemote(_decodeObject(latest.payload), version: latest.version);
+          onToast?.call('参数已被他人修改,已加载最新版本');
+        } else {
+          savePhase = SavePhase.failed;
+          saveError = e.message;
+        }
       } else if (_st.handleUnauthorized(e)) {
         if (!_isCurrent(epoch)) return;
         savePhase = SavePhase.failed;

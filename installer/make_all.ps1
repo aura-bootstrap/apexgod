@@ -369,6 +369,7 @@ function Get-ChannelDefinitions {
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
       IncludeEngine = $true
+      IncludeRuntimeAssets = $true
       InternalFlavor = $false
       RequiresVolumes = $true
       ExtraArtifacts = @()
@@ -385,6 +386,7 @@ function Get-ChannelDefinitions {
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
       IncludeEngine = $true
+      IncludeRuntimeAssets = $true
       InternalFlavor = $true
       RequiresVolumes = $true
       ExtraArtifacts = @()
@@ -392,7 +394,7 @@ function Get-ChannelDefinitions {
     [pscustomobject]@{
       Channel = 'admin'
       FrontendDir = Join-Path $Root 'src/admin_client'
-      BackendDir = $null
+      BackendDir = Join-Path $Root 'src/admin_client/backend'
       FlutterReleaseDir = Join-Path $Root 'src/admin_client/build/windows/x64/runner/Release'
       ReleaseDir = Join-Path $WorkRoot 'release/admin_client/windows'
       OutputDir = Join-Path $WorkRoot 'output/admin'
@@ -400,7 +402,8 @@ function Get-ChannelDefinitions {
       MakeScript = Join-Path $Root 'installer/admin_client/make.ps1'
       SourceUiName = 'fengshen_card_admin.exe'
       DeployedUiName = 'fengshen_card_admin.exe'
-      IncludeEngine = $false
+      IncludeEngine = $true
+      IncludeRuntimeAssets = $false
       InternalFlavor = $false
       RequiresVolumes = $false
       ExtraArtifacts = @()
@@ -463,7 +466,7 @@ function Build-WindowsChannel {
   $sourceUi = Join-Path $Definition.FlutterReleaseDir $Definition.SourceUiName
   Assert-WindowsVersion -Path $sourceUi -Expected "$Version+$Build"
   $appSoHash = Copy-WhitelistedFlutter -Definition $Definition -StartedUtc $started
-  if ($Definition.IncludeEngine) {
+  if ($Definition.IncludeRuntimeAssets) {
     Copy-RuntimeAssets -Root $Root -ReleaseDir $Definition.ReleaseDir
   }
 

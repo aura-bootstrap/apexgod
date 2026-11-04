@@ -132,7 +132,8 @@ function New-TestDefinition {
     ReleaseDir = Join-Path $Root "release/$Channel"
     OutputDir = Join-Path $Root "output/$Channel"
     DeployedUiName = "$Channel-ui.exe"
-    IncludeEngine = $Channel -ne 'admin'
+    IncludeEngine = $true
+    IncludeRuntimeAssets = $Channel -ne 'admin'
     RequiresVolumes = $requiresVolumes
     ExtraArtifacts = @()
     InstallerBaseName = "$Channel-v3.0.0-installer"
@@ -565,7 +566,9 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
     Assert-True (-not ($definition.PSObject.Properties.Name -contains 'IncludeV2')) "$channel must not define a second track."
   }
   $admin = @($definitions | Where-Object { $_.Channel -ceq 'admin' })[0]
-  Assert-True (-not $admin.IncludeEngine) 'Admin must remain UI-only.'
+  Assert-Equal (Join-Path $script:RepoRoot 'src/admin_client/backend') $admin.BackendDir 'Admin backend must contain the local engine.'
+  Assert-True $admin.IncludeEngine 'Admin must include its local engine.'
+  Assert-True (-not $admin.IncludeRuntimeAssets) 'Admin must not ship slicing runtime assets.'
   Assert-True (-not ($admin.PSObject.Properties.Name -contains 'IncludeV2')) 'Admin must not define a second track.'
 }
 
