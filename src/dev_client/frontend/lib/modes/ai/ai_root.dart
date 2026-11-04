@@ -9,6 +9,7 @@ import 'pages/tasks_page.dart';
 import 'pages/templates_page.dart';
 import 'pages/versions_page.dart';
 import '../../engine_bootstrap.dart';
+import '../../deps_check.dart';
 import '../../theme.dart';
 import '../../widgets/top_toast.dart';
 import '../../work_mode.dart';
@@ -22,6 +23,7 @@ import '../../work_mode.dart';
 class AiRoot extends StatefulWidget {
   final EngineBootstrap? bootstrap;
   final Future<String?> Function(WorkMode target)? onSwitchWorkMode;
+  final DepsCheckHandler? onCheckDeps;
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
   final bool enablePolling;
@@ -30,6 +32,7 @@ class AiRoot extends StatefulWidget {
     super.key,
     this.bootstrap,
     this.onSwitchWorkMode,
+    this.onCheckDeps,
     this.onRegisterTeardown,
     this.engineClient,
     this.enablePolling = true,
@@ -169,6 +172,7 @@ class _AiRootState extends State<AiRoot> {
           },
           workMode: WorkMode.ai,
           onSwitchWorkMode: _handleSwitch,
+          onCheckDeps: widget.onCheckDeps,
           child: page,
         );
       },

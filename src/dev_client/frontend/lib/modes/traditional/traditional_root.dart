@@ -8,6 +8,7 @@ import 'pages/config_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/versions_page.dart';
+import '../../deps_check.dart';
 import '../../engine_bootstrap.dart';
 import '../../theme.dart';
 import 'widgets/ffmpeg_help_dialog.dart';
@@ -25,6 +26,7 @@ class TraditionalRoot extends StatefulWidget {
   final Future<String?> Function(WorkMode target)? onSwitchWorkMode;
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
+  final DepsCheckHandler? onCheckDeps;
 
   const TraditionalRoot({
     super.key,
@@ -32,6 +34,7 @@ class TraditionalRoot extends StatefulWidget {
     this.onSwitchWorkMode,
     this.onRegisterTeardown,
     this.engineClient,
+    this.onCheckDeps,
   });
 
   @override
@@ -206,6 +209,7 @@ class _TraditionalRootState extends State<TraditionalRoot> {
           onCycleTheme: () {},
           workMode: WorkMode.traditional,
           onSwitchWorkMode: _handleSwitch,
+          onCheckDeps: widget.onCheckDeps,
           child: page,
         );
       },

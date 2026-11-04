@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'engine_bootstrap.dart';
+import 'deps_check.dart';
 import 'error_widget_capture.dart';
 import 'modes/ai/ai_root.dart';
 import 'modes/traditional/traditional_root.dart';
@@ -115,6 +116,11 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
     return null;
   }
 
+  /// 依赖检查:经当前唯一引擎进程内的 /api/deps/check(SSE)按目标模式并发探测。
+  /// 引擎只拉起一次,切换模式不换进程(需求 3.1/3.5)。
+  Stream<DepsFrame> _checkDeps(WorkMode target) =>
+      bootstrap.checkDeps(target.wire);
+
   @override
   Future<void> onWindowClose() async {
     if (closing) return;
@@ -186,12 +192,14 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
             bootstrap: bootstrap,
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
+            onCheckDeps: _checkDeps,
           )
         : AiRoot(
             key: const ValueKey('ai-root'),
             bootstrap: bootstrap,
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
+            onCheckDeps: _checkDeps,
           );
   }
 }

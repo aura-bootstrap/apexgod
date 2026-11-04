@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 
+import 'deps_check.dart';
+
 /// 单一引擎进程引导(需求 1.2:模式切换不重启、不更换引擎)。
 ///
 /// 启动 `fengshen-engine.exe` **一次**,完成 PORT/TOKEN 握手;传统/AI 两模式的
@@ -103,6 +105,42 @@ class EngineBootstrap {
     if (response.statusCode != 200) {
       final text = utf8.decode(response.bodyBytes).trim();
       throw StateError('引擎切换模式失败(HTTP ${response.statusCode})$text');
+    }
+  }
+
+  /// Phase 3 依赖检查(需求 3):对 [modeWire] 单趟并发下发,经 SSE 逐项回流。
+  /// 未连接 → 单帧 [DepsFrame.engineDown](需求 3.7);HTTP/网络错误 → error 帧;
+  /// 正常 → 若干 result 帧后一帧 done。调用方(切换对话框)据帧独立刷新详单行,
+  /// 不等其余项(需求 3.8)。检查为只读探针,不改引擎工作模式。
+  Stream<DepsFrame> checkDeps(String modeWire) async* {
+    final baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      yield const DepsFrame.engineDown();
+      return;
+    }
+    final request = http.Request('POST', Uri.parse('$baseUrl/api/deps/check'))
+      ..headers.addAll(_headers)
+      ..body = jsonEncode({'mode': modeWire});
+    final http.StreamedResponse response;
+    try {
+      response = await _control.send(request);
+    } catch (e) {
+      yield DepsFrame.error('依赖检查请求失败：$e');
+      return;
+    }
+    if (response.statusCode != 200) {
+      final text = await response.stream.transform(utf8.decoder).join();
+      yield DepsFrame.error(
+        '依赖检查失败(HTTP ${response.statusCode})${text.trim()}',
+      );
+      return;
+    }
+    final lines = response.stream.transform(utf8.decoder);
+    await for (final event in parseSseChunks(lines)) {
+      final frame = depsFrameFromSse(event);
+      if (frame == null) continue;
+      yield frame;
+      if (frame.isDone) return;
     }
   }
 
