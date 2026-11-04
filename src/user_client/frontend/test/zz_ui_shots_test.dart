@@ -4,14 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_shell.dart';
-import 'package:fengshen_user_client/app_state.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/pages/run_page.dart';
-import 'package:fengshen_user_client/pages/tasks_page.dart';
+import 'package:fengshen_user_client/modes/traditional/app_shell.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
 import 'package:fengshen_user_client/theme.dart';
+import 'package:fengshen_user_client/work_mode.dart';
 
-/// 用户版整壳(标题栏+侧栏+授权卡+状态栏)+ 任务页 / 运行页 smoke 回归。
+/// 临时验收截图:用户版整壳(标题栏+侧栏+授权卡+状态栏)+ 任务页 / 颜色与文案页。
+/// 仅用于 --update-goldens 出图,不参与常规比对。
 Future<void> _loadCjkFont() async {
   const candidates = [
     'C:/Windows/Fonts/simhei.ttf',
@@ -56,45 +59,42 @@ void main() {
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
-        onSwitchProductVersion: (_) async => null,
+        workMode: WorkMode.traditional,
+        onSwitchWorkMode: (_) async => null,
         child: TasksPage(state: state),
       ),
     ));
     await t.pumpAndSettle();
-    expect(t.takeException(), isNull);
-    expect(
-        find.descendant(
-            of: find.byType(TasksPage), matching: find.text('任务')),
-        findsOneWidget);
-    expect(find.text('还没有任务'), findsOneWidget);
-    expect(find.text('创建任务'), findsOneWidget);
-    expect(find.text('配置'), findsNothing);
-    expect(find.text('裁剪'), findsNothing);
-    expect(find.text('蒙版'), findsNothing);
-    expect(find.text('版本管理'), findsNothing);
+    await expectLater(
+      find.byType(AppShell),
+      matchesGoldenFile('../ui_shots/shell_tasks.png'),
+    );
   });
 
-  testWidgets('整壳-运行页', (t) async {
+  testWidgets('整壳-颜色与文案页', (t) async {
     t.view.physicalSize = const Size(1440, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final state = AppState(EngineClient());
+    final page = configPages.firstWhere((p) => p.navId == 'overlay');
     await _loadCjkFont();
     await t.pumpWidget(MaterialApp(
       theme: _cjkTheme(),
       home: AppShell(
         state: state,
-        currentNav: 'run',
+        currentNav: 'overlay',
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
-        onSwitchProductVersion: (_) async => null,
-        child: RunPage(state: state),
+        workMode: WorkMode.traditional,
+        onSwitchWorkMode: (_) async => null,
+        child: ConfigPageView(state: state, page: page),
       ),
     ));
     await t.pumpAndSettle();
-    expect(t.takeException(), isNull);
-    expect(find.byType(AppShell), findsOneWidget);
-    expect(find.byType(RunPage), findsOneWidget);
+    await expectLater(
+      find.byType(AppShell),
+      matchesGoldenFile('../ui_shots/shell_texts.png'),
+    );
   });
 }

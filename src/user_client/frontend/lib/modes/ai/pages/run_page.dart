@@ -1,0 +1,578 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app_state.dart';
+import '../engine_client.dart';
+import '../models.dart';
+import '../../../responsive.dart';
+import '../../../theme.dart';
+import '../../../widgets/page_banner.dart';
+import '../widgets/ffmpeg_help_dialog.dart';
+import '../../../widgets/top_toast.dart';
+
+/// V3 运行与交付页：远端生成状态、本地综合状态和 Artifact 交付分开展示。
+class RunPage extends StatefulWidget {
+  final AppState state;
+  const RunPage({super.key, required this.state});
+
+  @override
+  State<RunPage> createState() => _RunPageState();
+}
+
+class _RunPageState extends State<RunPage> {
+  final _logScroll = ScrollController();
+
+  AppState get st => widget.state;
+
+  @override
+  void dispose() {
+    _logScroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    final id = st.selectedTaskId;
+    if (id.isEmpty) {
+      _toast('请先在「任务」页创建或点击一个任务', error: true);
+      return;
+    }
+    try {
+      await st.runTask(id);
+      _toast('任务 $id 已请求运行');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _cancel() async {
+    final id = st.selectedTaskId;
+    if (id.isEmpty) return;
+    try {
+      await st.stopTask(id);
+      _toast('任务 $id 已提交取消请求');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  Future<void> _download() async {
+    final id = st.selectedTaskId;
+    if (id.isEmpty) return;
+    try {
+      await st.downloadTask(id);
+      _toast('任务 $id 已请求下载并交付产物');
+    } on ApiException catch (e) {
+      _toast(e.message, error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    if (!mounted) return;
+    TopToast.show(context, msg, error: error);
+  }
+
+  Future<void> _copyLogs() async {
+    final logs = st.logs;
+    if (logs.isEmpty) {
+      _toast('暂无日志可复制');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(
+        text: logs.map((l) => '[${l.ts}] ${l.text}').join('\n')));
+    _toast('已复制 ${logs.length} 行日志');
+  }
+
+  void _scrollLogToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_logScroll.hasClients) {
+        _logScroll.jumpTo(_logScroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _scrollLogToEnd();
+    final tk = st.selectedTask;
+    return CenteredContent(
+      child: Column(children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+            children: [
+              _header(context, tk),
+              const SizedBox(height: 16),
+              if (tk == null)
+                _emptySelection()
+              else ...[
+                _statusCard(tk),
+                const SizedBox(height: 16),
+                _inputCard(tk),
+                const SizedBox(height: 16),
+                _artifactsCard(tk),
+                const SizedBox(height: 16),
+                _logConsole(),
+              ],
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _header(BuildContext context, TaskInfo? tk) {
+    final t = context.tokens;
+    final active = tk != null && st.activeTaskIds.contains(tk.id);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      PageBanner(
+        icon: Icons.play_circle_outline,
+        title: '运行',
+        subtitle: Text(
+            tk == null
+                ? '尚未选择任务——到「任务」页创建或点击一个任务'
+                : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
+            style: TextStyle(fontSize: 12, color: t.dim),
+            overflow: TextOverflow.ellipsis),
+        trailing: active
+            ? Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                    color: t.surface,
+                    border: Border.all(color: PageBanner.softBorder(t)),
+                    borderRadius: BorderRadius.circular(99)),
+                child: Text('引擎活动中',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk)),
+              )
+            : null,
+      ),
+      if (tk != null) ...[
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (tk.canRun)
+            FilledButton.icon(
+              onPressed: _start,
+              icon: const Icon(Icons.play_arrow, size: 17),
+              label: const Text('运行任务'),
+            ),
+          if (tk.canCancel)
+            FilledButton.icon(
+              onPressed: _cancel,
+              icon: const Icon(Icons.cancel_outlined, size: 17),
+              label: const Text('取消任务'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: t.danger, foregroundColor: Colors.white),
+            ),
+          if (tk.canDownload)
+            OutlinedButton.icon(
+              onPressed: _download,
+              icon: const Icon(Icons.download, size: 17),
+              label: const Text('下载产物'),
+            ),
+          if (tk.outputDir.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => openLocalPath(tk.outputDir),
+              icon: const Icon(Icons.folder_open, size: 17),
+              label: const Text('打开输出目录'),
+            ),
+        ]),
+      ],
+    ]);
+  }
+
+  Widget _emptySelection() {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        key: const Key('run-empty-selection'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 56),
+          child: Column(children: [
+            Icon(Icons.video_library_outlined, size: 40, color: t.faint),
+            const SizedBox(height: 14),
+            Text('选择任务后查看生成与交付详情',
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 6),
+            Text('这里会显示远端状态、本地产物文件、取消/失败和重启恢复状态。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: t.faint)),
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _statusCard(TaskInfo tk) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      final recovered = st.isRecoveredTask(tk.id);
+      final needsReview = tk.needsReview || tk.remoteStatus == 'needs_review';
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('任务状态',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 7, runSpacing: 7, children: [
+              _badge('本地：${tk.statusLabel}', t.primaryInk, t.primarySoft),
+              _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
+              if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
+              if (tk.allArtifactsDelivered)
+                _badge('全部文件已交付', t.success, t.successSoft),
+            ]),
+            const SizedBox(height: 16),
+            _stageProgress(tk, t),
+            const SizedBox(height: 12),
+            Text('远端生成完成不代表本地已完成；只有所有 Artifact 交付后，本地任务才会完成。',
+                style: TextStyle(fontSize: 11.5, color: t.faint, height: 1.45)),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: tk.active && tk.runRequested && tk.artifacts.isEmpty
+                    ? null
+                    : tk.deliveryProgress,
+                minHeight: 10,
+                valueColor: AlwaysStoppedAnimation(t.primary),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+                tk.artifacts.isEmpty
+                    ? '本地产物：等待远端产物元数据'
+                    : '本地产物交付：${tk.deliveredCount}/${tk.artifacts.length}',
+                style: TextStyle(fontSize: 12, color: t.dim)),
+            if (tk.remoteStatus == 'succeeded' && tk.status != 'succeeded') ...[
+              const SizedBox(height: 8),
+              Text(
+                  tk.awaitingDownload
+                      ? '远端已生成，等待手动下载；重启不会自动下载。'
+                      : '远端已生成，本地下载/交付仍在进行。',
+                  style: TextStyle(fontSize: 12, color: t.primaryInk)),
+            ],
+            if (recovered) ...[
+              const SizedBox(height: 10),
+              _notice(t, '重启恢复：此任务来自启动时的持久化活动快照，引擎正在按原任务身份接续处理。',
+                  t.primaryInk),
+            ],
+            if (needsReview) ...[
+              const SizedBox(height: 10),
+              _notice(
+                  t,
+                  tk.createUnknown
+                      ? '创建结果未知，需要按幂等记录核查；不会盲目重复创建。'
+                      : '需要人工核查：自动重试已停止，不会自动重新提交。',
+                  t.warn),
+            ],
+            if (tk.lastError?.label.isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              Text(tk.lastError!.label,
+                  style: TextStyle(fontSize: 12, color: t.danger, height: 1.45)),
+            ],
+            const SizedBox(height: 10),
+            Text('创建：${formatTaskTime(tk.createdAt, seconds: true)} · 更新：${formatTaskTime(tk.updatedAt, seconds: true)}',
+                style: TextStyle(fontSize: 11, color: t.faint)),
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _stageProgress(TaskInfo tk, AppTokens t) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('当前阶段：${tk.stageLabel}',
+          key: const ValueKey('task-current-stage'),
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
+      const SizedBox(height: 9),
+      Wrap(spacing: 6, runSpacing: 7, children: [
+        for (var i = 0; i < taskStageLabels.length; i++)
+          Container(
+            key: ValueKey('task-stage-$i'),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: i < tk.stageIndex || tk.status == 'succeeded'
+                  ? t.successSoft
+                  : i == tk.stageIndex
+                      ? t.primarySoft
+                      : t.bg,
+              border: Border.all(color: i == tk.stageIndex ? t.primary : t.border),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text('${i + 1}. ${taskStageLabels[i]}',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    color: i < tk.stageIndex || tk.status == 'succeeded'
+                        ? t.success
+                        : i == tk.stageIndex
+                            ? t.primaryInk
+                            : t.faint)),
+          ),
+      ]),
+    ]);
+  }
+
+  Widget _inputCard(TaskInfo tk) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('截图与模板',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 12),
+            Text('正脸截图：${tk.imageStateLabel}',
+                style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
+            if (tk.input.image.imageId.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Text('图片 ID：${tk.input.image.imageId}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ],
+            const SizedBox(height: 10),
+            Text(
+                tk.input.templateId.isEmpty
+                    ? '旧版任务：仅保留安全的远端恢复与本地产物交付'
+                    : '文本模板：${tk.input.templateId} · v${tk.input.templateVersion}',
+                style: TextStyle(fontSize: 12.5, color: t.dim, height: 1.5)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 7, children: [
+              _badge('分辨率 ${tk.input.resolution.toUpperCase()}', t.dim, t.bg),
+              _badge('比例 ${tk.input.ratio}', t.dim, t.bg),
+              _badge('时长 ${tk.input.durationSeconds} 秒', t.dim, t.bg),
+            ]),
+            if (tk.outputDir.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('输出目录：${tk.outputDir}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ],
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _artifactsCard(TaskInfo tk) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('产物文件',
+                  style: TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+              const Spacer(),
+              Text('${tk.deliveredCount}/${tk.artifacts.length} 已交付',
+                  style: TextStyle(fontSize: 11.5, color: t.faint)),
+            ]),
+            const SizedBox(height: 12),
+            if (tk.artifacts.isEmpty)
+              Text('暂无可交付产物。远端就绪后会在这里显示下载和交付状态。',
+                  style: TextStyle(fontSize: 12, color: t.faint))
+            else
+              for (final artifact in tk.artifacts) ...[
+                _artifactTile(artifact),
+                if (artifact != tk.artifacts.last) const SizedBox(height: 10),
+              ],
+          ]),
+        ),
+      );
+    });
+  }
+
+  Widget _artifactTile(ArtifactInfo artifact) {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      final color = artifact.delivered
+          ? t.success
+          : artifact.state == 'failed'
+              ? t.danger
+              : t.primaryInk;
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: t.bg,
+          border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(artifact.kind == 'video' ? Icons.movie_outlined : Icons.description_outlined,
+                size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('${artifact.kindLabel} · ${artifact.id}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
+            ),
+            const SizedBox(width: 8),
+            _badge(artifact.stateLabel, color,
+                artifact.delivered ? t.successSoft : t.primarySoft),
+          ]),
+          if (artifact.deliveryPath.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(artifact.deliveryPath,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.dim)),
+          ],
+          if (artifact.deliverySize > 0) ...[
+            const SizedBox(height: 4),
+            Text('已交付大小：${_fileSize(artifact.deliverySize)}',
+                style: TextStyle(fontSize: 11, color: t.faint)),
+          ],
+          if (artifact.error.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(artifact.error,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.danger)),
+          ],
+          if (artifact.canOpen) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => openLocalPath(artifact.deliveryPath),
+              icon: const Icon(Icons.open_in_new, size: 15),
+              label: const Text('打开已交付文件'),
+            ),
+          ],
+        ]),
+      );
+    });
+  }
+
+  String _fileSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '$bytes B';
+  }
+
+  Widget _notice(AppTokens t, String text, Color color) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+          color: t.primarySoft, borderRadius: BorderRadius.circular(8)),
+      child: Text(text, style: TextStyle(fontSize: 11.5, color: color, height: 1.4)),
+    );
+  }
+
+  Widget _badge(String text, Color fg, Color bg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      child: Text(text,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+    );
+  }
+
+  Widget _logConsole() {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Container(
+        key: const Key('run-log-console'),
+        decoration: BoxDecoration(
+          color: t.consoleBg,
+          borderRadius: BorderRadius.circular(AppConst.radiusCard),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
+            ),
+            child: Row(children: [
+              _dot(const Color(0xFFFF5F57)),
+              _dot(const Color(0xFFFEBC2E)),
+              _dot(const Color(0xFF28C840)),
+              const SizedBox(width: 8),
+              const Text('运行日志',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF9AA6BC))),
+              const Spacer(),
+              Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+              IconButton(
+                onPressed: _copyLogs,
+                icon: const Icon(Icons.copy_all, size: 14),
+                color: const Color(0xFF9AA6BC),
+                tooltip: '复制全部日志',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              ),
+            ]),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 150, maxHeight: 210),
+            child: st.logs.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('任务状态变化和引擎日志会显示在这里',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF5C6A85))),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _logScroll,
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    itemCount: st.logs.length,
+                    itemBuilder: (context, i) {
+                      final l = st.logs[i];
+                      final color = switch (l.kind) {
+                        LogKind.stage => const Color(0xFF7EA4FF),
+                        LogKind.ok => const Color(0xFF4ADE80),
+                        LogKind.err => const Color(0xFFF87171),
+                        LogKind.warn => const Color(0xFFFBBF24),
+                        LogKind.debug => const Color(0xFF6B7A94),
+                        LogKind.plain => const Color(0xFFC6D0E2),
+                      };
+                      return Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                              text: '[${l.ts}] ',
+                              style: const TextStyle(color: Color(0xFF5C6A85))),
+                          TextSpan(text: l.text),
+                        ]),
+                        style: TextStyle(
+                            fontFamily: AppConst.fontMono,
+                            fontSize: 12,
+                            height: 1.85,
+                            color: color,
+                            fontWeight: l.kind == LogKind.stage
+                                ? FontWeight.w700
+                                : FontWeight.w400),
+                      );
+                    },
+                  ),
+          ),
+        ]),
+      );
+    });
+  }
+
+  Widget _dot(Color c) => Container(
+        width: 9,
+        height: 9,
+        margin: const EdgeInsets.only(right: 6),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: c),
+      );
+}

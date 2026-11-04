@@ -3,18 +3,16 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'app_shell.dart';
-import 'app_state.dart';
-import 'cardkey.dart';
-import 'engine_client.dart';
+import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
-import 'pages/run_page.dart';
-import 'pages/tasks_page.dart';
-import 'product_version_switch.dart';
+import 'modes/ai/ai_root.dart';
+import 'modes/traditional/traditional_root.dart';
 import 'settings.dart';
 import 'theme.dart';
-import 'widgets/ffmpeg_help_dialog.dart';
-import 'widgets/top_toast.dart';
+import 'work_mode.dart';
+
+/// 合并单程序的对外版本号(引擎 -app-version 上报;授权服务端据此路由配置版本线)。
+const kMergedAppVersion = '3.4.0';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,14 +23,19 @@ Future<void> main() async {
     TitleBarStyle.hidden,
     windowButtonVisibility: false,
   );
-  await windowManager.setPreventClose(true);
-  final mode = await UiSettings.loadThemeMode();
-  runApp(FengshenApp(initialMode: mode));
+  final themeMode = await UiSettings.loadThemeMode();
+  final workMode = await UiSettings.loadWorkMode();
+  runApp(FengshenApp(initialThemeMode: themeMode, initialWorkMode: workMode));
 }
 
 class FengshenApp extends StatelessWidget {
-  final ThemeMode initialMode;
-  const FengshenApp({super.key, required this.initialMode});
+  final ThemeMode initialThemeMode;
+  final WorkMode initialWorkMode;
+  const FengshenApp({
+    super.key,
+    required this.initialThemeMode,
+    required this.initialWorkMode,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -41,129 +44,94 @@ class FengshenApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeMode: ThemeMode.light, // 永久浅色(用户指定;暗色 token 保留备用)
-      home: Root(themeMode: initialMode, onCycleTheme: () {}),
+      home: MergedRoot(initialWorkMode: initialWorkMode),
     );
   }
 }
 
-class Root extends StatefulWidget {
-  final ThemeMode themeMode;
-  final VoidCallback onCycleTheme;
-  const Root({super.key, required this.themeMode, required this.onCycleTheme});
+/// 合并根:单一引擎进程 + 单一窗口 + 进程内换根视图。
+///
+/// - 持有唯一的 [EngineBootstrap](引擎只拉起一次,PORT/TOKEN 握手一次);
+/// - 持有窗口生命周期(WindowListener):关窗时先优雅拆卸当前根再杀引擎;
+/// - [currentMode] 决定渲染 [TraditionalRoot] 还是 [AiRoot];换模式 = setState 换根,
+///   不新建进程、不重载、不重建窗口(需求 1.1/1.2)。
+class MergedRoot extends StatefulWidget {
+  final WorkMode initialWorkMode;
+  const MergedRoot({super.key, required this.initialWorkMode});
 
   @override
-  State<Root> createState() => _RootState();
+  State<MergedRoot> createState() => _MergedRootState();
 }
 
-class _RootState extends State<Root> with WindowListener {
-  late final EngineClient client;
-  late final AppState state;
-  String nav = 'tasks';
-  String? bootError;
+class _MergedRootState extends State<MergedRoot> with WindowListener {
+  final EngineBootstrap bootstrap = EngineBootstrap();
+  late WorkMode currentMode;
   bool booting = true;
-  bool _closing = false;
-  String bootStep = '';
-  // ffmpeg 引导框:仅在相位「进入 failed」时弹一次;框开着不重复弹
-  String _lastFFPhase = '';
-  bool _ffHelpOpen = false;
+  String? bootError;
+  bool closing = false;
+  // 当前活动根注册的优雅拆卸回调(换根时由新根覆盖;关窗时调用)。
+  Future<void> Function()? _activeTeardown;
 
   @override
   void initState() {
     super.initState();
+    currentMode = widget.initialWorkMode;
     windowManager.addListener(this);
-    client = EngineClient();
-    state = AppState(client);
-    // 任务页点卡片/立即运行 → 跳到运行页看详情
-    state.onOpenTask = (_) => setState(() => nav = 'run');
-    // 运行级失败(授权过期/参数下发失败)→ Toast 中文自救提示(需求 12.3)
-    state.onErrorToast = (msg) {
-      if (mounted) TopToast.show(context, cardkeyHint(msg), error: true);
-    };
-    state.addListener(_onFFmpegPhase);
+    windowManager.setPreventClose(true);
     _boot();
   }
 
-  /// ffmpeg 状态机进入 failed(自动安装最终不成功)→ 屏幕中央弹引导框。
-  /// 框内「已安装」重新检查后仍未就绪:框不消失(由框自身监听维持);
-  /// 用户关掉框后从状态条徽标再重试,再次 failed 会重新弹。
-  void _onFFmpegPhase() {
-    final ph = state.ffmpegPhase;
-    final enteredFailed = ph == 'failed' && _lastFFPhase != 'failed';
-    _lastFFPhase = ph;
-    if (!enteredFailed || _ffHelpOpen || !mounted) return;
-    _ffHelpOpen = true;
-    showFFmpegHelpDialog(context, state)
-        .whenComplete(() => _ffHelpOpen = false);
-  }
+  void _registerTeardown(Future<void> Function() teardown) =>
+      _activeTeardown = teardown;
 
   Future<void> _boot() async {
     setState(() {
       booting = true;
       bootError = null;
-      bootStep = '正在启动引擎…';
     });
     try {
       // 引擎 exe 与 Flutter exe 同目录(发布包结构)
-      final engineExe =
-          '${File(Platform.resolvedExecutable).parent.path}\\fengshen-engine.exe';
-      await client.start(engineExe, appVersion: kAppVersion);
-      // ffmpeg 检查/安装由引擎后台静默推进(状态条呈现),启动不再阻塞
-      await state.init();
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final engineExe = '$exeDir${Platform.pathSeparator}fengshen-engine.exe';
+      await bootstrap.start(engineExe, appVersion: kMergedAppVersion);
+      // 引擎默认 AI 模式;对齐到上次的工作模式(setMode 幂等)。
+      await bootstrap.setMode(widget.initialWorkMode.wire);
     } catch (e) {
       bootError = '$e';
     }
     if (mounted) setState(() => booting = false);
   }
 
-  Future<String?> _switchProductVersion(String targetVersion) {
-    return switchProductVersion(
-      currentVersion: 'v3',
-      targetVersion: targetVersion,
-      refreshRunState: state.refreshRunState,
-      hasActiveTasks: () =>
-          state.running || state.activeTaskIds.isNotEmpty || state.queuedCount > 0,
-      launchTarget: () async {
-        final executable = File(Platform.resolvedExecutable);
-        final target = File(
-          '${executable.parent.path}${Platform.pathSeparator}v2${Platform.pathSeparator}fengshen-slicer-ui.exe',
-        );
-        var targetPath = target.path;
-        if (!await target.exists()) {
-          final sibling = debugV2ExecutableFor(executable.path);
-          if (sibling == null) {
-            throw StateError('未找到 V2 程序，请重新安装完整客户端。');
-          }
-          targetPath = sibling;
-        }
-        await Process.start(
-          targetPath,
-          const [],
-          workingDirectory: File(targetPath).parent.path,
-          mode: ProcessStartMode.detached,
-        );
-      },
-      closeCurrent: onWindowClose,
-    );
+  /// 引擎进程内换模式 + 换根 + 落盘(门禁由离开的根在调用前把关,需求 4.1)。
+  Future<String?> _switchWorkMode(WorkMode target) async {
+    if (target == currentMode) return null;
+    try {
+      await bootstrap.setMode(target.wire);
+    } catch (e) {
+      return '切换工作模式失败：$e';
+    }
+    if (mounted) setState(() => currentMode = target);
+    await UiSettings.saveWorkMode(target);
+    return null;
   }
 
   @override
   Future<void> onWindowClose() async {
-    if (_closing) return;
-    _closing = true;
-    final activityStopped = state.shutdown();
-    // 空闲 SSE 的取消可能永不完成，先终止引擎并做有界等待。
-    await client.dispose();
-    await activityStopped;
-    await windowManager.setPreventClose(false);
-    await windowManager.close();
+    if (closing) return;
+    closing = true;
+    try {
+      await _activeTeardown?.call(); // 先关当前根 SSE/http
+      await bootstrap.dispose(); // 再杀引擎
+    } finally {
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
+    }
   }
 
   @override
   void dispose() {
     windowManager.removeListener(this);
-    state.removeListener(_onFFmpegPhase);
-    state.dispose();
-    client.dispose();
+    bootstrap.dispose();
     super.dispose();
   }
 
@@ -173,60 +141,57 @@ class _RootState extends State<Root> with WindowListener {
     if (booting) {
       return Scaffold(
         body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(bootStep, style: TextStyle(fontSize: 12.5, color: t.dim)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text('正在启动引擎…',
+                  style: TextStyle(fontSize: 12.5, color: t.dim)),
+            ],
+          ),
         ),
       );
     }
     if (bootError != null) {
       return Scaffold(
         body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.error_outline, size: 44, color: t.danger),
-            const SizedBox(height: 14),
-            Text('引擎启动失败',
-                style: TextStyle(
-                    fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 60),
-              child: Text(bootError!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: t.dim)),
-            ),
-            const SizedBox(height: 18),
-            FilledButton(onPressed: _boot, child: const Text('重试')),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 44, color: t.danger),
+              const SizedBox(height: 14),
+              Text('引擎启动失败',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: t.ink)),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 60),
+                child: Text(bootError!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: t.dim)),
+              ),
+              const SizedBox(height: 18),
+              FilledButton(onPressed: _boot, child: const Text('重试')),
+            ],
+          ),
         ),
       );
     }
-    return AnimatedBuilder(
-      animation: state,
-      builder: (context, _) {
-        final page = switch (nav) {
-          'run' => RunPage(state: state),
-          _ => TasksPage(state: state),
-        };
-        return AppShell(
-          state: state,
-          currentNav: nav,
-          // 切页兜底同步:任务/运行页进度除 SSE 实时刷新外,切入时再对一次账
-          onNav: (id) {
-            setState(() => nav = id);
-            if (id == 'tasks' || id == 'run') {
-              state.refreshTasks();
-              state.refreshRunState();
-            }
-          },
-          themeMode: widget.themeMode,
-          onCycleTheme: widget.onCycleTheme,
-          onSwitchProductVersion: _switchProductVersion,
-          child: page,
-        );
-      },
-    );
+    return currentMode == WorkMode.traditional
+        ? TraditionalRoot(
+            key: const ValueKey('traditional-root'),
+            bootstrap: bootstrap,
+            onSwitchWorkMode: _switchWorkMode,
+            onRegisterTeardown: _registerTeardown,
+          )
+        : AiRoot(
+            key: const ValueKey('ai-root'),
+            bootstrap: bootstrap,
+            onSwitchWorkMode: _switchWorkMode,
+            onRegisterTeardown: _registerTeardown,
+          );
   }
 }

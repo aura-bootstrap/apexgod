@@ -5,16 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_state.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/pages/tasks_page.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 
 import 'tasks_page_test.dart' show demoTask;
 
 /// 滚动条常驻回归:桌面端 Material 默认 thumbVisibility=null(闲置自动隐藏),
 /// 用户曾报「滚动条失效」。主题级钉 thumbVisibility=true 后,
-/// 溢出列表必须始终绘制滑块。
+/// 溢出列表必须始终绘制滑块。金图同时是验收截图。
 Future<void> _loadCjkFont() async {
   const candidates = [
     'C:/Windows/Fonts/simhei.ttf',
@@ -55,7 +55,7 @@ void main() {
     final state = AppState(EngineClient());
     state.taskList = List.generate(
       12,
-      (i) => demoTask(id: 'job-${12 - i}', sequence: 12 - i),
+      (i) => demoTask(id: 12 - i, status: i == 0 ? 'running' : 'done', done: 5),
     );
     await _loadCjkFont();
     await t.pumpWidget(MaterialApp(
@@ -73,9 +73,11 @@ void main() {
     expect(resolved, isTrue,
         reason: 'scrollbarTheme.thumbVisibility 必须钉 true,否则桌面端闲置自动隐藏');
 
-    // 静止态仍由主题解析为常驻滑块；列表应保留桌面 Scrollbar 且构建无溢出。
-    expect(find.byType(Scrollbar), findsWidgets);
-    expect(find.text('捕蟹王 · job-12'), findsOneWidget);
+    // 无悬停无滚动动作的静止态下,滑块也必须已绘制(金图右缘可见灰色拇指)。
+    await expectLater(
+      find.byType(TasksPage),
+      matchesGoldenFile('goldens/scrollbar_tasks_persistent.png'),
+    );
     debugDefaultTargetPlatformOverride = null;
   });
 }

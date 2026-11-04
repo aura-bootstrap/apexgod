@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
 import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/widgets/license_card.dart';
+import 'package:fengshen_user_client/modes/traditional/widgets/license_card.dart';
 
 class _FakeClient extends EngineClient {
   CardkeyStatus activateResponse = CardkeyStatus.inactive;
@@ -150,6 +150,5 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
-    st.dispose();
   });
 }

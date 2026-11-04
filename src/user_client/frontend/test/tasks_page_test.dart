@@ -1,56 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
 import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/models.dart';
-import 'package:fengshen_user_client/pages/tasks_page.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 
 TaskInfo demoTask({
-  String id = 'job-1',
-  int sequence = 1,
+  int id = 1,
   String name = '捕蟹王',
-  String status = 'succeeded',
-  String remoteStatus = '',
-  String remoteId = '',
-  String imageState = 'validated',
-  bool runRequested = true,
-  bool autoDownload = true,
-  bool downloadRequested = false,
-  bool createUnknown = false,
-  PortraitVideoInput? input,
-  List<ArtifactInfo> artifacts = const [],
-  TaskErrorInfo? lastError,
+  String status = 'done',
+  int done = 5,
+  int target = 30,
+  bool manual = false,
+  String masterFile = '',
 }) =>
     TaskInfo(
-      sequence: sequence,
-      id: id,
-      name: name,
-      status: status,
-      remoteStatus: remoteStatus,
-      remoteId: remoteId,
-      runRequested: runRequested,
-      autoDownload: autoDownload,
-      downloadRequested: downloadRequested,
-      createUnknown: createUnknown,
-      input: input ?? const PortraitVideoInput(
-        image: ImageRefInfo(imageId: 'image-1', sha256: 'abc123'),
-        templateId: 'portrait-ocean',
-        templateVersion: 3,
-        resolution: '768P',
-        durationSeconds: 8,
-        ratio: '16:9',
-      ),
-      imageState: imageState,
-      outputDir: r'W:\output',
-      artifacts: artifacts,
-      lastError: lastError,
-      createdAt: DateTime.utc(2026, 10, 1, 1, 2, 3),
-      updatedAt: DateTime.utc(2026, 10, 1, 1, 2, 4),
+      id,
+      name,
+      r'W:\src',
+      manual ? '' : r'^第(\d+)集\.mp4$',
+      manual ? [r'W:\src\第1集.mp4'] : const [],
+      r'W:\src\切片',
+      '捕蟹王-{prefix}{seq:03d}.mp4',
+      status,
+      target,
+      done,
+      1,
+      1756700000,
+      0,
+      0,
+      r'W:\ws\tasks\1',
+      0,
+      masterFile,
     );
 
+// 建任务前会对账一次绑定关系;不覆盖 cardkeyReconcile 会打真 HTTP。
 class _FakeClient extends EngineClient {
   CardkeyStatus reconcileResponse = const CardkeyStatus(
       true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4, 'active');
@@ -66,8 +53,7 @@ class _FakeClient extends EngineClient {
 void main() {
   AppState makeState() => AppState(_FakeClient());
 
-  Future<void> pump(WidgetTester t, AppState state,
-      {Size size = const Size(1280, 860)}) async {
+  Future<void> pump(WidgetTester t, AppState state, {Size size = const Size(1280, 860)}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -75,49 +61,32 @@ void main() {
       theme: buildAppTheme(),
       home: Scaffold(body: TasksPage(state: state)),
     ));
-    await t.pump(const Duration(milliseconds: 100));
+    await t.pumpAndSettle();
   }
 
-  testWidgets('任务页:空态打开截图模板表单，不再出现 Prompt 或 V2 素材流程', (t) async {
+  testWidgets('任务页:空态 + 创建任务弹出四步向导', (t) async {
     final state = makeState();
-    state.config = {
-      'templates': [
-        {
-          'id': 'portrait-ocean',
-          'version': 3,
-          'name': '海边口播',
-          'visual_requirement': '清晨海边',
-          'camera_requirement': '固定机位',
-          'dialogue_text': '大家好',
-        },
-      ],
-    };
+    // 授权闸门:未激活时「创建任务」禁用,本用例先置为已激活
     state.cardkey = const CardkeyStatus(
         true, 'ABCD-****-****-NPQR', '0123-4567-89AB-CDEF', 0, 1893456000, 4);
     await pump(t, state);
     expect(t.takeException(), isNull);
     expect(find.text('还没有任务'), findsOneWidget);
+    expect(find.text('创建任务'), findsOneWidget);
     await t.tap(find.text('创建任务'));
     await t.pumpAndSettle();
+    // 建任务前对账过一次(绑定仍有效 → 放行)
     expect((state.client as _FakeClient).reconcileCalls, 1);
-    expect(find.text('创建正脸截图视频任务'), findsOneWidget);
-    expect(find.text('正脸截图'), findsOneWidget);
-    expect(find.text('文本模板'), findsOneWidget);
-    expect(find.text('AI生成分辨率'), findsOneWidget);
-    expect(find.text('成品分辨率'), findsOneWidget);
-    expect(find.text('画面比例'), findsOneWidget);
-    expect(find.text('时长（秒）'), findsOneWidget);
-    expect(find.text('输出目录'), findsOneWidget);
-    expect(find.text('视频描述'), findsNothing);
-    expect(find.byKey(const ValueKey('generation-prompt')), findsNothing);
-    expect(find.text('素材目录'), findsNothing);
-    expect(find.text('母版文件'), findsNothing);
-    expect(find.text('总切片数'), findsNothing);
+    // 向导第一步:选取目录
+    expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
+    expect(find.text('素材目录'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
     expect(find.text('还没有任务'), findsOneWidget);
   });
 
+  // 管理端解绑后点「创建任务」:对账回落未激活 → 不弹向导,提示去重新激活。
+  // 不这么拦的话用户走完四步向导才在运行阶段撞授权失败。
   testWidgets('任务页:解绑后建任务被对账拦下并提示重新激活', (t) async {
     final state = makeState();
     final c = state.client as _FakeClient;
@@ -130,159 +99,98 @@ void main() {
     expect(c.reconcileCalls, 1);
     expect(state.cardkey.isInactive, isTrue);
     expect(find.text('授权已失效,请在左侧授权卡片重新激活'), findsOneWidget);
-    expect(find.text('创建正脸截图视频任务'), findsNothing);
-    await t.pump(const Duration(seconds: 3));
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsNothing);
+    await t.pump(const Duration(seconds: 4));
     await t.pumpAndSettle();
   });
 
-  testWidgets('任务页:本地/远端/交付分开，失败与下载可见且窄窗不溢出', (t) async {
+  testWidgets('任务页:卡片渲染三种状态 + 模式徽标,窄窗不溢出', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(
-          id: 'job-running',
-          status: 'running',
-          remoteStatus: 'succeeded',
-          artifacts: const [
-            ArtifactInfo(id: 'video-1', kind: 'video', state: 'delivering'),
-          ]),
-      demoTask(
-          id: 'job-done',
-          status: 'succeeded',
-          remoteStatus: 'succeeded',
-          artifacts: const [
-            ArtifactInfo(
-                id: 'video-2',
-                kind: 'video',
-                state: 'delivered',
-                deliveryPath: r'W:\output\done.mp4'),
-          ]),
-      demoTask(
-          id: 'job-failed',
-          status: 'failed',
-          remoteStatus: 'failed',
-          lastError: const TaskErrorInfo(message: '远端生成失败')),
-      demoTask(
-          id: 'job-download',
-          status: 'running',
-          remoteStatus: 'succeeded',
-          artifacts: const [ArtifactInfo(id: 'video-3', state: 'ready')]),
+      demoTask(id: 3, status: 'running', done: 2),
+      demoTask(id: 2, status: 'done', done: 30),
+      demoTask(id: 1, status: 'failed', done: 8, manual: true),
     ];
-    await pump(t, state, size: const Size(731, 2400));
+    await pump(t, state, size: const Size(731, 860));
     expect(t.takeException(), isNull);
-    expect(find.text('本地：运行中'), findsNWidgets(2));
-    expect(find.text('远端：已完成'), findsNWidgets(3));
-    expect(find.text('本地：失败'), findsOneWidget);
-    expect(find.text('远端生成失败'), findsOneWidget);
-    expect(find.text('远端生成已完成，本地仍在下载或交付文件。'), findsNWidgets(2));
-    expect(find.text('文件已交付'), findsOneWidget);
-    expect(find.text('下载产物'), findsNWidgets(2));
-    expect(find.text('续跑'), findsNothing);
-  });
-
-  testWidgets('任务页:关闭自动下载后提示等待手动交付', (t) async {
-    final state = makeState();
-    state.taskList = [
-      demoTask(
-        status: 'running',
-        remoteStatus: 'succeeded',
-        runRequested: false,
-        autoDownload: false,
-        artifacts: const [ArtifactInfo(id: 'video-wait', state: 'ready')],
-      ),
-    ];
-    await pump(t, state);
-
-    expect(t.takeException(), isNull);
-    expect(find.text('本地：待下载'), findsOneWidget);
-    expect(find.text('远端已生成，等待手动下载；重启不会自动下载。'), findsOneWidget);
-    expect(find.text('远端生成已完成，本地仍在下载或交付文件。'), findsNothing);
-    expect(find.text('下载产物'), findsOneWidget);
-    expect(find.text('取消任务'), findsNothing);
-  });
-
-  testWidgets('任务页:needs_review 与重启恢复有明确状态', (t) async {
-    final state = makeState();
-    state.taskList = [
-      demoTask(
-          id: 'job-review', status: 'needs_review', createUnknown: true),
-    ];
-    state.recoveredTaskIds.add('job-review');
-    await pump(t, state);
-    expect(t.takeException(), isNull);
-    expect(find.text('本地：需要人工核查'), findsOneWidget);
-    expect(find.text('重启恢复'), findsOneWidget);
-    expect(find.textContaining('创建结果未知'), findsOneWidget);
-    expect(find.textContaining('不会盲目重复创建'), findsOneWidget);
+    expect(find.text('运行中'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
+    expect(find.text('自动识别'), findsNWidgets(2));
+    expect(find.text('手动指定'), findsOneWidget);
+    // 已完成任务不再提供运行入口:仅 running/failed 两张卡有续跑
+    expect(find.text('续跑'), findsNWidgets(2));
     expect(find.text('运行'), findsNothing);
   });
 
-  testWidgets('任务页:截图模板与文本微调恢复阶段清晰可见', (t) async {
+  testWidgets('任务页:自定义母版卡片显示母版路径,徽标为自定义母版', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(status: 'running', remoteStatus: 'refining'),
+      demoTask(id: 9, status: 'created', done: 0, target: 30,
+          masterFile: r'W:\母版\我的母带.mp4'),
+      demoTask(id: 8, status: 'done', done: 30),
     ];
-    state.recoveredTaskIds.add('job-1');
     await pump(t, state);
     expect(t.takeException(), isNull);
-    expect(find.text('模板：portrait-ocean · v3'), findsOneWidget);
-    expect(find.text('截图：正脸校验通过'), findsOneWidget);
-    expect(find.text('阶段：文本微调中'), findsOneWidget);
-    expect(find.text('重启恢复'), findsOneWidget);
+    expect(find.text('自定义母版'), findsOneWidget);
+    expect(find.text(r'母版: W:\母版\我的母带.mp4'), findsOneWidget);
+    // 自定义母版卡片不显示素材行(素材根只是母版所在目录);普通卡片照旧
+    expect(find.textContaining('素材: '), findsOneWidget);
+    expect(find.text('自动识别'), findsOneWidget);
   });
 
-  testWidgets('任务页:点击卡片经 onOpenTask 传出字符串 job ID', (t) async {
+  testWidgets('任务页:点击卡片经 onOpenTask 传出任务 id', (t) async {
     final state = makeState();
-    state.taskList = [demoTask(id: 'job-7'), demoTask(id: 'job-5', sequence: 0)];
-    String? opened;
+    state.taskList = [demoTask(id: 7), demoTask(id: 5)];
+    int? opened;
     state.onOpenTask = (id) => opened = id;
     await pump(t, state);
-    await t.tap(find.text('捕蟹王 · job-7'));
+    await t.tap(find.text('#7 捕蟹王'));
     await t.pumpAndSettle();
-    expect(opened, 'job-7');
-    expect(state.selectedTaskId, 'job-7');
+    expect(opened, 7);
+    expect(state.selectedTaskId, 7);
   });
 
   testWidgets('任务页:删除需二次确认(取消则不删)', (t) async {
     final state = makeState();
-    state.taskList = [demoTask(id: 'job-delete')];
+    state.taskList = [demoTask(id: 1)];
     await pump(t, state);
     await t.tap(find.text('删除'));
     await t.pumpAndSettle();
-    expect(find.text('删除任务 job-delete「捕蟹王」及本地任务记录?此操作不可恢复。'),
-        findsOneWidget);
+    expect(find.text('删除任务 #1「捕蟹王」及其工作区?此操作不可恢复。'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(state.taskList.length, 1);
+    expect(state.taskList.length, 1); // 未删除
   });
 
-  testWidgets('任务页:活动任务可取消且禁止删除，未运行 queued 草稿可运行', (t) async {
+  testWidgets('任务页:运行中的任务出暂停键且禁止删除;其它任务忙时也可运行(入队)', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(id: 'job-active', status: 'running', remoteStatus: 'running'),
-      demoTask(id: 'job-queued', status: 'queued'),
-      demoTask(id: 'job-draft', status: 'queued', runRequested: false),
+      demoTask(id: 1, status: 'running', done: 3),
+      demoTask(id: 2, status: 'stopped', done: 30),
+      demoTask(id: 3, status: 'queued', done: 0),
     ];
-    state.activeTaskIds = ['job-active', 'job-queued'];
     state.running = true;
-    state.runningTaskId = 'job-active';
+    state.runningTaskId = 1;
     await pump(t, state);
-
+    // find.byType 按 runtimeType 精确匹配,OutlinedButton.icon 是私有子类,须用谓词;
+    // 多张卡片有同名按钮(删除/暂停),先定位卡片再找其内部按钮;续跑唯一
     OutlinedButton btnOf(Finder label) =>
         t.widget<OutlinedButton>(find.ancestor(
             of: label,
             matching: find.byWidgetPredicate((w) => w is OutlinedButton)));
-    Finder inCard(String id, String what) => find.descendant(
+    Finder inCard(int id, String what) => find.descendant(
         of: find.ancestor(
-            of: find.text('捕蟹王 · $id'),
+            of: find.text('#$id 捕蟹王'),
             matching: find.byWidgetPredicate((w) => w is Card)),
         matching: find.text(what));
-
-    expect(btnOf(inCard('job-active', '取消任务')).onPressed, isNotNull);
-    expect(btnOf(inCard('job-active', '删除')).onPressed, isNull);
-    expect(btnOf(inCard('job-queued', '取消任务')).onPressed, isNotNull);
-    expect(btnOf(inCard('job-queued', '删除')).onPressed, isNull);
-    expect(btnOf(inCard('job-draft', '运行')).onPressed, isNotNull);
-    expect(btnOf(inCard('job-draft', '删除')).onPressed, isNotNull);
-    expect(find.text('本地：排队等待'), findsNWidgets(2));
+    // 运行中 → 暂停键可用,删除禁用(停止即暂停,断点保留可续跑)
+    expect(btnOf(inCard(1, '暂停')).onPressed, isNotNull);
+    expect(btnOf(inCard(1, '删除')).onPressed, isNull);
+    // 排队中 → 暂停键可用(移出队列),排队徽标在
+    expect(find.text('排队中'), findsOneWidget);
+    expect(btnOf(inCard(3, '暂停')).onPressed, isNotNull);
+    // 其它任务:引擎忙也可点续跑(入队,不再禁用)
+    expect(btnOf(find.text('续跑')).onPressed, isNotNull);
   });
 }

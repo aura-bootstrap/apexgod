@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_state.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/pages/run_page.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/run_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 
 /// 窄窗口(175% DPI 下 1280 物理像素 ≈ 731 逻辑像素)不溢出回归。
@@ -12,6 +14,25 @@ void main() {
   AppState makeState() => AppState(EngineClient());
 
   for (final brightness in Brightness.values) {
+    for (final page in configPages) {
+      testWidgets('配置页 ${page.navId} @731px @${brightness.name} 无溢出',
+          (t) async {
+        t.view.physicalSize = const Size(731, 860);
+        t.view.devicePixelRatio = 1.0;
+        addTearDown(t.view.resetPhysicalSize);
+        final theme = brightness == Brightness.light
+            ? buildAppTheme()
+            : buildAppDarkTheme();
+        await t.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ConfigPageView(state: makeState(), page: page),
+          ),
+        ));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      });
+    }
     testWidgets('运行页 @731px @${brightness.name} 无溢出', (t) async {
       t.view.physicalSize = const Size(731, 860);
       t.view.devicePixelRatio = 1.0;

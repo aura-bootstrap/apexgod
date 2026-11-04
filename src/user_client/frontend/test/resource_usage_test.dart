@@ -1,22 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_shell.dart';
-import 'package:fengshen_user_client/app_state.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/models.dart';
+import 'package:fengshen_user_client/modes/traditional/app_shell.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_user_client/modes/traditional/models.dart';
 import 'package:fengshen_user_client/theme.dart';
+import 'package:fengshen_user_client/work_mode.dart';
 
 class _ResourceClient extends EngineClient {
   bool isRunning = true;
   int ffmpegCalls = 0;
 
   @override
-  Future<RunStateInfo> runState() async => RunStateInfo(
-        running: isRunning,
-        activeTaskIds: isRunning ? const ['job-1'] : const [],
-        stage: isRunning ? 'generation' : '',
-      );
+  Future<Map<String, dynamic>> runState() async => {
+        'running': isRunning,
+        'done': 0,
+        'total': 1,
+        'version_workers': isRunning ? 3 : 0,
+        'stage': isRunning ? 'encoding' : '',
+      };
 
   @override
   Future<Map<String, dynamic>> ffmpegStatus() async {
@@ -40,26 +43,24 @@ class _ResourceClient extends EngineClient {
 
 class _ResumeResourceClient extends _ResourceClient {
   @override
-  Future<String> runTask(String id) async => 'queued';
+  Future<String> runTask(int id) async => 'started';
 
   @override
   Future<TaskWindow> tasks(
-          {int beforeSequence = 0,
-          int afterSequence = 0,
-          int limit = 100}) async =>
+          {int beforeId = 0, int afterId = 0, int limit = 100}) async =>
       const TaskWindow([], 0, false, false);
 }
 
 void main() {
-  testWidgets('请求运行后立即启动资源轮询', (t) async {
+  testWidgets('点击续跑后立即启动资源轮询', (t) async {
     final client = _ResumeResourceClient();
     final state = AppState(client);
 
-    await state.runTask('job-1');
+    await state.runTask(7);
     await t.pump();
 
     expect(state.running, isTrue);
-    expect(state.activeTaskIds, ['job-1']);
+    expect(state.versionWorkers, 3);
     expect(client.ffmpegCalls, 1);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
@@ -75,7 +76,7 @@ void main() {
 
     await state.refreshRunState();
     await t.pump();
-    expect(state.activeTaskIds, ['job-1']);
+    expect(state.versionWorkers, 3);
     expect(state.ffmpegCpuUsage, 12.4);
     expect(state.ffmpegGpuUsage, 35.6);
     expect(state.ffmpegMemUsage, 4.8);
@@ -91,7 +92,7 @@ void main() {
 
     client.isRunning = false;
     await state.refreshRunState();
-    expect(state.activeTaskIds, isEmpty);
+    expect(state.versionWorkers, 0);
     expect(state.ffmpegCpuUsage, 0);
     expect(state.ffmpegGpuUsage, 0);
     expect(state.ffmpegMemUsage, 0);
@@ -107,14 +108,9 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
 
     final state = AppState(EngineClient())
-      ..engineConnected = true
-      ..generationStatusChecked = true
-      ..generationConnected = true
-      ..faceDetectionAvailable = true
       ..ffmpegReady = true
       ..ffmpegPhase = 'ready'
-      ..ffmpegInfo = 'FFmpeg 已连接(内置)'
-      ..ffmpegOpenCLChecked = true
+      ..ffmpegInfo = 'ffmpeg 就绪(内置)'
       ..ffmpegCpuUsage = 27.4
       ..ffmpegGpuUsage = 63.6
       ..ffmpegMemUsage = 18.2
@@ -129,16 +125,13 @@ void main() {
         onNav: (_) {},
         themeMode: ThemeMode.light,
         onCycleTheme: () {},
-        onSwitchProductVersion: (_) async => null,
+        workMode: WorkMode.traditional,
+        onSwitchWorkMode: (_) async => null,
         child: const SizedBox(),
       ),
     ));
     await t.pump();
 
-    expect(find.text('引擎连接状态'), findsNothing);
-    expect(find.text('FFmpeg 已连接(内置)'), findsNothing);
-    expect(find.text('OpenCL 不可用'), findsNothing);
-    expect(find.text('OpenCV 已连接'), findsNothing);
     expect(find.text('CPU 27%'), findsOneWidget);
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);
@@ -176,7 +169,7 @@ void main() {
       final state = AppState(EngineClient())
         ..ffmpegReady = true
         ..ffmpegPhase = 'ready'
-        ..ffmpegInfo = 'FFmpeg 已连接(内置)'
+        ..ffmpegInfo = 'ffmpeg 就绪(内置)'
         ..ffmpegCpuUsage = value
         ..ffmpegGpuUsage = value
         ..ffmpegMemUsage = value;
@@ -190,7 +183,8 @@ void main() {
           onNav: (_) {},
           themeMode: ThemeMode.light,
           onCycleTheme: () {},
-          onSwitchProductVersion: (_) async => null,
+          workMode: WorkMode.traditional,
+          onSwitchWorkMode: (_) async => null,
           child: const SizedBox(),
         ),
       ));

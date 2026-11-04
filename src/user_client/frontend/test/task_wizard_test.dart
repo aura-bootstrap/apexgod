@@ -1,358 +1,394 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:crypto/crypto.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/app_state.dart';
-import 'package:fengshen_user_client/engine_client.dart';
-import 'package:fengshen_user_client/models.dart';
+import 'package:fengshen_user_client/modes/traditional/app_state.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/widgets/param_field.dart';
-import 'package:fengshen_user_client/widgets/task_wizard_dialog.dart';
+import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
 
-class _MemoryImage extends XFile {
-  final Uint8List bytes;
-  _MemoryImage(super.path, this.bytes);
+class _FakeClient extends EngineClient {
+  @override
+  Future<Map<String, dynamic>> smartScan(String dir) async => {
+        'candidates': [
+          {
+            'name': '捕蟹王',
+            'regex': r'^第(\d+)集\.mp4$',
+            'count': 52,
+            'first': 1,
+            'last': 52,
+            'size_bytes': 1024 * 1024 * 1024,
+            'samples': ['第1集.mp4'],
+          }
+        ],
+      };
 
   @override
-  Future<int> length() => Future.value(bytes.length);
-
-  @override
-  Future<Uint8List> readAsBytes() => Future.value(bytes);
-}
-
-class _FakeEngineClient extends EngineClient {
-  int detailCalls = 0;
-
-  static const details = <String, TextTemplateDetailInfo>{
-    'portrait-ocean': TextTemplateDetailInfo(
-      id: 'portrait-ocean',
-      version: 3,
-      name: '海边口播',
-      visualRequirement: '清晨海边，人物自然看向镜头',
-      cameraRequirement: '固定机位，缓慢推近，原始运镜保持不变',
-      dialogueText: '大家好，今天一起看看海边的风景。',
-    ),
-    'portrait-studio': TextTemplateDetailInfo(
-      id: 'portrait-studio',
-      version: 1,
-      name: '演播室口播',
-      visualRequirement: '简洁演播室背景',
-      cameraRequirement: '正面中景',
-      dialogueText: '欢迎收看本期内容。',
-    ),
-  };
-
-  @override
-  Future<TextTemplateDetailInfo> getTemplateDetail(String id) async {
-    detailCalls++;
-    return details[id]!;
-  }
+  Future<List<Map<String, dynamic>>> scanFiles(String dir) async => [
+        {'name': '第1集.mp4', 'path': r'W:\素材\第1集.mp4', 'size': 1024 * 1024},
+        {'name': '第2集.mp4', 'path': r'W:\素材\第2集.mp4', 'size': 2048 * 1024},
+      ];
 }
 
 void main() {
-  late XFile firstImage;
-  late XFile secondImage;
-  late Uint8List firstBytes;
-  late Uint8List secondBytes;
-
-  setUp(() {
-    firstBytes = base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
-    secondBytes = Uint8List.fromList([...firstBytes, 0]);
-    firstImage = _MemoryImage(r'W:\input\first.png', firstBytes);
-    secondImage = _MemoryImage(r'W:\input\second.png', secondBytes);
+  test('basenameOf 各形态', () {
+    expect(basenameOf(r'W:\a\b'), 'b');
+    expect(basenameOf(r'W:/a/b/'), 'b');
+    expect(basenameOf('W:\\传奇捕蟹王'), '传奇捕蟹王');
+    expect(basenameOf(r'W:\'), 'W:');
+    expect(basenameOf('/'), isNull);
+    expect(basenameOf(''), isNull);
   });
 
-  AppState makeState(
-      {bool templates = true,
-      List<String>? resolutions,
-      Map<String, dynamic>? generation}) {
-    final state = AppState(_FakeEngineClient());
-    state.config = {
-      'templates': templates ? ['portrait-ocean', 'portrait-studio'] : [],
-      if (resolutions != null) 'resolutions': resolutions,
-      ...?generation,
-    };
-    state.templates = templates
-        ? const [
-            TextTemplateInfo(id: 'portrait-ocean', version: 3, name: '海边口播'),
-            TextTemplateInfo(id: 'portrait-studio', version: 1, name: '演播室口播'),
-          ]
-        : const [];
-    return state;
+  test('dirnameOf / baseNameNoExt:母版路径推导素材根与项目名', () {
+    expect(dirnameOf(r'W:\母版\我的母带.mp4'), r'W:\母版');
+    expect(dirnameOf('W:/母版/我的母带.mp4'), r'W:\母版');
+    // 盘符根补回分隔符,免得被当成驱动器相对路径
+    expect(dirnameOf(r'W:\我的母带.mp4'), r'W:\');
+    expect(dirnameOf('我的母带.mp4'), isNull);
+    expect(dirnameOf(''), isNull);
+    expect(baseNameNoExt(r'W:\母版\我的母带.mp4'), '我的母带');
+    expect(baseNameNoExt(r'W:\母版\无扩展名'), '无扩展名');
+    expect(baseNameNoExt(''), isNull);
+  });
+
+  test('sanitizeFilePart 与引擎净化一致', () {
+    expect(sanitizeFilePart('捕蟹王'), '捕蟹王');
+    expect(sanitizeFilePart('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij');
+    expect(sanitizeFilePart('  spaced  '), 'spaced');
+    expect(sanitizeFilePart('..'), '');
+    // 全角冒号(U+FF1A)是合法文件名字符,保留(转义书写防传输归一化)
+    expect(sanitizeFilePart('第1季\u{FF1A}终章'), '第1季\u{FF1A}终章');
+  });
+
+  AppState makeState() {
+    final s = AppState(_FakeClient());
+    s.config = {'versions_per_process': 30};
+    // 默认 ffmpeg 就绪:第四步完成按钮可点(未就绪门禁用例单独构造)
+    s.ffmpegReady = true;
+    s.ffmpegPhase = 'ready';
+    s.ffmpegSource = '内置';
+    s.ffmpegInfo = 'ffmpeg 就绪(内置)';
+    return s;
   }
 
-  Future<List<PortraitVideoDraft?>> showWizard(
-      WidgetTester t, AppState state, PortraitImagePicker picker) async {
-    t.view.physicalSize = const Size(1100, 800);
-    t.view.devicePixelRatio = 1.0;
-    addTearDown(t.view.resetPhysicalSize);
-    final box = <PortraitVideoDraft?>[];
-    await t.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => Center(
-            child: FilledButton(
-              onPressed: () async => box.add(
-                  await showTaskWizard(context, state, imagePicker: picker)),
-              child: const Text('open'),
+  Future<TaskWizardResult?> Function() openWizard(
+      WidgetTester t, AppState state, List<TaskWizardResult?> box) {
+    return () async {
+      await t.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (c) => FilledButton(
+              onPressed: () async => box.add(await showTaskWizard(c, state)),
+              child: const Text('go'),
             ),
           ),
         ),
-      ),
-    ));
-    await t.tap(find.text('open'));
+      ));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      return null;
+    };
+  }
+
+  testWidgets('向导:第一步门禁(空目录禁下一步)→ 第二步选剧集方法', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    // 空目录:下一步禁用
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+    // 填目录后可下一步
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    return box;
-  }
-
-  Future<void> pickImage(WidgetTester t) async {
-    await t.tap(find.byKey(const ValueKey('portrait-image-picker')));
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-  }
-
-  Future<void> enterOutput(WidgetTester t) async {
-    final output = find.byKey(const ValueKey('output-dir'));
-    await t.scrollUntilVisible(output, 250,
-        scrollable: find
-            .descendant(
-                of: find.byKey(const ValueKey('task-wizard-scroll')),
-                matching: find.byType(Scrollable))
-            .first);
-    await t.enterText(output, r'W:\videos');
-  }
-
-  test('官方生成枚举与正脸模板 ID 及摘要 DTO 完整', () {
-    expect(generationResolutions, ['480p', '768P', '1080p', '2K']);
-    expect(generationRatios, ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']);
-    expect(resolutionsFromConfig({'resolutions': ['2K']}), ['2K']);
-    expect(resolutionsFromConfig({'resolutions': ['4K']}), ['480p', '768P', '1080p', '2K']);
-    final state = makeState();
-    expect(templateIDsFromConfig(state.config), ['portrait-ocean', 'portrait-studio']);
-    expect(state.templates, hasLength(2));
-    expect(state.templates.first.selectionKey, 'portrait-ocean@3');
-    expect(state.templates.first.name, '海边口播');
-    state.dispose();
+    expect(find.textContaining('第 2 步 / 共 4 步 · 选择剧集'), findsOneWidget);
+    expect(find.text('自动识别'), findsOneWidget);
+    expect(find.text('手动选取'), findsOneWidget);
+    // 未选剧集:下一步禁用
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
   });
 
-  testWidgets('生成表单:截图模板必填并返回严格 V3 草稿', (t) async {
-    final state = makeState();
-    final box = await showWizard(t, state, () async => firstImage);
-    expect(find.byType(StyledDropdown), findsNWidgets(4));
-    expect(state.ffmpegReady, isFalse);
-    expect(find.text('创建并运行'), findsOneWidget);
-    expect(find.text('视频描述'), findsNothing);
-    expect(find.byKey(const ValueKey('generation-prompt')), findsNothing);
+  testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第四步仅创建', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
 
-    await t.enterText(find.byKey(const ValueKey('task-name')), '海边测试');
-    await pickImage(t);
-    expect(find.byKey(const ValueKey('portrait-image-preview')), findsOneWidget);
-    expect(find.text('待服务端正脸校验'), findsOneWidget);
-    await enterOutput(t);
-    await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
-    await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    expect(find.text('480P · 1 credits'), findsOneWidget);
-    expect(find.text('480p · 1 credits'), findsNothing);
-    await t.tap(find.text('2K · 2 credits').last);
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('ratio-dropdown')));
-    await t.pumpAndSettle();
-    await t.tap(find.text('9:16').last);
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const ValueKey('duration-seconds')));
-    await t.enterText(find.byKey(const ValueKey('duration-seconds')), '15');
-    await t.tap(find.text('创建并运行'));
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
 
-    expect(t.takeException(), isNull);
+    // 自动识别 → 嵌套扫描对话框(唯一候选预选)
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    expect(find.text('选择连续剧'), findsOneWidget);
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('已识别「捕蟹王」共 52 集'), findsOneWidget);
+
+    // 第三步:默认值预填(basename / <dir>\切片;命名不再手填,引擎按项目名派生)
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '素材'), findsOneWidget);
+    expect(find.widgetWithText(TextField, r'W:\素材\切片'), findsOneWidget);
+
+    // 第四步:摘要(切片命名预览 = 项目名-批次号-001.mp4) + 仅创建
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
+    expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
+    expect(find.text('素材-批次号-001.mp4'), findsOneWidget);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
     expect(box, hasLength(1));
-    final result = box.single!;
-    expect(result.name, '海边测试');
-    expect(result.localImagePath, firstImage.path);
-    expect(result.imageSHA256, sha256.convert(firstBytes).toString());
-    expect(result.templateId, 'portrait-ocean');
-    expect(result.templateVersion, 3);
-    expect(result.resolution, '2K');
-    expect(result.ratio, '9:16');
-    expect(result.durationSeconds, 15);
-    expect(result.outputResolution, 'original');
-    expect(result.outputDir, r'W:\videos');
-    expect(result.runNow, isTrue);
-    state.dispose();
+    final r = box.single!;
+    expect(r.runNow, isFalse);
+    expect(r.name, '素材');
+    expect(r.srcDir, r'W:\素材');
+    expect(r.episodeRegex, r'^第(\d+)集\.mp4$');
+    expect(r.episodeFiles, isEmpty);
+    expect(r.outDir, r'W:\素材\切片');
   });
 
-  testWidgets('生成表单:仅创建保留默认规格且 runNow=false', (t) async {
-    final state = makeState();
-    final box = await showWizard(t, state, () async => firstImage);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.tap(find.text('仅创建'));
+  testWidgets('向导:手动选取嵌套对话框 → 立即运行返回 runNow=true', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    final result = box.single!;
-    expect(result.resolution, '768P');
-    expect(result.ratio, '16:9');
-    expect(result.durationSeconds, 8);
-    expect(result.runNow, isFalse);
-    state.dispose();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('手动选取'));
+    await t.pumpAndSettle();
+    expect(find.text('手动指定剧集'), findsOneWidget);
+    await t.tap(find.text('确定')); // 默认全选
+    await t.pumpAndSettle();
+    expect(find.textContaining('已手动选取 2 个剧集文件'), findsOneWidget);
+
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    // 项目名清空 → 错误提示 + 下一步禁用
+    // (按位置取第一个字段:项目名/切片目录/总切片数;按内容取的 finder 改完文本就失效)
+    final nameField = find.byType(TextField).at(0);
+    expect(t.widget<TextField>(nameField).controller!.text, '素材');
+    await t.enterText(nameField, '');
+    await t.pumpAndSettle();
+    expect(find.text('项目名不能为空'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+    await t.enterText(nameField, '捕蟹王二季');
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    // 摘要:切片命名预览跟随项目名(含引擎同款净化,仅预览用)
+    expect(find.text('捕蟹王二季-批次号-001.mp4'), findsOneWidget);
+    await t.tap(find.text('立即开始运行'));
+    await t.pumpAndSettle();
+    expect(box, hasLength(1));
+    final r = box.single!;
+    expect(r.runNow, isTrue);
+    expect(r.name, '捕蟹王二季');
+    expect(r.episodeFiles, [r'W:\素材\第1集.mp4', r'W:\素材\第2集.mp4']);
+    expect(r.episodeRegex, isEmpty);
   });
 
-  testWidgets('生成表单:分辨率选项跟随当前授权配置', (t) async {
-    final state = makeState(resolutions: ['2K']);
-    final box = await showWizard(t, state, () async => firstImage);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.ensureVisible(find.byKey(const ValueKey('resolution-dropdown')));
-    await t.tap(find.byKey(const ValueKey('resolution-dropdown')));
-    await t.pumpAndSettle();
-    expect(find.text('768P · 1 credits'), findsNothing);
-    await t.tap(find.text('2K · 2 credits').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('仅创建'));
-    await t.pumpAndSettle();
-    expect(box.single!.resolution, '2K');
-    state.dispose();
-  });
+  testWidgets('向导:手动选取长路径目录头部不溢出(全不选在框内)', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
 
-  testWidgets('生成表单:credit、时长、比例与成品默认值跟随授权配置', (t) async {
-    final state = makeState(generation: {
-      'resolutions': ['2K'],
-      'resolution_credits': {'768P': 1, '2K': 3},
-      'duration_seconds': {'min': 6, 'max': 12, 'default': 10},
-      'allowed_ratios': ['9:16'],
-      'allowed_output_resolutions': ['original', '1080P'],
-      'default_output_resolution': '1080P',
-    });
-    final box = await showWizard(t, state, () async => firstImage);
-    expect(find.text('2K · 3 credits'), findsOneWidget);
-    expect(find.text('AI生成分辨率'), findsOneWidget);
-    expect(find.text('AI生成分辨率（影响 credit 计费）'), findsOneWidget);
-    expect(find.textContaining('AI生成帧率'), findsNothing);
-    expect(find.text('10'), findsOneWidget);
-    expect(find.text('9:16'), findsOneWidget);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.ensureVisible(find.byKey(const ValueKey('output-resolution-dropdown')));
-    await t.tap(find.byKey(const ValueKey('output-resolution-dropdown')));
+    await t.enterText(find.byType(TextField).first,
+        r'F:\视频号\downloads\重返高三奔向你\刚上大学，就和校花老婆同居了');
     await t.pumpAndSettle();
-    expect(find.text('720P'), findsNothing);
-    expect(find.text('4K'), findsNothing);
-    await t.tap(find.text('1080P').last);
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    await t.tap(find.text('仅创建'));
+    await t.tap(find.text('手动选取'));
     await t.pumpAndSettle();
+    expect(find.text('手动指定剧集'), findsOneWidget);
     expect(t.takeException(), isNull);
-    final result = box.single!;
-    expect(result.resolution, '2K');
-    expect(result.durationSeconds, 10);
-    expect(result.ratio, '9:16');
-    expect(result.outputResolution, '1080P');
-    state.dispose();
+    final dialog = t.getRect(find.byType(AlertDialog).last);
+    final btn = t.getRect(find.widgetWithText(TextButton, '全不选'));
+    expect(btn.right, lessThanOrEqualTo(dialog.right));
   });
 
-  testWidgets('生成表单:截图和模板缺失时不能返回草稿', (t) async {
-    final state = makeState();
-    final box = await showWizard(t, state, () async => firstImage);
-    await enterOutput(t);
-    await t.tap(find.text('仅创建'));
-    await t.pump();
-    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
-    expect(box, isEmpty);
-    state.dispose();
-  });
+  testWidgets('向导:第三步总切片数(预填30/可改/门禁)', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
 
-  testWidgets('生成表单:无授权模板时明确阻止创建', (t) async {
-    final state = makeState(templates: false);
-    final box = await showWizard(t, state, () async => firstImage);
-    expect(find.text('当前授权配置没有可用模板，无法创建任务'), findsOneWidget);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.tap(find.text('仅创建'));
-    await t.pump();
-    expect(find.text('请选择一个文本模板'), findsOneWidget);
-    expect(box, isEmpty);
-    state.dispose();
-  });
-
-  testWidgets('生成表单:换图后使用新路径与新 SHA-256', (t) async {
-    final state = makeState();
-    final files = [firstImage, secondImage];
-    var picks = 0;
-    final box = await showWizard(
-        t, state, () async => files[picks++]);
-    await pickImage(t);
-    expect(find.text('更换截图'), findsOneWidget);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.tap(find.text('仅创建'));
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    expect(picks, 2);
-    expect(box.single!.localImagePath, secondImage.path);
-    expect(box.single!.imageSHA256, sha256.convert(secondBytes).toString());
-    expect(box.single!.imageSHA256, isNot(sha256.convert(firstBytes).toString()));
-    state.dispose();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    // 预填全局配置 versions_per_process(出厂 30);字段按位置:0名/1目录/2总数
+    final targetField = find.byType(TextField).at(2);
+    expect(t.widget<TextField>(targetField).controller!.text, '30');
+
+    // 非法值:错误提示 + 下一步禁用
+    await t.enterText(targetField, '0');
+    await t.pumpAndSettle();
+    expect(find.text('总切片数至少为 1'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    // 改为 5 → 第四步摘要显示所填值,结果带 target=5
+    await t.enterText(find.byType(TextField).at(2), '5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('5 版本'), findsOneWidget);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box.single!.target, 5);
   });
 
-  testWidgets('生成表单:拒绝非 PNG/JPEG 字节且不误当已选图', (t) async {
-    final invalid = _MemoryImage(
-        r'W:\input\fake.png', Uint8List.fromList(utf8.encode('not an image')));
-    final state = makeState();
-    final box = await showWizard(t, state, () async => invalid);
-    await pickImage(t);
-    expect(find.text('请选择有效的 PNG/JPEG 截图'), findsOneWidget);
-    expect(find.byKey(const ValueKey('portrait-image-preview')), findsNothing);
-    await enterOutput(t);
-    await t.tap(find.text('仅创建'));
-    await t.pump();
-    expect(box, isEmpty);
-    state.dispose();
+  testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    // 缺省「引擎拼接」:四步,第一步是素材目录
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '素材目录'), findsOneWidget);
+
+    // 切自定义母版:变三步,素材目录换成母版文件
+    await t.tap(find.text('自定义母版'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 1 步 / 共 3 步 · 选取母版'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '素材目录'), findsNothing);
+    expect(find.widgetWithText(TextField, '母版文件'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull); // 空母版禁下一步
+
+    await t.enterText(find.byType(TextField).first, r'W:\母版\我的母带.mp4');
+    await t.pumpAndSettle();
+
+    // 第二步直接是填写信息(无选集步),按母版预填项目名与切片目录
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 2 步 / 共 3 步 · 填写信息'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(3)); // 项目名/切片目录/总切片数
+    expect(t.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
+        '我的母带');
+    expect(find.widgetWithText(TextField, r'W:\母版\切片'), findsOneWidget);
+
+    // 第三步确认:母版行替换素材目录行,剧集行说明跳过拼接与重叠
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 3 步 / 共 3 步 · 确认运行'), findsOneWidget);
+    expect(find.text('母版'), findsOneWidget);
+    expect(find.text(r'W:\母版\我的母带.mp4'), findsOneWidget);
+    expect(find.text('素材目录'), findsNothing);
+    expect(find.text('自定义母版(跳过拼接与重叠)'), findsOneWidget);
+    expect(find.text('我的母带-批次号-001.mp4'), findsOneWidget);
+
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final r = box.single!;
+    expect(r.masterFile, r'W:\母版\我的母带.mp4');
+    expect(r.srcDir, r'W:\母版'); // 素材根兜底 = 母版所在目录
+    expect(r.episodeRegex, isEmpty);
+    expect(r.episodeFiles, isEmpty);
+    expect(r.name, '我的母带');
+    expect(r.outDir, r'W:\母版\切片');
+    expect(r.runNow, isFalse);
   });
 
-  testWidgets('生成表单:标题常驻且完整模板按需查看并复用缓存', (t) async {
-    final state = makeState();
-    await showWizard(t, state, () async => firstImage);
-    expect(find.byKey(const ValueKey('template-summary')), findsOneWidget);
-    expect(find.byKey(const ValueKey('template-details')), findsNothing);
-    expect(find.text('海边口播'), findsWidgets);
-    expect(find.text('清晨海边，人物自然看向镜头'), findsNothing);
-
-    await t.tap(find.text('查看完整模板'));
+  testWidgets('向导:取消返回 null', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+    await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('template-details')), findsOneWidget);
-    expect(find.text('清晨海边，人物自然看向镜头'), findsOneWidget);
-    expect(find.text('固定机位，缓慢推近，原始运镜保持不变'), findsOneWidget);
-    expect(find.text('大家好，今天一起看看海边的风景。'), findsOneWidget);
-    expect(find.text('运镜需求（原文保留）'), findsOneWidget);
-    await t.tap(find.text('关闭'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('查看完整模板'));
-    await t.pumpAndSettle();
-    expect((state.client as _FakeEngineClient).detailCalls, 1);
-    state.dispose();
+    expect(box, hasLength(1));
+    expect(box.single, isNull);
   });
 
-  testWidgets('生成表单:时长只接受 4～30 整数', (t) async {
-    final state = makeState();
-    final box = await showWizard(t, state, () async => firstImage);
-    await pickImage(t);
-    await enterOutput(t);
-    await t.ensureVisible(find.byKey(const ValueKey('duration-seconds')));
-    for (final invalid in ['3', '31', '4.5']) {
-      await t.enterText(find.byKey(const ValueKey('duration-seconds')), invalid);
-      await t.tap(find.text('仅创建'));
-      await t.pump();
-      expect(find.text('时长必须是 4～30 秒的整数'), findsOneWidget);
-      expect(box, isEmpty);
-    }
-    await t.enterText(find.byKey(const ValueKey('duration-seconds')), '30');
-    await t.tap(find.text('仅创建'));
+  testWidgets('向导:第四步 ffmpeg 未就绪阻塞创建,就绪后解禁', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final st = makeState();
+    // ffmpeg 仍在后台静默安装:两个完成按钮都禁用,状态行可见
+    st.ffmpegReady = false;
+    st.ffmpegPhase = 'downloading';
+    st.ffmpegPct = 0.42;
+    st.ffmpegInfo = 'ffmpeg 安装中 42%';
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, st, box)();
+
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    expect(box.single!.durationSeconds, 30);
-    state.dispose();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('第 4 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('ffmpeg 安装中 42%'), findsOneWidget);
+    expect(find.textContaining('就绪前不能创建任务'), findsOneWidget);
+    OutlinedButton create = t.widget(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNull);
+    final FilledButton run = t.widget(find.ancestor(
+        of: find.text('立即开始运行'), matching: find.byType(FilledButton)));
+    expect(run.onPressed, isNull);
+
+    // ffmpeg 就绪(模拟状态机迁移 → AppState 刷新):按钮解禁,状态行变绿
+    st.ffmpegReady = true;
+    st.ffmpegPhase = 'ready';
+    st.ffmpegSource = '内置';
+    st.ffmpegInfo = 'ffmpeg 就绪(内置)';
+    st.notifyListeners();
+    await t.pumpAndSettle();
+    expect(find.textContaining('可以创建任务'), findsOneWidget);
+    create = t.widget(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNotNull);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, hasLength(1));
+    expect(box.single!.runNow, isFalse);
   });
 }
