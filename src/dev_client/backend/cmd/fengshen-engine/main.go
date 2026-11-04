@@ -152,14 +152,14 @@ type server struct {
 	unlock     func()
 	closeOnce  sync.Once
 
-	mu       sync.Mutex
-	closing  bool
-	v3Runs   map[string]context.CancelFunc
-	v3WG     sync.WaitGroup
-	v3Config *cardkey.V3ConfigCache
-	v3Store  *v3store.Store
-	v3       *v3engine.Engine
-	v3Err    error
+	mu      sync.Mutex
+	closing bool
+	v3Runs  map[string]context.CancelFunc
+	v3WG    sync.WaitGroup
+	v3Guard *cardkey.LocalV3Guard
+	v3Store *v3store.Store
+	v3      *v3engine.Engine
+	v3Err   error
 
 	// —— 传统模式(原 V2 切片链)状态:数据根锚定 exeDir(config.json/tasks.db/workspace) ——
 	cfgPath    string
@@ -225,15 +225,17 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	// 开发版本地授权:凭据落在 server 上供就绪校验,并就地自绑本机设备身份(T4.04,零远端)。
 	s.developmentKey = developmentKey
 	s.ensureLocalAuth()
-	developmentGuard, err := cardkey.NewDevelopmentGuard(dataRoot, developmentKey)
+	// 开发版全本地授权面:FetchV3 直读本地 generation-config.json,GenerationEnvelope 走本地
+	// HMAC 开发凭证签名,均无远端往返(替代旧 DevelopmentGuard + V3ConfigCache/server-config.json)。
+	localGuard, err := cardkey.NewLocalV3Guard(dataRoot, developmentKey)
 	if err != nil {
 		_ = store.Close()
 		unlock()
 		return nil, err
 	}
-	s.v3Config = cardkey.OpenV3ConfigCache(developmentGuard, filepath.Join(dataRoot, "server-config.json"))
+	s.v3Guard = localGuard
 	s.v3 = &v3engine.Engine{
-		Store: store, Guard: s.v3Config, Development: repository,
+		Store: store, Guard: localGuard, Development: repository,
 		Converter:     &localVideoConverter{exeDir: exeDir, injected: injected},
 		ClientVersion: appVersion, PollInterval: time.Second,
 	}

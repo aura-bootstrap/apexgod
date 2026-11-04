@@ -23,17 +23,11 @@ func NewDevelopmentGuard(exeDir, encodedKey string) (*DevelopmentGuard, error) {
 	if override := strings.TrimSpace(os.Getenv(sandboxURLEnv)); override != "" {
 		guard.Client.BaseURL = override
 	}
-	if encodedKey == "" {
-		return guard, nil
+	key, err := decodeDevelopmentKey(encodedKey)
+	if err != nil {
+		return nil, err
 	}
-	if key, err := base64.StdEncoding.DecodeString(encodedKey); err == nil && len(key) == 32 {
-		guard.key = key
-		return guard, nil
-	}
-	if len(encodedKey) != 32 {
-		return nil, errors.New("开发生成凭证须为 32 字节原文或 base64(32 字节)")
-	}
-	guard.key = []byte(encodedKey)
+	guard.key = key
 	return guard, nil
 }
 

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"fengshen-slicer/internal/build"
+	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/deps"
 	"fengshen-slicer/internal/ffmpeg"
@@ -137,14 +138,16 @@ func (s *server) localGenerationReady(_ context.Context) error {
 	return nil
 }
 
-// localModelConfigReady 模型/Provider 配置本地就绪:V3ConfigCache.Get(refresh=false)
-// 纯本地缓存读,缓存命中即就绪,不触发远端拉取。
-func (s *server) localModelConfigReady(ctx context.Context) error {
-	if s.v3Config == nil {
-		return errors.New("V3 配置缓存未初始化")
+// localModelConfigReady 模型/Provider 配置本地就绪:直读数据根 generation-config.json
+// (Load 内含 Validate→ToV3Config 投影校验),并要求已配置本地生成端点(provider.endpoint)。
+// 端点为空即报未就绪,不回退远端(spec 需求 5「开发版全本地」)。
+func (s *server) localModelConfigReady(_ context.Context) error {
+	config, err := cardkey.LoadLocalGenerationConfig(s.dataRoot)
+	if err != nil {
+		return fmt.Errorf("本地模型/Provider 配置非法: %w", err)
 	}
-	if _, _, err := s.v3Config.Get(ctx, appVersion, false); err != nil {
-		return fmt.Errorf("本地缺失模型/Provider 配置: %w", err)
+	if strings.TrimSpace(config.Provider.Endpoint) == "" {
+		return errors.New("本地生成端点未配置(provider.endpoint 为空),不回退远端")
 	}
 	return nil
 }

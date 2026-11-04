@@ -96,6 +96,9 @@ func (s *server) unifiedRoutes() http.Handler {
 	// —— V3 专属端点(AI 模式语义;恒挂) ——
 	mux.HandleFunc("GET /api/tools", s.handleTools)
 	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
+	// 开发版本地模型/Provider 配置就地读写(全本地,不经服务端下发;api_key 掩码,见 generation_config_api.go)
+	mux.HandleFunc("GET /api/generation-config", s.handleGetGenerationConfig)
+	mux.HandleFunc("PUT /api/generation-config", s.handlePutGenerationConfig)
 	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
 	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
 	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)
