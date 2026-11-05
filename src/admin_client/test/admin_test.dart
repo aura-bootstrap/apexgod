@@ -19,6 +19,7 @@ import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
 import 'package:fengshen_admin_client/util.dart';
 import 'package:fengshen_admin_client/window_frame.dart';
+import 'package:fengshen_admin_client/widgets/page_banner.dart';
 import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 Map<String, dynamic> _sevenDomainConfig({
@@ -1453,7 +1454,7 @@ void main() {
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
 
-    expect(find.text('授权管理'), findsOneWidget);
+    expect(find.text('授权管理'), findsNWidgets(2));
     expect(find.text('系统配置'), findsOneWidget);
     expect(find.text('用户配置'), findsOneWidget);
     expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
@@ -1517,6 +1518,15 @@ void main() {
     );
     expect(templateTitle.style?.fontSize, 21);
     expect(templateTitle.style?.fontWeight, FontWeight.w700);
+    final banner = find.byType(PageBanner);
+    expect(
+      find.descendant(of: banner, matching: find.text('用户配置')),
+      findsOneWidget,
+    );
+    final bannerIcon = t.widget<Icon>(
+      find.descendant(of: banner, matching: find.byIcon(Icons.article_outlined)),
+    );
+    expect(bannerIcon.size, 23);
     expect(find.text('生成配置'), findsOneWidget);
     expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
     expect(find.text('拷贝配置'), findsNothing);
@@ -1657,6 +1667,11 @@ void main() {
     expect(find.textContaining('"workers"'), findsNothing);
     expect(find.textContaining('"concurrency"'), findsOneWidget);
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.textContaining('"encoder_threads": 7'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
     // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('v2:version-item-2')));
@@ -1675,8 +1690,18 @@ void main() {
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"worker_count": 1'), findsOneWidget);
     expect(find.textContaining('"worker_count": 4'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.textContaining('"encoder_threads": 7'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('"encoder_threads": 1'), findsOneWidget);
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.textContaining('"project"'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('"project"'), findsOneWidget);
     expect(find.textContaining('"src_dir"'), findsOneWidget);
     expect(find.textContaining('"workers"'), findsNothing);

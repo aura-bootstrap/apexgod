@@ -4,6 +4,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
+import '../widgets/page_banner.dart';
 
 /// 审计页:按授权码查询时间序列表(需求 4.2/14.3)。
 /// 表格形态与授权码列表同款(表头 + 胶囊行);明细全文明文展示,
@@ -174,12 +175,15 @@ class _AuditPageState extends State<AuditPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
-        Text('审计',
-            style: TextStyle(
-                fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-        const SizedBox(height: 6),
-        Text('按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
-            style: TextStyle(fontSize: 12, color: t.dim)),
+        PageBanner(
+          icon: Icons.receipt_long,
+          breadcrumb: '授权管理',
+          title: '审计',
+          subtitle: Text(
+            '按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
+            style: TextStyle(fontSize: 12, color: t.dim),
+          ),
+        ),
         const SizedBox(height: 14),
         Row(children: [
           SizedBox(

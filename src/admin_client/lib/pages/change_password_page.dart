@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 /// 修改自己密码(root/admin 皆可):当前 + 新 + 确认。
@@ -82,12 +83,15 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
-        Text('修改密码',
-            style: TextStyle(
-                fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-        const SizedBox(height: 6),
-        Text('修改成功后当前会话立即失效,需用新密码重新登录。',
-            style: TextStyle(fontSize: 12, color: t.dim)),
+        PageBanner(
+          icon: Icons.password,
+          breadcrumb: '授权管理',
+          title: '修改密码',
+          subtitle: Text(
+            '修改成功后当前会话立即失效,需用新密码重新登录。',
+            style: TextStyle(fontSize: 12, color: t.dim),
+          ),
+        ),
         const SizedBox(height: 16),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),

@@ -52,6 +52,17 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) => ConfigWorkspace(
+        icon: switch (p.navId) {
+          'v3:models' => Icons.smart_toy_outlined,
+          'master' => Icons.link,
+          'clip' => Icons.content_cut,
+          'dedup' => Icons.tune,
+          'overlay' => Icons.palette_outlined,
+          'encoding' => Icons.memory,
+          'spec' => Icons.straighten,
+          'concurrency' => Icons.account_tree_outlined,
+          _ => Icons.tune,
+        },
         title: p.title,
         sectionLabel: p.navId == 'v3:models' ? '系统配置' : '用户配置',
         subtitle: p.subtitle,

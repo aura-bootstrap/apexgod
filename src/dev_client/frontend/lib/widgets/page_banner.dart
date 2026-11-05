@@ -63,17 +63,17 @@ class PageBanner extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 46,
+                  height: 46,
                   decoration: BoxDecoration(
                     color: t.surface,
                     border: Border.all(color: border),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(icon, size: 19, color: t.primaryAction),
+                  child: Icon(icon, size: 23, color: t.primaryAction),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

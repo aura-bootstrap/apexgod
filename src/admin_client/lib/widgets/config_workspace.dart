@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import 'config_section_card.dart';
+import 'page_banner.dart';
 
 class ConfigWorkspaceSection {
   final String id;
@@ -27,6 +28,7 @@ class ConfigWorkspaceSection {
 }
 
 class ConfigWorkspace extends StatefulWidget {
+  final IconData icon;
   final String title;
   final String sectionLabel;
   final String subtitle;
@@ -37,6 +39,7 @@ class ConfigWorkspace extends StatefulWidget {
 
   const ConfigWorkspace({
     super.key,
+    required this.icon,
     required this.title,
     required this.sectionLabel,
     required this.subtitle,
@@ -322,134 +325,44 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
     );
   }
 
-  /// 方案 C 页头:品牌浅色渐变横幅 + 装饰圆弧 + 白面控件(面包屑/标题/副标题/保存状态/导航开关)。
   Widget _headerBanner() {
     final t = context.tokens;
-    // 浅色底随品牌色派生:紫主题得淡紫、蓝主题得淡蓝。
     final softBorder = Color.lerp(t.primarySoft, t.primary, 0.10)!;
-    final softDeco = Color.lerp(t.primarySoft, t.primary, 0.30)!;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: const Alignment(-1.0, -0.35),
-          end: const Alignment(1.0, 0.35),
-          colors: [
-            Color.lerp(t.surface, t.primarySoft, 0.35)!,
-            Color.lerp(t.surface, t.primarySoft, 0.68)!,
-            t.primarySoft,
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ),
-        border: Border.all(color: softBorder),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Stack(
+    return PageBanner(
+      icon: widget.icon,
+      breadcrumb: widget.sectionLabel,
+      title: widget.title,
+      subtitle: widget.subtitle.isEmpty
+          ? null
+          : Text(widget.subtitle, style: TextStyle(fontSize: 12, color: t.dim)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Positioned(
-            right: -30,
-            top: -46,
-            child: _decoArc(150, softDeco.withValues(alpha: .55)),
-          ),
-          Positioned(
-            right: 26,
-            bottom: -70,
-            child: _decoArc(120, softDeco.withValues(alpha: .40)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: t.surface,
-                    border: Border.all(color: softBorder),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(Icons.tune, size: 19, color: t.primaryAction),
+          ?widget.trailing,
+          if (widget.trailing != null && widget.sections.isNotEmpty)
+            const SizedBox(width: 12),
+          if (widget.sections.isNotEmpty)
+            IconButton(
+              key: const Key('config-navigation-toggle'),
+              tooltip: _navigationVisible ? '隐藏导航' : '显示导航',
+              onPressed: () => setState(
+                () => _navigationVisible = !_navigationVisible,
+              ),
+              style: IconButton.styleFrom(
+                foregroundColor: t.dim,
+                backgroundColor: t.surface,
+                side: BorderSide(color: softBorder),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.sectionLabel.isNotEmpty)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.sectionLabel,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: t.primaryAction.withValues(alpha: .85),
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              size: 12,
-                              color: t.primaryAction.withValues(alpha: .6),
-                            ),
-                          ],
-                        ),
-                      Text(
-                        widget.title,
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
-                        ),
-                      ),
-                      if (widget.subtitle.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            widget.subtitle,
-                            style: TextStyle(fontSize: 12, color: t.dim),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                ?widget.trailing,
-                if (widget.trailing != null) const SizedBox(width: 12),
-                if (widget.sections.isNotEmpty)
-                  IconButton(
-                    key: const Key('config-navigation-toggle'),
-                    tooltip: _navigationVisible ? '隐藏导航' : '显示导航',
-                    onPressed: () => setState(
-                      () => _navigationVisible = !_navigationVisible,
-                    ),
-                    style: IconButton.styleFrom(
-                      foregroundColor: t.dim,
-                      backgroundColor: t.surface,
-                      side: BorderSide(color: softBorder),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: Icon(
-                      _navigationVisible ? Icons.menu_open : Icons.menu,
-                      size: 20,
-                    ),
-                  ),
-              ],
+              ),
+              icon: Icon(
+                _navigationVisible ? Icons.menu_open : Icons.menu,
+                size: 20,
+              ),
             ),
-          ),
         ],
       ),
     );
   }
-
-  /// 方案 C 装饰圆弧:仅描边的半透明圆,压低存在感。
-  Widget _decoArc(double size, Color color) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: color, width: 1.5),
-        ),
-      );
 }

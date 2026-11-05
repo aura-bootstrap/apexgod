@@ -167,6 +167,7 @@ class _TasksPageState extends State<TasksPage> {
         children: [
           PageBanner(
             icon: Icons.task_alt,
+            breadcrumb: '工作区',
             title: '任务',
             subtitle: Text(
                 '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'

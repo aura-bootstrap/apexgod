@@ -155,6 +155,7 @@ class _TasksPageState extends State<TasksPage> {
         children: [
           PageBanner(
             icon: Icons.task_alt,
+            breadcrumb: '工作区',
             title: '任务',
             subtitle: Text(
                 '上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'

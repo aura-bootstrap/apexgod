@@ -203,8 +203,8 @@ class _GenerationPageState extends State<GenerationPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
                   child: PageBanner(
-                    icon: _kSections.firstWhere((s) => s.id == section).icon,
-                    breadcrumb: '配置',
+                    icon: Icons.tune,
+                    breadcrumb: '用户配置',
                     title: '生成配置',
                     subtitle: Text(
                       '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',

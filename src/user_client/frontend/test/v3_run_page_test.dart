@@ -82,8 +82,13 @@ void main() {
     expect(find.text('本地：待下载'), findsOneWidget);
     expect(find.text('远端：已完成'), findsOneWidget);
     expect(find.text('远端已生成，等待手动下载；重启不会自动下载。'), findsOneWidget);
-    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
     expect(find.text('下载产物'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.byKey(const Key('run-log-console')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
     expect(find.text('取消任务'), findsNothing);
   });
 

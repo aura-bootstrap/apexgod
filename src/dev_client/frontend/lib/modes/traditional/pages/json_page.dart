@@ -65,6 +65,7 @@ class _JsonPageViewState extends State<JsonPageView> {
         children: [
           PageBanner(
             icon: Icons.data_object,
+            breadcrumb: '配置',
             title: '文本配置',
             subtitle: Text('与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
                 style: TextStyle(fontSize: 12, color: t.dim)),

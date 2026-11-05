@@ -6,6 +6,7 @@ import '../export_txt.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/param_field.dart';
 import '../widgets/top_toast.dart';
 
@@ -188,29 +189,26 @@ class _CardsPageState extends State<CardsPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
-        Row(
-          children: [
-            Text(
-              '授权码',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
-                color: t.ink,
+        PageBanner(
+          icon: Icons.key,
+          breadcrumb: '授权管理',
+          title: '授权码',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _refresh,
+                icon: const Icon(Icons.refresh, size: 15),
+                label: const Text('刷新'),
               ),
-            ),
-            const Spacer(),
-            OutlinedButton.icon(
-              onPressed: _loading ? null : _refresh,
-              icon: const Icon(Icons.refresh, size: 15),
-              label: const Text('刷新'),
-            ),
-            const SizedBox(width: 10),
-            FilledButton.icon(
-              onPressed: _openGenerate,
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('生成授权码'),
-            ),
-          ],
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                onPressed: _openGenerate,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('生成授权码'),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         // 筛选条

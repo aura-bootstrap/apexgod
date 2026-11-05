@@ -327,6 +327,7 @@ class _VersionsPageState extends State<VersionsPage> {
             children: [
               PageBanner(
                 icon: Icons.history,
+                breadcrumb: '用户配置',
                 title: '版本管理',
                 trailing: Wrap(
                   spacing: 10,

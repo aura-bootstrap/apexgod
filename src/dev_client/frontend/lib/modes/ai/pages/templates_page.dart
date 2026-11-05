@@ -220,6 +220,7 @@ class _TemplatesPageState extends State<TemplatesPage> {
             children: [
               PageBanner(
                 icon: Icons.article_outlined,
+                breadcrumb: '用户配置',
                 title: '模板管理',
                 subtitle: Text(
                   '模板在本地编辑和浏览，支持离线操作；每次保存都会追加不可变版本。',

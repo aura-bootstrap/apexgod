@@ -198,6 +198,7 @@ class _RunPageState extends State<RunPage> {
     }
     return PageBanner(
       icon: Icons.play_circle_outline,
+      breadcrumb: '工作区',
       title: '运行',
       subtitle: subtitle,
       // 主按钮=开始生成/暂停同一颗的两种状态:

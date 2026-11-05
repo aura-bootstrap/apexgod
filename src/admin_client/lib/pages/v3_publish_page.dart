@@ -285,6 +285,7 @@ class _V3PublishPageState extends State<V3PublishPage> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) => ConfigWorkspace(
+        icon: templates ? Icons.article_outlined : Icons.tune,
         title: templates ? '模板管理' : '生成配置',
         sectionLabel: '用户配置',
         subtitle: '模板与生成参数均随配置版本发布；已创建任务继续使用原快照。',

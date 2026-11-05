@@ -4,6 +4,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
+import '../widgets/page_banner.dart';
 import '../widgets/top_toast.dart';
 
 /// 账号管理页(仅 root):列管理员账号、建号、禁用/启用、重置密码、删除。
@@ -146,26 +147,31 @@ class _UsersPageState extends State<UsersPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
-        Row(children: [
-          Text('账号管理',
-              style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh, size: 15),
-            label: const Text('刷新'),
+        PageBanner(
+          icon: Icons.people_alt,
+          breadcrumb: '授权管理',
+          title: '账号管理',
+          subtitle: Text(
+            'root 只管账号:创建 admin、禁用/启用、重置密码、删除。业务数据请用 admin 账号登录管理。',
+            style: TextStyle(fontSize: 12, color: t.dim),
           ),
-          const SizedBox(width: 10),
-          FilledButton.icon(
-            onPressed: _busy ? null : _create,
-            icon: const Icon(Icons.person_add_alt, size: 16),
-            label: const Text('新建管理员'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.refresh, size: 15),
+                label: const Text('刷新'),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                onPressed: _busy ? null : _create,
+                icon: const Icon(Icons.person_add_alt, size: 16),
+                label: const Text('新建管理员'),
+              ),
+            ],
           ),
-        ]),
-        const SizedBox(height: 6),
-        Text('root 只管账号:创建 admin、禁用/启用、重置密码、删除。业务数据请用 admin 账号登录管理。',
-            style: TextStyle(fontSize: 12, color: t.dim)),
+        ),
         const SizedBox(height: 14),
         if (_error.isNotEmpty)
           Container(

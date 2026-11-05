@@ -265,6 +265,7 @@ class _VersionsPageState extends State<VersionsPage> {
             children: [
               PageBanner(
                 icon: Icons.history,
+                breadcrumb: '配置',
                 title: '版本管理',
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (_hist.isNotEmpty)
