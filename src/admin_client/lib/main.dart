@@ -718,7 +718,7 @@ class _StatusBar extends StatelessWidget {
         color: t.surface,
         border: Border(top: BorderSide(color: t.border)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.only(left: 8, right: 20),
       child: Row(
         children: [
           _usageBadge('CPU 0%', 0, t),

@@ -147,7 +147,7 @@ void main() {
         of: find.text('CPU 27%'),
         matching: find.byType(Row),
       ).first).dx,
-      20,
+      8,
     );
     expect(
       find.ancestor(of: find.text('MEM 18%'), matching: find.byType(Tooltip)),

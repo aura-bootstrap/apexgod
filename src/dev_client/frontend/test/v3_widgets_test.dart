@@ -345,7 +345,7 @@ void main() {
         of: find.text('CPU 7%'),
         matching: find.byType(Row),
       ).first).dx,
-      20,
+      8,
     );
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
     final workMode = find.byKey(const Key('work-mode-capsule'));

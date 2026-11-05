@@ -463,7 +463,7 @@ class _StatusBar extends StatelessWidget {
         color: t.surface,
         border: Border(top: BorderSide(color: t.border)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.only(left: 8, right: 20),
       child: Row(
         children: [
           // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe

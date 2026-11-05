@@ -1114,6 +1114,13 @@ void main() {
         findsOneWidget,
       );
     }
+    expect(
+      tester.getTopLeft(find.ancestor(
+        of: find.text('CPU 0%'),
+        matching: find.byType(Container),
+      ).first).dx,
+      8,
+    );
     expect(find.descendant(of: deps, matching: find.text('依赖检查')), findsOneWidget);
     expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
     expect(find.descendant(of: entry, matching: find.text('工作模式')), findsNothing);
