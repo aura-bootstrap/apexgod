@@ -308,22 +308,20 @@ class _ModeCard extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    if (isCurrent || isSelected)
+                    if (isCurrent)
                       Container(
                         key: Key('work-mode-status-${mode.wire}'),
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: highlighted
-                              ? t.primarySoft
-                              : Color.lerp(t.surface, t.ink, .055),
+                          color: t.primaryAction,
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          isCurrent ? '当前' : '目标',
+                          '当前',
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
-                            color: highlighted ? t.primaryInk : t.dim,
+                            color: t.onPrimaryAction,
                           ),
                         ),
                       ),

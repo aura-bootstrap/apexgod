@@ -100,8 +100,14 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('目标'), findsOneWidget);
+    expect(find.text('目标'), findsNothing);
+    expect(find.byKey(const Key('work-mode-status-traditional')), findsNothing);
     expect(find.text('当前'), findsOneWidget);
+    final defaultStatus = tester.widget<Container>(
+      find.byKey(const Key('work-mode-status-ai')),
+    );
+    expect((defaultStatus.decoration! as BoxDecoration).color, t.primaryAction);
+    expect(tester.widget<Text>(find.text('当前')).style?.color, t.onPrimaryAction);
     expect(find.text('母版拼接 · 重叠检测 · 批量切片'), findsOneWidget);
     expect(find.text('模板编排 · 素材生成 · 下载分发'), findsOneWidget);
     expect(
@@ -170,8 +176,8 @@ void main() {
     final currentStatus = tester.widget<Container>(
       find.byKey(const Key('work-mode-status-ai')),
     );
-    expect((currentStatus.decoration! as BoxDecoration).color, t.primarySoft);
-    expect(tester.widget<Text>(find.text('当前')).style?.color, t.primaryInk);
+    expect((currentStatus.decoration! as BoxDecoration).color, t.primaryAction);
+    expect(tester.widget<Text>(find.text('当前')).style?.color, t.onPrimaryAction);
     expect(find.text('目标'), findsNothing);
     expect(find.text('当前'), findsOneWidget);
     expect(find.text('选择当前模式时，无需重复切换。'), findsNothing);
@@ -195,7 +201,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('work-mode-traditional')));
     await tester.pumpAndSettle();
-    expect(find.text('目标'), findsOneWidget);
+    expect(find.text('目标'), findsNothing);
+    expect(find.byKey(const Key('work-mode-status-traditional')), findsNothing);
     expect(find.byKey(const Key('work-mode-result')), findsNothing);
     expect(confirmEnabled(tester), isTrue);
   });
