@@ -135,7 +135,6 @@ class _StatusBar extends StatelessWidget {
       child: Row(
         children: [
           if (st.ffmpegReady) ...[
-            const SizedBox(width: 8),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [

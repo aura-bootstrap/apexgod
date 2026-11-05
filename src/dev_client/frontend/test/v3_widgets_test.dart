@@ -340,6 +340,13 @@ void main() {
     expect(find.text('CPU 7%'), findsOneWidget);
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.ancestor(
+        of: find.text('CPU 7%'),
+        matching: find.byType(Row),
+      ).first).dx,
+      20,
+    );
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
     final workMode = find.byKey(const Key('work-mode-capsule'));
     expect(workMode, findsOneWidget);

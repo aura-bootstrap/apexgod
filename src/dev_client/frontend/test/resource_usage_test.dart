@@ -133,6 +133,13 @@ void main() {
     expect(find.text('GPU 64%'), findsOneWidget);
     expect(find.text('MEM 18%'), findsOneWidget);
     expect(
+      t.getTopLeft(find.ancestor(
+        of: find.text('CPU 27%'),
+        matching: find.byType(Row),
+      ).first).dx,
+      20,
+    );
+    expect(
       find.ancestor(of: find.text('MEM 18%'), matching: find.byType(Tooltip)),
       findsNothing,
     );

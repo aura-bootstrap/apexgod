@@ -508,7 +508,6 @@ class _StatusBar extends StatelessWidget {
           // 实时资源占用:三项口径一致,均统计引擎自身 + 直属 ffmpeg/ffprobe
           // 子任务进程(MEM 为工作集之和占总物理内存)。
           if (st.ffmpegReady) ...[
-            const SizedBox(width: 8),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
