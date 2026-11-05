@@ -152,6 +152,12 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                '当前为${widget.currentMode.label}，请选择要切换到的目标模式。',
+                key: const Key('work-mode-current-summary'),
+                style: TextStyle(fontSize: 12.5, height: 1.4, color: t.dim),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   for (final mode in WorkMode.values) ...[
@@ -209,7 +215,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
         FilledButton(
           key: const Key('work-mode-confirm'),
           onPressed: _confirmDisabled ? null : _confirm,
-          child: Text(selected == null ? '确认切换' : '切换到${selected.label}'),
+          child: Text(selected == null ? '请选择目标模式' : '切换到${selected.label}'),
         ),
       ],
     );
@@ -235,21 +241,21 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final highlighted = isCurrent || isSelected;
     final footer = isCurrent
         ? '当前使用'
         : isSelected
-            ? '已选定'
+            ? '将切换到此模式'
             : '点击选择';
     return SizedBox(
       height: 140,
       child: Material(
-        color: isCurrent ? t.primarySoft : t.surface,
+        key: Key('work-mode-card-${mode.wire}'),
+        color: isSelected ? t.primarySoft : t.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
-            color: highlighted ? t.primary : t.border,
-            width: highlighted ? 1.5 : 1,
+            color: isSelected ? t.primary : t.border,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: InkWell(
@@ -269,18 +275,17 @@ class _ModeCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: highlighted ? t.primaryInk : t.ink,
+                        color: isSelected ? t.primaryInk : t.ink,
                       ),
                     ),
-                    Icon(
-                      isCurrent
-                          ? Icons.check_circle
-                          : isSelected
-                              ? Icons.radio_button_checked
-                              : Icons.circle_outlined,
-                      size: 20,
-                      color: highlighted ? t.primary : t.faint,
-                    ),
+                    if (isCurrent)
+                      const SizedBox(width: 20, height: 20)
+                    else
+                      Icon(
+                        isSelected ? Icons.radio_button_checked : Icons.circle_outlined,
+                        size: 20,
+                        color: isSelected ? t.primary : t.faint,
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
