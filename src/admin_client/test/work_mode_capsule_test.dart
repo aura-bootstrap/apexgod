@@ -126,7 +126,7 @@ void main() {
     expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
   });
 
-  testWidgets('选择当前模式禁用确认，重新选择目标后恢复', (tester) async {
+  testWidgets('选择当前模式保持主题色且禁用确认，重新选择目标后恢复', (tester) async {
     var switchCalls = 0;
     await pumpCapsule(
       tester,
@@ -140,11 +140,40 @@ void main() {
     await tester.tap(find.byKey(const Key('work-mode-ai')));
     await tester.pumpAndSettle();
 
+    final dialog = find.byKey(const Key('work-mode-dialog'));
+    final t = tester.element(dialog).tokens;
+    final currentCard = modeCard(tester, WorkMode.ai);
+    expect(currentCard.color, Color.lerp(t.surface, t.primarySoft, .42));
+    expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.primary);
+    final currentStatus = tester.widget<Container>(
+      find.byKey(const Key('work-mode-status-ai')),
+    );
+    expect((currentStatus.decoration! as BoxDecoration).color, t.primarySoft);
+    expect(tester.widget<Text>(find.text('当前')).style?.color, t.primaryInk);
+    final pathLabels = tester
+        .widgetList<Text>(find.descendant(
+          of: find.byKey(const Key('work-mode-transition')),
+          matching: find.text('生成模式'),
+        ))
+        .toList();
+    expect(pathLabels.last.style?.color, t.primaryInk);
     expect(find.text('目标'), findsNothing);
     expect(find.text('当前'), findsOneWidget);
     expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
-    expect(find.text('当前已使用此模式'), findsOneWidget);
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(find.text('当前已使用此模式'), findsNothing);
     expect(confirmEnabled(tester), isFalse);
+    final confirm = tester.widget<FilledButton>(
+      find.byKey(const Key('work-mode-confirm')),
+    );
+    expect(
+      confirm.style?.backgroundColor?.resolve({WidgetState.disabled}),
+      t.primaryAction,
+    );
+    expect(
+      confirm.style?.foregroundColor?.resolve({WidgetState.disabled}),
+      t.onPrimaryAction,
+    );
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
     expect(switchCalls, 0);

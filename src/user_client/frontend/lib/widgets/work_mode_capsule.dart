@@ -150,7 +150,6 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final selected = _selected;
-    final isCurrent = selected == widget.currentMode;
     return AlertDialog(
       key: const Key('work-mode-dialog'),
       title: const _DialogTitle(),
@@ -249,7 +248,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: isCurrent ? t.ink : t.primaryInk,
+                        color: t.primaryInk,
                       ),
                     ),
                   ],
@@ -300,8 +299,12 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
         ),
         FilledButton(
           key: const Key('work-mode-confirm'),
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: t.primaryAction,
+            disabledForegroundColor: t.onPrimaryAction,
+          ),
           onPressed: _confirmDisabled ? null : _confirm,
-          child: Text(isCurrent ? '当前已使用此模式' : '切换到${selected.label}'),
+          child: Text('切换到${selected.label}'),
         ),
       ],
     );
@@ -358,7 +361,7 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final highlighted = isSelected && !isCurrent;
+    final highlighted = isSelected;
     return SizedBox(
       height: 176,
       child: Material(
@@ -408,9 +411,9 @@ class _ModeCard extends StatelessWidget {
                         key: Key('work-mode-status-${mode.wire}'),
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: isCurrent
-                              ? Color.lerp(t.surface, t.ink, .055)
-                              : t.primarySoft,
+                          color: highlighted
+                              ? t.primarySoft
+                              : Color.lerp(t.surface, t.ink, .055),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
@@ -418,7 +421,7 @@ class _ModeCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
-                            color: isCurrent ? t.dim : t.primaryInk,
+                            color: highlighted ? t.primaryInk : t.dim,
                           ),
                         ),
                       ),
