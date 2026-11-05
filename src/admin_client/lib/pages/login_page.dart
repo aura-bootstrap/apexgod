@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../widgets/themed_logo.dart';
 
 /// 登录页:用户名 + 密码。服务地址固定为线上服务,不允许运行时改写。
 /// 密码只对服务端发送一次换取会话令牌,之后存内存(Web=sessionStorage),不落盘。
@@ -63,7 +64,7 @@ class _LoginPageState extends State<LoginPage> {
                 Row(children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: Image.asset('assets/logo.png', width: 24, height: 24,
+                    child: ThemedLogo(size: 24,
                         errorBuilder: (context, error, stackTrace) => Icon(
                             Icons.admin_panel_settings, size: 24, color: t.primary)),
                   ),

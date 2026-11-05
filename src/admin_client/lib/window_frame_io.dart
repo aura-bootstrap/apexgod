@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'theme.dart';
+import 'widgets/themed_logo.dart';
 
 Future<void> initAdminWindow() async {
   if (!Platform.isWindows) return;
@@ -62,11 +63,7 @@ class _TitleBar extends StatelessWidget {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(6),
-                        child: Image.asset(
-                          'assets/logo.png',
-                          width: 20,
-                          height: 20,
-                        ),
+                        child: const ThemedLogo(size: 20),
                       ),
                       const SizedBox(width: 9),
                       Text(

@@ -18,6 +18,7 @@ import 'state.dart';
 import 'theme.dart';
 import 'window_frame.dart';
 import 'widgets/theme_color_capsule.dart';
+import 'widgets/themed_logo.dart';
 import 'widgets/top_toast.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
@@ -572,10 +573,8 @@ class _AdminShellState extends State<AdminShell> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.asset(
-                      'assets/logo.png',
-                      width: 36,
-                      height: 36,
+                    child: ThemedLogo(
+                      size: 36,
                       errorBuilder: (context, error, stackTrace) => Icon(
                         Icons.admin_panel_settings,
                         size: 36,

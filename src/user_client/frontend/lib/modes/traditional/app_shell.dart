@@ -9,6 +9,7 @@ import '../../deps_check.dart';
 import '../../theme.dart';
 import '../../widgets/deps_check_capsule.dart';
 import '../../widgets/theme_color_capsule.dart';
+import '../../widgets/themed_logo.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
 import 'widgets/license_card.dart';
@@ -171,11 +172,7 @@ class _TitleBar extends StatelessWidget {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(6),
-                      child: Image.asset(
-                        'assets/logo.png',
-                        width: 20,
-                        height: 20,
-                      ),
+                      child: const ThemedLogo(size: 20),
                     ),
                     const SizedBox(width: 9),
                     Text(
@@ -342,7 +339,7 @@ class _Sidebar extends StatelessWidget {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.asset('assets/logo.png', width: 36, height: 36),
+                  child: const ThemedLogo(size: 36),
                 ),
                 const SizedBox(width: 11),
                 Expanded(
