@@ -457,7 +457,6 @@ class AdminApi {
     required String batch,
     required int validDays,
     String note = '',
-    bool generationDev = false,
   }) async {
     final j = await _req(
       'POST',
@@ -467,7 +466,6 @@ class AdminApi {
         'batch': batch,
         'valid_days': validDays,
         'note': note,
-        'generation_dev': generationDev,
       },
     );
     return (j['message'] as String? ?? '')

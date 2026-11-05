@@ -257,7 +257,6 @@ class _FakeApi extends AdminApi {
     required String batch,
     required int validDays,
     String note = '',
-    bool generationDev = false,
   }) async {
     final e = generateError;
     if (e != null) throw e;
@@ -1419,6 +1418,9 @@ void main() {
     // 数量默认 1;批次静默自动分配,对话框不再出现批次输入框
     expect(t.widget<TextField>(_field('数量')).controller!.text, '1');
     expect(_field('批次(服务端自动分配)'), findsNothing);
+    // 开发版无需授权,专用开发授权选项已移除
+    expect(find.text('专用开发授权'), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNothing);
     // 数量 0 → 生成禁用
     await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();
