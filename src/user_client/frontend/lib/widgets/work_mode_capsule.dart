@@ -181,49 +181,6 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '选择本次要使用的创作流程，目标模式会以绿色标出。',
-                style: TextStyle(fontSize: 12.5, height: 1.5, color: t.dim),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                key: const Key('work-mode-current-summary'),
-                children: [
-                  Expanded(
-                    child: Text(
-                      '请选择目标模式',
-                      style: TextStyle(fontSize: 12, color: t.dim),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Color.lerp(t.surface, t.ink, .035),
-                      border: Border.all(color: t.border),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '当前模式',
-                          style: TextStyle(fontSize: 11, color: t.dim),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          widget.currentMode.label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: t.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
               Row(
                 children: [
                   for (final mode in WorkMode.values) ...[
@@ -239,46 +196,6 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
                     ),
                   ],
                 ],
-              ),
-              const SizedBox(height: 18),
-              Container(
-                key: const Key('work-mode-transition'),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Color.lerp(t.surface, t.ink, .035),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 10,
-                  runSpacing: 6,
-                  children: [
-                    Text('确认路径', style: TextStyle(fontSize: 12.5, color: t.dim)),
-                    Text(
-                      widget.currentMode.label,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: t.ink,
-                      ),
-                    ),
-                    Icon(Icons.arrow_forward, size: 16, color: t.primary),
-                    Text(
-                      selected.label,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: t.primaryInk,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '选择当前模式时，无需重复切换。',
-                style: TextStyle(fontSize: 11.5, height: 1.4, color: t.dim),
               ),
               if (_switchError != null) ...[
                 const SizedBox(height: 14),
@@ -336,32 +253,7 @@ class _DialogTitle extends StatelessWidget {
   const _DialogTitle();
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.tune, size: 15, color: t.primary),
-            const SizedBox(width: 6),
-            Text(
-              '工作区设置',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: t.primary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        const Text('切换工作模式'),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const Text('切换工作模式');
 }
 
 class _ModeCard extends StatelessWidget {
@@ -384,7 +276,7 @@ class _ModeCard extends StatelessWidget {
     final t = context.tokens;
     final highlighted = isSelected;
     return SizedBox(
-      height: 176,
+      height: 156,
       child: Material(
         key: Key('work-mode-card-${mode.wire}'),
         color: highlighted
@@ -402,7 +294,7 @@ class _ModeCard extends StatelessWidget {
           key: Key('work-mode-${mode.wire}'),
           onTap: busy ? null : onTap,
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -448,7 +340,7 @@ class _ModeCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 Text(
                   mode.label,
                   maxLines: 1,
@@ -459,7 +351,7 @@ class _ModeCard extends StatelessWidget {
                     color: t.ink,
                   ),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 5),
                 Text(
                   _kModeIntro[mode] ?? '',
                   maxLines: 2,

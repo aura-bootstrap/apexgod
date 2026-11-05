@@ -63,15 +63,15 @@ void main() {
     expect(icon.color, tester.element(capsule).tokens.primaryInk);
   });
 
-  testWidgets('默认选中另一模式并展示双卡与确认路径', (tester) async {
+  testWidgets('默认选中另一模式并展示精简双卡', (tester) async {
     await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => null);
     await openDialog(tester);
 
     final dialog = find.byKey(const Key('work-mode-dialog'));
     final t = tester.element(dialog).tokens;
-    expect(find.text('工作区设置'), findsOneWidget);
+    expect(find.text('工作区设置'), findsNothing);
     expect(find.text('切换工作模式'), findsOneWidget);
-    expect(find.text('选择本次要使用的创作流程，目标模式会以绿色标出。'), findsOneWidget);
+    expect(find.text('选择本次要使用的创作流程，目标模式会以绿色标出。'), findsNothing);
     final x = find.byKey(const Key('work-mode-dialog-dismiss'));
     final xButton = tester.widget<IconButton>(x);
     expect(xButton.color, t.faint);
@@ -90,10 +90,16 @@ void main() {
     final closeRect = tester.getRect(close);
     expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
     expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
-    final current = find.byKey(const Key('work-mode-current-summary'));
-    expect(find.descendant(of: current, matching: find.text('请选择目标模式')), findsOneWidget);
-    expect(find.descendant(of: current, matching: find.text('当前模式')), findsOneWidget);
-    expect(find.descendant(of: current, matching: find.text('生成模式')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-current-summary')), findsNothing);
+    expect(find.text('请选择目标模式'), findsNothing);
+    expect(find.text('当前模式'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('work-mode-card-ai')),
+        matching: find.text('生成模式'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('目标'), findsOneWidget);
     expect(find.text('当前'), findsOneWidget);
     expect(find.text('母版拼接 · 重叠检测 · 批量切片'), findsOneWidget);
@@ -106,15 +112,14 @@ void main() {
     final targetCard = modeCard(tester, WorkMode.traditional);
     expect(targetCard.color, Color.lerp(t.surface, t.primarySoft, .42));
     expect((targetCard.shape! as RoundedRectangleBorder).side.color, t.primary);
+    expect(tester.getSize(find.byKey(const Key('work-mode-card-traditional'))).height, 156);
     final currentCard = modeCard(tester, WorkMode.ai);
     expect(currentCard.color, t.surface);
     expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.border);
     expect(find.byKey(const Key('work-mode-result')), findsNothing);
-    final path = find.byKey(const Key('work-mode-transition'));
-    expect(find.descendant(of: path, matching: find.text('确认路径')), findsOneWidget);
-    expect(find.descendant(of: path, matching: find.text('生成模式')), findsOneWidget);
-    expect(find.descendant(of: path, matching: find.text('切片模式')), findsOneWidget);
-    expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-transition')), findsNothing);
+    expect(find.text('确认路径'), findsNothing);
+    expect(find.text('选择当前模式时，无需重复切换。'), findsNothing);
     expect(find.text('切换到切片模式'), findsOneWidget);
     expect(confirmEnabled(tester), isTrue);
   });
@@ -167,16 +172,9 @@ void main() {
     );
     expect((currentStatus.decoration! as BoxDecoration).color, t.primarySoft);
     expect(tester.widget<Text>(find.text('当前')).style?.color, t.primaryInk);
-    final pathLabels = tester
-        .widgetList<Text>(find.descendant(
-          of: find.byKey(const Key('work-mode-transition')),
-          matching: find.text('生成模式'),
-        ))
-        .toList();
-    expect(pathLabels.last.style?.color, t.primaryInk);
     expect(find.text('目标'), findsNothing);
     expect(find.text('当前'), findsOneWidget);
-    expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
+    expect(find.text('选择当前模式时，无需重复切换。'), findsNothing);
     expect(find.text('切换到生成模式'), findsOneWidget);
     expect(find.text('当前已使用此模式'), findsNothing);
     expect(confirmEnabled(tester), isFalse);
@@ -233,7 +231,7 @@ void main() {
     expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
   });
 
-  testWidgets('窄屏下分段预览与操作区无溢出', (tester) async {
+  testWidgets('窄屏下精简双卡与操作区无溢出', (tester) async {
     await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => null);
     tester.view.physicalSize = const Size(480, 800);
     await tester.pump();
@@ -243,7 +241,7 @@ void main() {
     expect(find.byKey(const Key('work-mode-result')), findsNothing);
     expect(find.byKey(const Key('work-mode-card-traditional')), findsOneWidget);
     expect(find.byKey(const Key('work-mode-card-ai')), findsOneWidget);
-    expect(find.byKey(const Key('work-mode-transition')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-transition')), findsNothing);
     expect(find.byKey(const Key('work-mode-confirm')), findsOneWidget);
   });
 }
