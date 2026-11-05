@@ -5,6 +5,10 @@ import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/widgets/theme_color_capsule.dart';
 
 void main() {
+  test('主题色选择顺序为蓝绿紫', () {
+    expect(ThemeColor.values, [ThemeColor.blue, ThemeColor.green, ThemeColor.purple]);
+  });
+
   test('六套品牌 token 主色精确且浅深各异', () {
     const expected = {
       ThemeColor.purple: (Color(0xFF7C3AED), Color(0xFFA78BFA)),

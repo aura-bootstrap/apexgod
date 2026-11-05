@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 enum ThemeColor {
-  purple('purple', '紫色'),
+  blue('blue', '蓝色'),
   green('green', '绿色'),
-  blue('blue', '蓝色');
+  purple('purple', '紫色');
 
   final String wire;
   final String label;
