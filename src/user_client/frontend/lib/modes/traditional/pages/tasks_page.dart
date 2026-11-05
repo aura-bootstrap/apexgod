@@ -186,27 +186,22 @@ class _TasksPageState extends State<TasksPage> {
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
             // 未激活授权码时禁用(授权闸门:引擎也会 409,前端先拦)
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              _statsCapsule(),
-              const SizedBox(width: 12),
-              Tooltip(
-                message: st.cardkeyError.isNotEmpty
-                    ? '授权状态查询失败,请在左侧授权卡片重试'
-                    : st.cardkey.isActive
-                        ? ''
-                        : '未激活授权码,请先在左侧授权卡片激活',
-                child: FilledButton.icon(
-                  onPressed: (_busy || !st.cardkey.isActive) ? null : _create,
-                  icon: const Icon(Icons.add, size: 17),
-                  label: const Text('创建任务'),
-                  style: FilledButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppConst.radiusCard)),
-                  ),
+            trailing: Tooltip(
+              message: st.cardkeyError.isNotEmpty
+                  ? '授权状态查询失败,请在左侧授权卡片重试'
+                  : st.cardkey.isActive
+                      ? ''
+                      : '未激活授权码,请先在左侧授权卡片激活',
+              child: FilledButton.icon(
+                onPressed: (_busy || !st.cardkey.isActive) ? null : _create,
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('创建任务'),
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppConst.radiusCard)),
                 ),
               ),
-            ]),
+            ),
           ),
           const SizedBox(height: 18),
           if (tasks.isEmpty)
@@ -243,42 +238,6 @@ class _TasksPageState extends State<TasksPage> {
         ],
       ),
     );
-  }
-
-  Widget _statsCapsule() {
-    final t = context.tokens;
-    final showTk = st.running ? st.runningTask : st.selectedTask;
-    final target = showTk != null && showTk.target > 0 ? '${showTk.target}' : '—';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      decoration: BoxDecoration(
-        color: t.surface,
-        border: Border.all(color: t.border),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
-        Container(
-            width: 1,
-            height: 26,
-            margin: const EdgeInsets.symmetric(horizontal: 14),
-            color: t.border),
-        _miniStat('目标数', target),
-      ]),
-    );
-  }
-
-  Widget _miniStat(String label, String value) {
-    final t = context.tokens;
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(label,
-          style: TextStyle(
-              fontSize: 10, fontWeight: FontWeight.w600, color: t.faint)),
-      const SizedBox(height: 1),
-      Text(value,
-          style: TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-    ]);
   }
 
   Widget _edgeHint(AppTokens t, String text) {
