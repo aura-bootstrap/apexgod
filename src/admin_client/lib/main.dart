@@ -26,7 +26,7 @@ import 'widgets/work_mode_capsule.dart';
 import 'work_mode.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
-const kAppVersion = '3.10.0';
+const kAppVersion = '3.11.0';
 
 /// 管理版标识(三端统一命名:开发版/用户版/管理版)。
 const kAppEdition = '管理版';
