@@ -13,7 +13,7 @@ import 'theme.dart';
 import 'work_mode.dart';
 
 /// 合并单程序的对外版本号(生成授权 ClientVersion 用;Phase 8 收尾统一各端展示版本)。
-const kMergedAppVersion = '3.8.0';
+const kMergedAppVersion = '3.9.0';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
