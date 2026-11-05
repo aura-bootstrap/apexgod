@@ -39,7 +39,7 @@ class ThemeColorCapsule extends StatelessWidget {
                 Icon(Icons.palette_outlined, size: 14, color: t.primaryInk),
                 const SizedBox(width: 7),
                 Text(
-                  '主题色',
+                  '主题颜色',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
