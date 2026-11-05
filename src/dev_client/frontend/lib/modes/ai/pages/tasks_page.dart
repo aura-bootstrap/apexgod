@@ -6,6 +6,7 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../widgets/local_path.dart';
+import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
@@ -266,13 +267,8 @@ class _TaskCard extends StatelessWidget {
       'cancelled' => (t.dim, t.bg),
       _ => (t.primaryInk, t.primarySoft),
     };
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppConst.radiusCard),
-        side: BorderSide(
-            color: selected ? t.primary : Colors.transparent,
-            width: selected ? 1.5 : 1),
-      ),
+    return HoverCard(
+      selected: selected,
       child: InkWell(
         borderRadius: BorderRadius.circular(AppConst.radiusCard),
         onTap: onOpen,

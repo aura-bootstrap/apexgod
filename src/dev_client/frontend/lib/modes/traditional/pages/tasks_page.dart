@@ -5,6 +5,7 @@ import '../engine_client.dart';
 import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
+import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
@@ -277,14 +278,8 @@ class _TaskCard extends StatelessWidget {
       'stopped' => ('已暂停', t.warn, t.primarySoft),
       _ => ('待启动', t.dim, t.bg),
     };
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppConst.radiusCard),
-        // 选中任务(运行页正在看的)描主色边
-        side: BorderSide(
-            color: selected ? t.primary : Colors.transparent,
-            width: selected ? 1.5 : 1),
-      ),
+    return HoverCard(
+      selected: selected,
       child: InkWell(
         borderRadius: BorderRadius.circular(AppConst.radiusCard),
         onTap: onOpen,
