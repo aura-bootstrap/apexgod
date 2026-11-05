@@ -94,6 +94,7 @@ class _RunPageState extends State<RunPage> {
   Widget build(BuildContext context) {
     _scrollLogToEnd();
     final tk = st.selectedTask;
+    final showLogs = st.logs.isNotEmpty || (tk != null && !tk.canRun);
     return CenteredContent(
       child: Column(children: [
         Expanded(
@@ -110,8 +111,10 @@ class _RunPageState extends State<RunPage> {
                 _inputCard(tk),
                 const SizedBox(height: 16),
                 _artifactsCard(tk),
-                const SizedBox(height: 16),
-                _logConsole(),
+                if (showLogs) ...[
+                  const SizedBox(height: 16),
+                  _logConsole(),
+                ],
               ],
             ],
           ),

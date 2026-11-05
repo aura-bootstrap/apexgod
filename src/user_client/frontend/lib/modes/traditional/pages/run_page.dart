@@ -99,6 +99,10 @@ class _RunPageState extends State<RunPage> {
     _scrollLogToEnd();
     _scrollGridOnNewVersion();
     final pct = st.totalProgress;
+    final tk = st.selectedTask;
+    final showLogs = st.logs.isNotEmpty ||
+        st.running ||
+        (tk != null && tk.status != 'created');
     return CenteredContent(
       child: Column(children: [
         Expanded(
@@ -110,12 +114,14 @@ class _RunPageState extends State<RunPage> {
               _statRow(),
               const SizedBox(height: 16),
               _totalCard(pct),
-              const SizedBox(height: 16),
               if (st.tasks.isNotEmpty) ...[
-                _taskGrid(),
                 const SizedBox(height: 16),
+                _taskGrid(),
               ],
-              _logConsole(),
+              if (showLogs) ...[
+                const SizedBox(height: 16),
+                _logConsole(),
+              ],
             ],
           ),
         ),
@@ -484,6 +490,7 @@ class _RunPageState extends State<RunPage> {
     return Builder(builder: (context) {
       final t = context.tokens;
       return Container(
+        key: const Key('run-log-console'),
         decoration: BoxDecoration(
           color: t.consoleBg,
           borderRadius: BorderRadius.circular(AppConst.radiusCard),

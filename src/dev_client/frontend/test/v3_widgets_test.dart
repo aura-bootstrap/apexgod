@@ -365,6 +365,33 @@ void main() {
   });
 
 
+  testWidgets('RunPage hides logs before a draft runs and shows them after run request', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    TaskInfo task(bool runRequested) => TaskInfo(
+          sequence: 1,
+          id: 'job-draft',
+          name: '草稿任务',
+          status: runRequested ? 'running' : 'queued',
+          remoteStatus: runRequested ? 'running' : '',
+          runRequested: runRequested,
+          createdAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+          updatedAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+        );
+    harness.state.taskList = [task(false)];
+    harness.state.selectedTaskId = 'job-draft';
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('run-log-console')), findsNothing);
+
+    harness.state.taskList = [task(true)];
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+    expect(find.text('任务状态变化和引擎日志会显示在这里'), findsOneWidget);
+  });
+
   testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
     final detail = detailWith(

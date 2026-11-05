@@ -82,6 +82,7 @@ void main() {
     expect(find.text('本地：待下载'), findsOneWidget);
     expect(find.text('远端：已完成'), findsOneWidget);
     expect(find.text('远端已生成，等待手动下载；重启不会自动下载。'), findsOneWidget);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
     expect(find.text('下载产物'), findsOneWidget);
     expect(find.text('取消任务'), findsNothing);
   });
@@ -200,6 +201,27 @@ void main() {
         matching: find.byWidgetPredicate((w) => w is FilledButton)));
     expect(run.onPressed, isNotNull);
     expect(find.text('取消任务'), findsNothing);
+  });
+
+  testWidgets('运行页:任务开始前隐藏日志,请求运行后无日志也显示', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 'job-draft', status: 'queued', runRequested: false),
+    ];
+    state.selectedTaskId = 'job-draft';
+    await pump(t, state);
+    expect(find.byKey(const Key('run-log-console')), findsNothing);
+
+    state.taskList = [
+      demoTask(
+        id: 'job-draft',
+        status: 'running',
+        remoteStatus: 'running',
+      ),
+    ];
+    await pump(t, state);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+    expect(find.text('任务状态变化和引擎日志会显示在这里'), findsOneWidget);
   });
 
   testWidgets('运行页:未选任务时引导去任务页', (t) async {

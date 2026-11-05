@@ -116,6 +116,22 @@ void main() {
     expect(t.getSize(btn), const Size(132, 40));
   });
 
+  testWidgets('运行日志:任务开始前隐藏,开始运行后无日志也显示', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 9, status: 'created', done: 0)];
+    state.selectedTaskId = 9;
+    state.ffmpegReady = true;
+    await pump(t, state);
+    expect(find.byKey(const Key('run-log-console')), findsNothing);
+
+    state.taskList = [demoTask(id: 9, status: 'running', done: 0)];
+    state.running = true;
+    state.runningTaskId = 9;
+    await pump(t, state);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+    expect(find.text('点击「开始生成」后此处实时输出引擎日志'), findsOneWidget);
+  });
+
   testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
     final state = makeState();
     state.logs.add(const LogLine('12:49:16', '==== 开始运行 ====', LogKind.stage));
