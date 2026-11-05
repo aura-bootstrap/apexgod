@@ -63,43 +63,41 @@ void main() {
     expect(icon.color, tester.element(capsule).tokens.primaryInk);
   });
 
-  testWidgets('默认选中另一模式并展示目标预览与确认路径', (tester) async {
+  testWidgets('默认选中另一模式并展示双卡与确认路径', (tester) async {
     await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => null);
     await openDialog(tester);
 
     final dialog = find.byKey(const Key('work-mode-dialog'));
     final t = tester.element(dialog).tokens;
-    expect(find.text('选择目标，预览结果'), findsOneWidget);
+    expect(find.text('工作区设置'), findsOneWidget);
     expect(find.text('切换工作模式'), findsOneWidget);
-    expect(find.text('模式名称与当前身份固定显示，绿色“目标”才是本次切换方向。'), findsOneWidget);
+    expect(find.text('选择本次要使用的创作流程，目标模式会以绿色标出。'), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-dialog-dismiss')), findsOneWidget);
     final current = find.byKey(const Key('work-mode-current-summary'));
+    expect(find.descendant(of: current, matching: find.text('请选择目标模式')), findsOneWidget);
     expect(find.descendant(of: current, matching: find.text('当前模式')), findsOneWidget);
     expect(find.descendant(of: current, matching: find.text('生成模式')), findsOneWidget);
     expect(find.text('目标'), findsOneWidget);
     expect(find.text('当前'), findsOneWidget);
-    expect(find.text('批量处理既有素材'), findsOneWidget);
-    expect(find.text('生成并分发新素材'), findsOneWidget);
+    expect(find.text('母版拼接 · 重叠检测 · 批量切片'), findsOneWidget);
+    expect(find.text('模板编排 · 素材生成 · 下载分发'), findsOneWidget);
     expect(
       tester.getTopLeft(find.byKey(const Key('work-mode-card-traditional'))).dx,
       lessThan(tester.getTopLeft(find.byKey(const Key('work-mode-card-ai'))).dx),
     );
 
     final targetCard = modeCard(tester, WorkMode.traditional);
-    expect(targetCard.color, t.surface);
-    expect(
-      (targetCard.shape! as RoundedRectangleBorder).side.color,
-      t.primary.withValues(alpha: .35),
-    );
-    expect(modeCard(tester, WorkMode.ai).color, Colors.transparent);
-    final preview = find.byKey(const Key('work-mode-result'));
-    expect(find.descendant(of: preview, matching: find.text('切片模式')), findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.text('母版拼接 · 重叠检测 · 批量切片')), findsOneWidget);
-    expect(find.text('切换后进入切片工作区'), findsOneWidget);
+    expect(targetCard.color, Color.lerp(t.surface, t.primarySoft, .42));
+    expect((targetCard.shape! as RoundedRectangleBorder).side.color, t.primary);
+    final currentCard = modeCard(tester, WorkMode.ai);
+    expect(currentCard.color, t.surface);
+    expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.border);
+    expect(find.byKey(const Key('work-mode-result')), findsNothing);
     final path = find.byKey(const Key('work-mode-transition'));
     expect(find.descendant(of: path, matching: find.text('确认路径')), findsOneWidget);
     expect(find.descendant(of: path, matching: find.text('生成模式')), findsOneWidget);
     expect(find.descendant(of: path, matching: find.text('切片模式')), findsOneWidget);
-    expect(find.text('选择当前模式时，切换按钮会自动禁用。'), findsOneWidget);
+    expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
     expect(find.text('切换到切片模式'), findsOneWidget);
     expect(confirmEnabled(tester), isTrue);
   });
@@ -120,7 +118,7 @@ void main() {
 
     expect(find.text('目标'), findsNothing);
     expect(find.text('当前'), findsOneWidget);
-    expect(find.text('这是当前工作区，无需切换'), findsOneWidget);
+    expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
     expect(find.text('当前已使用此模式'), findsOneWidget);
     expect(confirmEnabled(tester), isFalse);
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
@@ -130,7 +128,7 @@ void main() {
     await tester.tap(find.byKey(const Key('work-mode-traditional')));
     await tester.pumpAndSettle();
     expect(find.text('目标'), findsOneWidget);
-    expect(find.text('切换后进入切片工作区'), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-result')), findsNothing);
     expect(confirmEnabled(tester), isTrue);
   });
 
@@ -146,7 +144,6 @@ void main() {
     );
     await openDialog(tester);
     expect(find.text('切换到生成模式'), findsOneWidget);
-    expect(find.text('切换后进入生成工作区'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
@@ -173,7 +170,9 @@ void main() {
     await openDialog(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('work-mode-result')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-result')), findsNothing);
+    expect(find.byKey(const Key('work-mode-card-traditional')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-card-ai')), findsOneWidget);
     expect(find.byKey(const Key('work-mode-transition')), findsOneWidget);
     expect(find.byKey(const Key('work-mode-confirm')), findsOneWidget);
   });
