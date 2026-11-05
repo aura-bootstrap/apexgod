@@ -1115,10 +1115,7 @@ void main() {
       );
     }
     expect(
-      tester.getTopLeft(find.ancestor(
-        of: find.text('CPU 0%'),
-        matching: find.byType(Container),
-      ).first).dx,
+      tester.getTopLeft(find.byKey(const ValueKey('usage-CPU'))).dx,
       8,
     );
     expect(find.descendant(of: deps, matching: find.text('依赖检查')), findsOneWidget);

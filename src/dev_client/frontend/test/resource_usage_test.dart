@@ -50,6 +50,20 @@ class _ResumeResourceClient extends _ResourceClient {
       const TaskWindow([], 0, false, false);
 }
 
+class _BubbleClient extends EngineClient {
+  double cpu = 92;
+
+  @override
+  Future<Map<String, dynamic>> ffmpegStatus() async => {
+        'phase': 'ready',
+        'ready': true,
+        'cpu_usage': cpu,
+        'gpu_usage': 10,
+        'mem_usage': 10,
+        'process_count': 1,
+      };
+}
+
 void main() {
   testWidgets('点击续跑后立即启动资源轮询', (t) async {
     final client = _ResumeResourceClient();
@@ -144,27 +158,20 @@ void main() {
       findsNothing,
     );
 
-    Container badge(String label) => t.widget<Container>(
-          find
-              .ancestor(
-                of: find.text(label),
-                matching: find.byWidgetPredicate(
-                    (w) => w is Container && w.decoration is BoxDecoration),
-              )
-              .first,
-        );
-    final cpuDecoration = badge('CPU 27%').decoration! as BoxDecoration;
-    final gpuDecoration = badge('GPU 64%').decoration! as BoxDecoration;
-    final memDecoration = badge('MEM 18%').decoration! as BoxDecoration;
-    expect(cpuDecoration.color, usageBadgeColor(27.4));
-    expect(gpuDecoration.color, usageBadgeColor(63.6));
-    expect(memDecoration.color, usageBadgeColor(18.2));
-    expect(cpuDecoration.color, isNot(gpuDecoration.color));
-    expect(memDecoration.color, isNot(gpuDecoration.color));
+    final base = buildAppTheme().extension<AppTokens>()!.primary;
+    Color bulb(String prefix) =>
+        (t.widget<Container>(find.byKey(ValueKey('usage-bulb-$prefix')))
+                .decoration! as BoxDecoration)
+            .color!;
+    expect(bulb('CPU'), usageBadgeColor(27.4, base));
+    expect(bulb('GPU'), usageBadgeColor(63.6, base));
+    expect(bulb('MEM'), usageBadgeColor(18.2, base));
+    expect(bulb('CPU'), isNot(bulb('GPU')));
+    expect(bulb('MEM'), isNot(bulb('GPU')));
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('资源徽章保持扁胶囊形状,且个位与两位数百分比尺寸一致', (t) async {
+  testWidgets('监控徽章个位与两位数百分比尺寸一致且高度不超过 20', (t) async {
     t.view.physicalSize = const Size(1440, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -194,13 +201,8 @@ void main() {
         ),
       ));
       await t.pump();
-      return t.getSize(find
-          .ancestor(
-            of: find.text(label),
-            matching: find.byWidgetPredicate(
-                (w) => w is Container && w.decoration is BoxDecoration),
-          )
-          .first);
+      return t.getSize(
+          find.byKey(ValueKey('usage-${label.split(' ').first}')));
     }
 
     final cpuSingle = await badgeSize(7, 'CPU 7%');
@@ -215,11 +217,59 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('资源徽章颜色从蓝色连续过渡到红色', () {
-    expect(HSVColor.fromColor(usageBadgeColor(0)).hue, 240);
-    expect(HSVColor.fromColor(usageBadgeColor(50)).hue, 120);
-    expect(HSVColor.fromColor(usageBadgeColor(100)).hue, 0);
-    expect(usageBadgeColor(-1), usageBadgeColor(0));
-    expect(usageBadgeColor(101), usageBadgeColor(100));
+  test('资源徽章颜色低载取主题色,随负载渐入琥珀与红', () {
+    const base = Color(0xFF16A249);
+    const amber = Color(0xFFF59E0B);
+    const red = Color(0xFFEF4444);
+    const redDeep = Color(0xFFDC2626);
+    expect(usageBadgeColor(0, base), base);
+    expect(usageBadgeColor(35, base), base);
+    expect(usageBadgeColor(60, base), amber);
+    expect(usageBadgeColor(85, base), red);
+    expect(usageBadgeColor(100, base), redDeep);
+    expect(usageBadgeColor(50, base), isNot(base));
+    expect(usageBadgeColor(-1, base), usageBadgeColor(0, base));
+    expect(usageBadgeColor(101, base), usageBadgeColor(100, base));
+  });
+
+  testWidgets('高载汞柱末端冒泡,回落低载后停止', (t) async {
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+
+    final client = _BubbleClient();
+    final state = AppState(client)
+      ..ffmpegReady = true
+      ..ffmpegPhase = 'ready'
+      ..ffmpegInfo = 'ffmpeg 就绪(内置)';
+    addTearDown(state.dispose);
+    await state.refreshFFmpeg();
+
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: AnimatedBuilder(
+        animation: state,
+        builder: (context, _) => AppShell(
+          state: state,
+          currentNav: 'tasks',
+          onNav: (_) {},
+          workMode: WorkMode.traditional,
+          onSwitchWorkMode: (_) async => null,
+          child: const SizedBox(),
+        ),
+      ),
+    ));
+    await t.pump();
+    expect(find.byKey(const ValueKey('usage-bubble-CPU')), findsOneWidget);
+    expect(find.byKey(const ValueKey('usage-bubble-GPU')), findsNothing);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('usage-bubble-CPU')), findsOneWidget);
+
+    client.cpu = 40;
+    await state.refreshFFmpeg();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.byKey(const ValueKey('usage-bubble-CPU')), findsNothing);
+    expect(t.takeException(), isNull);
   });
 }

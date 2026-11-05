@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
@@ -580,44 +581,179 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
-Color usageBadgeColor(double value) {
-  final ratio = value.clamp(0, 100).toDouble() / 100;
-  return HSVColor.fromAHSV(1, 240 * (1 - ratio), 0.72, 0.92).toColor();
+Color usageBadgeColor(double value, Color base) {
+  final v = value.clamp(0, 100).toDouble();
+  const amber = Color(0xFFF59E0B);
+  const red = Color(0xFFEF4444);
+  const redDeep = Color(0xFFDC2626);
+  if (v <= 60) {
+    final ratio = math.pow(math.max(0.0, (v - 35) / 25), 1.2).toDouble();
+    return Color.lerp(base, amber, ratio)!;
+  }
+  if (v <= 85) return Color.lerp(amber, red, (v - 60) / 25)!;
+  return Color.lerp(red, redDeep, (v - 85) / 15)!;
 }
 
-Widget _usageBadge(String label, double value, AppTokens t) {
-  final background = usageBadgeColor(value);
-  final foreground =
-      ThemeData.estimateBrightnessForColor(background) == Brightness.dark
-      ? t.surface
-      : t.ink;
-  final style = TextStyle(
-    fontSize: 10,
-    fontWeight: FontWeight.w700,
-    color: foreground,
-    // 等宽数字:同位数的不同数值宽度严格相等,配合下面的占位串彻底消除抖动
-    fontFeatures: const [FontFeature.tabularFigures()],
-  );
-  // 用隐藏的两位数占位串撑出固定宽度:个位→两位数切换时宽度不变,状态栏不抖动。
-  // 走真实 Text 渲染管线度量(手工 TextPainter 取不到主题字体,量出的宽度偏窄);
-  // Stack 只按最大子级收缩,不像 Container.alignment 那样竖直撑满行高把胶囊拉厚。
-  final prefix = label.split(' ').first;
-  final probe = '$prefix 99%';
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(99),
-      border: Border.all(color: Color.lerp(background, t.ink, 0.18)!),
-    ),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        ExcludeSemantics(
-          child: Opacity(opacity: 0, child: Text(probe, style: style)),
-        ),
-        Text(label, style: style),
-      ],
-    ),
-  );
+/// 水银温度计监控(设计方案9):球泡+汞柱,柱长=百分比;
+/// 低载主题色,35-60% 渐入琥珀,60%+ 转红,>=85% 柱末端冒泡。
+class _UsageBadge extends StatefulWidget {
+  final String label;
+  final double value;
+  final AppTokens t;
+  const _UsageBadge(this.label, this.value, this.t);
+
+  @override
+  State<_UsageBadge> createState() => _UsageBadgeState();
 }
+
+class _UsageBadgeState extends State<_UsageBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bubble;
+
+  @override
+  void initState() {
+    super.initState();
+    _bubble = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    );
+    if (widget.value >= 85) _bubble.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_UsageBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value >= 85 && !_bubble.isAnimating) {
+      _bubble.repeat();
+    } else if (widget.value < 85 && _bubble.isAnimating) {
+      _bubble.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _bubble.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    final prefix = widget.label.split(' ').first;
+    final percent = widget.label.substring(prefix.length + 1);
+    // 等宽数字+隐藏两位数占位串:个位→两位数切换宽度不变,状态栏不抖动。
+    final labelStyle = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w700,
+      color: t.ink,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final valueStyle = labelStyle.copyWith(fontWeight: FontWeight.w800);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.value.clamp(0, 100).toDouble()),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOut,
+      builder: (context, v, _) {
+        final load = usageBadgeColor(v, t.primary);
+        final valueInk = Color.lerp(load, t.ink, 0.28)!;
+        return Row(
+          key: ValueKey('usage-$prefix'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              key: ValueKey('usage-bulb-$prefix'),
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: load,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: load.withValues(alpha: .25),
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 64,
+              height: 8,
+              child: Stack(
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: t.ink.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                  Container(
+                    key: ValueKey('usage-mercury-$prefix'),
+                    width: 64 * v / 100,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color.lerp(load, Colors.white, 0.3)!, load],
+                      ),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                  if (widget.value >= 85)
+                    Positioned(
+                      right: 2,
+                      bottom: 2,
+                      child: AnimatedBuilder(
+                        animation: _bubble,
+                        builder: (context, _) => Transform.translate(
+                          offset: Offset(0, -6 * _bubble.value),
+                          child: Opacity(
+                            opacity: 0.9 * (1 - _bubble.value),
+                            child: Container(
+                              key: ValueKey('usage-bubble-$prefix'),
+                              width: 3,
+                              height: 3,
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Stack(
+              children: [
+                ExcludeSemantics(
+                  child: Opacity(
+                    opacity: 0,
+                    child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: '$prefix ', style: labelStyle),
+                        TextSpan(text: '99%', style: valueStyle),
+                      ]),
+                    ),
+                  ),
+                ),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: '$prefix ', style: labelStyle),
+                    TextSpan(
+                      text: percent,
+                      style: valueStyle.copyWith(color: valueInk),
+                    ),
+                  ]),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+Widget _usageBadge(String label, double value, AppTokens t) =>
+    _UsageBadge(label, value, t);
