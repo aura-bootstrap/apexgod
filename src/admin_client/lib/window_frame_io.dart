@@ -6,9 +6,10 @@ import 'package:window_manager/window_manager.dart';
 import 'theme.dart';
 import 'widgets/themed_logo.dart';
 
-Future<void> initAdminWindow() async {
+Future<void> initAdminWindow({required String title}) async {
   if (!Platform.isWindows) return;
   await windowManager.ensureInitialized();
+  await windowManager.setTitle(title);
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
       size: Size(1180, 760),
@@ -25,15 +26,20 @@ Future<void> initAdminWindow() async {
 
 class AdminWindowFrame extends StatelessWidget {
   final Widget child;
+  final String versionLabel;
 
-  const AdminWindowFrame({super.key, required this.child});
+  const AdminWindowFrame({
+    super.key,
+    required this.child,
+    required this.versionLabel,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (!Platform.isWindows) return child;
     return Column(
       children: [
-        const _TitleBar(),
+        _TitleBar(versionLabel: versionLabel),
         Expanded(child: child),
       ],
     );
@@ -41,7 +47,9 @@ class AdminWindowFrame extends StatelessWidget {
 }
 
 class _TitleBar extends StatelessWidget {
-  const _TitleBar();
+  final String versionLabel;
+
+  const _TitleBar({required this.versionLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +75,7 @@ class _TitleBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 9),
                       Text(
-                        '挂载生成器',
+                        '峰神引擎-挂载生成器',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -85,7 +93,7 @@ class _TitleBar extends StatelessWidget {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          '管理版',
+                          versionLabel,
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,

@@ -32,7 +32,8 @@ Future<void> exerciseResponsiveShell(
   ));
   await tester.pumpAndSettle();
   expect(find.byType(AppBar), findsOneWidget);
-  expect(find.text('挂载生成器'), findsOneWidget);
+  expect(find.text('峰神引擎-挂载生成器'), findsOneWidget);
+  expect(find.text('开发版 v${traditional.kAppVersion}'), findsOneWidget);
   expect(find.byKey(const Key('theme-color-capsule')), findsOneWidget);
   expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
   expect(find.byKey(const Key('deps-check-capsule')), findsOneWidget);

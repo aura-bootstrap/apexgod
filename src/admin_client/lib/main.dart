@@ -30,11 +30,12 @@ const kAppVersion = '3.13.0';
 
 /// 管理版标识(三端统一命名:开发版/用户版/管理版)。
 const kAppEdition = '管理版';
+const kAppDisplayName = '峰神引擎-挂载生成器($kAppEdition) v$kAppVersion';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
-  await initAdminWindow();
+  await initAdminWindow(title: kAppDisplayName);
   final themeColor = await UiSettings.loadThemeColor();
   final engine = AdminEngineBootstrap();
   try {
@@ -68,6 +69,7 @@ class EngineUnavailableApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      title: kAppDisplayName,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(themeColor),
       themeMode: ThemeMode.light,
@@ -135,7 +137,7 @@ class _AdminAppState extends State<AdminApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '挂载生成器(管理版)',
+      title: kAppDisplayName,
       debugShowCheckedModeBanner: false,
       // 日期选择器等 Material 控件全中文(不跟随系统语言)
       locale: const Locale('zh', 'CN'),
@@ -164,7 +166,10 @@ class _AdminAppState extends State<AdminApp> {
           } else {
             page = LoginPage(state: st);
           }
-          return AdminWindowFrame(child: page);
+          return AdminWindowFrame(
+            versionLabel: '$kAppEdition v$kAppVersion',
+            child: page,
+          );
         },
       ),
     );

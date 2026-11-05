@@ -247,7 +247,7 @@ class _V3TitleBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 9),
                 Flexible(
-                  child: Text('挂载生成器',
+                  child: Text('峰神引擎-挂载生成器',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
                 ),
@@ -255,7 +255,7 @@ class _V3TitleBar extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(color: t.primarySoft, borderRadius: BorderRadius.circular(20)),
-                  child: Text('开发版', style: TextStyle(fontSize: 10, color: t.primaryInk)),
+                  child: Text('开发版 v$kAppVersion', style: TextStyle(fontSize: 10, color: t.primaryInk)),
                 ),
               ]),
             ),

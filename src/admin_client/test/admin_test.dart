@@ -18,6 +18,7 @@ import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/token_store.dart';
 import 'package:fengshen_admin_client/util.dart';
+import 'package:fengshen_admin_client/window_frame.dart';
 import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 Map<String, dynamic> _sevenDomainConfig({
@@ -715,6 +716,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('本人·不可操作'), findsOneWidget);
     expect(find.text('禁用'), findsOneWidget);
+  });
+
+  testWidgets('窗口标题栏:完整产品名、版本类型和版本号', (t) async {
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: AdminWindowFrame(
+        versionLabel: '$kAppEdition v$kAppVersion',
+        child: const Scaffold(),
+      ),
+    ));
+    expect(find.text('峰神引擎-挂载生成器'), findsOneWidget);
+    expect(find.text('管理版 v$kAppVersion'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('窄屏 Drawer:同款品牌侧栏可打开、导航并自动收起', (t) async {

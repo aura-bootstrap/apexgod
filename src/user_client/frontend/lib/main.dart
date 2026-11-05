@@ -14,11 +14,13 @@ import 'work_mode.dart';
 
 /// 合并单程序的对外版本号(引擎 -app-version 上报;授权服务端据此路由配置版本线)。
 const kMergedAppVersion = '3.13.0';
+const kAppDisplayName = '峰神引擎-挂载生成器(用户版) v$kMergedAppVersion';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
   await windowManager.ensureInitialized();
+  await windowManager.setTitle(kAppDisplayName);
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
       size: Size(1180, 760),
@@ -70,7 +72,7 @@ class _FengshenAppState extends State<FengshenApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '挂载生成器(用户版)',
+      title: kAppDisplayName,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(_themeColor),
       themeMode: ThemeMode.light,
