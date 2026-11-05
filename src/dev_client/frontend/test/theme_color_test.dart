@@ -45,23 +45,24 @@ void main() {
     expect(ThemeColor.fromWire(null, ThemeColor.blue), ThemeColor.blue);
   });
 
-  testWidgets('三张界面预览应用主题色，明暗切换与换色正交', (tester) async {
+  testWidgets('固定白色浅色，主题预览与切换只改变品牌色', (tester) async {
     await tester.pumpWidget(const _ThemeHarness());
+    var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.light);
+    expect(app.theme!.scaffoldBackgroundColor, const Color(0xFFFFFFFF));
+    expect(find.byKey(const Key('theme-color-toggle-mode')), findsNothing);
+
     await tester.tap(find.byKey(const Key('theme-color-switch')));
     await tester.pumpAndSettle();
-
     expect(find.byKey(const Key('theme-color-dialog')), findsOneWidget);
     expect(find.text('主要操作'), findsNWidgets(3));
     for (final color in ThemeColor.values) {
       final preview = find.byKey(Key('theme-color-preview-${color.wire}'));
-      expect(preview, findsOneWidget);
-      expect(
-        find.descendant(of: preview, matching: find.byType(FilledButton)),
-        findsOneWidget,
-      );
       final theme = tester.widget<Theme>(
         find.descendant(of: preview, matching: find.byType(Theme)).first,
       );
+      expect(theme.data.brightness, Brightness.light);
+      expect(theme.data.scaffoldBackgroundColor, const Color(0xFFFFFFFF));
       expect(
         theme.data.extension<AppTokens>()!.primary,
         ThemePalette.of(color, Brightness.light).primary,
@@ -70,38 +71,21 @@ void main() {
 
     await tester.tap(find.byKey(const Key('theme-color-green')));
     await tester.pumpAndSettle();
-    var harness = tester.state<_ThemeHarnessState>(find.byType(_ThemeHarness));
+    final harness = tester.state<_ThemeHarnessState>(find.byType(_ThemeHarness));
     expect(harness.color, ThemeColor.green);
-    expect(harness.mode, ThemeMode.light);
     expect(find.byKey(const Key('theme-color-dialog')), findsNothing);
     final dot = tester.widget<Container>(find.byKey(const Key('theme-color-dot')));
     expect((dot.decoration! as BoxDecoration).color, const Color(0xFF16A249));
 
     await tester.tap(find.byKey(const Key('theme-color-switch')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('theme-color-toggle-mode')));
-    await tester.pumpAndSettle();
-    harness = tester.state<_ThemeHarnessState>(find.byType(_ThemeHarness));
-    expect(harness.mode, ThemeMode.dark);
-    expect(harness.color, ThemeColor.green);
-    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
-    for (final color in ThemeColor.values) {
-      final preview = find.byKey(Key('theme-color-preview-${color.wire}'));
-      final theme = tester.widget<Theme>(
-        find.descendant(of: preview, matching: find.byType(Theme)).first,
-      );
-      expect(theme.data.brightness, Brightness.dark);
-      expect(
-        theme.data.extension<AppTokens>()!.primary,
-        ThemePalette.of(color, Brightness.dark).primary,
-      );
-    }
-
     await tester.tap(find.byKey(const Key('theme-color-blue')));
     await tester.pumpAndSettle();
-    harness = tester.state<_ThemeHarnessState>(find.byType(_ThemeHarness));
     expect(harness.color, ThemeColor.blue);
-    expect(harness.mode, ThemeMode.dark);
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.light);
+    expect(app.theme!.scaffoldBackgroundColor, const Color(0xFFFFFFFF));
+    expect(find.byKey(const Key('theme-color-toggle-mode')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
@@ -115,23 +99,18 @@ class _ThemeHarness extends StatefulWidget {
 
 class _ThemeHarnessState extends State<_ThemeHarness> {
   ThemeColor color = ThemeColor.purple;
-  ThemeMode mode = ThemeMode.light;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       theme: buildAppTheme(color),
-      darkTheme: buildAppDarkTheme(color),
-      themeMode: mode,
+      themeMode: ThemeMode.light,
       home: Scaffold(
         body: Align(
           alignment: Alignment.bottomRight,
           child: ThemeColorCapsule(
             currentColor: color,
             onColorChanged: (next) => setState(() => color = next),
-            onCycleTheme: () => setState(() {
-              mode = mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-            }),
           ),
         ),
       ),

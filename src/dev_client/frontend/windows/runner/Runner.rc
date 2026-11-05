@@ -1,4 +1,4 @@
-// Microsoft Visual C++ generated resource script.
+﻿// Microsoft Visual C++ generated resource script.
 //
 #pragma code_page(65001)
 #include "resource.h"
@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.fengshen" "\0"
-            VALUE "FileDescription", "fengshen_dev_client" "\0"
+            VALUE "FileDescription", "挂载生成器(开发版)" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "fengshen_dev_client" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.fengshen. All rights reserved." "\0"
             VALUE "OriginalFilename", "fengshen_ui.exe" "\0"
-            VALUE "ProductName", "fengshen_dev_client" "\0"
+            VALUE "ProductName", "挂载生成器(开发版)" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -38,23 +38,6 @@ class UiSettings {
     } catch (_) {}
   }
 
-  static Future<ThemeMode> loadThemeMode() async {
-    final j = await _readAll();
-    return switch (j['theme']) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.light, // 默认浅色
-    };
-  }
-
-  static Future<void> saveThemeMode(ThemeMode m) => _writeAll({
-        'theme': switch (m) {
-          ThemeMode.light => 'light',
-          ThemeMode.dark => 'dark',
-          _ => 'system',
-        },
-      });
-
   static Future<ThemeColor> loadThemeColor() async =>
       ThemeColor.fromWire((await _readAll())['theme_color'], ThemeColor.green);
 

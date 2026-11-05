@@ -1,6 +1,6 @@
 # fengshen_admin_client
 
-峰神授权码管理端（Flutter + 本地 Go 引擎）。两级管理员：root 拥有所有功能管理权（账号 + 业务），admin 只管业务。
+挂载生成器(管理版)（Flutter + 本地 Go 引擎）。两级管理员：root 拥有所有功能管理权（账号 + 业务），admin 只管业务。
 
 ## 引擎与登录态
 

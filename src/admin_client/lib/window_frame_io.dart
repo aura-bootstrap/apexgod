@@ -70,7 +70,7 @@ class _TitleBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 9),
                       Text(
-                        '峰神引擎 · 切片生成器',
+                        '挂载生成器',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,

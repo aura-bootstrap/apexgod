@@ -14,7 +14,7 @@ import '../../theme.dart';
 import '../../widgets/top_toast.dart';
 import '../../work_mode.dart';
 
-/// AI 模式(原 V3 生成链)根视图。
+/// 生成模式(原 V3 生成链)根视图。
 ///
 /// 单一引擎由上层 `MergedRoot` 的 [EngineBootstrap] 拉起一次;本根仅 attach 复用
 /// 同一 loopback 连接与令牌,不自己拉进程、不接管窗口生命周期(均由 MergedRoot 统一)。
@@ -24,9 +24,7 @@ class AiRoot extends StatefulWidget {
   final EngineBootstrap? bootstrap;
   final Future<String?> Function(WorkMode target)? onSwitchWorkMode;
   final DepsCheckHandler? onCheckDeps;
-  final ThemeMode themeMode;
   final ThemeColor themeColor;
-  final VoidCallback? onCycleTheme;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
@@ -37,9 +35,7 @@ class AiRoot extends StatefulWidget {
     this.bootstrap,
     this.onSwitchWorkMode,
     this.onCheckDeps,
-    this.themeMode = ThemeMode.light,
     this.themeColor = ThemeColor.green,
-    this.onCycleTheme,
     this.onThemeColorChanged,
     this.onRegisterTeardown,
     this.engineClient,
@@ -90,7 +86,7 @@ class _AiRootState extends State<AiRoot> {
     if (mounted) setState(() => booting = false);
   }
 
-  /// 离开 AI 模式前的门禁:确认运行状态、无在跑/排队任务,再委托上层换模式。
+  /// 离开生成模式前的门禁:确认运行状态、无在跑/排队任务,再委托上层换模式。
   Future<String?> _handleSwitch(WorkMode target) async {
     if (target == WorkMode.ai) return null;
     final bool confirmed;
@@ -181,9 +177,7 @@ class _AiRootState extends State<AiRoot> {
           workMode: WorkMode.ai,
           onSwitchWorkMode: _handleSwitch,
           onCheckDeps: widget.onCheckDeps,
-          themeMode: widget.themeMode,
           themeColor: widget.themeColor,
-          onCycleTheme: widget.onCycleTheme ?? () {},
           onThemeColorChanged: widget.onThemeColorChanged,
           child: page,
         );

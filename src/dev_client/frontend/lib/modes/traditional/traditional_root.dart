@@ -15,7 +15,7 @@ import 'widgets/ffmpeg_help_dialog.dart';
 import '../../widgets/top_toast.dart';
 import '../../work_mode.dart';
 
-/// 传统模式(原 V2 切片链)根视图。
+/// 切片模式(原 V2 切片链)根视图。
 ///
 /// 单一引擎由上层 `MergedRoot` 的 [EngineBootstrap] 拉起一次;本根仅 attach 复用
 /// 同一 loopback 连接与令牌,不自己拉进程、不接管窗口生命周期(均由 MergedRoot 统一)。
@@ -27,9 +27,7 @@ class TraditionalRoot extends StatefulWidget {
   final void Function(Future<void> Function() teardown)? onRegisterTeardown;
   final EngineClient? engineClient;
   final DepsCheckHandler? onCheckDeps;
-  final ThemeMode themeMode;
   final ThemeColor themeColor;
-  final VoidCallback? onCycleTheme;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
 
   const TraditionalRoot({
@@ -39,9 +37,7 @@ class TraditionalRoot extends StatefulWidget {
     this.onRegisterTeardown,
     this.engineClient,
     this.onCheckDeps,
-    this.themeMode = ThemeMode.light,
     this.themeColor = ThemeColor.green,
-    this.onCycleTheme,
     this.onThemeColorChanged,
   });
 
@@ -109,7 +105,7 @@ class _TraditionalRootState extends State<TraditionalRoot> {
     if (mounted) setState(() => booting = false);
   }
 
-  /// 离开传统模式前的门禁:确认运行状态、无在跑/排队任务,再委托上层换模式。
+  /// 离开切片模式前的门禁:确认运行状态、无在跑/排队任务,再委托上层换模式。
   Future<String?> _handleSwitch(WorkMode target) async {
     if (target == WorkMode.traditional) return null;
     try {
@@ -213,8 +209,6 @@ class _TraditionalRootState extends State<TraditionalRoot> {
               state.refreshRunState();
             }
           },
-          themeMode: widget.themeMode,
-          onCycleTheme: widget.onCycleTheme ?? () {},
           workMode: WorkMode.traditional,
           onSwitchWorkMode: _handleSwitch,
           onCheckDeps: widget.onCheckDeps,

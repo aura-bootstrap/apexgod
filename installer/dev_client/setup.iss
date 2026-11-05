@@ -1,8 +1,8 @@
-; 峰神引擎-切片生成器(开发版)Windows 安装包(Inno Setup 6)—— 开发版(全参数面板可调,不连服务器)
+﻿; 挂载生成器(开发版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
-; 产物: installer\dev_client\output\峰神引擎-切片生成器-开发版-v3.0.0-installer.exe
+; 产物: installer\dev_client\output\挂载生成器-开发版-v3.0.0-installer.exe
 
-#define MyAppName "峰神引擎-切片生成器(开发版)"
+#define MyAppName "挂载生成器(开发版)"
 #define MyAppVersion "3.5.0"
 #define MyAppBuild "6"
 #define MyAppPublisher "峰神引擎"
@@ -29,7 +29,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#MyOutputDir}
-OutputBaseFilename=峰神引擎-切片生成器-开发版-v{#MyAppVersion}-installer
+OutputBaseFilename=挂载生成器-开发版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
 ; 音色 sidecar(venv+seed-vc 模型约 8.6GB)进包后超单 exe 4.2GB 上限,必须分卷;

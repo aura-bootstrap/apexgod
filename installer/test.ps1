@@ -545,13 +545,44 @@ Invoke-Test 'zip verification rejects a volume missing from the package' {
 Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2' {
   $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/user_client/setup.iss'))
   $make = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/user_client/make.ps1'))
-  Assert-True ($setup -match '#define MyAppName ".+ V3"') 'V3 shortcut identity reuses V2.'
+  Assert-True ($setup.Contains('#define MyAppName "挂载生成器(用户版)"')) 'User installer display name drifted.'
   Assert-True ($setup.Contains('AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}')) 'V3 AppId drifted.'
   Assert-True (-not $setup.Contains('AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}')) 'V3 reuses the V2 AppId.'
   Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\FengshenSlicerV3')) 'V3 install directory is not independent.'
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
   Assert-True ($setup.Contains('Type: files; Name: "{app}\v3-data\app.lock"')) 'Uninstall lock cleanup escaped the V3 data root.'
   Assert-True ($make.Contains("'v3-data'")) 'Packaging cleanup omits V3 runtime data.'
+}
+
+Invoke-Test 'mount generator names preserve internal identities and install directories' {
+  $cases = @(
+    @{ Channel = 'user'; Edition = '用户版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerV3'; Original = 'fengshen_ui.exe' },
+    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerInternal'; Original = 'fengshen_ui.exe' },
+    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'fengshen_card_admin.exe'; InstallDir = 'FengshenCardAdmin'; Original = 'fengshen_card_admin.exe' }
+  )
+  foreach ($case in $cases) {
+    $channel = $case.Channel
+    $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
+    Assert-True ($setup.Contains("#define MyAppName `"挂载生成器($($case.Edition))`"")) "$channel app name."
+    Assert-True ($setup.Contains("OutputBaseFilename=挂载生成器-$($case.Edition)-v{#MyAppVersion}-installer")) "$channel artifact name."
+    Assert-True ($setup.Contains("#define MyAppExeName `"$($case.Exe)`"")) "$channel executable identity changed."
+    Assert-True ($setup.Contains("DefaultDirName={localappdata}\Programs\$($case.InstallDir)")) "$channel install directory changed."
+    Assert-True (-not $setup.Contains('峰神引擎-切片生成器')) "$channel old installer name remains."
+
+    $frontend = if ($channel -eq 'admin') { 'src/admin_client' } else { "src/${channel}_client/frontend" }
+    $runner = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "$frontend/windows/runner/Runner.rc"))
+    Assert-True ($runner.Contains("VALUE `"ProductName`", `"挂载生成器($($case.Edition))`"")) "$runner product name."
+    Assert-True ($runner.Contains("VALUE `"FileDescription`", `"挂载生成器($($case.Edition))`"")) "$runner file description."
+    Assert-True ($runner.Contains("VALUE `"OriginalFilename`", `"$($case.Original)`"")) "$runner original filename changed."
+
+    $nativeTitle = switch ($case.Edition) {
+      '用户版' { '\u6302\u8F7D\u751F\u6210\u5668(\u7528\u6237\u7248)' }
+      '开发版' { '\u6302\u8F7D\u751F\u6210\u5668(\u5F00\u53D1\u7248)' }
+      '管理版' { '\u6302\u8F7D\u751F\u6210\u5668(\u7BA1\u7406\u7248)' }
+    }
+    $main = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "$frontend/windows/runner/main.cpp"))
+    Assert-True ($main.Contains($nativeTitle)) "$channel native window title."
+  }
 }
 
 Invoke-Test 'channel definitions use unified frontends and a single engine' {

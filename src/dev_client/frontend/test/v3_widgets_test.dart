@@ -316,8 +316,8 @@ void main() {
     expect(navUserConfig.map((item) => item.id), ['templates', 'generation', 'versions']);
     expect(tester.getSize(find.byKey(const Key('app-sidebar'))).width, 236);
     expect(find.byKey(const Key('sidebar-brand-logo')), findsOneWidget);
-    expect(find.text('峰神引擎'), findsOneWidget);
-    expect(find.text('切片生成器 开发版 v$kAppVersion'), findsOneWidget);
+    expect(find.text('挂载生成器'), findsNWidgets(2));
+    expect(find.text('挂载生成器 开发版 v$kAppVersion'), findsOneWidget);
     expect(find.byKey(const Key('nav-group-workspace')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
     final brandY = tester.getTopLeft(find.byKey(const Key('sidebar-brand-logo'))).dy;
@@ -342,7 +342,7 @@ void main() {
     expect(find.text('MEM 41%'), findsOneWidget);
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
     expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
-    expect(find.text('AI'), findsOneWidget);
+    expect(find.text('生成'), findsOneWidget);
     expect(find.text('工作模式'), findsOneWidget);
     expect(find.byIcon(Icons.repeat), findsOneWidget);
     expect(find.text('v$kAppVersion'), findsNothing);

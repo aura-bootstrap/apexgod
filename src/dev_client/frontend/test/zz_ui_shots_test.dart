@@ -59,8 +59,6 @@ void main() {
         onNav: (_) {},
         workMode: WorkMode.traditional,
         onSwitchWorkMode: (_) async => null,
-        themeMode: ThemeMode.light,
-        onCycleTheme: () {},
         child: TasksPage(state: state),
       ),
     ));
@@ -86,8 +84,6 @@ void main() {
         onNav: (_) {},
         workMode: WorkMode.traditional,
         onSwitchWorkMode: (_) async => null,
-        themeMode: ThemeMode.light,
-        onCycleTheme: () {},
         child: ConfigPageView(state: state, page: page),
       ),
     ));

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:fengshen_admin_client/settings.dart';
 import 'package:fengshen_admin_client/theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -32,29 +31,26 @@ void main() {
       await temp.delete(recursive: true);
     });
 
-    test('首启默认管理蓝，主题色与明暗模式合并读写互不覆盖', () async {
+    test('首启默认管理蓝，旧 dark 被忽略且其他设置键保留', () async {
       expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.light);
 
-      await UiSettings.saveThemeMode(ThemeMode.dark);
+      await file.writeAsString('{"theme":"dark","other":"keep"}');
       await UiSettings.saveThemeColor(ThemeColor.green);
 
       expect(await UiSettings.loadThemeColor(), ThemeColor.green);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.dark);
       expect(jsonDecode(await file.readAsString()), {
         'theme': 'dark',
         'theme_color': 'green',
+        'other': 'keep',
       });
     });
 
-    test('未知主题色回退管理蓝且保留明暗，损坏文件回退默认值', () async {
+    test('未知主题色回退管理蓝，损坏文件回退默认值', () async {
       await file.writeAsString('{"theme":"dark","theme_color":"unknown"}');
       expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.dark);
 
       await file.writeAsString('{broken');
       expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.light);
     });
   });
 }

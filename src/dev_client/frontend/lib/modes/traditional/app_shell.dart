@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app_state.dart';
 import '../../deps_check.dart';
 import '../../theme.dart';
+import '../../widgets/deps_check_capsule.dart';
 import '../../widgets/theme_color_capsule.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
@@ -46,8 +47,6 @@ class AppShell extends StatelessWidget {
   final String currentNav;
   final ValueChanged<String> onNav;
   final Widget child;
-  final ThemeMode themeMode;
-  final VoidCallback onCycleTheme;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   final WorkMode workMode;
@@ -59,8 +58,6 @@ class AppShell extends StatelessWidget {
     required this.currentNav,
     required this.onNav,
     required this.child,
-    required this.themeMode,
-    required this.onCycleTheme,
     this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
     required this.workMode,
@@ -111,8 +108,6 @@ class AppShell extends StatelessWidget {
         children: [
           _TitleBar(
             state: state,
-            themeMode: themeMode,
-            onCycleTheme: onCycleTheme,
           ),
           Expanded(child: content),
           _StatusBar(
@@ -122,7 +117,6 @@ class AppShell extends StatelessWidget {
             onCheckDeps: onCheckDeps,
             themeColor: themeColor,
             onThemeColorChanged: onThemeColorChanged,
-            onCycleTheme: onCycleTheme,
           ),
         ],
       ),
@@ -133,12 +127,8 @@ class AppShell extends StatelessWidget {
 /// 自定义标题栏:融合主题色,品牌 + 内部版徽标 + 窗口按钮,可拖拽/双击最大化。
 class _TitleBar extends StatelessWidget {
   final AppState state;
-  final ThemeMode themeMode;
-  final VoidCallback onCycleTheme;
   const _TitleBar({
     required this.state,
-    required this.themeMode,
-    required this.onCycleTheme,
   });
 
   @override
@@ -168,7 +158,7 @@ class _TitleBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 9),
                     Text(
-                      '峰神引擎 · 切片生成器',
+                      '挂载生成器',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -306,7 +296,7 @@ class _Sidebar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '峰神引擎',
+                        '挂载生成器',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -314,7 +304,7 @@ class _Sidebar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '切片生成器 $kAppEdition v$kAppVersion',
+                        '挂载生成器 $kAppEdition v$kAppVersion',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: t.faint),
@@ -452,7 +442,6 @@ class _StatusBar extends StatelessWidget {
   final DepsCheckHandler? onCheckDeps;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
-  final VoidCallback onCycleTheme;
   const _StatusBar({
     required this.state,
     required this.workMode,
@@ -460,7 +449,6 @@ class _StatusBar extends StatelessWidget {
     this.onCheckDeps,
     this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
-    required this.onCycleTheme,
   });
 
   @override
@@ -534,14 +522,19 @@ class _StatusBar extends StatelessWidget {
           ThemeColorCapsule(
             currentColor: themeColor,
             onColorChanged: onThemeColorChanged ?? (_) {},
-            onCycleTheme: onCycleTheme,
           ),
           const SizedBox(width: 8),
           WorkModeCapsule(
             currentMode: workMode,
             onSwitch: onSwitchWorkMode,
-            onCheckDeps: onCheckDeps,
           ),
+          if (onCheckDeps != null) ...[
+            const SizedBox(width: 8),
+            DepsCheckCapsule(
+              currentMode: workMode,
+              onCheckDeps: onCheckDeps!,
+            ),
+          ],
         ],
       ),
     );

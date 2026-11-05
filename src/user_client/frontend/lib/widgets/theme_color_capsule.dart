@@ -5,13 +5,11 @@ import '../theme.dart';
 class ThemeColorCapsule extends StatelessWidget {
   final ThemeColor currentColor;
   final ValueChanged<ThemeColor> onColorChanged;
-  final VoidCallback onCycleTheme;
 
   const ThemeColorCapsule({
     super.key,
     required this.currentColor,
     required this.onColorChanged,
-    required this.onCycleTheme,
   });
 
   @override
@@ -28,7 +26,6 @@ class ThemeColorCapsule extends StatelessWidget {
           context,
           currentColor: currentColor,
           onColorChanged: onColorChanged,
-          onCycleTheme: onCycleTheme,
         ),
         customBorder: const StadiumBorder(),
         hoverColor: t.primarySoft.withValues(alpha: .65),
@@ -73,14 +70,12 @@ void showThemeColorDialog(
   BuildContext context, {
   required ThemeColor currentColor,
   required ValueChanged<ThemeColor> onColorChanged,
-  required VoidCallback onCycleTheme,
 }) {
   showDialog<void>(
     context: context,
     builder: (_) => _ThemeColorDialog(
       currentColor: currentColor,
       onColorChanged: onColorChanged,
-      onCycleTheme: onCycleTheme,
     ),
   );
 }
@@ -88,31 +83,18 @@ void showThemeColorDialog(
 class _ThemeColorDialog extends StatelessWidget {
   final ThemeColor currentColor;
   final ValueChanged<ThemeColor> onColorChanged;
-  final VoidCallback onCycleTheme;
 
   const _ThemeColorDialog({
     required this.currentColor,
     required this.onColorChanged,
-    required this.onCycleTheme,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
       key: const Key('theme-color-dialog'),
-      title: Row(
-        children: [
-          const Expanded(child: Text('选择主题色')),
-          IconButton(
-            key: const Key('theme-color-toggle-mode'),
-            tooltip: dark ? '切换浅色' : '切换深色',
-            onPressed: onCycleTheme,
-            icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-          ),
-        ],
-      ),
+      title: const Text('选择主题色'),
       content: SizedBox(
         width: 660,
         child: Column(
@@ -120,7 +102,7 @@ class _ThemeColorDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '点击缩略界面应用主题；明暗模式独立保存。',
+              '点击缩略界面应用主题。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),
             const SizedBox(height: 16),
@@ -169,8 +151,7 @@ class _ThemePreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final previewTheme = dark ? buildAppDarkTheme(color) : buildAppTheme(color);
+    final previewTheme = buildAppTheme(color);
     return Material(
       color: selected ? t.primarySoft : t.surface,
       shape: RoundedRectangleBorder(

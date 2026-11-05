@@ -735,7 +735,7 @@ void main() {
     await t.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
     expect(t.widget<Drawer>(find.byType(Drawer)).width, 236);
-    expect(find.text('峰神引擎'), findsOneWidget);
+    expect(find.text('挂载生成器'), findsOneWidget);
     expect(find.text('退出登录'), findsOneWidget);
 
     await t.tap(find.text('审计'));

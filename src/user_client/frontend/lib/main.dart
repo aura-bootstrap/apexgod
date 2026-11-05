@@ -31,23 +31,19 @@ Future<void> main() async {
       await windowManager.focus();
     },
   );
-  final themeMode = await UiSettings.loadThemeMode();
   final themeColor = await UiSettings.loadThemeColor();
   final workMode = await UiSettings.loadWorkMode();
   runApp(FengshenApp(
-    initialThemeMode: themeMode,
     initialThemeColor: themeColor,
     initialWorkMode: workMode,
   ));
 }
 
 class FengshenApp extends StatefulWidget {
-  final ThemeMode initialThemeMode;
   final ThemeColor initialThemeColor;
   final WorkMode initialWorkMode;
   const FengshenApp({
     super.key,
-    required this.initialThemeMode,
     this.initialThemeColor = ThemeColor.purple,
     required this.initialWorkMode,
   });
@@ -57,20 +53,12 @@ class FengshenApp extends StatefulWidget {
 }
 
 class _FengshenAppState extends State<FengshenApp> {
-  late ThemeMode _themeMode;
   late ThemeColor _themeColor;
 
   @override
   void initState() {
     super.initState();
-    _themeMode = widget.initialThemeMode;
     _themeColor = widget.initialThemeColor;
-  }
-
-  void _cycleTheme() {
-    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    setState(() => _themeMode = next);
-    UiSettings.saveThemeMode(next);
   }
 
   void _changeThemeColor(ThemeColor color) {
@@ -82,16 +70,13 @@ class _FengshenAppState extends State<FengshenApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神引擎 · 切片生成器(用户版)',
+      title: '挂载生成器(用户版)',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(_themeColor),
-      darkTheme: buildAppDarkTheme(_themeColor),
-      themeMode: _themeMode,
+      themeMode: ThemeMode.light,
       home: MergedRoot(
         initialWorkMode: widget.initialWorkMode,
-        themeMode: _themeMode,
         themeColor: _themeColor,
-        onCycleTheme: _cycleTheme,
         onThemeColorChanged: _changeThemeColor,
       ),
     );
@@ -106,16 +91,12 @@ class _FengshenAppState extends State<FengshenApp> {
 ///   不新建进程、不重载、不重建窗口(需求 1.1/1.2)。
 class MergedRoot extends StatefulWidget {
   final WorkMode initialWorkMode;
-  final ThemeMode themeMode;
   final ThemeColor themeColor;
-  final VoidCallback? onCycleTheme;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   const MergedRoot({
     super.key,
     required this.initialWorkMode,
-    this.themeMode = ThemeMode.light,
     this.themeColor = ThemeColor.purple,
-    this.onCycleTheme,
     this.onThemeColorChanged,
   });
 
@@ -154,7 +135,7 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final engineExe = '$exeDir${Platform.pathSeparator}fengshen-engine.exe';
       await bootstrap.start(engineExe, appVersion: kMergedAppVersion);
-      // 引擎默认 AI 模式;对齐到上次的工作模式(setMode 幂等)。
+      // 引擎默认生成模式;对齐到上次的工作模式(setMode 幂等)。
       await bootstrap.setMode(widget.initialWorkMode.wire);
     } catch (e) {
       bootError = '$e';
@@ -252,9 +233,7 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
             onCheckDeps: _checkDeps,
-            themeMode: widget.themeMode,
             themeColor: widget.themeColor,
-            onCycleTheme: widget.onCycleTheme,
             onThemeColorChanged: widget.onThemeColorChanged,
           )
         : AiRoot(
@@ -263,9 +242,7 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
             onSwitchWorkMode: _switchWorkMode,
             onRegisterTeardown: _registerTeardown,
             onCheckDeps: _checkDeps,
-            themeMode: widget.themeMode,
             themeColor: widget.themeColor,
-            onCycleTheme: widget.onCycleTheme,
             onThemeColorChanged: widget.onThemeColorChanged,
           );
   }

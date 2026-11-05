@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:fengshen_dev_client/deps_check.dart';
 import 'package:fengshen_dev_client/modes/ai/app_shell.dart' as ai;
 import 'package:fengshen_dev_client/modes/ai/app_state.dart' as ai_state;
 import 'package:fengshen_dev_client/modes/ai/engine_client.dart' as ai_engine;
@@ -29,6 +32,13 @@ Future<void> exerciseResponsiveShell(
   ));
   await tester.pumpAndSettle();
   expect(find.byType(AppBar), findsOneWidget);
+  expect(find.text('挂载生成器'), findsOneWidget);
+  expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
+  expect(find.byKey(const Key('deps-check-capsule')), findsOneWidget);
+  expect(
+    tester.getTopLeft(find.byKey(const Key('deps-check-capsule'))).dx,
+    greaterThan(tester.getTopRight(find.byKey(const Key('work-mode-capsule'))).dx),
+  );
   expect(find.text('运行'), findsNothing);
   expect(tester.takeException(), isNull);
 
@@ -74,10 +84,9 @@ void main() {
         state: state,
         currentNav: 'tasks',
         onNav: onNav,
-        themeMode: ThemeMode.light,
-        onCycleTheme: () {},
         workMode: WorkMode.traditional,
         onSwitchWorkMode: (_) async => null,
+        onCheckDeps: (_) => Stream<DepsFrame>.empty(),
         child: const SizedBox.expand(),
       ),
     );
@@ -95,10 +104,9 @@ void main() {
         state: state,
         currentNav: 'tasks',
         onNav: onNav,
-        themeMode: ThemeMode.light,
-        onCycleTheme: () {},
         workMode: WorkMode.ai,
         onSwitchWorkMode: (_) async => null,
+        onCheckDeps: (_) => Stream<DepsFrame>.empty(),
         child: const SizedBox.expand(),
       ),
     );

@@ -1,8 +1,8 @@
-; 峰神授权码管理端 Windows 安装包(Inno Setup 6)—— 管理端(授权码/参数/审计后台,连 billing_server)
+﻿; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
-; 产物: installer\admin_client\output\峰神引擎-切片生成器-管理版-v3.0.0-installer.exe
+; 产物: installer\admin_client\output\挂载生成器-管理版-v3.0.0-installer.exe
 
-#define MyAppName "峰神授权码管理端"
+#define MyAppName "挂载生成器(管理版)"
 #define MyAppVersion "3.5.0"
 #define MyAppBuild "6"
 #define MyAppPublisher "峰神引擎"
@@ -29,7 +29,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#MyOutputDir}
-OutputBaseFilename=峰神引擎-切片生成器-管理版-v{#MyAppVersion}-installer
+OutputBaseFilename=挂载生成器-管理版-v{#MyAppVersion}-installer
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:fengshen_dev_client/settings.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/work_mode.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -33,21 +32,20 @@ void main() {
       await temp.delete(recursive: true);
     });
 
-    test('首启默认开发绿，三类偏好合并读写互不覆盖', () async {
+    test('首启默认开发绿，旧 dark 被忽略且其他设置键保留', () async {
       expect(await UiSettings.loadThemeColor(), ThemeColor.green);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.light);
 
-      await UiSettings.saveThemeMode(ThemeMode.dark);
+      await file.writeAsString('{"theme":"dark","other":"keep"}');
       await UiSettings.saveThemeColor(ThemeColor.purple);
       await UiSettings.saveWorkMode(WorkMode.traditional);
 
       expect(await UiSettings.loadThemeColor(), ThemeColor.purple);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.dark);
       expect(await UiSettings.loadWorkMode(), WorkMode.traditional);
       expect(jsonDecode(await file.readAsString()), {
         'theme': 'dark',
         'theme_color': 'purple',
         'work_mode': 'traditional',
+        'other': 'keep',
       });
     });
 
@@ -56,12 +54,10 @@ void main() {
         '{"theme":"dark","theme_color":"unknown","work_mode":"traditional"}',
       );
       expect(await UiSettings.loadThemeColor(), ThemeColor.green);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.dark);
       expect(await UiSettings.loadWorkMode(), WorkMode.traditional);
 
       await file.writeAsString('{broken');
       expect(await UiSettings.loadThemeColor(), ThemeColor.green);
-      expect(await UiSettings.loadThemeMode(), ThemeMode.light);
       expect(await UiSettings.loadWorkMode(), WorkMode.ai);
     });
   });

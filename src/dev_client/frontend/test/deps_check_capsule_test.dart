@@ -1,0 +1,158 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_dev_client/deps_check.dart';
+import 'package:fengshen_dev_client/theme.dart';
+import 'package:fengshen_dev_client/widgets/deps_check_capsule.dart';
+import 'package:fengshen_dev_client/work_mode.dart';
+
+class _FakeDeps {
+  StreamController<DepsFrame>? _current;
+  final requested = <WorkMode>[];
+  int cancels = 0;
+
+  DepsCheckHandler get handler => (mode) {
+        late StreamController<DepsFrame> controller;
+        controller = StreamController<DepsFrame>(
+          sync: true,
+          onCancel: () => cancels++,
+        );
+        _current = controller;
+        requested.add(mode);
+        return controller.stream;
+      };
+
+  void result(String id, DepsStatus status, [String detail = '']) =>
+      _current?.add(DepsFrame.result(id, status, detail));
+  void engineDown() => _current?.add(const DepsFrame.engineDown());
+  void error(String detail) => _current?.add(DepsFrame.error(detail));
+  void done() => _current?.close();
+}
+
+Widget _harness(WorkMode current, _FakeDeps fake) => MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomRight,
+          child: DepsCheckCapsule(currentMode: current, onCheckDeps: fake.handler),
+        ),
+      ),
+    );
+
+Future<void> _openDialog(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('deps-check-switch')));
+  await tester.pump();
+}
+
+Future<void> _emitAll(
+  WidgetTester tester,
+  _FakeDeps fake,
+  WorkMode mode, {
+  Map<String, DepsStatus> status = const {},
+  Map<String, String> detail = const {},
+}) async {
+  for (final id in depsIdsFor(mode)) {
+    fake.result(id, status[id] ?? DepsStatus.pass, detail[id] ?? '');
+    await tester.pump();
+  }
+  fake.done();
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('打开即自动检查当前模式并预置逐行检查中', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    expect(fake.requested, isEmpty);
+
+    await _openDialog(tester);
+    expect(fake.requested, [WorkMode.ai]);
+    expect(find.byKey(const Key('deps-check-dialog')), findsOneWidget);
+    expect(find.text('生成模式依赖检查'), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    expect(find.text('检查中'), findsNWidgets(depsIdsFor(WorkMode.ai).length));
+  });
+
+  testWidgets('逐行独立回流并通过行显示打勾动画', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await _openDialog(tester);
+    final ids = depsIdsFor(WorkMode.traditional);
+
+    fake.result(ids.first, DepsStatus.pass);
+    await tester.pump();
+    expect(find.text('通过'), findsOneWidget);
+    expect(find.text('检查中'), findsNWidgets(ids.length - 1));
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+
+    await _emitAll(tester, fake, WorkMode.traditional);
+    expect(find.text('通过'), findsNWidgets(ids.length));
+  });
+
+  testWidgets('缺失展示明细，非致命项展示降级可用', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await _openDialog(tester);
+    await _emitAll(tester, fake, WorkMode.traditional, status: {
+      'mask': DepsStatus.fail,
+      'opencl': DepsStatus.degraded,
+      'sidemodel': DepsStatus.degraded,
+      'voices': DepsStatus.degraded,
+    }, detail: {
+      'mask': '缺少 mode1 模板集',
+    });
+
+    expect(find.text('缺失'), findsOneWidget);
+    expect(find.text('缺少 mode1 模板集'), findsOneWidget);
+    expect(find.text('降级可用'), findsNWidgets(3));
+    expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
+  });
+
+  testWidgets('重检取消旧订阅并重新检查同一切片模式', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await _openDialog(tester);
+    await _emitAll(tester, fake, WorkMode.traditional);
+
+    await tester.tap(find.byKey(const Key('deps-check-recheck')));
+    await tester.pump();
+    expect(fake.requested, [WorkMode.traditional, WorkMode.traditional]);
+    expect(fake.cancels, greaterThanOrEqualTo(1));
+    expect(find.text('切片模式依赖检查'), findsOneWidget);
+    expect(find.text('检查中'), findsNWidgets(depsIdsFor(WorkMode.traditional).length));
+    fake.done();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('引擎未连接与传输错误展示各自横幅且保留重检', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await _openDialog(tester);
+    fake.engineDown();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deps-engine-down')), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('deps-check-recheck')));
+    await tester.pump();
+    fake.error('依赖检查失败(HTTP 500)服务端错误');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deps-error')), findsOneWidget);
+    expect(find.text('依赖检查失败(HTTP 500)服务端错误'), findsOneWidget);
+    expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
+  });
+
+  testWidgets('关闭对话框取消订阅，迟到帧不再刷新', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await _openDialog(tester);
+    await tester.tap(find.byKey(const Key('deps-check-dialog-close')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('deps-check-dialog')), findsNothing);
+    expect(fake.cancels, greaterThanOrEqualTo(1));
+    expect(tester.takeException(), isNull);
+  });
+}

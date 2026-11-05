@@ -30,7 +30,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
   await initAdminWindow();
-  final themeMode = await UiSettings.loadThemeMode();
   final themeColor = await UiSettings.loadThemeColor();
   final engine = AdminEngineBootstrap();
   try {
@@ -39,7 +38,6 @@ Future<void> main() async {
     runApp(EngineUnavailableApp(
       message: error.toString(),
       onRetry: main,
-      themeMode: themeMode,
       themeColor: themeColor,
     ));
     return;
@@ -47,7 +45,6 @@ Future<void> main() async {
   final state = AdminState(baseUrl: engine.baseUrl, localToken: engine.token);
   runApp(AdminApp(
     state: state,
-    initialThemeMode: themeMode,
     initialThemeColor: themeColor,
   ));
 }
@@ -55,13 +52,11 @@ Future<void> main() async {
 class EngineUnavailableApp extends StatelessWidget {
   final String message;
   final Future<void> Function() onRetry;
-  final ThemeMode themeMode;
   final ThemeColor themeColor;
   const EngineUnavailableApp({
     super.key,
     required this.message,
     required this.onRetry,
-    this.themeMode = ThemeMode.light,
     this.themeColor = ThemeColor.blue,
   });
 
@@ -70,8 +65,7 @@ class EngineUnavailableApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(themeColor),
-      darkTheme: buildAppDarkTheme(themeColor),
-      themeMode: themeMode,
+      themeMode: ThemeMode.light,
       home: Scaffold(
         body: Center(
           child: ConstrainedBox(
@@ -103,12 +97,10 @@ class EngineUnavailableApp extends StatelessWidget {
 /// 否则登录页。会话恢复统一在此 initState 触发一次(不再由 AdminShell 触发,避免重复 resume)。
 class AdminApp extends StatefulWidget {
   final AdminState state;
-  final ThemeMode initialThemeMode;
   final ThemeColor initialThemeColor;
   const AdminApp({
     super.key,
     required this.state,
-    this.initialThemeMode = ThemeMode.light,
     this.initialThemeColor = ThemeColor.blue,
   });
 
@@ -118,23 +110,15 @@ class AdminApp extends StatefulWidget {
 
 class _AdminAppState extends State<AdminApp> {
   AdminState get st => widget.state;
-  late ThemeMode _themeMode;
   late ThemeColor _themeColor;
 
   @override
   void initState() {
     super.initState();
-    _themeMode = widget.initialThemeMode;
     _themeColor = widget.initialThemeColor;
     // 启动恢复:有内存会话则 me() 校验;有记住令牌则 renew 换发新会话;401 自动回登录。
     // booting 期间显示 splash,收敛后再定去向(见 build 三分支)。
     st.resume().catchError((_) {});
-  }
-
-  void _cycleTheme() {
-    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    setState(() => _themeMode = next);
-    UiSettings.saveThemeMode(next);
   }
 
   void _changeThemeColor(ThemeColor color) {
@@ -146,7 +130,7 @@ class _AdminAppState extends State<AdminApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '峰神引擎 · 切片生成器(管理版)',
+      title: '挂载生成器(管理版)',
       debugShowCheckedModeBanner: false,
       // 日期选择器等 Material 控件全中文(不跟随系统语言)
       locale: const Locale('zh', 'CN'),
@@ -157,8 +141,7 @@ class _AdminAppState extends State<AdminApp> {
       ],
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       theme: buildAppTheme(_themeColor),
-      darkTheme: buildAppDarkTheme(_themeColor),
-      themeMode: _themeMode,
+      themeMode: ThemeMode.light,
       home: AnimatedBuilder(
         animation: st,
         builder: (context, _) {
@@ -168,7 +151,6 @@ class _AdminAppState extends State<AdminApp> {
               state: st,
               themeColor: _themeColor,
               onThemeColorChanged: _changeThemeColor,
-              onCycleTheme: _cycleTheme,
             );
           } else if (st.booting) {
             page = const Scaffold(
@@ -191,13 +173,11 @@ class AdminShell extends StatefulWidget {
   final AdminState state;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
-  final VoidCallback? onCycleTheme;
   const AdminShell({
     super.key,
     required this.state,
     this.themeColor = ThemeColor.blue,
     this.onThemeColorChanged,
-    this.onCycleTheme,
   });
 
   @override
@@ -552,7 +532,6 @@ class _AdminShellState extends State<AdminShell> {
           onVersionTap: _showConfigVersionDialog,
           themeColor: widget.themeColor,
           onThemeColorChanged: widget.onThemeColorChanged,
-          onCycleTheme: widget.onCycleTheme ?? () {},
         ),
       );
     }
@@ -568,7 +547,6 @@ class _AdminShellState extends State<AdminShell> {
         onVersionTap: _showConfigVersionDialog,
         themeColor: widget.themeColor,
         onThemeColorChanged: widget.onThemeColorChanged,
-        onCycleTheme: widget.onCycleTheme ?? () {},
       ),
     );
   }
@@ -611,7 +589,7 @@ class _AdminShellState extends State<AdminShell> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '峰神引擎',
+                          '挂载生成器',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
@@ -620,7 +598,7 @@ class _AdminShellState extends State<AdminShell> {
                           ),
                         ),
                         Text(
-                          '切片生成器 $kAppEdition v$kAppVersion',
+                          '挂载生成器 $kAppEdition v$kAppVersion',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11, color: t.faint),
                         ),
@@ -704,13 +682,11 @@ class _StatusBar extends StatelessWidget {
   final VoidCallback onVersionTap;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
-  final VoidCallback onCycleTheme;
   const _StatusBar({
     required this.configVersion,
     required this.onVersionTap,
     this.themeColor = ThemeColor.blue,
     this.onThemeColorChanged,
-    required this.onCycleTheme,
   });
 
   @override
@@ -735,7 +711,6 @@ class _StatusBar extends StatelessWidget {
           ThemeColorCapsule(
             currentColor: themeColor,
             onColorChanged: onThemeColorChanged ?? (_) {},
-            onCycleTheme: onCycleTheme,
           ),
           const SizedBox(width: 8),
           Material(

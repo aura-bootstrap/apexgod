@@ -179,8 +179,6 @@ Widget _app(AppState st, ThemeData theme) => MaterialApp(
       onNav: (_) {},
       workMode: WorkMode.traditional,
       onSwitchWorkMode: (_) async => null,
-      themeMode: ThemeMode.light,
-      onCycleTheme: () {},
       child: const SizedBox(),
     ),
   ),
