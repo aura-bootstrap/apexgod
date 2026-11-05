@@ -16,7 +16,7 @@ class NavItem {
   const NavItem(this.id, this.label, this.icon);
 }
 
-const kAppVersion = '3.6.0';
+const kAppVersion = '3.7.0';
 const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
   NavItem('run', '运行', Icons.play_circle_outline),
