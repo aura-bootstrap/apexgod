@@ -67,6 +67,29 @@ void main() {
     expect(find.text('还没有任务'), findsOneWidget);
   });
 
+  testWidgets('任务页头部:胶囊显示所选任务目标与引擎实际并发', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 7, status: 'running', done: 0, target: 3)];
+    state.running = true;
+    state.runningTaskId = 7;
+    state.selectedTaskId = 7;
+    state.versionWorkers = 7;
+    state.config = {
+      'concurrency': {
+        'tasks': {'worker_count': 4, 'versions_per_task': 2},
+      },
+      'versions_per_process': 30,
+    };
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('并发数'), findsOneWidget);
+    expect(find.text('目标数'), findsOneWidget);
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('30'), findsNothing);
+    expect(find.text('2'), findsNothing);
+  });
+
   testWidgets('任务页:卡片渲染三种状态 + 模式徽标,窄窗不溢出', (t) async {
     final state = makeState();
     state.taskList = [

@@ -175,16 +175,20 @@ class _TasksPageState extends State<TasksPage> {
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
             // 内部版:无授权闸门,创建不受限
-            trailing: FilledButton.icon(
-              onPressed: _busy ? null : _create,
-              icon: const Icon(Icons.add, size: 17),
-              label: const Text('创建任务'),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.circular(AppConst.radiusCard)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              _statsCapsule(),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: _busy ? null : _create,
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('创建任务'),
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppConst.radiusCard)),
+                ),
               ),
-            ),
+            ]),
           ),
           const SizedBox(height: 18),
           if (tasks.isEmpty)
@@ -221,6 +225,44 @@ class _TasksPageState extends State<TasksPage> {
         ],
       ),
     );
+  }
+
+  Widget _statsCapsule() {
+    final t = context.tokens;
+    final showTk = st.running ? st.runningTask : st.selectedTask;
+    final target = showTk != null && showTk.target > 0
+        ? '${showTk.target}'
+        : '${getPath(st.config, runFields[0].key) ?? '—'}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border.all(color: t.border),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
+        Container(
+            width: 1,
+            height: 26,
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            color: t.border),
+        _miniStat('目标数', target),
+      ]),
+    );
+  }
+
+  Widget _miniStat(String label, String value) {
+    final t = context.tokens;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(label,
+          style: TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w600, color: t.faint)),
+      const SizedBox(height: 1),
+      Text(value,
+          style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+    ]);
   }
 
   Widget _edgeHint(AppTokens t, String text) {

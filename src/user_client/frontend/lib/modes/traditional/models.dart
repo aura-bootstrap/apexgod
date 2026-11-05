@@ -308,7 +308,7 @@ final configPages = <ConfigPage>[
   ]),
 ];
 
-/// 运行页可配置字段(归运行页顶部,不在配置页里)。
+/// 任务全局字段(归任务页顶部,不在配置页里)。
 /// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
 const runFields = [
   FieldDef('versions_per_process', '生成目标数', FieldKind.integer),

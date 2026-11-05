@@ -199,76 +199,35 @@ class _RunPageState extends State<RunPage> {
       icon: Icons.play_circle_outline,
       title: '运行',
       subtitle: subtitle,
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        // 只读胶囊:左并发数(引擎出片阶段实际上报的生效版本并发)、右目标数(任务快照)。
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-          decoration: BoxDecoration(
-            color: t.surface,
-            border: Border.all(color: t.border),
-            borderRadius: BorderRadius.circular(99),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _miniStat('并发数', st.versionWorkers > 0 ? '${st.versionWorkers}' : '—'),
-            Container(
-                width: 1,
-                height: 26,
-                margin: const EdgeInsets.symmetric(horizontal: 14),
-                color: t.border),
-            Builder(builder: (context) {
-              final showTk = st.running ? rt : tk;
-              return _miniStat('目标数',
-                  showTk != null && showTk.target > 0 ? '${showTk.target}' : '—');
-            }),
-          ]),
-        ),
-        const SizedBox(width: 12),
-        // 主按钮=开始生成/暂停同一颗的两种状态:
-        // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
-        // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
-        // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
-        // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
-        // 切换 开始/暂停/已完成 状态时大小位置不变
-        SizedBox(
-          width: 132,
-          height: 40,
-          child: FilledButton.icon(
-            onPressed: busy ? _stop : (canRun ? _start : null),
-            icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
-            label: Text(busy
-                ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-                : (tk != null && tk.status == 'done'
-                    ? '已完成'
-                    : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                        ? '续跑任务'
-                        : '开始生成'))),
-            style: FilledButton.styleFrom(
-              backgroundColor: busy ? t.danger : null,
-              foregroundColor: busy ? Colors.white : null,
-              padding: EdgeInsets.zero,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-            ),
+      // 主按钮=开始生成/暂停同一颗的两种状态:
+      // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
+      // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
+      // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
+      // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
+      // 切换 开始/暂停/已完成 状态时大小位置不变
+      trailing: SizedBox(
+        width: 132,
+        height: 40,
+        child: FilledButton.icon(
+          onPressed: busy ? _stop : (canRun ? _start : null),
+          icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
+          label: Text(busy
+              ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
+              : (tk != null && tk.status == 'done'
+                  ? '已完成'
+                  : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                      ? '续跑任务'
+                      : '开始生成'))),
+          style: FilledButton.styleFrom(
+            backgroundColor: busy ? t.danger : null,
+            foregroundColor: busy ? Colors.white : null,
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppConst.radiusCard)),
           ),
         ),
-      ]),
+      ),
     );
-  }
-
-  /// 头部参数胶囊内的迷你指标:小标签 + 粗体值
-  Widget _miniStat(String label, String value) {
-    return Builder(builder: (context) {
-      final t = context.tokens;
-      return Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(label,
-            style: TextStyle(
-                fontSize: 10, fontWeight: FontWeight.w600, color: t.faint)),
-        const SizedBox(height: 1),
-        Text(value,
-            style: TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
-      ]);
-    });
   }
 
   Widget _statRow() {

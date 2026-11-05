@@ -154,7 +154,7 @@ class AppState extends ChangeNotifier {
   List<int> activeTaskIds = [];
 
   /// 引擎出片阶段实际上报的生效版本并发(来自 /api/run/state 的 version_workers,
-  /// 0=引擎尚未上报或空闲)。运行页「并发数」徽章按此显示,不读本地配置值:
+  /// 0=引擎尚未上报或空闲)。任务页「并发数」徽章按此显示,不读本地配置值:
   /// 续跑剩余版本更少、自动并发本地指派都会让实际值与配置不同。
   int versionWorkers = 0;
 
