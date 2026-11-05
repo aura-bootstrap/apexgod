@@ -1,10 +1,10 @@
-﻿; 挂载生成器(开发版) Windows 安装包(Inno Setup 6)
+; 挂载生成器(开发版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
 ; 产物: installer\dev_client\output\挂载生成器-开发版-v3.0.0-installer.exe
 
 #define MyAppName "挂载生成器(开发版)"
-#define MyAppVersion "3.5.0"
-#define MyAppBuild "6"
+#define MyAppVersion "3.6.0"
+#define MyAppBuild "7"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 #ifndef MyReleaseDir

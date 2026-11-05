@@ -1,10 +1,10 @@
-﻿; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
+; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
 ; 产物: installer\admin_client\output\挂载生成器-管理版-v3.0.0-installer.exe
 
 #define MyAppName "挂载生成器(管理版)"
-#define MyAppVersion "3.5.0"
-#define MyAppBuild "6"
+#define MyAppVersion "3.6.0"
+#define MyAppBuild "7"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 #ifndef MyReleaseDir
