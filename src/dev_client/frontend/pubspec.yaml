@@ -1,7 +1,7 @@
 name: fengshen_dev_client
 description: 挂载生成器·开发版 Flutter 商用桌面壳
 publish_to: "none"
-version: 3.9.0+10
+version: 3.10.0+11
 
 environment:
   sdk: ^3.9.0
