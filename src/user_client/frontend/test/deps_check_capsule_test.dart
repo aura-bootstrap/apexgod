@@ -60,18 +60,45 @@ Future<void> _emitAll(
   await tester.pumpAndSettle();
 }
 
+Map<String, Rect> _rowRects(WidgetTester tester, List<String> ids) => {
+      for (final id in ids)
+        id: tester.getRect(find.byKey(Key('deps-row-$id'))),
+    };
+
+void _expectLayout(
+  WidgetTester tester,
+  List<String> ids,
+  Rect dialog,
+  Rect list,
+  Map<String, Rect> rows,
+) {
+  expect(tester.getRect(find.byKey(const Key('deps-check-dialog'))), dialog);
+  expect(tester.getRect(find.byKey(const Key('deps-list'))), list);
+  expect(_rowRects(tester, ids), rows);
+  for (final id in ids) {
+    expect(find.byKey(Key('deps-row-$id')), findsOneWidget);
+  }
+}
+
 void main() {
-  testWidgets('打开即自动检查当前模式并预置逐行检查中', (tester) async {
+  testWidgets('打开即自动检查当前模式并预置完整详单', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));
     expect(fake.requested, isEmpty);
 
     await _openDialog(tester);
+    final rows = initialDepsRows(WorkMode.ai);
     expect(fake.requested, [WorkMode.ai]);
     expect(find.byKey(const Key('deps-check-dialog')), findsOneWidget);
     expect(find.text('生成模式依赖检查'), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
-    expect(find.text('检查中'), findsNWidgets(depsIdsFor(WorkMode.ai).length));
+    expect(find.text('检查中'), findsNWidgets(rows.length));
+    for (final row in rows) {
+      expect(find.byKey(Key('deps-row-${row.id}')), findsOneWidget);
+      expect(find.text(row.label), findsOneWidget);
+      expect(find.text(row.description), findsOneWidget);
+    }
+    expect(find.text('正在检查，结果将在此处显示…'), findsNWidgets(rows.length));
   });
 
   testWidgets('逐行独立回流并通过行显示打勾动画', (tester) async {
@@ -88,6 +115,31 @@ void main() {
 
     await _emitAll(tester, fake, WorkMode.traditional);
     expect(find.text('通过'), findsNWidgets(ids.length));
+  });
+
+  testWidgets('结果、长明细与清单外帧均不改变布局', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await _openDialog(tester);
+    final ids = depsIdsFor(WorkMode.traditional);
+    final dialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final list = tester.getRect(find.byKey(const Key('deps-list')));
+    final rows = _rowRects(tester, ids);
+
+    for (final id in ids) {
+      fake.result(id, DepsStatus.pass, '$id 检查通过，详细结果仍保持单行显示，不撑高卡片');
+      await tester.pump();
+      _expectLayout(tester, ids, dialog, list, rows);
+    }
+    fake.result('unexpected', DepsStatus.fail, '清单外结果不得追加新行');
+    await tester.pump();
+    _expectLayout(tester, ids, dialog, list, rows);
+    expect(find.text('清单外结果不得追加新行'), findsNothing);
+
+    fake.done();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    _expectLayout(tester, ids, dialog, list, rows);
   });
 
   testWidgets('缺失展示明细，非致命项展示降级可用', (tester) async {
@@ -126,22 +178,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
-  testWidgets('引擎未连接与传输错误展示各自横幅且保留重检', (tester) async {
+  testWidgets('引擎未连接与传输错误保留完整列表和固定布局', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));
     await _openDialog(tester);
+    final ids = depsIdsFor(WorkMode.ai);
+    final dialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final list = tester.getRect(find.byKey(const Key('deps-list')));
+    final rows = _rowRects(tester, ids);
+
     fake.engineDown();
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byKey(const Key('deps-engine-down')), findsOneWidget);
-    expect(find.byKey(const Key('deps-list')), findsNothing);
+    expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    _expectLayout(tester, ids, dialog, list, rows);
 
     await tester.tap(find.byKey(const Key('deps-check-recheck')));
     await tester.pump();
     fake.error('依赖检查失败(HTTP 500)服务端错误');
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byKey(const Key('deps-error')), findsOneWidget);
     expect(find.text('依赖检查失败(HTTP 500)服务端错误'), findsOneWidget);
     expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    _expectLayout(tester, ids, dialog, list, rows);
   });
 
   testWidgets('关闭对话框取消订阅，迟到帧不再刷新', (tester) async {

@@ -152,7 +152,7 @@ void main() {
           'localauth',
         ],
       );
-      expect(depsLabel('localauth'), '本地授权就绪');
+      expect(depsLabel('localauth'), '本地授权');
     });
     test('ai(dev) = ffmpeg generation modelconfig facedetect', () {
       expect(

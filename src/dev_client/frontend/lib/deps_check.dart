@@ -144,20 +144,36 @@ DepsFrame? depsFrameFromSse(SseEvent event) {
 
 /// 依赖 id → 用户可见中文标签(详单行用)。未知 id 回落为 id 本身。
 const Map<String, String> kDepsLabels = {
-  'ffmpeg': 'ffmpeg / ffprobe 大版本 8 成对自检',
-  'opencl': 'OpenCL 能力探测(GPU 色彩流水线)',
-  'mask': '蒙版资源 mode1 / mode2 模板集',
-  'sidemodel': '本地模型 sidecar(venv + 脚本 + checkpoints)',
-  'voices': '音色库 voices 抽样解码',
-  'fonts': '字体目录最小文字渲染',
-  'cardkey': '卡密服务真实往返',
-  'localauth': '本地授权就绪',
-  'generation': '生成服务连通',
-  'facedetect': 'OpenCV 正脸检测(opencv_haar)',
-  'modelconfig': '模型 / Provider 配置就绪',
+  'ffmpeg': 'ffmpeg / ffprobe',
+  'opencl': 'OpenCL',
+  'mask': '蒙版资源',
+  'sidemodel': '本地模型',
+  'voices': '音色库',
+  'fonts': '字体资源',
+  'cardkey': '授权服务',
+  'localauth': '本地授权',
+  'generation': '生成服务',
+  'facedetect': '正脸检测',
+  'modelconfig': '模型配置',
 };
 
 String depsLabel(String id) => kDepsLabels[id] ?? id;
+
+const Map<String, String> kDepsDescriptions = {
+  'ffmpeg': '视频解码、转码与媒体信息读取',
+  'opencl': 'GPU 色彩转换与并行计算加速',
+  'mask': '视频处理所需的 mode1 / mode2 模板',
+  'sidemodel': '本地图像处理环境、脚本与模型权重',
+  'voices': '配音与音频合成所需的音色资源',
+  'fonts': '字幕与文字渲染所需的字体文件',
+  'cardkey': '授权验证、设备绑定与额度同步',
+  'localauth': '本地授权文件与使用额度校验',
+  'generation': '视频生成任务提交与结果获取',
+  'facedetect': '本地正脸识别与有效性校验',
+  'modelconfig': '本地模型提供方与调用参数配置',
+};
+
+String depsDescription(String id) => kDepsDescriptions[id] ?? '依赖运行环境检查';
 
 /// 发行版形态:决定依赖清单(需求 3.13)。与引擎 `internal/deps.Edition` 同义。
 enum DepsEdition { user, dev }
@@ -173,8 +189,8 @@ const DepsEdition kDepsEdition = DepsEdition.dev;
 ///   ai(dev)           = ffmpeg generation modelconfig facedetect
 ///   ai(user)          = cardkey generation facedetect ffmpeg
 ///
-/// 客户端据本清单预置详单行(先展示「检查中」,需求 3.9);引擎实际回流若含清单外
-/// id(edition 判定差异),对话框按到达追加行,不丢弃。
+/// 客户端据本清单预置完整详单行(先展示「检查中」,需求 3.9);清单外结果不追加,
+/// 确保检查过程中的行数、顺序与布局保持稳定。
 List<String> depsIdsFor(WorkMode mode) {
   switch (mode) {
     case WorkMode.traditional:
@@ -193,15 +209,18 @@ List<String> depsIdsFor(WorkMode mode) {
 class DepsRow {
   final String id;
   final String label;
+  final String description;
   DepsStatus status;
   String detail;
 
   DepsRow(
     this.id, {
     String? label,
+    String? description,
     this.status = DepsStatus.checking,
     this.detail = '',
-  }) : label = label ?? depsLabel(id);
+  })  : label = label ?? depsLabel(id),
+        description = description ?? depsDescription(id);
 
   /// 必备项失败(门禁项,需求 3.10)。degraded 非致命不计入(需求 3.12)。
   bool get isFatal => status == DepsStatus.fail;

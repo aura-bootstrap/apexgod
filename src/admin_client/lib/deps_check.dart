@@ -106,20 +106,25 @@ DepsFrame? depsFrameFromSse(SseEvent event) {
 
 String depsLabel(String id) => id == 'engine' ? '引擎连接与本地控制服务' : id;
 
+String depsDescription(String id) => id == 'engine' ? '管理端与本地引擎的控制通道' : '依赖运行环境检查';
+
 List<String> depsIdsFor(WorkMode _) => const ['engine'];
 
 class DepsRow {
   final String id;
   final String label;
+  final String description;
   DepsStatus status;
   String detail;
 
   DepsRow(
     this.id, {
     String? label,
+    String? description,
     this.status = DepsStatus.checking,
     this.detail = '',
-  }) : label = label ?? depsLabel(id);
+  })  : label = label ?? depsLabel(id),
+        description = description ?? depsDescription(id);
 }
 
 List<DepsRow> initialDepsRows(WorkMode mode) =>

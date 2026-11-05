@@ -26,6 +26,7 @@ class _FakeDeps {
   void result(String id, DepsStatus status, [String detail = '']) =>
       _current?.add(DepsFrame.result(id, status, detail));
   void engineDown() => _current?.add(const DepsFrame.engineDown());
+  void error(String detail) => _current?.add(DepsFrame.error(detail));
   void done() => _current?.close();
 }
 
@@ -65,6 +66,7 @@ void main() {
     expect(fake.requested, [WorkMode.ai]);
     expect(find.text('生成模式依赖检查'), findsOneWidget);
     expect(find.text('引擎连接与本地控制服务'), findsOneWidget);
+    expect(find.text('管理端与本地引擎的控制通道'), findsOneWidget);
     expect(find.text('检查中'), findsOneWidget);
 
     fake.result('engine', DepsStatus.pass, '引擎可用');
@@ -89,6 +91,39 @@ void main() {
     fake.result('engine', DepsStatus.pass, '引擎可用');
     fake.done();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('结果、清单外帧与错误均保留单行和固定布局', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await _openDialog(tester);
+    final row = find.byKey(const Key('deps-row-engine'));
+    final dialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final list = tester.getRect(find.byKey(const Key('deps-list')));
+    final rowRect = tester.getRect(row);
+
+    fake.result('engine', DepsStatus.pass, '引擎可用，长详情不会撑高卡片或改变列表');
+    await tester.pump();
+    expect(tester.getRect(find.byKey(const Key('deps-check-dialog'))), dialog);
+    expect(tester.getRect(find.byKey(const Key('deps-list'))), list);
+    expect(tester.getRect(row), rowRect);
+    fake.result('unexpected', DepsStatus.fail, '不得追加');
+    await tester.pump();
+    expect(find.byKey(const Key('deps-row-unexpected')), findsNothing);
+    expect(tester.getRect(row), rowRect);
+
+    fake.engineDown();
+    await tester.pump();
+    expect(find.byKey(const Key('deps-engine-down')), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    expect(tester.getRect(row), rowRect);
+    await tester.tap(find.byKey(const Key('deps-check-recheck')));
+    await tester.pump();
+    fake.error('依赖检查失败(HTTP 500)');
+    await tester.pump();
+    expect(find.byKey(const Key('deps-error')), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    expect(tester.getRect(row), rowRect);
   });
 
   testWidgets('关闭对话框取消订阅', (tester) async {
