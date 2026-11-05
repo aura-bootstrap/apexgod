@@ -92,14 +92,23 @@ class _WorkModeDialog extends StatefulWidget {
 }
 
 class _WorkModeDialogState extends State<_WorkModeDialog> {
-  WorkMode? _selected;
+  late WorkMode _selected;
   String? _switchError;
   bool _switching = false;
 
-  bool get _confirmDisabled => _switching || _selected == null;
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.currentMode == WorkMode.ai
+        ? WorkMode.traditional
+        : WorkMode.ai;
+  }
+
+  bool get _confirmDisabled =>
+      _switching || _selected == widget.currentMode;
 
   void _select(WorkMode mode) {
-    if (mode == widget.currentMode || _switching) return;
+    if (_switching) return;
     setState(() {
       _selected = mode;
       _switchError = null;
@@ -108,7 +117,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
 
   Future<void> _confirm() async {
     final target = _selected;
-    if (target == null || _confirmDisabled) return;
+    if (_confirmDisabled) return;
     setState(() {
       _switching = true;
       _switchError = null;
@@ -129,37 +138,220 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final selected = _selected;
+    final isCurrent = selected == widget.currentMode;
     return AlertDialog(
       key: const Key('work-mode-dialog'),
-      title: const Text('切换工作模式'),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '选择目标，预览结果',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: t.primary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text('切换工作模式'),
+        ],
+      ),
       content: SizedBox(
-        width: 520,
+        width: 640,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '当前为${widget.currentMode.label}，请选择要切换到的目标模式。',
+                '模式名称与当前身份固定显示，绿色“目标”才是本次切换方向。',
+                style: TextStyle(fontSize: 12.5, height: 1.5, color: t.dim),
+              ),
+              const SizedBox(height: 18),
+              Row(
                 key: const Key('work-mode-current-summary'),
-                style: TextStyle(fontSize: 12.5, height: 1.4, color: t.dim),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Color.lerp(t.surface, t.ink, .055),
+                      border: Border.all(color: t.border),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '当前模式',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: t.dim,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Text(
+                    widget.currentMode.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: t.ink,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  for (final mode in WorkMode.values) ...[
-                    if (mode != WorkMode.values.first) const SizedBox(width: 12),
-                    Expanded(
-                      child: _ModeCard(
-                        mode: mode,
-                        isCurrent: mode == widget.currentMode,
-                        isSelected: mode == selected,
-                        busy: _switching,
-                        onTap: () => _select(mode),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Color.lerp(t.surface, t.ink, .035),
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    for (final mode in WorkMode.values) ...[
+                      if (mode != WorkMode.values.first) const SizedBox(width: 8),
+                      Expanded(
+                        child: _ModeCard(
+                          mode: mode,
+                          isCurrent: mode == widget.currentMode,
+                          isSelected: mode == selected,
+                          busy: _switching,
+                          onTap: () => _select(mode),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                key: const Key('work-mode-result'),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: t.primarySoft,
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: Icon(
+                            selected == WorkMode.traditional
+                                ? Icons.content_cut
+                                : Icons.auto_awesome,
+                            size: 22,
+                            color: t.primaryInk,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                selected.label,
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: t.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                _kModeIntro[selected] ?? '',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                  color: t.dim,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Divider(height: 1, color: t.border),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isCurrent ? t.faint : t.primary,
+                          ),
+                          child: const Icon(Icons.check, size: 14, color: Colors.white),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isCurrent
+                                ? '这是当前工作区，无需切换'
+                                : '切换后进入${selected.badge}工作区',
+                            key: const Key('work-mode-preview-result'),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isCurrent ? t.dim : t.primaryInk,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                key: const Key('work-mode-transition'),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Color.lerp(t.surface, t.ink, .035),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 6,
+                  children: [
+                    Text('确认路径', style: TextStyle(fontSize: 12.5, color: t.dim)),
+                    Text(
+                      widget.currentMode.label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink,
+                      ),
+                    ),
+                    Icon(Icons.arrow_forward, size: 16, color: t.primary),
+                    Text(
+                      selected.label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: isCurrent ? t.ink : t.primaryInk,
                       ),
                     ),
                   ],
-                ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '选择当前模式时，切换按钮会自动禁用。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, height: 1.4, color: t.dim),
               ),
               if (_switchError != null) ...[
                 const SizedBox(height: 14),
@@ -202,7 +394,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
         FilledButton(
           key: const Key('work-mode-confirm'),
           onPressed: _confirmDisabled ? null : _confirm,
-          child: Text(selected == null ? '请选择目标模式' : '切换到${selected.label}'),
+          child: Text(isCurrent ? '当前已使用此模式' : '切换到${selected.label}'),
         ),
       ],
     );
@@ -227,61 +419,76 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final footer = isCurrent
-        ? '当前使用'
-        : isSelected
-            ? '将切换到此模式'
-            : '点击选择';
+    final highlighted = isSelected && !isCurrent;
     return SizedBox(
-      height: 140,
+      height: 96,
       child: Material(
         key: Key('work-mode-card-${mode.wire}'),
-        color: isSelected ? t.primarySoft : t.surface,
+        color: highlighted ? t.surface : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
-            color: isSelected ? t.primary : t.border,
-            width: isSelected ? 1.5 : 1,
+            color: highlighted ? t.primary.withValues(alpha: .35) : Colors.transparent,
           ),
         ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: Key('work-mode-${mode.wire}'),
-          borderRadius: BorderRadius.circular(12),
-          onTap: (isCurrent || busy) ? null : onTap,
+          onTap: busy ? null : onTap,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      mode.label,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: isSelected ? t.primaryInk : t.ink,
+                    Expanded(
+                      child: Text(
+                        mode.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: t.ink,
+                        ),
                       ),
                     ),
                     if (isCurrent)
-                      const SizedBox(width: 20, height: 20)
-                    else
-                      Icon(
-                        isSelected ? Icons.radio_button_checked : Icons.circle_outlined,
-                        size: 20,
-                        color: isSelected ? t.primary : t.faint,
+                      Text(
+                        '当前',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: t.faint,
+                        ),
+                      )
+                    else if (isSelected)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: t.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '目标',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: t.primaryInk,
+                          ),
+                        ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: Text(
-                    _kModeIntro[mode] ?? '',
-                    style: TextStyle(fontSize: 11.5, height: 1.4, color: t.dim),
-                  ),
+                const SizedBox(height: 7),
+                Text(
+                  mode == WorkMode.traditional ? '批量处理既有素材' : '生成并分发新素材',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, height: 1.4, color: t.dim),
                 ),
-                Text(footer, style: TextStyle(fontSize: 12, color: t.dim)),
               ],
             ),
           ),
