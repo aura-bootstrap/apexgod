@@ -112,22 +112,49 @@ class _RunPageState extends State<RunPage> {
             children: [
               _header(context),
               const SizedBox(height: 16),
-              _statRow(),
-              const SizedBox(height: 16),
-              _totalCard(pct),
-              if (st.tasks.isNotEmpty) ...[
+              if (tk == null)
+                _emptySelection()
+              else ...[
+                _statRow(),
                 const SizedBox(height: 16),
-                _taskGrid(),
-              ],
-              if (showLogs) ...[
-                const SizedBox(height: 16),
-                _logConsole(),
+                _totalCard(pct),
+                if (st.tasks.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _taskGrid(),
+                ],
+                if (showLogs) ...[
+                  const SizedBox(height: 16),
+                  _logConsole(),
+                ],
               ],
             ],
           ),
         ),
       ]),
     );
+  }
+
+  Widget _emptySelection() {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        key: const Key('run-empty-selection'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 56),
+          child: Column(children: [
+            Icon(Icons.video_library_outlined, size: 40, color: t.faint),
+            const SizedBox(height: 14),
+            Text('选择任务后查看生成与交付详情',
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 6),
+            Text('这里会显示远端状态、本地产物文件、取消/失败和重启恢复状态。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: t.faint)),
+          ]),
+        ),
+      );
+    });
   }
 
   Widget _header(BuildContext context) {

@@ -99,6 +99,12 @@ void main() {
     final state = makeState();
     await pump(t, state);
     expect(find.text('尚未选择任务——到「任务」页创建或点击一个任务'), findsOneWidget);
+    expect(find.byKey(const Key('run-empty-selection')), findsOneWidget);
+    expect(find.text('选择任务后查看生成与交付详情'), findsOneWidget);
+    expect(find.text('这里会显示远端状态、本地产物文件、取消/失败和重启恢复状态。'),
+        findsOneWidget);
+    expect(find.text('已出片'), findsNothing);
+    expect(find.text('总进度'), findsNothing);
   });
 
   testWidgets('运行页头部:胶囊跟随所选任务快照(目标3不回落全局30),主按钮固定尺寸', (t) async {
@@ -164,6 +170,8 @@ void main() {
 
   testWidgets('运行日志:右上角拷贝按钮一键复制全部日志', (t) async {
     final state = makeState();
+    state.taskList = [demoTask(id: 9, status: 'running')];
+    state.selectedTaskId = 9;
     state.logs.add(const LogLine('12:49:16', '==== 开始运行 ====', LogKind.stage));
     state.logs.add(const LogLine('12:49:20', '版本 1: 成功', LogKind.ok));
     String? clip;
@@ -225,6 +233,8 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final state = makeState();
+    state.taskList = [demoTask(id: 1, status: 'running')];
+    state.selectedTaskId = 1;
     state.tasks[3] = TaskState(3)
       ..pct = 0.4
       ..msg = '后处理中…';
@@ -268,6 +278,8 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final state = makeState();
+    state.taskList = [demoTask(id: 1, status: 'running')];
+    state.selectedTaskId = 1;
     state.running = true;
     state.handleEvent(EngineEvent('stage', '', 0, 0, '母带校验', ''));
     state.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', ''));
