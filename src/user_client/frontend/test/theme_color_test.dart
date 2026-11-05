@@ -49,18 +49,37 @@ void main() {
     expect(ThemeColor.fromWire(null, ThemeColor.blue), ThemeColor.blue);
   });
 
-  testWidgets('右下角文字关闭按钮可关闭主题弹窗', (tester) async {
+  testWidgets('右上角X与右下角关闭均可关闭主题弹窗', (tester) async {
     await tester.pumpWidget(const _ThemeHarness());
     await tester.tap(find.byKey(const Key('theme-color-switch')));
     await tester.pumpAndSettle();
 
+    final dialog = find.byKey(const Key('theme-color-dialog'));
+    final dialogRect = tester.getRect(
+      find.descendant(of: dialog, matching: find.byType(Material)).first,
+    );
+    final x = find.byKey(const Key('theme-color-dialog-x'));
+    final xButton = tester.widget<IconButton>(x);
+    expect(xButton.color, tester.element(x).tokens.faint);
+    expect(xButton.splashRadius, 16);
+    final xIcon = tester.widget<Icon>(find.descendant(of: x, matching: find.byType(Icon)));
+    expect(xIcon.icon, Icons.close);
+    expect(xIcon.size, 19);
+    final xRect = tester.getRect(x);
+    expect(dialogRect.right - xRect.center.dx, 32);
+    expect(xRect.center.dy - dialogRect.top, 32);
     final close = find.byKey(const Key('theme-color-dialog-close'));
     expect(tester.widget(close), isA<TextButton>());
-    final dialogRect = tester.getRect(find.byKey(const Key('theme-color-dialog')));
     final closeRect = tester.getRect(close);
     expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
     expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
     await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme-color-dialog')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('theme-color-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('theme-color-dialog-x')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('theme-color-dialog')), findsNothing);
   });

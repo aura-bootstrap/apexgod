@@ -216,49 +216,65 @@ class _DepsHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return SizedBox(
+      width: double.infinity,
       height: 82,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 18, 16),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: t.primarySoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.verified_user_outlined, size: 21, color: t.primaryInk),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${mode.label}依赖检查',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 18,
-                      height: 25 / 18,
-                      fontWeight: FontWeight.w700,
-                      color: t.ink,
-                    ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 64, 16),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: t.primarySoft,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${initialDepsRows(mode).length} 项检查并发执行，结果在原位置更新',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, height: 17 / 11.5, color: t.dim),
+                  child: Icon(Icons.verified_user_outlined, size: 21, color: t.primaryInk),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${mode.label}依赖检查',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          height: 25 / 18,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${initialDepsRows(mode).length} 项检查并发执行，结果在原位置更新',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, height: 17 / 11.5, color: t.dim),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IconButton(
+              key: const Key('deps-check-dialog-x'),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close, size: 19),
+              color: t.faint,
+              splashRadius: 16,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -204,14 +204,26 @@ void main() {
     _expectLayout(tester, ids, dialog, list, rows);
   });
 
-  testWidgets('关闭对话框取消订阅，迟到帧不再刷新', (tester) async {
+  testWidgets('双关闭入口均关闭对话框并取消订阅', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));
     await _openDialog(tester);
-    expect(find.byKey(const Key('deps-check-dialog-x')), findsNothing);
+    final dialog = find.byKey(const Key('deps-check-dialog'));
+    final dialogRect = tester.getRect(
+      find.descendant(of: dialog, matching: find.byType(Material)).first,
+    );
+    final x = find.byKey(const Key('deps-check-dialog-x'));
+    final xButton = tester.widget<IconButton>(x);
+    expect(xButton.color, tester.element(x).tokens.faint);
+    expect(xButton.splashRadius, 16);
+    final xIcon = tester.widget<Icon>(find.descendant(of: x, matching: find.byType(Icon)));
+    expect(xIcon.icon, Icons.close);
+    expect(xIcon.size, 19);
+    final xRect = tester.getRect(x);
+    expect(dialogRect.right - xRect.center.dx, 32);
+    expect(xRect.center.dy - dialogRect.top, 32);
     final close = find.byKey(const Key('deps-check-dialog-close'));
     expect(tester.widget(close), isA<TextButton>());
-    final dialogRect = tester.getRect(find.byKey(const Key('deps-check-dialog')));
     final closeRect = tester.getRect(close);
     expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
     expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
@@ -220,6 +232,13 @@ void main() {
 
     expect(find.byKey(const Key('deps-check-dialog')), findsNothing);
     expect(fake.cancels, greaterThanOrEqualTo(1));
+    expect(tester.takeException(), isNull);
+
+    await _openDialog(tester);
+    await tester.tap(find.byKey(const Key('deps-check-dialog-x')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deps-check-dialog')), findsNothing);
+    expect(fake.cancels, greaterThanOrEqualTo(2));
     expect(tester.takeException(), isNull);
   });
 }

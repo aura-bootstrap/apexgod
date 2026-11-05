@@ -74,10 +74,21 @@ void main() {
     expect(find.text('工作区设置'), findsOneWidget);
     expect(find.text('切换工作模式'), findsOneWidget);
     expect(find.text('选择本次要使用的创作流程，目标模式会以绿色标出。'), findsOneWidget);
-    expect(find.byKey(const Key('work-mode-dialog-dismiss')), findsNothing);
+    final x = find.byKey(const Key('work-mode-dialog-dismiss'));
+    final xButton = tester.widget<IconButton>(x);
+    expect(xButton.color, t.faint);
+    expect(xButton.splashRadius, 16);
+    final xIcon = tester.widget<Icon>(find.descendant(of: x, matching: find.byType(Icon)));
+    expect(xIcon.icon, Icons.close);
+    expect(xIcon.size, 19);
     final close = find.byKey(const Key('work-mode-dialog-close'));
     expect(tester.widget(close), isA<TextButton>());
-    final dialogRect = tester.getRect(dialog);
+    final dialogRect = tester.getRect(
+      find.descendant(of: dialog, matching: find.byType(Material)).first,
+    );
+    final xRect = tester.getRect(x);
+    expect(dialogRect.right - xRect.center.dx, 32);
+    expect(xRect.center.dy - dialogRect.top, 32);
     final closeRect = tester.getRect(close);
     expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
     expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
@@ -110,7 +121,7 @@ void main() {
     expect(confirmEnabled(tester), isTrue);
   });
 
-  testWidgets('右下角关闭按钮不切换模式并关闭对话框', (tester) async {
+  testWidgets('右上角X与右下角关闭均不切换模式并关闭对话框', (tester) async {
     var switchCalls = 0;
     await pumpCapsule(
       tester,
@@ -124,6 +135,12 @@ void main() {
     await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
     await tester.pumpAndSettle();
 
+    expect(switchCalls, 0);
+    expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
+
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-dialog-dismiss')));
+    await tester.pumpAndSettle();
     expect(switchCalls, 0);
     expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
   });

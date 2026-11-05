@@ -152,7 +152,28 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
     final selected = _selected;
     return AlertDialog(
       key: const Key('work-mode-dialog'),
-      title: const _DialogTitle(),
+      title: SizedBox(
+        width: 640,
+        child: Stack(
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(right: 40),
+              child: _DialogTitle(),
+            ),
+            Positioned(
+              top: -16,
+              right: -16,
+              child: IconButton(
+                key: const Key('work-mode-dialog-dismiss'),
+                onPressed: _switching ? null : () => Navigator.pop(context),
+                icon: const Icon(Icons.close, size: 19),
+                color: t.faint,
+                splashRadius: 16,
+              ),
+            ),
+          ],
+        ),
+      ),
       content: SizedBox(
         width: 640,
         child: SingleChildScrollView(

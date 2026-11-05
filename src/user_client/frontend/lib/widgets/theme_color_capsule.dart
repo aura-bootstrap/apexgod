@@ -83,7 +83,28 @@ class _ThemeColorDialog extends StatelessWidget {
     final t = context.tokens;
     return AlertDialog(
       key: const Key('theme-color-dialog'),
-      title: const Text('选择主题色'),
+      title: SizedBox(
+        width: 660,
+        child: Stack(
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(right: 40),
+              child: Text('选择主题色'),
+            ),
+            Positioned(
+              top: -16,
+              right: -16,
+              child: IconButton(
+                key: const Key('theme-color-dialog-x'),
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close, size: 19),
+                color: t.faint,
+                splashRadius: 16,
+              ),
+            ),
+          ],
+        ),
+      ),
       content: SizedBox(
         width: 660,
         child: Column(
