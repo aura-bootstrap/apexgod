@@ -3,8 +3,8 @@
 ; 产物: installer\admin_client\output\峰神引擎-切片生成器-管理版-v3.0.0-installer.exe
 
 #define MyAppName "峰神授权码管理端"
-#define MyAppVersion "3.4.0"
-#define MyAppBuild "5"
+#define MyAppVersion "3.5.0"
+#define MyAppBuild "6"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 #ifndef MyReleaseDir
