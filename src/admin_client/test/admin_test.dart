@@ -666,7 +666,13 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('用户名或密码错误'), findsOneWidget);
+    expect(
+      t.getTopLeft(find.text('用户名或密码错误')).dy,
+      lessThan(t.getTopLeft(find.byType(Card)).dy),
+    );
     expect(st.loggedIn, isFalse);
+    await t.pump(const Duration(milliseconds: 2600));
+    await t.pumpAndSettle();
 
     // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理)
     api.loginError = null;

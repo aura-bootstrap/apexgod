@@ -4,6 +4,7 @@ import '../api.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets/themed_logo.dart';
+import '../widgets/top_toast.dart';
 
 /// 登录页:用户名 + 密码。服务地址固定为线上服务,不允许运行时改写。
 /// 密码只对服务端发送一次换取会话令牌,之后存内存(Web=sessionStorage),不落盘。
@@ -19,7 +20,6 @@ class _LoginPageState extends State<LoginPage> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   bool _busy = false;
-  String _error = '';
   bool _obscure = true;
 
   @override
@@ -34,16 +34,19 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _login() async {
     if (!_canSubmit) return;
-    setState(() {
-      _busy = true;
-      _error = '';
-    });
+    setState(() => _busy = true);
     try {
       await widget.state.login(_user.text, _pass.text);
     } on ApiException catch (e) {
-      setState(() => _error = e.unauthorized ? '用户名或密码错误' : e.message);
+      if (mounted) {
+        TopToast.show(
+          context,
+          e.unauthorized ? '用户名或密码错误' : e.message,
+          error: true,
+        );
+      }
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) TopToast.show(context, '$e', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -105,20 +108,6 @@ class _LoginPageState extends State<LoginPage> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _login(),
                 ),
-                if (_error.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: t.dangerSoft,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(_error,
-                        style: TextStyle(fontSize: 12.5, color: t.danger)),
-                  ),
-                ],
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
