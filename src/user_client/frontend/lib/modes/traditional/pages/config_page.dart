@@ -56,12 +56,10 @@ const Map<String, IconData> kGroupIcons = {
 class ConfigPageView extends StatefulWidget {
   final AppState state;
   final ConfigPage page;
-  final ValueChanged<String>? onNavigate;
   const ConfigPageView({
     super.key,
     required this.state,
     required this.page,
-    this.onNavigate,
   });
 
   @override
@@ -69,24 +67,45 @@ class ConfigPageView extends StatefulWidget {
 }
 
 class _ConfigPageViewState extends State<ConfigPageView> {
+  final Map<String, GlobalKey> _groupKeys = {};
   bool _navVisible = true;
-  String? _localId;
+  String _activeGroup = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _syncGroups();
+  }
 
   @override
   void didUpdateWidget(ConfigPageView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.page.navId != oldWidget.page.navId) {
-      _localId = null;
+    _syncGroups();
+  }
+
+  void _syncGroups() {
+    for (final group in widget.page.groups) {
+      _groupKeys.putIfAbsent(group.title, GlobalKey.new);
+    }
+    final titles = widget.page.groups.map((group) => group.title).toSet();
+    _groupKeys.removeWhere((title, _) => !titles.contains(title));
+    if (!titles.contains(_activeGroup)) {
+      _activeGroup = titles.isEmpty ? '' : titles.first;
     }
   }
 
-  void _go(String id) {
-    final onNavigate = widget.onNavigate;
-    if (onNavigate != null) {
-      onNavigate(id);
-    } else {
-      setState(() => _localId = id);
-    }
+  void _go(String title) {
+    setState(() => _activeGroup = title);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _groupKeys[title]?.currentContext;
+      if (target == null || !mounted) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        alignment: 0.02,
+      );
+    });
   }
 
   IconData _navIcon(String navId) {
@@ -96,17 +115,10 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     return Icons.settings;
   }
 
-  List<ConfigPage> get _navPages =>
-      configPages.where((p) => kEnabledConfigNavIds.contains(p.navId)).toList();
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final localId = _localId;
-    final active = localId == null
-        ? widget.page
-        : configPages.firstWhere((p) => p.navId == localId,
-            orElse: () => widget.page);
+    final active = widget.page;
     // 服务器托管配置页只读；本地开放裁剪、首尾拼接与蒙版配置。
     if (active.serverManaged) return _ServerManagedPage(page: active);
     final wide = MediaQuery.sizeOf(context).width >= 900;
@@ -151,20 +163,35 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                 if (showNav)
                   SizedBox(
                     width: 208,
-                    child: Padding(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
                       child: Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: ListView(
-                            padding: EdgeInsets.zero,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final p in _navPages)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(4, 2, 4, 10),
+                                child: Text(
+                                  '导航',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.faint,
+                                  ),
+                                ),
+                              ),
+                              for (final g in active.groups)
                                 _NavTile(
-                                  label: p.title,
-                                  icon: _navIcon(p.navId),
-                                  active: p.navId == active.navId,
-                                  onTap: () => _go(p.navId),
+                                  key: ValueKey(
+                                      'config-group-nav-${active.navId}-${g.title}'),
+                                  label: g.title,
+                                  icon: kGroupIcons[g.title] ??
+                                      _navIcon(active.navId),
+                                  active: g.title == _activeGroup,
+                                  onTap: () => _go(g.title),
                                 ),
                             ],
                           ),
@@ -185,6 +212,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                       ],
                       for (final g in active.groups) ...[
                         _GroupCard(
+                          key: _groupKeys[g.title],
                           group: g,
                           state: st,
                           icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
@@ -209,6 +237,7 @@ class _NavTile extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   const _NavTile({
+    super.key,
     required this.label,
     required this.icon,
     required this.active,
@@ -219,28 +248,28 @@ class _NavTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: active ? t.primarySoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(children: [
-              Icon(icon, size: 16, color: active ? t.primaryInk : t.faint),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active ? t.primaryInk : t.dim)),
-              ),
-            ]),
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: active ? t.primarySoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Row(children: [
+            Icon(icon, size: 16, color: t.primaryInk),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? t.primaryInk : t.dim)),
+            ),
+          ]),
         ),
       ),
     );
@@ -252,6 +281,7 @@ class _GroupCard extends StatelessWidget {
   final AppState state;
   final IconData icon;
   const _GroupCard({
+    super.key,
     required this.group,
     required this.state,
     required this.icon,

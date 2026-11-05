@@ -15,8 +15,7 @@ class _NoNetworkClient extends EngineClient {
 }
 
 void main() {
-  Future<void> pumpWide(WidgetTester t, {ValueChanged<String>? onNavigate,
-      ConfigPage? page}) async {
+  Future<void> pumpWide(WidgetTester t, {ConfigPage? page}) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -29,36 +28,53 @@ void main() {
         body: ConfigPageView(
           state: state,
           page: page ?? configPages.first,
-          onNavigate: onNavigate,
         ),
       ),
     ));
     await t.pump();
   }
 
-  testWidgets('宽窗口:页内导航卡列出全部配置页且点击回调 onNavigate', (t) async {
-    final navigated = <String>[];
-    await pumpWide(t, onNavigate: navigated.add);
+  testWidgets('宽窗口:导航卡只列当前页分块且点击可定位', (t) async {
+    await pumpWide(t);
+    final page = configPages.first;
     expect(find.byKey(const Key('config-navigation-toggle')), findsOneWidget);
-    for (final p in configPages) {
-      expect(find.text(p.title), findsWidgets);
+    expect(find.text('导航'), findsOneWidget);
+    for (final group in page.groups) {
+      expect(
+        find.byKey(ValueKey('config-group-nav-${page.navId}-${group.title}')),
+        findsOneWidget,
+      );
     }
-    await t.tap(find.text(configPages[1].title).first);
-    await t.pump();
-    expect(navigated, [configPages[1].navId]);
+    expect(find.text(configPages[1].title), findsNothing);
+
+    final navCard = find.ancestor(
+      of: find.text('导航'),
+      matching: find.byType(Card),
+    );
+    expect(t.getSize(navCard.first).height, lessThan(220));
+
+    await t.tap(find.byKey(
+      ValueKey('config-group-nav-${page.navId}-${page.groups[1].title}'),
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('隐藏按钮:收起后导航卡消失,再点恢复', (t) async {
     await pumpWide(t);
+    final page = configPages.first;
+    final groupNav = find.byKey(
+      ValueKey('config-group-nav-${page.navId}-${page.groups[1].title}'),
+    );
     final toggle = find.byKey(const Key('config-navigation-toggle'));
     expect(toggle, findsOneWidget);
-    expect(find.text(configPages[1].title), findsWidgets);
+    expect(groupNav, findsOneWidget);
     await t.tap(toggle);
     await t.pump();
-    expect(find.text(configPages[1].title), findsNothing);
+    expect(groupNav, findsNothing);
     await t.tap(find.byKey(const Key('config-navigation-toggle')));
     await t.pump();
-    expect(find.text(configPages[1].title), findsWidgets);
+    expect(groupNav, findsOneWidget);
   });
 
   testWidgets('窄窗口:不显示页内导航与隐藏按钮', (t) async {
@@ -76,14 +92,14 @@ void main() {
     ));
     await t.pump();
     expect(find.byKey(const Key('config-navigation-toggle')), findsNothing);
-    expect(find.text(configPages[1].title), findsNothing);
+    expect(find.text('导航'), findsNothing);
   });
 
-  testWidgets('每个配置区块卡头带独立图标', (t) async {
+  testWidgets('每个配置区块在导航与卡头各带一个独立图标', (t) async {
     await pumpWide(t);
     final page = configPages.first;
     for (final g in page.groups) {
-      expect(find.byIcon(kGroupIcons[g.title]!), findsOneWidget,
+      expect(find.byIcon(kGroupIcons[g.title]!), findsNWidgets(2),
           reason: g.title);
     }
   });

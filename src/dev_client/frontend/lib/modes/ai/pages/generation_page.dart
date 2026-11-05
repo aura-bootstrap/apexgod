@@ -256,21 +256,37 @@ class _GenerationPageState extends State<GenerationPage> {
                       if (showNav)
                         SizedBox(
                           width: 208,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
+                          child: SingleChildScrollView(
+                            padding:
+                                const EdgeInsets.fromLTRB(28, 14, 12, 24),
                             child: Card(
                               child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: ListView(
-                                  padding: EdgeInsets.zero,
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          4, 2, 4, 10),
+                                      child: Text(
+                                        '导航',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: t.faint,
+                                        ),
+                                      ),
+                                    ),
                                     for (final s in _kSections)
                                       _NavTile(
-                                        key: ValueKey('generation-nav-${s.id}'),
+                                        key: ValueKey(
+                                            'generation-nav-${s.id}'),
                                         label: s.label,
                                         icon: s.icon,
                                         active: s.id == section,
-                                        onTap: () => setState(() => _section = s.id),
+                                        onTap: () =>
+                                            setState(() => _section = s.id),
                                       ),
                                   ],
                                 ),
@@ -589,28 +605,28 @@ class _NavTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: active ? t.primarySoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(children: [
-              Icon(icon, size: 16, color: active ? t.primaryInk : t.faint),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active ? t.primaryInk : t.dim)),
-              ),
-            ]),
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: active ? t.primarySoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Row(children: [
+            Icon(icon, size: 16, color: t.primaryInk),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? t.primaryInk : t.dim)),
+            ),
+          ]),
         ),
       ),
     );

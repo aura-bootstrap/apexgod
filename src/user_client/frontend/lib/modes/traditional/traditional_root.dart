@@ -199,7 +199,6 @@ class _TraditionalRootState extends State<TraditionalRoot> {
               orElse: () =>
                   configPages.firstWhere((p) => p.navId == 'overlay'),
             ),
-            onNavigate: (id) => setState(() => nav = id),
           ),
         };
         return AppShell(

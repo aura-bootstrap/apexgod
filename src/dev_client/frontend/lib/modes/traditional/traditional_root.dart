@@ -195,7 +195,6 @@ class _TraditionalRootState extends State<TraditionalRoot> {
             key: const ValueKey('config-workspace'),
             state: state,
             page: configPages.firstWhere((p) => p.navId == nav),
-            onNavigate: (id) => setState(() => nav = id),
           ),
         };
         return AppShell(
