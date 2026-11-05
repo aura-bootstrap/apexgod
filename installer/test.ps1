@@ -585,6 +585,22 @@ Invoke-Test 'mount generator names preserve internal identities and install dire
   }
 }
 
+Invoke-Test 'standard window sizes match the ModelSurge reference at both startup layers' {
+  $cases = @(
+    @{ Channel = 'user'; Frontend = 'src/user_client/frontend'; Entry = 'lib/main.dart' },
+    @{ Channel = 'dev'; Frontend = 'src/dev_client/frontend'; Entry = 'lib/main.dart' },
+    @{ Channel = 'admin'; Frontend = 'src/admin_client'; Entry = 'lib/window_frame_io.dart' }
+  )
+  foreach ($case in $cases) {
+    $native = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "$($case.Frontend)/windows/runner/main.cpp"))
+    Assert-True ($native.Contains('Win32Window::Size size(1280, 720);')) "$($case.Channel) native standard size drifted."
+
+    $flutter = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "$($case.Frontend)/$($case.Entry)"))
+    Assert-True ($flutter.Contains('size: Size(1180, 760)')) "$($case.Channel) Flutter standard size drifted."
+    Assert-True ($flutter.Contains('minimumSize: Size(900, 600)')) "$($case.Channel) minimum window size drifted."
+  }
+}
+
 Invoke-Test 'channel definitions use unified frontends and a single engine' {
   $truth = Read-VersionTruth -Root $script:RepoRoot
   $workRoot = New-FixtureRoot
