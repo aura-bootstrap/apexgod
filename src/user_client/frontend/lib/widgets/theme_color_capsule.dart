@@ -86,6 +86,7 @@ class _ThemeColorDialog extends StatelessWidget {
       title: SizedBox(
         width: 660,
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
             const Padding(
               padding: EdgeInsets.only(right: 40),

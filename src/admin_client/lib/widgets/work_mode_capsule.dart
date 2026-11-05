@@ -143,6 +143,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
       title: SizedBox(
         width: 640,
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
             const Padding(
               padding: EdgeInsets.only(right: 40),
