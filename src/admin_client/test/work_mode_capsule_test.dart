@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/widgets/work_mode_capsule.dart';
+import 'package:fengshen_admin_client/work_mode.dart';
+
+Widget harness({
+  required WorkMode current,
+  required WorkModeSwitchHandler onSwitch,
+}) =>
+    MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomRight,
+          child: WorkModeCapsule(currentMode: current, onSwitch: onSwitch),
+        ),
+      ),
+    );
+
+Future<void> openDialog(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('work-mode-switch')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('显示名与内部 wire 解耦', () {
+    expect(WorkMode.traditional.wire, 'traditional');
+    expect(WorkMode.traditional.label, '切片模式');
+    expect(WorkMode.traditional.badge, '切片');
+    expect(WorkMode.ai.wire, 'ai');
+    expect(WorkMode.ai.label, '生成模式');
+    expect(WorkMode.ai.badge, '生成');
+    expect(WorkMode.fromWire('unknown'), WorkMode.ai);
+  });
+
+  testWidgets('胶囊与双模式对话框使用统一工作模式文案', (tester) async {
+    await tester.pumpWidget(
+      harness(current: WorkMode.ai, onSwitch: (_) async => null),
+    );
+    expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
+    expect(find.text('生成'), findsOneWidget);
+    expect(find.text('工作模式'), findsOneWidget);
+
+    await openDialog(tester);
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+    expect(find.text('切片模式'), findsOneWidget);
+    expect(find.text('生成模式'), findsOneWidget);
+    expect(find.text('当前使用'), findsOneWidget);
+    expect(find.text('点击选择'), findsOneWidget);
+    expect(find.byKey(const Key('deps-list')), findsNothing);
+  });
+
+  testWidgets('确认后切换到选定模式并关闭对话框', (tester) async {
+    final received = <WorkMode>[];
+    await tester.pumpWidget(harness(
+      current: WorkMode.traditional,
+      onSwitch: (target) async {
+        received.add(target);
+        return null;
+      },
+    ));
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-ai')));
+    await tester.pumpAndSettle();
+    expect(find.text('切换到生成模式'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+    expect(received, [WorkMode.ai]);
+    expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
+  });
+
+  testWidgets('切换失败保留对话框并显示原因', (tester) async {
+    const reason = '当前配置仍在保存，请稍后切换。';
+    await tester.pumpWidget(
+      harness(current: WorkMode.ai, onSwitch: (_) async => reason),
+    );
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('work-mode-error')), findsOneWidget);
+    expect(find.text(reason), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+  });
+}

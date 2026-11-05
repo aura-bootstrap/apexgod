@@ -1402,9 +1402,11 @@ void main() {
     await t.enterText(_field('数量'), '0');
     await t.pumpAndSettle();
     expect(find.text('数量须 1..1000'), findsOneWidget);
-    FilledButton gen = t.widget(
-      find.ancestor(of: find.text('生成'), matching: find.byType(FilledButton)),
+    final generateButton = find.ancestor(
+      of: find.text('生成'),
+      matching: find.byType(FilledButton),
     );
+    FilledButton gen = t.widget(generateButton);
     expect(gen.onPressed, isNull);
 
     // 修好数量即通过校验(批次由服务端分配,不再手填)
@@ -1413,13 +1415,13 @@ void main() {
 
     // 失败 → 展示具体 code
     api.generateError = const ApiException(400, 'BAD_REQUEST', '数量须 1..1000');
-    await t.tap(find.text('生成'));
+    await t.tap(generateButton);
     await t.pumpAndSettle();
     expect(find.textContaining('[BAD_REQUEST]'), findsOneWidget);
 
     // 成功 → 明文清单弹窗
     api.generateError = null;
-    await t.tap(find.text('生成'));
+    await t.tap(generateButton);
     await t.pumpAndSettle();
     expect(find.text('已生成 2 张授权码'), findsOneWidget);
     // 清单是整段 SelectableText,按包含匹配

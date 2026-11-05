@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import 'api.dart';
+import 'deps_check.dart';
 import 'params_store.dart';
 import 'token_store.dart';
+import 'work_mode.dart';
 
 /// 管理端 UI 状态。远端会话、记住令牌与 401 自愈均由本地引擎承载；
 /// 这里的 session 只是引擎签发的进程内不透明句柄。
@@ -134,6 +138,41 @@ class AdminState extends ChangeNotifier {
       return true;
     }
     return false;
+  }
+
+  Stream<DepsFrame> checkDeps(WorkMode target) async* {
+    if (baseUrl.isEmpty) {
+      yield const DepsFrame.engineDown();
+      return;
+    }
+    final client = http.Client();
+    try {
+      final request = http.Request('POST', Uri.parse('$baseUrl/api/deps/check'))
+        ..body = jsonEncode({'mode': target.wire});
+      if (_localToken.isNotEmpty) {
+        request.headers['X-Fengshen-Token'] = _localToken;
+      }
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        final text = await response.stream.transform(utf8.decoder).join();
+        yield DepsFrame.error(
+          '依赖检查失败(HTTP ${response.statusCode})${text.trim()}',
+        );
+        return;
+      }
+      await for (final event in parseSseChunks(
+        response.stream.transform(utf8.decoder),
+      )) {
+        final frame = depsFrameFromSse(event);
+        if (frame == null) continue;
+        yield frame;
+        if (frame.isDone) return;
+      }
+    } catch (error) {
+      yield DepsFrame.error('依赖检查请求失败：$error');
+    } finally {
+      client.close();
+    }
   }
 
   @override

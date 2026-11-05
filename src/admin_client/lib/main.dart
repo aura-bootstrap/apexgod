@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config_def.dart';
 import 'config_def_v3.dart';
+import 'deps_check.dart';
 import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
 import 'pages/audit_page.dart';
@@ -17,9 +18,12 @@ import 'settings.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'window_frame.dart';
+import 'widgets/deps_check_capsule.dart';
 import 'widgets/theme_color_capsule.dart';
 import 'widgets/themed_logo.dart';
 import 'widgets/top_toast.dart';
+import 'widgets/work_mode_capsule.dart';
+import 'work_mode.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
 const kAppVersion = '3.8.0';
@@ -174,11 +178,13 @@ class AdminShell extends StatefulWidget {
   final AdminState state;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
+  final DepsCheckHandler? onCheckDeps;
   const AdminShell({
     super.key,
     required this.state,
     this.themeColor = ThemeColor.blue,
     this.onThemeColorChanged,
+    this.onCheckDeps,
   });
 
   @override
@@ -192,6 +198,16 @@ class _AdminShellState extends State<AdminShell> {
   int _brandTapCount = 0;
 
   AdminState get st => widget.state;
+  WorkMode get _workMode =>
+      _configVersion == 'v2' ? WorkMode.traditional : WorkMode.ai;
+
+  Future<String?> _switchWorkMode(WorkMode target) async {
+    setState(() {
+      _configVersion = target == WorkMode.traditional ? 'v2' : 'v3';
+      _page = target == WorkMode.traditional ? 'v2:master' : 'v3:templates';
+    });
+    return null;
+  }
 
   @override
   void initState() {
@@ -529,8 +545,9 @@ class _AdminShellState extends State<AdminShell> {
         ),
         body: body,
         bottomNavigationBar: _StatusBar(
-          configVersion: _configVersion,
-          onVersionTap: _showConfigVersionDialog,
+          currentMode: _workMode,
+          onSwitchWorkMode: _switchWorkMode,
+          onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
           themeColor: widget.themeColor,
           onThemeColorChanged: widget.onThemeColorChanged,
         ),
@@ -544,8 +561,9 @@ class _AdminShellState extends State<AdminShell> {
         ],
       ),
       bottomNavigationBar: _StatusBar(
-        configVersion: _configVersion,
-        onVersionTap: _showConfigVersionDialog,
+        currentMode: _workMode,
+        onSwitchWorkMode: _switchWorkMode,
+        onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
         themeColor: widget.themeColor,
         onThemeColorChanged: widget.onThemeColorChanged,
       ),
@@ -677,13 +695,15 @@ class _AdminShellState extends State<AdminShell> {
 }
 
 class _StatusBar extends StatelessWidget {
-  final String configVersion;
-  final VoidCallback onVersionTap;
+  final WorkMode currentMode;
+  final WorkModeSwitchHandler onSwitchWorkMode;
+  final DepsCheckHandler onCheckDeps;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   const _StatusBar({
-    required this.configVersion,
-    required this.onVersionTap,
+    required this.currentMode,
+    required this.onSwitchWorkMode,
+    required this.onCheckDeps,
     this.themeColor = ThemeColor.blue,
     this.onThemeColorChanged,
   });
@@ -712,64 +732,14 @@ class _StatusBar extends StatelessWidget {
             onColorChanged: onThemeColorChanged ?? (_) {},
           ),
           const SizedBox(width: 8),
-          Material(
-            key: const Key('status-version-capsule'),
-            color: t.primarySoft.withValues(alpha: .45),
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const Key('status-version-switch'),
-              onTap: onVersionTap,
-              customBorder: const StadiumBorder(),
-              hoverColor: t.primarySoft.withValues(alpha: .65),
-              child: SizedBox(
-                height: 26,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 7),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        key: const Key('status-version-badge'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: t.primary,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          configVersion.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontFamily: AppConst.fontMono,
-                            fontWeight: FontWeight.w800,
-                            height: 1,
-                            color: t.surface,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        '产品版本',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: t.primaryInk,
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Icon(
-                        Icons.repeat,
-                        size: 13,
-                        color: t.faint,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          DepsCheckCapsule(
+            currentMode: currentMode,
+            onCheckDeps: onCheckDeps,
+          ),
+          const SizedBox(width: 8),
+          WorkModeCapsule(
+            currentMode: currentMode,
+            onSwitch: onSwitchWorkMode,
           ),
         ],
       ),

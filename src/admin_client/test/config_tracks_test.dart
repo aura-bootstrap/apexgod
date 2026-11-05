@@ -1089,7 +1089,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('状态栏展示资源指标且版本入口同步当前轨道', (tester) async {
+  testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();
     final state = await _loggedState(api);
@@ -1098,79 +1098,55 @@ void main() {
     await tester.pumpAndSettle();
 
     final statusBar = find.byKey(const Key('admin-status-bar'));
-    final entry = find.byKey(const Key('status-version-switch'));
+    final theme = find.byKey(const Key('theme-color-switch'));
+    final deps = find.byKey(const Key('deps-check-switch'));
+    final entry = find.byKey(const Key('work-mode-switch'));
+    expect(theme, findsOneWidget);
+    expect(deps, findsOneWidget);
     expect(entry, findsOneWidget);
+    expect(find.byKey(const Key('status-version-switch')), findsNothing);
     expect(tester.getSize(statusBar).height, 34);
+    expect(tester.getCenter(theme).dx, lessThan(tester.getCenter(deps).dx));
+    expect(tester.getCenter(deps).dx, lessThan(tester.getCenter(entry).dx));
     for (final label in ['CPU 0%', 'GPU 0%', 'MEM 0%']) {
       expect(
         find.descendant(of: statusBar, matching: find.text(label)),
         findsOneWidget,
       );
     }
-    expect(
-      find.descendant(of: entry, matching: find.text('V3')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: entry, matching: find.text('产品版本')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: entry, matching: find.byIcon(Icons.repeat)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: entry,
-        matching: find.byIcon(Icons.keyboard_arrow_down),
-      ),
-      findsNothing,
-    );
+    expect(find.descendant(of: deps, matching: find.text('依赖检查')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('生成')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('工作模式')), findsOneWidget);
+
     final capsule = tester.widget<Material>(
-      find.byKey(const Key('status-version-capsule')),
+      find.byKey(const Key('work-mode-capsule')),
     );
     expect(capsule.shape, isA<StadiumBorder>());
     final badge = tester.widget<Container>(
-      find.byKey(const Key('status-version-badge')),
+      find.byKey(const Key('work-mode-badge')),
     );
     final badgeDecoration = badge.decoration! as BoxDecoration;
     expect(badgeDecoration.color, tester.element(entry).tokens.primary);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('config-version-v2')));
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(
-      find.descendant(of: entry, matching: find.text('V2')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: entry, matching: find.text('产品版本')),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('config-version-dialog')), findsNothing);
+    expect(find.descendant(of: entry, matching: find.text('切片')), findsOneWidget);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('config-version-v3')));
+    await tester.tap(find.byKey(const Key('work-mode-ai')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(
-      find.descendant(of: entry, matching: find.text('V3')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: entry, matching: find.text('产品版本')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
-    await tester.pumpAndSettle();
+    expect(find.descendant(of: entry, matching: find.text('生成')), findsOneWidget);
   });
 
   testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {

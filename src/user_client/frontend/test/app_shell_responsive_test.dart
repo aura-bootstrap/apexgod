@@ -33,11 +33,16 @@ Future<void> exerciseResponsiveShell(
   await tester.pumpAndSettle();
   expect(find.byType(AppBar), findsOneWidget);
   expect(find.text('挂载生成器'), findsOneWidget);
+  expect(find.byKey(const Key('theme-color-capsule')), findsOneWidget);
   expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
   expect(find.byKey(const Key('deps-check-capsule')), findsOneWidget);
   expect(
-    tester.getTopLeft(find.byKey(const Key('deps-check-capsule'))).dx,
-    greaterThan(tester.getTopRight(find.byKey(const Key('work-mode-capsule'))).dx),
+    tester.getTopRight(find.byKey(const Key('theme-color-capsule'))).dx,
+    lessThan(tester.getTopLeft(find.byKey(const Key('deps-check-capsule'))).dx),
+  );
+  expect(
+    tester.getTopRight(find.byKey(const Key('deps-check-capsule'))).dx,
+    lessThan(tester.getTopLeft(find.byKey(const Key('work-mode-capsule'))).dx),
   );
   expect(find.text('运行'), findsNothing);
   expect(tester.takeException(), isNull);

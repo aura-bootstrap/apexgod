@@ -520,11 +520,6 @@ class _StatusBar extends StatelessWidget {
             currentColor: themeColor,
             onColorChanged: onThemeColorChanged ?? (_) {},
           ),
-          const SizedBox(width: 8),
-          WorkModeCapsule(
-            currentMode: workMode,
-            onSwitch: onSwitchWorkMode,
-          ),
           if (onCheckDeps != null) ...[
             const SizedBox(width: 8),
             DepsCheckCapsule(
@@ -532,6 +527,11 @@ class _StatusBar extends StatelessWidget {
               onCheckDeps: onCheckDeps!,
             ),
           ],
+          const SizedBox(width: 8),
+          WorkModeCapsule(
+            currentMode: workMode,
+            onSwitch: onSwitchWorkMode,
+          ),
         ],
       ),
     );
