@@ -153,7 +153,7 @@ void main() {
     st.dispose();
   });
 
-  testWidgets('授权卡几何冻结，六套主题仅改变 token 派生渐变', (t) async {
+  testWidgets('授权卡几何与 r2 渐变冻结，六套主题保持一致', (t) async {
     final st = AppState(_FakeClient());
     addTearDown(st.dispose);
     Size? baseline;
@@ -184,21 +184,11 @@ void main() {
         expect(decoration.borderRadius, BorderRadius.circular(10));
         expect((decoration.border! as Border).top.width, 1.4);
         final gradient = decoration.gradient! as LinearGradient;
-        final tokens = appTokensFor(color, brightness);
         expect(gradient.begin, Alignment.topLeft);
         expect(gradient.end, Alignment.bottomRight);
-        expect(gradient.colors, [
-          Color.lerp(
-            tokens.primarySoft,
-            tokens.surface,
-            brightness == Brightness.dark ? .18 : .38,
-          ),
-          Color.lerp(
-            tokens.primarySoft,
-            tokens.bg,
-            brightness == Brightness.dark ? .22 : .08,
-          ),
-        ]);
+        expect(gradient.colors, brightness == Brightness.dark
+            ? const [Color(0xFF1A2438), Color(0xFF14291F)]
+            : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)]);
         expect(t.takeException(), isNull);
       }
     }

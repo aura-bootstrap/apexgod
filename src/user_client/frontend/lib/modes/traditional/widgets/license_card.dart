@@ -31,14 +31,8 @@ class LicenseCard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? [
-                  Color.lerp(t.primarySoft, t.surface, .18)!,
-                  Color.lerp(t.primarySoft, t.bg, .22)!,
-                ]
-              : [
-                  Color.lerp(t.primarySoft, t.surface, .38)!,
-                  Color.lerp(t.primarySoft, t.bg, .08)!,
-                ],
+              ? const [Color(0xFF1A2438), Color(0xFF14291F)]
+              : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)],
         ),
         border: Border.all(color: t.primary.withValues(alpha: .55), width: 1.4),
         borderRadius: BorderRadius.circular(10),
