@@ -74,7 +74,13 @@ void main() {
     expect(find.text('工作区设置'), findsOneWidget);
     expect(find.text('切换工作模式'), findsOneWidget);
     expect(find.text('选择本次要使用的创作流程，目标模式会以绿色标出。'), findsOneWidget);
-    expect(find.byKey(const Key('work-mode-dialog-dismiss')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-dialog-dismiss')), findsNothing);
+    final close = find.byKey(const Key('work-mode-dialog-close'));
+    expect(tester.widget(close), isA<TextButton>());
+    final dialogRect = tester.getRect(dialog);
+    final closeRect = tester.getRect(close);
+    expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
+    expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
     final current = find.byKey(const Key('work-mode-current-summary'));
     expect(find.descendant(of: current, matching: find.text('请选择目标模式')), findsOneWidget);
     expect(find.descendant(of: current, matching: find.text('当前模式')), findsOneWidget);
@@ -102,6 +108,24 @@ void main() {
     expect(find.text('选择当前模式时，无需重复切换。'), findsOneWidget);
     expect(find.text('切换到切片模式'), findsOneWidget);
     expect(confirmEnabled(tester), isTrue);
+  });
+
+  testWidgets('右下角关闭按钮不切换模式并关闭对话框', (tester) async {
+    var switchCalls = 0;
+    await pumpCapsule(
+      tester,
+      current: WorkMode.ai,
+      onSwitch: (_) async {
+        switchCalls++;
+        return null;
+      },
+    );
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
+    await tester.pumpAndSettle();
+
+    expect(switchCalls, 0);
+    expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
   });
 
   testWidgets('选择当前模式禁用确认，重新选择目标后恢复', (tester) async {

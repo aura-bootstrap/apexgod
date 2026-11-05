@@ -208,7 +208,14 @@ void main() {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));
     await _openDialog(tester);
-    await tester.tap(find.byKey(const Key('deps-check-dialog-close')));
+    expect(find.byKey(const Key('deps-check-dialog-x')), findsNothing);
+    final close = find.byKey(const Key('deps-check-dialog-close'));
+    expect(tester.widget(close), isA<TextButton>());
+    final dialogRect = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final closeRect = tester.getRect(close);
+    expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
+    expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
+    await tester.tap(close);
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('deps-check-dialog')), findsNothing);

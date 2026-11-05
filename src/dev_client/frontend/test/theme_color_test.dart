@@ -49,6 +49,22 @@ void main() {
     expect(ThemeColor.fromWire(null, ThemeColor.blue), ThemeColor.blue);
   });
 
+  testWidgets('右下角文字关闭按钮可关闭主题弹窗', (tester) async {
+    await tester.pumpWidget(const _ThemeHarness());
+    await tester.tap(find.byKey(const Key('theme-color-switch')));
+    await tester.pumpAndSettle();
+
+    final close = find.byKey(const Key('theme-color-dialog-close'));
+    expect(tester.widget(close), isA<TextButton>());
+    final dialogRect = tester.getRect(find.byKey(const Key('theme-color-dialog')));
+    final closeRect = tester.getRect(close);
+    expect(closeRect.center.dx, greaterThan(dialogRect.center.dx));
+    expect(closeRect.center.dy, greaterThan(dialogRect.center.dy));
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme-color-dialog')), findsNothing);
+  });
+
   testWidgets('固定白色浅色，主题预览与切换只改变品牌色', (tester) async {
     await tester.pumpWidget(const _ThemeHarness());
     var app = tester.widget<MaterialApp>(find.byType(MaterialApp));

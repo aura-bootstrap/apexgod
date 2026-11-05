@@ -257,13 +257,6 @@ class _DepsHeader extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
-              key: const Key('deps-check-dialog-x'),
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close, size: 19),
-              color: t.faint,
-              splashRadius: 16,
-            ),
           ],
         ),
       ),
@@ -498,20 +491,10 @@ class _DepsFooter extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          SizedBox(
-            height: 34,
-            child: FilledButton(
-              key: const Key('deps-check-dialog-close'),
-              onPressed: () => Navigator.pop(context),
-              style: FilledButton.styleFrom(
-                foregroundColor: t.onPrimaryAction,
-                backgroundColor: t.primaryAction,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-              ),
-              child: const Text('关闭'),
-            ),
+          TextButton(
+            key: const Key('deps-check-dialog-close'),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
           ),
         ],
       ),
