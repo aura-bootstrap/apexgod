@@ -301,7 +301,7 @@ class _Sidebar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '挂载生成器 $kAppEdition v$kAppVersion',
+                        '$kAppEdition v$kAppVersion',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: t.faint),

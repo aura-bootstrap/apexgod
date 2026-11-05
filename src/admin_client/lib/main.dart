@@ -615,7 +615,7 @@ class _AdminShellState extends State<AdminShell> {
                           ),
                         ),
                         Text(
-                          '挂载生成器 $kAppEdition v$kAppVersion',
+                          '$kAppEdition v$kAppVersion',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11, color: t.faint),
                         ),

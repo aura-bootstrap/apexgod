@@ -317,7 +317,7 @@ void main() {
     expect(tester.getSize(find.byKey(const Key('app-sidebar'))).width, 236);
     expect(find.byKey(const Key('sidebar-brand-logo')), findsOneWidget);
     expect(find.text('挂载生成器'), findsNWidgets(2));
-    expect(find.text('挂载生成器 开发版 v$kAppVersion'), findsOneWidget);
+    expect(find.text('开发版 v$kAppVersion'), findsOneWidget);
     expect(find.byKey(const Key('nav-group-workspace')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
     final brandY = tester.getTopLeft(find.byKey(const Key('sidebar-brand-logo'))).dy;

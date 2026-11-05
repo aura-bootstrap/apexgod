@@ -344,7 +344,7 @@ class _Sidebar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '挂载生成器 开发版 v$kAppVersion',
+                        '开发版 v$kAppVersion',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: t.faint),
                       ),
