@@ -490,6 +490,12 @@ class _DepsFooter extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
+          TextButton(
+            key: const Key('deps-check-dialog-close'),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
+          ),
+          const SizedBox(width: 8),
           SizedBox(
             height: 34,
             child: OutlinedButton.icon(
@@ -498,19 +504,14 @@ class _DepsFooter extends StatelessWidget {
               icon: const Icon(Icons.refresh, size: 14),
               label: const Text('重新检查'),
               style: OutlinedButton.styleFrom(
-                foregroundColor: t.dim,
-                side: BorderSide(color: t.border),
+                foregroundColor: t.primaryInk,
+                backgroundColor: t.primarySoft,
+                side: BorderSide(color: Color.lerp(t.primarySoft, t.primary, .10)!),
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            key: const Key('deps-check-dialog-close'),
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
           ),
         ],
       ),
