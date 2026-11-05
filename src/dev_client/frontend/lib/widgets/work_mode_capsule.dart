@@ -46,42 +46,20 @@ class WorkModeCapsule extends StatelessWidget {
         child: SizedBox(
           height: 26,
           child: Padding(
-            padding: const EdgeInsets.only(left: 8, right: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  key: const Key('work-mode-badge'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.primary,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    currentMode.badge,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontFamily: AppConst.fontMono,
-                      fontWeight: FontWeight.w800,
-                      height: 1,
-                      color: t.surface,
-                    ),
-                  ),
-                ),
+                Icon(Icons.repeat, size: 14, color: t.primaryInk),
                 const SizedBox(width: 7),
                 Text(
-                  '工作模式',
+                  currentMode.label,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                     color: t.primaryInk,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Icon(Icons.repeat, size: 13, color: t.faint),
               ],
             ),
           ),

@@ -45,12 +45,20 @@ void main() {
     expect(WorkMode.fromWire('unknown'), WorkMode.ai);
   });
 
-  testWidgets('胶囊展示生成徽章与工作模式文案', (tester) async {
+  testWidgets('胶囊以前导图标和当前模式文案展示统一样式', (tester) async {
     await tester.pumpWidget(harness(current: WorkMode.ai, onSwitch: (_) async => null));
-    expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
-    expect(find.text('生成'), findsOneWidget);
-    expect(find.text('工作模式'), findsOneWidget);
-    expect(find.byIcon(Icons.repeat), findsOneWidget);
+    final capsule = find.byKey(const Key('work-mode-capsule'));
+    expect(capsule, findsOneWidget);
+    expect(find.text('生成模式'), findsOneWidget);
+    expect(find.text('工作模式'), findsNothing);
+    expect(find.byKey(const Key('work-mode-badge')), findsNothing);
+    final icon = tester.widget<Icon>(find.byIcon(Icons.repeat));
+    expect(icon.size, 14);
+    expect(icon.color, tester.element(capsule).tokens.primaryInk);
+    final padding = tester.widget<Padding>(
+      find.descendant(of: capsule, matching: find.byType(Padding)),
+    );
+    expect(padding.padding, const EdgeInsets.symmetric(horizontal: 10));
   });
 
   testWidgets('对话框只含两模式卡片，不内嵌依赖清单', (tester) async {
@@ -59,9 +67,10 @@ void main() {
     );
     await openDialog(tester);
 
-    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
-    expect(find.text('切片模式'), findsOneWidget);
-    expect(find.text('生成模式'), findsOneWidget);
+    final dialog = find.byKey(const Key('work-mode-dialog'));
+    expect(dialog, findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('切片模式')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('生成模式')), findsOneWidget);
     expect(find.text('母版拼接 · 重叠检测 · 批量切片'), findsOneWidget);
     expect(find.text('模板编排 · 素材生成 · 下载分发'), findsOneWidget);
     expect(find.text('当前使用'), findsOneWidget);

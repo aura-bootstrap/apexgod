@@ -36,16 +36,7 @@ class ThemeColorCapsule extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  key: const Key('theme-color-dot'),
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: t.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: t.surface, width: 1.5),
-                  ),
-                ),
+                Icon(Icons.palette_outlined, size: 14, color: t.primaryInk),
                 const SizedBox(width: 7),
                 Text(
                   '主题色',
@@ -55,8 +46,6 @@ class ThemeColorCapsule extends StatelessWidget {
                     color: t.primaryInk,
                   ),
                 ),
-                const SizedBox(width: 6),
-                Icon(Icons.palette_outlined, size: 14, color: t.faint),
               ],
             ),
           ),

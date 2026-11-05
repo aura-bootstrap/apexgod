@@ -74,8 +74,12 @@ void main() {
     final harness = tester.state<_ThemeHarnessState>(find.byType(_ThemeHarness));
     expect(harness.color, ThemeColor.green);
     expect(find.byKey(const Key('theme-color-dialog')), findsNothing);
-    final dot = tester.widget<Container>(find.byKey(const Key('theme-color-dot')));
-    expect((dot.decoration! as BoxDecoration).color, const Color(0xFF16A249));
+    final capsule = find.byKey(const Key('theme-color-switch'));
+    final icon = tester.widget<Icon>(
+      find.descendant(of: capsule, matching: find.byIcon(Icons.palette_outlined)),
+    );
+    expect(icon.color, tester.element(capsule).tokens.primaryInk);
+    expect(icon.size, 14);
 
     await tester.tap(find.byKey(const Key('theme-color-switch')));
     await tester.pumpAndSettle();

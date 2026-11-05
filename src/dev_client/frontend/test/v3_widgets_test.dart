@@ -341,10 +341,13 @@ void main() {
     expect(find.text('GPU 23%'), findsOneWidget);
     expect(find.text('MEM 41%'), findsOneWidget);
     expect(find.text('运行中 · 上传图片'), findsOneWidget);
-    expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
-    expect(find.text('生成'), findsOneWidget);
-    expect(find.text('工作模式'), findsOneWidget);
-    expect(find.byIcon(Icons.repeat), findsOneWidget);
+    final workMode = find.byKey(const Key('work-mode-capsule'));
+    expect(workMode, findsOneWidget);
+    expect(
+      find.descendant(of: workMode, matching: find.text('生成模式')),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: workMode, matching: find.byIcon(Icons.repeat)), findsOneWidget);
     expect(find.text('v$kAppVersion'), findsNothing);
   });
 

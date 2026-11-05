@@ -38,14 +38,24 @@ void main() {
     await tester.pumpWidget(
       harness(current: WorkMode.ai, onSwitch: (_) async => null),
     );
-    expect(find.byKey(const Key('work-mode-capsule')), findsOneWidget);
-    expect(find.text('生成'), findsOneWidget);
-    expect(find.text('工作模式'), findsOneWidget);
+    final capsule = find.byKey(const Key('work-mode-capsule'));
+    expect(capsule, findsOneWidget);
+    expect(find.text('生成模式'), findsOneWidget);
+    expect(find.text('工作模式'), findsNothing);
+    expect(find.byKey(const Key('work-mode-badge')), findsNothing);
+    final icon = tester.widget<Icon>(find.byIcon(Icons.repeat));
+    expect(icon.size, 14);
+    expect(icon.color, tester.element(capsule).tokens.primaryInk);
+    final padding = tester.widget<Padding>(
+      find.descendant(of: capsule, matching: find.byType(Padding)),
+    );
+    expect(padding.padding, const EdgeInsets.symmetric(horizontal: 10));
 
     await openDialog(tester);
-    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
-    expect(find.text('切片模式'), findsOneWidget);
-    expect(find.text('生成模式'), findsOneWidget);
+    final dialog = find.byKey(const Key('work-mode-dialog'));
+    expect(dialog, findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('切片模式')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('生成模式')), findsOneWidget);
     expect(find.text('当前使用'), findsOneWidget);
     expect(find.text('点击选择'), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsNothing);

@@ -1115,18 +1115,19 @@ void main() {
       );
     }
     expect(find.descendant(of: deps, matching: find.text('依赖检查')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('生成')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('工作模式')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('工作模式')), findsNothing);
 
     final capsule = tester.widget<Material>(
       find.byKey(const Key('work-mode-capsule')),
     );
     expect(capsule.shape, isA<StadiumBorder>());
-    final badge = tester.widget<Container>(
-      find.byKey(const Key('work-mode-badge')),
+    expect(find.byKey(const Key('work-mode-badge')), findsNothing);
+    final modeIcon = tester.widget<Icon>(
+      find.descendant(of: entry, matching: find.byIcon(Icons.repeat)),
     );
-    final badgeDecoration = badge.decoration! as BoxDecoration;
-    expect(badgeDecoration.color, tester.element(entry).tokens.primary);
+    expect(modeIcon.size, 14);
+    expect(modeIcon.color, tester.element(entry).tokens.primaryInk);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
@@ -1137,7 +1138,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('切片')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('切片模式')), findsOneWidget);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
@@ -1146,7 +1147,7 @@ void main() {
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('生成')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
   });
 
   testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {
