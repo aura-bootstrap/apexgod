@@ -99,6 +99,10 @@ void main() {
     expect(find.byIcon(Icons.verified_user_outlined), findsNothing);
     expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
     final dialogContext = tester.element(find.byKey(const Key('deps-check-dialog')));
+    final topBorder = tester.widget<Container>(
+        find.byKey(const Key('deps-list-top-border')));
+    expect(tester.getRect(find.byKey(const Key('deps-list-top-border'))).height, 1);
+    expect(topBorder.color, dialogContext.tokens.border);
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
         Theme.of(dialogContext).textTheme.headlineSmall;
     final title = tester.widget<Text>(find.text('生成模式依赖检查'));
