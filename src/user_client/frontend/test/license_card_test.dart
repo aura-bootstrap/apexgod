@@ -38,11 +38,11 @@ void main() {
   testWidgets('授权卡:未激活引导 → 已激活三行(授权码/机器码/有效期)', (t) async {
     final st = AppState(_FakeClient());
     await pump(t, st);
-    // 未激活:引导文案 + 激活入口,无三行
+    // 未激活:与激活态镜像三行(授权码待激活/机器码/有效期激活后显示) + 激活入口
     expect(find.text('未激活'), findsWidgets); // 标题 + 徽标
-    expect(find.text('激活授权码后才能创建与运行任务'), findsOneWidget);
+    expect(find.textContaining('待激活', findRichText: true), findsOneWidget);
+    expect(find.textContaining('激活后显示', findRichText: true), findsOneWidget);
     expect(find.text('立即激活 ›'), findsOneWidget);
-    expect(find.textContaining('授权码 '), findsNothing);
 
     // 已激活(有到期日):商业授权标题 + 授权码/机器码/有效期三行 + 更换授权码入口
     // 机器码夹具刻意小写:Go 侧已输出大写,但 Dart 层 toUpperCase 是「界面统一
@@ -73,7 +73,7 @@ void main() {
     expect(find.text('查询失败'), findsOneWidget);
     expect(find.text('授权状态查询失败,请重试'), findsOneWidget);
     expect(find.text('重新查询 ›'), findsOneWidget);
-    expect(find.text('激活授权码后才能创建与运行任务'), findsNothing);
+    expect(find.textContaining('待激活', findRichText: true), findsNothing);
 
     c.statusResponse = const CardkeyStatus(
         true, 'AAAA-****-****-DDDD', 'ab12-cd34-ef56-7890', 0, 0, 4, 'active');
@@ -103,7 +103,7 @@ void main() {
     expect(c.reconcileCalls, 1);
     expect(st.cardkey.isInactive, isTrue);
     expect(st.cardkeyError, isEmpty);
-    expect(find.text('激活授权码后才能创建与运行任务'), findsOneWidget);
+    expect(find.textContaining('待激活', findRichText: true), findsOneWidget);
     expect(find.text('立即激活 ›'), findsOneWidget);
     expect(find.text('商业授权'), findsNothing);
   });
@@ -150,6 +150,28 @@ void main() {
     expect(st.cardkey.isActive, isTrue);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
+  });
+
+  testWidgets('授权卡:激活与未激活外框等高', (t) async {
+    final st = AppState(_FakeClient());
+    addTearDown(st.dispose);
+    Future<Size> measure() async {
+      await t.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+            body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: 236, child: LicenseCard(state: st)))),
+      ));
+      await t.pumpAndSettle();
+      return t.getSize(find.byType(LicenseCard));
+    }
+
+    final inactiveSize = await measure();
+    st.cardkey = const CardkeyStatus(
+        true, 'AAAA-BBBB-CCCC-DDDD', 'ab12-cd34-ef56-7890', 1756800000, 1893456000, 4);
+    final activeSize = await measure();
+    expect(activeSize, inactiveSize);
   });
 
   testWidgets('授权卡几何与 r2 渐变冻结，六套主题保持一致', (t) async {

@@ -95,9 +95,37 @@ class LicenseCard extends StatelessWidget {
                 style: TextStyle(fontSize: 11, color: t.dim),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
-          ] else
-            Text('激活授权码后才能创建与运行任务',
-                style: TextStyle(fontSize: 11, color: t.dim)),
+          ] else ...[
+            // 未激活与激活态逐行镜像、外框等高;机器码本机已知直接显真值。
+            Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: '授权码 ',
+                      style: TextStyle(fontSize: 11, color: t.dim)),
+                  TextSpan(
+                      text: '待激活',
+                      style: TextStyle(fontSize: 11, color: t.faint)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text('机器码 ${ck.machineHash.toUpperCase()}',
+                style: TextStyle(fontSize: 11, color: t.dim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: '有效期 ',
+                      style: TextStyle(fontSize: 11, color: t.dim)),
+                  TextSpan(
+                      text: '激活后显示',
+                      style: TextStyle(fontSize: 11, color: t.faint)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ],
           const SizedBox(height: 9),
           InkWell(
             onTap: () => _activate(context),
