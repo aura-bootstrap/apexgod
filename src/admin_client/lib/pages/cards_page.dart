@@ -193,6 +193,10 @@ class _CardsPageState extends State<CardsPage> {
           icon: Icons.key,
           breadcrumb: '授权管理',
           title: '授权码',
+          subtitle: Text(
+            '生成授权码与封禁/解封/解绑管理;时长自首次绑定起算,解绑换绑不重算',
+            style: TextStyle(fontSize: 12, color: t.dim),
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

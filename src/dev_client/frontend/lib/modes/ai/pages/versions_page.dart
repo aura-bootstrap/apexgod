@@ -329,6 +329,10 @@ class _VersionsPageState extends State<VersionsPage> {
                 icon: Icons.history,
                 breadcrumb: '用户配置',
                 title: '版本管理',
+                subtitle: Text(
+                  '模板每次保存追加不可变版本,旧任务继续使用原快照;单击查看、Ctrl+单击两版对比,可回滚',
+                  style: TextStyle(fontSize: 12, color: t.dim),
+                ),
                 trailing: Wrap(
                   spacing: 10,
                   runSpacing: 8,

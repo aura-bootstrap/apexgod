@@ -581,6 +581,10 @@ class _VersionsPageState extends State<VersionsPage> {
                   icon: Icons.history,
                   breadcrumb: '用户配置',
                   title: '版本管理',
+                  subtitle: Text(
+                    '保存即追加不可变版本;单击查看、Ctrl+单击两版对比;可拷贝/回滚/锁定/解锁',
+                    style: TextStyle(fontSize: 12, color: t.dim),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

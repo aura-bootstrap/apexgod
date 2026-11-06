@@ -47,7 +47,7 @@ Map<String, dynamic> defaultV3Config() => <String, dynamic>{
 bool v3FieldDisabled(Map<String, dynamic> _, String _) => false;
 
 final configPagesV3 = <ConfigPage>[
-  ConfigPage('v3:models', '模型配置', '', [
+  ConfigPage('v3:models', '模型配置', '文本与视频生成模型接入参数;Key 走独立秘密通道,保存随配置版本生效', [
     FieldGroup('文本模型', 'DeepSeek 文本生成模型；Key 使用独立秘密通道', [
       FieldDef('server.deepseek.url', 'DeepSeek URL', FieldKind.text),
       FieldDef(
