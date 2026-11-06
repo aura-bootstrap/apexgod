@@ -81,6 +81,8 @@ class AppState extends ChangeNotifier {
   bool running = false;
   String stage = '';
   double stagePct = 0;
+  String stageId = '';
+  double? overallPct;
   int doneCount = 0;
   int failCount = 0;
   int targetTotal = 0;
@@ -291,6 +293,7 @@ class AppState extends ChangeNotifier {
   /// target>0 时覆盖生成目标数快照(0=沿用全局配置)。
   /// 返回创建出的任务(status 为 running/queued/created)。
   Future<TaskInfo> createTask({
+    String taskMode = 'standard',
     String name = '',
     required String srcDir,
     String episodeRegex = '',
@@ -301,6 +304,7 @@ class AppState extends ChangeNotifier {
     bool runNow = false,
   }) async {
     final tk = await client.createTask(
+      taskMode: taskMode,
       name: name,
       srcDir: srcDir,
       episodeRegex: episodeRegex,
@@ -373,6 +377,8 @@ class AppState extends ChangeNotifier {
     doneCount = 0;
     failCount = 0;
     stagePct = 0;
+    stageId = '';
+    overallPct = null;
     targetTotal = target;
     running = true;
     runningTaskId = taskId;
@@ -697,6 +703,11 @@ class AppState extends ChangeNotifier {
   void _onEvent(EngineEvent ev) {
     _retrySec = 1;
     if (!engineConnected) engineConnected = true;
+    if (ev.stageId.isNotEmpty && ev.overallPct != null) {
+      stageId = ev.stageId;
+      final next = ev.overallPct!.clamp(0.0, 1.0).toDouble();
+      if (overallPct == null || next > overallPct!) overallPct = next;
+    }
     switch (ev.type) {
       case 'log':
         _appendLog(ev.ts, ev.msg, switch (ev.level) {
@@ -794,6 +805,8 @@ class AppState extends ChangeNotifier {
 
   /// 总进度:出片阶段按完成数,其余阶段按 stagePct;stagePct<0 为无度量相位(数值按 0 处理)。
   double get totalProgress {
+    final overall = overallPct;
+    if (overall != null) return overall;
     if (!running && doneCount == 0) return stagePct < 0 ? 0 : stagePct;
     if (targetTotal > 0 && stage == '出片') return doneCount / targetTotal;
     return stagePct < 0 ? 0 : stagePct;
@@ -801,7 +814,8 @@ class AppState extends ChangeNotifier {
 
   /// 总进度伪进度相位:运行中的无度量阶段(母带校验/母带扫描等),
   /// 进度条转滚动效果、隐藏百分比,直到下个阶段事件或正常 stage_progress 归位。
-  bool get totalPseudo => running && stage != '出片' && stagePct < 0;
+  bool get totalPseudo =>
+      overallPct == null && running && stage != '出片' && stagePct < 0;
 
   /// 平均单版本耗时(秒)。
   double? get avgSeconds {

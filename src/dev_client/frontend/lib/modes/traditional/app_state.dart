@@ -76,9 +76,13 @@ class AppState extends ChangeNotifier {
   bool running = false;
   String stage = '';
   double stagePct = 0;
+  String stageId = '';
+  double? overallPct;
   int doneCount = 0;
   int failCount = 0;
   int targetTotal = 0;
+  int? actualPlanTotal;
+  int get displayPlanTotal => actualPlanTotal ?? targetTotal;
   final Map<int, TaskState> tasks = {};
   final List<LogLine> logs = [];
   static const maxLogs = 500;
@@ -313,6 +317,7 @@ class AppState extends ChangeNotifier {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    TaskMode taskMode = TaskMode.standard,
   }) async {
     final tk = await client.createTask(
       name: name,
@@ -323,9 +328,10 @@ class AppState extends ChangeNotifier {
       outDir: outDir,
       target: target,
       runNow: runNow,
+      taskMode: taskMode,
     );
     if (runNow && tk.status == 'running') {
-      _resetRunView(taskId: tk.id, target: tk.target);
+      _resetRunView(taskId: tk.id, target: tk.target, actual: tk.actualPlanTotal);
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
     }
@@ -341,15 +347,17 @@ class AppState extends ChangeNotifier {
   Future<String> runTask(int id) async {
     final status = await client.runTask(id);
     var target = 0;
+    int? actual;
     TaskInfo? hit;
     for (final t in taskList) {
       if (t.id == id) {
         target = t.target;
+        actual = t.actualPlanTotal;
         hit = t;
       }
     }
     if (status == 'started') {
-      _resetRunView(taskId: id, target: target);
+      _resetRunView(taskId: id, target: target, actual: actual);
       _runningTaskCache = hit;
       if (hit == null) {
         // 窗口外启动(理论罕见):拉详情补目标数与快照
@@ -358,6 +366,7 @@ class AppState extends ChangeNotifier {
             .then((t) {
               if (runningTaskId == id) {
                 targetTotal = t.target;
+                actualPlanTotal = t.actualPlanTotal;
                 _runningTaskCache = t;
                 notifyListeners();
               }
@@ -383,12 +392,15 @@ class AppState extends ChangeNotifier {
   }
 
   /// 清版本卡/计数并绑定运行中的任务 id;target 来自任务快照(秒级展示 0/N)。
-  void _resetRunView({required int taskId, int target = 0}) {
+  void _resetRunView({required int taskId, int target = 0, int? actual}) {
     tasks.clear();
     doneCount = 0;
     failCount = 0;
     stagePct = 0;
+    stageId = '';
+    overallPct = null;
     targetTotal = target;
+    actualPlanTotal = actual;
     running = true;
     runningTaskId = taskId;
     selectedTaskId = taskId;
@@ -499,6 +511,7 @@ class AppState extends ChangeNotifier {
         }
         _resetRunView(taskId: runningTaskId, target: target);
       }
+      actualPlanTotal = (j['actual_plan_total'] as num?)?.toInt();
       // 运行中任务的窗口外快照(名字/目标供运行页头部显示)
       if (runningTaskId > 0 &&
           !taskList.any((t) => t.id == runningTaskId) &&
@@ -672,6 +685,11 @@ class AppState extends ChangeNotifier {
   void _onEvent(EngineEvent ev) {
     _retrySec = 1;
     if (!engineConnected) engineConnected = true;
+    if (ev.stageId.isNotEmpty && ev.overallPct != null) {
+      stageId = ev.stageId;
+      final next = ev.overallPct!.clamp(0.0, 1.0).toDouble();
+      if (overallPct == null || next > overallPct!) overallPct = next;
+    }
     switch (ev.type) {
       case 'log':
         _appendLog(ev.ts, ev.msg, switch (ev.level) {
@@ -769,14 +787,19 @@ class AppState extends ChangeNotifier {
 
   /// 总进度:出片阶段按完成数,其余阶段按 stagePct;stagePct<0 为无度量相位(数值按 0 处理)。
   double get totalProgress {
+    final overall = overallPct;
+    if (overall != null) return overall;
     if (!running && doneCount == 0) return stagePct < 0 ? 0 : stagePct;
-    if (targetTotal > 0 && stage == '出片') return doneCount / targetTotal;
+    if (displayPlanTotal > 0 && stage == '出片') {
+      return (doneCount / displayPlanTotal).clamp(0.0, 1.0);
+    }
     return stagePct < 0 ? 0 : stagePct;
   }
 
   /// 总进度伪进度相位:运行中的无度量阶段(母带校验/母带扫描等),
   /// 进度条转滚动效果、隐藏百分比,直到下个阶段事件或正常 stage_progress 归位。
-  bool get totalPseudo => running && stage != '出片' && stagePct < 0;
+  bool get totalPseudo =>
+      overallPct == null && running && stage != '出片' && stagePct < 0;
 
   /// 平均单版本耗时(秒)。
   double? get avgSeconds {
@@ -792,8 +815,8 @@ class AppState extends ChangeNotifier {
   /// 预计剩余(秒):平均单版本耗时是单版本墙钟时长,须按实际生效并发折算。
   double? get etaSeconds {
     final avg = avgSeconds;
-    if (avg == null || targetTotal == 0) return null;
-    final remaining = targetTotal - doneCount - failCount;
+    if (avg == null || displayPlanTotal == 0) return null;
+    final remaining = displayPlanTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
     final par = versionWorkers > 0 ? versionWorkers : 1;
     return remaining * avg / par;

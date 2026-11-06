@@ -31,6 +31,17 @@ void main() {
     expect(ev.type, 'task_progress');
     expect(ev.taskId, 3);
     expect(ev.pct, 0.62);
+    expect(ev.stageId, '');
+    expect(ev.overallPct, isNull);
+
+    final highlight = EngineEvent.fromJson({
+      'type': 'stage_progress',
+      'pct': -1,
+      'stageId': 'traditional_generate',
+      'overallPct': 0.75,
+    });
+    expect(highlight.stageId, 'traditional_generate');
+    expect(highlight.overallPct, 0.75);
   });
 
   test('CardkeyStatus 脱敏态与到期标签', () {
@@ -114,10 +125,31 @@ void main() {
     expect(tk.episodeFiles, [r'W:\s\第1集.mp4']);
     expect(tk.progress, closeTo(0.4, 0.001));
     expect(tk.statusLabel, '运行中');
+    expect(tk.taskMode, 'standard');
+    expect(tk.taskModeLabel, '普通切片');
+    expect(tk.plannedTotal, isNull);
     // 空/坏 episode_files → 自动识别模式
     expect(TaskInfo.fromJson(const {}).manual, isFalse);
     expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
         '自动识别');
+  });
+
+  test('TaskInfo 高光实际计划数:缺失沿用目标,零产出合法', () {
+    final unknown = TaskInfo.fromJson({
+      'task_mode': 'highlight', 'target': 10, 'done': 0,
+    });
+    expect(unknown.taskModeLabel, '高光切片');
+    expect(unknown.displayTotal, 10);
+    final selected = TaskInfo.fromJson({
+      'task_mode': 'highlight', 'target': 10, 'done': 1, 'planned_total': 3,
+    });
+    expect(selected.displayTotal, 3);
+    expect(selected.progress, closeTo(1 / 3, 0.001));
+    final zero = TaskInfo.fromJson({
+      'task_mode': 'highlight', 'target': 10, 'planned_total': 0,
+    });
+    expect(zero.displayTotal, 0);
+    expect(zero.progress, 0);
   });
 
   test('版本管理入口与可见配置域白名单', () {

@@ -1,0 +1,240 @@
+package config
+
+import (
+	"encoding/json"
+	"math"
+	"strings"
+	"testing"
+
+	"fengshen-slicer/internal/store"
+)
+
+func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
+	defaults := DefaultLocal()
+	if defaults.Highlight.Local.TranscriptCacheDir != "highlight-cache" {
+		t.Fatalf("默认转写缓存目录错误: %+v", defaults.Highlight.Local)
+	}
+	raw, err := MarshalLocal(defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]any
+	_ = json.Unmarshal(raw, &object)
+	highlight := object["highlight"].(map[string]any)
+	if _, exists := highlight["analysis"]; exists {
+		t.Fatal("服务器 Analysis 泄漏到本地投影")
+	}
+	if _, exists := highlight["scoring"]; exists {
+		t.Fatal("服务器 Scoring 泄漏到本地投影")
+	}
+	highlight["unknown_future_group"] = map[string]any{"api_key": "must-not-survive"}
+	highlight["local"].(map[string]any)["whisper_threads"] = 7
+	delete(highlight["local"].(map[string]any), "transcript_cache_dir")
+	highlight["local"].(map[string]any)["future_local_field"] = "ignored"
+	highlight["local"].(map[string]any)["secret_token"] = "must-not-survive"
+	raw, _ = json.Marshal(object)
+	decoded, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatalf("宽松本地覆盖被拒绝: %v", err)
+	}
+	if decoded.Highlight.Local.WhisperThreads != 7 || !decoded.Highlight.Local.SubtitleEnabled || decoded.Highlight.Local.SceneThreshold != 0.3 || decoded.Highlight.Local.TranscriptCacheDir != "highlight-cache" {
+		t.Fatalf("默认值+覆盖错误: %+v", decoded.Highlight.Local)
+	}
+	roundtrip, _ := MarshalLocal(decoded)
+	if strings.Contains(string(roundtrip), "must-not-survive") || strings.Contains(string(roundtrip), "future_local_field") {
+		t.Fatalf("未知本地秘密材料被持久化: %s", roundtrip)
+	}
+}
+
+func TestHighlightCoreMergeZeroizeAndStrictSchema(t *testing.T) {
+	local := DefaultLocal()
+	local.Highlight.Local.WhisperModelPath = `W:\models\whisper.bin`
+	core := DefaultCoreProfile()
+	core.Highlight.Analysis.CandidateWorkers = 4
+	core.Highlight.Scoring.Model = "public-model"
+	core.Highlight.Local.WhisperModelPath = "server-must-not-win"
+	merged := MergeCore(local, core)
+	if merged.Highlight.Local.WhisperModelPath != local.Highlight.Local.WhisperModelPath || merged.Highlight.Analysis.CandidateWorkers != 4 || merged.Highlight.Scoring.Model != "public-model" {
+		t.Fatalf("高光合并域错误: %+v", merged.Highlight)
+	}
+	if merged.CoreEmpty() {
+		t.Fatal("服务器高光域应计入 CoreEmpty")
+	}
+	merged.ZeroizeCore()
+	if merged.Highlight.Local.WhisperModelPath != local.Highlight.Local.WhisperModelPath || !merged.Highlight.Analysis.IsZero() || merged.Highlight.Scoring != (HighlightScoringCfg{}) || !merged.CoreEmpty() {
+		t.Fatalf("ZeroizeCore 未正确分域: %+v", merged.Highlight)
+	}
+	raw, _ := MarshalLocal(merged)
+	if strings.Contains(string(raw), "public-model") || strings.Contains(string(raw), "candidate_workers") {
+		t.Fatalf("服务器公开执行参数写回本地: %s", raw)
+	}
+
+	serverJSON, _ := json.Marshal(core)
+	var object map[string]any
+	_ = json.Unmarshal(serverJSON, &object)
+	object["highlight"].(map[string]any)["scoring"].(map[string]any)["api_key"] = "must-not-survive"
+	serverJSON, _ = json.Marshal(object)
+	var decoded CoreProfile
+	if err := DecodeStrict(serverJSON, &decoded); err == nil || !strings.Contains(err.Error(), "api_key") || strings.Contains(err.Error(), "must-not-survive") {
+		t.Fatalf("服务器未知秘密字段未严格拒绝或错误泄漏值: %v", err)
+	}
+}
+
+func TestOldCoreProfileHighlightDefaults(t *testing.T) {
+	core := DefaultCoreProfile()
+	raw, _ := json.Marshal(core)
+	var object map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &object)
+	delete(object, "highlight")
+	raw, _ = json.Marshal(object)
+	var decoded CoreProfile
+	if err := DecodeStrict(raw, &decoded); err != nil {
+		t.Fatalf("旧 CoreProfile 缺省高光应升级: %v", err)
+	}
+	if decoded.Highlight.Analysis.CandidateWorkers != 2 || decoded.Highlight.Scoring.TimeoutSec != 120 {
+		t.Fatalf("高光默认未补齐: %+v", decoded.Highlight)
+	}
+}
+
+func TestHighlightValidationFieldPaths(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(*Config)
+		field  string
+	}{
+		{"score", func(c *Config) { c.Highlight.Analysis.MinHighlightScore = 1.1 }, "highlight.analysis.min_highlight_score"},
+		{"candidate order", func(c *Config) { c.Highlight.Analysis.CandidateTargetSec = 10 }, "highlight.analysis.candidate_target_sec"},
+		{"workers", func(c *Config) { c.Highlight.Analysis.CandidateWorkers = 5 }, "highlight.analysis.candidate_workers"},
+		{"provider", func(c *Config) { c.Highlight.Scoring.Provider = "other" }, "highlight.scoring.provider"},
+		{"timeout", func(c *Config) { c.Highlight.Scoring.TimeoutSec = 0 }, "highlight.scoring.timeout_sec"},
+		{"vision", func(c *Config) { c.Highlight.Scoring.Provider = "deepseek"; c.Highlight.Scoring.VisionEnabled = true }, "highlight.scoring.vision_enabled"},
+		{"local threads", func(c *Config) { c.Highlight.Local.WhisperThreads = 65 }, "highlight.local.whisper_threads"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := Default()
+			test.mutate(cfg)
+			errs := cfg.Validate()
+			if !hasField(errs, test.field) {
+				t.Fatalf("缺少唯一字段路径 %s: %v", test.field, errs)
+			}
+		})
+	}
+}
+
+func TestHighlightLocalValidationBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		threads   int
+		threshold float64
+		wantField string
+	}{
+		{"automatic threads", 0, 0.3, ""},
+		{"maximum threads", 64, 0.3, ""},
+		{"minimum scene threshold", 4, 0.05, ""},
+		{"maximum scene threshold", 4, 0.95, ""},
+		{"negative threads", -1, 0.3, "highlight.local.whisper_threads"},
+		{"threads above maximum", 65, 0.3, "highlight.local.whisper_threads"},
+		{"scene threshold below minimum", 4, 0.049999, "highlight.local.scene_threshold"},
+		{"scene threshold above maximum", 4, 0.950001, "highlight.local.scene_threshold"},
+		{"zero scene threshold", 4, 0, "highlight.local.scene_threshold"},
+		{"one scene threshold", 4, 1, "highlight.local.scene_threshold"},
+		{"NaN scene threshold", 4, math.NaN(), "highlight.local.scene_threshold"},
+		{"infinite scene threshold", 4, math.Inf(1), "highlight.local.scene_threshold"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := Default()
+			cfg.Highlight.Local.WhisperThreads = test.threads
+			cfg.Highlight.Local.SceneThreshold = test.threshold
+			errs := cfg.Validate()
+			if test.wantField == "" {
+				if hasField(errs, "highlight.local.whisper_threads") || hasField(errs, "highlight.local.scene_threshold") {
+					t.Fatalf("合法本地边界值被拒绝: %v", errs)
+				}
+				return
+			}
+			if !hasField(errs, test.wantField) {
+				t.Fatalf("错误 %v 未指出字段 %s", errs, test.wantField)
+			}
+		})
+	}
+}
+
+func TestHighlightExecutionSnapshotLocalBoundaries(t *testing.T) {
+	for _, local := range []HighlightLocalCfg{
+		{SubtitleEnabled: true, TranscriptCacheDir: "highlight-cache", WhisperThreads: 0, SceneThreshold: 0.05},
+		{SubtitleEnabled: true, TranscriptCacheDir: "highlight-cache", WhisperThreads: 64, SceneThreshold: 0.95},
+	} {
+		core := DefaultHighlightCore()
+		snapshot := HighlightExecutionSnapshot{
+			Local: local, Analysis: core.Analysis, Scoring: core.Scoring,
+			ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "revision-1"},
+		}
+		raw, err := MarshalHighlightExecution(snapshot)
+		if err != nil {
+			t.Fatalf("合法本地边界值无法写入快照: %+v: %v", local, err)
+		}
+		decoded, err := DecodeHighlightExecution(raw)
+		if err != nil {
+			t.Fatalf("合法本地边界值无法从快照解析: %+v: %v", local, err)
+		}
+		if decoded.Local != local {
+			t.Fatalf("快照本地配置改变: got=%+v want=%+v", decoded.Local, local)
+		}
+	}
+
+	invalid := HighlightExecutionSnapshot{
+		Local:    HighlightLocalCfg{SubtitleEnabled: true, TranscriptCacheDir: "highlight-cache", WhisperThreads: 4, SceneThreshold: 0.01},
+		Analysis: DefaultHighlightCore().Analysis, Scoring: DefaultHighlightCore().Scoring,
+		ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "revision-1"},
+	}
+	raw, err := json.Marshal(invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeHighlightExecution(raw); err == nil || !strings.Contains(err.Error(), "highlight.local.scene_threshold") {
+		t.Fatalf("快照未拒绝越界本地阈值: %v", err)
+	}
+}
+
+func TestHighlightExecutionSnapshotAndSecretLeakScan(t *testing.T) {
+	cfg := DefaultLocal()
+	params, err := MarshalTaskSnapshot(cfg, store.TaskModeHighlight, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := SnapshotTaskMode(params); err != nil || mode != store.TaskModeHighlight {
+		t.Fatalf("快照模式: %s %v", mode, err)
+	}
+	standard, _ := MarshalTaskSnapshot(cfg, store.TaskModeStandard, 5)
+	if strings.Contains(string(standard), "task_mode") || strings.Contains(string(standard), "task_target") {
+		t.Fatalf("普通快照新增任务执行字段: %s", standard)
+	}
+	ref := HighlightConfigRef{Track: "traditional", Version: 3, SHA256: strings.Repeat("ab", 32), SecretRevision: "revision-7"}
+	updated, err := WithHighlightExecution(string(params), DefaultHighlightCore(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution, err := HighlightExecutionFromTask(updated)
+	if err != nil || execution == nil || execution.ConfigRef != ref || execution.Analysis.CandidateWorkers != 2 {
+		t.Fatalf("执行快照往返: %+v err=%v", execution, err)
+	}
+	badRef := ref
+	badRef.Track = "v3"
+	if _, err := WithHighlightExecution(updated, DefaultHighlightCore(), badRef); err == nil {
+		t.Fatal("V3 引用不得与传统高光互认")
+	}
+	afterBad, _ := HighlightExecutionFromTask(updated)
+	if afterBad == nil || afterBad.ConfigRef != ref {
+		t.Fatal("失败更新污染原执行引用")
+	}
+
+	tk := store.Task{Mode: store.TaskModeHighlight, Target: 5, ParamsJSON: updated}
+	taskJSON, _ := json.Marshal(tk)
+	for _, projection := range []string{updated, string(taskJSON)} {
+		for _, forbidden := range []string{"SecretARN", "SecretVersionID", "api_key", "API Key", "must-not-survive"} {
+			if strings.Contains(projection, forbidden) {
+				t.Fatalf("公开投影包含秘密字段或材料 %q: %s", forbidden, projection)
+			}
+		}
+	}
+}

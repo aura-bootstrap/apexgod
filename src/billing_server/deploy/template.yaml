@@ -52,12 +52,25 @@ Parameters:
     Default: ''
     AllowedPattern: '^$|^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
     Description: generation stack 的 MiniMax Secret ARN;留空用于首次 bootstrap
+  VolcanoHighlightSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: traditional highlight 的 Volcano Secret ARN;留空用于首次 bootstrap
+  DeepSeekHighlightSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: traditional highlight 的 DeepSeek Secret ARN;留空用于首次 bootstrap
 
 Conditions:
   HasGenerationApiRole: !Not [!Equals [!Ref GenerationApiRoleArn, '']]
   HasProviderSecretArns: !And
     - !Not [!Equals [!Ref DeepSeekSecretArn, '']]
     - !Not [!Equals [!Ref MiniMaxSecretArn, '']]
+  HasHighlightSecretArns: !And
+    - !Not [!Equals [!Ref VolcanoHighlightSecretArn, '']]
+    - !Not [!Equals [!Ref DeepSeekHighlightSecretArn, '']]
 
 Resources:
   # redimo 单表:redimo/v2 Redis-API 存储全部业务(卡/账户/审计/参数/限频/nonce)。
@@ -101,6 +114,8 @@ Resources:
           DEVELOPMENT_KEY: !Ref DevelopmentKey
           DEEPSEEK_SECRET_ARN: !Ref DeepSeekSecretArn
           MINIMAX_SECRET_ARN: !Ref MiniMaxSecretArn
+          VOLCANO_HIGHLIGHT_SECRET_ARN: !Ref VolcanoHighlightSecretArn
+          DEEPSEEK_HIGHLIGHT_SECRET_ARN: !Ref DeepSeekHighlightSecretArn
       # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
       # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端授权码信封);CORS 允许管理端 Web 源。
       FunctionUrlConfig:
@@ -132,6 +147,15 @@ Resources:
                   - !Ref DeepSeekSecretArn
                   - !Ref MiniMaxSecretArn
               - !Ref AWS::NoValue
+            - !If
+              - HasHighlightSecretArns
+              - Sid: WriteOnlyTraditionalHighlightSecrets
+                Effect: Allow
+                Action: [ secretsmanager:PutSecretValue ]
+                Resource:
+                  - !Ref VolcanoHighlightSecretArn
+                  - !Ref DeepSeekHighlightSecretArn
+              - !Ref AWS::NoValue
 
   # 内部模型授权:仅 IAM InvokeFunction,不声明 FunctionUrlConfig,不暴露公网入口。
   GenerationAuthFunction:
@@ -161,6 +185,40 @@ Resources:
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt RedimoTable.Arn
 
+  HighlightAuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fengshen-highlight-auth
+      Description: fengshen-slicer traditional highlight authorization
+      Runtime: provided.al2023
+      Architectures: [ arm64 ]
+      Handler: bootstrap
+      CodeUri: ../dist/highlightauth.zip
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_REDIMO: !Ref RedimoTable
+          SESSION_KEY: !Ref SessionKey
+          MASTER_KEY: !Ref MasterKey
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RedimoTable
+        - Statement:
+            - Sid: RedimoTransactWrite
+              Effect: Allow
+              Action:
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt RedimoTable.Arn
+
+  HighlightAuthInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasGenerationApiRole
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt HighlightAuthFunction.Arn
+      Principal: !Ref GenerationApiRoleArn
+
   # generation API 角色尚未创建时参数留空,Condition 不生成 Permission;以后只填角色 ARN 即可最小授权。
   GenerationAuthInvokePermission:
     Type: AWS::Lambda::Permission
@@ -177,3 +235,6 @@ Outputs:
   GenerationAuthFunctionName:
     Description: generation API 通过 IAM 调用的内部授权 Lambda(无 Function URL)
     Value: !Ref GenerationAuthFunction
+  HighlightAuthFunctionName:
+    Description: highlight API 通过 IAM 调用的内部授权 Lambda(无 Function URL)
+    Value: !Ref HighlightAuthFunction

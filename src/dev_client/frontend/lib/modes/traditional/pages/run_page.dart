@@ -168,6 +168,13 @@ class _RunPageState extends State<RunPage> {
     // 忙=运行中或队列非空:主按钮切到暂停态(停止即暂停,断点保留可续跑)
     final busy = st.running || st.queuedCount > 0;
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
+    final badgeTask = st.running ? rt : tk;
+    String planLabel(TaskInfo task) {
+      if (!task.isHighlight) return '目标 ${task.target} 版本';
+      final actual = task.actualPlanTotal;
+      return '最多 ${task.target} 版本 · 实际计划${actual == null ? '分析中' : ' $actual'}';
+    }
+
     final Widget subtitle;
     if (st.running) {
       final name = rt != null ? '#${rt.id}「${rt.name}」' : '#${st.runningTaskId}';
@@ -176,9 +183,15 @@ class _RunPageState extends State<RunPage> {
       subtitle = Row(children: [
         Icon(Icons.play_circle_filled, size: 14, color: t.primary),
         const SizedBox(width: 5),
+        if (badgeTask != null) ...[
+          Text(badgeTask.taskModeLabel,
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w700, color: t.primaryInk)),
+          const SizedBox(width: 6),
+        ],
         Flexible(
           child: Text(
-            '正在运行:$name · 目标 ${rt?.target ?? st.targetTotal} 版本$queue',
+            '正在运行:$name · ${rt == null ? '目标 ${st.targetTotal} 版本' : planLabel(rt)}$queue',
             style: TextStyle(
                 fontSize: 12, fontWeight: FontWeight.w600, color: t.primaryInk),
             overflow: TextOverflow.ellipsis,
@@ -186,15 +199,27 @@ class _RunPageState extends State<RunPage> {
         ),
       ]);
     } else {
-      subtitle = Text(
-        tk == null
-            ? '尚未选择任务——到「任务」页创建或点击一个任务'
-            : tk.status == 'done'
-                ? '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 已完成'
-                : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
-        style: TextStyle(fontSize: 12, color: t.dim),
-        overflow: TextOverflow.ellipsis,
-      );
+      subtitle = tk == null
+          ? Text(
+              '尚未选择任务——到「任务」页创建或点击一个任务',
+              style: TextStyle(fontSize: 12, color: t.dim),
+              overflow: TextOverflow.ellipsis,
+            )
+          : Row(children: [
+              Text(tk.taskModeLabel,
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700, color: t.dim)),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  tk.status == 'done'
+                      ? '已选任务 #${tk.id}「${tk.name}」 · ${planLabel(tk)} · 已完成'
+                      : '已选任务 #${tk.id}「${tk.name}」 · ${planLabel(tk)} · 断点续跑已开启',
+                  style: TextStyle(fontSize: 12, color: t.dim),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ]);
     }
     return PageBanner(
       icon: Icons.play_circle_outline,
@@ -245,9 +270,12 @@ class _RunPageState extends State<RunPage> {
         return m > 0 ? '$m:${sec.toString().padLeft(2, '0')}' : '${sec}s';
       }
 
+      final active = st.runningTask ?? st.selectedTask;
+      final planSuffix = active?.isHighlight == true && st.actualPlanTotal == null
+          ? ' / 分析中'
+          : ' / ${st.displayPlanTotal}';
       return Wrap(spacing: 14, runSpacing: 14, children: [
-        _stat(w, '已出片', '${st.doneCount}', ' / ${st.targetTotal}',
-            highlight: true),
+        _stat(w, '已出片', '${st.doneCount}', planSuffix, highlight: true),
         _stat(w, '失败', '${st.failCount}', ''),
         _stat(w, '平均单版本耗时', fmtSec(avg), avg != null && avg >= 60 ? ' min' : ''),
         _stat(w, '预计剩余', eta != null ? '${(eta / 60).ceil()}' : '—', ' min'),
@@ -351,9 +379,11 @@ class _RunPageState extends State<RunPage> {
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
               const Spacer(),
               Text(
-                  st.targetTotal > 0
-                      ? '出片 ${st.doneCount} / ${st.targetTotal}'
-                      : '',
+                  st.displayPlanTotal > 0 || st.actualPlanTotal != null
+                      ? '出片 ${st.doneCount} / ${st.displayPlanTotal}'
+                      : ((st.runningTask ?? st.selectedTask)?.isHighlight == true
+                          ? '出片 ${st.doneCount} / 分析中'
+                          : ''),
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
             ]),
           ]),

@@ -655,6 +655,17 @@ class TaskWindow {
   const TaskWindow(this.tasks, this.total, this.hasNewer, this.hasOlder);
 }
 
+/// 任务级切片模式，与输入方式（自动识别/手动指定/自定义母版）相互独立。
+enum TaskMode {
+  standard,
+  highlight;
+
+  static TaskMode parse(Object? value) => switch (value) {
+        'highlight' => TaskMode.highlight,
+        _ => TaskMode.standard,
+      };
+}
+
 /// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
 class TaskInfo {
   final int id;
@@ -671,11 +682,14 @@ class TaskInfo {
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
   final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
+  final TaskMode taskMode;
+  final int? actualPlanTotal; // null=高光目录尚未形成；0 是有效的零产出计划
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0, this.masterFile = '', this.paramVersion = 0]);
+      [this.workers = 0, this.masterFile = '', this.paramVersion = 0,
+      this.taskMode = TaskMode.standard, this.actualPlanTotal]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -696,6 +710,8 @@ class TaskInfo {
         _parseWorkers(j['params_json']),
         j['master_file'] as String? ?? '',
         (j['param_version'] as num?)?.toInt() ?? 0,
+        TaskMode.parse(j['task_mode']),
+        (j['actual_plan_total'] as num?)?.toInt(),
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
@@ -738,7 +754,15 @@ class TaskInfo {
           ? '手动指定'
           : '自动识别';
 
-  double get progress => target > 0 ? (done / target).clamp(0.0, 1.0) : 0;
+  String get taskModeLabel =>
+      taskMode == TaskMode.highlight ? '高光切片' : '普通切片';
+
+  bool get isHighlight => taskMode == TaskMode.highlight;
+
+  int get displayPlanTotal => actualPlanTotal ?? target;
+
+  double get progress =>
+      displayPlanTotal > 0 ? (done / displayPlanTotal).clamp(0.0, 1.0) : 0;
 
   String get statusLabel => switch (status) {
         'queued' => '排队中',
@@ -793,7 +817,10 @@ class EngineEvent {
   final double pct;
   final String msg;
   final String ts;
-  EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts);
+  final String stageId;
+  final double? overallPct;
+  EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts,
+      {this.stageId = '', this.overallPct});
 
   factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
         j['type'] as String? ?? 'log',
@@ -802,6 +829,8 @@ class EngineEvent {
         (j['pct'] as num?)?.toDouble() ?? 0,
         j['msg'] as String? ?? '',
         j['ts'] as String? ?? '',
+        stageId: j['stageId'] as String? ?? '',
+        overallPct: (j['overallPct'] as num?)?.toDouble(),
       );
 }
 

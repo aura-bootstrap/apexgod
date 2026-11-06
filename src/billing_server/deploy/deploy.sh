@@ -23,7 +23,9 @@ case "$runtime" in
     : "${DEVELOPMENT_KEY:=00112233445566778899aabbccddeeff}"
     : "${DEEPSEEK_SECRET_ARN:=sandbox:deepseek}"
     : "${MINIMAX_SECRET_ARN:=sandbox:minimax}"
-    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY DEVELOPMENT_KEY DEEPSEEK_SECRET_ARN MINIMAX_SECRET_ARN
+    : "${VOLCANO_HIGHLIGHT_SECRET_ARN:=sandbox:highlight-volcano}"
+    : "${DEEPSEEK_HIGHLIGHT_SECRET_ARN:=sandbox:highlight-deepseek}"
+    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY DEVELOPMENT_KEY DEEPSEEK_SECRET_ARN MINIMAX_SECRET_ARN VOLCANO_HIGHLIGHT_SECRET_ARN DEEPSEEK_HIGHLIGHT_SECRET_ARN
     go run ./cmd/mktables
     exec go run ./cmd/devlocal
     ;;
@@ -33,6 +35,7 @@ esac
 
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
 GENERATION_AUTH_FN=${GENERATION_AUTH_FUNCTION:-fengshen-generation-auth}
+HIGHLIGHT_AUTH_FN=${HIGHLIGHT_AUTH_FUNCTION:-fengshen-highlight-auth}
 REGION=${AWS_REGION:-ap-east-1}
 SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 
@@ -49,13 +52,15 @@ say "交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
 mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/bootstrap ./cmd/billingserver
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/generationauth-bootstrap ./cmd/generationauth
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/highlightauth-bootstrap ./cmd/highlightauth
 
-say "打包 function.zip 与 generationauth.zip(各仅含 bootstrap)"
+say "打包 function.zip、generationauth.zip 与 highlightauth.zip(各仅含 bootstrap)"
 python - <<'EOF'
 import zipfile
 for source, target in (
     ('dist/bootstrap', 'dist/function.zip'),
     ('dist/generationauth-bootstrap', 'dist/generationauth.zip'),
+    ('dist/highlightauth-bootstrap', 'dist/highlightauth.zip'),
 ):
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(source, 'bootstrap')
@@ -82,6 +87,12 @@ if [ "${1:-}" = "--first" ]; then
     if [[ -n "${MINIMAX_SECRET_ARN:-}" ]]; then
       overrides+=("MiniMaxSecretArn=$MINIMAX_SECRET_ARN")
     fi
+    if [[ -n "${VOLCANO_HIGHLIGHT_SECRET_ARN:-}" ]]; then
+      overrides+=("VolcanoHighlightSecretArn=$VOLCANO_HIGHLIGHT_SECRET_ARN")
+    fi
+    if [[ -n "${DEEPSEEK_HIGHLIGHT_SECRET_ARN:-}" ]]; then
+      overrides+=("DeepSeekHighlightSecretArn=$DEEPSEEK_HIGHLIGHT_SECRET_ARN")
+    fi
     sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
       --capabilities CAPABILITY_IAM --region "$REGION" \
       --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
@@ -107,10 +118,17 @@ say "update-function-code → $GENERATION_AUTH_FN ($REGION)"
 aws lambda update-function-code --function-name "$GENERATION_AUTH_FN" --region "$REGION" \
   --zip-file fileb://dist/generationauth.zip --publish >/dev/null
 
+say "update-function-code → $HIGHLIGHT_AUTH_FN ($REGION)"
+aws lambda update-function-code --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION" \
+  --zip-file fileb://dist/highlightauth.zip --publish >/dev/null
+
 say "等待生效"
 aws lambda wait function-updated --function-name "$FN" --region "$REGION"
 aws lambda wait function-updated --function-name "$GENERATION_AUTH_FN" --region "$REGION"
+aws lambda wait function-updated --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION"
 aws lambda get-function --function-name "$FN" --region "$REGION" \
   --query 'Configuration.[LastModified,CodeSize,State]' --output text
 aws lambda get-function --function-name "$GENERATION_AUTH_FN" --region "$REGION" \
+  --query 'Configuration.[LastModified,CodeSize,State]' --output text
+aws lambda get-function --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION" \
   --query 'Configuration.[LastModified,CodeSize,State]' --output text

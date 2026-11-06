@@ -2,6 +2,7 @@
 *.exe
 bin/
 workspace/
+!src/generation_server/highlight/workspace/
 output/
 app.lock
 config.json

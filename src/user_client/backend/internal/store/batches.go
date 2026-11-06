@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,35 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+// TaskMode 任务级切片模式。旧请求、旧行和空值一律解释为普通切片。
+type TaskMode string
+
+const (
+	TaskModeStandard  TaskMode = "standard"
+	TaskModeHighlight TaskMode = "highlight"
+)
+
+// ParseTaskMode 解析外部任务模式；大小写不做隐式转换，未知值明确拒绝。
+func ParseTaskMode(value string) (TaskMode, error) {
+	if value == "" {
+		return TaskModeStandard, nil
+	}
+	mode := TaskMode(value)
+	switch mode {
+	case TaskModeStandard, TaskModeHighlight:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("未知任务模式 %q", value)
+	}
+}
+
+func (m TaskMode) String() string {
+	if m == "" {
+		return string(TaskModeStandard)
+	}
+	return string(m)
+}
 
 // 任务状态枚举。
 const (
@@ -25,25 +55,27 @@ const (
 // 快照 params_json 不含三组秘方,续跑须重新 verify-task 拿当前参数包;
 // ParamVersion=任务创建时的本地配置历史版本(0=无历史,续跑比对用);Band=生成任务是否带色带(旧行迁移补默认 true)。
 type Task struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	SrcDir       string `json:"src_dir"`
-	EpisodeRegex string `json:"episode_regex"`
-	EpisodeFiles string `json:"episode_files"` // JSON 数组,空=正则模式
-	MasterFile   string `json:"master_file"`   // 自定义母版路径(空=引擎拼接模式)
-	OutDir       string `json:"out_dir"`
-	OutName      string `json:"out_name"`
-	ParamsJSON   string `json:"params_json"`
-	ParamVersion int64  `json:"param_version"` // 任务创建时的最新配置历史版本(0=无历史,续跑比对用)
-	Band         bool   `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
-	Status       string `json:"status"`
-	Target       int    `json:"target"`
-	Done         int    `json:"done"`
-	Failed       int    `json:"failed"`
-	CreatedAt    int64  `json:"created_at"`
-	StartedAt    int64  `json:"started_at"`
-	FinishedAt   int64  `json:"finished_at"`
-	WorkDir      string `json:"workdir"`
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	SrcDir       string   `json:"src_dir"`
+	EpisodeRegex string   `json:"episode_regex"`
+	EpisodeFiles string   `json:"episode_files"` // JSON 数组,空=正则模式
+	MasterFile   string   `json:"master_file"`   // 自定义母版路径(空=引擎拼接模式)
+	OutDir       string   `json:"out_dir"`
+	OutName      string   `json:"out_name"`
+	ParamsJSON   string   `json:"params_json"`
+	ParamVersion int64    `json:"param_version"` // 任务创建时的最新配置历史版本(0=无历史,续跑比对用)
+	Band         bool     `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
+	Status       string   `json:"status"`
+	Target       int      `json:"target"`
+	Done         int      `json:"done"`
+	Failed       int      `json:"failed"`
+	CreatedAt    int64    `json:"created_at"`
+	StartedAt    int64    `json:"started_at"`
+	FinishedAt   int64    `json:"finished_at"`
+	WorkDir      string   `json:"workdir"`
+	Mode         TaskMode `json:"task_mode"`
+	PlannedTotal *int     `json:"planned_total,omitempty"` // 高光目录实际计划数；nil=沿用 Target，0=合法零产出
 }
 
 // TaskDB 任务存储(SQLite)。
@@ -73,7 +105,9 @@ CREATE TABLE IF NOT EXISTS tasks(
   created_at INTEGER NOT NULL,
   started_at INTEGER NOT NULL DEFAULT 0,
   finished_at INTEGER NOT NULL DEFAULT 0,
-  workdir TEXT NOT NULL DEFAULT ''
+  workdir TEXT NOT NULL DEFAULT '',
+  task_mode TEXT NOT NULL DEFAULT 'standard',
+  planned_total INTEGER
 );
 `
 
@@ -98,7 +132,7 @@ CREATE TABLE IF NOT EXISTS config_history(
 
 // SchemaVersion 任务库当前 schema 版本(PRAGMA user_version 的目标值)。
 // 迁移逻辑与测试共用此常量,避免版本号散落在多处。
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // versionStatsSchema 版本级出片耗时(幂等建表)。
 // 用途:自动并发策略此前靠拍脑袋的成本常数估算"派几路最快",这里落下每个版本的
@@ -128,7 +162,8 @@ CREATE INDEX IF NOT EXISTS idx_version_stats_shape
 // v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
 // v3:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
 // v4:新增 version_stats 表(版本级出片耗时);
-// v5:新增 config_history 表(本地配置版本历史);建表即迁移,无需 ALTER。
+// v5:新增 config_history 表(本地配置版本历史);建表即迁移,无需 ALTER;
+// v6:tasks 补 task_mode/planned_total，旧行缺省普通切片且实际计划数未知。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -167,6 +202,17 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN master_file TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			db.Close()
 			return nil, fmt.Errorf("任务库迁移 →v3 失败: %v", err)
+		}
+	}
+	if ver > 0 && ver < 6 {
+		for _, col := range []string{
+			`ALTER TABLE tasks ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'standard'`,
+			`ALTER TABLE tasks ADD COLUMN planned_total INTEGER`,
+		} {
+			if _, err := db.Exec(col); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				db.Close()
+				return nil, fmt.Errorf("任务库迁移 →v6 失败: %v", err)
+			}
 		}
 	}
 	if ver < SchemaVersion {
@@ -277,12 +323,17 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 	if tk.Status == "" {
 		tk.Status = TaskCreated
 	}
+	mode, err := ParseTaskMode(tk.Mode.String())
+	if err != nil {
+		return 0, err
+	}
+	tk.Mode = mode
 	res, err := b.db.Exec(
-		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode, planned_total)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.MasterFile, tk.OutDir, tk.OutName,
 		tk.ParamsJSON, tk.ParamVersion, boolInt(tk.Band), tk.Status, tk.Target, tk.Done, tk.Failed,
-		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir)
+		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir, tk.Mode, tk.PlannedTotal)
 	if err != nil {
 		return 0, err
 	}
@@ -299,17 +350,28 @@ func boolInt(v bool) int {
 func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var tk Task
 	var band int
+	var mode string
+	var planned sql.NullInt64
 	err := row.Scan(&tk.ID, &tk.Name, &tk.SrcDir, &tk.EpisodeRegex, &tk.EpisodeFiles,
 		&tk.MasterFile, &tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
-		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir)
+		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir,
+		&mode, &planned)
 	if err != nil {
 		return nil, err
 	}
 	tk.Band = band != 0
+	tk.Mode, err = ParseTaskMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	if planned.Valid {
+		value := int(planned.Int64)
+		tk.PlannedTotal = &value
+	}
 	return &tk, nil
 }
 
-const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir`
+const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode, planned_total`
 
 // GetTask 按 id 查询。
 func (b *TaskDB) GetTask(id int64) (*Task, error) {
@@ -490,6 +552,25 @@ func (b *TaskDB) DeleteTask(id int64) error {
 // UpdateWorkDir 回填任务工作区路径(建行后才知道自增 id)。
 func (b *TaskDB) UpdateWorkDir(id int64, dir string) error {
 	_, err := b.db.Exec(`UPDATE tasks SET workdir=? WHERE id=?`, dir, id)
+	return err
+}
+
+// SetPlannedTotal 固化高光目录实际计划数，不改变 Target 的创建上限语义。
+func (b *TaskDB) SetPlannedTotal(id int64, total int) error {
+	if total < 0 {
+		return fmt.Errorf("实际计划数不得为负数")
+	}
+	_, err := b.db.Exec(`UPDATE tasks SET planned_total=? WHERE id=?`, total, id)
+	return err
+}
+
+// UpdateParamsJSON 以单条 SQLite UPDATE 原子替换完整执行快照。
+// 调用方须先完成严格序列化与秘密扫描；失败时数据库保留旧快照。
+func (b *TaskDB) UpdateParamsJSON(id int64, snapshot string) error {
+	if !json.Valid([]byte(snapshot)) {
+		return fmt.Errorf("任务快照不是有效 JSON")
+	}
+	_, err := b.db.Exec(`UPDATE tasks SET params_json=? WHERE id=?`, snapshot, id)
 	return err
 }
 

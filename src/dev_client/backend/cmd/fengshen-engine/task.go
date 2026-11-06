@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
 )
@@ -204,4 +207,52 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 		"running": len(active) > 0, "active_task_ids": active, "queued": queued,
 		"done": 0, "total": 0, "stage": "generation", "task_id": "",
 	})
+}
+
+// highlightErrorDiagnostics 只包含 scoring 与 highlightapi 约定的稳定码。
+// 已知码的诊断不得拼接收到的 message：其中可能含密钥、提示词、台词、图片或模型原文。
+var highlightErrorDiagnostics = map[string]string{
+	"HIGHLIGHT_INVALID_REQUEST":           "高光请求无效，请重新运行任务；若仍失败，请更新客户端",
+	scoring.CodeRequestInvalid:            "高光评分请求无效，请检查高光配置后重试",
+	scoring.CodeUnauthorized:              "高光服务授权失败，请检查模型服务密钥或账号授权",
+	"HIGHLIGHT_FORBIDDEN":                 "当前账号或设备无权使用高光服务",
+	scoring.CodeQuotaExceeded:             "高光分析配额不足或已用尽，请检查账户配额",
+	scoring.CodeConfigInvalid:             "高光配置无效，请检查模型服务、模型、密钥和服务地址等配置",
+	"HIGHLIGHT_CONFIG_NOT_FOUND":          "未找到高光配置，请重新运行任务以获取配置",
+	"HIGHLIGHT_CONFIG_CHANGED":            "高光配置已变更，请重新运行任务",
+	scoring.CodeProviderTimeout:           "高光模型服务响应超时，请稍后重试",
+	scoring.CodeProviderUnavailable:       "高光模型服务暂时不可用，请稍后重试",
+	"HIGHLIGHT_PROVIDER_RESPONSE_INVALID": "高光模型服务返回了无效响应，请稍后重试",
+	scoring.CodeResponseInvalid:           "高光模型服务返回了无效响应，请稍后重试",
+	"HIGHLIGHT_PROVIDER_FAILURE":          "高光模型服务处理失败，请稍后重试",
+	"HIGHLIGHT_RATE_LIMITED":              "高光服务请求过于频繁，请稍后重试",
+	"HIGHLIGHT_TEMPORARILY_UNAVAILABLE":   "高光授权服务暂时不可用，请稍后重试",
+	scoring.CodeCanceled:                  "高光评分已取消",
+	"HIGHLIGHT_INTERNAL":                  "高光服务内部错误，请稍后重试",
+}
+
+// highlightErrorMessage 仅本地化已分类的稳定错误；其他高光错误保留安全原文。
+// 开发版只使用本地 scoring，不引入 highlightapi 及其云 SDK 依赖。
+func highlightErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	var scoringError *scoring.Error
+	if errors.As(err, &scoringError) && scoringError != nil {
+		if diagnostic, ok := highlightErrorDiagnostics[scoringError.Code]; ok {
+			return fmt.Sprintf("%s（%s）", diagnostic, scoringError.Code)
+		}
+	}
+	return err.Error()
+}
+
+// taskRunErrorMessage 是传统任务 EvError 的本地化边界；普通切片与 V3 不经过这里。
+func taskRunErrorMessage(mode store.TaskMode, err error) string {
+	if err == nil {
+		return ""
+	}
+	if mode == store.TaskModeHighlight {
+		return highlightErrorMessage(err)
+	}
+	return err.Error()
 }

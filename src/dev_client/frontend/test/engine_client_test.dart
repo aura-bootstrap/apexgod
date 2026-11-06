@@ -240,6 +240,52 @@ void main() {
     ]);
   });
 
+  test('highlight config GET/PUT masks keys and preserves public versions', () async {
+    final bodies = <Map<String, dynamic>>[];
+    var revision = 'secret-v1';
+    final mock = MockClient((request) async {
+      final route = '${request.method} ${request.url.path}';
+      expect(route, endsWith('/api/highlight-config'));
+      if (request.method == 'PUT') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(body);
+        if ((body['api_key'] as String).isNotEmpty) revision = 'secret-v2';
+      }
+      return jsonResponse({
+        'config': {
+          'version': bodies.length + 1,
+          'local': {'subtitle_enabled': true},
+          'analysis': {'candidate_workers': 2},
+          'scoring': {
+            'provider': 'volcano',
+            'base_url': 'https://ark.cn-beijing.volces.com/api/v3',
+            'model': 'endpoint-1',
+            'timeout_sec': 120,
+            'vision_enabled': true,
+          },
+          'secret_revision': revision,
+        },
+        'api_key': '',
+        'api_key_set': true,
+      });
+    });
+    final client = EngineClient(
+      httpClient: mock,
+      baseUrl: 'http://127.0.0.1:34567',
+      token: 'highlight-token',
+    );
+    addTearDown(client.dispose);
+    final loaded = await client.highlightConfig();
+    expect(loaded.config.scoring.provider, 'volcano');
+    expect(loaded.apiKeySet, isTrue);
+    await client.putHighlightConfig(loaded.config, apiKey: '••••••••');
+    expect(bodies.single['api_key'], '');
+    expect(bodies.single['config'].toString(), isNot(contains('api_key')));
+    await client.putHighlightConfig(loaded.config, apiKey: 'new-secret');
+    expect(bodies[1]['api_key'], 'new-secret');
+    expect(bodies[1]['config']['secret_revision'], 'secret-v1');
+  });
+
   test('SSE job envelopes decode the job field as a TaskInfo', () async {
     final events = MockClient((request) async {
       expect(request.url.path, '/events');

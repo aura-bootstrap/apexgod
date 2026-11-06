@@ -78,6 +78,7 @@ class _TasksPageState extends State<TasksPage> {
           outDir: r.outDir,
           target: r.target,
           runNow: r.runNow,
+          taskMode: r.taskMode,
         );
         if (!mounted) return;
         TopToast.show(
@@ -295,6 +296,10 @@ class _TaskCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis),
               ),
               const SizedBox(width: 10),
+              _badge(tk.taskModeLabel,
+                  tk.isHighlight ? t.primaryInk : t.dim,
+                  tk.isHighlight ? t.primarySoft : t.bg),
+              const SizedBox(width: 6),
               _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
               const SizedBox(width: 6),
               _badge(label, color, bg),
@@ -321,8 +326,12 @@ class _TaskCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Row(children: [
-              Text('出片 ${tk.done}/${tk.target}'
-                  '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
+              Text(
+                  tk.isHighlight && tk.actualPlanTotal == null
+                      ? '出片 ${tk.done}/分析中 · 最多 ${tk.target}'
+                      : '出片 ${tk.done}/${tk.displayPlanTotal}'
+                          '${tk.isHighlight ? ' · 最多 ${tk.target}' : ''}'
+                          '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),
               // 运行中/排队中 → 停止(暂停);已完成 → 不再提供运行入口;

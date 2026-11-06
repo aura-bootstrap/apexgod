@@ -617,6 +617,36 @@ func (g *Guard) GenerationEnvelope(ctx context.Context, clientVersion string, re
 	return json.RawMessage(raw), nil
 }
 
+// HighlightEnvelope signs the traditional task_info for the independent
+// synchronous highlight authorizer. It never invokes public verify-task or
+// embeds a V3 generation ConfigRef.
+func (g *Guard) HighlightEnvelope(ctx context.Context, taskInfo json.RawMessage) (json.RawMessage, error) {
+	var object map[string]any
+	if err := json.Unmarshal(taskInfo, &object); err != nil || object == nil {
+		return nil, fmt.Errorf("高光授权 task_info 非法")
+	}
+	if err := g.checkServer(); err != nil {
+		return nil, err
+	}
+	kf, err := LoadKeyFile(g.ExeDir)
+	if err != nil {
+		return nil, err
+	}
+	identity, fingerprints, err := g.prepareDevice(ctx, kf)
+	if err != nil {
+		return nil, err
+	}
+	a, err := g.client().newDeviceAuth("verify-task", kf.CardKey, kf.MachineHash, identity, fingerprints, taskInfo, nil)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(envelope{Action: "verify-task", TaskInfo: taskInfo, Auth: a})
+	if err != nil {
+		return nil, fmt.Errorf("高光授权信封序列化失败: %w", err)
+	}
+	return json.RawMessage(raw), nil
+}
+
 // ProtectV3Secret and UnprotectV3Secret keep V3 bearer credentials behind the
 // same current-user DPAPI boundary as the existing authorization credential.
 func ProtectV3Secret(plaintext []byte) ([]byte, error)    { return protect(plaintext) }

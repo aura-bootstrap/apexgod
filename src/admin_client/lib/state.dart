@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'api.dart';
 import 'deps_check.dart';
+import 'highlight_store.dart';
 import 'params_store.dart';
 import 'token_store.dart';
 import 'work_mode.dart';
@@ -37,6 +38,7 @@ class AdminState extends ChangeNotifier {
     track: ConfigTrack.v3,
     system: true,
   );
+  late final HighlightConfigStore highlightConfig = HighlightConfigStore(this);
 
   AdminState({String? baseUrl, this._localToken = ''})
     : baseUrl = baseUrl ?? onlineBaseUrl {
@@ -105,6 +107,7 @@ class AdminState extends ChangeNotifier {
     paramsV2.reset();
     paramsV3.reset();
     systemConfig.reset();
+    highlightConfig.reset();
     _applySession(s);
     notifyListeners();
   }
@@ -113,6 +116,7 @@ class AdminState extends ChangeNotifier {
     paramsV2.reset();
     paramsV3.reset();
     systemConfig.reset();
+    highlightConfig.reset();
     if (_session != null && _session!.isNotEmpty) {
       if (revoke) {
         try {
@@ -180,6 +184,7 @@ class AdminState extends ChangeNotifier {
     paramsV2.dispose();
     paramsV3.dispose();
     systemConfig.dispose();
+    highlightConfig.dispose();
     super.dispose();
   }
 }

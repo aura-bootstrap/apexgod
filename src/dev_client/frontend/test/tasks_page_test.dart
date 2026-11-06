@@ -12,9 +12,12 @@ TaskInfo demoTask({
   String name = '捕蟹王',
   String status = 'done',
   int done = 5,
+  int failed = 1,
   int target = 30,
   bool manual = false,
   String masterFile = '',
+  TaskMode taskMode = TaskMode.standard,
+  int? actualPlanTotal,
 }) =>
     TaskInfo(
       id,
@@ -27,13 +30,16 @@ TaskInfo demoTask({
       status,
       target,
       done,
-      1,
+      failed,
       1756700000,
       0,
       0,
       r'W:\ws\tasks\1',
       0,
       masterFile,
+      0,
+      taskMode,
+      actualPlanTotal,
     );
 
 void main() {
@@ -104,6 +110,24 @@ void main() {
     // 已完成任务不再提供运行入口:仅 running/failed 两张卡有续跑
     expect(find.text('续跑'), findsNWidgets(2));
     expect(find.text('运行'), findsNothing);
+  });
+
+  testWidgets('任务页:普通/高光文字徽章与实际计划数(含零)互不混淆', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 4, taskMode: TaskMode.highlight, actualPlanTotal: 0,
+          status: 'done', done: 0, failed: 0, target: 10),
+      demoTask(id: 3, taskMode: TaskMode.highlight,
+          status: 'running', done: 0, failed: 0, target: 8),
+      demoTask(id: 2, status: 'done', done: 30, failed: 0),
+    ];
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('普通切片'), findsOneWidget);
+    expect(find.text('高光切片'), findsNWidgets(2));
+    expect(find.text('出片 0/0 · 最多 10'), findsOneWidget);
+    expect(find.text('出片 0/分析中 · 最多 8'), findsOneWidget);
+    expect(find.text('出片 30/30'), findsOneWidget);
   });
 
   testWidgets('任务页:自定义母版卡片显示母版路径,徽标为自定义母版', (t) async {

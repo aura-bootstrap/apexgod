@@ -31,6 +31,7 @@ type Config struct {
 	Encoding           EncodingCfg    `json:"encoding"`
 	Spec               SpecCfg        `json:"spec"`
 	Concurrency        ConcurrencyCfg `json:"concurrency"`
+	Highlight          HighlightCfg   `json:"highlight"`
 	Env                EnvCfg         `json:"env"`
 }
 type RangeF struct {
@@ -323,6 +324,7 @@ type CoreProfile struct {
 	Encoding    EncodingCfg    `json:"encoding"`
 	Spec        SpecCfg        `json:"spec"`
 	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Highlight   HighlightCfg   `json:"highlight"`
 }
 
 func (c *CoreProfile) IsZero() bool { return reflect.ValueOf(*c).IsZero() }
@@ -332,8 +334,10 @@ func (c *Config) ZeroizeCore() {
 	mode := c.Clip.Cropping.Mode
 	windowDuration := c.Clip.Cropping.WindowDurationSec
 	overlay := c.Overlay
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
+	highlightLocal := c.Highlight.Local
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env}
 }
+
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
 // 字段级优先级 = 本地可见域恒胜 > 服务器秘方域:
 //   - overlay / clip.bookends:纯本地域,恒取本地(服务器 overlay 被丢弃);
@@ -356,6 +360,8 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	out.Encoding = core.Encoding
 	out.Spec = core.Spec
 	out.Concurrency = core.Concurrency
+	out.Highlight = core.Highlight
+	out.Highlight.Local = local.Highlight.Local
 	return &out
 }
 func (c *Config) CoreEmpty() bool {
@@ -363,7 +369,11 @@ func (c *Config) CoreEmpty() bool {
 	clip.Bookends = BookendsCfg{}
 	clip.Cropping.Mode = ""
 	clip.Cropping.WindowDurationSec = RangeF{}
-	return reflect.ValueOf(CoreProfile{c.Master, clip, c.Dedup, OverlayCfg{}, c.Encoding, c.Spec, c.Concurrency}).IsZero()
+	return reflect.ValueOf(CoreProfile{
+		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
+		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+		Highlight: HighlightCfg{Analysis: c.Highlight.Analysis, Scoring: c.Highlight.Scoring},
+	}).IsZero()
 }
 func DefaultConcurrency() ConcurrencyCfg {
 	return ConcurrencyCfg{TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
@@ -377,10 +387,12 @@ func DefaultCoreProfile() *CoreProfile {
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
 			BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"}, StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", Device: "auto", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1.0}, BgmEqTilt: "off", BgmTempoPct: 0}, VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
-		Overlay:  OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
-		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
-		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
+		Dedup:       DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"}, StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", Device: "auto", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1.0}, BgmEqTilt: "off", BgmTempoPct: 0}, VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
+		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
+		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
+		Spec:        SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}},
+		Concurrency: DefaultConcurrency(),
+		Highlight:   DefaultHighlightCore(),
 	}
 }
 func bandColors() []string {
@@ -410,7 +422,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Analysis: p.Highlight.Analysis, Scoring: p.Highlight.Scoring}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
@@ -547,9 +559,27 @@ func MigrateLegacy(raw []byte) ([]byte, bool, error) {
 	return out, true, err
 }
 
-var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"}
+var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
+var highlightLocalShape = map[string]any{
+	"subtitle_enabled": nil, "transcript_cache_dir": nil,
+	"whisper_cli_path": nil, "whisper_model_path": nil, "vad_model_path": nil,
+	"whisper_threads": nil, "scene_threshold": nil,
+}
+var highlightAnalysisShape = map[string]any{
+	"min_highlight_score": nil, "min_completeness_score": nil,
+	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
+	"long_shot_step_sec": nil, "min_candidate_start_gap_sec": nil,
+	"statement_pause_sec": nil, "max_context_expansion_sec": nil,
+	"max_event_duration_sec": nil, "max_lead_sec": nil, "max_trail_sec": nil,
+	"min_mean_word_probability": nil, "min_boundary_word_probability": nil,
+	"duplicate_overlap_ratio": nil, "max_highlights_per_episode": nil,
+	"candidate_workers": nil,
+}
+var highlightScoringShape = map[string]any{
+	"provider": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "vision_enabled": nil,
+}
 var coreShape = map[string]any{
 	"master": map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
@@ -587,6 +617,9 @@ var coreShape = map[string]any{
 	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
+	"highlight": map[string]any{
+		"local": highlightLocalShape, "analysis": highlightAnalysisShape, "scoring": highlightScoringShape,
+	},
 }
 
 func validateShape(raw json.RawMessage, shape map[string]any, path string) error {
@@ -660,6 +693,74 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if _, exists := object["highlight"]; !exists {
+		highlight := DefaultHighlightCore()
+		highlight.Local = DefaultHighlightLocal()
+		value, err := json.Marshal(highlight)
+		if err != nil {
+			return nil, err
+		}
+		object["highlight"] = value
+	}
+	return json.Marshal(object)
+}
+
+// normalizeLocalHighlight 对本地高光域执行“默认值 + 宽松覆盖”。未知本地键
+// 在严格本地投影校验前被丢弃；已知键的错误类型和取值仍由后续解码/范围校验拒绝。
+func normalizeLocalHighlight(data []byte) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	raw, exists := object["highlight"]
+	if !exists {
+		return data, nil
+	}
+	var highlight map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &highlight); err != nil || highlight == nil {
+		return data, nil
+	}
+	defaults, _ := json.Marshal(DefaultHighlightLocal())
+	var merged map[string]json.RawMessage
+	_ = json.Unmarshal(defaults, &merged)
+	if localRaw, ok := highlight["local"]; ok {
+		var local map[string]json.RawMessage
+		if err := json.Unmarshal(localRaw, &local); err == nil && local != nil {
+			for key := range highlightLocalShape {
+				if value, exists := local[key]; exists {
+					merged[key] = value
+				}
+			}
+		} else {
+			merged = nil
+		}
+	}
+	if merged == nil {
+		object["highlight"] = json.RawMessage(`{"local":null}`)
+	} else {
+		localValue, err := json.Marshal(merged)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(map[string]json.RawMessage{"local": localValue})
+		if err != nil {
+			return nil, err
+		}
+		object["highlight"] = value
+	}
+	return json.Marshal(object)
+}
+
+// stripTaskSnapshotFields 将任务执行元数据与本地配置投影分离。普通旧快照
+// 不含这些字段；只有显式高光任务由 MarshalTaskSnapshot 写入。
+func stripTaskSnapshotFields(data []byte) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	delete(object, "task_mode")
+	delete(object, "task_target")
+	delete(object, "highlight_execution")
 	return json.Marshal(object)
 }
 
@@ -687,7 +788,7 @@ func RequireFullSchema(data []byte) error {
 		return err
 	}
 	if len(m) != len(fullDomains) {
-		return fmt.Errorf("顶层必须且只能包含七个配置域")
+		return fmt.Errorf("顶层必须且只能包含八个配置域")
 	}
 	for _, k := range fullDomains {
 		v, ok := m[k]
@@ -714,8 +815,9 @@ var localShape = map[string]any{
 		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
-	"overlay": coreShape["overlay"],
-	"env":     map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
+	"overlay":   coreShape["overlay"],
+	"highlight": map[string]any{"local": highlightLocalShape},
+	"env":       map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
 }
 
 type localProjection struct {
@@ -734,8 +836,11 @@ type localProjection struct {
 			WindowDurationSec RangeF `json:"window_duration_sec"`
 		} `json:"cropping"`
 	} `json:"clip"`
-	Overlay OverlayCfg `json:"overlay"`
-	Env     EnvCfg     `json:"env"`
+	Overlay   OverlayCfg `json:"overlay"`
+	Highlight struct {
+		Local HighlightLocalCfg `json:"local"`
+	} `json:"highlight"`
+	Env EnvCfg `json:"env"`
 }
 
 func makeLocalProjection(c *Config) localProjection {
@@ -743,6 +848,7 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Clip.Bookends = c.Clip.Bookends
 	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
 	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
+	p.Highlight.Local = c.Highlight.Local
 	return p
 }
 
@@ -750,7 +856,15 @@ func MarshalLocal(c *Config) ([]byte, error) { return json.Marshal(makeLocalProj
 
 func DecodeLocal(data []byte) (*Config, error) {
 	var err error
+	data, err = stripTaskSnapshotFields(data)
+	if err != nil {
+		return nil, err
+	}
 	data, err = normalizeOptionalFeatures(data)
+	if err != nil {
+		return nil, err
+	}
+	data, err = normalizeLocalHighlight(data)
 	if err != nil {
 		return nil, err
 	}
@@ -773,6 +887,7 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Clip.Cropping.Mode = p.Clip.Cropping.Mode
 	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
+	c.Highlight.Local = p.Highlight.Local
 	c.Env = p.Env
 	c.ZeroizeCore()
 	return c, nil
@@ -789,7 +904,7 @@ type LoadReport struct {
 //   - 当前 schema 解析成功 → 原样返回;
 //   - 解析失败但识别为旧 schema → 迁移映射 + 落盘迁移后文件 + Migrated=true;
 //   - 既无法解析也无法迁移 → 备份原文件到 config.json.bak-<时间戳> + 回退 DefaultLocal()
-//     + 返回非致命 error(供上层记告警,不阻断启动)。
+//   - 返回非致命 error(供上层记告警,不阻断启动)。
 func LoadWithReport(path string) (*Config, LoadReport, error) {
 	var rep LoadReport
 	data, err := os.ReadFile(path)
@@ -848,6 +963,7 @@ func (c *Config) ValidateForSave() []FieldError {
 func (c *Config) validate(requireMediaPaths bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
+	es = append(es, c.validateHighlight()...)
 
 	re, err := regexp.Compile(c.EpisodeRegex)
 	if err != nil {

@@ -348,6 +348,301 @@ class V3TemplateSummaryPage {
   });
 }
 
+enum HighlightProvider { volcano, deepseek }
+
+class HighlightSecretStatus {
+  final bool isSet;
+  final String maskedKey;
+  final int updatedAt;
+  const HighlightSecretStatus({
+    this.isSet = false,
+    this.maskedKey = '',
+    this.updatedAt = 0,
+  });
+
+  factory HighlightSecretStatus.fromJson(Map<String, dynamic>? json) {
+    final isSet = json?['is_set'] as bool? ?? false;
+    return HighlightSecretStatus(
+      isSet: isSet,
+      // 即使服务端异常返回其他掩码，管理端状态投影也只保留纯星号。
+      maskedKey: isSet ? '********' : '',
+      updatedAt: (json?['updated_at'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class HighlightSecretStatuses {
+  final HighlightSecretStatus volcano;
+  final HighlightSecretStatus deepseek;
+  const HighlightSecretStatuses({
+    this.volcano = const HighlightSecretStatus(),
+    this.deepseek = const HighlightSecretStatus(),
+  });
+
+  HighlightSecretStatus operator [](HighlightProvider provider) =>
+      provider == HighlightProvider.volcano ? volcano : deepseek;
+
+  HighlightSecretStatuses withStatus(
+    HighlightProvider provider,
+    HighlightSecretStatus status,
+  ) => provider == HighlightProvider.volcano
+      ? HighlightSecretStatuses(volcano: status, deepseek: deepseek)
+      : HighlightSecretStatuses(volcano: volcano, deepseek: status);
+
+  factory HighlightSecretStatuses.fromJson(Map<String, dynamic>? json) =>
+      HighlightSecretStatuses(
+        volcano: HighlightSecretStatus.fromJson(
+          (json?['volcano'] as Map?)?.cast<String, dynamic>(),
+        ),
+        deepseek: HighlightSecretStatus.fromJson(
+          (json?['deepseek'] as Map?)?.cast<String, dynamic>(),
+        ),
+      );
+}
+
+class HighlightConfig {
+  final double minHighlightScore;
+  final double minCompletenessScore;
+  final double candidateMinSec;
+  final double candidateTargetSec;
+  final double candidateMaxSec;
+  final double longShotStepSec;
+  final double minCandidateStartGapSec;
+  final double statementPauseSec;
+  final double maxContextExpansionSec;
+  final double maxEventDurationSec;
+  final double maxLeadSec;
+  final double maxTrailSec;
+  final double minMeanWordProbability;
+  final double minBoundaryWordProbability;
+  final double duplicateOverlapRatio;
+  final int maxHighlightsPerEpisode;
+  final int candidateWorkers;
+  final HighlightProvider provider;
+  final String baseUrl;
+  final String model;
+  final int timeoutSec;
+  final bool visionEnabled;
+
+  const HighlightConfig({
+    this.minHighlightScore = 0.70,
+    this.minCompletenessScore = 0.80,
+    this.candidateMinSec = 20,
+    this.candidateTargetSec = 60,
+    this.candidateMaxSec = 120,
+    this.longShotStepSec = 30,
+    this.minCandidateStartGapSec = 20,
+    this.statementPauseSec = 0.6,
+    this.maxContextExpansionSec = 8,
+    this.maxEventDurationSec = 136,
+    this.maxLeadSec = 0.12,
+    this.maxTrailSec = 0.20,
+    this.minMeanWordProbability = 0.5,
+    this.minBoundaryWordProbability = 0.35,
+    this.duplicateOverlapRatio = 0.5,
+    this.maxHighlightsPerEpisode = 3,
+    this.candidateWorkers = 2,
+    this.provider = HighlightProvider.volcano,
+    this.baseUrl = 'https://ark.cn-beijing.volces.com/api/v3',
+    this.model = 'doubao-vision-pro-32k',
+    this.timeoutSec = 120,
+    this.visionEnabled = true,
+  });
+
+  factory HighlightConfig.fromJson(Map<String, dynamic> json) {
+    final defaults = const HighlightConfig();
+    double number(String key, double fallback) =>
+        (json[key] as num?)?.toDouble() ?? fallback;
+    int integer(String key, int fallback) =>
+        (json[key] as num?)?.toInt() ?? fallback;
+    return HighlightConfig(
+      minHighlightScore: number('min_highlight_score', defaults.minHighlightScore),
+      minCompletenessScore: number('min_completeness_score', defaults.minCompletenessScore),
+      candidateMinSec: number('candidate_min_sec', defaults.candidateMinSec),
+      candidateTargetSec: number('candidate_target_sec', defaults.candidateTargetSec),
+      candidateMaxSec: number('candidate_max_sec', defaults.candidateMaxSec),
+      longShotStepSec: number('long_shot_step_sec', defaults.longShotStepSec),
+      minCandidateStartGapSec: number('min_candidate_start_gap_sec', defaults.minCandidateStartGapSec),
+      statementPauseSec: number('statement_pause_sec', defaults.statementPauseSec),
+      maxContextExpansionSec: number('max_context_expansion_sec', defaults.maxContextExpansionSec),
+      maxEventDurationSec: number('max_event_duration_sec', defaults.maxEventDurationSec),
+      maxLeadSec: number('max_lead_sec', defaults.maxLeadSec),
+      maxTrailSec: number('max_trail_sec', defaults.maxTrailSec),
+      minMeanWordProbability: number('min_mean_word_probability', defaults.minMeanWordProbability),
+      minBoundaryWordProbability: number('min_boundary_word_probability', defaults.minBoundaryWordProbability),
+      duplicateOverlapRatio: number('duplicate_overlap_ratio', defaults.duplicateOverlapRatio),
+      maxHighlightsPerEpisode: integer('max_highlights_per_episode', defaults.maxHighlightsPerEpisode),
+      candidateWorkers: integer('candidate_workers', defaults.candidateWorkers),
+      provider: HighlightProvider.values.firstWhere(
+        (value) => value.name == json['provider'],
+        orElse: () => HighlightProvider.volcano,
+      ),
+      baseUrl: json['base_url'] as String? ?? defaults.baseUrl,
+      model: json['model'] as String? ?? defaults.model,
+      timeoutSec: integer('timeout_sec', defaults.timeoutSec),
+      visionEnabled: json['vision_enabled'] as bool? ?? defaults.visionEnabled,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'min_highlight_score': minHighlightScore,
+    'min_completeness_score': minCompletenessScore,
+    'candidate_min_sec': candidateMinSec,
+    'candidate_target_sec': candidateTargetSec,
+    'candidate_max_sec': candidateMaxSec,
+    'long_shot_step_sec': longShotStepSec,
+    'min_candidate_start_gap_sec': minCandidateStartGapSec,
+    'statement_pause_sec': statementPauseSec,
+    'max_context_expansion_sec': maxContextExpansionSec,
+    'max_event_duration_sec': maxEventDurationSec,
+    'max_lead_sec': maxLeadSec,
+    'max_trail_sec': maxTrailSec,
+    'min_mean_word_probability': minMeanWordProbability,
+    'min_boundary_word_probability': minBoundaryWordProbability,
+    'duplicate_overlap_ratio': duplicateOverlapRatio,
+    'max_highlights_per_episode': maxHighlightsPerEpisode,
+    'candidate_workers': candidateWorkers,
+    'provider': provider.name,
+    'base_url': baseUrl,
+    'model': model,
+    'timeout_sec': timeoutSec,
+    'vision_enabled': visionEnabled,
+  };
+
+  HighlightConfig withField(String key, Object value) =>
+      HighlightConfig.fromJson({...toJson(), key: value});
+
+  String? validate() {
+    String? range(String key, double value, double min, double max) {
+      if (!value.isFinite || value < min || value > max) {
+        return '$key 须在 $min..$max 之间';
+      }
+      return null;
+    }
+
+    for (final entry in <String, double>{
+      'min_highlight_score': minHighlightScore,
+      'min_completeness_score': minCompletenessScore,
+      'min_mean_word_probability': minMeanWordProbability,
+      'min_boundary_word_probability': minBoundaryWordProbability,
+      'duplicate_overlap_ratio': duplicateOverlapRatio,
+    }.entries) {
+      final error = range(entry.key, entry.value, 0, 1);
+      if (error != null) return error;
+    }
+    for (final entry in <String, double>{
+      'candidate_min_sec': candidateMinSec,
+      'candidate_target_sec': candidateTargetSec,
+      'candidate_max_sec': candidateMaxSec,
+      'long_shot_step_sec': longShotStepSec,
+      'min_candidate_start_gap_sec': minCandidateStartGapSec,
+      'statement_pause_sec': statementPauseSec,
+      'max_context_expansion_sec': maxContextExpansionSec,
+      'max_event_duration_sec': maxEventDurationSec,
+      'max_lead_sec': maxLeadSec,
+      'max_trail_sec': maxTrailSec,
+    }.entries) {
+      if (!entry.value.isFinite) return '${entry.key} 须为有限数字';
+    }
+    if (candidateMinSec <= 0 ||
+        candidateMinSec > candidateTargetSec ||
+        candidateTargetSec > candidateMaxSec ||
+        candidateMaxSec > 600) {
+      return 'candidate_min_sec/candidate_target_sec/candidate_max_sec 须满足 0 < min <= target <= max <= 600';
+    }
+    final longShotError = range('long_shot_step_sec', longShotStepSec, 1, candidateMaxSec);
+    if (longShotError != null) return longShotError;
+    final startGapError = range('min_candidate_start_gap_sec', minCandidateStartGapSec, 0, candidateMaxSec);
+    if (startGapError != null) return startGapError;
+    final pauseError = range('statement_pause_sec', statementPauseSec, 0, 10);
+    if (pauseError != null) return pauseError;
+    final contextError = range('max_context_expansion_sec', maxContextExpansionSec, 0, 60);
+    if (contextError != null) return contextError;
+    if (maxEventDurationSec < candidateMaxSec || maxEventDurationSec > 600) {
+      return 'max_event_duration_sec 须在 candidate_max_sec..600 之间';
+    }
+    final leadError = range('max_lead_sec', maxLeadSec, 0, 5);
+    if (leadError != null) return leadError;
+    final trailError = range('max_trail_sec', maxTrailSec, 0, 5);
+    if (trailError != null) return trailError;
+    if (maxHighlightsPerEpisode < 1 || maxHighlightsPerEpisode > 9999) {
+      return 'max_highlights_per_episode 须为 1..9999 的整数';
+    }
+    if (candidateWorkers < 1 || candidateWorkers > 4) {
+      return 'candidate_workers 须为 1..4 的整数';
+    }
+    if (timeoutSec < 1 || timeoutSec > 600) {
+      return 'timeout_sec 须为 1..600 的整数';
+    }
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$').hasMatch(model)) {
+      return 'model 须为 1..256 位合法模型标识';
+    }
+    final urlError = _validateHighlightBaseUrl(baseUrl);
+    if (urlError != null) return urlError;
+    if (provider == HighlightProvider.deepseek && visionEnabled) {
+      return 'DeepSeek 纯文本模型不得开启 vision_enabled';
+    }
+    return null;
+  }
+}
+
+String? _validateHighlightBaseUrl(String raw) {
+  if (raw.isEmpty || raw.length > 2048 || raw.trim() != raw) {
+    return 'base_url 须为合法 HTTPS 地址';
+  }
+  final uri = Uri.tryParse(raw);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.query.isNotEmpty ||
+      uri.fragment.isNotEmpty) {
+    return 'base_url 须为合法 HTTPS 地址';
+  }
+  if (uri.scheme == 'https') return null;
+  if (uri.scheme == 'http' && _isHighlightLoopbackHost(uri.host)) return null;
+  return 'base_url 须为合法 HTTPS 地址';
+}
+
+bool _isHighlightLoopbackHost(String host) {
+  if (host == '::1') return true;
+  final ipv4 = host.startsWith('::ffff:') ? host.substring(7) : host;
+  final match = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$').firstMatch(ipv4);
+  if (match == null) return false;
+  final octets = [for (var i = 1; i <= 4; i++) int.parse(match.group(i)!)];
+  return octets.first == 127 && octets.every((octet) => octet <= 255);
+}
+
+class HighlightConfigSnapshot {
+  final int version;
+  final String sha256;
+  final HighlightConfig config;
+  final int savedAt;
+  final String actor;
+  final HighlightSecretStatuses secrets;
+  const HighlightConfigSnapshot({
+    this.version = 0,
+    this.sha256 = '',
+    this.config = const HighlightConfig(),
+    this.savedAt = 0,
+    this.actor = '',
+    this.secrets = const HighlightSecretStatuses(),
+  });
+
+  factory HighlightConfigSnapshot.fromJson(Map<String, dynamic> json) =>
+      HighlightConfigSnapshot(
+        version: (json['version'] as num?)?.toInt() ?? 0,
+        sha256: json['sha256'] as String? ?? '',
+        config: HighlightConfig.fromJson(
+          (json['config'] as Map? ?? const {}).cast<String, dynamic>(),
+        ),
+        savedAt: (json['saved_at'] as num?)?.toInt() ?? 0,
+        actor: json['actor'] as String? ?? '',
+        secrets: HighlightSecretStatuses.fromJson(
+          (json['secrets'] as Map?)?.cast<String, dynamic>(),
+        ),
+      );
+}
+
 /// 本地管理引擎 /admin/* 客户端。远端连接与续期由 Go 引擎承载。
 class AdminApi {
   final String
@@ -365,6 +660,58 @@ class AdminApi {
 
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: q);
+
+  Future<HighlightConfigSnapshot> highlightConfig() async {
+    final j = await _req('GET', '/admin/params/highlight');
+    return HighlightConfigSnapshot.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
+
+  Future<HighlightConfigSnapshot> putHighlightConfig(
+    HighlightConfig config, {
+    required int baseVersion,
+  }) async {
+    final j = await _req(
+      'PUT',
+      '/admin/params/highlight',
+      body: {'payload': config.toJson(), 'base_version': baseVersion},
+    );
+    return HighlightConfigSnapshot.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
+
+  Future<HighlightSecretStatus> putHighlightSecret(
+    HighlightProvider provider,
+    String key,
+  ) async {
+    final j = await _req(
+      'PUT',
+      '/admin/params/highlight-secret',
+      body: {'highlight_provider': provider.name, 'key': key},
+    );
+    return HighlightSecretStatus.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
+
+  Future<HighlightSecretStatus> clearHighlightSecret(
+    HighlightProvider provider,
+  ) async {
+    final j = await _req(
+      'POST',
+      '/admin/params/highlight-secret/clear',
+      body: {'highlight_provider': provider.name},
+    );
+    return HighlightSecretStatus.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
 
   Future<Map<String, dynamic>> _req(
     String method,

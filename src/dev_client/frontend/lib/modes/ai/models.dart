@@ -120,6 +120,118 @@ class GenerationConfig {
       );
 }
 
+class HighlightScoringConfig {
+  final String provider;
+  final String baseUrl;
+  final String model;
+  final int timeoutSec;
+  final bool visionEnabled;
+
+  const HighlightScoringConfig({
+    this.provider = 'volcano',
+    this.baseUrl = 'https://ark.cn-beijing.volces.com/api/v3',
+    this.model = '',
+    this.timeoutSec = 120,
+    this.visionEnabled = true,
+  });
+
+  factory HighlightScoringConfig.fromJson(Map<String, dynamic> j) =>
+      HighlightScoringConfig(
+        provider: j['provider'] as String? ?? 'volcano',
+        baseUrl: j['base_url'] as String? ??
+            'https://ark.cn-beijing.volces.com/api/v3',
+        model: j['model'] as String? ?? '',
+        timeoutSec: (j['timeout_sec'] as num?)?.toInt() ?? 120,
+        visionEnabled: j['vision_enabled'] as bool? ?? true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'provider': provider,
+        'base_url': baseUrl,
+        'model': model,
+        'timeout_sec': timeoutSec,
+        'vision_enabled': visionEnabled,
+      };
+
+  HighlightScoringConfig copyWith({
+    String? provider,
+    String? baseUrl,
+    String? model,
+    int? timeoutSec,
+    bool? visionEnabled,
+  }) =>
+      HighlightScoringConfig(
+        provider: provider ?? this.provider,
+        baseUrl: baseUrl ?? this.baseUrl,
+        model: model ?? this.model,
+        timeoutSec: timeoutSec ?? this.timeoutSec,
+        visionEnabled: visionEnabled ?? this.visionEnabled,
+      );
+}
+
+/// 版本化高光公开配置。密钥只通过独立请求字段提交，永不进入此快照。
+class HighlightConfig {
+  final int version;
+  final Map<String, dynamic> local;
+  final Map<String, dynamic> analysis;
+  final HighlightScoringConfig scoring;
+  final String secretRevision;
+
+  const HighlightConfig({
+    this.version = 0,
+    this.local = const {},
+    this.analysis = const {},
+    this.scoring = const HighlightScoringConfig(),
+    this.secretRevision = '',
+  });
+
+  factory HighlightConfig.fromJson(Map<String, dynamic> j) => HighlightConfig(
+        version: (j['version'] as num?)?.toInt() ?? 0,
+        local: (j['local'] as Map? ?? const {}).cast<String, dynamic>(),
+        analysis: (j['analysis'] as Map? ?? const {}).cast<String, dynamic>(),
+        scoring: HighlightScoringConfig.fromJson(
+            (j['scoring'] as Map? ?? const {}).cast<String, dynamic>()),
+        secretRevision: j['secret_revision'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'version': version,
+        'local': local,
+        'analysis': analysis,
+        'scoring': scoring.toJson(),
+        'secret_revision': secretRevision,
+      };
+
+  HighlightConfig copyWith({
+    HighlightScoringConfig? scoring,
+  }) =>
+      HighlightConfig(
+        version: version,
+        local: local,
+        analysis: analysis,
+        scoring: scoring ?? this.scoring,
+        secretRevision: secretRevision,
+      );
+}
+
+class HighlightConfigResponse {
+  final HighlightConfig config;
+  final bool apiKeySet;
+
+  const HighlightConfigResponse(this.config, this.apiKeySet);
+
+  factory HighlightConfigResponse.fromJson(Map<String, dynamic> j) {
+    final config = j['config'];
+    if (config is! Map) {
+      throw const FormatException('高光配置响应缺少 config');
+    }
+    return HighlightConfigResponse(
+      HighlightConfig.fromJson(config.cast<String, dynamic>()),
+      j['api_key_set'] as bool? ?? false,
+    );
+  }
+}
+
 class TemplateDetail {
   final TextTemplateDetailInfo template;
   final GenerationConfig generation;

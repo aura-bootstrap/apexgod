@@ -17,7 +17,10 @@ class EngineClient {
   late String baseUrl;
   String _token = '';
   // findProxy=null:本地 loopback 引擎不走系统代理(本机代理在 127.0.0.1:7897)。
-  final http.Client _http = IOClient(HttpClient()..findProxy = null);
+  final http.Client _http;
+
+  EngineClient({http.Client? httpClient})
+      : _http = httpClient ?? IOClient(HttpClient()..findProxy = null);
 
   bool get running => _proc != null;
 
@@ -171,8 +174,9 @@ class EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    TaskMode taskMode = TaskMode.standard,
   }) async {
-    final j = await _postJson('/api/tasks', {
+    final body = <String, dynamic>{
       'name': name,
       'src_dir': srcDir,
       'episode_regex': episodeRegex,
@@ -181,7 +185,10 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
-    });
+    };
+    // 普通任务保持既有请求契约；旧引擎看不到新增字段也能继续工作。
+    if (taskMode == TaskMode.highlight) body['task_mode'] = 'highlight';
+    final j = await _postJson('/api/tasks', body);
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }
 

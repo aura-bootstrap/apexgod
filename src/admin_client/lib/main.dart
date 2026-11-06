@@ -282,6 +282,7 @@ class _AdminShellState extends State<AdminShell> {
             store: st.paramsV2,
             page: _cfgV2('master'),
             disabledRule: fieldDisabled,
+            highlightStore: st.highlightConfig,
           ),
         ),
         _NavItem(

@@ -11,26 +11,28 @@ import (
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/internal/highlight"
 	"fengshen-slicer/internal/store"
 )
 
 type Config struct {
-	Project            string         `json:"project"`
-	SrcDir             string         `json:"src_dir"`
-	OutDir             string         `json:"out_dir"`
-	EpisodeRegex       string         `json:"episode_regex"`
-	EpisodeFiles       []string       `json:"episode_files"`
-	MasterFile         string         `json:"master_file"`
-	OutName            string         `json:"out_name"`
-	VersionsPerProcess int            `json:"versions_per_process"`
-	Master             MasterCfg      `json:"master"`
-	Clip               ClipCfg        `json:"clip"`
-	Dedup              DedupCfg       `json:"dedup"`
-	Overlay            OverlayCfg     `json:"overlay"`
-	Encoding           EncodingCfg    `json:"encoding"`
-	Spec               SpecCfg        `json:"spec"`
-	Concurrency        ConcurrencyCfg `json:"concurrency"`
-	Env                EnvCfg         `json:"env"`
+	Project            string            `json:"project"`
+	SrcDir             string            `json:"src_dir"`
+	OutDir             string            `json:"out_dir"`
+	EpisodeRegex       string            `json:"episode_regex"`
+	EpisodeFiles       []string          `json:"episode_files"`
+	MasterFile         string            `json:"master_file"`
+	OutName            string            `json:"out_name"`
+	VersionsPerProcess int               `json:"versions_per_process"`
+	Master             MasterCfg         `json:"master"`
+	Clip               ClipCfg           `json:"clip"`
+	Dedup              DedupCfg          `json:"dedup"`
+	Overlay            OverlayCfg        `json:"overlay"`
+	Encoding           EncodingCfg       `json:"encoding"`
+	Spec               SpecCfg           `json:"spec"`
+	Concurrency        ConcurrencyCfg    `json:"concurrency"`
+	Env                EnvCfg            `json:"env"`
+	Highlight          *highlight.Config `json:"highlight,omitempty"`
 }
 type RangeF struct {
 	Min float64 `json:"min"`

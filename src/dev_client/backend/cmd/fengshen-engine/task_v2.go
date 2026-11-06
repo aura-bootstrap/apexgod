@@ -33,6 +33,9 @@ type taskRunState struct {
 	// versionWorkers 引擎出片阶段实际上报的生效版本并发(EvStage.Workers);
 	// 0=引擎尚未上报(扫描/母带阶段),运行页徽章显示占位而非配置值。
 	versionWorkers int
+	// actualPlanTotal is nil during highlight analysis; non-nil zero means the
+	// completed catalog contains no planned outputs.
+	actualPlanTotal *int
 }
 
 func taskWorkerLimit(c config.ConcurrencyCfg) int {
@@ -99,13 +102,36 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		OutName      string   `json:"out_name"`
 		Target       int      `json:"target"`
 		RunNow       bool     `json:"run_now"`
+		TaskMode     string   `json:"task_mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求解析失败")
 		return
 	}
+	mode, err := store.ParseTaskMode(req.TaskMode)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	mf := strings.TrimSpace(req.MasterFile)
-	if mf != "" {
+	if mode == store.TaskModeHighlight {
+		// 所有高光输入门禁均在 loadConfig、数据库写入和模型调用之前完成。
+		if mf != "" {
+			writeErr(w, http.StatusUnprocessableEntity, "高光切片不支持自定义母版")
+			return
+		}
+		if req.Target < 1 || req.Target > 9999 {
+			writeErr(w, http.StatusUnprocessableEntity, "最多高光成片数须为 1..9999")
+			return
+		}
+		if strings.TrimSpace(req.SrcDir) == "" {
+			if len(req.EpisodeFiles) == 0 || strings.TrimSpace(req.EpisodeFiles[0]) == "" {
+				writeErr(w, http.StatusUnprocessableEntity, "高光切片需要剧集目录或显式剧集文件")
+				return
+			}
+			req.SrcDir = filepath.Dir(req.EpisodeFiles[0])
+		}
+	} else if mf != "" {
 		if _, err := os.Stat(mf); err != nil {
 			writeErr(w, http.StatusUnprocessableEntity, "母版文件不存在: "+mf)
 			return
@@ -160,6 +186,14 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
 	}
+	if mode == store.TaskModeHighlight {
+		execution, snapshotErr := s.highlightManager().Snapshot(r.Context())
+		if snapshotErr != nil {
+			writeHighlightConfigError(w, snapshotErr)
+			return
+		}
+		cfg.Highlight = &execution
+	}
 	snap, _ := json.Marshal(cfg)
 	// 内部版:快照含全部参数(concat/clip/params 都在面板可调,随任务固化)
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
@@ -171,6 +205,7 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		Name: cfg.Project, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex,
 		EpisodeFiles: string(filesJSON), MasterFile: cfg.MasterFile, OutDir: cfg.OutDir, OutName: cfg.OutName,
 		ParamsJSON: string(snap), Target: cfg.VersionsPerProcess, Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled,
+		Mode: mode,
 	}
 	// 快照版本印记:记创建时最新配置版本,续跑与现行配置比对提示(0=无历史,不比对)
 	if v, verr := s.taskDB.LatestConfigVersion(); verr == nil {
@@ -284,12 +319,21 @@ var errEngineBusy = errors.New("任务并发槽已满")
 var errFFmpegNotReady = errors.New("ffmpeg 未就绪")
 
 func (s *server) startTaskRun(tk *store.Task) error {
+	mode, err := store.ParseTaskMode(string(tk.Mode))
+	if err != nil {
+		return fmt.Errorf("任务 %d 模式无效: %v", tk.ID, err)
+	}
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
 		return err
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
+	}
+	if mode == store.TaskModeHighlight {
+		if err := s.validateHighlightTaskStart(cfg); err != nil {
+			return err
+		}
 	}
 	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
 	if tk.ParamVersion > 0 {
@@ -327,7 +371,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	}
 	s.runs[tk.ID] = &taskRunState{
 		cancel: cancel, total: tk.Target,
-		taskWorkers: taskWorkers,
+		taskWorkers: taskWorkers, actualPlanTotal: tk.ActualPlanTotal,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {
@@ -341,8 +385,14 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	events := make(chan engine.Event, 256)
 	go s.consume(events, tk.ID)
 	go func() {
-		if err := engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), nil, nil, events); err != nil {
-			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
+		var runErr error
+		if mode == store.TaskModeHighlight {
+			runErr = s.runHighlightTask(ctx, tk, cfg, events)
+		} else {
+			runErr = engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), nil, nil, events)
+		}
+		if runErr != nil {
+			events <- engine.Event{Type: engine.EvError, Msg: taskRunErrorMessage(mode, runErr)}
 		}
 	}()
 	return nil

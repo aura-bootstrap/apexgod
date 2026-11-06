@@ -25,25 +25,29 @@ const (
 // ParamVersion/Band 为授权码维度(schema v2):快照 params_json 不含三组秘方,
 // 续跑须重新 verify-task 拿当前参数包;Band=生成任务是否带色带(旧行迁移补默认 true)。
 type Task struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	SrcDir       string `json:"src_dir"`
-	EpisodeRegex string `json:"episode_regex"`
-	EpisodeFiles string `json:"episode_files"` // JSON 数组,空=正则模式
-	MasterFile   string `json:"master_file"`   // 自定义母版路径(空=引擎拼接模式)
-	OutDir       string `json:"out_dir"`
-	OutName      string `json:"out_name"`
-	ParamsJSON   string `json:"params_json"`
-	ParamVersion int64  `json:"param_version"` // 任务创建时的最新配置历史版本(0=无历史,续跑比对用)
-	Band         bool   `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
-	Status       string `json:"status"`
-	Target       int    `json:"target"`
-	Done         int    `json:"done"`
-	Failed       int    `json:"failed"`
-	CreatedAt    int64  `json:"created_at"`
-	StartedAt    int64  `json:"started_at"`
-	FinishedAt   int64  `json:"finished_at"`
-	WorkDir      string `json:"workdir"`
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	SrcDir       string   `json:"src_dir"`
+	EpisodeRegex string   `json:"episode_regex"`
+	EpisodeFiles string   `json:"episode_files"` // JSON 数组,空=正则模式
+	MasterFile   string   `json:"master_file"`   // 自定义母版路径(空=引擎拼接模式)
+	OutDir       string   `json:"out_dir"`
+	OutName      string   `json:"out_name"`
+	ParamsJSON   string   `json:"params_json"`
+	ParamVersion int64    `json:"param_version"` // 任务创建时的最新配置历史版本(0=无历史,续跑比对用)
+	Band         bool     `json:"band"`          // 是否带色带(v1 旧行迁移默认 true)
+	Status       string   `json:"status"`
+	Target       int      `json:"target"`
+	Done         int      `json:"done"`
+	Failed       int      `json:"failed"`
+	CreatedAt    int64    `json:"created_at"`
+	StartedAt    int64    `json:"started_at"`
+	FinishedAt   int64    `json:"finished_at"`
+	WorkDir      string   `json:"workdir"`
+	Mode         TaskMode `json:"task_mode"`
+	// ActualPlanTotal is nil until a highlight catalog establishes the actual
+	// plan. A non-nil zero is meaningful: analysis completed with no outputs.
+	ActualPlanTotal *int `json:"actual_plan_total,omitempty"`
 }
 
 // TaskDB 任务存储(SQLite)。
@@ -73,7 +77,8 @@ CREATE TABLE IF NOT EXISTS tasks(
   created_at INTEGER NOT NULL,
   started_at INTEGER NOT NULL DEFAULT 0,
   finished_at INTEGER NOT NULL DEFAULT 0,
-  workdir TEXT NOT NULL DEFAULT ''
+  workdir TEXT NOT NULL DEFAULT '',
+  task_mode TEXT NOT NULL DEFAULT 'standard'
 );
 `
 
@@ -98,7 +103,8 @@ CREATE TABLE IF NOT EXISTS config_history(
 // OpenTaskDB 打开(不存在则创建)任务库并幂等建表;
 // v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
 // v3:新增 config_history 表(CREATE IF NOT EXISTS 幂等补表,旧库仅 bump 版本);
-// v4:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式)。
+// v4:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
+// v5:tasks 补 task_mode 列(旧行默认 standard,不改写其他字段或参数快照)。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -139,8 +145,14 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			return nil, fmt.Errorf("任务库迁移 →v4 失败: %v", err)
 		}
 	}
-	if ver < 4 {
-		if _, err := db.Exec(`PRAGMA user_version = 4`); err != nil {
+	if ver > 0 && ver < 5 {
+		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'standard'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v5 失败: %v", err)
+		}
+	}
+	if ver < 5 {
+		if _, err := db.Exec(`PRAGMA user_version = 5`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
@@ -175,12 +187,17 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 	if tk.Status == "" {
 		tk.Status = TaskCreated
 	}
+	mode, err := ParseTaskMode(string(tk.Mode))
+	if err != nil {
+		return 0, err
+	}
+	tk.Mode = mode
 	res, err := b.db.Exec(
-		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.MasterFile, tk.OutDir, tk.OutName,
 		tk.ParamsJSON, tk.ParamVersion, boolInt(tk.Band), tk.Status, tk.Target, tk.Done, tk.Failed,
-		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir)
+		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir, tk.Mode)
 	if err != nil {
 		return 0, err
 	}
@@ -197,21 +214,30 @@ func boolInt(v bool) int {
 func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var tk Task
 	var band int
+	var mode string
 	err := row.Scan(&tk.ID, &tk.Name, &tk.SrcDir, &tk.EpisodeRegex, &tk.EpisodeFiles,
 		&tk.MasterFile, &tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
-		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir)
+		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir, &mode)
 	if err != nil {
 		return nil, err
 	}
 	tk.Band = band != 0
+	// Empty and missing legacy values always resolve to standard. Unknown stored
+	// values are retained so callers can diagnose corruption instead of running
+	// the wrong pipeline.
+	tk.Mode = TaskMode(mode).Normalize()
 	return &tk, nil
 }
 
-const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir`
+const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode`
 
 // GetTask 按 id 查询。
 func (b *TaskDB) GetTask(id int64) (*Task, error) {
-	return scanTask(b.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=?`, id))
+	tk, err := scanTask(b.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=?`, id))
+	if err != nil {
+		return nil, err
+	}
+	return b.hydrateActualPlan(tk)
 }
 
 // LatestTask 最近一次运行的任务(started_at 最大);从未有运行返回 (nil, nil)。
@@ -221,7 +247,10 @@ func (b *TaskDB) LatestTask() (*Task, error) {
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	return tk, err
+	if err != nil {
+		return nil, err
+	}
+	return b.hydrateActualPlan(tk)
 }
 
 // ListTasks 列表(id 倒序,limit<=0 全部)。
@@ -246,7 +275,10 @@ func (b *TaskDB) ListTasks(limit int) ([]Task, error) {
 		}
 		out = append(out, *tk)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	return b.hydrateActualPlans(out)
 }
 
 // NextQueued 取队列中最先入队的任务(id 升序,即先入队先跑);空队列返回 (nil, nil)。
@@ -256,7 +288,10 @@ func (b *TaskDB) NextQueued() (*Task, error) {
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	return tk, err
+	if err != nil {
+		return nil, err
+	}
+	return b.hydrateActualPlan(tk)
 }
 
 // ---- 窗口化分页(任务页滚动加载:内存窗口 ≤100,上下滚动按需从库拉取)----
@@ -325,7 +360,10 @@ func (b *TaskDB) queryTasks(q string, args ...any) ([]Task, error) {
 		}
 		out = append(out, *tk)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	return b.hydrateActualPlans(out)
 }
 
 // ListQueued 全部排队任务(id 升序)。
@@ -344,7 +382,10 @@ func (b *TaskDB) ListQueued() ([]Task, error) {
 		}
 		out = append(out, *tk)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	return b.hydrateActualPlans(out)
 }
 
 // ResetStale 启动时把遗留的 running/queued 重置为 stopped

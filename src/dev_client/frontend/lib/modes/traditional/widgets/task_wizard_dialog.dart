@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -49,8 +51,9 @@ class TaskWizardResult {
   final List<String> episodeFiles; // 手动指定模式
   final String masterFile; // 自定义母版(非空则跳过拼接与重叠检测)
   final String outDir;
-  final int target; // 总切片数(>0)
+  final int target; // 普通为总切片数，高光为最大成片数(>0)
   final bool runNow;
+  final TaskMode taskMode;
   const TaskWizardResult({
     required this.name,
     required this.srcDir,
@@ -60,6 +63,7 @@ class TaskWizardResult {
     required this.outDir,
     required this.target,
     required this.runNow,
+    this.taskMode = TaskMode.standard,
   });
 }
 
@@ -102,6 +106,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _target = TextEditingController();
 
   bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
+  TaskMode _taskMode = TaskMode.standard;
+  bool get _highlight => _taskMode == TaskMode.highlight;
   // 第二步选择结果(二选一)
   ScanCandidate? _picked;
   List<String>? _pickedFiles;
@@ -129,10 +135,20 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _outDir.text.trim().isNotEmpty &&
       _targetNum >= 1;
 
+  bool get _highlightDirOk {
+    final dir = _dir.text.trim();
+    if (dir.isEmpty) return false;
+    try {
+      return Directory(dir).existsSync();
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   bool get _canNext => switch (_step) {
         0 => _customMaster
             ? _masterFile.text.trim().isNotEmpty
-            : _dir.text.trim().isNotEmpty,
+            : _dir.text.trim().isNotEmpty && (!_highlight || _highlightDirOk),
         1 => _customMaster
             ? _infoOk
             : _picked != null || (_pickedFiles?.isNotEmpty ?? false),
@@ -175,8 +191,23 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _outDir.text = dir.endsWith('\\') ? '$dir切片' : '$dir\\切片';
   }
 
+  void _setTaskMode(TaskMode mode) {
+    if (mode == _taskMode) return;
+    setState(() {
+      _taskMode = mode;
+      _step = 0;
+      _prefilledForDir = '';
+      if (_highlight) {
+        // 高光从剧集候选出片，不能使用自定义母版。
+        _customMaster = false;
+        _masterFile.clear();
+      }
+    });
+  }
+
   /// 切换母版来源:两侧选择互斥清空,信息步默认值重新预填。
   void _setMasterMode(bool custom) {
+    if (_highlight) return;
     if (custom == _customMaster) return;
     setState(() {
       _customMaster = custom;
@@ -239,6 +270,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       outDir: _outDir.text.trim(),
       target: _targetNum,
       runNow: runNow,
+      taskMode: _taskMode,
     ));
   }
 
@@ -335,7 +367,21 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   // ---- ① 母版来源(拼接:选素材目录 / 自定义:选母版文件) ----
   Widget _stepDir(AppTokens t) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择母版来源:由引擎扫描剧集拼接成母带,或直接用你自备的母版视频。',
+      Text('切片模式', style: TextStyle(fontSize: 12.5, color: t.dim)),
+      const SizedBox(height: 8),
+      SegmentedButton<TaskMode>(
+        segments: const [
+          ButtonSegment(value: TaskMode.standard, label: Text('普通切片')),
+          ButtonSegment(value: TaskMode.highlight, label: Text('高光切片')),
+        ],
+        selected: {_taskMode},
+        onSelectionChanged: (selection) => _setTaskMode(selection.single),
+      ),
+      const SizedBox(height: 12),
+      Text(
+          _highlight
+              ? '高光切片从剧集中分析候选；每个高光都走完整传统生成链，不使用自定义母版。'
+              : '选择母版来源:由引擎扫描剧集拼接成母带,或直接用你自备的母版视频。',
           style: TextStyle(fontSize: 12.5, color: t.dim)),
       const SizedBox(height: 14),
       Row(children: [
@@ -347,15 +393,17 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               on: !_customMaster,
               onTap: () => _setMasterMode(false)),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.video_file,
-              title: '自定义母版',
-              desc: '自备母带视频,跳过拼接与重叠',
-              on: _customMaster,
-              onTap: () => _setMasterMode(true)),
-        ),
+        if (!_highlight) ...[
+          const SizedBox(width: 12),
+          Expanded(
+            child: _modeBtn(t,
+                icon: Icons.video_file,
+                title: '自定义母版',
+                desc: '自备母带视频,跳过拼接与重叠',
+                on: _customMaster,
+                onTap: () => _setMasterMode(true)),
+          ),
+        ],
       ]),
       const SizedBox(height: 16),
       if (_customMaster) ...[
@@ -389,7 +437,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               controller: _dir,
               autofocus: true,
               style: TextStyle(fontSize: 13, color: t.ink),
-              decoration: const InputDecoration(labelText: '素材目录'),
+              decoration: InputDecoration(
+                labelText: '素材目录',
+                errorText: _highlight &&
+                        _dir.text.trim().isNotEmpty &&
+                        !_highlightDirOk
+                    ? '素材目录不存在或不可用'
+                    : null,
+              ),
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -523,10 +578,12 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         ),
       ]),
       const SizedBox(height: 14),
-      _field(t, _target, '总切片数',
+      _field(t, _target, _highlight ? '最多高光成片数' : '总切片数',
           hint: '默认 30',
           digitsOnly: true,
-          error: targetOk ? null : '总切片数至少为 1'),
+          error: targetOk
+              ? null
+              : (_highlight ? '最多高光成片数至少为 1' : '总切片数至少为 1')),
     ]);
   }
 
@@ -555,9 +612,10 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         : _picked != null
             ? '自动识别 · ${_picked!.name} 共 ${_picked!.count} 集'
             : '手动选取 · ${_pickedFiles!.length} 个文件';
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final summary = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('确认任务信息,选择创建方式:', style: TextStyle(fontSize: 12.5, color: t.dim)),
       const SizedBox(height: 14),
+      if (_highlight) _summaryRow(t, '切片模式', '高光切片'),
       _summaryRow(t, '项目名字', _name.text.trim()),
       if (_customMaster)
         _summaryRow(t, '母版', _masterFile.text.trim())
@@ -566,7 +624,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '剧集', episodes),
       _summaryRow(t, '切片目录', _outDir.text.trim()),
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
-      _summaryRow(t, '总切片数', '${_target.text.trim()} 版本'),
+      _summaryRow(t, _highlight ? '最多高光成片数' : '总切片数',
+          '${_target.text.trim()} 版本'),
+      if (_highlight)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('两阶段生成：先分析并确定高光目录，再为每个高光执行完整传统生成链；实际计划数可能少于目标上限，也可能为 0。',
+              style: TextStyle(fontSize: 11.5, color: t.primaryInk)),
+        ),
       const SizedBox(height: 10),
       // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -603,10 +668,11 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           ]),
         ),
       ]),
-      const Spacer(),
+      if (_highlight) const SizedBox(height: 8) else const Spacer(),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),
     ]);
+    return _highlight ? SingleChildScrollView(child: summary) : summary;
   }
 
   Widget _summaryRow(AppTokens t, String label, String value) {

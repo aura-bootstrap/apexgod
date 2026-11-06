@@ -8,6 +8,11 @@ import 'package:http/io_client.dart' show IOClient;
 import '../../cardkey.dart';
 import 'models.dart';
 
+/// 普通旧请求不发送 task_mode；只有显式高光创建才增加该字段。
+Map<String, dynamic> taskCreateModeField(String taskMode) => {
+      if (taskMode == 'highlight') 'task_mode': 'highlight',
+    };
+
 /// EngineClient 驱动 Go 引擎(-serve 模式)。
 ///
 /// 合并单程序后,引擎进程由共享的 `EngineBootstrap` 拉起一次,本客户端经
@@ -177,6 +182,7 @@ class EngineClient {
   /// 切片命名由引擎从项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID),前端不传模板。
   /// 返回创建出的任务。
   Future<TaskInfo> createTask({
+    String taskMode = 'standard',
     String name = '',
     required String srcDir,
     String episodeRegex = '',
@@ -186,7 +192,7 @@ class EngineClient {
     int target = 0,
     bool runNow = false,
   }) async {
-    final j = await _postJson('/api/tasks', {
+    final body = <String, dynamic>{
       'name': name,
       'src_dir': srcDir,
       'episode_regex': episodeRegex,
@@ -195,7 +201,9 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
-    });
+      ...taskCreateModeField(taskMode),
+    };
+    final j = await _postJson('/api/tasks', body);
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }
 

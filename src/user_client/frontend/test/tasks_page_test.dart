@@ -16,6 +16,8 @@ TaskInfo demoTask({
   int target = 30,
   bool manual = false,
   String masterFile = '',
+  String taskMode = 'standard',
+  int? plannedTotal,
 }) =>
     TaskInfo(
       id,
@@ -35,6 +37,9 @@ TaskInfo demoTask({
       r'W:\ws\tasks\1',
       0,
       masterFile,
+      0,
+      taskMode,
+      plannedTotal,
     );
 
 // 建任务前会对账一次绑定关系;不覆盖 cardkeyReconcile 会打真 HTTP。
@@ -206,5 +211,23 @@ void main() {
     expect(btnOf(inCard(3, '暂停')).onPressed, isNotNull);
     // 其它任务:引擎忙也可点续跑(入队,不再禁用)
     expect(btnOf(find.text('续跑')).onPressed, isNotNull);
+  });
+
+  testWidgets('任务页:普通/高光文字徽章与实际计划数投影', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 3, status: 'created', done: 0),
+      demoTask(id: 2, status: 'running', done: 0, target: 10,
+          taskMode: 'highlight'),
+      demoTask(id: 1, status: 'done', done: 3, target: 10,
+          taskMode: 'highlight', plannedTotal: 3),
+    ];
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('普通切片'), findsOneWidget);
+    expect(find.text('高光切片'), findsNWidgets(2));
+    expect(find.text('出片 0/最多 10 · 失败 1'), findsOneWidget);
+    expect(find.text('出片 3/3 · 失败 1'), findsOneWidget);
+    expect(state.taskList.last.progress, 1.0);
   });
 }

@@ -586,7 +586,9 @@ func TestEngineExcludesServerSideInternals(t *testing.T) {
 		"fengshen-slicer/generation_server/contracts": true,
 	}
 	for _, dependency := range strings.Fields(string(output)) {
-		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] {
+		sharedHighlight := strings.HasPrefix(dependency, "fengshen-slicer/generation_server/highlight/") &&
+			!strings.Contains(dependency, "scoringtest")
+		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] && !sharedHighlight {
 			t.Fatalf("engine imports an unapproved generation_server package: %s", dependency)
 		}
 		for _, forbidden := range []string{

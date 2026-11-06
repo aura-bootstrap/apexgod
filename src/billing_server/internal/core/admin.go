@@ -17,15 +17,16 @@ import (
 // AdminReq 管理端请求体:业务字段 + 账户/会话/乐观锁字段。
 // 去 project 重构后不再有 Project 字段;老客户端上行的 project 键被 json 解码忽略。
 type AdminReq struct {
-	Reason    string          `json:"reason"`
-	Count     int             `json:"count"`
-	Batch     string          `json:"batch"`
-	ValidDays     int64           `json:"valid_days"`
-	Note          string          `json:"note"`
-	GenerationDev bool            `json:"generation_dev"`
-	Payload       json.RawMessage `json:"payload"`
-	Provider  Provider        `json:"provider"`
-	Key       string          `json:"key"`
+	Reason            string            `json:"reason"`
+	Count             int               `json:"count"`
+	Batch             string            `json:"batch"`
+	ValidDays         int64             `json:"valid_days"`
+	Note              string            `json:"note"`
+	GenerationDev     bool              `json:"generation_dev"`
+	Payload           json.RawMessage   `json:"payload"`
+	Provider          Provider          `json:"provider"`
+	Key               string            `json:"key"`
+	HighlightProvider HighlightProvider `json:"highlight_provider,omitempty"`
 
 	// 账户 / 会话 / 乐观锁
 	Username        string `json:"username"`         // 登录、建号
@@ -158,6 +159,65 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
+	// 传统高光使用专用子路由和独立存储键，不进入 V2 payload 或 V3 ConfigRef/Provider 合约。
+	case seg == "params" && len(parts) == 2 && parts[1] == "highlight" && req.Method == "GET":
+		version, err := s.GetHighlightConfig(ctx, 0)
+		if err != nil {
+			return toResp(err)
+		}
+		statuses, err := s.HighlightSecretStatuses(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true, ParamVersion: version.Version, Message: highlightConfigResponse(version, statuses)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "highlight" && req.Method == "PUT":
+		version, err := s.PutHighlightConfig(ctx, body.Payload, actor, body.BaseVersion)
+		if err != nil {
+			return toResp(err)
+		}
+		statuses, err := s.HighlightSecretStatuses(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true, ParamVersion: version.Version, Message: highlightConfigResponse(version, statuses)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "highlight" && parts[2] == "history" && req.Method == "GET":
+		history, err := s.HighlightConfigHistory(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		payload, _ := json.Marshal(history)
+		return Resp{OK: true, Message: string(payload)}
+	case seg == "params" && len(parts) == 4 && parts[1] == "highlight" && parts[2] == "history" && req.Method == "GET":
+		versionNumber, parseErr := strconv.ParseInt(parts[3], 10, 64)
+		if parseErr != nil || versionNumber < 1 {
+			return toResp(cerr(CodeBadRequest, "高光历史版本号须为正整数"))
+		}
+		version, err := s.GetHighlightConfig(ctx, versionNumber)
+		if err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true, ParamVersion: version.Version, Message: highlightVersionHistoryDetail(version)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "highlight-secret" && req.Method == "GET":
+		statuses, err := s.HighlightSecretStatuses(ctx)
+		if err != nil {
+			return toResp(err)
+		}
+		payload, _ := json.Marshal(statuses)
+		return Resp{OK: true, Message: string(payload)}
+	case seg == "params" && len(parts) == 2 && parts[1] == "highlight-secret" && req.Method == "PUT":
+		status, err := s.SetHighlightSecret(ctx, body.HighlightProvider, body.Key, actor)
+		if err != nil {
+			return toResp(err)
+		}
+		payload, _ := json.Marshal(status)
+		return Resp{OK: true, IsSet: status.IsSet, MaskedKey: status.MaskedKey, UpdatedAt: status.UpdatedAt, Message: string(payload)}
+	case seg == "params" && len(parts) == 3 && parts[1] == "highlight-secret" && parts[2] == "clear" && req.Method == "POST":
+		status, err := s.ClearHighlightSecret(ctx, body.HighlightProvider, actor)
+		if err != nil {
+			return toResp(err)
+		}
+		payload, _ := json.Marshal(status)
+		return Resp{OK: true, IsSet: status.IsSet, UpdatedAt: status.UpdatedAt, Message: string(payload)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "templates" && req.Method == "GET":
 		if track != ConfigTrackV3 {
 			return toRespForTrack(cerr(CodeBadRequest, "模板查询仅支持 V3"), track)

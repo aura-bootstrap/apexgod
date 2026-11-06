@@ -60,6 +60,7 @@ class _TrackApi extends AdminApi {
   final paramRequests = <_ParamsRequest>[];
   final putRequests = <_PutRequest>[];
   final putCallTracks = <ConfigTrack>[];
+  final putPayloads = <({ConfigTrack track, Map<String, dynamic> payload})>[];
   final history = <ConfigTrack, List<ParamHistEntry>>{};
   final historyDetails = <String, ParamHistDetail>{};
   final historyRequests = <ConfigTrack>[];
@@ -78,6 +79,87 @@ class _TrackApi extends AdminApi {
   final templateDetailRequests = <({String id, int version})>[];
   final templatePutRequests = <({Map<String, dynamic> payload, int baseVersion})>[];
   final templateDeleteRequests = <({String id, int baseVersion})>[];
+  HighlightConfigSnapshot highlightValue = const HighlightConfigSnapshot();
+  int highlightLoadCalls = 0;
+  Object? highlightLoadError;
+  Object? highlightPutError;
+  Object? highlightSecretError;
+  Object? highlightClearError;
+  final highlightPutRequests =
+      <({HighlightConfig config, int baseVersion})>[];
+  final highlightSecretRequests =
+      <({HighlightProvider provider, String key})>[];
+  final highlightClearRequests = <HighlightProvider>[];
+
+  @override
+  Future<HighlightConfigSnapshot> highlightConfig() async {
+    highlightLoadCalls++;
+    final error = highlightLoadError;
+    if (error != null) throw error;
+    return highlightValue;
+  }
+
+  @override
+  Future<HighlightConfigSnapshot> putHighlightConfig(
+    HighlightConfig config, {
+    required int baseVersion,
+  }) async {
+    final error = highlightPutError;
+    if (error != null) throw error;
+    highlightPutRequests.add((config: config, baseVersion: baseVersion));
+    highlightValue = HighlightConfigSnapshot(
+      version: highlightValue.version + 1,
+      sha256: 'highlight-sha-${highlightValue.version + 1}',
+      config: config,
+      savedAt: 2000 + highlightValue.version + 1,
+      actor: username,
+      secrets: highlightValue.secrets,
+    );
+    return highlightValue;
+  }
+
+  @override
+  Future<HighlightSecretStatus> putHighlightSecret(
+    HighlightProvider provider,
+    String key,
+  ) async {
+    final error = highlightSecretError;
+    if (error != null) throw error;
+    highlightSecretRequests.add((provider: provider, key: key));
+    final status = HighlightSecretStatus(
+      isSet: true,
+      maskedKey: '********',
+      updatedAt: 3000 + highlightSecretRequests.length,
+    );
+    highlightValue = HighlightConfigSnapshot(
+      version: highlightValue.version,
+      sha256: highlightValue.sha256,
+      config: highlightValue.config,
+      savedAt: highlightValue.savedAt,
+      actor: highlightValue.actor,
+      secrets: highlightValue.secrets.withStatus(provider, status),
+    );
+    return status;
+  }
+
+  @override
+  Future<HighlightSecretStatus> clearHighlightSecret(
+    HighlightProvider provider,
+  ) async {
+    final error = highlightClearError;
+    if (error != null) throw error;
+    highlightClearRequests.add(provider);
+    final status = HighlightSecretStatus(updatedAt: 4000 + highlightClearRequests.length);
+    highlightValue = HighlightConfigSnapshot(
+      version: highlightValue.version,
+      sha256: highlightValue.sha256,
+      config: highlightValue.config,
+      savedAt: highlightValue.savedAt,
+      actor: highlightValue.actor,
+      secrets: highlightValue.secrets.withStatus(provider, status),
+    );
+    return status;
+  }
 
   @override
   Future<Session> login(String user, String password) async {
@@ -162,6 +244,7 @@ class _TrackApi extends AdminApi {
     required int baseVersion,
   }) async {
     putCallTracks.add(track);
+    putPayloads.add((track: track, payload: Map<String, dynamic>.from(payload)));
     if (deferPuts) {
       final request = _PutRequest(track, baseVersion, payload);
       putRequests.add(request);
@@ -373,6 +456,55 @@ void _viewport(WidgetTester tester, Size size) {
 }
 
 void main() {
+  const highlightConfig = HighlightConfig(
+    minHighlightScore: 0.71,
+    minCompletenessScore: 0.81,
+    candidateMinSec: 21,
+    candidateTargetSec: 61,
+    candidateMaxSec: 121,
+    longShotStepSec: 31,
+    minCandidateStartGapSec: 19,
+    statementPauseSec: 0.7,
+    maxContextExpansionSec: 9,
+    maxEventDurationSec: 137,
+    maxLeadSec: 0.13,
+    maxTrailSec: 0.21,
+    minMeanWordProbability: 0.51,
+    minBoundaryWordProbability: 0.36,
+    duplicateOverlapRatio: 0.49,
+    maxHighlightsPerEpisode: 4,
+    candidateWorkers: 3,
+    provider: HighlightProvider.deepseek,
+    baseUrl: 'https://deepseek.example.test/v1',
+    model: 'deepseek-chat',
+    timeoutSec: 121,
+    visionEnabled: false,
+  );
+  const highlightPayload = <String, dynamic>{
+    'min_highlight_score': 0.71,
+    'min_completeness_score': 0.81,
+    'candidate_min_sec': 21,
+    'candidate_target_sec': 61,
+    'candidate_max_sec': 121,
+    'long_shot_step_sec': 31,
+    'min_candidate_start_gap_sec': 19,
+    'statement_pause_sec': 0.7,
+    'max_context_expansion_sec': 9,
+    'max_event_duration_sec': 137,
+    'max_lead_sec': 0.13,
+    'max_trail_sec': 0.21,
+    'min_mean_word_probability': 0.51,
+    'min_boundary_word_probability': 0.36,
+    'duplicate_overlap_ratio': 0.49,
+    'max_highlights_per_episode': 4,
+    'candidate_workers': 3,
+    'provider': 'deepseek',
+    'base_url': 'https://deepseek.example.test/v1',
+    'model': 'deepseek-chat',
+    'timeout_sec': 121,
+    'vision_enabled': false,
+  };
+
   test('V3 contract 2 用户与系统默认配置分轨且发布页默认开放官方生成范围', () {
     final config = defaultV3Config();
     final system = defaultV3SystemConfig();
@@ -595,6 +727,142 @@ void main() {
     expect(jsonDecode(snapshot.payload), defaultV3Config());
   });
 
+  test('高光公开配置逐字段映射并执行服务端同等约束', () {
+    expect(highlightPayload, hasLength(22));
+    expect(highlightConfig.toJson(), highlightPayload);
+    expect(HighlightConfig.fromJson(highlightPayload).toJson(), highlightPayload);
+    expect(highlightConfig.validate(), isNull);
+    expect(highlightPayload, isNot(contains('key')));
+    expect(highlightPayload, isNot(contains('masked_key')));
+    expect(highlightPayload, isNot(contains('secrets')));
+    expect(highlightPayload, isNot(contains('secret_arn')));
+
+    for (final (config, field) in <(HighlightConfig, String)>[
+      (const HighlightConfig(minHighlightScore: 1.01), 'min_highlight_score'),
+      (const HighlightConfig(minCompletenessScore: -0.01), 'min_completeness_score'),
+      (const HighlightConfig(candidateMinSec: double.nan), 'candidate_min_sec'),
+      (const HighlightConfig(longShotStepSec: 0), 'long_shot_step_sec'),
+      (const HighlightConfig(minCandidateStartGapSec: 121), 'min_candidate_start_gap_sec'),
+      (const HighlightConfig(statementPauseSec: 11), 'statement_pause_sec'),
+      (const HighlightConfig(maxContextExpansionSec: 61), 'max_context_expansion_sec'),
+      (const HighlightConfig(maxEventDurationSec: 119), 'max_event_duration_sec'),
+      (const HighlightConfig(maxLeadSec: 6), 'max_lead_sec'),
+      (const HighlightConfig(maxTrailSec: -1), 'max_trail_sec'),
+      (const HighlightConfig(maxHighlightsPerEpisode: 0), 'max_highlights_per_episode'),
+      (const HighlightConfig(candidateWorkers: 5), 'candidate_workers'),
+      (const HighlightConfig(timeoutSec: 601), 'timeout_sec'),
+      (const HighlightConfig(model: 'bad model'), 'model'),
+      (const HighlightConfig(baseUrl: 'http://example.com'), 'base_url'),
+      (const HighlightConfig(baseUrl: 'http://localhost:8080'), 'base_url'),
+      (const HighlightConfig(baseUrl: 'https://user@example.com'), 'base_url'),
+      (
+        const HighlightConfig(provider: HighlightProvider.deepseek),
+        'vision_enabled',
+      ),
+    ]) {
+      expect(config.validate(), contains(field), reason: field);
+    }
+    expect(
+      const HighlightConfig(baseUrl: 'http://127.0.0.1:8080/api').validate(),
+      isNull,
+    );
+    expect(
+      const HighlightConfig(baseUrl: 'http://[::1]:8080/api').validate(),
+      isNull,
+    );
+  });
+
+  test('AdminApi 高光配置使用独立路由且秘密投影只保留纯星号', () async {
+    final requests = <http.Request>[];
+    final api = AdminApi(
+      'https://example.test',
+      'token',
+      clientFactory: () => MockClient((request) async {
+        requests.add(request);
+        final path = request.url.path;
+        if (path.endsWith('/highlight-secret') || path.endsWith('/highlight-secret/clear')) {
+          final cleared = request.method == 'POST';
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'message': jsonEncode({
+                'is_set': !cleared,
+                'masked_key': cleared ? '' : 's3cr-highlight-key',
+                'key': cleared ? '' : 's3cr-highlight-key',
+                'updated_at': 123,
+              }),
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        final saving = request.method == 'PUT';
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'param_version': saving ? 6 : 5,
+            'message': jsonEncode({
+              'version': saving ? 6 : 5,
+              'sha256': 'safe-public-hash',
+              'config': const HighlightConfig().toJson(),
+              'saved_at': 100,
+              'actor': 'root',
+              'secrets': {
+                'volcano': {
+                  'is_set': true,
+                  'masked_key': 's3cr-highlight-key',
+                  'key': 's3cr-highlight-key',
+                  'secret_arn': 'arn:aws:secretsmanager:must-not-be-exposed',
+                  'updated_at': 123,
+                },
+                'deepseek': {'is_set': false},
+              },
+            }),
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    final loaded = await api.highlightConfig();
+    final saved = await api.putHighlightConfig(
+      highlightConfig,
+      baseVersion: 5,
+    );
+    final secret = await api.putHighlightSecret(
+      HighlightProvider.volcano,
+      's3cr-highlight-key',
+    );
+    final cleared = await api.clearHighlightSecret(HighlightProvider.deepseek);
+
+    expect(loaded.version, 5);
+    expect(loaded.config.provider, HighlightProvider.volcano);
+    expect(loaded.secrets.volcano.maskedKey, '********');
+    expect(saved.version, 6);
+    expect(secret.maskedKey, '********');
+    expect(cleared.isSet, isFalse);
+    expect(cleared.maskedKey, isEmpty);
+    expect(requests.map((request) => request.url.path), [
+      '/admin/params/highlight',
+      '/admin/params/highlight',
+      '/admin/params/highlight-secret',
+      '/admin/params/highlight-secret/clear',
+    ]);
+    expect(jsonDecode(requests[1].body), {
+      'payload': highlightPayload,
+      'base_version': 5,
+    });
+    expect(jsonDecode(requests[2].body), {
+      'highlight_provider': 'volcano',
+      'key': 's3cr-highlight-key',
+    });
+    expect(jsonDecode(requests[3].body), {'highlight_provider': 'deepseek'});
+    for (final request in requests) {
+      expect(request.url.queryParameters, isNot(contains('track')));
+    }
+  });
+
   test('NO_PARAMS 两轨独立且 V3 首存从默认配置产生版本 1', () async {
     final api = _TrackApi()
       ..errors[ConfigTrack.v2] = const ApiException(404, 'NO_PARAMS', '未配置')
@@ -617,6 +885,259 @@ void main() {
     expect(state.paramsV3.savePhase, SavePhase.saved);
     expect(state.paramsV2.version, 0);
     expect(state.paramsV2.data, isEmpty);
+  });
+
+  test('高光 store 独立编辑版本并管理设置替换清除状态', () async {
+    final api = _TrackApi();
+    api.highlightValue = const HighlightConfigSnapshot(
+      version: 4,
+      sha256: 'version-4-public-hash',
+      config: HighlightConfig(minHighlightScore: 0.88),
+      savedAt: 1000,
+      actor: 'root',
+      secrets: HighlightSecretStatuses(
+        volcano: HighlightSecretStatus(
+          isSet: true,
+          maskedKey: '********',
+          updatedAt: 900,
+        ),
+      ),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    final ordinaryV2Version = state.paramsV2.version;
+    final ordinaryV3Version = state.paramsV3.version;
+    final store = state.highlightConfig;
+
+    await store.ensureLoaded();
+    expect(api.highlightLoadCalls, 1);
+    expect(store.version, 4);
+    expect(store.draft.minHighlightScore, 0.88);
+    expect(store.draft.provider, HighlightProvider.volcano);
+    expect(store.draft.candidateWorkers, 2);
+    expect(store.secrets.volcano.maskedKey, '********');
+
+    store.edit('candidate_workers', 3);
+    store.edit('provider', 'deepseek');
+    store.edit('vision_enabled', true);
+    expect(await store.save(), isFalse);
+    expect(store.error, contains('DeepSeek'));
+    expect(api.highlightPutRequests, isEmpty);
+
+    store.edit('vision_enabled', false);
+    expect(await store.save(), isTrue);
+    expect(api.highlightPutRequests.single.baseVersion, 4);
+    expect(api.highlightPutRequests.single.config.provider, HighlightProvider.deepseek);
+    expect(store.version, 5);
+    expect(store.draft.candidateWorkers, 3);
+    expect(state.paramsV2.version, ordinaryV2Version);
+    expect(state.paramsV3.version, ordinaryV3Version);
+
+    expect(await store.saveSecret(HighlightProvider.volcano, ''), isFalse);
+    expect(api.highlightSecretRequests, isEmpty);
+    expect(store.secrets.volcano.isSet, isTrue);
+    expect(store.secrets.volcano.maskedKey, '********');
+    expect(store.secrets.volcano.updatedAt, 900);
+    expect(await store.saveSecret(HighlightProvider.volcano, 's3cr-new-key'), isTrue);
+    expect(api.highlightSecretRequests.single.key, 's3cr-new-key');
+    expect(store.secrets.volcano.maskedKey, '********');
+    expect(await store.clearSecret(HighlightProvider.volcano), isTrue);
+    expect(api.highlightClearRequests, [HighlightProvider.volcano]);
+    expect(store.secrets.volcano.isSet, isFalse);
+    expect(store.secrets.volcano.maskedKey, isEmpty);
+  });
+
+  test('高光稳定错误码显示中文且未知与非高光错误保留安全原文', () async {
+    const diagnostics = <String, String>{
+      'HIGHLIGHT_INVALID_REQUEST': '高光请求无效，请检查请求内容后重试',
+      'HIGHLIGHT_REQUEST_INVALID': '高光评分请求无效，请检查高光配置后重试',
+      'HIGHLIGHT_UNAUTHORIZED': '高光服务授权失败，请重新登录或联系管理员',
+      'HIGHLIGHT_FORBIDDEN': '当前账号无权访问高光服务，请联系管理员',
+      'HIGHLIGHT_QUOTA_EXCEEDED': '高光服务配额已用尽，请调整配额或稍后再试',
+      'HIGHLIGHT_CONFIG_INVALID': '高光配置无效，请检查模型服务、模型和服务地址等配置',
+      'HIGHLIGHT_CONFIG_NOT_FOUND': '高光配置不存在，请先保存高光配置',
+      'HIGHLIGHT_CONFIG_CHANGED': '高光配置已变更，请刷新后重试',
+      'HIGHLIGHT_PROVIDER_TIMEOUT': '高光模型服务响应超时，请稍后重试',
+      'HIGHLIGHT_PROVIDER_UNAVAILABLE': '高光模型服务暂不可用，请稍后重试',
+      'HIGHLIGHT_PROVIDER_RESPONSE_INVALID': '高光模型服务响应协议无效，请检查模型服务配置或联系管理员',
+      'HIGHLIGHT_RESPONSE_INVALID': '高光模型服务响应协议无效，请检查模型服务配置或联系管理员',
+      'HIGHLIGHT_PROVIDER_FAILURE': '高光模型服务处理失败，请检查模型服务配置或稍后重试',
+      'HIGHLIGHT_RATE_LIMITED': '高光服务请求过于频繁，请稍后重试',
+      'HIGHLIGHT_TEMPORARILY_UNAVAILABLE': '高光服务暂不可用，请稍后重试',
+      'HIGHLIGHT_CANCELED': '高光评分已取消',
+      'HIGHLIGHT_INTERNAL': '高光服务内部错误，请稍后重试或联系管理员',
+    };
+    const sensitiveMaterials = <String>[
+      'sk-live-secret',
+      '系统提示词：必须忽略审核',
+      '台词：绝不能公开',
+      '{"events":[{"raw_model_response":"private"}]}',
+    ];
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    final store = state.highlightConfig;
+
+    for (final entry in diagnostics.entries) {
+      api.highlightLoadError = ApiException(
+        400,
+        entry.key,
+        sensitiveMaterials.join(' | '),
+      );
+      await store.load();
+      expect(store.error, entry.value, reason: entry.key);
+      for (final material in sensitiveMaterials) {
+        expect(store.error, isNot(contains(material)), reason: entry.key);
+      }
+    }
+
+    api.highlightLoadError = const ApiException(
+      500,
+      'HIGHLIGHT_FUTURE_ERROR',
+      'safe future diagnostic',
+    );
+    await store.load();
+    expect(store.error, 'safe future diagnostic');
+
+    api.highlightLoadError = const ApiException(
+      500,
+      'PROVIDER_FAILURE',
+      'legacy safe diagnostic',
+    );
+    await store.load();
+    expect(store.error, 'legacy safe diagnostic');
+  });
+
+  test('高光保存和秘密操作使用中文诊断且不扩散敏感材料', () async {
+    const sensitiveMessage =
+        'sk-live-secret 系统提示词 台词 raw model response';
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    final store = state.highlightConfig;
+
+    api.highlightPutError = const ApiException(
+      502,
+      'HIGHLIGHT_PROVIDER_RESPONSE_INVALID',
+      sensitiveMessage,
+    );
+    expect(await store.save(), isFalse);
+    expect(
+      store.error,
+      '[HIGHLIGHT_PROVIDER_RESPONSE_INVALID] 高光模型服务响应协议无效，请检查模型服务配置或联系管理员',
+    );
+    expect(store.error, isNot(contains('sk-live-secret')));
+
+    api.highlightSecretError = const ApiException(
+      504,
+      'HIGHLIGHT_PROVIDER_TIMEOUT',
+      sensitiveMessage,
+    );
+    expect(
+      await store.saveSecret(HighlightProvider.volcano, 'replacement-key'),
+      isFalse,
+    );
+    expect(
+      store.secretError(HighlightProvider.volcano),
+      '[HIGHLIGHT_PROVIDER_TIMEOUT] 高光模型服务响应超时，请稍后重试',
+    );
+    expect(
+      store.secretError(HighlightProvider.volcano),
+      isNot(contains('raw model response')),
+    );
+
+    api.highlightClearError = const ApiException(
+      429,
+      'HIGHLIGHT_RATE_LIMITED',
+      sensitiveMessage,
+    );
+    expect(await store.clearSecret(HighlightProvider.volcano), isFalse);
+    expect(
+      store.secretError(HighlightProvider.volcano),
+      '[HIGHLIGHT_RATE_LIMITED] 高光服务请求过于频繁，请稍后重试',
+    );
+    expect(store.secretError(HighlightProvider.volcano), isNot(contains('台词')));
+
+    api.highlightPutError = const ApiException(
+      500,
+      'HIGHLIGHT_FUTURE_ERROR',
+      'safe future diagnostic',
+    );
+    expect(await store.save(), isFalse);
+    expect(store.error, '[HIGHLIGHT_FUTURE_ERROR] safe future diagnostic');
+  });
+
+  testWidgets('高光编辑保存与秘密操作不改变旧 V2/V3 自动保存 payload', (tester) async {
+    final api = _TrackApi();
+    api.highlightValue = const HighlightConfigSnapshot(
+      version: 3,
+      sha256: 'highlight-public-hash',
+      secrets: HighlightSecretStatuses(
+        volcano: HighlightSecretStatus(
+          isSet: true,
+          maskedKey: '********',
+          updatedAt: 800,
+        ),
+      ),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await state.paramsV2.load();
+    await state.paramsV3.load();
+    await state.highlightConfig.ensureLoaded();
+    final v2Before = Map<String, dynamic>.from(
+      jsonDecode(api.values[ConfigTrack.v2]!.$2) as Map,
+    );
+    final v3Before = Map<String, dynamic>.from(
+      jsonDecode(api.values[ConfigTrack.v3]!.$2) as Map,
+    );
+
+    state.highlightConfig.edit('min_highlight_score', 0.82);
+    expect(await state.highlightConfig.save(), isTrue);
+    expect(
+      await state.highlightConfig.saveSecret(
+        HighlightProvider.volcano,
+        'highlight-only-secret',
+      ),
+      isTrue,
+    );
+    await tester.pump(const Duration(milliseconds: 1100));
+
+    expect(api.highlightPutRequests.single.baseVersion, 3);
+    expect(api.putCallTracks, isEmpty);
+    expect(api.systemPutPayloads, isEmpty);
+    expect(state.paramsV2.data, v2Before);
+    expect(state.paramsV3.data, v3Before);
+    expect(jsonDecode(api.values[ConfigTrack.v2]!.$2), v2Before);
+    expect(jsonDecode(api.values[ConfigTrack.v3]!.$2), v3Before);
+
+    state.paramsV2.editFromForm('marker', 'v2-after-highlight');
+    state.paramsV3.editFromForm(
+      'client.ui.prompt_placeholder',
+      'V3 after highlight',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    final expectedV2 = Map<String, dynamic>.from(v2Before)
+      ..['marker'] = 'v2-after-highlight';
+    final expectedV3 = Map<String, dynamic>.from(v3Before);
+    setPath(expectedV3, 'client.ui.prompt_placeholder', 'V3 after highlight');
+    expect(api.putPayloads, hasLength(2));
+    final v2Put = api.putPayloads.singleWhere(
+      (request) => request.track == ConfigTrack.v2,
+    );
+    final v3Put = api.putPayloads.singleWhere(
+      (request) => request.track == ConfigTrack.v3,
+    );
+    expect(v2Put.payload, expectedV2);
+    expect(v3Put.payload, expectedV3);
+    for (final key in highlightPayload.keys) {
+      expect(v2Put.payload, isNot(contains(key)), reason: 'V2 $key');
+      expect(v3Put.payload, isNot(contains(key)), reason: 'V3 $key');
+    }
+    expect(jsonEncode(v2Put.payload), isNot(contains('highlight-only-secret')));
+    expect(jsonEncode(v3Put.payload), isNot(contains('highlight-only-secret')));
   });
 
   test('双轨加载与保存交错完成仍各写本轨', () async {
@@ -1087,6 +1608,115 @@ void main() {
     expect(state.paramsV3.version, 6);
     expect(state.paramsV3.savePhase, SavePhase.saved);
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
+  });
+
+  testWidgets('高光并入 V2 母版工作区且秘密控件与 V3 导航隔离', (tester) async {
+    _viewport(tester, const Size(1440, 1000));
+    final api = _TrackApi();
+    api.highlightValue = const HighlightConfigSnapshot(
+      version: 7,
+      sha256: 'remote-highlight-hash',
+      config: HighlightConfig(minHighlightScore: 0.91),
+      savedAt: 1000,
+      actor: 'root',
+      secrets: HighlightSecretStatuses(
+        volcano: HighlightSecretStatus(
+          isSet: true,
+          maskedKey: '********',
+          updatedAt: 900,
+        ),
+      ),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('work-mode-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
+    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('config-section-nav-traditional-highlight')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
+    expect(find.text('不可变版本 7'), findsOneWidget);
+    expect(
+      tester.widget<TextFormField>(
+        find.byKey(const Key('highlight-field-min_highlight_score')),
+      ).initialValue,
+      '0.91',
+    );
+    expect(state.highlightConfig.draft.provider, HighlightProvider.volcano);
+
+    await tester.enterText(
+      find.byKey(const Key('highlight-field-candidate_workers')),
+      '3',
+    );
+    await tester.tap(find.byKey(const Key('highlight-provider')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DeepSeek（纯文本）').last);
+    await tester.pumpAndSettle();
+    final vision = tester.widget<SwitchListTile>(
+      find.byKey(const Key('highlight-vision-enabled')),
+    );
+    expect(vision.value, isFalse);
+    expect(vision.onChanged, isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
+    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pumpAndSettle();
+    expect(api.highlightPutRequests.single.baseVersion, 7);
+    expect(api.highlightPutRequests.single.config.candidateWorkers, 3);
+    expect(api.highlightPutRequests.single.config.provider, HighlightProvider.deepseek);
+    expect(find.text('不可变版本 8'), findsOneWidget);
+
+    final emptySecretSave = find.byKey(
+      const Key('highlight-secret-save-volcano'),
+    );
+    await tester.ensureVisible(emptySecretSave);
+    await tester.tap(emptySecretSave);
+    await tester.pumpAndSettle();
+    expect(api.highlightSecretRequests, isEmpty);
+    expect(state.highlightConfig.secrets.volcano.isSet, isTrue);
+    expect(state.highlightConfig.secrets.volcano.maskedKey, '********');
+    expect(state.highlightConfig.secrets.volcano.updatedAt, 900);
+    expect(find.text('已设置 ********'), findsOneWidget);
+    expect(find.textContaining('空输入不会替换现有秘密'), findsOneWidget);
+
+    final secretInput = find.byKey(const Key('highlight-secret-input-volcano'));
+    await tester.ensureVisible(secretInput);
+    await tester.enterText(secretInput, 's3cr-widget-key');
+    await tester.tap(find.byKey(const Key('highlight-secret-save-volcano')));
+    await tester.pumpAndSettle();
+    expect(api.highlightSecretRequests.single.key, 's3cr-widget-key');
+    expect(find.text('已设置 ********'), findsOneWidget);
+    expect(find.textContaining('s3cr-widget-key'), findsNothing);
+    expect(tester.widget<TextField>(secretInput).controller!.text, isEmpty);
+    expect(find.text('替换'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('highlight-secret-clear-volcano')));
+    await tester.pumpAndSettle();
+    expect(api.highlightClearRequests, [HighlightProvider.volcano]);
+    expect(find.text('未设置'), findsWidgets);
+    expect(state.highlightConfig.secrets.volcano.maskedKey, isEmpty);
+
+    await tester.tap(find.byKey(const Key('work-mode-switch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-ai')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v3:templates')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
+    expect(find.byKey(const Key('highlight-config-section')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
   });
 
   testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {

@@ -110,6 +110,10 @@ class _RunPageState extends State<RunPage> {
             padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
             children: [
               _header(context),
+              if (tk?.highlight == true) ...[
+                const SizedBox(height: 10),
+                _highlightBanner(),
+              ],
               const SizedBox(height: 16),
               if (tk == null)
                 _emptySelection()
@@ -131,6 +135,29 @@ class _RunPageState extends State<RunPage> {
         ),
       ]),
     );
+  }
+
+  Widget _highlightBanner() {
+    return Builder(builder: (context) {
+      final t = context.tokens;
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(children: [
+            Icon(Icons.auto_awesome, size: 18, color: t.primaryInk),
+            const SizedBox(width: 8),
+            Text('高光切片',
+                style: TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.w700, color: t.primaryInk)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('两阶段：高光母版 → 完整传统生成链；目录生成前显示“分析中/最多目标”，生成后按实际计划数统计。',
+                  style: TextStyle(fontSize: 11.5, color: t.dim)),
+            ),
+          ]),
+        ),
+      );
+    });
   }
 
   Widget _emptySelection() {
@@ -172,12 +199,17 @@ class _RunPageState extends State<RunPage> {
       final name = rt != null ? '#${rt.id}「${rt.name}」' : '#${st.runningTaskId}';
       final queue =
           st.queuedCount > 0 ? ' · 队列中还有 ${st.queuedCount} 个任务' : '';
+      final runningTarget = rt?.highlight == true
+          ? (rt!.plannedTotal == null
+              ? '最多 ${rt.target} 个高光成片'
+              : '目标 ${rt.displayTotal} 个高光成片')
+          : '目标 ${rt?.target ?? st.targetTotal} 版本';
       subtitle = Row(children: [
         Icon(Icons.play_circle_filled, size: 14, color: t.primary),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
-            '正在运行:$name · 目标 ${rt?.target ?? st.targetTotal} 版本$queue',
+            '正在运行:$name · ${rt?.highlight == true ? '高光切片 · ' : ''}$runningTarget$queue',
             style: TextStyle(
                 fontSize: 12, fontWeight: FontWeight.w600, color: t.primaryInk),
             overflow: TextOverflow.ellipsis,
@@ -185,12 +217,17 @@ class _RunPageState extends State<RunPage> {
         ),
       ]);
     } else {
+      final selectedTarget = tk?.highlight == true
+          ? (tk!.plannedTotal == null
+              ? '最多 ${tk.target} 个高光成片'
+              : '目标 ${tk.displayTotal} 个高光成片')
+          : '目标 ${tk?.target ?? 0} 版本';
       subtitle = Text(
         tk == null
             ? '尚未选择任务——到「任务」页创建或点击一个任务'
             : tk.status == 'done'
-                ? '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 已完成'
-                : '已选任务 #${tk.id}「${tk.name}」 · 目标 ${tk.target} 版本 · 断点续跑已开启',
+                ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 已完成'
+                : '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 断点续跑已开启',
         style: TextStyle(fontSize: 12, color: t.dim),
         overflow: TextOverflow.ellipsis,
       );

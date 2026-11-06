@@ -30,6 +30,9 @@ type Server struct {
 	providerSecrets    ProviderSecretWriter
 	providerSecretARNs map[Provider]string
 
+	highlightSecrets    ProviderSecretWriter
+	highlightSecretARNs map[HighlightProvider]string
+
 	Now func() time.Time // 时钟注入点(测试固定时钟)
 }
 
@@ -69,6 +72,11 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		secretsmanager.NewFromConfig(cfg),
 		os.Getenv("DEEPSEEK_SECRET_ARN"),
 		os.Getenv("MINIMAX_SECRET_ARN"),
+	)
+	s.ConfigureHighlightSecrets(
+		secretsmanager.NewFromConfig(cfg),
+		os.Getenv("VOLCANO_HIGHLIGHT_SECRET_ARN"),
+		os.Getenv("DEEPSEEK_HIGHLIGHT_SECRET_ARN"),
 	)
 	return s, nil
 }

@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
 import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
+import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/modes/traditional/widgets/task_wizard_dialog.dart';
 
@@ -270,6 +273,96 @@ void main() {
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box.single!.target, 5);
+  });
+
+  testWidgets('向导:高光模式拒绝空目录与不存在的路径', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    final dir = Directory.systemTemp.createTempSync('highlight-wizard-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await t.enterText(find.byType(TextField).first, '${dir.path}\\missing');
+    await t.pumpAndSettle();
+    expect(find.text('素材目录不存在或不可用'), findsOneWidget);
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    await t.enterText(find.byType(TextField).first, '${dir.path}\\bad|path');
+    await t.pumpAndSettle();
+    expect(find.text('素材目录不存在或不可用'), findsOneWidget);
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    await t.enterText(find.byType(TextField).first, dir.path);
+    await t.pumpAndSettle();
+    expect(find.text('素材目录不存在或不可用'), findsNothing);
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNotNull);
+  });
+
+  testWidgets('向导:高光模式禁用自定义母版,目标与两阶段摘要独立', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-wizard-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await openWizard(t, makeState(), box)();
+
+    // 即使先填过自定义母版，切换高光也会清空并回到四步剧集流程。
+    await t.tap(find.text('自定义母版'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, r'W:\母版\不应提交.mp4');
+    await t.pumpAndSettle();
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.text('自定义母版'), findsNothing);
+    expect(find.widgetWithText(TextField, '母版文件'), findsNothing);
+
+    await t.enterText(find.byType(TextField).first, dir.path);
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.text('总切片数'), findsNothing);
+    await t.enterText(find.byType(TextField).at(2), '0');
+    await t.pumpAndSettle();
+    expect(find.text('最多高光成片数至少为 1'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(2), '2');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.text('切片模式'), findsOneWidget);
+    expect(find.text('高光切片'), findsOneWidget);
+    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.textContaining('两阶段生成'), findsOneWidget);
+    expect(find.textContaining('每个高光执行完整传统生成链'), findsOneWidget);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final result = box.single!;
+    expect(result.taskMode, TaskMode.highlight);
+    expect(result.masterFile, isEmpty);
+    expect(result.target, 2);
+    expect(result.episodeRegex, isNotEmpty);
   });
 
   testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {

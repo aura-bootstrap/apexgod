@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   test('getPath/setPath 嵌套读写', () {
@@ -29,6 +34,17 @@ void main() {
     expect(ev.type, 'task_progress');
     expect(ev.taskId, 3);
     expect(ev.pct, 0.62);
+    expect(ev.stageId, '');
+    expect(ev.overallPct, isNull);
+
+    final highlight = EngineEvent.fromJson({
+      'type': 'stage_progress',
+      'pct': -1,
+      'stageId': 'traditional_generate',
+      'overallPct': 0.75,
+    });
+    expect(highlight.stageId, 'traditional_generate');
+    expect(highlight.overallPct, 0.75);
   });
 
   test('字段定义覆盖:七个配置页 155 个字段,并发/编码各带自动开关', () {
@@ -192,5 +208,45 @@ void main() {
     expect(TaskInfo.fromJson(const {}).manual, isFalse);
     expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
         '自动识别');
+    expect(TaskInfo.fromJson(const {}).taskMode, TaskMode.standard);
+    expect(TaskInfo.fromJson(const {}).taskModeLabel, '普通切片');
+
+    final zero = TaskInfo.fromJson(const {
+      'task_mode': 'highlight',
+      'target': 10,
+      'done': 0,
+      'actual_plan_total': 0,
+    });
+    expect(zero.taskModeLabel, '高光切片');
+    expect(zero.actualPlanTotal, 0);
+    expect(zero.displayPlanTotal, 0);
+    expect(zero.progress, 0);
+    final partial = TaskInfo.fromJson(const {
+      'task_mode': 'highlight',
+      'target': 10,
+      'done': 1,
+      'actual_plan_total': 2,
+    });
+    expect(partial.progress, 0.5);
+  });
+
+  test('传统创建请求:普通不带 task_mode,高光显式发送', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final client = EngineClient(httpClient: MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/tasks');
+      bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode({'task': const {'id': 1}}), 200);
+    }));
+    client.attach('http://127.0.0.1:34567', 'token');
+    addTearDown(client.dispose);
+    await client.createTask(srcDir: r'W:\src', target: 3);
+    await client.createTask(
+      srcDir: r'W:\src',
+      target: 3,
+      taskMode: TaskMode.highlight,
+    );
+    expect(bodies[0].containsKey('task_mode'), isFalse);
+    expect(bodies[1]['task_mode'], 'highlight');
   });
 }

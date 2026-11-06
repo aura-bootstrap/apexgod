@@ -18,9 +18,9 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/fingerprint"
 	"fengshen-slicer/internal/master"
-	"fengshen-slicer/internal/timbre"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/sysinfo"
+	"fengshen-slicer/internal/timbre"
 )
 
 // EventType 事件类型。
@@ -56,12 +56,14 @@ const versionStartStagger = 700 * time.Millisecond
 const nvencSessionProbeMax = 12
 
 type Event struct {
-	Type   EventType
-	Level  string // 仅 EvLog/EvError 有意义(EvError 恒 error)
-	TaskID int
-	Pct    float64
-	Msg    string
-	Ts     time.Time
+	Type       EventType
+	Level      string // 仅 EvLog/EvError 有意义(EvError 恒 error)
+	TaskID     int
+	Pct        float64
+	Msg        string
+	Ts         time.Time
+	StageID    string
+	OverallPct *float64
 	// Workers 实际生效的版本 worker 数,仅出片阶段的 EvStage 携带(0=未携带);
 	// 可能小于配置版本并发:续跑剩余版本更少时按剩余数收缩。
 	Workers int

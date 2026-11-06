@@ -63,6 +63,7 @@ class _FakeClient extends EngineClient {
 
   @override
   Future<TaskInfo> createTask({
+    String taskMode = 'standard',
     String name = '',
     required String srcDir,
     String episodeRegex = '',
@@ -73,6 +74,7 @@ class _FakeClient extends EngineClient {
     bool runNow = false,
   }) async {
     lastTaskPayload = {
+      if (taskMode == 'highlight') 'task_mode': taskMode,
       'target': target,
       'master_file': masterFile,
     };

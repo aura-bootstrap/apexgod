@@ -1376,6 +1376,18 @@ func hashesConflict(
 func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.reserveLocked(v, masterDur, cfg, s.shots, s.bads, s.logf)
+}
+
+// ReserveWithScan 使用本次母版自己的扫描产物预约，避免多母版并发时 SetScan 串扰。
+// 与 Reserve 共用同一把锁和查重/落盘路径；调用方无需先 SetScan。
+func (s *Store) ReserveWithScan(v int, masterDur float64, cfg *config.Config, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) (*Params, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reserveLocked(v, masterDur, cfg, shots, bads, logf)
+}
+
+func (s *Store) reserveLocked(v int, masterDur float64, cfg *config.Config, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) (*Params, error) {
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
 	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11, existingP12 := splitHashVersions(s.params)
@@ -1383,7 +1395,7 @@ func (s *Store) Reserve(v int, masterDur float64, cfg *config.Config) (*Params, 
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
-		p := GenParams(rng, cfg, masterDur, s.shots, s.bads, s.logf)
+		p := GenParams(rng, cfg, masterDur, shots, bads, logf)
 		ph12, ch4 := PHashV12(p), CHashV4(p)
 		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11, existingP12, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10, existingC11, existingC12) {
 			continue

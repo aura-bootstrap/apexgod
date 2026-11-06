@@ -99,6 +99,9 @@ func (s *server) unifiedRoutes() http.Handler {
 	// 开发版本地模型/Provider 配置就地读写(全本地,不经服务端下发;api_key 掩码,见 generation_config_api.go)
 	mux.HandleFunc("GET /api/generation-config", s.handleGetGenerationConfig)
 	mux.HandleFunc("PUT /api/generation-config", s.handlePutGenerationConfig)
+	// 独立高光评分配置：不改变 generation-config 的明文磁盘兼容合约。
+	mux.HandleFunc("GET /api/highlight-config", s.handleGetHighlightConfig)
+	mux.HandleFunc("PUT /api/highlight-config", s.handlePutHighlightConfig)
 	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
 	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
 	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)

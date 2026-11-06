@@ -117,6 +117,86 @@ void main() {
     expect(next.onPressed, isNull);
   });
 
+  test('创建 API:普通缺省模式字段,高光显式上行', () {
+    expect(taskCreateModeField('standard'), isEmpty);
+    expect(taskCreateModeField('highlight'), {'task_mode': 'highlight'});
+  });
+
+  test('TaskWizardResult 旧调用点缺省普通切片', () {
+    const result = TaskWizardResult(
+        name: 'n', srcDir: 's', outDir: 'o', target: 1, runNow: false);
+    expect(result.taskMode, 'standard');
+  });
+
+  testWidgets('向导:高光互斥/往返/重开及目标上限与两阶段摘要', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box)();
+
+    await t.tap(find.text('自定义母版'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, r'W:\母版\旧母版.mp4');
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    expect(find.text('自定义母版'), findsNothing);
+    expect(find.text('母版文件'), findsNothing);
+
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.text('总切片数'), findsNothing);
+    await t.enterText(find.widgetWithText(TextField, '30'), '12');
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.text('上一步'));
+      await t.pumpAndSettle();
+    }
+    expect(find.widgetWithText(TextField, r'W:\素材'), findsOneWidget);
+    await t.tap(find.text('普通切片'));
+    await t.pumpAndSettle();
+    expect(find.text('自定义母版'), findsOneWidget);
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    expect(find.text('自定义母版'), findsNothing);
+    expect(find.widgetWithText(TextField, r'W:\素材'), findsOneWidget);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '12'), findsOneWidget);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.text('任务模式'), findsOneWidget);
+    expect(find.text('目标上限'), findsOneWidget);
+    expect(find.textContaining('两阶段：高光母版'), findsOneWidget);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+
+    expect(box, hasLength(1));
+    final result = box.single!;
+    expect(result.taskMode, 'highlight');
+    expect(result.masterFile, isEmpty);
+    expect(result.srcDir, r'W:\素材');
+    expect(result.target, 12);
+    expect(result.episodeRegex, r'^第(\d+)集\.mp4$');
+
+    await openWizard(t, makeState(), box)();
+    expect(find.text('自定义母版'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(box, hasLength(2));
+    expect(box.last, isNull);
+  });
+
   testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第四步仅创建', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;

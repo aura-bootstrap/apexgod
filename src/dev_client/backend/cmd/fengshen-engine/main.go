@@ -26,6 +26,7 @@ import (
 	"fengshen-slicer/internal/deps"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/highlight"
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/v3"
@@ -178,6 +179,12 @@ type server struct {
 	taskDB   *store.TaskDB
 	taskMode bool // false=降级无任务模式
 
+	// 高光配置与既有 generation-config 完全分离；SecretStore 只保存版本化密文。
+	highlightConfig  *highlight.ConfigManager
+	highlightSecrets highlight.SecretStore
+	// highlightHooks 仅替换进程内装配边界；nil 时使用生产 FFmpeg、转写和传统执行器。
+	highlightHooks *highlightTaskHooks
+
 	// —— 单程序双模式:当前工作模式(进程内翻转,不重启不重建窗口) ——
 	modeMu        sync.RWMutex
 	mode          string
@@ -218,6 +225,8 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 		cfgPath: filepath.Join(exeDir, "config.json"), binDir: filepath.Join(exeDir, "bin"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
+	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(dataRoot, "highlight-secrets"))
+	s.highlightConfig = highlight.NewConfigManager(dataRoot, s.highlightSecrets)
 	developmentKey := strings.TrimSpace(build.DevelopmentKey)
 	if override := strings.TrimSpace(os.Getenv("FENGSHEN_DEVELOPMENT_KEY")); override != "" {
 		developmentKey = override
@@ -381,12 +390,14 @@ func (h *eventHub) publish(ev engine.Event) {
 }
 
 type sseEvent struct {
-	Type   string  `json:"type"`
-	Level  string  `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
-	TaskID int     `json:"taskId,omitempty"`
-	Pct    float64 `json:"pct,omitempty"`
-	Msg    string  `json:"msg,omitempty"`
-	Ts     string  `json:"ts"`
+	Type       string   `json:"type"`
+	Level      string   `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
+	TaskID     int      `json:"taskId,omitempty"`
+	Pct        float64  `json:"pct,omitempty"`
+	Msg        string   `json:"msg,omitempty"`
+	Ts         string   `json:"ts"`
+	StageID    string   `json:"stageId,omitempty"`
+	OverallPct *float64 `json:"overallPct,omitempty"`
 }
 
 var eventTypeNames = map[engine.EventType]string{
@@ -450,6 +461,7 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 			out := sseEvent{
 				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
 				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
+				StageID: ev.StageID, OverallPct: ev.OverallPct,
 			}
 			data, _ := json.Marshal(out)
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)

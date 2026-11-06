@@ -232,6 +232,24 @@ class EngineClient {
     return decodeJsonObject(utf8.decode(response.bodyBytes));
   }
 
+  Future<HighlightConfigResponse> highlightConfig() async =>
+      HighlightConfigResponse.fromJson(
+          await _send('GET', '/api/highlight-config'));
+
+  Future<HighlightConfigResponse> putHighlightConfig(
+    HighlightConfig config, {
+    String apiKey = '',
+  }) async =>
+      HighlightConfigResponse.fromJson(await _send(
+        'PUT',
+        '/api/highlight-config',
+        body: {
+          'config': config.toJson(),
+          // 空字符串或纯掩码都表示保留旧密钥，响应模型不接收任何 Key 字段。
+          'api_key': RegExp(r'^[•*]*$').hasMatch(apiKey) ? '' : apiKey,
+        },
+      ));
+
   Future<TaskWindow> tasks({int beforeSequence = 0, int afterSequence = 0, int limit = 100}) async {
     final uri = Uri(path: '/api/tasks', queryParameters: {
       'limit': '$limit',

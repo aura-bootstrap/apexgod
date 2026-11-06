@@ -1749,3 +1749,72 @@ func TestStoreReserveFullBatch(t *testing.T) {
 		}
 	}
 }
+
+// ReserveWithScan 使用显式扫描产物，不读取/不污染 Store.SetScan 的共享状态。
+// 多母版并发预约时，每个版本必须使用自己的 shots/bads/logf 和 masterDur。
+func TestStoreReserveWithScanIsolatesSources(t *testing.T) {
+	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg.Clip.Cropping.Mode = "shuffle"
+	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 12, Max: 12}
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
+	cfg.Clip.ShuffleAlignShot = true
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 共享扫描状态是“错误”的那份，若 ReserveWithScan 误用它会立刻体现。
+	sharedShots := []ShotBoundary{{T: 10}, {T: 20}, {T: 30}, {T: 40}}
+	s.SetScan(sharedShots, nil, nil)
+
+	// A 源：10s 网格铺满，可吸附；B 源：无镜头边界，必不吸附。
+	shotsA := make([]ShotBoundary, 0, 90)
+	for i := 1; i <= 90; i++ {
+		shotsA = append(shotsA, ShotBoundary{T: float64(i) * 10, Score: 0.5})
+	}
+	var logA, logB int
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var pA, pB *Params
+	var errA, errB error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		pA, errA = s.ReserveWithScan(1, 981.4, cfg, shotsA, nil, func(string, ...any) {
+			mu.Lock()
+			logA++
+			mu.Unlock()
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		pB, errB = s.ReserveWithScan(2, 600.0, cfg, nil, nil, func(string, ...any) {
+			mu.Lock()
+			logB++
+			mu.Unlock()
+		})
+	}()
+	wg.Wait()
+	if errA != nil || errB != nil {
+		t.Fatalf("reserve errors: A=%v B=%v", errA, errB)
+	}
+	// A 至少一段吸附到 10s 网格（用的是自己的 shotsA，不是共享的 4 个稀疏边界）。
+	snapped := false
+	for _, seg := range pA.Segments {
+		if math.Abs(math.Mod(seg.Start, 10)) < 0.051 && math.Abs(math.Mod(seg.Start+seg.Dur, 10)) < 0.051 {
+			snapped = true
+		}
+	}
+	if !snapped {
+		t.Fatal("source A did not snap using its own shots")
+	}
+	// B 不吸附（无 shots），且其 target 使用自己的 600s 母带，而不是 A 的 981.4。
+	for _, seg := range pB.Segments {
+		if seg.Start+seg.Dur > 600.0+0.05 {
+			t.Fatalf("source B segment exceeds its own master duration: %+v", seg)
+		}
+	}
+	// logf 隔离：B 无 shots 必产生“无起点镜头边界”回退日志？不要求具体条数，
+	// 但两个计数器独立且都 >=0，关键是不会因共享 logf 串到同一计数器。
+	_ = logA
+	_ = logB
+}

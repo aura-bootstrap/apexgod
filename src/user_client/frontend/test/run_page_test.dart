@@ -89,6 +89,30 @@ void main() {
     expect(start.onPressed, isNotNull);
   });
 
+  testWidgets('运行页:高光文字标识、两阶段说明和实际计划数', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 8, status: 'stopped', done: 0, target: 10,
+          taskMode: 'highlight'),
+    ];
+    state.selectedTaskId = 8;
+    state.ffmpegReady = true;
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('已选任务 #8「捕蟹王」 · 高光切片 · 最多 10 个高光成片 · 断点续跑已开启'),
+        findsOneWidget);
+    expect(find.text('高光切片'), findsOneWidget);
+    expect(find.textContaining('两阶段：高光母版'), findsOneWidget);
+
+    state.taskList = [
+      demoTask(id: 8, status: 'done', done: 3, target: 10,
+          taskMode: 'highlight', plannedTotal: 3),
+    ];
+    await pump(t, state);
+    expect(find.text('已选任务 #8「捕蟹王」 · 高光切片 · 目标 3 个高光成片 · 已完成'),
+        findsOneWidget);
+  });
+
   testWidgets('运行页头部:未选任务时引导去任务页', (t) async {
     final state = makeState();
     await pump(t, state);
@@ -226,6 +250,52 @@ void main() {
     expect(
         find.byWidgetPredicate(
             (w) => w is LinearProgressIndicator && w.value == 0.4),
+        findsOneWidget);
+  });
+
+  test('高光总进度:无需版本卡即可跨阶段单调推进', () {
+    final st = makeState();
+    st.running = true;
+    st.handleEvent(EngineEvent('stage_progress', '', 0, 0, '准备', '',
+        stageId: 'highlight_prepare', overallPct: 0));
+    expect(st.totalProgress, 0);
+    expect(st.tasks, isEmpty);
+
+    st.handleEvent(EngineEvent('stage_progress', '', 0, 0.64, '评分', '',
+        stageId: 'highlight_score', overallPct: 0.32));
+    expect(st.stageId, 'highlight_score');
+    expect(st.totalProgress, 0.32);
+    st.handleEvent(EngineEvent('stage', '', 0, 0, '传统切片', '',
+        stageId: 'traditional_generate', overallPct: 0.6));
+    expect(st.stagePct, 0);
+    expect(st.totalProgress, 0.6);
+    st.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', '',
+        stageId: 'traditional_generate', overallPct: 0.75));
+    expect(st.totalProgress, 0.75);
+    expect(st.totalPseudo, isFalse);
+    st.handleEvent(EngineEvent('stage_progress', '', 0, 0.2, '', '',
+        stageId: 'traditional_generate', overallPct: 0.7));
+    expect(st.totalProgress, 0.75);
+    st.handleEvent(EngineEvent('stage_progress', '', 0, 1, '', '',
+        stageId: 'traditional_generate', overallPct: 2));
+    expect(st.totalProgress, 1);
+  });
+
+  testWidgets('高光总进度卡:传统无度量阶段仍显示总体百分比', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 1, status: 'running', taskMode: 'highlight')
+    ];
+    state.selectedTaskId = 1;
+    state.running = true;
+    state.stage = '传统切片';
+    state.handleEvent(EngineEvent('stage_progress', '', 0, -1, '', '',
+        stageId: 'traditional_generate', overallPct: 0.75));
+    await pump(t, state);
+    expect(find.text('75.0%'), findsOneWidget);
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is LinearProgressIndicator && w.value == 0.75),
         findsOneWidget);
   });
 

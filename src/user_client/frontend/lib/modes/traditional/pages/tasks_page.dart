@@ -80,6 +80,7 @@ class _TasksPageState extends State<TasksPage> {
       if (r == null || !mounted) return;
       try {
         final tk = await st.createTask(
+          taskMode: r.taskMode,
           name: r.name,
           srcDir: r.srcDir,
           episodeRegex: r.episodeRegex,
@@ -312,6 +313,8 @@ class _TaskCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis),
               ),
               const SizedBox(width: 10),
+              _badge(tk.taskModeLabel, t.primaryInk, t.primarySoft),
+              const SizedBox(width: 6),
               _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
               const SizedBox(width: 6),
               _badge(label, color, bg),
@@ -338,7 +341,7 @@ class _TaskCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Row(children: [
-              Text('出片 ${tk.done}/${tk.target}'
+              Text('出片 ${tk.done}/${tk.highlight && tk.plannedTotal == null ? '最多 ${tk.target}' : tk.displayTotal}'
                   '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),

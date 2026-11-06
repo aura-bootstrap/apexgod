@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
@@ -238,6 +239,11 @@ type server struct {
 	// depsOverride 依赖检查探针注册表测试缝:nil=用生产注册表(depsEnv 接线)。
 	// 单程序双模式:同一引擎进程内按目标模式并发探测,切换不换进程(需求 3.5)。
 	depsOverride *deps.Registry
+
+	// 高光完整模拟的私有边界测试缝；nil 始终保持生产 FFmpeg、字幕/Whisper 和传统引擎实现。
+	highlightMediaFactory       func(string, string, float64) highlightTaskMedia
+	highlightTranscriberFactory func(config.HighlightLocalCfg, string, string) transcript.Transcriber
+	highlightRunSources         highlightRunSourcesFunc
 }
 
 func newServer(exeDir, cfgPath string) *server {
@@ -687,12 +693,14 @@ func (h *eventHub) publish(ev engine.Event) {
 }
 
 type sseEvent struct {
-	Type   string  `json:"type"`
-	Level  string  `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
-	TaskID int     `json:"taskId,omitempty"`
-	Pct    float64 `json:"pct,omitempty"`
-	Msg    string  `json:"msg,omitempty"`
-	Ts     string  `json:"ts"`
+	Type       string   `json:"type"`
+	Level      string   `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
+	TaskID     int      `json:"taskId,omitempty"`
+	Pct        float64  `json:"pct,omitempty"`
+	Msg        string   `json:"msg,omitempty"`
+	Ts         string   `json:"ts"`
+	StageID    string   `json:"stageId,omitempty"`
+	OverallPct *float64 `json:"overallPct,omitempty"`
 }
 
 var eventTypeNames = map[engine.EventType]string{
@@ -768,6 +776,7 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 			out := sseEvent{
 				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
 				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
+				StageID: ev.StageID, OverallPct: ev.OverallPct,
 			}
 			data, _ := json.Marshal(out)
 			fmt.Fprintf(w, "data: %s\n\n", data)
