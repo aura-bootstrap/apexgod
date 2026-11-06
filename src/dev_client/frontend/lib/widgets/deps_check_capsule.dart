@@ -216,48 +216,20 @@ class _DepsHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return SizedBox(
+      key: const Key('deps-check-header'),
       width: double.infinity,
-      height: 82,
+      height: 72,
       child: Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 64, 16),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: t.primarySoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.verified_user_outlined, size: 21, color: t.primaryInk),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${mode.label}依赖检查',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: (Theme.of(context).dialogTheme.titleTextStyle ??
-                                Theme.of(context).textTheme.headlineSmall)
-                            ?.copyWith(color: t.ink, height: 1),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${initialDepsRows(mode).length} 项检查并发执行，结果在原位置更新',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, height: 17 / 11.5, color: t.dim),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(24, 24, 64, 16),
+            child: Text(
+              '${mode.label}依赖检查',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: (Theme.of(context).dialogTheme.titleTextStyle ??
+                      Theme.of(context).textTheme.headlineSmall)
+                  ?.copyWith(color: t.ink),
             ),
           ),
           Positioned(
@@ -478,15 +450,14 @@ class _DepsFooter extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             height: 34,
-            child: FilledButton.icon(
+            child: FilledButton(
               key: const Key('deps-check-recheck'),
               onPressed: onRecheck,
-              icon: const Icon(Icons.refresh, size: 14),
-              label: const Text('重新检查'),
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
               ),
+              child: const Text('重新检查'),
             ),
           ),
         ],

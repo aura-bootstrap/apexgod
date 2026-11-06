@@ -95,6 +95,8 @@ void main() {
     expect(tester.getRect(find.byKey(const Key('deps-notice'))).height, 0);
     expect(find.text('所有检查项已列出，检查过程中清单与布局保持不变'), findsNothing);
     expect(find.text('全部项目同时检查，完成一项更新一项'), findsNothing);
+    expect(find.text('${rows.length} 项检查并发执行，结果在原位置更新'), findsNothing);
+    expect(find.byIcon(Icons.verified_user_outlined), findsNothing);
     expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
     final dialogContext = tester.element(find.byKey(const Key('deps-check-dialog')));
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
@@ -105,7 +107,19 @@ void main() {
     expect(title.style?.fontFamily, titleStyle?.fontFamily);
     expect(title.style?.fontSize, 24);
     expect(title.style?.fontWeight, FontWeight.w400);
+    final headerRect = tester.getRect(find.byKey(const Key('deps-check-header')));
+    final titleRect = tester.getRect(find.text('生成模式依赖检查'));
+    expect(headerRect.height, 72);
+    expect(titleRect.left, closeTo(headerRect.left + 24, 0.01));
+    expect(titleRect.top, closeTo(headerRect.top + 24, 0.01));
     final recheck = tester.widget<FilledButton>(find.byKey(const Key('deps-check-recheck')));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('deps-check-recheck')),
+        matching: find.byType(Icon),
+      ),
+      findsNothing,
+    );
     expect(recheck.style?.textStyle?.resolve({}), isNull);
     final buttonTextStyle =
         Theme.of(dialogContext).filledButtonTheme.style?.textStyle?.resolve({});
