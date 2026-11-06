@@ -67,6 +67,7 @@ class ConfigPageView extends StatefulWidget {
 
 class _ConfigPageViewState extends State<ConfigPageView> {
   final Map<String, GlobalKey> _groupKeys = {};
+  final Set<String> _collapsed = {};
   bool _navVisible = true;
   String _activeGroup = '';
 
@@ -88,13 +89,34 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     }
     final titles = widget.page.groups.map((group) => group.title).toSet();
     _groupKeys.removeWhere((title, _) => !titles.contains(title));
+    _collapsed.removeWhere((title) => !titles.contains(title));
     if (!titles.contains(_activeGroup)) {
       _activeGroup = titles.isEmpty ? '' : titles.first;
     }
   }
 
+  void _toggle(String title) {
+    setState(() {
+      _activeGroup = title;
+      if (!_collapsed.contains(title)) {
+        _collapsed.add(title);
+        return;
+      }
+      _collapsed.remove(title);
+      for (final group in widget.page.groups) {
+        if (group.title != title) _collapsed.add(group.title);
+      }
+    });
+  }
+
   void _go(String title) {
-    setState(() => _activeGroup = title);
+    setState(() {
+      _activeGroup = title;
+      _collapsed.remove(title);
+      for (final group in widget.page.groups) {
+        if (group.title != title) _collapsed.add(group.title);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = _groupKeys[title]?.currentContext;
       if (target == null || !mounted) return;
@@ -112,6 +134,11 @@ class _ConfigPageViewState extends State<ConfigPageView> {
       if (item.id == navId) return item.icon;
     }
     return Icons.settings;
+  }
+
+  AppAccent _groupAccent(String title) {
+    final index = widget.page.groups.indexWhere((group) => group.title == title);
+    return AppAccent.values[index % AppAccent.values.length];
   }
 
   @override
@@ -187,6 +214,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                                   icon: kGroupIcons[g.title] ??
                                       _navIcon(active.navId),
                                   active: g.title == _activeGroup,
+                                  accent: _groupAccent(g.title),
                                   onTap: () => _go(g.title),
                                 ),
                             ],
@@ -208,6 +236,9 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                           group: g,
                           state: widget.state,
                           icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
+                          accent: _groupAccent(g.title),
+                          collapsed: _collapsed.contains(g.title),
+                          onToggle: () => _toggle(g.title),
                         ),
                         const SizedBox(height: 16),
                       ],
@@ -227,18 +258,21 @@ class _NavTile extends StatelessWidget {
   final String label;
   final IconData icon;
   final bool active;
+  final AppAccent accent;
   final VoidCallback onTap;
   const _NavTile({
     super.key,
     required this.label,
     required this.icon,
     required this.active,
+    required this.accent,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final accentColors = t.accent(accent);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: InkWell(
@@ -247,11 +281,11 @@ class _NavTile extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
-            color: active ? t.primarySoft : Colors.transparent,
+            color: active ? accentColors.soft : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(children: [
-            Icon(icon, size: 16, color: t.primaryInk),
+            Icon(icon, size: 16, color: accentColors.ink),
             const SizedBox(width: 8),
             Expanded(
               child: Text(label,
@@ -259,7 +293,7 @@ class _NavTile extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? t.primaryInk : t.dim)),
+                      color: active ? accentColors.ink : t.dim)),
             ),
           ]),
         ),
@@ -272,11 +306,17 @@ class _GroupCard extends StatelessWidget {
   final FieldGroup group;
   final AppState state;
   final IconData icon;
+  final AppAccent accent;
+  final bool collapsed;
+  final VoidCallback onToggle;
   const _GroupCard({
     super.key,
     required this.group,
     required this.state,
     required this.icon,
+    required this.accent,
+    required this.collapsed,
+    required this.onToggle,
   });
 
   Future<void> _browse(BuildContext context, FieldDef def) async {
@@ -303,33 +343,73 @@ class _GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final accentColors = t.accent(accent);
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 20, 12),
+        InkWell(
+          key: Key('config-group-toggle-${group.title}'),
+          onTap: onToggle,
           child: Row(children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: t.primarySoft,
-                borderRadius: BorderRadius.circular(9),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
+                child: Row(children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: accentColors.soft,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(icon, size: 17, color: accentColors.ink),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(group.title,
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: t.ink)),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(group.caption,
+                        style: TextStyle(fontSize: 12, color: t.faint),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
               ),
-              child: Icon(icon, size: 17, color: t.primaryInk),
             ),
-            const SizedBox(width: 12),
-            Text(group.title,
-                style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: Tooltip(
+                message: collapsed ? '展开${group.title}' : '折叠${group.title}',
+                child: Icon(
+                  collapsed ? Icons.expand_more : Icons.expand_less,
+                  color: t.dim,
+                ),
+              ),
+            ),
             const SizedBox(width: 10),
-            // Flexible + ellipsis:窄窗口下卡头说明文字不再顶出右侧(溢出修复)
-            Flexible(
-              child: Text(group.caption,
-                  style: TextStyle(fontSize: 12, color: t.faint),
-                  overflow: TextOverflow.ellipsis),
-            ),
           ]),
         ),
+        ClipRect(
+          child: AnimatedAlign(
+            key: Key('config-group-body-${group.title}'),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeInOutCubic,
+            alignment: Alignment.topCenter,
+            heightFactor: collapsed ? 0 : 1,
+            child: IgnorePointer(
+              ignoring: collapsed,
+              child: ExcludeFocus(
+                excluding: collapsed,
+                child: ExcludeSemantics(
+                  excluding: collapsed,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
         const Divider(indent: 0),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
@@ -391,6 +471,13 @@ class _GroupCard extends StatelessWidget {
               ],
             );
           }),
+        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ]),
     );

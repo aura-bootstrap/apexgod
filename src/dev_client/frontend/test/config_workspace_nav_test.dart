@@ -103,4 +103,72 @@ void main() {
           reason: g.title);
     }
   });
+
+  testWidgets('导航互斥展开、卡头折叠动画且保留编辑状态', (t) async {
+    await pumpWide(t);
+    final page = configPages.first;
+    final first = page.groups[0];
+    final second = page.groups[1];
+    final firstBody = find.byKey(Key('config-group-body-${first.title}'));
+    final secondBody = find.byKey(Key('config-group-body-${second.title}'));
+    final firstToggle = find.byKey(Key('config-group-toggle-${first.title}'));
+    final firstNav = find.byKey(
+      ValueKey('config-group-nav-${page.navId}-${first.title}'),
+    );
+    final secondNav = find.byKey(
+      ValueKey('config-group-nav-${page.navId}-${second.title}'),
+    );
+
+    final context = t.element(firstNav);
+    expect(
+      t.widget<Icon>(find.descendant(
+        of: firstNav,
+        matching: find.byIcon(kGroupIcons[first.title]!),
+      )).color,
+      context.tokens.accent(AppAccent.primary).ink,
+    );
+    expect(
+      t.widget<Icon>(find.descendant(
+        of: secondNav,
+        matching: find.byIcon(kGroupIcons[second.title]!),
+      )).color,
+      context.tokens.accent(AppAccent.info).ink,
+    );
+
+    final input = find.descendant(
+      of: firstBody,
+      matching: find.byType(TextField),
+    ).first;
+    await t.enterText(input, '12');
+    await t.pump();
+    final expandedHeight = t.getSize(firstBody).height;
+    await t.tap(firstToggle);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 120));
+    expect(t.getSize(firstBody).height, greaterThan(0));
+    expect(t.getSize(firstBody).height, lessThan(expandedHeight));
+    expect(t.widget<AnimatedAlign>(firstBody).heightFactor, 0);
+    await t.pumpAndSettle();
+    expect(t.getSize(firstBody).height, 0);
+    final editedValue = t.widget<TextField>(input).controller!.text;
+
+    await t.tap(firstNav);
+    await t.pumpAndSettle();
+    expect(t.widget<AnimatedAlign>(firstBody).heightFactor, 1);
+    expect(t.widget<AnimatedAlign>(secondBody).heightFactor, 0);
+    expect(t.widget<TextField>(input).controller!.text, editedValue);
+
+    await t.tap(secondNav);
+    await t.pumpAndSettle();
+    expect(t.widget<AnimatedAlign>(firstBody).heightFactor, 0);
+    expect(t.widget<AnimatedAlign>(secondBody).heightFactor, 1);
+
+    await t.ensureVisible(firstToggle);
+    await t.pumpAndSettle();
+    await t.tap(firstToggle);
+    await t.pumpAndSettle();
+    expect(t.widget<AnimatedAlign>(firstBody).heightFactor, 1);
+    expect(t.widget<AnimatedAlign>(secondBody).heightFactor, 0);
+    expect(t.takeException(), isNull);
+  });
 }
