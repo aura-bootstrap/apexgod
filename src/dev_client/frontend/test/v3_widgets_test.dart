@@ -584,6 +584,24 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('TemplatesPage 空模板首帧刷新不触发 build 期 setState', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    // 清空模板,迫使 initState 走首帧刷新分支;外层用监听 state 的
+    // AnimatedBuilder 复现真实壳,build 期 notifyListeners 会在此暴露。
+    harness.state.templates = [];
+    harness.state.templateTotal = 0;
+    harness.state.selectedTemplateId = '';
+    await tester.pumpWidget(testApp(AnimatedBuilder(
+      animation: harness.state,
+      builder: (_, __) => TemplatesPage(state: harness.state),
+    )));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('GenerationPage saves credits and delivery settings as a new immutable version', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();

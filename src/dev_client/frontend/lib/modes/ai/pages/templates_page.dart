@@ -34,7 +34,11 @@ class _TemplatesPageState extends State<TemplatesPage> {
     super.initState();
     _search.text = st.templateQuery;
     if (st.templates.isEmpty && !st.templatesLoading) {
-      unawaited(st.refreshTemplates());
+      // refreshTemplates 同步段会 notifyListeners;initState 处于 build 期,
+      // 直接调用会让监听 state 的 AnimatedBuilder 报 build 期 setState,推迟到帧后。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(st.refreshTemplates());
+      });
     }
   }
 
