@@ -67,6 +67,10 @@ void main() {
     expect(find.text('生成模式依赖检查'), findsOneWidget);
     expect(find.text('引擎连接与本地控制服务'), findsOneWidget);
     expect(find.text('管理端与本地引擎的控制通道'), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('deps-notice'))).height, 0);
+    expect(find.text('所有检查项已列出，检查过程中清单与布局保持不变'), findsNothing);
+    expect(find.text('全部项目同时检查，完成一项更新一项'), findsNothing);
+    expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
     expect(find.text('检查中'), findsOneWidget);
 
     fake.result('engine', DepsStatus.pass, '引擎可用');
@@ -116,14 +120,19 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('deps-engine-down')), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
-    expect(tester.getRect(row), rowRect);
+    expect(tester.getRect(find.byKey(const Key('deps-engine-down'))).height, 38);
+    final errorDialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final errorList = tester.getRect(find.byKey(const Key('deps-list')));
+    final errorRowRect = tester.getRect(row);
     await tester.tap(find.byKey(const Key('deps-check-recheck')));
     await tester.pump();
     fake.error('依赖检查失败(HTTP 500)');
     await tester.pump();
     expect(find.byKey(const Key('deps-error')), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
-    expect(tester.getRect(row), rowRect);
+    expect(tester.getRect(find.byKey(const Key('deps-check-dialog'))), errorDialog);
+    expect(tester.getRect(find.byKey(const Key('deps-list'))), errorList);
+    expect(tester.getRect(row), errorRowRect);
   });
 
   testWidgets('关闭对话框取消订阅', (tester) async {

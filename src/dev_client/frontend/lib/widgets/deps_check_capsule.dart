@@ -420,16 +420,13 @@ class _DepsNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final message = engineDown
-        ? '引擎未连接，无法检查依赖；请恢复引擎连接后重检。'
-        : depsError ?? '所有检查项已列出，检查过程中清单与布局保持不变';
-    final hasError = engineDown || depsError != null;
+    if (!engineDown && depsError == null) {
+      return const SizedBox.shrink(key: Key('deps-notice'));
+    }
+    final message =
+        engineDown ? '引擎未连接，无法检查依赖；请恢复引擎连接后重检。' : depsError!;
     return SizedBox(
-      key: engineDown
-          ? const Key('deps-engine-down')
-          : depsError != null
-              ? const Key('deps-error')
-              : const Key('deps-notice'),
+      key: engineDown ? const Key('deps-engine-down') : const Key('deps-error'),
       height: 38,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(25, 8, 24, 6),
@@ -440,7 +437,7 @@ class _DepsNotice extends StatelessWidget {
               height: 5,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: hasError ? t.danger : t.faint,
+                color: t.danger,
               ),
             ),
             const SizedBox(width: 8),
@@ -449,7 +446,7 @@ class _DepsNotice extends StatelessWidget {
                 message,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, color: hasError ? t.danger : t.faint),
+                style: TextStyle(fontSize: 10.5, color: t.danger),
               ),
             ),
           ],
@@ -475,21 +472,7 @@ class _DepsFooter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: t.success),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              '全部项目同时检查，完成一项更新一项',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, color: t.faint),
-            ),
-          ),
-          const SizedBox(width: 12),
+          const Spacer(),
           TextButton(
             key: const Key('deps-check-dialog-close'),
             onPressed: () => Navigator.pop(context),
@@ -498,15 +481,12 @@ class _DepsFooter extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             height: 34,
-            child: OutlinedButton.icon(
+            child: FilledButton.icon(
               key: const Key('deps-check-recheck'),
               onPressed: onRecheck,
               icon: const Icon(Icons.refresh, size: 14),
               label: const Text('重新检查'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: t.primaryInk,
-                backgroundColor: t.primarySoft,
-                side: BorderSide(color: Color.lerp(t.primarySoft, t.primary, .10)!),
+              style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),

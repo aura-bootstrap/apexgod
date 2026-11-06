@@ -92,6 +92,10 @@ void main() {
     expect(find.byKey(const Key('deps-check-dialog')), findsOneWidget);
     expect(find.text('生成模式依赖检查'), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('deps-notice'))).height, 0);
+    expect(find.text('所有检查项已列出，检查过程中清单与布局保持不变'), findsNothing);
+    expect(find.text('全部项目同时检查，完成一项更新一项'), findsNothing);
+    expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
     expect(find.text('检查中'), findsNWidgets(rows.length));
     for (final row in rows) {
       expect(find.byKey(Key('deps-row-${row.id}')), findsOneWidget);
@@ -186,12 +190,17 @@ void main() {
     final dialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
     final list = tester.getRect(find.byKey(const Key('deps-list')));
     final rows = _rowRects(tester, ids);
+    _expectLayout(tester, ids, dialog, list, rows);
 
     fake.engineDown();
     await tester.pump();
     expect(find.byKey(const Key('deps-engine-down')), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
-    _expectLayout(tester, ids, dialog, list, rows);
+    expect(tester.getRect(find.byKey(const Key('deps-engine-down'))).height, 38);
+    final errorDialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
+    final errorList = tester.getRect(find.byKey(const Key('deps-list')));
+    final errorRows = _rowRects(tester, ids);
+    _expectLayout(tester, ids, errorDialog, errorList, errorRows);
 
     await tester.tap(find.byKey(const Key('deps-check-recheck')));
     await tester.pump();
@@ -201,7 +210,7 @@ void main() {
     expect(find.text('依赖检查失败(HTTP 500)服务端错误'), findsOneWidget);
     expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
     expect(find.byKey(const Key('deps-list')), findsOneWidget);
-    _expectLayout(tester, ids, dialog, list, rows);
+    _expectLayout(tester, ids, errorDialog, errorList, errorRows);
   });
 
   testWidgets('双关闭入口均关闭对话框并取消订阅', (tester) async {
