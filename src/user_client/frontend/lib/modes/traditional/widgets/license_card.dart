@@ -39,21 +39,30 @@ class LicenseCard extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(hasError ? '授权状态' : (ck.isActive ? '商业授权' : '未激活'),
+          Text(hasError ? '授权状态' : '商业授权',
               style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .35,
+                  color: t.ink)),
           const Spacer(),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
-              color: hasError ? t.danger : (ck.isActive ? t.success : t.faint),
+              color: hasError
+                  ? t.danger
+                  : (ck.isActive ? t.success : t.primarySoft),
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(hasError ? '查询失败' : (ck.isActive ? '已激活' : '未激活'),
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white)),
+                    fontWeight:
+                        hasError || ck.isActive ? FontWeight.w700 : FontWeight.w600,
+                    letterSpacing: .15,
+                    color: hasError || ck.isActive
+                        ? Colors.white
+                        : t.primaryInk)),
           ),
         ]),
         const SizedBox(height: 4),
@@ -104,7 +113,10 @@ class LicenseCard extends StatelessWidget {
                       style: TextStyle(fontSize: 11, color: t.dim)),
                   TextSpan(
                       text: '待激活',
-                      style: TextStyle(fontSize: 11, color: t.faint)),
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: Color.lerp(t.dim, t.ink, .45))),
                 ]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
@@ -121,7 +133,10 @@ class LicenseCard extends StatelessWidget {
                       style: TextStyle(fontSize: 11, color: t.dim)),
                   TextSpan(
                       text: '激活后显示',
-                      style: TextStyle(fontSize: 11, color: t.faint)),
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: Color.lerp(t.dim, t.ink, .45))),
                 ]),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
@@ -132,9 +147,10 @@ class LicenseCard extends StatelessWidget {
             child: Text(
               ck.isActive ? '更换授权码 ›' : '立即激活 ›',
               style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
+                  letterSpacing: .15,
                   color: t.primaryInk,
-                  fontWeight: FontWeight.w600),
+                  fontWeight: FontWeight.w700),
             ),
           ),
         ],

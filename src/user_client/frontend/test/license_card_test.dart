@@ -38,8 +38,15 @@ void main() {
   testWidgets('授权卡:未激活引导 → 已激活三行(授权码/机器码/有效期)', (t) async {
     final st = AppState(_FakeClient());
     await pump(t, st);
-    // 未激活:与激活态镜像三行(授权码待激活/机器码/有效期激活后显示) + 激活入口
-    expect(find.text('未激活'), findsWidgets); // 标题 + 徽标
+    // 未激活:标题与激活态一致,浅底主题色徽章 + 镜像三行 + 激活入口
+    expect(find.text('商业授权'), findsOneWidget);
+    expect(find.text('未激活'), findsOneWidget);
+    final inactiveTitle = t.widget<Text>(find.text('商业授权'));
+    expect(inactiveTitle.style?.fontSize, 13);
+    expect(inactiveTitle.style?.fontWeight, FontWeight.w700);
+    final inactiveBadge = t.widget<Text>(find.text('未激活'));
+    expect(inactiveBadge.style?.fontWeight, FontWeight.w600);
+    expect(inactiveBadge.style?.color, isNot(Colors.white));
     expect(find.textContaining('待激活', findRichText: true), findsOneWidget);
     expect(find.textContaining('激活后显示', findRichText: true), findsOneWidget);
     expect(find.text('立即激活 ›'), findsOneWidget);
@@ -105,7 +112,7 @@ void main() {
     expect(st.cardkeyError, isEmpty);
     expect(find.textContaining('待激活', findRichText: true), findsOneWidget);
     expect(find.text('立即激活 ›'), findsOneWidget);
-    expect(find.text('商业授权'), findsNothing);
+    expect(find.text('商业授权'), findsOneWidget);
   });
 
   // 离线/限频/服务端故障时引擎照原样回已激活:绝不能把能用的用户踢成未激活。
