@@ -96,6 +96,20 @@ void main() {
     expect(find.text('所有检查项已列出，检查过程中清单与布局保持不变'), findsNothing);
     expect(find.text('全部项目同时检查，完成一项更新一项'), findsNothing);
     expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
+    final dialogContext = tester.element(find.byKey(const Key('deps-check-dialog')));
+    final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
+        Theme.of(dialogContext).textTheme.titleLarge;
+    final title = tester.widget<Text>(find.text('生成模式依赖检查'));
+    expect(title.style?.fontSize, titleStyle?.fontSize);
+    expect(title.style?.fontWeight, titleStyle?.fontWeight);
+    expect(title.style?.fontFamily, titleStyle?.fontFamily);
+    final recheck = tester.widget<FilledButton>(find.byKey(const Key('deps-check-recheck')));
+    expect(recheck.style?.textStyle?.resolve({}), isNull);
+    final buttonTextStyle =
+        Theme.of(dialogContext).filledButtonTheme.style?.textStyle?.resolve({});
+    expect(buttonTextStyle?.fontSize, 13);
+    expect(buttonTextStyle?.fontWeight, FontWeight.w600);
+    expect(buttonTextStyle?.fontFamily, AppConst.fontFamily);
     expect(find.text('检查中'), findsNWidgets(rows.length));
     for (final row in rows) {
       expect(find.byKey(Key('deps-row-${row.id}')), findsOneWidget);

@@ -243,12 +243,9 @@ class _DepsHeader extends StatelessWidget {
                         '${mode.label}依赖检查',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 18,
-                          height: 25 / 18,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink,
-                        ),
+                        style: (Theme.of(context).dialogTheme.titleTextStyle ??
+                                Theme.of(context).textTheme.titleLarge)
+                            ?.copyWith(color: t.ink, height: 25 / 22),
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -488,7 +485,6 @@ class _DepsFooter extends StatelessWidget {
               label: const Text('重新检查'),
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
               ),
             ),
