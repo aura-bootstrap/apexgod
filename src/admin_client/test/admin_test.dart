@@ -756,6 +756,14 @@ void main() {
     expect(scaffold.isDrawerOpen, isTrue);
     expect(t.widget<Drawer>(find.byType(Drawer)).width, 236);
     expect(find.text('挂载生成器'), findsOneWidget);
+    final brandTitle = t.widget<Text>(find.text('挂载生成器'));
+    expect(brandTitle.style?.fontSize, 16);
+    expect(brandTitle.style?.fontWeight, FontWeight.w900);
+    expect(brandTitle.style?.letterSpacing, 1.5);
+    final brandMeta = t.widget<Text>(find.text('管理版 v$kAppVersion'));
+    expect(brandMeta.style?.fontSize, 11);
+    expect(brandMeta.style?.fontWeight, FontWeight.w500);
+    expect(brandMeta.style?.letterSpacing, 1);
     expect(find.text('退出登录'), findsOneWidget);
 
     await t.tap(find.text('审计'));

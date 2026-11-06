@@ -52,6 +52,21 @@ Future<void> exerciseResponsiveShell(
   await tester.pumpAndSettle();
   expect(find.byType(Drawer), findsOneWidget);
   expect(tester.getSize(find.byType(Drawer)).width, 236);
+  final drawer = find.byType(Drawer);
+  final brandTitle = tester.widget<Text>(find.descendant(
+    of: drawer,
+    matching: find.text('挂载生成器'),
+  ));
+  expect(brandTitle.style?.fontSize, 16);
+  expect(brandTitle.style?.fontWeight, FontWeight.w900);
+  expect(brandTitle.style?.letterSpacing, 1.5);
+  final brandMeta = tester.widget<Text>(find.descendant(
+    of: drawer,
+    matching: find.text('用户版 v${traditional.kAppVersion}'),
+  ));
+  expect(brandMeta.style?.fontSize, 11);
+  expect(brandMeta.style?.fontWeight, FontWeight.w500);
+  expect(brandMeta.style?.letterSpacing, 1);
   expect(find.text('运行'), findsOneWidget);
 
   await tester.tap(find.text('运行'));

@@ -297,8 +297,9 @@ class _Sidebar extends StatelessWidget {
                       Text(
                         '挂载生成器',
                         style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.5,
                           color: t.ink,
                         ),
                       ),
@@ -306,7 +307,12 @@ class _Sidebar extends StatelessWidget {
                         '$kAppEdition v$kAppVersion',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: t.faint),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 1,
+                          color: t.dim,
+                        ),
                       ),
                     ],
                   ),
