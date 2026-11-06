@@ -244,8 +244,8 @@ class _DepsHeader extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: (Theme.of(context).dialogTheme.titleTextStyle ??
-                                Theme.of(context).textTheme.titleLarge)
-                            ?.copyWith(color: t.ink, height: 25 / 22),
+                                Theme.of(context).textTheme.headlineSmall)
+                            ?.copyWith(color: t.ink, height: 1),
                       ),
                       const SizedBox(height: 3),
                       Text(

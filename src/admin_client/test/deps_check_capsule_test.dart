@@ -73,11 +73,13 @@ void main() {
     expect(tester.widget(find.byKey(const Key('deps-check-recheck'))), isA<FilledButton>());
     final dialogContext = tester.element(find.byKey(const Key('deps-check-dialog')));
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
-        Theme.of(dialogContext).textTheme.titleLarge;
+        Theme.of(dialogContext).textTheme.headlineSmall;
     final title = tester.widget<Text>(find.text('生成模式依赖检查'));
     expect(title.style?.fontSize, titleStyle?.fontSize);
     expect(title.style?.fontWeight, titleStyle?.fontWeight);
     expect(title.style?.fontFamily, titleStyle?.fontFamily);
+    expect(title.style?.fontSize, 24);
+    expect(title.style?.fontWeight, FontWeight.w400);
     final recheck = tester.widget<FilledButton>(find.byKey(const Key('deps-check-recheck')));
     expect(recheck.style?.textStyle?.resolve({}), isNull);
     final buttonTextStyle =
