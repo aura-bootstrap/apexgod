@@ -184,10 +184,13 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
                 child: _DepsRunStrip(rows: _rows, streaming: _streaming),
               ),
-              Container(
-                key: const Key('deps-list-top-border'),
-                height: 1,
-                color: t.border,
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Container(
+                  key: const Key('deps-list-top-border'),
+                  height: 1,
+                  color: t.border,
+                ),
               ),
               Flexible(
                 fit: FlexFit.loose,

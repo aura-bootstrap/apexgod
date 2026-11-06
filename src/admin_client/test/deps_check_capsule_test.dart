@@ -76,7 +76,11 @@ void main() {
     final dialogContext = tester.element(find.byKey(const Key('deps-check-dialog')));
     final topBorder = tester.widget<Container>(
         find.byKey(const Key('deps-list-top-border')));
-    expect(tester.getRect(find.byKey(const Key('deps-list-top-border'))).height, 1);
+    final topBorderRect =
+        tester.getRect(find.byKey(const Key('deps-list-top-border')));
+    final listRect = tester.getRect(find.byKey(const Key('deps-list')));
+    expect(topBorderRect.height, 1);
+    expect(topBorderRect.right, closeTo(listRect.right - 16, 0.01));
     expect(topBorder.color, dialogContext.tokens.border);
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
         Theme.of(dialogContext).textTheme.headlineSmall;
