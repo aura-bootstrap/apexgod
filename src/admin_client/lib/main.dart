@@ -257,7 +257,6 @@ class _AdminShellState extends State<AdminShell> {
           key: ValueKey('audit:$_auditKey'),
           state: st,
           initialKey: _auditKey,
-          onBackCards: () => _onNav('cards'),
         ),
       ),
       if (st.isRoot)

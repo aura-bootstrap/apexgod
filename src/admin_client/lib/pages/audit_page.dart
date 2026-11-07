@@ -18,14 +18,10 @@ class AuditPage extends StatefulWidget {
   /// 详情跳转带入的授权码:非空则进入即自动查询。
   final String initialKey;
 
-  /// 返回授权码页;独立打开时为空,不显示返回按钮。
-  final VoidCallback? onBackCards;
-
   const AuditPage({
     super.key,
     required this.state,
     this.initialKey = '',
-    this.onBackCards,
   });
 
   @override
@@ -840,23 +836,10 @@ class _AuditPageState extends State<AuditPage> {
             '按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
             style: TextStyle(fontSize: 12, color: t.dim),
           ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (widget.onBackCards != null) ...[
-                OutlinedButton.icon(
-                  onPressed: widget.onBackCards,
-                  icon: const Icon(Icons.arrow_back, size: 15),
-                  label: const Text('返回授权码'),
-                ),
-                const SizedBox(width: 8),
-              ],
-              OutlinedButton.icon(
-                onPressed: rows == null || rows.isEmpty ? null : _exportCsv,
-                icon: const Icon(Icons.download_outlined, size: 15),
-                label: const Text('导出 CSV'),
-              ),
-            ],
+          trailing: FilledButton.icon(
+            onPressed: rows == null || rows.isEmpty ? null : _exportCsv,
+            icon: const Icon(Icons.download_outlined, size: 15),
+            label: const Text('导出 CSV'),
           ),
         ),
         const SizedBox(height: 14),
