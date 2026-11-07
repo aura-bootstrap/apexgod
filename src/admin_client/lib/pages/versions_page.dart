@@ -488,57 +488,133 @@ class _VersionsPageState extends State<VersionsPage> {
                   color: t.primarySoft,
                   borderRadius: BorderRadius.circular(99),
                 ),
-                child: Text(
-                  '当前版本 ${store.version}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: t.primaryInk,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.sell_outlined, size: 11, color: t.primaryInk),
+                    const SizedBox(width: 5),
+                    Text(
+                      '当前版本 ${store.version}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: t.primaryInk,
+                      ),
+                    ),
+                  ],
                 ),
               )
             : null;
-        final actions = Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          alignment: WrapAlignment.end,
+
+        // 图标工具组:无边框方形按钮,悬停/按下用 primarySoft 底,禁用态 44% 透明
+        Widget iconTool({
+          required Key key,
+          required IconData icon,
+          required String tooltip,
+          required VoidCallback? onPressed,
+        }) {
+          return Tooltip(
+            message: tooltip,
+            child: OutlinedButton(
+              key: key,
+              onPressed: onPressed,
+              style: ButtonStyle(
+                side: const WidgetStatePropertyAll(BorderSide.none),
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                minimumSize: const WidgetStatePropertyAll(Size(32, 28)),
+                maximumSize: const WidgetStatePropertyAll(Size(32, 28)),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                ),
+                overlayColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.pressed)
+                      ? t.primarySoft
+                      : null,
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? t.faint.withValues(alpha: .44)
+                      : t.ink,
+                ),
+              ),
+              child: Icon(icon, size: 16),
+            ),
+          );
+        }
+
+        final actions = Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            OutlinedButton.icon(
-              key: const Key('copy-btn'),
-              onPressed:
-                  _singlePicked ? () => _copyVersion(_picked.single) : null,
-              icon: const Icon(Icons.copy_all, size: 15),
-              label: const Text('拷贝配置'),
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: t.surface,
+                border: Border.all(color: t.border),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  iconTool(
+                    key: const Key('copy-btn'),
+                    icon: Icons.copy_all,
+                    tooltip: '拷贝配置',
+                    onPressed: _singlePicked
+                        ? () => _copyVersion(_picked.single)
+                        : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('rollback-btn'),
+                    icon: Icons.history,
+                    tooltip: '回滚配置',
+                    onPressed: _singlePicked ? _rollback : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('lock-version-button'),
+                    icon: Icons.lock_outline,
+                    tooltip: '锁定版本',
+                    onPressed:
+                        (_singlePicked &&
+                            !_busy &&
+                            _lockOf(_picked.single) == null)
+                        ? () => _lockVersion(_picked.single)
+                        : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('unlock-version-button'),
+                    icon: Icons.lock_open,
+                    tooltip: '解锁版本',
+                    onPressed:
+                        (_singlePicked &&
+                            !_busy &&
+                            _lockOf(_picked.single) != null)
+                        ? () => _unlockVersion(_picked.single)
+                        : null,
+                  ),
+                ],
+              ),
             ),
-            OutlinedButton.icon(
-              key: const Key('rollback-btn'),
-              onPressed: _singlePicked ? _rollback : null,
-              icon: const Icon(Icons.history, size: 15),
-              label: const Text('回滚配置'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('lock-version-button'),
-              onPressed:
-                  (_singlePicked && !_busy && _lockOf(_picked.single) == null)
-                      ? () => _lockVersion(_picked.single)
-                      : null,
-              icon: const Icon(Icons.lock_outline, size: 15),
-              label: const Text('锁定版本'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('unlock-version-button'),
-              onPressed:
-                  (_singlePicked && !_busy && _lockOf(_picked.single) != null)
-                      ? () => _unlockVersion(_picked.single)
-                      : null,
-              icon: const Icon(Icons.lock_open, size: 15),
-              label: const Text('解锁版本'),
-            ),
+            const SizedBox(width: 10),
             FilledButton.icon(
               key: const Key('paste-create-btn'),
               onPressed: store.loading ? null : _pasteCreate,
-              icon: const Icon(Icons.content_paste_go, size: 15),
+              icon: const Icon(Icons.content_paste_go, size: 16),
               label: const Text('新建版本'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
             ),
           ],
         );
@@ -583,13 +659,15 @@ class _VersionsPageState extends State<VersionsPage> {
                   title: '版本管理',
                   subtitle: Text(
                     '保存即追加不可变版本;单击查看、Ctrl+单击两版对比;可拷贝/回滚/锁定/解锁',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: t.dim),
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ?versionBadge,
-                      if (versionBadge != null) const SizedBox(width: 12),
+                      if (versionBadge != null) const SizedBox(width: 10),
                       actions,
                     ],
                   ),
