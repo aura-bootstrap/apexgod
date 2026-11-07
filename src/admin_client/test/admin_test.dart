@@ -1026,14 +1026,24 @@ void main() {
     final machineSize = t.getSize(_field('机器码前缀'));
     expect(machineSize.width, keyPrefixSize.width);
 
-    final machinePosition = t.getTopLeft(_field('机器码前缀'));
-    final statusPosition = t.getTopLeft(find.byType(StyledDropdown));
-    expect(
-      statusPosition.dy > machinePosition.dy ||
-          (statusPosition.dy == machinePosition.dy &&
-              statusPosition.dx > machinePosition.dx),
-      isTrue,
+    final batchPosition = t.getCenter(_field('批次'));
+    final keyPrefixPosition = t.getCenter(_field('授权码前缀'));
+    final machinePosition = t.getCenter(_field('机器码前缀'));
+    final statusPosition = t.getCenter(find.byType(StyledDropdown));
+    final fromPosition = t.getCenter(
+      find.widgetWithText(OutlinedButton, '始于 不限'),
     );
+    final toPosition = t.getCenter(
+      find.widgetWithText(OutlinedButton, '止于 不限'),
+    );
+    expect(batchPosition.dy, keyPrefixPosition.dy);
+    expect(keyPrefixPosition.dy, machinePosition.dy);
+    expect(statusPosition.dy, fromPosition.dy);
+    expect(fromPosition.dy, toPosition.dy);
+    expect(statusPosition.dy, greaterThan(machinePosition.dy));
+    expect(statusPosition.dx, batchPosition.dx);
+    expect(fromPosition.dx, keyPrefixPosition.dx);
+    expect(toPosition.dx, machinePosition.dx);
     final queryPosition = t.getCenter(find.text('查询'));
     final resetPosition = t.getCenter(find.text('重置'));
     expect(queryPosition.dy, resetPosition.dy);

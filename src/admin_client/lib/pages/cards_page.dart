@@ -219,75 +219,88 @@ class _CardsPageState extends State<CardsPage> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _filterField(_batch, '批次', 130),
-                _filterField(
-                  _prefix,
-                  '授权码前缀',
-                  150,
-                  errorText: _prefixError,
-                ),
-                _filterField(
-                  _machine,
-                  '机器码前缀',
-                  150,
-                  errorText: _machineError,
-                ),
-                SizedBox(
-                  width: 130,
-                  child: StyledDropdown(
-                    value: _status,
-                    options: const ['', 'inactive', 'bound', 'banned'],
-                    labelOf: (v) => switch (v) {
-                      '' => '全部',
-                      'inactive' => '未激活',
-                      'bound' => '已激活',
-                      'banned' => '已封禁',
-                      _ => v,
-                    },
-                    // 触发器用描边输入框式(方案A);图标保留方案B的小三角(StyledDropdown 内)
-                    decoration:
-                        const InputDecoration(labelText: '状态', isDense: true),
-                    // 选具体子项才显值;「全部」(空值)回到占位态,label 沉回框内
-                    showValue: _status.isNotEmpty,
-                    onChanged: (v) => setState(() => _status = v ?? ''),
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: () => _pickDate(true),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      const ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 0,
-                          child: Text('0000-00-00'),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final fieldWidth = (constraints.maxWidth - 20) / 3;
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _filterField(_batch, '批次', fieldWidth),
+                    _filterField(
+                      _prefix,
+                      '授权码前缀',
+                      fieldWidth,
+                      errorText: _prefixError,
+                    ),
+                    _filterField(
+                      _machine,
+                      '机器码前缀',
+                      fieldWidth,
+                      errorText: _machineError,
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: StyledDropdown(
+                        value: _status,
+                        options: const ['', 'inactive', 'bound', 'banned'],
+                        labelOf: (v) => switch (v) {
+                          '' => '全部',
+                          'inactive' => '未激活',
+                          'bound' => '已激活',
+                          'banned' => '已封禁',
+                          _ => v,
+                        },
+                        // 触发器用描边输入框式(方案A);图标保留方案B的小三角(StyledDropdown 内)
+                        decoration: const InputDecoration(
+                          labelText: '状态',
+                          isDense: true,
+                        ),
+                        // 选具体子项才显值;「全部」(空值)回到占位态,label 沉回框内
+                        showValue: _status.isNotEmpty,
+                        onChanged: (v) => setState(() => _status = v ?? ''),
+                      ),
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: OutlinedButton(
+                        onPressed: () => _pickDate(true),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const ExcludeSemantics(
+                              child: Opacity(
+                                opacity: 0,
+                                child: Text('0000-00-00'),
+                              ),
+                            ),
+                            Text(_from == null ? '始于 不限' : _dayLabel(_from)),
+                          ],
                         ),
                       ),
-                      Text(_from == null ? '始于 不限' : _dayLabel(_from)),
-                    ],
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: () => _pickDate(false),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      const ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 0,
-                          child: Text('0000-00-00'),
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: OutlinedButton(
+                        onPressed: () => _pickDate(false),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const ExcludeSemantics(
+                              child: Opacity(
+                                opacity: 0,
+                                child: Text('0000-00-00'),
+                              ),
+                            ),
+                            Text(_to == null ? '止于 不限' : _dayLabel(_to)),
+                          ],
                         ),
                       ),
-                      Text(_to == null ? '止于 不限' : _dayLabel(_to)),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Row(
