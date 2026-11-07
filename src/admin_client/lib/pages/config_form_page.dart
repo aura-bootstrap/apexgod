@@ -11,6 +11,47 @@ import '../widgets/param_field.dart';
 import 'highlight_config_section.dart';
 import 'v3_provider_fields.dart';
 
+const Map<String, IconData> configGroupIcons = {
+  '拼接': Icons.call_merge,
+  '重叠检测': Icons.layers,
+  '裁剪': Icons.content_cut,
+  '片头片尾拼接': Icons.movie_creation,
+  '段间转场': Icons.gradient,
+  '镜头吸附': Icons.center_focus_strong,
+  '帧缺陷避开': Icons.visibility_off,
+  '几何变换': Icons.transform,
+  '时域处理': Icons.timeline,
+  '色彩微调': Icons.colorize,
+  '噪点扰动': Icons.grain,
+  '分层柔光': Icons.flare,
+  '音频微调': Icons.equalizer,
+  '音色处理': Icons.graphic_eq,
+  '编码扰动': Icons.shuffle,
+  '曲线与自然饱和度': Icons.show_chart,
+  '色彩平衡': Icons.balance,
+  '容器时长改写': Icons.hourglass_empty,
+  '容器元数据': Icons.info_outline,
+  '显示矩阵': Icons.grid_on,
+  '局部扰动': Icons.blur_on,
+  '画面结构': Icons.grid_view,
+  '模板融合': Icons.auto_awesome,
+  '上色带': Icons.vertical_align_top,
+  '下色带': Icons.vertical_align_bottom,
+  '标题': Icons.title,
+  '滚动字幕': Icons.subtitles,
+  '自动编码': Icons.autorenew,
+  '编码器': Icons.memory,
+  'GPU 色彩流水线': Icons.bolt,
+  '产出规格': Icons.straighten,
+  '自动并发': Icons.account_tree_outlined,
+  '任务调度': Icons.schedule,
+  'FFmpeg 线程': Icons.dns,
+  '编码': Icons.memory,
+};
+
+AppAccent configGroupAccent(int index) =>
+    AppAccent.values[index % AppAccent.values.length];
+
 /// 配置区通用配置页(dev ConfigPageView 移植版,config-zone-dual-view T3):
 /// 页头(标题/副标题/自动保存状态)+ 表单分组。
 /// 无保存/重置按钮——任一改动经 ConfigStore 防抖 1s 自动落盘(FR-5/FR-6)。
@@ -88,12 +129,12 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
               icon: switch (g.title) {
                 '文本模型' => Icons.text_fields_outlined,
                 '视频模型' => Icons.videocam_outlined,
-                _ => Icons.tune,
+                _ => configGroupIcons[g.title] ?? Icons.tune,
               },
               accent: switch (g.title) {
                 '文本模型' => AppAccent.info,
                 '视频模型' => AppAccent.violet,
-                _ => AppAccent.primary,
+                _ => configGroupAccent(index),
               },
               child: _GroupFields(
                 group: g,
