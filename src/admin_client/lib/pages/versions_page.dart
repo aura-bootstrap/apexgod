@@ -506,62 +506,110 @@ class _VersionsPageState extends State<VersionsPage> {
               )
             : null;
 
-        final actions = Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.end,
+        // 图标工具组:无边框方形按钮,悬停/按下用 primarySoft 底,禁用态 44% 透明
+        Widget iconTool({
+          required Key key,
+          required IconData icon,
+          required String tooltip,
+          required VoidCallback? onPressed,
+        }) {
+          return Tooltip(
+            message: tooltip,
+            child: OutlinedButton(
+              key: key,
+              onPressed: onPressed,
+              style: ButtonStyle(
+                side: const WidgetStatePropertyAll(BorderSide.none),
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                minimumSize: const WidgetStatePropertyAll(Size(32, 28)),
+                maximumSize: const WidgetStatePropertyAll(Size(32, 28)),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                ),
+                overlayColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.pressed)
+                      ? t.primarySoft
+                      : null,
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? t.faint.withValues(alpha: .44)
+                      : t.ink,
+                ),
+              ),
+              child: Icon(icon, size: 16),
+            ),
+          );
+        }
+
+        final actions = Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            OutlinedButton.icon(
-              key: const Key('copy-btn'),
-              onPressed:
-                  _singlePicked ? () => _copyVersion(_picked.single) : null,
-              icon: const Icon(Icons.copy_all, size: 15),
-              label: const Text('拷贝配置'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 13),
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: t.surface,
+                border: Border.all(color: t.border),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  iconTool(
+                    key: const Key('copy-btn'),
+                    icon: Icons.copy_all,
+                    tooltip: '拷贝配置',
+                    onPressed: _singlePicked
+                        ? () => _copyVersion(_picked.single)
+                        : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('rollback-btn'),
+                    icon: Icons.history,
+                    tooltip: '回滚配置',
+                    onPressed: _singlePicked ? _rollback : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('lock-version-button'),
+                    icon: Icons.lock_outline,
+                    tooltip: '锁定版本',
+                    onPressed:
+                        (_singlePicked &&
+                            !_busy &&
+                            _lockOf(_picked.single) == null)
+                        ? () => _lockVersion(_picked.single)
+                        : null,
+                  ),
+                  const SizedBox(width: 2),
+                  iconTool(
+                    key: const Key('unlock-version-button'),
+                    icon: Icons.lock_open,
+                    tooltip: '解锁版本',
+                    onPressed:
+                        (_singlePicked &&
+                            !_busy &&
+                            _lockOf(_picked.single) != null)
+                        ? () => _unlockVersion(_picked.single)
+                        : null,
+                  ),
+                ],
               ),
             ),
-            OutlinedButton.icon(
-              key: const Key('rollback-btn'),
-              onPressed: _singlePicked ? _rollback : null,
-              icon: const Icon(Icons.history, size: 15),
-              label: const Text('回滚配置'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-              ),
-            ),
-            OutlinedButton.icon(
-              key: const Key('lock-version-button'),
-              onPressed:
-                  (_singlePicked && !_busy && _lockOf(_picked.single) == null)
-                      ? () => _lockVersion(_picked.single)
-                      : null,
-              icon: const Icon(Icons.lock_outline, size: 15),
-              label: const Text('锁定版本'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-              ),
-            ),
-            OutlinedButton.icon(
-              key: const Key('unlock-version-button'),
-              onPressed:
-                  (_singlePicked && !_busy && _lockOf(_picked.single) != null)
-                      ? () => _unlockVersion(_picked.single)
-                      : null,
-              icon: const Icon(Icons.lock_open, size: 15),
-              label: const Text('解锁版本'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-              ),
-            ),
+            const SizedBox(width: 10),
             FilledButton.icon(
               key: const Key('paste-create-btn'),
               onPressed: store.loading ? null : _pasteCreate,
-              icon: const Icon(Icons.content_paste_go, size: 15),
+              icon: const Icon(Icons.content_paste_go, size: 16),
               label: const Text('新建版本'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 34),
@@ -604,7 +652,7 @@ class _VersionsPageState extends State<VersionsPage> {
                 ),
                 const SizedBox(height: 6),
                 subtitle,
-              ] else ...[
+              ] else
                 PageBanner(
                   icon: Icons.history,
                   breadcrumb: '用户配置',
@@ -615,72 +663,15 @@ class _VersionsPageState extends State<VersionsPage> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: t.dim),
                   ),
-                  trailing: versionBadge,
-                ),
-                const SizedBox(height: 10),
-                // 独立工具条:左侧版本计数提示,右侧操作按钮
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.surface,
-                    border: Border.all(color: t.border),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: t.ink.withValues(alpha: .04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.info_outline, size: 15, color: t.faint),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            style: TextStyle(fontSize: 12, color: t.dim),
-                            children: [
-                              const TextSpan(text: '共 '),
-                              TextSpan(
-                                text: '${_hist.length}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: t.ink,
-                                ),
-                              ),
-                              const TextSpan(text: ' 个版本'),
-                              if (_picked.isNotEmpty) ...[
-                                const TextSpan(text: ' · '),
-                                TextSpan(
-                                  text: _comparing ? '当前对比 ' : '当前查看 ',
-                                ),
-                                TextSpan(
-                                  text: _comparing
-                                      ? 'v${_picked[0]} ↔ v${_picked[1]}'
-                                      : 'v${_picked.single}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: t.ink,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
+                      ?versionBadge,
+                      if (versionBadge != null) const SizedBox(width: 10),
                       actions,
                     ],
                   ),
                 ),
-              ],
               const SizedBox(height: 14),
               Expanded(
                 child: narrow

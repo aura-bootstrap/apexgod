@@ -196,8 +196,21 @@ void main() {
 
     expect(find.text('版本管理'), findsOneWidget); // 页标题
     expect(find.text('当前版本 2'), findsOneWidget); // 徽章=历史头条(最新落盘版)
-    expect(find.text('拷贝配置'), findsOneWidget);
-    expect(find.text('回滚配置'), findsOneWidget);
+    // 页头工具组已图标化:按 Key 定位并校验图标语义
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('copy-btn')),
+        matching: find.byIcon(Icons.copy_all),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('rollback-btn')),
+        matching: find.byIcon(Icons.history),
+      ),
+      findsOneWidget,
+    );
     // 列表新→旧:v2 在 v1 之上,且只有最新版本标为使用中
     expect(find.text('v2'), findsOneWidget);
     expect(find.text('v1'), findsOneWidget);
