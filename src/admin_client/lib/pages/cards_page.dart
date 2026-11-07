@@ -219,26 +219,27 @@ class _CardsPageState extends State<CardsPage> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
               children: [
-                _filterField(_batch, '批次', 130),
-                _filterField(
-                  _prefix,
-                  '授权码前缀',
-                  150,
-                  errorText: _prefixError,
+                Expanded(child: _filterField(_batch, '批次')),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _filterField(
+                    _prefix,
+                    '授权码前缀',
+                    errorText: _prefixError,
+                  ),
                 ),
-                _filterField(
-                  _machine,
-                  '机器码前缀',
-                  150,
-                  errorText: _machineError,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _filterField(
+                    _machine,
+                    '机器码前缀',
+                    errorText: _machineError,
+                  ),
                 ),
-                SizedBox(
-                  width: 130,
+                const SizedBox(width: 10),
+                Expanded(
                   child: StyledDropdown(
                     value: _status,
                     options: const ['', 'inactive', 'bound', 'banned'],
@@ -257,34 +258,40 @@ class _CardsPageState extends State<CardsPage> {
                     onChanged: (v) => setState(() => _status = v ?? ''),
                   ),
                 ),
-                OutlinedButton(
-                  onPressed: () => _pickDate(true),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      const ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 0,
-                          child: Text('0000-00-00'),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _pickDate(true),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const ExcludeSemantics(
+                          child: Opacity(
+                            opacity: 0,
+                            child: Text('0000-00-00'),
+                          ),
                         ),
-                      ),
-                      Text(_from == null ? '始于 不限' : _dayLabel(_from)),
-                    ],
+                        Text(_from == null ? '始于 不限' : _dayLabel(_from)),
+                      ],
+                    ),
                   ),
                 ),
-                OutlinedButton(
-                  onPressed: () => _pickDate(false),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      const ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 0,
-                          child: Text('0000-00-00'),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _pickDate(false),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const ExcludeSemantics(
+                          child: Opacity(
+                            opacity: 0,
+                            child: Text('0000-00-00'),
+                          ),
                         ),
-                      ),
-                      Text(_to == null ? '止于 不限' : _dayLabel(_to)),
-                    ],
+                        Text(_to == null ? '止于 不限' : _dayLabel(_to)),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -402,21 +409,17 @@ class _CardsPageState extends State<CardsPage> {
 
   Widget _filterField(
     TextEditingController c,
-    String label,
-    double w, {
+    String label, {
     String? errorText,
-  }) => SizedBox(
-    width: w,
-    child: TextField(
-      controller: c,
-      style: const TextStyle(fontSize: 13),
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        errorText: errorText,
-      ),
-      onSubmitted: (_) => _query(),
+  }) => TextField(
+    controller: c,
+    style: const TextStyle(fontSize: 13),
+    decoration: InputDecoration(
+      labelText: label,
+      isDense: true,
+      errorText: errorText,
     ),
+    onSubmitted: (_) => _query(),
   );
 
   Widget _cardHeader(AppTokens t) => DefaultTextStyle.merge(
