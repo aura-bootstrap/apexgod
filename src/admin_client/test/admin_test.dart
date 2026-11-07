@@ -985,6 +985,52 @@ void main() {
     expect(find.textContaining('cda717b2...'), findsNothing);
   });
 
+  testWidgets('审计页:分页按每页 10 条切页,筛选回到第一页', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..auditRows = [
+        for (var i = 0; i < 23; i++)
+          AuditRow(
+            'system',
+            i.isEven ? 'verify' : 'activate',
+            'row-$i',
+            '',
+            1756800000 + i,
+          ),
+      ];
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('审计'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('授权码'), 'AAAA-BBBB-CCCC-DDDD');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+
+    // 倒序第一页:最新 10 条,最早 3 条落在第 3 页
+    expect(find.text('第 1 / 3 页'), findsOneWidget);
+    expect(find.text('row-22'), findsOneWidget);
+    expect(find.text('row-2'), findsNothing);
+
+    await t.ensureVisible(find.text('3'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('3'));
+    await t.pumpAndSettle();
+    expect(find.text('第 3 / 3 页'), findsOneWidget);
+    expect(find.text('row-2'), findsOneWidget);
+    expect(find.text('row-22'), findsNothing);
+
+    // 切换动作筛选后页码回到第一页,页数按筛选后的条数重算
+    await t.ensureVisible(find.text('验证 12'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('验证 12'));
+    await t.pumpAndSettle();
+    expect(find.text('按时间倒序 · 共 2 页'), findsOneWidget);
+    expect(find.text('第 1 / 2 页'), findsOneWidget);
+  });
+
   testWidgets('审计页:管理操作只数管理动作,激活/验证不计入', (t) async {
     _wide(t);
     final api = _FakeApi()
