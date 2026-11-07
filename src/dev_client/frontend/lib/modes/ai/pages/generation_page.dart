@@ -7,6 +7,7 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../widgets/styled_dropdown.dart';
 import '../widgets/highlight_config_card.dart';
 import '../../../widgets/top_toast.dart';
@@ -209,19 +210,13 @@ class _GenerationPageState extends State<GenerationPage> {
                     title: '生成配置',
                     subtitle: '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      FilledButton.icon(
+                      PrimaryActionButton(
                         key: const Key('save-generation-button'),
                         onPressed:
                             _busy || _detail == null || _loading ? null : _save,
-                        icon: _busy
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2),
-                              )
-                            : const Icon(Icons.save_outlined, size: 18),
-                        label: Text(_busy ? '保存中…' : '保存并追加版本'),
+                        icon: Icons.save_outlined,
+                        label: _busy ? '保存中…' : '保存并追加版本',
+                        busy: _busy,
                       ),
                       if (wide) ...[
                         const SizedBox(width: 12),

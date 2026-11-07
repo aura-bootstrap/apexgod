@@ -6,6 +6,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
 import '../widgets/page_banner.dart';
+import '../widgets/primary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 审计页:按授权码查操作链(需求 4.2/14.3)。
@@ -833,10 +834,10 @@ class _AuditPageState extends State<AuditPage> {
           breadcrumb: '授权管理',
           title: '审计',
           subtitle: '按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
-          trailing: FilledButton.icon(
+          trailing: PrimaryActionButton(
             onPressed: rows == null || rows.isEmpty ? null : _exportCsv,
-            icon: const Icon(Icons.download_outlined, size: 15),
-            label: const Text('导出 CSV'),
+            icon: Icons.download_outlined,
+            label: '导出 CSV',
           ),
         ),
         const SizedBox(height: 14),

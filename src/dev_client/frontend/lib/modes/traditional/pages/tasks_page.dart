@@ -7,6 +7,7 @@ import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
 
@@ -174,16 +175,12 @@ class _TasksPageState extends State<TasksPage> {
             subtitle: '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
                 '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
-            // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
+            // 唯一主操作:三端页头主按钮统一 PrimaryActionButton
             // 内部版:无授权闸门,创建不受限
-            trailing: FilledButton.icon(
+            trailing: PrimaryActionButton(
               onPressed: _busy ? null : _create,
-              icon: const Icon(Icons.add, size: 17),
-              label: const Text('创建任务'),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-              ),
+              icon: Icons.add,
+              label: '创建任务',
             ),
           ),
           const SizedBox(height: 18),

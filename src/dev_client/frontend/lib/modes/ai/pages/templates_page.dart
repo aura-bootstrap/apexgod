@@ -10,6 +10,7 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 class TemplatesPage extends StatefulWidget {
@@ -245,11 +246,11 @@ class _TemplatesPageState extends State<TemplatesPage> {
                       icon: const Icon(Icons.download_outlined, size: 17),
                       label: const Text('导出当前版本'),
                     ),
-                    FilledButton.icon(
+                    PrimaryActionButton(
                       key: const Key('add-template-button'),
                       onPressed: _busy ? null : () => _editTemplate(),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('新建模板'),
+                      icon: Icons.add,
+                      label: '新建模板',
                     ),
                   ],
                 ),

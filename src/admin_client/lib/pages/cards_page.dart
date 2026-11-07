@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/page_banner.dart';
 import '../widgets/param_field.dart';
+import '../widgets/primary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 授权码列表页:筛选 + 游标分页 + 行内徽标;
@@ -206,10 +207,10 @@ class _CardsPageState extends State<CardsPage> {
                 label: const Text('刷新'),
               ),
               const SizedBox(width: 10),
-              FilledButton.icon(
+              PrimaryActionButton(
                 onPressed: _openGenerate,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('生成授权码'),
+                icon: Icons.add,
+                label: '生成授权码',
               ),
             ],
           ),

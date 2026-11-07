@@ -7,6 +7,7 @@ import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
 
@@ -184,7 +185,7 @@ class _TasksPageState extends State<TasksPage> {
             subtitle: '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
                 '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
-            // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
+            // 唯一主操作:三端页头主按钮统一 PrimaryActionButton
             // 未激活授权码时禁用(授权闸门:引擎也会 409,前端先拦)
             trailing: Tooltip(
               message: st.cardkeyError.isNotEmpty
@@ -192,14 +193,10 @@ class _TasksPageState extends State<TasksPage> {
                   : st.cardkey.isActive
                       ? ''
                       : '未激活授权码,请先在左侧授权卡片激活',
-              child: FilledButton.icon(
+              child: PrimaryActionButton(
                 onPressed: (_busy || !st.cardkey.isActive) ? null : _create,
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('创建任务'),
-                style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-                ),
+                icon: Icons.add,
+                label: '创建任务',
               ),
             ),
           ),

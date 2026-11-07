@@ -5,6 +5,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
 import '../widgets/page_banner.dart';
+import '../widgets/primary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 账号管理页(仅 root):列管理员账号、建号、禁用/启用、重置密码、删除。
@@ -161,10 +162,10 @@ class _UsersPageState extends State<UsersPage> {
                 label: const Text('刷新'),
               ),
               const SizedBox(width: 10),
-              FilledButton.icon(
+              PrimaryActionButton(
                 onPressed: _busy ? null : _create,
-                icon: const Icon(Icons.person_add_alt, size: 16),
-                label: const Text('新建管理员'),
+                icon: Icons.person_add_alt,
+                label: '新建管理员',
               ),
             ],
           ),

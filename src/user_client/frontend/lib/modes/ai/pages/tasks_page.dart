@@ -7,6 +7,7 @@ import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../widgets/ffmpeg_help_dialog.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
@@ -166,14 +167,10 @@ class _TasksPageState extends State<TasksPage> {
                   : st.cardkey.isActive
                       ? ''
                       : '未激活授权码,请先在左侧授权卡片激活',
-              child: FilledButton.icon(
+              child: PrimaryActionButton(
                 onPressed: (_busy || !st.cardkey.isActive) ? null : _create,
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('创建任务'),
-                style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-                ),
+                icon: Icons.add,
+                label: '创建任务',
               ),
             ),
           ),

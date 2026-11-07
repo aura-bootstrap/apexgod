@@ -8,6 +8,7 @@ import '../../../theme.dart';
 import '../widgets/local_path.dart';
 import '../../../widgets/hover_card.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
 
@@ -156,14 +157,10 @@ class _TasksPageState extends State<TasksPage> {
                 '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
             trailing: Tooltip(
               message: st.templates.isEmpty ? '请先在「模板管理」创建本地模板' : '草稿离线创建；运行时才连接生成服务',
-              child: FilledButton.icon(
+              child: PrimaryActionButton(
                 onPressed: (_busy || st.templates.isEmpty) ? null : _create,
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('创建任务'),
-                style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-                ),
+                icon: Icons.add,
+                label: '创建任务',
               ),
             ),
           ),

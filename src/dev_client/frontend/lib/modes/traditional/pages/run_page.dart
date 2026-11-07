@@ -7,6 +7,7 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/primary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 /// 运行监控页:统计卡 + 总进度 + 版本卡滚动窗(固定高度,内部滚动,不挤压日志区) + 深色日志控制台。
@@ -231,29 +232,18 @@ class _RunPageState extends State<RunPage> {
       // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
       // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
       // 引擎回 409 由 ApiException → TopToast 顶部报错(与任务页续跑同通路)。
-      // 外观与任务页「创建任务」一致(12px 弧角长方体),固定宽高:
-      // 切换 开始/暂停/已完成 状态时大小位置不变
-      trailing: SizedBox(
-        width: 132,
-        height: 40,
-        child: FilledButton.icon(
-          onPressed: busy ? _stop : (canRun ? _start : null),
-          icon: Icon(busy ? Icons.pause : Icons.play_arrow, size: 17),
-          label: Text(busy
-              ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-              : (tk != null && tk.status == 'done'
-                  ? '已完成'
-                  : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                      ? '续跑任务'
-                      : '开始生成'))),
-          style: FilledButton.styleFrom(
-            backgroundColor: busy ? t.danger : null,
-            foregroundColor: busy ? Colors.white : null,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppConst.radiusCard)),
-          ),
-        ),
+      // 三端页头主操作按钮统一用 PrimaryActionButton,切换状态时大小位置不变
+      trailing: PrimaryActionButton(
+        onPressed: busy ? _stop : (canRun ? _start : null),
+        icon: busy ? Icons.pause : Icons.play_arrow,
+        label: busy
+            ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
+            : (tk != null && tk.status == 'done'
+                ? '已完成'
+                : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                    ? '续跑任务'
+                    : '开始生成')),
+        danger: busy,
       ),
     );
   }
