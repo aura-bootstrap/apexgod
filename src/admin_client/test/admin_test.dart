@@ -1034,10 +1034,11 @@ void main() {
               statusPosition.dx > machinePosition.dx),
       isTrue,
     );
-    expect(
-      t.getCenter(find.text('重置')).dy,
-      t.getCenter(find.text('查询')).dy,
-    );
+    final queryPosition = t.getCenter(find.text('查询'));
+    final resetPosition = t.getCenter(find.text('重置'));
+    expect(queryPosition.dy, resetPosition.dy);
+    expect(queryPosition.dx, lessThan(resetPosition.dx));
+    expect(find.text('按批次、前缀、状态或时间筛选'), findsOneWidget);
 
     await t.enterText(_field('授权码前缀'), 'ABC');
     await t.tap(find.text('查询'));
