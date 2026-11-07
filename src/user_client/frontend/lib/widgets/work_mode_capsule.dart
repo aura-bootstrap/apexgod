@@ -109,9 +109,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
   @override
   void initState() {
     super.initState();
-    _selected = widget.currentMode == WorkMode.ai
-        ? WorkMode.traditional
-        : WorkMode.ai;
+    _selected = widget.currentMode;
   }
 
   bool get _confirmDisabled =>

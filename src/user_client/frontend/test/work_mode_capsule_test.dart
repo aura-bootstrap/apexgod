@@ -65,7 +65,7 @@ void main() {
     expect(icon.color, tester.element(capsule).tokens.primaryInk);
   });
 
-  testWidgets('默认选中另一模式并展示精简双卡', (tester) async {
+  testWidgets('默认选中当前模式并展示精简双卡', (tester) async {
     await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => null);
     await openDialog(tester);
 
@@ -117,19 +117,19 @@ void main() {
       lessThan(tester.getTopLeft(find.byKey(const Key('work-mode-card-ai'))).dx),
     );
 
-    final targetCard = modeCard(tester, WorkMode.traditional);
-    expect(targetCard.color, Color.lerp(t.surface, t.primarySoft, .42));
-    expect((targetCard.shape! as RoundedRectangleBorder).side.color, t.primary);
+    final unselectedCard = modeCard(tester, WorkMode.traditional);
+    expect(unselectedCard.color, t.surface);
+    expect((unselectedCard.shape! as RoundedRectangleBorder).side.color, t.border);
     expect(tester.getSize(find.byKey(const Key('work-mode-card-traditional'))).height, 156);
     final currentCard = modeCard(tester, WorkMode.ai);
-    expect(currentCard.color, t.surface);
-    expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.border);
+    expect(currentCard.color, Color.lerp(t.surface, t.primarySoft, .42));
+    expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.primary);
     expect(find.byKey(const Key('work-mode-result')), findsNothing);
     expect(find.byKey(const Key('work-mode-transition')), findsNothing);
     expect(find.text('确认路径'), findsNothing);
     expect(find.text('选择当前模式时，无需重复切换。'), findsNothing);
-    expect(find.text('切换到切片模式'), findsOneWidget);
-    expect(confirmEnabled(tester), isTrue);
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(confirmEnabled(tester), isFalse);
   });
 
   testWidgets('右上角X与右下角关闭均不切换模式并关闭对话框', (tester) async {
@@ -209,7 +209,29 @@ void main() {
     expect(confirmEnabled(tester), isTrue);
   });
 
-  testWidgets('确认后切换到默认目标并关闭对话框', (tester) async {
+  testWidgets('未确认的选择在重新打开时重置为当前模式', (tester) async {
+    await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => null);
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
+    await tester.pumpAndSettle();
+    expect(confirmEnabled(tester), isTrue);
+
+    await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
+    await tester.pumpAndSettle();
+    await openDialog(tester);
+
+    final t = tester.element(find.byKey(const Key('work-mode-dialog'))).tokens;
+    final currentCard = modeCard(tester, WorkMode.ai);
+    expect(currentCard.color, Color.lerp(t.surface, t.primarySoft, .42));
+    expect((currentCard.shape! as RoundedRectangleBorder).side.color, t.primary);
+    final unselectedCard = modeCard(tester, WorkMode.traditional);
+    expect(unselectedCard.color, t.surface);
+    expect((unselectedCard.shape! as RoundedRectangleBorder).side.color, t.border);
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(confirmEnabled(tester), isFalse);
+  });
+
+  testWidgets('选择目标后确认切换并关闭对话框', (tester) async {
     final received = <WorkMode>[];
     await pumpCapsule(
       tester,
@@ -220,8 +242,13 @@ void main() {
       },
     );
     await openDialog(tester);
-    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(find.text('切换到切片模式'), findsOneWidget);
+    expect(confirmEnabled(tester), isFalse);
 
+    await tester.tap(find.byKey(const Key('work-mode-ai')));
+    await tester.pumpAndSettle();
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(confirmEnabled(tester), isTrue);
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
     expect(received, [WorkMode.ai]);
@@ -232,6 +259,8 @@ void main() {
     const reason = '当前有运行中或排队的任务，请先停止或等待完成后再切换。';
     await pumpCapsule(tester, current: WorkMode.ai, onSwitch: (_) async => reason);
     await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
 
