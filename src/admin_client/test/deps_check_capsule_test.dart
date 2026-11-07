@@ -45,6 +45,11 @@ Future<void> _openDialog(WidgetTester tester) async {
   await tester.pump();
 }
 
+Finder _rowText(String text) => find.descendant(
+      of: find.byKey(const Key('deps-list')),
+      matching: find.text(text),
+    );
+
 void main() {
   test('SSE 单项结果与完成帧逐帧解析', () async {
     final frames = await parseSseChunks(Stream.fromIterable(const [
@@ -81,6 +86,11 @@ void main() {
     final listRect = tester.getRect(find.byKey(const Key('deps-list')));
     expect(topBorderRect.height, 1);
     expect(topBorderRect.right, closeTo(listRect.right - 16, 0.01));
+    expect(
+      tester.getRect(find.byKey(const Key('deps-row-engine'))).top -
+          topBorderRect.bottom,
+      closeTo(12, 0.01),
+    );
     expect(topBorder.color, dialogContext.tokens.border);
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
         Theme.of(dialogContext).textTheme.headlineSmall;
@@ -110,13 +120,27 @@ void main() {
     expect(buttonTextStyle?.fontWeight, FontWeight.w600);
     expect(buttonTextStyle?.fontFamily, AppConst.fontFamily);
     expect(find.text('检查中'), findsOneWidget);
+    expect(find.byKey(const Key('deps-overview')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('deps-overview-ring'))),
+      const Size(132, 132),
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('deps-overview-total'))).data,
+      '${initialDepsRows(WorkMode.ai).length}',
+    );
+    expect(find.byKey(const Key('deps-legend-pass')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-degraded')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-waiting')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
 
     fake.result('engine', DepsStatus.pass, '引擎可用');
     await tester.pump();
-    expect(find.text('通过'), findsOneWidget);
+    expect(_rowText('通过'), findsOneWidget);
     expect(find.text('引擎可用'), findsOneWidget);
     fake.done();
     await tester.pumpAndSettle();
+    expect(find.text('共 1 项依赖能力 · 全部就绪'), findsOneWidget);
   });
 
   testWidgets('重检取消旧订阅并保留当前工作模式', (tester) async {

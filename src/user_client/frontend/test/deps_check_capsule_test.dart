@@ -60,6 +60,11 @@ Future<void> _emitAll(
   await tester.pumpAndSettle();
 }
 
+Finder _rowText(String text) => find.descendant(
+      of: find.byKey(const Key('deps-list')),
+      matching: find.text(text),
+    );
+
 Map<String, Rect> _rowRects(WidgetTester tester, List<String> ids) => {
       for (final id in ids)
         id: tester.getRect(find.byKey(Key('deps-row-$id'))),
@@ -106,6 +111,11 @@ void main() {
     final listRect = tester.getRect(find.byKey(const Key('deps-list')));
     expect(topBorderRect.height, 1);
     expect(topBorderRect.right, closeTo(listRect.right - 16, 0.01));
+    expect(
+      tester.getRect(find.byKey(Key('deps-row-${rows.first.id}'))).top -
+          topBorderRect.bottom,
+      closeTo(12, 0.01),
+    );
     expect(topBorder.color, dialogContext.tokens.border);
     final titleStyle = Theme.of(dialogContext).dialogTheme.titleTextStyle ??
         Theme.of(dialogContext).textTheme.headlineSmall;
@@ -135,6 +145,19 @@ void main() {
     expect(buttonTextStyle?.fontWeight, FontWeight.w600);
     expect(buttonTextStyle?.fontFamily, AppConst.fontFamily);
     expect(find.text('检查中'), findsNWidgets(rows.length));
+    expect(find.byKey(const Key('deps-overview')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('deps-overview-ring'))),
+      const Size(132, 132),
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('deps-overview-total'))).data,
+      '${rows.length}',
+    );
+    expect(find.byKey(const Key('deps-legend-pass')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-degraded')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-waiting')), findsOneWidget);
+    expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
     for (final row in rows) {
       expect(find.byKey(Key('deps-row-${row.id}')), findsOneWidget);
       expect(find.text(row.label), findsOneWidget);
@@ -151,12 +174,12 @@ void main() {
 
     fake.result(ids.first, DepsStatus.pass);
     await tester.pump();
-    expect(find.text('通过'), findsOneWidget);
-    expect(find.text('检查中'), findsNWidgets(ids.length - 1));
+    expect(_rowText('通过'), findsOneWidget);
+    expect(_rowText('检查中'), findsNWidgets(ids.length - 1));
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
 
     await _emitAll(tester, fake, WorkMode.traditional);
-    expect(find.text('通过'), findsNWidgets(ids.length));
+    expect(_rowText('通过'), findsNWidgets(ids.length));
   });
 
   testWidgets('结果、长明细与清单外帧均不改变布局', (tester) async {
@@ -197,9 +220,11 @@ void main() {
       'mask': '缺少 mode1 模板集',
     });
 
-    expect(find.text('缺失'), findsOneWidget);
+    expect(_rowText('缺失'), findsOneWidget);
     expect(find.text('缺少 mode1 模板集'), findsOneWidget);
-    expect(find.text('降级可用'), findsNWidgets(3));
+    expect(_rowText('降级可用'), findsNWidgets(3));
+    expect(find.byKey(const Key('deps-legend-fail')), findsOneWidget);
+    expect(find.text('3 项降级可用 · 不影响开始任务'), findsOneWidget);
     expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
   });
 

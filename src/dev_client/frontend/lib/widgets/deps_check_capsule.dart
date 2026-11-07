@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -159,6 +160,17 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
     }
   }
 
+  String get _footerNote {
+    final degraded = _rows.where((row) => row.status == DepsStatus.degraded).length;
+    final waiting = _rows.where((row) => row.status == DepsStatus.checking).length;
+    if (_engineDown) return '引擎未连接 · 检查已中断';
+    if (_depsError != null) return '检查失败 · 可重新检查';
+    if (_streaming) return '正在检查 ${_rows.length} 项依赖能力…';
+    if (degraded > 0) return '$degraded 项降级可用 · 不影响开始任务';
+    if (waiting > 0) return '$waiting 项待完成';
+    return '共 ${_rows.length} 项依赖能力 · 全部就绪';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -182,7 +194,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
               _DepsHeader(mode: widget.currentMode),
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-                child: _DepsRunStrip(rows: _rows, streaming: _streaming),
+                child: _DepsOverview(rows: _rows, streaming: _streaming),
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 16),
@@ -196,7 +208,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                 fit: FlexFit.loose,
                 child: SingleChildScrollView(
                   key: const Key('deps-list'),
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -207,7 +219,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                 ),
               ),
               _DepsNotice(engineDown: _engineDown, depsError: _depsError),
-              _DepsFooter(onRecheck: _runCheck),
+              _DepsFooter(onRecheck: _runCheck, note: _footerNote),
             ],
           ),
         ),
@@ -257,136 +269,261 @@ class _DepsHeader extends StatelessWidget {
   }
 }
 
-class _DepsRunStrip extends StatelessWidget {
+class _DepsOverview extends StatelessWidget {
   final List<DepsRow> rows;
   final bool streaming;
-  const _DepsRunStrip({required this.rows, required this.streaming});
+  const _DepsOverview({required this.rows, required this.streaming});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final passed = rows.where((row) => row.status == DepsStatus.pass).length;
     final degraded = rows.where((row) => row.status == DepsStatus.degraded).length;
+    final failed = rows.where((row) => row.status == DepsStatus.fail).length;
     final waiting = rows.where((row) => row.status == DepsStatus.checking).length;
-    final complete = rows.length - waiting;
+    final idle = Color.lerp(t.surface, t.faint, .40)!;
     final title = streaming
         ? '正在检查依赖环境'
         : waiting == 0
             ? '依赖检查已完成'
             : '检查已暂停';
-    return Container(
-      height: 66,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Color.lerp(t.surface, t.primarySoft, .24)!,
-            Color.lerp(t.surface, t.primarySoft, .55)!,
-          ],
-        ),
-        border: Border.all(color: Color.lerp(t.primarySoft, t.primary, .10)!),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 14,
-            right: 14,
-            top: 13,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: streaming
-                      ? CircularProgressIndicator(strokeWidth: 1.7, color: t.primary)
-                      : null,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: title,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: t.ink,
-                          ),
-                        ),
-                        TextSpan(
-                          text: '  无需等待，可先查看各项用途',
-                          style: TextStyle(fontSize: 10.5, color: t.dim),
-                        ),
-                      ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 198,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      _SummaryPill(text: '$passed 通过', color: t.success),
-                      const SizedBox(width: 6),
-                      _SummaryPill(text: '$degraded 降级', color: t.warn),
-                      const SizedBox(width: 6),
-                      _SummaryPill(text: '$waiting 待完成', color: t.faint),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            left: 14,
-            right: 14,
-            bottom: 9,
-            height: 3,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: ColoredBox(
-                color: t.primarySoft.withValues(alpha: .65),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: rows.isEmpty ? 0 : complete / rows.length,
-                    child: ColoredBox(color: t.primary, child: const SizedBox.expand()),
+    final subtitle = streaming ? '正在逐项检测，结果实时更新' : '无需等待，可先查看各项用途';
+    final degradedNames = rows
+        .where((row) => row.status == DepsStatus.degraded)
+        .map((row) => row.label)
+        .join(' · ');
+    final failedNames = rows
+        .where((row) => row.status == DepsStatus.fail)
+        .map((row) => row.label)
+        .join(' · ');
+    return Row(
+      key: const Key('deps-overview'),
+      children: [
+        SizedBox(
+          width: 132,
+          height: 132,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  key: const Key('deps-overview-ring'),
+                  painter: _DepsRingPainter(
+                    total: rows.length,
+                    passed: passed,
+                    degraded: degraded,
+                    failed: failed,
+                    passColor: t.success,
+                    warnColor: t.warn,
+                    failColor: t.danger,
+                    idleColor: idle,
                   ),
                 ),
               ),
-            ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${rows.length}',
+                    key: const Key('deps-overview-total'),
+                    style: TextStyle(
+                      fontSize: 28,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.6,
+                      color: t.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('项依赖', style: TextStyle(fontSize: 10, color: t.faint)),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 22),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: t.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: t.faint),
+              ),
+              const SizedBox(height: 12),
+              _DepsLegendRow(
+                key: const Key('deps-legend-pass'),
+                dot: t.success,
+                count: passed,
+                label: '通过',
+                note: '核心能力就绪',
+              ),
+              const SizedBox(height: 7),
+              _DepsLegendRow(
+                key: const Key('deps-legend-degraded'),
+                dot: t.warn,
+                count: degraded,
+                label: '降级可用',
+                note: degradedNames.isEmpty ? '无降级项' : degradedNames,
+              ),
+              const SizedBox(height: 7),
+              _DepsLegendRow(
+                key: const Key('deps-legend-waiting'),
+                dot: idle,
+                count: waiting,
+                label: '待完成',
+                note: waiting == 0 ? '无阻塞项' : '等待检查结果',
+              ),
+              if (failed > 0) ...[
+                const SizedBox(height: 7),
+                _DepsLegendRow(
+                  key: const Key('deps-legend-fail'),
+                  dot: t.danger,
+                  count: failed,
+                  label: '缺失',
+                  note: failedNames,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _SummaryPill extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _SummaryPill({required this.text, required this.color});
+class _DepsLegendRow extends StatelessWidget {
+  final Color dot;
+  final int count;
+  final String label;
+  final String note;
+  const _DepsLegendRow({
+    super.key,
+    required this.dot,
+    required this.count,
+    required this.label,
+    required this.note,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 62,
-      height: 20,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: context.tokens.surface.withValues(alpha: .82),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color),
-      ),
+    final t = context.tokens;
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: dot),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          '$count',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: dot,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(fontSize: 11.5, color: t.dim)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 10, color: t.faint),
+          ),
+        ),
+      ],
     );
   }
+}
+
+class _DepsRingPainter extends CustomPainter {
+  final int total;
+  final int passed;
+  final int degraded;
+  final int failed;
+  final Color passColor;
+  final Color warnColor;
+  final Color failColor;
+  final Color idleColor;
+
+  const _DepsRingPainter({
+    required this.total,
+    required this.passed,
+    required this.degraded,
+    required this.failed,
+    required this.passColor,
+    required this.warnColor,
+    required this.failColor,
+    required this.idleColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 19.0;
+    final center = size.center(Offset.zero);
+    final rect = Rect.fromCircle(
+      center: center,
+      radius: (size.shortestSide - stroke) / 2,
+    );
+    canvas.drawCircle(
+      center,
+      rect.width / 2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..color = idleColor,
+    );
+    if (total <= 0) return;
+    var start = -math.pi / 2;
+    void segment(int count, Color color) {
+      if (count <= 0) return;
+      final sweep = 2 * math.pi * count / total;
+      canvas.drawArc(
+        rect,
+        start,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..color = color,
+      );
+      start += sweep;
+    }
+
+    segment(passed, passColor);
+    segment(degraded, warnColor);
+    segment(failed, failColor);
+  }
+
+  @override
+  bool shouldRepaint(_DepsRingPainter old) =>
+      old.total != total ||
+      old.passed != passed ||
+      old.degraded != degraded ||
+      old.failed != failed ||
+      old.passColor != passColor ||
+      old.warnColor != warnColor ||
+      old.failColor != failColor ||
+      old.idleColor != idleColor;
 }
 
 class _DepsNotice extends StatelessWidget {
@@ -435,7 +572,8 @@ class _DepsNotice extends StatelessWidget {
 
 class _DepsFooter extends StatelessWidget {
   final VoidCallback onRecheck;
-  const _DepsFooter({required this.onRecheck});
+  final String note;
+  const _DepsFooter({required this.onRecheck, required this.note});
 
   @override
   Widget build(BuildContext context) {
@@ -449,7 +587,16 @@ class _DepsFooter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Spacer(),
+          Expanded(
+            child: Text(
+              note,
+              key: const Key('deps-check-footer-note'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: t.faint),
+            ),
+          ),
+          const SizedBox(width: 12),
           TextButton(
             key: const Key('deps-check-dialog-close'),
             onPressed: () => Navigator.pop(context),
