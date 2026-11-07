@@ -468,14 +468,15 @@ void main() {
         of: find.text('立即开始运行'), matching: find.byType(FilledButton)));
     expect(run.onPressed, isNull);
 
-    // ffmpeg 就绪(模拟状态机迁移 → AppState 刷新):按钮解禁,状态行变绿
+    // ffmpeg 就绪(模拟状态机迁移 → AppState 刷新):按钮解禁,状态行隐藏
     st.ffmpegReady = true;
     st.ffmpegPhase = 'ready';
     st.ffmpegSource = '内置';
     st.ffmpegInfo = 'ffmpeg 就绪(内置)';
     st.notifyListeners();
     await t.pumpAndSettle();
-    expect(find.textContaining('可以创建任务'), findsOneWidget);
+    expect(find.text('ffmpeg'), findsNothing);
+    expect(find.textContaining('可以创建任务'), findsNothing);
     create = t.widget(find.ancestor(
         of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
     expect(create.onPressed, isNotNull);

@@ -624,41 +624,34 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             style: TextStyle(fontSize: 11.5, color: t.primaryInk)),
       ],
       const SizedBox(height: 10),
-      // ffmpeg 状态(需求:最后一步显示;未就绪时阻塞创建,就绪后自动解禁)
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 76,
-          child: Text('ffmpeg',
-              style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
-        ),
-        Expanded(
-          child: Row(children: [
-            Icon(
-              st.ffmpegReady
-                  ? Icons.check_circle
-                  : (st.ffmpegPhase == 'failed'
-                      ? Icons.error_outline
-                      : Icons.hourglass_top),
-              size: 14,
-              color: st.ffmpegReady
-                  ? t.success
-                  : (st.ffmpegPhase == 'failed' ? t.danger : t.warn),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                st.ffmpegReady
-                    ? 'ffmpeg 已就绪(${st.ffmpegSource}),可以创建任务'
-                    : '${st.ffmpegInfo},就绪前不能创建任务',
+      // 就绪状态由依赖检查统一展示;未就绪时仍提示并阻塞创建
+      if (!st.ffmpegReady)
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: 76,
+            child: Text('ffmpeg',
                 style: TextStyle(
-                    fontSize: 12.5,
-                    color: st.ffmpegReady ? t.success : t.danger),
+                    fontSize: 12.5, fontWeight: FontWeight.w600, color: t.dim)),
+          ),
+          Expanded(
+            child: Row(children: [
+              Icon(
+                st.ffmpegPhase == 'failed'
+                    ? Icons.error_outline
+                    : Icons.hourglass_top,
+                size: 14,
+                color: st.ffmpegPhase == 'failed' ? t.danger : t.warn,
               ),
-            ),
-          ]),
-        ),
-      ]),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '${st.ffmpegInfo},就绪前不能创建任务',
+                  style: TextStyle(fontSize: 12.5, color: t.danger),
+                ),
+              ),
+            ]),
+          ),
+        ]),
       const Spacer(),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),

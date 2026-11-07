@@ -99,7 +99,7 @@ Future<void> _pumpWizardToStep4(WidgetTester t, AppState st) async {
 void main() {
   setUpAll(_loadCjkFont);
 
-  testWidgets('golden: 向导第四步 ffmpeg 已就绪(绿,可创建)', (t) async {
+  testWidgets('golden: 向导第四步 ffmpeg 已就绪(隐藏状态行,可创建)', (t) async {
     await _pumpWizardToStep4(t, _state(ready: true));
     await expectLater(find.byType(AlertDialog),
         matchesGoldenFile('goldens/wizard_step4_ffmpeg_ready.png'));
