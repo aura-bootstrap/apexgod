@@ -151,10 +151,7 @@ class _UsersPageState extends State<UsersPage> {
           icon: Icons.people_alt,
           breadcrumb: '授权管理',
           title: '账号管理',
-          subtitle: Text(
-            'root 只管账号:创建 admin、禁用/启用、重置密码、删除。业务数据请用 admin 账号登录管理。',
-            style: TextStyle(fontSize: 12, color: t.dim),
-          ),
+          subtitle: 'root 只管账号:创建 admin、禁用/启用、重置密码、删除。业务数据请用 admin 账号登录管理。',
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

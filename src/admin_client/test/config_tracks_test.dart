@@ -2152,14 +2152,14 @@ void main() {
     final navigation = find.byKey(const Key('config-section-nav-templates'));
     final windowCard = tester.getRect(card);
     final windowNavigationLeft = tester.getTopLeft(navigation).dx;
-    expect(windowCard.right, 1252);
+    expect(windowCard.right, 1256);
 
     tester.view.physicalSize = const Size(2560, 1080);
     await tester.pumpAndSettle();
 
     final fullscreenCard = tester.getRect(card);
     expect(fullscreenCard.left, windowCard.left);
-    expect(fullscreenCard.right, 2532);
+    expect(fullscreenCard.right, 2536);
     expect(fullscreenCard.width - windowCard.width, 1280);
     expect(tester.getTopLeft(navigation).dx, windowNavigationLeft);
     expect(tester.takeException(), isNull);
@@ -2191,7 +2191,7 @@ void main() {
     expect(navigation, findsNothing);
     expect(tester.widget<IconButton>(toggle).tooltip, '显示导航');
     expect(tester.getTopLeft(firstCard).dx, lessThan(expandedLeft));
-    expect(tester.getTopLeft(firstCard).dx, 264);
+    expect(tester.getTopLeft(firstCard).dx, 260);
 
     await tester.tap(toggle);
     await tester.pumpAndSettle();

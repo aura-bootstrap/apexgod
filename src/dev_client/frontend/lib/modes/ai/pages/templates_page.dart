@@ -220,16 +220,13 @@ class _TemplatesPageState extends State<TemplatesPage> {
             : (st.templateTotal + st.templatePageSize - 1) ~/ st.templatePageSize;
         return CenteredContent(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
             children: [
               PageBanner(
                 icon: Icons.article_outlined,
                 breadcrumb: '用户配置',
                 title: '模板管理',
-                subtitle: Text(
-                  '模板在本地编辑和浏览，支持离线操作；每次保存都会追加不可变版本。',
-                  style: TextStyle(fontSize: 12, color: t.dim),
-                ),
+                subtitle: '模板在本地编辑和浏览，支持离线操作；每次保存都会追加不可变版本。',
                 trailing: Wrap(
                   spacing: 8,
                   runSpacing: 8,

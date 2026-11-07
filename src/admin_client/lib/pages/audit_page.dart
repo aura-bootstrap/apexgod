@@ -832,10 +832,7 @@ class _AuditPageState extends State<AuditPage> {
           icon: Icons.receipt_long,
           breadcrumb: '授权管理',
           title: '审计',
-          subtitle: Text(
-            '按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
-            style: TextStyle(fontSize: 12, color: t.dim),
-          ),
+          subtitle: '按授权码查操作链(生成/封禁/解封/解绑/激活/参数更新),明细全文明文',
           trailing: FilledButton.icon(
             onPressed: rows == null || rows.isEmpty ? null : _exportCsv,
             icon: const Icon(Icons.download_outlined, size: 15),

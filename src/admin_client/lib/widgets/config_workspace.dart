@@ -230,7 +230,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             child: Column(
               children: [
                 _headerBanner(),
@@ -267,7 +267,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                           thumbVisibility: true,
                           child: SingleChildScrollView(
                             controller: _scrollController,
-                            padding: const EdgeInsets.fromLTRB(28, 0, 28, 28),
+                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -288,7 +288,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                             SizedBox(
                               width: 212,
                               child: SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(28, 0, 0, 28),
+                                padding: const EdgeInsets.fromLTRB(24, 0, 0, 28),
                                 child: SizedBox(
                                   width: 184,
                                   child: _navigation(false),
@@ -304,8 +304,8 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
                               child: SingleChildScrollView(
                                 controller: _scrollController,
                                 padding: EdgeInsets.only(
-                                  left: _navigationVisible ? 0 : 28,
-                                  right: 28,
+                                  left: _navigationVisible ? 0 : 24,
+                                  right: 24,
                                   bottom: 28,
                                 ),
                                 child: Column(
@@ -332,9 +332,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
       icon: widget.icon,
       breadcrumb: widget.sectionLabel,
       title: widget.title,
-      subtitle: widget.subtitle.isEmpty
-          ? null
-          : Text(widget.subtitle, style: TextStyle(fontSize: 12, color: t.dim)),
+      subtitle: widget.subtitle.isEmpty ? null : widget.subtitle,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

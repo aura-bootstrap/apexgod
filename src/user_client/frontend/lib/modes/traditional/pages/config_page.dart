@@ -156,13 +156,12 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             child: PageBanner(
               icon: _navIcon(active.navId),
               breadcrumb: '配置',
               title: active.title,
-              subtitle: Text(active.subtitle,
-                  style: TextStyle(fontSize: 12, color: t.dim)),
+              subtitle: active.subtitle,
               trailing: wide
                   ? IconButton(
                       key: const Key('config-navigation-toggle'),
@@ -191,7 +190,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                   SizedBox(
                     width: 208,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
+                      padding: const EdgeInsets.fromLTRB(24, 14, 12, 24),
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -231,8 +230,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                   child: ListView(
                     key: ValueKey('config-body-${active.navId}'),
                     padding: showNav
-                        ? const EdgeInsets.fromLTRB(4, 14, 28, 24)
-                        : const EdgeInsets.fromLTRB(28, 14, 28, 24),
+                        ? const EdgeInsets.fromLTRB(4, 14, 24, 24)
+                        : const EdgeInsets.fromLTRB(24, 14, 24, 24),
                     children: [
                       if (active.navId == 'encoding') ...[
                         _FFmpegStatus(state: st),
@@ -519,16 +518,24 @@ class _ServerManagedPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    var icon = Icons.settings;
+    for (final item in navConfig) {
+      if (item.id == page.navId) {
+        icon = item.icon;
+        break;
+      }
+    }
     return CenteredContent(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
-          Text(page.title,
-              style: TextStyle(
-                  fontSize: 21, fontWeight: FontWeight.w700, color: t.ink)),
-          const SizedBox(height: 4),
-          Text(page.subtitle, style: TextStyle(fontSize: 12.5, color: t.dim)),
-          const SizedBox(height: 18),
+          PageBanner(
+            icon: icon,
+            breadcrumb: '配置',
+            title: page.title,
+            subtitle: page.subtitle,
+          ),
+          const SizedBox(height: 14),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),

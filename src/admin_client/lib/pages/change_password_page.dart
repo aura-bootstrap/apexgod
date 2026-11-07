@@ -87,10 +87,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           icon: Icons.password,
           breadcrumb: '授权管理',
           title: '修改密码',
-          subtitle: Text(
-            '修改成功后当前会话立即失效,需用新密码重新登录。',
-            style: TextStyle(fontSize: 12, color: t.dim),
-          ),
+          subtitle: '修改成功后当前会话立即失效,需用新密码重新登录。',
         ),
         const SizedBox(height: 16),
         ConstrainedBox(

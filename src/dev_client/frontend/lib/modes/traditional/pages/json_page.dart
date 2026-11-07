@@ -61,14 +61,13 @@ class _JsonPageViewState extends State<JsonPageView> {
         : (st.savePhase == SavePhase.failed ? '保存失败:${st.saveError}' : '');
     return CenteredContent(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
           PageBanner(
             icon: Icons.data_object,
             breadcrumb: '配置',
             title: '文本配置',
-            subtitle: Text('与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
-                style: TextStyle(fontSize: 12, color: t.dim)),
+            subtitle: '与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
             trailing: OutlinedButton.icon(
               onPressed: _copy,
               icon: const Icon(Icons.copy_all, size: 15),

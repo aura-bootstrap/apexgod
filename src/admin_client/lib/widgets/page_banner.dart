@@ -2,27 +2,42 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
+/// 方案 C 页头:品牌浅色渐变横幅 + 装饰圆弧 + 白面磁贴图标 + 面包屑/标题/副标题 + 右侧 trailing。
+/// 浅色底/描边/装饰色一律 Color.lerp 自本客户端主题 token,自动跟随各端主色调。
+///
+/// 三端页头尺寸必须完全一致:副标题固定单行([subtitle] 超出省略),
+/// 每页都必须给副标题文案(缺文案就补一句);复杂单行副标题用 [subtitleWidget],
+/// 且由调用方自行保证不换行。
 class PageBanner extends StatelessWidget {
   final IconData icon;
   final String breadcrumb;
   final String title;
-  final Widget? subtitle;
+  final String? subtitle;
+  final Widget? subtitleWidget;
   final Widget? trailing;
-
   const PageBanner({
     super.key,
     required this.icon,
-    required this.breadcrumb,
+    this.breadcrumb = '',
     required this.title,
     this.subtitle,
+    this.subtitleWidget,
     this.trailing,
-  });
+  }) : assert(subtitle == null || subtitleWidget == null);
+
+  /// 横幅/白面磁贴/幽灵按钮描边:比浅色底深一档。
+  static Color softBorder(AppTokens t) =>
+      Color.lerp(t.primarySoft, t.primary, 0.10)!;
+
+  /// 装饰圆弧色:浅色底与主色之间。
+  static Color softDeco(AppTokens t) =>
+      Color.lerp(t.primarySoft, t.primary, 0.30)!;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final border = Color.lerp(t.primarySoft, t.primary, 0.10)!;
-    final deco = Color.lerp(t.primarySoft, t.primary, 0.30)!;
+    final border = softBorder(t);
+    final deco = softDeco(t);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -91,16 +106,24 @@ class PageBanner extends StatelessWidget {
                         ),
                       Text(
                         title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
                           color: t.ink,
                         ),
                       ),
-                      if (subtitle != null)
+                      if (subtitle != null || subtitleWidget != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
-                          child: subtitle!,
+                          child: subtitleWidget ??
+                              Text(
+                                subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: t.dim),
+                              ),
                         ),
                     ],
                   ),
@@ -114,6 +137,7 @@ class PageBanner extends StatelessWidget {
     );
   }
 
+  /// 装饰圆弧:仅描边的半透明圆,压低存在感。
   Widget _decoArc(double size, Color color) => Container(
         width: size,
         height: size,

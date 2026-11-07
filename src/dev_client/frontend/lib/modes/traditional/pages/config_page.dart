@@ -152,13 +152,12 @@ class _ConfigPageViewState extends State<ConfigPageView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             child: PageBanner(
               icon: _navIcon(active.navId),
               breadcrumb: '配置',
               title: active.title,
-              subtitle: Text(active.subtitle,
-                  style: TextStyle(fontSize: 12, color: t.dim)),
+              subtitle: active.subtitle,
               trailing: wide
                   ? IconButton(
                       key: const Key('config-navigation-toggle'),
@@ -187,7 +186,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                   SizedBox(
                     width: 208,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(28, 14, 12, 24),
+                      padding: const EdgeInsets.fromLTRB(24, 14, 12, 24),
                       child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -227,8 +226,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                   child: ListView(
                     key: ValueKey('config-body-${active.navId}'),
                     padding: showNav
-                        ? const EdgeInsets.fromLTRB(4, 14, 28, 24)
-                        : const EdgeInsets.fromLTRB(28, 14, 28, 24),
+                        ? const EdgeInsets.fromLTRB(4, 14, 24, 24)
+                        : const EdgeInsets.fromLTRB(24, 14, 24, 24),
                     children: [
                       for (final g in active.groups) ...[
                         _GroupCard(

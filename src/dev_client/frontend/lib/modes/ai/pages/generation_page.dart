@@ -202,15 +202,12 @@ class _GenerationPageState extends State<GenerationPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 24, 28, 0),
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
                   child: PageBanner(
                     icon: Icons.tune,
                     breadcrumb: '用户配置',
                     title: '生成配置',
-                    subtitle: Text(
-                      '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
-                      style: TextStyle(fontSize: 12, color: t.dim),
-                    ),
+                    subtitle: '配置在本地编辑和浏览，支持离线操作；保存会追加不可变版本，旧任务不变。',
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       FilledButton.icon(
                         key: const Key('save-generation-button'),

@@ -146,16 +146,14 @@ class _TasksPageState extends State<TasksPage> {
     return CenteredContent(
       child: ListView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
           PageBanner(
             icon: Icons.task_alt,
             breadcrumb: '工作区',
             title: '任务',
-            subtitle: Text(
-                '上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'
+            subtitle: '上传单张正脸截图并选择文本模板，跟踪预检、微调、生成和本地交付'
                 '${st.taskTotal > 0 ? '；共 ${st.taskTotal} 个任务' : ''}',
-                style: TextStyle(fontSize: 12, color: t.dim)),
             trailing: Tooltip(
               message: st.templates.isEmpty ? '请先在「模板管理」创建本地模板' : '草稿离线创建；运行时才连接生成服务',
               child: FilledButton.icon(

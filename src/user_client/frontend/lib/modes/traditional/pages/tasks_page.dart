@@ -175,16 +175,14 @@ class _TasksPageState extends State<TasksPage> {
     return CenteredContent(
       child: ListView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
           PageBanner(
             icon: Icons.task_alt,
             breadcrumb: '工作区',
             title: '任务',
-            subtitle: Text(
-                '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
+            subtitle: '创建任务后可随时运行(断点续跑);同时只跑一个,其余排队自动逐个运行;点击卡片跳转运行页'
                 '${st.taskTotal > 0 ? ';共 ${st.taskTotal} 个任务' : ''}',
-                style: TextStyle(fontSize: 12, color: t.dim)),
             // 无手动刷新键:SSE 事件(任务完成/队列变化)+ 切页对账已全覆盖自动刷新
             // 唯一主操作:弧角长方体(与卡片同族圆角 12),常规大小
             // 未激活授权码时禁用(授权闸门:引擎也会 409,前端先拦)

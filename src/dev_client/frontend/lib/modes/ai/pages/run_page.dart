@@ -99,7 +99,7 @@ class _RunPageState extends State<RunPage> {
       child: Column(children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
             children: [
               _header(context, tk),
               const SizedBox(height: 16),
@@ -131,12 +131,9 @@ class _RunPageState extends State<RunPage> {
         icon: Icons.play_circle_outline,
         breadcrumb: '工作区',
         title: '运行',
-        subtitle: Text(
-            tk == null
-                ? '尚未选择任务——到「任务」页创建或点击一个任务'
-                : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
-            style: TextStyle(fontSize: 12, color: t.dim),
-            overflow: TextOverflow.ellipsis),
+        subtitle: tk == null
+            ? '尚未选择任务——到「任务」页创建或点击一个任务'
+            : '${tk.name} · ${tk.id}${st.activeTaskIds.length > 1 ? ' · ${st.activeTaskIds.length} 个活动任务' : ''}',
         trailing: active
             ? Container(
                 padding:

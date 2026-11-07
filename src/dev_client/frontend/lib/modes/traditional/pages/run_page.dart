@@ -108,7 +108,7 @@ class _RunPageState extends State<RunPage> {
       child: Column(children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
             children: [
               _header(context),
               const SizedBox(height: 16),
@@ -202,6 +202,7 @@ class _RunPageState extends State<RunPage> {
       subtitle = tk == null
           ? Text(
               '尚未选择任务——到「任务」页创建或点击一个任务',
+              maxLines: 1,
               style: TextStyle(fontSize: 12, color: t.dim),
               overflow: TextOverflow.ellipsis,
             )
@@ -225,7 +226,7 @@ class _RunPageState extends State<RunPage> {
       icon: Icons.play_circle_outline,
       breadcrumb: '工作区',
       title: '运行',
-      subtitle: subtitle,
+      subtitleWidget: subtitle,
       // 主按钮=开始生成/暂停同一颗的两种状态:
       // 空闲且可跑 → 开始生成/续跑;忙 → 暂停(队列非空时「暂停全部」,红色);
       // 已完成/未选任务 → 禁用。ffmpeg 未就绪不禁用:允许点击,
