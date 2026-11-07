@@ -1038,12 +1038,14 @@ void main() {
     );
     expect(batchPosition.dy, keyPrefixPosition.dy);
     expect(keyPrefixPosition.dy, machinePosition.dy);
+    expect(machinePosition.dy, statusPosition.dy);
     expect(statusPosition.dy, fromPosition.dy);
     expect(fromPosition.dy, toPosition.dy);
-    expect(statusPosition.dy, greaterThan(machinePosition.dy));
-    expect(statusPosition.dx, batchPosition.dx);
-    expect(fromPosition.dx, keyPrefixPosition.dx);
-    expect(toPosition.dx, machinePosition.dx);
+    expect(batchPosition.dx, lessThan(keyPrefixPosition.dx));
+    expect(keyPrefixPosition.dx, lessThan(machinePosition.dx));
+    expect(machinePosition.dx, lessThan(statusPosition.dx));
+    expect(statusPosition.dx, lessThan(fromPosition.dx));
+    expect(fromPosition.dx, lessThan(toPosition.dx));
     final queryPosition = t.getCenter(find.text('查询'));
     final resetPosition = t.getCenter(find.text('重置'));
     expect(queryPosition.dy, resetPosition.dy);
