@@ -254,6 +254,65 @@ class _VersionsPageState extends State<VersionsPage> {
       listenable: widget.state,
       builder: (context, _) {
         final narrow = MediaQuery.of(context).size.width < 720;
+        final versionBadge = _hist.isNotEmpty
+            ? Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: t.primarySoft,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '当前版本 ${_hist.first.version}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: t.primaryInk,
+                  ),
+                ),
+              )
+            : null;
+        final actions = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('copy-btn'),
+              onPressed: _picked.length == 1
+                  ? () => _copyVersion(_picked[0])
+                  : null,
+              icon: const Icon(Icons.copy_all, size: 15),
+              label: const Text('拷贝配置'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('rollback-btn'),
+              onPressed: _picked.length == 1 ? _rollback : null,
+              icon: const Icon(Icons.history, size: 15),
+              label: const Text('回滚配置'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+              ),
+            ),
+            FilledButton.icon(
+              key: const Key('paste-create-btn'),
+              onPressed: widget.state.config.isEmpty ? null : _pasteCreate,
+              icon: const Icon(Icons.content_paste_go, size: 15),
+              label: const Text('新建版本'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+            ),
+          ],
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
           child: Column(
@@ -266,52 +325,70 @@ class _VersionsPageState extends State<VersionsPage> {
                 subtitle: Text(
                     '保存即追加不可变版本;单击查看、Ctrl+单击两版红−/绿+对比;可拷贝/回滚,回滚同样产生新版本',
                     style: TextStyle(fontSize: 12, color: t.dim)),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (_hist.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.primarySoft,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        '当前版本 ${_hist.first.version}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: t.primaryInk,
+                trailing: versionBadge,
+              ),
+              const SizedBox(height: 10),
+              // 独立工具条:左侧版本计数提示,右侧操作按钮
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.ink.withValues(alpha: .04),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 15, color: t.faint),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          style: TextStyle(fontSize: 12, color: t.dim),
+                          children: [
+                            const TextSpan(text: '共 '),
+                            TextSpan(
+                              text: '${_hist.length}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: t.ink,
+                              ),
+                            ),
+                            const TextSpan(text: ' 个版本'),
+                            if (_picked.isNotEmpty) ...[
+                              const TextSpan(text: ' · '),
+                              TextSpan(
+                                text: _picked.length == 2 ? '当前对比 ' : '当前查看 ',
+                              ),
+                              TextSpan(
+                                text: _picked.length == 2
+                                    ? 'v${_picked[0]} ↔ v${_picked[1]}'
+                                    : 'v${_picked[0]}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: t.ink,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  if (_hist.isNotEmpty) const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    key: const Key('copy-btn'),
-                    onPressed: _picked.length == 1
-                        ? () => _copyVersion(_picked[0])
-                        : null,
-                    icon: const Icon(Icons.copy_all, size: 15),
-                    label: const Text('拷贝配置'),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    key: const Key('rollback-btn'),
-                    onPressed: _picked.length == 1 ? _rollback : null,
-                    icon: const Icon(Icons.history, size: 15),
-                    label: const Text('回滚配置'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    key: const Key('paste-create-btn'),
-                    onPressed: widget.state.config.isEmpty
-                        ? null
-                        : _pasteCreate,
-                    icon: const Icon(Icons.content_paste_go, size: 15),
-                    label: const Text('新建版本'),
-                  ),
-                ]),
+                    const SizedBox(width: 16),
+                    actions,
+                  ],
+                ),
               ),
               const SizedBox(height: 6),
               Text(

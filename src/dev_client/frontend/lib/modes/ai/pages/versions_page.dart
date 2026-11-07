@@ -320,6 +320,75 @@ class _VersionsPageState extends State<VersionsPage> {
             _activeId,
           for (final item in st.templates) item.id,
         ];
+        final versionBadge = _history.isNotEmpty
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  border: Border.all(color: PageBanner.softBorder(t)),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '当前版本 ${_history.first.version}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: t.primaryInk,
+                  ),
+                ),
+              )
+            : null;
+        final actions = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('copy-version-button'),
+              onPressed: !_busy && _picked.length == 1
+                  ? () => _copyVersion(_picked.single)
+                  : null,
+              icon: const Icon(Icons.copy_all, size: 15),
+              label: const Text('复制 JSON'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('duplicate-template-button'),
+              onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
+                  ? _duplicate
+                  : null,
+              icon: const Icon(Icons.content_copy, size: 15),
+              label: const Text('复制新 ID'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('rollback-template-button'),
+              onPressed: !_busy && _picked.length == 1 ? _rollback : null,
+              icon: const Icon(Icons.history, size: 15),
+              label: const Text('回滚版本'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+              ),
+            ),
+            FilledButton.icon(
+              key: const Key('paste-template-button'),
+              onPressed: _busy ? null : _pasteCreate,
+              icon: const Icon(Icons.content_paste_go, size: 15),
+              label: const Text('新建版本'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+            ),
+          ],
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
           child: Column(
@@ -333,55 +402,68 @@ class _VersionsPageState extends State<VersionsPage> {
                   '模板每次保存追加不可变版本,旧任务继续使用原快照;单击查看、Ctrl+单击两版对比,可回滚',
                   style: TextStyle(fontSize: 12, color: t.dim),
                 ),
-                trailing: Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
+                trailing: versionBadge,
+              ),
+              const SizedBox(height: 10),
+              // 独立工具条:左侧版本计数提示,右侧操作按钮
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  border: Border.all(color: t.border),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.ink.withValues(alpha: .04),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
                   children: [
-                    if (_history.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          border: Border.all(color: PageBanner.softBorder(t)),
-                          borderRadius: BorderRadius.circular(99),
+                    Icon(Icons.info_outline, size: 15, color: t.faint),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          style: TextStyle(fontSize: 12, color: t.dim),
+                          children: [
+                            const TextSpan(text: '共 '),
+                            TextSpan(
+                              text: '${_history.length}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: t.ink,
+                              ),
+                            ),
+                            const TextSpan(text: ' 个版本'),
+                            if (_picked.isNotEmpty) ...[
+                              const TextSpan(text: ' · '),
+                              TextSpan(
+                                text: _picked.length == 2 ? '当前对比 ' : '当前查看 ',
+                              ),
+                              TextSpan(
+                                text: _picked.length == 2
+                                    ? 'v${_picked[0]} ↔ v${_picked[1]}'
+                                    : 'v${_picked[0]}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: t.ink,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        child: Text(
-                          '当前版本 ${_history.first.version}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: t.primaryInk,
-                          ),
-                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    OutlinedButton.icon(
-                      key: const Key('copy-version-button'),
-                      onPressed: !_busy && _picked.length == 1
-                          ? () => _copyVersion(_picked.single)
-                          : null,
-                      icon: const Icon(Icons.copy_all, size: 15),
-                      label: const Text('复制 JSON'),
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('duplicate-template-button'),
-                      onPressed: !_busy && _activeId.isNotEmpty && _history.isNotEmpty
-                          ? _duplicate
-                          : null,
-                      icon: const Icon(Icons.content_copy, size: 15),
-                      label: const Text('复制新 ID'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('rollback-template-button'),
-                      onPressed: !_busy && _picked.length == 1 ? _rollback : null,
-                      icon: const Icon(Icons.history, size: 15),
-                      label: const Text('回滚版本'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('paste-template-button'),
-                      onPressed: _busy ? null : _pasteCreate,
-                      icon: const Icon(Icons.content_paste_go, size: 15),
-                      label: const Text('新建版本'),
-                    ),
+                    const SizedBox(width: 16),
+                    actions,
                   ],
                 ),
               ),
