@@ -59,12 +59,14 @@ if ($runtimeEnvironment -eq 'test') {
   Push-Location $billingServerDir
   try {
     if ($BuildOnly) {
-      & go test -run '^$' ./cmd/devlocal ./cmd/mktables
+      & go test -run '^$' ./cmd/devlocal ./cmd/mktables ./cmd/backfillcardindex
       if ($LASTEXITCODE -ne 0) { throw '本地 billing 构建失败' }
       return
     }
     & go run ./cmd/mktables
     if ($LASTEXITCODE -ne 0) { throw '本地 billing 建表失败' }
+    & go run ./cmd/backfillcardindex --apply
+    if ($LASTEXITCODE -ne 0) { throw '本地授权码索引初始化失败' }
     & go run ./cmd/devlocal
     if ($LASTEXITCODE -ne 0) { throw '本地 billing 服务退出' }
   } finally {

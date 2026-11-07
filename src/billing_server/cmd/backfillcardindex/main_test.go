@@ -129,6 +129,27 @@ func TestBackfillDryRunApplyAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestBackfillEmptyTableMarksReadyAndListsEmpty(t *testing.T) {
+	db := testDB(t)
+	table := createTestTable(t, db)
+	server := &core.Server{}
+	server.AttachStore(db, table)
+	if _, err := server.ListCards(context.Background(), core.CardFilter{Limit: 50}); err == nil {
+		t.Fatal("空表未初始化时应触发 ready 门禁")
+	}
+	report, err := backfill(context.Background(), db, table, true, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Cards != 0 || !report.Verified || !report.Ready {
+		t.Fatalf("空表回填报告错误: %+v", report)
+	}
+	list, err := server.ListCards(context.Background(), core.CardFilter{Limit: 50})
+	if err != nil || list == nil || len(list.Cards) != 0 {
+		t.Fatalf("空表初始化后应返回空列表: list=%v err=%v", list, err)
+	}
+}
+
 func TestBackfillRetriesConcurrentSnapshotChange(t *testing.T) {
 	db := testDB(t)
 	table := createTestTable(t, db)

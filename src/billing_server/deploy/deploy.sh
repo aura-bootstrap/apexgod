@@ -27,6 +27,7 @@ case "$runtime" in
     : "${DEEPSEEK_HIGHLIGHT_SECRET_ARN:=sandbox:highlight-deepseek}"
     export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY DEVELOPMENT_KEY DEEPSEEK_SECRET_ARN MINIMAX_SECRET_ARN VOLCANO_HIGHLIGHT_SECRET_ARN DEEPSEEK_HIGHLIGHT_SECRET_ARN
     go run ./cmd/mktables
+    go run ./cmd/backfillcardindex --apply
     exec go run ./cmd/devlocal
     ;;
   prod) ;;
