@@ -863,47 +863,45 @@ void main() {
     // 详情抽屉:全字段 + 操作入口，机器码与列表显示同一稳定设备 ID。
     await t.tap(find.text('AAAA-BBBB-CCCC-DDDD').first);
     await t.pumpAndSettle();
-    // 双栏布局(方案C):操作按钮在左栏底部,无「操作」小标题
+    // 详情弹窗(方案13):左栏详情表,右栏生命周期与最近两条审计共用一根竖轨
     expect(find.text('操作'), findsNothing);
-    // 「验证」:指标带标签 + 审计动作中文徽标(条数随审计数据变)
+    expect(find.text('生命周期与最近审计'), findsOneWidget);
+    expect(find.text('最近审计 · 最近 2 条'), findsOneWidget);
+    expect(find.text('查看全部审计记录 →'), findsOneWidget);
+    // 顶部四格指标
     expect(find.text('验证'), findsWidgets);
     expect(find.text('有效天数'), findsOneWidget);
-    expect(find.text('最近验证'), findsOneWidget);
     expect(find.text('机器码'), findsWidgets);
     expect(find.text('机器码前缀'), findsOneWidget);
     expect(find.text('F70E-1111-2222-3333'), findsNWidgets(2));
-    // 审计四态:旧「前8」+同值去重 → 分组明文(键中文化、标志译为中文短语)
-    expect(
-      find.text('机器码=CDA7-17B2-E3F4-A5B6 降级采集'),
-      findsOneWidget,
-    );
-    // 前 4 位不属于本卡 → 保留原文
-    expect(find.text('机器码=deadbeef...'), findsOneWidget);
-    // 线上曾部署的分组打码形态 → 改写为分组明文
-    expect(
-      find.text('机器码=CDA7-17B2-E3F4-A5B6 newform'),
-      findsOneWidget,
-    );
-    // 服务端新形态(分组明文)→ 原样透传
+    // 生命周期里程碑与详情表同名字段各出现两次(表格行 + 里程碑标题);
+    // 「激活」另有最近一条审计动作徽标,共三处
+    expect(find.text('最近验证'), findsNWidgets(2));
+    expect(find.text('激活'), findsNWidgets(3));
+    // 只展示最近两条(ts 1756800005 / 1756800004),更早的行留在审计页
     expect(
       find.text('机器码=CDA7-17B2-E3F4-A5B6 plaintext'),
       findsOneWidget,
     );
-    // 旧「前4...后4」形态 → 改写为分组明文
-    expect(
-      find.text('机器码=CDA7-17B2-E3F4-A5B6 legacy44'),
-      findsOneWidget,
-    );
-    // device= 同样纳入改写,且取 device_id 全长(前 16 位是 F70E-1111-2222-3333)
     expect(find.text('设备码=F70E-1111-2222-3333 devfield'), findsOneWidget);
-    // 打码形态与旧 ASCII 形态、小写原文一律不再出现
+    expect(find.text('机器码=CDA7-17B2-E3F4-A5B6 降级采集'), findsNothing);
+    expect(find.text('机器码=deadbeef...'), findsNothing);
+    expect(find.textContaining('机器码=CDA7-17B2-E3F4-A5B6 newform'), findsNothing);
+    expect(find.textContaining('机器码=CDA7-17B2-E3F4-A5B6 legacy44'), findsNothing);
     expect(find.textContaining('机器码=CDA7-****-****-A5B6'), findsNothing);
     expect(find.textContaining('机器码=cda717b2...'), findsNothing);
-    expect(find.textContaining('机器码=CDA7...E9F0'), findsNothing);
-    expect(find.textContaining('设备码=F70E...392C'), findsNothing);
     expect(find.text('封禁'), findsOneWidget);
-    // 指标横带标签「解绑」+ 操作按钮「解绑」
+    // 指标标签「解绑」+ 操作按钮「解绑」
     expect(find.text('解绑'), findsNWidgets(2));
+
+    // 跳转审计页:自动带入授权码查询,完整操作链回到该页查看
+    await t.tap(find.text('查看全部审计记录 →'));
+    await t.pumpAndSettle();
+    expect(find.text('来自授权码详情'), findsOneWidget);
+    expect(find.text('已自动查询'), findsOneWidget);
+    expect(find.text('总记录'), findsOneWidget);
+    expect(find.text('按时间倒序 · 共 1 页'), findsWidgets);
+    expect(find.text('全部 6'), findsOneWidget);
   });
 
   testWidgets('审计页:表格化展示 + 历史打码行按卡记录改写为明文', (t) async {
@@ -927,6 +925,14 @@ void main() {
           '',
           'machine=CDA7-17B2-E3F4-A5B6 plaintext',
           1756800005,
+        ),
+        // 同值 device 被 vm_hint 隔开 → 仍按值反查去重(不要求相邻)
+        AuditRow(
+          'system',
+          'unban',
+          '',
+          'machine=CDA7-17B2-E3F4-A5B6 vm_hint=true device=CDA7-17B2-E3F4-A5B6',
+          1756800006,
         ),
       ]
       ..cardDetail = demoCard(deviceId: 'f70e111122223333444455556666392c');
@@ -965,9 +971,41 @@ void main() {
       find.text('机器码=CDA7-17B2-E3F4-A5B6 plaintext'),
       findsOneWidget,
     );
+    // 同值 device 即使被标志隔开也不重复展示
+    expect(
+      find.text('机器码=CDA7-17B2-E3F4-A5B6 疑似虚拟机'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('设备码=CDA7-17B2-E3F4-A5B6'),
+      findsNothing,
+    );
     // 打码与旧 ASCII 形态一律不再出现
     expect(find.textContaining('****'), findsNothing);
     expect(find.textContaining('cda717b2...'), findsNothing);
+  });
+
+  testWidgets('审计页:管理操作只数管理动作,激活/验证不计入', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..auditRows = const [
+        AuditRow('system', 'activate', '', 'machine=CDA7-****-****-A5B6', 1756800002),
+        AuditRow('system', 'verify', '', '', 1756800003),
+      ];
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('审计'));
+    await t.pumpAndSettle();
+    await t.enterText(_field('授权码'), 'AAAA-BBBB-CCCC-DDDD');
+    await t.tap(find.text('查询'));
+    await t.pumpAndSettle();
+
+    // 统计次数与明细同源:两次生命周期事件都不算管理操作
+    expect(find.text('无管理动作'), findsOneWidget);
+    expect(find.text('0 次'), findsOneWidget);
   });
 
   testWidgets('审计页:卡记录拿不到时审计行按原文展示不报错', (t) async {

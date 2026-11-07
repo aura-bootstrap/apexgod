@@ -49,10 +49,15 @@ String auditDetailPlain(
 }) {
   var out = detail;
   // device= 与 machine= 同值属同机重复(激活审计两字段),在原文层去重,
-  // 先于下方改写,否则改写后两段格式对不上
-  final dup = RegExp(r'machine=(\S+)\s+device=\1(?=\s|$)').firstMatch(out);
-  if (dup != null) {
-    out = out.replaceFirst(' device=${dup.group(1)}', '');
+  // 先于下方改写,否则改写后两段格式对不上。两字段之间可能夹着
+  // degraded/vm_hint 标志,故按值反查而非要求相邻。
+  final machine = RegExp(r'(^|\s)machine=(\S+)').firstMatch(out);
+  if (machine != null) {
+    final value = machine.group(2)!;
+    out = out.replaceFirst(
+      RegExp(r'\s+device=' + RegExp.escape(value) + r'(?=\s|$)'),
+      '',
+    );
   }
   // 旧 ASCII 形态:group(3) 有值而 group(4) 缺失 = 更旧的「前8」。两种 ASCII
   // 变体的可见信息里只有前 4 位可靠,故只校验前 4 位归属;不符则保留原文不猜。

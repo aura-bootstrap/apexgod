@@ -201,6 +201,8 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   /// 当前导航 id(字符串;分组顺序 = 侧栏顺序,body 按 id 命中,design §4)。
   String _page = 'cards';
+  /// 授权码详情「查看全部审计记录」带入的授权码;手动进入审计页时清空。
+  String _auditKey = '';
   String _configVersion = 'v3';
   int _brandTapCount = 0;
 
@@ -246,8 +248,18 @@ class _AdminShellState extends State<AdminShell> {
 
   List<_NavGroup> get _groups => [
     _NavGroup('workspace', '授权管理', [
-      _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st)),
-      _NavItem('audit', Icons.receipt_long, '审计', () => AuditPage(state: st)),
+      _NavItem('cards', Icons.key, '授权码', () => CardsPage(state: st, onOpenAudit: _openAudit)),
+      _NavItem(
+        'audit',
+        Icons.receipt_long,
+        '审计',
+        () => AuditPage(
+          key: ValueKey('audit:$_auditKey'),
+          state: st,
+          initialKey: _auditKey,
+          onBackCards: () => _onNav('cards'),
+        ),
+      ),
       if (st.isRoot)
         _NavItem('users', Icons.people_alt, '账号管理', () => UsersPage(state: st)),
       _NavItem(
@@ -514,8 +526,19 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+  void _openAudit(String cardKey) {
+    setState(() {
+      _auditKey = cardKey;
+      _page = 'audit';
+    });
+  }
+
   void _onNav(String id) {
-    setState(() => _page = id);
+    setState(() {
+      _page = id;
+      // 手动进入审计页一律从空白查询开始,不复用详情带入的授权码
+      if (id == 'audit') _auditKey = '';
+    });
     // 窄屏从 Drawer 选择后收起抽屉。
     if (MediaQuery.of(context).size.width < 900 && Navigator.canPop(context)) {
       Navigator.pop(context);
