@@ -55,27 +55,30 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	if err := json.Unmarshal(get.Body.Bytes(), &initial); err != nil {
 		t.Fatal(err)
 	}
-	if initial.APIKeySet || initial.APIKey != "" || initial.Config.Scoring.Provider != highlight.ProviderVolcano {
+	if initial.APIKeySet || initial.APIKey != "" || initial.Config.Scoring.Provider != highlight.ProviderLocal {
 		t.Fatalf("default response: %+v", initial)
 	}
 	initial.Config.Scoring.Model = "ep-test-model"
-	body, _ := json.Marshal(highlightConfigEnvelope{Config: initial.Config, APIKey: "sk-super-secret"})
+	initial.Config.LocalVision.Enabled = true
+	initial.Config.LocalVision.Model = "qwen2.5vl:7b"
+	body, _ := json.Marshal(highlightConfigEnvelope{Config: initial.Config, APIKey: "sk-super-secret", LocalVisionAPIKey: "sk-vision-super-secret"})
 	put := httptest.NewRecorder()
 	s.routes().ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(body))))
 	if put.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", put.Code, put.Body.String())
 	}
-	if strings.Contains(put.Body.String(), "sk-super-secret") || strings.Contains(put.Body.String(), "sk-super") {
+	if strings.Contains(put.Body.String(), "sk-super-secret") || strings.Contains(put.Body.String(), "sk-super") || strings.Contains(put.Body.String(), "sk-vision-super-secret") {
 		t.Fatalf("response leaked key or prefix: %s", put.Body.String())
 	}
 	var saved highlightConfigEnvelope
 	if err := json.Unmarshal(put.Body.Bytes(), &saved); err != nil {
 		t.Fatal(err)
 	}
-	if !saved.APIKeySet || saved.APIKey != "" || saved.Config.Version != 1 || saved.Config.SecretRevision == "" {
+	if !saved.APIKeySet || !saved.LocalVisionAPIKeySet || saved.APIKey != "" || saved.LocalVisionAPIKey != "" || saved.Config.Version != 1 || saved.Config.SecretRevision == "" || saved.Config.LocalVision.SecretRevision == "" || saved.ConfigRef == nil || saved.ConfigRef.SHA256 != saved.Config.Ref().SHA256 {
 		t.Fatalf("saved response: %+v", saved)
 	}
 	oldRevision := saved.Config.SecretRevision
+	oldVisionRevision := saved.Config.LocalVision.SecretRevision
 
 	saved.Config.Scoring.Model = "ep-next-model"
 	blankBody, _ := json.Marshal(highlightConfigEnvelope{Config: saved.Config, APIKey: ""})
@@ -85,7 +88,7 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	if err := json.Unmarshal(blank.Body.Bytes(), &retained); err != nil {
 		t.Fatal(err)
 	}
-	if blank.Code != http.StatusOK || retained.Config.Version != 2 || retained.Config.SecretRevision != oldRevision || retained.APIKey != "" {
+	if blank.Code != http.StatusOK || retained.Config.Version != 2 || retained.Config.SecretRevision != oldRevision || retained.Config.LocalVision.SecretRevision != oldVisionRevision || !retained.LocalVisionAPIKeySet || retained.APIKey != "" || retained.LocalVisionAPIKey != "" {
 		t.Fatalf("blank key update: %d %+v", blank.Code, retained)
 	}
 
@@ -101,14 +104,14 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 		t.Fatalf("invalid save: %d %s", rejected.Code, rejected.Body.String())
 	}
 	current, _, err := s.highlightManager().Load(context.Background())
-	if err != nil || current.Version != 2 || current.SecretRevision != oldRevision || current.Scoring.Provider != highlight.ProviderVolcano {
+	if err != nil || current.Version != 2 || current.SecretRevision != oldRevision || current.Scoring.Provider != highlight.ProviderLocal {
 		t.Fatalf("failed save partially updated config: %+v err=%v", current, err)
 	}
 	disk, err := os.ReadFile(s.highlightManager().Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"sk-super-secret", "sk-should-not-be-written", "api_key", "SecretARN", "SecretVersionID"} {
+	for _, forbidden := range []string{"sk-super-secret", "sk-vision-super-secret", "sk-should-not-be-written", "api_key", "SecretARN", "SecretVersionID"} {
 		if strings.Contains(string(disk), forbidden) || strings.Contains(put.Body.String(), forbidden) && forbidden != "api_key" {
 			t.Fatalf("secret material %q leaked", forbidden)
 		}

@@ -20,7 +20,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
 
-const generationAuthPath = "/internal/generation-auth"
+const (
+	generationAuthPath = "/internal/generation-auth"
+	highlightAuthPath  = "/highlightauth"
+)
 
 type memoryProviderSecrets struct {
 	mu       sync.Mutex
@@ -49,9 +52,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
-	srv.ConfigureProviderSecrets(&memoryProviderSecrets{},
+	secrets := &memoryProviderSecrets{}
+	srv.ConfigureProviderSecrets(secrets,
 		envOr("DEEPSEEK_SECRET_ARN", "sandbox:deepseek"),
 		envOr("MINIMAX_SECRET_ARN", "sandbox:minimax"),
+	)
+	srv.ConfigureHighlightSecrets(secrets,
+		envOr("VOLCANO_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-volcano"),
+		envOr("DEEPSEEK_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-deepseek"),
 	)
 	if err := srv.EnsureRoot(context.Background()); err != nil {
 		log.Printf("devlocal: 种入 root 跳过/失败: %v", err)
@@ -80,6 +88,25 @@ func localHandler(srv *core.Server) http.Handler {
 			path += "?" + r.URL.RawQuery
 		}
 		w.Header().Set("content-type", "application/json; charset=utf-8")
+		if r.URL.Path == highlightAuthPath {
+			if r.Method != http.MethodPost || !net.ParseIP(ip).IsLoopback() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			var request core.HighlightAuthRequest
+			decoder := json.NewDecoder(strings.NewReader(string(body)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&request); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			response := srv.AuthorizeHighlight(r.Context(), request)
+			if !response.OK {
+				w.WriteHeader(statusOfLocal(response.Code))
+			}
+			_ = json.NewEncoder(w).Encode(response)
+			return
+		}
 		if r.URL.Path == generationAuthPath {
 			if r.Method != http.MethodPost || !net.ParseIP(ip).IsLoopback() {
 				w.WriteHeader(http.StatusNotFound)

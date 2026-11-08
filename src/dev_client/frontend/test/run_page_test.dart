@@ -95,6 +95,97 @@ void main() {
     expect(find.text('目标 10 版本'), findsNothing);
   });
 
+  testWidgets('运行页从任务快照显示本地/云端执行位置,续跑不读取全局配置', (t) async {
+    Map<String, dynamic> taskJson(String execution, String status,
+            {bool vision = true}) =>
+        {
+          'id': 56,
+          'name': '快照任务',
+          'status': status,
+          'target': 4,
+          'task_mode': 'highlight',
+          'params_json': '''{"highlight":{
+            "version":9,
+            "analysis_chain":"audio_text_v1",
+            "model_execution":"$execution",
+            "score_route":"${execution == 'local' ? 'loopback' : 'direct'}",
+            "scoring":{
+              "provider":"${execution == 'local' ? 'local' : 'volcano'}",
+              "model":"explicit-model",
+              "timeout_sec":120,
+              "vision_enabled":false
+            },
+            "local_vision":{
+              "enabled":$vision,
+              "base_url":"http://[::1]:11434/v1",
+              "model":"llava:latest",
+              "timeout_sec":90
+            }
+          }}''',
+        };
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson(taskJson('local', 'running'))];
+    state.selectedTaskId = 56;
+    state.running = true;
+    state.runningTaskId = 56;
+    // 当前全局配置故意与任务快照相反，运行页不得读取它。
+    state.config = {
+      'highlight': {'model_execution': 'cloud', 'score_route': 'direct'},
+    };
+    await pump(t, state);
+    expect(
+      find.text('执行位置：本地模型 · 回环 · 独立本地视觉 · 配置 v9'),
+      findsOneWidget,
+    );
+
+    state.taskList = [TaskInfo.fromJson(taskJson('local', 'stopped'))];
+    state.running = false;
+    state.runningTaskId = 0;
+    await pump(t, state);
+    expect(
+      find.text('执行位置：本地模型 · 回环 · 独立本地视觉 · 配置 v9'),
+      findsOneWidget,
+    );
+
+    state.taskList = [
+      TaskInfo.fromJson(taskJson('cloud', 'stopped', vision: false))
+    ];
+    state.selectedTaskId = 56;
+    await pump(t, state);
+    expect(
+      find.text('执行位置：开发云端 · Provider 直连 · 配置 v9'),
+      findsOneWidget,
+    );
+  });
+
+  test('高光 ambiguous 错误固定脱敏,普通任务错误保持原文', () {
+    final state = makeState();
+    final ambiguous = TaskInfo.fromJson(const {
+      'id': 90,
+      'name': 'ambiguous',
+      'task_mode': 'highlight',
+      'params_json': '{"highlight":{"version":4,"analysis_chain":"audio_text_v1","model_execution":"local","score_route":"direct","scoring":{"provider":"volcano"}}}',
+    });
+    state.taskList = [ambiguous];
+    state.selectedTaskId = 90;
+    state.runningTaskId = 90;
+    state.running = true;
+    String? toast;
+    state.onErrorToast = (message) => toast = message;
+    const raw = 'ambiguous snapshot sk-secret 绝密台词和模型原始响应';
+    state.handleEvent(EngineEvent('error', '', 0, 0, raw, '12:00'));
+    expect(toast,
+        '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。');
+    expect(state.logs.last.text, isNot(contains('sk-secret')));
+    expect(state.logs.last.text, isNot(contains('绝密台词')));
+
+    state.taskList = [demoTask(id: 91)];
+    state.selectedTaskId = 91;
+    state.runningTaskId = 91;
+    state.handleEvent(EngineEvent('error', '', 0, 0, 'ordinary-error', '12:01'));
+    expect(toast, 'ordinary-error');
+  });
+
   testWidgets('运行页头部:空闲时已选未完成任务,「续跑任务」可点', (t) async {
     final state = makeState();
     state.taskList = [demoTask(id: 6, status: 'stopped', done: 5)];

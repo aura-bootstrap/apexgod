@@ -49,6 +49,7 @@ type AnalysisSummary struct {
 	Target                  int              `json:"target,omitempty"`
 	SelectedEvents          int              `json:"selected_events"`
 	TargetShortfall         int              `json:"target_shortfall"`
+	AnalysisStopReason      string           `json:"analysis_stop_reason,omitempty"`
 	ZeroOutput              bool             `json:"zero_output"`
 	Warnings                []string         `json:"warnings,omitempty"`
 	CandidateAudits         []CandidateAudit `json:"candidate_audits"`

@@ -48,6 +48,7 @@ type Scenario struct {
 
 type Options struct {
 	APIKey       string
+	DisableAuth  bool
 	Default      Scenario
 	Scenarios    map[string]Scenario
 	MaxBodyBytes int64
@@ -61,6 +62,7 @@ type RequestRecord struct {
 	MessageType string `json:"message_type"`
 	ImageBytes  int    `json:"image_bytes,omitempty"`
 	BodyBytes   int    `json:"body_bytes"`
+	BodySHA256  string `json:"body_sha256"`
 	Attempt     int    `json:"attempt"`
 	Active      int    `json:"active"`
 	Outcome     string `json:"outcome"`
@@ -68,6 +70,7 @@ type RequestRecord struct {
 
 type Server struct {
 	apiKey       string
+	disableAuth  bool
 	defaultScene Scenario
 	scenarios    map[string]Scenario
 	maxBody      int64
@@ -93,7 +96,7 @@ func New(options Options) *Server {
 	for id, scenario := range options.Scenarios {
 		scenes[id] = scenario
 	}
-	return &Server{apiKey: key, defaultScene: options.Default, scenarios: scenes, maxBody: maxBody, attempts: make(map[string]int), records: []RequestRecord{}}
+	return &Server{apiKey: key, disableAuth: options.DisableAuth, defaultScene: options.Default, scenarios: scenes, maxBody: maxBody, attempts: make(map[string]int), records: []RequestRecord{}}
 }
 
 func NewServer(options Options) (*Server, *httptest.Server) {
@@ -129,6 +132,12 @@ func (s *Server) URL() string {
 	return s.server.URL
 }
 
+func (s *Server) SetDefault(scenario Scenario) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.defaultScene = scenario
+}
+
 func (s *Server) Records() []RequestRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -156,7 +165,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusNotFound, map[string]any{"error": "not found"})
 		return
 	}
-	if request.Header.Get("Authorization") != "Bearer "+s.apiKey {
+	if !s.disableAuth && request.Header.Get("Authorization") != "Bearer "+s.apiKey {
 		writeJSON(writer, http.StatusUnauthorized, map[string]any{"error": "invalid test credential"})
 		return
 	}
@@ -175,7 +184,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "invalid message content"})
 		return
 	}
-	if headerID := request.Header.Get("X-Request-ID"); headerID != "" {
+	if headerID := request.Header.Get("X-Request-ID"); validRequestIDPattern.MatchString(headerID) {
 		requestID = headerID
 	}
 	if requestID == "" {
@@ -201,7 +210,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	defer func() {
 		s.mu.Lock()
 		s.active--
-		s.records = append(s.records, RequestRecord{RequestID: requestID, CandidateID: candidateID, Model: payload.Model, MessageType: messageType, ImageBytes: imageBytes, BodyBytes: len(body), Attempt: attempt, Active: active, Outcome: outcome})
+		s.records = append(s.records, RequestRecord{RequestID: requestID, CandidateID: candidateID, Model: payload.Model, MessageType: messageType, ImageBytes: imageBytes, BodyBytes: len(body), BodySHA256: fmt.Sprintf("%x", sha256.Sum256(body)), Attempt: attempt, Active: active, Outcome: outcome})
 		s.mu.Unlock()
 	}()
 
@@ -300,7 +309,8 @@ func inspectMessages(messages []chatMessage) (requestID, candidateID, messageTyp
 	return requestID, candidateID, messageType, imageBytes, nil
 }
 
-var requestIDPattern = regexp.MustCompile(`请求 ID：([^\r\n]+)`)
+var requestIDPattern = regexp.MustCompile(`请求 ID：([A-Za-z0-9][A-Za-z0-9._~-]{0,127})`)
+var validRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
 var candidateIDPattern = regexp.MustCompile(`候选索引：([0-9]+)`)
 var unitIDPattern = regexp.MustCompile(`U[0-9]{5}`)
 var candidateTimePattern = regexp.MustCompile(`时间：([0-9]+(?:\.[0-9]+)?) 秒到 ([0-9]+(?:\.[0-9]+)?) 秒`)
@@ -312,13 +322,20 @@ func idsFromPrompt(text, requestID, candidateID string) (string, string) {
 	if match := candidateIDPattern.FindStringSubmatch(text); len(match) == 2 {
 		candidateID = match[1]
 	}
+	if candidate, ok := decodeAudioTextCandidate(text); ok {
+		if candidate.RequestID != "" {
+			requestID = candidate.RequestID
+		}
+		if candidate.CandidateIndex != nil {
+			candidateID = strconv.Itoa(*candidate.CandidateIndex)
+		}
+	}
 	return requestID, candidateID
 }
 
 func scenarioContent(requestID, candidateID string, messages []chatMessage, scenario Scenario) string {
 	if scenario.Events != nil {
-		data, _ := json.Marshal(map[string]any{"events": scenario.Events})
-		return string(data)
+		return marshalScenarioEvents(scenario.Events, messages)
 	}
 	preset := scenario.Preset
 	if preset == "" {
@@ -368,14 +385,38 @@ func scenarioContent(requestID, candidateID string, messages []chatMessage, scen
 		}
 	}
 	if scenario.MissingFields {
-		var raw []map[string]any
-		data, _ := json.Marshal(events)
-		_ = json.Unmarshal(data, &raw)
-		if len(raw) > 0 {
-			delete(raw[0], "emotion_score")
+		var envelope struct {
+			Events []map[string]any `json:"events"`
 		}
-		encoded, _ := json.Marshal(map[string]any{"events": raw})
+		_ = json.Unmarshal([]byte(marshalScenarioEvents(events, messages)), &envelope)
+		if len(envelope.Events) > 0 {
+			delete(envelope.Events[0], "emotion_score")
+		}
+		encoded, _ := json.Marshal(map[string]any{"events": envelope.Events})
 		return string(encoded)
+	}
+	return marshalScenarioEvents(events, messages)
+}
+
+func marshalScenarioEvents(events []*scoring.RawEvent, messages []chatMessage) string {
+	if strings.Contains(allPromptText(messages), "候选输入（严格 JSON）：\n") {
+		projected := make([]map[string]any, 0, len(events))
+		for _, event := range events {
+			if event == nil {
+				projected = append(projected, nil)
+				continue
+			}
+			projected = append(projected, map[string]any{
+				"highlight_score": event.HighlightScore, "conflict_score": event.ConflictScore,
+				"emotion_score": event.EmotionScore, "reversal_score": event.ReversalScore,
+				"hook_score": event.HookScore, "completeness_score": event.CompletenessScore,
+				"start_unit_id": event.StartUnitID, "end_unit_id": event.EndUnitID,
+				"title": event.Title, "reason": event.Reason, "tags": event.Tags,
+				"include_in_compilation": event.IncludeInCompilation,
+			})
+		}
+		data, _ := json.Marshal(map[string]any{"events": projected})
+		return string(data)
 	}
 	data, _ := json.Marshal(map[string]any{"events": events})
 	return string(data)
@@ -409,8 +450,36 @@ func allPromptText(messages []chatMessage) string {
 	return prompt.String()
 }
 
+type audioTextPromptCandidate struct {
+	RequestID      string `json:"request_id"`
+	CandidateIndex *int   `json:"candidate_index"`
+	EligibleUnits  []struct {
+		ID string `json:"id"`
+	} `json:"eligible_units"`
+}
+
+func decodeAudioTextCandidate(text string) (audioTextPromptCandidate, bool) {
+	const marker = "候选输入（严格 JSON）：\n"
+	start := strings.Index(text, marker)
+	if start < 0 {
+		return audioTextPromptCandidate{}, false
+	}
+	var candidate audioTextPromptCandidate
+	if err := json.Unmarshal([]byte(strings.TrimSpace(text[start+len(marker):])), &candidate); err != nil {
+		return audioTextPromptCandidate{}, false
+	}
+	return candidate, true
+}
+
 func eligibleIDs(messages []chatMessage) []string {
 	text := allPromptText(messages)
+	if candidate, ok := decodeAudioTextCandidate(text); ok {
+		ids := make([]string, 0, len(candidate.EligibleUnits))
+		for _, unit := range candidate.EligibleUnits {
+			ids = append(ids, unit.ID)
+		}
+		return ids
+	}
 	start := strings.Index(text, "字幕：")
 	end := strings.Index(text, "\n上下文：")
 	if start < 0 || end <= start {

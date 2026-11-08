@@ -26,17 +26,19 @@ const (
 
 // HighlightUsage 是允许持久化的评分元数据白名单，不含提示词、台词、图片或上游正文。
 type HighlightUsage struct {
-	Provider       HighlightProvider `json:"provider"`
-	Model          string            `json:"model"`
-	Episode        int               `json:"episode,omitempty"`
-	CandidateIndex int               `json:"candidate_index"`
-	CandidateID    string            `json:"candidate_id,omitempty"`
-	Result         string            `json:"result"`
-	DurationMS     int64             `json:"duration_ms"`
-	Retries        int               `json:"retries"`
-	ImageBytes     int64             `json:"image_bytes,omitempty"`
-	InputTokens    int64             `json:"input_tokens,omitempty"`
-	OutputTokens   int64             `json:"output_tokens,omitempty"`
+	Provider           HighlightProvider `json:"provider"`
+	Model              string            `json:"model"`
+	Episode            int               `json:"episode,omitempty"`
+	CandidateIndex     int               `json:"candidate_index"`
+	CandidateID        string            `json:"candidate_id,omitempty"`
+	Result             string            `json:"result"`
+	DurationMS         int64             `json:"duration_ms"`
+	Retries            int               `json:"retries"`
+	ImageBytes         int64             `json:"image_bytes,omitempty"`
+	InputTokens        int64             `json:"input_tokens,omitempty"`
+	OutputTokens       int64             `json:"output_tokens,omitempty"`
+	AnalysisChain      string            `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string            `json:"audio_feature_schema,omitempty"`
 }
 
 type HighlightAuthRequest struct {
@@ -106,7 +108,7 @@ func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightCo
 			return nil, cerr(HighlightConfigChanged, "高光当前配置哈希不匹配")
 		}
 		version = stored
-		cfg, err := DecodeHighlightConfig(stored.Config)
+		cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
 		if err != nil {
 			return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
 		}
@@ -130,7 +132,7 @@ func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightCo
 			return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
 		}
 		version = stored
-		cfg, err := DecodeHighlightConfig(stored.Config)
+		cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
 		if err != nil {
 			return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
 		}
@@ -140,7 +142,7 @@ func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightCo
 		}
 		actualRef = *ref
 	}
-	cfg, err := DecodeHighlightConfig(version.Config)
+	cfg, err := decodeStoredHighlightConfig(version.Config, version.SHA256)
 	if err != nil {
 		return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
 	}
@@ -233,6 +235,11 @@ func (s *Server) AuthorizeHighlight(ctx context.Context, req HighlightAuthReques
 		Execution: execution, ExpiresAt: card.ExpiresAt,
 	}
 	if req.Purpose == HighlightAuthScore {
+		if req.Usage != nil {
+			if err := validateHighlightUsageExecution(*req.Usage, execution.Config); err != nil {
+				return highlightAuthError(err)
+			}
+		}
 		idempotent, err := s.authorizeHighlightScore(ctx, card, req, *execution)
 		if err != nil {
 			return highlightAuthError(err)
@@ -373,15 +380,39 @@ func (s *Server) RecordHighlightUsage(ctx context.Context, taskID, deviceID, req
 	}
 	s.appendAuditLog(ctx, auditHighlightUsage+taskID, auditEntry{
 		Actor: deviceID, Action: "highlight_score", CardKey: auditHighlightUsage + taskID,
-		Detail: "task_id=" + taskID + " device_id=" + deviceID + " request_id=" + requestID +
-			" track=traditional config_version=" + strconv.FormatInt(record.ConfigRef.Version, 10) +
-			" config_sha256=" + record.ConfigRef.SHA256 + " secret_revision=" + record.ConfigRef.SecretRevision +
-			" provider=" + string(usage.Provider) + " model=" + usage.Model +
-			" candidate_index=" + strconv.Itoa(usage.CandidateIndex) + " result=" + usage.Result +
-			" duration_ms=" + strconv.FormatInt(usage.DurationMS, 10) + " retries=" + strconv.Itoa(usage.Retries) +
-			" image_bytes=" + strconv.FormatInt(usage.ImageBytes, 10) +
-			" input_tokens=" + strconv.FormatInt(usage.InputTokens, 10) + " output_tokens=" + strconv.FormatInt(usage.OutputTokens, 10),
+		Detail: highlightUsageAuditDetail(taskID, deviceID, requestID, record.ConfigRef, usage),
 	})
+	return nil
+}
+
+func highlightUsageAuditDetail(taskID, deviceID, requestID string, ref HighlightConfigRef, usage HighlightUsage) string {
+	detail := "task_id=" + taskID + " device_id=" + deviceID + " request_id=" + requestID +
+		" track=traditional config_version=" + strconv.FormatInt(ref.Version, 10) +
+		" config_sha256=" + ref.SHA256 + " secret_revision=" + ref.SecretRevision +
+		" provider=" + string(usage.Provider) + " model=" + usage.Model +
+		" candidate_index=" + strconv.Itoa(usage.CandidateIndex) + " result=" + usage.Result +
+		" duration_ms=" + strconv.FormatInt(usage.DurationMS, 10) + " retries=" + strconv.Itoa(usage.Retries) +
+		" image_bytes=" + strconv.FormatInt(usage.ImageBytes, 10) +
+		" input_tokens=" + strconv.FormatInt(usage.InputTokens, 10) + " output_tokens=" + strconv.FormatInt(usage.OutputTokens, 10)
+	if usage.AnalysisChain != "" {
+		detail += " analysis_chain=" + usage.AnalysisChain + " audio_feature_schema=" + usage.AudioFeatureSchema
+	}
+	return detail
+}
+
+func validateHighlightUsageExecution(usage HighlightUsage, config HighlightConfig) error {
+	switch config.AnalysisChain {
+	case HighlightAnalysisChainAudioTextV1:
+		if usage.AnalysisChain != HighlightAnalysisChainAudioTextV1 || usage.AudioFeatureSchema != config.AudioFeatureSchema || usage.ImageBytes != 0 {
+			return cerr(CodeBadRequest, "高光音频文本用量链/schema/image_bytes 与固定配置不一致")
+		}
+	case HighlightAnalysisChainLegacyContactSheetV1:
+		if usage.AnalysisChain != "" || usage.AudioFeatureSchema != "" {
+			return cerr(CodeBadRequest, "legacy 高光用量不得包含音频文本元数据")
+		}
+	default:
+		return cerr(CodeBadRequest, "高光用量固定配置分析链非法")
+	}
 	return nil
 }
 
@@ -404,6 +435,18 @@ func validateHighlightUsage(usage HighlightUsage) error {
 	if usage.DurationMS < 0 || usage.DurationMS > 3600000 || usage.Retries < 0 || usage.Retries > 10 ||
 		usage.ImageBytes < 0 || usage.ImageBytes > 2*1024*1024 || usage.InputTokens < 0 || usage.OutputTokens < 0 {
 		return cerr(CodeBadRequest, "高光用量数值越界")
+	}
+	switch usage.AnalysisChain {
+	case "":
+		if usage.AudioFeatureSchema != "" {
+			return cerr(CodeBadRequest, "高光用量 audio_feature_schema 不得脱离 analysis_chain")
+		}
+	case HighlightAnalysisChainAudioTextV1:
+		if usage.AudioFeatureSchema != HighlightAudioFeatureSchemaV1 || usage.ImageBytes != 0 {
+			return cerr(CodeBadRequest, "高光音频文本用量 schema/image_bytes 非法")
+		}
+	default:
+		return cerr(CodeBadRequest, "高光用量 analysis_chain 非法")
 	}
 	return nil
 }

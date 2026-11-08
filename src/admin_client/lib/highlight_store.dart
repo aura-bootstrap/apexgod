@@ -22,6 +22,16 @@ String _highlightErrorMessage(ApiException error) => switch (error.code) {
   'HIGHLIGHT_RATE_LIMITED' => '高光服务请求过于频繁，请稍后重试',
   'HIGHLIGHT_TEMPORARILY_UNAVAILABLE' => '高光服务暂不可用，请稍后重试',
   'HIGHLIGHT_CANCELED' => '高光评分已取消',
+  'HIGHLIGHT_AUDIO_ANALYSIS_FAILED' => '音频分析失败：请检查源片音轨、音频解码与本机音频工具。',
+  'HIGHLIGHT_TRANSCRIPT_FAILED' => '转写失败：请检查 Whisper 模型、音频输入与本机转写工具。',
+  'HIGHLIGHT_LOCAL_MODEL_CONFIG_INVALID' => '本地模型配置无效：请检查回环 Base URL、模型、超时与凭据设置。',
+  'HIGHLIGHT_LOCAL_ENDPOINT_REJECTED' => '本地模型端点被拒绝：仅允许本机回环地址，且不得使用重定向。',
+  'HIGHLIGHT_LOCAL_SECRET_UNAVAILABLE' => '本地模型凭据不可用：请重新输入本机 API Key；秘密内容已隐藏。',
+  'HIGHLIGHT_LOCAL_MODEL_UNAVAILABLE' => '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。',
+  'HIGHLIGHT_AUDIO_FEATURES_INVALID' => '音频特征无效：请检查特征 schema、数值与时间范围。',
+  'HIGHLIGHT_ANALYSIS_CHAIN_INVALID' => '高光分析链无效：请检查分析链版本与配置引用。',
+  'HIGHLIGHT_AMBIGUOUS_EXECUTION' => '高光执行快照无法判定：请重新读取任务详情，不会改用当前全局配置。',
+  'HIGHLIGHT_LOCAL_VISION_FAILED' => '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。',
   'HIGHLIGHT_INTERNAL' => '高光服务内部错误，请稍后重试或联系管理员',
   _ => error.message,
 };
@@ -45,12 +55,14 @@ class HighlightConfigStore extends ChangeNotifier {
   bool saving = false;
   String error = '';
   int secretResetRevision = 0;
+  HighlightProvider? secretResetProvider;
   int configResetRevision = 0;
   final Set<HighlightProvider> _secretInFlight = <HighlightProvider>{};
   final Map<HighlightProvider, String> _secretErrors =
       <HighlightProvider, String>{};
 
   bool get loaded => _loadStarted && !loading && error.isEmpty;
+  bool get readOnly => draft.isLegacy;
   bool secretSaving(HighlightProvider provider) =>
       _secretInFlight.contains(provider);
   String secretError(HighlightProvider provider) =>
@@ -102,19 +114,52 @@ class HighlightConfigStore extends ChangeNotifier {
     savedAt = snapshot.savedAt;
     actor = snapshot.actor;
     error = '';
+    secretResetProvider = null;
     secretResetRevision++;
     configResetRevision++;
   }
 
   void edit(String key, Object value) {
+    if (readOnly) {
+      error = 'legacy 高光配置只读，请显式创建音频文本新版本';
+      notifyListeners();
+      return;
+    }
     draft = draft.withField(key, value);
     error = '';
+    notifyListeners();
+  }
+
+  void startAudioTextRevision() {
+    if (!readOnly || saving) return;
+    final defaults = const HighlightConfig();
+    draft = HighlightConfig.fromJson(
+      {
+        ...draft.toJson(),
+        'analysis_chain': highlightAnalysisChainAudioTextStreamV1,
+        'audio_feature_schema': highlightAudioFeatureSchemaV1,
+        'model': draft.model == 'doubao-vision-pro-32k'
+            ? draft.provider == HighlightProvider.volcano
+                ? 'doubao-pro-32k'
+                : defaults.model
+            : draft.model,
+        'vision_enabled': false,
+      },
+      requireAnalysisFields: true,
+    );
+    error = '';
+    configResetRevision++;
     notifyListeners();
   }
 
   Future<bool> save() async {
     final epoch = _epoch;
     if (!_current(epoch) || saving) return false;
+    if (readOnly) {
+      error = 'legacy 高光配置只读，不能直接保存或迁移';
+      notifyListeners();
+      return false;
+    }
     final validation = draft.validate();
     if (validation != null) {
       error = validation;
@@ -134,7 +179,19 @@ class HighlightConfigStore extends ChangeNotifier {
       return true;
     } on ApiException catch (e) {
       if (!_current(epoch)) return false;
-      if (_state.handleUnauthorized(e)) {
+      if (e.conflict || e.code == 'HIGHLIGHT_CONFIG_CHANGED') {
+        try {
+          final latest = await _state.api.highlightConfig();
+          if (!_current(epoch)) return false;
+          _applySnapshot(latest);
+          error = '[${e.code.isEmpty ? 'CONFLICT' : e.code}] '
+              '高光配置已被他人修改，已加载最新版本 ${latest.version}，请核对后重试';
+        } catch (_) {
+          if (!_current(epoch)) return false;
+          error = '[${e.code.isEmpty ? 'CONFLICT' : e.code}] '
+              '高光配置已变更，刷新最新版本失败，请稍后重试';
+        }
+      } else if (_state.handleUnauthorized(e)) {
         error = '会话失效';
       } else {
         error = '${e.code.isEmpty ? '' : '[${e.code}] '}${_highlightErrorMessage(e)}';
@@ -167,6 +224,7 @@ class HighlightConfigStore extends ChangeNotifier {
       final status = await _state.api.putHighlightSecret(provider, key);
       if (!_current(epoch)) return false;
       secrets = secrets.withStatus(provider, status);
+      secretResetProvider = provider;
       secretResetRevision++;
       return true;
     } on ApiException catch (e) {
@@ -197,6 +255,7 @@ class HighlightConfigStore extends ChangeNotifier {
       final status = await _state.api.clearHighlightSecret(provider);
       if (!_current(epoch)) return false;
       secrets = secrets.withStatus(provider, status);
+      secretResetProvider = provider;
       secretResetRevision++;
       return true;
     } on ApiException catch (e) {
@@ -232,6 +291,7 @@ class HighlightConfigStore extends ChangeNotifier {
     error = '';
     _secretInFlight.clear();
     _secretErrors.clear();
+    secretResetProvider = null;
     secretResetRevision++;
     configResetRevision++;
     notifyListeners();

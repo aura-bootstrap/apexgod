@@ -19,11 +19,14 @@ Map<String, dynamic> taskCreateModeField(String taskMode) => {
 /// [attach] 复用同一 loopback 连接与本地令牌(切换工作模式不重新握手)。
 /// [start] 仍保留供独立/测试场景自拉起引擎。
 class EngineClient {
+  EngineClient({http.Client? httpClient})
+      : _http = httpClient ?? IOClient(HttpClient()..findProxy = null);
+
   Process? _proc;
   late String baseUrl;
   String _token = '';
   // findProxy=null:本地 loopback 引擎不走系统代理(本机代理在 127.0.0.1:7897)。
-  final http.Client _http = IOClient(HttpClient()..findProxy = null);
+  final http.Client _http;
 
   bool get running => _proc != null;
 
@@ -116,6 +119,41 @@ class EngineClient {
       } catch (_) {}
     }
     _throwUnlessSuccess(resp);
+  }
+
+  /// 高光模型配置有独立持久化边界，不进入普通配置、历史或任务参数包。
+  Future<HighlightConfigResponse> highlightConfig() async =>
+      HighlightConfigResponse.fromJson(
+          decodeJsonObject(await _get('/api/highlight-config')));
+
+  Future<HighlightConfigResponse> highlightCloudConfig() async =>
+      HighlightConfigResponse.fromJson(
+          await _postJson('/api/highlight-config/cloud', const {}));
+
+  /// 保存完整公开投影。空值或纯星号均转为空 api_key，表示保留旧秘密修订。
+  Future<HighlightConfigResponse> putHighlightConfig(
+    HighlightConfig config, {
+    String apiKey = '',
+    String localVisionApiKey = '',
+  }) async {
+    if (config.localVision.enabled && !config.localVisionSupported) {
+      throw StateError('当前引擎尚未提供本地视觉持久化字段');
+    }
+    String submittedSecret(String value) =>
+        value.isEmpty || RegExp(r'^\*+$').hasMatch(value) ? '' : value;
+    final resp = await _http.put(
+      _u('/api/highlight-config'),
+      headers: {'Content-Type': 'application/json', ..._authHeaders},
+      body: jsonEncode({
+        'config': config.toJson(),
+        'api_key': submittedSecret(apiKey),
+        if (config.localVisionSupported)
+          'local_vision_api_key': submittedSecret(localVisionApiKey),
+      }),
+    );
+    _throwUnlessSuccess(resp);
+    return HighlightConfigResponse.fromJson(
+        decodeJsonObject(utf8.decode(resp.bodyBytes)));
   }
 
   /// 配置历史列表(新→旧;侧边栏「版本管理」)。

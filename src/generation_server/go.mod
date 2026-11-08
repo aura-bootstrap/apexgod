@@ -1,6 +1,6 @@
 module fengshen-slicer/generation_server
 
-go 1.25
+go 1.25.0
 
 require (
 	github.com/aws/aws-lambda-go v1.50.0
@@ -12,6 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.99.0
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.50.6
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.51.0
+	golang.org/x/sys v0.47.0
 )
 
 require (

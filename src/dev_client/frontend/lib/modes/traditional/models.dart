@@ -666,6 +666,85 @@ enum TaskMode {
       };
 }
 
+/// 高光任务创建时固化的公开执行快照；不读取或合并当前全局高光配置。
+class HighlightTaskSnapshot {
+  final int version;
+  final String analysisChain;
+  final String modelExecution;
+  final String scoreRoute;
+  final String provider;
+  final bool localVisionEnabled;
+  final bool ambiguous;
+
+  const HighlightTaskSnapshot({
+    this.version = 0,
+    this.analysisChain = '',
+    this.modelExecution = '',
+    this.scoreRoute = '',
+    this.provider = '',
+    this.localVisionEnabled = false,
+    this.ambiguous = true,
+  });
+
+  factory HighlightTaskSnapshot.fromParams(Object? source) {
+    try {
+      final decoded = source is String ? jsonDecode(source) : source;
+      if (decoded is! Map) return const HighlightTaskSnapshot();
+      final highlight = decoded['highlight'];
+      if (highlight is! Map) return const HighlightTaskSnapshot();
+      final config = highlight.cast<String, dynamic>();
+      final scoring = config['scoring'];
+      final scoringMap = scoring is Map
+          ? scoring.cast<String, dynamic>()
+          : const <String, dynamic>{};
+      final localVision = config['local_vision'];
+      final chain = config['analysis_chain'] as String? ?? '';
+      final provider = scoringMap['provider'] as String? ?? '';
+      var execution = config['model_execution'] as String? ?? '';
+      var route = config['score_route'] as String? ?? '';
+      // 旧 Contact Sheet 快照没有路由字段，但其公开 Provider 能明确证明云端直连。
+      final legacy = chain.isEmpty || chain == 'legacy_contact_sheet_v1';
+      if (legacy && execution.isEmpty &&
+          (provider == 'volcano' || provider == 'deepseek')) {
+        execution = 'cloud';
+        route = 'direct';
+      }
+      final version = (config['version'] as num?)?.toInt() ?? 0;
+      final localValid = execution == 'local' &&
+          route == 'loopback' &&
+          provider == 'local' &&
+          (chain == 'audio_text_v1' || chain == 'audio_text_stream_v1');
+      final localVisionEnabled =
+          localVision is Map && localVision['enabled'] == true;
+      final cloudValid = execution == 'cloud' &&
+          route == 'direct' &&
+          (provider == 'volcano' || provider == 'deepseek') &&
+          (chain == 'audio_text_v1' || legacy) &&
+          !localVisionEnabled;
+      return HighlightTaskSnapshot(
+        version: version,
+        analysisChain: chain,
+        modelExecution: execution,
+        scoreRoute: route,
+        provider: provider,
+        localVisionEnabled: localVisionEnabled,
+        ambiguous: version < 1 || (!localValid && !cloudValid),
+      );
+    } catch (_) {
+      return const HighlightTaskSnapshot();
+    }
+  }
+
+  String get executionLabel {
+    if (ambiguous) return '高光执行位置：快照待确认（不使用当前全局配置）';
+    final base = modelExecution == 'local'
+        ? '执行位置：本地模型 · 回环'
+        : '执行位置：开发云端 · Provider 直连';
+    final vision = localVisionEnabled ? ' · 独立本地视觉' : '';
+    return '$base$vision · 配置 v$version';
+  }
+}
+
 /// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
 class TaskInfo {
   final int id;
@@ -684,12 +763,14 @@ class TaskInfo {
   final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
   final TaskMode taskMode;
   final int? actualPlanTotal; // null=高光目录尚未形成；0 是有效的零产出计划
+  final HighlightTaskSnapshot? highlightSnapshot;
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
       [this.workers = 0, this.masterFile = '', this.paramVersion = 0,
-      this.taskMode = TaskMode.standard, this.actualPlanTotal]);
+      this.taskMode = TaskMode.standard, this.actualPlanTotal,
+      this.highlightSnapshot]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -712,6 +793,9 @@ class TaskInfo {
         (j['param_version'] as num?)?.toInt() ?? 0,
         TaskMode.parse(j['task_mode']),
         (j['actual_plan_total'] as num?)?.toInt(),
+        TaskMode.parse(j['task_mode']) == TaskMode.highlight
+            ? HighlightTaskSnapshot.fromParams(j['params_json'])
+            : null,
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
@@ -758,6 +842,13 @@ class TaskInfo {
       taskMode == TaskMode.highlight ? '高光切片' : '普通切片';
 
   bool get isHighlight => taskMode == TaskMode.highlight;
+
+  String get highlightExecutionLabel => !isHighlight
+      ? ''
+      : (highlightSnapshot ?? const HighlightTaskSnapshot()).executionLabel;
+
+  bool get hasAmbiguousHighlightSnapshot =>
+      isHighlight && (highlightSnapshot?.ambiguous ?? true);
 
   int get displayPlanTotal => actualPlanTotal ?? target;
 

@@ -15,15 +15,25 @@ import (
 // HighlightLocalCfg 仅包含用户设备上的媒体、字幕、转写与缓存设置。
 // 模型 Provider 凭据永远不属于该结构，也不会进入用户版任务快照。
 type HighlightLocalCfg struct {
-	SubtitleEnabled    bool    `json:"subtitle_enabled"`
-	TranscriptCacheDir string  `json:"transcript_cache_dir"`
-	WhisperCLIPath     string  `json:"whisper_cli_path"`
-	WhisperModelPath   string  `json:"whisper_model_path"`
-	VADModelPath       string  `json:"vad_model_path"`
-	WhisperThreads     int     `json:"whisper_threads"`
-	SceneThreshold     float64 `json:"scene_threshold"`
+	SubtitleEnabled    bool   `json:"subtitle_enabled"`
+	TranscriptCacheDir string `json:"transcript_cache_dir"`
+	WhisperCLIPath     string `json:"whisper_cli_path"`
+	// WhisperStreamCLIPath 指向 audio_text_stream_v1 链专用的流式 whisper.cpp
+	// CLI；whisper_cli_path 继续仅供批处理转写。它是本机路径：不进入公开
+	// Ref() 哈希，也不进入任何服务器快照，仅随本机任务快照冻结供检查点恢复
+	// 校验流式后端与模型身份。omitempty 保证旧配置的 canonical 哈希不变。
+	WhisperStreamCLIPath string  `json:"whisper_stream_cli_path,omitempty"`
+	WhisperModelPath     string  `json:"whisper_model_path"`
+	VADModelPath         string  `json:"vad_model_path"`
+	WhisperThreads       int     `json:"whisper_threads"`
+	SceneThreshold       float64 `json:"scene_threshold"`
 }
 
+// HighlightAnalysisCfg 与 highlightapi.PublicConfig / billing HighlightConfig
+// 的公开字段集一一对应。流式与本地音频分析字段全部使用 omitempty：旧配置
+// （这些字段为零值）的 canonical JSON 字节与升级前完全一致，因此旧任务快照
+// 的公开 Ref() 哈希在升级后仍可校验通过。显式零值由“默认值 + JSON 字段
+// 存在性覆盖”的合并语义保留，不依赖 struct 是否为零。
 type HighlightAnalysisCfg struct {
 	MinHighlightScore          float64 `json:"min_highlight_score"`
 	MinCompletenessScore       float64 `json:"min_completeness_score"`
@@ -42,6 +52,30 @@ type HighlightAnalysisCfg struct {
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
+
+	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode,omitempty"`
+	StreamWindowSec             float64 `json:"stream_window_sec,omitempty"`
+	StreamStepSec               float64 `json:"stream_step_sec,omitempty"`
+	StreamStableRounds          int     `json:"stream_stable_rounds,omitempty"`
+	StreamTimestampToleranceSec float64 `json:"stream_timestamp_tolerance_sec,omitempty"`
+	StreamFinalizeDelaySec      float64 `json:"stream_finalize_delay_sec,omitempty"`
+	VADNoiseFloorPercentile     float64 `json:"vad_noise_floor_percentile,omitempty"`
+	VADEnterOffsetDB            float64 `json:"vad_enter_offset_db,omitempty"`
+	VADExitOffsetDB             float64 `json:"vad_exit_offset_db,omitempty"`
+	VADAbsoluteEnterDBFS        float64 `json:"vad_absolute_enter_dbfs,omitempty"`
+	VADAbsoluteExitDBFS         float64 `json:"vad_absolute_exit_dbfs,omitempty"`
+	VADEnterFrames              int     `json:"vad_enter_frames,omitempty"`
+	VADExitFrames               int     `json:"vad_exit_frames,omitempty"`
+	VADMinSpeechDurationSec     float64 `json:"vad_min_speech_duration_sec,omitempty"`
+	VADMergeSpeechGapSec        float64 `json:"vad_merge_speech_gap_sec,omitempty"`
+	VADPauseThresholdSec        float64 `json:"vad_pause_threshold_sec,omitempty"`
+	PitchMinHz                  float64 `json:"pitch_min_hz,omitempty"`
+	PitchMaxHz                  float64 `json:"pitch_max_hz,omitempty"`
+	PitchMinRMS                 float64 `json:"pitch_min_rms,omitempty"`
+	PitchMinConfidence          float64 `json:"pitch_min_confidence,omitempty"`
+	PitchMaxZeroCrossingRate    float64 `json:"pitch_max_zero_crossing_rate,omitempty"`
+	OverlapMinConsecutiveFrames int     `json:"overlap_min_consecutive_frames,omitempty"`
+	OverlapMinConfidence        float64 `json:"overlap_min_confidence,omitempty"`
 }
 
 // HighlightScoringCfg 是服务器公开评分配置。密钥、SecretARN 和 SecretVersionID
@@ -84,7 +118,7 @@ func (r HighlightConfigRef) Validate() error {
 	if err != nil || len(hash) != 32 || r.SHA256 != strings.ToLower(r.SHA256) {
 		return fmt.Errorf("highlight_config_ref.sha256 必须为 64 位小写十六进制哈希")
 	}
-	if !highlightRevisionPattern.MatchString(r.SecretRevision) {
+	if r.SecretRevision != "" && !highlightRevisionPattern.MatchString(r.SecretRevision) {
 		return fmt.Errorf("highlight_config_ref.secret_revision 非法")
 	}
 	return nil
@@ -97,15 +131,20 @@ type HighlightExecutionSnapshot struct {
 	Analysis  HighlightAnalysisCfg `json:"analysis"`
 	Scoring   HighlightScoringCfg  `json:"scoring"`
 	ConfigRef HighlightConfigRef   `json:"config_ref"`
+
+	AnalysisChain      string                  `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string                  `json:"audio_feature_schema,omitempty"`
+	PromptVersion      string                  `json:"prompt_version,omitempty"`
+	ModelExecution     string                  `json:"model_execution,omitempty"`
+	ScoreRoute         string                  `json:"score_route,omitempty"`
+	LocalConfigVersion int64                   `json:"local_config_version,omitempty"`
+	LocalConfigSHA256  string                  `json:"local_config_sha256,omitempty"`
+	LocalVision        HighlightLocalVisionCfg `json:"local_vision"`
 }
 
 func MarshalHighlightExecution(snapshot HighlightExecutionSnapshot) ([]byte, error) {
-	if err := snapshot.ConfigRef.Validate(); err != nil {
+	if err := snapshot.Validate(); err != nil {
 		return nil, err
-	}
-	cfg := Config{Highlight: HighlightCfg{Local: snapshot.Local, Analysis: snapshot.Analysis, Scoring: snapshot.Scoring}}
-	if errs := cfg.validateHighlight(); len(errs) > 0 {
-		return nil, fmt.Errorf("高光公开配置校验失败: %v", errs)
 	}
 	return json.Marshal(snapshot)
 }
@@ -117,12 +156,8 @@ func DecodeHighlightExecution(data []byte) (HighlightExecutionSnapshot, error) {
 	if err := decoder.Decode(&snapshot); err != nil {
 		return snapshot, err
 	}
-	if err := snapshot.ConfigRef.Validate(); err != nil {
+	if err := snapshot.Validate(); err != nil {
 		return snapshot, err
-	}
-	cfg := Config{Highlight: HighlightCfg{Local: snapshot.Local, Analysis: snapshot.Analysis, Scoring: snapshot.Scoring}}
-	if errs := cfg.validateHighlight(); len(errs) > 0 {
-		return snapshot, fmt.Errorf("高光执行快照校验失败: %v", errs)
 	}
 	return snapshot, nil
 }
@@ -214,6 +249,9 @@ func (c *Config) validateHighlight() []FieldError {
 		if a.MaxHighlightsPerEpisode < 1 || a.MaxHighlightsPerEpisode > 9999 {
 			add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
 		}
+		if a.MaxCandidatesPerEpisode < 0 || a.MaxCandidatesPerEpisode > 9999 {
+			add("highlight.analysis.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")
+		}
 		if a.CandidateWorkers < 1 || a.CandidateWorkers > 4 {
 			add("highlight.analysis.candidate_workers", "须为 1..4 的整数")
 		}
@@ -258,3 +296,91 @@ func validateHighlightBaseURL(raw string) error {
 }
 
 func (a HighlightAnalysisCfg) IsZero() bool { return a == (HighlightAnalysisCfg{}) }
+
+func highlightInRange(value, min, max float64) bool {
+	return finite(value) && value >= min && value <= max
+}
+
+// validateHighlightStreamAnalysis 逐字段镜像 highlightapi.PublicConfig 的
+// validateStream 范围与交叉规则，仅在 audio_text_stream_v1 链上生效；旧链
+// 的保存值不做流式校验，也不被静默迁移。
+func validateHighlightStreamAnalysis(a HighlightAnalysisCfg) error {
+	if a.LongShotStepSec > a.CandidateTargetSec {
+		return FieldError{Field: "highlight.analysis.long_shot_step_sec", Msg: "流式链须不大于 candidate_target_sec"}
+	}
+	finites := []struct {
+		field string
+		value float64
+	}{
+		{"highlight.analysis.stream_window_sec", a.StreamWindowSec},
+		{"highlight.analysis.stream_step_sec", a.StreamStepSec},
+		{"highlight.analysis.stream_timestamp_tolerance_sec", a.StreamTimestampToleranceSec},
+		{"highlight.analysis.stream_finalize_delay_sec", a.StreamFinalizeDelaySec},
+		{"highlight.analysis.vad_noise_floor_percentile", a.VADNoiseFloorPercentile},
+		{"highlight.analysis.vad_enter_offset_db", a.VADEnterOffsetDB},
+		{"highlight.analysis.vad_exit_offset_db", a.VADExitOffsetDB},
+		{"highlight.analysis.vad_absolute_enter_dbfs", a.VADAbsoluteEnterDBFS},
+		{"highlight.analysis.vad_absolute_exit_dbfs", a.VADAbsoluteExitDBFS},
+		{"highlight.analysis.vad_min_speech_duration_sec", a.VADMinSpeechDurationSec},
+		{"highlight.analysis.vad_merge_speech_gap_sec", a.VADMergeSpeechGapSec},
+		{"highlight.analysis.vad_pause_threshold_sec", a.VADPauseThresholdSec},
+		{"highlight.analysis.pitch_min_hz", a.PitchMinHz},
+		{"highlight.analysis.pitch_max_hz", a.PitchMaxHz},
+		{"highlight.analysis.pitch_min_rms", a.PitchMinRMS},
+		{"highlight.analysis.pitch_min_confidence", a.PitchMinConfidence},
+		{"highlight.analysis.pitch_max_zero_crossing_rate", a.PitchMaxZeroCrossingRate},
+		{"highlight.analysis.overlap_min_confidence", a.OverlapMinConfidence},
+	}
+	for _, item := range finites {
+		if !finite(item.value) {
+			return FieldError{Field: item.field, Msg: "须为有限数"}
+		}
+	}
+	if !highlightInRange(a.StreamWindowSec, 5, 120) || !highlightInRange(a.StreamStepSec, 0.5, 10) || a.StreamStepSec > a.StreamWindowSec {
+		return FieldError{Field: "highlight.analysis.stream_window_sec", Msg: "流式窗口须为 5..120 秒，步进须为 0.5..10 秒且不大于窗口"}
+	}
+	if a.StreamStableRounds < 1 || a.StreamStableRounds > 5 {
+		return FieldError{Field: "highlight.analysis.stream_stable_rounds", Msg: "须为 1..5 的整数"}
+	}
+	if !highlightInRange(a.StreamTimestampToleranceSec, 0, 2) {
+		return FieldError{Field: "highlight.analysis.stream_timestamp_tolerance_sec", Msg: "须为 0..2 秒"}
+	}
+	if !highlightInRange(a.StreamFinalizeDelaySec, 0, 10) {
+		return FieldError{Field: "highlight.analysis.stream_finalize_delay_sec", Msg: "须为 0..10 秒"}
+	}
+	if a.VADNoiseFloorPercentile <= 0 || a.VADNoiseFloorPercentile >= 100 {
+		return FieldError{Field: "highlight.analysis.vad_noise_floor_percentile", Msg: "须为 (0,100) 的百分位"}
+	}
+	if !highlightInRange(a.VADEnterOffsetDB, 0, 120) || a.VADExitOffsetDB < 0 || a.VADExitOffsetDB > a.VADEnterOffsetDB {
+		return FieldError{Field: "highlight.analysis.vad_enter_offset_db", Msg: "进入偏移须为 0..120dB，退出偏移须为 0..进入偏移"}
+	}
+	if !highlightInRange(a.VADAbsoluteEnterDBFS, -120, 0) || a.VADAbsoluteExitDBFS < -120 || a.VADAbsoluteExitDBFS > a.VADAbsoluteEnterDBFS {
+		return FieldError{Field: "highlight.analysis.vad_absolute_enter_dbfs", Msg: "绝对进入门限须为 -120..0dBFS，退出门限不得高于进入门限"}
+	}
+	if a.VADEnterFrames < 1 || a.VADEnterFrames > 1000 || a.VADExitFrames < 1 || a.VADExitFrames > 1000 {
+		return FieldError{Field: "highlight.analysis.vad_enter_frames", Msg: "VAD 迟滞帧数须为 1..1000 的整数"}
+	}
+	if !highlightInRange(a.VADMinSpeechDurationSec, 0, 86400) || !highlightInRange(a.VADMergeSpeechGapSec, 0, 86400) || !highlightInRange(a.VADPauseThresholdSec, 0, 86400) {
+		return FieldError{Field: "highlight.analysis.vad_min_speech_duration_sec", Msg: "VAD 时长参数须为 0..86400 秒"}
+	}
+	if a.PitchMinHz < 50 || a.PitchMinHz >= a.PitchMaxHz || a.PitchMaxHz > 500 {
+		return FieldError{Field: "highlight.analysis.pitch_min_hz", Msg: "音高频率须满足 50<=min<max<=500"}
+	}
+	for _, item := range []struct {
+		field string
+		value float64
+	}{
+		{"highlight.analysis.pitch_min_rms", a.PitchMinRMS},
+		{"highlight.analysis.pitch_min_confidence", a.PitchMinConfidence},
+		{"highlight.analysis.pitch_max_zero_crossing_rate", a.PitchMaxZeroCrossingRate},
+		{"highlight.analysis.overlap_min_confidence", a.OverlapMinConfidence},
+	} {
+		if item.value <= 0 || item.value > 1 {
+			return FieldError{Field: item.field, Msg: "须为 (0,1] 的有限数"}
+		}
+	}
+	if a.OverlapMinConsecutiveFrames < 1 || a.OverlapMinConsecutiveFrames > 100 {
+		return FieldError{Field: "highlight.analysis.overlap_min_consecutive_frames", Msg: "须为 1..100 的整数"}
+	}
+	return nil
+}

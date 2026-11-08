@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/scoring"
 )
 
@@ -114,7 +115,10 @@ func (c *Client) Resolve(ctx context.Context, taskID, clientVersion string, ref 
 			return response, nil
 		}
 		last = requestErr
-		if !requestErr.Retryable || ctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return ResolveResponse{}, err
+		}
+		if !requestErr.Retryable {
 			return ResolveResponse{}, requestErr
 		}
 	}
@@ -159,16 +163,26 @@ func (r *RemoteScorer) ScoreEvents(ctx context.Context, input scoring.ScoringReq
 	candidate := input
 	candidate.TaskID = r.TaskID
 	candidate.RequestID = requestID
-	candidate.ContactSheetPath = ""
-	if candidate.Image == nil {
-		image, err := readImage(input.ContactSheetPath)
-		if err != nil {
-			return nil, &Error{Code: CodeInvalidRequest, Message: "highlight contact sheet cannot be read", Status: http.StatusBadRequest}
-		}
-		candidate.Image = image
+	if err := validateCandidateAnalysis(candidate); err != nil {
+		return nil, scoreValidationError(err)
 	}
-	if _, err := decodeImage(candidate.Image); err != nil {
-		return nil, &Error{Code: CodeInvalidRequest, Message: "highlight contact sheet is invalid", Status: http.StatusBadRequest}
+	if domain.IsAudioTextAnalysis(candidate.AnalysisChain) {
+		// Audio-text chains never stat, read or decode a Contact Sheet. Clearing the
+		// local-only path also prevents accidental propagation by later adapters.
+		candidate.ContactSheetPath = ""
+		candidate.Image = nil
+	} else {
+		candidate.ContactSheetPath = ""
+		if candidate.Image == nil {
+			image, err := readImage(input.ContactSheetPath)
+			if err != nil {
+				return nil, &Error{Code: CodeInvalidRequest, Message: "highlight contact sheet cannot be read", Status: http.StatusBadRequest}
+			}
+			candidate.Image = image
+		}
+		if _, err := decodeImage(candidate.Image); err != nil {
+			return nil, &Error{Code: CodeInvalidRequest, Message: "highlight contact sheet is invalid", Status: http.StatusBadRequest}
+		}
 	}
 	var last *Error
 	for attempt := 0; attempt < r.Client.attempts(); attempt++ {
@@ -207,7 +221,10 @@ func (r *RemoteScorer) ScoreEvents(ctx context.Context, input scoring.ScoringReq
 			return response.Events, nil
 		}
 		last = requestErr
-		if !requestErr.Retryable || ctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !requestErr.Retryable {
 			return nil, requestErr
 		}
 	}
@@ -215,6 +232,20 @@ func (r *RemoteScorer) ScoreEvents(ctx context.Context, input scoring.ScoringReq
 }
 
 func defaultRequestID(input scoring.ScoringRequest) string {
+	if domain.IsAudioTextAnalysis(input.AnalysisChain) {
+		canonical := input
+		canonical.RequestID = ""
+		canonical.TaskID = ""
+		canonical.Transcript = ""
+		canonical.Context = ""
+		canonical.ContactSheetPath = ""
+		canonical.Image = nil
+		if data, err := json.Marshal(canonical); err == nil {
+			digest := sha256.Sum256(data)
+			return "req-" + hex.EncodeToString(digest[:16])
+		}
+	}
+	// Keep the legacy request-ID algorithm byte-for-byte unchanged.
 	digest := sha256.Sum256([]byte(fmt.Sprintf("%d|%.9f|%.9f|%s|%s", input.EpisodeNumber, input.StartSec, input.EndSec, input.Transcript, input.Context)))
 	return "req-" + hex.EncodeToString(digest[:16])
 }
@@ -278,8 +309,8 @@ func remoteError(status int, data []byte) *Error {
 	if envelope.Error != nil {
 		switch envelope.Error.Code {
 		case CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeQuotaExceeded, CodeConfigInvalid,
-			CodeConfigNotFound, CodeConfigChanged, CodeProviderTimeout, CodeProviderUnavailable,
-			CodeProviderResponse, CodeProviderFailure, CodeRateLimited, CodeTemporarilyUnavailable:
+			CodeConfigNotFound, CodeConfigChanged, CodeAudioFeaturesInvalid, CodeAnalysisChainInvalid,
+			CodeProviderTimeout, CodeProviderUnavailable, CodeProviderResponse, CodeProviderFailure, CodeRateLimited, CodeTemporarilyUnavailable:
 			code = envelope.Error.Code
 		}
 	}

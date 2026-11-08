@@ -25,6 +25,8 @@ type EvaluationOptions struct {
 	VideoDurationSec     float64
 	VisionEnabled        bool
 	ContactSheetPath     string
+	AnalysisChain        domain.AnalysisChain
+	AudioFeatures        *domain.CandidateAudioFeatures
 	Diagnostics          *[]string
 }
 
@@ -55,8 +57,13 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 	}
 	minHighlight := options.MinHighlightScore
 	minCompleteness := options.MinCompletenessScore
-	if minHighlight == 0 && minCompleteness == 0 {
+	if options.AnalysisChain != domain.AnalysisChainAudioTextStreamV1 && minHighlight == 0 && minCompleteness == 0 {
 		minHighlight, minCompleteness = DefaultMinHighlightScore, DefaultMinCompletenessScore
+	}
+	audioText := domain.IsAudioTextAnalysis(options.AnalysisChain)
+	if options.AnalysisChain == domain.AnalysisChainAudioTextV1 {
+		minHighlight = math.Max(minHighlight, scoring.DefaultMinHighlightScore)
+		minCompleteness = math.Max(minCompleteness, scoring.DefaultMinCompletenessScore)
 	}
 	units := BuildSpeechUnitsWithOptions(transcript, analysisOptions)
 	duration := options.VideoDurationSec
@@ -67,8 +74,11 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 		}
 	}
 	allowed := EligibleUnitsWithOptions(units, candidate, duration, analysisOptions)
-	sheet := validContactSheet(options.ContactSheetPath)
-	visualOnly := len(transcript.Items) == 0 && transcript.ConfirmedNoSpeech &&
+	sheet := ""
+	if !audioText {
+		sheet = validContactSheet(options.ContactSheetPath)
+	}
+	visualOnly := !audioText && len(transcript.Items) == 0 && transcript.ConfirmedNoSpeech &&
 		transcript.NoSpeechEvidence != nil && transcript.NoSpeechEvidence.Reliable &&
 		IsASRSource(transcript.Source) && sheet != "" && options.VisionEnabled
 	if len(allowed) == 0 && !visualOnly {
@@ -85,11 +95,20 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 		TaskID: options.TaskID, RequestID: options.RequestID, CandidateIndex: options.CandidateIndex,
 		EpisodeNumber: candidate.EpisodeNumber, StartSec: candidate.StartSec, EndSec: candidate.EndSec,
 		SourceSignals: append([]string(nil), candidate.SourceSignals...), EligibleUnits: allowed, ContextUnits: contextUnits,
-		Transcript:       transcriptText,
-		Context:          "带时间的前后文（仅供理解）：\n" + unitLines(contextUnits),
-		AudioSummary:     "语音来源：" + transcript.Source + "；未测量音量、情绪或说话人，不得推断已有这些特征。",
-		ShotSummary:      "候选由镜头/重叠窗口召回，拼版是等间隔采样而非连续视频。",
-		ContactSheetPath: sheet, MinHighlightScore: minHighlight, MinCompletenessScore: minCompleteness,
+		MinHighlightScore: minHighlight, MinCompletenessScore: minCompleteness,
+	}
+	if audioText {
+		request.AnalysisChain = options.AnalysisChain
+		request.AudioFeatures = options.AudioFeatures
+		// Preserve a forbidden local path only so the scorer can reject it. This
+		// branch deliberately never stats or reads it.
+		request.ContactSheetPath = options.ContactSheetPath
+	} else {
+		request.Transcript = transcriptText
+		request.Context = "带时间的前后文（仅供理解）：\n" + unitLines(contextUnits)
+		request.AudioSummary = "语音来源：" + transcript.Source + "；未测量音量、情绪或说话人，不得推断已有这些特征。"
+		request.ShotSummary = "候选由镜头/重叠窗口召回，拼版是等间隔采样而非连续视频。"
+		request.ContactSheetPath = sheet
 	}
 	events, err := scorer.ScoreEvents(ctx, request)
 	if err != nil {
@@ -142,7 +161,11 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 				warn(current.Reason)
 				continue
 			}
-			start, end, err = ResolveDialogueRangeWithOptions(units, allowed, *event.StartUnitID, *event.EndUnitID, duration, analysisOptions)
+			if audioText {
+				start, end, err = ResolveAudioTextDialogueRange(units, allowed, *event.StartUnitID, *event.EndUnitID, options.AudioFeatures, duration, analysisOptions)
+			} else {
+				start, end, err = ResolveDialogueRangeWithOptions(units, allowed, *event.StartUnitID, *event.EndUnitID, duration, analysisOptions)
+			}
 			if err == nil {
 				start = math.Max(0, math.Max(start, candidate.StartSec-analysisOptions.MaxContextExpansionSec))
 				end = math.Min(duration, math.Min(end, candidate.EndSec+analysisOptions.MaxContextExpansionSec))

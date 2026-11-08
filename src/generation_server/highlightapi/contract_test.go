@@ -70,6 +70,17 @@ func contractRef() ConfigRef {
 	return ConfigRef{Track: TrackTraditional, Version: 7, SHA256: strings.Repeat("a", 64), SecretRevision: "revision-3"}
 }
 
+func legacyPublicConfig() PublicConfig {
+	config := DefaultPublicConfig()
+	config.AnalysisChain = ""
+	config.AudioFeatureSchema = ""
+	config.Provider = scoring.ProviderVolcano
+	config.BaseURL = scoring.VolcanoBaseURL
+	config.Model = "doubao-vision-pro-32k"
+	config.VisionEnabled = true
+	return config
+}
+
 func testEnvelope(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"action":"verify-task","task_info":{"task_mode":"highlight"}}`), nil
 }
@@ -107,7 +118,7 @@ func TestRemoteResolveScoreContract(t *testing.T) {
 	}))
 	defer provider.Close()
 
-	config := DefaultPublicConfig()
+	config := legacyPublicConfig()
 	config.BaseURL = provider.URL
 	ref := contractRef()
 	authorizer := &fakeAuthorizer{config: config, ref: ref}
@@ -173,11 +184,78 @@ func TestRemoteResolveScoreContract(t *testing.T) {
 	}
 }
 
+func assertHighlightAPIInFlightCancellation(t *testing.T, invoke func(context.Context, *Client) error) {
+	t.Helper()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	var mu sync.Mutex
+	calls := 0
+	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		startOnce.Do(func() { close(started) })
+		select {
+		case <-request.Context().Done():
+		case <-release:
+		}
+	}))
+	defer func() {
+		close(release)
+		api.Close()
+	}()
+	client, err := NewClient(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AllowInsecure = true
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- invoke(ctx, client) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("highlight API request did not start")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("in-flight cancellation error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("highlight API request did not return after cancellation")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("cancellation retried the HTTP request: calls=%d", calls)
+	}
+}
+
+func TestRemoteResolveCancelsInFlightHTTPRequest(t *testing.T) {
+	assertHighlightAPIInFlightCancellation(t, func(ctx context.Context, client *Client) error {
+		_, err := client.Resolve(ctx, "contract-task", "3.14.0", nil, testEnvelope)
+		return err
+	})
+}
+
+func TestRemoteScoreCancelsInFlightHTTPRequest(t *testing.T) {
+	assertHighlightAPIInFlightCancellation(t, func(ctx context.Context, client *Client) error {
+		remote := &RemoteScorer{Client: client, TaskID: "contract-task", ClientVersion: "3.14.0", ConfigRef: contractRef(), EnvelopeFactory: testEnvelope}
+		candidate := scoring.ContractCandidate()
+		candidate.Image = &scoring.ImageInput{MIMEType: "image/jpeg", DataBase64: base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8, 0xff, 0xd9})}
+		_, err := remote.ScoreEvents(ctx, candidate)
+		return err
+	})
+}
+
 func TestRemoteScoreRejectsChangedExecutionRef(t *testing.T) {
 	ref := contractRef()
 	changed := ref
 	changed.Version++
-	config := DefaultPublicConfig()
+	config := legacyPublicConfig()
 	authorizer := &fakeAuthorizer{config: config, ref: changed}
 	secrets := &fakeSecrets{}
 	server, err := NewServer(authorizer, secrets, func(PublicConfig, string) (ScoreService, error) {
@@ -213,7 +291,7 @@ func TestProviderFailureIsSanitized(t *testing.T) {
 		_, _ = response.Write([]byte(`{"error":"sk-test-highlight private-provider-body"}`))
 	}))
 	defer provider.Close()
-	config := DefaultPublicConfig()
+	config := legacyPublicConfig()
 	config.BaseURL = provider.URL
 	ref := contractRef()
 	authorizer := &fakeAuthorizer{config: config, ref: ref}
@@ -299,11 +377,15 @@ func TestPublicConfigMatchesBillingLimits(t *testing.T) {
 	if err := config.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	config.Provider = scoring.ProviderDeepSeek
-	if err := config.Validate(); err == nil {
-		t.Fatal("DeepSeek vision configuration must be rejected")
+	if config.AnalysisChain != AnalysisChainAudioTextV1 || config.AudioFeatureSchema != AudioFeatureSchemaV1 ||
+		config.Provider != scoring.ProviderDeepSeek || config.Model != "deepseek-chat" || config.VisionEnabled {
+		t.Fatalf("unexpected audio-text defaults: %+v", config)
 	}
-	config = DefaultPublicConfig()
+	legacy := legacyPublicConfig()
+	legacy.Provider = scoring.ProviderDeepSeek
+	if err := legacy.Validate(); err == nil {
+		t.Fatal("legacy DeepSeek vision configuration must be rejected")
+	}
 	config.CandidateMaxSec = 121
 	if err := config.Validate(); err != nil {
 		t.Fatalf("billing-compatible candidate max must be accepted: %v", err)

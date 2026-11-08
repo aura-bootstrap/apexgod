@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"fengshen-slicer/generation_server/highlight/catalog"
@@ -23,6 +24,7 @@ type HasOutputStateFunc func(context.Context) (bool, error)
 // ErrPreparationFailed reports that analysis could not prepare any usable
 // episode input. Unlike reviewed zero output, this must never commit a catalog.
 var ErrPreparationFailed = errors.New("HIGHLIGHT_PREPARATION_FAILED")
+var ErrAmbiguousStreamingExecution = errors.New("HIGHLIGHT_AMBIGUOUS_STREAMING_EXECUTION")
 
 // Request contains the immutable task identity and pre-scanned episode input.
 // TaskID, SourceFolder and Target override the corresponding pipeline options;
@@ -42,9 +44,11 @@ type Request struct {
 // Result returns the committed or resumed selection. Resumed is true only when
 // an existing catalog passed Store.Resume without running analysis again.
 type Result struct {
-	Catalog  catalog.Catalog
-	Selected []catalog.Selected
-	Resumed  bool
+	Catalog       catalog.Catalog
+	Selected      []catalog.Selected
+	Resumed       bool
+	Warnings      []string
+	EpisodeErrors []string
 }
 
 // Run resumes a valid catalog without scoring, transcription or media calls.
@@ -53,6 +57,9 @@ type Result struct {
 func Run(ctx context.Context, request Request) (Result, error) {
 	if strings.TrimSpace(request.TaskID) == "" || strings.TrimSpace(request.WorkDir) == "" || strings.TrimSpace(request.SourceFolder) == "" {
 		return Result{}, fmt.Errorf("task ID, work directory and source folder are required")
+	}
+	if request.Execution.AnalysisChain == domain.AnalysisChainAudioTextStreamV1 {
+		return Result{}, fmt.Errorf("%w: streaming execution requires RunStreaming", ErrAmbiguousStreamingExecution)
 	}
 
 	// A non-nil empty slice is intentional: plan input is pre-scanned, including
@@ -73,6 +80,9 @@ func Run(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 
+	if _, err := catalog.SchemaVersionForExecution(request.Execution); err != nil {
+		return Result{}, err
+	}
 	if request.HasOutputState != nil {
 		hasOutput, err := request.HasOutputState(ctx)
 		if err != nil {
@@ -88,9 +98,15 @@ func Run(ctx context.Context, request Request) (Result, error) {
 	options.SourceFolder = request.SourceFolder
 	options.OutputFolder = request.WorkDir
 	options.Target = request.Target
+	options.AnalysisChain = request.Execution.AnalysisChain
 	analyzed, err := pipeline.Analyze(ctx, episodes, options, request.Dependencies)
 	if err != nil {
 		return Result{}, err
+	}
+	if request.Execution.AnalysisChain == domain.AnalysisChainAudioTextV1 {
+		if err := writeAudioTextDiagnostics(request.WorkDir, analyzed); err != nil {
+			return Result{}, err
+		}
 	}
 	if failure := analyzed.Summary.PreparationFailure; failure != "" {
 		return Result{}, fmt.Errorf("%w: %s", ErrPreparationFailed, failure)
@@ -102,7 +118,19 @@ func Run(ctx context.Context, request Request) (Result, error) {
 	if err := store.Create(value); err != nil {
 		return Result{}, err
 	}
-	return Result{Catalog: value, Selected: cloneSelected(value.Selected)}, nil
+	return Result{
+		Catalog: value, Selected: cloneSelected(value.Selected),
+		Warnings: append([]string{}, analyzed.Warnings...), EpisodeErrors: append([]string{}, analyzed.EpisodeErrors...),
+	}, nil
+}
+
+func writeAudioTextDiagnostics(workDir string, analyzed pipeline.AnalysisResult) error {
+	return catalog.WriteJSONAtomic(filepath.Join(workDir, "highlight_analysis_diagnostics.json"), map[string]any{
+		"analysis_chain":   domain.AnalysisChainAudioTextV1,
+		"warnings":         append([]string{}, analyzed.Warnings...),
+		"episode_errors":   append([]string{}, analyzed.EpisodeErrors...),
+		"analysis_summary": analyzed.Summary,
+	})
 }
 
 func resumedResult(value catalog.Catalog) Result {
@@ -110,6 +138,10 @@ func resumedResult(value catalog.Catalog) Result {
 }
 
 func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analyzed pipeline.AnalysisResult) (catalog.Catalog, error) {
+	schemaVersion, err := catalog.SchemaVersionForExecution(execution)
+	if err != nil {
+		return catalog.Catalog{}, err
+	}
 	selected := make([]catalog.Selected, 0, len(analyzed.Selected))
 	for index, source := range analyzed.Selected {
 		info, err := os.Stat(source.SourcePath)
@@ -138,7 +170,7 @@ func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analy
 		})
 	}
 	return catalog.Catalog{
-		SchemaVersion:    catalog.SchemaVersion,
+		SchemaVersion:    schemaVersion,
 		TaskID:           taskID,
 		TaskMode:         "highlight",
 		InputFingerprint: fingerprint,

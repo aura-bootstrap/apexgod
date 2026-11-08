@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -457,6 +458,7 @@ void _viewport(WidgetTester tester, Size size) {
 
 void main() {
   const highlightConfig = HighlightConfig(
+    analysisChain: highlightAnalysisChainAudioTextV1,
     minHighlightScore: 0.71,
     minCompletenessScore: 0.81,
     candidateMinSec: 21,
@@ -481,6 +483,8 @@ void main() {
     visionEnabled: false,
   );
   const highlightPayload = <String, dynamic>{
+    'analysis_chain': 'audio_text_v1',
+    'audio_feature_schema': 'audio_features_v1',
     'min_highlight_score': 0.71,
     'min_completeness_score': 0.81,
     'candidate_min_sec': 21,
@@ -728,7 +732,7 @@ void main() {
   });
 
   test('高光公开配置逐字段映射并执行服务端同等约束', () {
-    expect(highlightPayload, hasLength(22));
+    expect(highlightPayload, hasLength(24));
     expect(highlightConfig.toJson(), highlightPayload);
     expect(HighlightConfig.fromJson(highlightPayload).toJson(), highlightPayload);
     expect(highlightConfig.validate(), isNull);
@@ -756,7 +760,10 @@ void main() {
       (const HighlightConfig(baseUrl: 'http://localhost:8080'), 'base_url'),
       (const HighlightConfig(baseUrl: 'https://user@example.com'), 'base_url'),
       (
-        const HighlightConfig(provider: HighlightProvider.deepseek),
+        const HighlightConfig(
+          provider: HighlightProvider.deepseek,
+          visionEnabled: true,
+        ),
         'vision_enabled',
       ),
     ]) {
@@ -837,7 +844,7 @@ void main() {
     final cleared = await api.clearHighlightSecret(HighlightProvider.deepseek);
 
     expect(loaded.version, 5);
-    expect(loaded.config.provider, HighlightProvider.volcano);
+    expect(loaded.config.provider, HighlightProvider.deepseek);
     expect(loaded.secrets.volcano.maskedKey, '********');
     expect(saved.version, 6);
     expect(secret.maskedKey, '********');
@@ -913,7 +920,7 @@ void main() {
     expect(api.highlightLoadCalls, 1);
     expect(store.version, 4);
     expect(store.draft.minHighlightScore, 0.88);
-    expect(store.draft.provider, HighlightProvider.volcano);
+    expect(store.draft.provider, HighlightProvider.deepseek);
     expect(store.draft.candidateWorkers, 2);
     expect(store.secrets.volcano.maskedKey, '********');
 
@@ -1006,6 +1013,29 @@ void main() {
     );
     await store.load();
     expect(store.error, 'legacy safe diagnostic');
+  });
+
+  test('共享错误码 fixture 驱动管理版中文诊断且隐藏敏感材料', () async {
+    final fixture = jsonDecode(
+      File('../testdata/highlight_error_contract.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    final store = state.highlightConfig;
+    for (final rawCase in fixture['cases'] as List<dynamic>) {
+      final item = rawCase as Map<String, dynamic>;
+      api.highlightLoadError = ApiException(
+        400,
+        item['code'] as String,
+        'sk-live-secret 台词正文 raw model response',
+      );
+      await store.load();
+      expect(store.error, item['admin_message'], reason: item['code']);
+      expect(store.error, isNot(contains('sk-live-secret')));
+      expect(store.error, isNot(contains('台词正文')));
+      expect(store.error, isNot(contains('raw model response')));
+    }
   });
 
   test('高光保存和秘密操作使用中文诊断且不扩散敏感材料', () async {
@@ -1649,15 +1679,16 @@ void main() {
     expect(
       tester.widget<TextFormField>(
         find.byKey(const Key('highlight-field-min_highlight_score')),
-      ).initialValue,
+      ).controller!.text,
       '0.91',
     );
-    expect(state.highlightConfig.draft.provider, HighlightProvider.volcano);
+    expect(state.highlightConfig.draft.provider, HighlightProvider.deepseek);
 
     await tester.enterText(
       find.byKey(const Key('highlight-field-candidate_workers')),
       '3',
     );
+    await tester.ensureVisible(find.byKey(const Key('highlight-provider')));
     await tester.tap(find.byKey(const Key('highlight-provider')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('DeepSeek（纯文本）').last);

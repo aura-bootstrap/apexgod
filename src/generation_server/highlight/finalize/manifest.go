@@ -57,6 +57,78 @@ func NewStore(taskID, workDir, outDir string, selected []catalog.Selected) (*Sto
 	return &Store{taskID: taskID, workDir: workDir, outDir: outDir, selected: bySeq}, nil
 }
 
+// StreamManifest adds dynamic registration to the existing atomic manifest
+// store. Registered selections are plans; Record remains the only success fact.
+type StreamManifest struct {
+	store *Store
+
+	mu           sync.Mutex
+	highlightIDs map[string]int
+	sourcePaths  map[string]int
+	plannedTotal int
+}
+
+func NewStreamManifest(taskID, workDir, outDir string) (*StreamManifest, error) {
+	store, err := NewStore(taskID, workDir, outDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &StreamManifest{
+		store: store, highlightIDs: make(map[string]int), sourcePaths: make(map[string]int),
+	}, nil
+}
+
+// Register reserves one selected version before it enters the dynamic queue.
+// RawRelativePath is the stable per-version media identity; final output paths
+// are additionally checked for uniqueness by Record before every atomic write.
+func (m *StreamManifest) Register(selected catalog.Selected) error {
+	if selected.Seq < 1 {
+		return fmt.Errorf("highlight sequence must be positive: %d", selected.Seq)
+	}
+	if strings.TrimSpace(selected.HighlightID) == "" {
+		return fmt.Errorf("highlight sequence %d has no highlight ID", selected.Seq)
+	}
+	native := filepath.FromSlash(selected.RawRelativePath)
+	clean := filepath.Clean(native)
+	if selected.RawRelativePath == "" || filepath.IsAbs(native) || filepath.ToSlash(clean) != selected.RawRelativePath || clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("highlight sequence %d has an unsafe source relative path", selected.Seq)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.store.mu.Lock()
+	defer m.store.mu.Unlock()
+	if _, exists := m.store.selected[selected.Seq]; exists {
+		return fmt.Errorf("duplicate highlight sequence %d", selected.Seq)
+	}
+	if seq, exists := m.highlightIDs[selected.HighlightID]; exists {
+		return fmt.Errorf("duplicate highlight ID %q for sequences %d and %d", selected.HighlightID, seq, selected.Seq)
+	}
+	if seq, exists := m.sourcePaths[selected.RawRelativePath]; exists {
+		return fmt.Errorf("duplicate highlight source path for sequences %d and %d", seq, selected.Seq)
+	}
+	m.store.selected[selected.Seq] = selected
+	m.highlightIDs[selected.HighlightID] = selected.Seq
+	m.sourcePaths[selected.RawRelativePath] = selected.Seq
+	m.plannedTotal = len(m.store.selected)
+	return nil
+}
+
+// Record is called only after traditional output media validation succeeds.
+func (m *StreamManifest) Record(ctx context.Context, seq int, outputPath string) error {
+	return m.store.Record(ctx, seq, outputPath)
+}
+
+func (m *StreamManifest) WriteSummary(summary domain.AnalysisSummary) error {
+	return m.store.WriteSummary(summary)
+}
+
+func (m *StreamManifest) PlannedTotal() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.plannedTotal
+}
+
 func (s *Store) Record(ctx context.Context, seq int, outputPath string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -121,7 +193,7 @@ func (s *Store) load() (Manifest, error) {
 	if err := decodeStrict(data, &manifest); err != nil {
 		return Manifest{}, err
 	}
-	if manifest.SchemaVersion != catalog.SchemaVersion || manifest.TaskID != s.taskID {
+	if (manifest.SchemaVersion != catalog.LegacySchemaVersion && manifest.SchemaVersion != catalog.SchemaVersion) || manifest.TaskID != s.taskID {
 		return Manifest{}, fmt.Errorf("highlight manifest identity is invalid")
 	}
 	return manifest, nil

@@ -32,11 +32,20 @@ type Client struct {
 }
 
 func NewClient(config Config) (*Client, error) {
+	return newClient(config, nil, nil)
+}
+
+func newClient(config Config, resolver loopbackResolver, dial dialContextFunc) (*Client, error) {
 	config = withConfigDefaults(config)
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return &Client{config: config, httpClient: newHTTPClient(time.Duration(config.TimeoutSec) * time.Second)}, nil
+	timeout := time.Duration(config.TimeoutSec) * time.Second
+	httpClient := newHTTPClient(timeout)
+	if config.Provider == ProviderLocal {
+		httpClient = newLoopbackHTTPClient(timeout, resolver, dial)
+	}
+	return &Client{config: config, httpClient: httpClient}, nil
 }
 
 // NewClientWithHTTPClient supports contract tests while preserving redirect,
@@ -47,6 +56,9 @@ func NewClientWithHTTPClient(config Config, httpClient *http.Client) (*Client, e
 		return nil, err
 	}
 	if httpClient != nil {
+		if client.config.Provider == ProviderLocal {
+			return nil, newError(ErrorKindLocalModelConfig, 0, client.config.APIKey, "local provider requires its dedicated loopback transport", nil)
+		}
 		client.httpClient = httpClient
 		client.httpClient.Timeout = time.Duration(client.config.TimeoutSec) * time.Second
 		client.httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
@@ -70,6 +82,9 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 	}
 	body, imageBytes, err := c.buildRequestBodyWithSize(request)
 	if err != nil {
+		if domain.IsAudioTextAnalysis(request.AnalysisChain) {
+			return Result{}, err
+		}
 		return Result{}, newError(ErrorKindRequest, 0, c.config.APIKey, "cannot encode request", err)
 	}
 	if len(body) > MaxRequestBytes {
@@ -86,7 +101,9 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 		if requestErr != nil {
 			return Result{}, newError(ErrorKindRequest, 0, c.config.APIKey, "cannot create request", requestErr)
 		}
-		httpRequest.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+		if c.config.APIKey != "" {
+			httpRequest.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+		}
 		httpRequest.Header.Set("Content-Type", "application/json")
 		httpRequest.Header.Set("Accept", "application/json")
 		if request.RequestID != "" {
@@ -99,12 +116,24 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 				return Result{}, contextError(ctx.Err(), c.config.APIKey, attempt+1)
 			}
 			kind := ErrorKindTransport
+			if c.config.Provider == ProviderLocal {
+				kind = ErrorKindLocalModel
+			}
 			if errors.Is(requestErr, context.DeadlineExceeded) || os.IsTimeout(requestErr) {
 				kind = ErrorKindTimeout
 			}
-			lastErr = newError(kind, 0, c.config.APIKey, "provider request failed", requestErr)
+			message := "provider request failed"
+			cause := requestErr
+			if c.config.Provider == ProviderLocal {
+				cause = SanitizeError(requestErr, c.config.APIKey)
+				if errors.Is(requestErr, errLocalEndpointRejected) {
+					kind = ErrorKindLocalEndpoint
+					message = "local endpoint rejected before request body"
+				}
+			}
+			lastErr = newError(kind, 0, c.config.APIKey, message, cause)
 			lastErr.Attempts = attempt + 1
-			if kind == ErrorKindTimeout || attempt == c.config.MaxRetries || !retryableTransport(requestErr) {
+			if (kind == ErrorKindTimeout && c.config.Provider != ProviderLocal) || attempt == c.config.MaxRetries || !retryableTransport(requestErr) {
 				return Result{}, lastErr
 			}
 			if err := waitRetry(ctx, c.config.RetryDelay, attempt); err != nil {
@@ -137,6 +166,28 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, MaxResponseBytes+1))
 		response.Body.Close()
 		if readErr != nil {
+			if c.config.Provider == ProviderLocal {
+				if ctx.Err() != nil {
+					return Result{}, contextError(ctx.Err(), c.config.APIKey, attempt+1)
+				}
+				if errors.Is(readErr, context.Canceled) {
+					return Result{}, contextError(readErr, c.config.APIKey, attempt+1)
+				}
+				if errors.Is(readErr, errLocalEndpointRejected) {
+					return Result{}, newError(ErrorKindLocalEndpoint, 0, c.config.APIKey, "local endpoint rejected while reading response", SanitizeError(readErr, c.config.APIKey))
+				}
+				if errors.Is(readErr, context.DeadlineExceeded) || os.IsTimeout(readErr) {
+					lastErr = newError(ErrorKindTimeout, 0, c.config.APIKey, "local model response timed out", SanitizeError(readErr, c.config.APIKey))
+					lastErr.Attempts = attempt + 1
+					if attempt == c.config.MaxRetries {
+						return Result{}, lastErr
+					}
+					if err := waitRetry(ctx, c.config.RetryDelay, attempt); err != nil {
+						return Result{}, contextError(err, c.config.APIKey, attempt+1)
+					}
+					continue
+				}
+			}
 			return Result{}, newError(ErrorKindProtocol, 0, c.config.APIKey, "cannot read provider response", readErr)
 		}
 		if len(data) > MaxResponseBytes {
@@ -144,6 +195,19 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 		}
 		if mediaType := strings.ToLower(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0])); mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
 			return Result{}, newError(ErrorKindProtocol, 0, c.config.APIKey, "provider response must be JSON", nil)
+		}
+		if domain.IsAudioTextAnalysis(request.AnalysisChain) {
+			parsed, parseErr := ParseTextResponse(data, request)
+			if parseErr != nil {
+				if classified, ok := parseErr.(*Error); ok {
+					classified.message = sanitizeText(classified.message, c.config.APIKey)
+					classified.cause = nil
+				}
+				return Result{}, parseErr
+			}
+			parsed.Usage.Attempts = result.Usage.Attempts
+			parsed.Usage.ImageBytes = 0
+			return parsed, nil
 		}
 		content, usage, parseErr := parseResponse(data)
 		if parseErr != nil {
@@ -171,10 +235,10 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 
 func retryableStatus(status int) bool { return status == http.StatusTooManyRequests || status >= 500 }
 func retryableTransport(err error) bool {
-	// Context errors are handled before this function. Other net/http transport
-	// failures may have unknown outcomes, but the bounded retry uses the same
-	// request ID/provider/model and never relaxes response validation.
-	return err != nil
+	// Endpoint policy failures are deterministic and must not trigger another
+	// connection attempt. Other transport failures use the same request ID,
+	// provider, endpoint and model without relaxing response validation.
+	return err != nil && !errors.Is(err, errLocalEndpointRejected)
 }
 
 func waitRetry(ctx context.Context, base time.Duration, attempt int) error {
@@ -203,12 +267,23 @@ func contextError(err error, apiKey string, attempts int) *Error {
 }
 
 func normalizeScoringRequest(request CandidateInput) (CandidateInput, error) {
-	if request.MinHighlightScore == 0 && request.MinCompletenessScore == 0 {
-		request.MinHighlightScore = DefaultMinHighlightScore
-		request.MinCompletenessScore = DefaultMinCompletenessScore
+	// The stream chain uses the exact snapshot thresholds and must not have
+	// explicit values silently replaced by legacy defaults or floors.
+	if request.AnalysisChain != domain.AnalysisChainAudioTextStreamV1 {
+		if request.MinHighlightScore == 0 && request.MinCompletenessScore == 0 {
+			request.MinHighlightScore = DefaultMinHighlightScore
+			request.MinCompletenessScore = DefaultMinCompletenessScore
+		}
 	}
 	if request.EpisodeNumber < 1 || request.CandidateIndex < 0 || !finite(request.StartSec) || !finite(request.EndSec) || request.StartSec < 0 || request.EndSec <= request.StartSec || !validScore(request.MinHighlightScore) || !validScore(request.MinCompletenessScore) {
 		return CandidateInput{}, newError(ErrorKindRequest, 0, "", "invalid scoring request", nil)
+	}
+	if err := request.ValidateAnalysisInput(); err != nil {
+		return CandidateInput{}, err
+	}
+	if request.AnalysisChain == domain.AnalysisChainAudioTextV1 &&
+		(request.MinHighlightScore < DefaultMinHighlightScore || request.MinCompletenessScore < DefaultMinCompletenessScore) {
+		return CandidateInput{}, newError(ErrorKindRequest, 0, "", "audio-text scoring thresholds cannot be lowered", nil)
 	}
 	if request.RequestID == "" {
 		request.RequestID = fmt.Sprintf("E%03d-C%04d", request.EpisodeNumber, request.CandidateIndex)
@@ -269,6 +344,14 @@ func (c *Client) buildRequestBody(request CandidateInput) ([]byte, error) {
 }
 
 func (c *Client) buildRequestBodyWithSize(request CandidateInput) ([]byte, int, error) {
+	if domain.IsAudioTextAnalysis(request.AnalysisChain) {
+		textRequest, err := BuildTextRequest(request, ModelConfig{Model: c.config.Model})
+		if err != nil {
+			return nil, 0, err
+		}
+		body, err := json.Marshal(textRequest)
+		return body, 0, err
+	}
 	image, imageBytes, err := scoringImage(request, c.config.VisionEnabled)
 	if err != nil {
 		return nil, 0, err

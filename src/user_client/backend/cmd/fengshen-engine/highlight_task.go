@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"fengshen-slicer/generation_server/highlight/analysis"
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	highlightepisode "fengshen-slicer/generation_server/highlight/episode"
@@ -18,6 +19,7 @@ import (
 	"fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/pipeline"
 	"fengshen-slicer/generation_server/highlight/plan"
+	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/generation_server/highlight/workspace"
 	"fengshen-slicer/generation_server/highlightapi"
@@ -38,6 +40,70 @@ type highlightTaskMedia interface {
 
 type highlightRunSourcesFunc func(context.Context, *config.Config, *ffmpeg.Runner, string, string, engine.Verifier, json.RawMessage, chan<- engine.Event, []engine.SourceVersion, engine.SourceOptions) error
 
+type highlightRequestEnvelopeFactory func(context.Context, string) (json.RawMessage, error)
+type highlightScorerFactoryFunc func(context.Context, string, config.HighlightExecutionSnapshot, *highlightapi.Client, highlightRequestEnvelopeFactory) (scoring.Scorer, error)
+
+func newHighlightAPIClient() (*highlightapi.Client, error) {
+	client, err := highlightapi.NewClient(strings.TrimSpace(os.Getenv(highlightURLEnv)))
+	if err != nil {
+		return nil, err
+	}
+	if parsed, parseErr := url.Parse(client.BaseURL); parseErr == nil && cardkey.IsTestRuntime() {
+		host := parsed.Hostname()
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+			client.AllowInsecure = true
+		}
+	}
+	return client, nil
+}
+
+// newHighlightScorer is the sole user-client scoring route factory. New local
+// snapshots never receive a Highlight API client; direct provider routing is not
+// representable in this client and is rejected before any secret or model call.
+func (s *server) newHighlightScorer(ctx context.Context, taskID string, snapshot config.HighlightExecutionSnapshot, client *highlightapi.Client, envelopeFor highlightRequestEnvelopeFactory) (scoring.Scorer, error) {
+	if err := snapshot.Validate(); err != nil {
+		return nil, err
+	}
+	if s.highlightScorerFactory != nil {
+		return s.highlightScorerFactory(ctx, taskID, snapshot, client, envelopeFor)
+	}
+	if config.IsLegacyHighlightExecution(snapshot) {
+		if client == nil {
+			return nil, fmt.Errorf("legacy 高光续跑缺少 Highlight API 客户端")
+		}
+		return &highlightapi.RemoteScorer{
+			Client: client, TaskID: taskID, ClientVersion: appVersion,
+			ConfigRef: highlightapi.ConfigRef(snapshot.ConfigRef), RequestEnvelopeFactory: envelopeFor,
+		}, nil
+	}
+	if err := domain.ValidateExecutionRoute(domain.ExecutionClientUser, domain.ModelExecution(snapshot.ModelExecution), domain.ScoreRoute(snapshot.ScoreRoute)); err != nil {
+		return nil, err
+	}
+	switch domain.ScoreRoute(snapshot.ScoreRoute) {
+	case domain.ScoreRouteLoopback:
+		plaintext, err := s.highlightManager().ResolveSecret(ctx, snapshot.ModelConfig())
+		if err != nil {
+			return nil, err
+		}
+		defer clear(plaintext)
+		return scoring.NewService(scoring.Config{
+			Provider: snapshot.Scoring.Provider, BaseURL: snapshot.Scoring.BaseURL,
+			APIKey: string(plaintext), Model: snapshot.Scoring.Model,
+			TimeoutSec: snapshot.Scoring.TimeoutSec, VisionEnabled: snapshot.Scoring.VisionEnabled,
+		})
+	case domain.ScoreRouteHighlightAPI:
+		if client == nil {
+			return nil, fmt.Errorf("云端高光任务缺少 Highlight API 客户端")
+		}
+		return &highlightapi.RemoteScorer{
+			Client: client, TaskID: taskID, ClientVersion: appVersion,
+			ConfigRef: highlightapi.ConfigRef(snapshot.ConfigRef), RequestEnvelopeFactory: envelopeFor,
+		}, nil
+	default:
+		return nil, fmt.Errorf("用户版禁止 direct 高光评分路由")
+	}
+}
+
 func (s *server) highlightMedia(ffmpegPath, ffprobePath string, sceneThreshold float64) highlightTaskMedia {
 	if s.highlightMediaFactory != nil {
 		return s.highlightMediaFactory(ffmpegPath, ffprobePath, sceneThreshold)
@@ -54,6 +120,16 @@ func (s *server) highlightTranscriber(local config.HighlightLocalCfg, ffmpegPath
 	return userTranscriber(local, ffmpegPath, workDir)
 }
 
+func (s *server) highlightAudio(ffmpegPath, ffprobePath string, chain domain.AnalysisChain) (audio.AudioPreparer, audio.Analyzer) {
+	if !domain.IsAudioTextAnalysis(chain) {
+		return nil, nil
+	}
+	if s.highlightAudioFactory != nil {
+		return s.highlightAudioFactory(ffmpegPath, ffprobePath)
+	}
+	return audio.NewFFmpegPreparer(ffmpegPath, ffprobePath, media.ExecRunner{}), audio.NewSignalAnalyzer()
+}
+
 func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *config.Config, vf engine.Verifier, taskInfo json.RawMessage, events chan<- engine.Event) (returnErr error) {
 	defer func() {
 		returnErr = errors.Join(returnErr, workspace.CleanupSourceDir(tk.WorkDir, filepath.Join(tk.WorkDir, "highlight_sources")))
@@ -67,14 +143,41 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	if err != nil {
 		return fmt.Errorf("任务 %d 高光执行快照损坏: %w", tk.ID, err)
 	}
-	client, err := highlightapi.NewClient(strings.TrimSpace(os.Getenv(highlightURLEnv)))
-	if err != nil {
-		return err
+	persistExecution := func(updated string) (*config.HighlightExecutionSnapshot, error) {
+		if err := s.taskDB.UpdateParamsJSON(tk.ID, updated); err != nil {
+			return nil, err
+		}
+		tk.ParamsJSON = updated
+		frozen, err := config.HighlightExecutionFromTask(updated)
+		if err != nil || frozen == nil {
+			return nil, fmt.Errorf("高光执行快照落库后不可读")
+		}
+		return frozen, nil
 	}
-	if parsed, parseErr := url.Parse(client.BaseURL); parseErr == nil && cardkey.IsTestRuntime() {
-		host := parsed.Hostname()
-		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-			client.AllowInsecure = true
+	// Local first-run execution is frozen entirely from the saved public local
+	// version. This branch deliberately precedes Highlight API client construction.
+	var current config.HighlightConfig
+	if execution == nil {
+		current, err = s.highlightManager().Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		if current.ModelExecution == string(domain.ModelExecutionLocal) {
+			updated, err := config.WithLocalHighlightExecution(tk.ParamsJSON, current)
+			if err != nil {
+				return err
+			}
+			execution, err = persistExecution(updated)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	var client *highlightapi.Client
+	if execution == nil || config.IsLegacyHighlightExecution(*execution) || execution.ScoreRoute == string(domain.ScoreRouteHighlightAPI) {
+		client, err = newHighlightAPIClient()
+		if err != nil {
+			return err
 		}
 	}
 	baseTaskInfo := map[string]any{}
@@ -108,23 +211,33 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			return err
 		}
 		ref := config.HighlightConfigRef(resolved.ConfigRef)
-		updated, err := config.WithHighlightExecution(tk.ParamsJSON, public, ref)
+		updated, err := config.WithCloudHighlightExecution(tk.ParamsJSON, public, current.Local, ref)
 		if err != nil {
 			return err
 		}
-		if err := s.taskDB.UpdateParamsJSON(tk.ID, updated); err != nil {
+		execution, err = persistExecution(updated)
+		if err != nil {
 			return err
 		}
-		tk.ParamsJSON = updated
-		execution, err = config.HighlightExecutionFromTask(updated)
-		if err != nil || execution == nil {
-			return fmt.Errorf("高光执行快照落库后不可读")
-		}
 	}
-	remoteRef := highlightapi.ConfigRef(execution.ConfigRef)
-	scorer := &highlightapi.RemoteScorer{
-		Client: client, TaskID: fmt.Sprint(tk.ID), ClientVersion: appVersion, ConfigRef: remoteRef,
-		RequestEnvelopeFactory: envelopeFor,
+	scorer, err := s.newHighlightScorer(ctx, fmt.Sprint(tk.ID), *execution, client, envelopeFor)
+	if err != nil {
+		return err
+	}
+	var localVision *scoring.LocalVisionClient
+	if execution.LocalVision.Enabled {
+		plaintext, err := s.highlightManager().ResolveLocalVisionSecret(ctx, execution.ModelConfig())
+		if err != nil {
+			return err
+		}
+		localVision, err = scoring.NewLocalVisionClient(scoring.LocalVisionConfig{
+			BaseURL: execution.LocalVision.BaseURL, APIKey: string(plaintext),
+			Model: execution.LocalVision.Model, TimeoutSec: execution.LocalVision.TimeoutSec,
+		})
+		clear(plaintext)
+		if err != nil {
+			return err
+		}
 	}
 	ffmpegPath, ffprobePath, source := s.runner.Snapshot()
 	if source == "" {
@@ -135,9 +248,11 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	if err != nil {
 		return err
 	}
-	catalogRef := catalog.ConfigRef(remoteRef)
+	catalogExecution := userHighlightCatalogExecution(*execution)
+	audioPreparer, audioAnalyzer := s.highlightAudio(ffmpegPath, ffprobePath, domain.AnalysisChain(execution.AnalysisChain))
 	dependencies := pipeline.Dependencies{
 		Scorer: scorer, VisionEnabled: execution.Scoring.VisionEnabled, Media: mediaClient,
+		LocalVision: localVision, AudioPreparer: audioPreparer, AudioAnalyzer: audioAnalyzer,
 		TranscriberFactory: func(workDir string) transcript.Transcriber {
 			return s.highlightTranscriber(execution.Local, ffmpegPath, workDir)
 		},
@@ -148,14 +263,20 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	catalogStore := catalog.NewStore(tk.WorkDir)
 	_, catalogBeforeErr := os.Lstat(catalogStore.Path)
 	catalogExisted := catalogBeforeErr == nil
+
+	if domain.AnalysisChain(execution.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
+		return s.runHighlightStreaming(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, *execution)
+	}
+
 	result, err := plan.Run(ctx, plan.Request{
 		TaskID: fmt.Sprint(tk.ID), WorkDir: tk.WorkDir, SourceFolder: tk.SrcDir, Target: tk.Target,
-		Execution: catalog.Execution{ServerConfigRef: &catalogRef}, Episodes: episodes,
+		Execution: catalogExecution, Episodes: episodes,
 		Options: pipeline.Options{
 			CandidateWorkers:        execution.Analysis.CandidateWorkers,
 			MinHighlightScore:       execution.Analysis.MinHighlightScore,
 			MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
 			MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
+			LocalVisionAvailable:    execution.LocalVision.Enabled,
 			Analysis:                userAnalysisOptions(execution.Analysis),
 		},
 		Dependencies:   dependencies,
@@ -255,6 +376,152 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	return runErr
 }
 
+func (s *server) runHighlightStreaming(
+	ctx context.Context, tk *store.Task, cfg *config.Config,
+	vf engine.Verifier, taskInfo json.RawMessage, events chan<- engine.Event,
+	progress *engine.HighlightProgressEmitter, mediaClient highlightTaskMedia,
+	catalogExecution catalog.Execution, episodes []domain.Episode,
+	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
+) error {
+	streamer := userStreamingTranscriber(execution.Local)
+	if streamer == nil {
+		return fmt.Errorf("流式高光任务需要配置 whisper_stream_cli_path 和 whisper_model_path")
+	}
+	dependencies.StreamingTranscriberFactory = func(string) transcript.StreamingTranscriber {
+		return streamer
+	}
+	options := pipeline.Options{
+		CandidateWorkers:        execution.Analysis.CandidateWorkers,
+		MinHighlightScore:       execution.Analysis.MinHighlightScore,
+		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
+		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
+		LocalVisionAvailable:    execution.LocalVision.Enabled,
+		Analysis:                userAnalysisOptions(execution.Analysis),
+		Stream:                  userStreamOptions(execution.Analysis),
+		AudioAnalysis:           userAudioAnalysisOptions(execution.Analysis),
+	}
+	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
+		return err
+	}
+	sourceEvents := make(chan engine.Event, 256)
+	forwarded := make(chan struct{})
+	go func() {
+		for ev := range sourceEvents {
+			progress.Forward(ev, 0)
+		}
+		close(forwarded)
+	}()
+	workers := cfg.Concurrency.TaskScheduling.VersionsPerTask
+	if workers < 1 {
+		workers = 1
+	}
+	capacity := workers * 2
+	var queueConstructionErr error
+	result, err := plan.RunStreaming(ctx, plan.StreamRequest{
+		TaskID: fmt.Sprint(tk.ID), WorkDir: tk.WorkDir, SourceFolder: tk.SrcDir,
+		OutputFolder: cfg.OutDir, Target: tk.Target,
+		Execution: catalogExecution, Episodes: episodes, Options: options, Dependencies: dependencies,
+		NewOutputQueue: func(manifest *finalize.StreamManifest) plan.StreamOutputQueue {
+			opts := engine.SourceOptions{
+				PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
+					progress.StartSourceExport(0)
+					if _, verifyErr := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr == nil {
+						progress.SourceDone(source.Seq, 0)
+						return source, nil
+					}
+					if exportErr := mediaClient.ExportClip(ctx, media.ExportRequest{
+						SourcePath: source.SourcePath, OutputPath: source.Path,
+						StartSec: source.SourceStart, EndSec: source.SourceEnd,
+					}); exportErr != nil {
+						return source, exportErr
+					}
+					if _, verifyErr := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr != nil {
+						return source, verifyErr
+					}
+					progress.SourceDone(source.Seq, 0)
+					return source, nil
+				},
+				ValidateSource: func(ctx context.Context, source engine.SourceVersion) error {
+					_, verifyErr := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart)
+					return verifyErr
+				},
+				ValidateOutput: func(ctx context.Context, _ engine.SourceVersion, output string) error {
+					_, probeErr := mediaClient.Probe(ctx, output)
+					return probeErr
+				},
+				OnOutput: func(ctx context.Context, source engine.SourceVersion, output string) error {
+					return manifest.Record(ctx, source.Seq, output)
+				},
+			}
+			queue, queueErr := engine.NewDynamicSourceQueue(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, opts, capacity)
+			if queueErr != nil {
+				queueConstructionErr = queueErr
+				return nil
+			}
+			return engine.NewStreamOutputAdapter(queue, tk.WorkDir)
+		},
+		HasOutputState: func(context.Context) (bool, error) { return userHighlightOutputState(tk, cfg.OutDir) },
+	})
+	close(sourceEvents)
+	<-forwarded
+	if queueConstructionErr != nil {
+		return queueConstructionErr
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	progress.Select()
+	if err := s.taskDB.SetPlannedTotal(tk.ID, result.SelectedCount); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if run := s.runs[tk.ID]; run != nil {
+		run.total = result.SelectedCount
+	}
+	s.mu.Unlock()
+	if result.SelectedCount == 0 && !result.Resumed {
+		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
+		progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: "完成 0/0"}, 0)
+	}
+	switch result.AnalysisState.State {
+	case "target_reached":
+		events <- engine.Event{Type: engine.EvLog, Msg: fmt.Sprintf("分析已达标（%d 条入选），全部成片已完成", result.SelectedCount)}
+	case "exhausted":
+		if result.Summary.TargetShortfall > 0 {
+			events <- engine.Event{Type: engine.EvLog, Msg: fmt.Sprintf("分析已耗尽：入选 %d 条，目标缺口 %d 条", result.SelectedCount, result.Summary.TargetShortfall)}
+		} else {
+			events <- engine.Event{Type: engine.EvLog, Msg: fmt.Sprintf("分析已耗尽：入选 %d 条", result.SelectedCount)}
+		}
+	}
+	return nil
+}
+
+func userHighlightCatalogExecution(snapshot config.HighlightExecutionSnapshot) catalog.Execution {
+	execution := catalog.Execution{
+		AnalysisChain: domain.AnalysisChain(snapshot.AnalysisChain), AudioFeatureSchema: snapshot.AudioFeatureSchema,
+		PromptVersion: snapshot.PromptVersion, ModelExecution: domain.ModelExecution(snapshot.ModelExecution),
+		ScoreRoute: domain.ScoreRoute(snapshot.ScoreRoute), LocalConfigVersion: snapshot.LocalConfigVersion,
+		LocalConfigSHA256: snapshot.LocalConfigSHA256,
+	}
+	if snapshot.ModelExecution == string(domain.ModelExecutionLocal) {
+		execution.SecretRevision = snapshot.ConfigRef.SecretRevision
+		if snapshot.LocalVision.Enabled {
+			execution.LocalVision = &catalog.LocalVisionExecution{
+				ConfigVersion: snapshot.LocalConfigVersion, ConfigSHA256: snapshot.LocalVision.PublicSHA256(),
+				Model: snapshot.LocalVision.Model, BaseURL: snapshot.LocalVision.BaseURL,
+				SecretRevision: snapshot.LocalVision.SecretRevision,
+			}
+		}
+	} else {
+		ref := catalog.ConfigRef(snapshot.ConfigRef)
+		execution.ServerConfigRef = &ref
+	}
+	return execution
+}
+
 func userAnalysisOptions(c config.HighlightAnalysisCfg) analysis.Options {
 	return analysis.Options{
 		CandidateMinSec: c.CandidateMinSec, CandidateTargetSec: c.CandidateTargetSec,
@@ -268,20 +535,86 @@ func userAnalysisOptions(c config.HighlightAnalysisCfg) analysis.Options {
 	}
 }
 
-func publicHighlightConfig(public highlightapi.PublicConfig) (config.HighlightCfg, error) {
+// userStreamOptions 将冻结快照中的流式窗口参数投影为
+// transcript.StreamOptions。任务 10/11 的流式编排入口消费该投影；批处理
+// 入口有意不读取这些字段。
+func userStreamOptions(c config.HighlightAnalysisCfg) transcript.StreamOptions {
+	return transcript.StreamOptions{
+		WindowSec: c.StreamWindowSec, StepSec: c.StreamStepSec,
+		StableRounds: c.StreamStableRounds, TimestampToleranceSec: c.StreamTimestampToleranceSec,
+		FinalizeDelaySec: c.StreamFinalizeDelaySec,
+	}
+}
+
+// userAudioAnalysisOptions 将快照中的 VAD、音高与重叠说话参数投影为
+// audio.AnalysisOptions，供任务 10/11 在流式链上使用
+// ConfigurableAnalyzer.AnalyzeWithOptions；audio_text_v1 继续使用默认
+// Analyze 行为，不读取该投影。
+func userAudioAnalysisOptions(c config.HighlightAnalysisCfg) audio.AnalysisOptions {
+	return audio.AnalysisOptions{
+		VAD: audio.VADOptions{
+			NoiseFloorPercentile: c.VADNoiseFloorPercentile,
+			EnterOffsetDB:        c.VADEnterOffsetDB,
+			ExitOffsetDB:         c.VADExitOffsetDB,
+			AbsoluteEnterDBFS:    c.VADAbsoluteEnterDBFS,
+			AbsoluteExitDBFS:     c.VADAbsoluteExitDBFS,
+			EnterFrames:          c.VADEnterFrames,
+			ExitFrames:           c.VADExitFrames,
+			MinSpeechDurationSec: c.VADMinSpeechDurationSec,
+			MergeSpeechGapSec:    c.VADMergeSpeechGapSec,
+			PauseThresholdSec:    c.VADPauseThresholdSec,
+		},
+		Pitch: audio.PitchOptions{
+			MinHz: c.PitchMinHz, MaxHz: c.PitchMaxHz,
+			MinRMS: c.PitchMinRMS, MinConfidence: c.PitchMinConfidence,
+			MaxZeroCrossingRate: c.PitchMaxZeroCrossingRate,
+		},
+		Overlap: audio.ConservativeOverlapDetector{
+			MinConsecutiveFrames: c.OverlapMinConsecutiveFrames,
+			MinConfidence:        c.OverlapMinConfidence,
+		},
+	}
+}
+
+// userStreamingTranscriber 用任务快照冻结的本机路径构造固定流式后端
+// （whisper_stream_cli_path 仅服务于 audio_text_stream_v1；批处理转写继续
+// 使用 whisper_cli_path）。StreamingWhisperCPP.Identity() 提供检查点恢复
+// 校验所需的流式后端与模型身份。任务 10/11 的流式编排入口负责实例化并
+// 消费该后端；当前批处理链路不引用它。
+func userStreamingTranscriber(local config.HighlightLocalCfg) *transcript.StreamingWhisperCPP {
+	if local.WhisperStreamCLIPath == "" || local.WhisperModelPath == "" {
+		return nil
+	}
+	return &transcript.StreamingWhisperCPP{
+		CLIPath: local.WhisperStreamCLIPath, ModelPath: local.WhisperModelPath,
+		Threads: local.WhisperThreads, VAD: local.VADModelPath != "",
+		VADModelPath: local.VADModelPath,
+	}
+}
+
+func publicHighlightConfig(public highlightapi.PublicConfig) (config.HighlightConfig, error) {
 	encoded, err := json.Marshal(public)
 	if err != nil {
-		return config.HighlightCfg{}, err
+		return config.HighlightConfig{}, err
 	}
 	var analysis config.HighlightAnalysisCfg
 	if err := json.Unmarshal(encoded, &analysis); err != nil {
-		return config.HighlightCfg{}, err
+		return config.HighlightConfig{}, err
 	}
-	var scoring config.HighlightScoringCfg
-	if err := json.Unmarshal(encoded, &scoring); err != nil {
-		return config.HighlightCfg{}, err
+	var scoringConfig config.HighlightScoringCfg
+	if err := json.Unmarshal(encoded, &scoringConfig); err != nil {
+		return config.HighlightConfig{}, err
 	}
-	return config.HighlightCfg{Analysis: analysis, Scoring: scoring}, nil
+	promptVersion := ""
+	if domain.IsAudioTextAnalysis(domain.AnalysisChain(public.AnalysisChain)) {
+		promptVersion = domain.AudioTextPromptV1
+	}
+	return config.HighlightConfig{
+		Analysis: analysis, Scoring: scoringConfig,
+		AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema,
+		PromptVersion: promptVersion, ModelExecution: string(domain.ModelExecutionCloud),
+		ScoreRoute: string(domain.ScoreRouteHighlightAPI),
+	}, nil
 }
 
 func userTranscriber(local config.HighlightLocalCfg, ffmpegPath, workDir string) transcript.Transcriber {

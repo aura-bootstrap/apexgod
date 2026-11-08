@@ -12,7 +12,9 @@ import (
 
 func validTestConfig() Config {
 	config := DefaultConfig()
-	config.Scoring.Model = "ep-test-model"
+	config.Scoring = ScoringConfig{Provider: ProviderVolcano, BaseURL: VolcanoBaseURL, Model: "ep-test-model", TimeoutSec: DefaultTimeout}
+	config.ModelExecution = "cloud"
+	config.ScoreRoute = "direct"
 	return config
 }
 
@@ -21,10 +23,19 @@ func TestDefaultConfigAndValidation(t *testing.T) {
 	if config.Local.TranscriptCacheDir != "highlight-cache" {
 		t.Fatalf("local defaults: %+v", config.Local)
 	}
-	if config.Scoring.Provider != ProviderVolcano || config.Scoring.BaseURL != VolcanoBaseURL || config.Scoring.TimeoutSec != 120 || !config.Scoring.VisionEnabled {
+	if config.Scoring.Provider != ProviderLocal || config.Scoring.BaseURL != LocalBaseURL || config.Scoring.TimeoutSec != 120 || config.Scoring.VisionEnabled || config.Scoring.Model != "" {
 		t.Fatalf("defaults: %+v", config.Scoring)
 	}
-	config.Scoring.Model = "ep-test"
+	if config.AnalysisChain != "audio_text_stream_v1" || config.AudioFeatureSchema != "audio_features_v1" || config.PromptVersion != "audio_text_prompt_v1" || config.ModelExecution != "local" || config.ScoreRoute != "loopback" {
+		t.Fatalf("execution defaults: %+v", config)
+	}
+	if config.Analysis != StreamAnalysisDefaults() {
+		t.Fatalf("全新安装默认分析配置须携带完整流式默认值: %+v", config.Analysis)
+	}
+	if err := config.Validate(); err == nil {
+		t.Fatal("local default accepted without an explicit model")
+	}
+	config.Scoring.Model = "qwen2.5:3b"
 	if err := config.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +265,66 @@ func TestMemorySecretStoreImmutableAndConcurrentReads(t *testing.T) {
 	value, _ := store.Get(ctx, "rev_one")
 	if string(value) != "value" {
 		t.Fatalf("caller mutated stored value: %q", value)
+	}
+}
+
+type putCountingSecretStore struct {
+	*MemorySecretStore
+	puts int
+}
+
+func (s *putCountingSecretStore) Put(ctx context.Context, revision string, plaintext []byte) error {
+	s.puts++
+	return s.MemorySecretStore.Put(ctx, revision, plaintext)
+}
+
+func TestLocalVisionSecretLifecycleAndNoCloudWrites(t *testing.T) {
+	ctx := context.Background()
+	secrets := &putCountingSecretStore{MemorySecretStore: NewMemorySecretStore()}
+	manager := NewConfigManager(t.TempDir(), secrets)
+	initial := DefaultConfig()
+	initial.Scoring.Model = "qwen2.5:7b"
+	initial.LocalVision.Enabled = true
+	initial.LocalVision.Model = "qwen2.5vl:7b"
+	saved, textSet, visionSet, err := manager.SaveWithKeys(ctx, initial, "sk-text-old", "sk-vision-old")
+	if err != nil || !textSet || !visionSet || saved.SecretRevision == saved.LocalVision.SecretRevision {
+		t.Fatalf("双秘密保存失败: %+v text=%t vision=%t err=%v", saved, textSet, visionSet, err)
+	}
+	withoutRevision := saved.LocalVision
+	withoutRevision.SecretRevision = ""
+	changedModel := saved
+	changedModel.LocalVision.Model = "qwen2.5vl:32b"
+	if saved.LocalVision.PublicSHA256() != withoutRevision.PublicSHA256() || saved.Ref().SHA256 == changedModel.Ref().SHA256 {
+		t.Fatal("视觉公开身份或秘密哈希边界错误")
+	}
+	frozen, err := manager.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated := saved
+	rotated.LocalVision.Model = "qwen2.5vl:32b"
+	if _, _, _, err := manager.SaveWithKeys(ctx, rotated, "sk-text-new", "sk-vision-new"); err != nil {
+		t.Fatal(err)
+	}
+	vision, err := manager.ResolveLocalVisionSecret(ctx, frozen)
+	if err != nil || string(vision) != "sk-vision-old" {
+		t.Fatalf("固定视觉秘密被轮换: %q err=%v", vision, err)
+	}
+	clear(vision)
+	beforePuts := secrets.puts
+	cloud := validTestConfig()
+	if _, _, _, err := manager.SaveWithKeys(ctx, cloud, "sk-cloud-text", "sk-cloud-vision"); err == nil {
+		t.Fatal("云端视觉 Key 未被拒绝")
+	}
+	if secrets.puts != beforePuts {
+		t.Fatalf("云端拒绝前写入文本秘密: before=%d after=%d", beforePuts, secrets.puts)
+	}
+	cloud.LocalVision.Enabled = true
+	cloud.LocalVision.Model = "qwen2.5vl:7b"
+	if _, _, _, err := manager.SaveWithKeys(ctx, cloud, "sk-cloud-text", ""); err == nil {
+		t.Fatal("云端启用本地视觉未被拒绝")
+	}
+	if secrets.puts != beforePuts {
+		t.Fatal("非法云端视觉配置写入秘密")
 	}
 }

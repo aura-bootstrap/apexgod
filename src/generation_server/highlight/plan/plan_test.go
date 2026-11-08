@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/media"
@@ -46,6 +48,12 @@ func (s *spyScorer) callCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.calls
+}
+
+type failingAudioPreparer struct{ err error }
+
+func (p failingAudioPreparer) Prepare(context.Context, audio.AudioPrepareRequest) (audio.PreparedAudio, error) {
+	return audio.PreparedAudio{}, p.err
 }
 
 type spyTranscriber struct {
@@ -169,6 +177,34 @@ func newTestRequest(t *testing.T) (Request, *testSpies) {
 		Options:   pipeline.Options{CandidateWorkers: 1}, Dependencies: spies.dependencies(),
 		HasOutputState: func(context.Context) (bool, error) { return false, nil },
 	}, spies
+}
+
+func TestBuildCatalogSelectsLegacyOrAudioTextSchema(t *testing.T) {
+	request, _ := newTestRequest(t)
+	fingerprint := strings.Repeat("a", 64)
+	analyzed := pipeline.AnalysisResult{Summary: domain.NewAnalysisSummary(1, 0.7, 0.8)}
+	legacy, err := buildCatalog(request.TaskID, fingerprint, request.Execution, analyzed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.SchemaVersion != catalog.LegacySchemaVersion {
+		t.Fatalf("legacy execution produced schema %d", legacy.SchemaVersion)
+	}
+	execution := request.Execution
+	execution.AnalysisChain = domain.AnalysisChainAudioTextV1
+	execution.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	execution.PromptVersion = domain.AudioTextPromptV1
+	execution.ModelExecution = domain.ModelExecutionLocal
+	execution.ScoreRoute = domain.ScoreRouteLoopback
+	execution.LocalConfigVersion = execution.DevelopmentConfigVersion
+	execution.LocalConfigSHA256 = strings.Repeat("b", 64)
+	audioText, err := buildCatalog(request.TaskID, fingerprint, execution, analyzed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if audioText.SchemaVersion != catalog.SchemaVersion {
+		t.Fatalf("audio-text execution produced schema %d", audioText.SchemaVersion)
+	}
 }
 
 func TestCatalogCommittedWithoutRawExportSaverOrFinalOutput(t *testing.T) {
@@ -311,6 +347,57 @@ func TestExistingInvalidCatalogFailsWithoutScoring(t *testing.T) {
 	}
 }
 
+func TestAmbiguousNewRequestFailsBeforeOutputProbeOrAnalysis(t *testing.T) {
+	request, _ := newTestRequest(t)
+	request.Execution.AnalysisChain = domain.AnalysisChainAudioTextV1
+	zero := newSpies()
+	request.Dependencies = zero.dependencies()
+	request.HasOutputState = func(context.Context) (bool, error) {
+		t.Fatal("ambiguous request must fail before output-state probe")
+		return false, nil
+	}
+	_, err := Run(context.Background(), request)
+	if !errors.Is(err, catalog.ErrAmbiguousExecution) {
+		t.Fatalf("expected ambiguous execution, got %v", err)
+	}
+	zero.assertZero(t)
+	if _, statErr := os.Lstat(catalog.NewStore(request.WorkDir).Path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("ambiguous request created a catalog: %v", statErr)
+	}
+}
+
+func TestAmbiguousCatalogFailsBeforeAnalysisOrModelCalls(t *testing.T) {
+	request, _ := newTestRequest(t)
+	if _, err := Run(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	store := catalog.NewStore(request.WorkDir)
+	value, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.SchemaVersion = catalog.SchemaVersion
+	value.Execution.AnalysisChain = domain.AnalysisChainAudioTextV1
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.Path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	zero := newSpies()
+	request.Dependencies = zero.dependencies()
+	request.HasOutputState = func(context.Context) (bool, error) {
+		t.Fatal("ambiguous catalog must fail before output-state probe")
+		return false, nil
+	}
+	_, err = Run(context.Background(), request)
+	if !errors.Is(err, catalog.ErrAmbiguousExecution) {
+		t.Fatalf("expected ambiguous execution, got %v", err)
+	}
+	zero.assertZero(t)
+}
+
 func TestAllEpisodesFailedReturnsStableErrorWithoutCatalogOrOutput(t *testing.T) {
 	request, spies := newTestRequest(t)
 	spies.media.durationErr = errors.New("broken video")
@@ -336,6 +423,80 @@ func TestAllEpisodesFailedReturnsStableErrorWithoutCatalogOrOutput(t *testing.T)
 	_, exports := spies.media.callCounts()
 	if spies.scorer.callCount() != 0 || spies.transcriber.calls != 0 || exports != 0 || spies.saver.calls != 0 {
 		t.Fatalf("technical failure invoked scoring or output: scorer=%d transcriber=%d exports=%d saver=%d",
+			spies.scorer.callCount(), spies.transcriber.calls, exports, spies.saver.calls)
+	}
+}
+
+func TestAudioTextFailurePersistsSanitizedDiagnosticsWithoutCatalog(t *testing.T) {
+	request, _ := newTestRequest(t)
+	request.Execution = catalog.Execution{
+		DevelopmentConfigVersion: 7, AnalysisChain: domain.AnalysisChainAudioTextV1,
+		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
+		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
+		LocalConfigVersion: 7, LocalConfigSHA256: strings.Repeat("b", 64),
+	}
+	request.Dependencies.AudioPreparer = failingAudioPreparer{err: errors.New("sk-test-secret 台词正文 C:\\private\\episode.wav")}
+	request.Dependencies.AudioAnalyzer = audio.NewSignalAnalyzer()
+
+	_, err := Run(context.Background(), request)
+	if !errors.Is(err, ErrPreparationFailed) {
+		t.Fatalf("expected preparation failure, got %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(request.WorkDir, "highlight_analysis_diagnostics.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wanted := range []string{audio.DiagnosticCode, "第 1 集", "all_episodes_failed"} {
+		if !strings.Contains(string(data), wanted) {
+			t.Errorf("permanent diagnostics missing %q: %s", wanted, data)
+		}
+	}
+	for _, forbidden := range []string{"sk-test-secret", "台词正文", "episode.wav", request.Episodes[0].VideoPath} {
+		if strings.Contains(string(data), forbidden) {
+			t.Errorf("permanent diagnostics leaked %q: %s", forbidden, data)
+		}
+	}
+	if _, statErr := os.Lstat(catalog.NewStore(request.WorkDir).Path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("failed preparation committed a catalog: %v", statErr)
+	}
+}
+
+func TestAudioTextMediaProbeFailurePersistsSanitizedDiagnostics(t *testing.T) {
+	request, spies := newTestRequest(t)
+	request.Execution = catalog.Execution{
+		DevelopmentConfigVersion: 7, AnalysisChain: domain.AnalysisChainAudioTextV1,
+		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
+		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
+		LocalConfigVersion: 7, LocalConfigSHA256: strings.Repeat("b", 64),
+	}
+	spies.media.durationErr = fmt.Errorf("ffprobe %s stderr sk-probe-secret 台词正文 C:\\private\\ffmpeg.exe: probe failed", request.Episodes[0].VideoPath)
+	request.Dependencies.AudioPreparer = failingAudioPreparer{err: errors.New("audio preparation must not run")}
+	request.Dependencies.AudioAnalyzer = audio.NewSignalAnalyzer()
+
+	_, err := Run(context.Background(), request)
+	if !errors.Is(err, ErrPreparationFailed) {
+		t.Fatalf("expected preparation failure, got %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(request.WorkDir, "highlight_analysis_diagnostics.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wanted := range []string{audio.DiagnosticCode, "第 1 集", "媒体时长探测失败", "all_episodes_failed"} {
+		if !strings.Contains(string(data), wanted) {
+			t.Errorf("permanent diagnostics missing %q: %s", wanted, data)
+		}
+	}
+	for _, forbidden := range []string{"sk-probe-secret", "台词正文", "ffprobe", "ffmpeg.exe", "probe failed", request.Episodes[0].VideoPath} {
+		if strings.Contains(string(data), forbidden) {
+			t.Errorf("permanent diagnostics leaked %q: %s", forbidden, data)
+		}
+	}
+	if _, statErr := os.Lstat(catalog.NewStore(request.WorkDir).Path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("failed preparation committed a catalog: %v", statErr)
+	}
+	_, exports := spies.media.callCounts()
+	if spies.scorer.callCount() != 0 || spies.transcriber.calls != 0 || exports != 0 || spies.saver.calls != 0 {
+		t.Fatalf("probe failure invoked scoring or output: scorer=%d transcriber=%d exports=%d saver=%d",
 			spies.scorer.callCount(), spies.transcriber.calls, exports, spies.saver.calls)
 	}
 }

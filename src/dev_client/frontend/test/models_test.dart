@@ -249,4 +249,178 @@ void main() {
     expect(bodies[0].containsKey('task_mode'), isFalse);
     expect(bodies[1]['task_mode'], 'highlight');
   });
+
+  test('高光任务只从 params_json 快照投影执行位置,矛盾快照明确 ambiguous', () {
+    Map<String, dynamic> snapshot(
+      String execution,
+      String route,
+      String provider, {
+      bool vision = false,
+    }) =>
+        {
+          'version': 12,
+          'analysis_chain': 'audio_text_v1',
+          'audio_feature_schema': 'audio_features_v1',
+          'prompt_version': 'audio_text_prompt_v1',
+          'model_execution': execution,
+          'score_route': route,
+          'scoring': {
+            'provider': provider,
+            'base_url': execution == 'local'
+                ? 'http://127.0.0.1:11434/v1'
+                : 'https://ark.cn-beijing.volces.com/api/v3',
+            'model': 'explicit-model',
+            'timeout_sec': 120,
+            'vision_enabled': false,
+          },
+          if (vision)
+            'local_vision': {
+              'enabled': true,
+              'base_url': 'http://[::1]:11434/v1',
+              'model': 'llava:latest',
+              'timeout_sec': 90,
+            },
+        };
+
+    final local = TaskInfo.fromJson({
+      'id': 1,
+      'task_mode': 'highlight',
+      'params_json': jsonEncode({
+        'highlight': snapshot('local', 'loopback', 'local', vision: true),
+      }),
+    });
+    expect(local.highlightSnapshot!.ambiguous, isFalse);
+    expect(local.highlightSnapshot!.localVisionEnabled, isTrue);
+    expect(local.highlightExecutionLabel, contains('本地模型 · 回环'));
+    expect(local.highlightExecutionLabel, contains('独立本地视觉'));
+    expect(local.highlightExecutionLabel, contains('配置 v12'));
+
+    final cloud = TaskInfo.fromJson({
+      'id': 2,
+      'task_mode': 'highlight',
+      'params_json': jsonEncode({
+        'highlight': snapshot('cloud', 'direct', 'volcano'),
+      }),
+    });
+    expect(cloud.highlightExecutionLabel, contains('开发云端 · Provider 直连'));
+    expect(cloud.highlightExecutionLabel, isNot(contains('本地视觉')));
+
+    final cloudWithLocalVision = TaskInfo.fromJson({
+      'id': 4,
+      'task_mode': 'highlight',
+      'params_json': jsonEncode({
+        'highlight': snapshot('cloud', 'direct', 'volcano', vision: true),
+      }),
+    });
+    expect(cloudWithLocalVision.hasAmbiguousHighlightSnapshot, isTrue);
+
+    final ambiguous = TaskInfo.fromJson({
+      'id': 3,
+      'task_mode': 'highlight',
+      'params_json': jsonEncode({
+        'highlight': snapshot('local', 'direct', 'volcano'),
+      }),
+    });
+    expect(ambiguous.hasAmbiguousHighlightSnapshot, isTrue);
+    expect(ambiguous.highlightExecutionLabel, contains('快照待确认'));
+    expect(ambiguous.highlightExecutionLabel, contains('不使用当前全局配置'));
+    expect(TaskInfo.fromJson(const {'task_mode': 'highlight'})
+        .hasAmbiguousHighlightSnapshot, isTrue);
+  });
+
+  test('fake 后端:本地/云端创建续跑快照固定且普通任务请求不变', () async {
+    var execution = 'local';
+    var nextId = 0;
+    final tasks = <int, Map<String, dynamic>>{};
+    final createBodies = <Map<String, dynamic>>[];
+    final runBodies = <String>[];
+
+    Map<String, dynamic> highlightSnapshot(int version, String route) => {
+          'version': version,
+          'analysis_chain': 'audio_text_v1',
+          'audio_feature_schema': 'audio_features_v1',
+          'prompt_version': 'audio_text_prompt_v1',
+          'model_execution': route,
+          'score_route': route == 'local' ? 'loopback' : 'direct',
+          'scoring': {
+            'provider': route == 'local' ? 'local' : 'deepseek',
+            'base_url': route == 'local'
+                ? 'http://127.0.0.1:11434/v1'
+                : 'https://api.deepseek.com/v1',
+            'model': route == 'local' ? 'qwen2.5:7b' : 'deepseek-chat',
+            'timeout_sec': 120,
+            'vision_enabled': false,
+          },
+          'secret_revision': 'revision-$version',
+        };
+
+    final client = EngineClient(httpClient: MockClient((request) async {
+      if (request.method == 'POST' && request.url.path == '/api/tasks') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        createBodies.add(body);
+        final id = ++nextId;
+        final highlight = body['task_mode'] == 'highlight';
+        final task = <String, dynamic>{
+          'id': id,
+          'name': body['name'],
+          'status': 'created',
+          'target': body['target'],
+          'task_mode': highlight ? 'highlight' : 'standard',
+          'params_json': jsonEncode({
+            if (highlight) 'highlight': highlightSnapshot(20 + id, execution),
+          }),
+        };
+        tasks[id] = task;
+        return http.Response(jsonEncode({'task': task}), 200);
+      }
+      if (request.method == 'POST' && request.url.path.endsWith('/run')) {
+        runBodies.add(request.body);
+        return http.Response(jsonEncode({'status': 'started'}), 200);
+      }
+      if (request.method == 'GET') {
+        final id = int.parse(request.url.pathSegments.last);
+        return http.Response(jsonEncode(tasks[id]), 200);
+      }
+      return http.Response(jsonEncode({'error': 'unexpected'}), 404);
+    }));
+    client.attach('http://127.0.0.1:34567', 'token');
+    addTearDown(client.dispose);
+
+    final local = await client.createTask(
+      name: 'local',
+      srcDir: r'W:\src',
+      target: 2,
+      taskMode: TaskMode.highlight,
+    );
+    expect(local.highlightSnapshot!.modelExecution, 'local');
+    execution = 'cloud';
+    expect(await client.runTask(local.id), 'started');
+    final resumedLocal = await client.taskDetail(local.id);
+    expect(resumedLocal.highlightSnapshot!.modelExecution, 'local');
+    expect(resumedLocal.highlightSnapshot!.version, local.highlightSnapshot!.version);
+    expect(resumedLocal.highlightExecutionLabel, local.highlightExecutionLabel);
+
+    final cloud = await client.createTask(
+      name: 'cloud',
+      srcDir: r'W:\src',
+      target: 2,
+      taskMode: TaskMode.highlight,
+    );
+    expect(cloud.highlightSnapshot!.modelExecution, 'cloud');
+    execution = 'local';
+    expect(await client.runTask(cloud.id), 'started');
+    final resumedCloud = await client.taskDetail(cloud.id);
+    expect(resumedCloud.highlightSnapshot!.modelExecution, 'cloud');
+    expect(resumedCloud.highlightSnapshot!.version, cloud.highlightSnapshot!.version);
+
+    final ordinary = await client.createTask(srcDir: r'W:\src', target: 3);
+    expect(ordinary.isHighlight, isFalse);
+    expect(ordinary.highlightSnapshot, isNull);
+    expect(await client.runTask(ordinary.id), 'started');
+    expect(createBodies[0]['task_mode'], 'highlight');
+    expect(createBodies[1]['task_mode'], 'highlight');
+    expect(createBodies[2].containsKey('task_mode'), isFalse);
+    expect(createBodies[2].containsKey('highlight'), isFalse);
+    expect(runBodies, everyElement('{}'));
+  });
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/finalize"
@@ -311,13 +312,63 @@ func (r *fakeTraditionalRunner) invocationCount() int {
 	return len(r.invocations)
 }
 
+type fakeHighlightAudioPreparer struct {
+	mu       sync.Mutex
+	requests []audio.AudioPrepareRequest
+}
+
+func (p *fakeHighlightAudioPreparer) Prepare(_ context.Context, request audio.AudioPrepareRequest) (audio.PreparedAudio, error) {
+	p.mu.Lock()
+	p.requests = append(p.requests, request)
+	p.mu.Unlock()
+	return audio.PreparedAudio{
+		SourceVideoPath: request.SourceVideoPath, WAVPath: audio.AnalysisWAVPath(request.TaskTempDir, request.EpisodeNumber),
+		EpisodeNumber: request.EpisodeNumber, DurationSec: request.MediaDurationSec, MediaDurationSec: request.MediaDurationSec,
+		SampleCount: int64(request.MediaDurationSec * audio.AnalysisSampleRate), Format: request.Format,
+		ContentSHA256: strings.Repeat("a", 64),
+	}, nil
+}
+
+type fakeHighlightAudioAnalyzer struct {
+	mu       sync.Mutex
+	prepared []audio.PreparedAudio
+}
+
+func (a *fakeHighlightAudioAnalyzer) Analyze(_ context.Context, prepared audio.PreparedAudio) (audio.AudioAnalysis, error) {
+	a.mu.Lock()
+	a.prepared = append(a.prepared, prepared)
+	a.mu.Unlock()
+	frames := make([]audio.PCMFrame, 0, int(prepared.DurationSec*2)+1)
+	for start := 0.0; start < prepared.DurationSec; start += 0.5 {
+		end := start + 0.5
+		if end > prepared.DurationSec {
+			end = prepared.DurationSec
+		}
+		frames = append(frames, audio.PCMFrame{
+			StartSec: start, EndSec: end, RMS: 0.1, DBFS: -20, PeakDBFS: -14,
+			ZeroCrossingRate: 0.1, Speech: true, PitchValid: true, PitchHz: 180, PitchConfidence: 0.9,
+		})
+	}
+	return audio.AudioAnalysis{
+		EpisodeNumber: prepared.EpisodeNumber, DurationSec: prepared.DurationSec,
+		VAD:      domain.VADStatus{Backend: "energy_v1", Reliable: true},
+		Coverage: audio.AnalysisCoverage{StartSec: 0, EndSec: prepared.DurationSec, Complete: true},
+		Speech:   []domain.AudioInterval{{StartSec: 0, EndSec: prepared.DurationSec}},
+		Silence:  []domain.AudioInterval{}, Pauses: []domain.AudioInterval{}, Overlaps: []domain.OverlapInterval{},
+		SoundEvents: []domain.SoundEvent{}, Frames: frames,
+	}, nil
+}
+
 type highlightTaskSimulation struct {
-	server      *server
-	mock        *switchableHighlightMock
-	media       *fakeHighlightTaskMedia
-	traditional *fakeTraditionalRunner
-	responses   []string
-	keys        []string
+	server       *server
+	mock         *switchableHighlightMock
+	media        *fakeHighlightTaskMedia
+	audio        *fakeHighlightAudioPreparer
+	analyzer     *fakeHighlightAudioAnalyzer
+	traditional  *fakeTraditionalRunner
+	legacyConfig *localhighlight.Config
+	responses    []string
+	keys         []string
 }
 
 func newHighlightTaskSimulation(t *testing.T, options scoringtest.Options) *highlightTaskSimulation {
@@ -326,16 +377,22 @@ func newHighlightTaskSimulation(t *testing.T, options scoringtest.Options) *high
 	s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
 	s.runner.Source = "local-simulation"
 	media := newFakeHighlightTaskMedia()
+	audioPreparer := &fakeHighlightAudioPreparer{}
+	audioAnalyzer := &fakeHighlightAudioAnalyzer{}
 	traditional := newFakeTraditionalRunner()
 	s.highlightHooks = &highlightTaskHooks{
-		newMedia:   func(_, _ string, _ float64) highlightTaskMedia { return media },
+		newMedia: func(_, _ string, _ float64) highlightTaskMedia { return media },
+		audio: func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
+			return audioPreparer, audioAnalyzer
+		},
 		runSources: traditional.run,
 	}
 	if options.APIKey == "" {
 		options.APIKey = scoringtest.TestAPIKey
 	}
 	return &highlightTaskSimulation{
-		server: s, mock: newSwitchableHighlightMock(t, options), media: media, traditional: traditional,
+		server: s, mock: newSwitchableHighlightMock(t, options), media: media,
+		audio: audioPreparer, analyzer: audioAnalyzer, traditional: traditional,
 	}
 }
 
@@ -346,7 +403,19 @@ func (s *highlightTaskSimulation) saveConfig(t *testing.T, provider, model, key 
 
 func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, key string, vision bool, mutate func(*localhighlight.Config)) localhighlight.Config {
 	t.Helper()
+	existing, _, err := s.server.highlightManager().Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := localhighlight.DefaultConfig()
+	cfg.Version = existing.Version + 1
+	cfg.AnalysisChain = ""
+	cfg.AudioFeatureSchema = ""
+	cfg.PromptVersion = ""
+	cfg.ModelExecution = ""
+	cfg.ScoreRoute = ""
+	// legacy/批处理模拟不得携带流式默认值，保持与升级前完全一致的公开身份。
+	cfg.Analysis = localhighlight.LegacyAnalysisDefaults()
 	cfg.Scoring.Provider = provider
 	cfg.Scoring.Model = model
 	cfg.Scoring.VisionEnabled = vision
@@ -358,29 +427,39 @@ func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, 
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	body, err := json.Marshal(highlightConfigEnvelope{Config: cfg, APIKey: key})
+	revision, err := localhighlight.NewSecretRevision()
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := httptest.NewRecorder()
-	s.server.routes().ServeHTTP(response, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(body))))
-	s.responses = append(s.responses, response.Body.String())
-	if response.Code != http.StatusOK {
-		t.Fatalf("highlight config PUT: %d %s", response.Code, response.Body.String())
-	}
-	var saved highlightConfigEnvelope
-	if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+	if err := s.server.highlightSecrets.Put(context.Background(), revision, []byte(key)); err != nil {
 		t.Fatal(err)
 	}
-	if !saved.APIKeySet || saved.APIKey != "" || saved.Config.Version < 1 || saved.Config.SecretRevision == "" {
-		t.Fatalf("unsafe saved config: %+v", saved)
+	cfg.SecretRevision = revision
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
 	}
+	// 这些用例覆盖实施前的完整 legacy 快照，不能经过新任务保存门禁。
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.server.highlightManager().Path(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.legacyConfig = &cfg
 	s.keys = append(s.keys, key)
 	get := httptest.NewRecorder()
 	s.server.routes().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/highlight-config", nil))
 	s.responses = append(s.responses, get.Body.String())
 	if get.Code != http.StatusOK || strings.Contains(get.Body.String(), key) {
 		t.Fatalf("highlight config GET leaked key: %d %s", get.Code, get.Body.String())
+	}
+	var saved highlightConfigEnvelope
+	if err := json.Unmarshal(get.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.APIKeySet || saved.APIKey != "" || saved.Config.Version < 1 || saved.Config.SecretRevision == "" {
+		t.Fatalf("unsafe saved config: %+v", saved)
 	}
 	return saved.Config
 }
@@ -424,28 +503,47 @@ func (s *highlightTaskSimulation) createTaskWith(t *testing.T, name, mode string
 		t.Fatal(err)
 	}
 	outDir := filepath.Join(s.server.exeDir, "outputs", name)
-	request := map[string]any{
-		"task_mode": "highlight", "name": name, "src_dir": filepath.Dir(episodes[0]),
-		"episode_files": episodes, "out_dir": outDir, "target": target, "run_now": false,
+	if s.legacyConfig == nil {
+		t.Fatal("legacy simulation requires a fixed pre-feature highlight config")
 	}
-	body, err := json.Marshal(request)
+	cfg.Project = name
+	cfg.SrcDir = filepath.Dir(episodes[0])
+	cfg.EpisodeFiles = episodes
+	cfg.MasterFile = ""
+	cfg.OutDir = outDir
+	cfg.OutName = config.OutNameFromProject(name)
+	cfg.VersionsPerProcess = target
+	execution := *s.legacyConfig
+	cfg.Highlight = &execution
+	if errs := cfg.Validate(); len(errs) > 0 {
+		t.Fatalf("legacy snapshot config: %v", errs)
+	}
+	snapshot, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := httptest.NewRecorder()
-	s.server.routes().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(string(body))))
-	s.responses = append(s.responses, response.Body.String())
-	if response.Code != http.StatusCreated {
-		t.Fatalf("create highlight task: %d %s", response.Code, response.Body.String())
-	}
-	var created struct {
-		Task store.Task `json:"task"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+	filesJSON, err := json.Marshal(episodes)
+	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.server.taskDB.GetTask(created.Task.ID)
+	task := &store.Task{
+		Name: name, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex, EpisodeFiles: string(filesJSON),
+		OutDir: outDir, OutName: cfg.OutName, ParamsJSON: string(snapshot), Target: target,
+		Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled, Mode: store.TaskModeHighlight,
+	}
+	if version, versionErr := s.server.taskDB.LatestConfigVersion(); versionErr == nil {
+		task.ParamVersion = version
+	}
+	id, err := s.server.taskDB.CreateTask(task)
 	if err != nil {
+		t.Fatal(err)
+	}
+	task.ID = id
+	task.WorkDir = filepath.Join(s.server.taskRoot(), fmt.Sprint(id))
+	if err := os.MkdirAll(task.WorkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.server.taskDB.UpdateWorkDir(id, task.WorkDir); err != nil {
 		t.Fatal(err)
 	}
 	if task.Mode != store.TaskModeHighlight || task.Target != target || task.WorkDir == "" {
@@ -629,6 +727,128 @@ func TestHighlightTaskCompleteLocalSimulationModesAndProtocols(t *testing.T) {
 				assertNoHighlightSecrets(t, sim)
 			})
 		}
+	}
+}
+
+func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(t *testing.T) {
+	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
+	sim.saveConfigWith(t, localhighlight.ProviderLocal, "local-audio-text", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
+		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+		cfg.PromptVersion = domain.AudioTextPromptV1
+		cfg.ModelExecution = string(domain.ModelExecutionLocal)
+		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
+		cfg.Analysis.CandidateMinSec = 5
+		cfg.Analysis.CandidateTargetSec = 10
+		cfg.Analysis.CandidateMaxSec = 30
+		cfg.Analysis.LongShotStepSec = 10
+		cfg.Analysis.MinCandidateStartGapSec = 5
+		cfg.Analysis.MaxEventDurationSec = 40
+	})
+	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
+	task := sim.createTask(t, "audio-text", "full", 1, episode)
+	events, err := sim.run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sim.audio.requests) != 1 || len(sim.analyzer.prepared) != 1 || sim.media.sheetCalls != 0 {
+		t.Fatalf("audio preparation/visual calls mismatch: prepare=%d analyze=%d sheets=%d", len(sim.audio.requests), len(sim.analyzer.prepared), sim.media.sheetCalls)
+	}
+	if sim.audio.requests[0].SourceVideoPath != episode || sim.analyzer.prepared[0].WAVPath != audio.AnalysisWAVPath(sim.audio.requests[0].TaskTempDir, 1) {
+		t.Fatal("development task did not share the fixed per-episode WAV")
+	}
+	if len(sim.mock.records()) != 1 || sim.traditional.invocationCount() != 1 {
+		diagnostics, _ := os.ReadFile(filepath.Join(task.WorkDir, "highlight_analysis_diagnostics.json"))
+		t.Fatalf("audio-text scoring/traditional calls = %d/%d summary=%+v diagnostics=%s events=%+v", len(sim.mock.records()), sim.traditional.invocationCount(), readHighlightSummary(t, task, 0), diagnostics, events)
+	}
+	catalog := readHighlightCatalog(t, task)
+	if catalog.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 || catalog.Execution.ScoreRoute != domain.ScoreRouteLoopback {
+		t.Fatalf("audio-text execution identity mismatch: %+v", catalog.Execution)
+	}
+}
+
+func TestHighlightAudioTextTaskUsesIndependentLocalVisionScorer(t *testing.T) {
+	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
+	visionMock, visionServer := scoringtest.NewServer(scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}, APIKey: "highlightmock-fixed-dev-vision"})
+	t.Cleanup(visionServer.Close)
+	visionRevision, err := localhighlight.NewSecretRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sim.server.highlightSecrets.Put(context.Background(), visionRevision, []byte("highlightmock-fixed-dev-vision")); err != nil {
+		t.Fatal(err)
+	}
+	saved := sim.saveConfigWith(t, localhighlight.ProviderLocal, "highlight-sim-model-v1", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
+		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+		cfg.PromptVersion = domain.AudioTextPromptV1
+		cfg.ModelExecution = string(domain.ModelExecutionLocal)
+		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
+		cfg.LocalVision.Enabled = true
+		cfg.LocalVision.BaseURL = visionServer.URL + "/api/v3"
+		cfg.LocalVision.Model = "highlight-sim-dev-vision-v1"
+		cfg.LocalVision.SecretRevision = visionRevision
+		cfg.Analysis.CandidateMinSec = 5
+		cfg.Analysis.CandidateTargetSec = 10
+		cfg.Analysis.CandidateMaxSec = 30
+		cfg.Analysis.LongShotStepSec = 10
+		cfg.Analysis.MinCandidateStartGapSec = 5
+		cfg.Analysis.MaxEventDurationSec = 40
+	})
+	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
+	task := sim.createTask(t, "local-vision", "full", 1, episode)
+	if _, err := sim.run(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if len(sim.mock.records()) == 0 || len(visionMock.Records()) == 0 || sim.media.sheetCalls == 0 {
+		t.Fatalf("文本或本地视觉链路未执行: text=%d vision=%d sheets=%d", len(sim.mock.records()), len(visionMock.Records()), sim.media.sheetCalls)
+	}
+	for _, record := range visionMock.Records() {
+		if record.MessageType != "vision" || record.ImageBytes == 0 || record.Model != saved.LocalVision.Model {
+			t.Fatalf("开发版视觉请求不是独立多模态请求: %+v", record)
+		}
+	}
+	catalogResult := readHighlightCatalog(t, task)
+	identity := catalogResult.Execution.LocalVision
+	if identity == nil || identity.ConfigVersion != saved.Version || identity.ConfigSHA256 != saved.LocalVision.PublicSHA256() || identity.SecretRevision != visionRevision || identity.Model != saved.LocalVision.Model {
+		t.Fatalf("开发版目录视觉身份错误: %+v", identity)
+	}
+	manifest := readHighlightManifest(t, task)
+	if len(manifest.Highlights) != 1 || len(sim.traditional.invocations) != 1 {
+		t.Fatalf("本地视觉入选后未进入一次完整传统生成: highlights=%d calls=%d", len(manifest.Highlights), len(sim.traditional.invocations))
+	}
+}
+
+func TestHighlightAudioTextTaskUsesDirectCloudScorer(t *testing.T) {
+	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
+	sim.saveConfigWith(t, localhighlight.ProviderDeepSeek, "deepseek-chat", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
+		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+		cfg.PromptVersion = domain.AudioTextPromptV1
+		cfg.ModelExecution = string(domain.ModelExecutionCloud)
+		cfg.ScoreRoute = string(domain.ScoreRouteDirect)
+		cfg.Analysis.CandidateMinSec = 5
+		cfg.Analysis.CandidateTargetSec = 10
+		cfg.Analysis.CandidateMaxSec = 30
+		cfg.Analysis.LongShotStepSec = 10
+		cfg.Analysis.MinCandidateStartGapSec = 5
+		cfg.Analysis.MaxEventDurationSec = 40
+	})
+	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
+	task := sim.createTask(t, "audio-text-direct", "full", 1, episode)
+	if _, err := sim.run(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	if len(sim.audio.requests) != 1 || len(sim.analyzer.prepared) != 1 || sim.media.sheetCalls != 0 {
+		t.Fatalf("direct audio preparation/visual calls mismatch: prepare=%d analyze=%d sheets=%d", len(sim.audio.requests), len(sim.analyzer.prepared), sim.media.sheetCalls)
+	}
+	records := sim.mock.records()
+	if len(records) != 1 || records[0].MessageType != "text" || records[0].ImageBytes != 0 || sim.traditional.invocationCount() != 1 {
+		t.Fatalf("direct audio-text scoring/traditional calls mismatch: records=%+v traditional=%d", records, sim.traditional.invocationCount())
+	}
+	catalog := readHighlightCatalog(t, task)
+	if catalog.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 || catalog.Execution.ScoreRoute != domain.ScoreRouteDirect || catalog.Execution.ModelExecution != domain.ModelExecutionCloud {
+		t.Fatalf("direct audio-text execution identity mismatch: %+v", catalog.Execution)
 	}
 }
 

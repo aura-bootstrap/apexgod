@@ -17,12 +17,14 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/finalize"
 	"fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/generation_server/highlight/scoring/scoringtest"
+	"fengshen-slicer/generation_server/highlight/secret"
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/generation_server/highlightapi"
 	"fengshen-slicer/internal/config"
@@ -439,6 +441,65 @@ func (r *highlightSimTraditional) snapshotCalls() []highlightSimTraditionalCall 
 	return result
 }
 
+type highlightSimAudioPreparer struct {
+	mu       sync.Mutex
+	requests []audio.AudioPrepareRequest
+}
+
+func (p *highlightSimAudioPreparer) Prepare(_ context.Context, request audio.AudioPrepareRequest) (audio.PreparedAudio, error) {
+	p.mu.Lock()
+	p.requests = append(p.requests, request)
+	p.mu.Unlock()
+	return audio.PreparedAudio{
+		SourceVideoPath: request.SourceVideoPath, WAVPath: audio.AnalysisWAVPath(request.TaskTempDir, request.EpisodeNumber),
+		EpisodeNumber: request.EpisodeNumber, DurationSec: request.MediaDurationSec, MediaDurationSec: request.MediaDurationSec,
+		SampleCount: int64(request.MediaDurationSec * audio.AnalysisSampleRate), Format: request.Format,
+		ContentSHA256: strings.Repeat("a", 64),
+	}, nil
+}
+
+func (p *highlightSimAudioPreparer) callCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.requests)
+}
+
+type highlightSimAudioAnalyzer struct {
+	mu       sync.Mutex
+	prepared []audio.PreparedAudio
+}
+
+func (a *highlightSimAudioAnalyzer) Analyze(_ context.Context, prepared audio.PreparedAudio) (audio.AudioAnalysis, error) {
+	a.mu.Lock()
+	a.prepared = append(a.prepared, prepared)
+	a.mu.Unlock()
+	frames := make([]audio.PCMFrame, 0, int(prepared.DurationSec*2)+1)
+	for start := 0.0; start < prepared.DurationSec; start += 0.5 {
+		end := start + 0.5
+		if end > prepared.DurationSec {
+			end = prepared.DurationSec
+		}
+		frames = append(frames, audio.PCMFrame{
+			StartSec: start, EndSec: end, RMS: 0.1, DBFS: -20, PeakDBFS: -14,
+			ZeroCrossingRate: 0.1, Speech: true, PitchValid: true, PitchHz: 180, PitchConfidence: 0.9,
+		})
+	}
+	return audio.AudioAnalysis{
+		EpisodeNumber: prepared.EpisodeNumber, DurationSec: prepared.DurationSec,
+		VAD:      domain.VADStatus{Backend: "energy_v1", Reliable: true},
+		Coverage: audio.AnalysisCoverage{StartSec: 0, EndSec: prepared.DurationSec, Complete: true},
+		Speech:   []domain.AudioInterval{{StartSec: 0, EndSec: prepared.DurationSec}},
+		Silence:  []domain.AudioInterval{}, Pauses: []domain.AudioInterval{}, Overlaps: []domain.OverlapInterval{},
+		SoundEvents: []domain.SoundEvent{}, Frames: frames,
+	}, nil
+}
+
+func (a *highlightSimAudioAnalyzer) callCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.prepared)
+}
+
 type highlightSimFixture struct {
 	server      *server
 	auth        *highlightSimAuth
@@ -446,9 +507,14 @@ type highlightSimFixture struct {
 	mock        *scoringtest.Server
 	capture     *highlightSimCapture
 	media       *highlightSimMedia
+	audio       *highlightSimAudioPreparer
+	analyzer    *highlightSimAudioAnalyzer
 	traditional *highlightSimTraditional
 	srcDir      string
 	episodePath string
+	legacy      bool
+	legacyCfg   config.HighlightCfg
+	legacyRef   config.HighlightConfigRef
 }
 
 func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highlightSimFixture {
@@ -474,6 +540,12 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	public.CandidateWorkers = options.workers
 	public.VisionEnabled = options.vision
 	public.TimeoutSec = options.timeoutSec
+	if options.vision {
+		// 视觉覆盖只能来自已固化的 legacy 快照，不能伪装成新 audio_text 配置。
+		public.AnalysisChain = ""
+		public.AudioFeatureSchema = ""
+		public.Provider = scoring.ProviderVolcano
+	}
 	auth := &highlightSimAuth{
 		current: 1,
 		configs: map[int64]highlightapi.PublicConfig{1: public},
@@ -501,9 +573,27 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	appVersion = "highlight-simulation-test"
 	t.Cleanup(func() { appVersion = oldVersion })
 	s := newGatedServer(t, map[string]any{"ok": true})
+	localSecrets := secret.NewMemorySecretStore()
+	s.highlightSecrets = localSecrets
+	s.highlightConfig = config.NewHighlightConfigManager(s.exeDir, localSecrets)
+	modelPublic, err := publicHighlightConfig(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelPublic.Local = config.DefaultHighlightLocal()
+	if !options.vision {
+		if _, _, err := s.highlightConfig.Save(context.Background(), modelPublic, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s.runner.Source = "highlight-simulation"
 	mediaFake := &highlightSimMedia{duration: options.duration, boundaries: options.boundaries}
 	s.highlightMediaFactory = func(_, _ string, _ float64) highlightTaskMedia { return mediaFake }
+	audioPreparer := &highlightSimAudioPreparer{}
+	audioAnalyzer := &highlightSimAudioAnalyzer{}
+	s.highlightAudioFactory = func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
+		return audioPreparer, audioAnalyzer
+	}
 	if options.transcriber != nil {
 		s.highlightTranscriberFactory = func(config.HighlightLocalCfg, string, string) transcript.Transcriber {
 			return options.transcriber
@@ -524,8 +614,9 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	}
 	return &highlightSimFixture{
 		server: s, auth: auth, secrets: secrets, mock: mock, capture: capture,
-		media: mediaFake, traditional: traditional,
+		media: mediaFake, audio: audioPreparer, analyzer: audioAnalyzer, traditional: traditional,
 		srcDir: filepath.Join(s.exeDir, "episodes"), episodePath: filepath.Join(s.exeDir, "episodes", "第1集.mp4"),
+		legacy: options.vision, legacyCfg: modelPublic.Public(), legacyRef: config.HighlightConfigRef(auth.refs[1]),
 	}
 }
 
@@ -562,6 +653,16 @@ func (f *highlightSimFixture) createTask(t *testing.T, target int) *store.Task {
 	task, err := f.server.taskDB.GetTask(created.Task.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if f.legacy {
+		updated, err := config.WithHighlightExecution(task.ParamsJSON, f.legacyCfg, f.legacyRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.server.taskDB.UpdateParamsJSON(task.ID, updated); err != nil {
+			t.Fatal(err)
+		}
+		task.ParamsJSON = updated
 	}
 	return task
 }
@@ -833,6 +934,8 @@ func TestHighlightTaskSimulationTextAndVisualFullChain(t *testing.T) {
 			if err := run.wait(t); err != nil {
 				t.Fatal(err)
 			}
+			t.Logf("highlight API requests: %q", fixture.capture.bodies(true))
+			t.Logf("highlight API responses: %q", fixture.capture.bodies(false))
 			stored := fixture.storedTask(t, task.ID)
 			if stored.Status != store.TaskDone || stored.Done != 2 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 2 {
 				t.Fatalf("完整任务状态错误: %+v", stored)
@@ -841,7 +944,14 @@ func TestHighlightTaskSimulationTextAndVisualFullChain(t *testing.T) {
 			if err != nil || execution == nil || execution.ConfigRef.Version != 1 || execution.ConfigRef.SecretRevision != "secret-rev-1" {
 				t.Fatalf("首次 Resolve 未固定执行快照: %+v err=%v", execution, err)
 			}
-			if fixture.auth.count(highlightapi.PurposeResolve) != 1 || fixture.auth.count(highlightapi.PurposeScore) != 3 {
+			wantResolve, wantScores := 1, 2
+			if visual {
+				wantResolve = 0 // 完整 legacy 快照只续跑，不重新解析当前配置。
+				if !config.IsLegacyHighlightExecution(*execution) {
+					t.Fatal("视觉用例必须使用 legacy 完整快照")
+				}
+			}
+			if fixture.auth.count(highlightapi.PurposeResolve) != wantResolve || fixture.auth.count(highlightapi.PurposeScore) != wantScores {
 				t.Fatalf("Resolve/评分次数错误: %+v", fixture.auth.snapshotAudits())
 			}
 			value, _ := readHighlightSimCatalog(t, stored)
@@ -865,7 +975,7 @@ func TestHighlightTaskSimulationTextAndVisualFullChain(t *testing.T) {
 				}
 			}
 			records := fixture.mock.Records()
-			if len(records) != 3 {
+			if len(records) != wantScores {
 				t.Fatalf("模型请求数错误: %+v", records)
 			}
 			for _, record := range records {
@@ -880,7 +990,7 @@ func TestHighlightTaskSimulationTextAndVisualFullChain(t *testing.T) {
 			assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
 			auditCount := len(fixture.auth.snapshotAudits())
 			fixture.createStandardTask(t)
-			if len(fixture.auth.snapshotAudits()) != auditCount || len(fixture.mock.Records()) != 3 {
+			if len(fixture.auth.snapshotAudits()) != auditCount || len(fixture.mock.Records()) != wantScores {
 				t.Fatal("普通任务创建触发了高光授权、Resolve 或模型调用")
 			}
 		})
@@ -921,7 +1031,7 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if stored.Status != store.TaskDone || stored.Done != 3 || *stored.PlannedTotal != 3 || len(value.Selected) != 3 || value.AnalysisSummary.TargetShortfall != 1 {
+		if stored.Status != store.TaskDone || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
 			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
 		}
 	})
@@ -1089,8 +1199,7 @@ func TestHighlightTaskSimulationResumeAndConfigRotation(t *testing.T) {
 	t.Run("before_catalog_keeps_original_ref", func(t *testing.T) {
 		entered := make(chan struct{})
 		var once sync.Once
-		blocking := transcript.Transcriber(nil)
-		blocking = transcriberFunc(func(ctx context.Context, _ domain.Episode, _ transcript.ProgressFunc) (domain.Transcript, error) {
+		blocking := preparedTranscriberFunc(func(ctx context.Context, _ domain.Episode, _ audio.PreparedAudio, _ transcript.ProgressFunc) (domain.Transcript, error) {
 			once.Do(func() { close(entered) })
 			<-ctx.Done()
 			return domain.Transcript{}, ctx.Err()
@@ -1187,7 +1296,7 @@ func TestHighlightTaskSimulationWorkersEquivalent(t *testing.T) {
 	if sequentialPeak != 1 || concurrentPeak != 2 {
 		t.Fatalf("候选并发未受配置限制: workers1=%d workers2=%d", sequentialPeak, concurrentPeak)
 	}
-	if !reflect.DeepEqual(sequential.completion, []string{"0", "1", "2", "3", "4"}) || !reflect.DeepEqual(concurrent.completion, []string{"1", "2", "3", "4", "0"}) {
+	if !reflect.DeepEqual(sequential.completion, []string{"0", "1", "2"}) || !reflect.DeepEqual(concurrent.completion, []string{"1", "2", "0"}) {
 		t.Fatalf("未按预期注入顺序/逆序完成: workers1=%v workers2=%v", sequential.completion, concurrent.completion)
 	}
 	if !reflect.DeepEqual(sequential.selected, concurrent.selected) || !reflect.DeepEqual(sequential.manifest, concurrent.manifest) {
@@ -1236,6 +1345,24 @@ func TestHighlightTaskSimulationCancellation(t *testing.T) {
 		if stored.Status != store.TaskStopped || len(fixture.traditional.snapshotCalls()) != 0 {
 			t.Fatalf("评分取消仍产出: %+v", stored)
 		}
+		fixture.mock.SetDefault(scoringtest.Scenario{Preset: scoringtest.PresetSingle})
+		fixture.auth.rotate("highlight-sim-model-v2")
+		if err := fixture.runTask(t, stored, fixture.configForTask(t, stored, "full")); err != nil {
+			t.Fatalf("评分取消后续跑失败: %v", err)
+		}
+		stored = fixture.storedTask(t, task.ID)
+		if stored.Status != store.TaskDone || stored.Done != 2 || fixture.auth.count(highlightapi.PurposeResolve) != 1 {
+			t.Fatalf("评分取消后续跑状态或配置解析错误: %+v", stored)
+		}
+		for _, record := range fixture.mock.Records() {
+			if record.Model != "highlight-sim-model-v1" {
+				t.Fatalf("评分取消后续跑发生配置 fallback: %+v", record)
+			}
+		}
+		if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 2 {
+			t.Fatalf("评分取消后续跑清单不完整: %+v", manifest)
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
 	})
 
 	t.Run("compose_stops_new_versions_and_resumes", func(t *testing.T) {
@@ -1318,4 +1445,14 @@ type transcriberFunc func(context.Context, domain.Episode, transcript.ProgressFu
 
 func (f transcriberFunc) Transcribe(ctx context.Context, episode domain.Episode, progress transcript.ProgressFunc) (domain.Transcript, error) {
 	return f(ctx, episode, progress)
+}
+
+type preparedTranscriberFunc func(context.Context, domain.Episode, audio.PreparedAudio, transcript.ProgressFunc) (domain.Transcript, error)
+
+func (f preparedTranscriberFunc) Transcribe(ctx context.Context, episode domain.Episode, progress transcript.ProgressFunc) (domain.Transcript, error) {
+	return f(ctx, episode, audio.PreparedAudio{}, progress)
+}
+
+func (f preparedTranscriberFunc) TranscribeWithAudio(ctx context.Context, episode domain.Episode, prepared audio.PreparedAudio, progress transcript.ProgressFunc) (domain.Transcript, error) {
+	return f(ctx, episode, prepared, progress)
 }

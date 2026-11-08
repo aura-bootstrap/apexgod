@@ -81,9 +81,11 @@ func BuildSpeechUnitsWithOptions(transcript domain.Transcript, options Options) 
 			groups = append(groups, nil)
 			groupEnd = atom.word.EndSec
 		} else {
-			previous := groups[len(groups)-1][len(groups[len(groups)-1])-1].word
+			previousAtom := groups[len(groups)-1][len(groups[len(groups)-1])-1]
+			previous := previousAtom.word
 			gap := atom.word.StartSec - groupEnd
-			if gap >= 0 && (sentenceEnded(previous.Text) || gap >= options.StatementPauseSec) {
+			alignmentBoundary := !previousAtom.reliable || !atom.reliable
+			if gap >= 0 && (alignmentBoundary || sentenceEnded(previous.Text) || gap >= options.StatementPauseSec) {
 				groups = append(groups, nil)
 				groupEnd = atom.word.EndSec
 			} else {
@@ -152,11 +154,71 @@ func IsTrustedSubtitleSource(source string) bool {
 	return strings.HasPrefix(source, "sidecar:") || strings.HasPrefix(source, "subtitle:")
 }
 
+// ValidateAudioTextSpeechUnit verifies that a unit may be exposed as an
+// eligible audio_text_v1 selection. Trusted subtitles retain their segment
+// envelope semantics; ASR selections additionally require word timestamps.
+// Optional word probabilities retain their legacy semantics: when present, the
+// same confidence thresholds are enforced at recall so unsafe units remain
+// read-only context instead of reaching the model as choices.
+func ValidateAudioTextSpeechUnit(unit domain.SpeechUnit, source string, duration float64, options Options) error {
+	resolved, err := validatedOptions(options)
+	if err != nil {
+		return err
+	}
+	return validateAudioTextSpeechUnit(unit, source, duration, resolved)
+}
+
+func validateAudioTextSpeechUnit(unit domain.SpeechUnit, source string, duration float64, options Options) error {
+	if strings.TrimSpace(unit.ID) == "" || strings.TrimSpace(unit.Text) == "" ||
+		!domain.ValidRange(unit.StartSec, unit.EndSec) || unit.EndSec > duration {
+		return fmt.Errorf("语句身份、文本或时间范围无效")
+	}
+	if !unit.AlignmentReliable {
+		return fmt.Errorf("语音词对齐缺失或异常")
+	}
+	asr := IsASRSource(source)
+	if asr && len(unit.Words) == 0 {
+		return fmt.Errorf("ASR 语句缺少词级时间")
+	}
+	probabilities := make([]float64, 0, len(unit.Words))
+	previousEnd := -1.0
+	for _, word := range unit.Words {
+		if err := word.Validate(); err != nil || word.StartSec < unit.StartSec || word.EndSec > unit.EndSec || word.StartSec < previousEnd {
+			return fmt.Errorf("语音词级时间或置信度无效")
+		}
+		if word.Probability != nil {
+			probabilities = append(probabilities, *word.Probability)
+		}
+		previousEnd = word.EndSec
+	}
+	if len(unit.Words) > 0 &&
+		(unit.Words[0].StartSec != unit.StartSec || unit.Words[len(unit.Words)-1].EndSec != unit.EndSec) {
+		return fmt.Errorf("语句首尾词级对齐不完整")
+	}
+	if len(probabilities) > 0 {
+		total := 0.0
+		for _, probability := range probabilities {
+			total += probability
+		}
+		if total/float64(len(probabilities)) < options.MinMeanWordProbability {
+			return fmt.Errorf("语音平均对齐置信度不足")
+		}
+	}
+	if len(unit.Words) > 0 {
+		for _, word := range []domain.TranscriptWord{unit.Words[0], unit.Words[len(unit.Words)-1]} {
+			if word.Probability != nil && *word.Probability < options.MinBoundaryWordProbability {
+				return fmt.Errorf("语音首尾对齐置信度不足")
+			}
+		}
+	}
+	return nil
+}
+
 func validWordAlignment(item domain.TranscriptItem) bool {
 	var joined strings.Builder
 	previousStart := 0.0
 	for index, word := range item.Words {
-		if !domain.ValidRange(word.StartSec, word.EndSec) ||
+		if word.Validate() != nil ||
 			word.StartSec < item.StartSec || word.EndSec > item.EndSec ||
 			(index > 0 && word.StartSec < previousStart) {
 			return false

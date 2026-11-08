@@ -350,6 +350,38 @@ class V3TemplateSummaryPage {
 
 enum HighlightProvider { volcano, deepseek }
 
+const highlightAnalysisChainAudioTextV1 = 'audio_text_v1';
+const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
+const highlightAnalysisChainLegacyContactSheetV1 = 'legacy_contact_sheet_v1';
+const highlightAudioFeatureSchemaV1 = 'audio_features_v1';
+
+/// 仅属于完整音频文本配置的公开指标；legacy 与旧批处理线协议不补写这些字段。
+const highlightExtendedConfigKeys = <String>[
+  'max_candidates_per_episode',
+  'stream_window_sec',
+  'stream_step_sec',
+  'stream_stable_rounds',
+  'stream_timestamp_tolerance_sec',
+  'stream_finalize_delay_sec',
+  'vad_noise_floor_percentile',
+  'vad_enter_offset_db',
+  'vad_exit_offset_db',
+  'vad_absolute_enter_dbfs',
+  'vad_absolute_exit_dbfs',
+  'vad_enter_frames',
+  'vad_exit_frames',
+  'vad_min_speech_duration_sec',
+  'vad_merge_speech_gap_sec',
+  'vad_pause_threshold_sec',
+  'pitch_min_hz',
+  'pitch_max_hz',
+  'pitch_min_rms',
+  'pitch_min_confidence',
+  'pitch_max_zero_crossing_rate',
+  'overlap_min_consecutive_frames',
+  'overlap_min_confidence',
+];
+
 class HighlightSecretStatus {
   final bool isSet;
   final String maskedKey;
@@ -360,8 +392,12 @@ class HighlightSecretStatus {
     this.updatedAt = 0,
   });
 
+  bool get apiKeySet => isSet;
+
   factory HighlightSecretStatus.fromJson(Map<String, dynamic>? json) {
-    final isSet = json?['is_set'] as bool? ?? false;
+    final isSet = (json?['api_key_set'] as bool?) ??
+        (json?['is_set'] as bool?) ??
+        false;
     return HighlightSecretStatus(
       isSet: isSet,
       // 即使服务端异常返回其他掩码，管理端状态投影也只保留纯星号。
@@ -401,6 +437,9 @@ class HighlightSecretStatuses {
 }
 
 class HighlightConfig {
+  final String analysisChain;
+  final String audioFeatureSchema;
+  final bool isLegacy;
   final double minHighlightScore;
   final double minCompletenessScore;
   final double candidateMinSec;
@@ -417,7 +456,30 @@ class HighlightConfig {
   final double minBoundaryWordProbability;
   final double duplicateOverlapRatio;
   final int maxHighlightsPerEpisode;
+  final int maxCandidatesPerEpisode;
   final int candidateWorkers;
+  final double streamWindowSec;
+  final double streamStepSec;
+  final int streamStableRounds;
+  final double streamTimestampToleranceSec;
+  final double streamFinalizeDelaySec;
+  final double vadNoiseFloorPercentile;
+  final double vadEnterOffsetDb;
+  final double vadExitOffsetDb;
+  final double vadAbsoluteEnterDbfs;
+  final double vadAbsoluteExitDbfs;
+  final int vadEnterFrames;
+  final int vadExitFrames;
+  final double vadMinSpeechDurationSec;
+  final double vadMergeSpeechGapSec;
+  final double vadPauseThresholdSec;
+  final double pitchMinHz;
+  final double pitchMaxHz;
+  final double pitchMinRms;
+  final double pitchMinConfidence;
+  final double pitchMaxZeroCrossingRate;
+  final int overlapMinConsecutiveFrames;
+  final double overlapMinConfidence;
   final HighlightProvider provider;
   final String baseUrl;
   final String model;
@@ -425,6 +487,9 @@ class HighlightConfig {
   final bool visionEnabled;
 
   const HighlightConfig({
+    this.analysisChain = highlightAnalysisChainAudioTextStreamV1,
+    this.audioFeatureSchema = highlightAudioFeatureSchemaV1,
+    this.isLegacy = false,
     this.minHighlightScore = 0.70,
     this.minCompletenessScore = 0.80,
     this.candidateMinSec = 20,
@@ -441,21 +506,76 @@ class HighlightConfig {
     this.minBoundaryWordProbability = 0.35,
     this.duplicateOverlapRatio = 0.5,
     this.maxHighlightsPerEpisode = 3,
+    this.maxCandidatesPerEpisode = 0,
     this.candidateWorkers = 2,
-    this.provider = HighlightProvider.volcano,
-    this.baseUrl = 'https://ark.cn-beijing.volces.com/api/v3',
-    this.model = 'doubao-vision-pro-32k',
+    this.streamWindowSec = 30,
+    this.streamStepSec = 2,
+    this.streamStableRounds = 2,
+    this.streamTimestampToleranceSec = 0.20,
+    this.streamFinalizeDelaySec = 2,
+    this.vadNoiseFloorPercentile = 20,
+    this.vadEnterOffsetDb = 10,
+    this.vadExitOffsetDb = 6,
+    this.vadAbsoluteEnterDbfs = -50,
+    this.vadAbsoluteExitDbfs = -55,
+    this.vadEnterFrames = 2,
+    this.vadExitFrames = 3,
+    this.vadMinSpeechDurationSec = 0.06,
+    this.vadMergeSpeechGapSec = 0.20,
+    this.vadPauseThresholdSec = 0.35,
+    this.pitchMinHz = 70,
+    this.pitchMaxHz = 350,
+    this.pitchMinRms = 0.003,
+    this.pitchMinConfidence = 0.55,
+    this.pitchMaxZeroCrossingRate = 0.30,
+    this.overlapMinConsecutiveFrames = 3,
+    this.overlapMinConfidence = 0.60,
+    this.provider = HighlightProvider.deepseek,
+    this.baseUrl = 'https://api.deepseek.com/v1',
+    this.model = 'deepseek-chat',
     this.timeoutSec = 120,
-    this.visionEnabled = true,
+    this.visionEnabled = false,
   });
 
-  factory HighlightConfig.fromJson(Map<String, dynamic> json) {
+  bool get isStreaming => analysisChain == highlightAnalysisChainAudioTextStreamV1;
+
+  factory HighlightConfig.fromJson(
+    Map<String, dynamic> json, {
+    bool legacy = false,
+    bool requireAnalysisFields = false,
+  }) {
     final defaults = const HighlightConfig();
-    double number(String key, double fallback) =>
-        (json[key] as num?)?.toDouble() ?? fallback;
-    int integer(String key, int fallback) =>
-        (json[key] as num?)?.toInt() ?? fallback;
+    double number(String key, double fallback) {
+      if (!json.containsKey(key)) return fallback;
+      final value = json[key];
+      return value is num ? value.toDouble() : double.nan;
+    }
+
+    int integer(String key, int fallback) {
+      if (!json.containsKey(key)) return fallback;
+      final value = json[key];
+      if (value is int) return value;
+      if (value is double && value.isFinite && value == value.truncate()) {
+        return value.toInt();
+      }
+      return -1;
+    }
+
+    String analysisField(String key, String fallback) {
+      if (json.containsKey(key)) {
+        return json[key] is String ? json[key] as String : '';
+      }
+      return requireAnalysisFields ? '' : fallback;
+    }
+
     return HighlightConfig(
+      analysisChain: legacy
+          ? highlightAnalysisChainLegacyContactSheetV1
+          : analysisField('analysis_chain', defaults.analysisChain),
+      audioFeatureSchema: legacy
+          ? ''
+          : analysisField('audio_feature_schema', defaults.audioFeatureSchema),
+      isLegacy: legacy,
       minHighlightScore: number('min_highlight_score', defaults.minHighlightScore),
       minCompletenessScore: number('min_completeness_score', defaults.minCompletenessScore),
       candidateMinSec: number('candidate_min_sec', defaults.candidateMinSec),
@@ -472,10 +592,33 @@ class HighlightConfig {
       minBoundaryWordProbability: number('min_boundary_word_probability', defaults.minBoundaryWordProbability),
       duplicateOverlapRatio: number('duplicate_overlap_ratio', defaults.duplicateOverlapRatio),
       maxHighlightsPerEpisode: integer('max_highlights_per_episode', defaults.maxHighlightsPerEpisode),
+      maxCandidatesPerEpisode: integer('max_candidates_per_episode', defaults.maxCandidatesPerEpisode),
       candidateWorkers: integer('candidate_workers', defaults.candidateWorkers),
+      streamWindowSec: number('stream_window_sec', defaults.streamWindowSec),
+      streamStepSec: number('stream_step_sec', defaults.streamStepSec),
+      streamStableRounds: integer('stream_stable_rounds', defaults.streamStableRounds),
+      streamTimestampToleranceSec: number('stream_timestamp_tolerance_sec', defaults.streamTimestampToleranceSec),
+      streamFinalizeDelaySec: number('stream_finalize_delay_sec', defaults.streamFinalizeDelaySec),
+      vadNoiseFloorPercentile: number('vad_noise_floor_percentile', defaults.vadNoiseFloorPercentile),
+      vadEnterOffsetDb: number('vad_enter_offset_db', defaults.vadEnterOffsetDb),
+      vadExitOffsetDb: number('vad_exit_offset_db', defaults.vadExitOffsetDb),
+      vadAbsoluteEnterDbfs: number('vad_absolute_enter_dbfs', defaults.vadAbsoluteEnterDbfs),
+      vadAbsoluteExitDbfs: number('vad_absolute_exit_dbfs', defaults.vadAbsoluteExitDbfs),
+      vadEnterFrames: integer('vad_enter_frames', defaults.vadEnterFrames),
+      vadExitFrames: integer('vad_exit_frames', defaults.vadExitFrames),
+      vadMinSpeechDurationSec: number('vad_min_speech_duration_sec', defaults.vadMinSpeechDurationSec),
+      vadMergeSpeechGapSec: number('vad_merge_speech_gap_sec', defaults.vadMergeSpeechGapSec),
+      vadPauseThresholdSec: number('vad_pause_threshold_sec', defaults.vadPauseThresholdSec),
+      pitchMinHz: number('pitch_min_hz', defaults.pitchMinHz),
+      pitchMaxHz: number('pitch_max_hz', defaults.pitchMaxHz),
+      pitchMinRms: number('pitch_min_rms', defaults.pitchMinRms),
+      pitchMinConfidence: number('pitch_min_confidence', defaults.pitchMinConfidence),
+      pitchMaxZeroCrossingRate: number('pitch_max_zero_crossing_rate', defaults.pitchMaxZeroCrossingRate),
+      overlapMinConsecutiveFrames: integer('overlap_min_consecutive_frames', defaults.overlapMinConsecutiveFrames),
+      overlapMinConfidence: number('overlap_min_confidence', defaults.overlapMinConfidence),
       provider: HighlightProvider.values.firstWhere(
         (value) => value.name == json['provider'],
-        orElse: () => HighlightProvider.volcano,
+        orElse: () => defaults.provider,
       ),
       baseUrl: json['base_url'] as String? ?? defaults.baseUrl,
       model: json['model'] as String? ?? defaults.model,
@@ -485,6 +628,10 @@ class HighlightConfig {
   }
 
   Map<String, dynamic> toJson() => {
+    if (!isLegacy) ...{
+      'analysis_chain': analysisChain,
+      'audio_feature_schema': audioFeatureSchema,
+    },
     'min_highlight_score': minHighlightScore,
     'min_completeness_score': minCompletenessScore,
     'candidate_min_sec': candidateMinSec,
@@ -501,18 +648,56 @@ class HighlightConfig {
     'min_boundary_word_probability': minBoundaryWordProbability,
     'duplicate_overlap_ratio': duplicateOverlapRatio,
     'max_highlights_per_episode': maxHighlightsPerEpisode,
+    if (isStreaming) ...{
+      'max_candidates_per_episode': maxCandidatesPerEpisode,
+      'stream_window_sec': streamWindowSec,
+      'stream_step_sec': streamStepSec,
+      'stream_stable_rounds': streamStableRounds,
+      'stream_timestamp_tolerance_sec': streamTimestampToleranceSec,
+      'stream_finalize_delay_sec': streamFinalizeDelaySec,
+      'vad_noise_floor_percentile': vadNoiseFloorPercentile,
+      'vad_enter_offset_db': vadEnterOffsetDb,
+      'vad_exit_offset_db': vadExitOffsetDb,
+      'vad_absolute_enter_dbfs': vadAbsoluteEnterDbfs,
+      'vad_absolute_exit_dbfs': vadAbsoluteExitDbfs,
+      'vad_enter_frames': vadEnterFrames,
+      'vad_exit_frames': vadExitFrames,
+      'vad_min_speech_duration_sec': vadMinSpeechDurationSec,
+      'vad_merge_speech_gap_sec': vadMergeSpeechGapSec,
+      'vad_pause_threshold_sec': vadPauseThresholdSec,
+      'pitch_min_hz': pitchMinHz,
+      'pitch_max_hz': pitchMaxHz,
+      'pitch_min_rms': pitchMinRms,
+      'pitch_min_confidence': pitchMinConfidence,
+      'pitch_max_zero_crossing_rate': pitchMaxZeroCrossingRate,
+      'overlap_min_consecutive_frames': overlapMinConsecutiveFrames,
+      'overlap_min_confidence': overlapMinConfidence,
+    },
     'candidate_workers': candidateWorkers,
     'provider': provider.name,
     'base_url': baseUrl,
     'model': model,
     'timeout_sec': timeoutSec,
-    'vision_enabled': visionEnabled,
+    'vision_enabled': isLegacy ? visionEnabled : false,
   };
 
-  HighlightConfig withField(String key, Object value) =>
-      HighlightConfig.fromJson({...toJson(), key: value});
+  HighlightConfig withField(String key, Object value) {
+    if (isLegacy) return this;
+    return HighlightConfig.fromJson(
+      {...toJson(), key: value},
+      requireAnalysisFields: true,
+    );
+  }
 
   String? validate() {
+    if (!isLegacy &&
+        analysisChain != highlightAnalysisChainAudioTextV1 &&
+        analysisChain != highlightAnalysisChainAudioTextStreamV1) {
+      return 'analysis_chain 仅支持 $highlightAnalysisChainAudioTextStreamV1 或 $highlightAnalysisChainAudioTextV1';
+    }
+    if (!isLegacy && audioFeatureSchema != highlightAudioFeatureSchemaV1) {
+      return 'audio_feature_schema 仅支持 $highlightAudioFeatureSchemaV1';
+    }
     String? range(String key, double value, double min, double max) {
       if (!value.isFinite || value < min || value > max) {
         return '$key 须在 $min..$max 之间';
@@ -552,6 +737,9 @@ class HighlightConfig {
     }
     final longShotError = range('long_shot_step_sec', longShotStepSec, 1, candidateMaxSec);
     if (longShotError != null) return longShotError;
+    if (isStreaming && longShotStepSec > candidateTargetSec) {
+      return 'long_shot_step_sec 不得大于 candidate_target_sec，长语音窗口必须连续或有重叠';
+    }
     final startGapError = range('min_candidate_start_gap_sec', minCandidateStartGapSec, 0, candidateMaxSec);
     if (startGapError != null) return startGapError;
     final pauseError = range('statement_pause_sec', statementPauseSec, 0, 10);
@@ -571,6 +759,10 @@ class HighlightConfig {
     if (candidateWorkers < 1 || candidateWorkers > 4) {
       return 'candidate_workers 须为 1..4 的整数';
     }
+    if (isStreaming) {
+      final extendedError = _validateExtendedFields();
+      if (extendedError != null) return extendedError;
+    }
     if (timeoutSec < 1 || timeoutSec > 600) {
       return 'timeout_sec 须为 1..600 的整数';
     }
@@ -579,8 +771,91 @@ class HighlightConfig {
     }
     final urlError = _validateHighlightBaseUrl(baseUrl);
     if (urlError != null) return urlError;
-    if (provider == HighlightProvider.deepseek && visionEnabled) {
-      return 'DeepSeek 纯文本模型不得开启 vision_enabled';
+    if (!isLegacy && visionEnabled) {
+      return provider == HighlightProvider.deepseek
+          ? 'DeepSeek 纯文本模型不得开启云端视觉 vision_enabled'
+          : '新 $analysisChain 配置不得开启云端视觉 vision_enabled';
+    }
+    return null;
+  }
+
+  String? _validateExtendedFields() {
+    String? range(String key, double value, double min, double max) {
+      if (!value.isFinite || value < min || value > max) {
+        return '$key 须在 $min..$max 之间';
+      }
+      return null;
+    }
+
+    if (maxCandidatesPerEpisode < 0 || maxCandidatesPerEpisode > 9999) {
+      return 'max_candidates_per_episode 须为 0..9999 的整数，0 表示不限';
+    }
+    final windowError = range('stream_window_sec', streamWindowSec, 5, 120);
+    if (windowError != null) return windowError;
+    final stepError = range('stream_step_sec', streamStepSec, 0.5, 10);
+    if (stepError != null) return stepError;
+    if (streamStepSec > streamWindowSec) {
+      return 'stream_step_sec 不得大于 stream_window_sec';
+    }
+    if (streamStableRounds < 1 || streamStableRounds > 5) {
+      return 'stream_stable_rounds 须为 1..5 的整数';
+    }
+    final toleranceError = range('stream_timestamp_tolerance_sec', streamTimestampToleranceSec, 0, 2);
+    if (toleranceError != null) return toleranceError;
+    final finalizeError = range('stream_finalize_delay_sec', streamFinalizeDelaySec, 0, 10);
+    if (finalizeError != null) return finalizeError;
+    if (!vadNoiseFloorPercentile.isFinite ||
+        vadNoiseFloorPercentile <= 0 ||
+        vadNoiseFloorPercentile >= 100) {
+      return 'vad_noise_floor_percentile 须在 (0,100) 之间';
+    }
+    final enterOffsetError = range('vad_enter_offset_db', vadEnterOffsetDb, 0, 120);
+    if (enterOffsetError != null) return enterOffsetError;
+    final exitOffsetError = range('vad_exit_offset_db', vadExitOffsetDb, 0, 120);
+    if (exitOffsetError != null) return exitOffsetError;
+    if (vadExitOffsetDb > vadEnterOffsetDb) {
+      return 'vad_exit_offset_db 不得大于 vad_enter_offset_db';
+    }
+    final absoluteEnterError = range('vad_absolute_enter_dbfs', vadAbsoluteEnterDbfs, -120, 0);
+    if (absoluteEnterError != null) return absoluteEnterError;
+    final absoluteExitError = range('vad_absolute_exit_dbfs', vadAbsoluteExitDbfs, -120, 0);
+    if (absoluteExitError != null) return absoluteExitError;
+    if (vadAbsoluteExitDbfs > vadAbsoluteEnterDbfs) {
+      return 'vad_absolute_exit_dbfs 不得大于 vad_absolute_enter_dbfs';
+    }
+    if (vadEnterFrames < 1 || vadEnterFrames > 1000) {
+      return 'vad_enter_frames 须为 1..1000 的整数';
+    }
+    if (vadExitFrames < 1 || vadExitFrames > 1000) {
+      return 'vad_exit_frames 须为 1..1000 的整数';
+    }
+    for (final entry in <String, double>{
+      'vad_min_speech_duration_sec': vadMinSpeechDurationSec,
+      'vad_merge_speech_gap_sec': vadMergeSpeechGapSec,
+      'vad_pause_threshold_sec': vadPauseThresholdSec,
+    }.entries) {
+      final error = range(entry.key, entry.value, 0, 86400);
+      if (error != null) return error;
+    }
+    final pitchMinError = range('pitch_min_hz', pitchMinHz, 50, 500);
+    if (pitchMinError != null) return pitchMinError;
+    final pitchMaxError = range('pitch_max_hz', pitchMaxHz, 50, 500);
+    if (pitchMaxError != null) return pitchMaxError;
+    if (pitchMinHz >= pitchMaxHz) {
+      return 'pitch_min_hz 必须小于 pitch_max_hz';
+    }
+    for (final entry in <String, double>{
+      'pitch_min_rms': pitchMinRms,
+      'pitch_min_confidence': pitchMinConfidence,
+      'pitch_max_zero_crossing_rate': pitchMaxZeroCrossingRate,
+      'overlap_min_confidence': overlapMinConfidence,
+    }.entries) {
+      if (!entry.value.isFinite || entry.value <= 0 || entry.value > 1) {
+        return '${entry.key} 须在 (0,1] 之间';
+      }
+    }
+    if (overlapMinConsecutiveFrames < 1 || overlapMinConsecutiveFrames > 100) {
+      return 'overlap_min_consecutive_frames 须为 1..100 的整数';
     }
     return null;
   }
@@ -628,19 +903,28 @@ class HighlightConfigSnapshot {
     this.secrets = const HighlightSecretStatuses(),
   });
 
-  factory HighlightConfigSnapshot.fromJson(Map<String, dynamic> json) =>
-      HighlightConfigSnapshot(
-        version: (json['version'] as num?)?.toInt() ?? 0,
-        sha256: json['sha256'] as String? ?? '',
-        config: HighlightConfig.fromJson(
-          (json['config'] as Map? ?? const {}).cast<String, dynamic>(),
-        ),
-        savedAt: (json['saved_at'] as num?)?.toInt() ?? 0,
-        actor: json['actor'] as String? ?? '',
-        secrets: HighlightSecretStatuses.fromJson(
-          (json['secrets'] as Map?)?.cast<String, dynamic>(),
-        ),
-      );
+  factory HighlightConfigSnapshot.fromJson(Map<String, dynamic> json) {
+    final version = (json['version'] as num?)?.toInt() ?? 0;
+    final configJson =
+        (json['config'] as Map? ?? const {}).cast<String, dynamic>();
+    final hasChain = configJson.containsKey('analysis_chain');
+    final hasSchema = configJson.containsKey('audio_feature_schema');
+    final legacy = version > 0 && !hasChain && !hasSchema;
+    return HighlightConfigSnapshot(
+      version: version,
+      sha256: json['sha256'] as String? ?? '',
+      config: HighlightConfig.fromJson(
+        configJson,
+        legacy: legacy,
+        requireAnalysisFields: version > 0,
+      ),
+      savedAt: (json['saved_at'] as num?)?.toInt() ?? 0,
+      actor: json['actor'] as String? ?? '',
+      secrets: HighlightSecretStatuses.fromJson(
+        (json['secrets'] as Map?)?.cast<String, dynamic>(),
+      ),
+    );
+  }
 }
 
 /// 本地管理引擎 /admin/* 客户端。远端连接与续期由 Go 引擎承载。
@@ -677,6 +961,26 @@ class AdminApi {
       'PUT',
       '/admin/params/highlight',
       body: {'payload': config.toJson(), 'base_version': baseVersion},
+    );
+    return HighlightConfigSnapshot.fromJson(
+      (jsonDecode(j['message'] as String? ?? '{}') as Map)
+          .cast<String, dynamic>(),
+    );
+  }
+
+  Future<List<ParamHistEntry>> highlightConfigHistory() async {
+    final j = await _req('GET', '/admin/params/highlight/history');
+    return ((jsonDecode(j['message'] as String? ?? '[]') as List?) ?? [])
+        .map((e) => ParamHistEntry.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<HighlightConfigSnapshot> highlightConfigHistoryDetail(
+    int version,
+  ) async {
+    final j = await _req(
+      'GET',
+      '/admin/params/highlight/history/$version',
     );
     return HighlightConfigSnapshot.fromJson(
       (jsonDecode(j['message'] as String? ?? '{}') as Map)

@@ -67,6 +67,12 @@ type NoSpeechEvidence struct {
 	Reliable bool   `json:"reliable"`
 }
 
+// ConfirmsNoSpeech requires explicit reliable VAD evidence. Nil, unreliable or
+// unidentified evidence can never be promoted to confirmed no-speech input.
+func (e *NoSpeechEvidence) ConfirmsNoSpeech() bool {
+	return e != nil && e.Reliable && strings.TrimSpace(e.Backend) != ""
+}
+
 // Diagnostic is safe to persist: callers must provide a stable code and a
 // sanitized message rather than raw provider or process output.
 type Diagnostic struct {
@@ -85,7 +91,7 @@ func (t Transcript) Validate() error {
 	if len(t.Items) > 0 && t.ConfirmedNoSpeech {
 		return fmt.Errorf("有台词时不得确认无语音")
 	}
-	if t.ConfirmedNoSpeech && (t.NoSpeechEvidence == nil || !t.NoSpeechEvidence.Reliable || strings.TrimSpace(t.NoSpeechEvidence.Backend) == "") {
+	if t.ConfirmedNoSpeech && !t.NoSpeechEvidence.ConfirmsNoSpeech() {
 		return fmt.Errorf("确认无语音需要可靠 VAD 证据")
 	}
 	return nil

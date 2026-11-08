@@ -15,9 +15,11 @@ import (
 )
 
 const (
+	ProviderLocal    = "local"
 	ProviderVolcano  = "volcano"
 	ProviderDeepSeek = "deepseek"
 
+	LocalBaseURL    = "http://127.0.0.1:11434/v1"
 	VolcanoBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
 	DeepSeekBaseURL = "https://api.deepseek.com/v1"
 	DeepSeekModel   = "deepseek-flash"
@@ -49,10 +51,16 @@ type fileConfig struct {
 	VisionEnabled *bool  `json:"vision_enabled"`
 }
 
-// DefaultConfig returns the Volcano preset. A Volcano model/endpoint ID remains
-// explicitly required; DeepSeek is selected only by an explicit provider value.
+// DefaultConfig returns the legacy Volcano preset. A Volcano model/endpoint ID
+// remains explicitly required; DeepSeek and local are selected only explicitly.
 func DefaultConfig() Config {
 	return WithDefaults(Config{VisionEnabled: true})
+}
+
+// DefaultLocalConfig returns the loopback preset for a new local configuration.
+// The model is deliberately empty: callers must require an explicit model name.
+func DefaultLocalConfig() Config {
+	return WithDefaults(Config{Provider: ProviderLocal})
 }
 
 func WithDefaults(cfg Config) Config { return withConfigDefaults(cfg) }
@@ -78,6 +86,9 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, err
 	}
 	cfg = withConfigDefaults(cfg)
+	if cfg.Provider == ProviderLocal && raw.VisionEnabled == nil && strings.TrimSpace(os.Getenv("MYCLIP_AI_VISION_ENABLED")) == "" {
+		cfg.VisionEnabled = false
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -114,9 +125,12 @@ func withConfigDefaults(cfg Config) Config {
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
 	cfg.Model = strings.TrimSpace(cfg.Model)
 	if cfg.BaseURL == "" {
-		if cfg.Provider == ProviderDeepSeek {
+		switch cfg.Provider {
+		case ProviderLocal:
+			cfg.BaseURL = LocalBaseURL
+		case ProviderDeepSeek:
 			cfg.BaseURL = DeepSeekBaseURL
-		} else {
+		default:
 			cfg.BaseURL = VolcanoBaseURL
 		}
 	}
@@ -137,31 +151,45 @@ func withConfigDefaults(cfg Config) Config {
 
 func (c Config) Validate() error {
 	switch c.Provider {
-	case ProviderVolcano, ProviderDeepSeek:
+	case ProviderLocal, ProviderVolcano, ProviderDeepSeek:
 	default:
-		return newError(ErrorKindConfig, 0, c.APIKey, "provider must be volcano or deepseek", nil)
+		return newError(ErrorKindConfig, 0, c.APIKey, "provider must be local, volcano, or deepseek", nil)
 	}
-	if c.APIKey == "" {
+	if c.Provider != ProviderLocal && c.APIKey == "" {
 		return newError(ErrorKindConfig, 0, c.APIKey, "API key is required", nil)
 	}
+	configErrorKind := ErrorKindConfig
+	if c.Provider == ProviderLocal {
+		configErrorKind = ErrorKindLocalModelConfig
+	}
 	if c.Model == "" {
-		return newError(ErrorKindConfig, 0, c.APIKey, "model or volcano endpoint ID is required", nil)
+		message := "model or volcano endpoint ID is required"
+		if c.Provider == ProviderLocal {
+			message = "explicit local model is required"
+		}
+		return newError(configErrorKind, 0, c.APIKey, message, nil)
 	}
 	if c.TimeoutSec <= 0 || c.TimeoutSec > MaxTimeoutSec {
-		return newError(ErrorKindConfig, 0, c.APIKey, "timeout_sec must be between 1 and 600", nil)
+		return newError(configErrorKind, 0, c.APIKey, "timeout_sec must be between 1 and 600", nil)
 	}
 	if c.MaxRetries < 0 || c.MaxRetries > 5 || c.RetryDelay < 0 {
-		return newError(ErrorKindConfig, 0, c.APIKey, "retry settings are invalid", nil)
+		return newError(configErrorKind, 0, c.APIKey, "retry settings are invalid", nil)
 	}
 	parsed, err := url.Parse(c.BaseURL)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return newError(ErrorKindConfig, 0, c.APIKey, "base_url must be an absolute HTTP(S) URL without credentials, query, or fragment", nil)
+		return newError(configErrorKind, 0, c.APIKey, "base_url must be an absolute HTTP(S) URL without credentials, query, or fragment", nil)
 	}
-	if parsed.Scheme == "http" && !isLoopback(parsed.Hostname()) {
-		return newError(ErrorKindConfig, 0, c.APIKey, "plain HTTP is allowed only for an explicit loopback mock", nil)
-	}
-	if c.Provider == ProviderDeepSeek && c.VisionEnabled && (strings.EqualFold(c.Model, "deepseek-chat") || strings.EqualFold(c.Model, "deepseek-reasoner")) {
-		return newError(ErrorKindConfig, 0, c.APIKey, "DeepSeek text models require vision_enabled=false", nil)
+	if c.Provider == ProviderLocal {
+		if err := validateLocalBaseURL(c.BaseURL); err != nil {
+			return newError(ErrorKindLocalModelConfig, 0, c.APIKey, "local base_url must use an exact loopback host without credentials, query, or fragment", err)
+		}
+	} else {
+		if parsed.Scheme == "http" && !isLoopback(parsed.Hostname()) {
+			return newError(ErrorKindConfig, 0, c.APIKey, "plain HTTP is allowed only for an explicit loopback mock", nil)
+		}
+		if c.Provider == ProviderDeepSeek && c.VisionEnabled && (strings.EqualFold(c.Model, "deepseek-chat") || strings.EqualFold(c.Model, "deepseek-reasoner")) {
+			return newError(ErrorKindConfig, 0, c.APIKey, "DeepSeek text models require vision_enabled=false", nil)
+		}
 	}
 	return nil
 }

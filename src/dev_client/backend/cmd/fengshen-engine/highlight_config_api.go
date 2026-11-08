@@ -12,9 +12,12 @@ import (
 )
 
 type highlightConfigEnvelope struct {
-	Config    highlight.Config `json:"config"`
-	APIKey    string           `json:"api_key"`
-	APIKeySet bool             `json:"api_key_set"`
+	Config               highlight.Config     `json:"config"`
+	ConfigRef            *highlight.ConfigRef `json:"config_ref,omitempty"`
+	APIKey               string               `json:"api_key"`
+	APIKeySet            bool                 `json:"api_key_set"`
+	LocalVisionAPIKey    string               `json:"local_vision_api_key"`
+	LocalVisionAPIKeySet bool                 `json:"local_vision_api_key_set"`
 }
 
 func (s *server) highlightManager() *highlight.ConfigManager {
@@ -32,18 +35,19 @@ func (s *server) highlightManager() *highlight.ConfigManager {
 	return s.highlightConfig
 }
 
-func maskHighlightConfig(config highlight.Config, set bool) highlightConfigEnvelope {
-	return highlightConfigEnvelope{Config: config, APIKey: "", APIKeySet: set}
+func maskHighlightConfig(config highlight.Config, set, localVisionSet bool) highlightConfigEnvelope {
+	ref := config.Ref()
+	return highlightConfigEnvelope{Config: config, ConfigRef: &ref, APIKeySet: set, LocalVisionAPIKeySet: localVisionSet}
 }
 
 // handleGetHighlightConfig returns public provider settings and key status only.
 func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request) {
-	config, set, err := s.highlightManager().Load(r.Context())
+	config, set, localVisionSet, err := s.highlightManager().LoadStatus(r.Context())
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set, localVisionSet))
 }
 
 // handlePutHighlightConfig saves a new public version. Empty api_key retains
@@ -60,12 +64,12 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "高光配置解析失败: "+err.Error())
 		return
 	}
-	config, set, err := manager.Save(r.Context(), request.Config, request.APIKey)
+	config, set, localVisionSet, err := manager.SaveWithKeys(r.Context(), request.Config, request.APIKey, request.LocalVisionAPIKey)
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set, localVisionSet))
 }
 
 func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
@@ -77,6 +81,11 @@ func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
 		return err
 	}
 	clear(plaintext)
+	visionPlaintext, err := s.highlightManager().ResolveLocalVisionSecret(context.Background(), *cfg.Highlight)
+	if err != nil {
+		return err
+	}
+	clear(visionPlaintext)
 	return nil
 }
 

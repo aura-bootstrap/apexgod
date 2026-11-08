@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	highlightmedia "fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/scoring/scoringtest"
 	"fengshen-slicer/internal/config"
@@ -52,7 +53,19 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 	sim.server.runner.Source = "integration"
 	// 明确使用生产媒体、字幕转写与 engine.RunSources，不使用任务级传统 fake。
 	sim.server.highlightHooks = nil
-	sim.saveConfig(t, localhighlight.ProviderDeepSeek, "deepseek-chat", key, false)
+	sim.saveConfigWith(t, localhighlight.ProviderLocal, "local-real-ffmpeg-text", key, false, func(cfg *localhighlight.Config) {
+		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+		cfg.PromptVersion = domain.AudioTextPromptV1
+		cfg.ModelExecution = string(domain.ModelExecutionLocal)
+		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
+		cfg.Analysis.CandidateMinSec = 2
+		cfg.Analysis.CandidateTargetSec = 4
+		cfg.Analysis.CandidateMaxSec = 8
+		cfg.Analysis.LongShotStepSec = 4
+		cfg.Analysis.MinCandidateStartGapSec = 2
+		cfg.Analysis.MaxEventDurationSec = 10
+	})
 	media := highlightmedia.NewClient(ffmpegPath, ffprobePath, highlightmedia.ExecRunner{Timeout: 30 * time.Second})
 
 	for _, mode := range []string{"full", "window", "shuffle"} {

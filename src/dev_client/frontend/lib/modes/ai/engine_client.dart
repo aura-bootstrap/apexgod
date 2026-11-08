@@ -239,16 +239,25 @@ class EngineClient {
   Future<HighlightConfigResponse> putHighlightConfig(
     HighlightConfig config, {
     String apiKey = '',
-  }) async =>
-      HighlightConfigResponse.fromJson(await _send(
-        'PUT',
-        '/api/highlight-config',
-        body: {
-          'config': config.toJson(),
-          // 空字符串或纯掩码都表示保留旧密钥，响应模型不接收任何 Key 字段。
-          'api_key': RegExp(r'^[•*]*$').hasMatch(apiKey) ? '' : apiKey,
-        },
-      ));
+    String localVisionApiKey = '',
+  }) async {
+    if (config.localVision.enabled && !config.localVisionSupported) {
+      throw StateError('当前引擎尚未提供本地视觉持久化字段');
+    }
+    String submittedSecret(String value) =>
+        value.isEmpty || RegExp(r'^\*+$').hasMatch(value) ? '' : value;
+    return HighlightConfigResponse.fromJson(await _send(
+      'PUT',
+      '/api/highlight-config',
+      body: {
+        'config': config.toJson(),
+        // 空字符串或纯星号都表示保留旧密钥，响应模型不接收任何 Key 字段。
+        'api_key': submittedSecret(apiKey),
+        if (config.localVisionSupported)
+          'local_vision_api_key': submittedSecret(localVisionApiKey),
+      },
+    ));
+  }
 
   Future<TaskWindow> tasks({int beforeSequence = 0, int afterSequence = 0, int limit = 100}) async {
     final uri = Uri(path: '/api/tasks', queryParameters: {

@@ -12,27 +12,47 @@ import (
 type ErrorKind string
 
 const (
-	ErrorKindConfig       ErrorKind = "config"
-	ErrorKindRequest      ErrorKind = "request"
-	ErrorKindTransport    ErrorKind = "transport"
-	ErrorKindTimeout      ErrorKind = "timeout"
-	ErrorKindCanceled     ErrorKind = "canceled"
-	ErrorKindHTTP         ErrorKind = "http"
-	ErrorKindProtocol     ErrorKind = "protocol"
-	ErrorKindJSON         ErrorKind = "json"
-	ErrorKindUnauthorized ErrorKind = "unauthorized"
-	ErrorKindQuota        ErrorKind = "quota"
+	ErrorKindConfig             ErrorKind = "config"
+	ErrorKindRequest            ErrorKind = "request"
+	ErrorKindTransport          ErrorKind = "transport"
+	ErrorKindTimeout            ErrorKind = "timeout"
+	ErrorKindCanceled           ErrorKind = "canceled"
+	ErrorKindHTTP               ErrorKind = "http"
+	ErrorKindProtocol           ErrorKind = "protocol"
+	ErrorKindJSON               ErrorKind = "json"
+	ErrorKindUnauthorized       ErrorKind = "unauthorized"
+	ErrorKindQuota              ErrorKind = "quota"
+	ErrorKindAudioAnalysis      ErrorKind = "audio_analysis"
+	ErrorKindTranscript         ErrorKind = "transcript"
+	ErrorKindLocalModelConfig   ErrorKind = "local_model_config"
+	ErrorKindLocalEndpoint      ErrorKind = "local_endpoint"
+	ErrorKindLocalSecret        ErrorKind = "local_secret"
+	ErrorKindLocalModel         ErrorKind = "local_model"
+	ErrorKindAudioFeatures      ErrorKind = "audio_features"
+	ErrorKindAnalysisChain      ErrorKind = "analysis_chain"
+	ErrorKindAmbiguousExecution ErrorKind = "ambiguous_execution"
+	ErrorKindLocalVision        ErrorKind = "local_vision"
 )
 
 const (
-	CodeConfigInvalid       = "HIGHLIGHT_CONFIG_INVALID"
-	CodeRequestInvalid      = "HIGHLIGHT_REQUEST_INVALID"
-	CodeUnauthorized        = "HIGHLIGHT_UNAUTHORIZED"
-	CodeQuotaExceeded       = "HIGHLIGHT_QUOTA_EXCEEDED"
-	CodeProviderTimeout     = "HIGHLIGHT_PROVIDER_TIMEOUT"
-	CodeProviderUnavailable = "HIGHLIGHT_PROVIDER_UNAVAILABLE"
-	CodeResponseInvalid     = "HIGHLIGHT_RESPONSE_INVALID"
-	CodeCanceled            = "HIGHLIGHT_CANCELED"
+	CodeConfigInvalid           = "HIGHLIGHT_CONFIG_INVALID"
+	CodeRequestInvalid          = "HIGHLIGHT_REQUEST_INVALID"
+	CodeUnauthorized            = "HIGHLIGHT_UNAUTHORIZED"
+	CodeQuotaExceeded           = "HIGHLIGHT_QUOTA_EXCEEDED"
+	CodeProviderTimeout         = "HIGHLIGHT_PROVIDER_TIMEOUT"
+	CodeProviderUnavailable     = "HIGHLIGHT_PROVIDER_UNAVAILABLE"
+	CodeResponseInvalid         = "HIGHLIGHT_RESPONSE_INVALID"
+	CodeCanceled                = "HIGHLIGHT_CANCELED"
+	CodeAudioAnalysisFailed     = "HIGHLIGHT_AUDIO_ANALYSIS_FAILED"
+	CodeTranscriptFailed        = "HIGHLIGHT_TRANSCRIPT_FAILED"
+	CodeLocalModelConfigInvalid = "HIGHLIGHT_LOCAL_MODEL_CONFIG_INVALID"
+	CodeLocalEndpointRejected   = "HIGHLIGHT_LOCAL_ENDPOINT_REJECTED"
+	CodeLocalSecretUnavailable  = "HIGHLIGHT_LOCAL_SECRET_UNAVAILABLE"
+	CodeLocalModelUnavailable   = "HIGHLIGHT_LOCAL_MODEL_UNAVAILABLE"
+	CodeAudioFeaturesInvalid    = "HIGHLIGHT_AUDIO_FEATURES_INVALID"
+	CodeAnalysisChainInvalid    = "HIGHLIGHT_ANALYSIS_CHAIN_INVALID"
+	CodeAmbiguousExecution      = "HIGHLIGHT_AMBIGUOUS_EXECUTION"
+	CodeLocalVisionFailed       = "HIGHLIGHT_LOCAL_VISION_FAILED"
 )
 
 // Error is safe to return across the server/engine boundary. Message and Code
@@ -95,6 +115,26 @@ func codeFor(kind ErrorKind) string {
 		return CodeCanceled
 	case ErrorKindProtocol, ErrorKindJSON:
 		return CodeResponseInvalid
+	case ErrorKindAudioAnalysis:
+		return CodeAudioAnalysisFailed
+	case ErrorKindTranscript:
+		return CodeTranscriptFailed
+	case ErrorKindLocalModelConfig:
+		return CodeLocalModelConfigInvalid
+	case ErrorKindLocalEndpoint:
+		return CodeLocalEndpointRejected
+	case ErrorKindLocalSecret:
+		return CodeLocalSecretUnavailable
+	case ErrorKindLocalModel:
+		return CodeLocalModelUnavailable
+	case ErrorKindAudioFeatures:
+		return CodeAudioFeaturesInvalid
+	case ErrorKindAnalysisChain:
+		return CodeAnalysisChainInvalid
+	case ErrorKindAmbiguousExecution:
+		return CodeAmbiguousExecution
+	case ErrorKindLocalVision:
+		return CodeLocalVisionFailed
 	default:
 		return CodeProviderUnavailable
 	}

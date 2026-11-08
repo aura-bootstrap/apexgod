@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../highlight_diagnostics.dart';
 import 'engine_client.dart';
 import 'models.dart';
 
@@ -682,6 +683,21 @@ class AppState extends ChangeNotifier {
   @visibleForTesting
   void handleEvent(EngineEvent ev) => _onEvent(ev);
 
+  String _highlightEventDiagnostic(Object error) {
+    final task = runningTask ?? selectedTask;
+    final highlight =
+        task?.isHighlight == true || stageId.startsWith('highlight_');
+    if (!highlight) return error.toString();
+    final snapshot = task?.highlightSnapshot;
+    return highlightDiagnostic(
+      error,
+      execution: snapshot?.modelExecution ?? '',
+      localVision: snapshot?.localVisionEnabled ?? false,
+      ambiguousSnapshot:
+          task?.isHighlight == true && task!.hasAmbiguousHighlightSnapshot,
+    );
+  }
+
   void _onEvent(EngineEvent ev) {
     _retrySec = 1;
     if (!engineConnected) engineConnected = true;
@@ -692,7 +708,10 @@ class AppState extends ChangeNotifier {
     }
     switch (ev.type) {
       case 'log':
-        _appendLog(ev.ts, ev.msg, switch (ev.level) {
+        final message = ev.level == 'error'
+            ? _highlightEventDiagnostic(ev.msg)
+            : ev.msg;
+        _appendLog(ev.ts, message, switch (ev.level) {
           'debug' => LogKind.debug,
           'warn' => LogKind.warn,
           'error' => LogKind.err,
@@ -757,10 +776,11 @@ class AppState extends ChangeNotifier {
         refreshFFmpeg();
       case 'error':
         running = false;
-        _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
+        final message = _highlightEventDiagnostic(ev.msg);
+        _appendLog(ev.ts, '错误: $message', LogKind.err);
         _afterRunEnd();
-        // 任务级失败弹 Toast
-        onErrorToast?.call(ev.msg);
+        // 高光错误只展示固定分类诊断，普通任务保持原文。
+        onErrorToast?.call(message);
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);

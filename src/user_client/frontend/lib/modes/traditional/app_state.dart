@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../cardkey.dart';
 import 'engine_client.dart';
+import 'highlight_diagnostics.dart';
 import 'models.dart';
 
 /// config 最近一次变更来源:决定投影文本是否允许重写(防光标跳)。
@@ -700,6 +701,28 @@ class AppState extends ChangeNotifier {
   @visibleForTesting
   void handleEvent(EngineEvent ev) => _onEvent(ev);
 
+  TaskInfo? _eventTask(int taskId) {
+    for (final task in taskList) {
+      if (task.id == taskId) return task;
+    }
+    if (runningTask?.id == taskId) return runningTask;
+    if (selectedTask?.id == taskId) return selectedTask;
+    // error/log 的 taskId 可能是版本 ID；当前高光任务仍是可靠的脱敏边界。
+    return runningTask ?? selectedTask;
+  }
+
+  String _eventError(EngineEvent ev) {
+    final task = _eventTask(ev.taskId);
+    if (task?.highlight != true) return ev.msg;
+    final snapshot = task!.highlightExecution;
+    return highlightDiagnostic(
+      ev.msg,
+      execution: snapshot?.modelExecution ?? '',
+      localVision: snapshot?.localVision ?? false,
+      ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
+    );
+  }
+
   void _onEvent(EngineEvent ev) {
     _retrySec = 1;
     if (!engineConnected) engineConnected = true;
@@ -710,7 +733,7 @@ class AppState extends ChangeNotifier {
     }
     switch (ev.type) {
       case 'log':
-        _appendLog(ev.ts, ev.msg, switch (ev.level) {
+        _appendLog(ev.ts, ev.level == 'error' ? _eventError(ev) : ev.msg, switch (ev.level) {
           'debug' => LogKind.debug,
           'warn' => LogKind.warn,
           'error' => LogKind.err,
@@ -740,13 +763,14 @@ class AppState extends ChangeNotifier {
         }
       case 'task_done':
         final t = tasks[ev.taskId];
+        final interrupted = ev.msg == '中断';
+        final failed = !interrupted && ev.msg != '成功';
+        final message = failed ? _eventError(ev) : ev.msg;
         if (t != null) {
-          t.msg = ev.msg;
+          t.msg = message;
           t.finishedAt = DateTime.now();
           // 中断=暂停掐断的在制版本:不算成功也不算失败,
           // 进度保留在断点处,版本卡显示「已暂停」,续跑重跑
-          final interrupted = ev.msg == '中断';
-          final failed = !interrupted && ev.msg != '成功';
           if (!interrupted) t.pct = 1;
           t.status = interrupted ? 'stopped' : (failed ? 'failed' : 'done');
           if (failed) {
@@ -755,10 +779,10 @@ class AppState extends ChangeNotifier {
             doneCount++;
           }
         }
-        _appendLog(ev.ts, '版本 ${ev.taskId}: ${ev.msg}',
+        _appendLog(ev.ts, '版本 ${ev.taskId}: $message',
             ev.msg == '成功'
                 ? LogKind.ok
-                : (ev.msg == '中断' ? LogKind.plain : LogKind.err));
+                : (interrupted ? LogKind.plain : LogKind.err));
         // 版本完成计数已落库:刷新任务窗口,任务页卡片进度条实时跟随
         // (引擎 SSE 广播先于 AddCounts 执行,稍延迟避开读写竞态)
         Future.delayed(const Duration(milliseconds: 150), refreshTasks);
@@ -772,10 +796,11 @@ class AppState extends ChangeNotifier {
         refreshFFmpeg();
       case 'error':
         running = false;
-        _appendLog(ev.ts, '错误: ${ev.msg}', LogKind.err);
+        final message = _eventError(ev);
+        _appendLog(ev.ts, '错误: $message', LogKind.err);
         _afterRunEnd();
-        // 任务级失败弹 Toast(授权类错误经 cardkeyHint 给自救指引)
-        onErrorToast?.call(ev.msg);
+        // 高光仅弹固定分类诊断；普通任务保留原有授权提示通路。
+        onErrorToast?.call(message);
       case 'all_done':
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);

@@ -1,6 +1,7 @@
 package highlightapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/scoring"
 )
 
@@ -90,19 +92,31 @@ func (s *Server) resolve(response http.ResponseWriter, request *http.Request) {
 
 func (s *Server) score(response http.ResponseWriter, request *http.Request) {
 	started := s.now()
+	body, err := io.ReadAll(http.MaxBytesReader(response, request.Body, MaxBodyBytes))
+	if err != nil {
+		s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "invalid highlight score JSON", Status: http.StatusBadRequest})
+		return
+	}
+	if err := validateAudioTextWire(body); err != nil {
+		s.writeScoreValidationError(response, err)
+		return
+	}
 	var input ScoreRequest
-	if err := decodeOne(http.MaxBytesReader(response, request.Body, MaxBodyBytes), &input); err != nil {
+	if err := decodeOne(bytes.NewReader(body), &input); err != nil {
 		s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "invalid highlight score JSON", Status: http.StatusBadRequest})
 		return
 	}
 	if err := input.Validate(); err != nil {
-		s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "invalid highlight score request", Status: http.StatusBadRequest})
+		s.writeScoreValidationError(response, err)
 		return
 	}
-	image, err := decodeImage(input.Candidate.Image)
-	if err != nil {
-		s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "invalid highlight contact sheet", Status: http.StatusBadRequest})
-		return
+	var image []byte
+	if !domain.IsAudioTextAnalysis(input.Candidate.AnalysisChain) {
+		image, err = decodeImage(input.Candidate.Image)
+		if err != nil {
+			s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "invalid highlight contact sheet", Status: http.StatusBadRequest})
+			return
+		}
 	}
 	authorizationRequest := AuthorizationRequest{
 		Purpose: PurposeScore, SignedEnvelope: input.SignedEnvelope, SourceIP: sourceIP(request),
@@ -115,6 +129,10 @@ func (s *Server) score(response http.ResponseWriter, request *http.Request) {
 	}
 	if err := validateAuthorization(authorized, &input.ConfigRef, true, s.now()); err != nil {
 		s.writeError(response, &Error{Code: CodeConfigChanged, Message: "highlight execution reference is invalid or changed", Status: http.StatusConflict})
+		return
+	}
+	if err := validateAuthorizedAnalysis(input.Candidate, authorized.Config); err != nil {
+		s.writeError(response, &Error{Code: CodeConfigChanged, Message: "highlight analysis chain does not match the fixed config", Status: http.StatusConflict})
 		return
 	}
 	key, err := s.secrets.ResolveSecret(request.Context(), authorized.SecretARN, authorized.SecretVersionID)
@@ -150,6 +168,11 @@ func (s *Server) score(response http.ResponseWriter, request *http.Request) {
 		ImageBytes: len(image), LatencyMS: latency, DurationMS: latency,
 		InputTokens: result.Usage.PromptTokens, OutputTokens: result.Usage.CompletionTokens,
 	}
+	if domain.IsAudioTextAnalysis(input.Candidate.AnalysisChain) {
+		usage.AnalysisChain = string(input.Candidate.AnalysisChain)
+		usage.AudioFeatureSchema = authorized.Config.AudioFeatureSchema
+		usage.ImageBytes = 0
+	}
 	if scoreErr != nil {
 		usage.Result = "failed"
 		usage.InputTokens = 0
@@ -167,6 +190,8 @@ func (s *Server) score(response http.ResponseWriter, request *http.Request) {
 }
 
 func defaultScorerFactory(config PublicConfig, key string) (ScoreService, error) {
+	// Use the shared public scorer and parser; highlightapi deliberately has no
+	// second prompt builder or response parser for audio_text_v1.
 	return scoring.NewService(scoring.Config{
 		Provider: config.Provider, BaseURL: config.BaseURL, APIKey: key,
 		Model: config.Model, TimeoutSec: config.TimeoutSec, VisionEnabled: config.VisionEnabled,
@@ -229,11 +254,19 @@ func normalizeScoringError(err error) *Error {
 			return &Error{Code: CodeProviderFailure, Message: "highlight provider rejected the request", Status: http.StatusBadGateway}
 		case scoring.ErrorKindConfig, scoring.ErrorKindRequest:
 			return &Error{Code: CodeConfigInvalid, Message: "highlight scoring request is invalid", Status: http.StatusBadRequest}
+		case scoring.ErrorKindAudioFeatures:
+			return invalidAudioFeaturesError()
+		case scoring.ErrorKindAnalysisChain:
+			return invalidAnalysisChainError()
 		default:
 			return &Error{Code: CodeProviderResponse, Message: "highlight provider response is invalid", Status: http.StatusBadGateway}
 		}
 	}
 	return &Error{Code: CodeProviderFailure, Message: "highlight scoring failed", Status: http.StatusBadGateway}
+}
+
+func (s *Server) writeScoreValidationError(response http.ResponseWriter, err error) {
+	s.writeError(response, scoreValidationError(err))
 }
 
 func (s *Server) writeAuthorizationError(response http.ResponseWriter, err error) {
@@ -262,6 +295,10 @@ func safeErrorMessage(code ErrorCode) string {
 		return "highlight request rate limit was reached"
 	case CodeTemporarilyUnavailable:
 		return "highlight authorization is temporarily unavailable"
+	case CodeAudioFeaturesInvalid:
+		return "highlight audio features are invalid"
+	case CodeAnalysisChainInvalid:
+		return "highlight analysis chain is invalid"
 	default:
 		return "highlight request was not authorized"
 	}

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"fengshen-slicer/generation_server/highlight/analysis"
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/episode"
@@ -28,7 +29,18 @@ type Options struct {
 	MinHighlightScore       float64
 	MinCompletenessScore    float64
 	MaxHighlightsPerEpisode int
+	MaxCandidatesPerEpisode int
 	Analysis                analysis.Options
+	// Stream tunes stable-prefix publication for audio_text_stream_v1 only.
+	// The zero value selects transcript.DefaultStreamOptions via WithDefaults.
+	Stream transcript.StreamOptions
+	// AudioAnalysis tunes deterministic local signal analysis for versioned
+	// chains. The zero value selects audio.DefaultAnalysisOptions.
+	AudioAnalysis audio.AnalysisOptions
+	// AnalysisChain is explicit for new snapshots. The zero value retains the
+	// legacy contact-sheet path for existing callers and complete old snapshots.
+	AnalysisChain        domain.AnalysisChain
+	LocalVisionAvailable bool
 }
 
 type ProgressFunc func(message string, percent int)
@@ -52,15 +64,21 @@ type ClipSaver interface {
 
 type Dependencies struct {
 	Scorer             scoring.Scorer
+	LocalVision        scoring.Scorer
 	VisionEnabled      bool
 	Media              media.Client
+	AudioPreparer      audio.AudioPreparer
+	AudioAnalyzer      audio.Analyzer
 	Transcriber        transcript.Transcriber
 	TranscriberFactory func(workDir string) transcript.Transcriber
-	Saver              ClipSaver
-	Scan               func(string) ([]domain.Episode, []string, error)
-	OpenWorkspace      func(string) (*workspace.Workspace, error)
-	Progress           ProgressFunc
-	StageProgress      StageProgressFunc
+	// StreamingTranscriberFactory creates one native streaming transcriber per
+	// episode working directory. It is required by audio_text_stream_v1 only.
+	StreamingTranscriberFactory func(episodeDir string) transcript.StreamingTranscriber
+	Saver                       ClipSaver
+	Scan                        func(string) ([]domain.Episode, []string, error)
+	OpenWorkspace               func(string) (*workspace.Workspace, error)
+	Progress                    ProgressFunc
+	StageProgress               StageProgressFunc
 }
 
 // SelectedSource associates a globally selected highlight with its original
@@ -177,6 +195,9 @@ func Run(ctx context.Context, episodes []domain.Episode, options Options, depend
 	used := make([]bool, len(analysisResult.Selected))
 	selectedIndex := 0
 	for _, current := range state.pending {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
 		match := -1
 		for index, candidate := range analysisResult.Selected {
 			if !used[index] && reflect.DeepEqual(candidate.Highlight, current.highlight) {
@@ -201,11 +222,14 @@ func Run(ctx context.Context, episodes []domain.Episode, options Options, depend
 			StartSec: current.highlight.StartSec, EndSec: current.highlight.EndSec,
 		}); err != nil {
 			summary.ExportFailedEvents++
-			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 集片段导出失败：%v", current.highlight.EpisodeNumber, err))
+			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 集片段导出失败：已跳过该候选", current.highlight.EpisodeNumber))
 			continue
 		}
 		current.highlight.ClipPath = outputPath
 		exported = append(exported, current.highlight)
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	result.Summary = summary
 	saved, err := saver.Save(ctx, catalog.SaveRequest{
@@ -227,6 +251,9 @@ func Run(ctx context.Context, episodes []domain.Episode, options Options, depend
 }
 
 func prepareAnalysis(episodes []domain.Episode, options Options, dependencies Dependencies) (Options, []domain.Episode, []string, error) {
+	if err := validateAnalysisRoute(options, dependencies); err != nil {
+		return Options{}, nil, nil, err
+	}
 	options, err := normalizeOptions(options)
 	if err != nil {
 		return Options{}, nil, nil, err
@@ -283,6 +310,9 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		return analysisState{}, err
 	}
 	state.task = task
+	if dependencies.AudioPreparer != nil {
+		dependencies.AudioPreparer = audio.NewEpisodeCache(dependencies.AudioPreparer)
+	}
 
 	pending := make([]pendingExport, 0)
 	totalEpisodes := len(episodes)
@@ -299,7 +329,23 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		if err := os.MkdirAll(episodeDir, 0o700); err != nil {
 			return analysisState{}, err
 		}
-		duration, currentTranscript, candidates, fatal := prepareEpisode(ctx, currentEpisode, episodeDir, options, dependencies, &state.result, &summary, state.progress, basePercent)
+		var duration float64
+		var currentTranscript domain.Transcript
+		var candidates []domain.CandidateSegment
+		var audioCandidates []analysis.AudioCandidate
+		var episodeAudio audio.AudioAnalysis
+		var fatal bool
+		if options.AnalysisChain == domain.AnalysisChainAudioTextV1 {
+			prepared, failed := prepareAudioTextEpisode(ctx, currentEpisode, episodeDir, options, dependencies, &state.result, &summary, state.progress, basePercent)
+			duration, currentTranscript = prepared.duration, prepared.transcript
+			audioCandidates, episodeAudio = prepared.candidates, prepared.audio
+			candidates, fatal = audioCandidateSegments(audioCandidates), failed
+		} else {
+			duration, currentTranscript, candidates, fatal = prepareEpisode(ctx, currentEpisode, episodeDir, options, dependencies, &state.result, &summary, state.progress, basePercent)
+		}
+		if err := ctx.Err(); err != nil {
+			return analysisState{}, err
+		}
 		if fatal {
 			continue
 		}
@@ -309,7 +355,7 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		}
 		completed := 0
 		var completedMu sync.Mutex
-		evaluations := evaluateCandidates(ctx, currentEpisode, currentTranscript, candidates, duration, episodeDir, options, dependencies, func() {
+		onCandidateComplete := func() {
 			completedMu.Lock()
 			completed++
 			current := completed
@@ -319,7 +365,13 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 				percent = (episodeIndex*95 + current*95/len(candidates)) / totalEpisodes
 			}
 			state.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d/%d 审核完成", currentEpisode.EpisodeNumber, current, len(candidates)), percent)
-		})
+		}
+		var evaluations []candidateResult
+		if options.AnalysisChain == domain.AnalysisChainAudioTextV1 {
+			evaluations = evaluateAudioTextCandidates(ctx, currentEpisode, episodeDir, currentTranscript, audioCandidates, episodeAudio, duration, options, dependencies, onCandidateComplete)
+		} else {
+			evaluations = evaluateCandidates(ctx, currentEpisode, currentTranscript, candidates, duration, episodeDir, options, dependencies, onCandidateComplete)
+		}
 		if err := ctx.Err(); err != nil {
 			return analysisState{}, err
 		}
@@ -398,6 +450,25 @@ func prepareEpisode(ctx context.Context, currentEpisode domain.Episode, episodeD
 		}
 		return fail(err)
 	}
+	var prepared *audio.PreparedAudio
+	if dependencies.AudioPreparer != nil {
+		current, prepareErr := dependencies.AudioPreparer.Prepare(ctx, audio.AudioPrepareRequest{
+			SourceVideoPath: currentEpisode.VideoPath, EpisodeNumber: currentEpisode.EpisodeNumber,
+			TaskTempDir: filepath.Dir(episodeDir), MediaDurationSec: duration, Format: audio.AnalysisFormat(),
+		})
+		if prepareErr != nil {
+			return fail(audio.WrapPreparationError(currentEpisode.EpisodeNumber, audio.ClassifyFailure(prepareErr), prepareErr))
+		}
+		if validateErr := current.Validate(); validateErr != nil {
+			return fail(audio.WrapPreparationError(currentEpisode.EpisodeNumber, audio.ClassifyFailure(validateErr), validateErr))
+		}
+		prepared = &current
+		if dependencies.AudioAnalyzer != nil {
+			if _, analyzeErr := dependencies.AudioAnalyzer.Analyze(ctx, current); analyzeErr != nil {
+				return fail(audio.WrapPreparationError(currentEpisode.EpisodeNumber, audio.FailureAnalysis, analyzeErr))
+			}
+		}
+	}
 	currentTranscriber := dependencies.Transcriber
 	if dependencies.TranscriberFactory != nil {
 		currentTranscriber = dependencies.TranscriberFactory(episodeDir)
@@ -406,9 +477,23 @@ func prepareEpisode(ctx context.Context, currentEpisode domain.Episode, episodeD
 		return fail(fmt.Errorf("转写器未配置"))
 	}
 	progress.report(StageTranscribe, fmt.Sprintf("第 %d 集转写中", currentEpisode.EpisodeNumber), basePercent)
-	currentTranscript, err := currentTranscriber.Transcribe(ctx, currentEpisode, nil)
+	var currentTranscript domain.Transcript
+	if prepared != nil {
+		if audioTranscriber, ok := currentTranscriber.(transcript.PreparedAudioTranscriber); ok {
+			currentTranscript, err = audioTranscriber.TranscribeWithAudio(ctx, currentEpisode, *prepared, nil)
+		} else {
+			currentTranscript, err = currentTranscriber.Transcribe(ctx, currentEpisode, nil)
+		}
+	} else {
+		currentTranscript, err = currentTranscriber.Transcribe(ctx, currentEpisode, nil)
+	}
 	if err != nil {
 		return fail(fmt.Errorf("转写失败: %w", err))
+	}
+	if prepared != nil {
+		if timelineErr := audio.ValidateTimeline(*prepared, duration, currentTranscript); timelineErr != nil {
+			return fail(audio.WrapPreparationError(currentEpisode.EpisodeNumber, audio.FailureTimeline, timelineErr))
+		}
 	}
 	progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", currentEpisode.EpisodeNumber), basePercent)
 	boundaries, err := dependencies.Media.SceneBoundaries(ctx, currentEpisode.VideoPath, duration)
@@ -497,7 +582,7 @@ func normalizeOptions(options Options) (Options, error) {
 	if options.CandidateWorkers < 1 || options.CandidateWorkers > 4 || options.MaxHighlightsPerEpisode < 0 || options.Target < 0 {
 		return Options{}, fmt.Errorf("候选并发必须为 1 到 4，每集限额和目标不得为负数")
 	}
-	if options.MinHighlightScore == 0 && options.MinCompletenessScore == 0 {
+	if options.AnalysisChain != domain.AnalysisChainAudioTextStreamV1 && options.MinHighlightScore == 0 && options.MinCompletenessScore == 0 {
 		options.MinHighlightScore = analysis.DefaultMinHighlightScore
 		options.MinCompletenessScore = analysis.DefaultMinCompletenessScore
 	}
@@ -508,7 +593,24 @@ func normalizeOptions(options Options) (Options, error) {
 	if err := options.Analysis.Validate(); err != nil {
 		return Options{}, fmt.Errorf("高光分析参数无效: %w", err)
 	}
+	if options.AnalysisChain == domain.AnalysisChainAudioTextStreamV1 {
+		options.Stream = options.Stream.WithDefaults()
+		if err := options.Stream.Validate(); err != nil {
+			return Options{}, fmt.Errorf("流式转写参数无效: %w", err)
+		}
+		options.AudioAnalysis = options.AudioAnalysis.WithDefaults()
+		if err := options.AudioAnalysis.Validate(); err != nil {
+			return Options{}, fmt.Errorf("音频分析参数无效: %w", err)
+		}
+	}
 	return options, nil
+}
+
+// NormalizeOptions exposes option normalization to plan-level orchestration so
+// streaming and batch routes share one validated configuration. It is
+// idempotent: normalizing an already normalized value returns it unchanged.
+func NormalizeOptions(options Options) (Options, error) {
+	return normalizeOptions(options)
 }
 
 func resultFromSave(result Result, saved catalog.SaveResult) Result {

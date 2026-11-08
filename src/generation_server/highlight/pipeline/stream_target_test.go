@@ -1,0 +1,341 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"fengshen-slicer/generation_server/highlight/analysis"
+	"fengshen-slicer/generation_server/highlight/catalog"
+	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/generation_server/highlight/scoring"
+)
+
+func newStreamTargetTest(t *testing.T, options TargetCoordinatorOptions) (*TargetCoordinator, *catalog.StreamStore, string) {
+	t.Helper()
+	root := t.TempDir()
+	source := root + "/episode.mp4"
+	if err := os.WriteFile(source, []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := catalog.NewStreamStore(root)
+	execution := catalog.Execution{
+		DevelopmentConfigVersion: 1,
+		AnalysisChain:            domain.AnalysisChainAudioTextStreamV1,
+		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
+		PromptVersion:            domain.AudioTextPromptV1,
+		ModelExecution:           domain.ModelExecutionLocal,
+		ScoreRoute:               domain.ScoreRouteLoopback,
+		LocalConfigVersion:       1,
+		LocalConfigSHA256:        strings.Repeat("a", 64),
+	}
+	if _, err := store.Create("stream-task", strings.Repeat("b", 64), execution); err != nil {
+		t.Fatal(err)
+	}
+	coordinator, err := NewTargetCoordinator(store, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return coordinator, store, source
+}
+
+func resolvedStreamResult(sequence uint64, source string, highlights ...domain.HighlightSegment) ReviewResult {
+	decisions := make([]domain.EventDecision, 0, len(highlights))
+	for index, highlight := range highlights {
+		title := highlight.Title
+		score := highlight.FinalScore
+		decisions = append(decisions, domain.EventDecision{
+			EventIndex: index + 1, Outcome: "accepted", Reason: highlight.Reason,
+			Title: &title, HighlightScore: &score,
+		})
+	}
+	return ReviewResult{
+		Sequence: sequence, Order: CandidateOrder{EpisodeNumber: 1, CandidateIndex: int(sequence)}, SourcePath: source,
+		Candidate:  domain.CandidateSegment{EpisodeNumber: 1, StartSec: 0, EndSec: 100},
+		Evaluation: domain.CandidateEvaluation{Highlights: highlights, Decisions: decisions},
+	}
+}
+
+func streamHighlight(start, end, score float64, title string) domain.HighlightSegment {
+	return domain.HighlightSegment{EpisodeNumber: 1, StartSec: start, EndSec: end, FinalScore: score, Title: title, Reason: "完整冲突", Tags: []string{"剧情"}}
+}
+
+func TestTargetCoordinatorConsumesOutOfOrderResultsInAllocationOrder(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{})
+	later := resolvedStreamResult(1, source, streamHighlight(50, 60, 0.99, "后候选"))
+	selected, err := coordinator.Commit(context.Background(), later)
+	if err != nil || len(selected) != 0 {
+		t.Fatalf("out-of-order result committed early: %+v %v", selected, err)
+	}
+	first := resolvedStreamResult(0, source,
+		streamHighlight(30, 40, 0.70, "首候选第二事件时间"),
+		streamHighlight(10, 20, 0.80, "首候选第一事件时间"),
+	)
+	first.Evaluation.Highlights[0], first.Evaluation.Highlights[1] = first.Evaluation.Highlights[1], first.Evaluation.Highlights[0]
+	selected, err = coordinator.Commit(context.Background(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := []string{}
+	for _, item := range selected {
+		titles = append(titles, item.Title)
+	}
+	want := []string{"首候选第一事件时间", "首候选第二事件时间", "后候选"}
+	if !reflect.DeepEqual(titles, want) {
+		t.Fatalf("allocation/event order changed: got %v want %v", titles, want)
+	}
+	for index, item := range selected {
+		if item.Seq != index+1 {
+			t.Fatalf("sequence is not contiguous: %+v", selected)
+		}
+	}
+	if summary := coordinator.Summary(true); summary.SelectedEvents != 3 || summary.TargetShortfall != 0 {
+		t.Fatalf("target=0 was truncated or short: %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorReachedTargetCancelsOnlyAnalysisAndDropsInflight(t *testing.T) {
+	var targetCalls atomic.Int32
+	var outputCalls atomic.Int32
+	var store *catalog.StreamStore
+	coordinator, persistedStore, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 2,
+		OnTargetReached: func() {
+			targetCalls.Add(1)
+		},
+		OnSelected: func(_ context.Context, item catalog.Selected) error {
+			outputCalls.Add(1)
+			persisted, err := store.Load()
+			if err != nil {
+				return err
+			}
+			if len(persisted.Selected) != item.Seq {
+				return errors.New("output started before catalog append")
+			}
+			return nil
+		},
+	})
+	store = persistedStore
+	result := resolvedStreamResult(0, source,
+		streamHighlight(1, 10, 0.7, "第一"),
+		streamHighlight(20, 30, 0.8, "第二"),
+		streamHighlight(40, 50, 0.9, "不应补位"),
+	)
+	selected, err := coordinator.Commit(context.Background(), result)
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("target commit = %+v %v", selected, err)
+	}
+	if !coordinator.TargetReached() || targetCalls.Load() != 1 || outputCalls.Load() != 2 {
+		t.Fatalf("target/output callbacks = %v/%d/%d", coordinator.TargetReached(), targetCalls.Load(), outputCalls.Load())
+	}
+	inflight, err := coordinator.Commit(context.Background(), resolvedStreamResult(1, source, streamHighlight(60, 70, 1, "在途结果")))
+	if err != nil || len(inflight) != 0 || outputCalls.Load() != 2 {
+		t.Fatalf("inflight result was not discarded: %+v %v", inflight, err)
+	}
+	if summary := coordinator.Summary(false); summary.SelectedEvents != 2 || summary.TargetShortfall != 0 {
+		t.Fatalf("reached target summary = %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorDeduplicatesBeforePerEpisodeLimit(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{MaxHighlightsPerEpisode: 1})
+	for _, result := range []ReviewResult{
+		resolvedStreamResult(0, source, streamHighlight(10, 20, 0.7, "保留")),
+		resolvedStreamResult(1, source, streamHighlight(11, 19, 0.99, "重复")),
+		resolvedStreamResult(2, source, streamHighlight(30, 40, 0.9, "每集超限")),
+	} {
+		if _, err := coordinator.Commit(context.Background(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := coordinator.Summary(true)
+	if summary.SelectedEvents != 1 || summary.DuplicateEvents != 1 || summary.LimitedEvents != 1 {
+		t.Fatalf("dedup/limit summary = %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorResolvedFailuresContinueAndReportRealShortfall(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 3})
+	failed := resolvedStreamResult(0, source)
+	failed.Evaluation.Failure = "ai_error"
+	empty := resolvedStreamResult(1, source)
+	lowScore := resolvedStreamResult(2, source)
+	lowScore.Evaluation.Decisions = []domain.EventDecision{{EventIndex: 1, Outcome: "low_score", Reason: "低分"}}
+	for _, result := range []ReviewResult{failed, empty, lowScore, resolvedStreamResult(3, source, streamHighlight(1, 10, 0.8, "唯一合格"))} {
+		if _, err := coordinator.Commit(context.Background(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if summary := coordinator.Summary(false); summary.TargetShortfall != 0 {
+		t.Fatalf("unfinished input claimed a real shortfall: %+v", summary)
+	}
+	summary := coordinator.Summary(true)
+	if summary.SelectedEvents != 1 || summary.TargetShortfall != 2 || summary.CandidateFailures["ai_error"] != 1 || summary.CandidatesWithoutEvents != 1 {
+		t.Fatalf("exhausted summary = %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorOutputFailureDoesNotReleaseReservedSlot(t *testing.T) {
+	coordinator, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 1,
+		OnSelected: func(context.Context, catalog.Selected) error {
+			return errors.New("output failed")
+		},
+	})
+	selected, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(1, 10, 0.8, "已预留")))
+	if err == nil || len(selected) != 1 || !coordinator.TargetReached() {
+		t.Fatalf("output failure released target slot: %+v %v", selected, err)
+	}
+	persisted, loadErr := store.Load()
+	if loadErr != nil || len(persisted.Selected) != 1 {
+		t.Fatalf("catalog reservation missing after output failure: %+v %v", persisted, loadErr)
+	}
+}
+
+func TestTargetCoordinatorResumeCountsPersistedSelectionsAndDuplicates(t *testing.T) {
+	coordinator, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 2})
+	if _, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(10, 20, 0.8, "已持久化"))); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := NewTargetCoordinator(store, TargetCoordinatorOptions{Target: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.SelectedCount() != 1 {
+		t.Fatalf("persisted target slot missing: %d", resumed.SelectedCount())
+	}
+	if _, err := resumed.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(11, 19, 0.9, "重复"))); err != nil {
+		t.Fatal(err)
+	}
+	selected, err := resumed.Commit(context.Background(), resolvedStreamResult(1, source, streamHighlight(30, 40, 0.8, "新高光")))
+	if err != nil || len(selected) != 1 || !resumed.TargetReached() {
+		t.Fatalf("resume did not preserve first-qualified semantics: %+v %v", selected, err)
+	}
+	if summary := resumed.Summary(true); summary.SelectedEvents != 2 || summary.DuplicateEvents != 1 {
+		t.Fatalf("resume summary = %+v", summary)
+	}
+}
+
+func TestReviewSequencerAllowsConcurrentCompletionWithStableSequence(t *testing.T) {
+	releaseFirst := make(chan struct{})
+	review := func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		if request.Order.CandidateIndex == 0 {
+			select {
+			case <-releaseFirst:
+			case <-ctx.Done():
+			}
+		}
+		return domain.CandidateEvaluation{Highlights: []domain.HighlightSegment{}, Decisions: []domain.EventDecision{}}, nil
+	}
+	sequencer, err := NewReviewSequencer(context.Background(), 2, 2, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range 2 {
+		sequence, err := sequencer.Submit(context.Background(), ReviewRequest{Order: CandidateOrder{EpisodeNumber: 1, CandidateIndex: index}})
+		if err != nil || sequence != uint64(index) {
+			t.Fatalf("submit %d = %d, %v", index, sequence, err)
+		}
+	}
+	first := <-sequencer.Results()
+	if first.Sequence != 1 {
+		t.Fatalf("later worker did not finish first: %+v", first)
+	}
+	close(releaseFirst)
+	second := <-sequencer.Results()
+	if second.Sequence != 0 {
+		t.Fatalf("sequence identity changed: %+v", second)
+	}
+	sequencer.CloseAndWait()
+	sequencer.CloseAndWait()
+	if _, open := <-sequencer.Results(); open {
+		t.Fatal("results remained open after CloseAndWait")
+	}
+}
+
+func TestReviewSequencerBackpressureRespondsToCancellation(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	review := func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return domain.CandidateEvaluation{}, nil
+	}
+	sequencer, err := NewReviewSequencer(context.Background(), 1, 1, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sequencer.Submit(context.Background(), ReviewRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("review worker did not start")
+	}
+	if _, err := sequencer.Submit(context.Background(), ReviewRequest{Order: CandidateOrder{CandidateIndex: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := sequencer.Submit(ctx, ReviewRequest{Order: CandidateOrder{CandidateIndex: 2}})
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("bounded submit did not apply backpressure: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("blocked submit did not cancel: %v", err)
+	}
+	close(release)
+	// CloseAndWait requires a live consumer: the first two submitted reviews
+	// still complete after release, so drain them before shutting down.
+	for range 2 {
+		select {
+		case <-sequencer.Results():
+		case <-time.After(2 * time.Second):
+			t.Fatal("completed review result was never delivered")
+		}
+	}
+	sequencer.CloseAndWait()
+}
+
+func TestAudioTextReviewFuncUsesStreamSnapshotThresholds(t *testing.T) {
+	options := audioTextOptions(t, 1)
+	options.AnalysisChain = domain.AnalysisChainAudioTextStreamV1
+	options.MinHighlightScore = 0.1
+	options.MinCompletenessScore = 0.2
+	transcript := audioTextTranscript(5)
+	units := analysis.BuildSpeechUnitsWithOptions(transcript, options.Analysis)
+	startID, endID := units[0].ID, units[0].ID
+	scorer := &audioTextScorer{eventsByID: map[int][]*scoring.RawEvent{0: {{
+		HighlightScore: 0.65, ConflictScore: 0.9, EmotionScore: 0.9, ReversalScore: 0.9,
+		HookScore: 0.9, CompletenessScore: 0.75, StartUnitID: &startID, EndUnitID: &endID,
+		Title: "流式门槛", Reason: "使用快照实际门槛", Tags: []string{"剧情"}, IncludeInCompilation: true,
+	}}}}
+	review := AudioTextReviewFunc(options, Dependencies{Scorer: scorer})
+	evaluation, diagnostics := review(context.Background(), ReviewRequest{
+		Order: CandidateOrder{EpisodeNumber: 1}, Episode: domain.Episode{EpisodeNumber: 1, VideoPath: "episode.mp4"},
+		Transcript: transcript, Candidate: analysis.AudioCandidate{Segment: domain.CandidateSegment{EpisodeNumber: 1, StartSec: 0, EndSec: 20}, EligibleUnits: units},
+		Audio: audioTextAnalysis(1, 30, transcript), DurationSec: 30,
+	})
+	if evaluation.Failure != "" || len(evaluation.Highlights) != 1 {
+		t.Fatalf("stream snapshot thresholds were clamped: %+v %v", evaluation, diagnostics)
+	}
+	requests := scorer.orderedRequests()
+	if len(requests) != 1 || requests[0].AnalysisChain != domain.AnalysisChainAudioTextStreamV1 || requests[0].MinHighlightScore != 0.1 || requests[0].MinCompletenessScore != 0.2 {
+		t.Fatalf("stream scoring request = %+v", requests)
+	}
+}

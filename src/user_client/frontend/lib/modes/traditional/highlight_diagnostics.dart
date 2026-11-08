@@ -1,0 +1,188 @@
+enum HighlightDiagnosticCategory {
+  audio,
+  transcription,
+  localModel,
+  cloudAuthorization,
+  cloudModel,
+  localVision,
+  ambiguousSnapshot,
+  configuration,
+}
+
+class HighlightDiagnostic {
+  final HighlightDiagnosticCategory category;
+  final String message;
+  const HighlightDiagnostic(this.category, this.message);
+}
+
+/// 原始错误只参与分类，绝不拼进返回值，避免泄漏 Key、台词、媒体或模型原文。
+HighlightDiagnostic diagnoseHighlightError(
+  Object? error, {
+  String execution = '',
+  bool localVision = false,
+  bool ambiguousSnapshot = false,
+}) {
+  final raw = error?.toString().toLowerCase() ?? '';
+  bool hasAny(Iterable<String> values) => values.any(raw.contains);
+
+  switch (RegExp(r'highlight_[a-z0-9_]+').firstMatch(raw)?.group(0)) {
+    case 'highlight_audio_analysis_failed':
+    case 'highlight_preparation_failed':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.audio,
+        '音频处理失败：请检查源片音轨、音频解码与本机音频工具。',
+      );
+    case 'highlight_transcript_failed':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.transcription,
+        '语音转写失败：请检查 Whisper 模型、音频输入与本机转写工具。',
+      );
+    case 'highlight_local_model_config_invalid':
+    case 'highlight_local_endpoint_rejected':
+    case 'highlight_local_secret_unavailable':
+    case 'highlight_local_model_unavailable':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.localModel,
+        '本地模型调用失败：请检查回环服务、Base URL、模型与超时设置。',
+      );
+    case 'highlight_audio_features_invalid':
+    case 'highlight_analysis_chain_invalid':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.configuration,
+        '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。',
+      );
+    case 'highlight_ambiguous_execution':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.ambiguousSnapshot,
+        '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
+      );
+    case 'highlight_local_vision_failed':
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.localVision,
+        '本地视觉处理失败：请检查独立回环多模态服务、Base URL、模型与超时。',
+      );
+  }
+
+  if (ambiguousSnapshot ||
+      hasAny(const [
+        'highlight_ambiguous',
+        'ambiguous',
+        'snapshot',
+        'config_ref',
+        'config ref',
+        '快照',
+        '执行引用无效',
+      ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.ambiguousSnapshot,
+      '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
+    );
+  }
+  if (localVision ||
+      hasAny(const [
+        'local_vision',
+        'local vision',
+        '本地视觉',
+        'multimodal',
+        '多模态',
+      ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.localVision,
+      '本地视觉处理失败：请检查独立回环多模态服务、Base URL、模型与超时。',
+    );
+  }
+  if (hasAny(const [
+    'whisper',
+    'transcrib',
+    'speech recognition',
+    '语音识别',
+    '转写',
+  ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.transcription,
+      '语音转写失败：请检查 Whisper 模型、音频输入与本机转写工具。',
+    );
+  }
+  if (hasAny(const [
+    'audio',
+    'ffmpeg',
+    'ffprobe',
+    'decode',
+    '音轨',
+    '音频',
+    '解码',
+  ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.audio,
+      '音频处理失败：请检查源片音轨、音频解码与本机音频工具。',
+    );
+  }
+  if (execution == 'local' ||
+      hasAny(const [
+        'highlight_local',
+        'providerlocal',
+        'provider=local',
+        'provider local',
+        'loopback',
+        'ollama',
+        '127.0.0.1',
+        'localhost',
+        '[::1]',
+        '本地模型',
+        '回环',
+      ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.localModel,
+      '本地模型调用失败：请检查回环服务、Base URL、模型与超时设置。',
+    );
+  }
+  if (hasAny(const [
+    'http 401',
+    'http 403',
+    'unauthorized',
+    'forbidden',
+    'api key',
+    'api_key',
+    'apikey',
+    '鉴权',
+    '授权',
+  ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.cloudAuthorization,
+      '云端授权失败：请检查设备授权、服务器授权状态与配额；秘密内容已隐藏。',
+    );
+  }
+  if (execution == 'cloud' ||
+      hasAny(const [
+        'highlight api',
+        'highlight_api',
+        'volcano',
+        'deepseek',
+        'ark.cn',
+        'provider',
+        'cloud',
+        '云端',
+      ])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.cloudModel,
+      '云端模型调用失败：请检查服务器模型配置、超时、配额与服务状态。',
+    );
+  }
+  return const HighlightDiagnostic(
+    HighlightDiagnosticCategory.configuration,
+    '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。',
+  );
+}
+
+String highlightDiagnostic(
+  Object? error, {
+  String execution = '',
+  bool localVision = false,
+  bool ambiguousSnapshot = false,
+}) =>
+    diagnoseHighlightError(
+      error,
+      execution: execution,
+      localVision: localVision,
+      ambiguousSnapshot: ambiguousSnapshot,
+    ).message;

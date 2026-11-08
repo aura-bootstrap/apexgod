@@ -110,3 +110,62 @@ func validateOptionRange(name string, value, minimum, maximum float64) error {
 	}
 	return nil
 }
+
+const (
+	DefaultAudioCandidateWorkers = 2
+	MaxAudioCandidateWorkers     = 4
+	MaxAudioCandidatesPerEpisode = 9999
+)
+
+// AudioCandidateOptions is the public recall configuration. Analysis contains
+// the versioned duration/pause/context/gap fields; the additional fields keep
+// per-episode recall limits and worker concurrency explicit without making the
+// deterministic builder spawn goroutines. LocalVisionAvailable must be true
+// only after an explicitly enabled, validated local vision reviewer is usable.
+type AudioCandidateOptions struct {
+	Analysis                Options
+	MaxCandidatesPerEpisode int
+	CandidateWorkers        int
+	LocalVisionAvailable    bool
+}
+
+func DefaultAudioCandidateOptions() AudioCandidateOptions {
+	return AudioCandidateOptions{
+		Analysis:         DefaultOptions(),
+		CandidateWorkers: DefaultAudioCandidateWorkers,
+	}
+}
+
+// WithDefaults resolves only fields whose zero value means unspecified. A zero
+// per-episode candidate limit intentionally means unlimited at recall; final
+// highlight selection retains its independent per-episode limit.
+func (o AudioCandidateOptions) WithDefaults() AudioCandidateOptions {
+	o.Analysis = o.Analysis.WithDefaults()
+	if o.CandidateWorkers == 0 {
+		o.CandidateWorkers = DefaultAudioCandidateWorkers
+	}
+	return o
+}
+
+func (o AudioCandidateOptions) Validate() error {
+	o = o.WithDefaults()
+	if err := o.Analysis.Validate(); err != nil {
+		return err
+	}
+	if o.Analysis.LongShotStepSec > o.Analysis.CandidateTargetSec {
+		return fmt.Errorf("long_shot_step_sec 不得大于 candidate_target_sec，长语音窗口必须连续或有重叠")
+	}
+	if o.MaxCandidatesPerEpisode < 0 || o.MaxCandidatesPerEpisode > MaxAudioCandidatesPerEpisode {
+		return fmt.Errorf("max_candidates_per_episode 须为 0..%d", MaxAudioCandidatesPerEpisode)
+	}
+	if o.CandidateWorkers < 1 || o.CandidateWorkers > MaxAudioCandidateWorkers {
+		return fmt.Errorf("candidate_workers 须为 1..%d", MaxAudioCandidateWorkers)
+	}
+	return nil
+}
+
+// WorkerCount exposes the validated public concurrency value for the pipeline
+// adapter. Building candidates itself remains deterministic and single-threaded.
+func (o AudioCandidateOptions) WorkerCount() int {
+	return o.WithDefaults().CandidateWorkers
+}

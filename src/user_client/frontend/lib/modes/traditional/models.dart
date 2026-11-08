@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'highlight_models.dart';
+
+export 'highlight_models.dart';
+
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 /// 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。
 
@@ -341,12 +345,13 @@ class TaskInfo {
   final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
   final String taskMode; // standard|highlight;旧记录缺省 standard
   final int? plannedTotal; // 高光目录实际计划数;null=沿用 target,0=合法零产出
+  final HighlightTaskSnapshot? highlightExecution; // null=普通任务
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
       [this.workers = 0, this.masterFile = '', this.paramVersion = 0,
-      this.taskMode = 'standard', this.plannedTotal]);
+      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -369,6 +374,9 @@ class TaskInfo {
         (j['param_version'] as num?)?.toInt() ?? 0,
         (j['task_mode'] as String?) == 'highlight' ? 'highlight' : 'standard',
         (j['planned_total'] as num?)?.toInt(),
+        (j['task_mode'] as String?) == 'highlight'
+            ? HighlightTaskSnapshot.fromParams(j['params_json'])
+            : null,
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。

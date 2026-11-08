@@ -368,7 +368,11 @@ func validDuration(duration float64) bool {
 
 // WriteJSONAtomic writes indented UTF-8 JSON without HTML escaping. The
 // temporary file is synced and closed in the destination directory before rename.
-func WriteJSONAtomic(path string, value any) (returnErr error) {
+func WriteJSONAtomic(path string, value any) error {
+	return writeJSONAtomic(path, value, false)
+}
+
+func writeJSONAtomic(path string, value any, noReplace bool) (returnErr error) {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
@@ -380,7 +384,7 @@ func WriteJSONAtomic(path string, value any) (returnErr error) {
 	temporary := file.Name()
 	defer func() {
 		_ = file.Close()
-		if returnErr != nil {
+		if returnErr != nil || noReplace {
 			_ = os.Remove(temporary)
 		}
 	}()
@@ -396,6 +400,12 @@ func WriteJSONAtomic(path string, value any) (returnErr error) {
 	}
 	if err := file.Close(); err != nil {
 		return err
+	}
+	if noReplace {
+		if err := os.Link(temporary, path); err != nil {
+			return err
+		}
+		return nil
 	}
 	if err := os.Rename(temporary, path); err != nil {
 		return err

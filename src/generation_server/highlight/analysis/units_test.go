@@ -68,6 +68,24 @@ func TestInvalidWordAlignmentPreservesEnvelopeAndRejectsReliability(t *testing.T
 	}
 }
 
+func TestInvalidWordAlignmentDoesNotContaminateAdjacentUnits(t *testing.T) {
+	probability := 0.9
+	transcript := domain.Transcript{Source: "whisper-cli:test", Items: []domain.TranscriptItem{
+		{StartSec: 0, EndSec: 1, Text: "前句", Words: []domain.TranscriptWord{{StartSec: 0, EndSec: 1, Text: "前句", Probability: &probability}}},
+		{StartSec: 1, EndSec: 2, Text: "异常句", Words: []domain.TranscriptWord{{StartSec: 1, EndSec: 2}}},
+		{StartSec: 2, EndSec: 3, Text: "后句", Words: []domain.TranscriptWord{{StartSec: 2, EndSec: 3, Text: "后句", Probability: &probability}}},
+	}}
+	units := BuildSpeechUnits(transcript)
+	if len(units) != 3 {
+		t.Fatalf("异常对齐未隔离: %+v", units)
+	}
+	for index, want := range []bool{true, false, true} {
+		if units[index].AlignmentReliable != want {
+			t.Fatalf("相邻语句可靠性被污染: %+v", units)
+		}
+	}
+}
+
 func TestASRWithoutWordsAndOverlappingSpeakers(t *testing.T) {
 	asr := transcriptRows([3]interface{}{1.0, 5.0, "第一句。"})
 	asr.Source = "whisper-cli:test"

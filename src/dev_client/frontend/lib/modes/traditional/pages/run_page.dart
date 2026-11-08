@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../engine_client.dart';
 import '../models.dart';
+import '../../../highlight_diagnostics.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
@@ -37,6 +38,7 @@ class _RunPageState extends State<RunPage> {
 
   Future<void> _start() async {
     final id = st.selectedTaskId;
+    final task = st.selectedTask;
     if (id <= 0) {
       _toast('请先在「任务」页创建或点击一个任务', error: true);
       return;
@@ -45,8 +47,21 @@ class _RunPageState extends State<RunPage> {
       final status = await st.runTask(id);
       if (status == 'queued') _toast('引擎忙,任务 #$id 已加入队列');
     } on ApiException catch (e) {
-      _toast(e.message, error: true);
+      _toast(_taskError(task, e), error: true);
     }
+  }
+
+  String _taskError(TaskInfo? task, Object error) {
+    if (task?.isHighlight != true) {
+      return error is ApiException ? error.message : error.toString();
+    }
+    final snapshot = task!.highlightSnapshot;
+    return highlightDiagnostic(
+      error,
+      execution: snapshot?.modelExecution ?? '',
+      localVision: snapshot?.localVisionEnabled ?? false,
+      ambiguousSnapshot: task.hasAmbiguousHighlightSnapshot,
+    );
   }
 
   Future<void> _stop() async {
@@ -189,6 +204,16 @@ class _RunPageState extends State<RunPage> {
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w700, color: t.primaryInk)),
           const SizedBox(width: 6),
+          if (badgeTask.isHighlight)
+            Flexible(
+              child: Text(
+                badgeTask.highlightExecutionLabel,
+                key: const Key('run-highlight-execution'),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: t.primaryInk),
+              ),
+            ),
+          const SizedBox(width: 6),
         ],
         Flexible(
           child: Text(
@@ -211,6 +236,16 @@ class _RunPageState extends State<RunPage> {
               Text(tk.taskModeLabel,
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w700, color: t.dim)),
+              const SizedBox(width: 6),
+              if (tk.isHighlight)
+                Flexible(
+                  child: Text(
+                    tk.highlightExecutionLabel,
+                    key: const Key('run-highlight-execution'),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: t.dim),
+                  ),
+                ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(

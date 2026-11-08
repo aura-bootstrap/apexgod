@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/domain"
 )
 
@@ -43,8 +44,21 @@ func (w *WhisperCPP) Identity() string {
 }
 
 func (w *WhisperCPP) Transcribe(ctx context.Context, episode domain.Episode, progress ProgressFunc) (domain.Transcript, error) {
-	if w.Runner == nil || w.CLIPath == "" || w.ModelPath == "" || w.FFmpegPath == "" || w.WorkDir == "" {
+	return w.transcribe(ctx, episode, nil, progress)
+}
+
+// TranscribeWithAudio runs whisper-cli directly on the already validated
+// analysis WAV. No ffmpeg command is invoked on this path.
+func (w *WhisperCPP) TranscribeWithAudio(ctx context.Context, episode domain.Episode, prepared audio.PreparedAudio, progress ProgressFunc) (domain.Transcript, error) {
+	return w.transcribe(ctx, episode, &prepared, progress)
+}
+
+func (w *WhisperCPP) transcribe(ctx context.Context, episode domain.Episode, prepared *audio.PreparedAudio, progress ProgressFunc) (domain.Transcript, error) {
+	if w.Runner == nil || w.CLIPath == "" || w.ModelPath == "" || w.WorkDir == "" || (prepared == nil && w.FFmpegPath == "") {
 		return domain.Transcript{}, fmt.Errorf("whisper-cli 配置不完整")
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.Transcript{}, err
 	}
 	if err := os.MkdirAll(w.WorkDir, 0o700); err != nil {
 		return domain.Transcript{}, err
@@ -53,14 +67,33 @@ func (w *WhisperCPP) Transcribe(ctx context.Context, episode domain.Episode, pro
 	if err := os.MkdirAll(episodeWorkDir, 0o700); err != nil {
 		return domain.Transcript{}, err
 	}
-	report(progress, "抽取转写音频", 5)
-	audioPath := filepath.Join(episodeWorkDir, "audio.wav")
-	_, _, err := w.Runner.Run(ctx,
-		w.FFmpegPath, "-hide_banner", "-loglevel", "error", "-i", episode.VideoPath,
-		"-vn", "-ac", "1", "-ar", "16000", "-y", audioPath,
-	)
-	if err != nil {
-		return domain.Transcript{}, fmt.Errorf("FFmpeg 音频抽取失败: %w", err)
+	audioPath := ""
+	if prepared != nil {
+		if err := prepared.Validate(); err != nil {
+			return domain.Transcript{}, fmt.Errorf("预备分析音轨无效: %w", err)
+		}
+		if prepared.SourceVideoPath != "" && !sameSourcePath(prepared.SourceVideoPath, episode.VideoPath) {
+			return domain.Transcript{}, fmt.Errorf("预备分析音轨与源视频身份不匹配")
+		}
+		if prepared.EpisodeNumber != episode.EpisodeNumber {
+			return domain.Transcript{}, fmt.Errorf("预备分析音轨集数不匹配")
+		}
+		info, err := os.Lstat(prepared.WAVPath)
+		if err != nil || !info.Mode().IsRegular() {
+			return domain.Transcript{}, fmt.Errorf("预备分析音轨不是可读取的普通文件")
+		}
+		audioPath = prepared.WAVPath
+		report(progress, "复用分析音轨", 5)
+	} else {
+		report(progress, "抽取转写音频", 5)
+		audioPath = filepath.Join(episodeWorkDir, "audio.wav")
+		_, _, err := w.Runner.Run(ctx,
+			w.FFmpegPath, "-hide_banner", "-loglevel", "error", "-i", episode.VideoPath,
+			"-vn", "-ac", "1", "-ar", "16000", "-y", audioPath,
+		)
+		if err != nil {
+			return domain.Transcript{}, fmt.Errorf("FFmpeg 音频抽取失败: %w", err)
+		}
 	}
 	report(progress, "本地 Whisper 转写", 20)
 	outputBase := filepath.Join(episodeWorkDir, "transcript")
@@ -89,6 +122,13 @@ func (w *WhisperCPP) Transcribe(ctx context.Context, episode domain.Episode, pro
 	items, err := ParseWhisperJSON(data)
 	if err != nil {
 		return domain.Transcript{}, err
+	}
+	if prepared != nil {
+		duration := prepared.DurationSec
+		if prepared.MediaDurationSec > 0 && prepared.MediaDurationSec < duration {
+			duration = prepared.MediaDurationSec
+		}
+		items = clipWhisperItemsToDuration(items, duration)
 	}
 	report(progress, "转写完成", 100)
 	return domain.Transcript{Items: items, Source: w.Identity(), ConfirmedNoSpeech: false}, nil
@@ -135,6 +175,9 @@ func ParseWhisperJSON(data []byte) ([]domain.TranscriptItem, error) {
 			return nil, fmt.Errorf("whisper-cli segment 缺少时间")
 		}
 		start, end := float64(*segment.Offsets.From)/1000, float64(*segment.Offsets.To)/1000
+		if start == end {
+			continue
+		}
 		if !domain.ValidRange(start, end) {
 			return nil, fmt.Errorf("whisper-cli segment 时间无效")
 		}
@@ -145,6 +188,9 @@ func ParseWhisperJSON(data []byte) ([]domain.TranscriptItem, error) {
 				StartSec: words[0].StartSec, EndSec: words[len(words)-1].EndSec,
 				Text: text, Probability: minimumProbability(words),
 			}}
+		} else {
+			// A non-matching valid atom keeps the ASR statement ineligible without rejecting the episode.
+			item.Words = []domain.TranscriptWord{{StartSec: start, EndSec: end}}
 		}
 		items = append(items, item)
 	}
@@ -157,7 +203,7 @@ func normalizeWhisperWords(segment whisperSegment) ([]domain.TranscriptWord, boo
 	reliable := true
 	previousStart := int64(-1)
 	for _, token := range segment.Tokens {
-		if isSpecialToken(token.Text) {
+		if isSpecialToken(token.Text) || strings.TrimSpace(token.Text) == "" {
 			continue
 		}
 		word := domain.TranscriptWord{StartSec: -1, EndSec: -1, Text: token.Text, Probability: token.P}
@@ -185,6 +231,31 @@ func normalizeWhisperWords(segment whisperSegment) ([]domain.TranscriptWord, boo
 	return words, reliable
 }
 
+func clipWhisperItemsToDuration(items []domain.TranscriptItem, duration float64) []domain.TranscriptItem {
+	clipped := make([]domain.TranscriptItem, 0, len(items))
+	for _, item := range items {
+		if item.StartSec >= duration {
+			continue
+		}
+		if item.EndSec > duration {
+			item.EndSec = duration
+		}
+		words := make([]domain.TranscriptWord, 0, len(item.Words))
+		for _, word := range item.Words {
+			if word.StartSec >= duration {
+				continue
+			}
+			if word.EndSec > duration {
+				word.EndSec = duration
+			}
+			words = append(words, word)
+		}
+		item.Words = words
+		clipped = append(clipped, item)
+	}
+	return clipped
+}
+
 func minimumProbability(words []domain.TranscriptWord) *float64 {
 	var minimum *float64
 	for _, word := range words {
@@ -201,7 +272,8 @@ func minimumProbability(words []domain.TranscriptWord) *float64 {
 
 func isSpecialToken(text string) bool {
 	trimmed := strings.TrimSpace(text)
-	return strings.HasPrefix(trimmed, "<|") && strings.HasSuffix(trimmed, "|>")
+	return (strings.HasPrefix(trimmed, "<|") && strings.HasSuffix(trimmed, "|>")) ||
+		(strings.HasPrefix(trimmed, "[_") && strings.HasSuffix(trimmed, "]"))
 }
 
 func normalizeWhisperText(text string) string {

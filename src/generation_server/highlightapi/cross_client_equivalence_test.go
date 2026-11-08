@@ -78,7 +78,7 @@ func TestRemoteAndDevelopmentScoringProduceEquivalentCatalogAndManifest(t *testi
 	}))
 	defer provider.Close()
 
-	config := DefaultPublicConfig()
+	config := legacyPublicConfig()
 	config.BaseURL = provider.URL + "/api/v3"
 	ref := contractRef()
 	server, err := NewServer(&fakeAuthorizer{config: config, ref: ref}, &fakeSecrets{}, nil)

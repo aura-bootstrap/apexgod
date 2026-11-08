@@ -78,3 +78,7 @@ func sameEpisodeDuplicateWithRatio(a, b domain.HighlightSegment, overlapRatio fl
 	shorter := math.Min(a.EndSec-a.StartSec, b.EndSec-b.StartSec)
 	return shorter > 0 && intersection/shorter > overlapRatio
 }
+
+func SameEpisodeDuplicateWithRatio(a, b domain.HighlightSegment, overlapRatio float64) bool {
+	return sameEpisodeDuplicateWithRatio(a, b, overlapRatio)
+}

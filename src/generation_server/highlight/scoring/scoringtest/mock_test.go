@@ -2,8 +2,10 @@ package scoringtest
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -72,6 +74,46 @@ func TestDeterministicMultiEventTextVisionAndProviderPaths(t *testing.T) {
 		if strings.Contains(string(encoded), forbidden) {
 			t.Fatalf("sanitized records contain %q: %s", forbidden, encoded)
 		}
+	}
+}
+
+func TestAudioTextPromptUsesStructuredEligibleUnitIDs(t *testing.T) {
+	content, err := json.Marshal("协议版本：audio_text_prompt_v1\n候选输入（严格 JSON）：\n" +
+		`{"request_id":"structured-request","candidate_index":2,"eligible_units":[{"id":"U00007"},{"id":"U00008"},{"id":"U00009"}],"context_units":[]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := []chatMessage{{Role: "user", Content: content}}
+	if ids := eligibleIDs(messages); !reflect.DeepEqual(ids, []string{"U00007", "U00008", "U00009"}) {
+		t.Fatalf("structured eligible IDs = %v", ids)
+	}
+	if requestID, candidateID := idsFromPrompt(allPromptText(messages), "", ""); requestID != "structured-request" || candidateID != "2" {
+		t.Fatalf("structured request metadata = %q/%q", requestID, candidateID)
+	}
+	responseContent := scenarioContent("request", "0", messages, Scenario{Preset: PresetSingle})
+	var wire struct {
+		Events []map[string]json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(responseContent), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire.Events) != 1 {
+		t.Fatalf("audio-text mock events = %s", responseContent)
+	}
+	for _, field := range []string{"visual_score", "recommended_start_sec", "recommended_end_sec"} {
+		if _, exists := wire.Events[0][field]; exists {
+			t.Fatalf("audio-text mock response contains legacy field %q: %s", field, responseContent)
+		}
+	}
+	var response struct {
+		Events []*scoring.RawEvent `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(responseContent), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Events[0].StartUnitID == nil || *response.Events[0].StartUnitID != "U00007" ||
+		response.Events[0].EndUnitID == nil || *response.Events[0].EndUnitID != "U00008" {
+		t.Fatalf("audio-text mock response does not use unit boundaries: %+v", response.Events)
 	}
 }
 
@@ -205,6 +247,35 @@ func TestPresetMatrix(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOptionalAuthenticationAndSanitizedBodyDigest(t *testing.T) {
+	mock, server := NewServer(Options{DisableAuth: true})
+	defer mock.Close()
+	body := []byte(`{"model":"mock-model","messages":[{"role":"user","content":"请求 ID：no-auth\\n候选索引：0\\n私密台词"}]}`)
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/v1/chat/completions", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Request-ID", "私密台词")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("no-auth status = %d", response.StatusCode)
+	}
+	records := mock.Records()
+	if len(records) != 1 || records[0].RequestID != "no-auth" || records[0].BodySHA256 != fmt.Sprintf("%x", sha256.Sum256(body)) {
+		t.Fatalf("sanitized digest mismatch: %+v", records)
+	}
+	encoded, _ := json.Marshal(records)
+	for _, forbidden := range []string{"私密台词", "Authorization", TestAPIKey} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("records contain %q: %s", forbidden, encoded)
+		}
 	}
 }
 

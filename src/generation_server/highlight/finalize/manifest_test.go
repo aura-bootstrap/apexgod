@@ -65,6 +65,44 @@ func TestRecordWritesOnlyVerifiedOutputAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestLegacyManifestContinuesWithoutSchemaMigration(t *testing.T) {
+	root := t.TempDir()
+	outDir := filepath.Join(root, "out")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(outDir, "highlights.json")
+	legacy, err := json.Marshal(Manifest{SchemaVersion: catalog.LegacySchemaVersion, TaskID: "legacy", Highlights: []Highlight{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(outDir, "final.mp4")
+	if err := os.WriteFile(output, []byte("final"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewStore("legacy", root, outDir, selectedFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Record(context.Background(), 1, output); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.SchemaVersion != catalog.LegacySchemaVersion || len(manifest.Highlights) != 1 {
+		t.Fatalf("legacy manifest was not preserved: %+v", manifest)
+	}
+}
+
 func TestZeroSelectionDoesNotCreateOutputDirectory(t *testing.T) {
 	root := t.TempDir()
 	outDir := filepath.Join(root, "empty-output")

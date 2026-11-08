@@ -278,7 +278,7 @@ void main() {
     final loaded = await client.highlightConfig();
     expect(loaded.config.scoring.provider, 'volcano');
     expect(loaded.apiKeySet, isTrue);
-    await client.putHighlightConfig(loaded.config, apiKey: '••••••••');
+    await client.putHighlightConfig(loaded.config, apiKey: '********');
     expect(bodies.single['api_key'], '');
     expect(bodies.single['config'].toString(), isNot(contains('api_key')));
     await client.putHighlightConfig(loaded.config, apiKey: 'new-secret');

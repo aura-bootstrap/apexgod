@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../engine_client.dart';
+import '../highlight_diagnostics.dart';
 import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
@@ -105,7 +106,11 @@ class _TasksPageState extends State<TasksPage> {
         // 引擎侧建行在前,刷新列表把任务呈现出来
         await st.refreshTasks();
         if (!mounted) return;
-        TopToast.show(context, e.message, error: true);
+        TopToast.show(
+          context,
+          r.taskMode == 'highlight' ? highlightDiagnostic(e) : e.message,
+          error: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -123,7 +128,18 @@ class _TasksPageState extends State<TasksPage> {
               : '任务 #${tk.id} 已开始运行');
       st.openTask(tk.id); // 跳运行页看详情
     } on ApiException catch (e) {
-      _toast(e.message, error: true);
+      final snapshot = tk.highlightExecution;
+      _toast(
+        tk.highlight
+            ? highlightDiagnostic(
+                e,
+                execution: snapshot?.modelExecution ?? '',
+                localVision: snapshot?.localVision ?? false,
+                ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
+              )
+            : e.message,
+        error: true,
+      );
     }
   }
 
