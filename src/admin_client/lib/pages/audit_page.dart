@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/page_banner.dart';
 import '../widgets/primary_action_button.dart';
+import '../widgets/secondary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 审计页:按授权码查操作链(需求 4.2/14.3)。
@@ -286,9 +287,10 @@ class _AuditPageState extends State<AuditPage> {
             onPressed: _loading ? null : _query,
             child: const Text('查询'),
           ),
-          OutlinedButton(
+          SecondaryActionButton(
             onPressed: _reset,
-            child: const Text('重置'),
+            icon: Icons.replay,
+            label: '重置',
           ),
           if (_fromDetail) _sourceChip(t),
           if (_autoQueryFired)

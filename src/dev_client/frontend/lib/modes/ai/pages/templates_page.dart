@@ -11,6 +11,7 @@ import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
 import '../../../widgets/primary_action_button.dart';
+import '../../../widgets/secondary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 class TemplatesPage extends StatefulWidget {
@@ -232,19 +233,19 @@ class _TemplatesPageState extends State<TemplatesPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    OutlinedButton.icon(
+                    SecondaryActionButton(
                       key: const Key('import-template-button'),
                       onPressed: _busy ? null : _importTemplate,
-                      icon: const Icon(Icons.file_open_outlined, size: 17),
-                      label: const Text('导入 JSON'),
+                      icon: Icons.file_open_outlined,
+                      label: '导入 JSON',
                     ),
-                    OutlinedButton.icon(
+                    SecondaryActionButton(
                       key: const Key('export-template-button'),
                       onPressed: _busy || _selectedSummary == null
                           ? null
                           : _exportSelected,
-                      icon: const Icon(Icons.download_outlined, size: 17),
-                      label: const Text('导出当前版本'),
+                      icon: Icons.download_outlined,
+                      label: '导出当前版本',
                     ),
                     PrimaryActionButton(
                       key: const Key('add-template-button'),

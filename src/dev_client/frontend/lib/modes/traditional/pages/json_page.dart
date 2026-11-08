@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/secondary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 /// 「文本配置」页(config-zone-dual-view T8):AppState.config 的全文 JSON 投影。
@@ -68,10 +69,10 @@ class _JsonPageViewState extends State<JsonPageView> {
             breadcrumb: '配置',
             title: '文本配置',
             subtitle: '与左侧表单页同一份配置;任一改动防抖 1s 自动保存',
-            trailing: OutlinedButton.icon(
+            trailing: SecondaryActionButton(
               onPressed: _copy,
-              icon: const Icon(Icons.copy_all, size: 15),
-              label: const Text('拷贝'),
+              icon: Icons.copy_all,
+              label: '拷贝',
             ),
           ),
           const SizedBox(height: 18),

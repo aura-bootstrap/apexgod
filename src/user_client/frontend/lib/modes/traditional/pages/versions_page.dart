@@ -9,6 +9,7 @@ import '../diff.dart';
 import '../models.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/secondary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 /// 版本管理页(用户版):只管理界面上可见的本地配置域(clip/overlay)。
@@ -290,13 +291,13 @@ class _VersionsPageState extends State<VersionsPage> {
                       ),
                     ),
                   if (_hist.isNotEmpty) const SizedBox(width: 12),
-                  OutlinedButton.icon(
+                  SecondaryActionButton(
                     key: const Key('copy-btn'),
                     onPressed: _picked.length == 1
                         ? () => _copyVersion(_picked[0])
                         : null,
-                    icon: const Icon(Icons.copy_all, size: 15),
-                    label: const Text('拷贝配置'),
+                    icon: Icons.copy_all,
+                    label: '拷贝配置',
                   ),
                   const SizedBox(width: 10),
                   FilledButton.icon(
@@ -306,13 +307,13 @@ class _VersionsPageState extends State<VersionsPage> {
                     label: const Text('回滚配置'),
                   ),
                   const SizedBox(width: 10),
-                  OutlinedButton.icon(
+                  SecondaryActionButton(
                     key: const Key('paste-create-btn'),
                     onPressed: widget.state.config.isEmpty
                         ? null
                         : _pasteCreate,
-                    icon: const Icon(Icons.content_paste_go, size: 15),
-                    label: const Text('新建版本'),
+                    icon: Icons.content_paste_go,
+                    label: '新建版本',
                   ),
                 ]),
               ),

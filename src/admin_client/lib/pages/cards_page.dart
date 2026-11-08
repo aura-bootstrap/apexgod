@@ -9,6 +9,7 @@ import '../util.dart';
 import '../widgets/page_banner.dart';
 import '../widgets/param_field.dart';
 import '../widgets/primary_action_button.dart';
+import '../widgets/secondary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 授权码列表页:筛选 + 游标分页 + 行内徽标;
@@ -201,10 +202,10 @@ class _CardsPageState extends State<CardsPage> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton.icon(
+              SecondaryActionButton(
                 onPressed: _loading ? null : _refresh,
-                icon: const Icon(Icons.refresh, size: 15),
-                label: const Text('刷新'),
+                icon: Icons.refresh,
+                label: '刷新',
               ),
               const SizedBox(width: 10),
               PrimaryActionButton(
@@ -317,13 +318,10 @@ class _CardsPageState extends State<CardsPage> {
                   label: const Text('查询'),
                 ),
                 const SizedBox(width: 10),
-                OutlinedButton.icon(
+                SecondaryActionButton(
                   onPressed: _resetFilters,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(104, 42),
-                  ),
-                  icon: const Icon(Icons.replay, size: 16),
-                  label: const Text('重置'),
+                  icon: Icons.replay,
+                  label: '重置',
                 ),
               ],
             ),

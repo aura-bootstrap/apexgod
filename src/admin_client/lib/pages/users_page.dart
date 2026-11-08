@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../util.dart';
 import '../widgets/page_banner.dart';
 import '../widgets/primary_action_button.dart';
+import '../widgets/secondary_action_button.dart';
 import '../widgets/top_toast.dart';
 
 /// 账号管理页(仅 root):列管理员账号、建号、禁用/启用、重置密码、删除。
@@ -156,10 +157,10 @@ class _UsersPageState extends State<UsersPage> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton.icon(
+              SecondaryActionButton(
                 onPressed: _loading ? null : _load,
-                icon: const Icon(Icons.refresh, size: 15),
-                label: const Text('刷新'),
+                icon: Icons.refresh,
+                label: '刷新',
               ),
               const SizedBox(width: 10),
               PrimaryActionButton(
