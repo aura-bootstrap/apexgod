@@ -8,6 +8,7 @@ import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../widgets/local_path.dart';
 import '../../../widgets/page_banner.dart';
+import '../../../widgets/secondary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
 /// V3 运行与交付页：远端生成状态、本地综合状态和 Artifact 交付分开展示。
@@ -168,16 +169,16 @@ class _RunPageState extends State<RunPage> {
                   backgroundColor: t.danger, foregroundColor: Colors.white),
             ),
           if (tk.canDownload)
-            OutlinedButton.icon(
+            SecondaryActionButton(
               onPressed: _download,
-              icon: const Icon(Icons.download, size: 17),
-              label: const Text('下载产物'),
+              icon: Icons.download,
+              label: '下载产物',
             ),
           if (tk.outputDir.isNotEmpty)
-            OutlinedButton.icon(
+            SecondaryActionButton(
               onPressed: () => openLocalPath(tk.outputDir),
-              icon: const Icon(Icons.folder_open, size: 17),
-              label: const Text('打开输出目录'),
+              icon: Icons.folder_open,
+              label: '打开输出目录',
             ),
         ]),
       ],
@@ -442,10 +443,10 @@ class _RunPageState extends State<RunPage> {
           ],
           if (artifact.canOpen) ...[
             const SizedBox(height: 8),
-            OutlinedButton.icon(
+            SecondaryActionButton(
               onPressed: () => openLocalPath(artifact.deliveryPath),
-              icon: const Icon(Icons.open_in_new, size: 15),
-              label: const Text('打开已交付文件'),
+              icon: Icons.open_in_new,
+              label: '打开已交付文件',
             ),
           ],
         ]),
