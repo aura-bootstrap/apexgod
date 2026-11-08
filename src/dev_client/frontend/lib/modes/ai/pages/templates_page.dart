@@ -299,14 +299,14 @@ class _TemplatesPageState extends State<TemplatesPage> {
                             Expanded(child: field),
                             const SizedBox(width: 10),
                             button,
-                            const SizedBox(width: 4),
-                            IconButton(
+                            const SizedBox(width: 10),
+                            SecondaryActionButton(
                               key: const Key('template-refresh-button'),
-                              tooltip: '刷新当前页',
                               onPressed: _busy || st.templatesLoading
                                   ? null
                                   : () => _refresh(),
-                              icon: const Icon(Icons.refresh, size: 20),
+                              icon: Icons.refresh,
+                              label: '刷新',
                             ),
                           ]);
                         },
