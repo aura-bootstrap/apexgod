@@ -48,7 +48,9 @@ func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	registry := s.depsOverride
 	if registry == nil {
-		registry = deps.NewProductionRegistry(s.depsEnv(edition))
+		env := s.depsEnv(edition)
+		env.Mode = mode
+		registry = deps.NewProductionRegistry(env)
 	}
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -58,19 +60,31 @@ func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 
 	// 请求 ctx 即取消边界:客户端断开后停止回传,探针 goroutine 经 ctx 收敛。
 	ctx := r.Context()
-	for result := range registry.Run(ctx, ids) {
-		data, err := json.Marshal(result)
-		if err != nil {
-			continue
-		}
-		_, _ = fmt.Fprintf(w, "event: dep-result\ndata: %s\n\n", data)
-		flusher.Flush()
-		if ctx.Err() != nil {
+	results := registry.Run(ctx, ids)
+	for {
+		select {
+		case <-ctx.Done():
 			return
+		case result, open := <-results:
+			if ctx.Err() != nil {
+				return
+			}
+			if !open {
+				_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
+				flusher.Flush()
+				return
+			}
+			data, err := json.Marshal(result)
+			if err != nil {
+				continue
+			}
+			_, _ = fmt.Fprintf(w, "event: dep-result\ndata: %s\n\n", data)
+			flusher.Flush()
+			if ctx.Err() != nil {
+				return
+			}
 		}
 	}
-	_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
-	flusher.Flush()
 }
 
 // depsEdition dev/user 版判定:引擎没有专门的版本旗标,按「远端 cardkey/生成配置在不在」判 ——
@@ -92,10 +106,11 @@ func (s *server) depsEdition() deps.Edition {
 // 开发版传统模式由 localAuthReady 提供本地授权判据,不注册远端 cardkey 探针。
 func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	env := deps.Env{
-		Edition:  edition,
-		ExeDir:   s.exeDir,
-		VoiceDir: "voices",
-		Runner:   s.depsRunner(),
+		ModelCenter: s.readModelCenterDependencies,
+		Edition:     edition,
+		ExeDir:      s.exeDir,
+		VoiceDir:    "voices",
+		Runner:      s.depsRunner(),
 		Local: deps.LocalChecks{
 			Auth:        s.localAuthReady,
 			Generation:  s.localGenerationReady,

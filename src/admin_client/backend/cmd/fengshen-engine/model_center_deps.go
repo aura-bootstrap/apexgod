@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	IDModelCenter     = "modelcenter"
+	IDModelComponents = "modelcomponents"
+	IDModelWeights    = "modelweights"
+)
+
+// Snapshot is a path/secret-free adapter contract. The integration adapter must
+// validate schema, instance/build, credentials and the 256 KiB transport limit.
+// No callback may start, scan, execute components, hash weights or read secrets.
+type Snapshot struct {
+	Schema                               int
+	InstanceID, Build                    string
+	Installed, Accessible, UIAssetsReady bool
+	Identity, Health                     string // only confirmed / healthy are positive evidence
+	ProcessState                         string // running / not_running / unknown; never inferred by probing processes
+	ObservedAt                           time.Time
+	InventoryID, InventoryInstanceID     string
+	FinishedAt                           time.Time
+	RegistryRevision, InventoryRevision  uint64
+	Complete, Stale, ComponentStale      bool
+	Components                           []ComponentSummary
+	Models                               []ModelSummary
+}
+
+// All positive facts must be independently evidenced, not inferred from a venv,
+// manifest declaration or an unbound startup report. Unknown values stay false.
+type ComponentSummary struct {
+	ID                                                                          string
+	Manifest, Platform, Files, Integrity, Startup, BuildBound, ProtocolVerified bool
+	Stale                                                                       bool
+}
+
+type ModelSummary struct {
+	ID                                                              string
+	Discovered, NonEmpty, CompositionComplete, DependenciesComplete bool
+}
+
+type centerRequest struct {
+	once     sync.Once
+	snapshot Snapshot
+	err      error
+}
+
+type Edition string
+
+const (
+	EditionAdmin    Edition = "admin"
+	ModeTraditional         = "traditional"
+	ModeAI                  = "ai"
+	StatusPass              = "pass"
+	StatusDegraded          = "degraded"
+)
+
+type Result struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
+type Env struct {
+	Mode        string
+	Edition     Edition
+	ModelCenter func(context.Context) (Snapshot, error)
+}
+
+func (s *server) modelCenterDepsEnv() Env {
+	return Env{Edition: EditionAdmin, ModelCenter: s.readModelCenterDependencies}
+}
+
+func serveModelCenterDeps(w http.ResponseWriter, r *http.Request, env Env) {
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		writeError(w, 400, "BAD_REQUEST", "请求解析失败")
+		return
+	}
+	env.Mode = strings.ToLower(strings.TrimSpace(body.Mode))
+	if env.Mode != ModeTraditional && env.Mode != ModeAI {
+		writeError(w, 400, "BAD_REQUEST", "mode 须为 traditional 或 ai")
+		return
+	}
+	f, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, 500, "STREAM_UNAVAILABLE", "streaming is unavailable")
+		return
+	}
+	ctx := r.Context()
+	if ctx.Err() != nil {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	f.Flush()
+	out := make(chan Result, 4)
+	req := &centerRequest{}
+	var wg sync.WaitGroup
+	for _, id := range []string{"engine", IDModelCenter, IDModelComponents, IDModelWeights} {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			res := Result{ID: id, Status: StatusPass, Detail: "引擎可用"}
+			if id != "engine" {
+				req.once.Do(func() { req.snapshot, req.err = readModelCenter(ctx, env.ModelCenter) })
+				res = projectModelCenter(id, env.Mode, env.Edition, req.snapshot, req.err, time.Now())
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case out <- res:
+			case <-ctx.Done():
+			}
+		}(id)
+	}
+	go func() { wg.Wait(); close(out) }()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case res, open := <-out:
+			if ctx.Err() != nil {
+				return
+			}
+			if !open {
+				_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
+				f.Flush()
+				return
+			}
+			data, _ := json.Marshal(res)
+			if _, err := fmt.Fprintf(w, "event: dep-result\ndata: %s\n\n", data); err != nil {
+				return
+			}
+			f.Flush()
+		}
+	}
+}
+
+func readModelCenter(ctx context.Context, read func(context.Context) (Snapshot, error)) (Snapshot, error) {
+	if read == nil {
+		return Snapshot{}, errors.New("center_callback_missing")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	type response struct {
+		s   Snapshot
+		err error
+	}
+	ch := make(chan response, 1)
+	go func() {
+		result := response{}
+		defer func() {
+			if recover() != nil {
+				result = response{err: errors.New("center_callback_failed")}
+			}
+			ch <- result
+		}()
+		result.s, result.err = read(ctx)
+	}()
+	select {
+	case <-ctx.Done():
+		return Snapshot{}, ctx.Err()
+	case got := <-ch:
+		if ctx.Err() != nil {
+			return Snapshot{}, ctx.Err()
+		}
+		return got.s, got.err
+	}
+}
+
+func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error, now time.Time) Result {
+	degraded := func(detail string) Result { return Result{ID: id, Status: StatusDegraded, Detail: detail} }
+	if err != nil {
+		reason := "中心只读快照不可访问（未知/未检查）"
+		if err.Error() == "center_callback_missing" {
+			reason = "中心只读检查未接线（未知/未检查）"
+		}
+		if errors.Is(err, context.Canceled) {
+			reason = "中心只读检查已取消（未检查）"
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "中心只读检查超时（3秒）"
+		}
+		return degraded(reason + "；不自动启动中心")
+	}
+	if id != IDModelCenter && id != IDModelComponents && id != IDModelWeights {
+		return degraded("未知投影，未检查")
+	}
+	if edition != EditionAdmin {
+		return degraded("发行版未知，适用项未检查")
+	}
+	if s.Schema != 1 || len(s.Components) > 64 || len(s.Models) > 256 {
+		return degraded("中心快照版本或数量不符，未检查")
+	}
+	if !s.Installed {
+		return degraded("模型管理中心未安装；不自动安装或启动")
+	}
+	if id == IDModelCenter {
+		if !s.Accessible {
+			if s.ProcessState == "not_running" {
+				return degraded("中心已安装但未运行；不自动启动")
+			}
+			return degraded("中心已安装但不可访问，运行状态未确认；不自动启动")
+		}
+		if s.Identity == "mismatch" {
+			return degraded("中心实例身份不符，不连接未知实例")
+		}
+		if s.Identity != "confirmed" || s.InstanceID == "" || s.Build == "" {
+			return degraded("中心启动身份未确认")
+		}
+		if s.Health != "healthy" || !s.UIAssetsReady {
+			return degraded("中心健康或管理界面资源未确认（可能处于只读错误态）")
+		}
+		if s.ObservedAt.IsZero() || s.ObservedAt.After(now) || now.Sub(s.ObservedAt) > 5*time.Minute {
+			return degraded("中心健康快照过期或未知")
+		}
+		return Result{ID: id, Status: StatusPass, Detail: "管理工具可访问；不代表模型推理可用"}
+	}
+	if mode != ModeTraditional && mode != ModeAI && edition != EditionAdmin {
+		return degraded("模式未知，适用项未检查")
+	}
+	if s.ComponentStale || s.ObservedAt.IsZero() || s.ObservedAt.After(now) || now.Sub(s.ObservedAt) > 5*time.Minute {
+		return degraded("组件元数据或快照已变化/过期，证据未确认")
+	}
+	// Offline integration may provide bounded component metadata, but never weights.
+	if s.Accessible && (s.Identity != "confirmed" || s.Health != "healthy" || !s.UIAssetsReady || s.InstanceID == "" || s.Build == "") {
+		return degraded("中心身份或健康未确认，证据未知")
+	}
+	if id == IDModelComponents {
+		ids := []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream"}
+		note := "音色组件可选；Whisper/VAD 为高光可选项；LLM/VLM 本版不启用"
+		if mode == ModeAI {
+			ids = []string{"haar-consumer"}
+			note = "Haar 数据由 Go 消费；其他本地组件非当前模式，不要求安装；不替代人脸服务探针"
+		}
+		if edition == EditionAdmin {
+			ids = []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer"}
+			note = "管理版只读交付盘点，无本地推理必需项"
+		}
+		ok := true
+		details := []string{}
+		for _, want := range ids {
+			var found *ComponentSummary
+			for i := range s.Components {
+				if s.Components[i].ID == want {
+					if found != nil {
+						return degraded("组件证据重复，未确认")
+					}
+					found = &s.Components[i]
+				}
+			}
+			state := "可选未安装/待构建或未检查"
+			if found != nil {
+				c := *found
+				if c.Manifest && c.Platform && c.Files && c.Integrity && c.Startup && c.BuildBound && !c.Stale && (want != "whisper-stream" || c.ProtocolVerified) {
+					state = "交付证据齐全"
+				} else {
+					reasons := []string{}
+					if !c.Manifest {
+						reasons = append(reasons, "待构建/声明未确认")
+					}
+					if !c.Platform {
+						reasons = append(reasons, "平台未确认")
+					}
+					if !c.Files {
+						reasons = append(reasons, "文件未齐全")
+					}
+					if !c.Integrity {
+						reasons = append(reasons, "有效摘要未验证")
+					}
+					if !c.Startup || !c.BuildBound {
+						reasons = append(reasons, "绑定同一构建的独立入口测试未验证")
+					}
+					if c.Stale {
+						reasons = append(reasons, "证据过期")
+					}
+					if want == "whisper-stream" && !c.ProtocolVerified {
+						reasons = append(reasons, "流式协议未实测")
+					}
+					state = strings.Join(reasons, "、")
+					ok = false
+				}
+			} else {
+				ok = false
+			}
+			details = append(details, want+": "+state)
+		}
+		detail := strings.Join(details, "；") + "；" + note + "；inference=not_tested"
+		if !ok {
+			return degraded(detail)
+		}
+		return Result{ID: id, Status: StatusPass, Detail: "交付组件检查通过；" + detail}
+	}
+	if !s.Accessible || s.InventoryID == "" {
+		return degraded("无本次中心盘点：not_checked；权重未知，不自动扫描")
+	}
+	if s.InventoryInstanceID != s.InstanceID || !s.Complete || s.Stale || s.RegistryRevision != s.InventoryRevision || s.FinishedAt.IsZero() || s.FinishedAt.After(s.ObservedAt) || s.FinishedAt.After(now) || now.Sub(s.FinishedAt) > 5*time.Minute {
+		return degraded("上次盘点不完整或已过期（重启/登记变化/超过5分钟），权重未确认")
+	}
+	ids := []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad"}
+	note := "音色可选（Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；LLM/VLM 仅盘点、本版不启用；Haar 非当前模式"
+	if mode == ModeAI {
+		ids = []string{"haar-frontal", "haar-profile"}
+		note = "Haar 数据由 Go 消费，不替代远端/本地生成服务的人脸健康信号；其他本地模型非当前模式，不要求安装；LLM/VLM 本版不启用"
+	}
+	if edition == EditionAdmin {
+		ids = []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "haar-frontal", "haar-profile", "local-text", "local-vision"}
+		note = "管理版仅只读盘点，无本地模型必需项；HTTP 模型权重未登记时未知，不探测模型服务"
+	}
+	ok := true
+	details := []string{}
+	for _, want := range ids {
+		var found *ModelSummary
+		for i := range s.Models {
+			if s.Models[i].ID == want {
+				if found != nil {
+					return degraded("模型证据重复，未确认")
+				}
+				found = &s.Models[i]
+			}
+		}
+		state := "可选未安装/未知或未检查"
+		if found != nil && found.Discovered && found.NonEmpty && found.CompositionComplete && found.DependenciesComplete {
+			state = "非空组成已发现"
+		} else {
+			ok = false
+			if found != nil {
+				reasons := []string{}
+				if !found.Discovered {
+					reasons = append(reasons, "未发现/身份未知")
+				}
+				if !found.NonEmpty {
+					reasons = append(reasons, "非空文件未确认")
+				}
+				if !found.CompositionComplete {
+					reasons = append(reasons, "组成不完整或未检查")
+				}
+				if !found.DependenciesComplete {
+					reasons = append(reasons, "配套依赖不完整或未检查")
+				}
+				state = strings.Join(reasons, "、")
+			}
+		}
+		details = append(details, want+": "+state)
+	}
+	detail := "上次盘点 " + s.FinishedAt.UTC().Format(time.RFC3339Nano) + "；" + strings.Join(details, "；") + "；" + note + "；不保证兼容、可信或推理可用"
+	if !ok {
+		return degraded(detail)
+	}
+	return Result{ID: id, Status: StatusPass, Detail: "文件组成已发现；" + detail}
+}

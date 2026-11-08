@@ -104,11 +104,27 @@ DepsFrame? depsFrameFromSse(SseEvent event) {
   }
 }
 
-String depsLabel(String id) => id == 'engine' ? '引擎连接与本地控制服务' : id;
+const Map<String, String> kDepsLabels = {
+  'engine': '引擎连接与本地控制服务',
+  'modelcenter': '模型管理中心',
+  'modelcomponents': '模型交付组件',
+  'modelweights': '模型权重与组成',
+};
 
-String depsDescription(String id) => id == 'engine' ? '管理端与本地引擎的控制通道' : '依赖运行环境检查';
+String depsLabel(String id) => kDepsLabels[id] ?? id;
 
-List<String> depsIdsFor(WorkMode _) => const ['engine'];
+const Map<String, String> kDepsDescriptions = {
+  'engine': '管理端与本地引擎的控制通道',
+  'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
+  'modelcomponents': '只读组件交付证据，无本地推理必需项',
+  'modelweights': '上次盘点的文件组成，不保证兼容、可信或推理可用',
+};
+
+String depsDescription(String id) => kDepsDescriptions[id] ?? '依赖运行环境检查';
+
+List<String> depsIdsFor(WorkMode _) => const [
+  'engine', 'modelcenter', 'modelcomponents', 'modelweights',
+];
 
 class DepsRow {
   final String id;

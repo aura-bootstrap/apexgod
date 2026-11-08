@@ -12,7 +12,8 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/config_def_v3.dart';
 import 'package:fengshen_admin_client/main.dart';
-import 'package:fengshen_admin_client/pages/config_form_page.dart';
+import 'package:fengshen_admin_client/pages/models_page.dart';
+import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
 import 'package:fengshen_admin_client/pages/v3_provider_fields.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
@@ -68,6 +69,21 @@ class _TrackApi extends AdminApi {
   final detailRequests = <String>[];
   final rollbackRequests = <({ConfigTrack track, int version})>[];
   (int, String) systemValue = (0, jsonEncode(defaultV3SystemConfig()));
+  int modelCenterStatusCalls = 0;
+  int modelCenterOpenCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> modelCenterStatus() async {
+    modelCenterStatusCalls++;
+    throw StateError('模型中心状态暂不可用');
+  }
+
+  @override
+  Future<Map<String, dynamic>> openModelCenter() async {
+    modelCenterOpenCalls++;
+    throw StateError('模型中心未安装');
+  }
+
   int systemGetCalls = 0;
   final systemPutPayloads = <Map<String, dynamic>>[];
   final locks = <ConfigTrack, List<ParamLockEntry>>{};
@@ -105,9 +121,12 @@ class _TrackApi extends AdminApi {
     HighlightConfig config, {
     required int baseVersion,
   }) async {
+    highlightPutRequests.add((config: config, baseVersion: baseVersion));
     final error = highlightPutError;
     if (error != null) throw error;
-    highlightPutRequests.add((config: config, baseVersion: baseVersion));
+    if (baseVersion != highlightValue.version) {
+      throw const ApiException(409, 'CONFLICT', '高光配置已被他人修改');
+    }
     highlightValue = HighlightConfigSnapshot(
       version: highlightValue.version + 1,
       sha256: 'highlight-sha-${highlightValue.version + 1}',
@@ -533,6 +552,15 @@ void main() {
     expect(getPath(config, 'server.default_output_resolution'), 'original');
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
     expect(configPagesV3.map((page) => page.navId), ['v3:models']);
+    final fields = configPagesV3.single.groups.expand((group) => group.fields);
+    expect(fields.map((field) => field.key), [
+      'server.deepseek.model',
+      'server.minimax.model',
+    ]);
+    expect(fields.map((field) => field.options), [
+      ['deepseek-v4.1-flash'],
+      ['MiniMax-H3'],
+    ]);
   });
 
   test('AdminApi 用户与系统配置操作只通过 query 传 v3 track', () async {
@@ -1327,7 +1355,55 @@ void main() {
     });
   });
 
-  testWidgets('系统模型 URL 独立保存且不推进用户版本或回写秘密状态', (tester) async {
+  for (final width in [800.0, 1280.0]) {
+    testWidgets('模型中心独立页不加载场景配置且错误可重试（宽度 $width）', (tester) async {
+      _viewport(tester, Size(width, 1000));
+      final api = _TrackApi();
+      final state = await _loggedState(api);
+      addTearDown(state.dispose);
+      await tester.pumpWidget(_app(state));
+      await tester.pumpAndSettle();
+      final systemReads = api.systemGetCalls;
+      final highlightReads = api.highlightLoadCalls;
+      final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
+      if (width < 900) {
+        scaffold.openDrawer();
+        await tester.pumpAndSettle();
+      }
+      final modelNav = find.byKey(const Key('nav-item-models'));
+      final centerNav = find.byKey(const Key('nav-item-model-center'));
+      expect(modelNav, findsOneWidget);
+      expect(centerNav, findsOneWidget);
+      expect(tester.getTopLeft(modelNav).dy, lessThan(tester.getTopLeft(centerNav).dy));
+      await tester.tap(centerNav);
+      await tester.pumpAndSettle();
+
+      final page = find.byKey(const ValueKey('model-center'));
+      expect(page, findsOneWidget);
+      expect(find.descendant(of: page, matching: find.text('模型中心')), findsOneWidget);
+      expect(find.byKey(const Key('open-model-center')), findsNothing);
+      expect(find.byKey(const Key('model-center-refresh')), findsOneWidget);
+      expect(find.textContaining('模型中心未安装'), findsOneWidget);
+      expect(find.byKey(const Key('config-section-models-text-generation')), findsNothing);
+      expect(api.modelCenterStatusCalls, 0);
+      expect(api.modelCenterOpenCalls, 1);
+      expect(api.systemGetCalls, systemReads);
+      expect(api.highlightLoadCalls, highlightReads);
+      expect(api.systemPutPayloads, isEmpty);
+      expect(api.highlightPutRequests, isEmpty);
+      if (width < 900) expect(scaffold.isDrawerOpen, isFalse);
+
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        await tester.tap(find.byKey(const Key('model-center-refresh')));
+        await tester.pumpAndSettle();
+        expect(api.modelCenterOpenCalls, attempt + 1);
+        expect(find.textContaining('模型中心未安装'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('模型页隐藏系统 URL 且固定模型独立保存并隔离生成秘密', (tester) async {
     _viewport(tester, const Size(1280, 1000));
     final api = _TrackApi();
     final config = defaultV3SystemConfig();
@@ -1352,68 +1428,215 @@ void main() {
     await tester.pumpWidget(
       _material(
         Scaffold(
-          body: ConfigFormPage(
-            store: state.systemConfig,
-            page: configPagesV3.singleWhere((p) => p.navId == 'v3:models'),
-            disabledRule: v3FieldDisabled,
+          body: ModelsPage(
+            systemStore: state.systemConfig,
+            highlightStore: state.highlightConfig,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('模型路由'), findsOneWidget);
     expect(find.byType(ProviderSecretField), findsNWidgets(2));
-    expect(find.text('文本模型'), findsNWidgets(2));
-    expect(find.text('视频模型'), findsNWidgets(2));
+    expect(find.byKey(const Key('config-section-models-text-generation')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-models-video-generation')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-models-highlight-scoring')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-models-local-assets')), findsNothing);
+    expect(find.byKey(const Key('open-model-center')), findsNothing);
     expect(find.text('模型提供方'), findsNothing);
     expect(find.byKey(const Key('v3-template-summary')), findsNothing);
     expect(find.byIcon(Icons.visibility), findsNothing);
-    expect(find.byIcon(Icons.visibility_off), findsNWidgets(2));
+    expect(find.descendant(
+      of: find.byType(ProviderSecretField),
+      matching: find.byIcon(Icons.visibility_off),
+    ), findsNWidgets(2));
     expect(find.byKey(const Key('provider-key-save-deepseek')), findsNothing);
     expect(find.byKey(const Key('provider-key-save-minimax')), findsNothing);
     expect(find.byIcon(Icons.copy), findsNothing);
 
-    for (final labels in [
-      ['DeepSeek URL', 'DeepSeek Key', 'DeepSeek 固定模型'],
-      ['MiniMax H3 URL', 'MiniMax H3 Key', 'MiniMax 固定模型'],
+    expect(find.text('DeepSeek URL', findRichText: true), findsNothing);
+    expect(find.text('MiniMax H3 URL', findRichText: true), findsNothing);
+    expect(find.byWidgetPredicate((widget) => widget is TextField &&
+        (widget.controller?.text == 'https://deepseek.old' ||
+         widget.controller?.text == 'https://minimax.example')), findsNothing);
+    for (final (id, model) in [
+      ('models-text-generation', 'deepseek-v4.1-flash'),
+      ('models-video-generation', 'MiniMax-H3'),
     ]) {
-      final positions = [
-        for (final label in labels)
-          tester.getTopLeft(find.text(label, findRichText: true)),
-      ];
-      expect(positions[0].dy, lessThan(positions[1].dy));
-      expect(positions[1].dy, lessThan(positions[2].dy));
-      expect(positions[0].dx, positions[1].dx);
-      expect(positions[1].dx, positions[2].dx);
+      await tester.tap(find.byKey(Key('config-section-nav-$id')));
+      await tester.pumpAndSettle();
+      final dropdown = find.descendant(
+        of: find.byKey(Key('config-section-$id')),
+        matching: find.byType(StyledDropdown),
+      );
+      expect(tester.widget<StyledDropdown>(dropdown).value, model);
+      expect(tester.widget<StyledDropdown>(dropdown).options, [model]);
     }
-
-    final urlField = find.byWidgetPredicate(
-      (widget) =>
-          widget is TextField &&
-          widget.controller?.text == 'https://deepseek.old',
-    );
-    expect(urlField, findsOneWidget);
-    await tester.enterText(urlField, 'https://deepseek.new');
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.tap(find.byKey(const Key('config-section-nav-models-text-generation')));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('provider-key-input-deepseek'));
+    await tester.enterText(input, 'generation-only-canary');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.keyRequests.single.provider, Provider.deepseek);
+    expect(api.keyRequests.single.key, 'generation-only-canary');
+    expect(api.highlightSecretRequests, isEmpty);
+    expect(api.highlightClearRequests, isEmpty);
+    expect(api.highlightPutRequests, isEmpty);
     expect(api.systemPutPayloads, isEmpty);
-    expect(api.putCallTracks, isEmpty);
-    expect(api.keyRequests, isEmpty);
-    await tester.pump(const Duration(milliseconds: 200));
+    expect(state.highlightConfig.secrets.deepseek.isSet, isFalse);
+
+    final dropdown = find.descendant(
+      of: find.byKey(const Key('config-section-models-text-generation')),
+      matching: find.byType(StyledDropdown),
+    );
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('deepseek-v4.1-flash').last);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
 
     expect(api.systemPutPayloads, hasLength(1));
     expect(api.putCallTracks, isEmpty);
     expect(api.historyRequests, isEmpty);
     expect(api.rollbackRequests, isEmpty);
-    expect(api.keyRequests, isEmpty);
+    expect(api.keyRequests, hasLength(1));
+    expect(api.highlightPutRequests, isEmpty);
+    expect(api.systemPutPayloads.single, config);
+    for (final value in [state.systemConfig.data, api.systemPutPayloads.single]) {
+      final encoded = jsonEncode(value);
+      for (final secret in ['generation-only-canary', 'masked_key', 'provider_secret_status', 'deep***', 'mini***']) {
+        expect(encoded, isNot(contains(secret)), reason: secret);
+      }
+    }
     expect(state.systemConfig.version, 0);
     expect(state.paramsV3.version, 5);
-    expect(getPath(state.systemConfig.data, 'server.deepseek.url'), 'https://deepseek.new');
+    expect(state.paramsV3.data, jsonDecode(api.values[ConfigTrack.v3]!.$2));
+    expect(state.paramsV2.version, 0);
+    expect(state.paramsV2.data, isEmpty);
+    expect(getPath(state.systemConfig.data, 'server.deepseek.url'), 'https://deepseek.old');
     expect(getPath(state.systemConfig.data, 'server.minimax.url'), 'https://minimax.example');
-    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'deep***');
+    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'gene***');
     expect(state.systemConfig.providerSecrets.minimax.maskedKey, 'mini***');
     expect(jsonEncode(state.systemConfig.data), isNot(contains('masked_key')));
     expect(jsonEncode(state.systemConfig.data), isNot(contains('deep***')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('模型页高光编辑显式保存使用 CAS 且不改用户轨或系统生成配置', (tester) async {
+    _viewport(tester, const Size(1440, 1200));
+    final api = _TrackApi();
+    api.highlightValue = const HighlightConfigSnapshot(
+      version: 4,
+      config: HighlightConfig(
+        baseUrl: 'https://historic.highlight.example/custom/v2',
+        candidateWorkers: 3,
+        statementPauseSec: 0.85,
+      ),
+    );
+    final system = defaultV3SystemConfig();
+    setPath(system, 'server.deepseek.url', 'https://historic.generation.example/v1');
+    setPath(system, 'server.minimax.url', 'https://historic.video.example/v2');
+    api.systemValue = (0, jsonEncode(system));
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await state.paramsV2.ensureLoaded();
+    await state.paramsV3.ensureLoaded();
+    await state.systemConfig.ensureLoaded();
+    final v2Before = jsonEncode(state.paramsV2.data);
+    final v3Before = jsonEncode(state.paramsV3.data);
+    final v2Version = state.paramsV2.version;
+    final v3Version = state.paramsV3.version;
+    final systemBefore = api.systemValue;
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-item-models')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-section-nav-models-highlight-scoring')));
+    await tester.pumpAndSettle();
+
+    final provider = find.byKey(const Key('highlight-provider'));
+    expect(tester.widget<StyledDropdown>(provider).options, ['volcano', 'deepseek']);
+    await tester.tap(provider);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Volcano（火山方舟）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'highlight-text-new');
+    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.highlightPutRequests, isEmpty);
+    final save = find.byKey(const Key('highlight-config-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final first = api.highlightPutRequests.single;
+    expect(first.baseVersion, 4);
+    expect(first.config.provider, HighlightProvider.volcano);
+    expect(first.config.model, 'highlight-text-new');
+    expect(first.config.timeoutSec, 180);
+    expect(first.config.baseUrl, 'https://historic.highlight.example/custom/v2');
+    expect(first.config.candidateWorkers, 3);
+    expect(first.config.statementPauseSec, 0.85);
+    expect(state.highlightConfig.version, 5);
+
+    api.highlightValue = HighlightConfigSnapshot(
+      version: 6,
+      sha256: 'other-writer',
+      config: first.config.withField('model', 'other-admin-model')
+          .withField('candidate_workers', 4),
+      actor: 'other-admin',
+    );
+    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'stale-local-model');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.highlightPutRequests, hasLength(2));
+    expect(api.highlightPutRequests.last.baseVersion, 5);
+    expect(api.highlightPutRequests.last.config.model, 'stale-local-model');
+    expect(state.highlightConfig.version, 6);
+    expect(state.highlightConfig.error, contains('已加载最新版本 6'));
+    expect(tester.widget<TextFormField>(find.byKey(const Key('highlight-field-model')))
+        .controller!.text, 'other-admin-model');
+    expect(state.highlightConfig.draft.candidateWorkers, 4);
+    expect(api.highlightValue.config.model, 'other-admin-model');
+
+    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '200');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.highlightPutRequests, hasLength(3));
+    expect(api.highlightPutRequests.last.baseVersion, 6);
+    expect(api.highlightPutRequests.last.config.model, 'other-admin-model');
+    expect(api.highlightPutRequests.last.config.candidateWorkers, 4);
+    expect(api.highlightPutRequests.last.config.timeoutSec, 200);
+    expect(api.highlightPutRequests.last.config.baseUrl, first.config.baseUrl);
+    expect(state.highlightConfig.version, 7);
+
+    final secret = find.byKey(const Key('highlight-secret-input-deepseek'));
+    await tester.ensureVisible(secret);
+    await tester.enterText(secret, 'highlight-only-canary');
+    await tester.tap(find.byKey(const Key('highlight-secret-save-deepseek')));
+    await tester.pumpAndSettle();
+    expect(api.highlightSecretRequests.single.provider, HighlightProvider.deepseek);
+    expect(api.highlightSecretRequests.single.key, 'highlight-only-canary');
+    expect(state.highlightConfig.secrets.deepseek.isSet, isTrue);
+    expect(state.systemConfig.providerSecrets.deepseek.isSet, isFalse);
+    expect(api.keyRequests, isEmpty);
+    expect(api.putCallTracks, isEmpty);
+    expect(api.systemPutPayloads, isEmpty);
+    expect(jsonEncode(state.paramsV2.data), v2Before);
+    expect(jsonEncode(state.paramsV3.data), v3Before);
+    expect(state.paramsV2.version, v2Version);
+    expect(state.paramsV3.version, v3Version);
+    expect(api.values[ConfigTrack.v2], (v2Version, v2Before));
+    expect(api.values[ConfigTrack.v3], (v3Version, v3Before));
+    expect(api.systemValue, systemBefore);
+    expect(state.systemConfig.data, system);
+    expect(state.systemConfig.version, 0);
+    for (final request in api.highlightPutRequests) {
+      final encoded = jsonEncode(request.config.toJson());
+      expect(encoded, isNot(contains('highlight-only-canary')));
+      expect(encoded, isNot(contains('masked_key')));
+    }
     expect(tester.takeException(), isNull);
   });
 
@@ -1597,7 +1820,9 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.text('模板管理'), findsOneWidget);
@@ -1640,7 +1865,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('高光并入 V2 母版工作区且秘密控件与 V3 导航隔离', (tester) async {
+  testWidgets('母版只展示高光处理参数，模型页管理原有秘密行为且双模式可达', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
@@ -1688,16 +1913,22 @@ void main() {
       find.byKey(const Key('highlight-field-candidate_workers')),
       '3',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-provider')));
-    await tester.tap(find.byKey(const Key('highlight-provider')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('DeepSeek（纯文本）').last);
-    await tester.pumpAndSettle();
-    final vision = tester.widget<SwitchListTile>(
-      find.byKey(const Key('highlight-vision-enabled')),
+    final masterSection = tester.widget<HighlightConfigSection>(
+      find.byType(HighlightConfigSection),
     );
-    expect(vision.value, isFalse);
-    expect(vision.onChanged, isNull);
+    expect(masterSection.showProcessing, isTrue);
+    expect(masterSection.showModels, isFalse);
+    for (final key in [
+      'highlight-provider', 'highlight-field-model', 'highlight-field-timeout_sec',
+      'highlight-field-base_url', 'highlight-endpoint-readonly', 'highlight-vision-enabled',
+      for (final provider in HighlightProvider.values) ...[
+        'highlight-secret-input-${provider.name}',
+        'highlight-secret-save-${provider.name}',
+        'highlight-secret-clear-${provider.name}',
+      ],
+    ]) {
+      expect(find.byKey(Key(key), skipOffstage: false), findsNothing, reason: key);
+    }
 
     await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
     await tester.tap(find.byKey(const Key('highlight-config-save')));
@@ -1706,6 +1937,36 @@ void main() {
     expect(api.highlightPutRequests.single.config.candidateWorkers, 3);
     expect(api.highlightPutRequests.single.config.provider, HighlightProvider.deepseek);
     expect(find.text('不可变版本 8'), findsOneWidget);
+
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-item-models')));
+    await tester.pumpAndSettle();
+    final modelsPage = tester.widget<ModelsPage>(find.byType(ModelsPage));
+    expect(modelsPage.systemStore, same(state.systemConfig));
+    expect(modelsPage.highlightStore, same(state.highlightConfig));
+    await tester.tap(find.byKey(const Key('config-section-nav-models-highlight-scoring')));
+    await tester.pumpAndSettle();
+    final modelsSection = tester.widget<HighlightConfigSection>(find.byType(HighlightConfigSection));
+    expect(modelsSection.showProcessing, isFalse);
+    expect(modelsSection.showModels, isTrue);
+    expect(find.byKey(const Key('highlight-field-candidate_workers')), findsNothing);
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
+    final provider = find.byKey(const Key('highlight-provider'));
+    expect(tester.widget<StyledDropdown>(provider).value, 'deepseek');
+    await tester.tap(provider);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Volcano（火山方舟）').last);
+    await tester.pumpAndSettle();
+    expect(state.highlightConfig.draft.provider, HighlightProvider.volcano);
+    await tester.tap(provider);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('DeepSeek（纯文本）').last);
+    await tester.pumpAndSettle();
+    final vision = tester.widget<SwitchListTile>(find.byKey(const Key('highlight-vision-enabled')));
+    expect(vision.value, isFalse);
+    expect(vision.onChanged, isNull);
 
     final emptySecretSave = find.byKey(
       const Key('highlight-secret-save-volcano'),
@@ -1748,6 +2009,16 @@ void main() {
     expect(find.byKey(const Key('highlight-config-section')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-item-models')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('models')), findsOneWidget);
+    expect(find.byType(ModelsPage), findsOneWidget);
+    expect(api.systemPutPayloads, isEmpty);
+    expect(api.putCallTracks, isEmpty);
+    expect(api.keyRequests, isEmpty);
+    expect(api.highlightLoadCalls, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {
@@ -1850,7 +2121,9 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
-    expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
+    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
@@ -1861,7 +2134,9 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
     expect(find.byKey(const ValueKey('v3:templates')), findsOneWidget);
@@ -1887,7 +2162,9 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-item-v3:templates')));
@@ -1906,7 +2183,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const ValueKey('v3:templates')), findsOneWidget);

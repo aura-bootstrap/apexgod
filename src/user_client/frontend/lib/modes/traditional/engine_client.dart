@@ -122,6 +122,15 @@ class EngineClient {
   }
 
   /// 高光模型配置有独立持久化边界，不进入普通配置、历史或任务参数包。
+  Future<Map<String, dynamic>> modelCenterStatus() async =>
+      decodeJsonObject(await _get('/api/model-center/status'));
+
+  Future<Map<String, dynamic>> modelCenterCapabilities() async =>
+      decodeJsonObject(await _get('/api/model-center/capabilities'));
+
+  Future<Map<String, dynamic>> openModelCenter() =>
+      _postJson('/api/model-center/open', const {});
+
   Future<HighlightConfigResponse> highlightConfig() async =>
       HighlightConfigResponse.fromJson(
           decodeJsonObject(await _get('/api/highlight-config')));

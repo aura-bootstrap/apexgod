@@ -7,7 +7,6 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
-import '../widgets/highlight_config_card.dart';
 import '../widgets/param_field.dart';
 
 /// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
@@ -250,9 +249,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                         ),
                         const SizedBox(height: 16),
                       ],
-                      // 高光是独立配置持久化域；嵌入既有工作区，不增加侧栏或分组导航。
-                      if (active.navId == 'clip')
-                        HighlightConfigCard(client: st.client),
                     ],
                   ),
                 ),

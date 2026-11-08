@@ -3,11 +3,19 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../highlight_store.dart';
 import '../theme.dart';
+import '../widgets/model_center_action.dart';
+import '../widgets/param_field.dart';
 
-/// 嵌入既有 V2 参数工作区的高光配置，不创建应用侧栏入口。
 class HighlightConfigSection extends StatefulWidget {
   final HighlightConfigStore store;
-  const HighlightConfigSection({super.key, required this.store});
+  final bool showProcessing;
+  final bool showModels;
+  const HighlightConfigSection({
+    super.key,
+    required this.store,
+    this.showProcessing = true,
+    this.showModels = false,
+  });
 
   @override
   State<HighlightConfigSection> createState() => _HighlightConfigSectionState();
@@ -125,9 +133,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                   children: [
                     Icon(Icons.auto_awesome, color: t.primary),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        '高光切片（传统轨道）',
+                        widget.showModels ? '高光文本评分' : '高光切片（传统轨道）',
                         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -149,6 +157,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                   const SizedBox(height: 18),
                   const LinearProgressIndicator(),
                 ],
+                if (widget.showProcessing) ...[
+                ModelCenterAction(status: store.modelCenterStatus, open: store.openModelCenter),
                 const SizedBox(height: 20),
                 _groupTitle('分析链与音频特征'),
                 _fields([
@@ -240,38 +250,40 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                   _numberField('重叠最少连续帧数', 'overlap_min_consecutive_frames', config.overlapMinConsecutiveFrames, integer: true),
                   _numberField('重叠最小置信度', 'overlap_min_confidence', config.overlapMinConfidence),
                 ]),
+                ],
+                if (widget.showModels) ...[
+                if (config.isLegacy)
+                  Text('历史配置只读；请在母版配置中显式新建音频文本版本。',
+                    style: TextStyle(color: t.dim)),
                 const SizedBox(height: 20),
-                _groupTitle('云端文本 Provider'),
+                _groupTitle('评分模型服务'),
                 _fields([
                   SizedBox(
                     width: 260,
-                    child: DropdownButtonFormField<HighlightProvider>(
-                      key: const Key('highlight-provider'),
-                      initialValue: config.provider,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Provider'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: HighlightProvider.volcano,
-                          child: Text('Volcano（火山方舟）'),
-                        ),
-                        DropdownMenuItem(
-                          value: HighlightProvider.deepseek,
-                          child: Text('DeepSeek（纯文本）'),
-                        ),
-                      ],
-                      onChanged: config.isLegacy
-                          ? null
-                          : (provider) {
-                              if (provider == null) return;
-                              store.edit('provider', provider.name);
-                              if (provider == HighlightProvider.deepseek) {
-                                store.edit('vision_enabled', false);
-                              }
-                            },
+                    child: IgnorePointer(
+                      ignoring: store.loading || store.saving || config.isLegacy,
+                      child: StyledDropdown(
+                        key: const Key('highlight-provider'),
+                        value: config.provider.name,
+                        options: [for (final p in HighlightProvider.values) p.name],
+                        decoration: const InputDecoration(labelText: '模型服务'),
+                        labelOf: (value) => value == 'volcano'
+                            ? 'Volcano（火山方舟）' : 'DeepSeek（纯文本）',
+                        onChanged: (provider) {
+                          if (provider == null) return;
+                          store.edit('provider', provider);
+                          if (provider == 'deepseek') {
+                            store.edit('vision_enabled', false);
+                          }
+                        },
+                      ),
                     ),
                   ),
-                  _textField('Base URL', 'base_url', config.baseUrl, width: 420),
+                  // 中心入口由集成任务放入此既有区域；历史端点不提供编辑/测试。
+                  SizedBox(width: 420, child: SelectableText(
+                    '历史服务地址（只读）：${config.baseUrl}',
+                    key: const Key('highlight-endpoint-readonly'),
+                  )),
                   _textField('模型', 'model', config.model),
                   _numberField('请求超时（秒）', 'timeout_sec', config.timeoutSec, integer: true),
                   SizedBox(
@@ -293,6 +305,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                     ),
                   ),
                 ]),
+                ],
                 if (store.error.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 16),
@@ -336,6 +349,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
             ),
           ),
         ),
+        if (widget.showModels) ...[
         const SizedBox(height: 22),
         Card(
           child: Padding(
@@ -365,6 +379,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
             ),
           ),
         ),
+        ],
         ],
       ),
     );

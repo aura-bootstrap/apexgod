@@ -76,6 +76,7 @@ func (s *server) traditionalOnly(h http.HandlerFunc) http.HandlerFunc {
 // V3 专属端点(templates/generation/v3-config/download)恒挂(AI 模式语义)。
 func (s *server) unifiedRoutes() http.Handler {
 	mux := http.NewServeMux()
+	s.registerModelCenterRoutes(mux)
 
 	// —— 共享端点(两模式同一实现) ——
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)

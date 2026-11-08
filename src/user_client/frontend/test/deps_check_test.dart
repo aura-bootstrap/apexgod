@@ -142,15 +142,33 @@ void main() {
     test('traditional(user) = ffmpeg opencl mask sidemodel voices fonts cardkey', () {
       expect(
         depsIdsFor(WorkMode.traditional),
-        ['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts', 'cardkey'],
+        ['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts', 'cardkey',
+          'modelcenter', 'modelcomponents', 'modelweights'],
       );
     });
     test('ai(user) = cardkey generation facedetect ffmpeg', () {
       expect(
         depsIdsFor(WorkMode.ai),
-        ['cardkey', 'generation', 'facedetect', 'ffmpeg'],
+        ['cardkey', 'generation', 'facedetect', 'ffmpeg',
+          'modelcenter', 'modelcomponents', 'modelweights'],
       );
     });
+  });
+
+  test('模型中心清单唯一、标签准确，未知证据不升级通过', () {
+    expect(depsLabel('sidemodel'), '音色处理环境');
+    for (final mode in WorkMode.values) {
+      final ids = depsIdsFor(mode);
+      expect(ids.toSet().length, ids.length);
+      for (final id in ['modelcenter', 'modelcomponents', 'modelweights']) {
+        expect(ids.where((value) => value == id), hasLength(1));
+        expect(depsLabel(id), isNot(id));
+        final frame = depsFrameFromSse(SseEvent('dep-result',
+          '{"id":"$id","status":"unknown"}'))!;
+        expect(frame.status, DepsStatus.fail);
+        expect(DepsRow(id, status: DepsStatus.degraded).isFatal, isFalse);
+      }
+    }
   });
 
   group('详单行视图模型与门禁', () {

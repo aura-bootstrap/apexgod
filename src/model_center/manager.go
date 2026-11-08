@@ -2,238 +2,540 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"io/fs"
+	"fengshen-slicer/model_center/components"
+	"fengshen-slicer/model_center/registry"
+	"fengshen-slicer/model_center/safefs"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
 
-type ModelFile struct {
-	Path string `json:"path"`
-	Size int64 `json:"size"`
-	Modified time.Time `json:"modified"`
-}
+const (
+	maxPageCursors         = 1024
+	cursorLifetime         = 30 * time.Minute
+	maxInventoryTombstones = 256
+)
 
-type ModelState struct {
-	Model
-	Status string `json:"status"`
-	Path string `json:"path"`
-	Files []ModelFile `json:"files"`
-	Bytes int64 `json:"bytes"`
-	Copies int `json:"copies"`
-	Error string `json:"error,omitempty"`
+type accessScope struct{ scope *safefs.Scope }
+type pageCursor struct {
+	inventory, model string
+	offset           int
+	createdAt        time.Time
 }
-
-type Inventory struct {
-	Models []ModelState `json:"models"`
-	Roots []string `json:"roots"`
-	ScannedAt time.Time `json:"scanned_at"`
-	WeightBytes int64 `json:"weight_bytes"`
-	CacheBytes int64 `json:"cache_bytes"`
-	Warnings []string `json:"warnings"`
-	ProjectRoot string `json:"project_root"`
-}
-
 type Manager struct {
-	root string
-	store string
-	roots []string
-	mu sync.RWMutex
-	paths map[string]string
+	root                                       string
+	projectScope, homeScope                    *safefs.Scope
+	home, torchRoot                            string
+	homeError                                  error
+	installed                                  bool
+	haarFiles                                  []string
+	componentSnapshot                          []components.Evidence
+	roots                                      []string
+	mu                                         sync.Mutex
+	componentMu                                sync.Mutex
+	registry                                   *registry.Store
+	components                                 *components.Manager
+	ctx                                        context.Context
+	stop                                       context.CancelFunc
+	wg                                         sync.WaitGroup
+	closed                                     bool
+	inventories                                map[string]*Inventory
+	gone                                       map[string]bool
+	goneOrder                                  []string
+	operations                                 map[string]*Operation
+	cursors                                    map[string]pageCursor
+	active, current, lastComplete, lastAttempt string
+	cancel                                     context.CancelFunc
+	scanEntries, scanDepth                     int
+	scanTimeout, verifyTimeout                 time.Duration
+	beforeScan                                 func(context.Context)
+	beforeRead                                 func(context.Context)
+	afterRead                                  func(context.Context)
 }
 
 func NewManager(root, store string, roots []string) (*Manager, error) {
-	m := &Manager{root: root, store: store, roots: roots, paths: map[string]string{}}
-	data, err := os.ReadFile(store)
-	if err != nil && !errors.Is(err, os.ErrNotExist) { return nil, err }
-	if err == nil {
-		if err := json.Unmarshal(data, &m.paths); err != nil { return nil, fmt.Errorf("模型路径登记文件无效: %w", err) }
-		if m.paths == nil { m.paths = map[string]string{} }
+	return newManagerAt(root, store, roots, "development")
+}
+func newManagerAt(root, store string, roots []string, kind string) (*Manager, error) {
+	if root == "" {
+		var e error
+		root, e = os.Getwd()
+		if e != nil {
+			return nil, e
+		}
+		for !validProject(root) {
+			p := filepath.Dir(root)
+			if p == root {
+				return nil, failure("root_invalid", "无法定位项目根目录", 422)
+			}
+			root = p
+		}
 	}
+	root, e := filepath.Abs(root)
+	if e != nil || kind == "development" && !validProject(root) {
+		return nil, failure("root_invalid", "项目根目录缺少 sidecar 或 src/generation_server", 422)
+	}
+	projectScope, e := safefs.Open(root)
+	if e != nil {
+		return nil, failure("root_invalid", "无法锚定项目根目录: "+e.Error(), 422)
+	}
+	check, _, e := projectScope.OpenDirectory(".")
+	if e != nil {
+		projectScope.Close()
+		return nil, failure("root_invalid", "项目根目录不是受限目录", 422)
+	}
+	check.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	m := &Manager{root: root, projectScope: projectScope, roots: append([]string(nil), roots...), ctx: ctx, stop: stop, inventories: map[string]*Inventory{}, gone: map[string]bool{}, operations: map[string]*Operation{}, cursors: map[string]pageCursor{}, scanEntries: 100000, scanDepth: 64, scanTimeout: 10 * time.Minute, verifyTimeout: 30 * time.Minute, components: components.New(filepath.Join(root, "model-center", "components"))}
+	m.installed = kind == "installed"
+	if !m.installed {
+		m.home, m.homeError = os.UserHomeDir()
+		if m.homeError == nil {
+			m.torchRoot = filepath.Join(m.home, ".cache", "torch", "hub", "checkpoints")
+			// Anchor home, not a possibly redirected .cache or checkpoint entry.
+			m.homeScope, m.homeError = safefs.Open(m.home)
+		}
+	}
+	m.registry, e = registry.Open(store, validateRegistration)
+	if e != nil {
+		stop()
+		projectScope.Close()
+		if m.homeScope != nil {
+			m.homeScope.Close()
+		}
+		return nil, e
+	}
+	m.componentSnapshot = cloneJSON(m.components.List())
 	return m, nil
 }
-
-func findModel(id string) (Model, bool) {
-	for _, model := range catalog() {
-		if model.ID == id { return model, true }
-	}
-	return Model{}, false
-}
-
-func (m *Manager) Register(id, path string) error {
-	if _, ok := findModel(id); !ok { return errors.New("未知模型") }
-	path = strings.TrimSpace(path)
-	if path != "" {
-		if !filepath.IsAbs(path) { return errors.New("请填写本机绝对路径") }
-		var err error
-		path, err = filepath.EvalSymlinks(path)
-		if err != nil { return errors.New("路径不存在或无法访问") }
-		info, err := os.Stat(path)
-		if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) { return errors.New("请选择普通模型文件或模型目录") }
-		if !info.IsDir() && !isWeight(path) { return errors.New("请选择支持的模型权重文件") }
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	next := make(map[string]string, len(m.paths)+1)
-	for k, v := range m.paths { next[k] = v }
-	if path == "" { delete(next, id) } else { next[id] = path }
-	data, err := json.MarshalIndent(next, "", "  ")
-	if err != nil { return err }
-	if err := os.MkdirAll(filepath.Dir(m.store), 0700); err != nil { return err }
-	file, err := os.CreateTemp(filepath.Dir(m.store), "paths-*.tmp")
-	if err != nil { return err }
-	name := file.Name()
-	defer os.Remove(name)
-	if _, err = file.Write(data); err != nil { file.Close(); return err }
-	if err = file.Close(); err != nil { return err }
-	if err = os.Rename(name, m.store); err != nil { return err }
-	m.paths = next
-	return nil
-}
-
-func isWeight(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".bin", ".gguf", ".ggml", ".pth", ".pt", ".th", ".safetensors", ".onnx", ".xml": return true
-	}
-	return false
-}
-
-func walkFiles(ctx context.Context, path string, visit func(ModelFile)) error {
-	count := 0
-	return filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil { return err }
-		if err := ctx.Err(); err != nil { return err }
-		count++
-		if count > 100000 { return errors.New("文件数量超过 100000，请登记更精确的模型目录") }
-		if entry.IsDir() {
-			if entry.Name() == ".git" || entry.Name() == ".locks" { return filepath.SkipDir }
-			return nil
+func validProject(root string) bool {
+	for _, p := range []string{"sidecar", "src/generation_server"} {
+		s, e := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+		if e != nil || !s.IsDir() {
+			return false
 		}
-		info, err := os.Stat(path)
-		if err != nil { return err }
-		if info.Mode().IsRegular() { visit(ModelFile{Path: path, Size: info.Size(), Modified: info.ModTime()}) }
-		return nil
-	})
-}
-
-func matches(model Model, file ModelFile) bool {
-	path := strings.ToLower(filepath.ToSlash(file.Path))
-	if model.ID == "seed-whisper" && !strings.Contains(path, "models--openai--whisper-small/") { return false }
-	if model.ID == "bigvgan" && !strings.Contains(path, "models--nvidia--bigvgan_v2_22khz_80band_256x/") { return false }
-	for _, pattern := range model.Patterns {
-		if ok, _ := filepath.Match(pattern, filepath.Base(file.Path)); ok { return true }
-	}
-	return false
-}
-
-func (m *Manager) Scan(ctx context.Context) (Inventory, error) {
-	m.mu.RLock()
-	paths := make(map[string]string, len(m.paths))
-	for k, v := range m.paths { paths[k] = v }
-	m.mu.RUnlock()
-	inv := Inventory{ScannedAt: time.Now(), ProjectRoot: m.root, Roots: append([]string{}, m.roots...), Models: []ModelState{}, Warnings: []string{}}
-	var discovered []ModelFile
-	seenFiles := map[string]bool{}
-	for _, root := range m.roots {
-		if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) { continue }
-		err := walkFiles(ctx, root, func(file ModelFile) {
-			key := filepath.Clean(file.Path)
-			if seenFiles[key] { return }; seenFiles[key] = true
-			inv.CacheBytes += file.Size
-			if isWeight(file.Path) { discovered = append(discovered, file) }
-		})
-		if ctx.Err() != nil { return Inventory{}, ctx.Err() }
-		if err != nil { inv.Warnings = append(inv.Warnings, root+": "+err.Error()) }
-	}
-	counted := map[string]bool{}
-	for _, model := range catalog() {
-		state := ModelState{Model: model, Status: "missing", Path: paths[model.ID], Files: []ModelFile{}}
-		var candidates []ModelFile
-		if state.Path != "" {
-			err := walkFiles(ctx, state.Path, func(file ModelFile) { if isWeight(file.Path) { candidates = append(candidates, file) } })
-			if err != nil { state.Error = err.Error(); state.Status = "unavailable" }
-		} else if model.Embedded != "" {
-			path := filepath.Join(m.root, model.Embedded)
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-				candidates = append(candidates, ModelFile{Path: path, Size: info.Size(), Modified: info.ModTime()})
-			}
-		} else {
-			for _, file := range discovered { if matches(model, file) { candidates = append(candidates, file) } }
-		}
-		if ctx.Err() != nil { return Inventory{}, ctx.Err() }
-		sort.Slice(candidates, func(i, j int) bool { return candidates[i].Path < candidates[j].Path })
-		unique := map[string]bool{}
-		for _, file := range candidates {
-			key := filepath.Base(file.Path)
-			if unique[key] && state.Path == "" { state.Copies++; continue }
-			unique[key] = true
-			state.Files = append(state.Files, file)
-			state.Bytes += file.Size
-			if !counted[file.Path] { inv.WeightBytes += file.Size; counted[file.Path] = true }
-		}
-		if len(state.Files) > 0 && state.Error == "" {
-			state.Status = "found"
-			if state.Bytes == 0 { state.Status = "unavailable"; state.Error = "模型文件为空" }
-			if model.ID == "demucs-ft" && !completeDemucsFT(state.Files) { state.Status = "partial" }
-		}
-		inv.Models = append(inv.Models, state)
-	}
-	return inv, nil
-}
-
-func completeDemucsFT(files []ModelFile) bool {
-	for _, prefix := range []string{"f7e0c4bc-", "d12395a8-", "92cfc3b6-", "04573f0d-"} {
-		found := false
-		for _, file := range files { if strings.HasPrefix(filepath.Base(file.Path), prefix) && file.Size > 0 { found = true } }
-		if !found { return false }
 	}
 	return true
 }
-
-type FileHash struct {
-	Path string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Size int64 `json:"size"`
+func validateRegistration(id, path string) (registry.Registration, error) {
+	model, ok := findModel(id)
+	if !ok {
+		return registry.Registration{}, failure("model_unknown", "未知模型目录项", 422)
+	}
+	s, e := safefs.Open(path)
+	if e != nil {
+		return registry.Registration{}, failure("path_invalid", "路径不可访问或不符合本机范围限制: "+e.Error(), 422)
+	}
+	defer s.Close()
+	f, e := os.Open(s.Path())
+	if e != nil {
+		return registry.Registration{}, e
+	}
+	defer f.Close()
+	st, e := f.Stat()
+	if e != nil {
+		return registry.Registration{}, e
+	}
+	identity, e := safefs.Identity(f)
+	if e != nil {
+		return registry.Registration{}, e
+	}
+	kind := "directory"
+	if !st.IsDir() {
+		kind = "file"
+		if !allowed(model, s.Path()) {
+			return registry.Registration{}, failure("unsupported_file_type", "该目录项不允许此文件类型", 422)
+		}
+	}
+	return registry.Registration{InputPath: path, ResolvedPath: s.Path(), Kind: kind, Identity: identity, UpdatedAt: time.Now().UTC()}, nil
+}
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil
+	}
+	m.closed = true
+	m.stop()
+	m.mu.Unlock()
+	m.wg.Wait()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, i := range m.inventories {
+		closeInventory(i)
+	}
+	var homeErr error
+	if m.homeScope != nil {
+		homeErr = m.homeScope.Close()
+	}
+	return errors.Join(m.projectScope.Close(), homeErr, m.registry.Close())
+}
+func closeInventory(i *Inventory) {
+	for _, s := range i.access {
+		s.scope.Close()
+	}
+}
+func cloneJSON[T any](v T) T {
+	b, _ := json.Marshal(v)
+	var out T
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+func (m *Manager) State() State {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stateLocked()
 }
 
-func (m *Manager) Verify(ctx context.Context, id string) ([]FileHash, error) {
-	if _, ok := findModel(id); !ok { return nil, errors.New("未知模型") }
-	inv, err := m.Scan(ctx)
-	if err != nil { return nil, err }
-	var files []ModelFile
-	for _, state := range inv.Models { if state.ID == id { files = state.Files } }
-	if len(files) == 0 { return nil, errors.New("未发现可校验的模型文件") }
-	result := []FileHash{}
-	buffer := make([]byte, 1024*1024)
-	for _, file := range files {
-		f, err := os.Open(file.Path)
-		if err != nil { return nil, err }
-		before, err := f.Stat()
-		if err != nil { f.Close(); return nil, err }
-		hash := sha256.New()
-		var size int64
-		for {
-			if err = ctx.Err(); err != nil { break }
-			var n int
-			n, err = f.Read(buffer)
-			if n > 0 { hash.Write(buffer[:n]); size += int64(n) }
-			if err != nil { break }
-		}
-		after, statErr := f.Stat()
-		f.Close()
-		if err != nil && !errors.Is(err, io.EOF) { return nil, err }
-		if statErr != nil { return nil, statErr }
-		if size != before.Size() || size != after.Size() || !before.ModTime().Equal(after.ModTime()) { return nil, errors.New("校验期间模型文件发生变化，请重新扫描") }
-		result = append(result, FileHash{Path: file.Path, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))})
+// stateLocked requires mu, keeping dashboard inventory references consistent.
+func (m *Manager) stateLocked() State {
+	m.collect()
+	snapshot := m.registry.Snapshot()
+	s := State{StorageError: snapshot.Error, Catalog: catalog(), Registry: snapshot, CurrentInventory: m.current, LastCompleteInventory: m.lastComplete, ProjectRoot: m.root, Capabilities: capabilities()}
+	if o := m.operations[m.active]; o != nil {
+		v := cloneJSON(*o)
+		s.ActiveOperation = &v
 	}
-	return result, nil
+	if o := m.operations[m.lastAttempt]; o != nil {
+		v := cloneJSON(*o)
+		s.LastAttempt = &v
+	}
+	return s
+}
+func (m *Manager) Registration(ctx context.Context, id, path string, revision uint64, remove bool) (registry.Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return registry.Snapshot{}, os.ErrClosed
+	}
+	if _, ok := findModel(id); !ok {
+		return registry.Snapshot{}, failure("model_unknown", "未知模型", 422)
+	}
+	var s registry.Snapshot
+	var e error
+	if remove {
+		s, e = m.registry.Delete(ctx, revision, id)
+	} else {
+		s, e = m.registry.Update(ctx, revision, id, path)
+	}
+	if e != nil {
+		return s, e
+	}
+	if m.cancel != nil {
+		m.cancel()
+		if o := m.operations[m.active]; o != nil {
+			o.Status = "cancelling"
+		}
+	}
+	for _, i := range m.inventories {
+		i.Stale = true
+		for _, s := range i.Models {
+			for _, f := range s.files {
+				if f.Hash != nil && f.Hash.Status == "fingerprint_computed" {
+					f.Hash.Status = "stale"
+				}
+			}
+		}
+		refreshContentEqual(i)
+	}
+	for _, o := range m.operations {
+		for j := range o.Hashes {
+			if o.Hashes[j].Status == "fingerprint_computed" {
+				o.Hashes[j].Status = "stale"
+			}
+		}
+	}
+	return s, nil
+}
+func (m *Manager) inventoryMissing(id string) error {
+	if m.gone[id] {
+		return failure("inventory_gone", "盘点已回收", 410)
+	}
+	return failure("inventory_unknown", "盘点不存在", 404)
+}
+func (m *Manager) Inventory(id string) (Inventory, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.collect()
+	i := m.inventories[id]
+	if i == nil {
+		return Inventory{}, m.inventoryMissing(id)
+	}
+	return cloneJSON(*i), nil
+}
+func (m *Manager) Files(id, model, cursor string, limit int) ([]ModelFile, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.collect()
+	i := m.inventories[id]
+	if i == nil {
+		return nil, "", m.inventoryMissing(id)
+	}
+	if limit == 0 {
+		limit = 200
+	}
+	if limit < 1 || limit > 1000 {
+		return nil, "", failure("request_invalid", "分页条数必须为 1–1000", 422)
+	}
+	start := 0
+	if cursor != "" {
+		p, ok := m.cursors[cursor]
+		if !ok || p.inventory != id || p.model != model {
+			return nil, "", failure("cursor_invalid", "分页游标无效或已过期", 410)
+		}
+		start = p.offset
+	}
+	for _, s := range i.Models {
+		if s.ID != model {
+			continue
+		}
+		if start < 0 || start > len(s.files) {
+			return nil, "", failure("cursor_invalid", "分页游标无效或已过期", 410)
+		}
+		end := start + limit
+		if end > len(s.files) {
+			end = len(s.files)
+		}
+		out := make([]ModelFile, 0, end-start)
+		for _, f := range s.files[start:end] {
+			out = append(out, cloneJSON(*f))
+		}
+		next := ""
+		if end < len(s.files) {
+			next = m.cacheCursor(pageCursor{inventory: id, model: model, offset: end})
+		}
+		return out, next, nil
+	}
+	return nil, "", failure("model_unknown", "未知模型", 404)
+}
+
+// cacheCursor reuses page boundaries and evicts the oldest token at the hard cap.
+// Callers hold mu; cursor expiry never requires filesystem access.
+func (m *Manager) cacheCursor(p pageCursor) string {
+	oldest := ""
+	for id, existing := range m.cursors {
+		if existing.inventory == p.inventory && existing.model == p.model && existing.offset == p.offset {
+			return id
+		}
+		if oldest == "" || existing.createdAt.Before(m.cursors[oldest].createdAt) {
+			oldest = id
+		}
+	}
+	if len(m.cursors) >= maxPageCursors {
+		delete(m.cursors, oldest)
+	}
+	id := opaqueID()
+	p.createdAt = time.Now().UTC()
+	m.cursors[id] = p
+	return id
+}
+
+func (m *Manager) begin(ctx context.Context, kind string, timeout time.Duration) (*Operation, context.Context, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, nil, e
+	}
+	if m.closed {
+		return nil, nil, os.ErrClosed
+	}
+	if m.active != "" {
+		return nil, nil, failure("operation_busy", "已有文件操作正在执行", 409)
+	}
+	m.collect()
+	job, cancel := context.WithTimeout(m.ctx, timeout)
+	m.cancel = cancel
+	o := &Operation{ID: opaqueID(), Kind: kind, Status: "running", StartedAt: time.Now().UTC(), ProcessedBytes: "0", Hashes: []HashRecord{}, Diagnostics: []Diagnostic{}}
+	m.operations[o.ID] = o
+	m.active = o.ID
+	m.lastAttempt = o.ID
+	m.wg.Add(1)
+	return o, job, nil
+}
+func (m *Manager) finish(id string, ctx context.Context, inv *Inventory, hashes []HashRecord, evidence *components.Evidence, observed []components.Evidence, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.operations[id]
+	cancelled := ctx.Err() == context.Canceled || o.Status == "cancelling"
+	o.Status = "completed"
+	if err != nil {
+		o.Status = "failed"
+		o.Diagnostics = append(o.Diagnostics, Diagnostic{Code: "operation_failed", Message: err.Error()})
+	}
+	if ctx.Err() == context.DeadlineExceeded && inv == nil {
+		o.Status = "failed"
+		o.Diagnostics = append(o.Diagnostics, Diagnostic{Code: "verify_timeout", Message: "摘要校验超过30分钟限制"})
+	}
+	if cancelled {
+		o.Status = "cancelled"
+	}
+	if inv != nil {
+		if inv.RegistryRevision != m.registry.Snapshot().Revision {
+			inv.Stale = true
+			o.Status = "cancelled"
+		}
+		if o.Status == "cancelled" {
+			inv.Complete = false
+		}
+		if !inv.Complete && o.Status == "completed" {
+			o.Status = "partial"
+		}
+		m.inventories[inv.ID] = inv
+		o.ResultID = inv.ID
+		o.Diagnostics = append(o.Diagnostics, inv.Diagnostics...)
+		if !inv.Stale && !m.closed {
+			m.current = inv.ID
+			if inv.Complete {
+				m.lastComplete = inv.ID
+			}
+			m.invalidateHashes(inv)
+		}
+	}
+	o.Hashes = hashes
+	if evidence != nil {
+		v := cloneJSON(*evidence)
+		if o.Status == "cancelled" || ctx.Err() != nil {
+			v.Integrity = "cancelled"
+			for j := range observed {
+				if observed[j].ComponentID == v.ComponentID && observed[j].Version == v.Version {
+					observed[j].Integrity = "cancelled"
+				}
+			}
+		}
+		o.Evidence = &v
+		m.componentSnapshot = cloneJSON(observed)
+	}
+	if o.Status == "cancelled" {
+		for j := range o.Hashes {
+			o.Hashes[j].Status = "cancelled"
+			o.Hashes[j].SHA256 = ""
+		}
+		for _, inventory := range m.inventories {
+			for _, model := range inventory.Models {
+				for _, file := range model.files {
+					if file.Hash != nil {
+						for _, h := range o.Hashes {
+							if h.FileID == file.ID {
+								file.Hash = nil
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if o.Kind == "verify" {
+		for _, inventory := range m.inventories {
+			refreshContentEqual(inventory)
+		}
+	}
+	now := time.Now().UTC()
+	o.FinishedAt = &now
+	m.active = ""
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
+	}
+	m.collect()
+}
+func (m *Manager) Operation(id string) (*Operation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.collect()
+	o := m.operations[id]
+	if o == nil {
+		return nil, failure("operation_gone", "操作不存在或已回收", 410)
+	}
+	v := cloneJSON(*o)
+	return &v, nil
+}
+func (m *Manager) Cancel(id string) (*Operation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.operations[id]
+	if o == nil {
+		return nil, failure("operation_gone", "操作不存在或已回收", 410)
+	}
+	if id == m.active {
+		m.cancel()
+		o.Status = "cancelling"
+	}
+	v := cloneJSON(*o)
+	return &v, nil
+}
+func (m *Manager) collect() {
+	now := time.Now()
+	for id, p := range m.cursors {
+		if now.Sub(p.createdAt) > cursorLifetime || m.inventories[p.inventory] == nil {
+			delete(m.cursors, id)
+		}
+	}
+	var done []*Operation
+	for _, o := range m.operations {
+		if o.FinishedAt != nil {
+			done = append(done, o)
+		}
+	}
+	sort.Slice(done, func(i, j int) bool { return done[i].FinishedAt.Before(*done[j].FinishedAt) })
+	for n, o := range done {
+		if len(done)-n > 32 || time.Since(*o.FinishedAt) > 30*time.Minute {
+			delete(m.operations, o.ID)
+		}
+	}
+	keep := map[string]bool{m.current: true, m.lastComplete: true}
+	for _, o := range m.operations {
+		keep[o.ResultID] = true
+	}
+	for id, i := range m.inventories {
+		if !keep[id] {
+			closeInventory(i)
+			delete(m.inventories, id)
+			m.gone[id] = true
+			m.goneOrder = append(m.goneOrder, id)
+			if len(m.goneOrder) > maxInventoryTombstones {
+				delete(m.gone, m.goneOrder[0])
+				m.goneOrder = m.goneOrder[1:]
+			}
+			for c, p := range m.cursors {
+				if p.inventory == id {
+					delete(m.cursors, c)
+				}
+			}
+		}
+	}
+}
+func (m *Manager) Components() []components.Evidence {
+	// Serialize observation through publication so an older GET cannot overwrite
+	// the evidence published by a concurrently completing verification.
+	m.componentMu.Lock()
+	defer m.componentMu.Unlock()
+	observed := m.components.List()
+	m.mu.Lock()
+	m.componentSnapshot = cloneJSON(observed)
+	m.mu.Unlock()
+	return observed
+}
+func (m *Manager) StartVerifyComponent(ctx context.Context, id, version string) (Operation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, job, e := m.begin(ctx, "verify-component", m.verifyTimeout)
+	if e != nil {
+		return Operation{}, e
+	}
+	go func() {
+		defer m.wg.Done()
+		m.componentMu.Lock()
+		defer m.componentMu.Unlock()
+		evidence, err := m.components.Verify(job, id, version)
+		observed := m.components.List()
+		for j := range observed {
+			if observed[j].ComponentID == evidence.ComponentID && observed[j].Version == evidence.Version && observed[j].ManifestSHA256 == evidence.ManifestSHA256 && observed[j].Integrity != "stale" {
+				observed[j] = cloneJSON(evidence)
+			}
+		}
+		m.finish(o.ID, job, nil, nil, &evidence, observed, err)
+	}()
+	return cloneJSON(*o), nil
 }

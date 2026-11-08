@@ -141,6 +141,9 @@ func localToken() (string, error) {
 var appVersion string
 
 type server struct {
+	modelCenterOnce sync.Once
+	modelCenterClient modelCenterClient
+	modelCenterErr error
 	exeDir     string
 	dataRoot   string
 	injected   v3.Toolchain

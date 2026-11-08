@@ -51,10 +51,11 @@ func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request
 }
 
 // handlePutHighlightConfig saves a new public version. Empty api_key retains
-// the old immutable revision; non-empty input creates a new encrypted revision.
+// the same provider's immutable revision; a provider switch requires a new key.
+// Non-empty input creates a new encrypted revision chosen only by the server.
 func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request) {
 	manager := s.highlightManager()
-	existing, _, err := manager.Load(r.Context())
+	existing, err := manager.LoadPublic()
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
@@ -64,12 +65,25 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "高光配置解析失败: "+err.Error())
 		return
 	}
-	config, set, localVisionSet, err := manager.SaveWithKeys(r.Context(), request.Config, request.APIKey, request.LocalVisionAPIKey)
+	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey, request.LocalVisionAPIKey) {
+		writeModelCapabilityError(w, "custom_model_url_disabled")
+		return
+	}
+	if customHighlightRoute(request.Config) || (existing.Scoring == request.Config.Scoring && request.APIKey == "") {
+		saved, err := manager.SaveIndependentSettings(request.Config)
+		if err != nil {
+			writeHighlightConfigError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
+		return
+	}
+	saved, err := manager.SaveCloudSettings(request.Config, request.APIKey)
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set, localVisionSet))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
 }
 
 func (s *server) validateHighlightTaskStart(cfg *config.Config) error {

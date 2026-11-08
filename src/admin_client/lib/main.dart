@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config_def.dart';
-import 'config_def_v3.dart';
+import 'pages/models_page.dart';
+import 'pages/model_center_page.dart';
 import 'deps_check.dart';
 import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
@@ -243,8 +244,6 @@ class _AdminShellState extends State<AdminShell> {
 
   ConfigPage _cfgV2(String navId) =>
       configPages.firstWhere((p) => p.navId == navId);
-  ConfigPage _cfgV3(String navId) =>
-      configPagesV3.firstWhere((p) => p.navId == navId);
 
   List<_NavGroup> get _groups => [
     _NavGroup('workspace', '授权管理', [
@@ -268,20 +267,27 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
-    if (_configVersion == 'v3')
-      _NavGroup('system-config', '系统配置', [
-        _NavItem(
-          'v3:models',
-          Icons.smart_toy_outlined,
-          '模型配置',
-          () => ConfigFormPage(
-            key: const ValueKey('v3:models'),
-            store: st.systemConfig,
-            page: _cfgV3('v3:models'),
-            disabledRule: v3FieldDisabled,
-          ),
+    _NavGroup('system-config', '系统配置', [
+      _NavItem(
+        'models',
+        Icons.smart_toy_outlined,
+        '模型路由',
+        () => ModelsPage(
+          key: const ValueKey('models'),
+          systemStore: st.systemConfig,
+          highlightStore: st.highlightConfig,
         ),
-      ]),
+      ),
+      _NavItem(
+        'model-center',
+        Icons.storage_outlined,
+        '模型中心',
+        () => ModelCenterPage(
+          key: const ValueKey('model-center'),
+          api: st.api,
+        ),
+      ),
+    ]),
     if (_configVersion == 'v2')
       _NavGroup('user-config', '用户配置', [
         _NavItem(

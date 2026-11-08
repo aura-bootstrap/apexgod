@@ -232,6 +232,15 @@ class EngineClient {
     return decodeJsonObject(utf8.decode(response.bodyBytes));
   }
 
+  Future<Map<String, dynamic>> modelCenterStatus() =>
+      _send('GET', '/api/model-center/status');
+
+  Future<Map<String, dynamic>> modelCenterCapabilities() =>
+      _send('GET', '/api/model-center/capabilities');
+
+  Future<Map<String, dynamic>> openModelCenter() =>
+      _send('POST', '/api/model-center/open', body: const {});
+
   Future<HighlightConfigResponse> highlightConfig() async =>
       HighlightConfigResponse.fromJson(
           await _send('GET', '/api/highlight-config'));

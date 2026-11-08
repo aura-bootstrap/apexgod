@@ -4,7 +4,10 @@ go 1.25.0
 
 replace fengshen-slicer/generation_server => ../../generation_server
 
+replace fengshen-slicer/model_center => ../../model_center
+
 require (
+	fengshen-slicer/model_center v0.0.0
 	fengshen-slicer/billingserver v0.0.0-00010101000000-000000000000
 	fengshen-slicer/generation_server v0.0.0
 	golang.org/x/image v0.45.0

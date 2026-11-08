@@ -63,7 +63,7 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	initial.Config.LocalVision.Model = "qwen2.5vl:7b"
 	body, _ := json.Marshal(highlightConfigEnvelope{Config: initial.Config, APIKey: "sk-super-secret", LocalVisionAPIKey: "sk-vision-super-secret"})
 	put := httptest.NewRecorder()
-	s.routes().ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(body))))
+	saveHistoricalHighlightForTest(t, s, put, body)
 	if put.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", put.Code, put.Body.String())
 	}
@@ -83,7 +83,7 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	saved.Config.Scoring.Model = "ep-next-model"
 	blankBody, _ := json.Marshal(highlightConfigEnvelope{Config: saved.Config, APIKey: ""})
 	blank := httptest.NewRecorder()
-	s.routes().ServeHTTP(blank, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(blankBody))))
+	saveHistoricalHighlightForTest(t, s, blank, blankBody)
 	var retained highlightConfigEnvelope
 	if err := json.Unmarshal(blank.Body.Bytes(), &retained); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	invalid.Scoring.VisionEnabled = true
 	invalidBody, _ := json.Marshal(highlightConfigEnvelope{Config: invalid, APIKey: "sk-should-not-be-written"})
 	rejected := httptest.NewRecorder()
-	s.routes().ServeHTTP(rejected, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(invalidBody))))
+	saveHistoricalHighlightForTest(t, s, rejected, invalidBody)
 	if rejected.Code != http.StatusUnprocessableEntity || strings.Contains(rejected.Body.String(), "sk-should-not-be-written") {
 		t.Fatalf("invalid save: %d %s", rejected.Code, rejected.Body.String())
 	}
@@ -146,7 +146,13 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 		})
 	}
 
-	saved := saveHighlightTestConfig(t, s, "sk-task-old-secret")
+	cloud := highlight.DefaultConfig()
+	cloud.ModelExecution, cloud.ScoreRoute = "cloud", "direct"
+	cloud.Scoring.Provider, cloud.Scoring.BaseURL, cloud.Scoring.Model = highlight.ProviderVolcano, highlight.VolcanoBaseURL, "ep-test-model"
+	saved, _, err := s.highlightManager().Save(context.Background(), cloud, "sk-task-old-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
 	src := filepath.Join(s.exeDir, "episodes")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)

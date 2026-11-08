@@ -79,6 +79,7 @@ func (s *server) traditionalOnly(h http.HandlerFunc) http.HandlerFunc {
 //   - /events 单流承载两模式事件(见 eventHub.handleSSE);/api/mode 为切换入口。
 func (s *server) unifiedRoutes() http.Handler {
 	mux := http.NewServeMux()
+	s.registerModelCenterRoutes(mux)
 
 	// —— 共享:事件流(双通道) ——
 	mux.HandleFunc("GET /events", s.hub.handleSSE)

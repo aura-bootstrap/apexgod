@@ -102,6 +102,19 @@ class EngineClient {
     }
   }
 
+  /// 仅读取公开高光配置，不依赖 AI 工作区客户端或请求秘密。
+  Future<Map<String, dynamic>> highlightPublicConfig() async {
+    final response = decodeJsonObject(await _get('/api/highlight-config'));
+    final config = response['config'];
+    if (config is! Map<String, dynamic>) {
+      throw const ApiException(502, '高光配置响应缺少 config');
+    }
+    return config;
+  }
+
+  Future<Map<String, dynamic>> modelCenterCapabilities() async =>
+      decodeJsonObject(await _get('/api/model-center/capabilities'));
+
   /// 配置历史列表(新→旧;侧边栏「版本管理」)。
   Future<List<ConfigHistEntry>> configHistory() async {
     final list = jsonDecode(await _get('/api/config/history')) as List;

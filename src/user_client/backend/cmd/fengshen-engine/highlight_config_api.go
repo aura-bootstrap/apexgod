@@ -97,7 +97,7 @@ func (s *server) handleResolveHighlightCloudConfig(w http.ResponseWriter, r *htt
 // retains the previous revision; cloud configurations never accept a local key.
 func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request) {
 	manager := s.highlightManager()
-	existing, _, err := manager.Load(r.Context())
+	existing, err := manager.LoadPublic()
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
@@ -114,12 +114,25 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "高光配置包含多个 JSON 值")
 		return
 	}
-	public, set, localVisionSet, err := manager.SaveWithKeys(r.Context(), request.Config, request.APIKey, request.LocalVisionAPIKey)
+	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey, request.LocalVisionAPIKey) {
+		writeModelCapabilityError(w, "custom_model_url_disabled")
+		return
+	}
+	if customHighlightRoute(request.Config) || (existing.Scoring == request.Config.Scoring && request.APIKey == "") {
+		saved, err := manager.SaveIndependentSettings(request.Config)
+		if err != nil {
+			writeHighlightConfigError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
+		return
+	}
+	saved, err := manager.SaveCloudSettings(request.Config, request.APIKey)
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(public, set, localVisionSet))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
 }
 
 func writeHighlightConfigError(w http.ResponseWriter, err error) {

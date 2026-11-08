@@ -29,6 +29,117 @@ func NewHighlightConfigManager(dataRoot string, secrets secret.Store) *Highlight
 
 func (m *HighlightConfigManager) Path() string { return m.path }
 
+// LoadPublic reads route metadata only, without consulting the secret store.
+func (m *HighlightConfigManager) LoadPublic() (HighlightConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadPublicLocked()
+}
+
+func (m *HighlightConfigManager) loadPublicLocked() (HighlightConfig, error) {
+	c := DefaultHighlightConfig()
+	data, err := os.ReadFile(m.path)
+	if os.IsNotExist(err) {
+		return c, nil
+	}
+	if err != nil {
+		return HighlightConfig{}, err
+	}
+	c = legacyHighlightConfigDefaults()
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return HighlightConfig{}, err
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return HighlightConfig{}, fmt.Errorf("高光配置包含多个 JSON 值")
+	}
+	return c, nil
+}
+
+// SaveIndependentSettings is an explicit allowlist for non-route settings.
+// Validate only the changed groups; never normalize or resolve hidden fields.
+func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfig) (HighlightConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, err := m.loadPublicLocked()
+	if err != nil {
+		return HighlightConfig{}, err
+	}
+	if incoming.Version != old.Version {
+		return HighlightConfig{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
+	}
+	probe := DefaultHighlightConfig()
+	probe.Scoring.Model = "validation-only"
+	if old.Local != incoming.Local {
+		probe.Local = incoming.Local
+	}
+	if old.Analysis != incoming.Analysis {
+		probe.Analysis = incoming.Analysis
+		probe.AnalysisChain = incoming.AnalysisChain
+		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
+		probe.PromptVersion = incoming.PromptVersion
+	}
+	if err := probe.Validate(); err != nil {
+		return HighlightConfig{}, err
+	}
+	old.Local, old.Analysis = incoming.Local, incoming.Analysis
+	if old.Version == int64(^uint64(0)>>1) {
+		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
+	}
+	old.Version++
+	if err := writeHighlightConfigAtomic(m.path, old); err != nil {
+		return HighlightConfig{}, err
+	}
+	return old, nil
+}
+
+// SaveCloudSettings updates supported cloud settings without normalizing hidden history.
+func (m *HighlightConfigManager) SaveCloudSettings(incoming HighlightConfig, apiKey string) (HighlightConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, err := m.loadPublicLocked()
+	if err != nil {
+		return HighlightConfig{}, err
+	}
+	if incoming.Version != old.Version {
+		return HighlightConfig{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
+	}
+	if strings.TrimSpace(apiKey) != "" {
+		return HighlightConfig{}, fmt.Errorf("云端高光模型密钥仅由服务器管理")
+	}
+	// Historical local references may be retained by independent-setting saves,
+	// but must not be carried into a changed cloud provider configuration.
+	if old.SecretRevision != "" {
+		return HighlightConfig{}, fmt.Errorf("云端高光配置不得引用本机秘密修订")
+	}
+	probe := DefaultHighlightConfig()
+	probe.ModelExecution, probe.ScoreRoute = "cloud", "highlight_api"
+	probe.Scoring = incoming.Scoring
+	if old.Local != incoming.Local {
+		probe.Local = incoming.Local
+	}
+	if old.Analysis != incoming.Analysis {
+		probe.Analysis = incoming.Analysis
+		probe.AnalysisChain = incoming.AnalysisChain
+		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
+		probe.PromptVersion = incoming.PromptVersion
+	}
+	if err := probe.Validate(); err != nil {
+		return HighlightConfig{}, err
+	}
+	if old.Version == int64(^uint64(0)>>1) {
+		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
+	}
+	incoming.Version = old.Version + 1
+	incoming.LocalVision, incoming.SecretRevision = old.LocalVision, old.SecretRevision
+	if err := writeHighlightConfigAtomic(m.path, incoming); err != nil {
+		return HighlightConfig{}, err
+	}
+	return incoming, nil
+}
+
 // Load returns public configuration plus local key status. Only a missing file
 // selects the new-install local default; an existing file retains its cloud choice.
 func (m *HighlightConfigManager) Load(ctx context.Context) (HighlightConfig, bool, error) {

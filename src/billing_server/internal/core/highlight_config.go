@@ -658,15 +658,45 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 	return HighlightConfigVersion{Version: stored.Version, SHA256: stored.SHA256, Config: cfg, SavedAt: stored.SavedAt, Actor: stored.Actor}, nil
 }
 
+// decodeHighlightAdminSave applies the current-release hidden endpoint policy
+// only to administrative writes. Stored snapshots and their canonical wire stay unchanged.
+func decodeHighlightAdminSave(payload json.RawMessage, previous *HighlightConfig) (HighlightConfig, error) {
+	var fields map[string]json.RawMessage
+	if err := decodeHighlightConfigObject(payload, &fields); err != nil {
+		return HighlightConfig{}, err
+	}
+	provider := DefaultHighlightConfig().Provider
+	if raw, present := fields["provider"]; present {
+		if err := json.Unmarshal(raw, &provider); err != nil {
+			return HighlightConfig{}, fmt.Errorf("provider 非法")
+		}
+	}
+	endpoint := highlightProviderBaseURL(provider)
+	if previous != nil {
+		endpoint = previous.BaseURL
+	}
+	if raw, present := fields["base_url"]; present {
+		var submitted string
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &submitted) != nil || submitted != endpoint {
+			return HighlightConfig{}, fmt.Errorf("base_url 当前版本仅保留历史地址或新配置的 Provider 规范地址，不允许编辑")
+		}
+	}
+	fields["base_url"], _ = json.Marshal(endpoint)
+	merged, err := json.Marshal(fields)
+	if err != nil {
+		return HighlightConfig{}, err
+	}
+	return DecodeHighlightConfig(merged)
+}
+
+func highlightProviderBaseURL(provider HighlightProvider) string {
+	if provider == HighlightProviderVolcano {
+		return "https://ark.cn-beijing.volces.com/api/v3"
+	}
+	return "https://api.deepseek.com/v1"
+}
+
 func (s *Server) PutHighlightConfig(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (HighlightConfigVersion, error) {
-	cfg, err := DecodeHighlightConfig(payload)
-	if err != nil {
-		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
-	}
-	canonical, hash, err := CanonicalHighlightConfig(cfg)
-	if err != nil {
-		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
-	}
 	current, found, err := s.store.getHighlightCurrent(ctx)
 	if err != nil {
 		return HighlightConfigVersion{}, err
@@ -677,6 +707,22 @@ func (s *Server) PutHighlightConfig(ctx context.Context, payload json.RawMessage
 	}
 	if baseVersion != currentVersion {
 		return HighlightConfigVersion{}, cerr(CodeConflict, "高光配置已被他人修改(当前版本 "+strconv.FormatInt(currentVersion, 10)+"),请刷新后重试")
+	}
+	var previous *HighlightConfig
+	if found {
+		version, err := s.GetHighlightConfig(ctx, currentVersion)
+		if err != nil {
+			return HighlightConfigVersion{}, err
+		}
+		previous = &version.Config
+	}
+	cfg, err := decodeHighlightAdminSave(payload, previous)
+	if err != nil {
+		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
+	}
+	canonical, hash, err := CanonicalHighlightConfig(cfg)
+	if err != nil {
+		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
 	}
 	next := highlightConfigStored{
 		Version: currentVersion + 1, SHA256: hash, Config: canonical,

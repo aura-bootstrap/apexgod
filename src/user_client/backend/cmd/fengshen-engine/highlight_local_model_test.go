@@ -79,7 +79,7 @@ func TestHighlightConfigAPIDefaultLocalAndKeyMasking(t *testing.T) {
 	initial.Config.LocalVision.Model = "qwen2.5vl:7b"
 	body, _ := json.Marshal(highlightConfigEnvelope{Config: initial.Config, APIKey: "sk-api-mask-test", LocalVisionAPIKey: "sk-vision-mask-test"})
 	put := httptest.NewRecorder()
-	s.routes().ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(body))))
+	saveHistoricalHighlightForTest(t, s, put, body)
 	if put.Code != http.StatusOK || strings.Contains(put.Body.String(), "sk-api-mask-test") || strings.Contains(put.Body.String(), "sk-vision-mask-test") {
 		t.Fatalf("PUT local: %d %s", put.Code, put.Body.String())
 	}

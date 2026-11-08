@@ -147,7 +147,10 @@ const Map<String, String> kDepsLabels = {
   'ffmpeg': 'ffmpeg / ffprobe',
   'opencl': 'OpenCL',
   'mask': '蒙版资源',
-  'sidemodel': '本地模型',
+  'sidemodel': '音色处理环境',
+  'modelcenter': '模型管理中心',
+  'modelcomponents': '模型交付组件',
+  'modelweights': '模型权重与组成',
   'voices': '音色库',
   'fonts': '字体资源',
   'cardkey': '授权服务',
@@ -162,12 +165,15 @@ const Map<String, String> kDepsDescriptions = {
   'ffmpeg': '视频解码、转码与媒体信息读取',
   'opencl': 'GPU 色彩转换与并行计算加速',
   'mask': '视频处理所需的 mode1 / mode2 模板',
-  'sidemodel': '本地图像处理环境、脚本与模型权重',
+  'sidemodel': '既有音色环境自检，缺失时回落 DSP',
+  'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
+  'modelcomponents': '适用组件的交付证据，不代表推理可用',
+  'modelweights': '上次盘点的非空文件组成，不保证兼容或可信',
   'voices': '配音与音频合成所需的音色资源',
   'fonts': '字幕与文字渲染所需的字体文件',
   'cardkey': '授权验证、设备绑定与额度同步',
   'generation': '视频生成任务提交与结果获取',
-  'facedetect': '本地正脸识别与有效性校验',
+  'facedetect': '生成服务的正脸检测健康信号，不以本机 Haar 文件替代',
   'modelconfig': '模型提供方与调用参数配置',
 };
 
@@ -194,12 +200,14 @@ List<String> depsIdsFor(WorkMode mode) {
     case WorkMode.traditional:
       final ids = <String>['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts'];
       if (kDepsEdition == DepsEdition.user) ids.add('cardkey');
-      return ids;
+      return [...ids, 'modelcenter', 'modelcomponents', 'modelweights'];
     case WorkMode.ai:
       if (kDepsEdition == DepsEdition.dev) {
-        return const <String>['ffmpeg', 'generation', 'modelconfig', 'facedetect'];
+        return const <String>['ffmpeg', 'generation', 'modelconfig', 'facedetect',
+          'modelcenter', 'modelcomponents', 'modelweights'];
       }
-      return const <String>['cardkey', 'generation', 'facedetect', 'ffmpeg'];
+      return const <String>['cardkey', 'generation', 'facedetect', 'ffmpeg',
+        'modelcenter', 'modelcomponents', 'modelweights'];
   }
 }
 

@@ -192,6 +192,9 @@ func (s *server) startupConfig() {
 // ---- HTTP 服务 ----
 
 type server struct {
+	modelCenterOnce sync.Once
+	modelCenterClient modelCenterClient
+	modelCenterErr error
 	exeDir  string
 	cfgPath string
 	binDir  string

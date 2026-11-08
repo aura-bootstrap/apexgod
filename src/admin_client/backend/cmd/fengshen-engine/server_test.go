@@ -86,7 +86,7 @@ func TestLocalHandshakeAndEngineOnlyDependency(t *testing.T) {
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("missing local token status = %d", res.StatusCode)
 	}
-	res = localRequest(t, s, local, http.MethodPost, "/api/deps/check", "", nil)
+	res = localRequest(t, s, local, http.MethodPost, "/api/deps/check", "", map[string]string{"mode": "traditional"})
 	defer res.Body.Close()
 	body, _ := io.ReadAll(res.Body)
 	text := string(body)

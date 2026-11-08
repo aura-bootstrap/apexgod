@@ -184,7 +184,9 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 		t.Fatalf("旧管理历史 JSON 被迁移: %s", projected)
 	}
 
-	newVersion := saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 1)
+	newConfig := core.DefaultHighlightConfig()
+	newConfig.BaseURL = legacy.Config.BaseURL // New revision must preserve the hidden historical endpoint.
+	newVersion := saveHighlightConfig(t, s, newConfig, 1)
 	if newVersion.Version != 2 || newVersion.SHA256 == legacyHash {
 		t.Fatalf("新版本写入错误: %+v", newVersion)
 	}
@@ -198,6 +200,66 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 	current, err := s.GetHighlightConfig(ctx, 0)
 	if err != nil || current.Version != 2 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 || current.Config.VisionEnabled {
 		t.Fatalf("当前新版本投影错误: current=%+v err=%v", current, err)
+	}
+}
+
+func TestHighlightAdminSaveHistoricalEndpointAndSecretPreservation(t *testing.T) {
+	s := testutil.NewServer(t)
+	configureHighlightSecrets(s)
+	ctx := context.Background()
+	cfg := core.DefaultHighlightConfig()
+	cfg.BaseURL = "http://127.0.0.1:11434/historical/v1"
+	canonical, hash, err := core.CanonicalHighlightConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+	record := mustJSON(t, map[string]any{
+		"version": 1, "sha256": hash, "config": canonical,
+		"saved_at": s.Now().Unix(), "actor": "historical-admin",
+	})
+	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:hist:1", string(record)); err != nil {
+		t.Fatal(err)
+	}
+	// SETCAS compares exact bytes; match highlightConfigCurrent's field order.
+	currentSeed := struct {
+		Version int64  `json:"version"`
+		SHA256  string `json:"sha256"`
+	}{Version: 1, SHA256: hash}
+	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:current", string(mustJSON(t, currentSeed))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetHighlightSecret(ctx, cfg.Provider, "historical-secret", "root"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ResolveHighlightExecution(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"volcano","model":"updated-model","timeout_sec":42}`)
+	saved, err := s.PutHighlightConfig(ctx, payload, "root", 1)
+	if err != nil || saved.Version != 2 || saved.Config.BaseURL != cfg.BaseURL || saved.Config.Model != "updated-model" || saved.Config.TimeoutSec != 42 {
+		t.Fatalf("management save lost historical endpoint or cloud edits: %+v err=%v", saved, err)
+	}
+	after, err := s.ResolveHighlightExecution(ctx, &before.ConfigRef)
+	if err != nil || after.ConfigRef != before.ConfigRef || after.SecretVersionID != before.SecretVersionID || after.Config != before.Config {
+		t.Fatalf("old execution or secret changed: %+v err=%v", after, err)
+	}
+	statuses, err := s.HighlightSecretStatuses(ctx)
+	if err != nil || !statuses.DeepSeek.IsSet {
+		t.Fatalf("config save cleared secret: %+v err=%v", statuses, err)
+	}
+	stored, err := cli.GET("fengshen-slicer:params:traditional:highlight:hist:1")
+	if err != nil || stored.String() != string(record) {
+		t.Fatal("historical record was rewritten")
+	}
+	cfg.BaseURL = "https://custom.example/v1"
+	if _, err := s.PutHighlightConfig(ctx, mustJSON(t, cfg), "root", 2); err == nil {
+		t.Fatal("hidden endpoint edit accepted")
+	}
+	current, err := s.GetHighlightConfig(ctx, 0)
+	if err != nil || current.Version != 2 || current.SHA256 != saved.SHA256 {
+		t.Fatal("rejected save changed current configuration")
 	}
 }
 
@@ -556,6 +618,34 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	detail := callAdmin("GET", "/admin/params/highlight/history/1", nil, bearer)
 	if !detail.OK || detail.ParamVersion != 1 {
 		t.Fatalf("highlight history detail route failed: %+v", detail)
+	}
+	// Admin uses per-provider secret pointers, not the device revision carried
+	// in dev/user payloads. A full UI-shaped provider switch must stay independent.
+	oldExecution, err := s.ResolveHighlightExecution(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextConfig := createdProjection.Config
+	nextConfig.Provider, nextConfig.Model = core.HighlightProviderVolcano, "ep-new-cloud"
+	newKey := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": nextConfig.Provider, "key": "new-volcano-cloud-key"}, bearer)
+	if !newKey.OK {
+		t.Fatalf("new provider key: %+v", newKey)
+	}
+	switched := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": nextConfig, "base_version": 1}, bearer)
+	if !switched.OK || switched.ParamVersion != 2 {
+		t.Fatalf("UI-shaped provider switch: %+v", switched)
+	}
+	newExecution, err := s.ResolveHighlightExecution(context.Background(), nil)
+	if err != nil || newExecution.Config.Provider != nextConfig.Provider || newExecution.Config.BaseURL != createdProjection.Config.BaseURL || newExecution.ConfigRef.SecretRevision == oldExecution.ConfigRef.SecretRevision {
+		t.Fatalf("provider switch lost history or reused other provider secret: %+v %v", newExecution, err)
+	}
+	oldAgain, err := s.ResolveHighlightExecution(context.Background(), &oldExecution.ConfigRef)
+	if err != nil || oldAgain.Config != oldExecution.Config || oldAgain.ConfigRef != oldExecution.ConfigRef || oldAgain.SecretVersionID != oldExecution.SecretVersionID {
+		t.Fatalf("provider switch changed historical execution: %+v %v", oldAgain, err)
+	}
+	detailAgain := callAdmin("GET", "/admin/params/highlight/history/1", nil, bearer)
+	if !detailAgain.OK || detailAgain.Message != detail.Message {
+		t.Fatal("provider switch rewrote old config history")
 	}
 	cleared := callAdmin("POST", "/admin/params/highlight-secret/clear", map[string]any{"highlight_provider": provider}, bearer)
 	if !cleared.OK || cleared.IsSet || cleared.MaskedKey != "" {

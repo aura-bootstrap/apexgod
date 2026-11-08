@@ -1596,25 +1596,30 @@ void main() {
     for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
-    for (final label in ['模型配置', '模板管理', '生成配置']) {
+    for (final label in ['模型路由', '模型中心', '模板管理', '生成配置']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('模型配置'), findsNothing);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('任务界面'), findsNothing);
     expect(find.text('运行策略'), findsNothing);
     expect(find.text('版本管理'), findsOneWidget);
     final systemY = t.getTopLeft(find.text('系统配置')).dy;
-    final modelsY = t.getTopLeft(find.text('模型配置')).dy;
+    final modelsY = t.getTopLeft(find.text('模型路由')).dy;
     final userY = t.getTopLeft(find.text('用户配置')).dy;
     expect(systemY, lessThan(modelsY));
     expect(modelsY, lessThan(userY));
 
-    await t.tap(find.text('模型配置'));
+    await t.tap(find.byKey(const Key('nav-item-models')));
     await t.pumpAndSettle();
     expect(find.text('V3 文本与视频模型的接入配置'), findsNothing);
     expect(find.byKey(const Key('config-json-toggle')), findsNothing);
-    expect(find.text('文本模型'), findsNWidgets(2));
-    expect(find.text('视频模型'), findsNWidgets(2));
+    for (final id in ['models-text-generation', 'models-video-generation',
+      'models-highlight-scoring']) {
+      expect(find.byKey(Key('config-section-$id')), findsOneWidget);
+    }
+    expect(find.text('DeepSeek URL', findRichText: true), findsNothing);
+    expect(find.text('MiniMax H3 URL', findRichText: true), findsNothing);
 
     await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();

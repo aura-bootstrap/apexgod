@@ -635,6 +635,40 @@ func (f *highlightSimFixture) createTask(t *testing.T, target int) *store.Task {
 	if err := os.WriteFile(strings.TrimSuffix(f.episodePath, filepath.Ext(f.episodePath))+".srt", []byte(subtitle.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	public, err := f.server.highlightManager().LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if customHighlightRoute(public) || f.legacy {
+		local := config.DefaultLocal()
+		local.SrcDir, local.EpisodeFiles, local.OutDir = f.srcDir, []string{f.episodePath}, filepath.Join(f.srcDir, "切片")
+		params, err := config.MarshalTaskSnapshot(local, store.TaskModeHighlight, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paramsJSON := string(params)
+		if f.legacy {
+			paramsJSON, err = config.WithHighlightExecution(paramsJSON, f.legacyCfg, f.legacyRef)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, _ := json.Marshal(local.EpisodeFiles)
+		task := &store.Task{Name: "历史高光", Mode: store.TaskModeHighlight, SrcDir: f.srcDir, EpisodeFiles: string(files), OutDir: local.OutDir, Target: target, ParamsJSON: paramsJSON}
+		id, err := f.server.taskDB.CreateTask(task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.ID, task.WorkDir = id, filepath.Join(f.server.taskRoot(), fmt.Sprint(id))
+		if err := os.MkdirAll(task.WorkDir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.server.taskDB.UpdateWorkDir(id, task.WorkDir); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+
 	body, _ := json.Marshal(map[string]any{
 		"task_mode": "highlight", "name": "用户高光模拟", "src_dir": f.srcDir,
 		"episode_files": []string{f.episodePath}, "target": target,
@@ -1368,13 +1402,11 @@ func TestHighlightTaskSimulationCancellation(t *testing.T) {
 	t.Run("compose_stops_new_versions_and_resumes", func(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{})
 		started := make(chan struct{})
-		var once sync.Once
 		fixture.traditional.composeStarted = started
 		fixture.traditional.composeHook = func(ctx context.Context, _ int) error {
 			<-ctx.Done()
 			return ctx.Err()
 		}
-		_ = once
 		task := fixture.createTask(t, 2)
 		ctx, cancel := context.WithCancel(context.Background())
 		run := fixture.startTask(task, fixture.configForTask(t, task, "full"), ctx)

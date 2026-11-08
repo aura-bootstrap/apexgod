@@ -41,6 +41,9 @@ class HighlightConfigStore extends ChangeNotifier {
   HighlightConfigStore(this._state);
 
   final AdminState _state;
+
+  Future<Map<String, dynamic>> modelCenterStatus() => _state.api.modelCenterStatus();
+  Future<Map<String, dynamic>> openModelCenter() => _state.api.openModelCenter();
   int _epoch = 0;
   bool _disposed = false;
   bool _loadStarted = false;

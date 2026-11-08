@@ -159,7 +159,9 @@ func TestFailingAndDegradedProbesIsolated(t *testing.T) {
 	reg.Register("pass1", func(ctx context.Context) deps.Result { return deps.Result{Status: deps.StatusPass, Detail: "ok"} })
 	reg.Register("pass2", func(ctx context.Context) deps.Result { return deps.Result{Status: deps.StatusPass, Detail: "ok"} })
 	reg.Register("broken", func(ctx context.Context) deps.Result { return deps.Result{Status: deps.StatusFail, Detail: "坏了"} })
-	reg.Register("opencl", func(ctx context.Context) deps.Result { return deps.Result{Status: deps.StatusDegraded, Detail: "回退 CPU"} })
+	reg.Register("opencl", func(ctx context.Context) deps.Result {
+		return deps.Result{Status: deps.StatusDegraded, Detail: "回退 CPU"}
+	})
 
 	got := drain(t, reg.Run(context.Background(), []string{"pass1", "broken", "pass2", "opencl"}), time.Second)
 	if len(got) != 4 {
@@ -199,6 +201,7 @@ func TestChecksForModeLists(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
+		tc.want = append(tc.want, "modelcenter", "modelcomponents", "modelweights")
 		if len(got) != len(tc.want) {
 			t.Fatalf("%s: 清单 %v,期望 %v", tc.name, got, tc.want)
 		}

@@ -10,6 +10,7 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 class _HighlightApi extends AdminApi {
   _HighlightApi() : super('', '');
@@ -106,7 +107,7 @@ Future<void> _pumpSection(WidgetTester tester, AdminState state) async {
       theme: buildAppTheme(),
       home: Scaffold(
         body: SingleChildScrollView(
-          child: HighlightConfigSection(store: state.highlightConfig),
+          child: HighlightConfigSection(store: state.highlightConfig, showModels: true),
         ),
       ),
     ),
@@ -128,6 +129,37 @@ Map<String, dynamic> _legacyPayload() {
 }
 
 void main() {
+  testWidgets('隐藏 URL 编辑，Provider 切换及版本保存保留非规范历史地址', (tester) async {
+    final api = _HighlightApi();
+    api.highlightValue = const HighlightConfigSnapshot(
+      version: 4,
+      config: HighlightConfig(baseUrl: 'https://historic.example/custom/v2'),
+    );
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await _pumpSection(tester, state);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('highlight-field-base_url')), findsNothing);
+    expect(find.byKey(const Key('highlight-endpoint-readonly')), findsOneWidget);
+    expect(api.putRequests, isEmpty);
+    await tester.ensureVisible(find.byKey(const Key('highlight-provider')));
+    await tester.tap(find.byKey(const Key('highlight-provider')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Volcano（火山方舟）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'endpoint-new');
+    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
+    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
+    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pumpAndSettle();
+    final saved = api.putRequests.single;
+    expect(saved.baseVersion, 4);
+    expect(saved.config.baseUrl, 'https://historic.example/custom/v2');
+    expect(saved.config.provider, HighlightProvider.volcano);
+    expect(saved.config.model, 'endpoint-new');
+    expect(saved.config.timeoutSec, 180);
+  });
+
   test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段', () {
     const config = HighlightConfig();
     expect(config.analysisChain, highlightAnalysisChainAudioTextStreamV1);
@@ -786,11 +818,13 @@ void main() {
       ).enabled,
       isFalse,
     );
+    final provider = find.byKey(const Key('highlight-provider'));
+    expect(tester.widget<StyledDropdown>(provider).value, 'volcano');
     expect(
-      tester.widget<DropdownButtonFormField<HighlightProvider>>(
-        find.byKey(const Key('highlight-provider')),
-      ).onChanged,
-      isNull,
+      tester.widget<IgnorePointer>(
+        find.ancestor(of: provider, matching: find.byType(IgnorePointer)).first,
+      ).ignoring,
+      isTrue,
     );
     final legacyVision = tester.widget<SwitchListTile>(
       find.byKey(const Key('highlight-vision-enabled')),
@@ -922,10 +956,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('DeepSeek（纯文本）').last);
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-base_url')),
-      'https://api.deepseek.com/v1',
-    );
+    expect(find.byKey(const Key('highlight-field-base_url')), findsNothing);
+    expect(find.byKey(const Key('highlight-endpoint-readonly')), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('highlight-field-model')),
       'deepseek-chat',

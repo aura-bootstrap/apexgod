@@ -320,6 +320,23 @@ class AppState extends ChangeNotifier {
     bool runNow = false,
     TaskMode taskMode = TaskMode.standard,
   }) async {
+    // 新建与复制新建共用此门禁；旧任务 run/resume 仍只使用已有快照。
+    if (taskMode == TaskMode.highlight) {
+      final public = await client.highlightPublicConfig();
+      final capabilities = await client.modelCenterCapabilities();
+      final scoring = public['scoring'];
+      final vision = public['local_vision'];
+      final customRoute = (scoring is Map &&
+              scoring['provider'] is String &&
+              (scoring['provider'] as String).trim().toLowerCase() == 'local') ||
+          public['model_execution'] == 'local' || public['score_route'] == 'loopback';
+      if ((customRoute || (vision is Map && vision['enabled'] == true)) &&
+          (capabilities['custom_url_model_configurable'] == false ||
+              capabilities['center_inference_available'] == false)) {
+        throw const ApiException(422,
+            'center_inference_unavailable: $highlightCenterInventoryOnlyMessage');
+      }
+    }
     final tk = await client.createTask(
       name: name,
       srcDir: srcDir,

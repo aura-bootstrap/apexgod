@@ -46,6 +46,9 @@ func (s *session) rememberToken() string {
 }
 
 type server struct {
+	modelCenterOnce sync.Once
+	modelCenterClient modelCenterClient
+	modelCenterErr error
 	upstream      *url.URL
 	client        httpClient
 	localToken    string
@@ -98,6 +101,7 @@ func newServer(rawUpstream string, client httpClient) (*server, error) {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
+	s.registerModelCenterRoutes(mux)
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/deps/check", s.depsCheck)
 	mux.HandleFunc("/admin/", s.admin)
@@ -120,14 +124,7 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) depsCheck(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, "event: dep-result\ndata: {\"id\":\"engine\",\"status\":\"pass\",\"detail\":\"引擎可用\"}\n\n")
-	_, _ = io.WriteString(w, "event: done\ndata: {}\n\n")
-	if f, ok := w.(http.Flusher); ok {
-		f.Flush()
-	}
-	_ = r
+	serveModelCenterDeps(w, r, s.modelCenterDepsEnv())
 }
 
 func (s *server) admin(w http.ResponseWriter, r *http.Request) {

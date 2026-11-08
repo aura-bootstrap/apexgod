@@ -1,3 +1,6 @@
+const highlightCenterInventoryOnlyMessage =
+    '当前版本暂停自定义 URL 模型接入，中心本期仅提供盘点，尚未接通模型推理；不会自动切换到云端。';
+
 enum HighlightDiagnosticCategory {
   audio,
   transcription,
@@ -26,6 +29,14 @@ HighlightDiagnostic diagnoseHighlightError(
 }) {
   final raw = error?.toString().toLowerCase() ?? '';
   bool hasAny(Iterable<String> values) => values.any(raw.contains);
+
+  if (raw.contains('center_inference_unavailable') ||
+      raw.contains(highlightCenterInventoryOnlyMessage.toLowerCase())) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      highlightCenterInventoryOnlyMessage,
+    );
+  }
 
   switch (RegExp(r'highlight_[a-z0-9_]+').firstMatch(raw)?.group(0)) {
     case 'highlight_audio_analysis_failed':

@@ -24,14 +24,16 @@ import (
 
 // Env 生产探针接线句柄,由 cmd/fengshen-engine 从真实子系统字段填充。
 type Env struct {
-	Edition  Edition
-	ExeDir   string
-	VoiceDir string // 音色库目录(相对路径相对 ExeDir 解析);空 = "voices"
-	FontPath string // 全局字体回落(config env.font);exeDir/fonts 有字体时优先用目录内字体
-	Runner   *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
-	Guard    *cardkey.Guard        // cardkey 服务端真实往返(共享探针,两模式同一实现)
-	GenAPI   *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号(user 版)
-	Local    LocalChecks           // dev 版本地能力项闭包(不做远端往返)
+	Mode        string
+	ModelCenter func(context.Context) (Snapshot, error) // 只读 integration 接线；nil 明确 degraded
+	Edition     Edition
+	ExeDir      string
+	VoiceDir    string                // 音色库目录(相对路径相对 ExeDir 解析);空 = "voices"
+	FontPath    string                // 全局字体回落(config env.font);exeDir/fonts 有字体时优先用目录内字体
+	Runner      *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
+	Guard       *cardkey.Guard        // cardkey 服务端真实往返(共享探针,两模式同一实现)
+	GenAPI      *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号(user 版)
+	Local       LocalChecks           // dev 版本地能力项闭包(不做远端往返)
 }
 
 // LocalChecks 开发版本地就绪检查闭包;cmd 侧接真实本地子系统
@@ -46,6 +48,7 @@ type LocalChecks struct {
 // generation/facedetect 的语义随 Edition 切换(user=远端真实往返,dev=本地能力项)。
 func NewProductionRegistry(env Env) *Registry {
 	r := NewRegistry()
+	registerModelCenter(r, env)
 	r.Register(IDFFmpeg, ffmpegProbe(env.Runner))
 	r.Register(IDOpenCL, openclProbe(env.Runner))
 	r.Register(IDMask, maskProbe(env.ExeDir))

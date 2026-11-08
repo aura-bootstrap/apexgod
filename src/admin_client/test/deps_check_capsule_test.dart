@@ -27,6 +27,7 @@ class _FakeDeps {
       _current?.add(DepsFrame.result(id, status, detail));
   void engineDown() => _current?.add(const DepsFrame.engineDown());
   void error(String detail) => _current?.add(DepsFrame.error(detail));
+  void doneFrame() => _current?.add(const DepsFrame.done());
   void done() => _current?.close();
 }
 
@@ -50,7 +51,78 @@ Finder _rowText(String text) => find.descendant(
       matching: find.text(text),
     );
 
+const _expectedDepsIds = [
+  'engine',
+  'modelcenter',
+  'modelcomponents',
+  'modelweights',
+];
+
+void _expectDepsRows(
+  WidgetTester tester, {
+  Set<String> passed = const {},
+  Map<String, Rect>? originalRects,
+}) {
+  final rows = find.descendant(
+    of: find.byKey(const Key('deps-list')),
+    matching: find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> && key.value.startsWith('deps-row-');
+    }),
+  );
+  expect(rows, findsNWidgets(4));
+  expect(
+    tester.widgetList<Container>(rows).map((row) => row.key),
+    _expectedDepsIds.map((id) => Key('deps-row-$id')),
+  );
+  for (final id in _expectedDepsIds) {
+    final row = find.byKey(Key('deps-row-$id'));
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.text(passed.contains(id) ? '通过' : '检查中'),
+      ),
+      findsOneWidget,
+    );
+    if (originalRects != null) {
+      expect(tester.getRect(row), originalRects[id]);
+    }
+  }
+  expect(_rowText('通过'), findsNWidgets(passed.length));
+  expect(_rowText('检查中'), findsNWidgets(4 - passed.length));
+  for (final entry in {
+    'pass': passed.length,
+    'waiting': 4 - passed.length,
+  }.entries) {
+    expect(
+      find.descendant(
+        of: find.byKey(Key('deps-legend-${entry.key}')),
+        matching: find.text('${entry.value}'),
+      ),
+      findsOneWidget,
+    );
+  }
+}
+
 void main() {
+  test('两种工作模式均预列四项固定依赖并全部等待结果', () {
+    for (final mode in WorkMode.values) {
+      final rows = initialDepsRows(mode);
+      expect(rows, hasLength(4));
+      expect(rows.map((row) => row.id), _expectedDepsIds);
+      expect(rows.map((row) => row.label), [
+        '引擎连接与本地控制服务',
+        '模型管理中心',
+        '模型交付组件',
+        '模型权重与组成',
+      ]);
+      expect(rows.map((row) => row.status),
+          List.filled(4, DepsStatus.checking));
+      expect(rows.map((row) => row.detail), ['', '', '', '']);
+    }
+  });
+
   test('SSE 单项结果与完成帧逐帧解析', () async {
     final frames = await parseSseChunks(Stream.fromIterable(const [
       'event: dep-result\ndata: {"id":"engine","status":"pass",',
@@ -63,7 +135,7 @@ void main() {
     expect(frames.last?.kind, DepsFrameKind.done);
   });
 
-  testWidgets('打开即检查当前模式并显示引擎详单', (tester) async {
+  testWidgets('打开即并发检查四项依赖，逐项原位更新且全部通过才就绪', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));
     await _openDialog(tester);
@@ -119,7 +191,9 @@ void main() {
     expect(buttonTextStyle?.fontSize, 13);
     expect(buttonTextStyle?.fontWeight, FontWeight.w600);
     expect(buttonTextStyle?.fontFamily, AppConst.fontFamily);
-    expect(find.text('检查中'), findsOneWidget);
+    expect(find.text('检查中'), findsNWidgets(4));
+    _expectDepsRows(tester);
+    expect(find.text('正在检查 4 项依赖能力…'), findsOneWidget);
     expect(find.byKey(const Key('deps-overview')), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const Key('deps-overview-ring'))),
@@ -127,37 +201,108 @@ void main() {
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('deps-overview-total'))).data,
-      '${initialDepsRows(WorkMode.ai).length}',
+      '4',
     );
     expect(find.byKey(const Key('deps-legend-pass')), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-degraded')), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-waiting')), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
 
-    fake.result('engine', DepsStatus.pass, '引擎可用');
-    await tester.pump();
-    expect(_rowText('通过'), findsOneWidget);
-    expect(find.text('引擎可用'), findsOneWidget);
+    final originalRects = {
+      for (final id in _expectedDepsIds)
+        id: tester.getRect(find.byKey(Key('deps-row-$id'))),
+    };
+    for (var index = 1; index < _expectedDepsIds.length; index++) {
+      expect(originalRects[_expectedDepsIds[index]]!.top,
+          greaterThan(originalRects[_expectedDepsIds[index - 1]]!.top));
+    }
+    final passed = <String>{};
+    // 故意乱序返回，结果必须更新对应固定行，不能按返回顺序重排。
+    for (final entry in {
+      'engine': '引擎可用',
+      'modelweights': '模型权重盘点完成',
+      'modelcenter': '模型中心可用',
+      'modelcomponents': '模型组件检查通过',
+    }.entries) {
+      fake.result(entry.key, DepsStatus.pass, entry.value);
+      passed.add(entry.key);
+      await tester.pump();
+      _expectDepsRows(tester, passed: passed, originalRects: originalRects);
+      expect(
+        find.descendant(
+          of: find.byKey(Key('deps-row-${entry.key}')),
+          matching: find.text(entry.value),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('共 4 项依赖能力 · 全部就绪'), findsNothing);
+    }
+    fake.doneFrame();
     fake.done();
     await tester.pumpAndSettle();
-    expect(find.text('共 1 项依赖能力 · 全部就绪'), findsOneWidget);
+    _expectDepsRows(tester, passed: passed, originalRects: originalRects);
+    expect(find.text('共 4 项依赖能力 · 全部就绪'), findsOneWidget);
+    expect(find.text('依赖检查已完成'), findsOneWidget);
   });
 
   testWidgets('重检取消旧订阅并保留当前工作模式', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.traditional, fake));
     await _openDialog(tester);
+    _expectDepsRows(tester);
+    fake.result('modelcenter', DepsStatus.pass, '旧检查结果');
+    await tester.pump();
+    _expectDepsRows(tester, passed: {'modelcenter'});
     await tester.tap(find.byKey(const Key('deps-check-recheck')));
     await tester.pump();
 
     expect(fake.requested, [WorkMode.traditional, WorkMode.traditional]);
     expect(fake.cancels, greaterThanOrEqualTo(1));
     expect(find.text('切片模式依赖检查'), findsOneWidget);
-    expect(find.text('检查中'), findsOneWidget);
-    fake.result('engine', DepsStatus.pass, '引擎可用');
+    expect(find.text('检查中'), findsNWidgets(4));
+    _expectDepsRows(tester);
+    expect(find.text('正在检查 4 项依赖能力…'), findsOneWidget);
+    expect(find.text('旧检查结果'), findsNothing);
+    for (final id in _expectedDepsIds) {
+      fake.result(id, DepsStatus.pass);
+    }
     fake.done();
     await tester.pumpAndSettle();
+    _expectDepsRows(tester, passed: _expectedDepsIds.toSet());
+    expect(find.text('共 4 项依赖能力 · 全部就绪'), findsOneWidget);
   });
+
+  for (final closeStream in [false, true]) {
+    testWidgets(
+        '${closeStream ? '流关闭' : 'done 帧'}不把未返回的依赖伪造成通过', (tester) async {
+      final fake = _FakeDeps();
+      await tester.pumpWidget(_harness(WorkMode.ai, fake));
+      await _openDialog(tester);
+      final originalRects = {
+        for (final id in _expectedDepsIds)
+          id: tester.getRect(find.byKey(Key('deps-row-$id'))),
+      };
+      fake.result('engine', DepsStatus.pass, '引擎可用');
+      await tester.pump();
+      _expectDepsRows(tester, passed: {'engine'}, originalRects: originalRects);
+      if (closeStream) {
+        fake.done();
+      } else {
+        fake.doneFrame();
+      }
+      // 剩余行仍有等待动画，不能 pumpAndSettle 掩盖或等待它们结束。
+      await tester.pump();
+      _expectDepsRows(tester, passed: {'engine'}, originalRects: originalRects);
+      expect(find.text('3 项待完成'), findsOneWidget);
+      expect(find.text('检查已暂停'), findsOneWidget);
+      expect(find.text('共 4 项依赖能力 · 全部就绪'), findsNothing);
+      expect(find.text('依赖检查已完成'), findsNothing);
+      await tester.tap(find.byKey(const Key('deps-check-dialog-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deps-check-dialog')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('结果、清单外帧与错误均保留单行和固定布局', (tester) async {
     final fake = _FakeDeps();

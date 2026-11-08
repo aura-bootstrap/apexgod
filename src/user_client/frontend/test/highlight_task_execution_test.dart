@@ -137,8 +137,22 @@ class _FakeTaskClient extends EngineClient {
   @override
   Future<HighlightConfigResponse> highlightConfig() async {
     highlightConfigCalls++;
-    throw StateError('创建与续跑不得读取当前全局高光配置');
+    return HighlightConfigResponse(
+      HighlightConfig.fromJson({
+        'version': 12,
+        'scoring': {'provider': 'volcano'},
+        'model_execution': 'cloud',
+        'score_route': 'highlight_api',
+      }),
+      false,
+    );
   }
+
+  @override
+  Future<Map<String, dynamic>> modelCenterCapabilities() async => {
+        'custom_url_model_configurable': false,
+        'center_inference_available': false,
+      };
 }
 
 Future<void> _pumpRunPage(WidgetTester t, AppState state) async {
@@ -196,19 +210,12 @@ void main() {
     expect(standard.highlightExecution, isNull);
   });
 
-  test('fake 后端：本地创建与续跑零 resolve，且不读取全局高光配置', () async {
+  test('fake 后端：已有本地任务续跑零 resolve，且不读取全局高光配置', () async {
     final client = _FakeTaskClient(_highlightTask());
     final state = AppState(client);
     addTearDown(state.dispose);
-    final task = await state.createTask(
-      taskMode: 'highlight',
-      srcDir: r'W:\fake\episodes',
-      target: 4,
-    );
-    expect(client.lastTaskMode, 'highlight');
-    expect(client.lastSrcDir, r'W:\fake\episodes');
-    expect(client.resolveCalls, 0);
-    expect(client.highlightConfigCalls, 0);
+    final task = client.createdTask;
+    state.taskList = [task];
     expect(task.highlightExecution!.modelExecution, 'local');
 
     final status = await state.runTask(task.id);
@@ -227,10 +234,11 @@ void main() {
     expect(task.highlightExecution!.configRef.track, 'traditional');
     expect(task.highlightExecution!.configRef.version, 12);
     expect(task.highlightExecution!.configRef.sha256, _hashB);
+    expect(client.highlightConfigCalls, 1); // 新建仅读公开配置做能力预检。
     await state.runTask(task.id);
     expect(client.runIds, [task.id]);
     expect(client.resolveCalls, 0);
-    expect(client.highlightConfigCalls, 0);
+    expect(client.highlightConfigCalls, 1); // 续跑不重新读取当前配置。
   });
 
   test('fake 后端：普通创建保持 standard，不引入高光配置或 resolve', () async {

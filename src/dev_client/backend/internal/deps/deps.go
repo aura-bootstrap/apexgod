@@ -13,7 +13,7 @@ import (
 	"sync"
 )
 
-// Result.Status 取值。degraded 仅允许 OpenCL/本地模型/音色库(spec 需求 3)。
+// Result.Status 取值。模型中心/交付组件/权重证据未知也按可选项 degraded。
 const (
 	StatusPass     = "pass"
 	StatusFail     = "fail"
@@ -32,8 +32,9 @@ type Probe func(ctx context.Context) Result
 
 // Registry 依赖 id -> Probe 的注册表。并发安全;Run 单趟并发执行、逐项回传。
 type Registry struct {
-	mu     sync.RWMutex
-	probes map[string]Probe
+	mu      sync.RWMutex
+	probes  map[string]Probe
+	prepare func(context.Context) context.Context
 }
 
 // NewRegistry 返回空注册表(测试注入假探针 / 生产由 NewProductionRegistry 接线)。
@@ -60,13 +61,31 @@ func (r *Registry) Lookup(id string) (Probe, bool) {
 // 未注册 id 回 fail 结果;探针 panic 归一为 fail,不拖垮整趟检查。
 func (r *Registry) Run(ctx context.Context, ids []string) <-chan Result {
 	out := make(chan Result, len(ids))
+	if r.prepare != nil {
+		ctx = r.prepare(ctx)
+	}
 	var wg sync.WaitGroup
+	seen := make(map[string]bool)
 	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		probe, ok := r.Lookup(id)
 		wg.Add(1)
 		go func(id string, probe Probe, ok bool) {
 			defer wg.Done()
-			out <- runOne(ctx, id, probe, ok)
+			if ctx.Err() != nil {
+				return
+			}
+			res := runOne(ctx, id, probe, ok)
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case out <- res:
+			case <-ctx.Done():
+			}
 		}(id, probe, ok)
 	}
 	go func() {

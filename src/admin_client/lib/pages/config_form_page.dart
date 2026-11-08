@@ -159,7 +159,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
             ConfigWorkspaceSection(
               id: 'traditional-highlight',
               title: '高光切片',
-              caption: '传统轨道不可变配置、音频文本评分与专用秘密状态',
+              caption: '传统轨道不可变配置、音频分析与候选选取策略',
               icon: Icons.auto_awesome,
               accent: AppAccent.violet,
               child: HighlightConfigSection(store: widget.highlightStore!),

@@ -304,6 +304,19 @@ class AppState extends ChangeNotifier {
     int target = 0,
     bool runNow = false,
   }) async {
+    // 新建与复制新建共用此门禁；旧任务 run/resume 仍只使用已有快照。
+    if (taskMode == 'highlight') {
+      final public = (await client.highlightConfig()).config;
+      final capabilities = await client.modelCenterCapabilities();
+      final customRoute = public.scoring.provider.trim().toLowerCase() == 'local' ||
+          public.modelExecution == 'local' || public.scoreRoute == 'loopback';
+      if ((customRoute || public.localVision.enabled) &&
+          (capabilities['custom_url_model_configurable'] == false ||
+              capabilities['center_inference_available'] == false)) {
+        throw const ApiException(422, highlightCenterInventoryOnlyMessage,
+            'center_inference_unavailable');
+      }
+    }
     final tk = await client.createTask(
       taskMode: taskMode,
       name: name,

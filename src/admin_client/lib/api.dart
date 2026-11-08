@@ -945,6 +945,70 @@ class AdminApi {
   Uri _u(String path, [Map<String, String>? q]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: q);
 
+  Future<Map<String, dynamic>> modelCenterStatus() =>
+      _modelCenterRequest('GET', 'status');
+
+  Future<Map<String, dynamic>> modelCenterCapabilities() =>
+      _modelCenterRequest('GET', 'capabilities');
+
+  Future<Map<String, dynamic>> openModelCenter() =>
+      _modelCenterRequest('POST', 'open');
+
+  Future<Map<String, dynamic>> modelCenterDashboard() =>
+      _modelCenterRequest('GET', 'dashboard');
+
+  Future<Map<String, dynamic>> modelCenterReport() =>
+      _modelCenterRequest('GET', 'report');
+
+  Future<Map<String, dynamic>> modelCenterFiles(String inventoryId, String modelId, {String cursor = ''}) =>
+      _modelCenterRequest('GET', 'model-files', query: {
+        'inventory_id': inventoryId,
+        'model_id': modelId,
+        if (cursor.isNotEmpty) 'cursor': cursor,
+      });
+
+  // Local integration returns raw JSON, not the admin envelope.
+  Future<Map<String, dynamic>> _modelCenterRequest(String method, String action, {Map<String, String>? query}) async {
+    final client = (clientFactory ?? http.Client.new)();
+    try {
+      final request = http.Request(method, _u('/api/model-center/$action', query));
+      request.followRedirects = false;
+      request.headers['X-Fengshen-Token'] = localToken;
+      if (method == 'POST') {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = '{}';
+      }
+      final response = await http.Response.fromStream(await client.send(request))
+          .timeout(const Duration(seconds: 25));
+      Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          throw ApiException(502, 'center_invalid_response', '模型中心响应格式无效，请检查本地引擎版本');
+        }
+      }
+      final json = decoded is Map<String, dynamic> ? decoded : null;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final error = json?['error'];
+        final detail = error is Map<String, dynamic> ? error : json;
+        final code = detail?['code'];
+        final message = detail?['message'];
+        throw ApiException(response.statusCode,
+            code is String && code.isNotEmpty ? code : 'center_request_failed',
+            message is String && message.isNotEmpty ? message :
+                error is String && error.isNotEmpty ? error :
+                '模型中心请求失败（HTTP ${response.statusCode}），请检查本地引擎版本');
+      }
+      if (json == null) {
+        throw ApiException(502, 'center_invalid_response', '模型中心响应格式无效，请检查本地引擎版本');
+      }
+      return json;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<HighlightConfigSnapshot> highlightConfig() async {
     final j = await _req('GET', '/admin/params/highlight');
     return HighlightConfigSnapshot.fromJson(

@@ -26,6 +26,131 @@ func NewConfigManager(dataRoot string, secrets SecretStore) *ConfigManager {
 
 func (m *ConfigManager) Path() string { return m.path }
 
+// LoadPublic reads route metadata only, without consulting the secret store.
+func (m *ConfigManager) LoadPublic() (Config, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadPublicLocked()
+}
+
+func (m *ConfigManager) loadPublicLocked() (Config, error) {
+	c := DefaultConfig()
+	data, err := os.ReadFile(m.path)
+	if os.IsNotExist(err) {
+		return c, nil
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	c = legacyConfigDefaults()
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return Config{}, err
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return Config{}, fmt.Errorf("高光配置包含多个 JSON 值")
+	}
+	return c, nil
+}
+
+// SaveIndependentSettings is an explicit allowlist for non-route settings.
+// Validate only the changed groups; never normalize or resolve hidden fields.
+func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, err := m.loadPublicLocked()
+	if err != nil {
+		return Config{}, err
+	}
+	if incoming.Version != old.Version {
+		return Config{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
+	}
+	probe := DefaultConfig()
+	probe.Scoring.Model = "validation-only"
+	if old.Local != incoming.Local {
+		probe.Local = incoming.Local
+	}
+	if old.Analysis != incoming.Analysis {
+		probe.Analysis = incoming.Analysis
+		probe.AnalysisChain = incoming.AnalysisChain
+		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
+		probe.PromptVersion = incoming.PromptVersion
+	}
+	if err := probe.Validate(); err != nil {
+		return Config{}, err
+	}
+	old.Local, old.Analysis = incoming.Local, incoming.Analysis
+	if old.Version == int64(^uint64(0)>>1) {
+		return Config{}, fmt.Errorf("高光配置版本已耗尽")
+	}
+	old.Version++
+	if err := writeConfigAtomic(m.path, old); err != nil {
+		return Config{}, err
+	}
+	return old, nil
+}
+
+// SaveCloudSettings preserves hidden history, including noncanonical endpoints.
+// The handler has already compared protected fields against LoadPublic.
+func (m *ConfigManager) SaveCloudSettings(incoming Config, apiKey string) (Config, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, err := m.loadPublicLocked()
+	if err != nil {
+		return Config{}, err
+	}
+	if incoming.Version != old.Version {
+		return Config{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
+	}
+	probe := DefaultConfig()
+	probe.ModelExecution, probe.ScoreRoute = "cloud", "direct"
+	probe.Scoring = incoming.Scoring
+	if old.Local != incoming.Local {
+		probe.Local = incoming.Local
+	}
+	if old.Analysis != incoming.Analysis {
+		probe.Analysis = incoming.Analysis
+		probe.AnalysisChain = incoming.AnalysisChain
+		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
+		probe.PromptVersion = incoming.PromptVersion
+	}
+	if err := probe.Validate(); err != nil {
+		return Config{}, err
+	}
+	if old.Version == int64(^uint64(0)>>1) {
+		return Config{}, fmt.Errorf("高光配置版本已耗尽")
+	}
+	incoming.Version = old.Version + 1
+	incoming.LocalVision = old.LocalVision
+	incoming.SecretRevision = old.SecretRevision
+	plain := []byte(strings.TrimSpace(apiKey))
+	defer clear(plain)
+	// Revisions are immutable and provider-specific: a blank key may retain
+	// only this provider's existing reference, never another provider's key.
+	if old.Scoring.Provider != incoming.Scoring.Provider && len(plain) == 0 {
+		return Config{}, fieldError("api_key", "切换云端 Provider 须重新输入 API Key")
+	}
+	if len(plain) > 0 {
+		if m.secrets == nil {
+			return Config{}, ErrSecretUnavailable
+		}
+		rev, err := NewSecretRevision()
+		if err != nil {
+			return Config{}, err
+		}
+		if err := m.secrets.Put(context.Background(), rev, plain); err != nil {
+			return Config{}, err
+		}
+		incoming.SecretRevision = rev
+	}
+	if err := writeConfigAtomic(m.path, incoming); err != nil {
+		return Config{}, err
+	}
+	return incoming, nil
+}
+
 // Load returns the public configuration and current secret status. A missing
 // file yields defaults with version zero; no plaintext key is ever read here.
 func (m *ConfigManager) Load(ctx context.Context) (Config, bool, error) {

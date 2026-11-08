@@ -60,6 +60,7 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 		"sidemodel": deps.StatusDegraded, "voices": deps.StatusPass, "fonts": deps.StatusPass,
 		"localauth": deps.StatusPass, "generation": deps.StatusPass,
 		"modelconfig": deps.StatusDegraded, "facedetect": deps.StatusFail,
+		"modelcenter": deps.StatusDegraded, "modelcomponents": deps.StatusDegraded, "modelweights": deps.StatusDegraded,
 	}
 	for id, st := range status {
 		id, st := id, st
@@ -109,12 +110,12 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 	}
 
 	// 开发版 AI 清单 = ffmpeg/generation/modelconfig/facedetect ⇒ 4 帧 dep-result + 1 帧 done。
-	frames := readSSE(t, resp.Body, start, 5)
-	if len(frames) != 5 {
+	frames := readSSE(t, resp.Body, start, 8)
+	if len(frames) != 8 {
 		t.Fatalf("应收到 5 帧,实得 %d: %+v", len(frames), frames)
 	}
 	seen := map[string]deps.Result{}
-	for i, f := range frames[:4] {
+	for i, f := range frames[:7] {
 		if f.Event != "dep-result" {
 			t.Fatalf("第 %d 帧应为 dep-result,实为 %q", i, f.Event)
 		}
@@ -134,7 +135,7 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 			t.Fatalf("快探针 %s 到达过晚(%v),结果未增量回传", res.ID, f.At)
 		}
 	}
-	for _, want := range []string{"ffmpeg", "generation", "modelconfig", "facedetect"} {
+	for _, want := range []string{"ffmpeg", "generation", "modelconfig", "facedetect", "modelcenter", "modelcomponents", "modelweights"} {
 		if _, ok := seen[want]; !ok {
 			t.Fatalf("缺少 %s 的 dep-result(实收 %v)", want, keysOf(seen))
 		}
@@ -145,7 +146,7 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 	if seen["facedetect"].Status != deps.StatusFail {
 		t.Fatalf("fail 状态应透传: %+v", seen["facedetect"])
 	}
-	last := frames[4]
+	last := frames[7]
 	if last.Event != "done" {
 		t.Fatalf("终止帧应为 done,实为 %q", last.Event)
 	}
@@ -187,20 +188,20 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 		t.Fatalf("传统模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
 	start := time.Now()
-	frames := readSSE(t, resp.Body, start, 8)
+	frames := readSSE(t, resp.Body, start, 11)
 	resp.Body.Close()
-	if len(frames) != 8 {
+	if len(frames) != 11 {
 		t.Fatalf("传统清单应回 7 dep-result + done,实得 %d", len(frames))
 	}
 	ids := map[string]bool{}
-	for _, f := range frames[:7] {
+	for _, f := range frames[:10] {
 		var res deps.Result
 		if err := json.Unmarshal([]byte(f.Data), &res); err != nil {
 			t.Fatal(err)
 		}
 		ids[res.ID] = true
 	}
-	for _, want := range []string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "localauth"} {
+	for _, want := range []string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "localauth", "modelcenter", "modelcomponents", "modelweights"} {
 		if !ids[want] {
 			t.Fatalf("传统清单缺 %s(实收 %v)", want, ids)
 		}
@@ -208,8 +209,8 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 	if ids["cardkey"] {
 		t.Fatal("开发版传统清单不应含 cardkey")
 	}
-	if frames[7].Event != "done" {
-		t.Fatalf("终止帧应为 done,实为 %q", frames[7].Event)
+	if frames[10].Event != "done" {
+		t.Fatalf("终止帧应为 done,实为 %q", frames[10].Event)
 	}
 
 	// AI 模式同样可达。
@@ -218,9 +219,9 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("AI 模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
-	frames = readSSE(t, resp.Body, start, 5)
+	frames = readSSE(t, resp.Body, start, 8)
 	resp.Body.Close()
-	if len(frames) != 5 || frames[4].Event != "done" {
+	if len(frames) != 8 || frames[7].Event != "done" {
 		t.Fatalf("AI 清单应回 4 dep-result + done,实得 %+v", frames)
 	}
 
@@ -233,6 +234,41 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("400 应为 JSON 错误,Content-Type=%q", ct)
+	}
+}
+
+func TestDepsCheckCancelStopsWaiting(t *testing.T) {
+	reg := fakeDepsRegistry(t, "", 0)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	reg.Register("modelcenter", func(context.Context) deps.Result {
+		close(entered)
+		<-release
+		return deps.Result{Status: deps.StatusPass}
+	})
+	t.Setenv(generationURLEnv, "")
+	root := t.TempDir()
+	srv, err := newServer(root, filepath.Join(root, "v3"), v3.Toolchain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.close)
+	srv.depsOverride = reg
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest("POST", "/api/deps/check", strings.NewReader(`{"mode":"ai"}`)).WithContext(ctx)
+	w := httptest.NewRecorder()
+	finished := make(chan struct{})
+	go func() { srv.handleDepsCheck(w, req); close(finished) }()
+	<-entered
+	cancel()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("cancellation still waits for probe")
+	}
+	close(release)
+	if strings.Contains(w.Body.String(), "event: done") || strings.Contains(w.Body.String(), `"id":"modelcenter"`) {
+		t.Fatal(w.Body.String())
 	}
 }
 

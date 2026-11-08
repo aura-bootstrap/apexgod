@@ -13,8 +13,9 @@ const (
 type Edition string
 
 const (
-	EditionUser Edition = "user"
-	EditionDev  Edition = "dev"
+	EditionUser  Edition = "user"
+	EditionDev   Edition = "dev"
+	EditionAdmin Edition = "admin"
 )
 
 // 依赖 id(注册表键名)。ffmpeg 与 cardkey 为两模式共享探针(同项同检)。
@@ -45,12 +46,12 @@ func ChecksFor(mode string, edition Edition) ([]string, error) {
 		if edition == EditionUser {
 			ids = append(ids, IDCardKey)
 		}
-		return ids, nil
+		return append(ids, IDModelCenter, IDModelComponents, IDModelWeights), nil
 	case ModeAI:
 		if edition == EditionDev {
-			return []string{IDFFmpeg, IDGeneration, IDModelConfig, IDFaceDetect}, nil
+			return []string{IDFFmpeg, IDGeneration, IDModelConfig, IDFaceDetect, IDModelCenter, IDModelComponents, IDModelWeights}, nil
 		}
-		return []string{IDCardKey, IDGeneration, IDFaceDetect, IDFFmpeg}, nil
+		return []string{IDCardKey, IDGeneration, IDFaceDetect, IDFFmpeg, IDModelCenter, IDModelComponents, IDModelWeights}, nil
 	}
 	return nil, fmt.Errorf("未知工作模式: %q", mode)
 }

@@ -168,6 +168,17 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if mode == store.TaskModeHighlight {
+		public, err := s.highlightManager().LoadPublic()
+		if err != nil {
+			writeHighlightConfigError(w, err)
+			return
+		}
+		if customHighlightRoute(public) || public.LocalVision.Enabled {
+			writeModelCapabilityError(w, "center_inference_unavailable")
+			return
+		}
+	}
 	cfg, err := s.loadConfig()
 	if err != nil {
 		cfg = config.DefaultLocal()

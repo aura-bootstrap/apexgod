@@ -11,6 +11,55 @@ import (
 	"testing"
 )
 
+func TestHighlightAdminSavePreservesHiddenEndpoint(t *testing.T) {
+	previous := DefaultHighlightConfig()
+	previous.BaseURL = "http://127.0.0.1:11434/historical/v1"
+	for _, endpoint := range []string{``, `,"base_url":"http://127.0.0.1:11434/historical/v1"`} {
+		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"volcano","model":"new-model","timeout_sec":42` + endpoint + `}`)
+		cfg, err := decodeHighlightAdminSave(payload, &previous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.BaseURL != previous.BaseURL || cfg.Provider != HighlightProviderVolcano || cfg.Model != "new-model" || cfg.TimeoutSec != 42 {
+			t.Fatalf("hidden endpoint or editable cloud fields changed: %+v", cfg)
+		}
+	}
+	for _, endpoint := range []string{"", "https://custom.example/v1", "https://api.deepseek.com/v1"} {
+		cfg := previous
+		cfg.BaseURL = endpoint
+		payload, _ := json.Marshal(cfg)
+		if _, err := decodeHighlightAdminSave(payload, &previous); err == nil {
+			t.Fatalf("hidden endpoint edit accepted: %q", endpoint)
+		}
+	}
+	if previous.BaseURL != "http://127.0.0.1:11434/historical/v1" {
+		t.Fatal("previous configuration mutated")
+	}
+}
+
+func TestHighlightAdminSaveNewProviderDefaultsAndStrictFields(t *testing.T) {
+	for _, provider := range []HighlightProvider{HighlightProviderDeepSeek, HighlightProviderVolcano} {
+		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"` + string(provider) + `"}`)
+		cfg, err := decodeHighlightAdminSave(payload, nil)
+		if err != nil || cfg.BaseURL != highlightProviderBaseURL(provider) {
+			t.Fatalf("new provider default: %+v err=%v", cfg, err)
+		}
+	}
+	for _, extra := range []string{
+		`,"base_url":"https://custom.example/v1"`,
+		`,"local_vision_enabled":false`,
+		`,"local_vision_base_url":""`,
+		`,"api_key":"secret"`,
+		`,"base_url":null`,
+		`,"base_url":"https://api.deepseek.com/v1","base_url":"https://api.deepseek.com/v1"`,
+	} {
+		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1"` + extra + `}`)
+		if _, err := decodeHighlightAdminSave(payload, nil); err == nil {
+			t.Fatalf("invalid or non-public field accepted: %s", extra)
+		}
+	}
+}
+
 func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	cfg := DefaultHighlightConfig()
 	if cfg.AnalysisChain != HighlightAnalysisChainAudioTextV1 ||
