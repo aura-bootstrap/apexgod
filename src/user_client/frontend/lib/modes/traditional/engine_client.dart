@@ -131,6 +131,10 @@ class EngineClient {
   Future<Map<String, dynamic>> openModelCenter() =>
       _postJson('/api/model-center/open', const {});
 
+  Future<HighlightExportPolicyResponse> highlightExportPolicy() async =>
+      HighlightExportPolicyResponse.fromJson(
+          decodeJsonObject(await _get('/api/highlight-export-policy')));
+
   Future<HighlightConfigResponse> highlightConfig() async =>
       HighlightConfigResponse.fromJson(
           decodeJsonObject(await _get('/api/highlight-config')));
@@ -238,8 +242,17 @@ class EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    String modelExecution = '',
+    int? exportDurationSec,
+    HighlightExportPolicyRef? exportPolicyRef,
   }) async {
+    validateHighlightCreateRoute(taskMode, modelExecution, exportDurationSec, exportPolicyRef);
     final body = <String, dynamic>{
+      if (modelExecution == 'center') 'model_execution': 'center',
+      if (taskMode == 'highlight' && modelExecution == 'center') ...{
+        if (exportDurationSec != null) 'export_duration_sec': exportDurationSec,
+        'export_policy_ref': exportPolicyRef!.toJson(),
+      },
       'name': name,
       'src_dir': srcDir,
       'episode_regex': episodeRegex,
@@ -344,9 +357,24 @@ class EngineClient {
     String code = '';
     try {
       final j = decodeJsonObject(text);
-      final error = j['error'] as String? ?? '';
-      final detail = j['message'] as String? ?? '';
-      code = j['code'] as String? ?? '';
+      final rawError = j['error'];
+      final error = rawError is String ? rawError : '';
+      final detail = rawError is Map
+          ? rawError['message'] as String? ?? ''
+          : j['message'] as String? ?? '';
+      code = rawError is Map
+          ? rawError['code'] as String? ?? ''
+          : j['code'] as String? ?? '';
+      if (resp.statusCode == 409 && code == 'highlight_export_policy_changed') {
+        HighlightExportPolicyResponse? current;
+        try {
+          current = HighlightExportPolicyResponse.fromJson(j);
+        } on FormatException {
+          // Invalid/missing policy remains unavailable; the wizard offers retry.
+        }
+        return HighlightExportPolicyChangedException(
+            detail.isEmpty ? '高光导出策略已更新，请确认后重试' : detail, current);
+      }
       message = error.trim().isNotEmpty
           ? error.trim()
           : detail.trim().isNotEmpty
@@ -390,6 +418,12 @@ class EngineClient {
         ..write(text);
     }
   }
+}
+
+class HighlightExportPolicyChangedException extends ApiException {
+  final HighlightExportPolicyResponse? currentPolicy;
+  const HighlightExportPolicyChangedException(String message, this.currentPolicy)
+      : super(409, message, 'highlight_export_policy_changed');
 }
 
 class FieldIssue {

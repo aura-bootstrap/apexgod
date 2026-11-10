@@ -36,10 +36,10 @@ tmp_admin*.ps1
 zz_*.ps1
 .kiro/
 
-# 预植字体二进制:体积大,由 installer/fetch_fonts.ps1 按 fonts/manifest.json 拉取
-fonts/*.ttf
-fonts/*.otf
-fonts/*.ttc
+# 预植字体二进制:体积大,由 installer/fetch_fonts.ps1 按资源中心字体清单拉取
+src/resource_center/fonts/*.ttf
+src/resource_center/fonts/*.otf
+src/resource_center/fonts/*.ttc
 
 # 音色 sidecar 运行时载荷(venv + seed-vc 权重,约 8.5GB):不入库,
 # 但必须存在于仓根 sidecar/ 供 installer/make_all.ps1 组装,否则安装包不足 2GB 不产分卷。

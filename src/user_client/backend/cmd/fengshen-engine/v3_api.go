@@ -81,7 +81,8 @@ func (s *server) initProductionV3() {
 	}
 	s.v3 = &v3engine.Engine{
 		Store: store, API: api, Guard: s.v3Config, Templates: s.v3Templates,
-		Converter: &localVideoConverter{runner: s.runner}, ClientVersion: appVersion, PollInterval: time.Second,
+		FacePreflight: s.centerFacePreflight,
+		Converter:     &localVideoConverter{runner: s.runner}, ClientVersion: appVersion, PollInterval: time.Second,
 	}
 	s.v3.OnEvent = func(event v3engine.Event) { s.hub.publishV3(event) }
 	if err != nil {

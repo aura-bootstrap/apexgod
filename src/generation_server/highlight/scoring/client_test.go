@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -479,6 +481,208 @@ func TestClientTimeout(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), testAPIKey) {
 		t.Fatalf("timeout leaked key: %v", err)
+	}
+}
+
+func TestParseFailureAttemptsAndEnvelopeSafety(t *testing.T) {
+	for _, text := range []bool{false, true} {
+		for _, body := range []string{
+			`{"choices":[{"message":{"content":"token=hidden-secret https://private.invalid/x W:/private/model.gguf"},"finish_reason":"token=hidden-secret"}]}`,
+			`{"choices":[{"message":{"content":null},"finish_reason":"length"}]}`,
+			`{"choices":[]}`,
+			`{"choices":"token=hidden-secret https://private.invalid/x W:/private/model.gguf"}`,
+			`{"choices":[`,
+		} {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls < 3 {
+					w.WriteHeader(503)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, body)
+			}))
+			client := clientForServer(t, server.URL)
+			client.config.RetryDelay = 0
+			request := scoringRequest()
+			if text {
+				request = textProtocolCandidate()
+			}
+			_, err := client.Score(context.Background(), request)
+			server.Close()
+			classified, ok := err.(*Error)
+			if !ok || classified.Attempts != 3 || calls != 3 || errors.Unwrap(err) != nil {
+				t.Fatal("parse failure lost actual attempts or retained cause")
+			}
+			formatted := fmt.Sprintf("%v %+v %#v", err, err, err)
+			for _, forbidden := range []string{"hidden-secret", "private.invalid", "W:/private"} {
+				if strings.Contains(formatted, forbidden) {
+					t.Fatal("parse error retained sensitive input")
+				}
+			}
+		}
+	}
+	_, _, err := parseResponse([]byte(`{"choices":"hidden-secret"}`))
+	if err == nil || errors.Unwrap(err) != nil {
+		t.Fatal("envelope decoder cause escaped")
+	}
+}
+
+func TestLocalParseDiagnostics(t *testing.T) {
+	const secret = "token=hidden-secret https://private.invalid/x W:/private/model.gguf"
+	for _, tc := range []struct {
+		name, content string
+		category      ParseCategory
+		kind          ErrorKind
+	}{
+		{"empty", " \n\t", ParseEmpty, ErrorKindJSON},
+		{"invalid", "```json\n" + secret, ParseInvalidJSON, ErrorKindJSON},
+		{"eof", `{"events":[`, ParseUnexpectedEOF, ErrorKindJSON},
+		{"string-eof", `{"secret":"` + secret, ParseUnexpectedEOF, ErrorKindJSON},
+		{"trailing-value", `{"events":[]} {}`, ParseTrailingJSON, ErrorKindJSON},
+		{"trailing-invalid", `{"events":[]} ` + secret, ParseTrailingJSON, ErrorKindJSON},
+		{"array", `[]`, ParseNonObject, ErrorKindProtocol},
+		{"null", `null`, ParseNonObject, ErrorKindProtocol},
+		{"scalar", `"` + secret + `"`, ParseNonObject, ErrorKindProtocol},
+		{"schema", `{"events":null}`, "", ErrorKindProtocol},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseEvents(tc.content)
+			classified, ok := err.(*Error)
+			if !ok || classified.Kind != tc.kind || classified.ParseCategory() != tc.category || classified.ContentLength() != len(tc.content) {
+				t.Fatal("incorrect deterministic classification")
+			}
+			if errors.Unwrap(err) != nil {
+				t.Fatal("retained parser cause")
+			}
+			for _, output := range []string{fmt.Sprintf("%v %+v %#v", err, err, err), classified.Message()} {
+				if strings.Contains(output, "hidden-secret") || strings.Contains(output, "private.invalid") || strings.Contains(output, "W:/private") {
+					t.Fatal("retained sensitive parser input")
+				}
+			}
+		})
+	}
+	for _, reason := range []any{"stop", "length", "content_filter", "tool_calls", "function_call", secret, nil, 123, map[string]any{"secret": secret}} {
+		t.Run(fmt.Sprintf("finish-%T", reason), func(t *testing.T) {
+			attempts := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts++
+				if attempts == 1 {
+					w.WriteHeader(503)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "not-json " + secret}, "finish_reason": reason}}})
+			}))
+			defer server.Close()
+			client := clientForServer(t, server.URL)
+			client.config.RetryDelay = 0
+			_, err := client.Score(context.Background(), scoringRequest())
+			classified, ok := err.(*Error)
+			if !ok || classified.Attempts != 2 || attempts != 2 || classified.ParseCategory() != ParseInvalidJSON || classified.ContentLength() != len("not-json "+secret) {
+				t.Fatal("incorrect response metadata or retries")
+			}
+			wantReason := FinishReason("")
+			if s, ok := reason.(string); ok && s != secret {
+				wantReason = FinishReason(s)
+			}
+			if classified.FinishReason() != wantReason || errors.Unwrap(err) != nil {
+				t.Fatal("unsafe finish reason or cause")
+			}
+			raw, marshalErr := json.Marshal(err)
+			if marshalErr != nil || string(raw) != `{"kind":"json","code":"HIGHLIGHT_RESPONSE_INVALID","attempts":2}` {
+				t.Fatal("changed error wire fields")
+			}
+			if err.Error() != "HIGHLIGHT_RESPONSE_INVALID (json): model content is not strict JSON" {
+				t.Fatal("changed public error string")
+			}
+			if strings.Contains(fmt.Sprintf("%#v", err), "hidden-secret") {
+				t.Fatal("retained unknown finish reason")
+			}
+		})
+	}
+}
+
+type textDiagnosticTransport func(*http.Request) (*http.Response, error)
+
+func (transport textDiagnosticTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
+func TestClientTextEventDiagnosticsPreserveEnvelope(t *testing.T) {
+	for _, tc := range textEventDiagnosticCases() {
+		for index := 0; index < 2; index++ {
+			t.Run(fmt.Sprintf("%s/index-%d", tc.name, index+1), func(t *testing.T) {
+				content := textEventDiagnosticContent(t, tc, index)
+				for _, finish := range []string{"stop", "content_filter", "token=hidden-secret"} {
+					calls := 0
+					body := strings.Replace(string(textProtocolResponse(content, 1)), `"finish_reason":"stop"`, `"finish_reason":"`+finish+`"`, 1)
+					client, err := NewClientWithHTTPClient(Config{
+						Provider: ProviderVolcano, BaseURL: "https://text-diagnostic.invalid", APIKey: testAPIKey,
+						Model: "shared-text-model", TimeoutSec: 2, MaxRetries: 1,
+					}, &http.Client{Transport: textDiagnosticTransport(func(*http.Request) (*http.Response, error) {
+						calls++
+						status := http.StatusOK
+						if calls == 1 {
+							status = http.StatusServiceUnavailable
+						}
+						return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+					})})
+					if err != nil {
+						t.Fatal(err)
+					}
+					client.config.RetryDelay = 0
+					events, err := client.ScoreEvents(context.Background(), textProtocolCandidate())
+					if events != nil || calls != 2 {
+						t.Fatal("invalid text response returned partial events or was retried")
+					}
+					classified := assertTextEventDiagnostic(t, err, tc, index, 2)
+					wantFinish := FinishReason(finish)
+					if finish == "token=hidden-secret" {
+						wantFinish = ""
+					}
+					if classified.FinishReason() != wantFinish || classified.ContentLength() != len(content) || classified.ParseCategory() != "" {
+						t.Fatal("lost envelope metadata or retained unsafe finish reason")
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestClientTextSyntaxDiagnosticsPreserveEnvelope(t *testing.T) {
+	for _, tc := range []struct {
+		content  string
+		category ParseCategory
+	}{
+		{" \n\t", ParseEmpty},
+		{"token=hidden-secret", ParseInvalidJSON},
+		{`{"events":[`, ParseUnexpectedEOF},
+		{`{"events":[]} token=hidden-secret`, ParseTrailingJSON},
+		{`["token=hidden-secret"]`, ParseNonObject},
+	} {
+		client, err := NewClientWithHTTPClient(Config{
+			Provider: ProviderVolcano, BaseURL: "https://text-diagnostic.invalid", APIKey: testAPIKey,
+			Model: "shared-text-model", TimeoutSec: 2,
+		}, &http.Client{Transport: textDiagnosticTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(textProtocolResponse(tc.content, 1))))}, nil
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events, err := client.ScoreEvents(context.Background(), textProtocolCandidate())
+		classified, ok := err.(*Error)
+		if !ok || events != nil || classified.ParseCategory() != tc.category || classified.FinishReason() != FinishStop || classified.ContentLength() != len(tc.content) || classified.Attempts != 1 {
+			t.Fatal("lost text syntax or envelope diagnostic")
+		}
+		if classified.EventCategory() != "" || classified.EventCount() != 0 || classified.ScoreField() != "" || classified.ScoreReason() != "" || errors.Unwrap(err) != nil {
+			t.Fatal("syntax error retained event fields or parser cause")
+		}
+		wire, marshalErr := json.Marshal(err)
+		if marshalErr != nil || strings.Contains(fmt.Sprintf("%v %+v %#v %s", err, err, err, wire), "hidden-secret") {
+			t.Fatal("syntax diagnostic retained sensitive input")
+		}
 	}
 }
 

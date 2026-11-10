@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -1044,22 +1043,40 @@ void main() {
   });
 
   test('共享错误码 fixture 驱动管理版中文诊断且隐藏敏感材料', () async {
-    final fixture = jsonDecode(
-      File('../testdata/highlight_error_contract.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    // Mirrors the Go stable codes and their localized copy. Kept inline so the
+    // contract lives with the client that renders it, not in a shared fixture.
+    const contract = <Map<String, String>>[
+      {'code': 'HIGHLIGHT_CONFIG_INVALID', 'message': '高光配置无效，请检查模型服务、模型和服务地址等配置'},
+      {'code': 'HIGHLIGHT_REQUEST_INVALID', 'message': '高光评分请求无效，请检查高光配置后重试'},
+      {'code': 'HIGHLIGHT_UNAUTHORIZED', 'message': '高光服务授权失败，请重新登录或联系管理员'},
+      {'code': 'HIGHLIGHT_QUOTA_EXCEEDED', 'message': '高光服务配额已用尽，请调整配额或稍后再试'},
+      {'code': 'HIGHLIGHT_PROVIDER_TIMEOUT', 'message': '高光模型服务响应超时，请稍后重试'},
+      {'code': 'HIGHLIGHT_PROVIDER_UNAVAILABLE', 'message': '高光模型服务暂不可用，请稍后重试'},
+      {'code': 'HIGHLIGHT_RESPONSE_INVALID', 'message': '高光模型服务响应协议无效，请检查模型服务配置或联系管理员'},
+      {'code': 'HIGHLIGHT_CANCELED', 'message': '高光评分已取消'},
+      {'code': 'HIGHLIGHT_AUDIO_ANALYSIS_FAILED', 'message': '音频分析失败：请检查源片音轨、音频解码与本机音频工具。'},
+      {'code': 'HIGHLIGHT_TRANSCRIPT_FAILED', 'message': '转写失败：请检查 Whisper 模型、音频输入与本机转写工具。'},
+      {'code': 'HIGHLIGHT_LOCAL_MODEL_CONFIG_INVALID', 'message': '本地模型配置无效：请检查回环 Base URL、模型、超时与凭据设置。'},
+      {'code': 'HIGHLIGHT_LOCAL_ENDPOINT_REJECTED', 'message': '本地模型端点被拒绝：仅允许本机回环地址，且不得使用重定向。'},
+      {'code': 'HIGHLIGHT_LOCAL_SECRET_UNAVAILABLE', 'message': '本地模型凭据不可用：请重新输入本机 API Key；秘密内容已隐藏。'},
+      {'code': 'HIGHLIGHT_LOCAL_MODEL_UNAVAILABLE', 'message': '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。'},
+      {'code': 'HIGHLIGHT_AUDIO_FEATURES_INVALID', 'message': '音频特征无效：请检查特征 schema、数值与时间范围。'},
+      {'code': 'HIGHLIGHT_ANALYSIS_CHAIN_INVALID', 'message': '高光分析链无效：请检查分析链版本与配置引用。'},
+      {'code': 'HIGHLIGHT_AMBIGUOUS_EXECUTION', 'message': '高光执行快照无法判定：请重新读取任务详情，不会改用当前全局配置。'},
+      {'code': 'HIGHLIGHT_LOCAL_VISION_FAILED', 'message': '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。'},
+    ];
     final api = _TrackApi();
     final state = await _loggedState(api);
     addTearDown(state.dispose);
     final store = state.highlightConfig;
-    for (final rawCase in fixture['cases'] as List<dynamic>) {
-      final item = rawCase as Map<String, dynamic>;
+    for (final item in contract) {
       api.highlightLoadError = ApiException(
         400,
-        item['code'] as String,
+        item['code']!,
         'sk-live-secret 台词正文 raw model response',
       );
       await store.load();
-      expect(store.error, item['admin_message'], reason: item['code']);
+      expect(store.error, item['message'], reason: item['code']);
       expect(store.error, isNot(contains('sk-live-secret')));
       expect(store.error, isNot(contains('台词正文')));
       expect(store.error, isNot(contains('raw model response')));

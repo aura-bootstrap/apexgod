@@ -62,17 +62,36 @@ func ValidSHA256(value string) bool {
 }
 
 type Execution struct {
-	ServerConfigRef          *ConfigRef            `json:"server_config_ref,omitempty"`
-	DevelopmentConfigVersion int64                 `json:"development_config_version,omitempty"`
-	SecretRevision           string                `json:"secret_revision,omitempty"`
-	AnalysisChain            domain.AnalysisChain  `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema       string                `json:"audio_feature_schema,omitempty"`
-	PromptVersion            string                `json:"prompt_version,omitempty"`
-	ModelExecution           domain.ModelExecution `json:"model_execution,omitempty"`
-	ScoreRoute               domain.ScoreRoute     `json:"score_route,omitempty"`
-	LocalConfigVersion       int64                 `json:"local_config_version,omitempty"`
-	LocalConfigSHA256        string                `json:"local_config_sha256,omitempty"`
-	LocalVision              *LocalVisionExecution `json:"local_vision,omitempty"`
+	ServerConfigRef          *ConfigRef               `json:"server_config_ref,omitempty"`
+	DevelopmentConfigVersion int64                    `json:"development_config_version,omitempty"`
+	SecretRevision           string                   `json:"secret_revision,omitempty"`
+	AnalysisChain            domain.AnalysisChain     `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema       string                   `json:"audio_feature_schema,omitempty"`
+	PromptVersion            string                   `json:"prompt_version,omitempty"`
+	ModelExecution           domain.ModelExecution    `json:"model_execution,omitempty"`
+	ScoreRoute               domain.ScoreRoute        `json:"score_route,omitempty"`
+	LocalConfigVersion       int64                    `json:"local_config_version,omitempty"`
+	LocalConfigSHA256        string                   `json:"local_config_sha256,omitempty"`
+	LocalVision              *LocalVisionExecution    `json:"local_vision,omitempty"`
+	Center                   *CenterExecutionIdentity `json:"center,omitempty"`
+}
+
+// CenterExecutionIdentity stores the caller's SHA256 of the validated complete
+// schema2 snapshot's canonical json.Marshal bytes, including analysis, media, VAD,
+// vision, bindings, component identities and export. Export supports source preparation and resume.
+type CenterExecutionIdentity struct {
+	SnapshotSHA256 string              `json:"snapshot_sha256"`
+	Export         domain.FrozenExport `json:"export"`
+}
+
+func (c CenterExecutionIdentity) Validate() error {
+	if !ValidSHA256(c.SnapshotSHA256) {
+		return fmt.Errorf("%w: invalid center snapshot hash", ErrAmbiguousExecution)
+	}
+	if err := c.Export.Validate(); err != nil {
+		return fmt.Errorf("%w: invalid center export: %v", ErrAmbiguousExecution, err)
+	}
+	return nil
 }
 
 // LocalVisionExecution is public immutable identity only. SecretRevision is an
@@ -87,19 +106,20 @@ type LocalVisionExecution struct {
 }
 
 type Selected struct {
-	Seq             int      `json:"seq"`
-	HighlightID     string   `json:"highlight_id"`
-	EpisodeNumber   int      `json:"episode"`
-	SourcePath      string   `json:"source_path"`
-	SourceSize      int64    `json:"source_size"`
-	SourceMTimeNS   int64    `json:"source_mtime_ns"`
-	StartSec        float64  `json:"start_sec"`
-	EndSec          float64  `json:"end_sec"`
-	Title           string   `json:"title"`
-	Score           float64  `json:"score"`
-	Reason          string   `json:"reason"`
-	Tags            []string `json:"tags"`
-	RawRelativePath string   `json:"raw_relative_path"`
+	Seq             int                       `json:"seq"`
+	HighlightID     string                    `json:"highlight_id"`
+	EpisodeNumber   int                       `json:"episode"`
+	SourcePath      string                    `json:"source_path"`
+	SourceSize      int64                     `json:"source_size"`
+	SourceMTimeNS   int64                     `json:"source_mtime_ns"`
+	StartSec        float64                   `json:"start_sec"`
+	EndSec          float64                   `json:"end_sec"`
+	Title           string                    `json:"title"`
+	Score           float64                   `json:"score"`
+	Reason          string                    `json:"reason"`
+	Tags            []string                  `json:"tags"`
+	RawRelativePath string                    `json:"raw_relative_path"`
+	SourceCut       *domain.SourceCutEvidence `json:"source_cut,omitempty"`
 }
 
 type Catalog struct {
@@ -129,7 +149,7 @@ func SchemaVersionForExecution(execution Execution) (int, error) {
 }
 
 func (e Execution) hasAudioTextIdentity() bool {
-	return e.AnalysisChain != "" || e.AudioFeatureSchema != "" || e.PromptVersion != "" || e.ModelExecution != "" || e.ScoreRoute != "" || e.LocalConfigVersion != 0 || e.LocalConfigSHA256 != "" || e.LocalVision != nil
+	return e.AnalysisChain != "" || e.AudioFeatureSchema != "" || e.PromptVersion != "" || e.ModelExecution != "" || e.ScoreRoute != "" || e.LocalConfigVersion != 0 || e.LocalConfigSHA256 != "" || e.LocalVision != nil || e.Center != nil
 }
 
 func (e Execution) validateLegacy() error {
@@ -167,6 +187,9 @@ func (e Execution) validateAudioText() error {
 	}
 	switch execution {
 	case domain.ModelExecutionLocal:
+		if e.Center != nil {
+			return fmt.Errorf("%w: local execution cannot carry center identity", ErrAmbiguousExecution)
+		}
 		if route != domain.ScoreRouteLoopback || e.LocalConfigVersion < 1 || !ValidSHA256(e.LocalConfigSHA256) || e.DevelopmentConfigVersion < 0 {
 			return fmt.Errorf("%w: local execution requires loopback routing and public config identity", ErrAmbiguousExecution)
 		}
@@ -182,6 +205,9 @@ func (e Execution) validateAudioText() error {
 			}
 		}
 	case domain.ModelExecutionCloud:
+		if e.Center != nil {
+			return fmt.Errorf("%w: cloud execution cannot carry center identity", ErrAmbiguousExecution)
+		}
 		if e.LocalVision != nil {
 			return fmt.Errorf("%w: cloud execution cannot carry local vision identity", ErrAmbiguousExecution)
 		}
@@ -197,6 +223,18 @@ func (e Execution) validateAudioText() error {
 		default:
 			return fmt.Errorf("%w: cloud execution cannot use loopback routing", ErrAmbiguousExecution)
 		}
+	case domain.ModelExecutionCenter:
+		if route != domain.ScoreRouteCenter || e.Center == nil {
+			return fmt.Errorf("%w: center execution requires center routing and frozen identity", ErrAmbiguousExecution)
+		}
+		if e.ServerConfigRef != nil || e.DevelopmentConfigVersion != 0 || e.SecretRevision != "" || e.LocalConfigVersion != 0 || e.LocalConfigSHA256 != "" || e.LocalVision != nil {
+			return fmt.Errorf("%w: center execution cannot carry legacy or local identity", ErrAmbiguousExecution)
+		}
+		if err := e.Center.Validate(); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w: unsupported model execution", ErrAmbiguousExecution)
 	}
 	return nil
 }

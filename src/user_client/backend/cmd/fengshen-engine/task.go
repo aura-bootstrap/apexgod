@@ -110,20 +110,8 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "任务功能不可用(任务库打开失败)")
 		return
 	}
-	var req struct {
-		TaskMode     string   `json:"task_mode"`
-		Name         string   `json:"name"`
-		SrcDir       string   `json:"src_dir"`
-		EpisodeRegex string   `json:"episode_regex"`
-		EpisodeFiles []string `json:"episode_files"`
-		MasterFile   string   `json:"master_file"` // 自定义母版(空=引擎拼接模式)
-		OutDir       string   `json:"out_dir"`
-		OutName      string   `json:"out_name"`
-		Target       int      `json:"target"`
-		RunNow       bool     `json:"run_now"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求解析失败")
+	var req taskCreateRequest
+	if !decodeTaskCreate(w, r, &req) {
 		return
 	}
 	mode, err := store.ParseTaskMode(req.TaskMode)
@@ -168,7 +156,14 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if mode == store.TaskModeHighlight {
+	var centerExecution *config.FrozenCenterExecution
+	if mode == store.TaskModeHighlight && req.ModelExecution == "center" {
+		var ok bool
+		centerExecution, ok = s.prepareCenterHighlight(w, r, req)
+		if !ok {
+			return
+		}
+	} else if mode == store.TaskModeHighlight {
 		public, err := s.highlightManager().LoadPublic()
 		if err != nil {
 			writeHighlightConfigError(w, err)
@@ -220,10 +215,45 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
 	}
+	var centerTimbre *config.FrozenCenterTimbre
+	if mode != store.TaskModeHighlight && req.ModelExecution == "center" {
+		var ok bool
+		centerTimbre, ok = s.prepareCenterTimbre(w, r, cfg)
+		if !ok {
+			return
+		}
+	}
 	snap, err := config.MarshalTaskSnapshot(cfg, mode, cfg.VersionsPerProcess)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if centerExecution != nil {
+		// The legacy highlight block carries executable/cache/weight paths. Schema2
+		// freezes its media allowlist separately and must not persist that block.
+		var object map[string]json.RawMessage
+		if err = json.Unmarshal(snap, &object); err == nil {
+			delete(object, "highlight")
+			delete(object, "env") // Installer URLs and executable locations are not execution identity.
+			snap, err = json.Marshal(object)
+		}
+		var encoded string
+		if err == nil {
+			encoded, err = config.WithCenterHighlightExecution(string(snap), *centerExecution)
+		}
+		if err != nil {
+			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_center_execution_invalid", "中心高光快照无效")
+			return
+		}
+		snap = []byte(encoded)
+	}
+	if centerTimbre != nil {
+		encoded, err := config.WithCenterTimbre(string(snap), centerTimbre)
+		if err != nil {
+			modelCenterError(w, 422, "center_timbre_invalid", "中心音色快照无效")
+			return
+		}
+		snap = []byte(encoded)
 	}
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
 
@@ -338,8 +368,34 @@ func taskModeFromTask(tk *store.Task) (store.TaskMode, error) {
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	var cfg *config.Config
 	if tk.ParamsJSON != "" {
-		var err error
-		cfg, err = config.DecodeLocal([]byte(tk.ParamsJSON))
+		timbreSnapshot, timbreErr := config.CenterTimbreFromTask(tk.ParamsJSON)
+		if timbreErr != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, timbreErr)
+		}
+		localJSON := []byte(tk.ParamsJSON)
+		if timbreSnapshot != nil {
+			mode, err := taskModeFromTask(tk)
+			if err != nil || mode == store.TaskModeHighlight {
+				return nil, fmt.Errorf("任务 %d 中心音色快照与模式不一致", tk.ID)
+			}
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(localJSON, &object); err != nil {
+				return nil, err
+			}
+			delete(object, "center_timbre")
+			localJSON, _ = json.Marshal(object)
+		}
+		center, err := config.CenterHighlightExecutionFromTask(tk.ParamsJSON)
+		if err == nil {
+			if center != nil {
+				if tk.Mode != store.TaskModeHighlight {
+					return nil, fmt.Errorf("任务 %d 中心快照与模式不一致", tk.ID)
+				}
+				cfg, err = config.DecodeCenterTaskLocal([]byte(tk.ParamsJSON))
+			} else {
+				cfg, err = config.DecodeLocal(localJSON)
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 		}
@@ -424,6 +480,24 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	cfg, err := cfgFromTask(tk)
 	if err != nil {
 		return err
+	}
+	var centerTimbre *config.FrozenCenterTimbre
+	if mode != store.TaskModeHighlight && tk.ParamsJSON != "" {
+		centerTimbre, err = config.CenterTimbreFromTask(tk.ParamsJSON)
+		if err != nil {
+			return err
+		}
+		if centerTimbre != nil && s.guard == nil {
+			return errors.New("center_authorization_required")
+		}
+	}
+	centerTask := false
+	if mode == store.TaskModeHighlight {
+		snapshot, err := config.CenterHighlightExecutionFromTask(tk.ParamsJSON)
+		if err != nil {
+			return err
+		}
+		centerTask = snapshot != nil
 	}
 	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
 	if tk.ParamVersion > 0 {
@@ -532,7 +606,15 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	go s.consume(events, tk.ID)
 	go func() {
 		var runErr error
-		if mode == store.TaskModeHighlight {
+		if centerTimbre != nil {
+			runErr = runCenterTaskToCompletion(events, func(inner chan<- engine.Event) error {
+				return s.runCenterTimbreTask(ctx, tk, cfg, vf, taskInfo, inner, *centerTimbre)
+			})
+		} else if centerTask {
+			runErr = runCenterTaskToCompletion(events, func(inner chan<- engine.Event) error {
+				return s.runHighlightTask(ctx, tk, cfg, vf, taskInfo, inner)
+			})
+		} else if mode == store.TaskModeHighlight {
 			runErr = s.runHighlightTask(ctx, tk, cfg, vf, taskInfo, events)
 		} else {
 			runErr = engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events)

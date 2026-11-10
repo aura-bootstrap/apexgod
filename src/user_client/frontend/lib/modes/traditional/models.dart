@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'highlight_models.dart';
 
 export 'highlight_models.dart';
+export 'highlight_export_models.dart';
 
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 /// 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。

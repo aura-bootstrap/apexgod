@@ -3,10 +3,10 @@ package engine
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
+	"fengshen-slicer/internal/compose"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/sysinfo"
@@ -83,7 +83,18 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	}
 	started := time.Now()
 	var outPath string
+	validated := false
 	err = ffmpeg.RunWithMinRetry(ctx, func(attemptCtx context.Context) error {
+		validated = false
+		if opts.ValidateOutput != nil {
+			attemptCtx = compose.WithOutputValidator(attemptCtx, func(validationCtx context.Context, path string) error {
+				if err := opts.ValidateOutput(validationCtx, source, path); err != nil {
+					return err
+				}
+				validated = true
+				return nil
+			})
+		}
 		var attemptErr error
 		outPath, attemptErr = ops.composeVersion(attemptCtx, r, params, source.Seq, "xx", batch, prepared.cfg, source.Path, workDir,
 			func(msg string) {
@@ -114,14 +125,19 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 		}
 	}
 	if err != nil {
-		return fail(source, SourceStageCompose, err, stat(false)), nil
+		stage := SourceStageCompose
+		if compose.IsOutputValidationError(err) {
+			stage = SourceStageOutput
+		}
+		return fail(source, stage, err, stat(false)), nil
 	}
 	if outPath == "" {
 		return fail(source, SourceStageOutput, fmt.Errorf("传统生成未返回成片路径"), stat(false)), nil
 	}
-	if opts.ValidateOutput != nil {
+	// Alternate compose implementations may not support the pre-publication hook.
+	// Their returned paths have no proven ownership and must never be deleted here.
+	if opts.ValidateOutput != nil && !validated {
 		if err := opts.ValidateOutput(ctx, source, outPath); err != nil {
-			_ = os.Remove(outPath)
 			return fail(source, SourceStageOutput, err, stat(false)), nil
 		}
 	}

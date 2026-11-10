@@ -484,6 +484,71 @@ func TestAnalyzeStreamingTargetReachedStopsOnlyAnalysis(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestAnalyzeStreamingWaitsForEpisodeReviewsBeforeNextEpisode(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, workers: 1})
+	h.sequencer.CloseAndWait()
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	review := AudioTextReviewFunc(h.options, h.deps)
+	var err error
+	h.sequencer, err = NewReviewSequencer(h.analysisCtx, 1, 8, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return domain.CandidateEvaluation{}, nil
+		}
+		return review(ctx, request)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.sequencer.CloseAndWait)
+	firstComplete, secondStarted := make(chan struct{}), make(chan struct{})
+	var firstOnce, secondOnce sync.Once
+	h.transcriber.onEmit = func(episode, index int) {
+		if episode == 1 && index == len(h.transcriber.commitsByEp[1])-1 {
+			firstOnce.Do(func() { close(firstComplete) })
+		}
+		if episode == 2 {
+			secondOnce.Do(func() { close(secondStarted) })
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := h.run()
+		done <- runErr
+	}()
+	t.Cleanup(func() {
+		unblock()
+		h.taskCancel()
+	})
+	select {
+	case <-firstComplete:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first episode did not finish transcription")
+	}
+	startedEarly := false
+	select {
+	case <-secondStarted:
+		startedEarly = true
+	case <-time.After(100 * time.Millisecond):
+	}
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("review release did not finish analysis")
+	}
+	if startedEarly || h.transcriber.callCount() != 1 || !h.targetFlag.Load() {
+		t.Fatalf("next episode started before prior reviews settled: early=%v calls=%d target=%v", startedEarly, h.transcriber.callCount(), h.targetFlag.Load())
+	}
+}
+
 func TestAnalyzeStreamingUserCancelUnwindsCleanly(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 2, duration: 600, starts: longStreamStarts(15)})

@@ -13,12 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted
 // process identity cache is intentionally in-memory and must not be recreated.
 type modelCenterClient interface {
+	RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error)
 	Inspect(context.Context) (integration.Status, error)
 	EnsureRunning(context.Context) (integration.Status, error)
 	Dependencies(context.Context) (integration.DependencySnapshot, error)
@@ -27,7 +28,7 @@ type modelCenterClient interface {
 func (s *server) modelCenter() (modelCenterClient, error) {
 	s.modelCenterOnce.Do(func() {
 		if s.modelCenterClient == nil {
-			s.modelCenterClient, s.modelCenterErr = integration.NewClient(integration.DefaultConfig())
+			s.modelCenterClient, s.modelCenterErr = integration.NewFromEnv()
 		}
 	})
 	return s.modelCenterClient, s.modelCenterErr
@@ -171,7 +172,12 @@ func (s *server) handleModelCenterOpen(w http.ResponseWriter, r *http.Request) {
 		if state.IdentityState != "confirmed" || state.ProcessState != "running" || !state.UIAssetsReady || (state.HealthState != "ready" && state.HealthState != "healthy" && state.HealthState != "degraded" && state.HealthState != "read_only") {
 			err = errors.New("center_identity_unconfirmed")
 		} else {
-			state.URL, err = modelCenterRootURL(state.URL)
+			// The external center has no built-in web UI and reports no URL; an empty
+			// value is a confirmed status. A reported URL is still validated strictly,
+			// because a malformed one means the client is talking to the wrong thing.
+			if state.URL != "" {
+				state.URL, err = modelCenterRootURL(state.URL)
+			}
 		}
 	}
 	if err != nil {

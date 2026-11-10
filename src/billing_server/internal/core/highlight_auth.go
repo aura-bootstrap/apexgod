@@ -14,8 +14,9 @@ import (
 type HighlightAuthPurpose string
 
 const (
-	HighlightAuthResolve HighlightAuthPurpose = "resolve"
-	HighlightAuthScore   HighlightAuthPurpose = "score"
+	HighlightAuthPolicyResolve HighlightAuthPurpose = "policy-resolve"
+	HighlightAuthResolve       HighlightAuthPurpose = "resolve"
+	HighlightAuthScore         HighlightAuthPurpose = "score"
 
 	CodeHighlightUnauthorized = "HIGHLIGHT_UNAUTHORIZED"
 	CodeHighlightQuota        = "HIGHLIGHT_QUOTA_EXCEEDED"
@@ -60,6 +61,8 @@ type HighlightExecutionSnapshot struct {
 }
 
 type HighlightAuthResponse struct {
+	PolicyRef  *HighlightExportPolicyRef   `json:"policy_ref,omitempty"`
+	Policy     *HighlightExportPolicy      `json:"policy,omitempty"`
 	OK         bool                        `json:"ok"`
 	Code       string                      `json:"code,omitempty"`
 	Message    string                      `json:"message,omitempty"`
@@ -165,8 +168,8 @@ func (s *Server) AuthorizeHighlight(ctx context.Context, req HighlightAuthReques
 	if req.SourceIP == "" {
 		return highlightAuthError(cerr(CodeBadRequest, "source_ip 必填"))
 	}
-	if req.Purpose != HighlightAuthResolve && req.Purpose != HighlightAuthScore {
-		return highlightAuthError(cerr(CodeBadRequest, "highlightauth purpose 须为 resolve 或 score"))
+	if req.Purpose != HighlightAuthResolve && req.Purpose != HighlightAuthScore && req.Purpose != HighlightAuthPolicyResolve {
+		return highlightAuthError(cerr(CodeBadRequest, "highlightauth purpose 须为 resolve、score 或 policy-resolve"))
 	}
 	if !highlightIDPattern.MatchString(req.TaskID) {
 		return highlightAuthError(cerr(CodeBadRequest, "task_id 非法"))
@@ -174,7 +177,10 @@ func (s *Server) AuthorizeHighlight(ctx context.Context, req HighlightAuthReques
 	if req.Purpose == HighlightAuthScore && !highlightIDPattern.MatchString(req.RequestID) {
 		return highlightAuthError(cerr(CodeBadRequest, "score request_id 非法"))
 	}
-	if req.Purpose == HighlightAuthResolve && (req.RequestID != "" || req.Usage != nil) {
+	if req.Purpose == HighlightAuthPolicyResolve && req.ConfigRef != nil {
+		return highlightAuthError(cerr(CodeBadRequest, "policy-resolve 不接受云配置引用"))
+	}
+	if (req.Purpose == HighlightAuthResolve || req.Purpose == HighlightAuthPolicyResolve) && (req.RequestID != "" || req.Usage != nil) {
 		return highlightAuthError(cerr(CodeBadRequest, "resolve 不得携带 request_id 或 usage"))
 	}
 	if req.Purpose == HighlightAuthScore && req.ConfigRef == nil {
@@ -224,6 +230,14 @@ func (s *Server) AuthorizeHighlight(ctx context.Context, req HighlightAuthReques
 		if err := highlightSignedID(taskInfo, "request_id", req.RequestID); err != nil {
 			return highlightAuthError(err)
 		}
+	}
+	if req.Purpose == HighlightAuthPolicyResolve {
+		version, err := s.GetHighlightExportPolicy(ctx, 0)
+		if err != nil {
+			return highlightAuthError(err)
+		}
+		return HighlightAuthResponse{OK: true, Principal: card.PK, DeviceID: card.DeviceID, ExpiresAt: card.ExpiresAt,
+			Policy: &version.Policy, PolicyRef: &HighlightExportPolicyRef{Kind: "highlight_export", Version: version.Version, SHA256: version.SHA256}}
 	}
 	execution, err := s.ResolveHighlightExecution(ctx, req.ConfigRef)
 	if err != nil {

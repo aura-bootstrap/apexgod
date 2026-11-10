@@ -308,7 +308,7 @@ func remoteError(status int, data []byte) *Error {
 	code := CodeProviderFailure
 	if envelope.Error != nil {
 		switch envelope.Error.Code {
-		case CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeQuotaExceeded, CodeConfigInvalid,
+		case CodeExportPolicyMissing, CodeExportPolicyChanged, CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeQuotaExceeded, CodeConfigInvalid,
 			CodeConfigNotFound, CodeConfigChanged, CodeAudioFeaturesInvalid, CodeAnalysisChainInvalid,
 			CodeProviderTimeout, CodeProviderUnavailable, CodeProviderResponse, CodeProviderFailure, CodeRateLimited, CodeTemporarilyUnavailable:
 			code = envelope.Error.Code

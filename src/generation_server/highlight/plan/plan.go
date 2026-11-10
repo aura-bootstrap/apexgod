@@ -162,6 +162,7 @@ func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analy
 			SourceMTimeNS:   info.ModTime().UnixNano(),
 			StartSec:        highlight.StartSec,
 			EndSec:          highlight.EndSec,
+			SourceCut:       highlight.SourceCut,
 			Title:           highlight.Title,
 			Score:           highlight.FinalScore,
 			Reason:          highlight.Reason,

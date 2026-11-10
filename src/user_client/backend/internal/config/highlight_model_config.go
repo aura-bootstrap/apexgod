@@ -22,6 +22,8 @@ const (
 
 var ErrHighlightAmbiguousExecution = errors.New("HIGHLIGHT_AMBIGUOUS_EXECUTION")
 
+var ErrHighlightCenterExecutionNotIntegrated = errors.New("highlight_center_execution_not_integrated")
+
 // HighlightConfig is the versioned public model configuration stored on this
 // device. SecretRevision contains only an opaque local DPAPI revision, never a
 // server secret identifier or plaintext credential.
@@ -152,6 +154,10 @@ func (c HighlightConfig) Public() HighlightCfg {
 }
 
 func (c HighlightConfig) Validate() error {
+	// Center is a separate schema2 contract, never an old URL/provider config.
+	if c.ModelExecution == string(domain.ModelExecutionCenter) || c.ScoreRoute == string(domain.ScoreRouteCenter) {
+		return ErrHighlightCenterExecutionNotIntegrated
+	}
 	if c.Version < 0 {
 		return FieldError{Field: "version", Msg: "不能为负数"}
 	}
@@ -326,6 +332,9 @@ func (s HighlightExecutionSnapshot) hasAudioTextIdentity() bool {
 func IsLegacyHighlightExecution(s HighlightExecutionSnapshot) bool { return !s.hasAudioTextIdentity() }
 
 func (s HighlightExecutionSnapshot) Validate() error {
+	if s.ModelExecution == string(domain.ModelExecutionCenter) || s.ScoreRoute == string(domain.ScoreRouteCenter) {
+		return ErrHighlightCenterExecutionNotIntegrated
+	}
 	if err := s.ConfigRef.Validate(); err != nil {
 		return err
 	}
@@ -358,6 +367,8 @@ func (s HighlightExecutionSnapshot) Validate() error {
 		if s.LocalConfigVersion != 0 || s.LocalConfigSHA256 != "" || s.ConfigRef.SecretRevision == "" {
 			return fmt.Errorf("云端 Highlight API 执行引用无效")
 		}
+	default:
+		return ErrHighlightAmbiguousExecution
 	}
 	return nil
 }

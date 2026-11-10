@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/centerclient"
 )
 
 const (
@@ -134,6 +136,66 @@ type Config struct {
 	ModelExecution     string            `json:"model_execution,omitempty"`
 	ScoreRoute         string            `json:"score_route,omitempty"`
 	LocalVision        LocalVisionConfig `json:"local_vision"`
+	// Contract storage only; old execution entrypoints must fail closed.
+	CenterExecution *FrozenCenterExecution `json:"center_execution,omitempty"`
+}
+
+var ErrCenterExecutionNotIntegrated = errors.New("highlight_center_execution_not_integrated")
+
+type CenterExecutionBinding struct {
+	Binding   integration.ExecutionBindingRef   `json:"binding"`
+	Component integration.ExecutionComponentRef `json:"component"`
+}
+
+type CenterMediaConfig = domain.CenterMediaConfig
+
+type FrozenCenterExecution domain.FrozenCenterExecution[AnalysisConfig, CenterExecutionBinding]
+
+func (s FrozenCenterExecution) Validate() error {
+	return domain.FrozenCenterExecution[AnalysisConfig, CenterExecutionBinding](s).Validate(func(a AnalysisConfig) error {
+		// Reuse established analysis validation without copying URL/path fields
+		// into schema2. These fixed legacy values exist only in this local probe.
+		probe := DefaultConfig()
+		probe.Analysis = a
+		probe.AnalysisChain = s.AnalysisChain
+		probe.AudioFeatureSchema = s.AudioFeatureSchema
+		probe.PromptVersion = s.PromptVersion
+		probe.Scoring.Model = "center-validation"
+		return probe.Validate()
+	}, func(b CenterExecutionBinding) (string, string, string, error) {
+		if err := b.Binding.Validate(); err != nil {
+			return "", "", "", err
+		}
+		return b.Binding.Scene, b.Component.ID, b.Component.Protocol, b.Component.Validate(b.Binding.Scene)
+	})
+}
+
+func MarshalFrozenCenterExecution(snapshot FrozenCenterExecution) ([]byte, error) {
+	if err := snapshot.Validate(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(snapshot)
+}
+
+func DecodeFrozenCenterExecution(data []byte) (FrozenCenterExecution, error) {
+	var snapshot FrozenCenterExecution
+	err := json.Unmarshal(data, &snapshot)
+	return snapshot, err
+}
+
+// Preserve strict schema2 validation even inside the legacy Config wrapper.
+func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
+	type wire FrozenCenterExecution
+	var decoded wire
+	if err := domain.DecodeCenterJSON(data, &decoded); err != nil {
+		return err
+	}
+	candidate := FrozenCenterExecution(decoded)
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*s = candidate
+	return nil
 }
 
 type ConfigRef struct {
@@ -272,6 +334,15 @@ func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
 func fieldError(field, msg string) error { return FieldError{Field: field, Msg: msg} }
 
 func (c Config) Validate() error {
+	if c.CenterExecution != nil {
+		if err := c.CenterExecution.Validate(); err != nil {
+			return err
+		}
+		return ErrCenterExecutionNotIntegrated
+	}
+	if c.ModelExecution == string(domain.ModelExecutionCenter) || c.ScoreRoute == string(domain.ScoreRouteCenter) {
+		return ErrCenterExecutionNotIntegrated
+	}
 	if c.Version < 0 {
 		return fieldError("version", "不能为负数")
 	}

@@ -8,8 +8,9 @@ import (
 type ModelExecution string
 
 const (
-	ModelExecutionLocal ModelExecution = "local"
-	ModelExecutionCloud ModelExecution = "cloud"
+	ModelExecutionLocal  ModelExecution = "local"
+	ModelExecutionCloud  ModelExecution = "cloud"
+	ModelExecutionCenter ModelExecution = "center"
 )
 
 type ScoreRoute string
@@ -18,6 +19,7 @@ const (
 	ScoreRouteLoopback     ScoreRoute = "loopback"
 	ScoreRouteHighlightAPI ScoreRoute = "highlight_api"
 	ScoreRouteDirect       ScoreRoute = "direct"
+	ScoreRouteCenter       ScoreRoute = "center"
 )
 
 type ExecutionClient string
@@ -37,7 +39,7 @@ var (
 func ParseModelExecution(value string) (ModelExecution, error) {
 	execution := ModelExecution(value)
 	switch execution {
-	case ModelExecutionLocal, ModelExecutionCloud:
+	case ModelExecutionLocal, ModelExecutionCloud, ModelExecutionCenter:
 		return execution, nil
 	default:
 		return "", ErrInvalidModelExecution
@@ -47,7 +49,7 @@ func ParseModelExecution(value string) (ModelExecution, error) {
 func ParseScoreRoute(value string) (ScoreRoute, error) {
 	route := ScoreRoute(value)
 	switch route {
-	case ScoreRouteLoopback, ScoreRouteHighlightAPI, ScoreRouteDirect:
+	case ScoreRouteLoopback, ScoreRouteHighlightAPI, ScoreRouteDirect, ScoreRouteCenter:
 		return route, nil
 	default:
 		return "", ErrInvalidScoreRoute
@@ -80,7 +82,8 @@ func ValidateExecutionRoute(client ExecutionClient, execution ModelExecution, ro
 	if err != nil {
 		return err
 	}
-	valid := parsedExecution == ModelExecutionLocal && parsedRoute == ScoreRouteLoopback
+	valid := parsedExecution == ModelExecutionLocal && parsedRoute == ScoreRouteLoopback ||
+		parsedExecution == ModelExecutionCenter && parsedRoute == ScoreRouteCenter
 	switch parsedClient {
 	case ExecutionClientUser:
 		valid = valid || parsedExecution == ModelExecutionCloud && parsedRoute == ScoreRouteHighlightAPI

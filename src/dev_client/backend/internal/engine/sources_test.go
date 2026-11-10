@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -209,12 +210,386 @@ func runQueueForTest(t *testing.T, cfg *config.Config, sources []SourceVersion, 
 }
 
 func runQueueContextInDirForTest(ctx context.Context, workDir string, cfg *config.Config, sources []SourceVersion, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps) error {
-	return withTraditionalSourceCleanup(workDir, func() error {
-		return runSourceVersionQueue(ctx, cfg, nil, workDir, "b", nil, drainEvents(), sources, opts, st, ops.sourceVersionOperations)
+	return runQueueEventsForTest(ctx, workDir, cfg, sources, opts, st, ops, drainEvents())
+}
+
+func runQueueEventsForTest(ctx context.Context, workDir string, cfg *config.Config, sources []SourceVersion, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, events chan<- Event) error {
+	return runFixedSourcesWithCleanup(workDir, opts.BeforeSourceCleanup, events, func() (string, error) {
+		return runSourceVersionQueue(ctx, cfg, nil, workDir, "b", nil, events, sources, opts, st, ops.sourceVersionOperations)
 	})
 }
 
+func takeSourceEvents(events <-chan Event) []Event {
+	var out []Event
+	for {
+		select {
+		case event := <-events:
+			out = append(out, event)
+		default:
+			return out
+		}
+	}
+}
+
+func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
+	for _, scenario := range []string{"empty", "resume-skipped", "all-skip", "success", "fatal", "init-failure", "canceled", "active-canceled", "cleanup-failure"} {
+		for _, mode := range []string{"rejected", "allowed", "nil"} {
+			t.Run(scenario+"/"+mode, func(t *testing.T) {
+				workDir := t.TempDir()
+				sourceDir, err := workspace.CreateSourceDir(workDir, "source_1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg := fixedExportTestConfig()
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				events := make(chan Event, 4096)
+				guardErr := errors.New("center_job_outcome_unresolved")
+				guardCalls := 0
+				var observed []Event
+				opts := SourceOptions{}
+				if mode != "nil" {
+					opts.BeforeSourceCleanup = func() error {
+						guardCalls++
+						observed = append(observed, takeSourceEvents(events)...)
+						for _, event := range observed {
+							if event.Type == EvAllDone {
+								t.Error("EvAllDone emitted before cleanup guard")
+							}
+						}
+						if _, err := os.Stat(sourceDir); err != nil {
+							t.Errorf("source removed before guard: %v", err)
+						}
+						if mode == "rejected" {
+							return guardErr
+						}
+						return nil
+					}
+				}
+				var sources []SourceVersion
+				wantMessage := "无待处理版本"
+				switch scenario {
+				case "resume-skipped":
+					sources = []SourceVersion{{Seq: 1, Path: "unused.mp4"}}
+					store, err := dedup.OpenStore(filepath.Join(workDir, "store"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := store.MarkSkipped(1); err != nil {
+						t.Fatal(err)
+					}
+				case "all-skip":
+					sources = []SourceVersion{{Seq: 1, Path: "unused.mp4"}}
+					opts.PrepareSource = func(_ context.Context, source SourceVersion) (SourceVersion, error) {
+						return source, errors.New("prepare failed")
+					}
+					wantMessage = "完成 1/1"
+				case "success", "fatal":
+					sources = []SourceVersion{{Seq: 1, Path: "raw.mp4"}}
+					wantMessage = "完成 1/1"
+				case "active-canceled":
+					sources = []SourceVersion{{Seq: 1, Path: "unused.mp4"}}
+					opts.PrepareSource = func(ctx context.Context, source SourceVersion) (SourceVersion, error) {
+						cancel()
+						return source, ctx.Err()
+					}
+					wantMessage = "完成 0/1"
+				case "init-failure":
+					opts.FixedExportDurationSec = -1
+				case "canceled":
+					sources = []SourceVersion{{Seq: 1, Path: "unused.mp4"}}
+					cancel()
+					wantMessage = "完成 0/1" // Fixed queues historically return nil on cancellation.
+				case "cleanup-failure":
+					if err := os.Mkdir(filepath.Join(workDir, "source_2"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if scenario == "success" || scenario == "fatal" {
+					st, ops := newFakeSourceStore(1, nil, nil), newFakeSourceOps()
+					if scenario == "fatal" {
+						st.doneErr = errors.New("done write failed")
+					}
+					err = runQueueEventsForTest(ctx, workDir, cfg, sources, opts, st, ops, events)
+					if st.doneErr != nil && !errors.Is(err, st.doneErr) {
+						t.Errorf("run error lost: %v", err)
+					}
+				} else {
+					err = RunSources(ctx, cfg, nil, workDir, "b", nil, nil, events, sources, opts)
+				}
+				if mode == "rejected" && !errors.Is(err, guardErr) {
+					t.Errorf("error=%v want guard rejection", err)
+				}
+				wantError := mode == "rejected" || scenario == "init-failure" || scenario == "cleanup-failure" || scenario == "fatal"
+				if (err != nil) != wantError {
+					t.Errorf("error=%v wantError=%v", err, wantError)
+				}
+				wantCalls := 1
+				if mode == "nil" {
+					wantCalls = 0
+				}
+				if guardCalls != wantCalls {
+					t.Errorf("guard calls=%d want=%d", guardCalls, wantCalls)
+				}
+				observed = append(observed, takeSourceEvents(events)...)
+				allDone, errorEvents, taskDone := 0, 0, 0
+				for _, event := range observed {
+					switch event.Type {
+					case EvAllDone:
+						allDone++
+						if event.Msg != wantMessage {
+							t.Errorf("completion message=%q want=%q", event.Msg, wantMessage)
+						}
+					case EvError:
+						errorEvents++
+					case EvTaskDone:
+						taskDone++
+					}
+				}
+				wantDone := 1
+				if wantError {
+					wantDone = 0
+				}
+				if allDone != wantDone {
+					t.Errorf("EvAllDone count=%d want=%d", allDone, wantDone)
+				}
+				if (scenario == "init-failure" || scenario == "fatal") && errorEvents != 1 {
+					t.Errorf("initialization error events=%d want=1", errorEvents)
+				}
+				if scenario == "all-skip" && taskDone != 1 {
+					t.Errorf("isolated failure events=%d want=1", taskDone)
+				}
+				_, statErr := os.Stat(sourceDir)
+				if mode == "rejected" {
+					if statErr != nil {
+						t.Errorf("rejected cleanup removed source: %v", statErr)
+					}
+				} else if !os.IsNotExist(statErr) {
+					t.Errorf("source not cleaned: %v", statErr)
+				}
+			})
+		}
+	}
+}
+
 // --- tests ---
+
+func TestSourceCompletionWaitsForAllWorkers(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		for _, reject := range []bool{false, true} {
+			t.Run(fmt.Sprintf("dynamic=%t/reject=%t", dynamic, reject), func(t *testing.T) {
+				cfg := sourceTestConfig()
+				cfg.Concurrency.TaskScheduling.VersionsPerTask = 2
+				workDir := t.TempDir()
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				entered := []chan struct{}{make(chan struct{}), make(chan struct{})}
+				release := []chan struct{}{make(chan struct{}), make(chan struct{})}
+				exited := []chan struct{}{make(chan struct{}), make(chan struct{})}
+				st, ops := newFakeSourceStore(2, nil, nil), newFakeSourceOps()
+				events := make(chan Event, 4096)
+				guardErr := errors.New("center_job_outcome_unresolved")
+				guardCalls := 0
+				var observed []Event
+				opts := SourceOptions{
+					PrepareSource: func(_ context.Context, source SourceVersion) (SourceVersion, error) {
+						return source, errors.New("isolated prepare failure")
+					},
+					OnFailure: func(ctx context.Context, source SourceVersion, _ SourceFailureStage, _ error) {
+						index := source.Seq - 1
+						close(entered[index])
+						select {
+						case <-release[index]:
+						case <-ctx.Done():
+						}
+						close(exited[index])
+					},
+					BeforeSourceCleanup: func() error {
+						guardCalls++
+						for _, signal := range exited {
+							select {
+							case <-signal:
+							default:
+								t.Error("guard ran while a worker was blocked")
+							}
+						}
+						st.mu.Lock()
+						if len(st.skipSeqs) != 2 {
+							t.Errorf("guard ran before workers saved state: %v", st.skipSeqs)
+						}
+						st.mu.Unlock()
+						observed = takeSourceEvents(events)
+						for _, event := range observed {
+							if event.Type == EvAllDone {
+								t.Error("EvAllDone emitted before all workers and cleanup")
+							}
+						}
+						if reject {
+							return guardErr
+						}
+						return nil
+					},
+				}
+				sources := []SourceVersion{{Seq: 1, Path: "a"}, {Seq: 2, Path: "b"}}
+				result := make(chan error, 1)
+				if dynamic {
+					queue, err := newDynamicSourceQueue(ctx, cfg, nil, workDir, "b", nil, events, opts, st, ops.sourceVersionOperations, 2)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, source := range sources {
+						if err := queue.Submit(ctx, source); err != nil {
+							t.Fatal(err)
+						}
+					}
+					go func() {
+						err := queue.CloseAndWait(ctx)
+						if again := queue.CloseAndWait(ctx); !errors.Is(again, err) {
+							t.Errorf("repeat close=%v first=%v", again, err)
+						}
+						result <- err
+					}()
+				} else {
+					go func() { result <- runQueueEventsForTest(ctx, workDir, cfg, sources, opts, st, ops, events) }()
+				}
+				for _, signal := range entered {
+					waitDynamicSignal(t, signal, "both workers at barrier")
+				}
+				close(release[0])
+				waitDynamicSignal(t, exited[0], "first worker released")
+				select {
+				case err := <-result:
+					t.Fatalf("run returned with second worker blocked: %v", err)
+				default:
+				}
+				close(release[1])
+				select {
+				case err := <-result:
+					if reject && !errors.Is(err, guardErr) || !reject && err != nil {
+						t.Errorf("run error=%v reject=%t", err, reject)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("run did not finish after both workers exited")
+				}
+				observed = append(observed, takeSourceEvents(events)...)
+				allDone := 0
+				for _, event := range observed {
+					if event.Type == EvAllDone {
+						allDone++
+						if event.Msg != "完成 2/2" {
+							t.Errorf("completion message=%q", event.Msg)
+						}
+					}
+				}
+				wantDone := 1
+				if reject {
+					wantDone = 0
+				}
+				if guardCalls != 1 || allDone != wantDone {
+					t.Errorf("guard calls=%d EvAllDone=%d want=1/%d", guardCalls, allDone, wantDone)
+				}
+			})
+		}
+	}
+}
+
+func TestSourceCleanupGuardJoinsRunError(t *testing.T) {
+	runErr, guardErr := errors.New("run failed"), errors.New("center_job_outcome_unresolved")
+	err := withTraditionalSourceCleanup(t.TempDir(), func() error { return guardErr }, func() error { return runErr })
+	if !errors.Is(err, runErr) || !errors.Is(err, guardErr) {
+		t.Fatalf("joined error=%v", err)
+	}
+}
+
+func TestSourceCleanupGuardAfterWorkers(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		for _, mode := range []string{"unresolved", "allowed", "nil"} {
+			t.Run(fmt.Sprintf("dynamic=%t/%s", dynamic, mode), func(t *testing.T) {
+				workDir := t.TempDir()
+				wav := filepath.Join(workDir, "source_1", "timbre", "retained.wav")
+				prepareErr := errors.New("prepare failed")
+				unresolved := errors.New("center_job_outcome_unresolved")
+				workerFinished := make(chan struct{})
+				guardCalls := 0
+				opts := SourceOptions{
+					PrepareSource: func(_ context.Context, source SourceVersion) (SourceVersion, error) {
+						dir, err := workspace.CreateSourceDir(workDir, "source_1")
+						if err != nil {
+							return source, err
+						}
+						if err := os.MkdirAll(filepath.Join(dir, "timbre"), 0o700); err != nil {
+							return source, err
+						}
+						if err := os.WriteFile(wav, []byte("unknown ack WAV"), 0o600); err != nil {
+							return source, err
+						}
+						return source, prepareErr
+					},
+					OnFailure: func(_ context.Context, _ SourceVersion, _ SourceFailureStage, err error) {
+						if !errors.Is(err, prepareErr) {
+							t.Errorf("prepare error=%v", err)
+						}
+						close(workerFinished)
+					},
+				}
+				if mode != "nil" {
+					opts.BeforeSourceCleanup = func() error {
+						guardCalls++
+						select {
+						case <-workerFinished:
+						default:
+							t.Error("guard ran before worker finished")
+						}
+						if _, err := os.Stat(wav); err != nil {
+							t.Errorf("WAV missing before guard: %v", err)
+						}
+						if mode == "unresolved" {
+							return unresolved
+						}
+						return nil
+					}
+				}
+				st, ops := newFakeSourceStore(1, nil, nil), newFakeSourceOps()
+				sources := []SourceVersion{{Seq: 1, Path: "raw.mp4"}}
+				var err error
+				if dynamic {
+					queue := newDynamicQueueForTest(t, context.Background(), workDir, sourceTestConfig(), opts, st, ops, 1)
+					if err := queue.Submit(context.Background(), sources[0]); err != nil {
+						t.Fatal(err)
+					}
+					err = queue.CloseAndWait(context.Background())
+					if again := queue.CloseAndWait(context.Background()); !errors.Is(again, err) {
+						t.Errorf("repeat close=%v, first=%v", again, err)
+					}
+				} else {
+					err = runQueueContextInDirForTest(context.Background(), workDir, sourceTestConfig(), sources, opts, st, ops)
+				}
+				if mode == "unresolved" {
+					if !errors.Is(err, unresolved) {
+						t.Errorf("error=%v, want unresolved", err)
+					}
+					if data, readErr := os.ReadFile(wav); readErr != nil || string(data) != "unknown ack WAV" {
+						t.Errorf("WAV not retained: %q %v", data, readErr)
+					}
+				} else {
+					if err != nil {
+						t.Errorf("error=%v", err)
+					}
+					if _, statErr := os.Stat(filepath.Join(workDir, "source_1")); !os.IsNotExist(statErr) {
+						t.Errorf("source not cleaned: %v", statErr)
+					}
+				}
+				wantCalls := 1
+				if mode == "nil" {
+					wantCalls = 0
+				}
+				if guardCalls != wantCalls {
+					t.Errorf("guard calls=%d want=%d", guardCalls, wantCalls)
+				}
+			})
+		}
+	}
+}
 
 func TestTraditionalSourceCleanupOnSuccessFailureAndCancellation(t *testing.T) {
 	for _, testCase := range []struct {
@@ -692,7 +1067,7 @@ func TestRunSourcesHookOrderingAndOutputValidation(t *testing.T) {
 	}
 }
 
-func TestRunSourcesValidateOutputFailureRemovesFile(t *testing.T) {
+func TestRunSourcesValidateOutputFailurePreservesUnownedFile(t *testing.T) {
 	cfg := sourceTestConfig()
 	st := newFakeSourceStore(1, nil, nil)
 	ops := newFakeSourceOps()
@@ -709,8 +1084,8 @@ func TestRunSourcesValidateOutputFailureRemovesFile(t *testing.T) {
 	if err := runQueueForTest(t, cfg, []SourceVersion{{Seq: 1, Path: "a"}}, opts, st, ops); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
-		t.Fatalf("invalid output not removed: %v", err)
+	if b, err := os.ReadFile(outFile); err != nil || string(b) != "x" {
+		t.Fatalf("unowned output changed: %q %v", b, err)
 	}
 	if len(st.doneSeqs) != 0 {
 		t.Fatalf("marked done despite invalid output: %v", st.doneSeqs)

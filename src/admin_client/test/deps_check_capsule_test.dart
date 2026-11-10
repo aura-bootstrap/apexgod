@@ -61,6 +61,7 @@ const _expectedDepsIds = [
 void _expectDepsRows(
   WidgetTester tester, {
   Set<String> passed = const {},
+  bool paused = false,
   Map<String, Rect>? originalRects,
 }) {
   final rows = find.descendant(
@@ -81,7 +82,7 @@ void _expectDepsRows(
     expect(
       find.descendant(
         of: row,
-        matching: find.text(passed.contains(id) ? '通过' : '检查中'),
+        matching: find.text(passed.contains(id) ? '通过' : paused ? '待检查' : '检查中'),
       ),
       findsOneWidget,
     );
@@ -90,7 +91,7 @@ void _expectDepsRows(
     }
   }
   expect(_rowText('通过'), findsNWidgets(passed.length));
-  expect(_rowText('检查中'), findsNWidgets(4 - passed.length));
+  expect(_rowText(paused ? '待检查' : '检查中'), findsNWidgets(4 - passed.length));
   for (final entry in {
     'pass': passed.length,
     'waiting': 4 - passed.length,
@@ -106,6 +107,85 @@ void _expectDepsRows(
 }
 
 void main() {
+  for (final stop in ['done', 'close', 'engineDown', 'error']) {
+    testWidgets('暂停投影 $stop 停止等待动画且重检恢复检查中', (tester) async {
+      final fake = _FakeDeps();
+      await tester.pumpWidget(_harness(WorkMode.ai, fake));
+      await _openDialog(tester);
+      final rows = initialDepsRows(WorkMode.ai);
+      final pending = rows.length - 1;
+      final rects = {
+        for (final row in rows)
+          row.id: tester.getRect(find.byKey(Key('deps-row-${row.id}'))),
+      };
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(rows.length));
+      expect(_rowText('检查中'), findsNWidgets(rows.length));
+      fake.result(rows.first.id, DepsStatus.pass, '已确认通过');
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(pending));
+      final passedRow = find.byKey(Key('deps-row-${rows.first.id}'));
+      final check = tester.widget<ScaleTransition>(
+        find.descendant(of: passedRow, matching: find.byType(ScaleTransition)),
+      ).scale;
+      switch (stop) {
+        case 'done':
+          fake._current!.add(const DepsFrame.done());
+        case 'close':
+          fake.done();
+        case 'engineDown':
+          fake.engineDown();
+        case 'error':
+          fake.error('检查连接中断');
+      }
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_rowText('检查中'), findsNothing);
+      expect(_rowText('正在检查，结果将在此处显示…'), findsNothing);
+      expect(_rowText('待检查'), findsNWidgets(pending));
+      expect(_rowText('检查已暂停，可重新检查'), findsNWidgets(pending));
+      expect(find.text('检查已暂停'), findsOneWidget);
+      expect(_rowText('通过'), findsOneWidget);
+      expect(_rowText('缺失'), findsNothing);
+      expect(_rowText('已确认通过'), findsOneWidget);
+      expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deps-legend-waiting')),
+          matching: find.text('$pending'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ScaleTransition>(
+          find.descendant(of: passedRow, matching: find.byType(ScaleTransition)),
+        ).scale,
+        isA<CurvedAnimation>().having(
+          (animation) => animation.parent,
+          'controller',
+          same((check as CurvedAnimation).parent),
+        ),
+      );
+      for (final row in rows) {
+        expect(tester.getRect(find.byKey(Key('deps-row-${row.id}'))), rects[row.id]);
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(check.value, 1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.tap(find.byKey(const Key('deps-check-recheck')));
+      await tester.pump();
+      expect(fake.requested, [WorkMode.ai, WorkMode.ai]);
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(rows.length));
+      expect(_rowText('检查中'), findsNWidgets(rows.length));
+      expect(_rowText('正在检查，结果将在此处显示…'), findsNWidgets(rows.length));
+      expect(_rowText('待检查'), findsNothing);
+      expect(_rowText('已确认通过'), findsNothing);
+      await tester.tap(find.byKey(const Key('deps-check-dialog-close')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('两种工作模式均预列四项固定依赖并全部等待结果', () {
     for (final mode in WorkMode.values) {
       final rows = initialDepsRows(mode);
@@ -290,9 +370,9 @@ void main() {
       } else {
         fake.doneFrame();
       }
-      // 剩余行仍有等待动画，不能 pumpAndSettle 掩盖或等待它们结束。
       await tester.pump();
-      _expectDepsRows(tester, passed: {'engine'}, originalRects: originalRects);
+      _expectDepsRows(tester,
+          passed: {'engine'}, paused: true, originalRects: originalRects);
       expect(find.text('3 项待完成'), findsOneWidget);
       expect(find.text('检查已暂停'), findsOneWidget);
       expect(find.text('共 4 项依赖能力 · 全部就绪'), findsNothing);

@@ -25,9 +25,11 @@ import (
 	"fengshen-slicer/generation_server/highlightapi"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/timbre"
 )
 
 const highlightURLEnv = "FENGSHEN_HIGHLIGHT_API_URL"
@@ -138,6 +140,13 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	progress.Analysis(string(pipeline.StagePrepare), "高光准备", 0)
 	if s.guard == nil {
 		return fmt.Errorf("高光任务需要有效的设备授权")
+	}
+	centerExecution, err := config.CenterHighlightExecutionFromTask(tk.ParamsJSON)
+	if err != nil {
+		return fmt.Errorf("任务 %d 高光执行快照损坏: %w", tk.ID, err)
+	}
+	if centerExecution != nil {
+		return s.runCenterHighlightTask(ctx, tk, cfg, vf, taskInfo, events, progress, *centerExecution)
 	}
 	execution, err := config.HighlightExecutionFromTask(tk.ParamsJSON)
 	if err != nil {
@@ -260,25 +269,40 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			progress.Analysis(string(stage), message, percent)
 		},
 	}
+	return s.runPreparedHighlight(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, *execution, nil, nil, nil)
+}
+
+func (s *server) runPreparedHighlight(
+	ctx context.Context, tk *store.Task, cfg *config.Config,
+	vf engine.Verifier, taskInfo json.RawMessage, events chan<- engine.Event,
+	progress *engine.HighlightProgressEmitter, mediaClient highlightTaskMedia,
+	catalogExecution catalog.Execution, episodes []domain.Episode,
+	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
+	center *config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
+) error {
 	catalogStore := catalog.NewStore(tk.WorkDir)
 	_, catalogBeforeErr := os.Lstat(catalogStore.Path)
 	catalogExisted := catalogBeforeErr == nil
 
 	if domain.AnalysisChain(execution.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
-		return s.runHighlightStreaming(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, *execution)
+		return s.runHighlightStreaming(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, execution, center, models, cleanupGuard)
 	}
 
+	analysisOptions := pipeline.Options{
+		CandidateWorkers:        execution.Analysis.CandidateWorkers,
+		MinHighlightScore:       execution.Analysis.MinHighlightScore,
+		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
+		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
+		LocalVisionAvailable:    execution.LocalVision.Enabled,
+		Analysis:                userAnalysisOptions(execution.Analysis),
+	}
+	if center != nil {
+		applyCenterPipelineOptions(&analysisOptions, *center)
+	}
 	result, err := plan.Run(ctx, plan.Request{
 		TaskID: fmt.Sprint(tk.ID), WorkDir: tk.WorkDir, SourceFolder: tk.SrcDir, Target: tk.Target,
 		Execution: catalogExecution, Episodes: episodes,
-		Options: pipeline.Options{
-			CandidateWorkers:        execution.Analysis.CandidateWorkers,
-			MinHighlightScore:       execution.Analysis.MinHighlightScore,
-			MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
-			MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
-			LocalVisionAvailable:    execution.LocalVision.Enabled,
-			Analysis:                userAnalysisOptions(execution.Analysis),
-		},
+		Options:        analysisOptions,
 		Dependencies:   dependencies,
 		HasOutputState: func(context.Context) (bool, error) { return userHighlightOutputState(tk, cfg.OutDir) },
 	})
@@ -312,6 +336,9 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	}
 	if len(result.Selected) == 0 {
 		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
+		if center != nil {
+			return finishCenterHighlight(tk, cfg.OutDir, progress, events, nil)
+		}
 		progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: "完成 0/0"}, 0)
 		return nil
 	}
@@ -322,6 +349,7 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			Path:       filepath.Join(tk.WorkDir, filepath.FromSlash(selected.RawRelativePath)),
 			Duration:   selected.EndSec - selected.StartSec,
 			SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
+			SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
 		})
 	}
 	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
@@ -335,26 +363,21 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	forwarded := make(chan struct{})
 	go func() {
 		for ev := range sourceEvents {
-			progress.Forward(ev, len(sources))
+			if center == nil || ev.Type != engine.EvAllDone {
+				progress.Forward(ev, len(sources))
+			}
 		}
 		close(forwarded)
 	}()
 	options := engine.SourceOptions{
+		BeforeSourceCleanup: cleanupGuard,
 		PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 			progress.StartSourceExport(len(sources))
-			if _, err := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); err == nil {
-				progress.SourceDone(source.Seq, len(sources))
-				return source, nil
-			}
-			if err := mediaClient.ExportClip(ctx, media.ExportRequest{
-				SourcePath: source.SourcePath, OutputPath: source.Path,
-				StartSec: source.SourceStart, EndSec: source.SourceEnd,
-			}); err != nil {
+			prepared, err := prepareHighlightSource(ctx, mediaClient, source, center != nil)
+			if err != nil {
 				return source, err
 			}
-			if _, err := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); err != nil {
-				return source, err
-			}
+			source = prepared
 			progress.SourceDone(source.Seq, len(sources))
 			return source, nil
 		},
@@ -370,9 +393,18 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			return manifest.Record(ctx, source.Seq, output)
 		},
 	}
+	if center != nil {
+		options.RequireCenterModels = true
+		options.TimbreModels = models
+		options.FixedExportDurationSec = center.Export.DurationSec
+		options.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
+	}
 	runErr := runSources(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, sources, options)
 	close(sourceEvents)
 	<-forwarded
+	if center != nil {
+		return finishCenterHighlight(tk, cfg.OutDir, progress, events, runErr)
+	}
 	return runErr
 }
 
@@ -382,13 +414,16 @@ func (s *server) runHighlightStreaming(
 	progress *engine.HighlightProgressEmitter, mediaClient highlightTaskMedia,
 	catalogExecution catalog.Execution, episodes []domain.Episode,
 	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
+	center *config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
 ) error {
-	streamer := userStreamingTranscriber(execution.Local)
-	if streamer == nil {
-		return fmt.Errorf("流式高光任务需要配置 whisper_stream_cli_path 和 whisper_model_path")
-	}
-	dependencies.StreamingTranscriberFactory = func(string) transcript.StreamingTranscriber {
-		return streamer
+	if center == nil {
+		streamer := userStreamingTranscriber(execution.Local)
+		if streamer == nil {
+			return fmt.Errorf("流式高光任务需要配置 whisper_stream_cli_path 和 whisper_model_path")
+		}
+		dependencies.StreamingTranscriberFactory = func(string) transcript.StreamingTranscriber {
+			return streamer
+		}
 	}
 	options := pipeline.Options{
 		CandidateWorkers:        execution.Analysis.CandidateWorkers,
@@ -400,14 +435,16 @@ func (s *server) runHighlightStreaming(
 		Stream:                  userStreamOptions(execution.Analysis),
 		AudioAnalysis:           userAudioAnalysisOptions(execution.Analysis),
 	}
-	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
-		return err
+	if center != nil {
+		applyCenterPipelineOptions(&options, *center)
 	}
 	sourceEvents := make(chan engine.Event, 256)
 	forwarded := make(chan struct{})
 	go func() {
 		for ev := range sourceEvents {
-			progress.Forward(ev, 0)
+			if ev.Type != engine.EvAllDone {
+				progress.Forward(ev, 0)
+			}
 		}
 		close(forwarded)
 	}()
@@ -422,22 +459,19 @@ func (s *server) runHighlightStreaming(
 		OutputFolder: cfg.OutDir, Target: tk.Target,
 		Execution: catalogExecution, Episodes: episodes, Options: options, Dependencies: dependencies,
 		NewOutputQueue: func(manifest *finalize.StreamManifest) plan.StreamOutputQueue {
+			if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
+				queueConstructionErr = err
+				return nil
+			}
 			opts := engine.SourceOptions{
+				BeforeSourceCleanup: cleanupGuard,
 				PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 					progress.StartSourceExport(0)
-					if _, verifyErr := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr == nil {
-						progress.SourceDone(source.Seq, 0)
-						return source, nil
+					prepared, prepareErr := prepareHighlightSource(ctx, mediaClient, source, center != nil)
+					if prepareErr != nil {
+						return source, prepareErr
 					}
-					if exportErr := mediaClient.ExportClip(ctx, media.ExportRequest{
-						SourcePath: source.SourcePath, OutputPath: source.Path,
-						StartSec: source.SourceStart, EndSec: source.SourceEnd,
-					}); exportErr != nil {
-						return source, exportErr
-					}
-					if _, verifyErr := mediaClient.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr != nil {
-						return source, verifyErr
-					}
+					source = prepared
 					progress.SourceDone(source.Seq, 0)
 					return source, nil
 				},
@@ -452,6 +486,12 @@ func (s *server) runHighlightStreaming(
 				OnOutput: func(ctx context.Context, source engine.SourceVersion, output string) error {
 					return manifest.Record(ctx, source.Seq, output)
 				},
+			}
+			if center != nil {
+				opts.RequireCenterModels = true
+				opts.TimbreModels = models
+				opts.FixedExportDurationSec = center.Export.DurationSec
+				opts.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
 			}
 			queue, queueErr := engine.NewDynamicSourceQueue(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, opts, capacity)
 			if queueErr != nil {
@@ -471,6 +511,9 @@ func (s *server) runHighlightStreaming(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if center != nil {
+			return finishCenterHighlight(tk, cfg.OutDir, progress, events, err)
+		}
 		return err
 	}
 	progress.Select()
@@ -484,7 +527,9 @@ func (s *server) runHighlightStreaming(
 	s.mu.Unlock()
 	if result.SelectedCount == 0 && !result.Resumed {
 		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
-		progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: "完成 0/0"}, 0)
+	}
+	if center != nil {
+		return finishCenterHighlight(tk, cfg.OutDir, progress, events, nil)
 	}
 	switch result.AnalysisState.State {
 	case "target_reached":
@@ -496,7 +541,65 @@ func (s *server) runHighlightStreaming(
 			events <- engine.Event{Type: engine.EvLog, Msg: fmt.Sprintf("分析已耗尽：入选 %d 条", result.SelectedCount)}
 		}
 	}
+	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", result.SelectedCount, result.SelectedCount)}, result.SelectedCount)
 	return nil
+}
+
+// Read persisted Done independently of manifest records and worker events.
+func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.HighlightProgressEmitter, events chan<- engine.Event, runErr error) error {
+	completed, err := centerHighlightCompleted(tk, outDir)
+	if err != nil {
+		return errors.Join(runErr, err)
+	}
+	shortfall := tk.Target - completed
+	if shortfall < 0 {
+		shortfall = 0
+	}
+	message := fmt.Sprintf("高光成片：完成 %d/%d，目标缺口 %d 条", completed, tk.Target, shortfall)
+	events <- engine.Event{Type: engine.EvLog, Msg: message}
+	if shortfall > 0 {
+		return errors.Join(runErr, fmt.Errorf("highlight_output_shortfall: %s", message))
+	}
+	if runErr != nil {
+		return runErr
+	}
+	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", completed, tk.Target)}, tk.Target)
+	return nil
+}
+
+func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {
+	raw, err := os.ReadFile(filepath.Join(outDir, "highlights.json"))
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var manifest finalize.Manifest
+	if err := domain.DecodeCenterJSON(raw, &manifest); err != nil {
+		return 0, err
+	}
+	if manifest.TaskID != fmt.Sprint(tk.ID) || manifest.SchemaVersion != catalog.SchemaVersion {
+		return 0, errors.New("highlight_manifest_identity_invalid")
+	}
+	persisted, err := dedup.OpenStore(filepath.Join(tk.WorkDir, "store"))
+	if err != nil {
+		return 0, err
+	}
+	seen := make(map[int]bool)
+	for _, output := range manifest.Highlights {
+		if output.Seq < 1 || seen[output.Seq] {
+			return 0, errors.New("highlight_manifest_sequence_invalid")
+		}
+		seen[output.Seq] = true
+	}
+	completed := 0
+	for seq := range seen {
+		if persisted.IsDone(seq) {
+			completed++
+		}
+	}
+	return completed, nil
 }
 
 func userHighlightCatalogExecution(snapshot config.HighlightExecutionSnapshot) catalog.Execution {

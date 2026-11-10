@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 )
 
 // readModelCenterDependencies is called once by the request-scoped deps reader.

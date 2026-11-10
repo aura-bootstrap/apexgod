@@ -1,6 +1,7 @@
 package scoring
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -55,6 +56,152 @@ const (
 	CodeLocalVisionFailed       = "HIGHLIGHT_LOCAL_VISION_FAILED"
 )
 
+// ParseCategory describes observable syntax only, not the provider's root cause.
+type ParseCategory string
+
+const (
+	ParseEmpty         ParseCategory = "empty"
+	ParseInvalidJSON   ParseCategory = "invalid_json"
+	ParseUnexpectedEOF ParseCategory = "unexpected_eof"
+	ParseTrailingJSON  ParseCategory = "trailing_json"
+	ParseNonObject     ParseCategory = "non_object"
+)
+
+// FinishReason contains only known Chat Completions finish reasons.
+type FinishReason string
+
+const (
+	FinishStop          FinishReason = "stop"
+	FinishLength        FinishReason = "length"
+	FinishContentFilter FinishReason = "content_filter"
+	FinishToolCalls     FinishReason = "tool_calls"
+	FinishFunctionCall  FinishReason = "function_call"
+)
+
+type EventCategory string
+
+const (
+	EventObject           EventCategory = "object"
+	EventDecode           EventCategory = "decode"
+	EventScore            EventCategory = "score"
+	EventTitle            EventCategory = "title"
+	EventReason           EventCategory = "reason"
+	EventTags             EventCategory = "tags"
+	EventBool             EventCategory = "bool"
+	EventRecommendedPair  EventCategory = "recommended_pair"
+	EventRecommendedRange EventCategory = "recommended_range"
+)
+
+type ScoreField string
+
+const (
+	ScoreFieldHighlight    ScoreField = "highlight_score"
+	ScoreFieldConflict     ScoreField = "conflict_score"
+	ScoreFieldEmotion      ScoreField = "emotion_score"
+	ScoreFieldReversal     ScoreField = "reversal_score"
+	ScoreFieldVisual       ScoreField = "visual_score"
+	ScoreFieldHook         ScoreField = "hook_score"
+	ScoreFieldCompleteness ScoreField = "completeness_score"
+)
+
+type ScoreReason string
+
+const (
+	ScoreReasonMissing    ScoreReason = "missing"
+	ScoreReasonNull       ScoreReason = "null"
+	ScoreReasonOutOfRange ScoreReason = "out_of_range"
+)
+
+type parseDiagnostic struct {
+	category               ParseCategory
+	finishReason           FinishReason
+	contentLength          int // UTF-8 bytes before trimming; zero also means unavailable.
+	eventCategory          EventCategory
+	eventCount             int
+	invalidEventCount      int
+	firstInvalidEventIndex int
+	scoreField             ScoreField
+	scoreReason            ScoreReason
+}
+
+func (e *Error) EventCategory() EventCategory {
+	if e == nil {
+		return ""
+	}
+	return e.parse.eventCategory
+}
+
+func (e *Error) EventCount() int {
+	if e == nil {
+		return 0
+	}
+	return e.parse.eventCount
+}
+
+func (e *Error) InvalidEventCount() int {
+	if e == nil {
+		return 0
+	}
+	return e.parse.invalidEventCount
+}
+
+func (e *Error) FirstInvalidEventIndex() int {
+	if e == nil {
+		return 0
+	}
+	return e.parse.firstInvalidEventIndex
+}
+
+func (e *Error) ScoreField() ScoreField {
+	if e == nil {
+		return ""
+	}
+	return e.parse.scoreField
+}
+
+func (e *Error) ScoreReason() ScoreReason {
+	if e == nil {
+		return ""
+	}
+	return e.parse.scoreReason
+}
+
+func allowedFinishReason(raw json.RawMessage) FinishReason {
+	var reason string
+	if json.Unmarshal(raw, &reason) != nil {
+		return ""
+	}
+	switch FinishReason(reason) {
+	case FinishStop, FinishLength, FinishContentFilter, FinishToolCalls, FinishFunctionCall:
+		return FinishReason(reason)
+	default:
+		return ""
+	}
+}
+
+// ParseCategory returns local-only syntax metadata; empty means unclassified.
+func (e *Error) ParseCategory() ParseCategory {
+	if e == nil {
+		return ""
+	}
+	return e.parse.category
+}
+
+func (e *Error) FinishReason() FinishReason {
+	if e == nil {
+		return ""
+	}
+	return e.parse.finishReason
+}
+
+// ContentLength returns the original content length in UTF-8 bytes, if available.
+func (e *Error) ContentLength() int {
+	if e == nil {
+		return 0
+	}
+	return e.parse.contentLength
+}
+
 // Error is safe to return across the server/engine boundary. Message and Code
 // are stable; cause is retained only for local errors.Is cancellation checks.
 type Error struct {
@@ -64,6 +211,7 @@ type Error struct {
 	Attempts   int       `json:"attempts,omitempty"`
 	message    string
 	cause      error
+	parse      parseDiagnostic
 }
 
 func (e *Error) Error() string {

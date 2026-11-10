@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'highlight_export_models.dart';
+
 const highlightAudioTextChain = 'audio_text_v1';
 const highlightAudioTextStreamChain = 'audio_text_stream_v1';
 const highlightLegacyChain = 'legacy_contact_sheet_v1';
@@ -281,7 +283,7 @@ class HighlightConfigResponse {
   }
 }
 
-enum HighlightSnapshotKind { pending, audioText, legacy, ambiguous }
+enum HighlightSnapshotKind { pending, audioText, legacy, ambiguous, center }
 
 class HighlightConfigRef {
   final String track;
@@ -317,6 +319,7 @@ class HighlightTaskSnapshot {
   final String scoreRoute;
   final bool localVision;
   final HighlightConfigRef configRef;
+  final HighlightFrozenExport? frozenExport;
 
   const HighlightTaskSnapshot({
     required this.kind,
@@ -325,6 +328,7 @@ class HighlightTaskSnapshot {
     this.scoreRoute = '',
     this.localVision = false,
     this.configRef = const HighlightConfigRef(),
+    this.frozenExport,
   });
 
   static const pending = HighlightTaskSnapshot(kind: HighlightSnapshotKind.pending);
@@ -344,6 +348,32 @@ class HighlightTaskSnapshot {
       }
     }
     if (root == null) return pending;
+    if (root.containsKey('highlight_center_execution')) {
+      if (root.containsKey('highlight_execution')) return ambiguous;
+      final center = root['highlight_center_execution'];
+      if (center is! Map<String, dynamic> || center['schema'] is! int ||
+          center['schema'] != 2 || center['model_execution'] != 'center' ||
+          center['score_route'] != 'center' ||
+          (center['analysis_chain'] != highlightAudioTextChain &&
+              center['analysis_chain'] != highlightAudioTextStreamChain) ||
+          center['audio_feature_schema'] != highlightAudioFeatureSchema ||
+          center['prompt_version'] != highlightAudioTextPrompt ||
+          center['vision_enabled'] is! bool) {
+        return ambiguous;
+      }
+      try {
+        return HighlightTaskSnapshot(
+          kind: HighlightSnapshotKind.center,
+          analysisChain: center['analysis_chain'] as String,
+          modelExecution: 'center',
+          scoreRoute: 'center',
+          localVision: center['vision_enabled'] == true,
+          frozenExport: HighlightFrozenExport.fromJson(center['export']),
+        );
+      } on FormatException {
+        return ambiguous;
+      }
+    }
     final raw = root['highlight_execution'];
     if (raw == null) return pending;
     if (raw is! Map) return ambiguous;
@@ -419,6 +449,9 @@ class HighlightTaskSnapshot {
   String get executionLabel {
     if (isAmbiguous) return '执行快照无法判定';
     switch (kind) {
+      case HighlightSnapshotKind.center:
+        return '本机模型中心 · $analysisChain · ${frozenExport!.summary}'
+            '${localVision ? ' · 中心视觉补充' : ''}';
       case HighlightSnapshotKind.pending:
         return '执行位置将在首次运行前固化';
       case HighlightSnapshotKind.legacy:

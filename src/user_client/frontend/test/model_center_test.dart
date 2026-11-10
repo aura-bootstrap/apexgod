@@ -66,7 +66,7 @@ void main() {
     expect(find.textContaining('已请求打开模型中心'), findsOneWidget);
   });
 
-  testWidgets('missing URL, request and browser errors remain visible and retryable', (tester) async {
+  testWidgets('a UI-less center confirms without a browser, later errors stay retryable', (tester) async {
     var attempt = 0;
     var browserCalls = 0;
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(body: ModelCenterAction(
@@ -81,7 +81,13 @@ void main() {
     ))));
     await tester.pumpAndSettle();
     expect(find.textContaining('中心状态读取失败'), findsOneWidget);
-    for (final message in ['未返回可打开的 URL', '中心缺失', '退出码 7']) {
+    // The external center has no built-in web UI: a confirmed status without a
+    // URL is success, and no browser is opened.
+    await tester.tap(find.byKey(const Key('open-model-center')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已确认模型中心可用'), findsOneWidget);
+    expect(browserCalls, 0);
+    for (final message in ['中心缺失', '退出码 7']) {
       await tester.tap(find.byKey(const Key('open-model-center')));
       await tester.pumpAndSettle();
       expect(find.textContaining(message), findsOneWidget);

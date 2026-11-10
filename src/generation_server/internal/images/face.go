@@ -9,6 +9,7 @@ import (
 	_ "image/png"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/facehaar"
 )
 
 const OpenCVHaarEngine = "opencv_haar"
@@ -35,30 +36,25 @@ func (f FaceValidatorFunc) ValidateFace(ctx context.Context, data []byte) error 
 	return f(ctx, data)
 }
 
-type faceCascade interface {
-	detect(context.Context, *image.Gray) (bool, error)
+type faceDetector interface {
+	DetectImage(context.Context, image.Image) (facehaar.Result, error)
 }
 
 type OpenCVFaceValidator struct {
-	frontal faceCascade
-	profile faceCascade
+	detector faceDetector
 }
 
 func NewOpenCVFaceValidator() (*OpenCVFaceValidator, error) {
-	frontal, err := parseHaarCascade(frontalFaceModel)
+	detector, err := facehaar.New(frontalFaceModel, profileFaceModel)
 	if err != nil {
 		return nil, err
 	}
-	profile, err := parseHaarCascade(profileFaceModel)
-	if err != nil {
-		return nil, err
-	}
-	return &OpenCVFaceValidator{frontal: frontal, profile: profile}, nil
+	return &OpenCVFaceValidator{detector: detector}, nil
 }
 
 func (v *OpenCVFaceValidator) FaceDetectionStatus() FaceDetectionStatus {
 	return FaceDetectionStatus{
-		Ready:  v != nil && v.frontal != nil && v.profile != nil,
+		Ready:  v != nil && v.detector != nil,
 		Engine: OpenCVHaarEngine,
 	}
 }
@@ -67,36 +63,27 @@ func (v *OpenCVFaceValidator) ValidateFace(ctx context.Context, data []byte) err
 	if len(data) == 0 {
 		return imageError(contracts.CodeImageInvalid, "image is empty")
 	}
-	if v == nil || v.frontal == nil || v.profile == nil {
+	if v == nil || v.detector == nil {
 		return faceDetectionError()
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return imageError(contracts.CodeImageInvalid, "image cannot be decoded")
 	}
-	gray := detectionGray(decoded)
-	frontal, err := v.frontal.detect(ctx, gray)
+	result, err := v.detector.DetectImage(ctx, decoded)
 	if err != nil {
 		return faceDetectionError()
 	}
-	if frontal {
+	switch result.Kind {
+	case facehaar.Frontal:
 		return nil
-	}
-	profile, err := v.profile.detect(ctx, gray)
-	if err != nil {
+	case facehaar.Profile:
+		return imageError(contracts.CodeImageNotFrontal, "no sufficiently frontal face was detected")
+	case facehaar.NoFace:
+		return imageError(contracts.CodeImageNoFace, "no face was detected")
+	default:
 		return faceDetectionError()
 	}
-	if !profile {
-		flipped := flipGray(gray)
-		profile, err = v.profile.detect(ctx, flipped)
-		if err != nil {
-			return faceDetectionError()
-		}
-	}
-	if profile {
-		return imageError(contracts.CodeImageNotFrontal, "no sufficiently frontal face was detected")
-	}
-	return imageError(contracts.CodeImageNoFace, "no face was detected")
 }
 
 func faceDetectionError() *contracts.Error {

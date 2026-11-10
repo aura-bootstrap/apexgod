@@ -3,7 +3,9 @@ package scoring
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 )
@@ -46,7 +48,50 @@ type rawEventWire struct {
 	IncludeInCompilation *bool     `json:"include_in_compilation"`
 }
 
+// classifyContent does not retain decoder errors or any part of the input.
+// A second value or invalid bytes after a complete value are trailing JSON.
+func classifyContent(data []byte) ParseCategory {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return ParseEmpty
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	var value json.RawMessage
+	if err := decoder.Decode(&value); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return ParseUnexpectedEOF
+		}
+		return ParseInvalidJSON
+	}
+	if len(bytes.TrimSpace(data[decoder.InputOffset():])) != 0 {
+		return ParseTrailingJSON
+	}
+	if value[0] != '{' {
+		return ParseNonObject
+	}
+	return ""
+}
+
 func parseEvents(content string) ([]*RawEvent, error) {
+	return parseEventsDiagnostic(content, nil)
+}
+
+func parseEventsDiagnostic(content string, diagnostic *parseDiagnostic) (result []*RawEvent, resultErr error) {
+	if diagnostic != nil {
+		diagnostic.eventCategory = ""
+		diagnostic.eventCount = 0
+		diagnostic.invalidEventCount = 0
+		diagnostic.firstInvalidEventIndex = 0
+		diagnostic.scoreField = ""
+		diagnostic.scoreReason = ""
+	}
+	defer func() {
+		if classified, ok := resultErr.(*Error); ok {
+			classified.cause = nil
+			classified.parse.category = classifyContent([]byte(content))
+			classified.parse.contentLength = len(content)
+		}
+	}()
 	contentBytes := bytes.TrimSpace([]byte(content))
 	if len(contentBytes) > 0 && contentBytes[0] != '{' {
 		var value any
@@ -83,58 +128,100 @@ func parseEvents(content string) ([]*RawEvent, error) {
 	}
 
 	events := make([]*RawEvent, len(rawEvents))
+	if diagnostic != nil {
+		diagnostic.eventCount = len(rawEvents)
+	}
 	for index, raw := range rawEvents {
-		if event, ok := parseRawEvent(raw); ok {
-			events[index] = event
+		var eventDiagnostic parseDiagnostic
+		event, category := parseRawEventWithDiagnostic(raw, &eventDiagnostic)
+		events[index] = event
+		if category != "" && diagnostic != nil {
+			if diagnostic.invalidEventCount == 0 {
+				diagnostic.eventCategory = category
+				diagnostic.firstInvalidEventIndex = index + 1
+				diagnostic.scoreField = eventDiagnostic.scoreField
+				diagnostic.scoreReason = eventDiagnostic.scoreReason
+			}
+			diagnostic.invalidEventCount++
 		}
 	}
 	return events, nil
 }
 
 func parseRawEvent(raw json.RawMessage) (*RawEvent, bool) {
+	event, category := parseRawEventDiagnostic(raw)
+	return event, category == ""
+}
+
+func parseRawEventDiagnostic(raw json.RawMessage) (*RawEvent, EventCategory) {
+	return parseRawEventWithDiagnostic(raw, nil)
+}
+
+func parseRawEventWithDiagnostic(raw json.RawMessage, diagnostic *parseDiagnostic) (*RawEvent, EventCategory) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, false
+		return nil, EventObject
 	}
 	var wire rawEventWire
 	if err := decodeStrictJSON(trimmed, &wire); err != nil {
-		return nil, false
+		return nil, EventDecode
 	}
-	scores := []*float64{
-		wire.HighlightScore,
-		wire.ConflictScore,
-		wire.EmotionScore,
-		wire.ReversalScore,
-		wire.VisualScore,
-		wire.HookScore,
-		wire.CompletenessScore,
+	scores := []struct {
+		field ScoreField
+		value *float64
+	}{
+		{ScoreFieldHighlight, wire.HighlightScore},
+		{ScoreFieldConflict, wire.ConflictScore},
+		{ScoreFieldEmotion, wire.EmotionScore},
+		{ScoreFieldReversal, wire.ReversalScore},
+		{ScoreFieldVisual, wire.VisualScore},
+		{ScoreFieldHook, wire.HookScore},
+		{ScoreFieldCompleteness, wire.CompletenessScore},
 	}
 	for _, score := range scores {
-		if score == nil || !validScore(*score) {
-			return nil, false
+		if score.value == nil || !validScore(*score.value) {
+			if diagnostic != nil {
+				diagnostic.scoreField = score.field
+				diagnostic.scoreReason = ScoreReasonOutOfRange
+				if score.value == nil {
+					var fields map[string]json.RawMessage
+					if json.Unmarshal(trimmed, &fields) != nil {
+						diagnostic.scoreField, diagnostic.scoreReason = "", ""
+						return nil, EventDecode
+					}
+					diagnostic.scoreReason = ScoreReasonMissing
+					if _, exists := fields[string(score.field)]; exists {
+						diagnostic.scoreReason = ScoreReasonNull
+					}
+				}
+			}
+			return nil, EventScore
 		}
 	}
-	if wire.Title == nil || strings.TrimSpace(*wire.Title) == "" || wire.Reason == nil || strings.TrimSpace(*wire.Reason) == "" {
-		return nil, false
+	if wire.Title == nil || strings.TrimSpace(*wire.Title) == "" {
+		return nil, EventTitle
+	}
+	if wire.Reason == nil || strings.TrimSpace(*wire.Reason) == "" {
+		return nil, EventReason
 	}
 	if wire.Tags == nil {
-		return nil, false
+		return nil, EventTags
 	}
 	for _, tag := range *wire.Tags {
 		if strings.TrimSpace(tag) == "" {
-			return nil, false
+			return nil, EventTags
 		}
 	}
 	if wire.IncludeInCompilation == nil {
-		return nil, false
+		return nil, EventBool
 	}
 	if (wire.RecommendedStartSec == nil) != (wire.RecommendedEndSec == nil) {
-		return nil, false
+		return nil, EventRecommendedPair
 	}
 	if wire.RecommendedStartSec != nil {
 		start, end := *wire.RecommendedStartSec, *wire.RecommendedEndSec
 		if !finite(start) || !finite(end) || start < 0 || end <= 0 || end <= start {
-			return nil, false
+			return nil, EventRecommendedRange
 		}
 	}
 
@@ -154,7 +241,7 @@ func parseRawEvent(raw json.RawMessage) (*RawEvent, bool) {
 		Reason:               *wire.Reason,
 		Tags:                 *wire.Tags,
 		IncludeInCompilation: *wire.IncludeInCompilation,
-	}, true
+	}, ""
 }
 
 // ValidateEvent applies the same per-event schema rules to provider responses

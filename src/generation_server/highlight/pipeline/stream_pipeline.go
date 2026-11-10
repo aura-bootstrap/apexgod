@@ -123,6 +123,8 @@ func AnalyzeStreaming(
 
 	var drainWait sync.WaitGroup
 	var drainErr error
+	var drained atomic.Uint64
+	drainProgress := make(chan struct{}, 1)
 	drainWait.Add(1)
 	aborted := false
 	go func() {
@@ -137,6 +139,11 @@ func AnalyzeStreaming(
 					drainErr = commitErr
 				}
 				analysisCancel()
+			}
+			drained.Add(1)
+			select {
+			case drainProgress <- struct{}{}:
+			default:
 			}
 		}
 	}()
@@ -215,6 +222,16 @@ func AnalyzeStreaming(
 			outcome.UnprocessedEpisodes = total - index
 			return outcome, result.err
 		}
+		// Settle prior-episode selections before spending work on the next episode.
+		if !loopStopped && options.Target > 0 && index+1 < total {
+			for drained.Load() < runner.submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				select {
+				case <-drainProgress:
+				case <-analysisCtx.Done():
+				case <-taskCtx.Done():
+				}
+			}
+		}
 		if loopStopped {
 			break
 		}
@@ -227,6 +244,12 @@ func AnalyzeStreaming(
 }
 
 func validateStreamingRoute(options Options, dependencies Dependencies) error {
+	if err := validateExportOptions(options); err != nil {
+		return err
+	}
+	if options.RequireLocalVision && !options.LocalVisionAvailable {
+		return scoring.NewStableError(scoring.ErrorKindLocalVision, "required local vision is not enabled")
+	}
 	if options.AnalysisChain != domain.AnalysisChainAudioTextStreamV1 {
 		return scoring.NewStableError(scoring.ErrorKindAnalysisChain, "streaming analysis requires the audio_text_stream_v1 chain")
 	}
@@ -269,6 +292,7 @@ type streamEpisodeRunner struct {
 	store           *catalog.StreamStore
 	executionSHA256 string
 	sequencer       *ReviewSequencer
+	submitted       uint64
 	progress        *progressTracker
 	outcome         *StreamOutcome
 }
@@ -334,19 +358,24 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	candidateIndex := 0
 	submit := func(candidates []analysis.AudioCandidate) error {
 		for _, candidate := range candidates {
+			reviewAudio := episodeAudio
+			if r.options.ExportDurationSec > 0 {
+				reviewAudio = exportCoveredAudio(episodeAudio, lastThrough)
+			}
 			request := ReviewRequest{
 				Order:       CandidateOrder{EpisodeNumber: episodeNumber, CandidateIndex: candidateIndex},
 				Episode:     currentEpisode,
 				EpisodeDir:  episodeDir,
 				Transcript:  domain.Transcript{Source: identity, Items: append([]domain.TranscriptItem{}, stableItems...)},
 				Candidate:   candidate,
-				Audio:       episodeAudio,
+				Audio:       reviewAudio,
 				DurationSec: duration,
 			}
 			candidateIndex++
 			if _, submitErr := r.sequencer.Submit(r.analysisCtx, request); submitErr != nil {
 				return submitErr
 			}
+			r.submitted++
 			r.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", episodeNumber, candidateIndex), basePercent)
 		}
 		return nil

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 )
 
 type centerAPIFake struct {
@@ -176,14 +176,14 @@ func TestModelCenterAPILocalAuthentication(t *testing.T) {
 	}
 }
 
-func TestModelCenterAPIMissingBuildInformation(t *testing.T) {
-	if integration.CenterSHA256 != "" || integration.DeliverySHA256 != "" {
-		t.Skip("build digests injected")
-	}
+// The external center is never "unbuilt": the client always constructs, and a
+// missing service degrades the status instead of failing initialization.
+func TestModelCenterAPIUnavailableWithoutService(t *testing.T) {
+	t.Setenv(integration.BaseURLEnv, "http://127.0.0.1:1")
 	s := &server{}
 	c, err := s.modelCenter()
-	if err == nil {
-		t.Fatal("unbuilt center unexpectedly enabled")
+	if err != nil || c == nil {
+		t.Fatalf("client must build without a running service: %v", err)
 	}
 	if again, e := s.modelCenter(); again != c || e != err {
 		t.Fatal("initialization result not retained")
@@ -191,5 +191,8 @@ func TestModelCenterAPIMissingBuildInformation(t *testing.T) {
 	w := centerAPIRequest(centerAPIMux(s), "GET", "/api/model-center/status", "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"degraded"`) {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "center_unavailable") {
+		t.Fatal(w.Body.String())
 	}
 }

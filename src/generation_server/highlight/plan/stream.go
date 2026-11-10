@@ -113,20 +113,8 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		return StreamResult{}, err
 	}
 
-	manifest, err := finalize.NewStreamManifest(request.TaskID, request.WorkDir, request.OutputFolder)
-	if err != nil {
-		return StreamResult{}, err
-	}
-	queue := request.NewOutputQueue(manifest)
-	if queue == nil {
-		return StreamResult{}, fmt.Errorf("streaming output queue factory returned nil")
-	}
-	// The task is only complete after the queue workers joined, on every path.
-	defer func() {
-		returnErr = errors.Join(returnErr, queue.CloseAndWait(ctx))
-	}()
-
 	resumedRunning := false
+	var terminalCatalog *catalog.StreamCatalog
 	if _, err := os.Lstat(store.Path); err == nil {
 		existing, resumeErr := store.Resume(request.TaskID, fingerprint, request.Execution)
 		if resumeErr != nil {
@@ -136,14 +124,14 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		case catalog.StreamStateFailed:
 			return StreamResult{}, fmt.Errorf("%w: 上次流式分析失败（%s），请检查后重新开始", catalog.ErrInvalid, sanitizeStopReason(existing.Analysis.StopReason))
 		case catalog.StreamStateTargetReached, catalog.StreamStateExhausted:
-			return restoreStreamOutputs(ctx, queue, manifest, existing)
+			terminalCatalog = &existing
 		default:
 			resumedRunning = true
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return StreamResult{}, err
 	}
-	if !resumedRunning {
+	if !resumedRunning && terminalCatalog == nil {
 		if request.HasOutputState != nil {
 			hasOutput, err := request.HasOutputState(ctx)
 			if err != nil {
@@ -157,6 +145,21 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		if _, err := store.Create(request.TaskID, fingerprint, request.Execution); err != nil {
 			return StreamResult{}, err
 		}
+	}
+
+	manifest, err := finalize.NewStreamManifest(request.TaskID, request.WorkDir, request.OutputFolder)
+	if err != nil {
+		return StreamResult{}, err
+	}
+	queue := request.NewOutputQueue(manifest)
+	if queue == nil {
+		return StreamResult{}, fmt.Errorf("streaming output queue factory returned nil")
+	}
+	defer func() {
+		returnErr = errors.Join(returnErr, queue.CloseAndWait(ctx))
+	}()
+	if terminalCatalog != nil {
+		return restoreStreamOutputs(ctx, queue, manifest, *terminalCatalog)
 	}
 
 	analysisCtx, analysisCancel := context.WithCancel(ctx)

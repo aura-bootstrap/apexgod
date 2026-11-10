@@ -27,8 +27,9 @@ const (
 
 // Client performs bounded OpenAI-compatible Chat Completions requests.
 type Client struct {
-	config     Config
-	httpClient *http.Client
+	config            Config
+	httpClient        *http.Client
+	constrainedVision bool
 }
 
 func NewClient(config Config) (*Client, error) {
@@ -202,6 +203,14 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 				if classified, ok := parseErr.(*Error); ok {
 					classified.message = sanitizeText(classified.message, c.config.APIKey)
 					classified.cause = nil
+					classified.Attempts = attempt + 1
+					content, _, diagnostic, envelopeErr := parseResponseDiagnostic(data)
+					if envelopeErr == nil {
+						diagnostic.category = classifyContent([]byte(content))
+					}
+					classified.parse.category = diagnostic.category
+					classified.parse.finishReason = diagnostic.finishReason
+					classified.parse.contentLength = diagnostic.contentLength
 				}
 				return Result{}, parseErr
 			}
@@ -209,17 +218,34 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 			parsed.Usage.ImageBytes = 0
 			return parsed, nil
 		}
-		content, usage, parseErr := parseResponse(data)
+		content, usage, diagnostic, parseErr := parseResponseDiagnostic(data)
 		if parseErr != nil {
+			if classified, ok := parseErr.(*Error); ok {
+				classified.Attempts = attempt + 1
+			}
 			return Result{}, parseErr
 		}
-		events, parseErr := parseEvents(content)
+		events, parseErr := parseEventsDiagnostic(content, &diagnostic)
 		if parseErr != nil {
 			if classified, ok := parseErr.(*Error); ok {
 				classified.message = sanitizeText(classified.message, c.config.APIKey)
 				classified.cause = nil
+				classified.Attempts = attempt + 1
+				classified.parse.finishReason = diagnostic.finishReason
 			}
 			return Result{}, parseErr
+		}
+		if c.constrainedVision && diagnostic.invalidEventCount != 0 {
+			classified := newError(ErrorKindProtocol, 0, "", "model content contains invalid events", nil)
+			classified.Attempts = attempt + 1
+			classified.parse = diagnostic
+			return Result{}, classified
+		}
+		if c.constrainedVision && diagnostic.finishReason == FinishLength {
+			classified := newError(ErrorKindProtocol, 0, "", "model response ended before event enumeration completed", nil)
+			classified.Attempts = attempt + 1
+			classified.parse = diagnostic
+			return Result{}, classified
 		}
 		result.Events = events
 		result.Usage.PromptTokens = usage.PromptTokens
@@ -296,23 +322,34 @@ type responseEnvelope struct {
 		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
+		FinishReason json.RawMessage `json:"finish_reason"`
 	} `json:"choices"`
 	Usage Usage `json:"usage"`
 }
 
 func parseResponse(data []byte) (string, Usage, error) {
+	content, usage, _, err := parseResponseDiagnostic(data)
+	return content, usage, err
+}
+
+func parseResponseDiagnostic(data []byte) (string, Usage, parseDiagnostic, error) {
 	var response responseEnvelope
+	var diagnostic parseDiagnostic
 	if err := decodeStrictJSON(data, &response); err != nil {
-		return "", Usage{}, newError(ErrorKindProtocol, 0, "", "invalid Chat Completions response", err)
+		return "", Usage{}, diagnostic, newError(ErrorKindProtocol, 0, "", "invalid Chat Completions response", nil)
 	}
 	if len(response.Choices) != 1 || len(response.Choices[0].Message.Content) == 0 {
-		return "", Usage{}, newError(ErrorKindProtocol, 0, "", "response must contain exactly one choice with content", nil)
+		return "", Usage{}, diagnostic, newError(ErrorKindProtocol, 0, "", "response must contain exactly one choice with content", nil)
 	}
+	diagnostic.finishReason = allowedFinishReason(response.Choices[0].FinishReason)
 	var content *string
 	if err := json.Unmarshal(response.Choices[0].Message.Content, &content); err != nil || content == nil {
-		return "", Usage{}, newError(ErrorKindProtocol, 0, "", "message.content must be a string", nil)
+		classified := newError(ErrorKindProtocol, 0, "", "message.content must be a string", nil)
+		classified.parse = diagnostic
+		return "", Usage{}, diagnostic, classified
 	}
-	return *content, response.Usage, nil
+	diagnostic.contentLength = len(*content)
+	return *content, response.Usage, diagnostic, nil
 }
 
 func parseResponseContent(data []byte) (string, error) {
@@ -324,6 +361,7 @@ type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Temperature float64       `json:"temperature"`
+	Grammar     string        `json:"grammar,omitempty"`
 }
 type chatMessage struct {
 	Role    string `json:"role"`
@@ -357,17 +395,31 @@ func (c *Client) buildRequestBodyWithSize(request CandidateInput) ([]byte, int, 
 		return nil, 0, err
 	}
 	prompt := BuildPromptWithImage(request, image != "")
+	if c.constrainedVision {
+		prompt = constrainedVisionPrompt(request, image != "")
+	}
 	var userContent any = prompt
 	if image != "" {
 		userContent = []contentPart{{Type: "text", Text: prompt}, {Type: "image_url", ImageURL: &imageURL{URL: image}}}
 	}
+	system := "你是短剧高光片段精评专家。请只返回严格 JSON，不要包含 Markdown、解释或额外文本。"
+	var grammar string
+	if c.constrainedVision {
+		grammar = constrainedVisionGrammar(request)
+		system = "You review candidate highlight events using the supplied evidence. Return one JSON object only. " +
+			"List each distinct event exactly once. Include all supported distinct events, without a quota. " +
+			"Do not repeat an event or restate it with another title. Do not invent events to fill the array. " +
+			"After listing the supported events, close the events array and root object, then stop. " +
+			"If no event is supported, return {\"events\":[]}. No Markdown or extra text."
+	}
 	body, err := json.Marshal(chatRequest{
 		Model: c.config.Model,
 		Messages: []chatMessage{
-			{Role: "system", Content: "你是短剧高光片段精评专家。请只返回严格 JSON，不要包含 Markdown、解释或额外文本。"},
+			{Role: "system", Content: system},
 			{Role: "user", Content: userContent},
 		},
 		Temperature: 0.2,
+		Grammar:     grammar,
 	})
 	return body, imageBytes, err
 }

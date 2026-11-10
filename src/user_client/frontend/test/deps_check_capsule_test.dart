@@ -86,6 +86,85 @@ void _expectLayout(
 }
 
 void main() {
+  for (final stop in ['done', 'close', 'engineDown', 'error']) {
+    testWidgets('暂停投影 $stop 停止等待动画且重检恢复检查中', (tester) async {
+      final fake = _FakeDeps();
+      await tester.pumpWidget(_harness(WorkMode.ai, fake));
+      await _openDialog(tester);
+      final rows = initialDepsRows(WorkMode.ai);
+      final pending = rows.length - 1;
+      final rects = {
+        for (final row in rows)
+          row.id: tester.getRect(find.byKey(Key('deps-row-${row.id}'))),
+      };
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(rows.length));
+      expect(_rowText('检查中'), findsNWidgets(rows.length));
+      fake.result(rows.first.id, DepsStatus.pass, '已确认通过');
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(pending));
+      final passedRow = find.byKey(Key('deps-row-${rows.first.id}'));
+      final check = tester.widget<ScaleTransition>(
+        find.descendant(of: passedRow, matching: find.byType(ScaleTransition)),
+      ).scale;
+      switch (stop) {
+        case 'done':
+          fake._current!.add(const DepsFrame.done());
+        case 'close':
+          fake.done();
+        case 'engineDown':
+          fake.engineDown();
+        case 'error':
+          fake.error('检查连接中断');
+      }
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_rowText('检查中'), findsNothing);
+      expect(_rowText('正在检查，结果将在此处显示…'), findsNothing);
+      expect(_rowText('待检查'), findsNWidgets(pending));
+      expect(_rowText('检查已暂停，可重新检查'), findsNWidgets(pending));
+      expect(find.text('检查已暂停'), findsOneWidget);
+      expect(_rowText('通过'), findsOneWidget);
+      expect(_rowText('缺失'), findsNothing);
+      expect(_rowText('已确认通过'), findsOneWidget);
+      expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deps-legend-waiting')),
+          matching: find.text('$pending'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<ScaleTransition>(
+          find.descendant(of: passedRow, matching: find.byType(ScaleTransition)),
+        ).scale,
+        isA<CurvedAnimation>().having(
+          (animation) => animation.parent,
+          'controller',
+          same((check as CurvedAnimation).parent),
+        ),
+      );
+      for (final row in rows) {
+        expect(tester.getRect(find.byKey(Key('deps-row-${row.id}'))), rects[row.id]);
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(check.value, 1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.tap(find.byKey(const Key('deps-check-recheck')));
+      await tester.pump();
+      expect(fake.requested, [WorkMode.ai, WorkMode.ai]);
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(rows.length));
+      expect(_rowText('检查中'), findsNWidgets(rows.length));
+      expect(_rowText('正在检查，结果将在此处显示…'), findsNWidgets(rows.length));
+      expect(_rowText('待检查'), findsNothing);
+      expect(_rowText('已确认通过'), findsNothing);
+      await tester.tap(find.byKey(const Key('deps-check-dialog-close')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('打开即自动检查当前模式并预置完整详单', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.ai, fake));

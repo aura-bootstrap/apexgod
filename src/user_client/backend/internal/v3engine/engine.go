@@ -4,6 +4,7 @@ package v3engine
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -38,7 +39,26 @@ type VideoConverter interface {
 	Convert(context.Context, string, string, string) error
 }
 
+// FacePreflightRequest identifies one authorized, not-yet-persisted draft.
+// RequestID is unique and is not a resumable local job ID.
+type FacePreflightRequest struct {
+	RequestID   string
+	ImagePath   string
+	ImageSHA256 string
+}
+
+type FacePreflightResult string
+
+const (
+	FaceFrontal FacePreflightResult = "frontal"
+	FaceProfile FacePreflightResult = "profile"
+	FaceNoFace  FacePreflightResult = "no_face"
+)
+
+type FacePreflight func(context.Context, FacePreflightRequest) (FacePreflightResult, error)
+
 type Engine struct {
+	FacePreflight FacePreflight
 	Store         *v3store.Store
 	API           *generationapi.Client
 	Guard         Guard
@@ -222,6 +242,33 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 		IdempotencyKey: "pending", Input: validationInput, ConfigRef: configRef, ClientVersion: e.ClientVersion,
 	}); err != nil {
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if e.FacePreflight != nil {
+		var id [32]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return nil, errors.New("center_request_id_failed")
+		}
+		result, err := e.FacePreflight(ctx, FacePreflightRequest{
+			RequestID: "face-" + hex.EncodeToString(id[:]), ImagePath: draft.LocalImagePath, ImageSHA256: draft.ImageSHA256,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		switch result {
+		case FaceFrontal:
+		case FaceProfile:
+			return nil, &generationapi.Error{Code: contracts.CodeImageNotFrontal, Message: "portrait image must contain a frontal face"}
+		case FaceNoFace:
+			return nil, &generationapi.Error{Code: contracts.CodeImageNoFace, Message: "portrait image contains no face"}
+		default:
+			return nil, errors.New("center_result_invalid")
+		}
 	}
 	runRequested := draft.RunNow == nil || *draft.RunNow
 	job, err := e.Store.CreateJob(ctx, v3store.CreateParams{

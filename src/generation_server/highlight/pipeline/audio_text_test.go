@@ -18,6 +18,7 @@ import (
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/scoring"
+	"fengshen-slicer/generation_server/highlight/transcript"
 )
 
 type audioTextMedia struct {
@@ -275,12 +276,136 @@ func TestAudioTextPipelineIsolatesScoringFailureAndKeepsStableSelection(t *testi
 		if strings.Contains(strings.Join(result.Warnings, "\n"), "sensitive") {
 			t.Fatalf("provider detail leaked into diagnostics: %v", result.Warnings)
 		}
+		diagnostic := result.Summary.CandidateAudits[1].FailureDiagnostic
+		if diagnostic == nil || diagnostic.Stage != "scoring" || diagnostic.Code != scoring.CodeUnauthorized {
+			t.Fatal("scoring failure classification was lost in summary")
+		}
 		return result
 	}
 	serial := run(1)
 	parallel := run(3)
 	if !reflect.DeepEqual(serial.Selected, parallel.Selected) || !reflect.DeepEqual(serial.Summary, parallel.Summary) || !reflect.DeepEqual(serial.Warnings, parallel.Warnings) {
 		t.Fatalf("audio-text selection depends on workers:\nserial=%+v\nparallel=%+v", serial, parallel)
+	}
+}
+
+type candidateFailureCodeError string
+
+func (candidateFailureCodeError) Error() string         { return "private-error-secret" }
+func (e candidateFailureCodeError) FailureCode() string { return string(e) }
+
+func TestCandidateScoringFailureCodeAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{candidateFailureCodeError("center_llama_load_failed"), "center_llama_load_failed"},
+		{candidateFailureCodeError("center_job_timeout"), "center_job_timeout"},
+		{candidateFailureCodeError("center_job_cancelled"), "center_job_cancelled"},
+		{candidateFailureCodeError("private-error-secret https://private.invalid/?token=secret"), scoring.CodeProviderUnavailable},
+		{&scoring.Error{Code: "private-error-secret"}, scoring.CodeProviderUnavailable},
+		{fmt.Errorf("private-error-secret: %w", context.Canceled), scoring.CodeCanceled},
+		{fmt.Errorf("private-error-secret: %w", context.DeadlineExceeded), scoring.CodeProviderTimeout},
+	} {
+		if got := candidateScoringFailureCode(tc.err); got != tc.want {
+			t.Fatalf("unexpected safe failure code: %s", got)
+		}
+	}
+}
+
+func TestAudioTextProjectionRespectsAudioDurationWithinTimelineDrift(t *testing.T) {
+	items := make([]domain.TranscriptItem, 20)
+	for index := range items {
+		start := float64(index * 5)
+		items[index] = domain.TranscriptItem{
+			StartSec: start, EndSec: start + 5, Text: "完整语句。",
+			Words: []domain.TranscriptWord{{StartSec: start, EndSec: start + 5, Text: "完整语句。", Probability: audioTextProbability(0.99)}},
+		}
+	}
+	currentTranscript := domain.Transcript{Source: "whisper-cli:stream-v1:test", Items: items}
+	analyzed := audioTextAnalysis(1, 100, currentTranscript)
+	options := audioTextOptions(t, 1)
+	options.Analysis = analysis.DefaultOptions()
+	builder, err := analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
+		EpisodeNumber: 1, Transcript: domain.Transcript{Source: currentTranscript.Source}, Audio: analyzed,
+	}, analysis.AudioCandidateOptions{Analysis: options.Analysis, CandidateWorkers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := builder.Push(transcript.StreamCommit{
+		EpisodeNumber: 1, Revision: 1, CommittedThroughSec: 100, Items: items, Final: true,
+	})
+	if err != nil || len(candidates) < 2 {
+		t.Fatalf("normal final commit did not recall candidates: count=%d err=%v", len(candidates), err)
+	}
+	for _, mediaDuration := range []float64{99.9, 100, 100.1, 100.2} {
+		t.Run(fmt.Sprint(mediaDuration), func(t *testing.T) {
+			if math.Abs(mediaDuration-analyzed.DurationSec) > audio.DefaultMaxTimelineDriftSec {
+				t.Fatal("fixture is outside permitted timeline drift")
+			}
+			scorer := &audioTextScorer{eventsByID: make(map[int][]*scoring.RawEvent)}
+			expectedCalls := 0
+			for index, candidate := range candidates {
+				if candidate.Segment.EndSec > mediaDuration {
+					continue
+				}
+				expectedCalls++
+				scorer.eventsByID[index] = []*scoring.RawEvent{}
+				result := evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1}, t.TempDir(), currentTranscript, candidate, analyzed, mediaDuration, index, options, Dependencies{Scorer: scorer})
+				if result.evaluation.Failure != "" || result.evaluation.FailureDiagnostic != nil {
+					t.Fatalf("valid recalled candidate [%g,%g] failed with audio=%g media=%g: %+v", candidate.Segment.StartSec, candidate.Segment.EndSec, analyzed.DurationSec, mediaDuration, result.evaluation)
+				}
+			}
+			requests := scorer.orderedRequests()
+			if expectedCalls == 0 || len(requests) != expectedCalls {
+				t.Fatalf("scoring calls=%d, want %d", len(requests), expectedCalls)
+			}
+			for _, request := range requests {
+				wantEnd := math.Min(math.Min(mediaDuration, analyzed.DurationSec), request.EndSec+options.Analysis.MaxContextExpansionSec)
+				if request.AudioFeatures == nil || request.AudioFeatures.Window.EndSec != wantEnd {
+					t.Fatalf("projection did not preserve both timeline bounds: %+v", request.AudioFeatures)
+				}
+			}
+		})
+	}
+}
+
+func TestAudioTextProjectionFailurePersistsSafeBoundaries(t *testing.T) {
+	for _, end := range []float64{70, 71} {
+		t.Run(fmt.Sprint(end), func(t *testing.T) {
+			options := audioTextOptions(t, 1)
+			options.ExportDurationSec = 60
+			options.Analysis.MaxContextExpansionSec = 20
+			transcript := audioTextTranscript(0)
+			analyzed := audioTextAnalysis(1, 120, transcript)
+			analyzed.Coverage = audio.AnalysisCoverage{StartSec: 0, EndSec: 70}
+			candidate := analysis.AudioCandidate{
+				Segment:       domain.CandidateSegment{EpisodeNumber: 1, StartSec: 0, EndSec: 60},
+				EligibleUnits: []domain.SpeechUnit{{ID: "eligible", StartSec: 0, EndSec: 10, Text: "对白。"}},
+				ContextUnits:  []domain.SpeechUnit{{ID: "context", StartSec: 69, EndSec: end, Text: "private-context-secret"}},
+			}
+			scorer := &audioTextScorer{eventsByID: map[int][]*scoring.RawEvent{0: {}}}
+			result := evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1}, t.TempDir(), transcript, candidate, analyzed, 120, 0, options, Dependencies{Scorer: scorer})
+			if end == 70 {
+				if result.evaluation.Failure != "" || len(scorer.requests) != 1 || result.evaluation.FailureDiagnostic != nil {
+					t.Fatal("in-window control did not reach scoring")
+				}
+				return
+			}
+			if result.evaluation.Failure != "audio_features_invalid" || len(scorer.requests) != 0 {
+				t.Fatal("out-of-window context was accepted or reached scoring")
+			}
+			summary := domain.NewAnalysisSummary(1, .9, .9)
+			summary.Record(1, 0, candidate.Segment, result.evaluation)
+			d := summary.CandidateAudits[0].FailureDiagnostic
+			if d == nil || d.Stage != "audio_projection" || d.Code != scoring.CodeAudioFeaturesInvalid || d.WindowEndSec != 70 || d.CoverageEndSec != 70 || d.ContextOutsideWindow != 1 || d.EligibleOutsideWindow != 0 {
+				t.Fatal("safe projection boundaries were not persisted")
+			}
+			encoded, err := json.Marshal(summary)
+			if err != nil || strings.Contains(string(encoded), "private-context-secret") {
+				t.Fatal("diagnostic leaked context or could not serialize")
+			}
+		})
 	}
 }
 

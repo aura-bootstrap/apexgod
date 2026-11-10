@@ -2,10 +2,12 @@ package timbre
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"fengshen-slicer/internal/config"
@@ -36,6 +38,105 @@ func separate(ctx context.Context, sc *sidecar, r *ffmpeg.Runner, cfg config.Ste
 		}
 	}
 	return vocals, bgm, device, nil
+}
+
+// modelWAV validates downloaded media, allowing model sample rates/channels to be
+// normalized by the existing mix path (Seed-VC commonly returns mono).
+func modelWAV(ctx context.Context, r *ffmpeg.Runner, file string, duration float64) error {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return fmt.Errorf("无效 WAV 文件")
+	}
+	out, err := ffmpeg.HiddenCommand(ctx, r.FFprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate,channels,duration,codec_name:format=format_name", "-of", "json", file).Output()
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Streams []struct {
+			Duration   string `json:"duration"`
+			SampleRate string `json:"sample_rate"`
+			Channels   int    `json:"channels"`
+			Codec      string `json:"codec_name"`
+		} `json:"streams"`
+		Format struct {
+			Name string `json:"format_name"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		return err
+	}
+	if len(result.Streams) != 1 {
+		return fmt.Errorf("无音频流")
+	}
+	s := result.Streams[0]
+	d, err := strconv.ParseFloat(s.Duration, 64)
+	sr, serr := strconv.Atoi(s.SampleRate)
+	if err != nil || math.IsNaN(d) || math.IsInf(d, 0) || d <= 0 || abs(d-duration) >= 0.1 || serr != nil || sr <= 0 || (s.Channels != 1 && s.Channels != 2) || result.Format.Name != "wav" || !strings.HasPrefix(s.Codec, "pcm_") {
+		return fmt.Errorf("WAV 契约不符: duration=%s rate=%s channels=%d", s.Duration, s.SampleRate, s.Channels)
+	}
+	return ctx.Err()
+}
+
+func separateModels(ctx context.Context, models Models, r *ffmpeg.Runner, src, dir string) (string, string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", "", err
+	}
+	dur, _, err := probeWAV(ctx, r.FFprobe, src)
+	if err != nil || dur <= 0 || math.IsNaN(dur) || math.IsInf(dur, 0) {
+		return "", "", "", fmt.Errorf("源 WAV 时长无效: %v", err)
+	}
+	stemDir, err := os.MkdirTemp(dir, "stems-")
+	if err != nil {
+		return "", "", "", err
+	}
+	v, b := filepath.Join(stemDir, "vocals.wav"), filepath.Join(stemDir, "accompaniment.wav")
+	device, err := models.Separate(ctx, src, v, b)
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return "", "", "", err
+	}
+	for _, f := range []string{v, b} {
+		if err := modelWAV(ctx, r, f, dur); err != nil {
+			return "", "", "", fmt.Errorf("分离产物校验失败: %w", err)
+		}
+	}
+	return v, b, device, nil
+}
+
+func convertModels(ctx context.Context, models Models, r *ffmpeg.Runner, src, ref, out string, pitch float64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dur, _, err := probeWAV(ctx, r.FFprobe, src)
+	if err != nil {
+		return err
+	}
+	// A previous run's output must not satisfy a successful-but-empty adapter.
+	if err := os.Remove(out); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	err = models.Convert(ctx, src, ref, out)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	if err := modelWAV(ctx, r, out, dur); err != nil {
+		return fmt.Errorf("VC 产物校验失败: %w", err)
+	}
+	if pitch != 0 {
+		if err := pitchShiftWAV(ctx, r, out, pitch, dur); err != nil {
+			return err
+		}
+		return modelWAV(ctx, r, out, dur)
+	}
+	return nil
 }
 
 // resolveDevice auto 时探测 NVIDIA GPU(nvidia-smi -L 通即判有)。

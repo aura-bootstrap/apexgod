@@ -13,6 +13,7 @@ import (
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/generation_server/highlight/duration"
 	"fengshen-slicer/generation_server/highlight/episode"
 	"fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/scoring"
@@ -41,6 +42,11 @@ type Options struct {
 	// legacy contact-sheet path for existing callers and complete old snapshots.
 	AnalysisChain        domain.AnalysisChain
 	LocalVisionAvailable bool
+	// RequireLocalVision rejects visual review failures instead of retaining text-only events.
+	RequireLocalVision bool
+	// ExportDurationSec opts into fixed-duration planning; zero preserves legacy review.
+	ExportDurationSec int
+	ExportFPS         duration.FrameRate
 }
 
 type ProgressFunc func(message string, percent int)
@@ -219,6 +225,7 @@ func Run(ctx context.Context, episodes []domain.Episode, options Options, depend
 		outputPath := filepath.Join(episodeDir, fmt.Sprintf("clip_%03d.mp4", selectedIndex))
 		if err := dependencies.Media.ExportClip(ctx, media.ExportRequest{
 			SourcePath: current.sourcePath, OutputPath: outputPath,
+			SourceCut: current.highlight.SourceCut, SourceVersion: cutSourceVersion(current.highlight.SourceCut),
 			StartSec: current.highlight.StartSec, EndSec: current.highlight.EndSec,
 		}); err != nil {
 			summary.ExportFailedEvents++
@@ -251,6 +258,9 @@ func Run(ctx context.Context, episodes []domain.Episode, options Options, depend
 }
 
 func prepareAnalysis(episodes []domain.Episode, options Options, dependencies Dependencies) (Options, []domain.Episode, []string, error) {
+	if err := validateExportOptions(options); err != nil {
+		return Options{}, nil, nil, err
+	}
 	if err := validateAnalysisRoute(options, dependencies); err != nil {
 		return Options{}, nil, nil, err
 	}
@@ -573,6 +583,9 @@ func (d Dependencies) saver(outputFolder string) (ClipSaver, error) {
 }
 
 func normalizeOptions(options Options) (Options, error) {
+	if err := validateExportOptions(options); err != nil {
+		return Options{}, err
+	}
 	if options.SourceFolder == "" || options.OutputFolder == "" {
 		return Options{}, fmt.Errorf("源目录和输出目录不能为空")
 	}

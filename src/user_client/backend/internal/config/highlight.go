@@ -10,6 +10,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/centerclient"
 )
 
 // HighlightLocalCfg 仅包含用户设备上的媒体、字幕、转写与缓存设置。
@@ -140,6 +143,66 @@ type HighlightExecutionSnapshot struct {
 	LocalConfigVersion int64                   `json:"local_config_version,omitempty"`
 	LocalConfigSHA256  string                  `json:"local_config_sha256,omitempty"`
 	LocalVision        HighlightLocalVisionCfg `json:"local_vision"`
+}
+
+// CenterExecutionBinding freezes opaque binding and component identities, not
+// local paths, URLs or runtime credentials. VAD belongs to the transcribe binding.
+type CenterExecutionBinding struct {
+	Binding   integration.ExecutionBindingRef   `json:"binding"`
+	Component integration.ExecutionComponentRef `json:"component"`
+}
+
+type CenterMediaConfig = domain.CenterMediaConfig
+
+type FrozenCenterExecution domain.FrozenCenterExecution[HighlightAnalysisCfg, CenterExecutionBinding]
+
+func (s FrozenCenterExecution) Validate() error {
+	return domain.FrozenCenterExecution[HighlightAnalysisCfg, CenterExecutionBinding](s).Validate(func(a HighlightAnalysisCfg) error {
+		if a.IsZero() {
+			return domain.ErrCenterExecutionInvalid
+		}
+		cfg := Config{Highlight: HighlightCfg{Analysis: a}}
+		if errs := cfg.validateHighlight(); len(errs) > 0 {
+			return errs[0]
+		}
+		if s.AnalysisChain == string(domain.AnalysisChainAudioTextStreamV1) {
+			return validateHighlightStreamAnalysis(a)
+		}
+		return nil
+	}, func(b CenterExecutionBinding) (string, string, string, error) {
+		if err := b.Binding.Validate(); err != nil {
+			return "", "", "", err
+		}
+		return b.Binding.Scene, b.Component.ID, b.Component.Protocol, b.Component.Validate(b.Binding.Scene)
+	})
+}
+
+func MarshalFrozenCenterExecution(snapshot FrozenCenterExecution) ([]byte, error) {
+	if err := snapshot.Validate(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(snapshot)
+}
+
+func DecodeFrozenCenterExecution(data []byte) (FrozenCenterExecution, error) {
+	var snapshot FrozenCenterExecution
+	err := json.Unmarshal(data, &snapshot)
+	return snapshot, err
+}
+
+// Also enforce schema2 when embedded in another typed JSON document.
+func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
+	type wire FrozenCenterExecution
+	var decoded wire
+	if err := domain.DecodeCenterJSON(data, &decoded); err != nil {
+		return err
+	}
+	candidate := FrozenCenterExecution(decoded)
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*s = candidate
+	return nil
 }
 
 func MarshalHighlightExecution(snapshot HighlightExecutionSnapshot) ([]byte, error) {

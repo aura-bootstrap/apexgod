@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../engine_client.dart';
+import '../highlight_diagnostics.dart';
 import '../models.dart';
 import '../../../theme.dart';
 import 'episode_picker_dialog.dart';
@@ -52,8 +54,14 @@ class TaskWizardResult {
   final String outDir;
   final int target; // 总切片数(>0)
   final bool runNow;
+  final String modelExecution;
+  final int? exportDurationSec;
+  final HighlightExportPolicyRef? exportPolicyRef;
   const TaskWizardResult({
     this.taskMode = 'standard',
+    this.modelExecution = '',
+    this.exportDurationSec,
+    this.exportPolicyRef,
     required this.name,
     required this.srcDir,
     this.episodeRegex = '',
@@ -70,16 +78,19 @@ class TaskWizardResult {
 /// ④ 确认并选择是否立即运行。
 /// 第一步改选「自定义母版」时跳过剧集相关步骤,变三步:① 选取母版 ② 填写信息 ③ 确认运行。
 /// 取消返回 null。
-Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state) {
+Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state,
+    {Future<void> Function(TaskWizardResult)? onSubmit}) {
   return showDialog<TaskWizardResult>(
     context: context,
-    builder: (_) => _TaskWizardDialog(state: state),
+    barrierDismissible: false,
+    builder: (_) => _TaskWizardDialog(state: state, onSubmit: onSubmit),
   );
 }
 
 class _TaskWizardDialog extends StatefulWidget {
   final AppState state;
-  const _TaskWizardDialog({required this.state});
+  final Future<void> Function(TaskWizardResult)? onSubmit;
+  const _TaskWizardDialog({required this.state, this.onSubmit});
 
   @override
   State<_TaskWizardDialog> createState() => _TaskWizardDialogState();
@@ -104,6 +115,55 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _name = TextEditingController();
   final _outDir = TextEditingController();
   final _target = TextEditingController();
+  String _standardTarget = '', _highlightTarget = '';
+  final _exportDuration = TextEditingController();
+  HighlightExportPolicyResponse? _policy;
+  bool _policyLoading = false;
+  bool _durationInitialized = false;
+  bool _submitting = false;
+  String _policyError = '';
+  String _submitError = '';
+  int _policyGeneration = 0;
+
+  String? get _durationError {
+    if (!_highlight || _policy == null) return null;
+    final text = _exportDuration.text.trim();
+    final seconds = RegExp(r'^[0-9]+$').hasMatch(text) ? int.tryParse(text) : null;
+    final p = _policy!.policy;
+    return seconds != null && p.contains(seconds)
+        ? null : '请输入 ${p.minSeconds}..${p.maxSeconds} 范围内的整数秒（原输入已保留）';
+  }
+
+  bool get _exportOk => !_highlight ||
+      (!_policyLoading && _policy != null && _durationError == null);
+
+  void _applyPolicy(HighlightExportPolicyResponse policy) {
+    _policy = policy;
+    if (!_durationInitialized) {
+      _exportDuration.text = '${policy.policy.defaultSeconds}';
+      _durationInitialized = true;
+    }
+  }
+
+  Future<void> _loadPolicy() async {
+    final generation = ++_policyGeneration;
+    setState(() { _policyLoading = true; _policyError = ''; });
+    try {
+      final policy = await st.client.highlightExportPolicy();
+      if (!mounted || generation != _policyGeneration || !_highlight) return;
+      setState(() => _applyPolicy(policy));
+    } catch (_) {
+      if (!mounted || generation != _policyGeneration || !_highlight) return;
+      setState(() {
+        _policy = null;
+        _policyError = '导出策略加载失败，不能创建高光任务，请重试';
+      });
+    } finally {
+      if (mounted && generation == _policyGeneration && _highlight) {
+        setState(() => _policyLoading = false);
+      }
+    }
+  }
 
   bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
   // 第二步选择结果(二选一)
@@ -124,6 +184,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _name.dispose();
     _outDir.dispose();
     _target.dispose();
+    _policyGeneration++;
+    _exportDuration.dispose();
     super.dispose();
   }
 
@@ -131,7 +193,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   bool get _infoOk =>
       _name.text.trim().isNotEmpty &&
       _outDir.text.trim().isNotEmpty &&
-      _targetNum >= 1;
+      _targetNum >= 1 && _exportOk;
 
   bool get _canNext => switch (_step) {
         0 => _customMaster
@@ -166,7 +228,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   void _prefillInfo() {
     if (_target.text.isEmpty) {
       _target.text =
-          (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
+          _highlight ? '1' : (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
     }
     final dir = _customMaster
         ? dirnameOf(_masterFile.text.trim()) ?? ''
@@ -184,6 +246,17 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   void _setTaskMode(String mode) {
     if (mode == _taskMode) return;
     setState(() {
+      _policyGeneration++;
+      _policyLoading = false;
+      _policy = null;
+      _policyError = '';
+      _submitError = '';
+      if (_highlight) {
+        _highlightTarget = _target.text;
+      } else {
+        _standardTarget = _target.text;
+      }
+      _target.text = mode == 'highlight' ? _highlightTarget : _standardTarget;
       _taskMode = mode;
       _step = 0;
       if (_highlight) {
@@ -192,6 +265,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         _prefilledForDir = '';
       }
     });
+    if (_highlight) _loadPolicy();
   }
 
   /// 切换母版来源:两侧选择互斥清空,信息步默认值重新预填。
@@ -246,10 +320,11 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     });
   }
 
-  void _finish(bool runNow) {
+  Future<void> _finish(bool runNow) async {
+    if (_submitting || !_infoOk || !st.ffmpegReady) return;
     final custom = !_highlight && _customMaster;
     final mf = custom ? _masterFile.text.trim() : '';
-    Navigator.of(context).pop(TaskWizardResult(
+    final result = TaskWizardResult(
       taskMode: _taskMode,
       name: _name.text.trim(),
       // 自定义母版没有素材目录:以母版所在目录为根(相对切片目录据此解析)
@@ -260,7 +335,56 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       outDir: _outDir.text.trim(),
       target: _targetNum,
       runNow: runNow,
-    ));
+      modelExecution: 'center',
+      exportDurationSec: _highlight ? int.parse(_exportDuration.text.trim()) : null,
+      exportPolicyRef: _highlight ? _policy!.policyRef : null,
+    );
+    if (widget.onSubmit == null) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    setState(() { _submitting = true; _submitError = ''; });
+    try {
+      await widget.onSubmit!(result);
+      if (mounted) Navigator.of(context).pop(result);
+    } on HighlightExportPolicyChangedException catch (e) {
+      if (!mounted) return;
+      _policyGeneration++;
+      setState(() {
+        _policyLoading = false;
+        _submitError = '策略已更新，请核对新范围和原输入后再次按创建按钮';
+        if (e.currentPolicy != null) {
+          _applyPolicy(e.currentPolicy!);
+        } else {
+          _policy = null;
+          _policyError = '新策略不可用，请重试加载策略';
+        }
+        _step = _infoStep;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitError = _creationError(e));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  String _creationError(Object error) {
+    if (!_highlight) return error is ApiException ? error.message : '创建失败，请检查连接后重试';
+    if (error is ApiException) {
+      final hint = switch (error.code) {
+        'highlight_export_policy_missing' => '服务器导出策略不可用，请重试加载策略',
+        'highlight_export_duration_invalid' => '本次导出时长不合法，请返回填写信息检查整数秒与范围',
+        'center_binding_missing' || 'center_binding_stale' => '中心模型绑定缺失或已变化，请在管理版检查本机绑定',
+        'center_component_missing' || 'center_protocol_unsupported' => '中心运行组件缺失或协议不支持，请检查组件交付',
+        'center_model_incompatible' => '中心模型与组件不兼容，请检查本机绑定',
+        'center_identity_unconfirmed' => '模型中心身份尚未确认，请检查中心后重试',
+        'center_runtime_unavailable' => '中心运行能力暂不可用，请检查中心后重试',
+        _ => '',
+      };
+      if (hint.isNotEmpty) return '$hint；输入已保留，不会自动切换云端。';
+    }
+    return highlightDiagnostic(error);
   }
 
   @override
@@ -274,7 +398,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   Widget _buildDialog(BuildContext context) {
     final t = context.tokens;
-    return AlertDialog(
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
       backgroundColor: t.surface,
       titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -283,8 +409,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               style: TextStyle(
                   fontSize: 16, fontWeight: FontWeight.w700, color: t.ink)),
           const SizedBox(width: 10),
-          Text('第 ${_step + 1} 步 / 共 $_total 步 · ${_stepNames[_step]}',
-              style: TextStyle(fontSize: 12, color: t.faint)),
+          Flexible(child: Text('第 ${_step + 1} 步 / 共 $_total 步 · ${_stepNames[_step]}',
+              style: TextStyle(fontSize: 12, color: t.faint))),
         ]),
         const SizedBox(height: 12),
         // 分段进度指示(段数随母版来源为 3 或 4)
@@ -306,12 +432,28 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       content: SizedBox(
         width: 560,
         height: 390,
-        child: switch (_step) {
-          0 => _stepDir(t),
-          1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
-          2 => _customMaster ? _stepConfirm(t) : _stepInfo(t),
-          _ => _stepConfirm(t),
-        },
+        child: SingleChildScrollView(
+          child: AbsorbPointer(
+            absorbing: _submitting,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (_submitError.isNotEmpty) ...[
+                Text(_submitError, style: TextStyle(color: t.danger)),
+                const SizedBox(height: 10),
+              ],
+              if (_submitting) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: 10),
+                const Text('正在创建任务，请稍候'),
+              ],
+              switch (_step) {
+                0 => _stepDir(t),
+                1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
+                2 => _customMaster ? _stepConfirm(t) : _stepInfo(t),
+                _ => _stepConfirm(t),
+              },
+            ]),
+          ),
+        ),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       // AlertDialog.actions 走 OverflowBar(非 Flex),不能放 Spacer:
@@ -319,16 +461,15 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        Row(mainAxisSize: MainAxisSize.min, children: [
+        Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.end, children: [
           if (_step > 0) ...[
             OutlinedButton(
-              onPressed: () => setState(() => _step--),
+              onPressed: _submitting ? null : () => setState(() => _step--),
               child: const Text('上一步'),
             ),
-            const SizedBox(width: 10),
           ],
           if (_step < _total - 1)
             FilledButton(
@@ -338,19 +479,18 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           else ...[
             // ffmpeg 未就绪时阻塞创建(状态行见第四步摘要;就绪后自动解禁)
             OutlinedButton(
-              onPressed: st.ffmpegReady ? () => _finish(false) : null,
+              onPressed: st.ffmpegReady && _exportOk && !_submitting ? () => _finish(false) : null,
               child: const Text('暂不运行,仅创建'),
             ),
-            const SizedBox(width: 10),
             FilledButton.icon(
-              onPressed: st.ffmpegReady ? () => _finish(true) : null,
+              onPressed: st.ffmpegReady && _exportOk && !_submitting ? () => _finish(true) : null,
               icon: const Icon(Icons.play_arrow, size: 17),
               label: const Text('立即开始运行'),
             ),
           ],
         ]),
       ],
-    );
+    ));
   }
 
   // ---- ① 母版来源(拼接:选素材目录 / 自定义:选母版文件) ----
@@ -372,7 +512,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           child: _modeBtn(t,
               icon: Icons.auto_awesome,
               title: '高光切片',
-              desc: '先选高光,再逐条传统出片',
+              desc: '经本机模型中心分析，再传统出片',
               on: _highlight,
               onTap: () => _setTaskMode('highlight')),
         ),
@@ -571,11 +711,38 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       ]),
       const SizedBox(height: 14),
       _field(t, _target, _highlight ? '最多高光成片数' : '总切片数',
-          hint: '默认 30',
+          hint: _highlight ? '默认 1' : '默认 30',
           digitsOnly: true,
           error: targetOk
               ? null
               : (_highlight ? '最多高光成片数至少为 1' : '总切片数至少为 1')),
+      if (_highlight) ...[
+        const SizedBox(height: 14),
+        Text('执行位置：本机模型中心（不自动切换云端）',
+            style: TextStyle(fontSize: 12, color: t.primaryInk)),
+        const SizedBox(height: 8),
+        if (_policyLoading)
+          const Text('正在加载服务器导出策略…')
+        else if (_policyError.isNotEmpty)
+          Text(_policyError, style: TextStyle(color: t.danger))
+        else if (_policy != null)
+          Text(_policy!.policy.rangeLabel, style: TextStyle(fontSize: 12, color: t.dim)),
+        TextButton.icon(
+          onPressed: _policyLoading || _submitting ? null : _loadPolicy,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: Text(_policy == null ? '重试加载策略' : '刷新策略'),
+        ),
+        TextField(
+          controller: _exportDuration,
+          enabled: _policy != null && !_policyLoading,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: '本次每条成片时长（秒）',
+            errorText: _durationError,
+          ),
+          onChanged: (_) => setState(() => _durationInitialized = true),
+        ),
+      ],
     ]);
   }
 
@@ -619,6 +786,12 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, _highlight ? '目标上限' : '总切片数',
           _highlight ? '最多 ${_target.text.trim()} 个高光成片' : '${_target.text.trim()} 版本'),
       if (_highlight) ...[
+        _summaryRow(t, '执行位置', '本机模型中心'),
+        _summaryRow(t, '冻结时长', '${_exportDuration.text.trim()} 秒/条'),
+        if (_policy != null) ...[
+          _summaryRow(t, '导出策略', 'v${_policy!.policyRef.version} · ${_policy!.policy.rangeLabel}'),
+          _summaryRow(t, '策略摘要', _policy!.policyRef.sha256),
+        ],
         const SizedBox(height: 6),
         Text('两阶段：高光母版 → 完整传统生成链；实际成片数以合格高光为准。',
             style: TextStyle(fontSize: 11.5, color: t.primaryInk)),
@@ -652,7 +825,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             ]),
           ),
         ]),
-      const Spacer(),
+      const SizedBox(height: 14),
       Text('「立即开始运行」将创建任务并马上开跑(引擎忙则自动排队);「仅创建」加入任务列表稍后再跑。',
           style: TextStyle(fontSize: 11.5, color: t.faint)),
     ]);
@@ -670,8 +843,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         ),
         Expanded(
           child: Text(value,
-              style: TextStyle(fontSize: 12.5, color: t.ink),
-              overflow: TextOverflow.ellipsis),
+              style: TextStyle(fontSize: 12.5, color: t.ink)),
         ),
       ]),
     );

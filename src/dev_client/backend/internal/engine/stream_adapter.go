@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 
 	"fengshen-slicer/generation_server/highlight/catalog"
@@ -25,6 +26,7 @@ func (a *StreamOutputAdapter) Submit(ctx context.Context, selected catalog.Selec
 		Path:       filepath.Join(a.workDir, filepath.FromSlash(selected.RawRelativePath)),
 		Duration:   selected.EndSec - selected.StartSec,
 		SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
+		SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
 	})
 }
 

@@ -32,14 +32,15 @@ const (
 // Config contains OpenAI-compatible provider settings. APIKey is never
 // serialized. MaxRetries and RetryDelay control same-provider retries only.
 type Config struct {
-	Provider      string        `json:"provider"`
-	BaseURL       string        `json:"base_url"`
-	APIKey        string        `json:"-"`
-	Model         string        `json:"model"`
-	TimeoutSec    int           `json:"timeout_sec"`
-	VisionEnabled bool          `json:"vision_enabled"`
-	MaxRetries    int           `json:"-"`
-	RetryDelay    time.Duration `json:"-"`
+	Provider       string        `json:"provider"`
+	BaseURL        string        `json:"base_url"`
+	APIKey         string        `json:"-"`
+	Model          string        `json:"model"`
+	TimeoutSec     int           `json:"timeout_sec"`
+	VisionEnabled  bool          `json:"vision_enabled"`
+	MaxRetries     int           `json:"-"`
+	DisableRetries bool          `json:"-"`
+	RetryDelay     time.Duration `json:"-"`
 }
 
 type fileConfig struct {
@@ -140,7 +141,9 @@ func withConfigDefaults(cfg Config) Config {
 	if cfg.TimeoutSec == 0 {
 		cfg.TimeoutSec = DefaultTimeoutSec
 	}
-	if cfg.MaxRetries == 0 {
+	if cfg.DisableRetries {
+		cfg.MaxRetries = 0
+	} else if cfg.MaxRetries == 0 {
 		cfg.MaxRetries = DefaultMaxRetries
 	}
 	if cfg.RetryDelay == 0 {

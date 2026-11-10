@@ -285,11 +285,20 @@ func ParseTextResponse(data []byte, input CandidateInput) (Result, error) {
 	}
 	events := make([]*RawEvent, len(rawEvents))
 	for index, raw := range rawEvents {
-		event, err := parseTextEvent(raw)
+		var diagnostic parseDiagnostic
+		event, err := parseTextEventWithDiagnostic(raw, &diagnostic)
+		diagnostic.eventCount = len(rawEvents)
+		diagnostic.invalidEventCount = 1
+		diagnostic.firstInvalidEventIndex = index + 1
 		if err != nil {
-			return Result{}, newError(ErrorKindProtocol, 0, "", "text response contains an invalid event at index "+strconv.Itoa(index), nil)
+			classified := newError(ErrorKindProtocol, 0, "", "text response contains an invalid event at index "+strconv.Itoa(index), nil)
+			classified.parse = diagnostic
+			return Result{}, classified
 		}
 		if err := validateTextEventUnits(event, normalized); err != nil {
+			if classified, ok := err.(*Error); ok {
+				classified.parse = diagnostic
+			}
 			return Result{}, err
 		}
 		events[index] = event
@@ -301,27 +310,80 @@ func ParseTextResponse(data []byte, input CandidateInput) (Result, error) {
 }
 
 func parseTextEvent(raw json.RawMessage) (*RawEvent, error) {
+	return parseTextEventWithDiagnostic(raw, nil)
+}
+
+func parseTextEventWithDiagnostic(raw json.RawMessage, diagnostic *parseDiagnostic) (*RawEvent, error) {
+	if diagnostic != nil {
+		*diagnostic = parseDiagnostic{}
+	}
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
+		if diagnostic != nil {
+			diagnostic.eventCategory = EventObject
+		}
 		return nil, fmt.Errorf("event must be an object")
 	}
 	var wire textEventWire
 	if err := decodeStrictTextJSON(trimmed, &wire); err != nil {
+		if diagnostic != nil {
+			diagnostic.eventCategory = EventDecode
+		}
 		return nil, err
 	}
-	scores := []*float64{wire.HighlightScore, wire.ConflictScore, wire.EmotionScore, wire.ReversalScore, wire.HookScore, wire.CompletenessScore}
+	scores := []struct {
+		field ScoreField
+		value *float64
+	}{
+		{ScoreFieldHighlight, wire.HighlightScore},
+		{ScoreFieldConflict, wire.ConflictScore},
+		{ScoreFieldEmotion, wire.EmotionScore},
+		{ScoreFieldReversal, wire.ReversalScore},
+		{ScoreFieldHook, wire.HookScore},
+		{ScoreFieldCompleteness, wire.CompletenessScore},
+	}
 	for _, score := range scores {
-		if score == nil || !validScore(*score) {
+		if score.value == nil || !validScore(*score.value) {
+			if diagnostic != nil {
+				diagnostic.eventCategory = EventScore
+				diagnostic.scoreField = score.field
+				diagnostic.scoreReason = ScoreReasonOutOfRange
+				if score.value == nil {
+					var fields map[string]json.RawMessage
+					_ = json.Unmarshal(trimmed, &fields) // Strict decoding already validated this object.
+					diagnostic.scoreReason = ScoreReasonMissing
+					if _, exists := fields[string(score.field)]; exists {
+						diagnostic.scoreReason = ScoreReasonNull
+					}
+				}
+			}
 			return nil, fmt.Errorf("event score is missing or invalid")
 		}
 	}
 	if wire.StartUnitID == nil || strings.TrimSpace(*wire.StartUnitID) == "" || wire.EndUnitID == nil || strings.TrimSpace(*wire.EndUnitID) == "" ||
 		wire.Title == nil || strings.TrimSpace(*wire.Title) == "" || wire.Reason == nil || strings.TrimSpace(*wire.Reason) == "" ||
 		wire.Tags == nil || wire.IncludeInCompilation == nil {
+		if diagnostic != nil {
+			switch {
+			case wire.StartUnitID == nil || strings.TrimSpace(*wire.StartUnitID) == "" || wire.EndUnitID == nil || strings.TrimSpace(*wire.EndUnitID) == "":
+				// Unit validation has no matching event category.
+			case wire.Title == nil || strings.TrimSpace(*wire.Title) == "":
+				diagnostic.eventCategory = EventTitle
+			case wire.Reason == nil || strings.TrimSpace(*wire.Reason) == "":
+				diagnostic.eventCategory = EventReason
+			case wire.Tags == nil:
+				diagnostic.eventCategory = EventTags
+			case wire.IncludeInCompilation == nil:
+				diagnostic.eventCategory = EventBool
+			}
+		}
 		return nil, fmt.Errorf("event required field is missing")
 	}
 	for _, tag := range *wire.Tags {
 		if strings.TrimSpace(tag) == "" {
+			if diagnostic != nil {
+				diagnostic.eventCategory = EventTags
+			}
 			return nil, fmt.Errorf("event tag is invalid")
 		}
 	}

@@ -213,7 +213,11 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final row in _rows)
-                        _DepsRowWidget(key: ValueKey(row.id), row: row),
+                        _DepsRowWidget(
+                          key: ValueKey(row.id),
+                          row: row,
+                          depsLoading: _streaming,
+                        ),
                     ],
                   ),
                 ),
@@ -623,7 +627,12 @@ class _DepsFooter extends StatelessWidget {
 
 class _DepsRowWidget extends StatefulWidget {
   final DepsRow row;
-  const _DepsRowWidget({super.key, required this.row});
+  final bool depsLoading;
+  const _DepsRowWidget({
+    super.key,
+    required this.row,
+    required this.depsLoading,
+  });
 
   @override
   State<_DepsRowWidget> createState() => _DepsRowWidgetState();
@@ -681,7 +690,9 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
       DepsStatus.checking => t.border,
     };
     final detail = switch (status) {
-      DepsStatus.checking => '正在检查，结果将在此处显示…',
+      DepsStatus.checking => widget.depsLoading
+          ? '正在检查，结果将在此处显示…'
+          : '检查已暂停，可重新检查',
       _ when widget.row.detail.isNotEmpty => widget.row.detail,
       DepsStatus.pass => '检查通过',
       DepsStatus.degraded => '当前能力可降级使用',
@@ -769,7 +780,12 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
             ),
           ),
           const SizedBox(width: 12),
-          _StatusBadge(status: status, accent: accent, check: _check),
+          _StatusBadge(
+            status: status,
+            accent: accent,
+            check: _check,
+            depsLoading: widget.depsLoading,
+          ),
         ],
       ),
     );
@@ -795,7 +811,13 @@ class _StatusBadge extends StatelessWidget {
   final DepsStatus status;
   final Color accent;
   final AnimationController check;
-  const _StatusBadge({required this.status, required this.accent, required this.check});
+  final bool depsLoading;
+  const _StatusBadge({
+    required this.status,
+    required this.accent,
+    required this.check,
+    required this.depsLoading,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -804,7 +826,7 @@ class _StatusBadge extends StatelessWidget {
       DepsStatus.pass => '通过',
       DepsStatus.degraded => '降级可用',
       DepsStatus.fail => '缺失',
-      DepsStatus.checking => '检查中',
+      DepsStatus.checking => depsLoading ? '检查中' : '待检查',
     };
     final background = switch (status) {
       DepsStatus.pass => t.successSoft,
@@ -841,7 +863,9 @@ class _StatusBadge extends StatelessWidget {
   Widget _statusIcon() {
     switch (status) {
       case DepsStatus.checking:
-        return CircularProgressIndicator(strokeWidth: 1.6, color: accent);
+        return depsLoading
+            ? CircularProgressIndicator(strokeWidth: 1.6, color: accent)
+            : Icon(Icons.remove, size: 13, color: accent);
       case DepsStatus.pass:
         return ScaleTransition(
           scale: CurvedAnimation(parent: check, curve: Curves.easeOutBack),

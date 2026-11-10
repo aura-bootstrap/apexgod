@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted
@@ -27,7 +27,7 @@ type modelCenterClient interface {
 func (s *server) modelCenter() (modelCenterClient, error) {
 	s.modelCenterOnce.Do(func() {
 		if s.modelCenterClient == nil {
-			s.modelCenterClient, s.modelCenterErr = integration.NewClient(integration.DefaultConfig())
+			s.modelCenterClient, s.modelCenterErr = integration.NewFromEnv()
 		}
 	})
 	return s.modelCenterClient, s.modelCenterErr
@@ -59,6 +59,8 @@ func (s *server) registerModelCenterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/model-center/dashboard", s.handleModelCenterDashboard)
 	mux.HandleFunc("/api/model-center/report", s.handleModelCenterReport)
 	mux.HandleFunc("/api/model-center/model-files", s.handleModelCenterFiles)
+	mux.HandleFunc("/api/model-center/bindings", s.handleModelCenterBindings)
+	mux.HandleFunc("/api/model-center/bindings/", s.handleModelCenterBindings)
 }
 
 // Optional capability keeps existing status/dependency clients compatible.
@@ -151,10 +153,33 @@ func (s *server) handleModelCapabilities(w http.ResponseWriter, r *http.Request)
 	if !modelCenterRequest(w, r, http.MethodGet) {
 		return
 	}
+	client, err := s.modelCenter()
+	reader, ok := client.(interface {
+		RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error)
+	})
+	if err == nil && ok {
+		value, readErr := reader.RuntimeCapabilities(r.Context())
+		if readErr != nil {
+			modelCenterReadError(w, readErr)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"custom_url_model_configurable":  false,
+			"center_runtime_query_supported": true,
+			"runtime_capabilities":           value,
+			"reason":                         "运行能力仅表示可尝试执行，实际推理证据独立返回；管理版不发起模型推理。",
+		})
+		return
+	}
+	if err != nil {
+		modelCenterReadError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"custom_url_model_configurable": false,
-		"center_inference_available":    false,
-		"reason":                        "当前版本暂停自定义 URL 模型接入，中心本期仅提供盘点，尚未接通模型推理；不会自动切换到云端。",
+		"custom_url_model_configurable":  false,
+		"center_runtime_query_supported": false,
+		"center_inference_available":     false,
+		"reason":                         "当前连接不支持运行能力查询，推理状态未验证；不会自动切换到云端。",
 	})
 }
 
@@ -209,7 +234,7 @@ func (s *server) handleModelCenterStatus(w http.ResponseWriter, r *http.Request)
 	}
 	state, err := s.modelCenterStatus(r.Context())
 	state.URL = "" // Only explicit, healthy open returns a browser target.
-	message := "中心仅用于盘点，不代表模型推理可用"
+	message := "中心在线状态不代表模型推理通过，请查询独立运行能力与推理证据"
 	label := "degraded"
 	if err != nil {
 		state.Reason, message = modelCenterDiagnostic(err)
@@ -271,7 +296,12 @@ func (s *server) handleModelCenterOpen(w http.ResponseWriter, r *http.Request) {
 		if state.IdentityState != "confirmed" || state.ProcessState != "running" || !state.UIAssetsReady || (state.HealthState != "ready" && state.HealthState != "healthy" && state.HealthState != "degraded" && state.HealthState != "read_only") {
 			err = errors.New("center_identity_unconfirmed")
 		} else {
-			state.URL, err = modelCenterRootURL(state.URL)
+			// The external center has no built-in web UI and reports no URL; an empty
+			// value is a confirmed status. A reported URL is still validated strictly,
+			// because a malformed one means the client is talking to the wrong thing.
+			if state.URL != "" {
+				state.URL, err = modelCenterRootURL(state.URL)
+			}
 		}
 	}
 	if err != nil {

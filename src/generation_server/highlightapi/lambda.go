@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -79,16 +80,18 @@ type executionSnapshotWire struct {
 }
 
 type authorizationWire struct {
-	OK         bool                   `json:"ok"`
-	Code       string                 `json:"code,omitempty"`
-	Message    string                 `json:"message,omitempty"`
-	Principal  string                 `json:"principal,omitempty"`
-	DeviceID   string                 `json:"device_id,omitempty"`
-	ConfigRef  *ConfigRef             `json:"config_ref,omitempty"`
-	Config     *PublicConfig          `json:"config,omitempty"`
-	Execution  *executionSnapshotWire `json:"execution_snapshot,omitempty"`
-	ExpiresAt  *int64                 `json:"expires_at,omitempty"`
-	Idempotent bool                   `json:"idempotent,omitempty"`
+	PolicyRef  *domain.ExportPolicyRef `json:"policy_ref,omitempty"`
+	Policy     *domain.ExportPolicy    `json:"policy,omitempty"`
+	OK         bool                    `json:"ok"`
+	Code       string                  `json:"code,omitempty"`
+	Message    string                  `json:"message,omitempty"`
+	Principal  string                  `json:"principal,omitempty"`
+	DeviceID   string                  `json:"device_id,omitempty"`
+	ConfigRef  *ConfigRef              `json:"config_ref,omitempty"`
+	Config     *PublicConfig           `json:"config,omitempty"`
+	Execution  *executionSnapshotWire  `json:"execution_snapshot,omitempty"`
+	ExpiresAt  *int64                  `json:"expires_at,omitempty"`
+	Idempotent bool                    `json:"idempotent,omitempty"`
 }
 
 func (a *LambdaAuthorizer) RecordHighlightUsage(ctx context.Context, request AuthorizationRequest, usage Usage) error {
@@ -122,11 +125,28 @@ func (a *LambdaAuthorizer) AuthorizeHighlight(ctx context.Context, request Autho
 	if !wire.OK {
 		code := ErrorCode(wire.Code)
 		switch code {
-		case CodeQuotaExceeded, CodeConfigNotFound, CodeConfigChanged, CodeRateLimited, CodeTemporarilyUnavailable, CodeUnauthorized, CodeForbidden:
+		case CodeExportPolicyMissing, CodeExportPolicyChanged, CodeQuotaExceeded, CodeConfigNotFound, CodeConfigChanged, CodeRateLimited, CodeTemporarilyUnavailable, CodeUnauthorized, CodeForbidden:
 		default:
 			code = CodeForbidden
 		}
-		return Authorization{}, &Error{Code: code, Message: safeErrorMessage(code), Status: http.StatusForbidden}
+		status := http.StatusForbidden
+		if code == CodeExportPolicyMissing {
+			status = http.StatusServiceUnavailable
+		}
+		if code == CodeExportPolicyChanged {
+			status = http.StatusConflict
+		}
+		return Authorization{}, &Error{Code: code, Message: safeErrorMessage(code), Status: status}
+	}
+	if request.Purpose == PurposePolicyResolve {
+		if wire.Principal == "" || wire.Policy == nil || wire.PolicyRef == nil || wire.ExpiresAt == nil || wire.Execution != nil || wire.ConfigRef != nil || wire.Config != nil {
+			return Authorization{}, &Error{Code: CodeExportPolicyMissing, Message: safeErrorMessage(CodeExportPolicyMissing), Status: http.StatusServiceUnavailable}
+		}
+		result := ExportPolicyResolveResponse{Policy: *wire.Policy, PolicyRef: *wire.PolicyRef}
+		if result.Validate() != nil {
+			return Authorization{}, &Error{Code: CodeExportPolicyChanged, Message: safeErrorMessage(CodeExportPolicyChanged), Status: http.StatusConflict}
+		}
+		return Authorization{Principal: wire.Principal, Policy: wire.Policy, PolicyRef: wire.PolicyRef, ExpiresAt: time.Unix(*wire.ExpiresAt, 0).UTC()}, nil
 	}
 	if wire.Principal == "" || wire.ConfigRef == nil || wire.Config == nil || wire.Execution == nil || wire.ExpiresAt == nil {
 		return Authorization{}, &Error{Code: CodeTemporarilyUnavailable, Message: "highlight authorization response is incomplete", Status: http.StatusServiceUnavailable}

@@ -7,16 +7,19 @@ package main
 // 手动停止(暂停)的任务出队为 stopped,不随队列自动运行。
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/store"
@@ -85,6 +88,96 @@ func (s *server) initTaskDB() {
 	s.taskMode = true
 }
 
+type devTaskCreateRequest struct {
+	Name              string                  `json:"name"`
+	SrcDir            string                  `json:"src_dir"`
+	EpisodeRegex      string                  `json:"episode_regex"`
+	EpisodeFiles      []string                `json:"episode_files"`
+	MasterFile        string                  `json:"master_file"`
+	OutDir            string                  `json:"out_dir"`
+	OutName           string                  `json:"out_name"`
+	Target            int                     `json:"target"`
+	RunNow            bool                    `json:"run_now"`
+	TaskMode          string                  `json:"task_mode"`
+	ModelExecution    string                  `json:"model_execution"`
+	ExportDurationSec json.RawMessage         `json:"export_duration_sec"`
+	ExportPolicyRef   *domain.ExportPolicyRef `json:"export_policy_ref"`
+}
+
+func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCreateRequest) bool {
+	var captured bytes.Buffer
+	err := json.NewDecoder(io.TeeReader(io.LimitReader(r.Body, maxRequestBytes+1), &captured)).Decode(req)
+	if captured.Len() > maxRequestBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, "请求体超过 1 MiB")
+		return false
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "请求解析失败")
+		return false
+	}
+	// Only explicit new contract fields opt in to strict decoding. Historical
+	// requests keep their unknown-field and trailing-data behavior.
+	raw := captured.Bytes()
+	var fields map[string]json.RawMessage
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	_ = decoder.Decode(&fields)
+	hasContract := false
+	for key := range fields {
+		if strings.EqualFold(key, "model_execution") || strings.EqualFold(key, "export_duration_sec") || strings.EqualFold(key, "export_policy_ref") {
+			hasContract = true
+		}
+	}
+	if !hasContract {
+		return true
+	}
+	if _, err := io.Copy(&captured, io.LimitReader(r.Body, int64(maxRequestBytes-captured.Len()+1))); err != nil || captured.Len() > maxRequestBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, "中心请求体过大或无法读取")
+		return false
+	}
+	if domain.DecodeCenterJSON(captured.Bytes(), req) != nil || !devTaskCreateExactFields(fields) {
+		modelCenterError(w, http.StatusBadRequest, "request_invalid", "中心契约包含重复、空值、未知字段或多余 JSON")
+		return false
+	}
+	if req.ModelExecution != "center" || req.TaskMode != "highlight" {
+		modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "执行和导出字段仅适用于显式中心高光任务")
+		return false
+	}
+	if len(req.ExportDurationSec) > 0 {
+		var seconds int
+		if json.Unmarshal(req.ExportDurationSec, &seconds) != nil || seconds < 1 || seconds > 600 {
+			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_export_duration_invalid", "导出时长须为 1..600 的整数秒；策略范围尚未校验")
+			return false
+		}
+	}
+	if req.ExportPolicyRef == nil || req.ExportPolicyRef.Validate() != nil {
+		modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "中心高光任务需要有效的导出策略引用")
+		return false
+	}
+	return true
+}
+
+// encoding/json accepts case-insensitive struct fields; this contract does not.
+func devTaskCreateExactFields(fields map[string]json.RawMessage) bool {
+	for key, raw := range fields {
+		switch key {
+		case "name", "src_dir", "episode_regex", "episode_files", "master_file", "out_dir", "out_name", "target", "run_now", "task_mode", "model_execution", "export_duration_sec":
+		case "export_policy_ref":
+			var ref map[string]json.RawMessage
+			if json.Unmarshal(raw, &ref) != nil {
+				return false
+			}
+			for field := range ref {
+				if field != "kind" && field != "version" && field != "sha256" {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // handleV2TaskCreate POST /api/tasks {name,src_dir,episode_regex,episode_files[],out_dir,out_name,target,run_now}
 // 用当前全局配置做参数快照,任务字段覆盖快照对应项(target>0 时覆盖生成目标数)。
 func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
@@ -92,20 +185,8 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "任务功能不可用(任务库打开失败)")
 		return
 	}
-	var req struct {
-		Name         string   `json:"name"`
-		SrcDir       string   `json:"src_dir"`
-		EpisodeRegex string   `json:"episode_regex"`
-		EpisodeFiles []string `json:"episode_files"`
-		MasterFile   string   `json:"master_file"` // 自定义母版(空=引擎拼接模式)
-		OutDir       string   `json:"out_dir"`
-		OutName      string   `json:"out_name"`
-		Target       int      `json:"target"`
-		RunNow       bool     `json:"run_now"`
-		TaskMode     string   `json:"task_mode"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求解析失败")
+	var req devTaskCreateRequest
+	if !decodeDevTaskCreate(w, r, &req) {
 		return
 	}
 	mode, err := store.ParseTaskMode(req.TaskMode)
@@ -151,6 +232,12 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.ModelExecution == "center" {
+		// No legitimate export-policy issuer is available to the offline dev
+		// edition. Do not synthesize a policy or enter legacy secret/model paths.
+		modelCenterError(w, http.StatusServiceUnavailable, "highlight_export_policy_missing", "开发版尚无合法导出策略来源，中心执行未接通；不会联网或回退旧模型路径")
+		return
+	}
 	if mode == store.TaskModeHighlight {
 		public, err := s.highlightManager().LoadPublic()
 		if err != nil {

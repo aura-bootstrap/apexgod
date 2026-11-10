@@ -5,6 +5,7 @@ import '../highlight_store.dart';
 import '../theme.dart';
 import '../widgets/model_center_action.dart';
 import '../widgets/param_field.dart';
+import 'highlight_export_section.dart';
 
 class HighlightConfigSection extends StatefulWidget {
   final HighlightConfigStore store;
@@ -158,6 +159,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                   const LinearProgressIndicator(),
                 ],
                 if (widget.showProcessing) ...[
+                HighlightExportSection(adminState: store.adminState),
                 ModelCenterAction(status: store.modelCenterStatus, open: store.openModelCenter),
                 const SizedBox(height: 20),
                 _groupTitle('分析链与音频特征'),

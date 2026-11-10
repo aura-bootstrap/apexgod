@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	highlightaudio "fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/transcript"
 )
@@ -269,6 +270,152 @@ func TestIncrementalAudioCandidatesValidatesCommitOrderAndBoundaries(t *testing.
 			}
 			if err == nil {
 				t.Fatal("invalid stable commit was accepted")
+			}
+		})
+	}
+}
+
+// Exercise the production final-commit path, including grouping, recall and metrics.
+func TestIncrementalAudioCandidatesWholeStatementProjection(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		overlaps [][2]float64
+		want     [][2]float64
+	}{
+		{name: "both fixed window boundaries", want: [][2]float64{{0, 63}, {28, 91}, {56, 126}, {84, 140}}},
+		{name: "alternating overlap and adjacent statements", overlaps: [][2]float64{{19, 22}, {27, 31}, {59, 65}, {69, 73}},
+			want: [][2]float64{{0, 77}, {14, 91}, {56, 126}, {84, 140}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options := DefaultAudioCandidateOptions()
+			options.Analysis.DuplicateOverlapRatio = 1
+			options.Analysis.MinCandidateStartGapSec = 0
+			input, items := wholeStatementProjectionInput()
+			for _, interval := range test.overlaps {
+				input.Audio.Overlaps = append(input.Audio.Overlaps, domain.OverlapInterval{
+					AudioInterval: domain.AudioInterval{StartSec: interval[0], EndSec: interval[1]}, Confidence: 0.9,
+				})
+			}
+			candidates := finalStatementCandidates(t, input, items, options)
+			// Project before checking ranges so the pre-fix failure shows the real
+			// downstream rejection, not just an expected-boundary mismatch.
+			assertWholeStatementProjection(t, input, items, candidates, options)
+			if got := candidateRanges(candidates); !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("whole statement ranges = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func wholeStatementProjectionInput() (AudioCandidateInput, []domain.TranscriptItem) {
+	input := audioCandidateInput(domain.Transcript{Source: "whisper-cli:stream-v1:test"}, 140)
+	input.Audio.VAD = domain.VADStatus{Backend: "energy_v1", Reliable: true}
+	input.Audio.Speech = []domain.AudioInterval{{StartSec: 0, EndSec: 140}}
+	for index := 0; index < 280; index++ {
+		start := float64(index) * 0.5
+		input.Audio.Frames = append(input.Audio.Frames, highlightaudio.PCMFrame{
+			StartSec: start, EndSec: start + 0.5, RMS: 0.1, DBFS: -20, PeakDBFS: -14,
+			ZeroCrossingRate: 0.1, Speech: true, PitchValid: true, PitchHz: 100, PitchConfidence: 0.9,
+		})
+	}
+	items := make([]domain.TranscriptItem, 20)
+	for index := range items {
+		start := float64(index * 7)
+		items[index] = incrementalTestItem(start, start+7, "完整语句。")
+	}
+	return input, items
+}
+
+func finalStatementCandidates(t *testing.T, input AudioCandidateInput, items []domain.TranscriptItem, options AudioCandidateOptions) []AudioCandidate {
+	t.Helper()
+	builder, err := NewIncrementalAudioCandidates(input, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := incrementalTestCommit(1, input.Audio.DurationSec, items...)
+	commit.Final = true
+	candidates, err := builder.Push(commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return candidates
+}
+
+func assertWholeStatementProjection(t *testing.T, input AudioCandidateInput, items []domain.TranscriptItem, candidates []AudioCandidate, options AudioCandidateOptions) {
+	t.Helper()
+	fullTranscript := input.Transcript
+	fullTranscript.Items = items
+	units := BuildSpeechUnitsWithOptions(fullTranscript, options.Analysis)
+	if len(units) != 20 {
+		t.Fatalf("punctuated statements did not group independently: %d", len(units))
+	}
+	if len(candidates) == 0 {
+		t.Fatal("recall returned no usable candidates")
+	}
+	contextCount := 0
+	for _, candidate := range candidates {
+		result, err := ProjectCandidateAudioFeaturesWithRequest(AudioProjectionRequest{
+			Episode: input.Audio, Candidate: candidate.Segment,
+			Window: domain.AudioInterval{StartSec: math.Max(0, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec),
+				EndSec: math.Min(input.Audio.DurationSec, candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec)},
+			EligibleUnits: candidate.EligibleUnits, ContextUnits: candidate.ContextUnits, TextSource: input.Transcript.Source,
+		})
+		if err != nil {
+			t.Fatalf("recalled candidate [%g,%g] failed actual feature projection: %v", candidate.Segment.StartSec, candidate.Segment.EndSec, err)
+		}
+		if len(result.Features.UnitMetrics) != len(candidate.EligibleUnits) {
+			t.Fatal("eligible statement metrics were dropped")
+		}
+		for index, unit := range candidate.EligibleUnits {
+			if !reflect.DeepEqual(unit, units[int(unit.StartSec)/7]) {
+				t.Fatalf("statement words, timing or ID changed: %+v", unit)
+			}
+			metric := result.Features.UnitMetrics[index]
+			if metric.UnitID != unit.ID || metric.StartSec != unit.StartSec || metric.EndSec != unit.EndSec {
+				t.Fatalf("metric lost whole statement identity: %+v", metric)
+			}
+		}
+		for _, unit := range candidate.ContextUnits {
+			contextCount++
+			if unit.EndSec > candidate.Segment.StartSec && unit.StartSec < candidate.Segment.EndSec {
+				t.Fatalf("context intersects candidate: %+v", unit)
+			}
+			for _, metric := range result.Features.UnitMetrics {
+				if metric.UnitID == unit.ID {
+					t.Fatalf("external context became selectable: %s", unit.ID)
+				}
+			}
+		}
+	}
+	if contextCount == 0 {
+		t.Fatal("external context was dropped")
+	}
+}
+
+func TestIncrementalAudioCandidatesWholeStatementRejection(t *testing.T) {
+	for _, name := range []string{"unsafe crossing", "candidate too long"} {
+		t.Run(name, func(t *testing.T) {
+			input, items := wholeStatementProjectionInput()
+			options := DefaultAudioCandidateOptions()
+			if name == "unsafe crossing" {
+				items[8].Words[0].Probability = audioProbability(0.1)
+				input.Audio.Overlaps = []domain.OverlapInterval{{AudioInterval: domain.AudioInterval{StartSec: 55, EndSec: 58}, Confidence: 0.9}}
+			} else {
+				options.Analysis.CandidateMaxSec = 60
+				options.Analysis.MaxEventDurationSec = 60
+			}
+			candidates := finalStatementCandidates(t, input, items, options)
+			assertWholeStatementProjection(t, input, items, candidates, options)
+			for _, candidate := range candidates {
+				if candidate.Segment.StartSec == 0 {
+					t.Fatalf("invalid expansion was accepted: %+v", candidate.Segment)
+				}
+				if candidate.Segment.EndSec-candidate.Segment.StartSec > options.Analysis.CandidateMaxSec {
+					t.Fatal("expanded candidate exceeded duration limit")
+				}
+				if name == "unsafe crossing" && candidate.Segment.StartSec < 63 && candidate.Segment.EndSec > 56 {
+					t.Fatal("expanded candidate included unsafe statement")
+				}
 			}
 		})
 	}

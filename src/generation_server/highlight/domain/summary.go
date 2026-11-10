@@ -11,19 +11,34 @@ type EventDecision struct {
 	EndUnitID         *string  `json:"end_unit_id,omitempty"`
 }
 
+type CandidateFailureDiagnostic struct {
+	Stage                 string  `json:"stage"`
+	Code                  string  `json:"code"`
+	WindowStartSec        float64 `json:"window_start_sec"`
+	WindowEndSec          float64 `json:"window_end_sec"`
+	CoverageStartSec      float64 `json:"coverage_start_sec"`
+	CoverageEndSec        float64 `json:"coverage_end_sec"`
+	EligibleUnits         int     `json:"eligible_units"`
+	ContextUnits          int     `json:"context_units"`
+	EligibleOutsideWindow int     `json:"eligible_outside_window"`
+	ContextOutsideWindow  int     `json:"context_outside_window"`
+}
+
 type CandidateEvaluation struct {
-	Highlights []HighlightSegment `json:"highlights"`
-	Decisions  []EventDecision    `json:"decisions"`
-	Failure    string             `json:"failure,omitempty"`
+	Highlights        []HighlightSegment          `json:"highlights"`
+	Decisions         []EventDecision             `json:"decisions"`
+	Failure           string                      `json:"failure,omitempty"`
+	FailureDiagnostic *CandidateFailureDiagnostic `json:"failure_diagnostic,omitempty"`
 }
 
 type CandidateAudit struct {
-	EpisodeNumber  int             `json:"episode_number"`
-	CandidateIndex int             `json:"candidate_index"`
-	StartSec       float64         `json:"start_sec"`
-	EndSec         float64         `json:"end_sec"`
-	Failure        string          `json:"failure,omitempty"`
-	Decisions      []EventDecision `json:"decisions"`
+	EpisodeNumber     int                         `json:"episode_number"`
+	CandidateIndex    int                         `json:"candidate_index"`
+	StartSec          float64                     `json:"start_sec"`
+	EndSec            float64                     `json:"end_sec"`
+	Failure           string                      `json:"failure,omitempty"`
+	FailureDiagnostic *CandidateFailureDiagnostic `json:"failure_diagnostic,omitempty"`
+	Decisions         []EventDecision             `json:"decisions"`
 }
 
 type AnalysisSummary struct {
@@ -78,10 +93,15 @@ func (s *AnalysisSummary) Record(episodeNumber, candidateIndex int, candidate Ca
 			s.RejectedEvents[decision.Outcome]++
 		}
 	}
+	var diagnostic *CandidateFailureDiagnostic
+	if evaluation.FailureDiagnostic != nil {
+		value := *evaluation.FailureDiagnostic
+		diagnostic = &value
+	}
 	s.CandidateAudits = append(s.CandidateAudits, CandidateAudit{
 		EpisodeNumber: episodeNumber, CandidateIndex: candidateIndex,
 		StartSec: candidate.StartSec, EndSec: candidate.EndSec,
-		Failure: evaluation.Failure, Decisions: evaluation.Decisions,
+		Failure: evaluation.Failure, FailureDiagnostic: diagnostic, Decisions: evaluation.Decisions,
 	})
 }
 

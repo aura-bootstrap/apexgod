@@ -306,9 +306,28 @@ func fixedAudioWindows(start, end float64, options Options) ([]audioWindow, erro
 
 func makeDialogueAudioCandidate(input AudioCandidateInput, units []domain.SpeechUnit, safeUnits map[string]bool,
 	evidence audioCandidateEvidence, start, end float64, longWindow bool, options Options) (AudioCandidate, bool) {
-	guardedStart, guardedEnd := guardAudioWindowAgainstOverlaps(start, end, evidence.overlaps)
-	guarded := guardedStart != start || guardedEnd != end
-	start, end = guardedStart, guardedEnd
+	guarded := false
+	// Either outward expansion can expose another crossing boundary in these finite endpoint lists.
+	for remaining := 2*(len(units)+len(evidence.overlaps)) + 1; ; remaining-- {
+		if remaining == 0 {
+			return AudioCandidate{}, false
+		}
+		previousStart, previousEnd := start, end
+		guardedStart, guardedEnd := guardAudioWindowAgainstOverlaps(start, end, evidence.overlaps)
+		guarded = guarded || guardedStart != start || guardedEnd != end
+		start, end = guardedStart, guardedEnd
+		for _, unit := range units {
+			if unit.StartSec < start && start < unit.EndSec {
+				start = unit.StartSec
+			}
+			if unit.StartSec < end && end < unit.EndSec {
+				end = unit.EndSec
+			}
+		}
+		if start == previousStart && end == previousEnd {
+			break
+		}
+	}
 	if !domain.ValidRange(start, end) || end > input.Audio.DurationSec ||
 		end-start < options.CandidateMinSec || end-start > options.CandidateMaxSec || end-start > options.MaxEventDurationSec {
 		return AudioCandidate{}, false

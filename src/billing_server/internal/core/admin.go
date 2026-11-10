@@ -160,6 +160,8 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 
 	// ---- 业务(admin)----
 	// 传统高光使用专用子路由和独立存储键，不进入 V2 payload 或 V3 ConfigRef/Provider 合约。
+	case seg == "params" && len(parts) >= 2 && parts[1] == "highlight-export":
+		return s.handleHighlightExportAdmin(ctx, req.Method, parts, body.Payload, actor, body.BaseVersion)
 	case seg == "params" && len(parts) == 2 && parts[1] == "highlight" && req.Method == "GET":
 		version, err := s.GetHighlightConfig(ctx, 0)
 		if err != nil {

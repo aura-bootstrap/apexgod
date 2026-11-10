@@ -448,8 +448,9 @@ type ScoreResponse struct {
 type AuthorizationPurpose string
 
 const (
-	PurposeResolve AuthorizationPurpose = "resolve"
-	PurposeScore   AuthorizationPurpose = "score"
+	PurposePolicyResolve AuthorizationPurpose = "policy-resolve"
+	PurposeResolve       AuthorizationPurpose = "resolve"
+	PurposeScore         AuthorizationPurpose = "score"
 )
 
 type AuthorizationRequest struct {
@@ -463,6 +464,8 @@ type AuthorizationRequest struct {
 }
 
 type Authorization struct {
+	PolicyRef       *domain.ExportPolicyRef
+	Policy          *domain.ExportPolicy
 	Principal       string
 	ConfigRef       ConfigRef
 	Config          PublicConfig

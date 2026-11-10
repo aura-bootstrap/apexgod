@@ -6,13 +6,13 @@ import (
 )
 
 func TestExecutionRouteParsers(t *testing.T) {
-	for _, value := range []string{"local", "cloud"} {
+	for _, value := range []string{"local", "cloud", "center"} {
 		parsed, err := ParseModelExecution(value)
 		if err != nil || parsed != ModelExecution(value) {
 			t.Fatalf("ParseModelExecution(%q) = %q, %v", value, parsed, err)
 		}
 	}
-	for _, value := range []string{"loopback", "highlight_api", "direct"} {
+	for _, value := range []string{"loopback", "highlight_api", "direct", "center"} {
 		parsed, err := ParseScoreRoute(value)
 		if err != nil || parsed != ScoreRoute(value) {
 			t.Fatalf("ParseScoreRoute(%q) = %q, %v", value, parsed, err)
@@ -51,6 +51,8 @@ func TestValidateExecutionRouteAllowsOnlyClientSpecificCombinations(t *testing.T
 		execution ModelExecution
 		route     ScoreRoute
 	}{
+		{name: "user center", client: ExecutionClientUser, execution: "center", route: "center"},
+		{name: "development center", client: ExecutionClientDevelopment, execution: "center", route: "center"},
 		{name: "user local", client: ExecutionClientUser, execution: ModelExecutionLocal, route: ScoreRouteLoopback},
 		{name: "user cloud", client: ExecutionClientUser, execution: ModelExecutionCloud, route: ScoreRouteHighlightAPI},
 		{name: "development local", client: ExecutionClientDevelopment, execution: ModelExecutionLocal, route: ScoreRouteLoopback},
@@ -71,6 +73,11 @@ func TestValidateExecutionRouteRejectsCrossClientAndMixedCombinations(t *testing
 		execution ModelExecution
 		route     ScoreRoute
 	}{
+		{name: "center loopback", client: ExecutionClientUser, execution: "center", route: ScoreRouteLoopback},
+		{name: "local center", client: ExecutionClientUser, execution: ModelExecutionLocal, route: "center"},
+		{name: "cloud center", client: ExecutionClientDevelopment, execution: ModelExecutionCloud, route: "center"},
+		{name: "center direct", client: ExecutionClientDevelopment, execution: "center", route: ScoreRouteDirect},
+		{name: "center cloud API", client: ExecutionClientUser, execution: "center", route: ScoreRouteHighlightAPI},
 		{name: "user direct", client: ExecutionClientUser, execution: ModelExecutionCloud, route: ScoreRouteDirect},
 		{name: "user local highlight API", client: ExecutionClientUser, execution: ModelExecutionLocal, route: ScoreRouteHighlightAPI},
 		{name: "user cloud loopback", client: ExecutionClientUser, execution: ModelExecutionCloud, route: ScoreRouteLoopback},

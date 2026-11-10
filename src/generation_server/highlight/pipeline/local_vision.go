@@ -14,10 +14,22 @@ import (
 )
 
 func reviewLocalVisionCandidate(ctx context.Context, currentEpisode domain.Episode, episodeDir string, candidate analysis.AudioCandidate, candidateIndex int, options Options, dependencies Dependencies, visualOnly bool) ([]*scoring.RawEvent, bool) {
+	return reviewLocalVisionCandidateNamed(ctx, currentEpisode, episodeDir, candidate, candidateIndex, options, dependencies, visualOnly, "")
+}
+
+func reviewLocalVisionCandidateNamed(ctx context.Context, currentEpisode domain.Episode, episodeDir string, candidate analysis.AudioCandidate, candidateIndex int, options Options, dependencies Dependencies, visualOnly bool, suffix string) ([]*scoring.RawEvent, bool) {
 	if !options.LocalVisionAvailable || dependencies.LocalVision == nil || ctx.Err() != nil {
 		return nil, false
 	}
 	sheetPath := filepath.Join(episodeDir, fmt.Sprintf("candidate-%04d-local-vision.jpg", candidateIndex))
+	requestID := fmt.Sprintf("%s-E%03d-C%04d-V", options.TaskID, candidate.Segment.EpisodeNumber, candidateIndex)
+	if suffix != "" {
+		sheetPath = filepath.Join(episodeDir, fmt.Sprintf("candidate-%04d-%s-local-vision.jpg", candidateIndex, suffix))
+		requestID += "-" + suffix
+	}
+	if dependencies.Media == nil {
+		return nil, false
+	}
 	if err := dependencies.Media.ContactSheet(ctx, media.SheetRequest{
 		SourcePath: currentEpisode.VideoPath, OutputPath: sheetPath,
 		StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec,
@@ -27,7 +39,7 @@ func reviewLocalVisionCandidate(ctx context.Context, currentEpisode domain.Episo
 	minHighlight := math.Max(options.MinHighlightScore, scoring.DefaultMinHighlightScore)
 	minCompleteness := math.Max(options.MinCompletenessScore, scoring.DefaultMinCompletenessScore)
 	request := scoring.CandidateInput{
-		TaskID: options.TaskID, RequestID: fmt.Sprintf("%s-E%03d-C%04d-V", options.TaskID, candidate.Segment.EpisodeNumber, candidateIndex),
+		TaskID: options.TaskID, RequestID: requestID,
 		EpisodeNumber: candidate.Segment.EpisodeNumber, CandidateIndex: candidateIndex,
 		StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec,
 		SourceSignals:     append([]string(nil), candidate.Segment.SourceSignals...),
@@ -45,6 +57,13 @@ func reviewLocalVisionCandidate(ctx context.Context, currentEpisode domain.Episo
 	events, err := dependencies.LocalVision.ScoreEvents(ctx, request)
 	if err != nil || ctx.Err() != nil {
 		return nil, false
+	}
+	if options.RequireLocalVision {
+		for _, event := range events {
+			if event == nil || scoring.ValidateEvent(event) != nil {
+				return nil, false
+			}
+		}
 	}
 	return events, true
 }
@@ -65,7 +84,12 @@ func mergeLocalVisionScore(textEvent *scoring.RawEvent, visualEvents []*scoring.
 func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain.Episode, episodeDir string, currentTranscript domain.Transcript, candidate analysis.AudioCandidate, episodeAudio audio.AudioAnalysis, candidateIndex int, options Options, dependencies Dependencies) candidateResult {
 	diagnostics := []string{}
 	evaluation := domain.CandidateEvaluation{Highlights: []domain.HighlightSegment{}, Decisions: []domain.EventDecision{}}
-	finish := func() candidateResult { return candidateResult{evaluation: evaluation, diagnostics: diagnostics} }
+	finish := func() candidateResult {
+		if options.ExportDurationSec > 0 {
+			ensureExportRejection(&evaluation, &diagnostics)
+		}
+		return candidateResult{evaluation: evaluation, diagnostics: diagnostics}
+	}
 	fail := func(failure, message string) candidateResult {
 		evaluation.Failure = failure
 		diagnostics = append(diagnostics, message)
@@ -140,6 +164,15 @@ func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain
 			current.Outcome, current.Reason = "invalid_event", "本地视觉事件字段无效"
 			diagnostics = append(diagnostics, current.Reason)
 			continue
+		}
+		if options.ExportDurationSec > 0 {
+			var confirmed bool
+			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, episodeAudio.DurationSec, candidateIndex, eventIndex, options, dependencies, highlight, event, domain.AudioInterval{StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec})
+			if !confirmed {
+				rejectExportDuration(current, &diagnostics)
+				continue
+			}
+			current.HighlightScore = audioTextFloatPointer(highlight.FinalScore)
 		}
 		evaluation.Highlights = append(evaluation.Highlights, highlight)
 	}

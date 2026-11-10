@@ -26,8 +26,9 @@ type Runner interface {
 // ExecRunner executes commands with os/exec. Timeout and MaxCaptureBytes are
 // optional; a zero capture limit uses a 4 MiB limit for each output stream.
 type ExecRunner struct {
-	Timeout         time.Duration
-	MaxCaptureBytes int
+	Timeout          time.Duration
+	MaxCaptureBytes  int
+	RejectTruncation bool
 }
 
 // CommandError classifies an external command failure while retaining a
@@ -88,6 +89,9 @@ func (r ExecRunner) Run(ctx context.Context, args ...string) (string, string, er
 	if commandCtx.Err() != nil {
 		err = commandCtx.Err()
 	}
+	if err == nil && r.RejectTruncation && (stdout.overflow || stderr.overflow) {
+		err = errors.New("media command capture truncated")
+	}
 	if err == nil {
 		return stdout.String(), stderr.String(), nil
 	}
@@ -125,10 +129,14 @@ func sanitizeCommandText(text string) string {
 type boundedBuffer struct {
 	buffer    bytes.Buffer
 	remaining int
+	overflow  bool
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	originalLength := len(p)
+	if len(p) > b.remaining {
+		b.overflow = true
+	}
 	if b.remaining > 0 {
 		if len(p) > b.remaining {
 			p = p[:b.remaining]

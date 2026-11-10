@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/generation_server/highlight/catalog"
+	"fengshen-slicer/generation_server/highlight/domain"
 )
 
 type mockSubmitter struct {
@@ -40,6 +41,8 @@ func TestStreamOutputAdapterConvertsSelectedToSourceVersion(t *testing.T) {
 		SourcePath: "/videos/E001.mp4", StartSec: 45.5, EndSec: 55.5,
 		Title: "测试高光", Score: 0.9, Reason: "测试", Tags: []string{"剧情"},
 		RawRelativePath: "highlight_sources/E001_0003.mp4",
+		SourceSize:      123, SourceMTimeNS: 456,
+		SourceCut: &domain.SourceCutEvidence{Schema: 1, SourceVersion: "123:456"},
 	}
 	if err := adapter.Submit(context.Background(), selected); err != nil {
 		t.Fatal(err)
@@ -48,6 +51,9 @@ func TestStreamOutputAdapterConvertsSelectedToSourceVersion(t *testing.T) {
 		t.Fatalf("submitted = %d, want 1", len(mock.submitted))
 	}
 	got := mock.submitted[0]
+	if got.SourceCut != selected.SourceCut || got.SourceIdentity != "123:456" {
+		t.Fatalf("source evidence not forwarded: %+v", got)
+	}
 	if got.Seq != 3 || got.HighlightID != "E001-0003" {
 		t.Fatalf("identity mismatch: %+v", got)
 	}

@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "resource_center",
+  "description": "Cross-client static resource center. Single source of truth for what the resource_center component stages and what assembly injects into a channel release layout.",
+  "root": "src/resource_center",
+  "resolve_rules": {
+    "repo_relative": "source is resolved relative to the repository root",
+    "external": "source root must be supplied by the caller; disable_value opts the group out"
+  },
+  "verification_rules": {
+    "sha256": "every staged file is hashed and re-verified at assembly",
+    "count": "only the per-entry file count is enforced",
+    "filecount": "large tree: total file count plus sampled digests, no full hashing"
+  },
+  "groups": [
+    {
+      "id": "voices",
+      "resolve": "repo_relative",
+      "source": "src/resource_center/voices",
+      "dest": "voices",
+      "include": [
+        "manifest.json",
+        "*.wav"
+      ],
+      "verification": "sha256",
+      "required": true
+    },
+    {
+      "id": "fonts",
+      "resolve": "repo_relative",
+      "source": "src/resource_center/fonts",
+      "dest": "fonts",
+      "include": [
+        "*.ttf",
+        "*.otf",
+        "*.ttc"
+      ],
+      "verification": "sha256",
+      "required": true,
+      "note": "manifest.json stays out of the package; the engine reads exeDir/fonts and admin config_def projects the file list at build time."
+    },
+    {
+      "id": "template_fusion_metadata",
+      "resolve": "repo_relative",
+      "source": "src/resource_center/template_fusion",
+      "dest": "data/template_fusion",
+      "include": [
+        "README.md",
+        "manifest.json"
+      ],
+      "verification": "sha256",
+      "required": true
+    },
+    {
+      "id": "template_fusion_assets",
+      "resolve": "external",
+      "external_key": "FusionResourceDir",
+      "disable_value": "none",
+      "dest": "data/template_fusion",
+      "entries": [
+        {
+          "rel": "mode1",
+          "glob": "*.png",
+          "expected_count": 55
+        },
+        {
+          "rel": "mode2",
+          "glob": "*.png",
+          "expected_count": 94
+        }
+      ],
+      "verification": "count",
+      "required": true,
+      "note": "Counts mirror cmake/TemplateFusionResources.cmake. 'none' ships the slim package (metadata only)."
+    },
+    {
+      "id": "runtime_bins",
+      "resolve": "repo_relative",
+      "source": "src/user_client/backend/bin",
+      "dest": "bin",
+      "include": [
+        "ffmpeg.exe",
+        "ffprobe.exe"
+      ],
+      "verification": "sha256",
+      "required": true,
+      "note": "Canonical runtime tools; shared by both packaged clients."
+    }
+  ]
+}

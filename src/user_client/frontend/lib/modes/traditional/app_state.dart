@@ -303,9 +303,25 @@ class AppState extends ChangeNotifier {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    String modelExecution = '',
+    int? exportDurationSec,
+    HighlightExportPolicyRef? exportPolicyRef,
   }) async {
-    // 新建与复制新建共用此门禁；旧任务 run/resume 仍只使用已有快照。
-    if (taskMode == 'highlight') {
+    validateHighlightCreateRoute(taskMode, modelExecution, exportDurationSec, exportPolicyRef);
+    // 新建与复制新建共用当前策略门禁；续跑不读取或改写冻结快照。
+    if (taskMode == 'highlight' && modelExecution == 'center') {
+      final current = await client.highlightExportPolicy();
+      if (!current.policyRef.matches(exportPolicyRef!)) {
+        throw HighlightExportPolicyChangedException(
+            '高光导出策略已更新，请确认新范围后再次创建', current);
+      }
+      if (exportDurationSec != null && !current.policy.contains(exportDurationSec)) {
+        throw const ApiException(422, '本次时长不在当前策略范围内',
+            'highlight_export_duration_invalid');
+      }
+      // 被动查询，不使用旧 inventory-only false 判定新 route；Go 完整校验能力。
+      await client.modelCenterCapabilities();
+    } else if (taskMode == 'highlight') {
       final public = (await client.highlightConfig()).config;
       final capabilities = await client.modelCenterCapabilities();
       final customRoute = public.scoring.provider.trim().toLowerCase() == 'local' ||
@@ -327,6 +343,9 @@ class AppState extends ChangeNotifier {
       outDir: outDir,
       target: target,
       runNow: runNow,
+      modelExecution: modelExecution,
+      exportDurationSec: exportDurationSec,
+      exportPolicyRef: exportPolicyRef,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);

@@ -49,6 +49,7 @@ func TestDisplayMatrixEndToEnd(t *testing.T) {
 			var offData, offDecoded []byte
 			for _, enabled := range []bool{false, true} {
 				cfg.Dedup.DisplayMatrix.ZeroKeyValues = enabled
+				cfg.OutName = fmt.Sprintf("matrix-%t-{seq:03d}.mp4", enabled)
 				// 两次用同一版本索引:PNG 融合动画参数按索引派生(animate.go),索引不同
 				// 像素必然不同,与矩阵开关无关;同索引对比才能隔离开关自身影响
 				out, err := Version(ctx, r, p, 1, "", "test", cfg, body, dir, func(s string) { t.Log(s) }, nil, nil)

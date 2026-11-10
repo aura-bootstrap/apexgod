@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'util.dart';
+import 'model_center_bindings.dart';
 
 /// 管理 API 异常:status=HTTP 状态码,code=服务端错误码(如 UNAUTHORIZED)。
 class ApiException implements Exception {
@@ -234,6 +235,59 @@ class ParamHistEntry {
     (j['saved_at'] as num?)?.toInt() ?? 0,
     j['actor'] as String? ?? '',
   );
+}
+
+/// 独立最终导出策略，不参与 HighlightConfig 的 canonical JSON。
+class HighlightExportPolicy {
+  final int min;
+  final int max;
+  final int defaultSeconds;
+  const HighlightExportPolicy({required this.min, required this.max, required this.defaultSeconds});
+
+  String? validate() => min < 1 || min > defaultSeconds || defaultSeconds > max || max > 600
+      ? '时长必须为整数秒，满足 1 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 600'
+      : null;
+
+  Map<String, dynamic> toJson() => {
+    'schema': 1,
+    'export_duration_seconds': {'min': min, 'max': max, 'default': defaultSeconds},
+  };
+
+  factory HighlightExportPolicy.fromJson(Map<String, dynamic> json) {
+    final duration = json['export_duration_seconds'];
+    if (json['schema'] != 1 || json['schema'] is! int || duration is! Map ||
+        duration['min'] is! int || duration['max'] is! int || duration['default'] is! int) {
+      throw const FormatException('导出策略字段无效');
+    }
+    final policy = HighlightExportPolicy(min: duration['min'] as int,
+        max: duration['max'] as int, defaultSeconds: duration['default'] as int);
+    final validation = policy.validate();
+    if (validation != null) throw FormatException(validation);
+    return policy;
+  }
+}
+
+class HighlightExportPolicySnapshot {
+  final int version;
+  final String sha256;
+  final HighlightExportPolicy policy;
+  final int savedAt;
+  final String actor;
+  const HighlightExportPolicySnapshot({required this.version, required this.sha256,
+    required this.policy, required this.savedAt, required this.actor});
+
+  factory HighlightExportPolicySnapshot.fromJson(Map<String, dynamic> json) {
+    if (json['version'] is! int || (json['version'] as int) < 1 ||
+        json['sha256'] is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(json['sha256'] as String) ||
+        json['policy'] is! Map<String, dynamic> || json['saved_at'] is! int ||
+        (json['saved_at'] as int) <= 0 || json['actor'] is! String) {
+      throw const FormatException('导出策略版本响应无效');
+    }
+    return HighlightExportPolicySnapshot(version: json['version'] as int,
+      sha256: json['sha256'] as String,
+      policy: HighlightExportPolicy.fromJson(json['policy'] as Map<String, dynamic>),
+      savedAt: json['saved_at'] as int, actor: json['actor'] as String);
+  }
 }
 
 /// 单个历史版本详情(含完整 payload;版本对比页用,只读)。
@@ -967,23 +1021,48 @@ class AdminApi {
         if (cursor.isNotEmpty) 'cursor': cursor,
       });
 
+  Future<BindingSnapshot> modelCenterBindings() async => BindingSnapshot.fromJson(
+      await _modelCenterRequest('GET', 'bindings', bindingWire: true));
+
+  Future<BindingSnapshot> putModelCenterBinding(String scene, BindingSelection selection,
+      {required BigInt expectedRevision}) async {
+    validateBindingScene(scene);
+    validateBindingRevision(expectedRevision);
+    if (!selection.validFor(scene)) throw ArgumentError('绑定组成无效');
+    final fields = jsonEncode(selection.toJson());
+    return BindingSnapshot.fromJson(await _modelCenterRequest('PUT', 'bindings/$scene',
+      bindingWire: true, rawBody: '{"expected_revision":$expectedRevision,${fields.substring(1)}'));
+  }
+
+  Future<BindingSnapshot> deleteModelCenterBinding(String scene,
+      {required BigInt expectedRevision}) async {
+    validateBindingScene(scene);
+    validateBindingRevision(expectedRevision);
+    return BindingSnapshot.fromJson(await _modelCenterRequest('DELETE', 'bindings/$scene',
+      bindingWire: true, rawBody: '{"expected_revision":$expectedRevision}'));
+  }
+
   // Local integration returns raw JSON, not the admin envelope.
-  Future<Map<String, dynamic>> _modelCenterRequest(String method, String action, {Map<String, String>? query}) async {
+  Future<Map<String, dynamic>> _modelCenterRequest(String method, String action,
+      {Map<String, String>? query, String? rawBody, bool bindingWire = false}) async {
     final client = (clientFactory ?? http.Client.new)();
     try {
       final request = http.Request(method, _u('/api/model-center/$action', query));
       request.followRedirects = false;
       request.headers['X-Fengshen-Token'] = localToken;
-      if (method == 'POST') {
+      if (rawBody != null || method == 'POST') {
         request.headers['Content-Type'] = 'application/json';
-        request.body = '{}';
+        request.body = rawBody ?? '{}';
       }
       final response = await http.Response.fromStream(await client.send(request))
           .timeout(const Duration(seconds: 25));
       Object? decoded;
       try {
-        decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        final raw = utf8.decode(response.bodyBytes);
+        decoded = bindingWire && response.statusCode == 200
+            ? decodeBindingSnapshot(raw) : jsonDecode(raw);
       } on FormatException {
+        if (bindingWire && response.statusCode == 200) rethrow;
         if (response.statusCode >= 200 && response.statusCode < 300) {
           throw ApiException(502, 'center_invalid_response', '模型中心响应格式无效，请检查本地引擎版本');
         }
@@ -1007,6 +1086,39 @@ class AdminApi {
     } finally {
       client.close();
     }
+  }
+
+  Future<HighlightExportPolicySnapshot> highlightExportPolicy() async {
+    final json = await _req('GET', '/admin/params/highlight-export');
+    return HighlightExportPolicySnapshot.fromJson(
+        jsonDecode(json['message'] as String) as Map<String, dynamic>);
+  }
+
+  Future<HighlightExportPolicySnapshot> putHighlightExportPolicy(
+    HighlightExportPolicy policy, {required int baseVersion}
+  ) async {
+    final validation = policy.validate();
+    if (validation != null) throw ArgumentError(validation);
+    final json = await _req('PUT', '/admin/params/highlight-export',
+        body: {'payload': policy.toJson(), 'base_version': baseVersion});
+    return HighlightExportPolicySnapshot.fromJson(
+        jsonDecode(json['message'] as String) as Map<String, dynamic>);
+  }
+
+  Future<List<ParamHistEntry>> highlightExportPolicyHistory() async {
+    final json = await _req('GET', '/admin/params/highlight-export/history');
+    return (jsonDecode(json['message'] as String) as List)
+        .map((entry) => ParamHistEntry.fromJson((entry as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<HighlightExportPolicySnapshot> highlightExportPolicyHistoryDetail(int version) async {
+    if (version < 1) throw ArgumentError.value(version, 'version');
+    final json = await _req('GET', '/admin/params/highlight-export/history/$version');
+    final snapshot = HighlightExportPolicySnapshot.fromJson(
+        jsonDecode(json['message'] as String) as Map<String, dynamic>);
+    if (snapshot.version != version) throw const FormatException('导出策略历史版本不一致');
+    return snapshot;
   }
 
   Future<HighlightConfigSnapshot> highlightConfig() async {

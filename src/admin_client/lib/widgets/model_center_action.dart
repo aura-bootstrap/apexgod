@@ -55,11 +55,18 @@ class _ModelCenterActionState extends State<ModelCenterAction> {
     try {
       final status = await widget.open().timeout(const Duration(seconds: 25));
       if (!mounted) return;
-      // Validate before even an injected system opener sees the URL.
-      final uri = validateModelCenterUrl(status['url']);
-      await widget.openUrl(uri.toString());
-      if (!mounted) return;
-      setState(() => _feedback = '已请求打开模型中心；不代表界面或推理已验证。');
+      final url = status['url'];
+      if (url is String && url.isNotEmpty) {
+        // Validate before even an injected system opener sees the URL.
+        final uri = validateModelCenterUrl(url);
+        await widget.openUrl(uri.toString());
+        if (!mounted) return;
+        setState(() => _feedback = '已请求打开模型中心；不代表界面或推理已验证。');
+      } else {
+        // The center is a separate service without a built-in web UI: a confirmed
+        // status is the whole result, so no browser is opened.
+        setState(() => _feedback = '已确认模型中心可用（外部服务，无内置界面）。');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _feedback = '打开模型中心失败：$error；请检查后重试');
@@ -78,7 +85,7 @@ class _ModelCenterActionState extends State<ModelCenterAction> {
         label: _opening ? '正在打开…' : '打开模型中心',
         onPressed: _opening ? null : _open,
       ),
-      const Text('模型中心本期仅提供扫描、路径登记、容量与校验盘点，不提供推理，不会自动修改客户端配置。关闭页面或客户端不会停止中心。'),
+      const Text('模型中心是独立的本地服务（由 model_center 仓库的 scripts/run.bat 启动）：这里只读取盘点、绑定与组件证据，不会启动或停止它，也不做推理。'),
       Semantics(liveRegion: true, child: Text(_feedback, key: const Key('model-center-feedback'))),
     ],
   );

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"fengshen-slicer/generation_server/highlight/domain"
 )
 
 var (
@@ -41,10 +43,12 @@ type SheetRequest struct {
 
 // ExportRequest describes one independently encoded highlight clip.
 type ExportRequest struct {
-	SourcePath string
-	OutputPath string
-	StartSec   float64
-	EndSec     float64
+	SourceCut     *domain.SourceCutEvidence
+	SourceVersion string
+	SourcePath    string
+	OutputPath    string
+	StartSec      float64
+	EndSec        float64
 }
 
 // FFmpegClient implements Client using ffprobe and FFmpeg. Empty executable
@@ -180,6 +184,9 @@ func (c *FFmpegClient) ExportClip(ctx context.Context, request ExportRequest) er
 		return err
 	}
 
+	if request.SourceCut != nil {
+		return c.exportSourceCut(ctx, request)
+	}
 	_, _, err := c.commandRunner().Run(ctx,
 		c.ffmpegPath(),
 		"-ss", formatSeconds(request.StartSec),

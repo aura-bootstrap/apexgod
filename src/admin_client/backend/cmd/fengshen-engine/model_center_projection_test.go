@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 )
 
 type projectionClient struct {
@@ -29,6 +29,8 @@ func (f *projectionClient) Dependencies(context.Context) (integration.Dependency
 func (f *projectionClient) EnsureRunning(context.Context) (integration.Status, error) {
 	panic("dependency projection must not start or hash the center")
 }
+var errProjectionInspect = errors.New("center_unavailable")
+
 func projectionFixture() *projectionClient {
 	now := time.Now().UTC()
 	return &projectionClient{
@@ -91,7 +93,7 @@ func TestProjectionRejectsUnconfirmedAndInvalidBindings(t *testing.T) {
 		{"zero_schema", func(f *projectionClient) { f.snapshot.Schema = 0 }, true, 2},
 		{"restarted", func(f *projectionClient) { f.snapshot.InstanceID = "other" }, true, 2},
 		{"rebuilt", func(f *projectionClient) { f.snapshot.Build = "other" }, true, 2},
-		{"inspect_error", func(f *projectionClient) { f.inspectErr = integration.ErrUnconfirmed }, true, 1},
+		{"inspect_error", func(f *projectionClient) { f.inspectErr = errProjectionInspect }, true, 1},
 		{"dependencies_error", func(f *projectionClient) { f.dependencyErr = errors.New("dependencies_invalid") }, true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +106,7 @@ func TestProjectionRejectsUnconfirmedAndInvalidBindings(t *testing.T) {
 			if len(got.Components) != 0 || len(got.Models) != 0 || got.InventoryID != "" {
 				t.Fatalf("untrusted evidence: %+v", got)
 			}
-			if tc.name == "inspect_error" && !errors.Is(err, integration.ErrUnconfirmed) {
+			if tc.name == "inspect_error" && !errors.Is(err, errProjectionInspect) {
 				t.Fatalf("lost cause: %v", err)
 			}
 			if tc.name == "dependencies_error" && !strings.Contains(err.Error(), "dependencies_invalid") {

@@ -247,22 +247,8 @@ func probeFinishImage(ctx context.Context, r *ffmpeg.Runner, path string) (int, 
 }
 
 func validFinishFPS(v string) bool {
-	parts := strings.Split(v, "/")
-	if len(parts) > 2 {
-		return false
-	}
-	n, err := strconv.ParseFloat(parts[0], 64)
-	if err != nil {
-		return false
-	}
-	if len(parts) == 2 {
-		d, err := strconv.ParseFloat(parts[1], 64)
-		if err != nil || d <= 0 {
-			return false
-		}
-		n /= d
-	}
-	return n > 0 && n <= 1000 && !math.IsNaN(n) && !math.IsInf(n, 0)
+	_, ok := dedup.ParseFPS(v)
+	return ok
 }
 
 type finishPlan struct {

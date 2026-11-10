@@ -142,12 +142,42 @@ type Verifier interface {
 	Check(ctx context.Context) error
 }
 
+// RunOptions 普通出片的中心模型绑定与完成前持久化屏障。
+type RunOptions struct {
+	RequireCenterModels bool
+	TimbreModels        timbre.Models
+	BeforeCleanup       func() error
+}
+
+// requirePersistedCenterDone checks Done, not Pending: skipped versions are not successes.
+func requirePersistedCenterDone(workDir string, count int) error {
+	st, err := dedup.OpenStore(filepath.Join(workDir, "store"))
+	if err != nil {
+		return fmt.Errorf("center completion checkpoint: %w", err)
+	}
+	var missing []int
+	for v := 1; v <= count; v++ {
+		if !st.IsDone(v) {
+			missing = append(missing, v)
+		}
+	}
+	if len(missing) != 0 {
+		return fmt.Errorf("center versions incomplete: missing persisted Done for %v", missing)
+	}
+	return nil
+}
+
 // Run 全流程编排：扫描→时长→计划→重叠→母带→逐版本串行出片。
 // ctx 取消时停止下一版本并终止当前 ffmpeg。
 // batch=批次号(任务 ID),注入输出命名模板 {task} 占位;headless 传 "0"。
 // vf 非 nil 时启用授权闸门:开头 Fetch 拿三组秘方 MergeCore 进 cfg(内存态,不落盘),
 // 母带完成后与每个版本出片前各 Check 一次;任一点失败即 EvError 中止,结束时清零秘方。
 func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event) error {
+	return RunWithOptions(ctx, cfg, r, workDir, batch, vf, taskInfo, events, RunOptions{})
+}
+
+// RunWithOptions 保留 Run 的授权、断点和取消语义，仅显式绑定时禁止音色降级。
+func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, opts RunOptions) error {
 	if vf != nil {
 		core, ver, err := vf.Fetch(ctx, taskInfo)
 		if err != nil {
@@ -285,15 +315,25 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 			return err
 		}
 	}
-	// 音色处理:母带构建之后、校验之前插入;视频轨零改动,失败内部回落不阻断出片。
+	// 音色处理:母带构建之后、校验之前插入;显式中心模型错误中止，旧路径保持内部回落。
 	// fallback=original 时归零 dsp_coloring(出片阶段 GenParams 不再物化着色)。
 	if cfg.Dedup.AudioTimbre.Enabled {
 		emit(events, Event{Type: EvStage, Msg: "音色处理"})
 		stageProgress(events, -1)
 		var trep timbre.Report
-		masterPath, trep = timbre.Process(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
-			cfg.Spec.OutputSpec.AudioBitrate,
-			func(msg string, args ...any) { logEv(events, msg, args...) })
+		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
+		if opts.RequireCenterModels {
+			var err error
+			masterPath, trep, err = timbre.ProcessWithModels(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
+				cfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
+			if err != nil {
+				emit(events, Event{Type: EvError, Msg: err.Error()})
+				return err
+			}
+		} else {
+			masterPath, trep = timbre.Process(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
+				cfg.Spec.OutputSpec.AudioBitrate, logf)
+		}
 		if trep.Fallback != "" {
 			logWarn(events, "音色处理回落: 策略=%s 环节=%s", trep.Fallback, trep.Stage)
 			if trep.Fallback == "original" {
@@ -398,6 +438,18 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	pending := st.Pending(cfg.VersionsPerProcess)
 	logEv(events, "待处理: %d 个版本（目标 %d）", len(pending), cfg.VersionsPerProcess)
 	if len(pending) == 0 {
+		if opts.RequireCenterModels {
+			if err := requirePersistedCenterDone(workDir, cfg.VersionsPerProcess); err != nil {
+				emit(events, Event{Type: EvError, Msg: err.Error()})
+				return err
+			}
+		}
+		if opts.BeforeCleanup != nil {
+			if err := opts.BeforeCleanup(); err != nil {
+				emit(events, Event{Type: EvError, Msg: err.Error()})
+				return err
+			}
+		}
 		emit(events, Event{Type: EvAllDone, Msg: "无待处理版本"})
 		return nil
 	}
@@ -479,7 +531,13 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				p, err := st.Reserve(v, masterDur, cfg)
 				if err != nil {
 					logEv(events, "版本 %d 预约失败: %v", v, err)
-					st.MarkSkipped(v)
+					if markErr := st.MarkSkipped(v); markErr != nil && opts.RequireCenterModels {
+						err := fmt.Errorf("center version %d MarkSkipped: %w", v, markErr)
+						if setAbortErr(err) {
+							emit(events, Event{Type: EvError, TaskID: v, Msg: err.Error()})
+						}
+						return
+					}
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
 					continue
 				}
@@ -529,12 +587,24 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "中断"})
 					} else {
 						logWarn(events, "版本 %d 三次尝试后仍失败: %v", v, err)
-						st.MarkSkipped(v)
+						if markErr := st.MarkSkipped(v); markErr != nil && opts.RequireCenterModels {
+							err := fmt.Errorf("center version %d MarkSkipped: %w", v, markErr)
+							if setAbortErr(err) {
+								emit(events, Event{Type: EvError, TaskID: v, Msg: err.Error()})
+							}
+							return
+						}
 						emit(events, Event{Type: EvTaskDone, TaskID: v,
 							Msg: "失败: " + err.Error(), Stat: stat(false)})
 					}
 				} else {
-					st.MarkDone(v)
+					if markErr := st.MarkDone(v); markErr != nil && opts.RequireCenterModels {
+						err := fmt.Errorf("center version %d MarkDone: %w", v, markErr)
+						if setAbortErr(err) {
+							emit(events, Event{Type: EvError, TaskID: v, Msg: err.Error()})
+						}
+						return
+					}
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1,
 						Msg: "成功", Stat: stat(true)})
 				}
@@ -550,6 +620,19 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	abortMu.Unlock()
 	if aErr != nil {
 		return aErr
+	}
+	if opts.RequireCenterModels {
+		if err := requirePersistedCenterDone(workDir, cfg.VersionsPerProcess); err != nil {
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
+		}
+	}
+	// 普通 Run 无整轮素材清理；所有 worker 退出且断点落盘后，先持久化中心 journal 再发布完成。
+	if opts.BeforeCleanup != nil {
+		if err := opts.BeforeCleanup(); err != nil {
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
+		}
 	}
 	emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", doneCnt, len(pending))})
 	return nil

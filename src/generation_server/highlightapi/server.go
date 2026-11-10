@@ -48,6 +48,8 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			return
 		}
 		s.writeJSON(response, http.StatusOK, map[string]bool{"ready": true})
+	case "/v1/highlight-export/resolve":
+		s.resolveExportPolicy(response, request)
 	case "/v1/highlight-config/resolve":
 		if request.Method != http.MethodPost {
 			s.writeError(response, &Error{Code: CodeInvalidRequest, Message: "method not allowed", Status: http.StatusMethodNotAllowed})
@@ -285,6 +287,10 @@ func (s *Server) writeAuthorizationError(response http.ResponseWriter, err error
 
 func safeErrorMessage(code ErrorCode) string {
 	switch code {
+	case CodeExportPolicyMissing:
+		return "highlight export policy is unavailable"
+	case CodeExportPolicyChanged:
+		return "highlight export policy changed or is inconsistent"
 	case CodeQuotaExceeded:
 		return "highlight quota exceeded"
 	case CodeConfigNotFound:

@@ -4,19 +4,11 @@ param(
   [string]$OutputDir = 'installer\admin_client\output'
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path   # installer\admin_client
-Set-Location (Split-Path -Parent (Split-Path -Parent $root))   # repo root
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # installer\admin_client → 仓根
+if (-not [IO.Path]::IsPathRooted($ReleaseDir)) { $ReleaseDir = Join-Path $repo $ReleaseDir }
+if (-not [IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path $repo $OutputDir }
 
-# setup.iss 用 ArchitecturesAllowed=x64compatible,需 Inno Setup 6.4.3+;旧 6.1.2 会在该指令报错。
-$iscc = @(
-  'W:\QoderCN\tools\InnoSetup6\ISCC.exe',
-  'W:\localhost\tools\InnoSetup6\ISCC.exe'
-) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) {
-    $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
-}
-if (-not $iscc) { throw 'ISCC.exe not found, install Inno Setup 6 first' }
-
-& $iscc "/DMyReleaseDir=$ReleaseDir" "/DMyOutputDir=$OutputDir" "$root\setup.iss"
-if ($LASTEXITCODE -ne 0) { throw 'ISCC compile failed' }
-Write-Host "Installer ready: $OutputDir\" -ForegroundColor Green
+# 清场与 ISCC 定位、单 exe(无分卷)断言收敛在 components\installer_packaging.ps1,
+# 由 build_installer.ps1 统一驱动。管理版不引用资源中心,因此不预植字体。
+& (Join-Path $PSScriptRoot '..\components\build_installer.ps1') `
+  -Channel admin -ReleaseDir $ReleaseDir -OutputDir $OutputDir

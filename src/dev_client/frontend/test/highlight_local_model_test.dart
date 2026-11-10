@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:fengshen_dev_client/highlight_diagnostics.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart';
@@ -189,9 +187,28 @@ void main() {
   });
 
   test('共享错误码 fixture 与 Go 稳定码保持相同中文分类和脱敏文案', () {
-    final fixture = jsonDecode(
-      File('../../testdata/highlight_error_contract.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    // Mirrors the Go stable codes and their localized copy. Kept inline so the
+    // contract lives with the client that renders it, not in a shared fixture.
+    const contract = <Map<String, String>>[
+      {'code': 'HIGHLIGHT_CONFIG_INVALID', 'category': 'configuration', 'execution': '', 'message': '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。'},
+      {'code': 'HIGHLIGHT_REQUEST_INVALID', 'category': 'configuration', 'execution': '', 'message': '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。'},
+      {'code': 'HIGHLIGHT_UNAUTHORIZED', 'category': 'cloud_authorization', 'execution': 'cloud', 'message': '云端授权失败：请检查 Provider 与 API Key；密钥内容已隐藏。'},
+      {'code': 'HIGHLIGHT_QUOTA_EXCEEDED', 'category': 'cloud_model', 'execution': 'cloud', 'message': '云端模型失败：请检查 Provider、Base URL、模型、超时与服务状态。'},
+      {'code': 'HIGHLIGHT_PROVIDER_TIMEOUT', 'category': 'cloud_model', 'execution': 'cloud', 'message': '云端模型失败：请检查 Provider、Base URL、模型、超时与服务状态。'},
+      {'code': 'HIGHLIGHT_PROVIDER_UNAVAILABLE', 'category': 'cloud_model', 'execution': 'cloud', 'message': '云端模型失败：请检查 Provider、Base URL、模型、超时与服务状态。'},
+      {'code': 'HIGHLIGHT_RESPONSE_INVALID', 'category': 'cloud_model', 'execution': 'cloud', 'message': '云端模型失败：请检查 Provider、Base URL、模型、超时与服务状态。'},
+      {'code': 'HIGHLIGHT_CANCELED', 'category': 'configuration', 'execution': '', 'message': '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。'},
+      {'code': 'HIGHLIGHT_AUDIO_ANALYSIS_FAILED', 'category': 'audio', 'execution': '', 'message': '音频分析失败：请检查源片音轨、音频解码与本机音频工具。'},
+      {'code': 'HIGHLIGHT_TRANSCRIPT_FAILED', 'category': 'transcription', 'execution': '', 'message': '转写失败：请检查 Whisper 模型、音频输入与本机转写工具。'},
+      {'code': 'HIGHLIGHT_LOCAL_MODEL_CONFIG_INVALID', 'category': 'local_model', 'execution': '', 'message': '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。'},
+      {'code': 'HIGHLIGHT_LOCAL_ENDPOINT_REJECTED', 'category': 'local_model', 'execution': '', 'message': '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。'},
+      {'code': 'HIGHLIGHT_LOCAL_SECRET_UNAVAILABLE', 'category': 'local_model', 'execution': '', 'message': '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。'},
+      {'code': 'HIGHLIGHT_LOCAL_MODEL_UNAVAILABLE', 'category': 'local_model', 'execution': '', 'message': '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。'},
+      {'code': 'HIGHLIGHT_AUDIO_FEATURES_INVALID', 'category': 'configuration', 'execution': '', 'message': '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。'},
+      {'code': 'HIGHLIGHT_ANALYSIS_CHAIN_INVALID', 'category': 'configuration', 'execution': '', 'message': '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。'},
+      {'code': 'HIGHLIGHT_AMBIGUOUS_EXECUTION', 'category': 'ambiguous_snapshot', 'execution': '', 'message': '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。'},
+      {'code': 'HIGHLIGHT_LOCAL_VISION_FAILED', 'category': 'local_vision', 'execution': '', 'message': '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。'},
+    ];
     const categories = <String, HighlightDiagnosticCategory>{
       'audio': HighlightDiagnosticCategory.audio,
       'transcription': HighlightDiagnosticCategory.transcription,
@@ -202,14 +219,13 @@ void main() {
       'ambiguous_snapshot': HighlightDiagnosticCategory.ambiguousSnapshot,
       'configuration': HighlightDiagnosticCategory.configuration,
     };
-    for (final rawCase in fixture['cases'] as List<dynamic>) {
-      final item = rawCase as Map<String, dynamic>;
+    for (final item in contract) {
       final diagnostic = diagnoseHighlightError(
         '[${item['code']}] sk-live-secret 台词正文 raw model response',
-        execution: item['execution'] as String,
+        execution: item['execution']!,
       );
       expect(diagnostic.category, categories[item['category']], reason: item['code']);
-      expect(diagnostic.message, item['dev_message'], reason: item['code']);
+      expect(diagnostic.message, item['message'], reason: item['code']);
       expect(diagnostic.message, isNot(contains('sk-live-secret')));
       expect(diagnostic.message, isNot(contains('台词正文')));
       expect(diagnostic.message, isNot(contains('raw model response')));

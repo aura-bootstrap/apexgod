@@ -374,6 +374,44 @@ func TestSpeakerHintsAndOverlapGuardProtectCandidateBoundaries(t *testing.T) {
 	})
 }
 
+func TestDialogueAudioCandidateWholeStatementDurationGuards(t *testing.T) {
+	input, items := wholeStatementProjectionInput()
+	input.Transcript.Items = items
+	options := DefaultOptions()
+	units := BuildSpeechUnitsWithOptions(input.Transcript, options)
+	safe, err := safeAudioTextUnits(input, units, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"candidate maximum", "event maximum", "minimum", "unsafe start", "unsafe end"} {
+		t.Run(name, func(t *testing.T) {
+			current := options
+			start, end := 30.0, 90.0
+			currentSafe := make(map[string]bool, len(safe))
+			for id, valid := range safe {
+				currentSafe[id] = valid
+			}
+			switch name {
+			case "candidate maximum":
+				current.CandidateMaxSec = 60
+			case "event maximum":
+				// Exercise the independent guard even though public options also
+				// require the event maximum to cover the candidate maximum.
+				current.MaxEventDurationSec = 60
+			case "minimum":
+				end = 35
+			case "unsafe start":
+				currentSafe[units[4].ID] = false // [28,35] crosses start=30.
+			case "unsafe end":
+				currentSafe[units[12].ID] = false // [84,91] crosses end=90.
+			}
+			if candidate, ok := makeDialogueAudioCandidate(input, units, currentSafe, audioCandidateEvidence{}, start, end, true, current); ok {
+				t.Fatalf("whole-statement expansion bypassed %s: %+v", name, candidate.Segment)
+			}
+		})
+	}
+}
+
 func TestAudioCandidateStableGapDeduplicationAndLimit(t *testing.T) {
 	options := audioCandidateTestOptions()
 	options.Analysis.DuplicateOverlapRatio = 0.5

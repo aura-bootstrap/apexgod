@@ -72,6 +72,9 @@ class _FakeClient extends EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
+    String modelExecution = '',
+    int? exportDurationSec,
+    HighlightExportPolicyRef? exportPolicyRef,
   }) async {
     lastTaskPayload = {
       if (taskMode == 'highlight') 'task_mode': taskMode,

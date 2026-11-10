@@ -126,7 +126,8 @@ func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]
 			}
 			item, err := c.store.AppendSelected(catalog.Selected{
 				EpisodeNumber: highlight.EpisodeNumber, SourcePath: current.SourcePath,
-				StartSec: highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
+				SourceCut: highlight.SourceCut,
+				StartSec:  highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
 				Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
 			})
 			if err != nil {

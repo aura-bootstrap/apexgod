@@ -3,133 +3,127 @@ package images
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"image"
-	"image/color"
-	"image/png"
 	"os"
 	"testing"
 
 	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/generation_server/facehaar"
 )
 
-type recordedCascade struct {
-	matches []bool
-	err     error
-	calls   int
+type recordedDetector struct {
+	kind  facehaar.Kind
+	err   error
+	calls int
 }
 
-func (c *recordedCascade) detect(context.Context, *image.Gray) (bool, error) {
-	index := c.calls
-	c.calls++
-	if c.err != nil {
-		return false, c.err
-	}
-	if index >= len(c.matches) {
-		return false, nil
-	}
-	return c.matches[index], nil
+func (d *recordedDetector) DetectImage(context.Context, image.Image) (facehaar.Result, error) {
+	d.calls++
+	return facehaar.Result{Kind: d.kind}, d.err
 }
 
 func TestOpenCVFaceValidatorContract(t *testing.T) {
-	valid := testImageBytes(t, "png", 64, 64)
-	for _, test := range []struct {
-		name         string
-		frontal      *recordedCascade
-		profile      *recordedCascade
-		code         contracts.ErrorCode
-		profileCalls int
+	for _, tc := range []struct {
+		name    string
+		kind    facehaar.Kind
+		err     error
+		code    contracts.ErrorCode
+		message string
 	}{
-		{name: "正脸", frontal: &recordedCascade{matches: []bool{true}}, profile: &recordedCascade{}},
-		{name: "侧脸", frontal: &recordedCascade{}, profile: &recordedCascade{matches: []bool{true}}, code: contracts.CodeImageNotFrontal, profileCalls: 1},
-		{name: "反向侧脸", frontal: &recordedCascade{}, profile: &recordedCascade{matches: []bool{false, true}}, code: contracts.CodeImageNotFrontal, profileCalls: 2},
-		{name: "无人脸", frontal: &recordedCascade{}, profile: &recordedCascade{}, code: contracts.CodeImageNoFace, profileCalls: 2},
-		{name: "正脸检测失败", frontal: &recordedCascade{err: errors.New("private detector details")}, profile: &recordedCascade{}, code: contracts.CodeImageFaceDetection},
-		{name: "侧脸检测失败", frontal: &recordedCascade{}, profile: &recordedCascade{err: errors.New("private detector details")}, code: contracts.CodeImageFaceDetection, profileCalls: 1},
+		{name: "正脸", kind: facehaar.Frontal},
+		{name: "侧脸", kind: facehaar.Profile, code: contracts.CodeImageNotFrontal, message: "no sufficiently frontal face was detected"},
+		{name: "无人脸", kind: facehaar.NoFace, code: contracts.CodeImageNoFace, message: "no face was detected"},
+		{name: "检测失败", err: errors.New("private detector details"), code: contracts.CodeImageFaceDetection, message: "local OpenCV face detection failed"},
+		{name: "取消", err: context.Canceled, code: contracts.CodeImageFaceDetection, message: "local OpenCV face detection failed"},
+		{name: "未知结果拒绝", kind: "unknown", code: contracts.CodeImageFaceDetection, message: "local OpenCV face detection failed"},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			validator := &OpenCVFaceValidator{frontal: test.frontal, profile: test.profile}
-			err := validator.ValidateFace(context.Background(), valid)
-			if test.code == "" {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &recordedDetector{kind: tc.kind, err: tc.err}
+			v := &OpenCVFaceValidator{detector: d}
+			err := v.ValidateFace(context.Background(), testImageBytes(t, "png", 64, 64))
+			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if test.profile.calls != 0 {
-					t.Fatalf("frontal match still ran profile detector %d times", test.profile.calls)
+			} else {
+				var e *contracts.Error
+				if !errors.As(err, &e) || e.Code != tc.code || e.Message != tc.message || e.Retryable != (tc.code == contracts.CodeImageFaceDetection) {
+					t.Fatalf("unexpected error: %#v", e)
 				}
-				return
 			}
-			var normalized *contracts.Error
-			if !errors.As(err, &normalized) || normalized.Code != test.code {
-				t.Fatalf("face error = %v, want %s", err, test.code)
-			}
-			if test.profile.calls != test.profileCalls {
-				t.Fatalf("profile calls = %d, want %d", test.profile.calls, test.profileCalls)
-			}
-			if test.code == contracts.CodeImageFaceDetection && (!normalized.Retryable || bytes.Contains([]byte(err.Error()), []byte("private"))) {
-				t.Fatalf("unsafe detection failure = %#v", normalized)
+			if d.calls != 1 {
+				t.Fatal(d.calls)
 			}
 		})
 	}
 }
-
 func TestOpenCVFaceValidatorRejectsInvalidInput(t *testing.T) {
-	validator, err := NewOpenCVFaceValidator()
+	v, err := NewOpenCVFaceValidator()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, data := range [][]byte{nil, []byte("not-an-image")} {
-		err := validator.ValidateFace(context.Background(), data)
-		var normalized *contracts.Error
-		if !errors.As(err, &normalized) || normalized.Code != contracts.CodeImageInvalid {
-			t.Fatalf("invalid input error = %#v", normalized)
-		}
+		assertImageErrorCode(t, v.ValidateFace(context.Background(), data), contracts.CodeImageInvalid)
 	}
 	var unavailable *OpenCVFaceValidator
-	err = unavailable.ValidateFace(context.Background(), testImageBytes(t, "png", 64, 64))
-	var normalized *contracts.Error
-	if !errors.As(err, &normalized) || normalized.Code != contracts.CodeImageFaceDetection || !normalized.Retryable {
-		t.Fatalf("unavailable detector error = %#v", normalized)
-	}
+	assertImageErrorCode(t, unavailable.ValidateFace(context.Background(), testImageBytes(t, "png", 64, 64)), contracts.CodeImageFaceDetection)
 }
-
 func TestOpenCVFaceValidatorRealModel(t *testing.T) {
-	validator, err := NewOpenCVFaceValidator()
+	v, err := NewOpenCVFaceValidator()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := validator.FaceDetectionStatus(); !status.Ready || status.Engine != OpenCVHaarEngine {
-		t.Fatalf("unexpected detector status: %+v", status)
+	if s := v.FaceDetectionStatus(); !s.Ready || s.Engine != OpenCVHaarEngine {
+		t.Fatal(s)
 	}
-	portrait, err := os.ReadFile("testdata/messi5.jpg")
+	data, err := os.ReadFile("testdata/messi5.jpg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validator.ValidateFace(context.Background(), portrait); err != nil {
-		t.Fatalf("real frontal portrait was rejected: %v", err)
+	if err := v.ValidateFace(context.Background(), data); err != nil {
+		t.Fatalf("real photographic fixture rejected: %v", err)
 	}
-	blank := image.NewRGBA(image.Rect(0, 0, 128, 128))
-	for y := 0; y < 128; y++ {
-		for x := 0; x < 128; x++ {
-			blank.Set(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	assertImageErrorCode(t, v.ValidateFace(context.Background(), testImageBytes(t, "png", 128, 128)), contracts.CodeImageNoFace)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assertImageErrorCode(t, v.ValidateFace(ctx, data), contracts.CodeImageFaceDetection)
+}
+func TestEmbeddedXMLUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		data []byte
+		path string
+	}{{frontalFaceModel, "models/haarcascade_frontalface_default.xml"}, {profileFaceModel, "models/haarcascade_profileface.xml"}} {
+		disk, err := os.ReadFile(tc.path)
+		if err != nil || !bytes.Equal(disk, tc.data) {
+			t.Fatalf("embedded XML mismatch: %s %v", tc.path, err)
 		}
 	}
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, blank); err != nil {
-		t.Fatal(err)
-	}
-	err = validator.ValidateFace(context.Background(), encoded.Bytes())
-	var normalized *contracts.Error
-	if !errors.As(err, &normalized) || normalized.Code != contracts.CodeImageNoFace {
-		t.Fatalf("blank image error = %#v, want %s", normalized, contracts.CodeImageNoFace)
+	// Freeze original bytes independently of both the embed and disk copy.
+	for _, tc := range []struct {
+		data []byte
+		want string
+	}{
+		{frontalFaceModel, "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0"},
+		{profileFaceModel, "b39a4a3be45539db146a7fc1d3e761a292c196eb88421185e6a615b3055e612d"},
+	} {
+		if got := fmt.Sprintf("%x", sha256.Sum256(tc.data)); got != tc.want {
+			t.Fatalf("XML SHA256=%s want %s", got, tc.want)
+		}
 	}
 }
-
-func TestParseHaarCascadeRejectsUnsupportedModel(t *testing.T) {
-	if _, err := parseHaarCascade([]byte("<opencv_storage><cascade/></opencv_storage>")); err == nil {
-		t.Fatal("empty cascade was accepted")
+func TestLocalPrecheckCannotReplaceServerValidation(t *testing.T) {
+	f := newImageServiceFixture(t, imageError(contracts.CodeImageNoFace, "no face was detected"))
+	content := testImageBytes(t, "png", 64, 64)
+	upload := f.create(t, content, "principal-a", testConfigRef())
+	f.write(t, upload, content)
+	assertImageErrorCode(t, completeError(f.service, upload.Validation.ImageID, "principal-a"), contracts.CodeImageNoFace)
+	if f.faces.calls != 1 {
+		t.Fatal("server face validator was bypassed")
 	}
-	if _, err := parseHaarCascade([]byte("not-xml")); err == nil {
-		t.Fatal("malformed cascade was accepted")
+	if _, err := f.service.ValidatedForJob(context.Background(), upload.Validation.ImageID, "principal-a", testConfigRef(), upload.Validation.SHA256); err == nil {
+		t.Fatal("rejected image admitted to job")
 	}
 }

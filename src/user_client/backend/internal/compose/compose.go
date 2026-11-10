@@ -2,6 +2,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -582,7 +583,7 @@ func chunkTiling(i, n int, totalSec, fps float64) (start, dur float64) {
 func buildChunkArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, outPath string,
 	layers TextLayers, i, n int, totalSec float64) []string {
 	p = fitTextBars(p, layers)
-	fps, _ := strconv.ParseFloat(p.FPS, 64)
+	fps, _ := dedup.ParseFPS(p.FPS)
 	atempoV := p.Atempo
 	if atempoV <= 0 {
 		atempoV = 1
@@ -896,7 +897,40 @@ func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) st
 	return cfg.Env.Font
 }
 
-// Version 生成一个版本成片。返回输出路径。
+type outputValidatorKey struct{}
+
+type outputValidationError struct{ err error }
+
+func (e *outputValidationError) Error() string { return e.err.Error() }
+func (e *outputValidationError) Unwrap() error { return e.err }
+
+// WithOutputValidator validates the private, fully processed file before publication.
+// The callback must not retain or publish the temporary path.
+func WithOutputValidator(ctx context.Context, validate func(context.Context, string) error) context.Context {
+	return context.WithValue(ctx, outputValidatorKey{}, validate)
+}
+
+// IsOutputValidationError distinguishes media validation from encoding failures.
+func IsOutputValidationError(err error) bool {
+	var target *outputValidationError
+	return errors.As(err, &target)
+}
+
+// publishOutput atomically exposes a complete file without replacing any target.
+// A hard link fails closed on filesystems that cannot provide this guarantee.
+func publishOutput(ctx context.Context, temporary, target string) error {
+	if validate, _ := ctx.Value(outputValidatorKey{}).(func(context.Context, string) error); validate != nil {
+		if err := validate(ctx, temporary); err != nil {
+			return &outputValidationError{err: err}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Link(temporary, target)
+}
+
+// Version 生成一个版本成片。返回已验证且不覆盖既有文件的输出路径。
 // batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
 // onLog 进运行日志;onPhase 是无进度相位(预处理中/后处理中),只上版本卡不进日志、不露操作手法。
 func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64)) (string, error) {
@@ -915,7 +949,17 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
 	}
-	outPath := filepath.Join(outDir, name)
+	finalOutPath := filepath.Join(outDir, name)
+	// Keep the container extension so FFmpeg can infer the output muxer.
+	temporary, err := os.CreateTemp(outDir, ".compose-*"+filepath.Ext(name))
+	if err != nil {
+		return "", err
+	}
+	outPath := temporary.Name()
+	defer os.Remove(outPath)
+	if err := temporary.Close(); err != nil {
+		return "", err
+	}
 
 	// 预处理段(文字渲染/色偏分析等):只报统一相位,不露具体手法
 	if onPhase != nil {
@@ -1074,8 +1118,11 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			return "", fmt.Errorf("显示矩阵关键值改写失败: %v", err)
 		}
 	}
+	if err := publishOutput(ctx, outPath, finalOutPath); err != nil {
+		return "", err
+	}
 	if onLog != nil {
 		onLog(fmt.Sprintf("%s done (%.1fMB)", name, sizeMB))
 	}
-	return outPath, nil
+	return finalOutPath, nil
 }

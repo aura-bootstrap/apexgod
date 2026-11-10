@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/workspace"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/ffmpeg"
 )
@@ -69,7 +68,7 @@ func NewDynamicSourceQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 	if capacity < 1 {
 		return nil, fmt.Errorf("动态出片队列容量必须大于零")
 	}
-	run, err := prepareSourceRun(ctx, cfg, r, workDir, vf, taskInfo, events, "动态")
+	run, err := prepareSourceRun(ctx, cfg, r, workDir, vf, taskInfo, events, "动态", opts)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +230,7 @@ func (q *DynamicSourceQueue) CloseAndWait(ctx context.Context) error {
 			q.abortMu.Lock()
 			q.result = q.abortErr
 			q.abortMu.Unlock()
-			q.result = errors.Join(q.result, workspace.CleanupTraditionalSourceDirs(q.workDir))
+			q.result = withTraditionalSourceCleanup(q.workDir, q.opts.BeforeSourceCleanup, func() error { return q.result })
 			q.cleanup()
 			if err := q.taskCtx.Err(); err != nil {
 				q.result = errors.Join(q.result, err)

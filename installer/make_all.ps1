@@ -1,12 +1,26 @@
 ﻿[CmdletBinding()]
 param(
   [switch]$WithWeb,
-  [switch]$WithAndroid
+  [switch]$WithAndroid,
+  # '' = FENGSHEN_FUSION_RESOURCE_DIR, else the sibling
+  # fengshen-slicer-assets/template_fusion; 'none' = slim part.
+  [string]$FusionResourceDir = '',
+  # Component names whose build is skipped in favour of the part already under the
+  # commit-keyed parts root. Assembly still re-hashes every declared artifact and
+  # rejects any part whose source_commit is not this HEAD, so reuse cannot smuggle
+  # in a stale or foreign part.
+  [ValidateSet('ui', 'engine', 'resource_center', 'dev_server')]
+  [string[]]$SkipComponents = @()
 )
 
 $ErrorActionPreference = 'Stop'
 $script:MakeAllInstallerRoot = $PSScriptRoot
+$script:MakeAllComponentsRoot = Join-Path $PSScriptRoot 'components'
 . (Join-Path $PSScriptRoot 'version.ps1')
+. (Join-Path $script:MakeAllComponentsRoot 'component_matrix.ps1')
+. (Join-Path $script:MakeAllComponentsRoot 'component_manifest.ps1')
+. (Join-Path $script:MakeAllComponentsRoot 'component_flavor.ps1')
+. (Join-Path $script:MakeAllComponentsRoot 'installer_packaging.ps1')
 
 function Write-Utf8NoBom {
   param([string]$Path, [string]$Text)
@@ -246,236 +260,334 @@ function Copy-DirectoryContents {
   }
 }
 
-function Copy-WhitelistedFlutter {
-  param(
-    [Parameter(Mandatory = $true)]$Definition,
-    [Parameter(Mandatory = $true)][datetime]$StartedUtc
-  )
-
-  $source = $Definition.FlutterReleaseDir
-  $destination = $Definition.ReleaseDir
-  $sourceUi = Join-Path $source $Definition.SourceUiName
-  $sourceAppSo = Join-Path $source 'data/app.so'
-  Assert-FreshFile -Path $sourceUi -NotBefore $StartedUtc
-  Assert-FreshFile -Path $sourceAppSo -NotBefore $StartedUtc
-
-  New-Item -ItemType Directory -Path $destination -Force | Out-Null
-  Copy-Item -LiteralPath $sourceUi -Destination (Join-Path $destination $Definition.DeployedUiName)
-  $dlls = @(Get-ChildItem -LiteralPath $source -Filter '*.dll' -File)
-  if ($dlls.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $source 'flutter_windows.dll') -PathType Leaf)) {
-    throw "Incomplete Flutter Windows runner in $source."
-  }
-  foreach ($dll in $dlls) {
-    Copy-Item -LiteralPath $dll.FullName -Destination $destination
-  }
-  $nativeAssets = Join-Path $source 'native_assets.json'
-  if (Test-Path -LiteralPath $nativeAssets -PathType Leaf) {
-    Copy-Item -LiteralPath $nativeAssets -Destination $destination
-  }
-  Copy-Item -LiteralPath (Join-Path $source 'data') -Destination $destination -Recurse
-
-  $sourceHash = Get-Sha256 -Path $sourceAppSo
-  $deployedHash = Get-Sha256 -Path (Join-Path $destination 'data/app.so')
-  if ($sourceHash -cne $deployedHash) {
-    throw "data/app.so deployment hash mismatch for $($Definition.Channel)."
-  }
-  return $sourceHash
-}
-
-function Copy-RuntimeAssets {
+# The fusion PNGs reach the release through the resource-center part. '' keeps the
+# documented resolution order (environment, then the sibling assets checkout);
+# 'none' stages a part without them.
+function Resolve-FusionResourceDir {
   param(
     [Parameter(Mandatory = $true)][string]$Root,
-    [Parameter(Mandatory = $true)][string]$ReleaseDir
+    [string]$Explicit = ''
   )
 
-  $binDestination = Join-Path $ReleaseDir 'bin'
-  New-Item -ItemType Directory -Path $binDestination -Force | Out-Null
-  foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
-    $source = Join-Path $Root "src/user_client/backend/bin/$name"
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-      throw "Missing canonical runtime tool: $source"
+  if ($Explicit -ceq 'none') { return 'none' }
+  if (-not [string]::IsNullOrEmpty($Explicit)) {
+    $resolved = [IO.Path]::GetFullPath($Explicit)
+    if (-not (Test-Path -LiteralPath $resolved -PathType Container)) {
+      throw "Fusion resource directory does not exist: $resolved"
     }
-    Copy-Item -LiteralPath $source -Destination $binDestination
+    return $resolved
   }
-
-  $voiceSource = Join-Path $Root 'resources/voices'
-  $voiceDestination = Join-Path $ReleaseDir 'voices'
-  New-Item -ItemType Directory -Path $voiceDestination -Force | Out-Null
-  $voiceManifest = Join-Path $voiceSource 'manifest.json'
-  if (-not (Test-Path -LiteralPath $voiceManifest -PathType Leaf)) {
-    throw "Missing voice manifest: $voiceManifest"
+  $fromEnvironment = [string]$env:FENGSHEN_FUSION_RESOURCE_DIR
+  if (-not [string]::IsNullOrEmpty($fromEnvironment)) {
+    return [IO.Path]::GetFullPath($fromEnvironment)
   }
-  Copy-Item -LiteralPath $voiceManifest -Destination $voiceDestination
-  foreach ($voice in @(Get-ChildItem -LiteralPath $voiceSource -Filter '*.wav' -File)) {
-    Copy-Item -LiteralPath $voice.FullName -Destination $voiceDestination
-  }
-
-  $sidecarSource = Join-Path $Root 'sidecar'
-  $sidecarDestination = Join-Path $ReleaseDir 'sidecar'
-  New-Item -ItemType Directory -Path $sidecarDestination -Force | Out-Null
-  foreach ($name in @('run_demucs.py', 'run_seedvc.py')) {
-    $source = Join-Path $sidecarSource $name
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-      throw "Missing sidecar launcher: $source"
-    }
-    Copy-Item -LiteralPath $source -Destination $sidecarDestination
-  }
-  foreach ($name in @('venv', 'seed-vc')) {
-    $source = Join-Path $sidecarSource $name
-    if (Test-Path -LiteralPath $source -PathType Container) {
-      Copy-Item -LiteralPath $source -Destination $sidecarDestination -Recurse
-    }
-  }
+  return [IO.Path]::GetFullPath((Join-Path $Root '..\fengshen-slicer-assets\template_fusion'))
 }
 
-function Get-InstallerBaseName {
+# Parts live outside the ephemeral workRoot, keyed by the commit they were built
+# from, because -SkipComponents promises reuse for single-channel repackaging.
+# workRoot still holds release/, output/ and package/ and is always removed, so a
+# failed run cannot leave a half-staged 8.5GB payload behind. Reuse stays safe:
+# assemble_channel.ps1 re-hashes every declared artifact and rejects any part whose
+# source_commit is not this HEAD. Keep the nesting shallow: long resource paths plus
+# a deep part root would otherwise exceed the 260-char MAX_PATH budget.
+function Get-ComponentPartsRoot {
+  param([Parameter(Mandatory = $true)][string]$SourceCommit)
+
+  return (Join-Path $env:TEMP ('fsv3p-' + $SourceCommit.Substring(0, 12)))
+}
+
+# Component scripts refuse to write into an existing part directory, so a rebuild
+# has to clear it first. The parts root is ours (TEMP, keyed by this commit), and
+# clearing one part we are about to rebuild is exactly the "no stale evidence
+# survives a rebuild" rule the component enforces.
+function Clear-ComponentPart {
   param(
-    [Parameter(Mandatory = $true)][string]$SetupPath,
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][int]$Build
+    [Parameter(Mandatory = $true)][string]$Component,
+    [Parameter(Mandatory = $true)][string]$PartOutput
   )
 
-  $text = [IO.File]::ReadAllText($SetupPath)
-  $matches = [regex]::Matches($text, '(?m)^OutputBaseFilename=(?<value>[^\r\n]+)\r?$')
-  if ($matches.Count -ne 1) {
-    throw "Expected one OutputBaseFilename in $SetupPath."
+  if (Test-Path -LiteralPath $PartOutput) {
+    Write-Host "  clearing previous $Component part: $PartOutput"
+    Remove-Item -LiteralPath $PartOutput -Recurse -Force
   }
-  $base = $matches[0].Groups['value'].Value
-  $base = $base.Replace('{#MyAppVersion}', $Version).Replace('{#MyAppBuild}', [string]$Build)
-  if ($base.Contains('{#') -or -not $base.EndsWith("v$Version-installer", [StringComparison]::Ordinal)) {
-    throw "Installer filename does not project v$Version in $SetupPath."
+  if (Test-Path -LiteralPath $PartOutput) {
+    throw "Could not clear the previous $Component part: $PartOutput"
   }
-  return $base
 }
 
+# Reads a part manifest this run did not produce. The caller states why an older
+# part is allowed, so the two reuse paths (explicit -SkipComponents and the shared
+# model center) cannot be confused in a failure message.
+function Read-ComponentPartManifest {
+  param(
+    [Parameter(Mandatory = $true)][string]$Component,
+    [Parameter(Mandatory = $true)][string]$PartOutput,
+    [Parameter(Mandatory = $true)][string]$MissingHint
+  )
+
+  $manifestPath = Get-ComponentManifestPath -Output $PartOutput
+  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    throw "No '$Component' part manifest at $manifestPath. $MissingHint"
+  }
+  $manifest = Read-ComponentManifest -Path $manifestPath
+  if ([string]$manifest.component -cne $Component) {
+    throw "Part at $PartOutput declares component '$($manifest.component)', expected '$Component'."
+  }
+  return $manifest
+}
+
+# Runs one component stage, streaming its progress to the host. A child script
+# signals failure by throwing, which propagates straight through the pipeline into
+# make_all's try/finally; the sentinel check catches the other failure mode, a stage
+# that ends quietly without completing its contract.
+function Invoke-ComponentStage {
+  param(
+    [Parameter(Mandatory = $true)][string]$Script,
+    [Parameter(Mandatory = $true)][string]$Sentinel,
+    [hashtable]$Arguments = @{}
+  )
+
+  if (-not (Test-Path -LiteralPath $Script -PathType Leaf)) {
+    throw "Missing component script: $Script"
+  }
+  $lines = @()
+  # Tee-Object passes the child's output through, so it must end at Write-Host:
+  # anything left on the success stream would become this function's return value.
+  & $Script @Arguments | Tee-Object -Variable lines | ForEach-Object { Write-Host $_ }
+  if (@($lines) -cnotcontains $Sentinel) {
+    throw "Component stage did not report '$Sentinel': $Script"
+  }
+}
+
+# A component build is a stage that must also have written its part manifest.
+function Invoke-ComponentBuild {
+  param(
+    [Parameter(Mandatory = $true)][string]$Script,
+    [Parameter(Mandatory = $true)][string]$Sentinel,
+    [Parameter(Mandatory = $true)][string]$Output,
+    [hashtable]$Arguments = @{}
+  )
+
+  Invoke-ComponentStage -Script $Script -Sentinel $Sentinel -Arguments $Arguments
+  $manifestPath = Get-ComponentManifestPath -Output $Output
+  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    throw "Component build reported success but wrote no manifest: $manifestPath"
+  }
+  return (Read-ComponentManifest -Path $manifestPath)
+}
+
+# A reused part predates this run, so the freshness floor has to reach back to when
+# that part started being produced; otherwise -SkipComponents could never satisfy
+# Assert-FreshFile. The part directory is created before any artifact is written
+# into it, while built_at_utc is stamped after the last one, so the directory's
+# creation time is the anchor that actually precedes every file in the part.
+#
+# Only the ui and engine parts feed freshness-gated release files (data/app.so, the
+# deployed UI, fengshen-engine.exe). Model-center, resource-center and dev-server
+# files are digest-verified instead and are never freshness-checked, so reusing them
+# must not lower the floor and quietly weaken the gate for the rest of the channel.
+function Get-ComponentPartFloor {
+  param(
+    [Parameter(Mandatory = $true)][datetime]$Current,
+    [Parameter(Mandatory = $true)][string]$PartOutput,
+    [Parameter(Mandatory = $true)]$Manifest
+  )
+
+  $earliest = $Current
+  $created = (Get-Item -LiteralPath $PartOutput).CreationTimeUtc
+  if ($created -lt $earliest) { $earliest = $created }
+  $built = [datetime]::Parse([string]$Manifest.built_at_utc, [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
+  if ($built -lt $earliest) { $earliest = $built }
+  return $earliest
+}
+
+# The receipt's per-component evidence. The manifest digest commits to every
+# artifact digest inside it, so one hash pins the whole part.
+function New-ComponentPartRecord {
+  param(
+    [Parameter(Mandatory = $true)][string]$Component,
+    [Parameter(Mandatory = $true)][string]$PartOutput,
+    [Parameter(Mandatory = $true)]$Manifest
+  )
+
+  return [pscustomobject][ordered]@{
+    component = $Component
+    part_dir = $PartOutput
+    manifest_sha256 = (Get-Sha256 -Path (Get-ComponentManifestPath -Output $PartOutput))
+    artifacts = @($Manifest.artifacts | ForEach-Object {
+        [pscustomobject][ordered]@{
+          path = [string]$_.path
+          sha256 = [string]$_.sha256
+          bytes = [long]$_.bytes
+        }
+      })
+  }
+}
+
+# Channel geometry comes from component_matrix.ps1; this only adds the per-run
+# locations. Restating the matrix here would let the orchestrator and the component
+# scripts disagree about what a channel contains.
 function Get-ChannelDefinitions {
   param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$WorkRoot,
+    [Parameter(Mandatory = $true)][string]$PartsRoot,
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][int]$Build
   )
 
-  $definitions = @(
-    [pscustomobject]@{
-      Channel = 'user'
-      FrontendDir = Join-Path $Root 'src/user_client/frontend'
-      BackendDir = Join-Path $Root 'src/user_client/backend'
-      FlutterReleaseDir = Join-Path $Root 'src/user_client/frontend/build/windows/x64/runner/Release'
-      ReleaseDir = Join-Path $WorkRoot 'release/user_client'
-      OutputDir = Join-Path $WorkRoot 'output/user'
-      SetupPath = Join-Path $Root 'installer/user_client/setup.iss'
-      MakeScript = Join-Path $Root 'installer/user_client/make.ps1'
-      SourceUiName = 'fengshen_ui.exe'
-      DeployedUiName = 'fengshen-slicer-ui.exe'
-      IncludeEngine = $true
-      IncludeRuntimeAssets = $true
-      InternalFlavor = $false
-      RequiresVolumes = $true
+  $definitions = @()
+  foreach ($entry in @(Get-ComponentMatrix -Root $Root)) {
+    $components = @($entry.Components)
+    $definitions += [pscustomobject]@{
+      Channel = $entry.Channel
+      Components = $components
+      PackagedComponents = @(Get-ChannelPackagedComponents -Channel $entry.Channel)
+      FrontendDir = $entry.FrontendDir
+      BackendDir = $entry.BackendDir
+      SetupPath = $entry.SetupPath
+      DeployedUiName = $entry.DeployedUiName
+      IncludeEngine = ($components -ccontains 'engine')
+      IncludeRuntimeAssets = ($components -ccontains 'resource_center')
+      RequiresVolumes = [bool]$entry.RequiresVolumes
+      ReleaseDir = Join-Path $WorkRoot ('release/' + $entry.ReleaseSubdir)
+      OutputDir = Join-Path $WorkRoot ('output/' + $entry.OutputSubdir)
+      PartsDir = Join-Path $PartsRoot $entry.Channel
       ExtraArtifacts = @()
-    },
-    [pscustomobject]@{
-      Channel = 'dev'
-      FrontendDir = Join-Path $Root 'src/dev_client/frontend'
-      BackendDir = Join-Path $Root 'src/dev_client/backend'
-      FlutterReleaseDir = Join-Path $Root 'src/dev_client/frontend/build/windows/x64/runner/Release'
-      ReleaseDir = Join-Path $WorkRoot 'release/dev_client'
-      OutputDir = Join-Path $WorkRoot 'output/dev'
-      SetupPath = Join-Path $Root 'installer/dev_client/setup.iss'
-      MakeScript = Join-Path $Root 'installer/dev_client/make.ps1'
-      SourceUiName = 'fengshen_ui.exe'
-      DeployedUiName = 'fengshen-slicer-ui.exe'
-      IncludeEngine = $true
-      IncludeRuntimeAssets = $true
-      InternalFlavor = $true
-      RequiresVolumes = $true
-      ExtraArtifacts = @()
-    },
-    [pscustomobject]@{
-      Channel = 'admin'
-      FrontendDir = Join-Path $Root 'src/admin_client'
-      BackendDir = Join-Path $Root 'src/admin_client/backend'
-      FlutterReleaseDir = Join-Path $Root 'src/admin_client/build/windows/x64/runner/Release'
-      ReleaseDir = Join-Path $WorkRoot 'release/admin_client/windows'
-      OutputDir = Join-Path $WorkRoot 'output/admin'
-      SetupPath = Join-Path $Root 'installer/admin_client/setup.iss'
-      MakeScript = Join-Path $Root 'installer/admin_client/make.ps1'
-      SourceUiName = 'fengshen_card_admin.exe'
-      DeployedUiName = 'fengshen_card_admin.exe'
-      IncludeEngine = $true
-      IncludeRuntimeAssets = $false
-      InternalFlavor = $false
-      RequiresVolumes = $false
-      ExtraArtifacts = @()
+      InstallerBaseName = (Get-InstallerBaseName -SetupPath $entry.SetupPath -Version $Version -Build $Build)
     }
-  )
-  foreach ($definition in $definitions) {
-    $definition | Add-Member -NotePropertyName InstallerBaseName -NotePropertyValue (Get-InstallerBaseName -SetupPath $definition.SetupPath -Version $Version -Build $Build)
   }
   return $definitions
 }
 
-function ConvertTo-DevelopmentKeyBase64 {
-  param([string]$Key)
-  $normalized = if ($null -eq $Key) { '' } else { $Key.Trim() }
-  if ($normalized) {
-    try {
-      $decoded = [Convert]::FromBase64String($normalized)
-      if ($decoded.Length -eq 32) {
-        return [Convert]::ToBase64String($decoded)
-      }
-    } catch {
-    }
-  }
-  $raw = [Text.Encoding]::UTF8.GetBytes($normalized)
-  if ($raw.Length -ne 32) {
-    throw '开发版构建密钥须为 32 字节原文或 base64(32 字节)'
-  }
-  return [Convert]::ToBase64String($raw)
-}
-
+# One channel, expressed entirely as component parts. Nothing here compiles: the
+# five build scripts own compilation, assemble_channel.ps1 owns the release layout
+# and build_installer.ps1 owns ISCC. Order follows the design's sequence so the
+# engine is always linked after the center part it has to trust exists.
 function Build-WindowsChannel {
   param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)]$Definition,
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][int]$Build,
-    [Parameter(Mandatory = $true)][string]$SourceCommit
+    [Parameter(Mandatory = $true)][string]$SourceCommit,
+    [string]$FusionResourceDir = '',
+    [string[]]$SkipComponents = @()
   )
 
   $started = [DateTime]::UtcNow
-  New-Item -ItemType Directory -Path $Definition.ReleaseDir -Force | Out-Null
-  New-Item -ItemType Directory -Path $Definition.OutputDir -Force | Out-Null
+  $channel = $Definition.Channel
+  $components = @($Definition.Components)
+  $skip = @($SkipComponents)
+  $scripts = $script:MakeAllComponentsRoot
   Assert-HeadUnchanged -Expected $SourceCommit -Actual (Get-CurrentHead -Root $Root)
+  New-Item -ItemType Directory -Path $Definition.PartsDir -Force | Out-Null
 
-  if ($Definition.IncludeEngine) {
-    $enginePath = Join-Path $Definition.ReleaseDir 'fengshen-engine.exe'
-    $arguments = @('build', '-trimpath')
-    if ($Definition.InternalFlavor) {
-      $developmentKey = ConvertTo-DevelopmentKeyBase64 -Key '3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk='
-      $arguments += @('-ldflags', "-X fengshen-slicer/internal/build.Flavor=internal -X fengshen-slicer/internal/build.DevelopmentKey=$developmentKey")
+  $uiPart = Join-Path $Definition.PartsDir 'ui'
+  $enginePart = Join-Path $Definition.PartsDir 'engine'
+  $resourcePart = Join-Path $Definition.PartsDir 'resource_center'
+  $devServerPart = Join-Path $Definition.PartsDir 'dev_server'
+  $partRecords = @()
+
+  Write-Host "== ${channel}: $($components -join ', ')"
+
+  # ui -----------------------------------------------------------------------
+  # Release UI parts are always slim: the fusion PNGs reach the installer through
+  # the resource-center part instead, so 213MB is staged once, not twice.
+  if ($skip -ccontains 'ui') {
+    $uiManifest = Read-ComponentPartManifest -Component 'ui' -PartOutput $uiPart `
+      -MissingHint "Drop 'ui' from -SkipComponents to build it."
+    $started = Get-ComponentPartFloor -Current $started -PartOutput $uiPart -Manifest $uiManifest
+  } else {
+    Clear-ComponentPart -Component 'ui' -PartOutput $uiPart
+    $uiManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_ui.ps1') -Sentinel 'BUILD_UI_OK' -Output $uiPart -Arguments @{
+      Channel = $channel; Version = $Version; Build = $Build; Output = $uiPart
+      Clean = $true; RequireFresh = $true
     }
-    $arguments += @('-o', $enginePath, './cmd/fengshen-engine')
-    Invoke-Native -FilePath 'go' -WorkingDirectory $Definition.BackendDir -Arguments $arguments
-    Assert-FreshFile -Path $enginePath -NotBefore $started
   }
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @('clean')
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @(
-    'build', 'windows', '--release', '--build-name', $Version, '--build-number', [string]$Build
-  )
-  $sourceUi = Join-Path $Definition.FlutterReleaseDir $Definition.SourceUiName
-  Assert-WindowsVersion -Path $sourceUi -Expected "$Version+$Build"
-  $appSoHash = Copy-WhitelistedFlutter -Definition $Definition -StartedUtc $started
-  if ($Definition.IncludeRuntimeAssets) {
-    Copy-RuntimeAssets -Root $Root -ReleaseDir $Definition.ReleaseDir
+  $partRecords += New-ComponentPartRecord -Component 'ui' -PartOutput $uiPart -Manifest $uiManifest
+
+  # engine -------------------------------------------------------------------
+  if ($skip -ccontains 'engine') {
+    $engineManifest = Read-ComponentPartManifest -Component 'engine' -PartOutput $enginePart `
+      -MissingHint "Drop 'engine' from -SkipComponents to build it."
+    $started = Get-ComponentPartFloor -Current $started -PartOutput $enginePart -Manifest $engineManifest
+  } else {
+    Clear-ComponentPart -Component 'engine' -PartOutput $enginePart
+    $engineArguments = @{ Channel = $channel; Output = $enginePart; RequireFresh = $true }
+    $engineManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_engine.ps1') -Sentinel 'BUILD_ENGINE_OK' -Output $enginePart -Arguments $engineArguments
+  }
+  $partRecords += New-ComponentPartRecord -Component 'engine' -PartOutput $enginePart -Manifest $engineManifest
+
+  # resource_center ----------------------------------------------------------
+  if ($components -ccontains 'resource_center') {
+    if ($skip -ccontains 'resource_center') {
+      $resourceManifest = Read-ComponentPartManifest -Component 'resource_center' -PartOutput $resourcePart `
+        -MissingHint "Drop 'resource_center' from -SkipComponents to build it."
+    } else {
+      Clear-ComponentPart -Component 'resource_center' -PartOutput $resourcePart
+      $resourceManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_resource_center.ps1') -Sentinel 'BUILD_RESOURCE_CENTER_OK' -Output $resourcePart -Arguments @{
+        Channel = $channel; Output = $resourcePart; FusionResourceDir = $FusionResourceDir
+      }
+    }
+    $partRecords += New-ComponentPartRecord -Component 'resource_center' -PartOutput $resourcePart -Manifest $resourceManifest
   }
 
-  & $Definition.MakeScript -ReleaseDir $Definition.ReleaseDir -OutputDir $Definition.OutputDir
+  # dev_server ---------------------------------------------------------------
+  # Built and receipted, never packaged: assembly refuses a part that claims
+  # in_package=true and the installer never sees this directory.
+  if ($components -ccontains 'dev_server') {
+    if ($skip -ccontains 'dev_server') {
+      $devServerManifest = Read-ComponentPartManifest -Component 'dev_server' -PartOutput $devServerPart `
+        -MissingHint "Drop 'dev_server' from -SkipComponents to build it."
+    } else {
+      Clear-ComponentPart -Component 'dev_server' -PartOutput $devServerPart
+      $devServerManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_dev_server.ps1') -Sentinel 'BUILD_DEV_SERVER_OK' -Output $devServerPart -Arguments @{
+        Output = $devServerPart; RequireFresh = $true; IncludeTools = $true
+      }
+    }
+    $partRecords += New-ComponentPartRecord -Component 'dev_server' -PartOutput $devServerPart -Manifest $devServerManifest
+  }
+
+  # assembly -----------------------------------------------------------------
+  $assembleArguments = @{
+    Channel = $channel
+    ReleaseDir = $Definition.ReleaseDir
+    UiPart = $uiPart
+    EnginePart = $enginePart
+    Version = $Version
+    Build = $Build
+    AssemblyManifest = (Join-Path $Definition.PartsDir "assembly-manifest-$channel.json")
+  }
+  if ($components -ccontains 'resource_center') { $assembleArguments['ResourceCenterPart'] = $resourcePart }
+  if ($components -ccontains 'dev_server') { $assembleArguments['DevServerPart'] = $devServerPart }
+  Invoke-ComponentStage -Script (Join-Path $scripts 'assemble_channel.ps1') -Sentinel 'ASSEMBLE_CHANNEL_OK' -Arguments $assembleArguments
+
+  # installer ----------------------------------------------------------------
+  $installerArguments = @{
+    Channel = $channel
+    ReleaseDir = $Definition.ReleaseDir
+    OutputDir = $Definition.OutputDir
+    Version = $Version
+    Build = $Build
+  }
+  if ($components -ccontains 'resource_center') { $installerArguments['ResourceCenterPart'] = $resourcePart }
+  Invoke-ComponentStage -Script (Join-Path $scripts 'build_installer.ps1') -Sentinel 'BUILD_INSTALLER_OK' -Arguments $installerArguments
+
   Assert-HeadUnchanged -Expected $SourceCommit -Actual (Get-CurrentHead -Root $Root)
+  # Requirement 6.3: a component that produced no part record would otherwise look
+  # like a smaller release instead of a broken build.
+  $recorded = @($partRecords | ForEach-Object { $_.component })
+  $unrecorded = @($components | Where-Object { $recorded -cnotcontains $_ })
+  if ($unrecorded.Count -gt 0) {
+    throw "Channel $channel has no part record for: $($unrecorded -join ', ')."
+  }
   return [pscustomobject]@{
     StartedUtc = $started
-    AppSoSha256 = $appSoHash
+    AppSoSha256 = [string]$uiManifest.extra.app_so_sha256
     SourceCommit = Get-CurrentHead -Root $Root
+    ComponentParts = $partRecords
   }
 }
 
@@ -485,40 +597,9 @@ function Assert-InstallerSet {
     [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$Names
   )
 
-  $installerName = $Definition.InstallerBaseName + '.exe'
-  $installerCount = 0
-  $volumes = @()
-  $escapedBase = [regex]::Escape($Definition.InstallerBaseName)
-  foreach ($name in $Names) {
-    if ($name -ceq $installerName) {
-      $installerCount++
-      continue
-    }
-    $match = [regex]::Match($name, "^$escapedBase-(?<number>[0-9]+)\.bin$")
-    if ($match.Success) {
-      $volumes += [int]$match.Groups['number'].Value
-      continue
-    }
-    if ($Definition.ExtraArtifacts -ccontains $name) {
-      continue
-    }
-    throw "Unexpected artifact in $($Definition.Channel) output: $name"
-  }
-  if ($installerCount -ne 1) {
-    throw "Channel $($Definition.Channel) must contain exactly one $installerName."
-  }
-  if ($Definition.RequiresVolumes -and $volumes.Count -eq 0) {
-    throw "Channel $($Definition.Channel) is missing installer volumes."
-  }
-  if (-not $Definition.RequiresVolumes -and $volumes.Count -ne 0) {
-    throw "Channel $($Definition.Channel) unexpectedly contains installer volumes."
-  }
-  $volumes = @($volumes | Sort-Object)
-  for ($index = 0; $index -lt $volumes.Count; $index++) {
-    if ($volumes[$index] -ne $index + 1) {
-      throw "Channel $($Definition.Channel) has a missing or duplicate installer volume."
-    }
-  }
+  [void](Assert-InstallerArtifactNames -Channel $Definition.Channel -Names $Names `
+      -BaseName $Definition.InstallerBaseName -RequiresVolumes ([bool]$Definition.RequiresVolumes) `
+      -ExtraArtifacts $Definition.ExtraArtifacts)
 }
 
 function New-ArtifactSnapshot {
@@ -570,6 +651,9 @@ function New-ChannelReceipt {
     StartedUtc = $Evidence.StartedUtc
     AppSoSha256 = $appSoHash
     Artifacts = $artifacts
+    # Requirement 6.3: the receipt carries every component part the release was
+    # composed from. Test fixtures may predate this field, hence the tolerant cast.
+    ComponentParts = @($Evidence.ComponentParts)
   }
 }
 
@@ -674,6 +758,7 @@ function Assert-ReleaseGroup {
     $channels += [pscustomobject][ordered]@{
       channel = $channel
       source_commit = $receipt.SourceCommit
+      components = @($receipt.ComponentParts)
       artifacts = $artifacts
     }
   }
@@ -870,7 +955,12 @@ function Assert-ZipArtifacts {
 }
 
 function Invoke-MakeAll {
-  param([switch]$IncludeWeb, [switch]$IncludeAndroid)
+  param(
+    [switch]$IncludeWeb,
+    [switch]$IncludeAndroid,
+    [string]$FusionResourceDir = '',
+    [string[]]$SkipComponents = @()
+  )
 
   $root = Split-Path -Parent $script:MakeAllInstallerRoot
   foreach ($tool in @('git', 'go', 'flutter')) {
@@ -892,19 +982,28 @@ function Invoke-MakeAll {
   if (Test-Path -LiteralPath $finalDirectory) {
     throw "Release destination already exists: $finalDirectory"
   }
-  # Scratch must stay short. The sidecar payload's longest relative path is 161
-  # chars; under release/v3/.work/<32-char guid>/release/<channel>/ the total hits
-  # 276 and blows Windows MAX_PATH (260), failing Copy-Item, ISCC and the cleanup
-  # Remove-Item alike. TEMP + an 8-char guid keeps the worst case at 228.
+  # Scratch must stay short: long resource paths under a deep work root blow
+  # Windows MAX_PATH (260) and fail Copy-Item, ISCC and Remove-Item alike.
+  # TEMP + an 8-char guid keeps the worst case bounded.
   $workRoot = Join-Path $env:TEMP ('fsv3-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  # Component parts are the reuse cache, so they deliberately outlive the run and
+  # are NOT removed by the finally block below. They are keyed by the commit they
+  # were built from, and both the early check here and assemble_channel.ps1 refuse
+  # a part whose source_commit is not this HEAD.
+  $partsRoot = Get-ComponentPartsRoot -SourceCommit $head
   $finalCreated = $false
   $succeeded = $false
   New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
   try {
-    $definitions = Get-ChannelDefinitions -Root $root -WorkRoot $workRoot -Version $truth.Version -Build $truth.Build
+    $fusionResourceDir = Resolve-FusionResourceDir -Root $root -Explicit $FusionResourceDir
+    Write-Host "Fusion resources: $fusionResourceDir"
+    Write-Host "Component parts: $partsRoot"
+
+    $definitions = Get-ChannelDefinitions -Root $root -WorkRoot $workRoot -PartsRoot $partsRoot -Version $truth.Version -Build $truth.Build
     $receipts = @()
     foreach ($definition in $definitions) {
-      $evidence = Build-WindowsChannel -Root $root -Definition $definition -Version $truth.Version -Build $truth.Build -SourceCommit $head
+      $evidence = Build-WindowsChannel -Root $root -Definition $definition -Version $truth.Version -Build $truth.Build `
+        -SourceCommit $head -FusionResourceDir $fusionResourceDir -SkipComponents $SkipComponents
       $receipts += New-ChannelReceipt -Definition $definition -Evidence $evidence -Version $truth.Version -Build $truth.Build -SourceCommit $head
     }
 
@@ -958,5 +1057,6 @@ function Invoke-MakeAll {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-  Invoke-MakeAll -IncludeWeb:$WithWeb -IncludeAndroid:$WithAndroid
+  Invoke-MakeAll -IncludeWeb:$WithWeb -IncludeAndroid:$WithAndroid `
+    -FusionResourceDir $FusionResourceDir -SkipComponents $SkipComponents
 }

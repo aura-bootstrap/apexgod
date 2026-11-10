@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,6 +33,44 @@ func writeConfigFile(t *testing.T, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestExplicitDisableRetriesPreservesLegacyDefaults(t *testing.T) {
+	base := Config{Provider: ProviderLocal, Model: "bound-model", TimeoutSec: MaxTimeoutSec}
+	legacy := WithDefaults(base)
+	if legacy.MaxRetries != DefaultMaxRetries {
+		t.Fatal("changed legacy retry defaults")
+	}
+	base.DisableRetries = true
+	base.MaxRetries = 5
+	configured := WithDefaults(base)
+	if configured.MaxRetries != 0 || configured.TimeoutSec != MaxTimeoutSec {
+		t.Fatal("explicit single-attempt configuration ignored")
+	}
+	vision := LocalVisionConfig{BaseURL: LocalBaseURL, Model: "bound-model", TimeoutSec: MaxTimeoutSec, DisableRetries: true}
+	if normalized := WithDefaults(vision.clientConfig()); normalized.MaxRetries != 0 {
+		t.Fatal("vision client ignored single-attempt policy")
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	base.BaseURL = server.URL
+	client, err := NewClient(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ScoreEvents(t.Context(), textProtocolCandidate())
+	var classified *Error
+	if !errors.As(err, &classified) || classified.Attempts != 1 || requests != 1 {
+		t.Fatalf("requests=%d error=%v", requests, err)
+	}
+	encoded, err := json.Marshal(base)
+	if err != nil || strings.Contains(string(encoded), "DisableRetries") || strings.Contains(string(encoded), "disable_retries") {
+		t.Fatal("internal retry policy entered configuration wire")
+	}
 }
 
 func TestLoadConfigVolcanoDefaults(t *testing.T) {

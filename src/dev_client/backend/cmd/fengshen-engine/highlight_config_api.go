@@ -90,6 +90,9 @@ func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
 	if cfg.Highlight == nil {
 		return fmt.Errorf("高光任务缺少固定的本地执行配置")
 	}
+	if cfg.Highlight.CenterExecution != nil || cfg.Highlight.ModelExecution == "center" || cfg.Highlight.ScoreRoute == "center" {
+		return highlight.ErrCenterExecutionNotIntegrated
+	}
 	plaintext, err := s.highlightManager().ResolveSecret(context.Background(), *cfg.Highlight)
 	if err != nil {
 		return err

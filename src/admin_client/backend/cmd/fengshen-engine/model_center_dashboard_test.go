@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fengshen-slicer/model_center/integration"
+	"fengshen-slicer/centerclient"
 	"net/http/httptest"
 	"strings"
 	"testing"

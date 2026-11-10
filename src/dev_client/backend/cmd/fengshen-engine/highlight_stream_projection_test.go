@@ -1,15 +1,128 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"fengshen-slicer/generation_server/highlight/audio"
+	"fengshen-slicer/generation_server/highlight/catalog"
+	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/generation_server/highlight/episode"
+	"fengshen-slicer/generation_server/highlight/pipeline"
+	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/internal/config"
+	"fengshen-slicer/internal/engine"
+	"fengshen-slicer/internal/ffmpeg"
 	localhighlight "fengshen-slicer/internal/highlight"
+	"fengshen-slicer/internal/store"
 )
+
+type unusedStreamProjectionScorer struct{ t *testing.T }
+
+func (s unusedStreamProjectionScorer) ScoreEvents(context.Context, scoring.CandidateInput) ([]*scoring.RawEvent, error) {
+	s.t.Error("zero-episode fixture must not invoke scoring")
+	return nil, errors.New("unexpected scoring")
+}
+
+type streamProjectionAnalyzer struct{ fakeHighlightAudioAnalyzer }
+
+func (a *streamProjectionAnalyzer) AnalyzeWithOptions(ctx context.Context, prepared audio.PreparedAudio, _ audio.AnalysisOptions) (audio.AudioAnalysis, error) {
+	return a.Analyze(ctx, prepared)
+}
+
+func TestHighlightStreamingCompletionBoundary(t *testing.T) {
+	for _, scenario := range []string{"fresh_zero", "resumed_zero", "analysis_error", "actual_plan_error"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := newHighlightTestServer(t)
+			s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
+			cfg := config.Default()
+			cfg.SrcDir = t.TempDir()
+			cfg.OutDir = filepath.Join(t.TempDir(), "output")
+			cfg.Concurrency.AutomaticConcurrency.Enabled = false
+			cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
+			cfg.Encoding.AutomaticEncoding.Enabled = false
+			cfg.Encoding.GPUColorPipeline.Enabled = false
+			cfg.Encoding.Encoder.Codec = "libx264"
+			cfg.Overlay.TemplateFusion.Enabled = false
+			task := &store.Task{ID: 1, WorkDir: t.TempDir(), SrcDir: cfg.SrcDir, Target: 1}
+			snapshot := localhighlight.DefaultConfig()
+			snapshot.Local.WhisperStreamCLIPath = "unused-stream-cli.exe"
+			snapshot.Local.WhisperModelPath = "unused-model.bin"
+			execution := catalog.Execution{
+				DevelopmentConfigVersion: 1, AnalysisChain: domain.AnalysisChainAudioTextStreamV1,
+				AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
+				ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
+				LocalConfigVersion: 1, LocalConfigSHA256: strings.Repeat("a", 64),
+			}
+			if scenario != "fresh_zero" {
+				fingerprint, err := episode.Fingerprint([]domain.Episode{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				streamStore := catalog.NewStreamStore(task.WorkDir)
+				if _, err := streamStore.Create("1", fingerprint, execution); err != nil {
+					t.Fatal(err)
+				}
+				if scenario != "analysis_error" {
+					summary := domain.NewAnalysisSummary(0, snapshot.Analysis.MinHighlightScore, snapshot.Analysis.MinCompletenessScore)
+					if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			dependencies := pipeline.Dependencies{
+				Media: newFakeHighlightTaskMedia(), Scorer: unusedStreamProjectionScorer{t},
+				AudioPreparer: &fakeHighlightAudioPreparer{}, AudioAnalyzer: &streamProjectionAnalyzer{},
+			}
+			if scenario == "analysis_error" {
+				dependencies.AudioAnalyzer = nil
+			}
+			if scenario == "actual_plan_error" {
+				s.taskDB.Close()
+			}
+			events := make(chan engine.Event, 256)
+			err := s.runHighlightStreaming(context.Background(), task, cfg, events, engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution, nil, dependencies, snapshot)
+			close(events)
+			var collected []engine.Event
+			for event := range events {
+				collected = append(collected, event)
+			}
+			wantError := scenario == "analysis_error" || scenario == "actual_plan_error"
+			if (err != nil) != wantError {
+				t.Fatalf("error = %v, wantError = %v; events = %+v", err, wantError, collected)
+			}
+			if scenario == "analysis_error" && !strings.Contains(err.Error(), "streaming analysis requires audio preparation and analysis") {
+				t.Fatalf("analysis failure was replaced: %v", err)
+			}
+			done := 0
+			for index, event := range collected {
+				if event.Type != engine.EvAllDone {
+					continue
+				}
+				done++
+				if wantError {
+					t.Errorf("failed task emitted success: %+v", event)
+				} else if index != len(collected)-1 || event.Msg != "完成 0/0" || event.OverallPct == nil || *event.OverallPct != 1 {
+					t.Errorf("completion must be the final normalized event: %+v", collected)
+				}
+			}
+			if !wantError && done != 1 {
+				t.Fatalf("completion count = %d, want 1", done)
+			}
+			if !wantError {
+				actual, exists, err := s.taskDB.ActualPlanTotal(task.ID)
+				if err != nil || !exists || actual != 0 {
+					t.Fatalf("actual plan = %d/%v, err = %v", actual, exists, err)
+				}
+			}
+		})
+	}
+}
 
 // TestDevelopmentStreamProjectionHelpers 验证冻结任务快照中的流式参数经
 // developmentStreamOptions / developmentAudioAnalysisOptions 投影为任务

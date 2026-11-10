@@ -125,15 +125,31 @@ func (u SpeechUnit) Line() string {
 	return fmt.Sprintf("%s [%.3f-%.3fs] %s", u.ID, u.StartSec, u.EndSec, u.Text)
 }
 
+// SourceCutEvidence records the exact source frame interval approved by review.
+// PTS values are strings to preserve integer precision in persisted JSON.
+type SourceCutEvidence struct {
+	Schema        int     `json:"schema"`
+	SourceVersion string  `json:"source_version"`
+	TimeBaseNum   int64   `json:"time_base_num"`
+	TimeBaseDen   int64   `json:"time_base_den"`
+	OriginSeconds float64 `json:"origin_seconds"`
+	StartPTS      string  `json:"start_pts"`
+	EndPTS        string  `json:"end_pts"`
+	StartSeconds  float64 `json:"start_seconds"`
+	EndSeconds    float64 `json:"end_seconds"`
+	FrameSHA256   string  `json:"frame_sha256"`
+}
+
 type HighlightSegment struct {
-	EpisodeNumber int      `json:"episode_number"`
-	StartSec      float64  `json:"start_sec"`
-	EndSec        float64  `json:"end_sec"`
-	Title         string   `json:"title"`
-	FinalScore    float64  `json:"final_score"`
-	Reason        string   `json:"reason"`
-	Tags          []string `json:"tags"`
-	ClipPath      string   `json:"clip_path,omitempty"`
+	EpisodeNumber int                `json:"episode_number"`
+	StartSec      float64            `json:"start_sec"`
+	EndSec        float64            `json:"end_sec"`
+	Title         string             `json:"title"`
+	FinalScore    float64            `json:"final_score"`
+	Reason        string             `json:"reason"`
+	Tags          []string           `json:"tags"`
+	ClipPath      string             `json:"clip_path,omitempty"`
+	SourceCut     *SourceCutEvidence `json:"source_cut,omitempty"`
 }
 
 func (h HighlightSegment) Validate() error {

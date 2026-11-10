@@ -5,6 +5,8 @@ import '../config_def.dart';
 import '../config_def_v3.dart';
 import '../highlight_store.dart';
 import '../params_store.dart';
+import '../model_center_store.dart';
+import '../widgets/binding_section.dart';
 import '../theme.dart';
 import '../widgets/config_workspace.dart';
 import '../widgets/param_field.dart';
@@ -26,11 +28,25 @@ class ModelsPage extends StatefulWidget {
 }
 
 class _ModelsPageState extends State<ModelsPage> {
+  late BindingStore _bindings;
+
+  void _bindLocalCenter() {
+    _bindings = BindingStore(widget.highlightStore.adminState.api);
+    _bindings.load();
+  }
+
   @override
   void initState() {
     super.initState();
     widget.systemStore.ensureLoaded();
     widget.highlightStore.ensureLoaded();
+    _bindLocalCenter();
+  }
+
+  @override
+  void dispose() {
+    _bindings.dispose();
+    super.dispose();
   }
 
   @override
@@ -41,6 +57,11 @@ class _ModelsPageState extends State<ModelsPage> {
     }
     if (oldWidget.highlightStore != widget.highlightStore) {
       widget.highlightStore.ensureLoaded();
+    }
+    if (oldWidget.highlightStore.adminState.api != widget.highlightStore.adminState.api ||
+        _bindings.api != widget.highlightStore.adminState.api) {
+      _bindings.dispose();
+      _bindLocalCenter();
     }
   }
 
@@ -102,6 +123,14 @@ class _ModelsPageState extends State<ModelsPage> {
             accent: AppAccent.violet,
             child: _generationModel(1, Provider.minimax,
                 '当前生成协议支持 MiniMax H3，修改后自动保存。'),
+          ),
+          ConfigWorkspaceSection(
+            id: 'models-local-bindings',
+            title: '本机场景绑定',
+            caption: '当前机器 · 中心盘点与交付组件；不修改云配置',
+            icon: Icons.link_outlined,
+            accent: AppAccent.info,
+            child: BindingSection(store: _bindings),
           ),
           ConfigWorkspaceSection(
             id: 'models-highlight-scoring',

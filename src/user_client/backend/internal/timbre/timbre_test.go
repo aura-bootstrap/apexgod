@@ -15,6 +15,7 @@ import (
 
 // TestMain 兼任伪 nvidia-smi:被复制成 nvidia-smi.exe 召唤时直接退出 1,模拟无 GPU 环境。
 func TestMain(m *testing.M) {
+	modelMediaHelper()
 	if strings.HasSuffix(filepath.Base(os.Args[0]), "nvidia-smi.exe") {
 		os.Exit(1)
 	}

@@ -154,7 +154,10 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:hist:1", string(storedRecord)); err != nil {
 		t.Fatal(err)
 	}
-	currentRecord := mustJSON(t, map[string]any{"version": 1, "sha256": legacyHash})
+	currentRecord := mustJSON(t, struct {
+		Version int64  `json:"version"`
+		SHA256  string `json:"sha256"`
+	}{1, legacyHash})
 	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:current", string(currentRecord)); err != nil {
 		t.Fatal(err)
 	}
@@ -497,12 +500,12 @@ func TestAuthorizeHighlightDeviceTaskRefQuotaAndRedactedUsage(t *testing.T) {
 		t.Fatalf("expected one redacted highlight usage audit: audits=%+v err=%v", audits, err)
 	}
 	auditWire, _ := json.Marshal(audits)
-	for _, required := range []string{taskID, requestID, "candidate-2", "accepted", "duration_ms=125", "input_tokens=20", "image_bytes=0", "analysis_chain=audio_text_v1", "audio_feature_schema=audio_features_v1"} {
+	for _, required := range []string{taskID, requestID, "candidate_index=2", "accepted", "duration_ms=125", "input_tokens=20", "image_bytes=0", "analysis_chain=audio_text_v1", "audio_feature_schema=audio_features_v1"} {
 		if !strings.Contains(string(auditWire), required) {
 			t.Errorf("safe usage metadata %q missing from audit: %s", required, auditWire)
 		}
 	}
-	for _, forbidden := range []string{"signed-highlight-secret", "sign", highlightVolcanoARN, highlightDeepSeekARN, "secret_version_id", "data_base64", "prompt", "dialogue", "raw_response"} {
+	for _, forbidden := range []string{"signed-highlight-secret", "sign", highlightVolcanoARN, highlightDeepSeekARN, "secret_version_id", "data_base64", "prompt", "dialogue", "raw_response", "candidate-2"} {
 		if strings.Contains(string(auditWire), forbidden) {
 			t.Errorf("audit leaked forbidden material %q: %s", forbidden, auditWire)
 		}
@@ -512,7 +515,7 @@ func TestAuthorizeHighlightDeviceTaskRefQuotaAndRedactedUsage(t *testing.T) {
 	taskDigest := sha256.Sum256([]byte(taskID))
 	quotaKey := "fengshen-slicer:params:traditional:highlight:quota:task:" + day + ":" + hex.EncodeToString(taskDigest[:16])
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	if _, err := cli.SET(quotaKey, "1000"); err != nil {
+	if _, err := cli.SET(quotaKey, int64(1000)); err != nil {
 		t.Fatal(err)
 	}
 	overQuota := s.AuthorizeHighlight(context.Background(), core.HighlightAuthRequest{

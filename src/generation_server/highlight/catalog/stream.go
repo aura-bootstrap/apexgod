@@ -124,6 +124,11 @@ func validateSelected(selected []Selected) error {
 		if item.Seq != index+1 || seenSeq[item.Seq] || item.HighlightID == "" || seenID[item.HighlightID] || item.EpisodeNumber < 1 || !domain.ValidRange(item.StartSec, item.EndSec) || strings.TrimSpace(item.SourcePath) == "" || strings.TrimSpace(item.Title) == "" || strings.TrimSpace(item.Reason) == "" || domain.ValidateScore(item.Score) != nil {
 			return fmt.Errorf("%w: invalid selected event %d", ErrInvalid, index)
 		}
+		if e := item.SourceCut; e != nil {
+			if e.Schema != 1 || e.SourceVersion != fmt.Sprintf("%d:%d", item.SourceSize, item.SourceMTimeNS) || e.StartSeconds != item.StartSec || e.EndSeconds != item.EndSec || e.TimeBaseNum <= 0 || e.TimeBaseDen <= 0 || !ValidSHA256(e.FrameSHA256) {
+				return fmt.Errorf("%w: source cut evidence disagrees with selection", ErrInvalid)
+			}
+		}
 		if err := validateRelative(item.RawRelativePath); err != nil {
 			return err
 		}

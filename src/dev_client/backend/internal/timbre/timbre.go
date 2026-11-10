@@ -6,6 +6,7 @@ package timbre
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -28,24 +29,60 @@ type Report struct {
 // 永不返回 error:所有失败内部按 fallback 回落,调用方只需消费 Report。
 // audioBitrate 为封装回母带时的 AAC 码率(取 spec.output_spec.audio_bitrate)。
 func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, masterPath, workDir, audioBitrate string, logf func(string, ...any)) (string, Report) {
+	out, rep, _ := process(ctx, r, cfg, masterPath, workDir, audioBitrate, logf, nil, false)
+	return out, rep
+}
+
+// Models consumes model results only; transport and execution identity belong to the caller.
+type Models interface {
+	Separate(context.Context, string, string, string) (string, error)
+	Convert(context.Context, string, string, string) error
+}
+
+// ProcessWithModels never falls back to sidecar for explicitly requested AI work.
+func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, masterPath, workDir, audioBitrate string, logf func(string, ...any), models Models) (string, Report, error) {
+	return process(ctx, r, cfg, masterPath, workDir, audioBitrate, logf, models, true)
+}
+
+func process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, masterPath, workDir, audioBitrate string, logf func(string, ...any), models Models, injected bool) (string, Report, error) {
 	rep := Report{}
+	strict := injected && cfg.NeedsSeparation()
 	if !cfg.Enabled {
-		return masterPath, rep
+		return masterPath, rep, nil
 	}
 	rep.Layers = append(rep.Layers, "dsp")
 	exe, err := os.Executable()
 	if err != nil {
-		return masterPath, rep
+		if strict {
+			rep.Stage = "extract"
+			return masterPath, rep, fmt.Errorf("音色处理 stage=extract: %w", err)
+		}
+		return masterPath, rep, nil
 	}
 	exeDir := filepath.Dir(exe)
 
-	fallback := func(stage string, ferr error) (string, Report) {
+	fallback := func(stage string, ferr error) (string, Report, error) {
+		if strict {
+			rep.Stage = stage
+			if ctx.Err() != nil {
+				ferr = ctx.Err()
+			}
+			return masterPath, rep, fmt.Errorf("音色处理 stage=%s: %w", stage, ferr)
+		}
 		logf("音色处理失败 stage=%s: %v;按 %s 回落", stage, ferr, cfg.Fallback)
 		rep.Fallback = cfg.Fallback
 		rep.Stage = stage
-		return masterPath, rep
+		return masterPath, rep, nil
 	}
 
+	if strict {
+		if err := ctx.Err(); err != nil {
+			return fallback("separate", err)
+		}
+		if models == nil {
+			return fallback("separate", fmt.Errorf("models 未提供"))
+		}
+	}
 	dir := filepath.Join(workDir, "timbre")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fallback("extract", err)
@@ -58,7 +95,7 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 	}
 	// 时长基准取母带容器值:抽取重采样会垫 ~20ms 尾巴,以 WAV 为基准会把垫长带进终片
 	dur0, err := r.ProbeDuration(ctx, masterPath)
-	if err != nil || dur0 <= 0 {
+	if err != nil || dur0 <= 0 || (strict && (math.IsNaN(dur0) || math.IsInf(dur0, 0))) {
 		return fallback("extract", fmt.Errorf("母带时长读取失败: %v", err))
 	}
 
@@ -67,11 +104,15 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 
 	// 2. 音源分离(AC4.5:VC 开启时联动要求)
 	if cfg.NeedsSeparation() {
-		sc, err := locateSidecar(exeDir)
-		if err != nil {
-			return fallback("separate", err)
+		if injected {
+			vocals, bgm, rep.Device, err = separateModels(ctx, models, r, srcWAV, dir)
+		} else {
+			sc, serr := locateSidecar(exeDir)
+			if serr != nil {
+				return fallback("separate", serr)
+			}
+			vocals, bgm, rep.Device, err = separate(ctx, sc, r, cfg.StemSeparation, srcWAV, dir, logf)
 		}
-		vocals, bgm, rep.Device, err = separate(ctx, sc, r, cfg.StemSeparation, srcWAV, dir, logf)
 		if err != nil {
 			return fallback("separate", err)
 		}
@@ -79,7 +120,22 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 	}
 
 	// 3. AI 语音转换(层内回落:失败用原干声继续,分离/混音成果保留)
-	if cfg.Enabled && cfg.VoiceConversion.Enabled {
+	if cfg.Enabled && cfg.VoiceConversion.Enabled && injected {
+		lib, err := loadLibraryCached(resolveVoiceDir(exeDir, cfg.VoiceConversion.VoiceLibraryDir))
+		if err != nil {
+			return fallback("voices", err)
+		}
+		v, err := lib.pick(rng, cfg.VoiceConversion.VoicePick, cfg.VoiceConversion.FixedVoice)
+		if err != nil {
+			return fallback("voices", err)
+		}
+		out := filepath.Join(dir, "vocals_vc.wav")
+		if err := convertModels(ctx, models, r, vocals, filepath.Join(lib.dir, v.File), out, cfg.VoiceConversion.PitchShiftSemitones); err != nil {
+			return fallback("convert", err)
+		}
+		vocals, rep.Voice = out, v.ID
+		rep.Layers = append(rep.Layers, "vc")
+	} else if cfg.Enabled && cfg.VoiceConversion.Enabled {
 		sc, _ := locateSidecar(exeDir)
 		lib, lerr := loadLibraryCached(resolveVoiceDir(exeDir, cfg.VoiceConversion.VoiceLibraryDir))
 		switch {
@@ -119,7 +175,7 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 	}
 	// 混音产物时长校验(AC5.3):与母带音频基准差 ≥0.1s 判失败回落
 	durM, _, err := probeWAV(ctx, r.FFprobe, mixed)
-	if err != nil || abs(durM-dur0) >= 0.1 {
+	if err != nil || abs(durM-dur0) >= 0.1 || (strict && (math.IsNaN(durM) || math.IsInf(durM, 0))) {
 		return fallback("mix", fmt.Errorf("混音产物时长 %.3fs 与基准 %.3fs 偏差超限", durM, dur0))
 	}
 
@@ -129,9 +185,12 @@ func Process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 		return fallback("mix", err)
 	}
 
+	if strict && ctx.Err() != nil {
+		return fallback("mix", ctx.Err())
+	}
 	logf("音色处理: 层=%v 设备=%s 音色=%s 混音=%.2f/%.2f 伴奏变速=%.1f%%",
 		rep.Layers, rep.Device, rep.Voice, vg, bg, tempoPct)
-	return out, rep
+	return out, rep, nil
 }
 
 // resolveVoiceDir 音色库目录:相对路径相对 exeDir 解析(与 fonts/ 同约定)。

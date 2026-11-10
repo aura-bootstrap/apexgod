@@ -24,6 +24,9 @@ type audioTextEpisode struct {
 }
 
 func validateAnalysisRoute(options Options, dependencies Dependencies) error {
+	if options.RequireLocalVision && !options.LocalVisionAvailable {
+		return scoring.NewStableError(scoring.ErrorKindLocalVision, "required local vision is not enabled")
+	}
 	switch options.AnalysisChain {
 	case domain.AnalysisChainAudioTextV1:
 		if dependencies.VisionEnabled {
@@ -162,12 +165,53 @@ func evaluateAudioTextCandidates(ctx context.Context, currentEpisode domain.Epis
 	return results
 }
 
+func candidateScoringFailureCode(err error) string {
+	code := ""
+	var classified *scoring.Error
+	if errors.As(err, &classified) && classified != nil {
+		code = classified.Code
+	}
+	var center interface{ FailureCode() string }
+	if errors.As(err, &center) {
+		code = center.FailureCode()
+	}
+	switch code {
+	case scoring.CodeConfigInvalid, scoring.CodeRequestInvalid, scoring.CodeUnauthorized,
+		scoring.CodeQuotaExceeded, scoring.CodeProviderTimeout, scoring.CodeProviderUnavailable,
+		scoring.CodeResponseInvalid, scoring.CodeCanceled, scoring.CodeAudioAnalysisFailed,
+		scoring.CodeTranscriptFailed, scoring.CodeLocalModelConfigInvalid, scoring.CodeLocalEndpointRejected,
+		scoring.CodeLocalSecretUnavailable, scoring.CodeLocalModelUnavailable, scoring.CodeAudioFeaturesInvalid,
+		scoring.CodeAnalysisChainInvalid, scoring.CodeAmbiguousExecution, scoring.CodeLocalVisionFailed,
+		"center_model_incompatible", "center_binding_stale", "center_component_missing",
+		"center_protocol_unsupported", "center_whisper_failed", "center_llama_load_failed",
+		"center_llama_inference_failed", "center_result_invalid", "center_request_invalid",
+		"center_runtime_busy", "center_executor_failed", "center_job_cancelled",
+		"center_session_expired", "center_closed", "center_job_timeout", "center_queue_timeout":
+		return code
+	}
+	if errors.Is(err, context.Canceled) {
+		return scoring.CodeCanceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return scoring.CodeProviderTimeout
+	}
+	return scoring.CodeProviderUnavailable
+}
+
 func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episode, episodeDir string, currentTranscript domain.Transcript, candidate analysis.AudioCandidate, episodeAudio audio.AudioAnalysis, duration float64, candidateIndex int, options Options, dependencies Dependencies) candidateResult {
 	diagnostics := []string{}
 	evaluation := domain.CandidateEvaluation{Highlights: []domain.HighlightSegment{}, Decisions: []domain.EventDecision{}}
 	warn := func(message string) { diagnostics = append(diagnostics, message) }
-	finish := func() candidateResult { return candidateResult{evaluation: evaluation, diagnostics: diagnostics} }
+	finish := func() candidateResult {
+		if options.ExportDurationSec > 0 {
+			ensureExportRejection(&evaluation, &diagnostics)
+		}
+		return candidateResult{evaluation: evaluation, diagnostics: diagnostics}
+	}
 
+	if options.ExportDurationSec > 0 && (candidate.Segment.StartSec < episodeAudio.Coverage.StartSec || candidate.Segment.EndSec > episodeAudio.Coverage.EndSec) {
+		return finish()
+	}
 	if candidate.VisualOnly {
 		return evaluateLocalVisionOnlyCandidate(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, candidateIndex, options, dependencies)
 	}
@@ -178,7 +222,29 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	}
 	projectionWindow := domain.AudioInterval{
 		StartSec: math.Max(0, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec),
-		EndSec:   math.Min(duration, candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec),
+		EndSec:   math.Min(math.Min(duration, episodeAudio.DurationSec), candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec),
+	}
+	if options.ExportDurationSec > 0 {
+		projectionWindow.StartSec = math.Max(projectionWindow.StartSec, episodeAudio.Coverage.StartSec)
+		projectionWindow.EndSec = math.Min(projectionWindow.EndSec, episodeAudio.Coverage.EndSec)
+	}
+	failureDiagnostic := func(stage, code string) *domain.CandidateFailureDiagnostic {
+		diagnostic := &domain.CandidateFailureDiagnostic{
+			Stage: stage, Code: code, WindowStartSec: projectionWindow.StartSec, WindowEndSec: projectionWindow.EndSec,
+			CoverageStartSec: episodeAudio.Coverage.StartSec, CoverageEndSec: episodeAudio.Coverage.EndSec,
+			EligibleUnits: len(candidate.EligibleUnits), ContextUnits: len(candidate.ContextUnits),
+		}
+		for _, unit := range candidate.EligibleUnits {
+			if unit.StartSec < projectionWindow.StartSec || unit.EndSec > projectionWindow.EndSec {
+				diagnostic.EligibleOutsideWindow++
+			}
+		}
+		for _, unit := range candidate.ContextUnits {
+			if unit.StartSec < projectionWindow.StartSec || unit.EndSec > projectionWindow.EndSec {
+				diagnostic.ContextOutsideWindow++
+			}
+		}
+		return diagnostic
 	}
 	projection, err := analysis.ProjectCandidateAudioFeaturesWithRequest(analysis.AudioProjectionRequest{
 		Episode: episodeAudio, Candidate: candidate.Segment, Window: projectionWindow,
@@ -187,6 +253,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	if err != nil {
 		warn(scoring.CodeAudioFeaturesInvalid + "：候选音频特征无效，未调用模型")
 		evaluation.Failure = "audio_features_invalid"
+		evaluation.FailureDiagnostic = failureDiagnostic("audio_projection", scoring.CodeAudioFeaturesInvalid)
 		return finish()
 	}
 	for _, diagnostic := range projection.Diagnostics {
@@ -212,17 +279,15 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	if err := request.ValidateAnalysisInput(); err != nil {
 		warn(scoring.CodeRequestInvalid + "：候选评分请求无效，未调用模型")
 		evaluation.Failure = "invalid_scoring_request"
+		evaluation.FailureDiagnostic = failureDiagnostic("scoring_request", scoring.CodeRequestInvalid)
 		return finish()
 	}
 	events, err := dependencies.Scorer.ScoreEvents(ctx, request)
 	if err != nil {
-		kind := fmt.Sprintf("%T", err)
-		var scoringError *scoring.Error
-		if errors.As(err, &scoringError) && scoringError.Code != "" {
-			kind = string(scoringError.Code)
-		}
-		warn(fmt.Sprintf("AI 精评失败（%s），未导出该候选", kind))
+		code := candidateScoringFailureCode(err)
+		warn(fmt.Sprintf("AI 精评失败（%s），未导出该候选", code))
 		evaluation.Failure = "ai_error"
+		evaluation.FailureDiagnostic = failureDiagnostic("scoring", code)
 		return finish()
 	}
 	var visualEvents []*scoring.RawEvent
@@ -230,6 +295,11 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	if options.LocalVisionAvailable {
 		visualEvents, visualReviewValid = reviewLocalVisionCandidate(ctx, currentEpisode, episodeDir, candidate, candidateIndex, options, dependencies, false)
 		if !visualReviewValid {
+			if options.RequireLocalVision {
+				warn(scoring.CodeLocalVisionFailed + "：本地视觉审核失败，未导出该候选")
+				evaluation.Failure = "local_vision_failed"
+				return finish()
+			}
 			warn(scoring.CodeLocalVisionFailed + "：本地视觉补充失败，保留已独立通过文本审核的事件")
 		}
 	}
@@ -271,15 +341,21 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		start, end, err := analysis.ResolveAudioTextDialogueRange(units, candidate.EligibleUnits, *event.StartUnitID, *event.EndUnitID, &features, duration, options.Analysis)
 		if err == nil {
-			start = math.Max(0, math.Max(start, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec))
-			end = math.Min(duration, math.Min(end, candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec))
+			if options.ExportDurationSec == 0 {
+				start = math.Max(0, math.Max(start, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec))
+				end = math.Min(duration, math.Min(end, candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec))
+			}
 			if !domain.ValidRange(start, end) || end-start > options.Analysis.MaxEventDurationSec {
 				err = fmt.Errorf("候选外扩后的切点无效")
 			}
 		}
 		if err != nil {
-			current.Outcome, current.Reason = "boundary_error", err.Error()
-			warn(err.Error())
+			if options.ExportDurationSec > 0 {
+				rejectExportDuration(current, &diagnostics)
+			} else {
+				current.Outcome, current.Reason = "boundary_error", err.Error()
+				warn(err.Error())
+			}
 			continue
 		}
 		finalScore := event.HighlightScore
@@ -301,6 +377,15 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 			current.Outcome, current.Reason = "invalid_event", "AI 事件字段无效"
 			warn(current.Reason)
 			continue
+		}
+		if options.ExportDurationSec > 0 {
+			var confirmed bool
+			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, event, features.Window)
+			if !confirmed {
+				rejectExportDuration(current, &diagnostics)
+				continue
+			}
+			current.HighlightScore = audioTextFloatPointer(highlight.FinalScore)
 		}
 		evaluation.Highlights = append(evaluation.Highlights, highlight)
 	}

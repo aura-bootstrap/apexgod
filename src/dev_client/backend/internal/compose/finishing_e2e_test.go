@@ -89,6 +89,7 @@ func finishTestConfig(dir string) (*config.Config, *dedup.Params) {
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	cfg.Spec.OutputSpec.MinimumFileSizeMB = 0
 	cfg.Dedup.ContainerDuration.DeclaredDurationSec = config.RangeF{}
+	cfg.Overlay.TemplateFusion.Enabled = false
 	p := &dedup.Params{FullDuration: 3.24, TargetDuration: 3, FPS: "25", ScaleFactor: 1, Saturation: 1, Contrast: 1, Gamma: 1, Atempo: 1, CRF: 18}
 	return cfg, p
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -320,6 +321,153 @@ func TestParseTextResponseStrictMultiEventMatrix(t *testing.T) {
 				t.Fatal("invalid text response accepted")
 			}
 		})
+	}
+}
+
+type textEventDiagnosticCase struct {
+	name     string
+	event    any
+	category EventCategory
+	field    ScoreField
+	reason   ScoreReason
+	unit     bool
+}
+
+func textEventDiagnosticCases() []textEventDiagnosticCase {
+	var cases []textEventDiagnosticCase
+	for _, field := range []ScoreField{ScoreFieldHighlight, ScoreFieldConflict, ScoreFieldEmotion, ScoreFieldReversal, ScoreFieldHook, ScoreFieldCompleteness} {
+		for _, reason := range []ScoreReason{ScoreReasonMissing, ScoreReasonNull, ScoreReasonOutOfRange} {
+			event := textProtocolEvent("U00001", "U00001")
+			switch reason {
+			case ScoreReasonMissing:
+				delete(event, string(field))
+			case ScoreReasonNull:
+				event[string(field)] = nil
+			case ScoreReasonOutOfRange:
+				event[string(field)] = 1.01
+			}
+			cases = append(cases, textEventDiagnosticCase{name: string(field) + "/" + string(reason), event: event, category: EventScore, field: field, reason: reason})
+		}
+	}
+	for _, field := range []struct {
+		name     string
+		category EventCategory
+	}{{"title", EventTitle}, {"reason", EventReason}, {"tags", EventTags}, {"include_in_compilation", EventBool}} {
+		for _, mode := range []string{"missing", "null", "invalid"} {
+			event := textProtocolEvent("U00001", "U00001")
+			category := field.category
+			switch mode {
+			case "missing":
+				delete(event, field.name)
+			case "null":
+				event[field.name] = nil
+			case "invalid":
+				switch field.name {
+				case "tags":
+					event[field.name] = []string{" "}
+				case "include_in_compilation":
+					event[field.name] = "not-a-bool"
+					category = EventDecode
+				default:
+					event[field.name] = " \n"
+				}
+			}
+			cases = append(cases, textEventDiagnosticCase{name: field.name + "/" + mode, event: event, category: category})
+		}
+	}
+	for _, field := range []string{"unknown-secret-field", "visual_score", "recommended_start_sec", "hook_score"} {
+		event := textProtocolEvent("U00001", "U00001")
+		event[field] = "token=hidden-secret"
+		cases = append(cases, textEventDiagnosticCase{name: "decode/" + field, event: event, category: EventDecode})
+	}
+	for _, value := range []any{nil, []any{}, "token=hidden-secret"} {
+		cases = append(cases, textEventDiagnosticCase{name: "non-object", event: value, category: EventObject})
+	}
+	event := textProtocolEvent("U00001", "U00001")
+	event["conflict_score"] = -0.01
+	cases = append(cases, textEventDiagnosticCase{name: "negative-score", event: event, category: EventScore, field: ScoreFieldConflict, reason: ScoreReasonOutOfRange})
+	event = textProtocolEvent("U00001", "U00001")
+	delete(event, "start_unit_id")
+	cases = append(cases, textEventDiagnosticCase{name: "missing-unit", event: event})
+	cases = append(cases, textEventDiagnosticCase{name: "ineligible-unit", event: textProtocolEvent("forged-secret-id", "U00001"), unit: true})
+	return cases
+}
+
+func textEventDiagnosticContent(t *testing.T, tc textEventDiagnosticCase, index int) string {
+	t.Helper()
+	valid := textProtocolEvent("U00001", "U00001")
+	valid["title"] = "素材台词-private-material " + testAPIKey
+	valid["reason"] = "token=hidden-secret https://private.invalid/x W:/private/model.gguf"
+	valid["tags"] = []string{"private-tag"}
+	events := []any{valid, valid, nil}
+	events[index] = tc.event
+	return " \n" + mustJSON(t, map[string]any{"events": events}) + "\t "
+}
+
+func assertTextEventDiagnostic(t *testing.T, err error, tc textEventDiagnosticCase, index, attempts int) *Error {
+	t.Helper()
+	classified, ok := err.(*Error)
+	if !ok || classified.Kind != ErrorKindProtocol || classified.Code != CodeResponseInvalid {
+		t.Fatal("missing stable text protocol error")
+	}
+	if classified.EventCategory() != tc.category || classified.ScoreField() != tc.field || classified.ScoreReason() != tc.reason ||
+		classified.FirstInvalidEventIndex() != index+1 || classified.EventCount() != 3 || classified.InvalidEventCount() != 1 {
+		t.Fatalf("incorrect event diagnostic: %+v", classified.parse)
+	}
+	message := fmt.Sprintf("text response contains an invalid event at index %d", index)
+	if tc.unit {
+		message = "text event unit IDs must be eligible and ordered"
+	}
+	if classified.Message() != message || err.Error() != "HIGHLIGHT_RESPONSE_INVALID (protocol): "+message || classified.Attempts != attempts {
+		t.Fatal("changed stable error text or attempts")
+	}
+	if errors.Unwrap(err) != nil {
+		t.Fatal("text error retained a parser cause")
+	}
+	wire, marshalErr := json.Marshal(err)
+	wantWire := `{"kind":"protocol","code":"HIGHLIGHT_RESPONSE_INVALID"}`
+	if attempts != 0 {
+		wantWire = fmt.Sprintf(`{"kind":"protocol","code":"HIGHLIGHT_RESPONSE_INVALID","attempts":%d}`, attempts)
+	}
+	if marshalErr != nil || string(wire) != wantWire {
+		t.Fatal("text diagnostics changed public error JSON")
+	}
+	output := fmt.Sprintf("%v %+v %#v %s %s", err, err, err, classified.Message(), wire)
+	for _, forbidden := range []string{testAPIKey, "hidden-secret", "private.invalid", "W:/private", "private-material", "素材台词", "private-tag", "forged-secret-id", "unknown-secret-field", "not-a-bool"} {
+		if strings.Contains(output, forbidden) {
+			t.Fatal("text error retained sensitive response data")
+		}
+	}
+	return classified
+}
+
+func TestParseTextResponseEventDiagnostics(t *testing.T) {
+	for _, tc := range textEventDiagnosticCases() {
+		for index := 0; index < 2; index++ {
+			t.Run(fmt.Sprintf("%s/index-%d", tc.name, index+1), func(t *testing.T) {
+				content := textEventDiagnosticContent(t, tc, index)
+				result, err := ParseTextResponse(textProtocolResponse(content, 1), textProtocolCandidate())
+				if result.Events != nil {
+					t.Fatal("invalid text candidate returned partial events")
+				}
+				assertTextEventDiagnostic(t, err, tc, index, 0)
+			})
+		}
+	}
+}
+
+func TestParseTextEventDiagnosticDoesNotCarryScoreFields(t *testing.T) {
+	diagnostic := parseDiagnostic{eventCategory: EventScore, scoreField: ScoreFieldHook, scoreReason: ScoreReasonNull}
+	event := textProtocolEvent("U00001", "U00001")
+	delete(event, "title")
+	raw := json.RawMessage(mustJSON(t, event))
+	_, err := parseTextEventWithDiagnostic(raw, &diagnostic)
+	if err == nil || err.Error() != "event required field is missing" || diagnostic.eventCategory != EventTitle || diagnostic.scoreField != "" || diagnostic.scoreReason != "" {
+		t.Fatal("non-score diagnostic retained stale score fields or changed internal error")
+	}
+	_, err = parseTextEvent(raw)
+	if err == nil || err.Error() != "event required field is missing" {
+		t.Fatal("parseTextEvent compatibility changed")
 	}
 }
 

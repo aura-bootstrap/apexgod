@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/workspace"
 	"fengshen-slicer/internal/compose"
 	"fengshen-slicer/internal/config"
@@ -21,13 +22,15 @@ import (
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。
 // HighlightID 在普通来源中为空；SourcePath/SourceStart/SourceEnd 只用于目录与清单，不改变传统裁剪。
 type SourceVersion struct {
-	Seq         int
-	HighlightID string
-	Path        string
-	Duration    float64
-	SourcePath  string
-	SourceStart float64
-	SourceEnd   float64
+	Seq            int
+	HighlightID    string
+	Path           string
+	Duration       float64
+	SourcePath     string
+	SourceStart    float64
+	SourceEnd      float64
+	SourceCut      *domain.SourceCutEvidence
+	SourceIdentity string // Shared size:mtime version, not a content hash.
 }
 
 // SourceFailureStage 标识被隔离在单个 SourceVersion 内的失败阶段。
@@ -47,6 +50,12 @@ const (
 // ValidateOutput 通过后才调用 OnOutput；OnOutput 应原子保存实际成片路径，例如更新高光清单。
 // OnOutput/OnFailure 可能由不同版本 worker 并发调用，实现须自行同步。
 type SourceOptions struct {
+	// Zero preserves legacy behavior; 1..600 requires a matching whole master.
+	FixedExportDurationSec int
+	RequireCenterModels    bool
+	TimbreModels           timbre.Models
+	BeforeSourceCleanup    func() error
+
 	PrepareSource  func(context.Context, SourceVersion) (SourceVersion, error)
 	ValidateSource func(context.Context, SourceVersion) error
 	ValidateOutput func(context.Context, SourceVersion, string) error
@@ -84,25 +93,44 @@ func defaultSourceVersionOperations() sourceVersionOperations {
 // full/window/shuffle、compose.Version 全部后处理、Done/Skipped 续跑和授权闸门。
 // 空 sources 是合法的零产出；普通单母版 N 版本仍由原 Run 入口执行。
 func RunSources(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, sources []SourceVersion, opts SourceOptions) error {
-	return withTraditionalSourceCleanup(workDir, func() error {
-		return runSources(ctx, cfg, r, workDir, batch, vf, taskInfo, events, sources, opts)
-	})
+	return runSources(ctx, cfg, r, workDir, batch, vf, taskInfo, events, sources, opts)
 }
 
-func withTraditionalSourceCleanup(workDir string, run func() error) (returnErr error) {
+func runFixedSourcesWithCleanup(workDir string, beforeCleanup func() error, events chan<- Event, run func() (string, error)) error {
+	var completion string
+	err := withTraditionalSourceCleanup(workDir, beforeCleanup, func() error {
+		var err error
+		completion, err = run()
+		return err
+	})
+	if err == nil {
+		emit(events, Event{Type: EvAllDone, Msg: completion})
+	}
+	return err
+}
+
+func withTraditionalSourceCleanup(workDir string, beforeCleanup func() error, run func() error) (returnErr error) {
 	defer func() {
+		if beforeCleanup != nil {
+			if err := beforeCleanup(); err != nil {
+				returnErr = errors.Join(returnErr, err)
+				return
+			}
+		}
 		returnErr = errors.Join(returnErr, workspace.CleanupTraditionalSourceDirs(workDir))
 	}()
 	return run()
 }
 
 func runSources(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, sources []SourceVersion, opts SourceOptions) error {
-	run, err := prepareSourceRun(ctx, cfg, r, workDir, vf, taskInfo, events, len(sources))
-	if err != nil {
-		return err
-	}
-	defer run.cleanup()
-	return runSourceVersionQueue(run.ctx, run.cfg, r, workDir, batch, vf, events, sources, opts, run.store, defaultSourceVersionOperations())
+	return runFixedSourcesWithCleanup(workDir, opts.BeforeSourceCleanup, events, func() (string, error) {
+		run, err := prepareSourceRun(ctx, cfg, r, workDir, vf, taskInfo, events, len(sources), opts)
+		if err != nil {
+			return "", err
+		}
+		defer run.cleanup()
+		return runSourceVersionQueue(run.ctx, run.cfg, r, workDir, batch, vf, events, sources, opts, run.store, defaultSourceVersionOperations())
+	})
 }
 
 type preparedSourceRun struct {
@@ -114,8 +142,12 @@ type preparedSourceRun struct {
 
 // prepareSourceRun performs the same one-time setup for fixed and dynamic source
 // queues. target is only descriptive: a dynamic queue does not know its total.
-func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, target any) (run preparedSourceRun, returnErr error) {
+func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, target any, opts SourceOptions) (run preparedSourceRun, returnErr error) {
 	run.cleanup = func() {}
+	if err := validateFixedExportDuration(opts.FixedExportDurationSec); err != nil {
+		emit(events, Event{Type: EvError, Msg: err.Error()})
+		return run, err
+	}
 	defer func() {
 		if returnErr != nil {
 			run.cleanup()
@@ -131,6 +163,12 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 		cfg = config.MergeCore(cfg, core)
 		*core = config.CoreProfile{}
 		run.cleanup = cfg.ZeroizeCore
+	}
+	if opts.FixedExportDurationSec > 0 {
+		cfg = fixedExportConfig(cfg, opts.FixedExportDurationSec)
+		if vf != nil {
+			run.cleanup = cfg.ZeroizeCore
+		}
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
 		msg := "运行配置校验失败: " + errs[0].Field + " " + errs[0].Msg
@@ -196,9 +234,17 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 			return prepared, SourceStagePrepare, err
 		}
 		var report timbre.Report
-		prepared.source.Path, report = timbre.Process(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
-			sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate,
-			func(msg string, args ...any) { logEv(events, msg, args...) })
+		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
+		if opts.RequireCenterModels {
+			prepared.source.Path, report, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
+				sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
+			if err != nil {
+				return prepared, SourceStagePrepare, err
+			}
+		} else {
+			prepared.source.Path, report = timbre.Process(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
+				sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf)
+		}
 		if report.Fallback != "" {
 			logWarn(events, "版本 %d 音色处理回落: 策略=%s 环节=%s", source.Seq, report.Fallback, report.Stage)
 			if report.Fallback == "original" {
@@ -213,6 +259,9 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	if sourceCfg.Clip.Cropping.Mode == "window" {
 		minDur = float64(sourceCfg.Clip.Cropping.WindowDurationSec.Max)
 	}
+	if sourceCfg.FixedExportDurationSec > 0 {
+		minDur = float64(sourceCfg.FixedExportDurationSec) - fixedExportTolerance(&sourceCfg)
+	}
 	// raw 由目录/重导出钩子管理，传统校验失败时引擎绝不删除它。
 	if err := ops.validateMaster(ctx, r, prepared.source.Path, minDur); err != nil {
 		return prepared, SourceStageValidate, err
@@ -220,6 +269,9 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	duration, err := ops.probeDuration(ctx, r, prepared.source.Path)
 	if err != nil {
 		return prepared, SourceStageValidate, fmt.Errorf("母带时长读取失败: %w", err)
+	}
+	if err := validateFixedExportMaster(&sourceCfg, duration); err != nil {
+		return prepared, SourceStageValidate, err
 	}
 	prepared.source.Duration = duration
 	if opts.ValidateSource != nil {
@@ -289,14 +341,15 @@ func scanSourceVersion(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 	return shots, bads
 }
 
-func runSourceVersionQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, events chan<- Event, sources []SourceVersion, opts SourceOptions, st sourceVersionStore, ops sourceVersionOperations) error {
+// runSourceVersionQueue returns the completion message for publication after cleanup.
+func runSourceVersionQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, events chan<- Event, sources []SourceVersion, opts SourceOptions, st sourceVersionStore, ops sourceVersionOperations) (string, error) {
 	bySeq := make([]SourceVersion, len(sources)+1)
 	seen := make([]bool, len(sources)+1)
 	for _, source := range sources {
 		if source.Seq < 1 || source.Seq > len(sources) || seen[source.Seq] {
 			err := fmt.Errorf("高光版本 seq 必须是不重复的 1..%d: %d", len(sources), source.Seq)
 			emit(events, Event{Type: EvError, Msg: err.Error()})
-			return err
+			return "", err
 		}
 		seen[source.Seq] = true
 		bySeq[source.Seq] = source
@@ -322,8 +375,7 @@ func runSourceVersionQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 	pending := st.Pending(len(sources))
 	logEv(events, "待处理: %d 个版本（目标 %d）", len(pending), len(sources))
 	if len(pending) == 0 {
-		emit(events, Event{Type: EvAllDone, Msg: "无待处理版本"})
-		return nil
+		return "无待处理版本", nil
 	}
 	workerCount := cfg.Concurrency.TaskScheduling.VersionsPerTask
 	if workerCount > len(pending) {
@@ -384,8 +436,7 @@ func runSourceVersionQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 	aErr := abortErr
 	abortMu.Unlock()
 	if aErr != nil {
-		return aErr
+		return "", aErr
 	}
-	emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", doneCnt, len(pending))})
-	return nil
+	return fmt.Sprintf("完成 %d/%d", doneCnt, len(pending)), nil
 }

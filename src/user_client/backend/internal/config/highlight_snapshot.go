@@ -106,6 +106,12 @@ func withHighlightExecution(paramsJSON string, execution HighlightExecutionSnaps
 	if err := json.Unmarshal([]byte(paramsJSON), &object); err != nil {
 		return "", err
 	}
+	if object == nil {
+		return "", domain.ErrCenterExecutionInvalid
+	}
+	if _, exists := object["highlight_center_execution"]; exists {
+		return "", ErrHighlightCenterExecutionNotIntegrated
+	}
 	// 只接受由已知公开类型生成的执行域，旧执行域被整体替换而非逐字段合并。
 	object["highlight_execution"] = rawExecution
 	encoded, err := json.Marshal(object)
@@ -115,11 +121,115 @@ func withHighlightExecution(paramsJSON string, execution HighlightExecutionSnaps
 	return string(encoded), nil
 }
 
+// WithCenterHighlightExecution serializes only the contract. It does not admit
+// a task, check runtime availability, or enable an execution adapter. The old
+// recovery API deliberately refuses this separate key until integration exists.
+func WithCenterHighlightExecution(paramsJSON string, execution FrozenCenterExecution) (string, error) {
+	raw, err := MarshalFrozenCenterExecution(execution)
+	if err != nil {
+		return "", err
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(paramsJSON), &object); err != nil {
+		return "", err
+	}
+	if object == nil {
+		return "", domain.ErrCenterExecutionInvalid
+	}
+	if _, exists := object["highlight_execution"]; exists {
+		return "", domain.ErrCenterExecutionInvalid
+	}
+	if existing, exists := object["highlight_center_execution"]; exists {
+		frozen, err := DecodeFrozenCenterExecution(existing)
+		if err != nil {
+			return "", err
+		}
+		canonical, err := MarshalFrozenCenterExecution(frozen)
+		if err != nil {
+			return "", err
+		}
+		if string(canonical) != string(raw) {
+			return "", domain.ErrCenterExecutionInvalid
+		}
+		return paramsJSON, nil
+	}
+	object["highlight_center_execution"] = raw
+	encoded, err := json.Marshal(object)
+	return string(encoded), err
+}
+
+// CenterHighlightExecutionFromTask is the explicit schema2 reader, never an
+// implicit upgrade of historical highlight_execution data.
+func CenterHighlightExecutionFromTask(paramsJSON string) (*FrozenCenterExecution, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(paramsJSON), &object); err != nil {
+		return nil, err
+	}
+	raw, exists := object["highlight_center_execution"]
+	if !exists {
+		return nil, nil
+	}
+	if _, mixed := object["highlight_execution"]; mixed {
+		return nil, domain.ErrCenterExecutionInvalid
+	}
+	snapshot, err := DecodeFrozenCenterExecution(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &snapshot, nil
+}
+
+func DecodeCenterTaskLocal(data []byte) (*Config, error) {
+	snapshot, err := CenterHighlightExecutionFromTask(string(data))
+	if err != nil {
+		return nil, err
+	}
+	mode, err := SnapshotTaskMode(data)
+	if err != nil || snapshot == nil || mode != store.TaskModeHighlight {
+		return nil, domain.ErrCenterExecutionInvalid
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	for _, field := range []string{"highlight", "env"} {
+		if _, exists := object[field]; exists {
+			return nil, domain.ErrCenterExecutionInvalid
+		}
+	}
+	delete(object, "highlight_center_execution")
+	local := HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold}
+	object["highlight"], err = json.Marshal(struct {
+		Local HighlightLocalCfg `json:"local"`
+	}{Local: local})
+	if err != nil {
+		return nil, err
+	}
+	object["env"], err = json.Marshal(EnvCfg{})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(object)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := DecodeLocal(raw)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Highlight.Local = local
+	return cfg, nil
+}
+
 // HighlightExecutionFromTask 读取任务公开执行快照；不存在表示尚未 resolve。
 func HighlightExecutionFromTask(paramsJSON string) (*HighlightExecutionSnapshot, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(paramsJSON), &object); err != nil {
 		return nil, err
+	}
+	// Returning nil here would let old callers resolve and run the current model.
+	if _, exists := object["highlight_center_execution"]; exists {
+		return nil, ErrHighlightCenterExecutionNotIntegrated
 	}
 	raw, exists := object["highlight_execution"]
 	if !exists {

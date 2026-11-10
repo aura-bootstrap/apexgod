@@ -4,9 +4,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_user_client/modes/traditional/app_state.dart';
 import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_user_client/theme.dart';
+import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'highlight_center_runtime_test.dart' show policyJson;
 import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
 
 class _FakeClient extends EngineClient {
+  int policyCalls = 0;
+  @override
+  Future<HighlightExportPolicyResponse> highlightExportPolicy() async {
+    policyCalls++;
+    return HighlightExportPolicyResponse.fromJson(policyJson());
+  }
+
   @override
   Future<Map<String, dynamic>> smartScan(String dir) async => {
         'candidates': [
@@ -155,7 +164,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('最多高光成片数'), findsOneWidget);
     expect(find.text('总切片数'), findsNothing);
-    await t.enterText(find.widgetWithText(TextField, '30'), '12');
+    await t.enterText(find.widgetWithText(TextField, '1'), '12');
     for (var i = 0; i < 2; i++) {
       await t.tap(find.text('上一步'));
       await t.pumpAndSettle();
@@ -202,7 +211,9 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final box = <TaskWizardResult?>[];
-    await openWizard(t, makeState(), box)();
+    final state = makeState();
+    addTearDown(() async { state.dispose(); await state.client.dispose(); });
+    await openWizard(t, state, box)();
 
     await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
@@ -224,22 +235,32 @@ void main() {
     expect(find.widgetWithText(TextField, '素材'), findsOneWidget);
     expect(find.widgetWithText(TextField, r'W:\素材\切片'), findsOneWidget);
 
+    expect(find.byType(TextField), findsNWidgets(3));
+    expect(find.text('本次每条成片时长（秒）'), findsNothing);
+    expect(find.textContaining('执行位置'), findsNothing);
+
     // 第四步:摘要(切片命名预览 = 项目名-批次号-001.mp4) + 仅创建
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
     expect(find.text('素材-批次号-001.mp4'), findsOneWidget);
+    expect(find.text('执行位置'), findsNothing);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box, hasLength(1));
     final r = box.single!;
+    expect(r.taskMode, 'standard');
+    expect(r.modelExecution, 'center');
+    expect(r.exportDurationSec, isNull);
+    expect(r.exportPolicyRef, isNull);
     expect(r.runNow, isFalse);
     expect(r.name, '素材');
     expect(r.srcDir, r'W:\素材');
     expect(r.episodeRegex, r'^第(\d+)集\.mp4$');
     expect(r.episodeFiles, isEmpty);
     expect(r.outDir, r'W:\素材\切片');
+    expect((state.client as _FakeClient).policyCalls, 0);
   });
 
   testWidgets('向导:手动选取嵌套对话框 → 立即运行返回 runNow=true', (t) async {
@@ -404,6 +425,10 @@ void main() {
     expect(r.episodeFiles, isEmpty);
     expect(r.name, '我的母带');
     expect(r.outDir, r'W:\母版\切片');
+    expect(r.taskMode, 'standard');
+    expect(r.modelExecution, 'center');
+    expect(r.exportDurationSec, isNull);
+    expect(r.exportPolicyRef, isNull);
     expect(r.runNow, isFalse);
   });
 

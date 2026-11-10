@@ -765,6 +765,37 @@ func TestRunStreamingCreatesCatalogBeforeMediaOrModel(t *testing.T) {
 	assertNoPlanStreamGoroutineLeak(t, baseline)
 }
 
+func TestRunStreamingChecksOutputBeforeQueueSideEffects(t *testing.T) {
+	h := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 1, target: 1, workers: 1})
+	request := h.request()
+	marker := filepath.Join(h.workDir, "store")
+	request.HasOutputState = func(context.Context) (bool, error) {
+		_, err := os.Lstat(marker)
+		return err == nil, nil
+	}
+	request.NewOutputQueue = func(manifest *finalize.StreamManifest) StreamOutputQueue {
+		if err := os.Mkdir(marker, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return h.newQueue(manifest)
+	}
+	result, err := RunStreaming(context.Background(), request)
+	if err != nil || result.SelectedCount != 1 {
+		t.Fatalf("fresh task rejected queue-owned state: selected=%d err=%v", result.SelectedCount, err)
+	}
+}
+
+func TestRunStreamingRejectsOrphanBeforeQueueCreation(t *testing.T) {
+	h := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 1, workers: 1})
+	h.hasOutput = true
+	if _, err := h.run(context.Background()); err == nil {
+		t.Fatal("orphan output accepted")
+	}
+	if h.currentQueue() != nil {
+		t.Fatal("queue created before orphan output rejection")
+	}
+}
+
 func TestRunStreamingRejectsOrphanedOutput(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 1, workers: 1})

@@ -163,6 +163,7 @@ func TestTargetCoordinatorResolvedFailuresContinueAndReportRealShortfall(t *test
 	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 3})
 	failed := resolvedStreamResult(0, source)
 	failed.Evaluation.Failure = "ai_error"
+	failed.Evaluation.FailureDiagnostic = &domain.CandidateFailureDiagnostic{Stage: "scoring", Code: "center_llama_load_failed", WindowEndSec: 100}
 	empty := resolvedStreamResult(1, source)
 	lowScore := resolvedStreamResult(2, source)
 	lowScore.Evaluation.Decisions = []domain.EventDecision{{EventIndex: 1, Outcome: "low_score", Reason: "低分"}}
@@ -177,6 +178,10 @@ func TestTargetCoordinatorResolvedFailuresContinueAndReportRealShortfall(t *test
 	summary := coordinator.Summary(true)
 	if summary.SelectedEvents != 1 || summary.TargetShortfall != 2 || summary.CandidateFailures["ai_error"] != 1 || summary.CandidatesWithoutEvents != 1 {
 		t.Fatalf("exhausted summary = %+v", summary)
+	}
+	failed.Evaluation.FailureDiagnostic.Code = "mutated"
+	if diagnostic := summary.CandidateAudits[0].FailureDiagnostic; diagnostic == nil || diagnostic.Stage != "scoring" || diagnostic.Code != "center_llama_load_failed" || diagnostic.WindowEndSec != 100 {
+		t.Fatal("stream summary lost or aliased safe failure diagnostic")
 	}
 }
 

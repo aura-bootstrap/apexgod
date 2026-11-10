@@ -7,6 +7,27 @@ import 'package:http/io_client.dart' show IOClient;
 
 import 'models.dart';
 
+/// Explicit contract only; the development engine does not admit center execution.
+enum HighlightModelExecution { center }
+
+class HighlightExportPolicyRef {
+  final String kind;
+  final int version;
+  final String sha256;
+
+  const HighlightExportPolicyRef({
+    required this.kind,
+    required this.version,
+    required this.sha256,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'version': version,
+    'sha256': sha256,
+  };
+}
+
 /// EngineClient 驱动 Go 引擎(-serve 模式)。
 ///
 /// 合并单程序后,引擎进程由共享的 `EngineBootstrap` 拉起一次,本客户端经
@@ -188,6 +209,9 @@ class EngineClient {
     int target = 0,
     bool runNow = false,
     TaskMode taskMode = TaskMode.standard,
+    HighlightModelExecution? modelExecution,
+    int? exportDurationSec,
+    HighlightExportPolicyRef? exportPolicyRef,
   }) async {
     final body = <String, dynamic>{
       'name': name,
@@ -201,6 +225,9 @@ class EngineClient {
     };
     // 普通任务保持既有请求契约；旧引擎看不到新增字段也能继续工作。
     if (taskMode == TaskMode.highlight) body['task_mode'] = 'highlight';
+    if (modelExecution != null) body['model_execution'] = modelExecution.name;
+    if (exportDurationSec != null) body['export_duration_sec'] = exportDurationSec;
+    if (exportPolicyRef != null) body['export_policy_ref'] = exportPolicyRef.toJson();
     final j = await _postJson('/api/tasks', body);
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }

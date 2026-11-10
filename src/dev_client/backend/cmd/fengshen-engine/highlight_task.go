@@ -209,6 +209,7 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			Path:       filepath.Join(tk.WorkDir, filepath.FromSlash(selected.RawRelativePath)),
 			Duration:   selected.EndSec - selected.StartSec,
 			SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
+			SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
 		})
 	}
 	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
@@ -225,19 +226,11 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	options := engine.SourceOptions{
 		PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 			progress.StartSourceExport(len(sources))
-			if _, err := media.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); err == nil {
-				progress.SourceDone(source.Seq, len(sources))
-				return source, nil
-			}
-			if err := media.ExportClip(ctx, highlightmedia.ExportRequest{
-				SourcePath: source.SourcePath, OutputPath: source.Path,
-				StartSec: source.SourceStart, EndSec: source.SourceEnd,
-			}); err != nil {
+			prepared, err := prepareHighlightSource(ctx, media, source, false)
+			if err != nil {
 				return source, err
 			}
-			if _, err := media.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); err != nil {
-				return source, err
-			}
+			source = prepared
 			progress.SourceDone(source.Seq, len(sources))
 			return source, nil
 		},
@@ -283,14 +276,13 @@ func (s *server) runHighlightStreaming(
 		Stream:                  developmentStreamOptions(snapshot.Analysis),
 		AudioAnalysis:           developmentAudioAnalysisOptions(snapshot.Analysis),
 	}
-	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
-		return err
-	}
 	sourceEvents := make(chan engine.Event, 256)
 	forwarded := make(chan struct{})
 	go func() {
 		for ev := range sourceEvents {
-			progress.Forward(ev, 0)
+			if ev.Type != engine.EvAllDone {
+				progress.Forward(ev, 0)
+			}
 		}
 		close(forwarded)
 	}()
@@ -305,22 +297,18 @@ func (s *server) runHighlightStreaming(
 		OutputFolder: cfg.OutDir, Target: tk.Target,
 		Execution: catalogExecution, Episodes: episodes, Options: options, Dependencies: dependencies,
 		NewOutputQueue: func(manifest *finalize.StreamManifest) plan.StreamOutputQueue {
+			if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
+				queueConstructionErr = err
+				return nil
+			}
 			opts := engine.SourceOptions{
 				PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 					progress.StartSourceExport(0)
-					if _, verifyErr := media.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr == nil {
-						progress.SourceDone(source.Seq, 0)
-						return source, nil
+					prepared, prepareErr := prepareHighlightSource(ctx, media, source, false)
+					if prepareErr != nil {
+						return source, prepareErr
 					}
-					if exportErr := media.ExportClip(ctx, highlightmedia.ExportRequest{
-						SourcePath: source.SourcePath, OutputPath: source.Path,
-						StartSec: source.SourceStart, EndSec: source.SourceEnd,
-					}); exportErr != nil {
-						return source, exportErr
-					}
-					if _, verifyErr := media.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); verifyErr != nil {
-						return source, verifyErr
-					}
+					source = prepared
 					progress.SourceDone(source.Seq, 0)
 					return source, nil
 				},
@@ -368,7 +356,6 @@ func (s *server) runHighlightStreaming(
 	s.mu.Unlock()
 	if result.SelectedCount == 0 && !result.Resumed {
 		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
-		progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: "完成 0/0"}, 0)
 	}
 	switch result.AnalysisState.State {
 	case "target_reached":
@@ -380,6 +367,7 @@ func (s *server) runHighlightStreaming(
 			events <- engine.Event{Type: engine.EvLog, Msg: fmt.Sprintf("分析已耗尽：入选 %d 条", result.SelectedCount)}
 		}
 	}
+	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", result.SelectedCount, result.SelectedCount)}, result.SelectedCount)
 	return nil
 }
 

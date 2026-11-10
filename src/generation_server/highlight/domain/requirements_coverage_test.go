@@ -43,7 +43,7 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 		{4, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/scoring/text_protocol_test.go", "func TestParseTextResponseStrictMultiEventMatrix(", []string{"local", "cloud", "generation", "failure"}},
 			{"src/generation_server/highlight/scoring/text_protocol_test.go", "func TestAudioTextThresholdsCannotBeLowered(", []string{"local", "cloud", "generation"}},
-			{"src/user_client/frontend/test/highlight_config_test.dart", "test('新配置默认本地回环，已有缺字段配置保留 legacy cloud'", []string{"user", "local", "cloud", "legacy"}},
+			{"src/user_client/frontend/test/highlight_config_test.dart", "test('历史解码与回环验证仍可用于旧快照，不改变默认路由'", []string{"user", "local", "cloud", "legacy"}},
 		}},
 		{5, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/scoring/local_transport_test.go", "func TestLocalActualPeerRejectedBeforeRequestBody(", []string{"local", "generation", "failure"}},
