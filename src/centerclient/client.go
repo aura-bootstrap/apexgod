@@ -211,16 +211,6 @@ func (c *Client) Dependencies(ctx context.Context) (DependencySnapshot, error) {
 	return snapshot, nil
 }
 
-func sceneComponent(components []ComponentRecord, ids []string) (ExecutionComponentRef, bool) {
-	for _, id := range ids {
-		for _, component := range components {
-			if component.ComponentID == id && component.FilesState == "present" && component.Integrity == "verified" {
-				return ExecutionComponentRef{ID: component.ComponentID, Version: component.Version}, true
-			}
-		}
-	}
-	return ExecutionComponentRef{}, false
-}
 
 // BaseURLValue exposes the resolved address for diagnostics.
 func (c *Client) BaseURLValue() string { return c.url }

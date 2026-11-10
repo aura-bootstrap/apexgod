@@ -83,13 +83,13 @@ func TestBaseURLDefaultsToRunBATListen(t *testing.T) {
 func TestCapabilityDerivation(t *testing.T) {
 	bound := ExecutionComponentRef{ID: "llama-runtime", Version: "v1"}
 	ref := ExecutionBindingRef{Scene: "highlight.score", Revision: 1, SHA256: strings.Repeat("a", 64)}
-	if !componentDelivered([]ComponentRecord{{ComponentID: "llama-runtime", Version: "v1", FilesState: "present", Integrity: "verified"}}, bound) {
+	if !componentDelivered([]ComponentRecord{{ComponentID: "llama-runtime", Version: "v1", FilesState: "complete", Integrity: "not_checked"}}, bound) {
 		t.Fatal("delivered component not recognized")
 	}
 	for _, record := range []ComponentRecord{
 		{ComponentID: "llama-runtime", Version: "v1", FilesState: "missing", Integrity: "verified"},
-		{ComponentID: "llama-runtime", Version: "v1", FilesState: "present", Integrity: "not_checked"},
-		{ComponentID: "llama-runtime", Version: "v2", FilesState: "present", Integrity: "verified"},
+		{ComponentID: "llama-runtime", Version: "v1", FilesState: "incomplete", Integrity: "verified"},
+		{ComponentID: "llama-runtime", Version: "v2", FilesState: "complete", Integrity: "verified"},
 	} {
 		if componentDelivered([]ComponentRecord{record}, bound) {
 			t.Fatalf("accepted undelivered component %+v", record)

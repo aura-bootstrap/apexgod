@@ -59,14 +59,16 @@ func (c *Client) ComponentRecords(ctx context.Context) ([]ComponentRecord, error
 	return records, nil
 }
 
-// componentDelivered requires the exact component version the binding names, and
-// its delivered evidence: a verified file set is what makes the scene runnable.
+// componentDelivered requires the exact component version the binding names and
+// the center's complete-files evidence: every manifest file exists at its
+// declared size. Integrity stays "not_checked" until an explicit verify
+// operation runs, so it cannot gate ordinary use.
 func componentDelivered(records []ComponentRecord, component ExecutionComponentRef) bool {
 	for _, record := range records {
 		if record.ComponentID != component.ID || record.Version != component.Version {
 			continue
 		}
-		return record.FilesState == "present" && record.Integrity == "verified"
+		return record.FilesState == "complete"
 	}
 	return false
 }
