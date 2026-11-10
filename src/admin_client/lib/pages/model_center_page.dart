@@ -59,19 +59,10 @@ class _ModelCenterDashboardState extends State<_ModelCenterDashboard> {
           icon: Icons.storage_outlined,
           breadcrumb: '系统配置', title: '模型中心',
           subtitle: '模型资产、容量、文件证据与二进制交付信息，直接在此查看。',
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            SecondaryActionButton(
-              key: const Key('model-center-scan'), icon: Icons.manage_search,
-              label: _store.scanning ? '扫描中…' : '重新扫描',
-              onPressed: (_store.loading || _store.scanning) ? null : _store.scan,
-            ),
-            const SizedBox(width: 8),
-            SecondaryActionButton(
-              key: const Key('model-center-refresh'), icon: Icons.refresh,
-              label: _store.loading ? '读取中…' : '刷新',
-              onPressed: (_store.loading || _store.scanning) ? null : _store.load,
-            ),
-          ]),
+          trailing: SecondaryActionButton(
+            key: const Key('model-center-refresh'), icon: Icons.refresh,
+            label: _store.loading ? '读取中…' : '刷新', onPressed: _store.loading ? null : _store.load,
+          ),
         ),
         const SizedBox(height: 16),
         if (_store.loading || _store.scanning) const Padding(padding: EdgeInsets.only(bottom: 16), child: LinearProgressIndicator(minHeight: 2)),

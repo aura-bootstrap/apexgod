@@ -79,7 +79,8 @@ class CenterPanel extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget child;
-  const CenterPanel({super.key, required this.title, this.subtitle, required this.child});
+  final Widget? trailing;
+  const CenterPanel({super.key, required this.title, this.subtitle, required this.child, this.trailing});
 
   @override
   Widget build(BuildContext context) => Card(
@@ -87,7 +88,10 @@ class CenterPanel extends StatelessWidget {
     child: Padding(padding: const EdgeInsets.all(20), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        Row(children: [
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          ?trailing,
+        ]),
         if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 6),
           child: Text(subtitle!, style: TextStyle(fontSize: 12, color: context.tokens.dim))),
         const SizedBox(height: 16), child,

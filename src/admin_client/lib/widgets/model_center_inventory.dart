@@ -34,7 +34,12 @@ class ModelCenterOverview extends StatelessWidget {
         )).toList());
       }),
       const SizedBox(height: 16),
-      CenterPanel(title: '盘点概览', subtitle: '逻辑大小分栏统计，不叠加权重、资产与运行环境；文件发现不等于推理通过。', child: Column(
+      CenterPanel(title: '盘点概览', subtitle: '逻辑大小分栏统计，不叠加权重、资产与运行环境；文件发现不等于推理通过。',
+        trailing: SecondaryActionButton(
+          key: const Key('model-center-scan'), icon: Icons.manage_search,
+          label: store.scanning ? '扫描中…' : '重新扫描',
+          onPressed: (store.loading || store.scanning) ? null : store.scan,
+        ), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Wrap(spacing: 8, runSpacing: 8, children: [
             CenterBadge(inventory.isEmpty ? '尚未扫描' : inventory['complete'] == true ? '完整盘点' : '部分盘点'),
