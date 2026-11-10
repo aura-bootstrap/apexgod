@@ -137,6 +137,9 @@ func postJSON(ctx context.Context, d Descriptor, path string, body any, v any, t
 type centerState struct {
 	ProjectRoot  string `json:"project_root"`
 	StorageError string `json:"storage_error"`
+	Registry     struct {
+		Revision json.Number `json:"revision"`
+	} `json:"registry"`
 }
 
 // ComponentRecord is one entry of GET /api/components. It is the center's own

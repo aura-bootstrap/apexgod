@@ -1021,6 +1021,12 @@ class AdminApi {
         if (cursor.isNotEmpty) 'cursor': cursor,
       });
 
+  Future<Map<String, dynamic>> modelCenterScan() =>
+      _modelCenterRequest('POST', 'scan');
+
+  Future<Map<String, dynamic>> modelCenterOperation(String id) =>
+      _modelCenterRequest('GET', 'operation', query: {'id': id});
+
   Future<BindingSnapshot> modelCenterBindings() async => BindingSnapshot.fromJson(
       await _modelCenterRequest('GET', 'bindings', bindingWire: true));
 

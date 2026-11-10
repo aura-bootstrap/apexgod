@@ -245,7 +245,7 @@ class ModelCenterStore extends ChangeNotifier {
   final AdminApi api;
   ModelCenterStore(this.api);
 
-  bool loading = false, filesLoading = false, _disposed = false, _confirmed = false;
+  bool loading = false, filesLoading = false, scanning = false, _disposed = false, _confirmed = false;
   String error = '', filesError = '', selectedId = '', nextCursor = '';
   Map<String, dynamic> dashboard = {}, inventory = {};
   List<Map<String, dynamic>> files = [];
@@ -261,6 +261,43 @@ class ModelCenterStore extends ChangeNotifier {
   Map<String, dynamic> get selected => models.where((m) => m['id'] == selectedId).firstOrNull ?? {};
   bool get historical => inventory.isNotEmpty && inventory['id'] != centerMap(dashboard['inventory'])['id'];
   bool _current(int epoch) => !_disposed && epoch == _epoch;
+
+  /// Starts a center-side rescan and waits for it to finish. The center owns the
+  /// scan; this only asks for it and then re-reads the report.
+  Future<void> scan() async {
+    if (_disposed || loading || scanning) return;
+    scanning = true;
+    error = '';
+    notifyListeners();
+    try {
+      final started = await api.modelCenterScan();
+      final id = '${started['id'] ?? ''}';
+      if (id.isEmpty) throw const FormatException('扫描任务未返回编号');
+      String status = '';
+      for (var attempt = 0; attempt < 240; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 750));
+        if (_disposed) return;
+        final operation = await api.modelCenterOperation(id);
+        status = '${operation['status'] ?? ''}';
+        if (status == 'completed') break;
+        if (status == 'failed' || status == 'cancelled') {
+          throw FormatException('扫描未完成：$status');
+        }
+      }
+      if (status != 'completed') throw const FormatException('扫描超时，请稍后重试');
+      scanning = false;
+      await load();
+    } catch (e) {
+      if (!_disposed) {
+        error = '$e';
+      }
+    } finally {
+      if (!_disposed) {
+        scanning = false;
+        notifyListeners();
+      }
+    }
+  }
 
   Future<void> load() async {
     if (loading || _disposed) return;

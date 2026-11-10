@@ -74,6 +74,28 @@ func TestLiveExternalCenter(t *testing.T) {
 	if err != nil || dependencies.Schema != 1 {
 		t.Fatalf("dependencies schema=%d err=%v", dependencies.Schema, err)
 	}
+
+	// A scan is the only operation the admin page needs; it must complete and
+	// leave a report that is no longer stale.
+	started, err := client.StartScan(ctx)
+	if err != nil {
+		t.Fatalf("start scan: %v", err)
+	}
+	finished, err := client.WaitOperation(ctx, started.ID, 3*time.Minute)
+	if err != nil {
+		t.Fatalf("scan wait: %v", err)
+	}
+	if finished.Status != "completed" || finished.ResultID == "" {
+		t.Fatalf("scan status=%s result=%s", finished.Status, finished.ResultID)
+	}
+	fresh, err := client.Report(ctx)
+	if err != nil {
+		t.Fatalf("report after scan: %v", err)
+	}
+	if fresh.Stale || !fresh.Complete || fresh.InventoryID != finished.ResultID {
+		t.Fatalf("report stale=%v complete=%v inventory=%s want=%s", fresh.Stale, fresh.Complete, fresh.InventoryID, finished.ResultID)
+	}
+	t.Logf("scan entries=%d inventory=%s", finished.CheckedEntries, finished.ResultID)
 }
 
 // capabilityReference keeps the capability validation honest without importing

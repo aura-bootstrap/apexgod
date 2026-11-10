@@ -61,6 +61,8 @@ func (s *server) registerModelCenterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/model-center/model-files", s.handleModelCenterFiles)
 	mux.HandleFunc("/api/model-center/bindings", s.handleModelCenterBindings)
 	mux.HandleFunc("/api/model-center/bindings/", s.handleModelCenterBindings)
+	mux.HandleFunc("/api/model-center/scan", s.handleModelCenterScan)
+	mux.HandleFunc("/api/model-center/operation", s.handleModelCenterOperation)
 }
 
 // Optional capability keeps existing status/dependency clients compatible.
@@ -147,6 +149,69 @@ func (s *server) handleModelCenterFiles(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, value)
+}
+
+// modelCenterOperationReader is implemented by the external-center client; the
+// optional type assertion keeps older fakes in tests working.
+type modelCenterOperationReader interface {
+	StartScan(context.Context) (integration.Operation, error)
+	Operation(context.Context, string) (integration.Operation, error)
+}
+
+func (s *server) operationReader() (modelCenterOperationReader, error) {
+	client, err := s.modelCenter()
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := client.(modelCenterOperationReader)
+	if !ok {
+		return nil, errors.New("center_operations_unavailable")
+	}
+	return reader, nil
+}
+
+// handleModelCenterScan starts a center-side rescan. The admin client polls
+// /api/model-center/operation until the job stops running.
+func (s *server) handleModelCenterScan(w http.ResponseWriter, r *http.Request) {
+	if !modelCenterRequest(w, r, http.MethodPost) {
+		return
+	}
+	reader, err := s.operationReader()
+	if err != nil {
+		modelCenterReadError(w, err)
+		return
+	}
+	operation, err := reader.StartScan(r.Context())
+	if err != nil {
+		modelCenterReadError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, operation)
+}
+
+func (s *server) handleModelCenterOperation(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		modelCenterError(w, http.StatusMethodNotAllowed, "method_not_allowed", "请求方法不支持")
+		return
+	}
+	query := r.URL.Query()
+	if len(query) != 1 || len(query["id"]) != 1 {
+		modelCenterError(w, http.StatusBadRequest, "request_invalid", "操作查询只接受一个 id 参数")
+		return
+	}
+	reader, err := s.operationReader()
+	if err != nil {
+		modelCenterReadError(w, err)
+		return
+	}
+	operation, err := reader.Operation(r.Context(), query.Get("id"))
+	if err != nil {
+		modelCenterReadError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, operation)
 }
 
 func (s *server) handleModelCapabilities(w http.ResponseWriter, r *http.Request) {
