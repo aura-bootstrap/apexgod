@@ -167,6 +167,11 @@ func (c *Client) ModelFiles(ctx context.Context, inventoryID, modelID, cursor st
 		return v, e
 	}
 	if e = fetchLimited(ctx, h, u.RequestURI(), &v, 3*time.Second, MaxDashboardResponse); e == nil {
+		// The external service serves a bare {files,next_cursor} document without the
+		// integration envelope; stamp the schema this client validates against.
+		if v.Schema == 0 {
+			v.Schema = 1
+		}
 		e = validateFilesPage(v)
 	}
 	if e != nil {
