@@ -48,6 +48,17 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落应用私有目录，不存密码
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
+; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\model-center"
+Type: files; Name: "{app}\delivery.json"
+Type: files; Name: "{app}\resource-layout.json"
+Type: files; Name: "{app}\toolchain.json"
+Type: files; Name: "{app}\build-results.json"
+Type: files; Name: "{app}\source-inputs.lock.json"
+Type: files; Name: "{app}\compiler-inputs.lock.json"
+
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"

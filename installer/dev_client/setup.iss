@@ -55,6 +55,18 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,workspace\*,output\*,*.log,.git,*\.git\*,sidecar,sidecar\*"
 
+; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
+; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\model-center"
+Type: files; Name: "{app}\delivery.json"
+Type: files; Name: "{app}\resource-layout.json"
+Type: files; Name: "{app}\toolchain.json"
+Type: files; Name: "{app}\build-results.json"
+Type: files; Name: "{app}\source-inputs.lock.json"
+Type: files; Name: "{app}\compiler-inputs.lock.json"
+Type: filesandordirs; Name: "{app}\sidecar"
+
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"

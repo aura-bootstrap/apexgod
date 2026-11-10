@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"fengshen-slicer/centerclient"
 )
 
 // readModelCenterDependencies is called once by the request-scoped deps reader.
@@ -34,7 +33,9 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (Snapshot, err
 		return out, nil
 	}
 	out.Accessible = true
-	if status.IdentityState != "confirmed" || status.InstanceID == "" || status.Build == "" || status.Protocol != integration.Protocol {
+	// The external center is addressed by configuration and publishes no instance
+	// identity or protocol handshake; a confirmed loopback client is the whole gate.
+	if status.IdentityState != "confirmed" {
 		out.Identity = "unconfirmed"
 		return out, nil
 	}

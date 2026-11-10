@@ -139,7 +139,9 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		if s.Identity == "mismatch" {
 			return degraded("中心实例身份不符，不连接未知实例")
 		}
-		if s.Identity != "confirmed" || s.InstanceID == "" || s.Build == "" {
+		// The external center is addressed by configuration and publishes no
+		// instance identity, so a confirmed loopback client is the whole check.
+		if s.Identity != "confirmed" {
 			return degraded("中心启动身份未确认")
 		}
 		if s.Health != "healthy" || !s.UIAssetsReady {
@@ -157,7 +159,7 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		return degraded("组件元数据或快照已变化/过期，证据未确认")
 	}
 	// Offline integration may provide bounded component metadata, but never weights.
-	if s.Accessible && (s.Identity != "confirmed" || s.Health != "healthy" || !s.UIAssetsReady || s.InstanceID == "" || s.Build == "") {
+	if s.Accessible && (s.Identity != "confirmed" || s.Health != "healthy" || !s.UIAssetsReady) {
 		return degraded("中心身份或健康未确认，证据未知")
 	}
 	if id == IDModelComponents {
