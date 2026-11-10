@@ -1,4 +1,4 @@
-; 挂载生成器(开发版) Windows 安装包(Inno Setup 6)
+﻿; 挂载生成器(开发版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\dev_client\, 再跑本目录 make.ps1
 ; 产物: installer\dev_client\output\挂载生成器-开发版-v3.0.0-installer.exe
 
@@ -70,3 +70,5 @@ Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Fla
 [UninstallDelete]
 Type: files; Name: "{app}\v3\app.lock"
 Type: files; Name: "{app}\app.lock"
+
+#include "..\setup_model_root.iss"

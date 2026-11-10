@@ -1,4 +1,4 @@
-; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
+﻿; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
 ; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
 ; 产物: installer\admin_client\output\挂载生成器-管理版-v3.0.0-installer.exe
 
@@ -55,3 +55,5 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+#include "..\setup_model_root.iss"
