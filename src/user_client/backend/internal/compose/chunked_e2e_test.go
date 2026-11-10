@@ -16,7 +16,7 @@ import (
 	"fengshen-slicer/internal/ffmpeg"
 )
 
-const chunkE2EBin = `W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`
+const chunkE2EBin = `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`
 
 func chunkE2ERunner(t *testing.T) *ffmpeg.Runner {
 	t.Helper()

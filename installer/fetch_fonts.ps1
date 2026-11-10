@@ -1,4 +1,4 @@
-﻿# 下载预植字体到 src\resource_center\fonts\(清单: src\resource_center\fonts\manifest.json,色带标题/滚动字幕可选)。
+﻿# 下载预植字体到 assets\fonts\(清单: assets\fonts\manifest.json,色带标题/滚动字幕可选)。
 # 用法: powershell -File installer\fetch_fonts.ps1 [-Force]
 # 已存在且大小匹配的跳过;下载链: jsDelivr CDN 直连 → CDN 走代理 → raw.githubusercontent 走代理。
 [CmdletBinding()]
@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # PS5.1 下 Invoke-WebRequest 进度条极慢
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$fontsDir = Join-Path $root 'src\resource_center\fonts'
+$fontsDir = Join-Path $root 'assets\fonts'
 $manifestPath = Join-Path $fontsDir 'manifest.json'
 $m = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $proxy = 'http://127.0.0.1:7897'

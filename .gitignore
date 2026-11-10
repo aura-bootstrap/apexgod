@@ -37,11 +37,10 @@ zz_*.ps1
 .kiro/
 
 # 预植字体二进制:体积大,由 installer/fetch_fonts.ps1 按资源中心字体清单拉取
-src/resource_center/fonts/*.ttf
-src/resource_center/fonts/*.otf
-src/resource_center/fonts/*.ttc
+assets/fonts/*.ttf
+assets/fonts/*.otf
+assets/fonts/*.ttc
 
-
-# 模板素材独立存放，不提交二进制（包括误复制回仓库的素材）。
+# 模板素材在 assets/template_fusion_assets 本地维护，不提交二进制；.csj 母版仍留档在仓外。
 *.csj
 【特制模版】*.png

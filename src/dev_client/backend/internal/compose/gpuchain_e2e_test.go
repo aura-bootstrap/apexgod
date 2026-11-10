@@ -24,7 +24,7 @@ import (
 // probeDuration ffprobe 取指定流(v:0/a:0)时长(秒)。
 func probeDuration(t *testing.T, path, sel string) float64 {
 	t.Helper()
-	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffprobe.exe`,
 		"-v", "error", "-select_streams", sel, "-show_entries", "stream=duration",
 		"-of", "csv=p=0", path).Output()
 	if err != nil {
@@ -39,7 +39,7 @@ func probeDuration(t *testing.T, path, sel string) float64 {
 
 func probeFrameRates(t *testing.T, path string) (string, string) {
 	t.Helper()
-	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+	outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffprobe.exe`,
 		"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate",
 		"-of", "csv=p=0", path).Output()
 	if err != nil {
@@ -91,7 +91,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 				t.Fatalf("参数不应含 %q: %s", nw, joined)
 			}
 		}
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -123,12 +123,12 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if !strings.Contains(strings.Join(args, " "), "program_opencl") {
 			t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
 		}
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
 		}
-		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", out, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-f", "null", "-").CombinedOutput()
 		if strings.Contains(string(bd), "black_start") {
 			t.Fatalf("噪点关闭产物出现 ≥0.5s 黑屏:\n%s", bd)
@@ -149,12 +149,12 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			if !strings.Contains(strings.Join(args, " "), "program_opencl") {
 				t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
 			}
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			if outp, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("出片失败: %v\n%s", err, string(outp))
 			}
-			md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 				"-i", out, "-map", "0:v", "-f", "framemd5", "-").Output()
 			if err != nil {
 				t.Fatalf("framemd5 失败: %v", err)
@@ -198,7 +198,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			if !strings.Contains(strings.Join(args, " "), "program_opencl") {
 				t.Fatalf("应走 GPU 链: %s", strings.Join(args, " "))
 			}
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			if outp, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -211,7 +211,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		on.ZoomKeyframe, on.ZoomEase = 0.08, "ease_in_out"
 		drift := render(on)
 
-		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 		report, err := diag.Compare(context.Background(), runner, base, drift)
 		if err != nil {
 			t.Fatalf("运动轨迹诊断失败: %v", err)
@@ -240,7 +240,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
 			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			if outp, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -262,7 +262,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		}
 
 		quality := func(filter, key string) float64 {
-			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 				"-i", drift, "-i", base, "-lavfi", "[0:v][1:v]"+filter, "-f", "null", "-").CombinedOutput()
 			if err != nil {
 				t.Fatalf("%s 失败: %v\n%s", filter, err, outp)
@@ -292,7 +292,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		}
 
 		badTime := func(path, filter, key string) float64 {
-			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 				"-i", path, "-vf", filter, "-f", "null", "-").CombinedOutput()
 			if err != nil {
 				t.Fatalf("%s %s 失败: %v\n%s", filter, path, err, outp)
@@ -344,7 +344,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
 			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			start := time.Now()
 			if outp, err := cmd.CombinedOutput(); err != nil {
@@ -379,7 +379,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		}
 
 		// 观感代理:留档 + 无黑帧
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", glowOut, "-i", base, "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-").CombinedOutput()
 		if err != nil {
 			t.Fatalf("ssim 失败: %v\n%s", err, outp)
@@ -387,7 +387,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if idx := strings.LastIndex(string(outp), "All:"); idx >= 0 {
 			t.Logf("tblend vs 基线: %s", strings.TrimSpace(string(outp)[idx:strings.IndexAny(string(outp)[idx:], "\n")+idx]))
 		}
-		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", glowOut, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-f", "null", "-").CombinedOutput()
 		if strings.Contains(string(bd), "black_start") {
 			t.Fatalf("tblend 产物出现黑屏:\n%s", bd)
@@ -415,7 +415,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
 			args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			if outp, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -423,7 +423,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 			return out
 		}
 		keyPTS := func(path string) []float64 {
-			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffprobe.exe`,
 				"-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
 				"-show_entries", "frame=pts_time", "-of", "csv=p=0", path).Output()
 			if err != nil {
@@ -452,7 +452,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if len(ksA) >= 2 && math.Abs(ksA[1]-ksA[0]-2.0) > 0.2 {
 			t.Fatalf("GOP=50 的 I 帧间距应为 2s: %v", ksA)
 		}
-		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		runner := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 		report, err := diag.Compare(context.Background(), runner, outA, outB)
 		if err != nil {
 			t.Fatalf("关键帧诊断失败: %v", err)
@@ -479,7 +479,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		meta.MetaCreation = "2025-03-08T09:30:00.000000Z"
 		outM := render(meta)
 		tags := func(path string) string {
-			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffprobe.exe`,
+			outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffprobe.exe`,
 				"-v", "error", "-show_entries", "format_tags", "-of", "default=nw=1", path).Output()
 			if err != nil {
 				t.Fatalf("ffprobe tags: %v", err)
@@ -560,7 +560,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if strings.Contains(joined, "program_opencl") {
 			t.Fatalf("CPU 分段链不应含 program_opencl: %s", joined)
 		}
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("CPU 分段插值出片失败: %v\n%s", err, string(outp))
@@ -599,7 +599,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if strings.Contains(joined, "-hwaccel cuda") {
 			t.Fatalf("分段模式不应开 CUDA 硬解: %s", joined)
 		}
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -633,7 +633,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encoding.GPUColorPipeline.Enabled = true
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
-		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 		build := func(codec, preset string, allowGPUColor bool) []string {
 			return buildArgsWithGPU(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{}, allowGPUColor)
 		}
@@ -679,7 +679,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 					t.Fatalf("参数不应含 %q: %s", nw, joined)
 				}
 			}
-			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+			cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 			cmd.Dir = dir
 			if outp, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -720,7 +720,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 				[]string{"framerate=", "minterpolate="})
 			probe(t, out, "25/1")
 			// 黑帧在整链末尾整帧刷黑(盖色带),blackdetect 默认阈值即可检出
-			bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+			bd, _ := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 				"-i", out, "-vf", "blackdetect=d=0.02:pix_th=0.10", "-f", "null", "-").CombinedOutput()
 			if !strings.Contains(string(bd), "black_start") {
 				t.Fatalf("黑屏帧产物未检出黑帧:\n%s", bd)
@@ -769,7 +769,7 @@ func TestTransitionEndToEnd(t *testing.T) {
 			}
 		}
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, input, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -863,7 +863,7 @@ func TestMicroCutEndToEnd(t *testing.T) {
 			}
 		}
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, input, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -940,7 +940,7 @@ func TestBlockGlitchEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -948,7 +948,7 @@ func TestBlockGlitchEndToEnd(t *testing.T) {
 		return out, strings.Join(args, " ")
 	}
 	framemd5 := func(t *testing.T, path string) []string {
-		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
 		if err != nil {
 			t.Fatalf("framemd5 失败: %v", err)
@@ -1068,7 +1068,7 @@ func TestConstGeometryEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1076,7 +1076,7 @@ func TestConstGeometryEndToEnd(t *testing.T) {
 		return out, strings.Join(args, " ")
 	}
 	framemd5 := func(t *testing.T, path string) []string {
-		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
 		if err != nil {
 			t.Fatalf("framemd5 失败: %v", err)
@@ -1171,7 +1171,7 @@ func TestColorDriftEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
 		start := time.Now()
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1179,7 +1179,7 @@ func TestColorDriftEndToEnd(t *testing.T) {
 		return out, strings.Join(args, " "), time.Since(start)
 	}
 	framemd5 := func(t *testing.T, path string) []string {
-		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		md, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-f", "framemd5", "-").Output()
 		if err != nil {
 			t.Fatalf("framemd5 失败: %v", err)
@@ -1196,7 +1196,7 @@ func TestColorDriftEndToEnd(t *testing.T) {
 	}
 	// 颜色统计维度:逐帧亮度均值(signalstats YAVG)
 	yavg := func(t *testing.T, path string) []float64 {
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-vf", "signalstats,metadata=mode=print", "-f", "null", "-").CombinedOutput()
 		if err != nil {
 			t.Fatalf("signalstats 失败: %v\n%s", err, string(outp))
@@ -1341,7 +1341,7 @@ func TestPitchEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1349,7 +1349,7 @@ func TestPitchEndToEnd(t *testing.T) {
 		return out, strings.Join(args, " ")
 	}
 	audioMD5 := func(t *testing.T, path string) string {
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:a", "-f", "md5", "-").Output()
 		if err != nil {
 			t.Fatalf("音频 md5 失败: %v", err)
@@ -1357,7 +1357,7 @@ func TestPitchEndToEnd(t *testing.T) {
 		return strings.TrimSpace(string(outp))
 	}
 	videoMD5 := func(t *testing.T, path string) string {
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-f", "md5", "-").Output()
 		if err != nil {
 			t.Fatalf("视频 md5 失败: %v", err)
@@ -1443,7 +1443,7 @@ func TestStereoEqEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1451,7 +1451,7 @@ func TestStereoEqEndToEnd(t *testing.T) {
 		return out, strings.Join(args, " ")
 	}
 	audioMD5 := func(t *testing.T, path string) string {
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:a", "-f", "md5", "-").Output()
 		if err != nil {
 			t.Fatalf("音频 md5 失败: %v", err)
@@ -1459,7 +1459,7 @@ func TestStereoEqEndToEnd(t *testing.T) {
 		return strings.TrimSpace(string(outp))
 	}
 	videoMD5 := func(t *testing.T, path string) string {
-		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+		outp, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 			"-i", path, "-map", "0:v", "-f", "md5", "-").Output()
 		if err != nil {
 			t.Fatalf("视频 md5 失败: %v", err)
@@ -1533,7 +1533,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	if _, err := os.Stat(masterPath); err != nil {
 		t.Skip("无测试母带")
 	}
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 	ctx := context.Background()
 	masterDur := probeDuration(t, masterPath, "v:0")
 
@@ -1596,7 +1596,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 		enc.Encoding.Encoder.Codec = "h264_nvenc"
 		enc.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})
-		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+		cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 		cmd.Dir = dir
 		if outp, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1640,7 +1640,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 	if _, err := os.Stat(src); err != nil {
 		t.Skip("无测试母带")
 	}
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 	ctx := context.Background()
 
 	// 构造样本:28s 真实 + 2s 黑场 + 30s 真实 = 60s,配 440Hz 正弦音轨
@@ -1744,7 +1744,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 	enc.Encoding.Encoder.Codec = "h264_nvenc"
 	enc.Encoding.Encoder.Preset = "p4"
 	args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})
-	cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`, args...)
+	cmd := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`, args...)
 	cmd.Dir = dir
 	if outp, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("出片失败: %v\n%s", err, string(outp))
@@ -1765,7 +1765,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 	}
 
 	// 13.10 效果断言:产物黑帧区间数 ≤ 母带(此处应为 0,段全部避开黑场)
-	bd, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin\ffmpeg.exe`,
+	bd, err := exec.Command(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg.exe`,
 		"-i", out, "-vf", "blackdetect=d=0.5:pix_th=0.10", "-an", "-f", "null", "-").CombinedOutput()
 	if err != nil {
 		t.Fatalf("产物 blackdetect 失败: %v\n%s", err, bd)

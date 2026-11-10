@@ -93,7 +93,7 @@ class FieldGroup {
   const FieldGroup(this.title, this.caption, this.fields);
 }
 
-/// 预植字体(随安装包进引擎 fonts/ 目录)。与仓根 fonts/manifest.json 的 file
+/// 预植字体(随安装包进引擎 fonts/ 目录)。与 assets/fonts/manifest.json 的 file
 /// 列表逐字一致;增删字体须两侧同步,并重跑 installer/fetch_fonts.ps1 与发版。
 const bundledFontFiles = [
   'SourceHanSansCN-Regular.otf',

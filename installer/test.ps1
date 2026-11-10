@@ -1459,7 +1459,7 @@ Invoke-Test 'the resource-center migration left no dead build-time reference' {
   Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) 'Missing the resource-center manifest.'
   $manifest = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
   Assert-Equal '1' ([string]$manifest.schema) 'Resource-center manifest schema.'
-  Assert-Equal 'src/resource_center' ([string]$manifest.root) 'Resource-center manifest root.'
+  Assert-Equal 'assets' ([string]$manifest.root) 'Resource-center manifest root.'
   $shared = Get-SharedComponentRoots -Root $script:RepoRoot
   Assert-Equal ([IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'src/resource_center'))) ([IO.Path]::GetFullPath($shared.ResourceCenter)) 'Shared resource-center root.'
 
@@ -1491,7 +1491,7 @@ Invoke-Test 'the resource-center migration left no dead build-time reference' {
     }
   }
 
-  Assert-True ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fetch_fonts.ps1')).Contains('src\resource_center\fonts')) 'fetch_fonts.ps1 no longer points at the migrated fonts.'
+  Assert-True ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fetch_fonts.ps1')).Contains('assets\fonts')) 'fetch_fonts.ps1 no longer points at the migrated fonts.'
 
   $scan = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Recurse -Force | Where-Object { @('.ps1', '.iss') -ccontains $_.Extension })
   Assert-True ($scan.Count -ge 22) "Expected at least 22 build-time files to scan, found $($scan.Count)."

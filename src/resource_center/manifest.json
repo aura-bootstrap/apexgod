@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "resource_center",
   "description": "Cross-client static resource center. Single source of truth for what the resource_center component stages and what assembly injects into a channel release layout.",
-  "root": "src/resource_center",
+  "root": "assets",
   "resolve_rules": {
     "repo_relative": "source is resolved relative to the repository root",
     "external": "source root must be supplied by the caller; disable_value opts the group out"
@@ -16,7 +16,7 @@
     {
       "id": "voices",
       "resolve": "repo_relative",
-      "source": "src/resource_center/voices",
+      "source": "assets/voices",
       "dest": "voices",
       "include": [
         "manifest.json",
@@ -28,7 +28,7 @@
     {
       "id": "fonts",
       "resolve": "repo_relative",
-      "source": "src/resource_center/fonts",
+      "source": "assets/fonts",
       "dest": "fonts",
       "include": [
         "*.ttf",
@@ -42,7 +42,7 @@
     {
       "id": "template_fusion_metadata",
       "resolve": "repo_relative",
-      "source": "src/resource_center/template_fusion",
+      "source": "assets/template_fusion_metadata",
       "dest": "data/template_fusion",
       "include": [
         "README.md",
@@ -53,9 +53,8 @@
     },
     {
       "id": "template_fusion_assets",
-      "resolve": "external",
-      "external_key": "FusionResourceDir",
-      "disable_value": "none",
+      "resolve": "repo_relative",
+      "source": "assets/template_fusion_assets",
       "dest": "data/template_fusion",
       "entries": [
         {
@@ -71,12 +70,12 @@
       ],
       "verification": "count",
       "required": true,
-      "note": "Counts mirror cmake/TemplateFusionResources.cmake. 'none' ships the slim package (metadata only)."
+      "note": "PNGs live in the repository assets tree; their .csj masters stay archived outside the package."
     },
     {
       "id": "runtime_bins",
       "resolve": "repo_relative",
-      "source": "src/user_client/backend/bin",
+      "source": "assets/runtime_bins",
       "dest": "bin",
       "include": [
         "ffmpeg.exe",

@@ -119,7 +119,7 @@ func TestAnalyzeShots(t *testing.T) {
 	if _, err := os.Stat(master); err != nil {
 		t.Skip("无测试母带")
 	}
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 	ctx := context.Background()
 	t0 := time.Now()
 	a, err := Analyze(ctx, r, master, 0.3, BadDetect{})
@@ -156,7 +156,7 @@ func TestAnalyzeShots(t *testing.T) {
 
 // 13.2/13.3:同一轮解码产出黑帧/静帧区间,两口径分别成清单;BadDetect 关闭时 Bads 为空。
 func TestAnalyzeBadIntervals(t *testing.T) {
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\src\user_client\backend\bin`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 	if _, err := os.Stat(r.FFmpeg); err != nil {
 		t.Skip("无内置 ffmpeg")
 	}
