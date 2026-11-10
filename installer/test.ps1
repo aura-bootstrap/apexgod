@@ -1470,7 +1470,7 @@ Invoke-Test 'the resource-center migration left no dead build-time reference' {
     $ids += $id
     Assert-True (@('sha256', 'count', 'filecount') -ccontains [string]$group.verification) "Resource group '$id' has an unknown verification rule."
     if ([string]$group.resolve -ceq 'repo_relative') {
-      $source = if ($id -clike 'sidecar*') { Join-Path $script:RepoRoot 'sidecar' } else { Join-Path $script:RepoRoot ([string]$group.source) }
+      $source = Join-Path $script:RepoRoot ([string]$group.source)
       Assert-True (Test-Path -LiteralPath $source -PathType Container) "Resource group '$id' points at a missing source: $source"
       Assert-True ([IO.Path]::GetFullPath($source).StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) "Resource group '$id' escapes the repository: $source"
     } else {
