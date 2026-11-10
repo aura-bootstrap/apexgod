@@ -24,10 +24,13 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/assetclient"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/secret"
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/internal/build"
+	"fengshen-slicer/internal/compose"
+	"fengshen-slicer/internal/fusion"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/deps"
@@ -37,6 +40,7 @@ import (
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/scan"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/timbre"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
 )
@@ -95,7 +99,12 @@ func main() {
 	}
 	defer unlock()
 
-	srv := newServer(exeDir, cfgPath)
+	assets, assetsErr := assetclient.LoadDefault()
+	if assetsErr != nil {
+		assets = assetclient.Fallback(exeDir)
+		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
+	}
+	srv := newServerWithAssets(exeDir, cfgPath, assets)
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
@@ -202,6 +211,8 @@ type server struct {
 	exeDir                        string
 	cfgPath                       string
 	binDir                        string
+	fontsDir                      string
+	voicesDir                     string
 	runner                        *ffmpeg.Runner
 	hub                           *eventHub
 
@@ -263,10 +274,25 @@ type server struct {
 }
 
 func newServer(exeDir, cfgPath string) *server {
-	binDir := filepath.Join(exeDir, "bin")
+	return newServerWithAssets(exeDir, cfgPath, assetclient.Fallback(exeDir))
+}
+
+func assetDirOr(dir, exeDir, sub string) string {
+	if strings.TrimSpace(dir) != "" {
+		return dir
+	}
+	return filepath.Join(exeDir, sub)
+}
+
+func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets) *server {
+	compose.SetFontsDir(assets.FontsDir)
+	fusion.SetAssetsRoot(assets.FusionDir)
+	timbre.SetVoicesRoot(assets.VoicesDir)
+	binDir := assets.RuntimeBinDir
 	dataRoot := resolveV3DataRoot(exeDir)
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
+		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
@@ -493,7 +519,7 @@ func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 // 目录不存在时返回空列表(跟随 env.font 全局字体)。
 func (s *server) handleFonts(w http.ResponseWriter, r *http.Request) {
 	fonts := []string{}
-	if entries, err := os.ReadDir(filepath.Join(s.exeDir, "fonts")); err == nil {
+	if entries, err := os.ReadDir(assetDirOr(s.fontsDir, s.exeDir, "fonts")); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
 				continue

@@ -193,10 +193,19 @@ func process(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, m
 	return out, rep, nil
 }
 
-// resolveVoiceDir 音色库目录:相对路径相对 exeDir 解析(与 fonts/ 同约定)。
+var assetsVoicesRoot string
+
+// SetVoicesRoot points the default "voices" library at the installed assets
+// root; custom relative libraries still resolve beside the executable.
+func SetVoicesRoot(root string) { assetsVoicesRoot = root }
+
+// resolveVoiceDir 音色库目录:默认 "voices" 取 assets 清单目录,其余相对路径相对 exeDir 解析。
 func resolveVoiceDir(exeDir, dir string) string {
 	if filepath.IsAbs(dir) {
 		return dir
+	}
+	if dir == "voices" && assetsVoicesRoot != "" {
+		return assetsVoicesRoot
 	}
 	return filepath.Join(exeDir, dir)
 }

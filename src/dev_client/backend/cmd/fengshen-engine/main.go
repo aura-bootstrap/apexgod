@@ -21,14 +21,18 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/assetclient"
 	"fengshen-slicer/internal/build"
 	"fengshen-slicer/internal/cardkey"
+	"fengshen-slicer/internal/compose"
 	"fengshen-slicer/internal/deps"
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
+	"fengshen-slicer/internal/fusion"
 	"fengshen-slicer/internal/highlight"
 	"fengshen-slicer/internal/logfile"
 	"fengshen-slicer/internal/store"
+	"fengshen-slicer/internal/timbre"
 	"fengshen-slicer/internal/v3"
 	"fengshen-slicer/internal/v3engine"
 	"fengshen-slicer/internal/v3store"
@@ -70,7 +74,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	assets, assetsErr := assetclient.LoadDefault()
+	if assetsErr != nil {
+		assets = assetclient.Fallback(exeDir)
+		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
+	}
 	injected := v3.Toolchain{FFmpegPath: *ffmpegFlag, FFprobePath: *ffprobeFlag}
+	if injected.FFmpegPath == "" {
+		if path := filepath.Join(assets.RuntimeBinDir, "ffmpeg.exe"); fileExists(path) {
+			injected.FFmpegPath = path
+		}
+	}
+	if injected.FFprobePath == "" {
+		if path := filepath.Join(assets.RuntimeBinDir, "ffprobe.exe"); fileExists(path) {
+			injected.FFprobePath = path
+		}
+	}
 	if *headless {
 		fmt.Fprintln(os.Stderr, "V3 headless is unsupported; use -serve and the local task API")
 		os.Exit(2)
@@ -79,7 +98,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "specify -serve")
 		os.Exit(2)
 	}
-	srv, err := newServer(exeDir, dataRoot, injected)
+	srv, err := newServerWithAssets(exeDir, dataRoot, injected, assets)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "engine startup failed:", err)
 		os.Exit(1)
@@ -168,6 +187,8 @@ type server struct {
 	// —— 传统模式(原 V2 切片链)状态:数据根锚定 exeDir(config.json/tasks.db/workspace) ——
 	cfgPath    string
 	binDir     string
+	fontsDir   string
+	voicesDir  string
 	runs       map[int64]*taskRunState
 	dispatchMu sync.Mutex
 
@@ -202,6 +223,25 @@ type server struct {
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
+	return newServerWithAssets(exeDir, dataRoot, injected, assetclient.Fallback(exeDir))
+}
+
+func assetDirOr(dir, exeDir, sub string) string {
+	if strings.TrimSpace(dir) != "" {
+		return dir
+	}
+	return filepath.Join(exeDir, sub)
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets assetclient.Assets) (*server, error) {
+	compose.SetFontsDir(assets.FontsDir)
+	fusion.SetAssetsRoot(assets.FusionDir)
+	timbre.SetVoicesRoot(assets.VoicesDir)
 	if err := os.MkdirAll(dataRoot, 0o700); err != nil {
 		return nil, err
 	}
@@ -222,10 +262,11 @@ func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) 
 	s := &server{
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
-		runner: ffmpeg.NewRunner(filepath.Join(exeDir, "bin")), unlock: unlock,
+		runner: ffmpeg.NewRunner(assets.RuntimeBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
 		// 传统模式(V2 切片链)底座:数据根锚定 exeDir,首启模式由 -mode 旗标决定
-		cfgPath: filepath.Join(exeDir, "config.json"), binDir: filepath.Join(exeDir, "bin"),
+		cfgPath: filepath.Join(exeDir, "config.json"), binDir: assets.RuntimeBinDir,
+		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
 	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(dataRoot, "highlight-secrets"))

@@ -4,7 +4,10 @@ go 1.25.0
 
 replace fengshen-slicer/centerclient => ../../centerclient
 
+replace fengshen-slicer/assetclient => ../../assetclient
+
 require (
+	fengshen-slicer/assetclient v0.0.0
 	fengshen-slicer/centerclient v0.0.0
 	fengshen-slicer/generation_server v0.0.0
 	golang.org/x/image v0.45.0

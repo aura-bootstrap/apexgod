@@ -6,7 +6,10 @@ replace fengshen-slicer/generation_server => ../../generation_server
 
 replace fengshen-slicer/centerclient => ../../centerclient
 
+replace fengshen-slicer/assetclient => ../../assetclient
+
 require (
+	fengshen-slicer/assetclient v0.0.0
 	fengshen-slicer/centerclient v0.0.0
 	fengshen-slicer/billingserver v0.0.0-00010101000000-000000000000
 	fengshen-slicer/generation_server v0.0.0

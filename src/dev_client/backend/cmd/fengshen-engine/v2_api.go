@@ -266,7 +266,7 @@ func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 // 目录不存在时返回空列表(跟随 env.font 全局字体)。
 func (s *server) handleFonts(w http.ResponseWriter, r *http.Request) {
 	fonts := []string{}
-	if entries, err := os.ReadDir(filepath.Join(s.exeDir, "fonts")); err == nil {
+	if entries, err := os.ReadDir(assetDirOr(s.fontsDir, s.exeDir, "fonts")); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
 				continue

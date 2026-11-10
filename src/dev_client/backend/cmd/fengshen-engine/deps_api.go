@@ -109,7 +109,8 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 		ModelCenter: s.readModelCenterDependencies,
 		Edition:     edition,
 		ExeDir:      s.exeDir,
-		VoiceDir:    "voices",
+		VoiceDir:    assetDirOr(s.voicesDir, s.exeDir, "voices"),
+		FontsDir:    assetDirOr(s.fontsDir, s.exeDir, "fonts"),
 		Runner:      s.depsRunner(),
 		Local: deps.LocalChecks{
 			Auth:        s.localAuthReady,

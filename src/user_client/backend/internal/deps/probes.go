@@ -28,8 +28,9 @@ type Env struct {
 	ModelCenter func(context.Context) (Snapshot, error) // 只读 integration 接线；nil 明确 degraded
 	Edition     Edition
 	ExeDir      string
-	VoiceDir    string                // 音色库目录(相对路径相对 ExeDir 解析);空 = "voices"
-	FontPath    string                // 全局字体回落(config env.font);exeDir/fonts 有字体时优先用目录内字体
+	VoiceDir    string                // 音色库目录(绝对路径直接使用;相对路径相对 ExeDir 解析);空 = "voices"
+	FontsDir    string                // 字体目录;空 = ExeDir/fonts(未安装 assets 清单时的回退)
+	FontPath    string                // 全局字体回落(config env.font);FontsDir 有字体时优先用目录内字体
 	Runner      *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
 	Guard       *cardkey.Guard        // cardkey 服务端真实往返(共享探针,两模式同一实现)
 	GenAPI      *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号(user 版)
@@ -54,7 +55,7 @@ func NewProductionRegistry(env Env) *Registry {
 	r.Register(IDMask, maskProbe(env.ExeDir))
 	r.Register(IDSideModel, sideModelProbe(env.ExeDir))
 	r.Register(IDVoices, voicesProbe(env.Runner, env.ExeDir, env.VoiceDir))
-	r.Register(IDFonts, fontsProbe(env.ExeDir, env.FontPath))
+	r.Register(IDFonts, fontsProbe(fontsDirOrDefault(env), env.FontPath))
 	// 共享探针:cardkey 只此一份,traditional(user) 与 ai(user) 清单引用同一 id。
 	r.Register(IDCardKey, cardKeyProbe(env.Guard))
 	if env.Edition == EditionDev {
@@ -161,10 +162,17 @@ func voicesProbe(runner *ffmpeg.Runner, exeDir, voiceDir string) Probe {
 	}
 }
 
+func fontsDirOrDefault(env Env) string {
+	if strings.TrimSpace(env.FontsDir) != "" {
+		return env.FontsDir
+	}
+	return filepath.Join(env.ExeDir, "fonts")
+}
+
 // fontsProbe internal/textimg(compose 文字渲染同源):用真实字体把最小文本渲染成 PNG。
-func fontsProbe(exeDir, fallbackFont string) Probe {
+func fontsProbe(fontsDir, fallbackFont string) Probe {
 	return func(_ context.Context) Result {
-		fontPath, err := pickFont(exeDir, fallbackFont)
+		fontPath, err := pickFont(fontsDir, fallbackFont)
 		if err != nil {
 			return Result{Status: StatusFail, Detail: err.Error()}
 		}
@@ -181,10 +189,10 @@ func fontsProbe(exeDir, fallbackFont string) Probe {
 	}
 }
 
-// pickFont 字体候选:优先 exeDir/fonts 下任一真实字体文件(与 /api/fonts 同扩展名约定),
+// pickFont 字体候选:优先字体目录下任一真实字体文件(与 /api/fonts 同扩展名约定),
 // 其次全局 env.font 回落,最后 Windows 系统雅黑。
-func pickFont(exeDir, fallbackFont string) (string, error) {
-	dir := filepath.Join(exeDir, "fonts")
+func pickFont(fontsDir, fallbackFont string) (string, error) {
+	dir := fontsDir
 	if entries, err := os.ReadDir(dir); err == nil {
 		var names []string
 		for _, e := range entries {

@@ -878,15 +878,26 @@ func trimFloat(v float64, digits int) string {
 	return s
 }
 
-// resolveFont 解析色带字体:fontFile 非空时取引擎目录 fonts/<fontFile>;
+var assetsFontsDir string
+
+// SetFontsDir points bundled font lookup at the installed assets root instead
+// of exeDir/fonts.
+func SetFontsDir(dir string) { assetsFontsDir = dir }
+
+// resolveFont 解析色带字体:fontFile 非空时取字体目录下的 <fontFile>;
 // 文件不存在时回退全局字体并告警(渲染期兜底,配置期由 validate 拒绝路径分隔符)。
 func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) string {
 	if fontFile == "" {
 		return cfg.Env.Font
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		p := filepath.Join(filepath.Dir(exe), "fonts", fontFile)
+	dir := assetsFontsDir
+	if dir == "" {
+		if exe, err := os.Executable(); err == nil {
+			dir = filepath.Join(filepath.Dir(exe), "fonts")
+		}
+	}
+	if dir != "" {
+		p := filepath.Join(dir, fontFile)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}

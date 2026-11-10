@@ -1502,6 +1502,14 @@ Invoke-Test 'the resource-center migration left no dead build-time reference' {
   Assert-Equal '' ($stale -join ',') 'Dead pre-migration resource paths remain.'
 }
 
+Invoke-Test 'assets installer writes the shared root and user-profile manifest' {
+  $script = Join-Path $PSScriptRoot 'setup_assets_root.ps1'
+  Assert-True (Test-Path -LiteralPath $script -PathType Leaf) 'Missing installer/setup_assets_root.ps1.'
+  $text = [IO.File]::ReadAllText($script)
+  Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
+  Assert-True ($text.Contains('W:\assets_root')) 'setup_assets_root.ps1 no longer installs under W:\assets_root.'
+}
+
 foreach ($fixture in $script:FixtureRoots) {
   if (Test-Path -LiteralPath $fixture) {
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
