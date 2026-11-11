@@ -69,9 +69,8 @@ func Run() {
 	mode := flag.String("mode", modeAI, "初始工作模式(traditional|ai);壳按上次记忆传入")
 	standalone := flag.Bool("standalone", false, "stdin 关闭时不退出(独立脚本运行)")
 	flag.Parse()
-	if m := strings.TrimSpace(strings.ToLower(*mode)); m == modeTraditional || m == modeAI {
-		initialMode = m
-	}
+	_ = mode // generation mode retired: always start traditional
+	initialMode = modeTraditional
 
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))

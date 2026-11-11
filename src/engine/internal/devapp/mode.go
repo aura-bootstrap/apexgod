@@ -22,6 +22,17 @@ const (
 	modeAI          = "ai"
 )
 
+// generationModeAvailable is the single compatibility switch for the retired
+// V3 generation mode. It stays false in this release; enabling it in a future
+// build restores the existing handlers without a storage or protocol change.
+var generationModeAvailable = false
+
+const generationDisabledCode = "generation_mode_disabled"
+
+func disabledGeneration(w http.ResponseWriter, _ *http.Request) {
+	writeErr(w, http.StatusGone, generationDisabledCode)
+}
+
 // initialMode 由 main() 依 -mode 旗标设定;newServer 读取作为首启模式。
 // 未设定(测试直接构造 &server{})时按子系统在场回退(见 activeMode)。
 var initialMode = modeAI
@@ -80,47 +91,53 @@ func (s *server) traditionalOnly(h http.HandlerFunc) http.HandlerFunc {
 func (s *server) unifiedRoutes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerModelCenterRoutes(mux)
+	ai := func(h http.HandlerFunc) http.HandlerFunc {
+		if generationModeAvailable {
+			return h
+		}
+		return disabledGeneration
+	}
 
 	// —— 共享:事件流(双通道) ——
 	mux.HandleFunc("GET /events", s.hub.handleSSE)
 
 	// —— 冲突端点(按当前模式分发:AI→V3,传统→V2) ——
-	mux.HandleFunc("GET /api/run/state", s.byMode(s.handleRunState, s.handleV2RunState))
-	mux.HandleFunc("POST /api/tasks", s.byMode(s.handleTaskCreate, s.handleV2TaskCreate))
-	mux.HandleFunc("GET /api/tasks", s.byMode(s.handleTasksList, s.handleV2TasksList))
-	mux.HandleFunc("GET /api/tasks/latest", s.byMode(s.handleTaskLatest, s.handleV2TaskLatest))
-	mux.HandleFunc("GET /api/tasks/{id}", s.byMode(s.handleTaskDetail, s.handleV2TaskDetail))
-	mux.HandleFunc("POST /api/tasks/{id}/run", s.byMode(s.handleTaskRun, s.handleV2TaskRun))
-	mux.HandleFunc("POST /api/tasks/{id}/stop", s.byMode(s.handleTaskCancel, s.handleTaskStop))
-	mux.HandleFunc("DELETE /api/tasks/{id}", s.byMode(s.handleTaskDelete, s.handleV2TaskDelete))
+	mux.HandleFunc("GET /api/run/state", s.byMode(ai(s.handleRunState), s.handleV2RunState))
+	mux.HandleFunc("POST /api/tasks", s.byMode(ai(s.handleTaskCreate), s.handleV2TaskCreate))
+	mux.HandleFunc("GET /api/tasks", s.byMode(ai(s.handleTasksList), s.handleV2TasksList))
+	mux.HandleFunc("GET /api/tasks/latest", s.byMode(ai(s.handleTaskLatest), s.handleV2TaskLatest))
+	mux.HandleFunc("GET /api/tasks/{id}", s.byMode(ai(s.handleTaskDetail), s.handleV2TaskDetail))
+	mux.HandleFunc("POST /api/tasks/{id}/run", s.byMode(ai(s.handleTaskRun), s.handleV2TaskRun))
+	mux.HandleFunc("POST /api/tasks/{id}/stop", s.byMode(ai(s.handleTaskCancel), s.handleTaskStop))
+	mux.HandleFunc("DELETE /api/tasks/{id}", s.byMode(ai(s.handleTaskDelete), s.handleV2TaskDelete))
 
 	// —— V3 专属端点(AI 模式语义;恒挂) ——
-	mux.HandleFunc("GET /api/tools", s.handleTools)
-	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
+	mux.HandleFunc("GET /api/tools", ai(s.handleTools))
+	mux.HandleFunc("GET /api/generation/status", ai(s.handleGenerationStatus))
 	// 开发版本地模型/Provider 配置就地读写(全本地,不经服务端下发;api_key 掩码,见 generation_config_api.go)
-	mux.HandleFunc("GET /api/generation-config", s.handleGetGenerationConfig)
-	mux.HandleFunc("PUT /api/generation-config", s.handlePutGenerationConfig)
+	mux.HandleFunc("GET /api/generation-config", ai(s.handleGetGenerationConfig))
+	mux.HandleFunc("PUT /api/generation-config", ai(s.handlePutGenerationConfig))
 	// 独立高光评分配置：不改变 generation-config 的明文磁盘兼容合约。
-	mux.HandleFunc("GET /api/highlight-config", s.handleGetHighlightConfig)
-	mux.HandleFunc("PUT /api/highlight-config", s.handlePutHighlightConfig)
-	mux.HandleFunc("GET /api/templates", s.handleTemplateList)
-	mux.HandleFunc("POST /api/templates", s.handleTemplateCreate)
-	mux.HandleFunc("POST /api/templates/import", s.handleTemplateImport)
-	mux.HandleFunc("POST /api/templates/paste", s.handleTemplatePaste)
-	mux.HandleFunc("GET /api/templates/{id}/history", s.handleTemplateHistory)
-	mux.HandleFunc("GET /api/templates/{id}/diff", s.handleTemplateDiff)
-	mux.HandleFunc("POST /api/templates/{id}/duplicate", s.handleTemplateDuplicate)
-	mux.HandleFunc("PUT /api/templates/{id}/generation", s.handleTemplateGeneration)
-	mux.HandleFunc("GET /api/templates/{id}/versions/{version}/export", s.handleTemplateExport)
-	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/duplicate", s.handleTemplateDuplicateVersion)
-	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/rollback", s.handleTemplateRollback)
-	mux.HandleFunc("GET /api/templates/{id}/{version}", s.handleTemplateDetail)
-	mux.HandleFunc("PUT /api/templates/{id}", s.handleTemplateUpdate)
-	mux.HandleFunc("DELETE /api/templates/{id}", s.handleTemplateDelete)
-	mux.HandleFunc("GET /api/tasks/next-name", s.handleTaskNextName)
-	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleTaskCancel)
-	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleTaskDownload)
-	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.handleTaskArtifacts)
+	mux.HandleFunc("GET /api/highlight-config", ai(s.handleGetHighlightConfig))
+	mux.HandleFunc("PUT /api/highlight-config", ai(s.handlePutHighlightConfig))
+	mux.HandleFunc("GET /api/templates", ai(s.handleTemplateList))
+	mux.HandleFunc("POST /api/templates", ai(s.handleTemplateCreate))
+	mux.HandleFunc("POST /api/templates/import", ai(s.handleTemplateImport))
+	mux.HandleFunc("POST /api/templates/paste", ai(s.handleTemplatePaste))
+	mux.HandleFunc("GET /api/templates/{id}/history", ai(s.handleTemplateHistory))
+	mux.HandleFunc("GET /api/templates/{id}/diff", ai(s.handleTemplateDiff))
+	mux.HandleFunc("POST /api/templates/{id}/duplicate", ai(s.handleTemplateDuplicate))
+	mux.HandleFunc("PUT /api/templates/{id}/generation", ai(s.handleTemplateGeneration))
+	mux.HandleFunc("GET /api/templates/{id}/versions/{version}/export", ai(s.handleTemplateExport))
+	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/duplicate", ai(s.handleTemplateDuplicateVersion))
+	mux.HandleFunc("POST /api/templates/{id}/versions/{version}/rollback", ai(s.handleTemplateRollback))
+	mux.HandleFunc("GET /api/templates/{id}/{version}", ai(s.handleTemplateDetail))
+	mux.HandleFunc("PUT /api/templates/{id}", ai(s.handleTemplateUpdate))
+	mux.HandleFunc("DELETE /api/templates/{id}", ai(s.handleTemplateDelete))
+	mux.HandleFunc("GET /api/tasks/next-name", ai(s.handleTaskNextName))
+	mux.HandleFunc("POST /api/tasks/{id}/cancel", ai(s.handleTaskCancel))
+	mux.HandleFunc("POST /api/tasks/{id}/download", ai(s.handleTaskDownload))
+	mux.HandleFunc("GET /api/tasks/{id}/artifacts", ai(s.handleTaskArtifacts))
 
 	// —— V2 专属端点(仅传统模式放行,AI 模式 404) ——
 	mux.HandleFunc("GET /api/config", s.traditionalOnly(s.handleGetConfig))
@@ -166,6 +183,10 @@ func (s *server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 	target := strings.TrimSpace(strings.ToLower(req.Mode))
 	if target != modeTraditional && target != modeAI {
 		writeErr(w, http.StatusBadRequest, "mode 须为 traditional 或 ai")
+		return
+	}
+	if target == modeAI && !generationModeAvailable {
+		disabledGeneration(w, r)
 		return
 	}
 	s.switchMode(target)

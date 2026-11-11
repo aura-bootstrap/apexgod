@@ -21,6 +21,17 @@ const (
 	modeAI          = "ai"
 )
 
+// generationModeAvailable is the single compatibility switch for the retired
+// V3 generation mode. It stays false in this release; enabling it in a future
+// build restores the existing handlers without a storage or protocol change.
+var generationModeAvailable = false
+
+const generationDisabledCode = "generation_mode_disabled"
+
+func disabledGeneration(w http.ResponseWriter, _ *http.Request) {
+	writeErr(w, http.StatusGone, generationDisabledCode)
+}
+
 // initialMode 由 main() 依 -mode 旗标/持久化值设定；newServer 读取作为首启模式。
 // 未设定(测试直接 newServer)时默认 AI，与既有 V3 生产构造行为一致。
 var initialMode = modeAI
@@ -77,6 +88,12 @@ func (s *server) traditionalOnly(h http.HandlerFunc) http.HandlerFunc {
 func (s *server) unifiedRoutes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerModelCenterRoutes(mux)
+	ai := func(h http.HandlerFunc) http.HandlerFunc {
+		if generationModeAvailable {
+			return h
+		}
+		return disabledGeneration
+	}
 
 	// —— 共享端点(两模式同一实现) ——
 	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
@@ -96,17 +113,17 @@ func (s *server) unifiedRoutes() http.Handler {
 	v3PutConfigGone := func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusGone, "V3 配置由授权服务下发，不能写入 V2 配置")
 	}
-	mux.HandleFunc("GET /api/config", s.byMode(s.handleV3Config, s.handleGetConfig))
+	mux.HandleFunc("GET /api/config", s.byMode(ai(s.handleV3Config), s.handleGetConfig))
 	mux.HandleFunc("PUT /api/config", s.byMode(v3PutConfigGone, s.handlePutConfig))
-	mux.HandleFunc("POST /api/stop", s.byMode(s.handleV3StopAll, s.handleStop))
-	mux.HandleFunc("GET /api/run/state", s.byMode(s.handleV3RunState, s.handleRunState))
-	mux.HandleFunc("POST /api/tasks", s.byMode(s.handleV3TaskCreate, s.handleTaskCreate))
-	mux.HandleFunc("GET /api/tasks", s.byMode(s.handleV3TasksList, s.handleTasksList))
-	mux.HandleFunc("GET /api/tasks/latest", s.byMode(s.handleV3TaskLatest, s.handleTaskLatest))
-	mux.HandleFunc("GET /api/tasks/{id}", s.byMode(s.handleV3TaskDetail, s.handleTaskDetail))
-	mux.HandleFunc("POST /api/tasks/{id}/run", s.byMode(s.handleV3TaskRun, s.handleTaskRun))
-	mux.HandleFunc("POST /api/tasks/{id}/stop", s.byMode(s.handleV3TaskStop, s.handleTaskStop))
-	mux.HandleFunc("DELETE /api/tasks/{id}", s.byMode(s.handleV3TaskDelete, s.handleTaskDelete))
+	mux.HandleFunc("POST /api/stop", s.byMode(ai(s.handleV3StopAll), s.handleStop))
+	mux.HandleFunc("GET /api/run/state", s.byMode(ai(s.handleV3RunState), s.handleRunState))
+	mux.HandleFunc("POST /api/tasks", s.byMode(ai(s.handleV3TaskCreate), s.handleTaskCreate))
+	mux.HandleFunc("GET /api/tasks", s.byMode(ai(s.handleV3TasksList), s.handleTasksList))
+	mux.HandleFunc("GET /api/tasks/latest", s.byMode(ai(s.handleV3TaskLatest), s.handleTaskLatest))
+	mux.HandleFunc("GET /api/tasks/{id}", s.byMode(ai(s.handleV3TaskDetail), s.handleTaskDetail))
+	mux.HandleFunc("POST /api/tasks/{id}/run", s.byMode(ai(s.handleV3TaskRun), s.handleTaskRun))
+	mux.HandleFunc("POST /api/tasks/{id}/stop", s.byMode(ai(s.handleV3TaskStop), s.handleTaskStop))
+	mux.HandleFunc("DELETE /api/tasks/{id}", s.byMode(ai(s.handleV3TaskDelete), s.handleTaskDelete))
 
 	// —— V2 专属端点(仅传统模式放行，AI 模式 404) ——
 	mux.HandleFunc("GET /api/config/history", s.traditionalOnly(s.handleConfigHistory))
@@ -120,11 +137,11 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("PUT /api/highlight-config", s.traditionalOnly(s.handlePutHighlightConfig))
 
 	// —— V3 专属端点(AI 模式语义；传统模式调用亦安全落到 V3 子系统) ——
-	mux.HandleFunc("GET /api/v3/config", s.handleV3Config)
-	mux.HandleFunc("GET /api/templates", s.handleV3Templates)
-	mux.HandleFunc("GET /api/templates/{id}", s.handleV3TemplateDetail)
-	mux.HandleFunc("GET /api/generation/status", s.handleGenerationStatus)
-	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleV3TaskDownload)
+	mux.HandleFunc("GET /api/v3/config", ai(s.handleV3Config))
+	mux.HandleFunc("GET /api/templates", ai(s.handleV3Templates))
+	mux.HandleFunc("GET /api/templates/{id}", ai(s.handleV3TemplateDetail))
+	mux.HandleFunc("GET /api/generation/status", ai(s.handleGenerationStatus))
+	mux.HandleFunc("POST /api/tasks/{id}/download", ai(s.handleV3TaskDownload))
 
 	// —— 工作模式控制(单程序双模式切换入口) ——
 	mux.HandleFunc("GET /api/mode", s.handleGetMode)
@@ -153,6 +170,10 @@ func (s *server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 	target := strings.TrimSpace(strings.ToLower(req.Mode))
 	if target != modeTraditional && target != modeAI {
 		writeErr(w, http.StatusBadRequest, "mode 须为 traditional 或 ai")
+		return
+	}
+	if target == modeAI && !generationModeAvailable {
+		disabledGeneration(w, r)
 		return
 	}
 	s.switchMode(target)

@@ -69,5 +69,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("generationapi server: %v", err)
 	}
+	server.SetGenerationDisabled(!api.GenerationModeEnabled())
 	lambda.Start(server.HandleLambda)
 }

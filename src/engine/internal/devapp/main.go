@@ -53,9 +53,8 @@ func Run() {
 	ffprobeFlag := flag.String("ffprobe", "", "explicit local ffprobe executable")
 	flag.Parse()
 	appVersion = strings.TrimSpace(*appVersionFlag)
-	if m := strings.TrimSpace(strings.ToLower(*modeFlag)); m == modeTraditional || m == modeAI {
-		initialMode = m
-	}
+	_ = modeFlag // generation mode retired: always start traditional
+	initialMode = modeTraditional
 
 	exe, err := os.Executable()
 	if err != nil {

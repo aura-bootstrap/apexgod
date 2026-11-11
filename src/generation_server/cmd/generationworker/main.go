@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"fengshen-slicer/generation_server/contracts"
@@ -39,6 +40,9 @@ func logEvent(event, jobID, errorCode string) {
 }
 
 func handle(ctx context.Context, raw json.RawMessage) (any, error) {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("FENGSHEN_GENERATION_MODE")), "enabled") {
+		return map[string]string{"status": "generation_mode_disabled"}, nil
+	}
 	var scheduled struct {
 		Action string `json:"action"`
 		Limit  int    `json:"limit"`

@@ -10,6 +10,7 @@ type ErrorCode string
 
 const (
 	CodeInvalidRequest          ErrorCode = "INVALID_REQUEST"
+	CodeGenerationDisabled      ErrorCode = "generation_mode_disabled"
 	CodeUnauthorized            ErrorCode = "UNAUTHORIZED"
 	CodeForbidden               ErrorCode = "FORBIDDEN"
 	CodeNotFound                ErrorCode = "NOT_FOUND"

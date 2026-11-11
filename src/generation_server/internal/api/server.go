@@ -34,6 +34,7 @@ type Dispatcher interface {
 }
 
 type Server struct {
+	generationDisabled bool
 	repository  jobs.Repository
 	authorizer  Authorizer
 	artifacts   artifacts.Store
@@ -126,6 +127,13 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 		return
 	}
 	parts := strings.Split(strings.Trim(request.URL.Path, "/"), "/")
+	if s.generationDisabled {
+		readOnly := request.Method == http.MethodGet && len(parts) >= 3 && parts[0] == "v1" && parts[1] == "jobs"
+		if !readOnly {
+			s.writeGenerationDisabled(response)
+			return
+		}
+	}
 	if len(parts) == 2 && parts[0] == "v1" && parts[1] == "jobs" && request.URL.Path == "/v1/jobs" {
 		if request.Method != http.MethodPost {
 			s.writeError(response, http.StatusMethodNotAllowed, contracts.CodeInvalidRequest, "method not allowed")

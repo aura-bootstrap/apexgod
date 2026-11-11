@@ -42,6 +42,12 @@ Material modeCard(WidgetTester tester, WorkMode mode) =>
     tester.widget<Material>(find.byKey(Key('work-mode-card-${mode.wire}')));
 
 void main() {
+  if (!kGenerationModeEnabled) {
+    test('生成模式已退役：默认传统模式', () {
+      expect(WorkMode.fallback, WorkMode.traditional);
+    });
+    return;
+  }
   test('显示名与内部 wire 解耦', () {
     expect(WorkMode.traditional.wire, 'traditional');
     expect(WorkMode.traditional.label, '切片模式');

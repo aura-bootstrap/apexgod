@@ -36,7 +36,7 @@ class WorkModeCapsule extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const Key('work-mode-switch'),
-        onTap: () => showWorkModeDialog(
+        onTap: !kGenerationModeEnabled ? null : () => showWorkModeDialog(
           context,
           currentMode: currentMode,
           onSwitch: onSwitch,

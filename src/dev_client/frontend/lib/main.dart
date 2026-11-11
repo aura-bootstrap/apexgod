@@ -34,7 +34,7 @@ Future<void> main() async {
     },
   );
   final themeColor = await UiSettings.loadThemeColor();
-  final workMode = await UiSettings.loadWorkMode();
+  const workMode = WorkMode.traditional;
   runApp(FengshenApp(
     initialThemeColor: themeColor,
     initialWorkMode: workMode,

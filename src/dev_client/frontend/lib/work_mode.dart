@@ -3,6 +3,9 @@
 /// 单一程序内以进程内换根视图切换,不重启进程、不重建窗口、不更换引擎。
 /// [WorkMode.wire] 与引擎 `/api/mode` 的 mode 取值一致(traditional|ai),
 /// 切换时直接透传给引擎做进程内模式切换。
+/// 生成模式（V3 视频生成）在本版本隐藏并禁用；保留枚举与协议以便未来恢复。
+const bool kGenerationModeEnabled = false;
+
 enum WorkMode {
   traditional('traditional', '切片模式', '切片'),
   ai('ai', '生成模式', '生成');
