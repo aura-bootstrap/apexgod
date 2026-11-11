@@ -193,10 +193,53 @@ func (s *Store) load() (Manifest, error) {
 	if err := decodeStrict(data, &manifest); err != nil {
 		return Manifest{}, err
 	}
-	if (manifest.SchemaVersion != catalog.LegacySchemaVersion && manifest.SchemaVersion != catalog.SchemaVersion) || manifest.TaskID != s.taskID {
+	if manifest.SchemaVersion != catalog.LegacySchemaVersion && manifest.SchemaVersion != catalog.SchemaVersion {
 		return Manifest{}, fmt.Errorf("highlight manifest identity is invalid")
 	}
+	// A reused output directory may still hold another task's manifest. Archive
+	// it under a task-scoped name and start a fresh current-task manifest.
+	if manifest.TaskID != s.taskID {
+		if err := s.archiveForeignManifest(path, manifest.TaskID); err != nil {
+			return Manifest{}, err
+		}
+		return Manifest{SchemaVersion: catalog.SchemaVersion, TaskID: s.taskID, Highlights: []Highlight{}}, nil
+	}
 	return manifest, nil
+}
+
+func (s *Store) archiveForeignManifest(path, taskID string) error {
+	base := filepath.Join(s.outDir, "highlights-"+safeManifestTaskID(taskID))
+	for attempt := 1; attempt <= 1000; attempt++ {
+		name := base + ".json"
+		if attempt > 1 {
+			name = fmt.Sprintf("%s-%d.json", base, attempt)
+		}
+		if _, err := os.Lstat(name); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		return os.Rename(path, name)
+	}
+	return fmt.Errorf("highlight manifest archive name is exhausted")
+}
+
+func safeManifestTaskID(taskID string) string {
+	var b strings.Builder
+	for _, r := range taskID {
+		if b.Len() >= 48 {
+			break
+		}
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "previous"
+	}
+	return b.String()
 }
 
 func decodeStrict(data []byte, destination any) error {

@@ -65,6 +65,63 @@ func TestRecordWritesOnlyVerifiedOutputAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestForeignTaskManifestIsArchivedAndNewTaskStarts(t *testing.T) {
+	root := t.TempDir()
+	outDir := filepath.Join(root, "out")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldManifest := Manifest{SchemaVersion: catalog.SchemaVersion, TaskID: "13", Highlights: []Highlight{{
+		Seq: 1, HighlightID: "E001-0001", EpisodeNumber: 1, Path: "old.mp4",
+	}}}
+	data, err := json.Marshal(oldManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "highlights.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "old.mp4"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(outDir, "new.mp4")
+	if err := os.WriteFile(output, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewStore("5", root, outDir, selectedFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Record(context.Background(), 1, output); err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.ReadFile(filepath.Join(outDir, "highlights.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Manifest
+	if err := decodeStrict(current, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.TaskID != "5" || len(decoded.Highlights) != 1 || decoded.Highlights[0].Path != "new.mp4" {
+		t.Fatalf("unexpected current manifest: %+v", decoded)
+	}
+	archived, err := os.ReadFile(filepath.Join(outDir, "highlights-13.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old Manifest
+	if err := decodeStrict(archived, &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.TaskID != "13" || len(old.Highlights) != 1 || old.Highlights[0].Path != "old.mp4" {
+		t.Fatalf("unexpected archived manifest: %+v", old)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "old.mp4")); err != nil {
+		t.Fatalf("old output must remain: %v", err)
+	}
+}
+
 func TestLegacyManifestContinuesWithoutSchemaMigration(t *testing.T) {
 	root := t.TempDir()
 	outDir := filepath.Join(root, "out")

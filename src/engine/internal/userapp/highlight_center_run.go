@@ -193,7 +193,7 @@ func (s *server) runCenterHighlightTask(
 			LocalVision: config.HighlightLocalVisionCfg{Enabled: snapshot.VisionEnabled},
 		}
 		if err := s.runPreparedHighlight(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, &snapshot, models, journal.beforeSourceCleanup); err != nil {
-			return err
+			return errors.Join(err, journal.finish())
 		}
 		return journal.finish()
 	})

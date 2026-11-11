@@ -579,7 +579,12 @@ func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {
 	if err := domain.DecodeCenterJSON(raw, &manifest); err != nil {
 		return 0, err
 	}
-	if manifest.TaskID != fmt.Sprint(tk.ID) || manifest.SchemaVersion != catalog.SchemaVersion {
+	if manifest.TaskID != fmt.Sprint(tk.ID) {
+		// A reused output directory can contain another task's manifest; only
+		// this task's own persisted Done records count toward completion.
+		return 0, nil
+	}
+	if manifest.SchemaVersion != catalog.SchemaVersion {
 		return 0, errors.New("highlight_manifest_identity_invalid")
 	}
 	persisted, err := dedup.OpenStore(filepath.Join(tk.WorkDir, "store"))
@@ -763,7 +768,6 @@ func userHighlightOutputState(tk *store.Task, outDir string) (bool, error) {
 	}
 	for _, path := range []string{
 		filepath.Join(tk.WorkDir, "store"), filepath.Join(tk.WorkDir, "highlight_sources"),
-		filepath.Join(outDir, "highlights.json"),
 	} {
 		if _, err := os.Lstat(path); err == nil {
 			return true, nil
@@ -771,7 +775,22 @@ func userHighlightOutputState(tk *store.Task, outDir string) (bool, error) {
 			return false, err
 		}
 	}
-	return false, nil
+	manifestPath := filepath.Join(outDir, "highlights.json")
+	raw, err := os.ReadFile(manifestPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var identity struct {
+		TaskID string `json:"task_id"`
+	}
+	if json.Unmarshal(raw, &identity) != nil || strings.TrimSpace(identity.TaskID) == "" {
+		// Unknown state must stay blocking rather than risk overwriting it.
+		return true, nil
+	}
+	return identity.TaskID == fmt.Sprint(tk.ID), nil
 }
 
 var highlightErrorDiagnostics = map[highlightapi.ErrorCode]string{
