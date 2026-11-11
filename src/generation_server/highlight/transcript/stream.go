@@ -20,6 +20,7 @@ const (
 
 var (
 	ErrStreamingBackendUnavailable = errors.New("原生流式 Whisper 后端不可用")
+	ErrStreamWindowUnstable        = errors.New("流式转写窗口无法稳定")
 	ErrStreamProtocol              = errors.New("原生流式 Whisper 协议错误")
 )
 

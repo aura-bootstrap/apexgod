@@ -612,6 +612,55 @@ func TestAnalyzeStreamingBackendUnavailableFailsBeforeScoring(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestAnalyzeStreamingWindowUnstableFallsBackAndContinues(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2})
+	h.transcriber.startErrByEp = map[int]error{
+		1: fmt.Errorf("%w: native detail", transcript.ErrStreamWindowUnstable),
+	}
+	batchTranscript := audioTextTranscript(5, 45, 85, 125)
+	batchTranscript.Source = "model-center:whisper-batch:test"
+	batch := &fakePreparedTranscriber{transcript: batchTranscript}
+	h.deps.TranscriberFactory = func(string) transcript.Transcriber { return batch }
+
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 2 ||
+		outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
+		t.Fatalf("window-unstable fallback outcome mismatch: %+v", outcome)
+	}
+	if h.transcriber.callCount() != 2 || len(batch.preparedCalls) != 1 || batch.preparedCalls[0].EpisodeNumber != 1 {
+		t.Fatalf("fallback calls mismatch: stream=%d batch=%+v", h.transcriber.callCount(), batch.preparedCalls)
+	}
+	if len(h.selectedItems()) != 8 {
+		t.Fatalf("fallback did not continue selection: %+v", h.selectedItems())
+	}
+}
+
+func TestAnalyzeStreamingWindowUnstableFallbackCheckpoint(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1})
+	h.transcriber.startErrByEp = map[int]error{
+		1: fmt.Errorf("%w: native detail", transcript.ErrStreamWindowUnstable),
+	}
+	batchTranscript := audioTextTranscript(5, 45, 85, 125)
+	batchTranscript.Source = "model-center:whisper-batch:test"
+	h.deps.TranscriberFactory = func(string) transcript.Transcriber {
+		return &fakePreparedTranscriber{transcript: batchTranscript}
+	}
+
+	if _, err := h.run(); err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := h.store.LoadCheckpoint(streamIdentitySHA256(batchTranscript.Source), h.executionSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !checkpoint.Complete || checkpoint.TerminalReason != "eof" || checkpoint.CommittedThroughSec != 150 || len(checkpoint.StableItems) != 4 {
+		t.Fatalf("fallback checkpoint mismatch: %+v", checkpoint)
+	}
+}
+
 func TestAnalyzeStreamingEpisodeFailureIsIsolatedAndSanitized(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})

@@ -324,6 +324,12 @@ void main() {
         '音频处理失败',
       ),
       (highlightDiagnostic('whisper transcription failed $sensitive'), '语音转写失败'),
+      (
+        highlightDiagnostic(
+          'center_whisper_window_unstable 第2集 流式转写窗口无法稳定 $sensitive',
+        ),
+        '语音转写窗口无法稳定',
+      ),
       (highlightDiagnostic('ollama 401 $sensitive', execution: 'local'), '本地模型调用失败'),
       (highlightDiagnostic('HTTP 401 unauthorized $sensitive', execution: 'cloud'), '云端授权失败'),
       (highlightDiagnostic('provider 500 $sensitive', execution: 'cloud'), '云端模型调用失败'),

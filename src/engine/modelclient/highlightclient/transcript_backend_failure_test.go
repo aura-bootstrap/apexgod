@@ -30,6 +30,17 @@ func TestStreamingBackendJobFailureIsFatal(t *testing.T) {
 	}
 }
 
+func TestStreamingWindowUnstableIsRecoverable(t *testing.T) {
+	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	episode, audio := prepared(t)
+	runtime.state = "failed"
+	runtime.code = "center_whisper_window_unstable"
+	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if err == nil || !errors.Is(err, transcript.ErrStreamWindowUnstable) || errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("window instability must stay recoverable: %v", err)
+	}
+}
+
 func TestStreamingNonBackendJobFailureStaysPerEpisode(t *testing.T) {
 	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
 	episode, audio := prepared(t)

@@ -337,18 +337,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	}
 	identitySHA256 := streamIdentitySHA256(identity)
 
-	builder, err := analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
-		EpisodeNumber: episodeNumber,
-		Transcript:    domain.Transcript{Source: identity},
-		Audio:         episodeAudio,
-		Pauses:        episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
-		Diagnostics: func(diagnostic domain.Diagnostic) {
-			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
-		},
-	}, analysis.AudioCandidateOptions{
-		Analysis: r.options.Analysis, MaxCandidatesPerEpisode: r.options.MaxCandidatesPerEpisode,
-		CandidateWorkers: r.options.CandidateWorkers, LocalVisionAvailable: r.options.LocalVisionAvailable,
-	})
+	builder, err := r.newCandidateBuilder(episodeNumber, episodeAudio, identity)
 	if err != nil {
 		return fail(err)
 	}
@@ -420,6 +409,49 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		r.outcome.CommittedThroughSec = completeThrough
 		return streamEpisodeResult{status: streamEpisodeProcessed, through: completeThrough}
 	}
+	if errors.Is(streamErr, transcript.ErrStreamWindowUnstable) {
+		if r.isContextStop(streamErr) {
+			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+			return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+		}
+		transcribed, fallbackErr := r.transcribeEpisodeFallback(r.analysisCtx, currentEpisode, episodeDir, prepared, basePercent)
+		if fallbackErr != nil {
+			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集流式窗口不稳定且整段转写回退失败", episodeNumber))
+			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+			return fail(errors.Join(transcript.ErrStreamWindowUnstable, fallbackErr))
+		}
+		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source)
+		if buildErr != nil {
+			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+			return fail(errors.Join(transcript.ErrStreamWindowUnstable, buildErr))
+		}
+		stableItems = transcribed.Items
+		lastThrough = episodeAudio.DurationSec
+		r.outcome.CommittedThroughSec = lastThrough
+		ready, pushErr := fallbackBuilder.Push(transcript.StreamCommit{
+			EpisodeNumber: episodeNumber, Revision: 1, CommittedThroughSec: lastThrough,
+			Items: transcribed.Items, Final: true,
+		})
+		if pushErr != nil {
+			return fail(errors.Join(transcript.ErrStreamWindowUnstable, pushErr))
+		}
+		r.progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", episodeNumber), basePercent)
+		if submitErr := submit(ready); submitErr != nil {
+			if r.isContextStop(submitErr) {
+				r.savePartialCheckpoint(episodeNumber, streamIdentitySHA256(transcribed.Source), lastThrough, stableItems)
+				return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+			}
+			return fail(submitErr)
+		}
+		if saveErr := r.store.SaveCheckpoint(catalog.StreamCheckpoint{
+			SourceIdentity: streamIdentitySHA256(transcribed.Source), ExecutionSHA256: r.executionSHA256,
+			CommittedThroughSec: lastThrough, StableItems: stableItems,
+			Complete: true, TerminalReason: "eof",
+		}); saveErr != nil {
+			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：整段转写回退检查点保存失败", episodeNumber))
+		}
+		return streamEpisodeResult{status: streamEpisodeProcessed, through: lastThrough}
+	}
 	if errors.Is(streamErr, transcript.ErrStreamingBackendUnavailable) {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: streamErr}
 	}
@@ -429,6 +461,49 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	}
 	r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
 	return fail(sanitizeStreamEpisodeError(streamErr))
+}
+
+func (r *streamEpisodeRunner) newCandidateBuilder(episodeNumber int, episodeAudio audio.AudioAnalysis, source string) (*analysis.IncrementalAudioCandidates, error) {
+	return analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
+		EpisodeNumber: episodeNumber,
+		Transcript:    domain.Transcript{Source: source},
+		Audio:         episodeAudio,
+		Pauses:        episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
+		Diagnostics: func(diagnostic domain.Diagnostic) {
+			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
+		},
+	}, analysis.AudioCandidateOptions{
+		Analysis: r.options.Analysis, MaxCandidatesPerEpisode: r.options.MaxCandidatesPerEpisode,
+		CandidateWorkers: r.options.CandidateWorkers, LocalVisionAvailable: r.options.LocalVisionAvailable,
+	})
+}
+
+func (r *streamEpisodeRunner) transcribeEpisodeFallback(ctx context.Context, currentEpisode domain.Episode, episodeDir string, prepared audio.PreparedAudio, basePercent int) (domain.Transcript, error) {
+	episodeNumber := currentEpisode.EpisodeNumber
+	if r.dependencies.TranscriberFactory == nil {
+		return domain.Transcript{}, errors.New("整段转写回退未配置")
+	}
+	transcriber := r.dependencies.TranscriberFactory(episodeDir)
+	if transcriber == nil {
+		return domain.Transcript{}, errors.New("整段转写回退未配置")
+	}
+	r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集整段转写中（流式窗口不稳定，已回退）", episodeNumber), basePercent)
+	var (
+		transcribed domain.Transcript
+		err         error
+	)
+	if backend, ok := transcriber.(transcript.PreparedAudioTranscriber); ok {
+		transcribed, err = backend.TranscribeWithAudio(ctx, currentEpisode, prepared, nil)
+	} else {
+		transcribed, err = transcriber.Transcribe(ctx, currentEpisode, nil)
+	}
+	if err != nil {
+		return domain.Transcript{}, err
+	}
+	if strings.TrimSpace(transcribed.Source) == "" || transcribed.Validate() != nil || len(transcribed.Items) == 0 {
+		return domain.Transcript{}, errors.New("整段转写结果无效")
+	}
+	return transcribed, nil
 }
 
 func (r *streamEpisodeRunner) isContextStop(err error) bool {

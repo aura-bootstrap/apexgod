@@ -36,6 +36,15 @@ HighlightDiagnostic diagnoseHighlightError(
     );
   }
 
+  if (raw.contains('center_whisper_window_unstable') ||
+      raw.contains('流式转写窗口无法稳定') ||
+      raw.contains('整段转写回退失败')) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.transcription,
+      '语音转写窗口无法稳定：本集整段回退也未成功；请缩短单集时长、启用 VAD 或更换 Whisper 模型。',
+    );
+  }
+
   switch (RegExp(r'highlight_[a-z0-9_]+').firstMatch(raw)?.group(0)) {
     case 'highlight_audio_analysis_failed':
     case 'highlight_preparation_failed':

@@ -262,6 +262,8 @@ func streamingBackendFailure(err error) error {
 		return err
 	}
 	switch failure.FailureCode() {
+	case "center_whisper_window_unstable":
+		return errors.Join(transcript.ErrStreamWindowUnstable, err)
 	case "center_model_incompatible",
 		"center_binding_stale",
 		"center_component_missing",

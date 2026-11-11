@@ -492,6 +492,7 @@ func TestTerminalFailureCodesThroughScorer(t *testing.T) {
 		{"component", "center_component_missing", "center_component_missing"},
 		{"protocol", "center_protocol_unsupported", "center_protocol_unsupported"},
 		{"whisper", "center_whisper_failed", "center_whisper_failed"},
+		{"whisper-window", "center_whisper_window_unstable", "center_whisper_window_unstable"},
 		{"llama-load", "center_llama_load_failed", "center_llama_load_failed"},
 		{"llama-inference", "center_llama_inference_failed", "center_llama_inference_failed"},
 		{"result", "center_result_invalid", "center_result_invalid"},
