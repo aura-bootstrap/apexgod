@@ -48,6 +48,7 @@ func Run() {
 	dataRootFlag := flag.String("data-root", "", "independent V3 data directory")
 	appVersionFlag := flag.String("app-version", "3.2.0", "client version sent during generation authorization")
 	modeFlag := flag.String("mode", modeAI, "initial work mode: traditional (V2 slicing) or ai (V3 generation)")
+	standalone := flag.Bool("standalone", false, "do not exit when stdin closes (standalone scripts)")
 	ffmpegFlag := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
 	ffprobeFlag := flag.String("ffprobe", "", "explicit local ffprobe executable")
 	flag.Parse()
@@ -125,10 +126,12 @@ func Run() {
 	// 按首启模式推进就绪(AI=V3 工具自检+恢复;传统=V2 ffmpeg 流水线);模式切换不重启进程
 	srv.ensureModeReady(srv.activeMode())
 	stdinClosed := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(io.Discard, os.Stdin)
-		close(stdinClosed)
-	}()
+	if !*standalone {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			close(stdinClosed)
+		}()
+	}
 	httpServer := &http.Server{Handler: srv.routes(), ReadHeaderTimeout: 5 * time.Second}
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- httpServer.Serve(listener) }()

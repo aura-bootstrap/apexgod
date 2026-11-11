@@ -19,6 +19,9 @@ Desktop.ini
 # NVIDIA 驱动在当前工作目录生成的 UMD 日志空壳(NVIDIA Corporation\umdlogs)
 NVIDIA Corporation/
 
+# 根目录构建产物(scripts/build.bat)
+/build/
+
 # 发布产物
 release/
 

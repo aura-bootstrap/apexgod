@@ -67,6 +67,7 @@ func Run() {
 	flag.Int("target", 0, "已废弃的 V2 headless 参数")
 	flag.StringVar(&appVersion, "app-version", "", "客户端版本号(壳传入,随 verify-task 上报)")
 	mode := flag.String("mode", modeAI, "初始工作模式(traditional|ai);壳按上次记忆传入")
+	standalone := flag.Bool("standalone", false, "stdin 关闭时不退出(独立脚本运行)")
 	flag.Parse()
 	if m := strings.TrimSpace(strings.ToLower(*mode)); m == modeTraditional || m == modeAI {
 		initialMode = m
@@ -126,11 +127,13 @@ func Run() {
 	// 传统模式→V2 ffmpeg 流水线(就绪后唤醒排队任务)。ffmpeg 就绪两模式共享,只推进一次。
 	srv.ensureModeReady(srv.activeMode())
 
-	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin
-	go func() {
-		io.Copy(io.Discard, os.Stdin)
-		os.Exit(0)
-	}()
+	// 孤儿守护:父进程(Flutter)退出会关闭本进程 stdin；standalone 下由管理脚本负责停止。
+	if !*standalone {
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			os.Exit(0)
+		}()
+	}
 
 	http.Serve(ln, withLocalToken(token, srv.routes()))
 }

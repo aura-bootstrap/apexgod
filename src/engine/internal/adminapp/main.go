@@ -16,6 +16,7 @@ import (
 func Run() {
 	serve := flag.Bool("serve", false, "run the localhost admin engine")
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
+	standalone := flag.Bool("standalone", false, "do not exit when stdin closes (standalone scripts)")
 	flag.Parse()
 	if !*serve {
 		fmt.Fprintln(os.Stderr, "specify -serve")
@@ -42,10 +43,12 @@ func Run() {
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	fmt.Printf("TOKEN=%s\n", srv.localToken)
 	stdinClosed := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(io.Discard, os.Stdin)
-		close(stdinClosed)
-	}()
+	if !*standalone {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			close(stdinClosed)
+		}()
+	}
 	httpServer := &http.Server{Handler: srv.routes(), ReadHeaderTimeout: 5 * time.Second}
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- httpServer.Serve(listener) }()
