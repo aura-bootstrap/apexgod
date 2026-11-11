@@ -46,6 +46,16 @@ function Get-Status($engine, [string]$path) {
   }
 }
 
+function Send-Status($engine, [string]$method, [string]$path, [string]$body = '') {
+  try {
+    $response = Invoke-WebRequest -Method $method -Uri ("http://127.0.0.1:{0}{1}" -f $engine.Port, $path) -Headers @{ 'X-Fengshen-Token' = $engine.Token } -Body $body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 10
+    return [int]$response.StatusCode
+  } catch {
+    if ($null -ne $_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }
+    throw
+  }
+}
+
 function Stop-Engine($engine, [string]$channel) {
   if (-not $engine.Process.HasExited) { $engine.Process.Kill() }
   $engine.Process.WaitForExit(5000) | Out-Null
@@ -55,18 +65,26 @@ function Stop-Engine($engine, [string]$channel) {
 $user = Start-Engine 'user'
 $fonts = Get-Status $user '/api/fonts'
 $scan = Get-Status $user '/api/model-center/scan'
+$modeSwitch = Send-Status $user 'POST' '/api/mode' '{"mode":"ai"}'
+$v3Config = Get-Status $user '/api/v3/config'
 Stop-Engine $user 'user'
 if ($fonts -ne 200) { throw "user /api/fonts = $fonts" }
 if ($scan -ne 404) { throw "user accessed admin scan route: $scan" }
-Write-Output 'user: fonts=200 admin-scan=404'
+if ($modeSwitch -ne 410) { throw "user ai mode switch = $modeSwitch" }
+if ($v3Config -ne 410) { throw "user v3 config = $v3Config" }
+Write-Output 'user: fonts=200 admin-scan=404 ai-switch=410 v3=410'
 
 $dev = Start-Engine 'dev' '-mode traditional'
 $devFonts = Get-Status $dev '/api/fonts'
 $devScan = Get-Status $dev '/api/model-center/scan'
+$genPut = Send-Status $dev 'PUT' '/api/generation-config' '{}'
+$templates = Get-Status $dev '/api/templates'
 Stop-Engine $dev 'dev'
 if ($devFonts -ne 200) { throw "dev /api/fonts = $devFonts" }
 if ($devScan -ne 404) { throw "dev accessed admin scan route: $devScan" }
-Write-Output 'dev: fonts=200 admin-scan=404'
+if ($genPut -ne 410) { throw "dev generation-config PUT = $genPut" }
+if ($templates -ne 410) { throw "dev templates = $templates" }
+Write-Output 'dev: fonts=200 admin-scan=404 generation-config=410 templates=410'
 
 $admin = Start-Engine 'admin'
 $health = Get-Status $admin '/api/health'
