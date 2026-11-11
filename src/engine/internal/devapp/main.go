@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/assetclient"
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/compose"

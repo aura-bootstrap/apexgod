@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/assetclient"
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/secret"
 	"fengshen-slicer/generation_server/highlight/transcript"
