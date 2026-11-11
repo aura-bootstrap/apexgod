@@ -1002,12 +1002,12 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
   foreach ($channel in @('user', 'dev')) {
     $definition = @($definitions | Where-Object { $_.Channel -ceq $channel })[0]
     Assert-Equal (Join-Path $script:RepoRoot "src/${channel}_client/frontend") $definition.FrontendDir "$channel unified frontend."
-    Assert-Equal (Join-Path $script:RepoRoot "src/${channel}_client/backend") $definition.BackendDir "$channel unified backend."
+    Assert-Equal (Join-Path $script:RepoRoot 'src/engine') $definition.BackendDir "$channel unified backend."
     Assert-True $definition.IncludeEngine "$channel must include the unified engine."
     Assert-True (-not ($definition.PSObject.Properties.Name -contains 'IncludeV2')) "$channel must not define a second track."
   }
   $admin = @($definitions | Where-Object { $_.Channel -ceq 'admin' })[0]
-  Assert-Equal (Join-Path $script:RepoRoot 'src/admin_client/backend') $admin.BackendDir 'Admin backend must contain the local engine.'
+  Assert-Equal (Join-Path $script:RepoRoot 'src/engine') $admin.BackendDir 'Admin backend must use the unified engine.'
   Assert-True $admin.IncludeEngine 'Admin must include its local engine.'
   Assert-True (-not $admin.IncludeRuntimeAssets) 'Admin must not ship slicing runtime assets.'
   Assert-True (-not ($admin.PSObject.Properties.Name -contains 'IncludeV2')) 'Admin must not define a second track.'

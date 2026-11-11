@@ -31,17 +31,15 @@ try {
     throw "Missing engine source directory: $($definition.BackendDir)"
   }
 
-  # The model center is an external service: the engine no longer embeds or
-  # verifies any center delivery digest.
+  # One shared binary serves every channel: the channel is selected at runtime,
+  # so no channel-specific ldflags may change the bytes.
   $ldflags = @()
-  if ($definition.InternalFlavor) { $ldflags += Get-DevelopmentFlavorLdflags }
 
   $partRoot = Join-Path $outputRoot 'engine'
   New-Item -ItemType Directory -Path $partRoot -Force | Out-Null
   $enginePath = Join-Path $partRoot 'fengshen-engine.exe'
 
   $arguments = @('build', '-trimpath')
-  if ($ldflags.Count -gt 0) { $arguments += @('-ldflags', ($ldflags -join ' ')) }
   $arguments += @('-o', $enginePath, './cmd/fengshen-engine')
   Invoke-NativeComponent -FilePath 'go' -WorkingDirectory $definition.BackendDir -Arguments $arguments -Transcript $transcript
 

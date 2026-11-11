@@ -24,10 +24,11 @@ class EngineBootstrap {
   String get token => _token;
 
   /// 拉起引擎并从 stdout 读取 `PORT=` / `TOKEN=` 完成握手(15s 超时)。
-  Future<void> start(String engineExe, {String appVersion = ''}) async {
+  Future<void> start(String engineExe, {String appVersion = '', String channel = ''}) async {
     if (_proc != null) return;
     final args = ['-serve', '-port', '0'];
     if (appVersion.isNotEmpty) args.addAll(['-app-version', appVersion]);
+    if (channel.isNotEmpty) args.addAll(['-channel', channel]);
     _proc = await Process.start(
       engineExe,
       args,

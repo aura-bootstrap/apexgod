@@ -69,7 +69,7 @@ function Get-ComponentMatrix {
       Channel = 'user'
       Components = @(Get-ChannelComponents -Channel 'user')
       FrontendDir = Join-Path $repo 'src/user_client/frontend'
-      BackendDir = Join-Path $repo 'src/user_client/backend'
+      BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/user_client/frontend/build/windows/x64/runner/Release'
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
@@ -84,7 +84,7 @@ function Get-ComponentMatrix {
       Channel = 'dev'
       Components = @(Get-ChannelComponents -Channel 'dev')
       FrontendDir = Join-Path $repo 'src/dev_client/frontend'
-      BackendDir = Join-Path $repo 'src/dev_client/backend'
+      BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/dev_client/frontend/build/windows/x64/runner/Release'
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
@@ -99,7 +99,7 @@ function Get-ComponentMatrix {
       Channel = 'admin'
       Components = @(Get-ChannelComponents -Channel 'admin')
       FrontendDir = Join-Path $repo 'src/admin_client'
-      BackendDir = Join-Path $repo 'src/admin_client/backend'
+      BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/admin_client/build/windows/x64/runner/Release'
       SourceUiName = 'fengshen_card_admin.exe'
       DeployedUiName = 'fengshen_card_admin.exe'

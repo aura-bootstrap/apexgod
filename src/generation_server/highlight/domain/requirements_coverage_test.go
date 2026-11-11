@@ -48,7 +48,7 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 		{5, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/scoring/local_transport_test.go", "func TestLocalActualPeerRejectedBeforeRequestBody(", []string{"local", "generation", "failure"}},
 			{"src/generation_server/highlight/scoring/local_transport_test.go", "func TestLocalOptionalAuthorizationAndSanitizedErrors(", []string{"local", "generation"}},
-			{"src/dev_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightTaskCompleteLocalSimulationModesAndProtocols(", []string{"dev", "local", "cloud"}},
+			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightTaskCompleteLocalSimulationModesAndProtocols(", []string{"dev", "local", "cloud"}},
 		}},
 		{6, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineGatesLocalVisionContactSheets(", []string{"local", "generation"}},
@@ -57,23 +57,23 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 			{"src/generation_server/highlight/scoring/local_vision_test.go", "func TestLocalVisionClientDoesNotFallbackToCloud(", []string{"local", "cloud", "generation", "failure"}},
 		}},
 		{7, []requirementCoverageEvidence{
-			{"src/user_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationPreservesCroppingModes(", []string{"user", "local", "cloud"}},
-			{"src/dev_client/backend/cmd/fengshen-engine/highlight_task_integration_test.go", "func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(", []string{"dev", "local"}},
+			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationPreservesCroppingModes(", []string{"user", "local", "cloud"}},
+			{"src/engine/internal/devapp/highlight_task_integration_test.go", "func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(", []string{"dev", "local"}},
 			{"src/generation_server/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineKeepsTargetShortfallWithoutUnreviewedFill(", []string{"generation", "failure"}},
 		}},
 		{8, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/plan/legacy_resume_fixture_test.go", "func TestHistoricalCloudVisionCatalogFixtureResumesWithoutRewriteOrAnalysis(", []string{"generation", "cloud", "legacy"}},
 			{"src/generation_server/highlight/scoring/candidate_input_test.go", "func TestCandidateInputLegacyJSONAndDefaultsRemainUnchanged(", []string{"generation", "legacy"}},
-			{"src/user_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationResumeAndConfigRotation(", []string{"user", "cloud", "legacy"}},
+			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationResumeAndConfigRotation(", []string{"user", "cloud", "legacy"}},
 		}},
 		{9, []requirementCoverageEvidence{
 			{"src/generation_server/highlight/pipeline/audio_preparation_test.go", "func TestAudioTextPipelineTranscriptFailureIsIsolatedAndPermanentlySanitized(", []string{"generation", "failure"}},
 			{"src/generation_server/highlight/scoring/local_transport_test.go", "func TestLocalRetriesFixedEndpointModelAndNoFallback(", []string{"local", "generation", "failure"}},
-			{"src/dev_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightTaskEpisodeAndCandidateFailureIsolation(", []string{"dev", "failure"}},
+			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightTaskEpisodeAndCandidateFailureIsolation(", []string{"dev", "failure"}},
 		}},
 		{10, []requirementCoverageEvidence{
-			{"src/user_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationTextAndVisualFullChain(", []string{"user", "cloud", "legacy"}},
-			{"src/dev_client/backend/cmd/fengshen-engine/highlight_task_simulation_test.go", "func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(", []string{"dev", "local"}},
+			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationTextAndVisualFullChain(", []string{"user", "cloud", "legacy"}},
+			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(", []string{"dev", "local"}},
 			{"src/dev_client/frontend/test/highlight_local_model_test.dart", "test('分类中文诊断不泄露 Key、台词、提示词或模型原始响应'", []string{"dev", "failure"}},
 			{"src/generation_server/highlight/scoring/live_text_model_test.go", "func TestLiveLocalTextStrictJSONStability(", []string{"local", "generation"}},
 			{"src/generation_server/highlight/pipeline/live_local_vision_test.go", "func TestLiveLocalVisionPureVisualGate(", []string{"local", "generation"}},

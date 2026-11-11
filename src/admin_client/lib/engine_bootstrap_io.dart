@@ -19,7 +19,7 @@ class AdminEngineBootstrap {
     }
     final process = await Process.start(
       engineExe,
-      const ['-serve', '-port', '0'],
+      const ['-serve', '-port', '0', '-channel', 'admin'],
       workingDirectory: exeDir.path,
     );
     _process = process;
