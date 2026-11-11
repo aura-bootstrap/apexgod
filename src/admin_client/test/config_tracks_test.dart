@@ -776,7 +776,7 @@ void main() {
       (const HighlightConfig(minCandidateStartGapSec: 121), 'min_candidate_start_gap_sec'),
       (const HighlightConfig(statementPauseSec: 11), 'statement_pause_sec'),
       (const HighlightConfig(maxContextExpansionSec: 61), 'max_context_expansion_sec'),
-      (const HighlightConfig(maxEventDurationSec: 119), 'max_event_duration_sec'),
+      (const HighlightConfig(candidateMaxSec: 120, maxEventDurationSec: 119), 'max_event_duration_sec'),
       (const HighlightConfig(maxLeadSec: 6), 'max_lead_sec'),
       (const HighlightConfig(maxTrailSec: -1), 'max_trail_sec'),
       (const HighlightConfig(maxHighlightsPerEpisode: 0), 'max_highlights_per_episode'),

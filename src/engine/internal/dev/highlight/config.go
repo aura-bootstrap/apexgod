@@ -225,6 +225,11 @@ func LegacyAnalysisDefaults() AnalysisConfig {
 // audio_text_stream_v1 配置；已保存的旧链配置不被补写或迁移。
 func StreamAnalysisDefaults() AnalysisConfig {
 	a := LegacyAnalysisDefaults()
+	a.CandidateMinSec = 10
+	a.CandidateTargetSec = 12
+	a.CandidateMaxSec = 15
+	a.LongShotStepSec = 10
+	a.MinCandidateStartGapSec = 5
 	a.MaxCandidatesPerEpisode = 0
 	a.StreamWindowSec = 30
 	a.StreamStepSec = 2

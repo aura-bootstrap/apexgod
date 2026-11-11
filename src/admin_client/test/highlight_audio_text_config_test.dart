@@ -440,7 +440,7 @@ void main() {
       (const HighlightConfig(overlapMinConsecutiveFrames: 101), 'overlap_min_consecutive_frames'),
       (const HighlightConfig(overlapMinConfidence: 0), 'overlap_min_confidence'),
       (const HighlightConfig(overlapMinConfidence: 1.1), 'overlap_min_confidence'),
-      (const HighlightConfig(candidateTargetSec: 20, longShotStepSec: 30), 'long_shot_step_sec'),
+      (const HighlightConfig(candidateTargetSec: 10, longShotStepSec: 12), 'long_shot_step_sec'),
     ]) {
       expect(invalid.validate(), contains(field), reason: field);
     }
@@ -535,7 +535,7 @@ void main() {
     final api = _HighlightApi();
     api.highlightValue = const HighlightConfigSnapshot(
       version: 2,
-      config: HighlightConfig(candidateTargetSec: 60),
+      config: HighlightConfig(candidateTargetSec: 60, candidateMaxSec: 120),
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
@@ -548,6 +548,7 @@ void main() {
       sha256: 'other-writer',
       config: HighlightConfig(
         candidateTargetSec: 88,
+        candidateMaxSec: 120,
         statementPauseSec: 0.7,
       ),
       actor: 'other-admin',
@@ -664,6 +665,7 @@ void main() {
       version: 6,
       config: HighlightConfig(
         candidateTargetSec: 66,
+        candidateMaxSec: 120,
         statementPauseSec: 0.95,
         candidateWorkers: 4,
       ),

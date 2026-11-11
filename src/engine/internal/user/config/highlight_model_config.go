@@ -84,6 +84,11 @@ func DefaultHighlightConfig() HighlightConfig {
 // 构建新的 audio_text_stream_v1 配置；已保存的 audio_text_v1 / legacy 配置
 // 不会被补写或迁移。
 func DefaultHighlightStreamAnalysis(base HighlightAnalysisCfg) HighlightAnalysisCfg {
+	base.CandidateMinSec = 10
+	base.CandidateTargetSec = 12
+	base.CandidateMaxSec = 15
+	base.LongShotStepSec = 10
+	base.MinCandidateStartGapSec = 5
 	base.MaxCandidatesPerEpisode = 0
 	base.StreamWindowSec = 30
 	base.StreamStepSec = 2

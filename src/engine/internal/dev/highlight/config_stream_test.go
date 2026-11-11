@@ -303,7 +303,7 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 	edge.Analysis.VADEnterFrames = 1000
 	edge.Analysis.VADExitFrames = 1
 	edge.Analysis.MaxCandidatesPerEpisode = 9999
-	edge.Analysis.LongShotStepSec = 60
+	edge.Analysis.LongShotStepSec = 12
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法流式边界值被拒绝: %v", err)
 	}

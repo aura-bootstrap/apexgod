@@ -139,6 +139,11 @@ func DefaultStreamPublicConfig() PublicConfig {
 	config.MinHighlightScore = 0.60
 	config.MinCompletenessScore = 0.70
 	config.MaxHighlightsPerEpisode = 5
+	config.CandidateMinSec = 10
+	config.CandidateTargetSec = 12
+	config.CandidateMaxSec = 15
+	config.LongShotStepSec = 10
+	config.MinCandidateStartGapSec = 5
 	return config
 }
 

@@ -155,6 +155,11 @@ func DefaultStreamHighlightConfig() HighlightConfig {
 	cfg.MinHighlightScore = 0.60
 	cfg.MinCompletenessScore = 0.70
 	cfg.MaxHighlightsPerEpisode = 5
+	cfg.CandidateMinSec = 10
+	cfg.CandidateTargetSec = 12
+	cfg.CandidateMaxSec = 15
+	cfg.LongShotStepSec = 10
+	cfg.MinCandidateStartGapSec = 5
 	return cfg
 }
 
