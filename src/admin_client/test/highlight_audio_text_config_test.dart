@@ -169,6 +169,9 @@ void main() {
     expect(config.model, 'deepseek-chat');
     expect(config.model, isNot(contains('vision')));
     expect(config.visionEnabled, isFalse);
+    expect(config.minHighlightScore, 0.60);
+    expect(config.minCompletenessScore, 0.70);
+    expect(config.maxHighlightsPerEpisode, 5);
     expect(config.validate(), isNull);
     expect(config.toJson(), hasLength(47));
     for (final entry in <String, dynamic>{

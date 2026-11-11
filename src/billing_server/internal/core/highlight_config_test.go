@@ -388,6 +388,9 @@ func TestStreamHighlightConfigDefaultsAndFieldPresenceMerge(t *testing.T) {
 	if err := json.Unmarshal(canonical, &object); err != nil {
 		t.Fatal(err)
 	}
+	if cfg.MinHighlightScore != 0.60 || cfg.MinCompletenessScore != 0.70 || cfg.MaxHighlightsPerEpisode != 5 {
+		t.Fatalf("管理版流式高光默认门槛不是宽松标准: %+v", cfg)
+	}
 	expected := map[string]float64{
 		"max_candidates_per_episode": 0,
 		"stream_window_sec":          30, "stream_step_sec": 2, "stream_stable_rounds": 2,

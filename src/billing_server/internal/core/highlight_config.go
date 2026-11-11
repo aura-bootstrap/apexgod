@@ -146,12 +146,15 @@ func DefaultHighlightConfig() HighlightConfig {
 	}
 }
 
-// DefaultStreamHighlightConfig returns the complete public configuration for a
-// newly selected streaming chain. The existing default remains audio_text_v1 so
-// stored and unsaved legacy configurations are never migrated implicitly.
+// DefaultStreamHighlightConfig returns the relaxed management defaults for a
+// newly selected streaming chain. Stored audio_text_v1 versions keep their own
+// immutable thresholds; only new or unstored management configurations use it.
 func DefaultStreamHighlightConfig() HighlightConfig {
 	cfg := DefaultHighlightConfig()
 	cfg.AnalysisChain = HighlightAnalysisChainAudioTextStreamV1
+	cfg.MinHighlightScore = 0.60
+	cfg.MinCompletenessScore = 0.70
+	cfg.MaxHighlightsPerEpisode = 5
 	return cfg
 }
 
@@ -261,6 +264,9 @@ func DecodeHighlightConfig(payload json.RawMessage) (HighlightConfig, error) {
 		return HighlightConfig{}, fmt.Errorf("audio_feature_schema 必填且须为 audio_features_v1")
 	}
 	cfg := DefaultHighlightConfig()
+	if identity.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1 {
+		cfg = DefaultStreamHighlightConfig()
+	}
 	cfg.AnalysisChain = identity.AnalysisChain
 	if identity.AnalysisChain == "" {
 		cfg = HighlightConfig{}
@@ -639,8 +645,9 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 			return HighlightConfigVersion{}, err
 		}
 		if !found {
-			_, hash, _ := CanonicalHighlightConfig(DefaultHighlightConfig())
-			return HighlightConfigVersion{SHA256: hash, Config: DefaultHighlightConfig()}, nil
+			fallback := DefaultStreamHighlightConfig()
+			_, hash, _ := CanonicalHighlightConfig(fallback)
+			return HighlightConfigVersion{SHA256: hash, Config: fallback}, nil
 		}
 		version = current.Version
 	}

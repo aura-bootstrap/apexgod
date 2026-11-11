@@ -136,6 +136,9 @@ func DefaultPublicConfig() PublicConfig {
 func DefaultStreamPublicConfig() PublicConfig {
 	config := DefaultPublicConfig()
 	config.AnalysisChain = AnalysisChainAudioTextStreamV1
+	config.MinHighlightScore = 0.60
+	config.MinCompletenessScore = 0.70
+	config.MaxHighlightsPerEpisode = 5
 	return config
 }
 
@@ -239,6 +242,9 @@ func (c *PublicConfig) UnmarshalJSON(data []byte) error {
 		}
 	}
 	merged := DefaultPublicConfig()
+	if identity.AnalysisChain == AnalysisChainAudioTextStreamV1 {
+		merged = DefaultStreamPublicConfig()
+	}
 	merged.AnalysisChain = identity.AnalysisChain
 	if identity.AnalysisChain == "" || identity.AnalysisChain == AnalysisChainLegacyContactSheetV1 {
 		merged.AudioFeatureSchema = ""
