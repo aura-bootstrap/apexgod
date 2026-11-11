@@ -1502,6 +1502,17 @@ Invoke-Test 'the resource-center migration left no dead build-time reference' {
   Assert-Equal '' ($stale -join ',') 'Dead pre-migration resource paths remain.'
 }
 
+Invoke-Test 'generation mode is retired by default' {
+  $userMode = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src/engine/internal/userapp/mode.go'))
+  $devMode = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src/engine/internal/devapp/mode.go'))
+  Assert-True ($userMode.Contains('generationModeAvailable = false')) 'User engine generation gate must default off.'
+  Assert-True ($devMode.Contains('generationModeAvailable = false')) 'Dev engine generation gate must default off.'
+  $flutter = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src/user_client/frontend/lib/work_mode.dart'))
+  Assert-True ($flutter.Contains('kGenerationModeEnabled = false')) 'User shell must hide the generation mode.'
+  $server = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src/generation_server/internal/api/generation_gate.go'))
+  Assert-True ($server.Contains('FENGSHEN_GENERATION_MODE')) 'Generation API must keep the environment gate.'
+}
+
 Invoke-Test 'assets installer writes the shared root and user-profile manifest' {
   $script = Join-Path $PSScriptRoot 'setup_assets_root.ps1'
   Assert-True (Test-Path -LiteralPath $script -PathType Leaf) 'Missing installer/setup_assets_root.ps1.'
