@@ -1,7 +1,7 @@
 # Engine layer component build (Go HTTP service).
 #
 # Only `go build`. No resource copying, no installer work. Produces
-# <Output>/engine/fengshen-engine.exe plus component-manifest.json.
+# <Output>/engine/engine.exe plus component-manifest.json.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev', 'admin')][string]$Channel,
@@ -37,10 +37,10 @@ try {
 
   $partRoot = Join-Path $outputRoot 'engine'
   New-Item -ItemType Directory -Path $partRoot -Force | Out-Null
-  $enginePath = Join-Path $partRoot 'fengshen-engine.exe'
+  $enginePath = Join-Path $partRoot 'engine.exe'
 
   $arguments = @('build', '-trimpath')
-  $arguments += @('-o', $enginePath, './cmd/fengshen-engine')
+  $arguments += @('-o', $enginePath, './cmd/engine')
   Invoke-NativeComponent -FilePath 'go' -WorkingDirectory $definition.BackendDir -Arguments $arguments -Transcript $transcript
 
   if (-not (Test-Path -LiteralPath $enginePath -PathType Leaf)) { throw "Engine build produced no binary: $enginePath" }
@@ -56,7 +56,7 @@ try {
   }
 
   $manifest = New-ComponentManifest -Component 'engine' -Channel $Channel -SourceCommit $sourceCommit `
-    -PartRoot $outputRoot -PartDir 'engine' -ArtifactPaths @('engine/fengshen-engine.exe') -Extra $extra
+    -PartRoot $outputRoot -PartDir 'engine' -ArtifactPaths @('engine/engine.exe') -Extra $extra
   Write-ComponentManifest -Output $outputRoot -Manifest $manifest | Out-Null
 
   Write-Output "Engine part ready: $enginePath"

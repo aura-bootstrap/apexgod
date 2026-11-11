@@ -384,7 +384,7 @@ function Invoke-ComponentBuild {
 # creation time is the anchor that actually precedes every file in the part.
 #
 # Only the ui and engine parts feed freshness-gated release files (data/app.so, the
-# deployed UI, fengshen-engine.exe). Model-center, resource-center and dev-server
+# deployed UI, engine.exe). Model-center, resource-center and dev-server
 # files are digest-verified instead and are never freshness-checked, so reusing them
 # must not lower the floor and quietly weaken the gate for the rest of the channel.
 function Get-ComponentPartFloor {
@@ -687,14 +687,14 @@ function Assert-ChannelRelease {
   Assert-FreshFile -Path $uiPath -NotBefore $Receipt.StartedUtc
   Assert-WindowsVersion -Path $uiPath -Expected "$Version+$Build" -Reader $WindowsInfoReader
   if ($definition.IncludeEngine) {
-    Assert-FreshFile -Path (Join-Path $definition.ReleaseDir 'fengshen-engine.exe') -NotBefore $Receipt.StartedUtc
+    Assert-FreshFile -Path (Join-Path $definition.ReleaseDir 'engine.exe') -NotBefore $Receipt.StartedUtc
   }
   $appSoPath = Join-Path $definition.ReleaseDir 'data/app.so'
   Assert-FreshFile -Path $appSoPath -NotBefore $Receipt.StartedUtc
   if ((Get-Sha256 -Path $appSoPath) -cne $Receipt.AppSoSha256) {
     throw "data/app.so hash mismatch for $($definition.Channel)."
   }
-  foreach ($relative in @('fengshen-engine-v2.exe', 'v2')) {
+  foreach ($relative in @('engine-v2.exe', 'v2')) {
     if (Test-Path -LiteralPath (Join-Path $definition.ReleaseDir $relative)) {
       throw "Legacy V2 payload is not allowed in $($definition.Channel) release: $relative"
     }

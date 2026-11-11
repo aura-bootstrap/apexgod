@@ -58,6 +58,8 @@ Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 ; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
 ; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
 [InstallDelete]
+; 引擎可执行文件已更名为 engine.exe，升级时删除旧名，避免同时存在两个引擎。
+Type: files; Name: "{app}\fengshen-engine.exe"
 Type: filesandordirs; Name: "{app}\model-center"
 Type: files; Name: "{app}\delivery.json"
 Type: files; Name: "{app}\resource-layout.json"

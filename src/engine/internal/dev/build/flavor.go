@@ -7,7 +7,7 @@
 //
 // 注入方式:
 //
-//	go build -ldflags "-X fengshen-slicer/internal/build.Flavor=internal" ./cmd/fengshen-engine
+//	go build -ldflags "-X fengshen-slicer/internal/build.Flavor=internal" ./cmd/engine
 package build
 
 // Flavor 构建变体;ldflags -X 注入 "internal" 得内部版,其余一律视为 user。

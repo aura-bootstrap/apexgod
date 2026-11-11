@@ -1,4 +1,4 @@
-// fengshen-engine is the development dual-mode engine: traditional (V2 slicing) + AI (V3 generation).
+// engine is the development dual-mode engine: traditional (V2 slicing) + AI (V3 generation).
 // It serves localhost HTTP+SSE on a single port; the active work mode routes conflicting paths in-process
 // (no restart on switch). V2 data roots at exeDir; V3 data roots at dataRoot (exeDir/v3).
 package devapp

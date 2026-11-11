@@ -2,7 +2,7 @@ package deps
 
 import "fmt"
 
-// 工作模式(与 cmd/fengshen-engine mode.go 的 modeTraditional/modeAI 同值)。
+// 工作模式(与 cmd/engine mode.go 的 modeTraditional/modeAI 同值)。
 const (
 	ModeTraditional = "traditional"
 	ModeAI          = "ai"

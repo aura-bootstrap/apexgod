@@ -233,12 +233,12 @@ try {
   Write-Output "  [ui] placed, app.so sha256=$appSoSha"
 
   # --- Engine ---------------------------------------------------------------
-  $engineTarget = Join-Path $ReleaseDir 'fengshen-engine.exe'
-  Copy-VerifiedFile -Source (Join-Path $engine.Root 'fengshen-engine.exe') -Target $engineTarget `
+  $engineTarget = Join-Path $ReleaseDir 'engine.exe'
+  Copy-VerifiedFile -Source (Join-Path $engine.Root 'engine.exe') -Target $engineTarget `
     -ExpectedSha256 ([string]$engine.Manifest.extra.engine_sha256)
   $engineSha = Get-ComponentSha256 -Path $engineTarget
   if ($engineSha -cne [string]$engine.Manifest.extra.engine_sha256) {
-    throw "fengshen-engine.exe digest changed during assembly: expected $($engine.Manifest.extra.engine_sha256), found $engineSha."
+    throw "engine.exe digest changed during assembly: expected $($engine.Manifest.extra.engine_sha256), found $engineSha."
   }
   $engineResult = [pscustomobject]@{
     component = 'engine'; part = $EnginePart; source_commit = $headCommit

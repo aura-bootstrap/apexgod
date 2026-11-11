@@ -346,12 +346,12 @@ function New-AssemblyFixture {
 
   # --- engine ---------------------------------------------------------------
   $enginePart = Join-Path $root 'engine-part'
-  $engineExe = Join-Path $enginePart 'engine/fengshen-engine.exe'
+  $engineExe = Join-Path $enginePart 'engine/engine.exe'
   Write-TestFile -Path $engineExe -Text "synthetic-engine-$Channel"
   $engineSha256 = Get-ComponentSha256 -Path $engineExe
   Write-ComponentManifest -Output $enginePart -Manifest (New-ComponentManifest -Component 'engine' -Channel $Channel `
     -SourceCommit $SourceCommit -PartRoot $enginePart -PartDir 'engine' `
-    -ArtifactPaths @('engine/fengshen-engine.exe') `
+    -ArtifactPaths @('engine/engine.exe') `
     -Extra ([pscustomobject]@{
       internal_flavor = [bool]$definition.InternalFlavor
       engine_sha256 = $engineSha256
@@ -564,7 +564,7 @@ function New-GroupFixture {
     New-Item -ItemType Directory -Path $definition.OutputDir -Force | Out-Null
     Write-TestFile -Path (Join-Path $definition.ReleaseDir $definition.DeployedUiName) -Text "fresh-ui-$channel"
     if ($definition.IncludeEngine) {
-      Write-TestFile -Path (Join-Path $definition.ReleaseDir 'fengshen-engine.exe') -Text "fresh-engine-$channel"
+      Write-TestFile -Path (Join-Path $definition.ReleaseDir 'engine.exe') -Text "fresh-engine-$channel"
     }
     $sourceApp = Join-Path $root "built/$channel/data/app.so"
     Write-TestFile -Path $sourceApp -Text "fresh-app-so-$channel"
@@ -774,14 +774,14 @@ Invoke-Test 'wrong deployed app.so hash is rejected' {
 Invoke-Test 'missing unified engine is rejected' {
   $fixture = New-GroupFixture
   $dev = $fixture.Receipts[1].Definition
-  Remove-Item -LiteralPath (Join-Path $dev.ReleaseDir 'fengshen-engine.exe')
+  Remove-Item -LiteralPath (Join-Path $dev.ReleaseDir 'engine.exe')
   Assert-Throws { Assert-GroupFixture -Fixture $fixture } 'Missing required artifact'
 }
 
 Invoke-Test 'legacy V2 engine is rejected' {
   $fixture = New-GroupFixture
   $dev = $fixture.Receipts[1].Definition
-  Write-TestFile -Path (Join-Path $dev.ReleaseDir 'fengshen-engine-v2.exe') -Text 'stale-engine-v2'
+  Write-TestFile -Path (Join-Path $dev.ReleaseDir 'engine-v2.exe') -Text 'stale-engine-v2'
   Assert-Throws { Assert-GroupFixture -Fixture $fixture } 'Legacy V2 payload'
 }
 
@@ -1148,10 +1148,10 @@ Invoke-Test 'every component build script declares a schema-valid manifest ident
 
 Invoke-Test 'component manifest schema rejects malformed records' {
   $root = New-FixtureRoot
-  Write-TestFile -Path (Join-Path $root 'engine/fengshen-engine.exe') -Text 'synthetic-engine'
+  Write-TestFile -Path (Join-Path $root 'engine/engine.exe') -Text 'synthetic-engine'
   $good = New-ComponentManifest -Component 'engine' -Channel 'user' -Version '3.0.0' -Build 1 `
     -SourceCommit $script:TestCommit -PartRoot $root -PartDir 'engine' `
-    -ArtifactPaths @('engine/fengshen-engine.exe') -Extra ([pscustomobject]@{ engine_sha256 = 'x' })
+    -ArtifactPaths @('engine/engine.exe') -Extra ([pscustomobject]@{ engine_sha256 = 'x' })
   Assert-ComponentManifest -Manifest $good
 
   $cases = @(
@@ -1410,14 +1410,14 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
       } | Sort-Object)
     Assert-Equal ([string]$want.Files) ([string]$files.Count) "Release file count for $channel."
 
-    $always = @($want.Ui, 'flutter_windows.dll', 'data/app.so', 'fengshen-engine.exe')
+    $always = @($want.Ui, 'flutter_windows.dll', 'data/app.so', 'engine.exe')
     if ($channel -cne 'admin') {
       $always += @('voices/manifest.json', 'voices/a.wav', 'data/template_fusion/mode1/t1.png',
         'data/template_fusion/mode1/t2.png', 'payload/venv/pyvenv.cfg', 'payload/venv/lib/m1.py', 'payload/venv/lib/m2.py')
     }
     Assert-Equal (@($always | Sort-Object) -join ',') ($files -join ',') "Release layout for $channel."
     Assert-Equal $fixture.AppSoSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'data/app.so')) "Deployed app.so digest for $channel."
-    Assert-Equal $fixture.EngineSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'fengshen-engine.exe')) "Deployed engine digest for $channel."
+    Assert-Equal $fixture.EngineSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'engine.exe')) "Deployed engine digest for $channel."
 
     Assert-True (Test-Path -LiteralPath $fixture.AssemblyManifest -PathType Leaf) "Missing receipt for $channel."
     Assert-True (-not $fixture.AssemblyManifest.StartsWith($fixture.ReleaseDir, [StringComparison]::OrdinalIgnoreCase)) 'The receipt must live beside the release directory, not inside it.'

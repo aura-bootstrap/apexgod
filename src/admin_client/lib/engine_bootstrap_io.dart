@@ -13,9 +13,9 @@ class AdminEngineBootstrap {
   Future<void> start() async {
     if (_process != null) return;
     final exeDir = File(Platform.resolvedExecutable).parent;
-    final engineExe = '${exeDir.path}${Platform.pathSeparator}fengshen-engine.exe';
+    final engineExe = '${exeDir.path}${Platform.pathSeparator}engine.exe';
     if (!File(engineExe).existsSync()) {
-      throw StateError('引擎未连接：缺少 fengshen-engine.exe');
+      throw StateError('引擎未连接：缺少 engine.exe');
     }
     final process = await Process.start(
       engineExe,

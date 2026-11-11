@@ -135,7 +135,7 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
     try {
       // 引擎 exe 与 Flutter exe 同目录(发布包结构)
       final exeDir = File(Platform.resolvedExecutable).parent.path;
-      final engineExe = '$exeDir${Platform.pathSeparator}fengshen-engine.exe';
+      final engineExe = '$exeDir${Platform.pathSeparator}engine.exe';
       await bootstrap.start(engineExe, appVersion: kMergedAppVersion, channel: 'user');
       // 引擎默认生成模式;对齐到上次的工作模式(setMode 幂等)。
       await bootstrap.setMode(widget.initialWorkMode.wire);

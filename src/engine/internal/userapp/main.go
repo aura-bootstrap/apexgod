@@ -1,5 +1,5 @@
-// fengshen-engine 引擎服务模式：供 Flutter 桌面壳经 localhost HTTP + SSE 驱动。
-// 用法: fengshen-engine.exe -serve [-port 0]
+// engine 引擎服务模式：供 Flutter 桌面壳经 localhost HTTP + SSE 驱动。
+// 用法: engine.exe -serve [-port 0]
 // stdout 依次输出 PORT=n 与 TOKEN=<hex> 供父进程握手;此后全部 /api/* 与 /events
 // 请求须带 X-Fengshen-Token 头(localhost 上任意本机进程都能连端口,令牌挡
 // 浏览器/其他进程越权驱动引擎——审计发现)。父进程关闭 stdin 时本进程退出(防孤儿)。

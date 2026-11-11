@@ -9,7 +9,7 @@ import 'deps_check.dart';
 
 /// 单一引擎进程引导(需求 1.2:模式切换不重启、不更换引擎)。
 ///
-/// 启动 `fengshen-engine.exe` **一次**,完成 PORT/TOKEN 握手;传统/AI 两模式的
+/// 启动 `engine.exe` **一次**,完成 PORT/TOKEN 握手;传统/AI 两模式的
 /// EngineClient 都 attach 到这一个连接,切换工作模式不重新握手。引擎的进程内
 /// 模式切换走 [setMode](透传 WorkMode.wire 给 `/api/mode`)。
 class EngineBootstrap {

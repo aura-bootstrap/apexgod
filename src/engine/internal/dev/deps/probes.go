@@ -21,7 +21,7 @@ import (
 	"fengshen-slicer/engine/internal/dev/timbre"
 )
 
-// Env 生产探针接线句柄,由 cmd/fengshen-engine 从真实子系统字段填充。
+// Env 生产探针接线句柄,由 cmd/engine 从真实子系统字段填充。
 type Env struct {
 	Mode        string
 	ModelCenter func(context.Context) (Snapshot, error) // 只读 integration 接线；nil 明确 degraded
