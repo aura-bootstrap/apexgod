@@ -25,7 +25,7 @@ import (
 	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/generationapi"
-	"fengshen-slicer/engine/internal/user/logfile"
+	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/user/v3engine"
 	"fengshen-slicer/engine/internal/user/v3store"
 )

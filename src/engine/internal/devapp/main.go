@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"fengshen-slicer/assetclient"
-	"fengshen-slicer/engine/internal/dev/build"
+	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/deps"
@@ -30,7 +30,7 @@ import (
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/logfile"
+	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/engine/internal/dev/timbre"
 	"fengshen-slicer/engine/internal/dev/v3"
@@ -272,10 +272,7 @@ func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets 
 	}
 	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(dataRoot, "highlight-secrets"))
 	s.highlightConfig = highlight.NewConfigManager(dataRoot, s.highlightSecrets)
-	developmentKey := strings.TrimSpace(build.DevelopmentKey)
-	if override := strings.TrimSpace(os.Getenv("FENGSHEN_DEVELOPMENT_KEY")); override != "" {
-		developmentKey = override
-	}
+	developmentKey := loadDevelopmentKey(exeDir)
 	// 开发版本地授权:凭据落在 server 上供就绪校验,并就地自绑本机设备身份(T4.04,零远端)。
 	s.developmentKey = developmentKey
 	s.ensureLocalAuth()

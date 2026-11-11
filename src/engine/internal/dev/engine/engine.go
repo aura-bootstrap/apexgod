@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/autoconc"
-	"fengshen-slicer/engine/internal/dev/build"
+	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"

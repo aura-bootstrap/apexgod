@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/build"
+	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/store"

@@ -5,7 +5,7 @@ package engine
 import (
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/build"
+	"fengshen-slicer/engine/internal/shared/build"
 )
 
 func TestEmitDebugDroppedInUserFlavor(t *testing.T) {

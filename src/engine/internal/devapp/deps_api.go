@@ -15,7 +15,6 @@ import (
 	"os"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/build"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/deps"
@@ -23,8 +22,6 @@ import (
 	"fengshen-slicer/engine/internal/dev/v3"
 )
 
-// developmentKeyEnv 与 newServer 的开发凭证环境覆盖同名(main.go 内为字面量)。
-const developmentKeyEnv = "FENGSHEN_DEVELOPMENT_KEY"
 
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -92,8 +89,7 @@ func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 // (build.DevelopmentKey / FENGSHEN_DEVELOPMENT_KEY 仅开发版发布构建注入,见 internal/build);
 // 其余一律按开发版,AI 清单以本地能力项替换远端往返项(spec 需求 5「开发版全本地」/3.13)。
 func (s *server) depsEdition() deps.Edition {
-	devKey := strings.TrimSpace(build.DevelopmentKey) != "" ||
-		strings.TrimSpace(os.Getenv(developmentKeyEnv)) != ""
+	devKey := s.developmentKey != ""
 	remoteGeneration := strings.TrimSpace(os.Getenv(generationURLEnv)) != "" &&
 		s.v3 != nil && s.v3.API != nil
 	if remoteGeneration && !devKey {

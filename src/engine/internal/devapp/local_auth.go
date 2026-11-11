@@ -32,6 +32,9 @@ func (s *server) ensureLocalAuth() {
 // 与两者一致即就绪。纯本地读、不创建、不连任何远端;失败时返回中文原因,供依赖详单/门禁
 // 经 err.Error() 直接展示(见 internal/deps localProbe)。
 func (s *server) localAuthReady(_ context.Context) error {
+	if s.developmentKey == "" {
+		return fmt.Errorf("%w: 开发渠道缺少 development.key（或 %s），本地授权不可用", cardkey.ErrLocalAuthNoKey, developmentKeyEnv)
+	}
 	_, err := cardkey.ValidateLocalLicense(s.dataRoot, s.developmentKey)
 	return err
 }

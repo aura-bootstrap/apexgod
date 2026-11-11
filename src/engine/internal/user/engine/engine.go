@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/build"
+	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"

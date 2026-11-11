@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/build"
+	"fengshen-slicer/engine/internal/shared/build"
 )
 
 const keepFiles = 10 // 滚动历史最多留 10 个
