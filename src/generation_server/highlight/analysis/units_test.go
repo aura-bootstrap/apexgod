@@ -46,6 +46,39 @@ func TestSpeechUnitsSplitOnlyAtSentenceEndWithWords(t *testing.T) {
 	}
 }
 
+func TestSpeechUnitsSplitAtMeasuredPausesInsideASRWords(t *testing.T) {
+	transcript := domain.Transcript{Source: "whisper-cli:test", Items: []domain.TranscriptItem{{
+		StartSec: 0, EndSec: 31, Text: "甲乙丙丁戊己",
+		Words: []domain.TranscriptWord{
+			{StartSec: 0, EndSec: 2, Text: "甲"},
+			{StartSec: 2, EndSec: 6, Text: "乙"},
+			{StartSec: 6, EndSec: 20, Text: "丙"},
+			{StartSec: 20, EndSec: 21, Text: "丁"},
+			{StartSec: 21, EndSec: 30, Text: "戊"},
+			{StartSec: 30, EndSec: 31, Text: "己"},
+		},
+	}}}
+	pauses := []domain.AudioInterval{{StartSec: 6.2, EndSec: 12}, {StartSec: 21, EndSec: 22}}
+	options := Options{StatementPauseSec: 0.6}
+	units := BuildSpeechUnitsWithPauses(transcript, pauses, options)
+	if len(units) != 3 {
+		t.Fatalf("实测停顿未拆开超长 ASR 单元: %+v", units)
+	}
+	if units[0].EndSec != 20 || units[1].StartSec != 20 || units[1].EndSec != 21 || units[2].StartSec != 21 {
+		t.Fatalf("停顿切分边界错误: %+v", units)
+	}
+	for index, unit := range units {
+		if err := validateAudioTextSpeechUnit(unit, transcript.Source, 31, options); err != nil {
+			t.Fatalf("切分后第 %d 个单元无效: %v: %+v", index, err, unit)
+		}
+	}
+
+	short := BuildSpeechUnitsWithPauses(transcript, []domain.AudioInterval{{StartSec: 6.2, EndSec: 6.5}}, options)
+	if len(short) != 1 || short[0].StartSec != 0 || short[0].EndSec != 31 {
+		t.Fatalf("低于语句停顿阈值的实测停顿不应切分: %+v", short)
+	}
+}
+
 func TestInvalidWordAlignmentPreservesEnvelopeAndRejectsReliability(t *testing.T) {
 	transcript := domain.Transcript{Source: "whisper-cli:test", Items: []domain.TranscriptItem{{
 		StartSec: 1, EndSec: 5, Text: "你是谁？我是我。", Words: []domain.TranscriptWord{

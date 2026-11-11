@@ -133,6 +133,44 @@ func TestAudioTextRejectsMissingWordsLowConfidenceAndUnsafeBoundaries(t *testing
 	}
 }
 
+func TestAudioCandidatesSplitLongASRUnitByMeasuredPauses(t *testing.T) {
+	transcript := domain.Transcript{Source: "whisper-cli:test", Items: []domain.TranscriptItem{{
+		StartSec: 0, EndSec: 31, Text: "甲乙丙丁戊己",
+		Words: []domain.TranscriptWord{
+			{StartSec: 0, EndSec: 2, Text: "甲"},
+			{StartSec: 2, EndSec: 6, Text: "乙"},
+			{StartSec: 6, EndSec: 20, Text: "丙"},
+			{StartSec: 20, EndSec: 21, Text: "丁"},
+			{StartSec: 21, EndSec: 30, Text: "戊"},
+			{StartSec: 30, EndSec: 31, Text: "己"},
+		},
+	}}}
+	options := audioCandidateTestOptions()
+	withoutPauses, err := BuildAudioCandidates(audioCandidateInput(transcript, 31), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withoutPauses) != 0 {
+		t.Fatalf("超长单元不应绕过候选上限: %+v", withoutPauses)
+	}
+	input := audioCandidateInput(transcript, 31)
+	input.Pauses = []domain.AudioInterval{{StartSec: 6.2, EndSec: 12}, {StartSec: 21, EndSec: 22}}
+	candidates, err := BuildAudioCandidates(input, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) == 0 {
+		t.Fatal("实测停顿未产生可召回候选")
+	}
+	for _, candidate := range candidates {
+		for _, unit := range candidate.EligibleUnits {
+			if unit.EndSec-unit.StartSec >= 30 {
+				t.Fatalf("超长单元仍进入候选: %+v", candidate)
+			}
+		}
+	}
+}
+
 func TestAudioCandidatesIsolateUnsafeUnitsFromReliableBlocks(t *testing.T) {
 	tests := []struct {
 		name  string

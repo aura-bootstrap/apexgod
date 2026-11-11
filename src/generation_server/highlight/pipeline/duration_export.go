@@ -55,7 +55,7 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 			}
 		}
 	}
-	units := analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
+	units := analysis.BuildSpeechUnitsWithPauses(tr, a.Pauses, o.Analysis)
 	for _, u := range units {
 		request.Sentences = append(request.Sentences, interval(u.StartSec, u.EndSec))
 	}

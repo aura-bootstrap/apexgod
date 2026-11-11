@@ -30,6 +30,17 @@ func BuildSpeechUnits(transcript domain.Transcript) []domain.SpeechUnit {
 // BuildSpeechUnitsWithOptions groups complete statements using the configured
 // pause threshold. Overlapping speech is still never split.
 func BuildSpeechUnitsWithOptions(transcript domain.Transcript, options Options) []domain.SpeechUnit {
+	return buildSpeechUnits(transcript, nil, options)
+}
+
+// BuildSpeechUnitsWithPauses additionally splits ASR units at measured pauses.
+// Word timestamps may absorb a pause into one long token, so waiting for an
+// inter-word gap leaves multi-sentence audio as one unselectable unit.
+func BuildSpeechUnitsWithPauses(transcript domain.Transcript, pauses []domain.AudioInterval, options Options) []domain.SpeechUnit {
+	return buildSpeechUnits(transcript, pauses, options)
+}
+
+func buildSpeechUnits(transcript domain.Transcript, pauses []domain.AudioInterval, options Options) []domain.SpeechUnit {
 	options = options.WithDefaults()
 	items := append([]domain.TranscriptItem(nil), transcript.Items...)
 	sort.SliceStable(items, func(i, j int) bool {
@@ -94,6 +105,7 @@ func BuildSpeechUnitsWithOptions(transcript domain.Transcript, options Options) 
 		}
 		groups[len(groups)-1] = append(groups[len(groups)-1], atom)
 	}
+	groups = splitSpeechGroupsAtPauses(groups, pauses, options.StatementPauseSec)
 
 	units := make([]domain.SpeechUnit, 0, len(groups))
 	for index, group := range groups {
@@ -114,6 +126,58 @@ func BuildSpeechUnitsWithOptions(transcript domain.Transcript, options Options) 
 		units = append(units, unit)
 	}
 	return units
+}
+
+func splitSpeechGroupsAtPauses(groups [][]speechAtom, pauses []domain.AudioInterval, threshold float64) [][]speechAtom {
+	if len(groups) == 0 || len(pauses) == 0 {
+		return groups
+	}
+	valid := make([]domain.AudioInterval, 0, len(pauses))
+	for _, pause := range pauses {
+		if pause.Validate() == nil && pause.EndSec-pause.StartSec >= threshold {
+			valid = append(valid, pause)
+		}
+	}
+	if len(valid) == 0 {
+		return groups
+	}
+	sort.SliceStable(valid, func(i, j int) bool {
+		if valid[i].StartSec != valid[j].StartSec {
+			return valid[i].StartSec < valid[j].StartSec
+		}
+		return valid[i].EndSec < valid[j].EndSec
+	})
+	split := make([][]speechAtom, 0, len(groups))
+	pauseIndex := 0
+	for _, group := range groups {
+		groupStart, groupEnd := group[0].word.StartSec, group[len(group)-1].word.EndSec
+		for pauseIndex < len(valid) && valid[pauseIndex].EndSec <= groupStart {
+			pauseIndex++
+		}
+		cuts := make(map[int]struct{})
+		for index := pauseIndex; index < len(valid) && valid[index].StartSec < groupEnd; index++ {
+			cut := sort.Search(len(group), func(atom int) bool {
+				return group[atom].word.StartSec >= valid[index].StartSec
+			})
+			if cut > 0 && cut < len(group) {
+				cuts[cut] = struct{}{}
+			}
+		}
+		if len(cuts) == 0 {
+			split = append(split, group)
+			continue
+		}
+		start := 0
+		for index := 1; index < len(group); index++ {
+			if _, ok := cuts[index]; !ok {
+				continue
+			}
+			split = append(split, group[start:index])
+			start = index
+		}
+		split = append(split, group[start:])
+	}
+	return split
 }
 
 func EligibleUnits(units []domain.SpeechUnit, candidate domain.CandidateSegment, duration float64) []domain.SpeechUnit {

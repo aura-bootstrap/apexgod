@@ -90,7 +90,7 @@ func BuildAudioCandidates(input AudioCandidateInput, options AudioCandidateOptio
 		return buildVisualOnlyAudioCandidates(input, resolved, evidence)
 	}
 
-	units := BuildSpeechUnitsWithOptions(input.Transcript, resolved.Analysis)
+	units := BuildSpeechUnitsWithPauses(input.Transcript, evidence.pauses, resolved.Analysis)
 	if len(units) == 0 {
 		return []AudioCandidate{}, nil
 	}
