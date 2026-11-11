@@ -1,0 +1,42 @@
+package highlightclient
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"fengshen-slicer/generation_server/highlight/transcript"
+)
+
+func TestStreamingBackendJobFailureIsFatal(t *testing.T) {
+	for _, code := range []string{
+		"center_result_invalid",
+		"center_whisper_failed",
+		"center_model_incompatible",
+		"center_binding_stale",
+		"center_component_missing",
+		"center_protocol_unsupported",
+	} {
+		t.Run(code, func(t *testing.T) {
+			client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+			episode, audio := prepared(t)
+			runtime.state = "failed"
+			runtime.code = code
+			err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+			if err == nil || !errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+				t.Fatalf("job failure %s with err=%v must be a backend-unavailable failure", code, err)
+			}
+		})
+	}
+}
+
+func TestStreamingNonBackendJobFailureStaysPerEpisode(t *testing.T) {
+	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	episode, audio := prepared(t)
+	runtime.state = "failed"
+	runtime.code = "center_runtime_busy"
+	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if err == nil || errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("transient job failure must stay per-episode: %v", err)
+	}
+}

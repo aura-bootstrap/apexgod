@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -235,7 +236,7 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		return nil
 	})
 	if e != nil {
-		return e
+		return streamingBackendFailure(e)
 	}
 	// Result.Stream must match the observed final identity and all ordered SSE items.
 	// The cumulative result cannot repair an SSE gap.
@@ -250,4 +251,24 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		return errResult
 	}
 	return nil
+}
+
+// streamingBackendFailure promotes only model/component/protocol-level center
+// job failures to the pipeline's fatal streaming-backend class. A single
+// episode's media and result problems stay per-episode failures.
+func streamingBackendFailure(err error) error {
+	var failure *jobFailure
+	if !errors.As(err, &failure) {
+		return err
+	}
+	switch failure.FailureCode() {
+	case "center_model_incompatible",
+		"center_binding_stale",
+		"center_component_missing",
+		"center_protocol_unsupported",
+		"center_whisper_failed",
+		"center_result_invalid":
+		return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+	}
+	return err
 }
