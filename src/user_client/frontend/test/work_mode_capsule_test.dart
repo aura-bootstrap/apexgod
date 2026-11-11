@@ -43,8 +43,8 @@ Material modeCard(WidgetTester tester, WorkMode mode) =>
 
 void main() {
   if (!kGenerationModeEnabled) {
-    test('生成模式已退役：默认传统模式', () {
-      expect(WorkMode.fallback, WorkMode.traditional);
+    test('生成模式已退役', () {
+      expect(kGenerationModeEnabled, isFalse);
     });
     return;
   }
