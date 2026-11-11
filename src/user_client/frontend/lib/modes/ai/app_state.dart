@@ -37,7 +37,7 @@ class AppState extends ChangeNotifier {
   String ffmpegInfo = 'FFmpeg 检查中…';
   bool ffmpegOpenCL = false; // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
   bool ffmpegOpenCLChecked = false;
-  // 编码能力判定 + 本引擎 ffmpeg/ffprobe 子进程实时资源占用。
+  // 编码能力判定 + 整机 CPU/GPU/内存实时占用。
   String encodeMode = '';
   String encodeCodec = '';
   double ffmpegCpuUsage = 0;

@@ -5,8 +5,6 @@ package ffmpeg
 import (
 	"math"
 	"os"
-	"runtime"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -25,12 +23,12 @@ var (
 	procPdhCollectQueryData  = pdh.NewProc("PdhCollectQueryData")
 	procPdhGetFormattedArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
 	procPdhCloseQuery        = pdh.NewProc("PdhCloseQuery")
-	psapi                    = windows.NewLazySystemDLL("psapi.dll")
-	procGetProcessMemoryInfo = psapi.NewProc("GetProcessMemoryInfo")
 	kernel32                 = windows.NewLazySystemDLL("kernel32.dll")
 	procGlobalMemoryStatusEx = kernel32.NewProc("GlobalMemoryStatusEx")
+	procGetSystemTimes       = kernel32.NewProc("GetSystemTimes")
 )
 
+// ResourceUsage 为整机平均值;Processes 仅保留引擎后代计数供旧接口兼容。
 type ResourceUsage struct {
 	CPU       float64
 	GPU       float64
@@ -38,13 +36,10 @@ type ResourceUsage struct {
 	Processes int
 }
 
-type processCPUState struct {
-	ticks uint64
-}
-
 type resourceSampler struct {
 	last       time.Time
-	cpu        map[uint32]processCPUState
+	idleTicks  uint64
+	totalTicks uint64
 	gpuQuery   windows.Handle
 	gpuCounter windows.Handle
 }
@@ -60,19 +55,6 @@ type pdhDoubleItem struct {
 	Value pdhDoubleValue
 }
 
-type processMemoryCounters struct {
-	Size                       uint32
-	PageFaultCount             uint32
-	PeakWorkingSetSize         uintptr
-	WorkingSetSize             uintptr
-	QuotaPeakPagedPoolUsage    uintptr
-	QuotaPagedPoolUsage        uintptr
-	QuotaPeakNonPagedPoolUsage uintptr
-	QuotaNonPagedPoolUsage     uintptr
-	PagefileUsage              uintptr
-	PeakPagefileUsage          uintptr
-}
-
 type memoryStatusEx struct {
 	Length               uint32
 	MemoryLoad           uint32
@@ -86,7 +68,7 @@ type memoryStatusEx struct {
 }
 
 func newResourceSampler() *resourceSampler {
-	s := &resourceSampler{cpu: map[uint32]processCPUState{}}
+	s := &resourceSampler{}
 	var query windows.Handle
 	if r, _, _ := procPdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&query))); r == 0 {
 		path, _ := windows.UTF16PtrFromString(`\GPU Engine(*)\Utilization Percentage`)
@@ -111,37 +93,46 @@ func (r *Runner) ResourceUsage() ResourceUsage {
 }
 
 func (s *resourceSampler) sample() ResourceUsage {
-	now := time.Now()
-	self := uint32(os.Getpid())
-	children := descendantPIDs(self)
-	// 三项口径统一:引擎自身 + 进程树全部后代子进程(Processes 仍只报后代进程数)
-	pids := withSelf(children, self)
-	usage := ResourceUsage{Processes: len(children)}
-	usage.Memory = memoryUsagePercent(pids, totalPhysicalMemoryBytes(), processWorkingSetBytes)
-
-	current := make(map[uint32]processCPUState, len(pids))
-	var delta uint64
-	for pid := range pids {
-		ticks, ok := processCPUTicks(pid)
-		if !ok {
-			continue
-		}
-		current[pid] = processCPUState{ticks: ticks}
-		if prev, exists := s.cpu[pid]; exists && ticks >= prev.ticks {
-			delta += ticks - prev.ticks
-		}
-	}
-	if !s.last.IsZero() {
-		wall100ns := float64(now.Sub(s.last).Nanoseconds()) / 100
-		if wall100ns > 0 {
-			usage.CPU = float64(delta) / wall100ns / float64(runtime.NumCPU()) * 100
-		}
-	}
-	s.cpu, s.last = current, now
-	usage.GPU = s.gpuUsage(pids)
-	usage.CPU = clampPercent(usage.CPU)
-	usage.GPU = clampPercent(usage.GPU)
+	usage := ResourceUsage{Processes: len(descendantPIDs(uint32(os.Getpid())))}
+	usage.CPU = s.systemCPUUsage()
+	usage.GPU = s.gpuUsage()
+	usage.Memory = systemMemoryUsage()
 	return usage
+}
+
+func (s *resourceSampler) systemCPUUsage() float64 {
+	var idle, kernel, user windows.Filetime
+	if r, _, _ := procGetSystemTimes.Call(
+		uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user))); r == 0 {
+		return 0
+	}
+	idleTicks := filetimeTicks(idle)
+	totalTicks := filetimeTicks(kernel) + filetimeTicks(user)
+	if s.last.IsZero() {
+		s.idleTicks, s.totalTicks, s.last = idleTicks, totalTicks, time.Now()
+		return 0
+	}
+	if totalTicks <= s.totalTicks || idleTicks < s.idleTicks {
+		s.idleTicks, s.totalTicks, s.last = idleTicks, totalTicks, time.Now()
+		return 0
+	}
+	totalDelta := totalTicks - s.totalTicks
+	idleDelta := idleTicks - s.idleTicks
+	s.idleTicks, s.totalTicks, s.last = idleTicks, totalTicks, time.Now()
+	return clampPercent(float64(totalDelta-idleDelta) / float64(totalDelta) * 100)
+}
+
+func filetimeTicks(v windows.Filetime) uint64 {
+	return uint64(v.HighDateTime)<<32 | uint64(v.LowDateTime)
+}
+
+func systemMemoryUsage() float64 {
+	var status memoryStatusEx
+	status.Length = uint32(unsafe.Sizeof(status))
+	if r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); r == 0 {
+		return 0
+	}
+	return clampPercent(float64(status.MemoryLoad))
 }
 
 // descendantPIDs 引擎进程树的全部后代子进程(不限层级与进程名,一次快照 BFS)。
@@ -179,71 +170,7 @@ func descendantPIDs(root uint32) map[uint32]bool {
 	return result
 }
 
-func processCPUTicks(pid uint32) (uint64, bool) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return 0, false
-	}
-	defer windows.CloseHandle(h)
-	var created, exited, kernel, user windows.Filetime
-	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
-		return 0, false
-	}
-	return filetimeTicks(kernel) + filetimeTicks(user), true
-}
-
-func filetimeTicks(v windows.Filetime) uint64 {
-	return uint64(v.HighDateTime)<<32 | uint64(v.LowDateTime)
-}
-
-func processWorkingSetBytes(pid uint32) (uint64, bool) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ, false, pid)
-	if err != nil {
-		return 0, false
-	}
-	defer windows.CloseHandle(h)
-	var counters processMemoryCounters
-	counters.Size = uint32(unsafe.Sizeof(counters))
-	if r, _, _ := procGetProcessMemoryInfo.Call(
-		uintptr(h), uintptr(unsafe.Pointer(&counters)), uintptr(counters.Size)); r == 0 {
-		return 0, false
-	}
-	return uint64(counters.WorkingSetSize), true
-}
-
-func totalPhysicalMemoryBytes() uint64 {
-	var status memoryStatusEx
-	status.Length = uint32(unsafe.Sizeof(status))
-	if r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); r == 0 {
-		return 0
-	}
-	return status.TotalPhys
-}
-
-// withSelf 子任务进程集合并入引擎自身 PID(不改动入参)。
-func withSelf(pids map[uint32]bool, self uint32) map[uint32]bool {
-	all := make(map[uint32]bool, len(pids)+1)
-	for pid := range pids {
-		all[pid] = true
-	}
-	all[self] = true
-	return all
-}
-
-func memoryUsagePercent(pids map[uint32]bool, totalPhysical uint64, read func(uint32) (uint64, bool)) float64 {
-	if totalPhysical == 0 {
-		return 0
-	}
-	var workingSet uint64
-	for pid := range pids {
-		if bytes, ok := read(pid); ok {
-			workingSet += bytes
-		}
-	}
-	return clampPercent(float64(workingSet) / float64(totalPhysical) * 100)
-}
-
-func (s *resourceSampler) gpuUsage(pids map[uint32]bool) float64 {
+func (s *resourceSampler) gpuUsage() float64 {
 	if s.gpuQuery == 0 || s.gpuCounter == 0 {
 		return 0
 	}
@@ -263,32 +190,11 @@ func (s *resourceSampler) gpuUsage(pids map[uint32]bool) float64 {
 	items := unsafe.Slice((*pdhDoubleItem)(unsafe.Pointer(&buf[0])), count)
 	var total float64
 	for _, item := range items {
-		if item.Name == nil || item.Value.Status != 0 {
-			continue
-		}
-		name := strings.ToLower(windows.UTF16PtrToString(item.Name))
-		for pid := range pids {
-			if strings.Contains(name, "pid_"+itoaPID(pid)+"_") {
-				total += item.Value.Value
-				break
-			}
+		if item.Value.Status == 0 {
+			total += item.Value.Value
 		}
 	}
-	return total
-}
-
-func itoaPID(v uint32) string {
-	if v == 0 {
-		return "0"
-	}
-	var b [10]byte
-	i := len(b)
-	for v > 0 {
-		i--
-		b[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(b[i:])
+	return clampPercent(total)
 }
 
 func clampPercent(v float64) float64 {

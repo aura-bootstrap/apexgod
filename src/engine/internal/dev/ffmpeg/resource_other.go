@@ -2,6 +2,7 @@
 
 package ffmpeg
 
+// ResourceUsage 为整机平均值;非 Windows 暂无采样实现。
 type ResourceUsage struct {
 	CPU       float64
 	GPU       float64
