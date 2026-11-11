@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"fengshen-slicer/centerclient/safefs"
+	"fengshen-slicer/engine/modelclient/safefs"
 
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
 )
 
 // Snapshots live only in MediaRequests, not in Jobs, so each request counts once.

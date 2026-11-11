@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerTimbreFixture(convert bool) FrozenCenterTimbre {

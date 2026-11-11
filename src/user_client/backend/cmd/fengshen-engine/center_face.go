@@ -6,11 +6,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"fengshen-slicer/centerclient/safefs"
+	"fengshen-slicer/engine/modelclient/safefs"
 
 	"fengshen-slicer/internal/v3engine"
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
 )
 
 // haar/v1 is the typed image.face contract in integration/runtime_client tests.

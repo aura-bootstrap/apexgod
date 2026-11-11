@@ -23,8 +23,8 @@ import (
 	"fengshen-slicer/internal/config"
 	"fengshen-slicer/internal/dedup"
 	"fengshen-slicer/internal/engine"
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
 )
 
 func mediaJournalFixture(scene string) mediaclient.Receipt {

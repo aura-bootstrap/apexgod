@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted

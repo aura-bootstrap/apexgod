@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // centerTaskSessionHost is the single lifecycle call the external center still

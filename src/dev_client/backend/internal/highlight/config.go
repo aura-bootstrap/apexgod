@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 const (

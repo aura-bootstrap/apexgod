@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/safefs"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/safefs"
 )
 
 type fakeTransport struct {

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // Optional interface preserves the existing read-only status/dependency mocks.

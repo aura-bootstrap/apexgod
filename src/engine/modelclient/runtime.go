@@ -1,11 +1,11 @@
-package integration
+package modelclient
 
 import (
 	"errors"
 	"strings"
 	"time"
 
-	"fengshen-slicer/centerclient/highlightdomain"
+	"fengshen-slicer/engine/modelclient/highlightdomain"
 )
 
 const (

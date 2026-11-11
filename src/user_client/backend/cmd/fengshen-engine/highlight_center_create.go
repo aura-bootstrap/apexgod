@@ -12,7 +12,7 @@ import (
 	"fengshen-slicer/generation_server/highlightapi"
 	"fengshen-slicer/internal/cardkey"
 	"fengshen-slicer/internal/config"
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type highlightExportPolicyResolver func(context.Context, string, json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error)

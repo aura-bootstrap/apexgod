@@ -1,7 +1,7 @@
 // Package integration implements local model-center discovery.
 // Descriptors are non-secret hints; process identity is checked only for
 // liveness, never as a credential.
-package integration
+package modelclient
 
 import (
 	"crypto/rand"

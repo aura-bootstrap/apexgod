@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/safefs"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/safefs"
 )
 
 func TestFaceRequiresExpectedImageSHA(t *testing.T) {

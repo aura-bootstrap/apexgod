@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type centerAPIFake struct {

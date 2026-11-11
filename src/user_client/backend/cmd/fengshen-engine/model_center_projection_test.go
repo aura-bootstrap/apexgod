@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type projectionClient struct {

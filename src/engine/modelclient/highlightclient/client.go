@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/generation_server/highlight/scoring"
 )
 

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"fengshen-slicer/internal/v3engine"
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
 )
 
 func faceCapabilityFixture() integration.RuntimeCapabilities {

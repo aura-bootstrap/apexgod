@@ -13,7 +13,7 @@ import (
 	"os"
 	"time"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type Binding struct {

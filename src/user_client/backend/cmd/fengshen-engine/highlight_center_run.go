@@ -22,10 +22,10 @@ import (
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/timbre"
-	"fengshen-slicer/centerclient/highlightclient"
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
-	"fengshen-slicer/centerclient/safefs"
+	"fengshen-slicer/engine/modelclient/highlightclient"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
+	"fengshen-slicer/engine/modelclient/safefs"
 )
 
 func runCenterTaskToCompletion(events chan<- engine.Event, run func(chan<- engine.Event) error) error {

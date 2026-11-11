@@ -5,7 +5,7 @@
 // here spawns it, verifies its binary, or shares a descriptor with it. The
 // package is called "integration" only to keep the engine call sites stable
 // while the in-tree model_center module is retired.
-package integration
+package modelclient
 
 import (
 	"context"

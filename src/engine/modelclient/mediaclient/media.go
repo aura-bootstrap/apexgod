@@ -15,7 +15,7 @@ import (
 	"os"
 	"strconv"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type contextReader struct {

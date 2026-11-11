@@ -30,7 +30,7 @@ import (
 	"fengshen-slicer/internal/engine"
 	"fengshen-slicer/internal/ffmpeg"
 	"fengshen-slicer/internal/store"
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerRunSnapshot(t *testing.T) config.FrozenCenterExecution {

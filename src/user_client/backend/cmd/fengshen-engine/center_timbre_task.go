@@ -14,9 +14,9 @@ import (
 	"fengshen-slicer/internal/store"
 	"fengshen-slicer/internal/sysinfo"
 	"fengshen-slicer/internal/timbre"
-	"fengshen-slicer/centerclient"
-	"fengshen-slicer/centerclient/mediaclient"
-	"fengshen-slicer/centerclient/safefs"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
+	"fengshen-slicer/engine/modelclient/safefs"
 )
 
 func taskOverlayEnabled(cfg *config.Config) bool {

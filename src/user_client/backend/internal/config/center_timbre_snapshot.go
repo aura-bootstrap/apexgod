@@ -8,7 +8,7 @@ import (
 	"io"
 
 	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 var ErrCenterTimbreInvalid = errors.New("center_timbre_invalid")

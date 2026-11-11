@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"fengshen-slicer/centerclient"
+	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/scoring"
 )
