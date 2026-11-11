@@ -30,3 +30,10 @@
 - `scripts/test.bat`：go vet + 全量 go test + 三渠道冒烟。
 - `tests/engine_smoke.ps1`：user/dev AI 切换与 V3 路由 410，admin 路由隔离，传统字体与健康接口正常。
 - 服务端 `internal/api` 禁用测试：创建/上传/取消返回 410。
+## 本机验证状态（2026-11-11）
+
+- `scripts/test.bat`：`TEST_OK`（go vet + 全量 go test + 三渠道禁用冒烟）。
+- `installer/test.ps1`：46/46 通过（含“生成模式默认退役”契约）。
+- 开发版 Flutter：234/234 通过。
+- 用户版 Flutter：318 通过；6 个既有 golden 差异（usage_monitor 4、向导 ffmpeg 2）在本轮改动前即存在，属基线/环境差异，未更新 golden。
+- 三端安装包重新打包与真实 UI 启动冒烟未在本轮执行，属发布阶段步骤。
