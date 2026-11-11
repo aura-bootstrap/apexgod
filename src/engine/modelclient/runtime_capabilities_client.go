@@ -34,6 +34,16 @@ func (c *Client) RuntimeCapabilities(ctx context.Context) (RuntimeCapabilities, 
 		capability.Binding = &ref
 		component := view.Component
 		capability.Component = &component
+		if scene.ID == "highlight.transcribe" {
+			vad := false
+			for _, file := range view.Files {
+				if file.ModelID == "whisper-vad" {
+					vad = true
+					break
+				}
+			}
+			capability.VADEnabled = &vad
+		}
 		if !componentDelivered(records, component) {
 			capability.State = CapabilityMissingComponent
 			capability.Reason = "center_binding_missing"
