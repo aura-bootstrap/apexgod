@@ -351,6 +351,8 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	}
 	t.Cleanup(srv.close)
 	srv.token = "local-test-token"
+	// 离线模板/草稿属 V3(AI)语义;显式钉住 AI,不依赖缺省工作模式。
+	srv.setMode(modeAI)
 	httpServer := httptest.NewServer(srv.routes())
 	defer httpServer.Close()
 	guard := &guardedTransport{base: http.DefaultTransport}

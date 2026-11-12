@@ -49,7 +49,7 @@ void main() {
     expect(WorkMode.ai.wire, 'ai');
     expect(WorkMode.ai.label, '生成模式');
     expect(WorkMode.ai.badge, '生成');
-    expect(WorkMode.fromWire('unknown'), WorkMode.ai);
+    expect(WorkMode.fromWire('unknown'), WorkMode.traditional);
   });
 
   testWidgets('胶囊保持当前模式文案与统一样式', (tester) async {

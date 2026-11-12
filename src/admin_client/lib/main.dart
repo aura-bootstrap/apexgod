@@ -187,12 +187,15 @@ class AdminShell extends StatefulWidget {
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   final DepsCheckHandler? onCheckDeps;
+  /// 首启配置版本:v2=切片模式(缺省),v3=生成模式(仅经品牌区五击进入)。
+  final String initialConfigVersion;
   const AdminShell({
     super.key,
     required this.state,
     this.themeColor = ThemeColor.blue,
     this.onThemeColorChanged,
     this.onCheckDeps,
+    this.initialConfigVersion = 'v2',
   });
 
   @override
@@ -204,7 +207,7 @@ class _AdminShellState extends State<AdminShell> {
   String _page = 'cards';
   /// 授权码详情「查看全部审计记录」带入的授权码;手动进入审计页时清空。
   String _auditKey = '';
-  String _configVersion = 'v3';
+  late String _configVersion;
   int _brandTapCount = 0;
 
   AdminState get st => widget.state;
@@ -222,6 +225,7 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void initState() {
     super.initState();
+    _configVersion = widget.initialConfigVersion;
     // 参数状态机的 Toast 通道(冲突接管提示等,FR-5)。
     st.paramsV2.onToast = (m) {
       if (mounted) TopToast.show(context, m);

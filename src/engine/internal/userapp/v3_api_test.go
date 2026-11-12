@@ -586,6 +586,8 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 		t.Fatal(err)
 	}
 	s := newServer(exeDir, configPath)
+	// 本用例验证 AI 模式路由分发与 V3 store 隔离;显式钉住 AI,不依赖缺省工作模式。
+	s.setMode(modeAI)
 	defer s.v3Store.Close()
 	if s.hub.logf != nil {
 		t.Cleanup(s.hub.logf.Close)
@@ -656,12 +658,12 @@ func TestNewServerDualModeSharesGuardAtExeDirAndIsolatesV3Store(t *testing.T) {
 	}
 	t.Cleanup(s.hub.logf.Close)
 
-	// AI模式默认在线:V3 子系统就绪,默认工作模式为 ai。
+	// 双模式默认在线:V3 子系统就绪,缺省工作模式为切片(传统)。
 	if !s.productionV3() || s.v3 == nil || s.v3Store == nil {
 		t.Fatalf("dual-mode constructor did not bring V3 online: %+v", s)
 	}
-	if s.activeMode() != modeAI || !s.aiActive() {
-		t.Fatalf("default active mode should be ai, got %q", s.activeMode())
+	if s.activeMode() != modeTraditional || s.aiActive() {
+		t.Fatalf("default active mode should be traditional, got %q", s.activeMode())
 	}
 	// 传统模式 tasks.db 在 exeDir(全新目录→建库成功,taskMode 真);
 	// V3 job store 隔离在 exeDir/v3-data,两轨数据根分离(需求 1.4)。

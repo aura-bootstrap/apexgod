@@ -44,7 +44,7 @@ class UiSettings {
   static Future<void> saveThemeColor(ThemeColor color) =>
       _writeAll({'theme_color': color.wire});
 
-  /// 上次的工作模式(缺省 AI,与单引擎默认一致)。
+  /// 上次的工作模式(缺省切片,与单引擎默认一致)。
   static Future<WorkMode> loadWorkMode() async =>
       WorkMode.fromWire((await _readAll())['work_mode'] as String?);
 

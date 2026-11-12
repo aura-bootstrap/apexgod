@@ -22,9 +22,9 @@ const (
 	modeAI          = "ai"
 )
 
-// initialMode 由 main() 依 -mode 旗标设定;newServer 读取作为首启模式。
+// initialMode 由 main() 依 -mode 旗标设定;newServer 读取作为首启模式(缺省切片)。
 // 未设定(测试直接构造 &server{})时按子系统在场回退(见 activeMode)。
-var initialMode = modeAI
+var initialMode = modeTraditional
 
 // activeMode 返回当前工作模式。显式设过(生产/切换后)以显式值为准;
 // 未显式设过时按 V3 子系统在场回退(V3 恒在线 → AI),保持既有单模式测试语义。

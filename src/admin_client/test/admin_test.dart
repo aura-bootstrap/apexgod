@@ -410,7 +410,7 @@ AdminState _stateWith(_FakeApi api) {
   return st;
 }
 
-Widget _app(AdminState st) => MaterialApp(
+Widget _app(AdminState st, {String configVersion = 'v3'}) => MaterialApp(
   locale: const Locale('zh', 'CN'),
   localizationsDelegates: const [
     GlobalMaterialLocalizations.delegate,
@@ -421,8 +421,9 @@ Widget _app(AdminState st) => MaterialApp(
   theme: buildAppTheme(),
   home: AnimatedBuilder(
     animation: st,
-    builder: (context, _) =>
-        st.loggedIn ? AdminShell(state: st) : const SizedBox(),
+    builder: (context, _) => st.loggedIn
+        ? AdminShell(state: st, initialConfigVersion: configVersion)
+        : const SizedBox(),
   ),
 );
 
@@ -673,13 +674,13 @@ void main() {
     await t.pump(const Duration(milliseconds: 2600));
     await t.pumpAndSettle();
 
-    // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理)
+    // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理;缺省切片模式→V2 配置区)
     api.loginError = null;
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('模板管理'), findsOneWidget);
-    expect(find.text('生成配置'), findsOneWidget);
+    expect(find.text('母版'), findsOneWidget);
+    expect(find.text('裁剪'), findsOneWidget);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);

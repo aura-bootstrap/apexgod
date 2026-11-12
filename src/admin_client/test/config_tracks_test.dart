@@ -465,7 +465,8 @@ Widget _material(Widget child) => MaterialApp(
   home: child,
 );
 
-Widget _app(AdminState state) => _material(AdminShell(state: state));
+Widget _app(AdminState state, {String configVersion = 'v3'}) =>
+    _material(AdminShell(state: state, initialConfigVersion: configVersion));
 
 void _viewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
@@ -2057,7 +2058,8 @@ void main() {
     final api = _TrackApi();
     final state = await _loggedState(api);
     addTearDown(state.dispose);
-    await tester.pumpWidget(_app(state));
+    // 缺省切片模式:用真实首启版本(v2),不经 helper 的 v3 覆盖。
+    await tester.pumpWidget(_app(state, configVersion: 'v2'));
     await tester.pumpAndSettle();
 
     final statusBar = find.byKey(const Key('admin-status-bar'));
@@ -2082,7 +2084,7 @@ void main() {
       8,
     );
     expect(find.descendant(of: deps, matching: find.text('依赖检查')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('切片模式')), findsOneWidget);
     expect(find.descendant(of: entry, matching: find.text('工作模式')), findsNothing);
 
     final capsule = tester.widget<Material>(
@@ -2096,19 +2098,10 @@ void main() {
     expect(modeIcon.size, 14);
     expect(modeIcon.color, tester.element(entry).tokens.primaryInk);
 
+    // 工作模式对话框里生成模式锁定,无法经此离开切片模式。
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('work-mode-traditional')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('work-mode-confirm')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('切片模式')), findsOneWidget);
-
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('work-mode-ai')));
     await tester.pumpAndSettle();
     expect(find.text('切换到生成模式'), findsOneWidget);
@@ -2123,6 +2116,22 @@ void main() {
     expect(find.descendant(of: entry, matching: find.text('切片模式')), findsOneWidget);
     await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
     await tester.pumpAndSettle();
+
+    // 生成模式仅经品牌区五击的配置版本对话框进入,并同步胶囊与导航。
+    final brand = find.byKey(const Key('brand-version-switch'));
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(brand);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('config-version-v3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('config-version-dialog-close')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
   });
 
   testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {

@@ -47,7 +47,7 @@ func Run() {
 	headless := flag.Bool("headless", false, "unsupported; use the local task API")
 	dataRootFlag := flag.String("data-root", "", "independent V3 data directory")
 	appVersionFlag := flag.String("app-version", "3.2.0", "client version sent during generation authorization")
-	modeFlag := flag.String("mode", modeAI, "initial work mode: traditional (V2 slicing) or ai (V3 generation)")
+	modeFlag := flag.String("mode", modeTraditional, "initial work mode: traditional (V2 slicing) or ai (V3 generation)")
 	standalone := flag.Bool("standalone", false, "do not exit when stdin closes (standalone scripts)")
 	ffmpegFlag := flag.String("ffmpeg", "", "explicit local ffmpeg executable")
 	ffprobeFlag := flag.String("ffprobe", "", "explicit local ffprobe executable")

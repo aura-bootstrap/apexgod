@@ -58,7 +58,7 @@ void main() {
 
       await file.writeAsString('{broken');
       expect(await UiSettings.loadThemeColor(), ThemeColor.green);
-      expect(await UiSettings.loadWorkMode(), WorkMode.ai);
+      expect(await UiSettings.loadWorkMode(), WorkMode.traditional);
     });
   });
 }

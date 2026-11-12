@@ -52,11 +52,26 @@ func TestDualModeSwitchGatesRoutesInProcess(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	// 初始 = AI 模式;同一条 httptest 监听贯穿全程,即证明切换不重启进程。
-	if code, body := get("/api/mode"); code != http.StatusOK || !strings.Contains(body, `"mode":"ai"`) {
-		t.Fatalf("initial mode should be ai: %d %s", code, body)
+	// 初始 = 传统模式(缺省);同一条 httptest 监听贯穿全程,即证明切换不重启进程。
+	if code, body := get("/api/mode"); code != http.StatusOK || !strings.Contains(body, `"mode":"traditional"`) {
+		t.Fatalf("initial mode should be traditional: %d %s", code, body)
 	}
-	// AI 模式:V2 专属配置端点 404;/api/run/state 走 V3(stage=generation)。
+	// 传统模式:V2 配置端点放行;/api/run/state 走 V2(version_workers 字段)。
+	if code, _ := get("/api/config"); code != http.StatusOK {
+		t.Fatalf("traditional mode should serve /api/config, got %d", code)
+	}
+	if code, body := get("/api/run/state"); code != http.StatusOK || !strings.Contains(body, `version_workers`) {
+		t.Fatalf("traditional /api/run/state should be V2: %d %s", code, body)
+	}
+
+	// 进程内切换到 AI 模式(同一 srv、同一监听)。
+	if code := setMode(modeAI); code != http.StatusOK {
+		t.Fatalf("switch to ai failed: %d", code)
+	}
+	if srv.activeMode() != modeAI {
+		t.Fatalf("mode did not flip in-process: %s", srv.activeMode())
+	}
+	// AI 模式:V2 专属配置端点 404;/api/run/state 走 V3(stage=generation);V3 工具端点放行。
 	if code, _ := get("/api/config"); code != http.StatusNotFound {
 		t.Fatalf("AI mode should gate /api/config to 404, got %d", code)
 	}
@@ -66,34 +81,19 @@ func TestDualModeSwitchGatesRoutesInProcess(t *testing.T) {
 	if code, _ := get("/api/tools"); code != http.StatusOK {
 		t.Fatalf("AI mode /api/tools should be reachable, got %d", code)
 	}
+	if code, body := get("/api/mode"); code != http.StatusOK || !strings.Contains(body, `"mode":"ai"`) {
+		t.Fatalf("mode should report ai: %d %s", code, body)
+	}
 
-	// 进程内切换到传统模式(同一 srv、同一监听)。
+	// 切回传统:V2 端点恢复,V3 专属配置端点重新放行。
 	if code := setMode(modeTraditional); code != http.StatusOK {
-		t.Fatalf("switch to traditional failed: %d", code)
+		t.Fatalf("switch back to traditional failed: %d", code)
 	}
-	if srv.activeMode() != modeTraditional {
-		t.Fatalf("mode did not flip in-process: %s", srv.activeMode())
-	}
-	// 传统模式:V2 配置端点放行;/api/run/state 走 V2(version_workers 字段)。
 	if code, _ := get("/api/config"); code != http.StatusOK {
-		t.Fatalf("traditional mode should serve /api/config, got %d", code)
+		t.Fatalf("traditional mode should re-serve /api/config, got %d", code)
 	}
 	if code, body := get("/api/run/state"); code != http.StatusOK || !strings.Contains(body, `version_workers`) {
-		t.Fatalf("traditional /api/run/state should be V2: %d %s", code, body)
-	}
-	if code, body := get("/api/mode"); code != http.StatusOK || !strings.Contains(body, `"mode":"traditional"`) {
-		t.Fatalf("mode should report traditional: %d %s", code, body)
-	}
-
-	// 切回 AI:V2 端点重新 404,V3 端点恢复。
-	if code := setMode(modeAI); code != http.StatusOK {
-		t.Fatalf("switch back to ai failed: %d", code)
-	}
-	if code, _ := get("/api/config"); code != http.StatusNotFound {
-		t.Fatalf("AI mode should re-gate /api/config to 404, got %d", code)
-	}
-	if code, _ := get("/api/tools"); code != http.StatusOK {
-		t.Fatalf("AI mode /api/tools should be reachable again, got %d", code)
+		t.Fatalf("traditional /api/run/state should be V2 again: %d %s", code, body)
 	}
 
 	// 非法模式值 400。

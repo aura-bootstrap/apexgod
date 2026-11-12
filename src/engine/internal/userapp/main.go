@@ -66,7 +66,7 @@ func Run() {
 	headless := flag.Bool("headless", false, "无界面跑一轮(调试用)")
 	flag.Int("target", 0, "已废弃的 V2 headless 参数")
 	flag.StringVar(&appVersion, "app-version", "", "客户端版本号(壳传入,随 verify-task 上报)")
-	mode := flag.String("mode", modeAI, "初始工作模式(traditional|ai);壳按上次记忆传入")
+	mode := flag.String("mode", modeTraditional, "初始工作模式(traditional|ai);壳按上次记忆传入")
 	standalone := flag.Bool("standalone", false, "stdin 关闭时不退出(独立脚本运行)")
 	flag.Parse()
 	if m := strings.TrimSpace(strings.ToLower(*mode)); m == modeTraditional || m == modeAI {

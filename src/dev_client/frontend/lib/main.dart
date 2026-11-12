@@ -137,7 +137,7 @@ class _MergedRootState extends State<MergedRoot> with WindowListener {
       final engineExe =
           '$exeDir${Platform.pathSeparator}engine.exe';
       await bootstrap.start(engineExe, appVersion: kMergedAppVersion, channel: 'dev');
-      // 引擎默认生成模式;对齐到上次的工作模式(switchMode 幂等)。
+      // 引擎默认切片模式;对齐到上次的工作模式(switchMode 幂等)。
       await bootstrap.setMode(widget.initialWorkMode.wire);
     } catch (e) {
       bootError = '$e';

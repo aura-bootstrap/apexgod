@@ -18,8 +18,8 @@ enum WorkMode {
 
   const WorkMode(this.wire, this.label, this.badge);
 
-  /// 缺省生成模式,与单引擎默认初始模式一致。
-  static const WorkMode fallback = WorkMode.ai;
+  /// 缺省切片模式,与单引擎默认初始模式一致。
+  static const WorkMode fallback = WorkMode.traditional;
 
   static WorkMode fromWire(String? value) => WorkMode.values.firstWhere(
         (mode) => mode.wire == value,

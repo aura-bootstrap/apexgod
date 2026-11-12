@@ -8,7 +8,7 @@ enum WorkMode {
 
   const WorkMode(this.wire, this.label, this.badge);
 
-  static const WorkMode fallback = WorkMode.ai;
+  static const WorkMode fallback = WorkMode.traditional;
 
   static WorkMode fromWire(String? value) => WorkMode.values.firstWhere(
         (mode) => mode.wire == value,
