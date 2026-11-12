@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlightapi"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlightapi"
 	"fengshen-slicer/engine/internal/user/config"
 	integration "fengshen-slicer/engine/modelclient"
 )

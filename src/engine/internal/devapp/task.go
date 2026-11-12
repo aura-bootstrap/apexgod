@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/scoring"
+	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/engine/internal/dev/v3engine"

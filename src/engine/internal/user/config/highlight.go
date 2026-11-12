@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 // HighlightLocalCfg 仅包含用户设备上的媒体、字幕、转写与缓存设置。

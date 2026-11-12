@@ -2,4 +2,4 @@
 
 package highlight
 
-// DPAPI is implemented by generation_server/highlight/secret.
+// DPAPI is implemented by engine/highlight/secret.

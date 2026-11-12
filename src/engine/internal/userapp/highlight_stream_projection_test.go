@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/audio"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/audio"
+	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/user/config"
 )
 

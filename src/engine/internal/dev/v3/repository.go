@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/engine/contracts"
 	"fengshen-slicer/engine/internal/dev/v3engine"
 )
 

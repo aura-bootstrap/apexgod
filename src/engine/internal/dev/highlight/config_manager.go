@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 type ConfigManager struct {

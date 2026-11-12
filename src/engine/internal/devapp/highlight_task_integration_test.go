@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	highlightmedia "fengshen-slicer/generation_server/highlight/media"
-	"fengshen-slicer/generation_server/highlight/scoring/scoringtest"
+	"fengshen-slicer/engine/highlight/domain"
+	highlightmedia "fengshen-slicer/engine/highlight/media"
+	"fengshen-slicer/engine/highlight/scoring/scoringtest"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"

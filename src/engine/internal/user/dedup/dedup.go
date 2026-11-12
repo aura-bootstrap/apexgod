@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/duration"
+	"fengshen-slicer/engine/highlight/duration"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/store"
 )

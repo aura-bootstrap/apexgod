@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"fengshen-slicer/generation_server/highlight/catalog"
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/engine"
 	"fengshen-slicer/engine/internal/user/store"

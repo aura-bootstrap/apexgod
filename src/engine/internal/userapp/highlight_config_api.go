@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"fengshen-slicer/generation_server/highlight/secret"
+	"fengshen-slicer/engine/highlight/secret"
 	"fengshen-slicer/engine/internal/user/config"
 )
 

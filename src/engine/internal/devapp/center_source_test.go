@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/media"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/dev/engine"
 )
 

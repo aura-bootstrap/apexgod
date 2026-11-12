@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/scoring"
+	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/internal/dev/store"
 )
 

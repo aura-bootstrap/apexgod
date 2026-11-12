@@ -707,7 +707,7 @@ Invoke-Test 'source gate requires r3 and a clean worktree' {
     Assert-ReleaseSource -Version '3.0.0' -Branch 'r2' -Head $script:TestCommit
   } 'requires branch r3'
   Assert-Throws {
-    Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -StatusLines @('?? src/generation_server/') -Head $script:TestCommit
+    Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -StatusLines @('?? src/untracked_component/') -Head $script:TestCommit
   } 'clean source worktree'
 }
 

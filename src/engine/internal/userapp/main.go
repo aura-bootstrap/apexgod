@@ -25,9 +25,9 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/generation_server/highlight/audio"
-	"fengshen-slicer/generation_server/highlight/secret"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/audio"
+	"fengshen-slicer/engine/highlight/secret"
+	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/shared/fusion"

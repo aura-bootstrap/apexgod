@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/catalog"
-	"fengshen-slicer/generation_server/highlight/finalize"
-	"fengshen-slicer/generation_server/highlight/workspace"
+	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/finalize"
+	"fengshen-slicer/engine/highlight/workspace"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"

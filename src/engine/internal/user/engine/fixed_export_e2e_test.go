@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/media"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"

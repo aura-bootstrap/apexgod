@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 // 升级前保存的文件不含任何新字段；omitempty 必须保证 canonical 字节不变。

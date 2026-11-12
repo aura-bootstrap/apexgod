@@ -144,6 +144,5 @@ function Get-SharedComponentRoots {
   return [pscustomobject]@{
     ResourceCenter = Join-Path $repo 'src/resource_center'
     BillingServer = Join-Path $repo 'src/billing_server'
-    GenerationServer = Join-Path $repo 'src/generation_server'
   }
 }

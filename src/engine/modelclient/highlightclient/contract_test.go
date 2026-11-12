@@ -18,8 +18,8 @@ import (
 	"testing"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/transcript"
 )
 
 func TestStreamOptionsContractMatchesTranscript(t *testing.T) {

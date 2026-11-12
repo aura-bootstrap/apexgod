@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/engine/contracts"
 )
 
 const (

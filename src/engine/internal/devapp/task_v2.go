@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/store"

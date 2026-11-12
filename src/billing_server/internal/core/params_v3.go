@@ -29,7 +29,7 @@ var v3GenerationConfigKeys = []string{
 }
 
 // V3ServerPolicy 是 generation_auth 的 server_policy_snapshot wire DTO。
-// 字段与 generation_server/contracts.PolicySnapshot 一一对应；字段名冻结字节、毫秒和秒单位。
+// 字段与 engine/contracts.PolicySnapshot 一一对应；字段名冻结字节、毫秒和秒单位。
 type V3ServerPolicy struct {
 	Provider                 string   `json:"provider"`
 	AllowedArtifactKinds     []string `json:"allowed_artifact_kinds"`

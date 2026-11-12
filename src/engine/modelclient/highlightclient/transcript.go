@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/audio"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/audio"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/transcript"
 )
 
 // BatchTranscriber also exposes Identity for the existing transcript cache.

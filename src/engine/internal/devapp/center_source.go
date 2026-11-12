@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"fengshen-slicer/generation_server/highlight/media"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/dev/engine"
 )
 

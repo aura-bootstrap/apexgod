@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/media"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"

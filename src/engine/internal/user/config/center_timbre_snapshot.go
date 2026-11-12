@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 	integration "fengshen-slicer/engine/modelclient"
 )
 

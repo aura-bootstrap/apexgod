@@ -1,6 +1,6 @@
 package highlight
 
-import sharedsecret "fengshen-slicer/generation_server/highlight/secret"
+import sharedsecret "fengshen-slicer/engine/highlight/secret"
 
 // Keep the development backend API stable while the implementation is shared
 // with the user backend. The aliases preserve concrete types and error identity.

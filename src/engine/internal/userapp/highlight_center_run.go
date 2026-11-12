@@ -21,12 +21,12 @@ import (
 	"fengshen-slicer/engine/modelclient/highlightclient"
 	"fengshen-slicer/engine/modelclient/mediaclient"
 	"fengshen-slicer/engine/modelclient/safefs"
-	"fengshen-slicer/generation_server/highlight/catalog"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/duration"
-	"fengshen-slicer/generation_server/highlight/media"
-	"fengshen-slicer/generation_server/highlight/pipeline"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/duration"
+	"fengshen-slicer/engine/highlight/media"
+	"fengshen-slicer/engine/highlight/pipeline"
+	"fengshen-slicer/engine/highlight/transcript"
 )
 
 func runCenterTaskToCompletion(events chan<- engine.Event, run func(chan<- engine.Event) error) error {

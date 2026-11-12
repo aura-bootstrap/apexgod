@@ -23,10 +23,10 @@ import (
 	"time"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/audio"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/scoring"
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/audio"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/scoring"
+	"fengshen-slicer/engine/highlight/transcript"
 )
 
 // These are transport contract tests, not model inference tests.

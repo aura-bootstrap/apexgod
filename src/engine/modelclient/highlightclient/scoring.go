@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/scoring"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/scoring"
 )
 
 type scorer struct {

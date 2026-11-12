@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/engine/contracts"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/generationapi"
 	"fengshen-slicer/engine/internal/dev/v3"
@@ -582,17 +582,9 @@ func TestEngineExcludesServerSideInternals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list failed: %v\n%s", err, output)
 	}
-	allowedGeneration := map[string]bool{
-		"fengshen-slicer/generation_server/contracts": true,
-	}
 	for _, dependency := range strings.Fields(string(output)) {
-		sharedHighlight := strings.HasPrefix(dependency, "fengshen-slicer/generation_server/highlight/") &&
-			!strings.Contains(dependency, "scoringtest")
-		if strings.HasPrefix(dependency, "fengshen-slicer/generation_server/") && !allowedGeneration[dependency] && !sharedHighlight {
-			t.Fatalf("engine imports an unapproved generation_server package: %s", dependency)
-		}
 		for _, forbidden := range []string{
-			"generation_server/internal/worker", "minimax", "billing_server", "aws-sdk",
+			"generation_server/", "minimax", "billing_server", "aws-sdk",
 		} {
 			if strings.Contains(strings.ToLower(dependency), forbidden) {
 				t.Fatalf("dev engine must stay local; forbidden server-side dependency %s contains %s", dependency, forbidden)

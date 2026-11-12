@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 func centerExecutionFixture(t *testing.T) FrozenCenterExecution {

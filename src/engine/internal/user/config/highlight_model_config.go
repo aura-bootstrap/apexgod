@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 const (

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/engine/contracts"
 	"fengshen-slicer/engine/internal/user/generationapi"
 	"fengshen-slicer/engine/internal/user/v3store"
 )

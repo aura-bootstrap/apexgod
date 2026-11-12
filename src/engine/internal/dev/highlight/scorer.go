@@ -3,8 +3,8 @@ package highlight
 import (
 	"fmt"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/scoring"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/scoring"
 )
 
 func NewScorer(snapshot Config, plaintext []byte) (*scoring.Service, error) {

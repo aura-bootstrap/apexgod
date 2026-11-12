@@ -36,8 +36,7 @@ try {
   New-Item -ItemType Directory -Path $partRoot -Force | Out-Null
 
   $targets = @(
-    [pscustomobject]@{ Module = $shared.BillingServer; Package = './cmd/devlocal'; Binary = 'billing-devlocal.exe' },
-    [pscustomobject]@{ Module = $shared.GenerationServer; Package = './cmd/devlocal'; Binary = 'generation-devlocal.exe' }
+    [pscustomobject]@{ Module = $shared.BillingServer; Package = './cmd/devlocal'; Binary = 'billing-devlocal.exe' }
   )
   if ($IncludeTools) {
     foreach ($tool in @('mktables', 'backfillcardindex', 'keytool')) {

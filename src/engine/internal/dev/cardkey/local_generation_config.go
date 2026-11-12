@@ -2,8 +2,8 @@ package cardkey
 
 // 开发版本地模型/Provider 配置(spec 需求 5.4、附录 B、tasks T4.06/T4.07;设计决策 #3)。
 //
-// 用户版的 V3Config(生成允许范围 + UI)只在服务端下发、Provider 端点/密钥/模型只在
-// generation_server 侧 SecretsManager。开发版反转此策略:把「V3Config 生成参数 + Provider」
+// 用户版的 V3Config(生成允许范围 + UI)只在服务端下发，Provider 端点/密钥/模型不下发到用户版。
+// 开发版反转此策略:把「V3Config 生成参数 + Provider」
 // 一并落到引擎数据根的本地文件,开发者就地读写编辑、改即本地生效,不依赖任何服务端下发。
 //
 // 落盘为可读 JSON(0600)以便开发者直接手编(需求 5.4「就地读写编辑」);HTTP 读 API 对

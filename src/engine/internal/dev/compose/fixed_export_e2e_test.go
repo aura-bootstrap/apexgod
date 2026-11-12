@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/media"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"

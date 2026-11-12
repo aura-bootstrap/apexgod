@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/transcript"
+	"fengshen-slicer/engine/highlight/transcript"
 )
 
 func TestStreamingBackendJobFailureIsFatal(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/user/store"
 )
 

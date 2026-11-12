@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/secret"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/secret"
 )
 
 // HighlightConfigManager stores public model configuration separately from the

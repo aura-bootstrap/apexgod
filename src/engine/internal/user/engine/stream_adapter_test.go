@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/catalog"
-	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/domain"
 )
 
 type mockSubmitter struct {

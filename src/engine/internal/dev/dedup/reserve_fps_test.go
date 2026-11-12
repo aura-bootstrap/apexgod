@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/duration"
+	"fengshen-slicer/engine/highlight/duration"
 	"fengshen-slicer/engine/internal/dev/config"
 )
 

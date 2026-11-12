@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/generation_server/contracts"
+	"fengshen-slicer/engine/contracts"
 	"fengshen-slicer/engine/internal/user/generationapi"
 )
 

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/secret"
+	"fengshen-slicer/engine/highlight/secret"
 	"testing"
 
 	"fengshen-slicer/engine/internal/user/config"

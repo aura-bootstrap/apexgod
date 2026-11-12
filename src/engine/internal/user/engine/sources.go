@@ -15,8 +15,8 @@ import (
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/master"
 	"fengshen-slicer/engine/internal/user/timbre"
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/workspace"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/workspace"
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。
