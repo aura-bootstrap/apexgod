@@ -190,7 +190,7 @@ final configPages = <ConfigPage>[
     ]),
   ], serverManaged: true),
   ConfigPage('clip', '裁剪', '选择裁剪模式与截取时长，修改后保存配置，再新建任务', [
-    FieldGroup('裁剪', '本地选择优先；服务端不再下发裁剪模式', [
+    FieldGroup('裁剪', '完整视频 / 连续窗口 / 随机分段', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
           optionLabels: {
