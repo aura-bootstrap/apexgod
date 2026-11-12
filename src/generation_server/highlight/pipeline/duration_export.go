@@ -42,7 +42,7 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 	coverage := a.Coverage
 	if validateExportOptions(o) != nil || tr.Validate() != nil || a.EpisodeNumber != h.EpisodeNumber || !a.VAD.Reliable || a.VAD.Validate() != nil ||
 		!coverage.Complete || !domain.Finite(mediaDuration) || !domain.Finite(a.DurationSec) ||
-		!domain.ValidRange(coverage.StartSec, coverage.EndSec) || coverage.EndSec > a.DurationSec || a.DurationSec > mediaDuration ||
+		!domain.ValidRange(coverage.StartSec, coverage.EndSec) || coverage.EndSec > a.DurationSec || math.Abs(a.DurationSec-mediaDuration) > audio.DefaultMaxTimelineDriftSec ||
 		h.StartSec < coverage.StartSec || h.EndSec > coverage.EndSec {
 		return fail()
 	}

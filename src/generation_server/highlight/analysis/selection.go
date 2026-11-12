@@ -19,20 +19,6 @@ func SelectGlobalWithOptions(highlights []domain.HighlightSegment, maxPerEpisode
 	return SelectGlobalWithEpisodeMinimum(highlights, maxPerEpisode, 0, target, options)
 }
 
-func EffectiveTarget(target, episodeCount, minPerEpisode int) int {
-	if target < 0 {
-		target = 0
-	}
-	if target == 0 || episodeCount <= 0 || minPerEpisode <= 0 {
-		return target
-	}
-	required := episodeCount * minPerEpisode
-	if required > target {
-		return required
-	}
-	return target
-}
-
 func SelectGlobalWithEpisodeMinimum(highlights []domain.HighlightSegment, maxPerEpisode, minPerEpisode, target int, options Options) (selected []domain.HighlightSegment, duplicates, limited int) {
 	if target < 0 {
 		target = 0

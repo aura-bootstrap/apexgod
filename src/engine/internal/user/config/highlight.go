@@ -198,6 +198,17 @@ func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
 	if err := domain.DecodeCenterJSON(data, &decoded); err != nil {
 		return err
 	}
+	var fields struct {
+		Analysis map[string]json.RawMessage `json:"analysis"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if domain.IsAudioTextAnalysis(domain.AnalysisChain(decoded.AnalysisChain)) {
+		if _, exists := fields.Analysis["min_highlights_per_episode"]; !exists {
+			decoded.Analysis.MinHighlightsPerEpisode = 1
+		}
+	}
 	candidate := FrozenCenterExecution(decoded)
 	if err := candidate.Validate(); err != nil {
 		return err

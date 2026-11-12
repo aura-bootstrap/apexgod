@@ -141,6 +141,41 @@ func TestVariableExportDurationUsesShortestCompleteSingleInterval(t *testing.T) 
 	}
 }
 
+func TestExportDurationToleratesValidatedPCMTimelineDrift(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		drift float64
+		valid bool
+	}{
+		{name: "pcm_slightly_longer_than_container", drift: 0.002687, valid: true},
+		{name: "pcm_slightly_shorter_than_container", drift: -0.002687, valid: true},
+		{name: "pcm_excessively_longer_than_container", drift: audio.DefaultMaxTimelineDriftSec + 0.001},
+		{name: "pcm_excessively_shorter_than_container", drift: -audio.DefaultMaxTimelineDriftSec - 0.001},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, tr, a, c := exportFixture(t)
+			if tc.drift < 0 {
+				a = audioTextAnalysis(1, 120+tc.drift, tr)
+			} else {
+				a.DurationSec = 120 + tc.drift
+			}
+			scorer := &audioTextScorer{}
+			dependencies := Dependencies{
+				Scorer: scorer,
+				Media:  exportFrameMedia{Client: &audioTextMedia{duration: 120}, fps: o.ExportFPS},
+			}
+			result := evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1, VideoPath: "E01.mp4"}, t.TempDir(), tr, c, a, 120, 0, o, dependencies)
+			if !tc.valid {
+				exportUnachievable(t, result)
+				return
+			}
+			if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 2 {
+				t.Fatalf("validated PCM drift rejected export: %+v requests=%d diagnostics=%v", result.evaluation, len(scorer.requests), result.diagnostics)
+			}
+		})
+	}
+}
+
 func TestExportDurationRejectsMissingOrUnsafeEvidence(t *testing.T) {
 	for _, scenario := range []string{"source_short", "event_long", "no_silence", "outside_coverage", "crossing_sentence", "crossing_word", "overlap", "stream_future"} {
 		t.Run(scenario, func(t *testing.T) {

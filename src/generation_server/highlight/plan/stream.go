@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"fengshen-slicer/generation_server/highlight/analysis"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
@@ -107,7 +106,6 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	if err != nil {
 		return StreamResult{}, err
 	}
-	options.Target = analysis.EffectiveTarget(options.Target, len(episodes), options.MinHighlightsPerEpisode)
 
 	store := catalog.NewStreamStore(request.WorkDir)
 	executionSHA256, err := request.Execution.StreamIdentitySHA256()

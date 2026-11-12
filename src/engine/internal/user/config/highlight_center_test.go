@@ -86,6 +86,47 @@ func TestCenterExecutionRoundTripAndOldRecoveryGate(t *testing.T) {
 	}
 }
 
+func TestCenterExecutionDefaultsMissingEpisodeMinimum(t *testing.T) {
+	frozen := centerExecutionFixture(t)
+	raw, err := MarshalFrozenCenterExecution(frozen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	var analysis map[string]json.RawMessage
+	if err := json.Unmarshal(object["analysis"], &analysis); err != nil {
+		t.Fatal(err)
+	}
+	delete(analysis, "min_highlights_per_episode")
+	object["analysis"], err = json.Marshal(analysis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeFrozenCenterExecution(legacy)
+	if err != nil || decoded.Analysis.MinHighlightsPerEpisode != 1 {
+		t.Fatalf("missing episode minimum did not default to one: %+v %v", decoded.Analysis, err)
+	}
+	analysis["min_highlights_per_episode"] = json.RawMessage(`0`)
+	object["analysis"], err = json.Marshal(analysis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicitZero, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeFrozenCenterExecution(explicitZero); err == nil {
+		t.Fatal("explicit zero episode minimum was accepted")
+	}
+}
+
 func TestCenterTaskLocalRestoration(t *testing.T) {
 	local, err := MarshalTaskSnapshot(DefaultLocal(), "highlight", 1)
 	if err != nil {

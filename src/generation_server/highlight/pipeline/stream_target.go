@@ -80,15 +80,7 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 }
 
 func (c *TargetCoordinator) targetMetLocked() bool {
-	if c.target <= 0 || len(c.selected) < c.target {
-		return false
-	}
-	for episode := 1; episode <= c.episodeCount; episode++ {
-		if c.perEpisode[episode] < c.minPerEpisode {
-			return false
-		}
-	}
-	return true
+	return c.target > 0 && len(c.selected) >= c.target
 }
 
 func (c *TargetCoordinator) targetSlotUnavailableLocked(episode int) bool {

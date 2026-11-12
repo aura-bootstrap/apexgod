@@ -286,7 +286,6 @@ func prepareAnalysis(episodes []domain.Episode, options Options, dependencies De
 }
 
 func analyze(ctx context.Context, episodes []domain.Episode, options Options, dependencies Dependencies, initialWarnings []string) (state analysisState, returnErr error) {
-	options.Target = analysis.EffectiveTarget(options.Target, len(episodes), options.MinHighlightsPerEpisode)
 	summary := domain.NewAnalysisSummary(len(episodes), options.MinHighlightScore, options.MinCompletenessScore)
 	summary.Target = options.Target
 	state.result = AnalysisResult{

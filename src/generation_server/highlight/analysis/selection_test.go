@@ -54,17 +54,14 @@ func TestSelectGlobalReservesEpisodeMinimumBeforeGlobalScores(t *testing.T) {
 		titledHighlight(1, 20, 30, 0.98, "E1 second"),
 		titledHighlight(2, 0, 10, 0.70, "E2 required"),
 	}
-	target := EffectiveTarget(1, 2, 1)
-	if target != 2 {
-		t.Fatalf("effective target = %d, want 2", target)
-	}
-	selected, _, limited := SelectGlobalWithEpisodeMinimum(input, 5, 1, target, Options{})
+	selected, _, limited := SelectGlobalWithEpisodeMinimum(input, 5, 1, 2, Options{})
 	want := []string{"E1 high", "E2 required"}
 	if !reflect.DeepEqual(selectionTitles(selected), want) || limited != 1 {
 		t.Fatalf("selected=%v limited=%d", selectionTitles(selected), limited)
 	}
-	if got := EffectiveTarget(0, 2, 1); got != 0 {
-		t.Fatalf("unlimited target changed to %d", got)
+	selected, _, limited = SelectGlobalWithEpisodeMinimum(input, 5, 1, 1, Options{})
+	if want := []string{"E1 high"}; !reflect.DeepEqual(selectionTitles(selected), want) || limited != 2 {
+		t.Fatalf("global target must not expand for episode minimum: selected=%v limited=%d", selectionTitles(selected), limited)
 	}
 }
 

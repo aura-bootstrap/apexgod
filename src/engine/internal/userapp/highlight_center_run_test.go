@@ -649,7 +649,7 @@ func TestCenterPipelineProjection(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
 	options := pipeline.Options{CandidateWorkers: 3, MinHighlightScore: .9, MinCompletenessScore: .95}
 	applyCenterPipelineOptions(&options, snapshot)
-	if options.ExportDurationSec != 0 || options.ExportMinDurationSec != 3 || options.ExportMaxDurationSec != 60 || options.ExportFPS.Num != 30 || options.ExportFPS.Den != 1 || options.RequireLocalVision || options.AnalysisChain != domain.AnalysisChainAudioTextV1 || options.CandidateWorkers != 3 || options.MinHighlightScore != .9 || options.MinCompletenessScore != .95 {
+	if options.ExportDurationSec != 0 || options.ExportMinDurationSec != 3 || options.ExportMaxDurationSec != 60 || options.ExportFPS.Num != 30 || options.ExportFPS.Den != 1 || options.RequireLocalVision || options.AnalysisChain != domain.AnalysisChainAudioTextV1 || options.CandidateWorkers != 1 || options.MinHighlightScore != .9 || options.MinCompletenessScore != .95 {
 		t.Fatalf("projection=%+v", options)
 	}
 	snapshot.VisionEnabled = true

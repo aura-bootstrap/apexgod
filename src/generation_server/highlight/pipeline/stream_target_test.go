@@ -142,6 +142,25 @@ func TestTargetCoordinatorReachedTargetCancelsOnlyAnalysisAndDropsInflight(t *te
 	}
 }
 
+func TestTargetCoordinatorGlobalTargetStopsWithoutLaterEpisodeMinimum(t *testing.T) {
+	var targetCalls atomic.Int32
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 1, EpisodeCount: 2, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5,
+		OnTargetReached: func() { targetCalls.Add(1) },
+	})
+	selected, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(1, 10, 0.9, "第一集首条")))
+	if err != nil || len(selected) != 1 || !coordinator.TargetReached() || targetCalls.Load() != 1 {
+		t.Fatalf("global target did not stop at first selection: %+v %v reached=%v calls=%d", selected, err, coordinator.TargetReached(), targetCalls.Load())
+	}
+	inflight, err := coordinator.Commit(context.Background(), resolvedStreamResult(1, source, streamHighlight(20, 30, 0.8, "不应补位")))
+	if err != nil || len(inflight) != 0 {
+		t.Fatalf("inflight selection continued after target: %+v %v", inflight, err)
+	}
+	if summary := coordinator.Summary(false); summary.Target != 1 || summary.SelectedEvents != 1 || summary.TargetShortfall != 0 {
+		t.Fatalf("global target summary = %+v", summary)
+	}
+}
+
 func TestTargetCoordinatorReservesMinimumForLaterEpisodes(t *testing.T) {
 	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{
 		Target: 2, EpisodeCount: 2, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5,
