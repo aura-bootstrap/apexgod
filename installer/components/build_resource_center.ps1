@@ -1,18 +1,13 @@
 # Resource center component build (static resources).
 #
-# Stages the small tracked asset groups physically and records a bill of
-# materials for the heavy ones. The fusion PNGs stay referenced: assembly copies
-# them straight from their canonical location and verifies the recorded count.
-#
-# src/resource_center/manifest.json is the only source of truth for what ships.
+# The repository assets/ tree is the single source of truth. Each group below
+# maps one top-level assets directory to its release destination. The heavy
+# fusion PNGs are referenced, not staged: assembly copies them straight from
+# assets/ and checks the recorded file count.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
-  [Parameter(Mandatory = $true)][string]$Output,
-  # '' = leave fusion resolution to the caller's environment; 'none' = slim part
-  # (metadata only); any other value must be an existing directory holding
-  # mode1/ and mode2/.
-  [string]$FusionResourceDir = ''
+  [Parameter(Mandatory = $true)][string]$Output
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,16 +23,30 @@ try {
 
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('resource_center')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
-  $shared = Get-SharedComponentRoots -Root $repo
+  $assetsRoot = Join-Path $repo 'assets'
 
-  $manifestPath = Join-Path $shared.ResourceCenter 'manifest.json'
-  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-    throw "Missing resource-center manifest: $manifestPath"
-  }
-  $resourceManifest = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
-  if ([int]$resourceManifest.schema -ne 1) {
-    throw "Unsupported resource-center manifest schema: $($resourceManifest.schema)"
-  }
+  $groups = @(
+    [pscustomobject]@{
+      id = 'voices'; source = 'voices'; dest = 'voices'; verification = 'sha256'
+      include = @('manifest.json', '*.wav')
+    },
+    [pscustomobject]@{
+      id = 'fonts'; source = 'fonts'; dest = 'fonts'; verification = 'sha256'
+      include = @('*.ttf', '*.otf', '*.ttc')
+    },
+    [pscustomobject]@{
+      id = 'template_fusion_metadata'; source = 'template_fusion_metadata'; dest = 'data/template_fusion'
+      verification = 'sha256'; include = @('README.md', 'manifest.json')
+    },
+    [pscustomobject]@{
+      id = 'template_fusion_assets'; source = 'template_fusion_assets'; dest = 'data/template_fusion'
+      verification = 'filecount'; fusion = $true
+    },
+    [pscustomobject]@{
+      id = 'runtime_bins'; source = 'runtime_bins'; dest = 'bin'; verification = 'sha256'
+      include = @('ffmpeg.exe', 'ffprobe.exe')
+    }
+  )
 
   $partRoot = Join-Path $outputRoot 'resource-center'
   New-Item -ItemType Directory -Path $partRoot -Force | Out-Null
@@ -47,65 +56,14 @@ try {
   $stagedCount = 0
   $stagedBytes = [long]0
 
-  foreach ($group in @($resourceManifest.groups)) {
+  foreach ($group in $groups) {
     $groupId = [string]$group.id
     $dest = [string]$group.dest
-    $required = [bool]$group.required
     $verification = [string]$group.verification
-
-    # A group may be limited to specific channels. No group uses it today, but the
-    # filter is kept and pinned by tests so a channel-specific asset stays a
-    # declaration instead of a new branch in this loop.
-    $groupChannels = @($group.channels | Where-Object { -not [string]::IsNullOrEmpty([string]$_) })
-    if ($groupChannels.Count -gt 0 -and $groupChannels -cnotcontains $Channel) {
-      $bomGroups += [pscustomobject]@{
-        id = $groupId; dest = $dest; verification = $verification
-        status = 'skipped'; source_root = ''; file_count = 0; bytes = 0
-        files = @(); entries = @(); sampled = @()
-      }
-      Write-Output "  [$groupId] skipped (channels: $($groupChannels -join ','))"
-      continue
+    $sourceRoot = Join-Path $assetsRoot ([string]$group.source)
+    if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
+      throw "Resource group '$groupId' source is missing: $sourceRoot"
     }
-
-    # Resolve the source root for this group.
-    $sourceRoot = $null
-    $skipped = $false
-    if ([string]$group.resolve -ceq 'repo_relative') {
-      $relative = [string]$group.source
-      $sourceRoot = Join-Path $repo $relative
-      if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
-        if ($required) { throw "Resource group '$groupId' source is missing: $sourceRoot" }
-        $skipped = $true
-      }
-    } elseif ([string]$group.resolve -ceq 'external') {
-      $disableValue = [string]$group.disable_value
-      if ($FusionResourceDir -ceq $disableValue) {
-        $skipped = $true
-      } elseif ([string]::IsNullOrEmpty($FusionResourceDir)) {
-        if ($required) {
-          throw "Resource group '$groupId' needs -$($group.external_key); pass a directory or '$disableValue' for a slim part."
-        }
-        $skipped = $true
-      } else {
-        $sourceRoot = [IO.Path]::GetFullPath($FusionResourceDir)
-        if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
-          throw "Resource group '$groupId' external source is missing: $sourceRoot"
-        }
-      }
-    } else {
-      throw "Resource group '$groupId' has unknown resolve rule '$($group.resolve)'."
-    }
-
-    if ($skipped) {
-      $bomGroups += [pscustomobject]@{
-        id = $groupId; dest = $dest; verification = $verification
-        status = 'skipped'; source_root = ''; file_count = 0; bytes = 0
-        files = @(); entries = @(); sampled = @()
-      }
-      Write-Output "  [$groupId] skipped"
-      continue
-    }
-
     $destAbs = Join-Path $partRoot $dest
 
     if ($verification -ceq 'sha256') {
@@ -141,70 +99,27 @@ try {
       continue
     }
 
-    if ($verification -ceq 'count') {
-      $entryRecords = @()
-      $totalCount = 0
-      foreach ($entry in @($group.entries)) {
-        $rel = [string]$entry.rel
-        $glob = [string]$entry.glob
-        $expected = [int]$entry.expected_count
-        $entryRoot = Join-Path $sourceRoot $rel
-        if (-not (Test-Path -LiteralPath $entryRoot -PathType Container)) {
-          throw "Resource group '$groupId' entry directory is missing: $entryRoot"
-        }
-        $found = @(Get-ChildItem -LiteralPath $entryRoot -Filter $glob -File -Force)
-        if ($found.Count -ne $expected) {
-          throw "Resource group '$groupId' entry '$rel' expected $expected $glob file(s), found $($found.Count) under $entryRoot."
-        }
-        $totalCount += $found.Count
-        $entryRecords += [pscustomobject]@{
-          rel = $rel; glob = $glob; expected_count = $expected; file_count = $found.Count
-          source_root = $entryRoot; dest_rel = ($dest.TrimEnd('/') + '/' + $rel)
-        }
-      }
-      $bomGroups += [pscustomobject]@{
-        id = $groupId; dest = $dest; verification = 'count'; status = 'referenced'
-        source_root = $sourceRoot; file_count = $totalCount; bytes = 0
-        files = @(); entries = @($entryRecords); sampled = @()
-      }
-      Write-Output "  [$groupId] referenced $totalCount file(s) -> $dest"
-      continue
-    }
-
     if ($verification -ceq 'filecount') {
       $entryRecords = @()
-      $sampled = @()
       $totalCount = 0
-      foreach ($entry in @($group.entries)) {
-        $rel = [string]$entry.rel
-        $entryRoot = Join-Path $sourceRoot $rel
-        if (-not (Test-Path -LiteralPath $entryRoot -PathType Container)) {
-          if ($required) { throw "Resource group '$groupId' payload directory is missing: $entryRoot" }
-          $entryRecords += [pscustomobject]@{ rel = $rel; source_root = $entryRoot; dest_rel = ($dest.TrimEnd('/') + '/' + $rel); file_count = 0; missing = $true }
-          continue
+      foreach ($directory in @(Get-ChildItem -LiteralPath $sourceRoot -Directory -Force | Sort-Object Name)) {
+        $count = @(Get-ChildItem -LiteralPath $directory.FullName -Recurse -File -Force).Count
+        if ($count -eq 0) {
+          throw "Resource group '$groupId' entry '$($directory.Name)' is empty: $($directory.FullName)"
         }
-        $count = @(Get-ChildItem -LiteralPath $entryRoot -Recurse -File -Force).Count
         $totalCount += $count
         $entryRecords += [pscustomobject]@{
-          rel = $rel; source_root = $entryRoot; dest_rel = ($dest.TrimEnd('/') + '/' + $rel)
-          file_count = $count; missing = $false
+          rel = $directory.Name; source_root = $directory.FullName
+          dest_rel = ($dest.TrimEnd('/') + '/' + $directory.Name); file_count = $count; missing = $false
         }
       }
-      foreach ($sample in @($group.sample)) {
-        $samplePath = Join-Path $sourceRoot ([string]$sample)
-        if (Test-Path -LiteralPath $samplePath -PathType Leaf) {
-          $sampled += [pscustomobject]@{ path = [string]$sample; sha256 = (Get-ComponentSha256 -Path $samplePath) }
-        } elseif ($required) {
-          throw "Resource group '$groupId' sample file is missing: $samplePath"
-        }
-      }
-      if ($required -and $totalCount -eq 0) {
+      if ($totalCount -eq 0) {
         throw "Resource group '$groupId' resolved to an empty payload under $sourceRoot."
       }
       $bomGroups += [pscustomobject]@{
-        id = $groupId; dest = $dest; verification = 'filecount'; status = 'referenced'
+        id = $groupId; dest = $dest; verification = 'filecount'; status = 'referenced'; fusion = [bool]$group.fusion
         source_root = $sourceRoot; file_count = $totalCount; bytes = 0
-        files = @(); entries = @($entryRecords); sampled = @($sampled)
+        files = @(); entries = @($entryRecords); sampled = @()
       }
       Write-Output "  [$groupId] referenced $totalCount file(s) -> $dest"
       continue
@@ -214,8 +129,7 @@ try {
   }
 
   $extra = [pscustomobject]@{
-    manifest_path = $manifestPath
-    fusion_resource_dir = $FusionResourceDir
+    assets_root = $assetsRoot
     staged_file_count = $stagedCount
     staged_bytes = $stagedBytes
     groups = @($bomGroups)

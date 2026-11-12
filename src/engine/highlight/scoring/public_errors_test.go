@@ -70,7 +70,7 @@ func TestPublicAudioTextErrorClassifications(t *testing.T) {
 }
 
 func TestSharedErrorContractMatchesGoStableCodes(t *testing.T) {
-	data, err := os.ReadFile("../../../testdata/highlight_error_contract.json")
+	data, err := os.ReadFile("../../../../tests/highlight_error_contract.json")
 	if err != nil {
 		t.Fatal(err)
 	}

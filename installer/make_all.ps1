@@ -1,10 +1,5 @@
 ﻿[CmdletBinding()]
 param(
-  [switch]$WithWeb,
-  [switch]$WithAndroid,
-  # '' = FENGSHEN_FUSION_RESOURCE_DIR, else the sibling
-  # fengshen-slicer-assets/template_fusion; 'none' = slim part.
-  [string]$FusionResourceDir = '',
   # Component names whose build is skipped in favour of the part already under the
   # commit-keyed parts root. Assembly still re-hashes every declared artifact and
   # rejects any part whose source_commit is not this HEAD, so reuse cannot smuggle
@@ -249,41 +244,6 @@ function Assert-WindowsVersion {
   }
 }
 
-function Copy-DirectoryContents {
-  param([string]$Source, [string]$Destination)
-  if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
-    throw "Missing directory: $Source"
-  }
-  New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-  foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
-    Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse -Force
-  }
-}
-
-# The fusion PNGs reach the release through the resource-center part. '' keeps the
-# documented resolution order (environment, then the sibling assets checkout);
-# 'none' stages a part without them.
-function Resolve-FusionResourceDir {
-  param(
-    [Parameter(Mandatory = $true)][string]$Root,
-    [string]$Explicit = ''
-  )
-
-  if ($Explicit -ceq 'none') { return 'none' }
-  if (-not [string]::IsNullOrEmpty($Explicit)) {
-    $resolved = [IO.Path]::GetFullPath($Explicit)
-    if (-not (Test-Path -LiteralPath $resolved -PathType Container)) {
-      throw "Fusion resource directory does not exist: $resolved"
-    }
-    return $resolved
-  }
-  $fromEnvironment = [string]$env:FENGSHEN_FUSION_RESOURCE_DIR
-  if (-not [string]::IsNullOrEmpty($fromEnvironment)) {
-    return [IO.Path]::GetFullPath($fromEnvironment)
-  }
-  return [IO.Path]::GetFullPath((Join-Path $Root '..\fengshen-slicer-assets\template_fusion'))
-}
-
 # Parts live outside the ephemeral workRoot, keyed by the commit they were built
 # from, because -SkipComponents promises reuse for single-channel repackaging.
 # workRoot still holds release/, output/ and package/ and is always removed, so a
@@ -472,7 +432,6 @@ function Build-WindowsChannel {
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][int]$Build,
     [Parameter(Mandatory = $true)][string]$SourceCommit,
-    [string]$FusionResourceDir = '',
     [string[]]$SkipComponents = @()
   )
 
@@ -528,7 +487,7 @@ function Build-WindowsChannel {
     } else {
       Clear-ComponentPart -Component 'resource_center' -PartOutput $resourcePart
       $resourceManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_resource_center.ps1') -Sentinel 'BUILD_RESOURCE_CENTER_OK' -Output $resourcePart -Arguments @{
-        Channel = $channel; Output = $resourcePart; FusionResourceDir = $FusionResourceDir
+        Channel = $channel; Output = $resourcePart
       }
     }
     $partRecords += New-ComponentPartRecord -Component 'resource_center' -PartOutput $resourcePart -Manifest $resourceManifest
@@ -781,40 +740,6 @@ function Assert-ReleaseGroup {
   return $manifest
 }
 
-function Assert-WebVersionMetadata {
-  param(
-    [Parameter(Mandatory = $true)][string]$WebDirectory,
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][int]$Build
-  )
-
-  $path = Join-Path $WebDirectory 'version.json'
-  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-    throw "Missing generated Web version metadata: $path"
-  }
-  $metadata = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-  if ([string]$metadata.version -cne $Version -or
-      [string]$metadata.build_number -cne [string]$Build) {
-    throw "Web version drift: expected $Version+$Build, found $($metadata.version)+$($metadata.build_number)."
-  }
-}
-
-function Assert-AndroidVersionMetadata {
-  param(
-    [Parameter(Mandatory = $true)][string]$BadgingText,
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][int]$Build
-  )
-
-  $code = [regex]::Match($BadgingText, "versionCode='(?<value>[0-9]+)'")
-  $name = [regex]::Match($BadgingText, "versionName='(?<value>[^']+)'")
-  if (-not $code.Success -or -not $name.Success -or
-      $code.Groups['value'].Value -cne [string]$Build -or
-      $name.Groups['value'].Value -cne $Version) {
-    throw "Android version drift: expected versionCode=$Build and versionName=$Version."
-  }
-}
-
 function New-ZipFromDirectory {
   param([string]$SourceDirectory, [string]$DestinationPath)
   Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -824,83 +749,6 @@ function New-ZipFromDirectory {
     [IO.Compression.CompressionLevel]::Optimal,
     $false
   )
-}
-
-function Build-AdminWeb {
-  param(
-    [Parameter(Mandatory = $true)]$Definition,
-    [Parameter(Mandatory = $true)][string]$WorkRoot,
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][int]$Build
-  )
-
-  $started = [DateTime]::UtcNow
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @('clean')
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @(
-    'build', 'web', '--release', '--build-name', $Version, '--build-number', [string]$Build
-  )
-  $source = Join-Path $Definition.FrontendDir 'build/web'
-  $versionPath = Join-Path $source 'version.json'
-  Assert-FreshFile -Path $versionPath -NotBefore $started
-  Assert-WebVersionMetadata -WebDirectory $source -Version $Version -Build $Build
-  $stage = Join-Path $WorkRoot 'admin-web'
-  Copy-DirectoryContents -Source $source -Destination $stage
-  Assert-WebVersionMetadata -WebDirectory $stage -Version $Version -Build $Build
-  $name = "fengshen-admin-web-v$Version+$Build.zip"
-  New-ZipFromDirectory -SourceDirectory $stage -DestinationPath (Join-Path $Definition.OutputDir $name)
-  return $name
-}
-
-function Resolve-Aapt {
-  $command = Get-Command aapt -ErrorAction SilentlyContinue
-  if ($null -ne $command) {
-    return $command.Source
-  }
-  foreach ($sdk in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)) {
-    if ([string]::IsNullOrWhiteSpace($sdk)) {
-      continue
-    }
-    $buildTools = Join-Path $sdk 'build-tools'
-    if (-not (Test-Path -LiteralPath $buildTools -PathType Container)) {
-      continue
-    }
-    foreach ($directory in @(Get-ChildItem -LiteralPath $buildTools -Directory | Sort-Object Name -Descending)) {
-      $candidate = Join-Path $directory.FullName 'aapt.exe'
-      if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-        return $candidate
-      }
-    }
-  }
-  throw 'Android packaging requires aapt from the existing Android SDK.'
-}
-
-function Build-AdminAndroid {
-  param(
-    [Parameter(Mandatory = $true)]$Definition,
-    [Parameter(Mandatory = $true)][string]$Version,
-    [Parameter(Mandatory = $true)][int]$Build
-  )
-
-  $started = [DateTime]::UtcNow
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @('clean')
-  Invoke-Native -FilePath 'flutter' -WorkingDirectory $Definition.FrontendDir -Arguments @(
-    'build', 'apk', '--release', '--build-name', $Version, '--build-number', [string]$Build
-  )
-  $apk = Join-Path $Definition.FrontendDir 'build/app/outputs/flutter-apk/app-release.apk'
-  Assert-FreshFile -Path $apk -NotBefore $started
-  $aapt = Resolve-Aapt
-  $badging = @(& $aapt dump badging $apk)
-  if ($LASTEXITCODE -ne 0) {
-    throw "aapt failed with exit code $LASTEXITCODE."
-  }
-  Assert-AndroidVersionMetadata -BadgingText ($badging -join "`n") -Version $Version -Build $Build
-  $name = "fengshen-admin-android-v$Version+$Build.apk"
-  $destination = Join-Path $Definition.OutputDir $name
-  Copy-Item -LiteralPath $apk -Destination $destination
-  if ((Get-Sha256 -Path $apk) -cne (Get-Sha256 -Path $destination)) {
-    throw 'Android APK deployment hash mismatch.'
-  }
-  return $name
 }
 
 function Assert-ZipArtifacts {
@@ -956,9 +804,6 @@ function Assert-ZipArtifacts {
 
 function Invoke-MakeAll {
   param(
-    [switch]$IncludeWeb,
-    [switch]$IncludeAndroid,
-    [string]$FusionResourceDir = '',
     [string[]]$SkipComponents = @()
   )
 
@@ -995,31 +840,14 @@ function Invoke-MakeAll {
   $succeeded = $false
   New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
   try {
-    $fusionResourceDir = Resolve-FusionResourceDir -Root $root -Explicit $FusionResourceDir
-    Write-Host "Fusion resources: $fusionResourceDir"
     Write-Host "Component parts: $partsRoot"
 
     $definitions = Get-ChannelDefinitions -Root $root -WorkRoot $workRoot -PartsRoot $partsRoot -Version $truth.Version -Build $truth.Build
     $receipts = @()
     foreach ($definition in $definitions) {
       $evidence = Build-WindowsChannel -Root $root -Definition $definition -Version $truth.Version -Build $truth.Build `
-        -SourceCommit $head -FusionResourceDir $fusionResourceDir -SkipComponents $SkipComponents
+        -SourceCommit $head -SkipComponents $SkipComponents
       $receipts += New-ChannelReceipt -Definition $definition -Evidence $evidence -Version $truth.Version -Build $truth.Build -SourceCommit $head
-    }
-
-    if ($IncludeWeb -or $IncludeAndroid) {
-      $adminDefinition = @($definitions | Where-Object { $_.Channel -ceq 'admin' })[0]
-      $adminReceipt = @($receipts | Where-Object { $_.Definition.Channel -ceq 'admin' })[0]
-      if ($IncludeWeb) {
-        $webName = Build-AdminWeb -Definition $adminDefinition -WorkRoot $workRoot -Version $truth.Version -Build $truth.Build
-        Add-ChannelExtraArtifact -Receipt $adminReceipt -Name $webName
-        Assert-HeadUnchanged -Expected $head -Actual (Get-CurrentHead -Root $root)
-      }
-      if ($IncludeAndroid) {
-        $androidName = Build-AdminAndroid -Definition $adminDefinition -Version $truth.Version -Build $truth.Build
-        Add-ChannelExtraArtifact -Receipt $adminReceipt -Name $androidName
-        Assert-HeadUnchanged -Expected $head -Actual (Get-CurrentHead -Root $root)
-      }
     }
 
     $manifest = Assert-ReleaseGroup -Receipts $receipts -Version $truth.Version -Build $truth.Build -SourceCommit $head -SecretCanaries @(Read-ReleaseSecretCanaries)
@@ -1057,6 +885,5 @@ function Invoke-MakeAll {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-  Invoke-MakeAll -IncludeWeb:$WithWeb -IncludeAndroid:$WithAndroid `
-    -FusionResourceDir $FusionResourceDir -SkipComponents $SkipComponents
+  Invoke-MakeAll -SkipComponents $SkipComponents
 }

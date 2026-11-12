@@ -71,8 +71,7 @@ try {
   if ($packaged -ccontains 'resource_center') {
     $fallback = ''
     if ([string]::IsNullOrEmpty($ResourceCenterPart)) {
-      $shared = Get-SharedComponentRoots -Root $repo
-      $fallback = Join-Path $shared.ResourceCenter 'fonts'
+      $fallback = Join-Path $repo 'assets/fonts'
     }
     Sync-InstallerFonts -ReleaseDir $ReleaseDir -ResourceCenterPart $ResourceCenterPart -FallbackSourceDir $fallback
   }

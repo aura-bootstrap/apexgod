@@ -136,13 +136,12 @@ function Get-ChannelDefinition {
   return $match[0]
 }
 
-# Source directories of the two shared public components under src/.
+# Source directory of the shared public component under src/.
 function Get-SharedComponentRoots {
   param([Parameter(Mandatory = $true)][string]$Root)
 
   $repo = [IO.Path]::GetFullPath($Root)
   return [pscustomobject]@{
-    ResourceCenter = Join-Path $repo 'src/resource_center'
     BillingServer = Join-Path $repo 'src/billing_server'
   }
 }

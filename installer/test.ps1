@@ -392,11 +392,10 @@ function New-AssemblyFixture {
         files = @($voiceRecords); entries = @(); sampled = @()
       },
       [pscustomobject]@{
-        id = 'template_fusion_assets'; dest = 'data/template_fusion'; verification = 'count'; status = 'referenced'
+        id = 'template_fusion_assets'; dest = 'data/template_fusion'; verification = 'filecount'; status = 'referenced'; fusion = $true
         source_root = (Split-Path -Parent $fusionRoot); file_count = 2; bytes = 0
         files = @(); entries = @([pscustomobject]@{
-          rel = 'mode1'; glob = '*.png'; expected_count = 2; file_count = 2
-          source_root = $fusionRoot; dest_rel = 'data/template_fusion/mode1'
+          rel = 'mode1'; source_root = $fusionRoot; dest_rel = 'data/template_fusion/mode1'; file_count = 2; missing = $false
         }); sampled = @()
       },
       [pscustomobject]@{
@@ -413,7 +412,7 @@ function New-AssemblyFixture {
       -SourceCommit $SourceCommit -PartRoot $resourcePart -PartDir 'resource-center' `
       -ArtifactPaths @('resource-center/voices/manifest.json', 'resource-center/voices/a.wav') `
       -Extra ([pscustomobject]@{
-        manifest_path = (Join-Path $script:RepoRoot 'src/resource_center/manifest.json')
+        assets_root = (Join-Path $script:RepoRoot 'assets')
         staged_file_count = 2
         groups = @($groups)
       })) | Out-Null
@@ -855,24 +854,6 @@ Invoke-Test 'no installer packages a sidecar tree' {
   }
 }
 
-Invoke-Test 'Web and Android generated metadata are checked for both fields' {
-  $fixture = New-FixtureRoot
-  $web = Join-Path $fixture 'web'
-  Write-TestFile -Path (Join-Path $web 'version.json') -Text '{"version":"3.0.0","build_number":"1"}'
-  Assert-WebVersionMetadata -WebDirectory $web -Version '3.0.0' -Build 1
-  Assert-AndroidVersionMetadata -BadgingText "package: name='fixture' versionCode='1' versionName='3.0.0'" -Version '3.0.0' -Build 1
-  Write-TestFile -Path (Join-Path $web 'version.json') -Text '{"version":"3.0.1","build_number":"1"}'
-  Assert-Throws { Assert-WebVersionMetadata -WebDirectory $web -Version '3.0.0' -Build 1 } 'Web version drift'
-  Write-TestFile -Path (Join-Path $web 'version.json') -Text '{"version":"3.0.0","build_number":"2"}'
-  Assert-Throws { Assert-WebVersionMetadata -WebDirectory $web -Version '3.0.0' -Build 1 } 'Web version drift'
-  Assert-Throws {
-    Assert-AndroidVersionMetadata -BadgingText "package: name='fixture' versionCode='2' versionName='3.0.0'" -Version '3.0.0' -Build 1
-  } 'Android version drift'
-  Assert-Throws {
-    Assert-AndroidVersionMetadata -BadgingText "package: name='fixture' versionCode='1' versionName='3.0.1'" -Version '3.0.0' -Build 1
-  } 'Android version drift'
-}
-
 Invoke-Test 'release gate rejects Provider canaries in installers and release metadata' {
   $canaries = @('test-deepseek-key-not-for-production', 'test-minimax-key-not-for-production')
   $installerFixture = New-GroupFixture
@@ -1208,7 +1189,7 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
       Mandatory = 'Channel,Output'
     }
     'build_resource_center.ps1' = @{
-      Names = 'Channel,Output,FusionResourceDir'
+      Names = 'Channel,Output'
       Mandatory = 'Channel,Output'
     }
     'build_dev_server.ps1' = @{
@@ -1349,8 +1330,8 @@ Invoke-Test 'assembly reconciles the fusion and sidecar counts before and after 
   $head = Get-ComponentSourceCommit -Root $script:RepoRoot
 
   $fusionShort = New-AssemblyFixture -Channel 'user' -SourceCommit $head
-  Update-PartManifest -Part $fusionShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[1].entries[0].expected_count = 3 }
-  Assert-Throws { Invoke-AssemblyFixture -Fixture $fusionShort } 'expected 3'
+  Update-PartManifest -Part $fusionShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[1].entries[0].file_count = 3 }
+  Assert-Throws { Invoke-AssemblyFixture -Fixture $fusionShort } 'declared 3'
 
   $sidecarShort = New-AssemblyFixture -Channel 'user' -SourceCommit $head
   Update-PartManifest -Part $sidecarShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[2].entries[0].file_count = 5 }
@@ -1452,44 +1433,23 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
   }
 }
 
-Invoke-Test 'the resource-center migration left no dead build-time reference' {
+Invoke-Test 'resource center builds directly from the repository assets tree' {
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot 'resources'))) 'The pre-migration resources/ directory must be gone.'
+  Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot 'src/resource_center'))) 'src/resource_center must not come back; assets/ is the resource manifest.'
 
-  $manifestPath = Join-Path $script:RepoRoot 'src/resource_center/manifest.json'
-  Assert-True (Test-Path -LiteralPath $manifestPath -PathType Leaf) 'Missing the resource-center manifest.'
-  $manifest = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
-  Assert-Equal '1' ([string]$manifest.schema) 'Resource-center manifest schema.'
-  Assert-Equal 'assets' ([string]$manifest.root) 'Resource-center manifest root.'
-  $shared = Get-SharedComponentRoots -Root $script:RepoRoot
-  Assert-Equal ([IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'src/resource_center'))) ([IO.Path]::GetFullPath($shared.ResourceCenter)) 'Shared resource-center root.'
-
-  $repoPrefix = [IO.Path]::GetFullPath($script:RepoRoot) + [IO.Path]::DirectorySeparatorChar
-  $ids = @()
-  foreach ($group in @($manifest.groups)) {
-    $id = [string]$group.id
-    $ids += $id
-    Assert-True (@('sha256', 'count', 'filecount') -ccontains [string]$group.verification) "Resource group '$id' has an unknown verification rule."
-    if ([string]$group.resolve -ceq 'repo_relative') {
-      $source = Join-Path $script:RepoRoot ([string]$group.source)
-      Assert-True (Test-Path -LiteralPath $source -PathType Container) "Resource group '$id' points at a missing source: $source"
-      Assert-True ([IO.Path]::GetFullPath($source).StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) "Resource group '$id' escapes the repository: $source"
-    } else {
-      Assert-Equal 'external' ([string]$group.resolve) "Resource group '$id' has an unknown resolve rule."
-      Assert-True (-not [string]::IsNullOrEmpty([string]$group.external_key)) "External group '$id' declares no external_key."
-      Assert-True (-not [string]::IsNullOrEmpty([string]$group.disable_value)) "External group '$id' declares no disable_value."
-    }
+  $assets = Join-Path $script:RepoRoot 'assets'
+  foreach ($name in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
+    Assert-True (Test-Path -LiteralPath (Join-Path $assets $name) -PathType Container) "Missing assets/$name."
   }
-  Assert-Equal 'voices,fonts,template_fusion_metadata,template_fusion_assets,runtime_bins' ($ids -join ',') 'Resource-center group list.'
-
   # The external model center owns the timbre weights and the python runtime, so no
   # channel may ship a sidecar tree again: that would silently add ~8.4GB to every
-  # install. Both the manifest and the installer scripts are pinned here.
-  foreach ($group in @($manifest.groups)) {
-    Assert-True (-not ([string]$group.id -clike 'sidecar*')) "Resource group '$($group.id)' reintroduces the sidecar payload."
-    foreach ($channel in @($group.channels | Where-Object { -not [string]::IsNullOrEmpty([string]$_) })) {
-      Assert-True (@('user', 'dev') -ccontains [string]$channel) "Resource group '$($group.id)' names unknown channel '$channel'."
-    }
-  }
+  # install. assets/ is pinned here as the packaged resource source.
+  Assert-True (-not (Test-Path -LiteralPath (Join-Path $assets 'sidecar'))) 'The sidecar payload must stay out of assets.'
+
+  $buildScript = Join-Path $script:ComponentsRoot 'build_resource_center.ps1'
+  $text = [IO.File]::ReadAllText($buildScript)
+  Assert-True ($text.Contains('$assetsRoot = Join-Path $repo ''assets''')) 'build_resource_center.ps1 no longer resolves the repository assets root.'
+  Assert-True (-not ($text -match 'src[\\/]resource_center|sidecar')) 'build_resource_center.ps1 reintroduces a separate manifest directory or sidecar reference.'
 
   Assert-True ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fetch_fonts.ps1')).Contains('assets\fonts')) 'fetch_fonts.ps1 no longer points at the migrated fonts.'
 

@@ -99,14 +99,14 @@ function Copy-VerifiedFile {
 
 # Fusion PNGs are the one resource group verified by count instead of digest, so
 # the declared total is what the reconciliation compares before anything is copied.
-function Get-DeclaredCountVerifiedFiles {
+function Get-DeclaredFusionFileCount {
   param([Parameter(Mandatory = $true)]$Manifest)
 
   $total = 0
   foreach ($group in @($Manifest.extra.groups)) {
-    if ([string]$group.verification -cne 'count') { continue }
+    if (-not [bool]$group.fusion) { continue }
     if ([string]$group.status -cne 'referenced') { continue }
-    foreach ($entry in @($group.entries)) { $total += [int]$entry.expected_count }
+    foreach ($entry in @($group.entries)) { $total += [int]$entry.file_count }
   }
   return $total
 }
@@ -185,12 +185,12 @@ try {
   $uiFusionPng = [int]$ui.Manifest.extra.fusion_png_count
   $resourceFusionDeclared = 0
   if ($null -ne $resource) {
-    $resourceFusionDeclared = Get-DeclaredCountVerifiedFiles -Manifest $resource.Manifest
+    $resourceFusionDeclared = Get-DeclaredFusionFileCount -Manifest $resource.Manifest
     if ($uiFusionPng -gt 0 -and $resourceFusionDeclared -gt 0) {
-      throw "Template fusion is supplied twice: the UI part embeds $uiFusionPng PNG(s) and the resource center declares $resourceFusionDeclared. Build the UI part with -FusionResourceDir none, or build the resource center with -FusionResourceDir none."
+      throw "Template fusion is supplied twice: the UI part embeds $uiFusionPng PNG(s) and the resource center declares $resourceFusionDeclared."
     }
     if ($uiFusionPng -eq 0 -and $resourceFusionDeclared -eq 0) {
-      throw "Template fusion is missing: the UI part embeds no PNG and the resource center declares none. Pass the real fusion asset root to exactly one of them."
+      throw "Template fusion is missing: the UI part embeds no PNG and the resource center declares none."
     }
   }
   $fusionTotal = if ($uiFusionPng -gt 0) { $uiFusionPng } else { $resourceFusionDeclared }
@@ -298,38 +298,24 @@ try {
             throw "Resource group '$groupId' references a missing source: $sourceRoot"
           }
           $target = Join-Path $ReleaseDir ($destRel -replace '/', '\')
-          if ([string]$group.verification -ceq 'count') {
-            if (-not (Test-Path -LiteralPath $target -PathType Container)) {
-              New-Item -ItemType Directory -Path $target -Force | Out-Null
-            }
-            foreach ($file in @(Get-ChildItem -LiteralPath $sourceRoot -Filter ([string]$entry.glob) -File -Force)) {
-              Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $target $file.Name)
-              $placed++
-            }
-            $found = @(Get-ChildItem -LiteralPath $target -Filter ([string]$entry.glob) -File -Force).Count
-            if ($found -ne [int]$entry.expected_count) {
-              throw "Resource group '$groupId' entry '$($entry.rel)' expected $($entry.expected_count) $([string]$entry.glob) file(s) in the release, found $found."
-            }
-            $resourceFusionPlaced += $found
-          } else {
-            $leaf = Split-Path -Leaf $sourceRoot
-            if ($leaf -cne [string]$entry.rel) {
-              throw "Resource group '$groupId' entry source '$sourceRoot' does not end in '$($entry.rel)'."
-            }
-            $parent = Split-Path -Parent $target
-            if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-              New-Item -ItemType Directory -Path $parent -Force | Out-Null
-            }
-            if (Test-Path -LiteralPath $target) {
-              throw "Resource group '$groupId' payload is already present: $target"
-            }
-            Copy-Item -LiteralPath $sourceRoot -Destination $parent -Recurse
-            $found = @(Get-ChildItem -LiteralPath $target -Recurse -File -Force).Count
-            if ($found -ne $expected) {
-              throw "Resource group '$groupId' payload '$($entry.rel)' declared $expected file(s) but $found were placed."
-            }
-            $placed += $found
+          $leaf = Split-Path -Leaf $sourceRoot
+          if ($leaf -cne [string]$entry.rel) {
+            throw "Resource group '$groupId' entry source '$sourceRoot' does not end in '$($entry.rel)'."
           }
+          $parent = Split-Path -Parent $target
+          if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+          }
+          if (Test-Path -LiteralPath $target) {
+            throw "Resource group '$groupId' payload is already present: $target"
+          }
+          Copy-Item -LiteralPath $sourceRoot -Destination $parent -Recurse
+          $found = @(Get-ChildItem -LiteralPath $target -Recurse -File -Force).Count
+          if ($found -ne $expected) {
+            throw "Resource group '$groupId' payload '$($entry.rel)' declared $expected file(s) but $found were placed."
+          }
+          $placed += $found
+          if ([bool]$group.fusion) { $resourceFusionPlaced += $found }
         }
         foreach ($sample in @($group.sampled)) {
           $sampleTarget = Join-Path $ReleaseDir ((([string]$group.dest).TrimEnd('/') + '/' + [string]$sample.path) -replace '/', '\')
