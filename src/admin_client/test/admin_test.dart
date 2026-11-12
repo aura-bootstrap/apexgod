@@ -157,8 +157,6 @@ class _FakeApi extends AdminApi {
   // PUT 后服务端态回调(补全后的完整 payload + 新版本):设置后 putParams 同步刷新
   // paramsValue 并返回该版本,模拟服务端「保存即补全」。
   (int, String) Function(Map<String, dynamic> payload)? putCompletes;
-  (int, String) systemParamsValue = (0, jsonEncode(defaultV3SystemConfig()));
-  Map<String, dynamic>? lastSystemPutPayload;
 
   @override
   Future<Session> login(String u, String p) async {
@@ -291,16 +289,6 @@ class _FakeApi extends AdminApi {
       return paramsValue.$1;
     }
     return putResultVersion;
-  }
-
-  @override
-  Future<ParamsSnapshot> systemParams() async =>
-      ParamsSnapshot(0, systemParamsValue.$2);
-
-  @override
-  Future<void> putSystemParams(Map<String, dynamic> payload) async {
-    lastSystemPutPayload = Map<String, dynamic>.from(payload);
-    systemParamsValue = (0, jsonEncode(payload));
   }
 
   // ---- 版本管理 ----
@@ -1562,7 +1550,7 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置导航:系统与用户分栏平铺;模型独立且用户版本页可达', (t) async {
+  testWidgets('配置导航:授权与用户分栏平铺;用户版本页可达', (t) async {
     _wide(t);
     final api = _FakeApi()
       ..paramsValue = (1, jsonEncode(defaultV3Config()));
@@ -1572,9 +1560,9 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('授权管理'), findsNWidgets(2));
-    expect(find.text('系统配置'), findsOneWidget);
+    expect(find.text('系统配置'), findsNothing);
     expect(find.text('用户配置'), findsOneWidget);
-    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
     expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
     expect(find.byKey(const Key('nav-group-config')), findsNothing);
     expect(find.text('配置V2'), findsNothing);
@@ -1600,7 +1588,7 @@ void main() {
     for (final label in ['前段切片', '高光切片', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
-    for (final label in ['模型路由', '模型中心', '模板管理', '生成配置']) {
+    for (final label in ['模板管理', '生成配置']) {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.text('模型配置'), findsNothing);
@@ -1608,22 +1596,6 @@ void main() {
     expect(find.text('任务界面'), findsNothing);
     expect(find.text('运行策略'), findsNothing);
     expect(find.text('版本管理'), findsOneWidget);
-    final systemY = t.getTopLeft(find.text('系统配置')).dy;
-    final modelsY = t.getTopLeft(find.text('模型路由')).dy;
-    final userY = t.getTopLeft(find.text('用户配置')).dy;
-    expect(systemY, lessThan(modelsY));
-    expect(modelsY, lessThan(userY));
-
-    await t.tap(find.byKey(const Key('nav-item-models')));
-    await t.pumpAndSettle();
-    expect(find.text('V3 文本与视频模型的接入配置'), findsNothing);
-    expect(find.byKey(const Key('config-json-toggle')), findsNothing);
-    for (final id in ['models-text-generation', 'models-video-generation',
-      'models-highlight-scoring']) {
-      expect(find.byKey(Key('config-section-$id')), findsOneWidget);
-    }
-    expect(find.text('DeepSeek URL', findRichText: true), findsNothing);
-    expect(find.text('MiniMax H3 URL', findRichText: true), findsNothing);
 
     await t.tap(find.text('模板管理'));
     await t.pumpAndSettle();

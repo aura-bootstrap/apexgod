@@ -11,9 +11,7 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/config_def_v3.dart';
 import 'package:fengshen_admin_client/main.dart';
-import 'package:fengshen_admin_client/pages/models_page.dart';
 import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
-import 'package:fengshen_admin_client/pages/v3_provider_fields.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
@@ -46,14 +44,6 @@ class _TrackApi extends AdminApi {
     ConfigTrack.v2: (2, jsonEncode({'marker': 'v2-remote'})),
     ConfigTrack.v3: (5, jsonEncode(defaultV3Config())),
   };
-  final secretValues = <ConfigTrack, ProviderSecretStatuses>{
-    ConfigTrack.v2: const ProviderSecretStatuses(),
-    ConfigTrack.v3: const ProviderSecretStatuses(),
-  };
-  final keyRequests = <({Provider provider, String key})>[];
-  final deferredKeys = <({Provider provider, String key, Completer<ProviderSecretStatus> completer})>[];
-  bool deferKeys = false;
-  Object? keyError;
 
   final errors = <ConfigTrack, Object>{};
   final putErrors = <ConfigTrack, Object>{};
@@ -67,7 +57,6 @@ class _TrackApi extends AdminApi {
   final historyRequests = <ConfigTrack>[];
   final detailRequests = <String>[];
   final rollbackRequests = <({ConfigTrack track, int version})>[];
-  (int, String) systemValue = (0, jsonEncode(defaultV3SystemConfig()));
   int modelCenterStatusCalls = 0;
   int modelCenterOpenCalls = 0;
 
@@ -83,8 +72,6 @@ class _TrackApi extends AdminApi {
     throw StateError('模型中心未安装');
   }
 
-  int systemGetCalls = 0;
-  final systemPutPayloads = <Map<String, dynamic>>[];
   final locks = <ConfigTrack, List<ParamLockEntry>>{};
   final lockRequests = <ConfigTrack>[];
   final lockCreateRequests = <({ConfigTrack track, int version, String max})>[];
@@ -99,13 +86,8 @@ class _TrackApi extends AdminApi {
   int highlightLoadCalls = 0;
   Object? highlightLoadError;
   Object? highlightPutError;
-  Object? highlightSecretError;
-  Object? highlightClearError;
   final highlightPutRequests =
       <({HighlightConfig config, int baseVersion})>[];
-  final highlightSecretRequests =
-      <({HighlightProvider provider, String key})>[];
-  final highlightClearRequests = <HighlightProvider>[];
   HighlightExportPolicySnapshot? highlightExportValue;
   final highlightExportPutRequests =
       <({HighlightExportPolicy policy, int baseVersion})>[];
@@ -182,52 +164,8 @@ class _TrackApi extends AdminApi {
       config: config,
       savedAt: 2000 + highlightValue.version + 1,
       actor: username,
-      secrets: highlightValue.secrets,
     );
     return highlightValue;
-  }
-
-  @override
-  Future<HighlightSecretStatus> putHighlightSecret(
-    HighlightProvider provider,
-    String key,
-  ) async {
-    final error = highlightSecretError;
-    if (error != null) throw error;
-    highlightSecretRequests.add((provider: provider, key: key));
-    final status = HighlightSecretStatus(
-      isSet: true,
-      maskedKey: '********',
-      updatedAt: 3000 + highlightSecretRequests.length,
-    );
-    highlightValue = HighlightConfigSnapshot(
-      version: highlightValue.version,
-      sha256: highlightValue.sha256,
-      config: highlightValue.config,
-      savedAt: highlightValue.savedAt,
-      actor: highlightValue.actor,
-      secrets: highlightValue.secrets.withStatus(provider, status),
-    );
-    return status;
-  }
-
-  @override
-  Future<HighlightSecretStatus> clearHighlightSecret(
-    HighlightProvider provider,
-  ) async {
-    final error = highlightClearError;
-    if (error != null) throw error;
-    highlightClearRequests.add(provider);
-    final status = HighlightSecretStatus(updatedAt: 4000 + highlightClearRequests.length);
-    highlightValue = HighlightConfigSnapshot(
-      version: highlightValue.version,
-      sha256: highlightValue.sha256,
-      config: highlightValue.config,
-      savedAt: highlightValue.savedAt,
-      actor: highlightValue.actor,
-      secrets: highlightValue.secrets.withStatus(provider, status),
-    );
-    return status;
   }
 
   @override
@@ -262,48 +200,7 @@ class _TrackApi extends AdminApi {
     final error = errors[track];
     if (error != null) throw error;
     final value = values[track]!;
-    return ParamsSnapshot(value.$1, value.$2, secretValues[track]!);
-  }
-
-  @override
-  Future<ParamsSnapshot> systemParams() async {
-    systemGetCalls++;
-    return ParamsSnapshot(
-      0,
-      systemValue.$2,
-      secretValues[ConfigTrack.v3]!,
-    );
-  }
-
-  @override
-  Future<void> putSystemParams(Map<String, dynamic> payload) async {
-    systemPutPayloads.add(Map<String, dynamic>.from(payload));
-    systemValue = (0, jsonEncode(payload));
-  }
-
-  @override
-  Future<ProviderSecretStatus> putProviderKey(
-    Provider provider,
-    String key,
-  ) async {
-    keyRequests.add((provider: provider, key: key));
-    if (deferKeys) {
-      final completer = Completer<ProviderSecretStatus>();
-      deferredKeys.add((provider: provider, key: key, completer: completer));
-      return completer.future;
-    }
-    final error = keyError;
-    if (error != null) throw error;
-    final status = ProviderSecretStatus(
-      isSet: true,
-      maskedKey: key.length < 4 ? '***' : '${key.substring(0, 4)}***',
-      updatedAt: 1000 + keyRequests.length,
-    );
-    final current = secretValues[ConfigTrack.v3]!;
-    secretValues[ConfigTrack.v3] = provider == Provider.deepseek
-        ? ProviderSecretStatuses(deepseek: status, minimax: current.minimax)
-        : ProviderSecretStatuses(deepseek: current.deepseek, minimax: status);
-    return status;
+    return ParamsSnapshot(value.$1, value.$2);
   }
 
   @override
@@ -580,18 +477,12 @@ void main() {
     'vision_enabled': false,
   };
 
-  test('V3 contract 2 用户与系统默认配置分轨且发布页默认开放官方生成范围', () {
+  test('V3 contract 2 用户默认配置分轨且发布页默认开放官方生成范围', () {
     final config = defaultV3Config();
-    final system = defaultV3SystemConfig();
     expect(config['contract_version'], 2);
     expect(getPath(config, 'client.ui.prompt_placeholder'), '选择正脸截图与文本模板');
     expect(getPath(config, 'server.deepseek'), isNull);
     expect(getPath(config, 'server.minimax'), isNull);
-    expect(getPath(system, 'server.provider'), 'minimax-h3');
-    expect(getPath(system, 'server.deepseek.url'), '');
-    expect(getPath(system, 'server.deepseek.model'), 'deepseek-v4.1-flash');
-    expect(getPath(system, 'server.minimax.url'), '');
-    expect(getPath(system, 'server.minimax.model'), 'MiniMax-H3');
     expect(getPath(config, 'server.templates'), isEmpty);
     expect(getPath(config, 'server.allowed_resolutions'), ['480p', '768P', '1080p', '2K']);
     expect(getPath(config, 'server.resolution_credits.480p'), 1);
@@ -603,19 +494,9 @@ void main() {
     expect(getPath(config, 'server.allowed_output_resolutions'), ['original', '720P', '1080P', '2K', '4K']);
     expect(getPath(config, 'server.default_output_resolution'), 'original');
     expect(getPath(config, 'server.allowed_artifact_kinds'), ['video']);
-    expect(configPagesV3.map((page) => page.navId), ['v3:models']);
-    final fields = configPagesV3.single.groups.expand((group) => group.fields);
-    expect(fields.map((field) => field.key), [
-      'server.deepseek.model',
-      'server.minimax.model',
-    ]);
-    expect(fields.map((field) => field.options), [
-      ['deepseek-v4.1-flash'],
-      ['MiniMax-H3'],
-    ]);
   });
 
-  test('AdminApi 用户与系统配置操作只通过 query 传 v3 track', () async {
+  test('AdminApi 用户配置操作只通过 query 传 v3 track', () async {
     final requests = <http.Request>[];
     Future<http.Response> handler(http.Request request) async {
       requests.add(request);
@@ -664,8 +545,6 @@ void main() {
     );
     await api.params(track: ConfigTrack.v3);
     await api.putParams({}, track: ConfigTrack.v3, baseVersion: 0);
-    await api.systemParams();
-    await api.putSystemParams(defaultV3SystemConfig());
     await api.paramsHistory(track: ConfigTrack.v3);
     await api.paramsHistoryDetail(1, track: ConfigTrack.v3);
     await api.rollbackParams(1, track: ConfigTrack.v3);
@@ -674,7 +553,7 @@ void main() {
     await api.paramLockDetail(1, track: ConfigTrack.v3);
     await api.deleteParamLock(1, track: ConfigTrack.v3);
 
-    expect(requests, hasLength(11));
+    expect(requests, hasLength(9));
     for (final request in requests) {
       expect(request.url.queryParameters['track'], 'v3');
       if (request.body.isNotEmpty) {
@@ -682,13 +561,6 @@ void main() {
         expect(body, isNot(contains('track')));
       }
     }
-    final systemPut = requests.singleWhere(
-      (request) =>
-          request.method == 'PUT' && request.url.path.endsWith('/params/system'),
-    );
-    expect(jsonDecode(systemPut.body), {
-      'payload': defaultV3SystemConfig(),
-    });
   });
 
   test('AdminApi 模板摘要分页参数与旧响应回退', () async {
@@ -746,71 +618,6 @@ void main() {
     }
   });
 
-  test('AdminApi Provider Key 走独立 V3 通道且秘密状态不混入 payload', () async {
-    final requests = <http.Request>[];
-    final api = AdminApi(
-      'https://example.test',
-      'token',
-      clientFactory: () => MockClient((request) async {
-        requests.add(request);
-        if (request.url.path.endsWith('/provider-key')) {
-          return http.Response(
-            jsonEncode({
-              'ok': true,
-              'provider': 'deepseek',
-              'is_set': true,
-              'masked_key': 'sk-d***',
-              'updated_at': 123,
-            }),
-            200,
-            headers: {'content-type': 'application/json; charset=utf-8'},
-          );
-        }
-        return http.Response(
-          jsonEncode({
-            'ok': true,
-            'message': jsonEncode(defaultV3Config()),
-            'param_version': 8,
-            'provider_secret_status': {
-              'deepseek': {
-                'is_set': true,
-                'masked_key': 'sk-d***',
-                'updated_at': 123,
-              },
-              'minimax': {'is_set': false},
-            },
-          }),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      }),
-    );
-
-    final saved = await api.putProviderKey(
-      Provider.deepseek,
-      'sk-deepseek-canary',
-    );
-    final snapshot = await api.params(track: ConfigTrack.v3);
-
-    expect(requests, hasLength(2));
-    expect(requests[0].method, 'PUT');
-    expect(requests[0].url.path, '/admin/params/provider-key');
-    expect(requests[0].url.queryParameters, {'track': 'v3'});
-    expect(jsonDecode(requests[0].body), {
-      'provider': 'deepseek',
-      'key': 'sk-deepseek-canary',
-    });
-    expect(saved.isSet, isTrue);
-    expect(saved.maskedKey, 'sk-d***');
-    expect(saved.updatedAt, 123);
-    expect(snapshot.version, 8);
-    expect(snapshot.providerSecrets.deepseek.maskedKey, 'sk-d***');
-    expect(snapshot.providerSecrets.minimax.isSet, isFalse);
-    expect(snapshot.payload, isNot(contains('sk-deepseek-canary')));
-    expect(snapshot.payload, isNot(contains('provider_secret_status')));
-    expect(jsonDecode(snapshot.payload), defaultV3Config());
-  });
-
   test('高光公开配置逐字段映射并执行服务端同等约束', () {
     expect(highlightPayload, hasLength(25));
     expect(highlightConfig.toJson(), highlightPayload);
@@ -862,30 +669,13 @@ void main() {
     );
   });
 
-  test('AdminApi 高光配置使用独立路由且秘密投影只保留纯星号', () async {
+  test('AdminApi 高光配置使用独立路由', () async {
     final requests = <http.Request>[];
     final api = AdminApi(
       'https://example.test',
       'token',
       clientFactory: () => MockClient((request) async {
         requests.add(request);
-        final path = request.url.path;
-        if (path.endsWith('/highlight-secret') || path.endsWith('/highlight-secret/clear')) {
-          final cleared = request.method == 'POST';
-          return http.Response(
-            jsonEncode({
-              'ok': true,
-              'message': jsonEncode({
-                'is_set': !cleared,
-                'masked_key': cleared ? '' : 's3cr-highlight-key',
-                'key': cleared ? '' : 's3cr-highlight-key',
-                'updated_at': 123,
-              }),
-            }),
-            200,
-            headers: {'content-type': 'application/json; charset=utf-8'},
-          );
-        }
         final saving = request.method == 'PUT';
         return http.Response(
           jsonEncode({
@@ -897,16 +687,6 @@ void main() {
               'config': const HighlightConfig().toJson(),
               'saved_at': 100,
               'actor': 'root',
-              'secrets': {
-                'volcano': {
-                  'is_set': true,
-                  'masked_key': 's3cr-highlight-key',
-                  'key': 's3cr-highlight-key',
-                  'secret_arn': 'arn:aws:secretsmanager:must-not-be-exposed',
-                  'updated_at': 123,
-                },
-                'deepseek': {'is_set': false},
-              },
             }),
           }),
           200,
@@ -920,34 +700,18 @@ void main() {
       highlightConfig,
       baseVersion: 5,
     );
-    final secret = await api.putHighlightSecret(
-      HighlightProvider.volcano,
-      's3cr-highlight-key',
-    );
-    final cleared = await api.clearHighlightSecret(HighlightProvider.deepseek);
 
     expect(loaded.version, 5);
     expect(loaded.config.provider, HighlightProvider.deepseek);
-    expect(loaded.secrets.volcano.maskedKey, '********');
     expect(saved.version, 6);
-    expect(secret.maskedKey, '********');
-    expect(cleared.isSet, isFalse);
-    expect(cleared.maskedKey, isEmpty);
     expect(requests.map((request) => request.url.path), [
       '/admin/params/highlight',
       '/admin/params/highlight',
-      '/admin/params/highlight-secret',
-      '/admin/params/highlight-secret/clear',
     ]);
     expect(jsonDecode(requests[1].body), {
       'payload': highlightPayload,
       'base_version': 5,
     });
-    expect(jsonDecode(requests[2].body), {
-      'highlight_provider': 'volcano',
-      'key': 's3cr-highlight-key',
-    });
-    expect(jsonDecode(requests[3].body), {'highlight_provider': 'deepseek'});
     for (final request in requests) {
       expect(request.url.queryParameters, isNot(contains('track')));
     }
@@ -977,7 +741,7 @@ void main() {
     expect(state.paramsV2.data, isEmpty);
   });
 
-  test('高光 store 独立编辑版本并管理设置替换清除状态', () async {
+  test('高光 store 独立编辑版本且保存不改变用户轨版本', () async {
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
       version: 4,
@@ -985,13 +749,6 @@ void main() {
       config: HighlightConfig(minHighlightScore: 0.88),
       savedAt: 1000,
       actor: 'root',
-      secrets: HighlightSecretStatuses(
-        volcano: HighlightSecretStatus(
-          isSet: true,
-          maskedKey: '********',
-          updatedAt: 900,
-        ),
-      ),
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
@@ -1005,7 +762,6 @@ void main() {
     expect(store.draft.minHighlightScore, 0.88);
     expect(store.draft.provider, HighlightProvider.deepseek);
     expect(store.draft.candidateWorkers, 2);
-    expect(store.secrets.volcano.maskedKey, '********');
 
     store.edit('candidate_workers', 3);
     store.edit('provider', 'deepseek');
@@ -1022,19 +778,6 @@ void main() {
     expect(store.draft.candidateWorkers, 3);
     expect(state.paramsV2.version, ordinaryV2Version);
     expect(state.paramsV3.version, ordinaryV3Version);
-
-    expect(await store.saveSecret(HighlightProvider.volcano, ''), isFalse);
-    expect(api.highlightSecretRequests, isEmpty);
-    expect(store.secrets.volcano.isSet, isTrue);
-    expect(store.secrets.volcano.maskedKey, '********');
-    expect(store.secrets.volcano.updatedAt, 900);
-    expect(await store.saveSecret(HighlightProvider.volcano, 's3cr-new-key'), isTrue);
-    expect(api.highlightSecretRequests.single.key, 's3cr-new-key');
-    expect(store.secrets.volcano.maskedKey, '********');
-    expect(await store.clearSecret(HighlightProvider.volcano), isTrue);
-    expect(api.highlightClearRequests, [HighlightProvider.volcano]);
-    expect(store.secrets.volcano.isSet, isFalse);
-    expect(store.secrets.volcano.maskedKey, isEmpty);
   });
 
   test('高光稳定错误码显示中文且未知与非高光错误保留安全原文', () async {
@@ -1139,7 +882,7 @@ void main() {
     }
   });
 
-  test('高光保存和秘密操作使用中文诊断且不扩散敏感材料', () async {
+  test('高光保存使用中文诊断且不扩散敏感材料', () async {
     const sensitiveMessage =
         'sk-live-secret 系统提示词 台词 raw model response';
     final api = _TrackApi();
@@ -1159,36 +902,6 @@ void main() {
     );
     expect(store.error, isNot(contains('sk-live-secret')));
 
-    api.highlightSecretError = const ApiException(
-      504,
-      'HIGHLIGHT_PROVIDER_TIMEOUT',
-      sensitiveMessage,
-    );
-    expect(
-      await store.saveSecret(HighlightProvider.volcano, 'replacement-key'),
-      isFalse,
-    );
-    expect(
-      store.secretError(HighlightProvider.volcano),
-      '[HIGHLIGHT_PROVIDER_TIMEOUT] 高光模型服务响应超时，请稍后重试',
-    );
-    expect(
-      store.secretError(HighlightProvider.volcano),
-      isNot(contains('raw model response')),
-    );
-
-    api.highlightClearError = const ApiException(
-      429,
-      'HIGHLIGHT_RATE_LIMITED',
-      sensitiveMessage,
-    );
-    expect(await store.clearSecret(HighlightProvider.volcano), isFalse);
-    expect(
-      store.secretError(HighlightProvider.volcano),
-      '[HIGHLIGHT_RATE_LIMITED] 高光服务请求过于频繁，请稍后重试',
-    );
-    expect(store.secretError(HighlightProvider.volcano), isNot(contains('台词')));
-
     api.highlightPutError = const ApiException(
       500,
       'HIGHLIGHT_FUTURE_ERROR',
@@ -1198,18 +911,11 @@ void main() {
     expect(store.error, '[HIGHLIGHT_FUTURE_ERROR] safe future diagnostic');
   });
 
-  testWidgets('高光编辑保存与秘密操作不改变旧 V2/V3 自动保存 payload', (tester) async {
+  testWidgets('高光编辑保存不改变旧 V2/V3 自动保存 payload', (tester) async {
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
       version: 3,
       sha256: 'highlight-public-hash',
-      secrets: HighlightSecretStatuses(
-        volcano: HighlightSecretStatus(
-          isSet: true,
-          maskedKey: '********',
-          updatedAt: 800,
-        ),
-      ),
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
@@ -1225,18 +931,10 @@ void main() {
 
     state.highlightConfig.edit('min_highlight_score', 0.82);
     expect(await state.highlightConfig.save(), isTrue);
-    expect(
-      await state.highlightConfig.saveSecret(
-        HighlightProvider.volcano,
-        'highlight-only-secret',
-      ),
-      isTrue,
-    );
     await tester.pump(const Duration(milliseconds: 1100));
 
     expect(api.highlightPutRequests.single.baseVersion, 3);
     expect(api.putCallTracks, isEmpty);
-    expect(api.systemPutPayloads, isEmpty);
     expect(state.paramsV2.data, v2Before);
     expect(state.paramsV3.data, v3Before);
     expect(jsonDecode(api.values[ConfigTrack.v2]!.$2), v2Before);
@@ -1267,8 +965,6 @@ void main() {
       expect(v2Put.payload, isNot(contains(key)), reason: 'V2 $key');
       expect(v3Put.payload, isNot(contains(key)), reason: 'V3 $key');
     }
-    expect(jsonEncode(v2Put.payload), isNot(contains('highlight-only-secret')));
-    expect(jsonEncode(v3Put.payload), isNot(contains('highlight-only-secret')));
   });
 
   test('双轨加载与保存交错完成仍各写本轨', () async {
@@ -1428,453 +1124,6 @@ void main() {
     });
   });
 
-  for (final width in [800.0, 1280.0]) {
-    testWidgets('模型中心独立页不加载场景配置且错误可重试（宽度 $width）', (tester) async {
-      _viewport(tester, Size(width, 1000));
-      final api = _TrackApi();
-      final state = await _loggedState(api);
-      addTearDown(state.dispose);
-      await tester.pumpWidget(_app(state));
-      await tester.pumpAndSettle();
-      final systemReads = api.systemGetCalls;
-      final highlightReads = api.highlightLoadCalls;
-      final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
-      if (width < 900) {
-        scaffold.openDrawer();
-        await tester.pumpAndSettle();
-      }
-      final modelNav = find.byKey(const Key('nav-item-models'));
-      final centerNav = find.byKey(const Key('nav-item-model-center'));
-      expect(modelNav, findsOneWidget);
-      expect(centerNav, findsOneWidget);
-      expect(tester.getTopLeft(modelNav).dy, lessThan(tester.getTopLeft(centerNav).dy));
-      await tester.tap(centerNav);
-      await tester.pumpAndSettle();
-
-      final page = find.byKey(const ValueKey('model-center'));
-      expect(page, findsOneWidget);
-      expect(find.descendant(of: page, matching: find.text('模型中心')), findsOneWidget);
-      expect(find.byKey(const Key('open-model-center')), findsNothing);
-      expect(find.byKey(const Key('model-center-refresh')), findsOneWidget);
-      expect(find.textContaining('模型中心未安装'), findsOneWidget);
-      expect(find.byKey(const Key('config-section-models-text-generation')), findsNothing);
-      expect(api.modelCenterStatusCalls, 0);
-      expect(api.modelCenterOpenCalls, 1);
-      expect(api.systemGetCalls, systemReads);
-      expect(api.highlightLoadCalls, highlightReads);
-      expect(api.systemPutPayloads, isEmpty);
-      expect(api.highlightPutRequests, isEmpty);
-      if (width < 900) expect(scaffold.isDrawerOpen, isFalse);
-
-      for (var attempt = 1; attempt <= 2; attempt++) {
-        await tester.tap(find.byKey(const Key('model-center-refresh')));
-        await tester.pumpAndSettle();
-        expect(api.modelCenterOpenCalls, attempt + 1);
-        expect(find.textContaining('模型中心未安装'), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('模型页隐藏系统 URL 且固定模型独立保存并隔离生成秘密', (tester) async {
-    _viewport(tester, const Size(1280, 1000));
-    final api = _TrackApi();
-    final config = defaultV3SystemConfig();
-    setPath(config, 'server.deepseek.url', 'https://deepseek.old');
-    setPath(config, 'server.minimax.url', 'https://minimax.example');
-    api.systemValue = (0, jsonEncode(config));
-    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
-      deepseek: ProviderSecretStatus(
-        isSet: true,
-        maskedKey: 'deep***',
-        updatedAt: 100,
-      ),
-      minimax: ProviderSecretStatus(
-        isSet: true,
-        maskedKey: 'mini***',
-        updatedAt: 101,
-      ),
-    );
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    await state.paramsV3.load();
-    await tester.pumpWidget(
-      _material(
-        Scaffold(
-          body: ModelsPage(
-            systemStore: state.systemConfig,
-            highlightStore: state.highlightConfig,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('模型路由'), findsOneWidget);
-    expect(find.byType(ProviderSecretField), findsNWidgets(2));
-    expect(find.byKey(const Key('config-section-models-text-generation')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-models-video-generation')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-models-highlight-scoring')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-models-local-assets')), findsNothing);
-    expect(find.byKey(const Key('open-model-center')), findsNothing);
-    expect(find.text('模型提供方'), findsNothing);
-    expect(find.byKey(const Key('v3-template-summary')), findsNothing);
-    expect(find.byIcon(Icons.visibility), findsNothing);
-    expect(find.descendant(
-      of: find.byType(ProviderSecretField),
-      matching: find.byIcon(Icons.visibility_off),
-    ), findsNWidgets(2));
-    expect(find.byKey(const Key('provider-key-save-deepseek')), findsNothing);
-    expect(find.byKey(const Key('provider-key-save-minimax')), findsNothing);
-    expect(find.byIcon(Icons.copy), findsNothing);
-
-    expect(find.text('DeepSeek URL', findRichText: true), findsNothing);
-    expect(find.text('MiniMax H3 URL', findRichText: true), findsNothing);
-    expect(find.byWidgetPredicate((widget) => widget is TextField &&
-        (widget.controller?.text == 'https://deepseek.old' ||
-         widget.controller?.text == 'https://minimax.example')), findsNothing);
-    for (final (id, model) in [
-      ('models-text-generation', 'deepseek-v4.1-flash'),
-      ('models-video-generation', 'MiniMax-H3'),
-    ]) {
-      await tester.tap(find.byKey(Key('config-section-nav-$id')));
-      await tester.pumpAndSettle();
-      final dropdown = find.descendant(
-        of: find.byKey(Key('config-section-$id')),
-        matching: find.byType(StyledDropdown),
-      );
-      expect(tester.widget<StyledDropdown>(dropdown).value, model);
-      expect(tester.widget<StyledDropdown>(dropdown).options, [model]);
-    }
-    await tester.tap(find.byKey(const Key('config-section-nav-models-text-generation')));
-    await tester.pumpAndSettle();
-    final input = find.byKey(const Key('provider-key-input-deepseek'));
-    await tester.enterText(input, 'generation-only-canary');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.keyRequests.single.provider, Provider.deepseek);
-    expect(api.keyRequests.single.key, 'generation-only-canary');
-    expect(api.highlightSecretRequests, isEmpty);
-    expect(api.highlightClearRequests, isEmpty);
-    expect(api.highlightPutRequests, isEmpty);
-    expect(api.systemPutPayloads, isEmpty);
-    expect(state.highlightConfig.secrets.deepseek.isSet, isFalse);
-
-    final dropdown = find.descendant(
-      of: find.byKey(const Key('config-section-models-text-generation')),
-      matching: find.byType(StyledDropdown),
-    );
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('deepseek-v4.1-flash').last);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-
-    expect(api.systemPutPayloads, hasLength(1));
-    expect(api.putCallTracks, isEmpty);
-    expect(api.historyRequests, isEmpty);
-    expect(api.rollbackRequests, isEmpty);
-    expect(api.keyRequests, hasLength(1));
-    expect(api.highlightPutRequests, isEmpty);
-    expect(api.systemPutPayloads.single, config);
-    for (final value in [state.systemConfig.data, api.systemPutPayloads.single]) {
-      final encoded = jsonEncode(value);
-      for (final secret in ['generation-only-canary', 'masked_key', 'provider_secret_status', 'deep***', 'mini***']) {
-        expect(encoded, isNot(contains(secret)), reason: secret);
-      }
-    }
-    expect(state.systemConfig.version, 0);
-    expect(state.paramsV3.version, 5);
-    expect(state.paramsV3.data, jsonDecode(api.values[ConfigTrack.v3]!.$2));
-    expect(state.paramsV2.version, 0);
-    expect(state.paramsV2.data, isEmpty);
-    expect(getPath(state.systemConfig.data, 'server.deepseek.url'), 'https://deepseek.old');
-    expect(getPath(state.systemConfig.data, 'server.minimax.url'), 'https://minimax.example');
-    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'gene***');
-    expect(state.systemConfig.providerSecrets.minimax.maskedKey, 'mini***');
-    expect(jsonEncode(state.systemConfig.data), isNot(contains('masked_key')));
-    expect(jsonEncode(state.systemConfig.data), isNot(contains('deep***')));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('模型页高光编辑自动保存使用 CAS 且不改用户轨或系统生成配置', (tester) async {
-    _viewport(tester, const Size(1440, 1200));
-    final api = _TrackApi();
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 4,
-      config: HighlightConfig(
-        baseUrl: 'https://historic.highlight.example/custom/v2',
-        candidateWorkers: 3,
-        statementPauseSec: 0.85,
-      ),
-    );
-    final system = defaultV3SystemConfig();
-    setPath(system, 'server.deepseek.url', 'https://historic.generation.example/v1');
-    setPath(system, 'server.minimax.url', 'https://historic.video.example/v2');
-    api.systemValue = (0, jsonEncode(system));
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    await state.paramsV2.ensureLoaded();
-    await state.paramsV3.ensureLoaded();
-    await state.systemConfig.ensureLoaded();
-    final v2Before = jsonEncode(state.paramsV2.data);
-    final v3Before = jsonEncode(state.paramsV3.data);
-    final v2Version = state.paramsV2.version;
-    final v3Version = state.paramsV3.version;
-    final systemBefore = api.systemValue;
-    await tester.pumpWidget(_app(state));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('nav-item-models')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('config-section-nav-models-highlight-scoring')));
-    await tester.pumpAndSettle();
-
-    final provider = find.byKey(const Key('highlight-provider'));
-    expect(tester.widget<StyledDropdown>(provider).options, ['volcano', 'deepseek']);
-    await tester.tap(provider);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Volcano（火山方舟）').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'highlight-text-new');
-    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    final first = api.highlightPutRequests.single;
-    expect(first.baseVersion, 4);
-    expect(first.config.provider, HighlightProvider.volcano);
-    expect(first.config.model, 'highlight-text-new');
-    expect(first.config.timeoutSec, 180);
-    expect(first.config.baseUrl, 'https://historic.highlight.example/custom/v2');
-    expect(first.config.candidateWorkers, 3);
-    expect(first.config.statementPauseSec, 0.85);
-    expect(state.highlightConfig.version, 5);
-
-    api.highlightValue = HighlightConfigSnapshot(
-      version: 6,
-      sha256: 'other-writer',
-      config: first.config.withField('model', 'other-admin-model')
-          .withField('candidate_workers', 4),
-      actor: 'other-admin',
-    );
-    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'stale-local-model');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.highlightPutRequests, hasLength(2));
-    expect(api.highlightPutRequests.last.baseVersion, 5);
-    expect(api.highlightPutRequests.last.config.model, 'stale-local-model');
-    expect(state.highlightConfig.version, 6);
-    expect(state.highlightConfig.error, contains('已加载最新版本 6'));
-    expect(tester.widget<TextFormField>(find.byKey(const Key('highlight-field-model')))
-        .controller!.text, 'other-admin-model');
-    expect(state.highlightConfig.draft.candidateWorkers, 4);
-    expect(api.highlightValue.config.model, 'other-admin-model');
-
-    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '200');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.highlightPutRequests, hasLength(3));
-    expect(api.highlightPutRequests.last.baseVersion, 6);
-    expect(api.highlightPutRequests.last.config.model, 'other-admin-model');
-    expect(api.highlightPutRequests.last.config.candidateWorkers, 4);
-    expect(api.highlightPutRequests.last.config.timeoutSec, 200);
-    expect(api.highlightPutRequests.last.config.baseUrl, first.config.baseUrl);
-    expect(state.highlightConfig.version, 7);
-
-    final secret = find.byKey(const Key('highlight-secret-input-deepseek'));
-    await tester.ensureVisible(secret);
-    await tester.enterText(secret, 'highlight-only-canary');
-    await tester.tap(find.byKey(const Key('highlight-secret-save-deepseek')));
-    await tester.pumpAndSettle();
-    expect(api.highlightSecretRequests.single.provider, HighlightProvider.deepseek);
-    expect(api.highlightSecretRequests.single.key, 'highlight-only-canary');
-    expect(state.highlightConfig.secrets.deepseek.isSet, isTrue);
-    expect(state.systemConfig.providerSecrets.deepseek.isSet, isFalse);
-    expect(api.keyRequests, isEmpty);
-    expect(api.putCallTracks, isEmpty);
-    expect(api.systemPutPayloads, isEmpty);
-    expect(jsonEncode(state.paramsV2.data), v2Before);
-    expect(jsonEncode(state.paramsV3.data), v3Before);
-    expect(state.paramsV2.version, v2Version);
-    expect(state.paramsV3.version, v3Version);
-    expect(api.values[ConfigTrack.v2], (v2Version, v2Before));
-    expect(api.values[ConfigTrack.v3], (v3Version, v3Before));
-    expect(api.systemValue, systemBefore);
-    expect(state.systemConfig.data, system);
-    expect(state.systemConfig.version, 0);
-    for (final request in api.highlightPutRequests) {
-      final encoded = jsonEncode(request.config.toJson());
-      expect(encoded, isNot(contains('highlight-only-canary')));
-      expect(encoded, isNot(contains('masked_key')));
-    }
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Key 输入自动保存且眼睛切换显隐,普通保存不覆盖另一 Provider', (
-    tester,
-  ) async {
-    _viewport(tester, const Size(1280, 900));
-    final api = _TrackApi();
-    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
-      minimax: ProviderSecretStatus(
-        isSet: true,
-        maskedKey: 'mini***',
-        updatedAt: 50,
-      ),
-    );
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    await state.systemConfig.load();
-    await tester.pumpWidget(
-      _material(
-        Scaffold(
-          body: SingleChildScrollView(
-            child: Column(
-              children: [
-                ProviderSecretField(
-                  store: state.systemConfig,
-                  provider: Provider.deepseek,
-                  title: 'DeepSeek Key',
-                ),
-                ProviderSecretField(
-                  store: state.systemConfig,
-                  provider: Provider.minimax,
-                  title: 'MiniMax H3 Key',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final input = find.byKey(const Key('provider-key-input-deepseek'));
-    final visibility = find.byKey(
-      const Key('provider-key-visibility-deepseek'),
-    );
-    final status = find.byKey(const Key('provider-key-status-deepseek'));
-    expect(find.byKey(const Key('provider-key-save-deepseek')), findsNothing);
-    expect(tester.widget<Text>(status).data, '未设置');
-    await tester.enterText(input, 'deepseek-canary-key');
-    expect(tester.widget<TextField>(input).obscureText, isTrue);
-    await tester.tap(visibility);
-    await tester.pump();
-    expect(tester.widget<TextField>(input).obscureText, isFalse);
-    await tester.tap(visibility);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-
-    expect(api.keyRequests, hasLength(1));
-    expect(api.keyRequests.single.provider, Provider.deepseek);
-    expect(api.keyRequests.single.key, 'deepseek-canary-key');
-    expect(
-      tester.widget<TextField>(input).controller!.text,
-      'deepseek-canary-key',
-    );
-    expect(tester.widget<TextField>(input).obscureText, isTrue);
-    expect(tester.widget<Text>(status).data, '已设置');
-    expect(find.text('已设置'), findsNWidgets(2));
-    expect(find.textContaining('mini***'), findsNothing);
-    expect(state.systemConfig.providerSecretSaving(Provider.deepseek), isFalse);
-    expect(jsonEncode(state.systemConfig.data), isNot(contains('deepseek-canary-key')));
-
-    await tester.enterText(input, 'abcd-replacement-key');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.keyRequests, hasLength(2));
-    expect(api.keyRequests.last.key, 'abcd-replacement-key');
-    expect(
-      tester.widget<TextField>(input).controller!.text,
-      'abcd-replacement-key',
-    );
-    expect(find.text('已设置'), findsNWidgets(2));
-    expect(find.textContaining('abcd***'), findsNothing);
-
-    await state.systemConfig.mergeConfigAndSave(state.systemConfig.data);
-    await tester.pumpAndSettle();
-    expect(api.keyRequests, hasLength(2));
-    expect(api.systemGetCalls, greaterThanOrEqualTo(3));
-    expect(api.putCallTracks, isEmpty);
-    expect(state.systemConfig.version, 0);
-    expect(state.systemConfig.providerSecrets.deepseek.maskedKey, 'abcd***');
-    expect(state.systemConfig.providerSecrets.minimax.maskedKey, 'mini***');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('登出换账号清空在途 Key 输入且旧响应不覆盖新账号掩码', (
-    tester,
-  ) async {
-    _viewport(tester, const Size(1280, 900));
-    final api = _TrackApi();
-    final state = await _loggedState(api, 'old-account');
-    addTearDown(state.dispose);
-    await state.paramsV3.load();
-    await tester.pumpWidget(
-      _material(
-        Scaffold(
-          body: SingleChildScrollView(
-            child: Column(
-              children: [
-                ProviderSecretField(
-                  store: state.paramsV3,
-                  provider: Provider.deepseek,
-                  title: 'DeepSeek Key',
-                ),
-                ProviderSecretField(
-                  store: state.paramsV3,
-                  provider: Provider.minimax,
-                  title: 'MiniMax H3 Key',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    api.deferKeys = true;
-    final input = find.byKey(const Key('provider-key-input-deepseek'));
-    await tester.enterText(input, 'old-account-secret');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    final oldRequest = api.deferredKeys.single;
-    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isTrue);
-
-    await state.logout(revoke: false);
-    await tester.pump();
-    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
-    expect(state.paramsV3.providerSecrets.deepseek.isSet, isFalse);
-    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
-
-    await state.login('new-account', 'pw');
-    api.secretValues[ConfigTrack.v3] = const ProviderSecretStatuses(
-      deepseek: ProviderSecretStatus(
-        isSet: true,
-        maskedKey: 'new!***',
-        updatedAt: 200,
-      ),
-    );
-    await state.paramsV3.load();
-    await tester.pumpAndSettle();
-    oldRequest.completer.complete(
-      const ProviderSecretStatus(
-        isSet: true,
-        maskedKey: 'old!***',
-        updatedAt: 100,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(state.username, 'new-account');
-    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
-    expect(state.paramsV3.providerSecrets.deepseek.maskedKey, 'new!***');
-    expect(find.text('已设置'), findsOneWidget);
-    expect(find.textContaining('new!***'), findsNothing);
-    expect(find.textContaining('old!***'), findsNothing);
-    expect(state.paramsV3.providerSecretSaving(Provider.deepseek), isFalse);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('宽屏配置项平铺,在途保存期间页面 State 保持稳定', (
     tester,
   ) async {
@@ -1889,8 +1138,8 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsNothing);
+    expect(find.byKey(const Key('nav-item-model-center')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
@@ -1934,7 +1183,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('前段切片只留拼接与重叠，高光切片独立成页，模型页管理原有秘密行为且生成模式暂不可切', (tester) async {
+  testWidgets('前段切片只留拼接与重叠，高光切片独立成页且生成模式暂不可切', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
@@ -1943,13 +1192,6 @@ void main() {
       config: HighlightConfig(minHighlightScore: 0.91),
       savedAt: 1000,
       actor: 'root',
-      secrets: HighlightSecretStatuses(
-        volcano: HighlightSecretStatus(
-          isSet: true,
-          maskedKey: '********',
-          updatedAt: 900,
-        ),
-      ),
     );
     final state = await _loggedState(api);
     addTearDown(state.dispose);
@@ -1961,14 +1203,7 @@ void main() {
     expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:highlight')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
-    await tester.tap(find.byKey(const Key('nav-item-models')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('models')), findsOneWidget);
-    expect(find.byType(ModelsPage), findsOneWidget);
-    expect(api.systemPutPayloads, isEmpty);
     expect(api.putCallTracks, isEmpty);
-    expect(api.keyRequests, isEmpty);
-    expect(api.highlightLoadCalls, 1);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('work-mode-switch')));
@@ -2011,25 +1246,6 @@ void main() {
       ),
     );
     expect(highlightSection.group, HighlightConfigGroup.quality);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is HighlightConfigSection &&
-            widget.group == HighlightConfigGroup.models,
-      ),
-      findsNothing,
-    );
-    for (final key in [
-      'highlight-provider', 'highlight-field-model', 'highlight-field-timeout_sec',
-      'highlight-field-base_url', 'highlight-endpoint-readonly', 'highlight-vision-enabled',
-      for (final provider in HighlightProvider.values) ...[
-        'highlight-secret-input-${provider.name}',
-        'highlight-secret-save-${provider.name}',
-        'highlight-secret-clear-${provider.name}',
-      ],
-    ]) {
-      expect(find.byKey(Key(key), skipOffstage: false), findsNothing, reason: key);
-    }
 
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
@@ -2037,67 +1253,6 @@ void main() {
     expect(api.highlightPutRequests.single.config.candidateWorkers, 3);
     expect(api.highlightPutRequests.single.config.provider, HighlightProvider.deepseek);
     expect(find.text('已自动保存 · 配置 v8'), findsOneWidget);
-
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
-    await tester.tap(find.byKey(const Key('nav-item-models')));
-    await tester.pumpAndSettle();
-    final modelsPage = tester.widget<ModelsPage>(find.byType(ModelsPage));
-    expect(modelsPage.systemStore, same(state.systemConfig));
-    expect(modelsPage.highlightStore, same(state.highlightConfig));
-    await tester.tap(find.byKey(const Key('config-section-nav-models-highlight-scoring')));
-    await tester.pumpAndSettle();
-    final modelsSection = tester.widget<HighlightConfigSection>(find.byType(HighlightConfigSection));
-    expect(modelsSection.group, HighlightConfigGroup.models);
-    expect(find.byKey(const Key('highlight-field-candidate_workers')), findsNothing);
-    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
-    final provider = find.byKey(const Key('highlight-provider'));
-    expect(tester.widget<StyledDropdown>(provider).value, 'deepseek');
-    await tester.tap(provider);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Volcano（火山方舟）').last);
-    await tester.pumpAndSettle();
-    expect(state.highlightConfig.draft.provider, HighlightProvider.volcano);
-    await tester.tap(provider);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('DeepSeek（纯文本）').last);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    final vision = tester.widget<SwitchListTile>(find.byKey(const Key('highlight-vision-enabled')));
-    expect(vision.value, isFalse);
-    expect(vision.onChanged, isNull);
-
-    final emptySecretSave = find.byKey(
-      const Key('highlight-secret-save-volcano'),
-    );
-    await tester.ensureVisible(emptySecretSave);
-    await tester.tap(emptySecretSave);
-    await tester.pumpAndSettle();
-    expect(api.highlightSecretRequests, isEmpty);
-    expect(state.highlightConfig.secrets.volcano.isSet, isTrue);
-    expect(state.highlightConfig.secrets.volcano.maskedKey, '********');
-    expect(state.highlightConfig.secrets.volcano.updatedAt, 900);
-    expect(find.text('已设置 ********'), findsOneWidget);
-    expect(find.textContaining('空输入不会替换现有秘密'), findsOneWidget);
-
-    final secretInput = find.byKey(const Key('highlight-secret-input-volcano'));
-    await tester.ensureVisible(secretInput);
-    await tester.enterText(secretInput, 's3cr-widget-key');
-    await tester.tap(find.byKey(const Key('highlight-secret-save-volcano')));
-    await tester.pumpAndSettle();
-    expect(api.highlightSecretRequests.single.key, 's3cr-widget-key');
-    expect(find.text('已设置 ********'), findsOneWidget);
-    expect(find.textContaining('s3cr-widget-key'), findsNothing);
-    expect(tester.widget<TextField>(secretInput).controller!.text, isEmpty);
-    expect(find.text('替换'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('highlight-secret-clear-volcano')));
-    await tester.pumpAndSettle();
-    expect(api.highlightClearRequests, [HighlightProvider.volcano]);
-    expect(find.text('未设置'), findsWidgets);
-    expect(state.highlightConfig.secrets.volcano.maskedKey, isEmpty);
 
     await tester.tap(find.byKey(const Key('work-mode-switch')));
     await tester.pumpAndSettle();
@@ -2232,9 +1387,9 @@ void main() {
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:versions')), findsOneWidget);
-    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
+    expect(find.byKey(const Key('nav-item-models')), findsNothing);
+    expect(find.byKey(const Key('nav-item-model-center')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsNothing);
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
@@ -2243,10 +1398,10 @@ void main() {
     await tester.tap(find.byKey(const Key('config-version-v3')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('config-version-dialog')), findsOneWidget);
-    expect(find.byKey(const Key('nav-group-system-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-system-config')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsNothing);
+    expect(find.byKey(const Key('nav-item-model-center')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:master')), findsNothing);
@@ -2273,8 +1428,8 @@ void main() {
     expect(find.byKey(const Key('nav-group-v2')), findsNothing);
     expect(find.byKey(const Key('nav-group-v3')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsNothing);
+    expect(find.byKey(const Key('nav-item-model-center')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);
@@ -2294,8 +1449,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaffold.isDrawerOpen, isTrue);
     expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-models')), findsNothing);
+    expect(find.byKey(const Key('nav-item-model-center')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:policy')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:versions')), findsOneWidget);

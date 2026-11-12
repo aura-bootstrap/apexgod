@@ -23,12 +23,9 @@ const (
 	// Routes served by the externally run center (scripts/run.bat). The
 	// /api/integration/* prefix only exists when the center is launched with
 	// --integration-data, which run.bat does not pass.
-	StatePath            = "/api/state"
-	ComponentsPath       = "/api/components"
-	ReportPath           = "/api/report"
-	FilesPathPrefix      = "/api/inventories"
-	MaxDashboardResponse = 4 * 1024 * 1024
-	MaxResponse          = 256 * 1024
+	StatePath      = "/api/state"
+	ComponentsPath = "/api/components"
+	MaxResponse    = 256 * 1024
 )
 
 var ErrUnsupported = errors.New("center_platform_unsupported: 当前平台不支持中心集成")
@@ -113,44 +110,6 @@ type DependencySnapshot struct {
 	Components       []Evidence `json:"components"`
 	Models           []Evidence `json:"models"`
 	Diagnostics      []string   `json:"diagnostics"`
-}
-
-type Dashboard struct {
-	Schema                int             `json:"schema"`
-	InstanceID            string          `json:"instance_id"`
-	Build                 string          `json:"build"`
-	State                 json.RawMessage `json:"state"`
-	Inventory             json.RawMessage `json:"inventory"`
-	LastCompleteInventory json.RawMessage `json:"last_complete_inventory"`
-	Components            json.RawMessage `json:"components"`
-}
-
-type Report struct {
-	Dashboard
-	ObservedAt       time.Time       `json:"observed_at"`
-	InventoryID      string          `json:"inventory_id"`
-	RegistryRevision uint64          `json:"registry_revision"`
-	Complete         bool            `json:"complete"`
-	Stale            bool            `json:"stale"`
-	Summary          ModelSummary    `json:"summary"`
-	Models           json.RawMessage `json:"models"`
-}
-
-type ModelSummary struct {
-	Total               int `json:"total"`
-	Present             int `json:"present"`
-	Missing             int `json:"missing"`
-	Unknown             int `json:"unknown"`
-	Recognized          int `json:"recognized"`
-	CompositionComplete int `json:"composition_complete"`
-}
-
-type FilesPage struct {
-	Schema     int             `json:"schema"`
-	InstanceID string          `json:"instance_id"`
-	Build      string          `json:"build"`
-	Files      json.RawMessage `json:"files"`
-	NextCursor string          `json:"next_cursor"`
 }
 
 func randomID() (string, error) {

@@ -1,17 +1,3 @@
-import 'config_def.dart';
-
-Map<String, dynamic> defaultV3SystemConfig() => <String, dynamic>{
-  'contract_version': 2,
-  'server': <String, dynamic>{
-    'provider': 'minimax-h3',
-    'deepseek': <String, dynamic>{
-      'url': '',
-      'model': 'deepseek-v4.1-flash',
-    },
-    'minimax': <String, dynamic>{'url': '', 'model': 'MiniMax-H3'},
-  },
-};
-
 Map<String, dynamic> defaultV3Config() => <String, dynamic>{
   'contract_version': 2,
   'client': <String, dynamic>{
@@ -43,26 +29,3 @@ Map<String, dynamic> defaultV3Config() => <String, dynamic>{
     'poll_timeout_seconds': 3600,
   },
 };
-
-bool v3FieldDisabled(Map<String, dynamic> _, String _) => false;
-
-final configPagesV3 = <ConfigPage>[
-  ConfigPage('v3:models', '模型配置', '文本与视频生成模型接入参数;Key 走独立秘密通道,保存随配置版本生效', [
-    FieldGroup('文本模型', 'DeepSeek 文本生成模型；Key 使用独立秘密通道', [
-      FieldDef(
-        'server.deepseek.model',
-        'DeepSeek 固定模型',
-        FieldKind.dropdown,
-        options: ['deepseek-v4.1-flash'],
-      ),
-    ]),
-    FieldGroup('视频模型', 'MiniMax H3 视频生成模型；Key 使用独立秘密通道', [
-      FieldDef(
-        'server.minimax.model',
-        'MiniMax 固定模型',
-        FieldKind.dropdown,
-        options: ['MiniMax-H3'],
-      ),
-    ]),
-  ]),
-];

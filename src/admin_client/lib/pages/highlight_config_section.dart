@@ -4,10 +4,9 @@ import '../api.dart';
 import '../highlight_store.dart';
 import '../theme.dart';
 import '../widgets/model_center_action.dart';
-import '../widgets/param_field.dart';
 
 /// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
-enum HighlightConfigGroup { analysis, quality, window, stream, localAudio, models }
+enum HighlightConfigGroup { analysis, quality, window, stream, localAudio }
 
 const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   HighlightConfigGroup.quality: [
@@ -59,7 +58,6 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
     'overlap_min_consecutive_frames',
     'overlap_min_confidence',
   ],
-  HighlightConfigGroup.models: ['model', 'timeout_sec'],
 };
 
 class HighlightConfigSection extends StatefulWidget {
@@ -76,15 +74,7 @@ class HighlightConfigSection extends StatefulWidget {
 }
 
 class _HighlightConfigSectionState extends State<HighlightConfigSection> {
-  final Map<HighlightProvider, TextEditingController> _secretControllers = {
-    for (final provider in HighlightProvider.values)
-      provider: TextEditingController(),
-  };
-  final Map<HighlightProvider, bool> _obscure = {
-    for (final provider in HighlightProvider.values) provider: true,
-  };
   final Map<String, TextEditingController> _fieldControllers = {};
-  late int _secretResetRevision;
   late int _configResetRevision;
 
   HighlightConfigStore get store => widget.store;
@@ -92,14 +82,13 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   @override
   void initState() {
     super.initState();
-    _secretResetRevision = store.secretResetRevision;
     _configResetRevision = store.configResetRevision;
     final defaults = const HighlightConfig().toJson();
     final current = store.draft.toJson();
     final groupKeys = _groupFieldKeys[widget.group] ?? const <String>[];
     for (final entry in defaults.entries) {
       if (!groupKeys.contains(entry.key)) continue;
-      if (entry.value is num || entry.key == 'base_url' || entry.key == 'model') {
+      if (entry.value is num) {
         _fieldControllers[entry.key] = TextEditingController(
           text: _fieldText(current[entry.key] ?? entry.value),
         );
@@ -129,7 +118,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != store) {
       oldWidget.store.removeListener(_onStoreChanged);
-      _secretResetRevision = store.secretResetRevision;
       _configResetRevision = store.configResetRevision;
       _syncFieldControllers();
       store.addListener(_onStoreChanged);
@@ -139,16 +127,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   void _onStoreChanged() {
     if (!mounted) return;
-    if (_secretResetRevision != store.secretResetRevision) {
-      _secretResetRevision = store.secretResetRevision;
-      final resetProvider = store.secretResetProvider;
-      for (final provider in HighlightProvider.values) {
-        if (resetProvider == null || resetProvider == provider) {
-          _secretControllers[provider]!.clear();
-          _obscure[provider] = true;
-        }
-      }
-    }
     if (_configResetRevision != store.configResetRevision) {
       _configResetRevision = store.configResetRevision;
       _syncFieldControllers();
@@ -159,9 +137,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   @override
   void dispose() {
     store.removeListener(_onStoreChanged);
-    for (final controller in _secretControllers.values) {
-      controller.dispose();
-    }
     for (final controller in _fieldControllers.values) {
       controller.dispose();
     }
@@ -224,7 +199,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
             _numberField('重叠最少连续帧数', 'overlap_min_consecutive_frames', config.overlapMinConsecutiveFrames, integer: true),
             _numberField('重叠最小置信度', 'overlap_min_confidence', config.overlapMinConfidence),
           ]),
-        HighlightConfigGroup.models => _modelsGroup(config),
       },
     );
   }
@@ -270,98 +244,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         icon: const Icon(Icons.edit_note),
         label: const Text('显式新建音频文本版本'),
       );
-
-  Widget _modelsGroup(HighlightConfig config) {
-    final t = context.tokens;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (store.loading) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 16),
-        ],
-        if (config.isLegacy)
-          Text('历史配置只读；请在高光切片配置中显式新建音频文本版本。',
-              style: TextStyle(color: t.dim)),
-        _fields([
-          SizedBox(
-            width: 260,
-            child: IgnorePointer(
-              ignoring: store.loading || store.saving || config.isLegacy,
-              child: StyledDropdown(
-                key: const Key('highlight-provider'),
-                value: config.provider.name,
-                options: [for (final p in HighlightProvider.values) p.name],
-                decoration: const InputDecoration(labelText: '模型服务'),
-                labelOf: (value) => value == 'volcano'
-                    ? 'Volcano（火山方舟）' : 'DeepSeek（纯文本）',
-                onChanged: (provider) {
-                  if (provider == null) return;
-                  store.edit('provider', provider);
-                  if (provider == 'deepseek') {
-                    store.edit('vision_enabled', false);
-                  }
-                },
-              ),
-            ),
-          ),
-          // 中心入口由集成任务放入此既有区域；历史端点不提供编辑/测试。
-          SizedBox(width: 420, child: SelectableText(
-            '历史服务地址（只读）：${config.baseUrl}',
-            key: const Key('highlight-endpoint-readonly'),
-          )),
-          _textField('模型', 'model', config.model),
-          _numberField('请求超时（秒）', 'timeout_sec', config.timeoutSec, integer: true),
-          SizedBox(
-            width: 380,
-            child: SwitchListTile(
-              key: const Key('highlight-vision-enabled'),
-              title: Text(
-                config.isLegacy
-                    ? 'legacy Contact Sheet 云端视觉（只读）'
-                    : '云端视觉输入（新配置禁止）',
-              ),
-              subtitle: Text(
-                config.isLegacy
-                    ? '仅保留历史版本投影，不允许编辑或迁移'
-                    : '音频文本链仅提交音频特征与文本，vision_enabled=false',
-              ),
-              value: config.isLegacy ? config.visionEnabled : false,
-              onChanged: null,
-            ),
-          ),
-        ]),
-        if (store.error.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Text(
-              store.error,
-              key: const Key('highlight-config-error'),
-              style: TextStyle(color: t.danger, fontSize: 12.5),
-            ),
-          ),
-        const SizedBox(height: 20),
-        const Text(
-          '高光专用秘密状态',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '与 V3 生成 Provider Key 完全隔离。设置和替换会创建新秘密修订；清除仅影响新执行，历史修订不删除。',
-          style: TextStyle(fontSize: 12.5, color: t.dim),
-        ),
-        const SizedBox(height: 18),
-        Wrap(
-          spacing: 24,
-          runSpacing: 20,
-          children: [
-            for (final provider in HighlightProvider.values)
-              _secretField(provider),
-          ],
-        ),
-      ],
-    );
-  }
 
   Widget _analysisChainControl(HighlightConfig config) {
     const labels = <String, String>{
@@ -476,96 +358,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
           final parsed = integer ? int.tryParse(raw) : double.tryParse(raw);
           store.edit(key, parsed ?? (integer ? -1 : double.nan));
         },
-      ),
-    );
-  }
-
-  Widget _textField(String label, String key, String _, {double width = 260}) =>
-      SizedBox(
-        width: width,
-        child: TextFormField(
-          key: Key('highlight-field-$key'),
-          controller: _fieldControllers[key],
-          enabled: !store.readOnly,
-          decoration: InputDecoration(labelText: label),
-          onChanged: (raw) => store.edit(key, raw),
-        ),
-      );
-
-  Widget _secretField(HighlightProvider provider) {
-    final t = context.tokens;
-    final status = store.secrets[provider];
-    final saving = store.secretSaving(provider);
-    final error = store.secretError(provider);
-    final title = provider == HighlightProvider.volcano ? 'Volcano Key' : 'DeepSeek Key';
-    return SizedBox(
-      width: 360,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          Text(
-            status.isSet ? '已设置 ${status.maskedKey}' : '未设置',
-            key: Key('highlight-secret-status-${provider.name}'),
-            style: TextStyle(fontSize: 12, color: t.faint),
-          ),
-          if (status.updatedAt > 0)
-            Text(
-              '更新时间：${DateTime.fromMillisecondsSinceEpoch(status.updatedAt * 1000).toLocal()}',
-              style: TextStyle(fontSize: 11, color: t.faint),
-            ),
-          const SizedBox(height: 8),
-          TextField(
-            key: Key('highlight-secret-input-${provider.name}'),
-            controller: _secretControllers[provider],
-            obscureText: _obscure[provider]!,
-            enableSuggestions: false,
-            autocorrect: false,
-            enabled: !saving,
-            decoration: InputDecoration(
-              hintText: '********',
-              suffixIcon: IconButton(
-                key: Key('highlight-secret-visibility-${provider.name}'),
-                tooltip: _obscure[provider]! ? '显示输入' : '隐藏输入',
-                icon: Icon(_obscure[provider]! ? Icons.visibility_off : Icons.visibility),
-                onPressed: () => setState(() {
-                  _obscure[provider] = !_obscure[provider]!;
-                }),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('highlight-secret-save-${provider.name}'),
-                onPressed: saving
-                    ? null
-                    : () => store.saveSecret(
-                        provider,
-                        _secretControllers[provider]!.text,
-                      ),
-                icon: const Icon(Icons.key, size: 17),
-                label: Text(status.isSet ? '替换' : '设置'),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                key: Key('highlight-secret-clear-${provider.name}'),
-                onPressed: saving || !status.isSet
-                    ? null
-                    : () => store.clearSecret(provider),
-                icon: const Icon(Icons.clear, size: 17),
-                label: const Text('清除当前指针'),
-              ),
-            ],
-          ),
-          if (error.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(error, style: TextStyle(fontSize: 12, color: t.danger)),
-            ),
-        ],
       ),
     );
   }

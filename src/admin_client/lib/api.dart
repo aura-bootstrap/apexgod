@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'util.dart';
-import 'model_center_bindings.dart';
 
 /// 管理 API 异常:status=HTTP 状态码,code=服务端错误码(如 UNAUTHORIZED)。
 class ApiException implements Exception {
@@ -173,54 +172,10 @@ class AuditRow {
 
 enum ConfigTrack { v2, v3 }
 
-enum Provider { deepseek, minimax }
-
-class ProviderSecretStatus {
-  final bool isSet;
-  final String maskedKey;
-  final int updatedAt;
-  const ProviderSecretStatus({
-    this.isSet = false,
-    this.maskedKey = '',
-    this.updatedAt = 0,
-  });
-
-  factory ProviderSecretStatus.fromJson(Map<String, dynamic>? json) =>
-      ProviderSecretStatus(
-        isSet: json?['is_set'] as bool? ?? false,
-        maskedKey: json?['masked_key'] as String? ?? '',
-        updatedAt: (json?['updated_at'] as num?)?.toInt() ?? 0,
-      );
-}
-
-class ProviderSecretStatuses {
-  final ProviderSecretStatus deepseek;
-  final ProviderSecretStatus minimax;
-  const ProviderSecretStatuses({
-    this.deepseek = const ProviderSecretStatus(),
-    this.minimax = const ProviderSecretStatus(),
-  });
-
-  factory ProviderSecretStatuses.fromJson(Map<String, dynamic>? json) =>
-      ProviderSecretStatuses(
-        deepseek: ProviderSecretStatus.fromJson(
-          (json?['deepseek'] as Map?)?.cast<String, dynamic>(),
-        ),
-        minimax: ProviderSecretStatus.fromJson(
-          (json?['minimax'] as Map?)?.cast<String, dynamic>(),
-        ),
-      );
-}
-
 class ParamsSnapshot {
   final int version;
   final String payload;
-  final ProviderSecretStatuses providerSecrets;
-  const ParamsSnapshot(
-    this.version,
-    this.payload, [
-    this.providerSecrets = const ProviderSecretStatuses(),
-  ]);
+  const ParamsSnapshot(this.version, this.payload);
 }
 
 /// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;版本管理列表用)。
@@ -435,60 +390,6 @@ const highlightExtendedConfigKeys = <String>[
   'overlap_min_consecutive_frames',
   'overlap_min_confidence',
 ];
-
-class HighlightSecretStatus {
-  final bool isSet;
-  final String maskedKey;
-  final int updatedAt;
-  const HighlightSecretStatus({
-    this.isSet = false,
-    this.maskedKey = '',
-    this.updatedAt = 0,
-  });
-
-  bool get apiKeySet => isSet;
-
-  factory HighlightSecretStatus.fromJson(Map<String, dynamic>? json) {
-    final isSet = (json?['api_key_set'] as bool?) ??
-        (json?['is_set'] as bool?) ??
-        false;
-    return HighlightSecretStatus(
-      isSet: isSet,
-      // 即使服务端异常返回其他掩码，管理端状态投影也只保留纯星号。
-      maskedKey: isSet ? '********' : '',
-      updatedAt: (json?['updated_at'] as num?)?.toInt() ?? 0,
-    );
-  }
-}
-
-class HighlightSecretStatuses {
-  final HighlightSecretStatus volcano;
-  final HighlightSecretStatus deepseek;
-  const HighlightSecretStatuses({
-    this.volcano = const HighlightSecretStatus(),
-    this.deepseek = const HighlightSecretStatus(),
-  });
-
-  HighlightSecretStatus operator [](HighlightProvider provider) =>
-      provider == HighlightProvider.volcano ? volcano : deepseek;
-
-  HighlightSecretStatuses withStatus(
-    HighlightProvider provider,
-    HighlightSecretStatus status,
-  ) => provider == HighlightProvider.volcano
-      ? HighlightSecretStatuses(volcano: status, deepseek: deepseek)
-      : HighlightSecretStatuses(volcano: volcano, deepseek: status);
-
-  factory HighlightSecretStatuses.fromJson(Map<String, dynamic>? json) =>
-      HighlightSecretStatuses(
-        volcano: HighlightSecretStatus.fromJson(
-          (json?['volcano'] as Map?)?.cast<String, dynamic>(),
-        ),
-        deepseek: HighlightSecretStatus.fromJson(
-          (json?['deepseek'] as Map?)?.cast<String, dynamic>(),
-        ),
-      );
-}
 
 class HighlightConfig {
   final String analysisChain;
@@ -957,14 +858,12 @@ class HighlightConfigSnapshot {
   final HighlightConfig config;
   final int savedAt;
   final String actor;
-  final HighlightSecretStatuses secrets;
   const HighlightConfigSnapshot({
     this.version = 0,
     this.sha256 = '',
     this.config = const HighlightConfig(),
     this.savedAt = 0,
     this.actor = '',
-    this.secrets = const HighlightSecretStatuses(),
   });
 
   factory HighlightConfigSnapshot.fromJson(Map<String, dynamic> json) {
@@ -984,9 +883,6 @@ class HighlightConfigSnapshot {
       ),
       savedAt: (json['saved_at'] as num?)?.toInt() ?? 0,
       actor: json['actor'] as String? ?? '',
-      secrets: HighlightSecretStatuses.fromJson(
-        (json['secrets'] as Map?)?.cast<String, dynamic>(),
-      ),
     );
   }
 }
@@ -1012,73 +908,26 @@ class AdminApi {
   Future<Map<String, dynamic>> modelCenterStatus() =>
       _modelCenterRequest('GET', 'status');
 
-  Future<Map<String, dynamic>> modelCenterCapabilities() =>
-      _modelCenterRequest('GET', 'capabilities');
-
   Future<Map<String, dynamic>> openModelCenter() =>
       _modelCenterRequest('POST', 'open');
 
-  Future<Map<String, dynamic>> modelCenterDashboard() =>
-      _modelCenterRequest('GET', 'dashboard');
-
-  Future<Map<String, dynamic>> modelCenterReport() =>
-      _modelCenterRequest('GET', 'report');
-
-  Future<Map<String, dynamic>> modelCenterFiles(String inventoryId, String modelId, {String cursor = ''}) =>
-      _modelCenterRequest('GET', 'model-files', query: {
-        'inventory_id': inventoryId,
-        'model_id': modelId,
-        if (cursor.isNotEmpty) 'cursor': cursor,
-      });
-
-  Future<Map<String, dynamic>> modelCenterScan() =>
-      _modelCenterRequest('POST', 'scan');
-
-  Future<Map<String, dynamic>> modelCenterOperation(String id) =>
-      _modelCenterRequest('GET', 'operation', query: {'id': id});
-
-  Future<BindingSnapshot> modelCenterBindings() async => BindingSnapshot.fromJson(
-      await _modelCenterRequest('GET', 'bindings', bindingWire: true));
-
-  Future<BindingSnapshot> putModelCenterBinding(String scene, BindingSelection selection,
-      {required BigInt expectedRevision}) async {
-    validateBindingScene(scene);
-    validateBindingRevision(expectedRevision);
-    if (!selection.validFor(scene)) throw ArgumentError('绑定组成无效');
-    final fields = jsonEncode(selection.toJson());
-    return BindingSnapshot.fromJson(await _modelCenterRequest('PUT', 'bindings/$scene',
-      bindingWire: true, rawBody: '{"expected_revision":$expectedRevision,${fields.substring(1)}'));
-  }
-
-  Future<BindingSnapshot> deleteModelCenterBinding(String scene,
-      {required BigInt expectedRevision}) async {
-    validateBindingScene(scene);
-    validateBindingRevision(expectedRevision);
-    return BindingSnapshot.fromJson(await _modelCenterRequest('DELETE', 'bindings/$scene',
-      bindingWire: true, rawBody: '{"expected_revision":$expectedRevision}'));
-  }
-
   // Local integration returns raw JSON, not the admin envelope.
-  Future<Map<String, dynamic>> _modelCenterRequest(String method, String action,
-      {Map<String, String>? query, String? rawBody, bool bindingWire = false}) async {
+  Future<Map<String, dynamic>> _modelCenterRequest(String method, String action) async {
     final client = (clientFactory ?? http.Client.new)();
     try {
-      final request = http.Request(method, _u('/api/model-center/$action', query));
+      final request = http.Request(method, _u('/api/model-center/$action'));
       request.followRedirects = false;
       request.headers['X-Fengshen-Token'] = localToken;
-      if (rawBody != null || method == 'POST') {
+      if (method == 'POST') {
         request.headers['Content-Type'] = 'application/json';
-        request.body = rawBody ?? '{}';
+        request.body = '{}';
       }
       final response = await http.Response.fromStream(await client.send(request))
           .timeout(const Duration(seconds: 25));
       Object? decoded;
       try {
-        final raw = utf8.decode(response.bodyBytes);
-        decoded = bindingWire && response.statusCode == 200
-            ? decodeBindingSnapshot(raw) : jsonDecode(raw);
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
       } on FormatException {
-        if (bindingWire && response.statusCode == 200) rethrow;
         if (response.statusCode >= 200 && response.statusCode < 300) {
           throw ApiException(502, 'center_invalid_response', '模型中心响应格式无效，请检查本地引擎版本');
         }
@@ -1180,35 +1029,6 @@ class AdminApi {
     );
   }
 
-  Future<HighlightSecretStatus> putHighlightSecret(
-    HighlightProvider provider,
-    String key,
-  ) async {
-    final j = await _req(
-      'PUT',
-      '/admin/params/highlight-secret',
-      body: {'highlight_provider': provider.name, 'key': key},
-    );
-    return HighlightSecretStatus.fromJson(
-      (jsonDecode(j['message'] as String? ?? '{}') as Map)
-          .cast<String, dynamic>(),
-    );
-  }
-
-  Future<HighlightSecretStatus> clearHighlightSecret(
-    HighlightProvider provider,
-  ) async {
-    final j = await _req(
-      'POST',
-      '/admin/params/highlight-secret/clear',
-      body: {'highlight_provider': provider.name},
-    );
-    return HighlightSecretStatus.fromJson(
-      (jsonDecode(j['message'] as String? ?? '{}') as Map)
-          .cast<String, dynamic>(),
-    );
-  }
-
   Future<Map<String, dynamic>> _req(
     String method,
     String path, {
@@ -1246,10 +1066,6 @@ class AdminApi {
               : ParamsSnapshot(
                   (j['param_version'] as num?)?.toInt() ?? 0,
                   latestPayload,
-                  ProviderSecretStatuses.fromJson(
-                    (j['provider_secret_status'] as Map?)
-                        ?.cast<String, dynamic>(),
-                  ),
                 ),
         );
       }
@@ -1321,7 +1137,7 @@ class AdminApi {
   Future<void> cardOp(String key, String op, String reason) =>
       _req('POST', '/admin/cards/$key/$op', body: {'reason': reason});
 
-  /// 当前参数与独立 Provider 秘密状态；秘密状态不属于 payload。
+  /// 当前参数；秘密状态不属于 payload。
   Future<ParamsSnapshot> params({required ConfigTrack track}) async {
     final j = await _req(
       'GET',
@@ -1331,45 +1147,7 @@ class AdminApi {
     return ParamsSnapshot(
       (j['param_version'] as num?)?.toInt() ?? 0,
       j['message'] as String? ?? '{}',
-      ProviderSecretStatuses.fromJson(
-        (j['provider_secret_status'] as Map?)?.cast<String, dynamic>(),
-      ),
     );
-  }
-
-  Future<ParamsSnapshot> systemParams() async {
-    final j = await _req(
-      'GET',
-      '/admin/params/system',
-      query: {'track': ConfigTrack.v3.name},
-    );
-    return ParamsSnapshot(
-      0,
-      j['message'] as String? ?? '{}',
-      ProviderSecretStatuses.fromJson(
-        (j['provider_secret_status'] as Map?)?.cast<String, dynamic>(),
-      ),
-    );
-  }
-
-  Future<void> putSystemParams(Map<String, dynamic> payload) => _req(
-    'PUT',
-    '/admin/params/system',
-    query: {'track': ConfigTrack.v3.name},
-    body: {'payload': payload},
-  );
-
-  Future<ProviderSecretStatus> putProviderKey(
-    Provider provider,
-    String key,
-  ) async {
-    final j = await _req(
-      'PUT',
-      '/admin/params/provider-key',
-      query: {'track': ConfigTrack.v3.name},
-      body: {'provider': provider.name, 'key': key},
-    );
-    return ProviderSecretStatus.fromJson(j);
   }
 
   /// 更新参数(payload 必须是 JSON object),返回新版本号。

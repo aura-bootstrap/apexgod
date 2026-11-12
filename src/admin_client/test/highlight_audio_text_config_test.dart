@@ -10,7 +10,6 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 class _HighlightApi extends AdminApi {
   _HighlightApi() : super('', '');
@@ -21,7 +20,6 @@ class _HighlightApi extends AdminApi {
   bool conflictNext = false;
   int loadCalls = 0;
   final putRequests = <({HighlightConfig config, int baseVersion})>[];
-  final secretRequests = <({HighlightProvider provider, String key})>[];
 
   @override
   Future<HighlightConfigSnapshot> highlightConfig() async {
@@ -52,31 +50,8 @@ class _HighlightApi extends AdminApi {
       config: config,
       savedAt: 1000 + highlightValue.version + 1,
       actor: 'admin',
-      secrets: highlightValue.secrets,
     );
     return highlightValue;
-  }
-
-  @override
-  Future<HighlightSecretStatus> putHighlightSecret(
-    HighlightProvider provider,
-    String key,
-  ) async {
-    secretRequests.add((provider: provider, key: key));
-    const status = HighlightSecretStatus(
-      isSet: true,
-      maskedKey: '********',
-      updatedAt: 2000,
-    );
-    highlightValue = HighlightConfigSnapshot(
-      version: highlightValue.version,
-      sha256: highlightValue.sha256,
-      config: highlightValue.config,
-      savedAt: highlightValue.savedAt,
-      actor: highlightValue.actor,
-      secrets: highlightValue.secrets.withStatus(provider, status),
-    );
-    return status;
   }
 
   @override
@@ -135,36 +110,6 @@ Map<String, dynamic> _legacyPayload() {
 }
 
 void main() {
-  testWidgets('隐藏 URL 编辑，Provider 切换及版本保存保留非规范历史地址', (tester) async {
-    final api = _HighlightApi();
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 4,
-      config: HighlightConfig(baseUrl: 'https://historic.example/custom/v2'),
-    );
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    await _pumpSection(tester, state);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('highlight-field-base_url')), findsNothing);
-    expect(find.byKey(const Key('highlight-endpoint-readonly')), findsOneWidget);
-    expect(api.putRequests, isEmpty);
-    await tester.ensureVisible(find.byKey(const Key('highlight-provider')));
-    await tester.tap(find.byKey(const Key('highlight-provider')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Volcano（火山方舟）').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('highlight-field-model')), 'endpoint-new');
-    await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    final saved = api.putRequests.single;
-    expect(saved.baseVersion, 4);
-    expect(saved.config.baseUrl, 'https://historic.example/custom/v2');
-    expect(saved.config.provider, HighlightProvider.volcano);
-    expect(saved.config.model, 'endpoint-new');
-    expect(saved.config.timeoutSec, 180);
-  });
-
   test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段', () {
     const config = HighlightConfig();
     expect(config.analysisChain, highlightAnalysisChainAudioTextStreamV1);
@@ -470,19 +415,12 @@ void main() {
     }
   });
 
-  test('131/134/135 legacy 精确只读解码且 api_key_set 仅投影纯星号', () {
+  test('131/134/135 legacy 精确只读解码', () {
     final legacyPayload = _legacyPayload();
     final snapshot = HighlightConfigSnapshot.fromJson({
       'version': 9,
       'sha256': 'legacy-hash',
       'config': legacyPayload,
-      'secrets': {
-        'volcano': {
-          'api_key_set': true,
-          'masked_key': 'abcd1234',
-          'key': 'must-not-be-exposed',
-        },
-      },
     });
 
     expect(snapshot.config.isLegacy, isTrue);
@@ -497,9 +435,6 @@ void main() {
     for (final key in highlightExtendedConfigKeys) {
       expect(snapshot.config.toJson(), isNot(contains(key)), reason: key);
     }
-    expect(snapshot.secrets.volcano.apiKeySet, isTrue);
-    expect(snapshot.secrets.volcano.maskedKey, '********');
-    expect(jsonEncode(snapshot.secrets.volcano.maskedKey), isNot(contains('abcd')));
 
     final partialPayload = Map<String, dynamic>.from(
       const HighlightConfig().toJson(),
@@ -617,7 +552,7 @@ void main() {
       highlightAudioFeatureSchemaV1,
     );
     for (final entry in const HighlightConfig().toJson().entries.where(
-      (entry) => entry.value is num,
+      (entry) => entry.value is num && entry.key != 'timeout_sec',
     )) {
       final key = entry.key;
       final field = tester.widget<TextFormField>(
@@ -685,7 +620,7 @@ void main() {
       '3',
     );
     for (final entry in state.highlightConfig.draft.toJson().entries.where(
-      (entry) => entry.value is num,
+      (entry) => entry.value is num && entry.key != 'timeout_sec',
     )) {
       expect(
         tester
@@ -728,11 +663,6 @@ void main() {
       ).controller!.text,
       '4',
     );
-    final vision = tester.widget<SwitchListTile>(
-      find.byKey(const Key('highlight-vision-enabled')),
-    );
-    expect(vision.value, isFalse);
-    expect(vision.onChanged, isNull);
     expect(find.textContaining('本地视觉'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -835,18 +765,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('134/135 legacy 控件只读且秘密眼睛只影响当前输入', (tester) async {
+  testWidgets('134/135 legacy 控件只读且显式新建音频文本版本', (tester) async {
     final api = _HighlightApi();
     api.highlightValue = HighlightConfigSnapshot.fromJson({
       'version': 7,
       'config': _legacyPayload(),
-      'secrets': {
-        'volcano': {
-          'api_key_set': true,
-          'masked_key': 's3cr-prefix-and-suffix',
-          'key': 'saved-secret-never-rendered',
-        },
-      },
     });
     final state = await _loggedState(api);
     addTearDown(state.dispose);
@@ -865,55 +788,8 @@ void main() {
       ).enabled,
       isFalse,
     );
-    final provider = find.byKey(const Key('highlight-provider'));
-    expect(tester.widget<StyledDropdown>(provider).value, 'volcano');
-    expect(
-      tester.widget<IgnorePointer>(
-        find.ancestor(of: provider, matching: find.byType(IgnorePointer)).first,
-      ).ignoring,
-      isTrue,
-    );
-    final legacyVision = tester.widget<SwitchListTile>(
-      find.byKey(const Key('highlight-vision-enabled')),
-    );
-    expect(legacyVision.value, isTrue);
-    expect(legacyVision.onChanged, isNull);
     expect(state.highlightConfig.readOnly, isTrue);
     expect(find.byKey(const Key('highlight-config-save')), findsNothing);
-    expect(find.textContaining('saved-secret-never-rendered'), findsNothing);
-    expect(find.textContaining('s3cr-prefix-and-suffix'), findsNothing);
-    expect(find.text('已设置 ********'), findsOneWidget);
-
-    final volcanoInput = find.byKey(
-      const Key('highlight-secret-input-volcano'),
-    );
-    final deepSeekInput = find.byKey(
-      const Key('highlight-secret-input-deepseek'),
-    );
-    await tester.ensureVisible(deepSeekInput);
-    await tester.enterText(volcanoInput, 'current-volcano-input');
-    await tester.enterText(deepSeekInput, 'current-deepseek-input');
-    expect(tester.widget<TextField>(volcanoInput).obscureText, isTrue);
-    expect(tester.widget<TextField>(deepSeekInput).obscureText, isTrue);
-
-    await tester.tap(
-      find.byKey(const Key('highlight-secret-visibility-volcano')),
-    );
-    await tester.pump();
-    expect(tester.widget<TextField>(volcanoInput).obscureText, isFalse);
-    expect(tester.widget<TextField>(deepSeekInput).obscureText, isTrue);
-
-    await tester.tap(find.byKey(const Key('highlight-secret-save-volcano')));
-    await tester.pumpAndSettle();
-    expect(api.secretRequests.single.key, 'current-volcano-input');
-    expect(tester.widget<TextField>(volcanoInput).controller!.text, isEmpty);
-    expect(tester.widget<TextField>(volcanoInput).obscureText, isTrue);
-    expect(
-      tester.widget<TextField>(deepSeekInput).controller!.text,
-      'current-deepseek-input',
-    );
-    expect(tester.widget<TextField>(deepSeekInput).obscureText, isTrue);
-    expect(find.textContaining('current-volcano-input'), findsNothing);
 
     await tester.ensureVisible(
       find.byKey(const Key('highlight-start-audio-text')),
@@ -928,12 +804,6 @@ void main() {
         find.byKey(const Key('highlight-field-candidate_workers')),
       ).enabled,
       isTrue,
-    );
-    expect(
-      tester.widget<SwitchListTile>(
-        find.byKey(const Key('highlight-vision-enabled')),
-      ).value,
-      isFalse,
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
@@ -999,21 +869,6 @@ void main() {
       find.byKey(const Key('highlight-field-candidate_workers')),
       '4',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-provider')));
-    await tester.tap(find.byKey(const Key('highlight-provider')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('DeepSeek（纯文本）').last);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('highlight-field-base_url')), findsNothing);
-    expect(find.byKey(const Key('highlight-endpoint-readonly')), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-model')),
-      'deepseek-chat',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-timeout_sec')),
-      '180',
-    );
     await tester.enterText(
       find.byKey(const Key('highlight-field-stream_timestamp_tolerance_sec')),
       '0',
@@ -1047,7 +902,7 @@ void main() {
     expect(firstPayload['provider'], 'deepseek');
     expect(firstPayload['base_url'], 'https://api.deepseek.com/v1');
     expect(firstPayload['model'], 'deepseek-chat');
-    expect(firstPayload['timeout_sec'], 180);
+    expect(firstPayload['timeout_sec'], 120);
     expect(firstPayload['vision_enabled'], isFalse);
     final firstEncoded = jsonEncode(firstPayload);
     for (final forbidden in [
@@ -1180,10 +1035,6 @@ class _FakeBilling {
         'config': _copy(payload),
         'saved_at': version == 0 ? 0 : 1000 + version,
         'actor': version == 0 ? '' : 'admin',
-        'secrets': {
-          'volcano': {'api_key_set': false},
-          'deepseek': {'api_key_set': false},
-        },
       };
 }
 

@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../api.dart';
 import '../config_def.dart';
 import '../params_store.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/config_workspace.dart';
 import '../widgets/param_field.dart';
-import 'v3_provider_fields.dart';
 
 const Map<String, IconData> configGroupIcons = {
   '拼接': Icons.call_merge,
@@ -94,7 +92,6 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
       listenable: store,
       builder: (context, _) => ConfigWorkspace(
         icon: switch (p.navId) {
-          'v3:models' => Icons.smart_toy_outlined,
           'master' => Icons.link,
           'clip' => Icons.content_cut,
           'dedup' => Icons.tune,
@@ -105,7 +102,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
           _ => Icons.tune,
         },
         title: p.title,
-        sectionLabel: p.navId == 'v3:models' ? '系统配置' : '用户配置',
+        sectionLabel: '用户配置',
         subtitle: p.subtitle,
         trailing: SaveStateText(store: store, onBanner: true),
         loading: store.loading && store.data.isEmpty,
@@ -122,33 +119,12 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
               id: '${p.navId}-$index',
               title: g.title,
               caption: g.caption,
-              icon: switch (g.title) {
-                '文本模型' => Icons.text_fields_outlined,
-                '视频模型' => Icons.videocam_outlined,
-                _ => configGroupIcons[g.title] ?? Icons.tune,
-              },
-              accent: switch (g.title) {
-                '文本模型' => AppAccent.info,
-                '视频模型' => AppAccent.violet,
-                _ => configGroupAccent(index),
-              },
+              icon: configGroupIcons[g.title] ?? Icons.tune,
+              accent: configGroupAccent(index),
               child: _GroupFields(
                 group: g,
                 store: store,
                 disabledRule: widget.disabledRule,
-                secretField: switch ((p.navId, g.title)) {
-                  ('v3:models', '文本模型') => ProviderSecretField(
-                    store: store,
-                    provider: Provider.deepseek,
-                    title: 'DeepSeek Key',
-                  ),
-                  ('v3:models', '视频模型') => ProviderSecretField(
-                    store: store,
-                    provider: Provider.minimax,
-                    title: 'MiniMax H3 Key',
-                  ),
-                  _ => null,
-                },
               ),
             ),
         ],
@@ -208,18 +184,16 @@ class _GroupFields extends StatelessWidget {
   final FieldGroup group;
   final ConfigStore store;
   final bool Function(Map<String, dynamic> cfg, String key) disabledRule;
-  final Widget? secretField;
   const _GroupFields({
     required this.group,
     required this.store,
     required this.disabledRule,
-    this.secretField,
   });
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, c) {
-      final cols = secretField == null ? Responsive.fieldColumns(c.maxWidth) : 1;
+      final cols = Responsive.fieldColumns(c.maxWidth);
       final gap = 36.0;
       final w = (c.maxWidth - gap * (cols - 1)) / cols;
       final controls = [
@@ -254,15 +228,7 @@ class _GroupFields extends StatelessWidget {
       return Wrap(
         spacing: gap,
         runSpacing: 20,
-        children: [
-          if (secretField == null)
-            ...controls
-          else ...[
-            controls.first,
-            SizedBox(width: w, child: secretField!),
-            ...controls.skip(1),
-          ],
-        ],
+        children: controls,
       );
     });
   }

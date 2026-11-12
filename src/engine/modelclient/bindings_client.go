@@ -1,11 +1,8 @@
 package modelclient
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -13,7 +10,6 @@ import (
 	"time"
 )
 
-const BindingBodyLimit = 64 << 10
 const bindingSnapshotLimit = 256 << 10
 
 // These DTOs mirror the management wire, never the center's persisted paths.
@@ -106,28 +102,6 @@ func (v BindingSelection) Validate(scene string) error {
 	return nil
 }
 
-// DecodeBindingSelection enforces exact wire names, duplicate/null rejection,
-// required revision presence and uint64 integer semantics before any handshake.
-func DecodeBindingSelection(raw []byte, scene string) (BindingSelection, error) {
-	var v BindingSelection
-	if len(raw) > BindingBodyLimit || runtimeDecode(raw, &v) != nil || strictSessionJSON(raw, &v) != nil {
-		return v, errBindingInvalid
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields["expected_revision"] == nil || v.Validate(scene) != nil {
-		return BindingSelection{}, errBindingInvalid
-	}
-	return v, nil
-}
-func DecodeBindingDelete(raw []byte) (uint64, error) {
-	var v struct {
-		Revision *uint64 `json:"expected_revision"`
-	}
-	if len(raw) > BindingBodyLimit || runtimeDecode(raw, &v) != nil || strictSessionJSON(raw, &v) != nil || v.Revision == nil {
-		return 0, errBindingInvalid
-	}
-	return *v.Revision, nil
-}
 func validateBindingSnapshot(v *BindingSnapshot) error {
 	if v.SchemaVersion != 1 || v.Bindings == nil || len(v.Bindings) > len(RuntimeScenes()) {
 		return errRuntimeInvalid
@@ -173,28 +147,9 @@ func NewBindingsClient(c *Client) *BindingsClient {
 	return &BindingsClient{client: c}
 }
 func (c *BindingsClient) Bindings(ctx context.Context) (BindingSnapshot, error) {
-	return c.request(ctx, http.MethodGet, BindingsPath, nil)
+	return c.request(ctx, BindingsPath)
 }
-func (c *BindingsClient) PutBinding(ctx context.Context, scene string, v BindingSelection) (BindingSnapshot, error) {
-	if v.Validate(scene) != nil {
-		return BindingSnapshot{}, errBindingInvalid
-	}
-	raw, err := json.Marshal(v)
-	if err != nil || len(raw) > BindingBodyLimit {
-		return BindingSnapshot{}, errBindingInvalid
-	}
-	return c.request(ctx, http.MethodPut, BindingsPath+"/"+scene, raw)
-}
-func (c *BindingsClient) DeleteBinding(ctx context.Context, scene string, revision uint64) (BindingSnapshot, error) {
-	if _, ok := RuntimeScene(scene); !ok {
-		return BindingSnapshot{}, errBindingInvalid
-	}
-	raw, _ := json.Marshal(struct {
-		Revision uint64 `json:"expected_revision"`
-	}{revision})
-	return c.request(ctx, http.MethodDelete, BindingsPath+"/"+scene, raw)
-}
-func (c *BindingsClient) request(ctx context.Context, method, path string, raw []byte) (BindingSnapshot, error) {
+func (c *BindingsClient) request(ctx context.Context, path string) (BindingSnapshot, error) {
 	var out BindingSnapshot
 	if c == nil || c.client == nil {
 		return out, errors.New("center_session_invalid")
@@ -220,17 +175,9 @@ func (c *BindingsClient) request(ctx context.Context, method, path string, raw [
 	if err != nil {
 		return out, errors.New("center_session_invalid")
 	}
-	var body io.Reader
-	if raw != nil {
-		body = bytes.NewReader(raw)
-	}
-	r, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(base, "/")+path, body)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+path, nil)
 	if err != nil {
 		return out, errors.New("center_request_invalid")
-	}
-	r.GetBody = nil // Never replay a write with an unknown outcome.
-	if raw != nil {
-		r.Header.Set("Content-Type", "application/json")
 	}
 	h := SessionHTTPClient(15 * time.Second)
 	h.Transport.(*http.Transport).DisableCompression = true
@@ -274,10 +221,4 @@ func (c *BindingsClient) request(ctx context.Context, method, path string, raw [
 }
 func (c *Client) Bindings(ctx context.Context) (BindingSnapshot, error) {
 	return NewBindingsClient(c).Bindings(ctx)
-}
-func (c *Client) PutBinding(ctx context.Context, scene string, v BindingSelection) (BindingSnapshot, error) {
-	return NewBindingsClient(c).PutBinding(ctx, scene, v)
-}
-func (c *Client) DeleteBinding(ctx context.Context, scene string, revision uint64) (BindingSnapshot, error) {
-	return NewBindingsClient(c).DeleteBinding(ctx, scene, revision)
 }

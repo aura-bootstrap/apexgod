@@ -18,32 +18,8 @@ void main() {
         return http.Response(jsonEncode({'health_state': 'healthy', 'url': 'http://[::1]:12345/'}), 200);
       }));
     await api.modelCenterStatus();
-    await api.modelCenterCapabilities();
     expect((await api.openModelCenter())['url'], 'http://[::1]:12345/');
-    expect(calls, ['GET /api/model-center/status', 'GET /api/model-center/capabilities', 'POST /api/model-center/open']);
-  });
-
-  test('dashboard and model files use local read-only routes and encoded paging', () async {
-    final requests = <http.Request>[];
-    final api = AdminApi('http://127.0.0.1:9999', 'upstream-secret', localToken: 'local',
-      clientFactory: () => MockClient((request) async {
-        requests.add(request);
-        expect(request.method, 'GET');
-        expect(request.headers['X-Fengshen-Token'], 'local');
-        expect(request.headers.containsKey('Authorization'), isFalse);
-        expect(request.followRedirects, isFalse);
-        expect(request.body, isEmpty);
-        return http.Response('{"schema":1}', 200);
-      }));
-    expect((await api.modelCenterReport())['schema'], 1);
-    await api.modelCenterFiles('a' * 32, 'whisper-asr');
-    await api.modelCenterFiles('a' * 32, 'whisper-asr', cursor: 'next_200');
-    expect(requests.map((r) => r.url.path), [
-      '/api/model-center/report', '/api/model-center/model-files', '/api/model-center/model-files',
-    ]);
-    expect(requests[0].url.hasQuery, isFalse);
-    expect(requests[1].url.queryParameters, {'inventory_id': 'a' * 32, 'model_id': 'whisper-asr'});
-    expect(requests[2].url.queryParameters, {'inventory_id': 'a' * 32, 'model_id': 'whisper-asr', 'cursor': 'next_200'});
+    expect(calls, ['GET /api/model-center/status', 'POST /api/model-center/open']);
   });
 
   test('non-JSON HTTP errors report status without parser internals', () async {

@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -99,37 +98,6 @@ func fetchLimited(ctx context.Context, d Descriptor, path string, v any, timeout
 		return fmt.Errorf("center_http_status_%d", response.StatusCode)
 	}
 	return decode(response.Body, limit, v)
-}
-
-func postJSON(ctx context.Context, d Descriptor, path string, body any, v any, timeout time.Duration) error {
-	base, err := canonicalDescriptor(d.LoopbackAddress)
-	if err != nil {
-		return err
-	}
-	payload, err := marshalRequest(body)
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base[:len(base)-1]+path, strings.NewReader(string(payload)))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	client := newHTTPClient(timeout)
-	defer client.CloseIdleConnections()
-	response, err := client.Do(request)
-	if err != nil {
-		return fmt.Errorf("center_unavailable: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusAccepted {
-		detail, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
-		return fmt.Errorf("center_http_status_%d: %s", response.StatusCode, strings.TrimSpace(string(detail)))
-	}
-	if v == nil {
-		return nil
-	}
-	return decode(response.Body, MaxResponse, v)
 }
 
 // centerState is the subset of GET /api/state this client needs. The state
@@ -229,13 +197,6 @@ func canonicalDescriptor(address string) (string, error) {
 		return "", errors.New("center_address_invalid")
 	}
 	return "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(number)) + "/", nil
-}
-
-func marshalRequest(body any) ([]byte, error) {
-	if body == nil {
-		return []byte("{}"), nil
-	}
-	return json.Marshal(body)
 }
 
 func canonicalBaseURL(address string) (string, error) {

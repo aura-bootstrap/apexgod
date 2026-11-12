@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'config_def.dart';
-import 'pages/models_page.dart';
-import 'pages/model_center_page.dart';
 import 'deps_check.dart';
 import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
@@ -234,16 +232,12 @@ class _AdminShellState extends State<AdminShell> {
     st.paramsV3.onToast = (m) {
       if (mounted) TopToast.show(context, m);
     };
-    st.systemConfig.onToast = (m) {
-      if (mounted) TopToast.show(context, m);
-    };
   }
 
   @override
   void dispose() {
     st.paramsV2.onToast = null;
     st.paramsV3.onToast = null;
-    st.systemConfig.onToast = null;
     super.dispose();
   }
 
@@ -270,27 +264,6 @@ class _AdminShellState extends State<AdminShell> {
         Icons.password,
         '修改密码',
         () => ChangePasswordPage(state: st),
-      ),
-    ]),
-    _NavGroup('system-config', '系统配置', [
-      _NavItem(
-        'models',
-        Icons.smart_toy_outlined,
-        '模型路由',
-        () => ModelsPage(
-          key: const ValueKey('models'),
-          systemStore: st.systemConfig,
-          highlightStore: st.highlightConfig,
-        ),
-      ),
-      _NavItem(
-        'model-center',
-        Icons.storage_outlined,
-        '模型中心',
-        () => ModelCenterPage(
-          key: const ValueKey('model-center'),
-          api: st.api,
-        ),
       ),
     ]),
     if (_configVersion == 'v2')

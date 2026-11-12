@@ -30,20 +30,6 @@ func TestLiveExternalCenter(t *testing.T) {
 	}
 	t.Logf("status url=%s health=%s installed=%v", status.URL, status.HealthState, status.Installed)
 
-	report, err := client.Report(ctx)
-	if err != nil {
-		t.Fatalf("report: %v", err)
-	}
-	if report.Schema != 1 || report.Summary.Total == 0 {
-		t.Fatalf("report schema=%d total=%d", report.Schema, report.Summary.Total)
-	}
-	t.Logf("report total=%d present=%d unknown=%d inventory=%q", report.Summary.Total, report.Summary.Present, report.Summary.Unknown, report.InventoryID)
-
-	dashboard, err := client.Dashboard(ctx)
-	if err != nil || dashboard.Schema != 1 {
-		t.Fatalf("dashboard schema=%d err=%v", dashboard.Schema, err)
-	}
-
 	components, err := client.ComponentRecords(ctx)
 	if err != nil || len(components) == 0 {
 		t.Fatalf("components=%d err=%v", len(components), err)
@@ -74,28 +60,6 @@ func TestLiveExternalCenter(t *testing.T) {
 	if err != nil || dependencies.Schema != 1 {
 		t.Fatalf("dependencies schema=%d err=%v", dependencies.Schema, err)
 	}
-
-	// A scan is the only operation the admin page needs; it must complete and
-	// leave a report that is no longer stale.
-	started, err := client.StartScan(ctx)
-	if err != nil {
-		t.Fatalf("start scan: %v", err)
-	}
-	finished, err := client.WaitOperation(ctx, started.ID, 3*time.Minute)
-	if err != nil {
-		t.Fatalf("scan wait: %v", err)
-	}
-	if finished.Status != "completed" || finished.ResultID == "" {
-		t.Fatalf("scan status=%s result=%s", finished.Status, finished.ResultID)
-	}
-	fresh, err := client.Report(ctx)
-	if err != nil {
-		t.Fatalf("report after scan: %v", err)
-	}
-	if fresh.Stale || !fresh.Complete || fresh.InventoryID != finished.ResultID {
-		t.Fatalf("report stale=%v complete=%v inventory=%s want=%s", fresh.Stale, fresh.Complete, fresh.InventoryID, finished.ResultID)
-	}
-	t.Logf("scan entries=%d inventory=%s", finished.CheckedEntries, finished.ResultID)
 }
 
 // capabilityReference keeps the capability validation honest without importing

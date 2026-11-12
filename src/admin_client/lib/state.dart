@@ -33,11 +33,6 @@ class AdminState extends ChangeNotifier {
     this,
     track: ConfigTrack.v3,
   );
-  late final ConfigStore systemConfig = ConfigStore(
-    this,
-    track: ConfigTrack.v3,
-    system: true,
-  );
   late final HighlightConfigStore highlightConfig = HighlightConfigStore(this);
 
   AdminState({String? baseUrl, this._localToken = ''})
@@ -106,7 +101,6 @@ class AdminState extends ChangeNotifier {
     final s = await _newApi('').login(user.trim(), pass);
     paramsV2.reset();
     paramsV3.reset();
-    systemConfig.reset();
     highlightConfig.reset();
     _applySession(s);
     notifyListeners();
@@ -115,7 +109,6 @@ class AdminState extends ChangeNotifier {
   Future<void> logout({bool revoke = true}) async {
     paramsV2.reset();
     paramsV3.reset();
-    systemConfig.reset();
     highlightConfig.reset();
     if (_session != null && _session!.isNotEmpty) {
       if (revoke) {
@@ -183,7 +176,6 @@ class AdminState extends ChangeNotifier {
   void dispose() {
     paramsV2.dispose();
     paramsV3.dispose();
-    systemConfig.dispose();
     highlightConfig.dispose();
     super.dispose();
   }

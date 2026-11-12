@@ -74,12 +74,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('模型分组不接入导出策略，导出区块独立加载', (tester) async {
+  testWidgets('高光分组不接入导出策略，导出区块独立加载', (tester) async {
     final api = ExportTestApi()..current = exportSnapshot();
     final state = exportState(api); addTearDown(state.dispose);
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
       body: SingleChildScrollView(child: HighlightConfigSection(store: state.highlightConfig,
-        group: HighlightConfigGroup.models)))));
+        group: HighlightConfigGroup.analysis)))));
     await tester.pumpAndSettle();
     expect(find.byType(HighlightExportSection), findsNothing);
     expect(api.loads, 0);

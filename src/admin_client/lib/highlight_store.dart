@@ -55,7 +55,6 @@ class HighlightConfigStore extends ChangeNotifier {
   bool _loadStarted = false;
 
   HighlightConfig draft = const HighlightConfig();
-  HighlightSecretStatuses secrets = const HighlightSecretStatuses();
   int version = 0;
   String sha256 = '';
   int savedAt = 0;
@@ -65,19 +64,10 @@ class HighlightConfigStore extends ChangeNotifier {
   SavePhase savePhase = SavePhase.idle;
   Timer? _debounce;
   String error = '';
-  int secretResetRevision = 0;
-  HighlightProvider? secretResetProvider;
   int configResetRevision = 0;
-  final Set<HighlightProvider> _secretInFlight = <HighlightProvider>{};
-  final Map<HighlightProvider, String> _secretErrors =
-      <HighlightProvider, String>{};
 
   bool get loaded => _loadStarted && !loading && error.isEmpty;
   bool get readOnly => draft.isLegacy;
-  bool secretSaving(HighlightProvider provider) =>
-      _secretInFlight.contains(provider);
-  String secretError(HighlightProvider provider) =>
-      _secretErrors[provider] ?? '';
 
   bool _current(int epoch) => !_disposed && epoch == _epoch;
 
@@ -119,15 +109,12 @@ class HighlightConfigStore extends ChangeNotifier {
 
   void _applySnapshot(HighlightConfigSnapshot snapshot) {
     draft = snapshot.config;
-    secrets = snapshot.secrets;
     version = snapshot.version;
     sha256 = snapshot.sha256;
     savedAt = snapshot.savedAt;
     actor = snapshot.actor;
     error = '';
     savePhase = SavePhase.idle;
-    secretResetProvider = null;
-    secretResetRevision++;
     configResetRevision++;
   }
 
@@ -240,80 +227,12 @@ class HighlightConfigStore extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveSecret(HighlightProvider provider, String key) async {
-    final epoch = _epoch;
-    if (!_current(epoch) || _secretInFlight.contains(provider)) return false;
-    if (key.isEmpty) {
-      _secretErrors[provider] = '请输入新 Key；空输入不会替换现有秘密';
-      notifyListeners();
-      return false;
-    }
-    _secretInFlight.add(provider);
-    _secretErrors.remove(provider);
-    notifyListeners();
-    try {
-      final status = await _state.api.putHighlightSecret(provider, key);
-      if (!_current(epoch)) return false;
-      secrets = secrets.withStatus(provider, status);
-      secretResetProvider = provider;
-      secretResetRevision++;
-      return true;
-    } on ApiException catch (e) {
-      if (!_current(epoch)) return false;
-      _secretErrors[provider] = _state.handleUnauthorized(e)
-          ? '会话失效'
-          : '${e.code.isEmpty ? '' : '[${e.code}] '}${_highlightErrorMessage(e)}';
-      return false;
-    } catch (e) {
-      if (!_current(epoch)) return false;
-      _secretErrors[provider] = e.toString();
-      return false;
-    } finally {
-      if (_current(epoch)) {
-        _secretInFlight.remove(provider);
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<bool> clearSecret(HighlightProvider provider) async {
-    final epoch = _epoch;
-    if (!_current(epoch) || _secretInFlight.contains(provider)) return false;
-    _secretInFlight.add(provider);
-    _secretErrors.remove(provider);
-    notifyListeners();
-    try {
-      final status = await _state.api.clearHighlightSecret(provider);
-      if (!_current(epoch)) return false;
-      secrets = secrets.withStatus(provider, status);
-      secretResetProvider = provider;
-      secretResetRevision++;
-      return true;
-    } on ApiException catch (e) {
-      if (!_current(epoch)) return false;
-      _secretErrors[provider] = _state.handleUnauthorized(e)
-          ? '会话失效'
-          : '${e.code.isEmpty ? '' : '[${e.code}] '}${_highlightErrorMessage(e)}';
-      return false;
-    } catch (e) {
-      if (!_current(epoch)) return false;
-      _secretErrors[provider] = e.toString();
-      return false;
-    } finally {
-      if (_current(epoch)) {
-        _secretInFlight.remove(provider);
-        notifyListeners();
-      }
-    }
-  }
-
   void reset() {
     if (_disposed) return;
     _epoch++;
     _debounce?.cancel();
     _loadStarted = false;
     draft = const HighlightConfig();
-    secrets = const HighlightSecretStatuses();
     version = 0;
     sha256 = '';
     savedAt = 0;
@@ -322,10 +241,6 @@ class HighlightConfigStore extends ChangeNotifier {
     saving = false;
     savePhase = SavePhase.idle;
     error = '';
-    _secretInFlight.clear();
-    _secretErrors.clear();
-    secretResetProvider = null;
-    secretResetRevision++;
     configResetRevision++;
     notifyListeners();
   }
@@ -335,8 +250,6 @@ class HighlightConfigStore extends ChangeNotifier {
     _disposed = true;
     _epoch++;
     _debounce?.cancel();
-    _secretInFlight.clear();
-    _secretErrors.clear();
     super.dispose();
   }
 }
