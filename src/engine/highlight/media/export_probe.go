@@ -132,6 +132,8 @@ func (c *FFmpegClient) VerifyExport(ctx context.Context, path string, expectedSe
 	target := big.NewRat(int64(expectedSeconds), 1)
 	for i, maxStart := range []*big.Rat{tolerance, frame, aacFrame} {
 		end := new(big.Rat).Add(starts[i], durations[i])
+		// ffprobe reports timestamps with six decimal places, so compare the start bound at the same precision.
+		maxStart, _ = new(big.Rat).SetString(maxStart.FloatString(6))
 		if starts[i].Cmp(maxStart) > 0 || exportTimeDifference(durations[i], target).Cmp(tolerance) > 0 || exportTimeDifference(end, target).Cmp(tolerance) > 0 {
 			return info, fmt.Errorf("%w: track %d start, duration or end exceeds frame tolerance", ErrInvalidExport, i)
 		}

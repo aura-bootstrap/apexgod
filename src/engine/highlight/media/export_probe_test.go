@@ -88,6 +88,25 @@ func TestVerifyExportRatesAndStreamOrder(t *testing.T) {
 	}
 }
 
+func TestVerifyExportAcceptsProbeRoundedSingleFrameStart(t *testing.T) {
+	doc := exportProbeFixture(47)
+	format, video, audio := exportProbeTracks(doc)
+	format["duration"] = "47.034221"
+	video["start_time"] = "0.038023"
+	video["duration"] = "46.996198"
+	video["avg_frame_rate"] = "263/10"
+	audio["duration"] = "47.020998"
+	audio["sample_rate"] = "44100"
+	info, err := NewClient("", "", &fakeRunner{stdout: exportProbeJSON(t, doc)}).VerifyExport(context.Background(), "out.mp4", 47)
+	if err != nil {
+		t.Fatalf("ffprobe-rounded single-frame start rejected: %+v, %v", info, err)
+	}
+	video["start_time"] = "0.038024"
+	if _, err := NewClient("", "", &fakeRunner{stdout: exportProbeJSON(t, doc)}).VerifyExport(context.Background(), "out.mp4", 47); !errors.Is(err, ErrInvalidExport) {
+		t.Fatalf("start beyond the probe-rounded frame accepted: %v", err)
+	}
+}
+
 func TestVerifyExportStrictDriftAtLongTargets(t *testing.T) {
 	for _, seconds := range []int{1, 20, 60, 120, 37, 600} {
 		for _, delta := range []string{".05", ".049999999999", ".050000000001"} {
