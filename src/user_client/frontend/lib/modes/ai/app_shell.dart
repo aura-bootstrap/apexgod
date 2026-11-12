@@ -474,7 +474,7 @@ class _StatusBar extends StatelessWidget {
       padding: const EdgeInsets.only(left: 8, right: 20),
       child: Row(
         children: [
-          // 整机实时资源占用:CPU/GPU 为系统总利用率,MEM 为物理内存已用占比。
+          // 整机实时资源占用:CPU 为系统总利用率,GPU 为最忙引擎占用,MEM 为物理内存已用占比。
           if (st.ffmpegReady) ...[
             Row(
               mainAxisSize: MainAxisSize.min,

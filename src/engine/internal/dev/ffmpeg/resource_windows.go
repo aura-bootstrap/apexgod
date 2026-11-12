@@ -5,6 +5,7 @@ package ffmpeg
 import (
 	"math"
 	"os"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -188,13 +189,58 @@ func (s *resourceSampler) gpuUsage() float64 {
 		return 0
 	}
 	items := unsafe.Slice((*pdhDoubleItem)(unsafe.Pointer(&buf[0])), count)
-	var total float64
+	samples := make([]gpuEngineSample, 0, count)
 	for _, item := range items {
-		if item.Value.Status == 0 {
-			total += item.Value.Value
+		if item.Value.Status != 0 || item.Name == nil {
+			continue
+		}
+		samples = append(samples, gpuEngineSample{name: windows.UTF16PtrToString(item.Name), value: item.Value.Value})
+	}
+	return gpuBusiestEngine(samples)
+}
+
+type gpuEngineSample struct {
+	name  string
+	value float64
+}
+
+// gpuBusiestEngine 先按物理引擎聚合各进程的占用,再取最忙引擎的百分比。
+// 3D/Copy/VideoDecode/VideoEncode 是并行分时计账的,直接跨引擎求和会虚高
+// (实测空闲时 3D 17% + VideoEncode 56% 就被显示成 73%),出片时更会恒 100%;
+// 任务管理器的整体 GPU 口径也是最忙引擎。
+func gpuBusiestEngine(samples []gpuEngineSample) float64 {
+	byEngine := map[string]float64{}
+	var unkeyed float64
+	for _, s := range samples {
+		if key, ok := gpuEngineKey(s.name); ok {
+			byEngine[key] += s.value
+			continue
+		}
+		unkeyed += s.value
+	}
+	best := unkeyed
+	for _, v := range byEngine {
+		if v > best {
+			best = v
 		}
 	}
-	return clampPercent(total)
+	return clampPercent(best)
+}
+
+// gpuEngineKey 去掉实例名里的进程前缀得到物理引擎键,例如
+// pid_1234_luid_0x00000000_0x0000f00c_phys_0_eng_0_engtype_3d
+// → luid_0x00000000_0x0000f00c_phys_0_eng_0_engtype_3d。
+func gpuEngineKey(name string) (string, bool) {
+	const prefix = "pid_"
+	if !strings.HasPrefix(name, prefix) {
+		return "", false
+	}
+	rest := name[len(prefix):]
+	i := strings.IndexByte(rest, '_')
+	if i <= 0 || i == len(rest)-1 {
+		return "", false
+	}
+	return rest[i+1:], true
 }
 
 func clampPercent(v float64) float64 {
