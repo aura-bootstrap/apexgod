@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'params_store.dart';
 import 'state.dart';
 
 // 仅替换已确认的稳定高光错误码；未知码保留服务端安全原文。
@@ -59,6 +62,8 @@ class HighlightConfigStore extends ChangeNotifier {
   String actor = '';
   bool loading = false;
   bool saving = false;
+  SavePhase savePhase = SavePhase.idle;
+  Timer? _debounce;
   String error = '';
   int secretResetRevision = 0;
   HighlightProvider? secretResetProvider;
@@ -120,6 +125,7 @@ class HighlightConfigStore extends ChangeNotifier {
     savedAt = snapshot.savedAt;
     actor = snapshot.actor;
     error = '';
+    savePhase = SavePhase.idle;
     secretResetProvider = null;
     secretResetRevision++;
     configResetRevision++;
@@ -133,7 +139,18 @@ class HighlightConfigStore extends ChangeNotifier {
     }
     draft = draft.withField(key, value);
     error = '';
+    _touch();
+  }
+
+  void _touch() {
     notifyListeners();
+    _debounce?.cancel();
+    final epoch = _epoch;
+    _debounce = Timer(const Duration(seconds: 1), () {
+      if (!_current(epoch) || readOnly || loading || saving) return;
+      // ignore: discarded_futures
+      save();
+    });
   }
 
   void startAudioTextRevision() {
@@ -155,24 +172,28 @@ class HighlightConfigStore extends ChangeNotifier {
     );
     error = '';
     configResetRevision++;
-    notifyListeners();
+    _touch();
   }
 
   Future<bool> save() async {
     final epoch = _epoch;
     if (!_current(epoch) || saving) return false;
+    _debounce?.cancel();
     if (readOnly) {
       error = 'legacy 高光配置只读，不能直接保存或迁移';
+      savePhase = SavePhase.failed;
       notifyListeners();
       return false;
     }
     final validation = draft.validate();
     if (validation != null) {
       error = validation;
+      savePhase = SavePhase.failed;
       notifyListeners();
       return false;
     }
     saving = true;
+    savePhase = SavePhase.saving;
     error = '';
     notifyListeners();
     try {
@@ -182,6 +203,8 @@ class HighlightConfigStore extends ChangeNotifier {
       );
       if (!_current(epoch)) return false;
       _applySnapshot(snapshot);
+      savePhase = SavePhase.saved;
+      notifyListeners();
       return true;
     } on ApiException catch (e) {
       if (!_current(epoch)) return false;
@@ -202,10 +225,12 @@ class HighlightConfigStore extends ChangeNotifier {
       } else {
         error = '${e.code.isEmpty ? '' : '[${e.code}] '}${_highlightErrorMessage(e)}';
       }
+      savePhase = SavePhase.failed;
       return false;
     } catch (e) {
       if (!_current(epoch)) return false;
       error = e.toString();
+      savePhase = SavePhase.failed;
       return false;
     } finally {
       if (_current(epoch)) {
@@ -285,6 +310,7 @@ class HighlightConfigStore extends ChangeNotifier {
   void reset() {
     if (_disposed) return;
     _epoch++;
+    _debounce?.cancel();
     _loadStarted = false;
     draft = const HighlightConfig();
     secrets = const HighlightSecretStatuses();
@@ -294,6 +320,7 @@ class HighlightConfigStore extends ChangeNotifier {
     actor = '';
     loading = false;
     saving = false;
+    savePhase = SavePhase.idle;
     error = '';
     _secretInFlight.clear();
     _secretErrors.clear();
@@ -307,6 +334,7 @@ class HighlightConfigStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _epoch++;
+    _debounce?.cancel();
     _secretInFlight.clear();
     _secretErrors.clear();
     super.dispose();

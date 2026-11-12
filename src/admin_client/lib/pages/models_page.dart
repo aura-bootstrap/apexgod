@@ -135,13 +135,12 @@ class _ModelsPageState extends State<ModelsPage> {
           ConfigWorkspaceSection(
             id: 'models-highlight-scoring',
             title: '高光文本评分',
-            caption: '切片模式 · 评分模型与高光专用密钥；显式保存为新版本',
+            caption: '切片模式 · 评分模型与高光专用密钥；修改后自动保存为新版本',
             icon: Icons.auto_awesome,
             accent: AppAccent.warning,
             child: HighlightConfigSection(
               store: widget.highlightStore,
-              showProcessing: false,
-              showModels: true,
+              group: HighlightConfigGroup.models,
             ),
           ),
         ],

@@ -107,7 +107,12 @@ Future<void> _pumpSection(WidgetTester tester, AdminState state) async {
       theme: buildAppTheme(),
       home: Scaffold(
         body: SingleChildScrollView(
-          child: HighlightConfigSection(store: state.highlightConfig, showModels: true),
+          child: Column(
+            children: [
+              for (final group in HighlightConfigGroup.values)
+                HighlightConfigSection(store: state.highlightConfig, group: group),
+            ],
+          ),
         ),
       ),
     ),
@@ -150,8 +155,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('highlight-field-model')), 'endpoint-new');
     await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     final saved = api.putRequests.single;
     expect(saved.baseVersion, 4);
@@ -810,8 +814,7 @@ void main() {
       find.byKey(const Key('highlight-field-stream_window_sec')),
       '4',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, isEmpty);
     expect(state.highlightConfig.error, contains('stream_window_sec'));
@@ -820,8 +823,7 @@ void main() {
       find.byKey(const Key('highlight-field-stream_window_sec')),
       '30',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
     final saved = api.putRequests.single.config;
@@ -876,12 +878,8 @@ void main() {
     );
     expect(legacyVision.value, isTrue);
     expect(legacyVision.onChanged, isNull);
-    expect(
-      tester.widget<FilledButton>(
-        find.byKey(const Key('highlight-config-save')),
-      ).onPressed,
-      isNull,
-    );
+    expect(state.highlightConfig.readOnly, isTrue);
+    expect(find.byKey(const Key('highlight-config-save')), findsNothing);
     expect(find.textContaining('saved-secret-never-rendered'), findsNothing);
     expect(find.textContaining('s3cr-prefix-and-suffix'), findsNothing);
     expect(find.text('已设置 ********'), findsOneWidget);
@@ -937,6 +935,11 @@ void main() {
       ).value,
       isFalse,
     );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.putRequests.single.baseVersion, 7);
+    expect(api.putRequests.single.config.isLegacy, isFalse);
+    expect(state.highlightConfig.version, 8);
     expect(tester.takeException(), isNull);
   });
 
@@ -1015,8 +1018,7 @@ void main() {
       find.byKey(const Key('highlight-field-stream_timestamp_tolerance_sec')),
       '0',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
 
     expect(billing.highlightPuts, hasLength(1));
@@ -1068,8 +1070,7 @@ void main() {
       find.byKey(const Key('highlight-field-statement_pause_sec')),
       '0.95',
     );
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(billing.highlightPuts, hasLength(2));
     expect(billing.highlightPuts.last.baseVersion, 1);

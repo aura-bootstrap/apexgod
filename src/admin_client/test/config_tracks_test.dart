@@ -106,6 +106,56 @@ class _TrackApi extends AdminApi {
   final highlightSecretRequests =
       <({HighlightProvider provider, String key})>[];
   final highlightClearRequests = <HighlightProvider>[];
+  HighlightExportPolicySnapshot? highlightExportValue;
+  final highlightExportPutRequests =
+      <({HighlightExportPolicy policy, int baseVersion})>[];
+
+  @override
+  Future<HighlightExportPolicySnapshot> highlightExportPolicy() async {
+    final value = highlightExportValue;
+    if (value == null) {
+      throw const ApiException(404, 'highlight_export_policy_missing', '未创建');
+    }
+    return value;
+  }
+
+  @override
+  Future<HighlightExportPolicySnapshot> putHighlightExportPolicy(
+    HighlightExportPolicy policy, {
+    required int baseVersion,
+  }) async {
+    highlightExportPutRequests.add((policy: policy, baseVersion: baseVersion));
+    final current = highlightExportValue;
+    if (current != null && baseVersion != current.version) {
+      throw const ApiException(409, 'CONFLICT', '导出策略已被他人修改');
+    }
+    return highlightExportValue = HighlightExportPolicySnapshot(
+      version: baseVersion + 1,
+      sha256: 'export-sha-${baseVersion + 1}',
+      policy: policy,
+      savedAt: 5000 + baseVersion + 1,
+      actor: username,
+    );
+  }
+
+  @override
+  Future<List<ParamHistEntry>> highlightExportPolicyHistory() async => [];
+
+  @override
+  Future<HighlightExportPolicySnapshot> highlightExportPolicyHistoryDetail(
+    int version,
+  ) async =>
+      highlightExportValue ??
+      (throw const ApiException(404, 'NOT_FOUND', '无历史版本'));
+
+  @override
+  Future<List<ParamHistEntry>> highlightConfigHistory() async => [];
+
+  @override
+  Future<HighlightConfigSnapshot> highlightConfigHistoryDetail(
+    int version,
+  ) async =>
+      highlightValue;
 
   @override
   Future<HighlightConfigSnapshot> highlightConfig() async {
@@ -1547,7 +1597,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('模型页高光编辑显式保存使用 CAS 且不改用户轨或系统生成配置', (tester) async {
+  testWidgets('模型页高光编辑自动保存使用 CAS 且不改用户轨或系统生成配置', (tester) async {
     _viewport(tester, const Size(1440, 1200));
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
@@ -1587,11 +1637,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('highlight-field-model')), 'highlight-text-new');
     await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '180');
-    await tester.pump(const Duration(seconds: 2));
-    expect(api.highlightPutRequests, isEmpty);
-    final save = find.byKey(const Key('highlight-config-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     final first = api.highlightPutRequests.single;
     expect(first.baseVersion, 4);
@@ -1611,7 +1657,7 @@ void main() {
       actor: 'other-admin',
     );
     await tester.enterText(find.byKey(const Key('highlight-field-model')), 'stale-local-model');
-    await tester.tap(save);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.highlightPutRequests, hasLength(2));
     expect(api.highlightPutRequests.last.baseVersion, 5);
@@ -1624,7 +1670,7 @@ void main() {
     expect(api.highlightValue.config.model, 'other-admin-model');
 
     await tester.enterText(find.byKey(const Key('highlight-field-timeout_sec')), '200');
-    await tester.tap(save);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.highlightPutRequests, hasLength(3));
     expect(api.highlightPutRequests.last.baseVersion, 6);
@@ -1940,9 +1986,11 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v2:highlight')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('v2:highlight')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-highlight-export')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-highlight-analysis')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-highlight-quality')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
-    expect(find.text('不可变版本 7'), findsOneWidget);
+    expect(find.text('已自动保存 · 配置 v7'), findsOneWidget);
     expect(
       tester.widget<TextFormField>(
         find.byKey(const Key('highlight-field-min_highlight_score')),
@@ -1956,10 +2004,21 @@ void main() {
       '3',
     );
     final highlightSection = tester.widget<HighlightConfigSection>(
-      find.byType(HighlightConfigSection),
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is HighlightConfigSection &&
+            widget.group == HighlightConfigGroup.quality,
+      ),
     );
-    expect(highlightSection.showProcessing, isTrue);
-    expect(highlightSection.showModels, isFalse);
+    expect(highlightSection.group, HighlightConfigGroup.quality);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is HighlightConfigSection &&
+            widget.group == HighlightConfigGroup.models,
+      ),
+      findsNothing,
+    );
     for (final key in [
       'highlight-provider', 'highlight-field-model', 'highlight-field-timeout_sec',
       'highlight-field-base_url', 'highlight-endpoint-readonly', 'highlight-vision-enabled',
@@ -1972,13 +2031,12 @@ void main() {
       expect(find.byKey(Key(key), skipOffstage: false), findsNothing, reason: key);
     }
 
-    await tester.ensureVisible(find.byKey(const Key('highlight-config-save')));
-    await tester.tap(find.byKey(const Key('highlight-config-save')));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.highlightPutRequests.single.baseVersion, 7);
     expect(api.highlightPutRequests.single.config.candidateWorkers, 3);
     expect(api.highlightPutRequests.single.config.provider, HighlightProvider.deepseek);
-    expect(find.text('不可变版本 8'), findsOneWidget);
+    expect(find.text('已自动保存 · 配置 v8'), findsOneWidget);
 
     expect(find.byKey(const Key('nav-item-models')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-model-center')), findsOneWidget);
@@ -1991,8 +2049,7 @@ void main() {
     await tester.tap(find.byKey(const Key('config-section-nav-models-highlight-scoring')));
     await tester.pumpAndSettle();
     final modelsSection = tester.widget<HighlightConfigSection>(find.byType(HighlightConfigSection));
-    expect(modelsSection.showProcessing, isFalse);
-    expect(modelsSection.showModels, isTrue);
+    expect(modelsSection.group, HighlightConfigGroup.models);
     expect(find.byKey(const Key('highlight-field-candidate_workers')), findsNothing);
     expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
     final provider = find.byKey(const Key('highlight-provider'));
@@ -2005,6 +2062,8 @@ void main() {
     await tester.tap(provider);
     await tester.pumpAndSettle();
     await tester.tap(find.text('DeepSeek（纯文本）').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     final vision = tester.widget<SwitchListTile>(find.byKey(const Key('highlight-vision-enabled')));
     expect(vision.value, isFalse);

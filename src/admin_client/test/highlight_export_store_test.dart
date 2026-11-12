@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/highlight_export_store.dart';
+import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 
 class ExportTestApi extends AdminApi {
@@ -48,7 +49,7 @@ HighlightExportPolicySnapshot exportSnapshot({int version = 2, HighlightExportPo
 AdminState exportState(ExportTestApi api) => AdminState()..apiFactory = (_, _) => api;
 
 void main() {
-  test('缺策略必须显式新建草稿，未保存不冒充已发布，独立保存反馈', () async {
+  test('缺策略必须显式新建草稿，未保存不冒充已发布，保存取上限为默认', () async {
     final api = ExportTestApi();
     final state = exportState(api);
     final store = HighlightExportStore(state);
@@ -60,14 +61,15 @@ void main() {
     expect(await store.save(), isFalse);
     expect(api.puts, isEmpty);
     store.createDraft();
-    expect(store.draft, {'min': '3', 'default': '60', 'max': '60'});
+    expect(store.draft, {'min': '3', 'max': '60'});
     expect(store.current, isNull);
-    store.edit('default', '45');
+    store.edit('max', '45');
     expect(await store.save(), isTrue);
     expect(api.puts.single.baseVersion, 0);
     expect(api.puts.single.policy.defaultSeconds, 45);
+    expect(api.puts.single.policy.max, 45);
     expect(store.current!.version, 1);
-    expect(store.feedback, contains('已保存'));
+    expect(store.savePhase, SavePhase.saved);
     expect(state.highlightConfig.version, 0);
   });
 
@@ -78,36 +80,42 @@ void main() {
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
     for (final invalid in ['', '1.5', '-1', '0', '2', '61', 'NaN', '1e2']) {
-      store.edit('default', invalid);
+      store.edit('max', invalid);
       expect(await store.save(), isFalse, reason: invalid);
-      expect(store.draft['default'], invalid);
+      expect(store.draft['max'], invalid);
     }
     expect(api.puts, isEmpty);
-    store.edit('min', '3'); store.edit('default', '60'); store.edit('max', '60');
+    store.edit('min', '3'); store.edit('max', '60');
     expect(await store.save(), isTrue);
   });
 
-  test('CAS冲突不自动GET、不丢草稿，明确刷新版本后保留输入等待重试', () async {
+  test('CAS冲突自动拉取最新版本保留草稿并重试一次，再冲突停手', () async {
     final api = ExportTestApi()..current = exportSnapshot();
     final state = exportState(api);
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
-    store.edit('default', '47');
+    store.edit('max', '47');
+    api.current = exportSnapshot(version: 3);
     api.saveError = const ApiException(409, 'CONFLICT', '冲突');
     expect(await store.save(), isFalse);
-    expect(api.loads, 1);
-    expect(store.draft['default'], '47');
-    expect(store.conflict, isTrue);
-    expect(await store.save(), isFalse);
-    expect(api.puts, hasLength(1));
-    api.current = exportSnapshot(version: 3);
-    await store.refresh();
+    expect(api.loads, 2);
     expect(store.current!.version, 3);
-    expect(store.draft['default'], '47');
+    expect(store.draft['max'], '47');
+    expect(store.conflict, isFalse);
     api.saveError = null;
-    expect(await store.save(), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(api.puts, hasLength(2));
     expect(api.puts.last.baseVersion, 3);
+    expect(store.current!.version, 4);
+    expect(store.savePhase, SavePhase.saved);
+    api.saveError = const ApiException(409, 'CONFLICT', '冲突');
+    store.edit('max', '48');
+    expect(await store.save(), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(store.conflict, isTrue);
+    expect(store.draft['max'], '48');
+    expect(api.puts, hasLength(4));
   });
 
   test('历史查看只读，不改变当前版本与草稿、不发PUT', () async {
@@ -115,12 +123,12 @@ void main() {
     final state = exportState(api);
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
-    await store.load(); store.edit('default', '48');
+    await store.load(); store.edit('max', '48');
     await store.loadHistory(); await store.viewHistory(1);
     expect(store.history.single.version, 1);
     expect(store.selectedHistory!.version, 1);
     expect(store.current!.version, 2);
-    expect(store.draft['default'], '48');
+    expect(store.draft['max'], '48');
     expect(api.puts, isEmpty);
   });
 
@@ -145,18 +153,18 @@ void main() {
     expect(store.current, isNull);
   });
 
-  test('读取失败不能新建或保存，保存网络失败保留草稿且无成功反馈', () async {
+  test('读取失败不能新建或保存，保存网络失败保留草稿且标记失败', () async {
     final api = ExportTestApi()..current = exportSnapshot();
     final state = exportState(api);
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
-    store.edit('default', '50');
+    store.edit('max', '50');
     api.saveError = const ApiException(0, 'NETWORK', '网络不可用');
     expect(await store.save(), isFalse);
-    expect(store.draft['default'], '50');
+    expect(store.draft['max'], '50');
     expect(store.current!.version, 2);
-    expect(store.feedback, isEmpty);
+    expect(store.savePhase, SavePhase.failed);
     expect(store.error, contains('NETWORK'));
     store.reset();
     api.pendingLoad = Completer();
