@@ -176,7 +176,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('master', '母版', '核心参数由服务器按任务下发(只读)', [
+  ConfigPage('master', '前段切片', '核心参数由服务器按任务下发(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),

@@ -13,6 +13,7 @@ import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
 import 'pages/config_form_page.dart';
+import 'pages/highlight_config_page.dart';
 import 'pages/login_page.dart';
 import 'pages/users_page.dart';
 import 'pages/v3_publish_page.dart';
@@ -297,13 +298,21 @@ class _AdminShellState extends State<AdminShell> {
         _NavItem(
           'v2:master',
           Icons.link,
-          '母版',
+          '前段切片',
           () => ConfigFormPage(
             key: const ValueKey('v2:master'),
             store: st.paramsV2,
             page: _cfgV2('master'),
             disabledRule: fieldDisabled,
-            highlightStore: st.highlightConfig,
+          ),
+        ),
+        _NavItem(
+          'v2:highlight',
+          Icons.auto_awesome,
+          '高光切片',
+          () => HighlightConfigPage(
+            key: const ValueKey('v2:highlight'),
+            store: st.highlightConfig,
           ),
         ),
         _NavItem(

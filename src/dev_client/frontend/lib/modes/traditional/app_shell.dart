@@ -33,7 +33,7 @@ const navWorkspace = [
 
 /// 配置:参数页 + 版本管理。
 const navConfig = [
-  NavItem('master', '母版', Icons.link),
+  NavItem('master', '前段切片', Icons.link),
   NavItem('clip', '裁剪', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),

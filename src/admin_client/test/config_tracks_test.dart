@@ -1888,7 +1888,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('母版只展示高光处理参数，模型页管理原有秘密行为且生成模式暂不可切', (tester) async {
+  testWidgets('前段切片只留拼接与重叠，高光切片独立成页，模型页管理原有秘密行为且生成模式暂不可切', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
@@ -1913,7 +1913,7 @@ void main() {
     expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
     expect(find.byKey(const Key('highlight-config-section')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v2:highlight')), findsNothing);
     expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
     await tester.tap(find.byKey(const Key('nav-item-models')));
     await tester.pumpAndSettle();
@@ -1932,11 +1932,15 @@ void main() {
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
-    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:highlight')), findsOneWidget);
+    // 前段切片页只留拼接/重叠检测,高光区块已独立成页。
+    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
+    expect(find.byKey(const Key('highlight-config-section')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('config-section-nav-traditional-highlight')));
+    await tester.tap(find.byKey(const Key('nav-item-v2:highlight')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:highlight')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     expect(find.text('不可变版本 7'), findsOneWidget);
     expect(
@@ -1951,11 +1955,11 @@ void main() {
       find.byKey(const Key('highlight-field-candidate_workers')),
       '3',
     );
-    final masterSection = tester.widget<HighlightConfigSection>(
+    final highlightSection = tester.widget<HighlightConfigSection>(
       find.byType(HighlightConfigSection),
     );
-    expect(masterSection.showProcessing, isTrue);
-    expect(masterSection.showModels, isFalse);
+    expect(highlightSection.showProcessing, isTrue);
+    expect(highlightSection.showModels, isFalse);
     for (final key in [
       'highlight-provider', 'highlight-field-model', 'highlight-field-timeout_sec',
       'highlight-field-base_url', 'highlight-endpoint-readonly', 'highlight-vision-enabled',

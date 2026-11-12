@@ -256,7 +256,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                 ],
                 if (widget.showModels) ...[
                 if (config.isLegacy)
-                  Text('历史配置只读；请在母版配置中显式新建音频文本版本。',
+                  Text('历史配置只读；请在高光切片配置中显式新建音频文本版本。',
                     style: TextStyle(color: t.dim)),
                 const SizedBox(height: 20),
                 _groupTitle('评分模型服务'),

@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../config_def.dart';
-import '../highlight_store.dart';
 import '../params_store.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import '../widgets/config_workspace.dart';
 import '../widgets/param_field.dart';
-import 'highlight_config_section.dart';
 import 'v3_provider_fields.dart';
 
 const Map<String, IconData> configGroupIcons = {
@@ -59,13 +57,11 @@ class ConfigFormPage extends StatefulWidget {
   final ConfigStore store;
   final ConfigPage page;
   final bool Function(Map<String, dynamic> cfg, String key) disabledRule;
-  final HighlightConfigStore? highlightStore;
   const ConfigFormPage({
     super.key,
     required this.store,
     required this.page,
     required this.disabledRule,
-    this.highlightStore,
   });
 
   @override
@@ -154,15 +150,6 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
                   _ => null,
                 },
               ),
-            ),
-          if (widget.highlightStore != null)
-            ConfigWorkspaceSection(
-              id: 'traditional-highlight',
-              title: '高光切片',
-              caption: '传统轨道不可变配置、音频分析与候选选取策略',
-              icon: Icons.auto_awesome,
-              accent: AppAccent.violet,
-              child: HighlightConfigSection(store: widget.highlightStore!),
             ),
         ],
       ),

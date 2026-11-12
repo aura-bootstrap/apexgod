@@ -438,6 +438,8 @@ Future<void> _openV2Versions(WidgetTester t) async {
   await t.pumpAndSettle();
   await t.tap(find.byKey(const Key('config-version-dialog-close')));
   await t.pumpAndSettle();
+  await t.ensureVisible(find.text('版本管理'));
+  await t.pump();
   await t.tap(find.text('版本管理'));
   await t.pumpAndSettle();
 }
@@ -679,7 +681,8 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('母版'), findsOneWidget);
+    expect(find.text('前段切片'), findsOneWidget);
+    expect(find.text('高光切片'), findsOneWidget);
     expect(find.text('裁剪'), findsOneWidget);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
@@ -1594,7 +1597,7 @@ void main() {
       find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
       findsNothing,
     );
-    for (final label in ['母版', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
+    for (final label in ['前段切片', '高光切片', '裁剪', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
     for (final label in ['模型路由', '模型中心', '模板管理', '生成配置']) {

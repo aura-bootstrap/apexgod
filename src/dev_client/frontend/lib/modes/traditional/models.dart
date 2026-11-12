@@ -179,7 +179,7 @@ String? validateSevenDomainConfig(Map<String, dynamic> value) {
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 final configPages = <ConfigPage>[
-  ConfigPage('master', '母版', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
+  ConfigPage('master', '前段切片', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
