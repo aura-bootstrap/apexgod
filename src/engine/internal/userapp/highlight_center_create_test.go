@@ -246,7 +246,7 @@ func TestCenterCreateInvalidDurationAndStrictJSON(t *testing.T) {
 	}
 }
 
-func TestCenterCreatePolicyConflictAndMissing(t *testing.T) {
+func TestCenterCreatePolicyConflictAndLocalFallback(t *testing.T) {
 	s, p, _ := centerCreateFixture(t)
 	old := p.PolicyRef
 	old.Version++
@@ -257,10 +257,9 @@ func TestCenterCreatePolicyConflictAndMissing(t *testing.T) {
 	assertCenterNoWrites(t, s)
 	s.highlightExportPolicyResolver = nil
 	w = centerCreateRequest(s, p.PolicyRef, "")
-	if w.Code < 400 {
-		t.Fatalf("nil guard allowed: %d", w.Code)
+	if w.Code != 201 {
+		t.Fatalf("local policy rejected: %d %s", w.Code, w.Body.String())
 	}
-	assertCenterNoWrites(t, s)
 }
 
 func TestCenterCreateCapabilityGates(t *testing.T) {
@@ -506,4 +505,21 @@ func TestHighlightExportPolicyPreview(t *testing.T) {
 	if w := centerAPIRequest(s.routes(), "GET", "/api/highlight-export-policy", ""); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
+}
+
+func TestHighlightExportPolicyPreviewUsesLocalPolicy(t *testing.T) {
+	s := newHighlightTaskTestServer(t)
+	s.guard = nil
+	w := centerAPIRequest(s.routes(), "GET", "/api/highlight-export-policy", "")
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	var got highlightapi.ExportPolicyResolveResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Policy != domain.DraftExportPolicy() || got.PolicyRef.Kind != "highlight_export" || got.PolicyRef.Version != 1 || got.Validate() != nil {
+		t.Fatalf("unexpected local policy: %+v", got)
+	}
+	assertCenterNoWrites(t, s)
 }

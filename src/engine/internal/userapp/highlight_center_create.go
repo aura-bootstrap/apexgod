@@ -114,15 +114,15 @@ func (s *server) resolveCenterExportPolicy(ctx context.Context, taskID string, t
 	if s.highlightExportPolicyResolver != nil {
 		return s.highlightExportPolicyResolver(ctx, taskID, taskInfo)
 	}
-	if s.guard == nil {
-		return highlightapi.ExportPolicyResolveResponse{}, errors.New("highlight_authorization_required")
-	}
-	client, err := newHighlightAPIClient()
+	policy := domain.DraftExportPolicy()
+	_, hash, err := domain.CanonicalExportPolicy(policy)
 	if err != nil {
 		return highlightapi.ExportPolicyResolveResponse{}, err
 	}
-	// Read current once and compare locally, so conflicts can include the new policy.
-	return client.ResolveExportPolicy(ctx, taskID, appVersion, nil, func(ctx context.Context) (json.RawMessage, error) { return s.guard.HighlightEnvelope(ctx, taskInfo) })
+	return highlightapi.ExportPolicyResolveResponse{
+		Policy:    policy,
+		PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 1, SHA256: hash},
+	}, nil
 }
 
 func writeCenterPolicyError(w http.ResponseWriter, err error) {
