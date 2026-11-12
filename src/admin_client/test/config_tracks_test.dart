@@ -1887,7 +1887,7 @@ void main() {
     expect(getPath(state.paramsV3.data, 'client.ui.prompt_placeholder'), '平铺导航期间保存');
   });
 
-  testWidgets('母版只展示高光处理参数，模型页管理原有秘密行为且双模式可达', (tester) async {
+  testWidgets('母版只展示高光处理参数，模型页管理原有秘密行为且生成模式暂不可切', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _TrackApi();
     api.highlightValue = const HighlightConfigSnapshot(
@@ -1908,6 +1908,21 @@ void main() {
     addTearDown(state.dispose);
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
+    expect(find.byKey(const Key('highlight-config-section')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
+    await tester.tap(find.byKey(const Key('nav-item-models')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('models')), findsOneWidget);
+    expect(find.byType(ModelsPage), findsOneWidget);
+    expect(api.systemPutPayloads, isEmpty);
+    expect(api.putCallTracks, isEmpty);
+    expect(api.keyRequests, isEmpty);
+    expect(api.highlightLoadCalls, 1);
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('work-mode-switch')));
     await tester.pumpAndSettle();
@@ -2024,23 +2039,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('work-mode-ai')));
     await tester.pumpAndSettle();
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('work-mode-confirm'))).onPressed,
+      isNull,
+    );
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('v3:templates')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
-    expect(find.byKey(const Key('highlight-config-section')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:generation')), findsOneWidget);
-    expect(find.byKey(const Key('nav-item-highlight')), findsNothing);
-    expect(find.byKey(const Key('nav-item-v3:models')), findsNothing);
-    await tester.tap(find.byKey(const Key('nav-item-models')));
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('models')), findsOneWidget);
-    expect(find.byType(ModelsPage), findsOneWidget);
-    expect(api.systemPutPayloads, isEmpty);
-    expect(api.putCallTracks, isEmpty);
-    expect(api.keyRequests, isEmpty);
-    expect(api.highlightLoadCalls, 1);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {
@@ -2102,10 +2111,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('work-mode-ai')));
     await tester.pumpAndSettle();
+    expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('work-mode-confirm'))).onPressed,
+      isNull,
+    );
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('nav-item-v3:templates')), findsOneWidget);
-    expect(find.descendant(of: entry, matching: find.text('生成模式')), findsOneWidget);
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.descendant(of: entry, matching: find.text('切片模式')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('品牌区五击后连续点击和切换版本均保留选择对话框', (tester) async {

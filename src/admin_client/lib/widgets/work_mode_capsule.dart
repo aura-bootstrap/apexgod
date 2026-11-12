@@ -7,7 +7,7 @@ typedef WorkModeSwitchHandler = Future<String?> Function(WorkMode target);
 
 const Map<WorkMode, String> _kModeIntro = {
   WorkMode.traditional: '母版拼接 · 重叠检测 · 批量切片',
-  WorkMode.ai: '模板编排 · 素材生成 · 下载分发',
+  WorkMode.ai: '敬请期待...',
 };
 
 class WorkModeCapsule extends StatelessWidget {
@@ -103,7 +103,7 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
   }
 
   bool get _confirmDisabled =>
-      _switching || _selected == widget.currentMode;
+      _switching || _selected == widget.currentMode || _selected == WorkMode.ai;
 
   void _select(WorkMode mode) {
     if (_switching) return;
@@ -225,8 +225,11 @@ class _WorkModeDialogState extends State<_WorkModeDialog> {
         FilledButton(
           key: const Key('work-mode-confirm'),
           style: FilledButton.styleFrom(
-            disabledBackgroundColor: t.primaryAction,
-            disabledForegroundColor: t.onPrimaryAction,
+            disabledBackgroundColor: selected == WorkMode.ai
+                ? Color.lerp(t.surface, t.ink, .10)
+                : t.primaryAction,
+            disabledForegroundColor:
+                selected == WorkMode.ai ? t.faint : t.onPrimaryAction,
           ),
           onPressed: _confirmDisabled ? null : _confirm,
           child: Text('切换到${selected.label}'),

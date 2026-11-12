@@ -111,7 +111,8 @@ void main() {
     expect((defaultStatus.decoration! as BoxDecoration).color, t.primaryAction);
     expect(tester.widget<Text>(find.text('当前')).style?.color, t.onPrimaryAction);
     expect(find.text('母版拼接 · 重叠检测 · 批量切片'), findsOneWidget);
-    expect(find.text('模板编排 · 素材生成 · 下载分发'), findsOneWidget);
+    expect(find.text('敬请期待...'), findsOneWidget);
+    expect(find.text('模板编排 · 素材生成 · 下载分发'), findsNothing);
     expect(
       tester.getTopLeft(find.byKey(const Key('work-mode-card-traditional'))).dx,
       lessThan(tester.getTopLeft(find.byKey(const Key('work-mode-card-ai'))).dx),
@@ -191,11 +192,11 @@ void main() {
     );
     expect(
       confirm.style?.backgroundColor?.resolve({WidgetState.disabled}),
-      t.primaryAction,
+      Color.lerp(t.surface, t.ink, .10),
     );
     expect(
       confirm.style?.foregroundColor?.resolve({WidgetState.disabled}),
-      t.onPrimaryAction,
+      t.faint,
     );
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
@@ -231,7 +232,7 @@ void main() {
     expect(confirmEnabled(tester), isFalse);
   });
 
-  testWidgets('选择目标后确认切换并关闭对话框', (tester) async {
+  testWidgets('生成模式暂不可用：选择后确认按钮置灰且不触发切换', (tester) async {
     final received = <WorkMode>[];
     await pumpCapsule(
       tester,
@@ -247,11 +248,44 @@ void main() {
 
     await tester.tap(find.byKey(const Key('work-mode-ai')));
     await tester.pumpAndSettle();
+    final t = tester.element(find.byKey(const Key('work-mode-dialog'))).tokens;
     expect(find.text('切换到生成模式'), findsOneWidget);
+    expect(confirmEnabled(tester), isFalse);
+    final confirm = tester.widget<FilledButton>(
+      find.byKey(const Key('work-mode-confirm')),
+    );
+    expect(
+      confirm.style?.backgroundColor?.resolve({WidgetState.disabled}),
+      Color.lerp(t.surface, t.ink, .10),
+    );
+    expect(
+      confirm.style?.foregroundColor?.resolve({WidgetState.disabled}),
+      t.faint,
+    );
+    await tester.tap(find.byKey(const Key('work-mode-confirm')));
+    await tester.pumpAndSettle();
+    expect(received, isEmpty);
+    expect(find.byKey(const Key('work-mode-dialog')), findsOneWidget);
+  });
+
+  testWidgets('从生成模式切回切片模式可确认并关闭对话框', (tester) async {
+    final received = <WorkMode>[];
+    await pumpCapsule(
+      tester,
+      current: WorkMode.ai,
+      onSwitch: (target) async {
+        received.add(target);
+        return null;
+      },
+    );
+    await openDialog(tester);
+    await tester.tap(find.byKey(const Key('work-mode-traditional')));
+    await tester.pumpAndSettle();
+    expect(find.text('切换到切片模式'), findsOneWidget);
     expect(confirmEnabled(tester), isTrue);
     await tester.tap(find.byKey(const Key('work-mode-confirm')));
     await tester.pumpAndSettle();
-    expect(received, [WorkMode.ai]);
+    expect(received, [WorkMode.traditional]);
     expect(find.byKey(const Key('work-mode-dialog')), findsNothing);
   });
 
