@@ -120,31 +120,7 @@ func exportProposalInput(p duration.Candidate, units []domain.SpeechUnit, origin
 	return c, r, nil
 }
 
-func exportEventPasses(e *scoring.RawEvent, minHighlight, minCompleteness float64) bool {
-	return e != nil && scoring.ValidateEvent(e) == nil && e.IncludeInCompilation && e.HighlightScore >= minHighlight && e.CompletenessScore >= minCompleteness
-}
-
-func exportDialogueCovers(e, original *scoring.RawEvent, units, eligible []domain.SpeechUnit, features *domain.CandidateAudioFeatures, p duration.Candidate, a audio.AudioAnalysis, o Options) bool {
-	if e.StartUnitID == nil || e.EndUnitID == nil || original.StartUnitID == nil || original.EndUnitID == nil {
-		return false
-	}
-	positions := make(map[string]int, len(units))
-	for i, u := range units {
-		positions[u.ID] = i
-	}
-	first, ok1 := positions[*e.StartUnitID]
-	last, ok2 := positions[*e.EndUnitID]
-	originalFirst, ok3 := positions[*original.StartUnitID]
-	originalLast, ok4 := positions[*original.EndUnitID]
-	if !ok1 || !ok2 || !ok3 || !ok4 || first > originalFirst || last < originalLast {
-		return false
-	}
-	start, end, err := analysis.ResolveAudioTextDialogueRange(units, eligible, *e.StartUnitID, *e.EndUnitID, features, a.DurationSec, o.Analysis)
-	return err == nil && start >= p.StartSeconds && end <= p.EndSeconds
-}
-
-// Every proposal is a fresh review, including those inside the old scored window.
-func confirmExportDuration(ctx context.Context, ep domain.Episode, dir string, tr domain.Transcript, c analysis.AudioCandidate, a audio.AudioAnalysis, mediaDuration float64, index, eventIndex int, o Options, d Dependencies, h domain.HighlightSegment, original *scoring.RawEvent, scored domain.AudioInterval) (domain.HighlightSegment, bool) {
+func acceptExportDuration(ctx context.Context, ep domain.Episode, tr domain.Transcript, c analysis.AudioCandidate, a audio.AudioAnalysis, mediaDuration float64, index, eventIndex int, o Options, d Dependencies, h domain.HighlightSegment, scored domain.AudioInterval) (domain.HighlightSegment, bool) {
 	proposals, units, err := planExportDuration(h, scored, tr, a, mediaDuration, o)
 	if err != nil {
 		return h, false
@@ -158,75 +134,16 @@ func confirmExportDuration(ctx context.Context, ep domain.Episode, dir string, t
 			continue
 		}
 		suffix := fmt.Sprintf("X%03d-P%02d", eventIndex, proposalIndex)
-		proposal, request, err := exportProposalInput(p, units, c, tr, a, o, index, suffix)
-		if err != nil {
+		_, request, err := exportProposalInput(p, units, c, tr, a, o, index, suffix)
+		if err != nil || request.ValidateAnalysisInput() != nil {
 			continue
 		}
-		if c.VisualOnly {
-			if len(tr.Items) != 0 || !tr.ConfirmedNoSpeech || !tr.NoSpeechEvidence.ConfirmsNoSpeech() || !a.NoSpeechEvidence.ConfirmsNoSpeech() {
-				continue
-			}
-			events, valid := reviewLocalVisionCandidateNamed(ctx, ep, dir, proposal, index, o, d, true, suffix)
-			if !valid {
-				continue
-			}
-			for _, event := range events {
-				if !exportEventPasses(event, math.Max(request.MinHighlightScore, scoring.DefaultMinHighlightScore), math.Max(request.MinCompletenessScore, scoring.DefaultMinCompletenessScore)) || event.StartUnitID != nil || event.EndUnitID != nil || event.RecommendedStartSec == nil || event.RecommendedEndSec == nil {
-					continue
-				}
-				start, end := *event.RecommendedStartSec, *event.RecommendedEndSec
-				if !domain.ValidRange(start, end) || start < p.StartSeconds || end > p.EndSeconds || start > h.StartSec || end < h.EndSec {
-					continue
-				}
-				h.StartSec, h.EndSec, h.FinalScore = p.StartSeconds, p.EndSeconds, event.HighlightScore
-				h.SourceCut = evidence
-				return h, true
-			}
+		if c.VisualOnly && (len(tr.Items) != 0 || !tr.ConfirmedNoSpeech || !tr.NoSpeechEvidence.ConfirmsNoSpeech() || !a.NoSpeechEvidence.ConfirmsNoSpeech()) {
 			continue
 		}
-		if d.Scorer == nil || request.ValidateAnalysisInput() != nil {
-			continue
-		}
-		events, err := d.Scorer.ScoreEvents(ctx, request)
-		if err != nil {
-			continue
-		}
-		var visualEvents []*scoring.RawEvent
-		if o.LocalVisionAvailable {
-			var valid bool
-			visualEvents, valid = reviewLocalVisionCandidateNamed(ctx, ep, dir, proposal, index, o, d, false, suffix)
-			if !valid {
-				continue
-			}
-		}
-		for _, event := range events {
-			if !exportEventPasses(event, request.MinHighlightScore, request.MinCompletenessScore) || !exportDialogueCovers(event, original, units, proposal.EligibleUnits, request.AudioFeatures, p, a, o) {
-				continue
-			}
-			score := event.HighlightScore
-			if o.LocalVisionAvailable {
-				confirmed := false
-				for _, v := range visualEvents {
-					if !exportEventPasses(v, math.Max(request.MinHighlightScore, scoring.DefaultMinHighlightScore), math.Max(request.MinCompletenessScore, scoring.DefaultMinCompletenessScore)) || !exportDialogueCovers(v, original, units, proposal.EligibleUnits, request.AudioFeatures, p, a, o) {
-						continue
-					}
-					if merged, ok := mergeLocalVisionScore(event, []*scoring.RawEvent{v}, 0); ok && merged >= request.MinHighlightScore {
-						score = merged
-						confirmed = true
-						break
-					}
-				}
-				if !confirmed {
-					continue
-				}
-			}
-			if ctx.Err() != nil {
-				return h, false
-			}
-			h.StartSec, h.EndSec, h.FinalScore = p.StartSeconds, p.EndSeconds, score
-			h.SourceCut = evidence
-			return h, true
-		}
+		h.StartSec, h.EndSec = p.StartSeconds, p.EndSeconds
+		h.SourceCut = evidence
+		return h, true
 	}
 	return h, false
 }
@@ -247,6 +164,6 @@ func ensureExportRejection(evaluation *domain.CandidateEvaluation, diagnostics *
 
 func rejectExportDuration(decision *domain.EventDecision, diagnostics *[]string) {
 	decision.Outcome = "highlight_export_unachievable"
-	decision.Reason = "highlight_export_unachievable: no evidenced duration proposal passed reconfirmation"
+	decision.Reason = "highlight_export_unachievable: no safe duration proposal with complete evidence"
 	*diagnostics = append(*diagnostics, decision.Reason)
 }

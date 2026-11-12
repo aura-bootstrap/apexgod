@@ -380,7 +380,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		if hasExportDurationPlan(options) {
 			var confirmed bool
-			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, event, features.Window)
+			highlight, confirmed = acceptExportDuration(ctx, currentEpisode, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, features.Window)
 			if !confirmed {
 				rejectExportDuration(current, &diagnostics)
 				continue

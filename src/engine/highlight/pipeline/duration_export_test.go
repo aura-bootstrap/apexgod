@@ -95,20 +95,20 @@ func TestExportDurationZeroPreservesExactReview(t *testing.T) {
 	}
 }
 
-func TestExportDurationTargetsReconfirmWholeProposal(t *testing.T) {
+func TestExportDurationAcceptsFirstSafeProposalAfterInitialThreshold(t *testing.T) {
 	for _, target := range []int{20, 37, 60} {
 		t.Run(fmt.Sprint(target), func(t *testing.T) {
 			o, tr, a, c := exportFixture(t)
 			o.ExportDurationSec = target
 			s := &audioTextScorer{}
 			r := exportRun(t, o, tr, a, c, Dependencies{Scorer: s})
-			if len(r.evaluation.Highlights) != 1 || len(s.requests) != 2 {
-				t.Fatalf("mandatory rescore missing: %+v requests=%d diagnostics=%v", r.evaluation, len(s.requests), r.diagnostics)
+			if len(r.evaluation.Highlights) != 1 || len(s.requests) != 1 {
+				t.Fatalf("initial threshold did not directly select: %+v requests=%d diagnostics=%v", r.evaluation, len(s.requests), r.diagnostics)
 			}
 			h := r.evaluation.Highlights[0]
-			req := s.requests[1]
-			if math.Abs(h.EndSec-h.StartSec-float64(target)) > 1e-9 || h.StartSec > 35 || h.EndSec < 45 || req.StartSec != h.StartSec || req.EndSec != h.EndSec || req.AudioFeatures.Window.StartSec > h.StartSec || req.AudioFeatures.Window.EndSec < h.EndSec || math.Abs(h.StartSec*25-math.Round(h.StartSec*25)) > 1e-9 {
-				t.Fatalf("invalid proposal/reconfirmation: h=%+v request=%+v", h, req)
+			req := s.requests[0]
+			if math.Abs(h.EndSec-h.StartSec-float64(target)) > 1e-9 || h.StartSec > 35 || h.EndSec < 45 || req.MinHighlightScore != o.MinHighlightScore || req.MinCompletenessScore != o.MinCompletenessScore || math.Abs(h.StartSec*25-math.Round(h.StartSec*25)) > 1e-9 {
+				t.Fatalf("invalid directly accepted proposal: h=%+v request=%+v", h, req)
 			}
 		})
 	}
@@ -130,7 +130,7 @@ func TestVariableExportDurationUsesShortestCompleteSingleInterval(t *testing.T) 
 			c.EligibleUnits = analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
 			s := &audioTextScorer{}
 			r := exportRun(t, o, tr, a, c, Dependencies{Scorer: s})
-			if len(r.evaluation.Highlights) != 1 || len(s.requests) != 2 {
+			if len(r.evaluation.Highlights) != 1 || len(s.requests) != 1 {
 				t.Fatalf("dynamic proposal failed: %+v requests=%d diagnostics=%v", r.evaluation, len(s.requests), r.diagnostics)
 			}
 			h := r.evaluation.Highlights[0]
@@ -169,7 +169,7 @@ func TestExportDurationToleratesValidatedPCMTimelineDrift(t *testing.T) {
 				exportUnachievable(t, result)
 				return
 			}
-			if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 2 {
+			if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
 				t.Fatalf("validated PCM drift rejected export: %+v requests=%d diagnostics=%v", result.evaluation, len(scorer.requests), result.diagnostics)
 			}
 		})
@@ -207,101 +207,76 @@ func TestExportDurationRejectsMissingOrUnsafeEvidence(t *testing.T) {
 	}
 }
 
-func TestExportDurationReconfirmationRejectsAndTriesEveryProposal(t *testing.T) {
-	for _, scenario := range []string{"excluded", "low_highlight", "low_completeness", "wrong_ids", "outside_resolve", "invalid", "nil", "error"} {
-		t.Run(scenario, func(t *testing.T) {
+func TestExportDurationInitialThresholdControlsDirectSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		highlight, completeness float64
+		wantOutcome             string
+	}{
+		{name: "equal_threshold", highlight: .7, completeness: .8},
+		{name: "above_threshold", highlight: .71, completeness: .81},
+		{name: "low_highlight", highlight: .69, completeness: .8, wantOutcome: "low_score"},
+		{name: "low_completeness", highlight: .7, completeness: .79, wantOutcome: "incomplete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			o, tr, a, c := exportFixture(t)
-			// The whole target lies within the old projection window: it still needs scoring.
 			calls := 0
 			scorer := exportScorerFunc(func(ctx context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
 				calls++
+				if calls > 1 {
+					t.Fatal("duration confirmation triggered a second scoring request")
+				}
 				events, err := (&audioTextScorer{}).ScoreEvents(ctx, r)
-				if calls == 1 {
-					return events, err
+				if len(events) == 1 {
+					events[0].HighlightScore = tc.highlight
+					events[0].CompletenessScore = tc.completeness
 				}
-				if scenario == "error" {
-					return nil, errors.New("sensitive model detail")
-				}
-				if scenario == "nil" {
-					return []*scoring.RawEvent{nil}, nil
-				}
-				e := events[0]
-				switch scenario {
-				case "excluded":
-					e.IncludeInCompilation = false
-				case "low_highlight":
-					e.HighlightScore = .69
-				case "low_completeness":
-					e.CompletenessScore = .79
-				case "wrong_ids":
-					e.StartUnitID = audioTextStringPointer("U99999")
-				case "invalid":
-					e.HighlightScore = 2
-				case "outside_resolve":
-					e.EndUnitID = audioTextStringPointer("U99998")
-				}
-				return events, nil
+				return events, err
 			})
 			r := exportRun(t, o, tr, a, c, Dependencies{Scorer: scorer})
-			exportUnachievable(t, r)
-			if calls != 4 || strings.Contains(strings.Join(r.diagnostics, "\n"), "sensitive") {
-				t.Fatalf("proposals not individually retried or leaked detail: calls=%d diagnostics=%v", calls, r.diagnostics)
+			if calls != 1 {
+				t.Fatalf("scoring calls=%d, want 1", calls)
+			}
+			if tc.wantOutcome == "" {
+				if len(r.evaluation.Highlights) != 1 || r.evaluation.Highlights[0].FinalScore != tc.highlight {
+					t.Fatalf("threshold-passing event was not directly selected: %+v", r.evaluation)
+				}
+				return
+			}
+			if len(r.evaluation.Highlights) != 0 || len(r.evaluation.Decisions) == 0 || r.evaluation.Decisions[0].Outcome != tc.wantOutcome {
+				t.Fatalf("threshold rejection mismatch: %+v", r.evaluation)
 			}
 		})
 	}
 }
 
-func TestExportDurationVisionReconfirmsProposalSheets(t *testing.T) {
-	for _, scenario := range []string{"valid", "transport", "sheet", "empty", "excluded", "low_completeness", "wrong_ids"} {
-		t.Run(scenario, func(t *testing.T) {
-			o, tr, a, c := exportFixture(t)
-			o.LocalVisionAvailable = true
-			o.RequireLocalVision = true
-			text := &audioTextScorer{}
-			mediaClient := &audioTextMedia{duration: 120}
-			calls := 0
-			vision := exportScorerFunc(func(_ context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
-				calls++
-				event := localVisionEvent(r, .9)
-				if calls == 1 {
-					if scenario == "sheet" {
-						mediaClient.sheetErr = errors.New("sensitive image detail")
-					}
-					return []*scoring.RawEvent{event}, nil
-				}
-				switch scenario {
-				case "transport":
-					return nil, errors.New("sensitive model detail")
-				case "empty":
-					return nil, nil
-				case "excluded":
-					event.IncludeInCompilation = false
-				case "low_completeness":
-					event.CompletenessScore = .1
-				case "wrong_ids":
-					event.StartUnitID = audioTextStringPointer("U99999")
-				}
-				return []*scoring.RawEvent{event}, nil
-			})
-			r := exportRun(t, o, tr, a, c, Dependencies{Scorer: text, LocalVision: vision, Media: mediaClient})
-			if scenario != "valid" {
-				exportUnachievable(t, r)
-				return
-			}
-			if len(r.evaluation.Highlights) != 1 || calls != 2 || len(mediaClient.sheetRequests) != 2 {
-				t.Fatalf("missing proposal visual review: %+v calls=%d", r.evaluation, calls)
-			}
-			h := r.evaluation.Highlights[0]
-			sheet := mediaClient.sheetRequests[1]
-			if sheet.StartSec != h.StartSec || sheet.EndSec != h.EndSec || mediaClient.sheetRequests[0].OutputPath == sheet.OutputPath {
-				t.Fatalf("wrong/stale proposal sheet: %+v", mediaClient.sheetRequests)
-			}
-		})
+func TestExportDurationVisionReviewsOnlyInitialCandidate(t *testing.T) {
+	o, tr, a, c := exportFixture(t)
+	o.LocalVisionAvailable = true
+	o.RequireLocalVision = true
+	text := &audioTextScorer{}
+	mediaClient := &audioTextMedia{duration: 120}
+	calls := 0
+	vision := exportScorerFunc(func(_ context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
+		calls++
+		if calls > 1 {
+			t.Fatal("duration confirmation triggered a second visual review")
+		}
+		return []*scoring.RawEvent{localVisionEvent(r, .9)}, nil
+	})
+	r := exportRun(t, o, tr, a, c, Dependencies{Scorer: text, LocalVision: vision, Media: mediaClient})
+	if len(r.evaluation.Highlights) != 1 || calls != 1 || len(text.requests) != 1 || len(mediaClient.sheetRequests) != 1 {
+		t.Fatalf("unexpected initial-only reviews: %+v vision=%d text=%d sheets=%d", r.evaluation, calls, len(text.requests), len(mediaClient.sheetRequests))
+	}
+	h := r.evaluation.Highlights[0]
+	sheet := mediaClient.sheetRequests[0]
+	if sheet.StartSec != c.Segment.StartSec || sheet.EndSec != c.Segment.EndSec || math.Abs(h.EndSec-h.StartSec-20) > 1e-9 {
+		t.Fatalf("visual proposal review was not removed: h=%+v sheets=%+v", h, mediaClient.sheetRequests)
 	}
 }
 
 func TestExportDurationVisualOnlyNeverBypassesFixedTarget(t *testing.T) {
-	for _, scenario := range []string{"valid", "long_event", "missing_cuts", "coverage", "rejected", "error", "no_evidence"} {
+	for _, scenario := range []string{"valid", "long_event", "missing_cuts", "coverage", "no_evidence"} {
 		t.Run(scenario, func(t *testing.T) {
 			o, _, a, c := exportFixture(t)
 			o.LocalVisionAvailable = true
@@ -330,36 +305,28 @@ func TestExportDurationVisualOnlyNeverBypassesFixedTarget(t *testing.T) {
 			calls := 0
 			vision := exportScorerFunc(func(_ context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
 				calls++
-				e := localVisionEvent(r, .9)
 				if calls > 1 {
-					if scenario == "error" {
-						return nil, errors.New("sensitive model detail")
-					}
-					if scenario == "rejected" {
-						e.IncludeInCompilation = false
-					}
-					e.RecommendedStartSec = audioTextFloatPointer(31)
-					e.RecommendedEndSec = audioTextFloatPointer(49)
+					t.Fatal("visual-only duration confirmation triggered a second review")
 				}
-				return []*scoring.RawEvent{e}, nil
+				return []*scoring.RawEvent{localVisionEvent(r, .9)}, nil
 			})
 			r := exportRun(t, o, tr, a, c, Dependencies{LocalVision: vision})
 			if scenario != "valid" {
 				exportUnachievable(t, r)
 				return
 			}
-			if len(r.evaluation.Highlights) != 1 || calls != 2 {
-				t.Fatalf("visual reconfirmation missing: %+v calls=%d diagnostics=%v", r.evaluation, calls, r.diagnostics)
+			if len(r.evaluation.Highlights) != 1 || calls != 1 {
+				t.Fatalf("visual-only initial review did not directly select: %+v calls=%d diagnostics=%v", r.evaluation, calls, r.diagnostics)
 			}
 			h := r.evaluation.Highlights[0]
-			if math.Abs(h.EndSec-h.StartSec-20) > 1e-9 || h.StartSec > 31 || h.EndSec < 49 {
+			if math.Abs(h.EndSec-h.StartSec-20) > 1e-9 || h.StartSec > 31 || h.EndSec < 49 || h.FinalScore != .9 {
 				t.Fatalf("visual fixed duration bypass: %+v", h)
 			}
 		})
 	}
 }
 
-func TestExportDurationRebuildsExpandedUnitsAndRetriesRejectedProposal(t *testing.T) {
+func TestExportDurationRebuildsExpandedUnitsWithoutRescoring(t *testing.T) {
 	o, tr, a, c := exportFixture(t)
 	o.ExportDurationSec = 60
 	tr = audioTextTranscript(5, 35, 65)
@@ -367,33 +334,17 @@ func TestExportDurationRebuildsExpandedUnitsAndRetriesRejectedProposal(t *testin
 	units := analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
 	c.EligibleUnits = []domain.SpeechUnit{units[1]}
 	c.ContextUnits = []domain.SpeechUnit{units[0], units[2]}
-	calls := 0
-	seenExpanded := false
-	seenIDs := map[string]bool{}
-	scorer := exportScorerFunc(func(ctx context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
-		calls++
-		if seenIDs[r.RequestID] {
-			t.Fatalf("reused proposal identity: %s", r.RequestID)
-		}
-		seenIDs[r.RequestID] = true
-		events, err := (&audioTextScorer{}).ScoreEvents(ctx, r)
-		if calls == 1 {
-			return events, err
-		}
-		if len(r.EligibleUnits) > 1 {
-			seenExpanded = true
-		}
-		if r.AudioFeatures.Window.StartSec > r.StartSec || r.AudioFeatures.Window.EndSec < r.EndSec || len(r.AudioFeatures.UnitMetrics) != len(r.EligibleUnits) {
-			t.Fatalf("stale features: %+v", r)
-		}
-		if calls == 2 {
-			events[0].IncludeInCompilation = false
-		}
-		return events, err
-	})
+	proposal, request, err := exportProposalInput(duration.Candidate{StartSeconds: 5, EndSeconds: 75}, units, c, tr, a, o, 0, "X000-P00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proposal.EligibleUnits) != 3 || request.AudioFeatures.Window.StartSec > request.StartSec || request.AudioFeatures.Window.EndSec < request.EndSec || len(request.AudioFeatures.UnitMetrics) != len(request.EligibleUnits) {
+		t.Fatalf("stale proposal evidence: %+v", request)
+	}
+	scorer := &audioTextScorer{}
 	result := exportRun(t, o, tr, a, c, Dependencies{Scorer: scorer})
-	if len(result.evaluation.Highlights) != 1 || calls != 3 || !seenExpanded {
-		t.Fatalf("did not rebuild/retry: %+v calls=%d expanded=%v diagnostics=%v", result.evaluation, calls, seenExpanded, result.diagnostics)
+	if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
+		t.Fatalf("expanded proposal was rescored: %+v requests=%d diagnostics=%v", result.evaluation, len(scorer.requests), result.diagnostics)
 	}
 }
 
@@ -428,19 +379,12 @@ func TestExportDurationStreamingSubmissionBoundsEvidence(t *testing.T) {
 	}
 }
 
-func TestExportDurationResolvedRangeCannotEscapeProposal(t *testing.T) {
+func TestExportDurationProposalRejectsCrossingSpeechUnit(t *testing.T) {
 	o, tr, a, c := exportFixture(t)
 	units := analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
-	p := duration.Candidate{StartSeconds: 35, EndSeconds: 45}
-	e := localVisionEvent(scoring.CandidateInput{EligibleUnits: units}, .9)
-	projection, err := analysis.ProjectCandidateAudioFeaturesWithRequest(analysis.AudioProjectionRequest{Episode: a, Candidate: c.Segment, Window: domain.AudioInterval{StartSec: 0, EndSec: 100}, EligibleUnits: units, TextSource: tr.Source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	o.Analysis.MaxLeadSec = 1
-	o.Analysis.MaxTrailSec = 1
-	if exportDialogueCovers(e, e, units, units, &projection.Features, p, a, o) {
-		t.Fatal("Resolve escaped proposal but was accepted")
+	_, _, err := exportProposalInput(duration.Candidate{StartSeconds: 36, EndSeconds: 44}, units, c, tr, a, o, 0, "X000-P00")
+	if !errors.Is(err, duration.ErrUnachievable) {
+		t.Fatalf("crossing speech unit entered proposal evidence: %v", err)
 	}
 }
 
@@ -459,7 +403,7 @@ func TestExportDurationStreamingReviewUsesOnlyCoveredPrefix(t *testing.T) {
 				exportUnachievable(t, result)
 				return
 			}
-			if len(evaluation.Highlights) != 1 || len(scorer.requests) != 2 {
+			if len(evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
 				t.Fatalf("covered stream proposal rejected: %+v diagnostics=%v", evaluation, diagnostics)
 			}
 			for _, r := range scorer.requests {
@@ -479,7 +423,7 @@ func TestExportDurationPreservesFullEventMarginsAndRationalGrid(t *testing.T) {
 	o.ExportFPS = duration.FrameRate{Num: 30000, Den: 1001}
 	scorer := &audioTextScorer{}
 	result := exportRun(t, o, tr, a, c, Dependencies{Scorer: scorer})
-	if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 2 {
+	if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
 		t.Fatalf("rational grid review failed: %+v diagnostics=%v", result.evaluation, result.diagnostics)
 	}
 	h := result.evaluation.Highlights[0]
@@ -496,21 +440,22 @@ func TestExportDurationPreservesFullEventMarginsAndRationalGrid(t *testing.T) {
 	exportUnachievable(t, exportRun(t, o, tr, a, c, Dependencies{}))
 }
 
-func TestExportDurationBeyondScoredWindowRequiresWholeProposalScore(t *testing.T) {
+func TestExportDurationBeyondScoredWindowDoesNotRequireWholeProposalScore(t *testing.T) {
 	o, tr, a, c := exportFixture(t)
 	o.Analysis.MaxContextExpansionSec = 1
 	o.ExportDurationSec = 60
 	scorer := &audioTextScorer{}
 	result := exportRun(t, o, tr, a, c, Dependencies{Scorer: scorer})
-	if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 2 {
-		t.Fatalf("expanded proposal not rescored: %+v diagnostics=%v", result.evaluation, result.diagnostics)
+	if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
+		t.Fatalf("expanded proposal was not directly accepted: %+v diagnostics=%v", result.evaluation, result.diagnostics)
 	}
-	old, newRequest := scorer.requests[0], scorer.requests[1]
-	if newRequest.StartSec >= old.AudioFeatures.Window.StartSec && newRequest.EndSec <= old.AudioFeatures.Window.EndSec {
+	initial := scorer.requests[0]
+	h := result.evaluation.Highlights[0]
+	if h.StartSec >= initial.AudioFeatures.Window.StartSec && h.EndSec <= initial.AudioFeatures.Window.EndSec {
 		t.Fatal("fixture did not exceed scored coverage")
 	}
-	if math.Abs(newRequest.EndSec-newRequest.StartSec-60) > 1e-9 || newRequest.AudioFeatures.Window.StartSec > newRequest.StartSec || newRequest.AudioFeatures.Window.EndSec < newRequest.EndSec {
-		t.Fatalf("partial rather than whole proposal scoring: %+v", newRequest)
+	if math.Abs(h.EndSec-h.StartSec-60) > 1e-9 || h.StartSec > 35 || h.EndSec < 45 {
+		t.Fatalf("expanded proposal lost event coverage: %+v", h)
 	}
 }
 
@@ -529,8 +474,8 @@ func TestExportDurationCandidateFailureContinuesAnalysis(t *testing.T) {
 	tr := audioTextTranscript(5, 65)
 	scorer := exportScorerFunc(func(ctx context.Context, r scoring.CandidateInput) ([]*scoring.RawEvent, error) {
 		events, err := (&audioTextScorer{}).ScoreEvents(ctx, r)
-		if err == nil && r.CandidateIndex == 0 && strings.Contains(r.RequestID, "-X") {
-			events[0].IncludeInCompilation = false
+		if err == nil && r.CandidateIndex == 0 {
+			events[0].EndUnitID = audioTextStringPointer("U99999")
 		}
 		return events, err
 	})

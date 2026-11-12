@@ -167,7 +167,7 @@ func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain
 		}
 		if hasExportDurationPlan(options) {
 			var confirmed bool
-			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, episodeAudio.DurationSec, candidateIndex, eventIndex, options, dependencies, highlight, event, domain.AudioInterval{StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec})
+			highlight, confirmed = acceptExportDuration(ctx, currentEpisode, currentTranscript, candidate, episodeAudio, episodeAudio.DurationSec, candidateIndex, eventIndex, options, dependencies, highlight, domain.AudioInterval{StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec})
 			if !confirmed {
 				rejectExportDuration(current, &diagnostics)
 				continue
