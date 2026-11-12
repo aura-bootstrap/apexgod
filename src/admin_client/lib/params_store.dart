@@ -24,6 +24,8 @@ class ConfigStore extends ChangeNotifier {
 
   final AdminState _st;
   final ConfigTrack track;
+
+  AdminState get state => _st;
   int _epoch = 0;
   bool _disposed = false;
 
@@ -59,6 +61,15 @@ class ConfigStore extends ChangeNotifier {
 
   String get prettyJson =>
       const JsonEncoder.withIndent('    ').convert(data);
+
+  /// 页头横幅错误:JSON 非法 > 加载失败禁存 > 保存失败。
+  String get bannerError => jsonError.isNotEmpty
+      ? jsonError
+      : loadFailed
+          ? '参数加载失败,禁止自动保存(防止覆盖线上版本):$saveError'
+          : savePhase == SavePhase.failed
+              ? saveError
+              : '';
 
   Future<ParamsSnapshot> _params(AdminApi api) => api.params(track: track);
 

@@ -8,10 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 const (
@@ -109,11 +105,36 @@ func (s *Server) highlightExportCurrent(ctx context.Context) (*highlightConfigCu
 	}
 	return &current, nil
 }
+// GetHighlightExportPolicy 读传统轨道 params payload 的 highlight.export；version 即 params 版本号。
 func (s *Server) GetHighlightExportPolicy(ctx context.Context, version int64) (HighlightExportPolicyVersion, error) {
 	var zero HighlightExportPolicyVersion
 	if version < 0 {
 		return zero, cerr(CodeBadRequest, "策略版本非法")
 	}
+	snapshot, err := s.highlightParamsSnapshot(ctx, version)
+	if err != nil {
+		return zero, err
+	}
+	if snapshot == nil {
+		return s.legacyHighlightExportPolicy(ctx, version)
+	}
+	policy, present, err := highlightExportFromDomain(snapshot.domain)
+	if err != nil {
+		return zero, cerr(HighlightExportPolicyChanged, "导出策略内容无效")
+	}
+	if !present {
+		return zero, cerr(HighlightExportPolicyMissing, "导出策略尚未显式创建")
+	}
+	_, hash, err := canonicalHighlightExportPolicy(policy)
+	if err != nil {
+		return zero, cerr(HighlightExportPolicyChanged, "导出策略内容无效")
+	}
+	return HighlightExportPolicyVersion{snapshot.version, hash, policy, snapshot.savedAt, snapshot.actor}, nil
+}
+
+// legacyHighlightExportPolicy 只读旧独立键，供尚未迁移的快照与迁移种子使用。
+func (s *Server) legacyHighlightExportPolicy(ctx context.Context, version int64) (HighlightExportPolicyVersion, error) {
+	var zero HighlightExportPolicyVersion
 	var current *highlightConfigCurrent
 	if version == 0 {
 		var err error
@@ -152,106 +173,4 @@ func (s *Server) GetHighlightExportPolicy(ctx context.Context, version int64) (H
 		return zero, cerr(HighlightExportPolicyChanged, "导出策略哈希无效")
 	}
 	return HighlightExportPolicyVersion{stored.Version, hash, policy, stored.SavedAt, stored.Actor}, nil
-}
-func (s *Server) PutHighlightExportPolicy(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (HighlightExportPolicyVersion, error) {
-	var zero HighlightExportPolicyVersion
-	policy, err := decodeHighlightExportPolicy(payload)
-	if err != nil {
-		return zero, cerr(CodeBadRequest, "highlight_export_duration_invalid: "+err.Error())
-	}
-	current, err := s.highlightExportCurrent(ctx)
-	if err != nil {
-		return zero, err
-	}
-	version := int64(0)
-	if current != nil {
-		version = current.Version
-		if _, err = s.GetHighlightExportPolicy(ctx, 0); err != nil {
-			return zero, err
-		}
-	}
-	if baseVersion != version || version == int64(9223372036854775807) {
-		return zero, cerr(CodeConflict, "导出策略版本冲突")
-	}
-	_, hash, _ := canonicalHighlightExportPolicy(policy)
-	next := HighlightExportPolicyVersion{version + 1, hash, policy, s.Now().Unix(), actor}
-	key := keyHighlightExportVersion + strconv.FormatInt(next.Version, 10)
-	// Publish the immutable history and its CAS pointer in one transaction.
-	// Failed or uncertain requests cannot leave a reserved history version behind.
-	item := func(key string, sort byte, value string) map[string]ddbtypes.AttributeValue {
-		out := map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberB{Value: []byte(key)}, "sk": &ddbtypes.AttributeValueMemberB{Value: []byte{sort}}}
-		if sort == 0 {
-			out["val"] = &ddbtypes.AttributeValueMemberS{Value: value}
-		} else {
-			out["t"] = &ddbtypes.AttributeValueMemberS{Value: "str"}
-			out["cnt"] = &ddbtypes.AttributeValueMemberN{Value: "0"}
-		}
-		return out
-	}
-	pointer := &ddbtypes.Put{TableName: aws.String(s.store.tableName), Item: item(keyHighlightExportCurrent, 0, mustMarshal(highlightConfigCurrent{next.Version, hash})), ConditionExpression: aws.String("attribute_not_exists(#val)"), ExpressionAttributeNames: map[string]string{"#val": "val"}}
-	if current != nil {
-		pointer.ConditionExpression = aws.String("#val = :old")
-		pointer.ExpressionAttributeValues = map[string]ddbtypes.AttributeValue{":old": &ddbtypes.AttributeValueMemberS{Value: mustMarshal(*current)}}
-	}
-	_, err = s.store.ddb.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
-		{Put: pointer},
-		{Put: &ddbtypes.Put{TableName: aws.String(s.store.tableName), Item: item(keyHighlightExportCurrent, 2, "")}},
-		{Put: &ddbtypes.Put{TableName: aws.String(s.store.tableName), Item: item(key, 0, mustMarshal(next)), ConditionExpression: aws.String("attribute_not_exists(#val)"), ExpressionAttributeNames: map[string]string{"#val": "val"}}},
-		{Put: &ddbtypes.Put{TableName: aws.String(s.store.tableName), Item: item(key, 2, "")}},
-	}})
-	if transactionConditionFailed(err) {
-		return zero, cerr(CodeConflict, "导出策略并发冲突")
-	}
-	if err != nil {
-		return zero, err
-	}
-	s.appendAuditLog(ctx, "__params__:highlight_export_policy", auditEntry{Actor: actor, Action: "highlight_export_policy_update", CardKey: "__params__:highlight_export_policy", Detail: "version=" + strconv.FormatInt(next.Version, 10) + " sha256=" + hash})
-	return next, nil
-}
-func (s *Server) handleHighlightExportAdmin(ctx context.Context, method string, parts []string, payload json.RawMessage, actor string, base int64) Resp {
-	var result any
-	var err error
-	var version HighlightExportPolicyVersion
-	switch {
-	case len(parts) == 2 && method == "GET":
-		version, err = s.GetHighlightExportPolicy(ctx, 0)
-		result = version
-	case len(parts) == 2 && method == "PUT":
-		version, err = s.PutHighlightExportPolicy(ctx, payload, actor, base)
-		result = version
-	case len(parts) == 3 && parts[2] == "history" && method == "GET":
-		result, err = s.HighlightExportPolicyHistory(ctx)
-	case len(parts) == 4 && parts[2] == "history" && method == "GET":
-		n, e := strconv.ParseInt(parts[3], 10, 64)
-		if e != nil || n < 1 {
-			return toResp(cerr(CodeBadRequest, "策略历史版本非法"))
-		}
-		version, err = s.GetHighlightExportPolicy(ctx, n)
-		result = version
-	default:
-		return toResp(cerr(CodeBadRequest, "策略路由或方法非法"))
-	}
-	if err != nil {
-		return toResp(err)
-	}
-	data, _ := json.Marshal(result)
-	return Resp{OK: true, ParamVersion: version.Version, Message: string(data)}
-}
-func (s *Server) HighlightExportPolicyHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
-	current, err := s.highlightExportCurrent(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := []ParamsHistoryEntry{}
-	if current == nil {
-		return out, nil
-	}
-	for version := current.Version; version >= 1; version-- {
-		stored, err := s.GetHighlightExportPolicy(ctx, version)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ParamsHistoryEntry{Version: stored.Version, SavedAt: stored.SavedAt, Actor: stored.Actor})
-	}
-	return out, nil
 }

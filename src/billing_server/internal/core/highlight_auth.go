@@ -89,72 +89,46 @@ type highlightRequestRecord struct {
 }
 
 func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightConfigRef) (*HighlightExecutionSnapshot, error) {
-	var version *highlightConfigStored
-	var actualRef HighlightConfigRef
-	var secret *highlightSecretRevision
-	if ref == nil {
-		current, found, err := s.store.getHighlightCurrent(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
-		}
-		stored, found, err := s.store.getHighlightVersion(ctx, current.Version)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, cerr(HighlightConfigNotFound, "高光当前配置版本不存在")
-		}
-		if current.SHA256 != stored.SHA256 {
-			return nil, cerr(HighlightConfigChanged, "高光当前配置哈希不匹配")
-		}
-		version = stored
-		cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
-		if err != nil {
-			return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
-		}
-		secret, err = s.highlightCurrentSecret(ctx, cfg.Provider)
-		if err != nil {
-			return nil, err
-		}
-		actualRef = HighlightConfigRef{Track: HighlightTrackTraditional, Version: stored.Version, SHA256: stored.SHA256, SecretRevision: secret.Revision}
-	} else {
+	if ref != nil {
 		if err := ref.Validate(); err != nil {
 			return nil, cerr(CodeBadRequest, "HighlightConfigRef 非法: "+err.Error())
 		}
-		stored, found, err := s.store.getHighlightVersion(ctx, ref.Version)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, cerr(HighlightConfigNotFound, "高光配置版本不存在")
-		}
-		if stored.SHA256 != ref.SHA256 {
+	}
+	version := int64(0)
+	if ref != nil {
+		version = ref.Version
+	}
+	snapshot, err := s.GetHighlightConfig(ctx, version)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Version < 1 {
+		return nil, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
+	}
+	if ref != nil && snapshot.SHA256 != ref.SHA256 {
+		// 迁移前签发的引用用旧独立高光版本号，可能与统一 params 版本号撞号；
+		// 只有旧记录哈希完全一致才接受，否则失败关闭，绝不回落到当前档位。
+		legacy, legacyErr := s.legacyHighlightConfigVersion(ctx, ref.Version)
+		if legacyErr != nil || legacy.Version != ref.Version || legacy.SHA256 != ref.SHA256 {
 			return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
 		}
-		version = stored
-		cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
-		if err != nil {
-			return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
-		}
-		secret, err = s.highlightExactSecret(ctx, cfg.Provider, ref.SecretRevision)
-		if err != nil {
-			return nil, err
-		}
+		snapshot = legacy
+	}
+	var secret *highlightSecretRevision
+	if ref == nil {
+		secret, err = s.highlightCurrentSecret(ctx, snapshot.Config.Provider)
+	} else {
+		secret, err = s.highlightExactSecret(ctx, snapshot.Config.Provider, ref.SecretRevision)
+	}
+	if err != nil {
+		return nil, err
+	}
+	actualRef := HighlightConfigRef{Track: HighlightTrackTraditional, Version: snapshot.Version, SHA256: snapshot.SHA256, SecretRevision: secret.Revision}
+	if ref != nil {
 		actualRef = *ref
 	}
-	cfg, err := decodeStoredHighlightConfig(version.Config, version.SHA256)
-	if err != nil {
-		return nil, cerr(HighlightConfigChanged, "高光配置内容无效")
-	}
-	_, canonicalHash, err := CanonicalHighlightConfig(cfg)
-	if err != nil || canonicalHash != version.SHA256 {
-		return nil, cerr(HighlightConfigChanged, "高光配置内容哈希不匹配")
-	}
 	return &HighlightExecutionSnapshot{
-		Config: cfg, ConfigRef: actualRef,
+		Config: snapshot.Config, ConfigRef: actualRef,
 		SecretARN: secret.SecretARN, SecretVersionID: secret.SecretVersionID,
 	}, nil
 }

@@ -666,10 +666,32 @@ type highlightConfigCurrent struct {
 	SHA256  string `json:"sha256"`
 }
 
+// GetHighlightConfig 读传统轨道 params payload 的 highlight 域；version 即 params 版本号。
+// 尚未写入该域的历史快照只读回落旧独立键，保证迁移前签发的执行引用仍可解析。
 func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (HighlightConfigVersion, error) {
 	if version < 0 {
 		return HighlightConfigVersion{}, cerr(CodeBadRequest, "高光配置版本不得为负数")
 	}
+	snapshot, err := s.highlightParamsSnapshot(ctx, version)
+	if err != nil {
+		return HighlightConfigVersion{}, err
+	}
+	if snapshot != nil {
+		cfg, err := highlightConfigFromDomain(snapshot.domain)
+		if err != nil {
+			return HighlightConfigVersion{}, cerr(HighlightConfigChanged, "高光配置内容无效: "+err.Error())
+		}
+		_, hash, err := CanonicalHighlightConfig(cfg)
+		if err != nil {
+			return HighlightConfigVersion{}, cerr(HighlightConfigChanged, "高光配置内容无效: "+err.Error())
+		}
+		return HighlightConfigVersion{Version: snapshot.version, SHA256: hash, Config: cfg, SavedAt: snapshot.savedAt, Actor: snapshot.actor}, nil
+	}
+	return s.legacyHighlightConfigVersion(ctx, version)
+}
+
+// legacyHighlightConfigVersion 只读旧独立键；version=0 表示旧当前指针，尚未创建时返回内置默认(Version 0)。
+func (s *Server) legacyHighlightConfigVersion(ctx context.Context, version int64) (HighlightConfigVersion, error) {
 	if version == 0 {
 		current, found, err := s.store.getHighlightCurrent(ctx)
 		if err != nil {
@@ -696,93 +718,9 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 	return HighlightConfigVersion{Version: stored.Version, SHA256: stored.SHA256, Config: cfg, SavedAt: stored.SavedAt, Actor: stored.Actor}, nil
 }
 
-// decodeHighlightAdminSave applies the current-release hidden endpoint policy
-// only to administrative writes. Stored snapshots and their canonical wire stay unchanged.
-func decodeHighlightAdminSave(payload json.RawMessage, previous *HighlightConfig) (HighlightConfig, error) {
-	var fields map[string]json.RawMessage
-	if err := decodeHighlightConfigObject(payload, &fields); err != nil {
-		return HighlightConfig{}, err
-	}
-	provider := DefaultHighlightConfig().Provider
-	if raw, present := fields["provider"]; present {
-		if err := json.Unmarshal(raw, &provider); err != nil {
-			return HighlightConfig{}, fmt.Errorf("provider 非法")
-		}
-	}
-	endpoint := highlightProviderBaseURL(provider)
-	if previous != nil {
-		endpoint = previous.BaseURL
-	}
-	if raw, present := fields["base_url"]; present {
-		var submitted string
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &submitted) != nil || submitted != endpoint {
-			return HighlightConfig{}, fmt.Errorf("base_url 当前版本仅保留历史地址或新配置的 Provider 规范地址，不允许编辑")
-		}
-	}
-	fields["base_url"], _ = json.Marshal(endpoint)
-	merged, err := json.Marshal(fields)
-	if err != nil {
-		return HighlightConfig{}, err
-	}
-	return DecodeHighlightConfig(merged)
-}
-
 func highlightProviderBaseURL(provider HighlightProvider) string {
 	if provider == HighlightProviderVolcano {
 		return "https://ark.cn-beijing.volces.com/api/v3"
 	}
 	return "https://api.deepseek.com/v1"
-}
-
-func (s *Server) PutHighlightConfig(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (HighlightConfigVersion, error) {
-	current, found, err := s.store.getHighlightCurrent(ctx)
-	if err != nil {
-		return HighlightConfigVersion{}, err
-	}
-	currentVersion := int64(0)
-	if found {
-		currentVersion = current.Version
-	}
-	if baseVersion != currentVersion {
-		return HighlightConfigVersion{}, cerr(CodeConflict, "高光配置已被他人修改(当前版本 "+strconv.FormatInt(currentVersion, 10)+"),请刷新后重试")
-	}
-	var previous *HighlightConfig
-	if found {
-		version, err := s.GetHighlightConfig(ctx, currentVersion)
-		if err != nil {
-			return HighlightConfigVersion{}, err
-		}
-		previous = &version.Config
-	}
-	cfg, err := decodeHighlightAdminSave(payload, previous)
-	if err != nil {
-		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
-	}
-	canonical, hash, err := CanonicalHighlightConfig(cfg)
-	if err != nil {
-		return HighlightConfigVersion{}, cerr(CodeBadRequest, err.Error())
-	}
-	next := highlightConfigStored{
-		Version: currentVersion + 1, SHA256: hash, Config: canonical,
-		SavedAt: s.Now().Unix(), Actor: actor,
-	}
-	if err := s.store.createHighlightVersion(ctx, next); err != nil {
-		return HighlightConfigVersion{}, err
-	}
-	ok, err := s.store.casHighlightCurrent(ctx, current, highlightConfigCurrent{Version: next.Version, SHA256: hash}, !found)
-	if err != nil {
-		return HighlightConfigVersion{}, err
-	}
-	if !ok {
-		return HighlightConfigVersion{}, cerr(CodeConflict, "高光配置被并发修改,请刷新后重试")
-	}
-	s.appendAuditLog(ctx, auditParamsHighlight, auditEntry{
-		Actor: actor, Action: "highlight_config_update", CardKey: auditParamsHighlight,
-		Detail: "track=traditional mode=highlight version=" + strconv.FormatInt(next.Version, 10) + " sha256=" + hash,
-	})
-	return HighlightConfigVersion{Version: next.Version, SHA256: hash, Config: cfg, SavedAt: next.SavedAt, Actor: actor}, nil
-}
-
-func (s *Server) HighlightConfigHistory(ctx context.Context) ([]ParamsHistoryEntry, error) {
-	return s.store.highlightHistory(ctx)
 }

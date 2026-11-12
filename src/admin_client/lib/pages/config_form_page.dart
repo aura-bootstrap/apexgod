@@ -106,13 +106,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
         subtitle: p.subtitle,
         trailing: SaveStateText(store: store, onBanner: true),
         loading: store.loading && store.data.isEmpty,
-        errorMessage: store.jsonError.isNotEmpty
-            ? store.jsonError
-            : store.loadFailed
-                ? '参数加载失败,禁止自动保存(防止覆盖线上版本):${store.saveError}'
-                : store.savePhase == SavePhase.failed
-                    ? store.saveError
-                    : '',
+        errorMessage: store.bannerError,
         sections: [
           for (final (index, g) in p.groups.indexed)
             ConfigWorkspaceSection(

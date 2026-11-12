@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../api.dart';
-import '../highlight_store.dart';
+import '../config_def.dart';
+import '../highlight_params.dart';
+import '../params_store.dart';
 import '../theme.dart';
 import '../widgets/model_center_action.dart';
 
@@ -60,8 +61,9 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   ],
 };
 
+/// 传统轨道 params 的 highlight 域投影：编辑即写统一 JSON，自动保存与版本由 ConfigStore 承担。
 class HighlightConfigSection extends StatefulWidget {
-  final HighlightConfigStore store;
+  final ConfigStore store;
   final HighlightConfigGroup group;
   const HighlightConfigSection({
     super.key,
@@ -75,24 +77,16 @@ class HighlightConfigSection extends StatefulWidget {
 
 class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   final Map<String, TextEditingController> _fieldControllers = {};
-  late int _configResetRevision;
 
-  HighlightConfigStore get store => widget.store;
+  ConfigStore get store => widget.store;
 
   @override
   void initState() {
     super.initState();
-    _configResetRevision = store.configResetRevision;
-    final defaults = const HighlightConfig().toJson();
-    final current = store.draft.toJson();
-    final groupKeys = _groupFieldKeys[widget.group] ?? const <String>[];
-    for (final entry in defaults.entries) {
-      if (!groupKeys.contains(entry.key)) continue;
-      if (entry.value is num) {
-        _fieldControllers[entry.key] = TextEditingController(
-          text: _fieldText(current[entry.key] ?? entry.value),
-        );
-      }
+    for (final key in _groupFieldKeys[widget.group] ?? const <String>[]) {
+      _fieldControllers[key] = TextEditingController(
+        text: _fieldText(highlightAnalysisValue(store.data, key)),
+      );
     }
     store.addListener(_onStoreChanged);
     store.ensureLoaded();
@@ -101,10 +95,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   String _fieldText(Object? value) => value == null ? '' : '$value';
 
   void _syncFieldControllers() {
-    final defaults = const HighlightConfig().toJson();
-    final json = store.draft.toJson();
     for (final entry in _fieldControllers.entries) {
-      final text = _fieldText(json[entry.key] ?? defaults[entry.key]);
+      final text = _fieldText(highlightAnalysisValue(store.data, entry.key));
       if (entry.value.text == text) continue;
       entry.value.value = TextEditingValue(
         text: text,
@@ -118,7 +110,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != store) {
       oldWidget.store.removeListener(_onStoreChanged);
-      _configResetRevision = store.configResetRevision;
       _syncFieldControllers();
       store.addListener(_onStoreChanged);
       store.ensureLoaded();
@@ -127,10 +118,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   void _onStoreChanged() {
     if (!mounted) return;
-    if (_configResetRevision != store.configResetRevision) {
-      _configResetRevision = store.configResetRevision;
-      _syncFieldControllers();
-    }
+    // 远端接管(首载/冲突/保存后回读)才重写控制器，表单编辑期间不回冲光标。
+    if (store.lastOrigin == EditOrigin.remote) _syncFieldControllers();
     setState(() {});
   }
 
@@ -145,84 +134,92 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   @override
   Widget build(BuildContext context) {
-    final config = store.draft;
-    return KeyedSubtree(
-      key: ValueKey(store.configResetRevision),
-      child: switch (widget.group) {
-        HighlightConfigGroup.analysis => _analysisGroup(config),
-        HighlightConfigGroup.quality => _fields([
-            _numberField('高光质量门槛', 'min_highlight_score', config.minHighlightScore),
-            _numberField('完整度门槛', 'min_completeness_score', config.minCompletenessScore),
-            _numberField('每集最少高光数', 'min_highlights_per_episode', config.minHighlightsPerEpisode, integer: true),
-            _numberField('每集最多高光数', 'max_highlights_per_episode', config.maxHighlightsPerEpisode, integer: true),
-            _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', config.maxCandidatesPerEpisode, integer: true),
-            _numberField('候选并发（1～4）', 'candidate_workers', config.candidateWorkers, integer: true),
-          ]),
-        HighlightConfigGroup.window => _fields([
-            _numberField('候选最短秒数', 'candidate_min_sec', config.candidateMinSec),
-            _numberField('候选目标秒数', 'candidate_target_sec', config.candidateTargetSec),
-            _numberField('候选最长秒数', 'candidate_max_sec', config.candidateMaxSec),
-            _numberField('长语音窗口步长', 'long_shot_step_sec', config.longShotStepSec),
-            _numberField('候选起点最小间隔', 'min_candidate_start_gap_sec', config.minCandidateStartGapSec),
-            _numberField('语句停顿阈值', 'statement_pause_sec', config.statementPauseSec),
-            _numberField('上下文最大外扩秒数', 'max_context_expansion_sec', config.maxContextExpansionSec),
-            _numberField('事件最长秒数', 'max_event_duration_sec', config.maxEventDurationSec),
-            _numberField('最大前余量', 'max_lead_sec', config.maxLeadSec),
-            _numberField('最大后余量', 'max_trail_sec', config.maxTrailSec),
-            _numberField('平均词置信度下限', 'min_mean_word_probability', config.minMeanWordProbability),
-            _numberField('边界词置信度下限', 'min_boundary_word_probability', config.minBoundaryWordProbability),
-            _numberField('重复重叠比例', 'duplicate_overlap_ratio', config.duplicateOverlapRatio),
-          ]),
-        HighlightConfigGroup.stream => _fields([
-            _numberField('流式窗口秒数', 'stream_window_sec', config.streamWindowSec),
-            _numberField('流式步长秒数', 'stream_step_sec', config.streamStepSec),
-            _numberField('连续稳定轮数', 'stream_stable_rounds', config.streamStableRounds, integer: true),
-            _numberField('词时间戳容差秒数', 'stream_timestamp_tolerance_sec', config.streamTimestampToleranceSec),
-            _numberField('稳定提交延迟秒数', 'stream_finalize_delay_sec', config.streamFinalizeDelaySec),
-          ]),
-        HighlightConfigGroup.localAudio => _fields([
-            _numberField('VAD 噪声底百分位', 'vad_noise_floor_percentile', config.vadNoiseFloorPercentile),
-            _numberField('VAD 进入偏移 dB', 'vad_enter_offset_db', config.vadEnterOffsetDb),
-            _numberField('VAD 退出偏移 dB', 'vad_exit_offset_db', config.vadExitOffsetDb),
-            _numberField('VAD 绝对进入 dBFS', 'vad_absolute_enter_dbfs', config.vadAbsoluteEnterDbfs),
-            _numberField('VAD 绝对退出 dBFS', 'vad_absolute_exit_dbfs', config.vadAbsoluteExitDbfs),
-            _numberField('VAD 进入连续帧数', 'vad_enter_frames', config.vadEnterFrames, integer: true),
-            _numberField('VAD 退出连续帧数', 'vad_exit_frames', config.vadExitFrames, integer: true),
-            _numberField('VAD 最短语音秒数', 'vad_min_speech_duration_sec', config.vadMinSpeechDurationSec),
-            _numberField('VAD 合并语音间隙秒数', 'vad_merge_speech_gap_sec', config.vadMergeSpeechGapSec),
-            _numberField('VAD 停顿阈值秒数', 'vad_pause_threshold_sec', config.vadPauseThresholdSec),
-            _numberField('音高最低 Hz', 'pitch_min_hz', config.pitchMinHz),
-            _numberField('音高最高 Hz', 'pitch_max_hz', config.pitchMaxHz),
-            _numberField('音高最小 RMS', 'pitch_min_rms', config.pitchMinRms),
-            _numberField('音高最小置信度', 'pitch_min_confidence', config.pitchMinConfidence),
-            _numberField('音高最大过零率', 'pitch_max_zero_crossing_rate', config.pitchMaxZeroCrossingRate),
-            _numberField('重叠最少连续帧数', 'overlap_min_consecutive_frames', config.overlapMinConsecutiveFrames, integer: true),
-            _numberField('重叠最小置信度', 'overlap_min_confidence', config.overlapMinConfidence),
-          ]),
-      },
-    );
+    return switch (widget.group) {
+      HighlightConfigGroup.analysis => _analysisGroup(),
+      HighlightConfigGroup.quality => _fields([
+          _numberField('高光质量门槛', 'min_highlight_score'),
+          _numberField('完整度门槛', 'min_completeness_score'),
+          _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
+          _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
+          _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
+          _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
+        ]),
+      HighlightConfigGroup.window => _fields([
+          _numberField('候选最短秒数', 'candidate_min_sec'),
+          _numberField('候选目标秒数', 'candidate_target_sec'),
+          _numberField('候选最长秒数', 'candidate_max_sec'),
+          _numberField('长语音窗口步长', 'long_shot_step_sec'),
+          _numberField('候选起点最小间隔', 'min_candidate_start_gap_sec'),
+          _numberField('语句停顿阈值', 'statement_pause_sec'),
+          _numberField('上下文最大外扩秒数', 'max_context_expansion_sec'),
+          _numberField('事件最长秒数', 'max_event_duration_sec'),
+          _numberField('最大前余量', 'max_lead_sec'),
+          _numberField('最大后余量', 'max_trail_sec'),
+          _numberField('平均词置信度下限', 'min_mean_word_probability'),
+          _numberField('边界词置信度下限', 'min_boundary_word_probability'),
+          _numberField('重复重叠比例', 'duplicate_overlap_ratio'),
+        ]),
+      HighlightConfigGroup.stream => _fields([
+          _numberField('流式窗口秒数', 'stream_window_sec'),
+          _numberField('流式步长秒数', 'stream_step_sec'),
+          _numberField('连续稳定轮数', 'stream_stable_rounds', integer: true),
+          _numberField('词时间戳容差秒数', 'stream_timestamp_tolerance_sec'),
+          _numberField('稳定提交延迟秒数', 'stream_finalize_delay_sec'),
+        ]),
+      HighlightConfigGroup.localAudio => _fields([
+          _numberField('VAD 噪声底百分位', 'vad_noise_floor_percentile'),
+          _numberField('VAD 进入偏移 dB', 'vad_enter_offset_db'),
+          _numberField('VAD 退出偏移 dB', 'vad_exit_offset_db'),
+          _numberField('VAD 绝对进入 dBFS', 'vad_absolute_enter_dbfs'),
+          _numberField('VAD 绝对退出 dBFS', 'vad_absolute_exit_dbfs'),
+          _numberField('VAD 进入连续帧数', 'vad_enter_frames', integer: true),
+          _numberField('VAD 退出连续帧数', 'vad_exit_frames', integer: true),
+          _numberField('VAD 最短语音秒数', 'vad_min_speech_duration_sec'),
+          _numberField('VAD 合并语音间隙秒数', 'vad_merge_speech_gap_sec'),
+          _numberField('VAD 停顿阈值秒数', 'vad_pause_threshold_sec'),
+          _numberField('音高最低 Hz', 'pitch_min_hz'),
+          _numberField('音高最高 Hz', 'pitch_max_hz'),
+          _numberField('音高最小 RMS', 'pitch_min_rms'),
+          _numberField('音高最小置信度', 'pitch_min_confidence'),
+          _numberField('音高最大过零率', 'pitch_max_zero_crossing_rate'),
+          _numberField('重叠最少连续帧数', 'overlap_min_consecutive_frames', integer: true),
+          _numberField('重叠最小置信度', 'overlap_min_confidence'),
+        ]),
+    };
   }
 
-  Widget _analysisGroup(HighlightConfig config) {
+  Widget _analysisGroup() {
     final t = context.tokens;
+    final data = store.data;
+    final legacy = highlightIsLegacy(data);
+    final chain = highlightChainOf(data);
+    final schema = highlightSchemaOf(data);
+    final api = store.state.api;
     return Column(
       key: const Key('highlight-config-section'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ModelCenterAction(status: store.modelCenterStatus, open: store.openModelCenter),
+        ModelCenterAction(
+          status: api.modelCenterStatus,
+          open: api.openModelCenter,
+        ),
         const SizedBox(height: 16),
-        _fields([
-          _analysisChainControl(config),
-          _analysisControl(
-            label: '音频特征 Schema',
-            key: 'audio_feature_schema',
-            value: config.audioFeatureSchema,
-            allowedValue: highlightAudioFeatureSchemaV1,
-            allowedLabel: 'audio_features_v1',
-            legacy: config.isLegacy,
-          ),
-        ]),
-        if (config.isLegacy) ...[
+        // 下拉用 initialValue，远端换链时须重建才能反映新档位。
+        KeyedSubtree(
+          key: ValueKey('highlight-identity-$chain-$schema-$legacy'),
+          child: _fields([
+            _analysisChainControl(chain, legacy: legacy),
+            _analysisControl(
+              label: '音频特征 Schema',
+              key: 'audio_feature_schema',
+              value: schema,
+              allowedValue: highlightAudioFeatureSchemaV1,
+              allowedLabel: 'audio_features_v1',
+              legacy: legacy,
+            ),
+          ]),
+        ),
+        if (legacy) ...[
           const SizedBox(height: 12),
           Text(
             '历史 Contact Sheet 配置仅只读展示，不会自动迁移或覆盖保存。',
@@ -238,25 +235,40 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   Widget _legacyMigrationButton() => FilledButton.tonalIcon(
         key: const Key('highlight-start-audio-text'),
-        onPressed: store.saving || store.loading
+        onPressed: store.loading || store.savePhase == SavePhase.saving
             ? null
-            : store.startAudioTextRevision,
+            : _startAudioTextRevision,
         icon: const Icon(Icons.edit_note),
         label: const Text('显式新建音频文本版本'),
       );
 
-  Widget _analysisChainControl(HighlightConfig config) {
+  /// legacy 只读，迁移＝显式把链标识与 schema 写成音频文本档，仍走统一自动保存。
+  void _startAudioTextRevision() {
+    final data = store.data;
+    final model = getPath(data, highlightScoringPath('model'));
+    final provider = getPath(data, highlightScoringPath('provider'));
+    store.editManyFromForm({
+      highlightChainPath: highlightAnalysisChainAudioTextStreamV1,
+      highlightSchemaPath: highlightAudioFeatureSchemaV1,
+      highlightScoringPath('vision_enabled'): false,
+      if (model == 'doubao-vision-pro-32k')
+        highlightScoringPath('model'):
+            provider == 'volcano' ? 'doubao-pro-32k' : 'deepseek-chat',
+    });
+  }
+
+  Widget _analysisChainControl(String chain, {required bool legacy}) {
     const labels = <String, String>{
       highlightAnalysisChainAudioTextStreamV1:
           'audio_text_stream_v1（原生流式 + 即时出片）',
       highlightAnalysisChainAudioTextV1: 'audio_text_v1（整集批处理）',
     };
-    if (config.isLegacy) {
+    if (legacy) {
       return SizedBox(
         width: 360,
         child: TextFormField(
           key: const Key('highlight-analysis_chain'),
-          initialValue: config.analysisChain,
+          initialValue: chain,
           enabled: false,
           decoration: const InputDecoration(labelText: '分析链'),
         ),
@@ -266,22 +278,22 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
       width: 360,
       child: DropdownButtonFormField<String>(
         key: const Key('highlight-analysis_chain'),
-        initialValue: config.analysisChain,
+        initialValue: chain,
         isExpanded: true,
         decoration: const InputDecoration(labelText: '分析链'),
         items: [
           for (final entry in labels.entries)
             DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-          if (!labels.containsKey(config.analysisChain))
+          if (!labels.containsKey(chain))
             DropdownMenuItem(
-              value: config.analysisChain,
+              value: chain,
               enabled: false,
-              child: Text('无效值：${config.analysisChain}'),
+              child: Text('无效值：$chain'),
             ),
         ],
         onChanged: (selected) {
           if (selected != null && labels.containsKey(selected)) {
-            store.edit('analysis_chain', selected);
+            store.editFromForm(highlightChainPath, selected);
           }
         },
       ),
@@ -327,7 +339,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
             ),
         ],
         onChanged: (selected) {
-          if (selected == allowedValue) store.edit(key, allowedValue);
+          if (selected == allowedValue) {
+            store.editFromForm(highlightSchemaPath, allowedValue);
+          }
         },
       ),
     );
@@ -339,24 +353,22 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         children: fields,
       );
 
-  Widget _numberField(
-    String label,
-    String key,
-    num _, {
-    bool integer = false,
-  }) {
+  Widget _numberField(String label, String key, {bool integer = false}) {
     final streamOnly = highlightExtendedConfigKeys.contains(key);
+    final disabled = highlightIsLegacy(store.data) ||
+        (streamOnly && !highlightIsStreaming(store.data));
     return SizedBox(
       width: 260,
       child: TextFormField(
         key: Key('highlight-field-$key'),
         controller: _fieldControllers[key],
-        enabled: !store.readOnly && (!streamOnly || store.draft.isStreaming),
+        enabled: !disabled,
         keyboardType: TextInputType.numberWithOptions(decimal: !integer),
         decoration: InputDecoration(labelText: label),
         onChanged: (raw) {
           final parsed = integer ? int.tryParse(raw) : double.tryParse(raw);
-          store.edit(key, parsed ?? (integer ? -1 : double.nan));
+          // 解析不了就原样提交，由服务端严格解码拒绝（与其余配置页同一约定）。
+          store.editFromForm(highlightAnalysisPath(key), parsed ?? raw);
         },
       ),
     );

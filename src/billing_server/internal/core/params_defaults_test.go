@@ -194,18 +194,18 @@ func TestCompleteParamsPayloadIdempotent(t *testing.T) {
 // 开发版默认值调整后此表须同步重导,失败即提醒同步。
 func TestParamsDefaultsTableContract(t *testing.T) {
 	def := defsDecode(t, paramsDefaultsJSON)
-	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
+	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"} {
 		if _, ok := def[d]; !ok {
 			t.Errorf("默认值表缺配置域 %s", d)
 		}
 	}
-	if len(def) != 7 {
-		t.Errorf("默认值表应恰有七域,得 %d", len(def))
+	if len(def) != 8 {
+		t.Errorf("默认值表应恰有八域,得 %d", len(def))
 	}
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
-	if len(leaves) != 205 {
-		t.Errorf("默认值表叶路径应 205 条(range 计 min/max 两条),得 %d", len(leaves))
+	if len(leaves) != 257 {
+		t.Errorf("默认值表叶路径应 257 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {
@@ -239,5 +239,31 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%v 应为 %#v,得 %#v", c.path, c.want, got)
 		}
+	}
+}
+
+// TestParamsDefaultsHighlightDomainMatchesServer 锁定默认表 highlight 域与服务器高光默认档位
+// 逐字段一致：任一侧调整后此测试失败即提醒同步，避免管理端首屏与执行档位分叉。
+func TestParamsDefaultsHighlightDomainMatchesServer(t *testing.T) {
+	def := defsDecode(t, paramsDefaultsJSON)
+	want, err := HighlightParamsDomain(DefaultStreamHighlightConfig(), DraftHighlightExportPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(def[highlightDomainKey], want) {
+		gotJSON, _ := json.Marshal(def[highlightDomainKey])
+		wantJSON, _ := json.Marshal(want)
+		t.Errorf("highlight 默认域漂移:\n got=%s\nwant=%s", gotJSON, wantJSON)
+	}
+	payload, err := completeParamsPayload(json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := highlightConfigFromDomain(defsDecode(t, payload)[highlightDomainKey].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, DefaultStreamHighlightConfig()) {
+		t.Errorf("补全后的高光配置应等于服务器默认档位: %+v", cfg)
 	}
 }

@@ -42,6 +42,9 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		}
 		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
 	}
+	if track == ConfigTrackV2 {
+		return s.withHighlightDomain(ctx, row)
+	}
 	return row, nil
 }
 
@@ -155,6 +158,12 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	var prev json.RawMessage
 	if found {
 		prev = cur.Payload
+	}
+	if track == ConfigTrackV2 {
+		prev, err = s.seedHighlightDomain(ctx, prev)
+		if err != nil {
+			return 0, err
+		}
 	}
 	payload, err = completeParamsPayloadForTrack(track, payload, prev)
 	if err != nil {

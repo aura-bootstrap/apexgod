@@ -7,52 +7,66 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:fengshen_admin_client/api.dart';
+import 'package:fengshen_admin_client/config_def.dart';
+import 'package:fengshen_admin_client/highlight_params.dart';
 import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
+import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
 
-class _HighlightApi extends AdminApi {
-  _HighlightApi() : super('', '');
+import 'highlight_domain_fixture.dart';
 
-  HighlightConfigSnapshot highlightValue = const HighlightConfigSnapshot();
-  Completer<HighlightConfigSnapshot>? nextLoad;
+/// 高光已并入传统轨道 params：这里只桩统一 params 路由，不再有高光专用读写。
+class HighlightParamsApi extends AdminApi {
+  HighlightParamsApi() : super('', '');
+
+  final values = <ConfigTrack, (int, String)>{
+    ConfigTrack.v2: (0, '{}'),
+    ConfigTrack.v3: (0, '{}'),
+  };
+  Completer<ParamsSnapshot>? nextLoad;
   Object? putError;
-  bool conflictNext = false;
   int loadCalls = 0;
-  final putRequests = <({HighlightConfig config, int baseVersion})>[];
+  final putRequests =
+      <({ConfigTrack track, Map<String, dynamic> payload, int baseVersion})>[];
 
   @override
-  Future<HighlightConfigSnapshot> highlightConfig() async {
+  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
     loadCalls++;
     final pending = nextLoad;
-    if (pending != null) {
+    if (pending != null && track == ConfigTrack.v2) {
       nextLoad = null;
       return pending.future;
     }
-    return highlightValue;
+    final value = values[track]!;
+    return ParamsSnapshot(value.$1, value.$2);
   }
 
   @override
-  Future<HighlightConfigSnapshot> putHighlightConfig(
-    HighlightConfig config, {
+  Future<int> putParams(
+    Map<String, dynamic> payload, {
+    required ConfigTrack track,
     required int baseVersion,
   }) async {
-    putRequests.add((config: config, baseVersion: baseVersion));
+    putRequests.add((
+      track: track,
+      payload: jsonDecode(jsonEncode(payload)) as Map<String, dynamic>,
+      baseVersion: baseVersion,
+    ));
     final error = putError;
     if (error != null) throw error;
-    if (conflictNext) {
-      conflictNext = false;
-      throw const ApiException(409, 'CONFLICT', '高光配置已被他人修改');
-    }
-    highlightValue = HighlightConfigSnapshot(
-      version: highlightValue.version + 1,
-      sha256: 'sha-${highlightValue.version + 1}',
-      config: config,
-      savedAt: 1000 + highlightValue.version + 1,
-      actor: 'admin',
-    );
-    return highlightValue;
+    final next = values[track]!.$1 + 1;
+    values[track] = (next, jsonEncode(payload));
+    return next;
   }
+
+  @override
+  Future<Map<String, dynamic>> modelCenterStatus() async =>
+      {'health_state': 'ready'};
+
+  @override
+  Future<Map<String, dynamic>> openModelCenter() async =>
+      {'health_state': 'ready'};
 
   @override
   Future<Session> login(String user, String password) async =>
@@ -66,13 +80,13 @@ class _HighlightApi extends AdminApi {
   Future<void> logout({bool revoke = true}) async {}
 }
 
-Future<AdminState> _loggedState(AdminApi api) async {
+Future<AdminState> highlightLoggedState(AdminApi api) async {
   final state = AdminState()..apiFactory = (_, _) => api;
   await state.login('admin', 'pw');
   return state;
 }
 
-Future<void> _pumpSection(WidgetTester tester, AdminState state) async {
+Future<void> _pumpSection(WidgetTester tester, ConfigStore store) async {
   tester.view.physicalSize = const Size(1440, 1200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -85,7 +99,7 @@ Future<void> _pumpSection(WidgetTester tester, AdminState state) async {
           child: Column(
             children: [
               for (final group in HighlightConfigGroup.values)
-                HighlightConfigSection(store: state.highlightConfig, group: group),
+                HighlightConfigSection(store: store, group: group),
             ],
           ),
         ),
@@ -94,449 +108,25 @@ Future<void> _pumpSection(WidgetTester tester, AdminState state) async {
   );
 }
 
-Map<String, dynamic> _legacyPayload() {
-  final payload = const HighlightConfig(
-    analysisChain: highlightAnalysisChainAudioTextV1,
-    provider: HighlightProvider.volcano,
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    model: 'doubao-vision-pro-32k',
-    visionEnabled: true,
-  ).toJson()
-    ..remove('analysis_chain')
-    ..remove('audio_feature_schema')
-    ..remove('min_highlights_per_episode');
-  payload['vision_enabled'] = true;
-  return payload;
-}
+String _fieldText(WidgetTester tester, String key) => tester
+    .widget<TextFormField>(find.byKey(Key('highlight-field-$key')))
+    .controller!
+    .text;
+
+bool _fieldEnabled(WidgetTester tester, String key) =>
+    tester.widget<TextFormField>(find.byKey(Key('highlight-field-$key'))).enabled;
+
+Object? _savedAnalysis(Map<String, dynamic> payload, String key) =>
+    getPath(payload, highlightAnalysisPath(key));
 
 void main() {
-  test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段', () {
-    const config = HighlightConfig();
-    expect(config.analysisChain, highlightAnalysisChainAudioTextStreamV1);
-    expect(config.audioFeatureSchema, highlightAudioFeatureSchemaV1);
-    expect(config.provider, HighlightProvider.deepseek);
-    expect(config.baseUrl, 'https://api.deepseek.com/v1');
-    expect(config.model, 'deepseek-chat');
-    expect(config.model, isNot(contains('vision')));
-    expect(config.visionEnabled, isFalse);
-    expect(config.minHighlightScore, 0.60);
-    expect(config.minCompletenessScore, 0.70);
-    expect(config.minHighlightsPerEpisode, 1);
-    expect(config.maxHighlightsPerEpisode, 5);
-    expect(config.validate(), isNull);
-    expect(config.toJson(), hasLength(48));
-    expect(config.toJson(), containsPair('min_highlights_per_episode', 1));
-    final withoutMinimum = Map<String, dynamic>.from(config.toJson())
-      ..remove('min_highlights_per_episode');
-    expect(HighlightConfig.fromJson(withoutMinimum).minHighlightsPerEpisode, 1);
-    for (final entry in <String, dynamic>{
-      'max_candidates_per_episode': 0,
-      'stream_window_sec': 30.0,
-      'stream_step_sec': 2.0,
-      'stream_stable_rounds': 2,
-      'stream_timestamp_tolerance_sec': 0.20,
-      'stream_finalize_delay_sec': 2.0,
-      'vad_noise_floor_percentile': 20.0,
-      'vad_enter_offset_db': 10.0,
-      'vad_exit_offset_db': 6.0,
-      'vad_absolute_enter_dbfs': -50.0,
-      'vad_absolute_exit_dbfs': -55.0,
-      'vad_enter_frames': 2,
-      'vad_exit_frames': 3,
-      'vad_min_speech_duration_sec': 0.06,
-      'vad_merge_speech_gap_sec': 0.20,
-      'vad_pause_threshold_sec': 0.35,
-      'pitch_min_hz': 70.0,
-      'pitch_max_hz': 350.0,
-      'pitch_min_rms': 0.003,
-      'pitch_min_confidence': 0.55,
-      'pitch_max_zero_crossing_rate': 0.30,
-      'overlap_min_consecutive_frames': 3,
-      'overlap_min_confidence': 0.60,
-    }.entries) {
-      expect(config.toJson(), containsPair(entry.key, entry.value), reason: entry.key);
-    }
-    expect(HighlightConfig.fromJson(config.toJson()).toJson(), config.toJson());
-
-    final batch = config.withField(
-      'analysis_chain',
-      highlightAnalysisChainAudioTextV1,
-    );
-    expect(batch.validate(), isNull);
-    expect(batch.toJson(), hasLength(25));
-    expect(batch.toJson()['analysis_chain'], highlightAnalysisChainAudioTextV1);
-    for (final key in highlightExtendedConfigKeys) {
-      expect(batch.toJson(), isNot(contains(key)), reason: key);
-    }
-    expect(HighlightConfig.fromJson(batch.toJson()).toJson(), batch.toJson());
-
-    final edited = config
-        .withField('statement_pause_sec', 0.8)
-        .withField('long_shot_step_sec', 25)
-        .withField('max_context_expansion_sec', 12)
-        .withField('candidate_min_sec', 24)
-        .withField('candidate_target_sec', 64)
-        .withField('candidate_max_sec', 128)
-        .withField('min_candidate_start_gap_sec', 18)
-        .withField('min_highlights_per_episode', 2)
-        .withField('max_highlights_per_episode', 5)
-        .withField('candidate_workers', 4)
-        .withField('max_event_duration_sec', 140);
-    expect(edited.validate(), isNull);
-    expect(edited.toJson(), containsPair('statement_pause_sec', 0.8));
-    expect(edited.toJson(), containsPair('long_shot_step_sec', 25));
-    expect(edited.toJson(), containsPair('max_context_expansion_sec', 12));
-    expect(edited.toJson(), containsPair('min_highlights_per_episode', 2));
-    expect(edited.toJson(), containsPair('candidate_workers', 4));
-
-    for (final invalid in [
-      config.withField('analysis_chain', 'legacy_contact_sheet_v1'),
-      config.withField('analysis_chain', 'AUDIO_TEXT_V1'),
-      config.withField('analysis_chain', 42),
-      config.withField('audio_feature_schema', 'audio_features_v2'),
-      config.withField('audio_feature_schema', false),
-      config.withField('candidate_workers', 0),
-      config.withField('candidate_workers', 5),
-      config.withField('min_highlights_per_episode', 0),
-      config.withField('min_highlights_per_episode', 10000),
-      config.withField('min_highlights_per_episode', 6),
-      config.withField('statement_pause_sec', 10.1),
-      config.withField('max_context_expansion_sec', 61),
-    ]) {
-      expect(invalid.validate(), isNotNull);
-    }
-
-    const cloudVision = HighlightConfig(visionEnabled: true);
-    expect(cloudVision.validate(), contains('不得开启云端视觉'));
-    expect(cloudVision.toJson()['vision_enabled'], isFalse);
-    const deepSeek = HighlightConfig(
-      provider: HighlightProvider.deepseek,
-      baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
-      timeoutSec: 180,
-    );
-    expect(deepSeek.validate(), isNull);
-    const volcano = HighlightConfig(
-      provider: HighlightProvider.volcano,
-      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-      model: 'doubao-pro-32k',
-    );
-    expect(volcano.validate(), isNull);
-
-    final encoded = jsonEncode(edited.toJson());
-    for (final forbidden in [
-      'local_vision',
-      'local_vision_base_url',
-      'local_vision_model',
-      'local_vision_api_key',
-      'contact_sheet_path',
-      'api_key',
-      'masked_key',
-    ]) {
-      expect(encoded, isNot(contains(forbidden)), reason: forbidden);
-    }
-  });
-
-  test('12.1/12.2 完整流式字段保留合法显式零值与边界值', () {
-    const config = HighlightConfig();
-    final zero = config
-        .withField('min_highlight_score', 0)
-        .withField('min_completeness_score', 0)
-        .withField('min_candidate_start_gap_sec', 0)
-        .withField('statement_pause_sec', 0)
-        .withField('max_context_expansion_sec', 0)
-        .withField('max_lead_sec', 0)
-        .withField('max_trail_sec', 0)
-        .withField('duplicate_overlap_ratio', 0)
-        .withField('max_candidates_per_episode', 0)
-        .withField('stream_timestamp_tolerance_sec', 0)
-        .withField('stream_finalize_delay_sec', 0)
-        .withField('vad_enter_offset_db', 0)
-        .withField('vad_exit_offset_db', 0)
-        .withField('vad_absolute_enter_dbfs', 0)
-        .withField('vad_absolute_exit_dbfs', 0)
-        .withField('vad_min_speech_duration_sec', 0)
-        .withField('vad_merge_speech_gap_sec', 0)
-        .withField('vad_pause_threshold_sec', 0);
-    expect(zero.validate(), isNull);
-    for (final key in [
-      'min_highlight_score',
-      'min_completeness_score',
-      'min_candidate_start_gap_sec',
-      'statement_pause_sec',
-      'max_context_expansion_sec',
-      'max_lead_sec',
-      'max_trail_sec',
-      'duplicate_overlap_ratio',
-      'max_candidates_per_episode',
-      'stream_timestamp_tolerance_sec',
-      'stream_finalize_delay_sec',
-      'vad_enter_offset_db',
-      'vad_exit_offset_db',
-      'vad_absolute_enter_dbfs',
-      'vad_absolute_exit_dbfs',
-      'vad_min_speech_duration_sec',
-      'vad_merge_speech_gap_sec',
-      'vad_pause_threshold_sec',
-    ]) {
-      expect(zero.toJson()[key], 0, reason: key);
-    }
-    expect(HighlightConfig.fromJson(zero.toJson()).toJson(), zero.toJson());
-
-    const boundaries = HighlightConfig(
-      minHighlightsPerEpisode: 9999,
-      maxHighlightsPerEpisode: 9999,
-      maxCandidatesPerEpisode: 9999,
-      streamWindowSec: 120,
-      streamStepSec: 10,
-      streamStableRounds: 5,
-      streamTimestampToleranceSec: 2,
-      streamFinalizeDelaySec: 10,
-      vadNoiseFloorPercentile: 99.9,
-      vadEnterOffsetDb: 120,
-      vadExitOffsetDb: 120,
-      vadAbsoluteEnterDbfs: 0,
-      vadAbsoluteExitDbfs: 0,
-      vadEnterFrames: 1000,
-      vadExitFrames: 1000,
-      vadMinSpeechDurationSec: 86400,
-      vadMergeSpeechGapSec: 86400,
-      vadPauseThresholdSec: 86400,
-      pitchMinHz: 50,
-      pitchMaxHz: 500,
-      pitchMinRms: 1,
-      pitchMinConfidence: 1,
-      pitchMaxZeroCrossingRate: 1,
-      overlapMinConsecutiveFrames: 100,
-      overlapMinConfidence: 1,
-    );
-    expect(boundaries.validate(), isNull);
-  });
-
-  test('12.1/12.2 全部新增字段拒绝非有限数、非法整数、越界与跨字段冲突', () {
-    const config = HighlightConfig();
-    const doubleKeys = [
-      'stream_window_sec',
-      'stream_step_sec',
-      'stream_timestamp_tolerance_sec',
-      'stream_finalize_delay_sec',
-      'vad_noise_floor_percentile',
-      'vad_enter_offset_db',
-      'vad_exit_offset_db',
-      'vad_absolute_enter_dbfs',
-      'vad_absolute_exit_dbfs',
-      'vad_min_speech_duration_sec',
-      'vad_merge_speech_gap_sec',
-      'vad_pause_threshold_sec',
-      'pitch_min_hz',
-      'pitch_max_hz',
-      'pitch_min_rms',
-      'pitch_min_confidence',
-      'pitch_max_zero_crossing_rate',
-      'overlap_min_confidence',
-    ];
-    for (final key in doubleKeys) {
-      for (final value in [double.nan, double.infinity, double.negativeInfinity]) {
-        expect(
-          config.withField(key, value).validate(),
-          contains(key),
-          reason: '$key=$value',
-        );
-      }
-    }
-    for (final key in [
-      'min_highlights_per_episode',
-      'max_candidates_per_episode',
-      'stream_stable_rounds',
-      'vad_enter_frames',
-      'vad_exit_frames',
-      'overlap_min_consecutive_frames',
-    ]) {
-      expect(config.withField(key, 1.5).validate(), contains(key), reason: key);
-      expect(config.withField(key, '2').validate(), contains(key), reason: key);
-    }
-
-    for (final (invalid, field) in <(HighlightConfig, String)>[
-      (const HighlightConfig(minHighlightsPerEpisode: 0), 'min_highlights_per_episode'),
-      (const HighlightConfig(minHighlightsPerEpisode: 10000), 'min_highlights_per_episode'),
-      (
-        const HighlightConfig(minHighlightsPerEpisode: 6, maxHighlightsPerEpisode: 5),
-        'min_highlights_per_episode',
-      ),
-      (const HighlightConfig(maxCandidatesPerEpisode: -1), 'max_candidates_per_episode'),
-      (const HighlightConfig(maxCandidatesPerEpisode: 10000), 'max_candidates_per_episode'),
-      (const HighlightConfig(streamWindowSec: 4.9), 'stream_window_sec'),
-      (const HighlightConfig(streamWindowSec: 120.1), 'stream_window_sec'),
-      (const HighlightConfig(streamStepSec: 0.49), 'stream_step_sec'),
-      (const HighlightConfig(streamStepSec: 10.1), 'stream_step_sec'),
-      (const HighlightConfig(streamWindowSec: 5, streamStepSec: 6), 'stream_step_sec'),
-      (const HighlightConfig(streamStableRounds: 0), 'stream_stable_rounds'),
-      (const HighlightConfig(streamStableRounds: 6), 'stream_stable_rounds'),
-      (const HighlightConfig(streamTimestampToleranceSec: -0.1), 'stream_timestamp_tolerance_sec'),
-      (const HighlightConfig(streamTimestampToleranceSec: 2.1), 'stream_timestamp_tolerance_sec'),
-      (const HighlightConfig(streamFinalizeDelaySec: -0.1), 'stream_finalize_delay_sec'),
-      (const HighlightConfig(streamFinalizeDelaySec: 10.1), 'stream_finalize_delay_sec'),
-      (const HighlightConfig(vadNoiseFloorPercentile: 0), 'vad_noise_floor_percentile'),
-      (const HighlightConfig(vadNoiseFloorPercentile: 100), 'vad_noise_floor_percentile'),
-      (const HighlightConfig(vadEnterOffsetDb: -0.1), 'vad_enter_offset_db'),
-      (const HighlightConfig(vadEnterOffsetDb: 120.1), 'vad_enter_offset_db'),
-      (const HighlightConfig(vadExitOffsetDb: -0.1), 'vad_exit_offset_db'),
-      (const HighlightConfig(vadEnterOffsetDb: 5, vadExitOffsetDb: 6), 'vad_exit_offset_db'),
-      (const HighlightConfig(vadAbsoluteEnterDbfs: -120.1), 'vad_absolute_enter_dbfs'),
-      (const HighlightConfig(vadAbsoluteEnterDbfs: 0.1), 'vad_absolute_enter_dbfs'),
-      (const HighlightConfig(vadAbsoluteExitDbfs: -120.1), 'vad_absolute_exit_dbfs'),
-      (const HighlightConfig(vadAbsoluteExitDbfs: -40), 'vad_absolute_exit_dbfs'),
-      (const HighlightConfig(vadEnterFrames: 0), 'vad_enter_frames'),
-      (const HighlightConfig(vadEnterFrames: 1001), 'vad_enter_frames'),
-      (const HighlightConfig(vadExitFrames: 0), 'vad_exit_frames'),
-      (const HighlightConfig(vadExitFrames: 1001), 'vad_exit_frames'),
-      (const HighlightConfig(vadMinSpeechDurationSec: -0.1), 'vad_min_speech_duration_sec'),
-      (const HighlightConfig(vadMinSpeechDurationSec: 86400.1), 'vad_min_speech_duration_sec'),
-      (const HighlightConfig(vadMergeSpeechGapSec: -0.1), 'vad_merge_speech_gap_sec'),
-      (const HighlightConfig(vadMergeSpeechGapSec: 86400.1), 'vad_merge_speech_gap_sec'),
-      (const HighlightConfig(vadPauseThresholdSec: -0.1), 'vad_pause_threshold_sec'),
-      (const HighlightConfig(vadPauseThresholdSec: 86400.1), 'vad_pause_threshold_sec'),
-      (const HighlightConfig(pitchMinHz: 49.9), 'pitch_min_hz'),
-      (const HighlightConfig(pitchMinHz: 350, pitchMaxHz: 350), 'pitch_min_hz'),
-      (const HighlightConfig(pitchMaxHz: 500.1), 'pitch_max_hz'),
-      (const HighlightConfig(pitchMinRms: 0), 'pitch_min_rms'),
-      (const HighlightConfig(pitchMinRms: 1.1), 'pitch_min_rms'),
-      (const HighlightConfig(pitchMinConfidence: 0), 'pitch_min_confidence'),
-      (const HighlightConfig(pitchMinConfidence: 1.1), 'pitch_min_confidence'),
-      (const HighlightConfig(pitchMaxZeroCrossingRate: 0), 'pitch_max_zero_crossing_rate'),
-      (const HighlightConfig(pitchMaxZeroCrossingRate: 1.1), 'pitch_max_zero_crossing_rate'),
-      (const HighlightConfig(overlapMinConsecutiveFrames: 0), 'overlap_min_consecutive_frames'),
-      (const HighlightConfig(overlapMinConsecutiveFrames: 101), 'overlap_min_consecutive_frames'),
-      (const HighlightConfig(overlapMinConfidence: 0), 'overlap_min_confidence'),
-      (const HighlightConfig(overlapMinConfidence: 1.1), 'overlap_min_confidence'),
-      (const HighlightConfig(candidateTargetSec: 10, longShotStepSec: 12), 'long_shot_step_sec'),
-    ]) {
-      expect(invalid.validate(), contains(field), reason: field);
-    }
-  });
-
-  test('131/134/135 legacy 精确只读解码', () {
-    final legacyPayload = _legacyPayload();
-    final snapshot = HighlightConfigSnapshot.fromJson({
-      'version': 9,
-      'sha256': 'legacy-hash',
-      'config': legacyPayload,
-    });
-
-    expect(snapshot.config.isLegacy, isTrue);
-    expect(snapshot.config.analysisChain, highlightAnalysisChainLegacyContactSheetV1);
-    expect(snapshot.config.audioFeatureSchema, isEmpty);
-    expect(snapshot.config.visionEnabled, isTrue);
-    expect(snapshot.config.validate(), isNull);
-    expect(snapshot.config.toJson(), legacyPayload);
-    expect(snapshot.config.toJson(), isNot(contains('analysis_chain')));
-    expect(snapshot.config.toJson(), isNot(contains('audio_feature_schema')));
-    expect(snapshot.config.toJson(), isNot(contains('min_highlights_per_episode')));
-    for (final key in highlightExtendedConfigKeys) {
-      expect(snapshot.config.toJson(), isNot(contains(key)), reason: key);
-    }
-
-    final partialPayload = Map<String, dynamic>.from(
-      const HighlightConfig().toJson(),
-    )..remove('audio_feature_schema');
-    final partial = HighlightConfigSnapshot.fromJson({
-      'version': 10,
-      'config': partialPayload,
-    });
-    expect(partial.config.isLegacy, isFalse);
-    expect(partial.config.audioFeatureSchema, isEmpty);
-    expect(partial.config.validate(), contains('audio_feature_schema'));
-
-    final explicitLegacy = HighlightConfigSnapshot.fromJson({
-      'version': 11,
-      'config': const HighlightConfig(
-        analysisChain: highlightAnalysisChainLegacyContactSheetV1,
-      ).toJson(),
-    });
-    expect(explicitLegacy.config.isLegacy, isFalse);
-    expect(explicitLegacy.config.validate(), contains('analysis_chain'));
-  });
-
-  test('134/136 legacy 不自动迁移，显式新草稿仍使用原 baseVersion', () async {
-    final api = _HighlightApi();
-    api.highlightValue = HighlightConfigSnapshot.fromJson({
-      'version': 4,
-      'config': _legacyPayload(),
-    });
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    final store = state.highlightConfig;
-    await store.ensureLoaded();
-
-    store.edit('candidate_workers', 4);
-    expect(store.draft.candidateWorkers, 2);
-    expect(await store.save(), isFalse);
-    expect(api.putRequests, isEmpty);
-    expect(store.draft.isLegacy, isTrue);
-    expect(store.draft.visionEnabled, isTrue);
-
-    store.startAudioTextRevision();
-    expect(store.draft.isLegacy, isFalse);
-    expect(store.draft.analysisChain, highlightAnalysisChainAudioTextStreamV1);
-    expect(store.draft.audioFeatureSchema, highlightAudioFeatureSchemaV1);
-    expect(store.draft.model, 'doubao-pro-32k');
-    expect(store.draft.visionEnabled, isFalse);
-    expect(store.version, 4);
-    expect(api.putRequests, isEmpty);
-
-    store.edit('candidate_workers', 4);
-    expect(await store.save(), isTrue);
-    expect(api.putRequests.single.baseVersion, 4);
-    expect(api.putRequests.single.config.toJson()['vision_enabled'], isFalse);
-    expect(store.version, 5);
-  });
-
-  test('136 baseVersion 冲突刷新最新高光版本且重试不覆盖他人配置', () async {
-    final api = _HighlightApi();
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 2,
-      config: HighlightConfig(candidateTargetSec: 60, candidateMaxSec: 120),
-    );
-    final state = await _loggedState(api);
-    addTearDown(state.dispose);
-    final store = state.highlightConfig;
-    await store.ensureLoaded();
-    store.edit('statement_pause_sec', 0.9);
-
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 3,
-      sha256: 'other-writer',
-      config: HighlightConfig(
-        candidateTargetSec: 88,
-        candidateMaxSec: 120,
-        statementPauseSec: 0.7,
-      ),
-      actor: 'other-admin',
-    );
-    api.conflictNext = true;
-    expect(await store.save(), isFalse);
-    expect(api.putRequests.single.baseVersion, 2);
-    expect(store.version, 3);
-    expect(store.draft.candidateTargetSec, 88);
-    expect(store.draft.statementPauseSec, 0.7);
-    expect(store.error, contains('已加载最新版本 3'));
-
-    store.edit('statement_pause_sec', 1.0);
-    expect(await store.save(), isTrue);
-    expect(api.putRequests, hasLength(2));
-    expect(api.putRequests.last.baseVersion, 3);
-    expect(api.putRequests.last.config.candidateTargetSec, 88);
-    expect(api.putRequests.last.config.statementPauseSec, 1.0);
-    expect(store.version, 4);
-  });
-
-  testWidgets('131/132/138 首帧即投影并在版本切换同步全部音频控制器', (tester) async {
-    final api = _HighlightApi();
-    final firstLoad = Completer<HighlightConfigSnapshot>();
+  testWidgets('首帧即投影统一 JSON，远端接管同步全部音频控制器', (tester) async {
+    final api = HighlightParamsApi();
+    final firstLoad = Completer<ParamsSnapshot>();
     api.nextLoad = firstLoad;
-    final state = await _loggedState(api);
+    final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
-    await _pumpSection(tester, state);
+    await _pumpSection(tester, state.paramsV2);
     await tester.pump();
 
     expect(
@@ -551,15 +141,10 @@ void main() {
       ).initialValue,
       highlightAudioFeatureSchemaV1,
     );
-    for (final entry in const HighlightConfig().toJson().entries.where(
-      (entry) => entry.value is num && entry.key != 'timeout_sec',
-    )) {
-      final key = entry.key;
-      final field = tester.widget<TextFormField>(
-        find.byKey(Key('highlight-field-$key')),
-      );
-      expect(field.controller!.text, isNotEmpty, reason: key);
-      expect(field.enabled, isTrue, reason: key);
+    for (final key in highlightAnalysisDefaults.keys) {
+      expect(_fieldText(tester, key), '${highlightAnalysisDefaults[key]}',
+          reason: key);
+      expect(_fieldEnabled(tester, key), isTrue, reason: key);
     }
     final minimumPosition = tester.getTopLeft(
       find.byKey(const Key('highlight-field-min_highlights_per_episode')),
@@ -569,117 +154,87 @@ void main() {
     );
     expect(
       minimumPosition.dy < maximumPosition.dy ||
-          (minimumPosition.dy == maximumPosition.dy && minimumPosition.dx < maximumPosition.dx),
+          (minimumPosition.dy == maximumPosition.dy &&
+              minimumPosition.dx < maximumPosition.dx),
       isTrue,
       reason: '每集最少高光数必须位于每集最多高光数之前',
     );
 
-    firstLoad.complete(const HighlightConfigSnapshot(
-      version: 5,
-      config: HighlightConfig(
-        candidateMinSec: 23,
-        candidateTargetSec: 63,
-        candidateMaxSec: 123,
-        longShotStepSec: 27,
-        statementPauseSec: 0.75,
-        maxContextExpansionSec: 11,
-        minCandidateStartGapSec: 17,
-        maxEventDurationSec: 139,
-        minHighlightsPerEpisode: 2,
-        maxHighlightsPerEpisode: 6,
-        maxCandidatesPerEpisode: 9,
-        candidateWorkers: 3,
-        streamWindowSec: 40,
-        streamStepSec: 3,
-        streamStableRounds: 4,
-        streamTimestampToleranceSec: 0,
-        streamFinalizeDelaySec: 0,
-        vadEnterOffsetDb: 0,
-        vadExitOffsetDb: 0,
-        pitchMinHz: 80,
-        overlapMinConsecutiveFrames: 4,
-      ),
+    firstLoad.complete(ParamsSnapshot(
+      5,
+      jsonEncode({
+        'marker': 'traditional-untouched',
+        'highlight': highlightDomainFixture(analysis: {
+          'candidate_min_sec': 23.0,
+          'candidate_target_sec': 63.0,
+          'candidate_max_sec': 123.0,
+          'long_shot_step_sec': 27.0,
+          'statement_pause_sec': 0.75,
+          'max_context_expansion_sec': 11.0,
+          'min_candidate_start_gap_sec': 17.0,
+          'max_event_duration_sec': 139.0,
+          'min_highlights_per_episode': 2,
+          'max_highlights_per_episode': 6,
+          'max_candidates_per_episode': 9,
+          'candidate_workers': 3,
+          'stream_window_sec': 40.0,
+          'stream_step_sec': 3.0,
+          'stream_stable_rounds': 4,
+          'stream_timestamp_tolerance_sec': 0.0,
+          'stream_finalize_delay_sec': 0.0,
+          'vad_enter_offset_db': 0.0,
+          'vad_exit_offset_db': 0.0,
+          'pitch_min_hz': 80.0,
+          'overlap_min_consecutive_frames': 4,
+        }),
+      }),
     ));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_target_sec')),
-      ).controller!.text,
-      '63.0',
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-statement_pause_sec')),
-      ).controller!.text,
-      '0.75',
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_workers')),
-      ).controller!.text,
-      '3',
-    );
-    for (final entry in state.highlightConfig.draft.toJson().entries.where(
-      (entry) => entry.value is num && entry.key != 'timeout_sec',
-    )) {
-      expect(
-        tester
-            .widget<TextFormField>(
-              find.byKey(Key('highlight-field-${entry.key}')),
-            )
-            .controller!
-            .text,
-        '${entry.value}',
-        reason: entry.key,
-      );
+    expect(state.paramsV2.version, 5);
+    expect(_fieldText(tester, 'candidate_target_sec'), '63.0');
+    expect(_fieldText(tester, 'statement_pause_sec'), '0.75');
+    expect(_fieldText(tester, 'candidate_workers'), '3');
+    expect(_fieldText(tester, 'stream_timestamp_tolerance_sec'), '0.0');
+    final remote = state.paramsV2.data;
+    for (final key in highlightAnalysisDefaults.keys) {
+      expect(_fieldText(tester, key), '${highlightAnalysisValue(remote, key)}',
+          reason: key);
     }
 
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 6,
-      config: HighlightConfig(
-        candidateTargetSec: 66,
-        candidateMaxSec: 120,
-        statementPauseSec: 0.95,
-        candidateWorkers: 4,
-      ),
+    api.values[ConfigTrack.v2] = (
+      6,
+      jsonEncode({
+        'marker': 'traditional-untouched',
+        'highlight': highlightDomainFixture(analysis: {
+          'candidate_target_sec': 66.0,
+          'candidate_max_sec': 120.0,
+          'statement_pause_sec': 0.95,
+          'candidate_workers': 4,
+        }),
+      }),
     );
-    await state.highlightConfig.load();
+    await state.paramsV2.load();
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_target_sec')),
-      ).controller!.text,
-      '66.0',
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-statement_pause_sec')),
-      ).controller!.text,
-      '0.95',
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_workers')),
-      ).controller!.text,
-      '4',
-    );
+    expect(_fieldText(tester, 'candidate_target_sec'), '66.0');
+    expect(_fieldText(tester, 'statement_pause_sec'), '0.95');
+    expect(_fieldText(tester, 'candidate_workers'), '4');
     expect(find.textContaining('本地视觉'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('12.2 链选择启用完整流式控件，零值可保存且非法范围阻止保存', (
-    tester,
-  ) async {
-    final api = _HighlightApi();
-    api.highlightValue = const HighlightConfigSnapshot(
-      version: 3,
-      config: HighlightConfig(
-        analysisChain: highlightAnalysisChainAudioTextV1,
-      ),
+  testWidgets('链选择启用完整流式控件，零值可保存且非法值由服务端拒绝', (tester) async {
+    final api = HighlightParamsApi();
+    api.values[ConfigTrack.v2] = (
+      3,
+      jsonEncode({
+        'highlight': highlightDomainFixture(
+          chain: highlightAnalysisChainAudioTextV1,
+        ),
+      }),
     );
-    final state = await _loggedState(api);
+    final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
-    await _pumpSection(tester, state);
+    await _pumpSection(tester, state.paramsV2);
     await tester.pumpAndSettle();
 
     expect(
@@ -688,44 +243,18 @@ void main() {
       ).initialValue,
       highlightAnalysisChainAudioTextV1,
     );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-stream_window_sec')),
-      ).enabled,
-      isFalse,
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-max_candidates_per_episode')),
-      ).enabled,
-      isFalse,
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_workers')),
-      ).enabled,
-      isTrue,
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-min_highlights_per_episode')),
-      ).enabled,
-      isTrue,
-    );
+    expect(_fieldEnabled(tester, 'stream_window_sec'), isFalse);
+    expect(_fieldEnabled(tester, 'max_candidates_per_episode'), isFalse);
+    expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
+    expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isTrue);
 
     await tester.tap(find.byKey(const Key('highlight-analysis_chain')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
     await tester.pumpAndSettle();
-    expect(state.highlightConfig.draft.isStreaming, isTrue);
+    expect(highlightIsStreaming(state.paramsV2.data), isTrue);
     for (final key in highlightExtendedConfigKeys) {
-      expect(
-        tester.widget<TextFormField>(
-          find.byKey(Key('highlight-field-$key')),
-        ).enabled,
-        isTrue,
-        reason: key,
-      );
+      expect(_fieldEnabled(tester, key), isTrue, reason: key);
     }
 
     await tester.enterText(
@@ -740,40 +269,65 @@ void main() {
       find.byKey(const Key('highlight-field-vad_min_speech_duration_sec')),
       '0',
     );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.putRequests, hasLength(1));
+    expect(api.putRequests.single.track, ConfigTrack.v2);
+    expect(api.putRequests.single.baseVersion, 3);
+    final zeros = api.putRequests.single.payload;
+    expect(getPath(zeros, highlightChainPath),
+        highlightAnalysisChainAudioTextStreamV1);
+    expect(_savedAnalysis(zeros, 'max_candidates_per_episode'), 0);
+    expect(_savedAnalysis(zeros, 'stream_timestamp_tolerance_sec'), 0.0);
+    expect(_savedAnalysis(zeros, 'vad_min_speech_duration_sec'), 0.0);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+
+    // 客户端不做范围裁决：原样提交，服务端拒绝后横幅报错且保留输入。
+    api.putError = const ApiException(
+      400,
+      'BAD_REQUEST',
+      'stream_window_sec 须在 5..120 之间',
+    );
     await tester.enterText(
       find.byKey(const Key('highlight-field-stream_window_sec')),
       '4',
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(api.putRequests, isEmpty);
-    expect(state.highlightConfig.error, contains('stream_window_sec'));
+    expect(api.putRequests, hasLength(2));
+    expect(_savedAnalysis(api.putRequests.last.payload, 'stream_window_sec'), 4.0);
+    expect(state.paramsV2.savePhase, SavePhase.failed);
+    expect(state.paramsV2.bannerError, contains('stream_window_sec'));
+    expect(_fieldText(tester, 'stream_window_sec'), '4');
 
+    api.putError = null;
     await tester.enterText(
       find.byKey(const Key('highlight-field-stream_window_sec')),
       '30',
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(api.putRequests, hasLength(1));
-    final saved = api.putRequests.single.config;
-    expect(saved.analysisChain, highlightAnalysisChainAudioTextStreamV1);
-    expect(saved.maxCandidatesPerEpisode, 0);
-    expect(saved.streamTimestampToleranceSec, 0);
-    expect(saved.vadMinSpeechDurationSec, 0);
-    expect(saved.toJson(), hasLength(48));
+    expect(api.putRequests, hasLength(3));
+    final saved = api.putRequests.last.payload;
+    expect(_savedAnalysis(saved, 'stream_window_sec'), 30.0);
+    expect(_savedAnalysis(saved, 'max_candidates_per_episode'), 0);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+    expect(state.paramsV2.bannerError, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('134/135 legacy 控件只读且显式新建音频文本版本', (tester) async {
-    final api = _HighlightApi();
-    api.highlightValue = HighlightConfigSnapshot.fromJson({
-      'version': 7,
-      'config': _legacyPayload(),
-    });
-    final state = await _loggedState(api);
+  testWidgets('legacy 域只读，显式新建音频文本版本仍走统一自动保存', (tester) async {
+    final api = HighlightParamsApi();
+    api.values[ConfigTrack.v2] = (
+      7,
+      jsonEncode({
+        'marker': 'legacy-master',
+        'highlight': legacyHighlightDomainFixture(),
+      }),
+    );
+    final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
-    await _pumpSection(tester, state);
+    await _pumpSection(tester, state.paramsV2);
     await tester.pumpAndSettle();
 
     expect(
@@ -784,126 +338,120 @@ void main() {
     );
     expect(
       tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_workers')),
+        find.byKey(const Key('highlight-audio_feature_schema')),
       ).enabled,
       isFalse,
     );
-    expect(state.highlightConfig.readOnly, isTrue);
+    expect(_fieldEnabled(tester, 'candidate_workers'), isFalse);
+    expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isFalse);
+    expect(highlightIsLegacy(state.paramsV2.data), isTrue);
+    expect(find.byKey(const Key('highlight-legacy-readonly')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-save')), findsNothing);
 
-    await tester.ensureVisible(
-      find.byKey(const Key('highlight-start-audio-text')),
-    );
+    await tester.ensureVisible(find.byKey(const Key('highlight-start-audio-text')));
     await tester.tap(find.byKey(const Key('highlight-start-audio-text')));
     await tester.pumpAndSettle();
     expect(api.putRequests, isEmpty);
-    expect(state.highlightConfig.version, 7);
-    expect(state.highlightConfig.draft.isLegacy, isFalse);
+    expect(state.paramsV2.version, 7);
+    expect(highlightIsLegacy(state.paramsV2.data), isFalse);
+    expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
     expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-candidate_workers')),
-      ).enabled,
-      isTrue,
+      getPath(state.paramsV2.data, highlightScoringPath('vision_enabled')),
+      isFalse,
     );
+    expect(
+      getPath(state.paramsV2.data, highlightScoringPath('model')),
+      'doubao-pro-32k',
+    );
+
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
+    expect(api.putRequests, hasLength(1));
+    expect(api.putRequests.single.track, ConfigTrack.v2);
     expect(api.putRequests.single.baseVersion, 7);
-    expect(api.putRequests.single.config.isLegacy, isFalse);
-    expect(state.highlightConfig.version, 8);
+    final payload = api.putRequests.single.payload;
+    expect(payload['marker'], 'legacy-master');
+    expect(getPath(payload, highlightChainPath),
+        highlightAnalysisChainAudioTextStreamV1);
+    expect(getPath(payload, highlightSchemaPath), highlightAudioFeatureSchemaV1);
+    expect(state.paramsV2.version, 8);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('140 fake Billing 保存完整 JSON 与不可变历史且 master 参数不变', (
-    tester,
-  ) async {
+  testWidgets('fake Billing 统一保存完整 JSON、历史不可变且其余传统参数不变', (tester) async {
     final billing = _FakeBilling();
     final api = AdminApi(
       'https://fake-billing.test',
       '',
       clientFactory: () => MockClient(billing.handle),
     );
-    final state = await _loggedState(api);
+    final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
     await state.paramsV2.load();
-    final masterBefore = Map<String, dynamic>.from(state.paramsV2.data);
-    await _pumpSection(tester, state);
+    final otherBefore = {
+      for (final entry in state.paramsV2.data.entries)
+        if (entry.key != 'highlight') entry.key: _copy(entry.value),
+    };
+    await _pumpSection(tester, state.paramsV2);
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-statement_pause_sec')),
-      '0.85',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-long_shot_step_sec')),
-      '25',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-max_context_expansion_sec')),
-      '12',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-candidate_min_sec')),
-      '24',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-candidate_target_sec')),
-      '64',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-candidate_max_sec')),
-      '128',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-max_event_duration_sec')),
-      '140',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-min_candidate_start_gap_sec')),
-      '18',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-max_highlights_per_episode')),
-      '5',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-candidate_workers')),
-      '4',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-stream_timestamp_tolerance_sec')),
-      '0',
-    );
+    for (final entry in {
+      'statement_pause_sec': '0.85',
+      'long_shot_step_sec': '25',
+      'max_context_expansion_sec': '12',
+      'candidate_min_sec': '24',
+      'candidate_target_sec': '64',
+      'candidate_max_sec': '128',
+      'max_event_duration_sec': '140',
+      'min_candidate_start_gap_sec': '18',
+      'max_highlights_per_episode': '5',
+      'candidate_workers': '4',
+      'stream_timestamp_tolerance_sec': '0',
+    }.entries) {
+      await tester.enterText(
+        find.byKey(Key('highlight-field-${entry.key}')),
+        entry.value,
+      );
+    }
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
 
-    expect(billing.highlightPuts, hasLength(1));
-    expect(billing.highlightPuts.single.baseVersion, 0);
-    final firstPayload = billing.highlightPuts.single.payload;
-    expect(firstPayload, hasLength(48));
-    expect(firstPayload['analysis_chain'], 'audio_text_stream_v1');
-    expect(firstPayload['audio_feature_schema'], 'audio_features_v1');
-    final streamDefaults = const HighlightConfig().toJson();
-    for (final key in highlightExtendedConfigKeys) {
-      expect(firstPayload, contains(key), reason: key);
-      if (key != 'stream_timestamp_tolerance_sec') {
-        expect(firstPayload[key], streamDefaults[key], reason: key);
-      }
+    expect(billing.puts, hasLength(1));
+    expect(billing.puts.single.baseVersion, 3);
+    final firstPayload = billing.puts.single.payload;
+    final analysis = firstPayload['highlight']['analysis'] as Map<String, dynamic>;
+    expect(analysis, hasLength(highlightAnalysisDefaults.length));
+    for (final key in highlightAnalysisDefaults.keys) {
+      expect(analysis, contains(key), reason: key);
     }
-    expect(firstPayload['stream_timestamp_tolerance_sec'], 0.0);
-    expect(firstPayload['statement_pause_sec'], 0.85);
-    expect(firstPayload['long_shot_step_sec'], 25.0);
-    expect(firstPayload['max_context_expansion_sec'], 12.0);
-    expect(firstPayload['candidate_min_sec'], 24.0);
-    expect(firstPayload['candidate_target_sec'], 64.0);
-    expect(firstPayload['candidate_max_sec'], 128.0);
-    expect(firstPayload['min_candidate_start_gap_sec'], 18.0);
-    expect(firstPayload['max_highlights_per_episode'], 5);
-    expect(firstPayload['candidate_workers'], 4);
-    expect(firstPayload['provider'], 'deepseek');
-    expect(firstPayload['base_url'], 'https://api.deepseek.com/v1');
-    expect(firstPayload['model'], 'deepseek-chat');
-    expect(firstPayload['timeout_sec'], 120);
-    expect(firstPayload['vision_enabled'], isFalse);
+    expect(analysis['statement_pause_sec'], 0.85);
+    expect(analysis['long_shot_step_sec'], 25.0);
+    expect(analysis['candidate_min_sec'], 24.0);
+    expect(analysis['candidate_target_sec'], 64.0);
+    expect(analysis['candidate_max_sec'], 128.0);
+    expect(analysis['max_event_duration_sec'], 140.0);
+    expect(analysis['min_candidate_start_gap_sec'], 18.0);
+    expect(analysis['max_highlights_per_episode'], 5);
+    expect(analysis['candidate_workers'], 4);
+    expect(analysis['stream_timestamp_tolerance_sec'], 0.0);
+    expect(firstPayload['highlight']['analysis_chain'],
+        highlightAnalysisChainAudioTextStreamV1);
+    expect(firstPayload['highlight']['audio_feature_schema'],
+        highlightAudioFeatureSchemaV1);
+    expect(firstPayload['highlight']['scoring'], {
+      'provider': 'deepseek',
+      'base_url': 'https://api.deepseek.com/v1',
+      'model': 'deepseek-chat',
+      'timeout_sec': 120,
+      'vision_enabled': false,
+    });
+    expect(firstPayload['highlight']['export'], {
+      'schema': 1,
+      'export_duration_seconds': {'min': 3, 'max': 60, 'default': 60},
+    });
+    for (final entry in otherBefore.entries) {
+      expect(firstPayload[entry.key], entry.value, reason: entry.key);
+    }
     final firstEncoded = jsonEncode(firstPayload);
     for (final forbidden in [
       'local_vision',
@@ -915,11 +463,11 @@ void main() {
       expect(firstEncoded, isNot(contains(forbidden)), reason: forbidden);
     }
 
-    final firstHistory = await api.highlightConfigHistory();
-    expect(firstHistory.map((entry) => entry.version), [1]);
-    final firstDetail = await api.highlightConfigHistoryDetail(1);
-    expect(firstDetail.version, 1);
-    expect(firstDetail.config.toJson(), firstPayload);
+    final firstHistory = await api.paramsHistory(track: ConfigTrack.v2);
+    expect(firstHistory.map((entry) => entry.version), [4]);
+    final firstDetail = await api.paramsHistoryDetail(4, track: ConfigTrack.v2);
+    expect(firstDetail.version, 4);
+    expect(firstDetail.payload, firstPayload);
 
     await tester.enterText(
       find.byKey(const Key('highlight-field-statement_pause_sec')),
@@ -927,115 +475,158 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(billing.highlightPuts, hasLength(2));
-    expect(billing.highlightPuts.last.baseVersion, 1);
+    expect(billing.puts, hasLength(2));
+    expect(billing.puts.last.baseVersion, 4);
 
-    final history = await api.highlightConfigHistory();
-    expect(history.map((entry) => entry.version), [2, 1]);
-    final secondDetail = await api.highlightConfigHistoryDetail(2);
-    final unchangedFirst = await api.highlightConfigHistoryDetail(1);
-    expect(secondDetail.config.statementPauseSec, 0.95);
-    expect(secondDetail.config.candidateWorkers, 4);
-    expect(unchangedFirst.config.toJson(), firstPayload);
-    expect(unchangedFirst.config.statementPauseSec, 0.85);
-
-    expect(state.paramsV2.data, masterBefore);
-    expect(billing.masterPayload, masterBefore);
-    expect(billing.masterPuts, isEmpty);
-    for (final key in firstPayload.keys) {
-      expect(masterBefore, isNot(contains(key)), reason: key);
+    final history = await api.paramsHistory(track: ConfigTrack.v2);
+    expect(history.map((entry) => entry.version), [5, 4]);
+    final secondDetail = await api.paramsHistoryDetail(5, track: ConfigTrack.v2);
+    final unchangedFirst = await api.paramsHistoryDetail(4, track: ConfigTrack.v2);
+    expect(
+      getPath(secondDetail.payload, highlightAnalysisPath('statement_pause_sec')),
+      0.95,
+    );
+    expect(unchangedFirst.payload, firstPayload);
+    expect(state.paramsV2.version, 5);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+    // 高光不再有专用路由:全部读写都落在统一 params 与模型中心盘点上。
+    for (final path in billing.paths) {
+      expect(
+        path,
+        anyOf(
+          '/admin/login',
+          '/admin/params',
+          '/admin/params/history',
+          startsWith('/admin/params/history/'),
+          '/api/model-center/status',
+        ),
+        reason: path,
+      );
     }
+    expect(billing.tracks.every((track) => track == 'v2'), isTrue);
     expect(tester.takeException(), isNull);
   });
 }
 
+/// 只实现统一 params 路由的 fake Billing：CAS + 高光域严格校验 + 不可变历史。
 class _FakeBilling {
-  int highlightVersion = 0;
-  Map<String, dynamic> currentHighlight = const HighlightConfig().toJson();
-  final highlightHistory = <int, Map<String, dynamic>>{};
-  final highlightPuts = <({int baseVersion, Map<String, dynamic> payload})>[];
-  Map<String, dynamic> masterPayload = {
-    'marker': 'ordinary-master-unchanged',
-    'nested': {'value': 7},
+  int version = 3;
+  Map<String, dynamic> current = {
+    'master': {'marker': 'ordinary-master-unchanged', 'nested': {'value': 7}},
+    'clip': {'avoid_bad_frames': true},
+    'highlight': highlightDomainFixture(),
   };
-  final masterPuts = <Map<String, dynamic>>[];
+  final history = <int, Map<String, dynamic>>{};
+  final puts = <({int baseVersion, Map<String, dynamic> payload})>[];
+  final paths = <String>[];
+  final tracks = <String>[];
 
   Future<http.Response> handle(http.Request request) async {
     final path = request.url.path;
+    paths.add(path);
+    final track = request.url.queryParameters['track'] ?? '';
+    if (track.isNotEmpty) tracks.add(track);
     if (path == '/admin/login' && request.method == 'POST') {
-      return _ok({
-        'token': 'fake-session',
-        'username': 'admin',
-        'role': 'admin',
-      });
+      return _ok({'token': 'fake-session', 'username': 'admin', 'role': 'admin'});
+    }
+    if (path == '/api/model-center/status' && request.method == 'GET') {
+      return http.Response(
+        jsonEncode({'health_state': 'ready'}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     if (path == '/admin/params' && request.method == 'GET') {
-      return _ok(masterPayload, version: 7);
+      return _ok(current, version: version);
     }
     if (path == '/admin/params' && request.method == 'PUT') {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      masterPuts.add(
-        Map<String, dynamic>.from(body['payload'] as Map),
-      );
-      return _ok(masterPayload, version: 8);
-    }
-    if (path == '/admin/params/highlight' && request.method == 'GET') {
-      return _ok(_snapshot(highlightVersion, currentHighlight));
-    }
-    if (path == '/admin/params/highlight' && request.method == 'PUT') {
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      final payload = Map<String, dynamic>.from(body['payload'] as Map);
+      final payload = _copy(body['payload'] as Map<String, dynamic>);
       final baseVersion = (body['base_version'] as num).toInt();
-      highlightPuts.add((baseVersion: baseVersion, payload: payload));
-      if (baseVersion != highlightVersion) {
-        return _error(409, 'CONFLICT', '高光配置已被他人修改');
+      puts.add((baseVersion: baseVersion, payload: payload));
+      if (baseVersion != version) {
+        return _error(409, 'CONFLICT', '参数已被他人修改');
       }
-      final validation = HighlightConfig.fromJson(
-        payload,
-        requireAnalysisFields: true,
-      ).validate();
-      if (validation != null) {
-        return _error(400, 'BAD_REQUEST', validation);
-      }
-      highlightVersion++;
-      currentHighlight = _copy(payload);
-      highlightHistory[highlightVersion] = _copy(payload);
-      return _ok(
-        _snapshot(highlightVersion, currentHighlight),
-        version: highlightVersion,
-      );
+      final validation = _validateHighlight(payload['highlight']);
+      if (validation != null) return _error(400, 'BAD_REQUEST', validation);
+      version++;
+      current = _copy(payload);
+      history[version] = _copy(payload);
+      return _ok(current, version: version);
     }
-    if (path == '/admin/params/highlight/history' && request.method == 'GET') {
-      final versions = highlightHistory.keys.toList()
-        ..sort((a, b) => b.compareTo(a));
+    if (path == '/admin/params/history' && request.method == 'GET') {
+      final versions = history.keys.toList()..sort((a, b) => b.compareTo(a));
       return _ok([
-        for (final version in versions)
-          {'version': version, 'saved_at': 1000 + version, 'actor': 'admin'},
+        for (final v in versions)
+          {'version': v, 'saved_at': 1000 + v, 'actor': 'admin'},
       ]);
     }
-    if (path.startsWith('/admin/params/highlight/history/') &&
-        request.method == 'GET') {
-      final version = int.tryParse(path.split('/').last) ?? 0;
-      final payload = highlightHistory[version];
+    if (path.startsWith('/admin/params/history/') && request.method == 'GET') {
+      final v = int.tryParse(path.split('/').last) ?? 0;
+      final payload = history[v];
       if (payload == null) {
-        return _error(404, 'HIGHLIGHT_CONFIG_NOT_FOUND', '版本不存在');
+        return _error(404, 'NOT_FOUND', '版本不存在');
       }
-      return _ok(_snapshot(version, payload), version: version);
+      return _ok({
+        'version': v,
+        'saved_at': 1000 + v,
+        'actor': 'admin',
+        'payload': payload,
+      });
     }
     return _error(404, 'NOT_FOUND', '未实现的 fake 路由 $path');
   }
 
-  Map<String, dynamic> _snapshot(
-    int version,
-    Map<String, dynamic> payload,
-  ) =>
-      {
-        'version': version,
-        'sha256': 'fake-public-sha-$version',
-        'config': _copy(payload),
-        'saved_at': version == 0 ? 0 : 1000 + version,
-        'actor': version == 0 ? '' : 'admin',
-      };
+  /// 服务端同等约束的抽验：域根白名单、字段归属、范围与端点冻结。
+  String? _validateHighlight(Object? raw) {
+    if (raw is! Map<String, dynamic>) return 'highlight 须为 JSON 对象';
+    for (final key in raw.keys) {
+      if (!const {
+        'analysis_chain',
+        'audio_feature_schema',
+        'analysis',
+        'scoring',
+        'export',
+      }.contains(key)) {
+        return 'highlight 域含未知字段 $key';
+      }
+    }
+    final analysis = raw['analysis'];
+    if (analysis is! Map<String, dynamic>) return 'highlight.analysis 须为对象';
+    for (final key in analysis.keys) {
+      if (!highlightAnalysisDefaults.containsKey(key)) {
+        return 'highlight.analysis 含未知字段 $key';
+      }
+    }
+    final workers = analysis['candidate_workers'];
+    if (workers is! int || workers < 1 || workers > 4) {
+      return 'candidate_workers 须为 1..4 的整数';
+    }
+    final window = analysis['stream_window_sec'];
+    if (window is! num || window < 5 || window > 120) {
+      return 'stream_window_sec 须在 5..120 之间';
+    }
+    final scoring = raw['scoring'];
+    if (scoring is! Map<String, dynamic>) return 'highlight.scoring 须为对象';
+    if (scoring['vision_enabled'] != false) return 'vision_enabled 必须为 false';
+    if (scoring['base_url'] != 'https://api.deepseek.com/v1') {
+      return 'base_url 由服务端冻结，不得改写';
+    }
+    final export = raw['export'];
+    if (export is! Map<String, dynamic>) return 'highlight.export 须为对象';
+    final duration = export['export_duration_seconds'];
+    if (duration is! Map<String, dynamic>) return 'export_duration_seconds 须为对象';
+    final min = duration['min'];
+    final max = duration['max'];
+    final fallback = duration['default'];
+    if (min is! int || max is! int || fallback is! int) {
+      return '成片时长须为整数秒';
+    }
+    if (min < 3 || max > 60 || min > max || fallback < min || fallback > max) {
+      return '成片时长须满足 3 <= min <= default <= max <= 60';
+    }
+    return null;
+  }
 }
 
 Map<String, dynamic> _copy(Map<String, dynamic> value) =>

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"strconv"
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -262,21 +261,4 @@ func (s *Server) highlightExactSecret(ctx context.Context, provider HighlightPro
 		return nil, cerr(HighlightConfigNotFound, "高光秘密修订不存在")
 	}
 	return stored, nil
-}
-
-func highlightConfigResponse(version HighlightConfigVersion, statuses HighlightSecretStatuses) string {
-	payload, _ := json.Marshal(map[string]any{
-		"version": version.Version, "sha256": version.SHA256, "config": version.Config,
-		"saved_at": version.SavedAt, "actor": version.Actor, "secrets": statuses,
-	})
-	return string(payload)
-}
-
-func highlightVersionHistoryDetail(version HighlightConfigVersion) string {
-	payload, _ := json.Marshal(version)
-	return string(payload)
-}
-
-func highlightVersionConflictMessage(version int64) string {
-	return "高光配置版本 " + strconv.FormatInt(version, 10) + " 已存在"
 }

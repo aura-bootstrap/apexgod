@@ -285,7 +285,7 @@ class _AdminShellState extends State<AdminShell> {
           '高光切片',
           () => HighlightConfigPage(
             key: const ValueKey('v2:highlight'),
-            store: st.highlightConfig,
+            store: st.paramsV2,
           ),
         ),
         _NavItem(

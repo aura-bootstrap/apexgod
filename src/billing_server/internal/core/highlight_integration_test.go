@@ -25,17 +25,32 @@ const (
 	legacyDefaultHighlightConfigJSON = `{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"max_highlights_per_episode":3,"candidate_workers":2,"provider":"volcano","base_url":"https://ark.cn-beijing.volces.com/api/v3","model":"doubao-vision-pro-32k","timeout_sec":120,"vision_enabled":true}`
 )
 
-func saveHighlightConfig(t *testing.T, s *core.Server, cfg core.HighlightConfig, base int64) core.HighlightConfigVersion {
+// mustHighlightDomain 构造统一 payload 里的 highlight 域。
+func mustHighlightDomain(t *testing.T, cfg core.HighlightConfig) map[string]any {
 	t.Helper()
-	payload, err := json.Marshal(cfg)
+	domain, err := core.HighlightParamsDomain(cfg, core.DraftHighlightExportPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, err := s.PutHighlightConfig(context.Background(), payload, "root", base)
+	return domain
+}
+
+func highlightParamsPayload(t *testing.T, cfg core.HighlightConfig) json.RawMessage {
+	t.Helper()
+	return mustJSON(t, map[string]any{"highlight": mustHighlightDomain(t, cfg)})
+}
+
+func saveHighlightConfig(t *testing.T, s *core.Server, cfg core.HighlightConfig, base int64) core.HighlightConfigVersion {
+	t.Helper()
+	version, err := s.PutParams(context.Background(), highlightParamsPayload(t, cfg), "root", base, core.ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("保存高光配置 base=%d: %v", base, err)
 	}
-	return version
+	saved, err := s.GetHighlightConfig(context.Background(), version)
+	if err != nil {
+		t.Fatalf("读取高光配置 version=%d: %v", version, err)
+	}
+	return saved
 }
 
 func configureHighlightSecrets(s *core.Server) *testsupport.SecretStore {
@@ -78,7 +93,7 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 	if v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("second immutable version is invalid: %+v", v2)
 	}
-	if _, err := s.PutHighlightConfig(context.Background(), mustJSON(t, updated), "root", 0); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+	if _, err := s.PutParams(context.Background(), highlightParamsPayload(t, updated), "root", 0, core.ConfigTrackV2); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("stale base_version must conflict: %v", err)
 	}
 	status, err := s.SetHighlightSecret(context.Background(), provider, "highlight-key-two", "root")
@@ -95,7 +110,7 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 	if err != nil || old.ConfigRef != first.ConfigRef || old.SecretVersionID != "version-1" || old.Config.MinHighlightScore != 0.70 {
 		t.Fatalf("current rotation changed an old execution: old=%+v err=%v", old, err)
 	}
-	history, err := s.HighlightConfigHistory(context.Background())
+	history, err := s.ParamsHistory(context.Background(), core.ConfigTrackV2)
 	if err != nil || len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 {
 		t.Fatalf("highlight history is not direct and immutable: history=%+v err=%v", history, err)
 	}
@@ -189,8 +204,9 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 
 	newConfig := core.DefaultHighlightConfig()
 	newConfig.BaseURL = legacy.Config.BaseURL // New revision must preserve the hidden historical endpoint.
-	newVersion := saveHighlightConfig(t, s, newConfig, 1)
-	if newVersion.Version != 2 || newVersion.SHA256 == legacyHash {
+	newVersion := saveHighlightConfig(t, s, newConfig, 0)
+	// 统一后首个传统参数版本就是 1，与旧独立高光版本号撞号；哈希才是权威。
+	if newVersion.Version != 1 || newVersion.SHA256 == legacyHash {
 		t.Fatalf("新版本写入错误: %+v", newVersion)
 	}
 	if _, err := s.ResolveHighlightExecution(ctx, &legacy.ConfigRef); err != nil {
@@ -201,8 +217,11 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 		t.Fatalf("旧存储记录被原地迁移:\n got=%s\nwant=%s err=%v", storedAfter.String(), storedRecord, err)
 	}
 	current, err := s.GetHighlightConfig(ctx, 0)
-	if err != nil || current.Version != 2 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 || current.Config.VisionEnabled {
+	if err != nil || current.Version != 1 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 || current.Config.VisionEnabled {
 		t.Fatalf("当前新版本投影错误: current=%+v err=%v", current, err)
+	}
+	if current.Config.BaseURL != legacy.Config.BaseURL {
+		t.Fatalf("首次统一保存丢失历史服务地址: %+v", current.Config)
 	}
 }
 
@@ -239,9 +258,13 @@ func TestHighlightAdminSaveHistoricalEndpointAndSecretPreservation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"volcano","model":"updated-model","timeout_sec":42}`)
-	saved, err := s.PutHighlightConfig(ctx, payload, "root", 1)
-	if err != nil || saved.Version != 2 || saved.Config.BaseURL != cfg.BaseURL || saved.Config.Model != "updated-model" || saved.Config.TimeoutSec != 42 {
+	payload := json.RawMessage(`{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"volcano","model":"updated-model","timeout_sec":42}}}`)
+	version, err := s.PutParams(ctx, payload, "root", 0, core.ConfigTrackV2)
+	if err != nil {
+		t.Fatalf("首次统一保存失败: %v", err)
+	}
+	saved, err := s.GetHighlightConfig(ctx, version)
+	if err != nil || saved.Version != 1 || saved.Config.BaseURL != cfg.BaseURL || saved.Config.Model != "updated-model" || saved.Config.TimeoutSec != 42 {
 		t.Fatalf("management save lost historical endpoint or cloud edits: %+v err=%v", saved, err)
 	}
 	after, err := s.ResolveHighlightExecution(ctx, &before.ConfigRef)
@@ -257,11 +280,11 @@ func TestHighlightAdminSaveHistoricalEndpointAndSecretPreservation(t *testing.T)
 		t.Fatal("historical record was rewritten")
 	}
 	cfg.BaseURL = "https://custom.example/v1"
-	if _, err := s.PutHighlightConfig(ctx, mustJSON(t, cfg), "root", 2); err == nil {
+	if _, err := s.PutParams(ctx, highlightParamsPayload(t, cfg), "root", 1, core.ConfigTrackV2); err == nil {
 		t.Fatal("hidden endpoint edit accepted")
 	}
 	current, err := s.GetHighlightConfig(ctx, 0)
-	if err != nil || current.Version != 2 || current.SHA256 != saved.SHA256 {
+	if err != nil || current.Version != 1 || current.SHA256 != saved.SHA256 {
 		t.Fatal("rejected save changed current configuration")
 	}
 }
@@ -274,19 +297,19 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 	second := core.DefaultHighlightConfig()
 	second.MinHighlightScore = 0.72
 	type result struct {
-		version core.HighlightConfigVersion
+		version int64
 		err     error
 	}
 	start := make(chan struct{})
 	results := make(chan result, 2)
 	var wg sync.WaitGroup
 	for _, cfg := range []core.HighlightConfig{first, second} {
-		payload := mustJSON(t, cfg)
+		payload := highlightParamsPayload(t, cfg)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
-			version, err := s.PutHighlightConfig(context.Background(), payload, "concurrent-admin", 1)
+			version, err := s.PutParams(context.Background(), payload, "concurrent-admin", 1, core.ConfigTrackV2)
 			results <- result{version: version, err: err}
 		}()
 	}
@@ -296,7 +319,7 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 	succeeded, conflicted := 0, 0
 	for result := range results {
 		switch {
-		case result.err == nil && result.version.Version == 2:
+		case result.err == nil && result.version == 2:
 			succeeded++
 		case result.err != nil && strings.Contains(result.err.Error(), core.CodeConflict):
 			conflicted++
@@ -311,7 +334,7 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 	if err != nil || current.Version != 2 {
 		t.Fatalf("CAS 后 current 错误: current=%+v err=%v", current, err)
 	}
-	history, err := s.HighlightConfigHistory(context.Background())
+	history, err := s.ParamsHistory(context.Background(), core.ConfigTrackV2)
 	if err != nil || len(history) != 2 {
 		t.Fatalf("CAS 冲突不得产生额外历史: history=%+v err=%v", history, err)
 	}
@@ -542,19 +565,25 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		return s.HandleRequest(context.Background(), core.Request{Method: method, Path: path, Body: raw, SourceIP: "10.91.0.1", AuthHeader: auth})
 	}
 
-	unauthorized := callAdmin("GET", "/admin/params/highlight", nil, "")
+	unauthorized := callAdmin("GET", "/admin/params?track=v2", nil, "")
 	if unauthorized.OK || unauthorized.Code != core.CodeUnauthorized {
 		t.Fatalf("highlight admin route requires a session: %+v", unauthorized)
 	}
 	bearer := "Bearer " + token
-	created := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": core.DefaultHighlightConfig(), "base_version": 0}, bearer)
+	putHighlight := func(domain map[string]any, base int64) core.Resp {
+		t.Helper()
+		return callAdmin("PUT", "/admin/params?track=v2", map[string]any{"payload": map[string]any{"highlight": domain}, "base_version": base}, bearer)
+	}
+	newDomain := func() map[string]any {
+		t.Helper()
+		return mustHighlightDomain(t, core.DefaultHighlightConfig())
+	}
+	created := putHighlight(newDomain(), 0)
 	if !created.OK || created.ParamVersion != 1 {
 		t.Fatalf("create highlight config over HTTP: %+v", created)
 	}
-	var createdProjection struct {
-		Config core.HighlightConfig `json:"config"`
-	}
-	if err := json.Unmarshal([]byte(created.Message), &createdProjection); err != nil {
+	createdProjection, err := s.GetHighlightConfig(context.Background(), created.ParamVersion)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if createdProjection.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 ||
@@ -562,11 +591,11 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		createdProjection.Config.Model != "deepseek-chat" || createdProjection.Config.VisionEnabled {
 		t.Fatalf("管理接口新音频文本投影错误: %+v", createdProjection.Config)
 	}
-	conflict := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": core.DefaultHighlightConfig(), "base_version": 0}, bearer)
+	conflict := putHighlight(newDomain(), 0)
 	if conflict.OK || conflict.Code != core.CodeConflict {
 		t.Fatalf("stale HTTP base_version must conflict: %+v", conflict)
 	}
-	invalid := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": map[string]any{"api_key": "must-not-be-accepted"}, "base_version": 1}, bearer)
+	invalid := putHighlight(map[string]any{"api_key": "must-not-be-accepted"}, 1)
 	if invalid.OK || invalid.Code != core.CodeBadRequest {
 		t.Fatalf("unknown/secret config fields must be rejected: %+v", invalid)
 	}
@@ -574,20 +603,18 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		name   string
 		mutate func(map[string]any)
 	}{
-		{"missing chain", func(payload map[string]any) { delete(payload, "analysis_chain") }},
-		{"legacy chain", func(payload map[string]any) {
-			payload["analysis_chain"] = core.HighlightAnalysisChainLegacyContactSheetV1
+		{"missing chain", func(domain map[string]any) { delete(domain, "analysis_chain") }},
+		{"legacy chain", func(domain map[string]any) {
+			domain["analysis_chain"] = core.HighlightAnalysisChainLegacyContactSheetV1
 		}},
-		{"invalid schema", func(payload map[string]any) { payload["audio_feature_schema"] = "audio_features_v2" }},
-		{"cloud vision", func(payload map[string]any) { payload["vision_enabled"] = true }},
-		{"local vision", func(payload map[string]any) { payload["local_vision_enabled"] = true }},
+		{"invalid schema", func(domain map[string]any) { domain["audio_feature_schema"] = "audio_features_v2" }},
+		{"cloud vision", func(domain map[string]any) { domain["scoring"].(map[string]any)["vision_enabled"] = true }},
+		{"local vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["local_vision_enabled"] = true }},
+		{"local subdomain", func(domain map[string]any) { domain["local"] = map[string]any{"vision_enabled": true} }},
 	} {
-		var payload map[string]any
-		if err := json.Unmarshal(mustJSON(t, core.DefaultHighlightConfig()), &payload); err != nil {
-			t.Fatal(err)
-		}
-		test.mutate(payload)
-		response := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": payload, "base_version": 1}, bearer)
+		domain := newDomain()
+		test.mutate(domain)
+		response := putHighlight(domain, 1)
 		if response.OK || response.Code != core.CodeBadRequest {
 			t.Errorf("%s 必须在管理写入边界拒绝: %+v", test.name, response)
 		}
@@ -605,7 +632,7 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	for _, response := range []core.Resp{
 		set,
 		callAdmin("GET", "/admin/params/highlight-secret", nil, bearer),
-		callAdmin("GET", "/admin/params/highlight", nil, bearer),
+		callAdmin("GET", "/admin/params?track=v2", nil, bearer),
 	} {
 		wire, _ := json.Marshal(response)
 		for _, forbidden := range []string{audioTextKey, "s3cr", "9Z8", highlightVolcanoARN, highlightDeepSeekARN, "version-1", "secret_arn", "secret_version_id", "api_key"} {
@@ -614,11 +641,11 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 			}
 		}
 	}
-	history := callAdmin("GET", "/admin/params/highlight/history", nil, bearer)
+	history := callAdmin("GET", "/admin/params/history?track=v2", nil, bearer)
 	if !history.OK || !strings.Contains(history.Message, `"version":1`) {
 		t.Fatalf("highlight history route failed: %+v", history)
 	}
-	detail := callAdmin("GET", "/admin/params/highlight/history/1", nil, bearer)
+	detail := callAdmin("GET", "/admin/params/history/1?track=v2", nil, bearer)
 	if !detail.OK || detail.ParamVersion != 1 {
 		t.Fatalf("highlight history detail route failed: %+v", detail)
 	}
@@ -634,7 +661,7 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	if !newKey.OK {
 		t.Fatalf("new provider key: %+v", newKey)
 	}
-	switched := callAdmin("PUT", "/admin/params/highlight", map[string]any{"payload": nextConfig, "base_version": 1}, bearer)
+	switched := putHighlight(mustHighlightDomain(t, nextConfig), 1)
 	if !switched.OK || switched.ParamVersion != 2 {
 		t.Fatalf("UI-shaped provider switch: %+v", switched)
 	}
@@ -646,7 +673,7 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	if err != nil || oldAgain.Config != oldExecution.Config || oldAgain.ConfigRef != oldExecution.ConfigRef || oldAgain.SecretVersionID != oldExecution.SecretVersionID {
 		t.Fatalf("provider switch changed historical execution: %+v %v", oldAgain, err)
 	}
-	detailAgain := callAdmin("GET", "/admin/params/highlight/history/1", nil, bearer)
+	detailAgain := callAdmin("GET", "/admin/params/history/1?track=v2", nil, bearer)
 	if !detailAgain.OK || detailAgain.Message != detail.Message {
 		t.Fatal("provider switch rewrote old config history")
 	}

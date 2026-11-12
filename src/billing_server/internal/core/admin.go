@@ -159,46 +159,8 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
-	// 传统高光使用专用子路由和独立存储键，不进入 V2 payload 或 V3 ConfigRef/Provider 合约。
-	case seg == "params" && len(parts) >= 2 && parts[1] == "highlight-export":
-		return s.handleHighlightExportAdmin(ctx, req.Method, parts, body.Payload, actor, body.BaseVersion)
-	case seg == "params" && len(parts) == 2 && parts[1] == "highlight" && req.Method == "GET":
-		version, err := s.GetHighlightConfig(ctx, 0)
-		if err != nil {
-			return toResp(err)
-		}
-		statuses, err := s.HighlightSecretStatuses(ctx)
-		if err != nil {
-			return toResp(err)
-		}
-		return Resp{OK: true, ParamVersion: version.Version, Message: highlightConfigResponse(version, statuses)}
-	case seg == "params" && len(parts) == 2 && parts[1] == "highlight" && req.Method == "PUT":
-		version, err := s.PutHighlightConfig(ctx, body.Payload, actor, body.BaseVersion)
-		if err != nil {
-			return toResp(err)
-		}
-		statuses, err := s.HighlightSecretStatuses(ctx)
-		if err != nil {
-			return toResp(err)
-		}
-		return Resp{OK: true, ParamVersion: version.Version, Message: highlightConfigResponse(version, statuses)}
-	case seg == "params" && len(parts) == 3 && parts[1] == "highlight" && parts[2] == "history" && req.Method == "GET":
-		history, err := s.HighlightConfigHistory(ctx)
-		if err != nil {
-			return toResp(err)
-		}
-		payload, _ := json.Marshal(history)
-		return Resp{OK: true, Message: string(payload)}
-	case seg == "params" && len(parts) == 4 && parts[1] == "highlight" && parts[2] == "history" && req.Method == "GET":
-		versionNumber, parseErr := strconv.ParseInt(parts[3], 10, 64)
-		if parseErr != nil || versionNumber < 1 {
-			return toResp(cerr(CodeBadRequest, "高光历史版本号须为正整数"))
-		}
-		version, err := s.GetHighlightConfig(ctx, versionNumber)
-		if err != nil {
-			return toResp(err)
-		}
-		return Resp{OK: true, ParamVersion: version.Version, Message: highlightVersionHistoryDetail(version)}
+	// 高光配置与导出时长策略已并入传统轨道 params 的 highlight 域，版本管理走统一 params 路由；
+	// 这里只保留秘密材料子路由，秘密永不进入 payload。
 	case seg == "params" && len(parts) == 2 && parts[1] == "highlight-secret" && req.Method == "GET":
 		statuses, err := s.HighlightSecretStatuses(ctx)
 		if err != nil {

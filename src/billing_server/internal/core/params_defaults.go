@@ -65,8 +65,16 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	if err != nil {
 		return nil, err
 	}
+	// highlight 域的服务地址基线须在补全前取:冻结只认显式提交值与已存值,不认默认表补出来的值。
+	baseline, err := newHighlightEndpointBaseline(cur, prev)
+	if err != nil {
+		return nil, err
+	}
 	fillMissing(cur, prev)
 	fillMissing(cur, def)
+	if err := completeHighlightDomain(cur, baseline); err != nil {
+		return nil, err
+	}
 	return json.Marshal(cur)
 }
 

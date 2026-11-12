@@ -11,38 +11,57 @@ import (
 	"testing"
 )
 
-func TestHighlightAdminSavePreservesHiddenEndpoint(t *testing.T) {
-	previous := DefaultHighlightConfig()
-	previous.BaseURL = "http://127.0.0.1:11434/historical/v1"
-	for _, endpoint := range []string{``, `,"base_url":"http://127.0.0.1:11434/historical/v1"`} {
-		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"volcano","model":"new-model","timeout_sec":42` + endpoint + `}`)
-		cfg, err := decodeHighlightAdminSave(payload, &previous)
-		if err != nil {
-			t.Fatal(err)
+// completedHighlightDomain 走统一 params 补全，取回 highlight 域(数字保留字面量)。
+func completedHighlightDomain(t *testing.T, payload, previous string) map[string]any {
+	t.Helper()
+	raw, err := completeParamsPayload(json.RawMessage(payload), json.RawMessage(previous))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := decodeParamsObject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain, ok := root[highlightDomainKey].(map[string]any)
+	if !ok {
+		t.Fatalf("补全后缺少 highlight 域: %s", raw)
+	}
+	return domain
+}
+
+func TestHighlightDomainFreezesHiddenEndpoint(t *testing.T) {
+	const historical = "http://127.0.0.1:11434/historical/v1"
+	previous := `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek","base_url":"` + historical + `","model":"deepseek-chat","timeout_sec":120,"vision_enabled":false}}}`
+	for _, scoring := range []string{
+		`{"provider":"volcano","model":"new-model","timeout_sec":42}`,
+		`{"provider":"volcano","model":"new-model","timeout_sec":42,"base_url":"` + historical + `"}`,
+		`{"provider":"volcano","model":"new-model","timeout_sec":42,"base_url":null}`,
+	} {
+		domain := completedHighlightDomain(t, `{"highlight":{"scoring":`+scoring+`}}`, previous)
+		got, ok := domain["scoring"].(map[string]any)
+		if !ok {
+			t.Fatalf("scoring 子域丢失: %v", domain)
 		}
-		if cfg.BaseURL != previous.BaseURL || cfg.Provider != HighlightProviderVolcano || cfg.Model != "new-model" || cfg.TimeoutSec != 42 {
-			t.Fatalf("hidden endpoint or editable cloud fields changed: %+v", cfg)
+		if got["base_url"] != historical || got["provider"] != "volcano" || got["model"] != "new-model" || got["timeout_sec"] != json.Number("42") {
+			t.Fatalf("隐藏服务地址或可编辑云端字段被改写: %v", got)
 		}
 	}
-	for _, endpoint := range []string{"", "https://custom.example/v1", "https://api.deepseek.com/v1"} {
-		cfg := previous
-		cfg.BaseURL = endpoint
-		payload, _ := json.Marshal(cfg)
-		if _, err := decodeHighlightAdminSave(payload, &previous); err == nil {
-			t.Fatalf("hidden endpoint edit accepted: %q", endpoint)
+	// 统一 params 契约里 null 视为未填(补已存值)，故只有显式改地址才算编辑。
+	for _, endpoint := range []string{`""`, `"https://custom.example/v1"`, `"https://api.deepseek.com/v1"`} {
+		payload := json.RawMessage(`{"highlight":{"scoring":{"base_url":` + endpoint + `}}}`)
+		if _, err := completeParamsPayload(payload, json.RawMessage(previous)); err == nil {
+			t.Fatalf("隐藏服务地址编辑被接受: %s", endpoint)
 		}
-	}
-	if previous.BaseURL != "http://127.0.0.1:11434/historical/v1" {
-		t.Fatal("previous configuration mutated")
 	}
 }
 
-func TestHighlightAdminSaveNewProviderDefaultsAndStrictFields(t *testing.T) {
+func TestHighlightDomainNewProviderDefaultsAndStrictFields(t *testing.T) {
 	for _, provider := range []HighlightProvider{HighlightProviderDeepSeek, HighlightProviderVolcano} {
-		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","provider":"` + string(provider) + `"}`)
-		cfg, err := decodeHighlightAdminSave(payload, nil)
-		if err != nil || cfg.BaseURL != highlightProviderBaseURL(provider) {
-			t.Fatalf("new provider default: %+v err=%v", cfg, err)
+		payload := `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"` + string(provider) + `"}}}`
+		domain := completedHighlightDomain(t, payload, "")
+		scoring, ok := domain["scoring"].(map[string]any)
+		if !ok || scoring["base_url"] != highlightProviderBaseURL(provider) {
+			t.Fatalf("新 provider 规范地址未补全: %v", domain)
 		}
 	}
 	for _, extra := range []string{
@@ -50,12 +69,10 @@ func TestHighlightAdminSaveNewProviderDefaultsAndStrictFields(t *testing.T) {
 		`,"local_vision_enabled":false`,
 		`,"local_vision_base_url":""`,
 		`,"api_key":"secret"`,
-		`,"base_url":null`,
-		`,"base_url":"https://api.deepseek.com/v1","base_url":"https://api.deepseek.com/v1"`,
 	} {
-		payload := json.RawMessage(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1"` + extra + `}`)
-		if _, err := decodeHighlightAdminSave(payload, nil); err == nil {
-			t.Fatalf("invalid or non-public field accepted: %s", extra)
+		payload := json.RawMessage(`{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"` + extra + `}}}`)
+		if _, err := completeParamsPayload(payload, nil); err == nil {
+			t.Fatalf("非法或非公开字段被接受: %s", extra)
 		}
 	}
 }
@@ -261,16 +278,34 @@ func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(t *testing.T) {
 	}
 }
 
-func TestHighlightFieldsDoNotEnterOrdinaryParamJSON(t *testing.T) {
-	for _, track := range []ConfigTrack{ConfigTrackV2, ConfigTrackV3} {
-		payload, err := completeParamsPayloadForTrack(track, json.RawMessage(`{}`), nil)
-		if err != nil {
-			t.Fatal(err)
+func TestHighlightDomainEntersTraditionalPayloadOnly(t *testing.T) {
+	v2, err := completeParamsPayloadForTrack(ConfigTrackV2, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := decodeParamsObject(v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain, present, err := highlightDomainOf(root)
+	if err != nil || !present {
+		t.Fatalf("传统参数 JSON 缺少 highlight 域: present=%v err=%v", present, err)
+	}
+	for _, field := range []string{"analysis_chain", "audio_feature_schema"} {
+		if _, ok := domain[field]; !ok {
+			t.Errorf("highlight 域缺少链标识 %s: %v", field, domain)
 		}
-		for _, field := range []string{`"analysis_chain"`, `"audio_feature_schema"`} {
-			if bytes.Contains(payload, []byte(field)) {
-				t.Errorf("高光新字段 %s 污染普通 %s 参数 JSON: %s", field, track, payload)
-			}
+	}
+	if _, ok := domain["export"]; !ok {
+		t.Errorf("highlight 域缺少导出时长策略: %v", domain)
+	}
+	v3, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"highlight"`, `"analysis_chain"`, `"audio_feature_schema"`} {
+		if bytes.Contains(v3, []byte(field)) {
+			t.Errorf("高光字段 %s 污染 V3 参数 JSON: %s", field, v3)
 		}
 	}
 }

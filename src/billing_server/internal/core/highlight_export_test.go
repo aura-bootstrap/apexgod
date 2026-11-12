@@ -16,6 +16,20 @@ import (
 
 const exportDraft = `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":60}}`
 
+// exportPayload 把导出时长策略装进传统轨道统一 payload 的 highlight.export。
+func exportPayload(export string) json.RawMessage {
+	return json.RawMessage(`{"highlight":{"export":` + export + `}}`)
+}
+
+func putExportPolicy(t *testing.T, s *core.Server, export string, base int64) int64 {
+	t.Helper()
+	version, err := s.PutParams(context.Background(), exportPayload(export), "root", base, core.ConfigTrackV2)
+	if err != nil {
+		t.Fatalf("保存导出策略 base=%d: %v", base, err)
+	}
+	return version
+}
+
 func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 	fail := false
 	option := func(stack *middleware.Stack) error {
@@ -23,7 +37,7 @@ func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 			rejected := false
 			switch p := in.Parameters.(type) {
 			case *dynamodb.UpdateItemInput:
-				if key, ok := p.Key["pk"].(*types.AttributeValueMemberB); ok && string(key.Value) == "fengshen-slicer:params:highlight_export_policy:current" {
+				if key, ok := p.Key["pk"].(*types.AttributeValueMemberB); ok && string(key.Value) == "fengshen-slicer:params:current" {
 					rejected = true
 				}
 			case *dynamodb.TransactWriteItemsInput:
@@ -38,14 +52,14 @@ func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 	s := testutil.NewServerWithAPIOptions(t, option)
 	ctx := context.Background()
 	fail = true
-	if _, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "root", 0); err == nil {
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0, core.ConfigTrackV2); err == nil {
 		t.Fatal("failure injection did not reject commit")
 	}
 	fail = false
 	if _, err := s.GetHighlightExportPolicy(ctx, 1); err == nil {
 		t.Fatal("failed commit published orphan history")
 	}
-	if _, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "retry", 0); err != nil {
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "retry", 0, core.ConfigTrackV2); err != nil {
 		t.Fatalf("retry blocked: %v", err)
 	}
 }
@@ -54,18 +68,20 @@ func TestHighlightExportStore(t *testing.T) {
 	recorder := &generationAuthOperationRecorder{}
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
 	ctx := context.Background()
-	if _, err := s.GetHighlightExportPolicy(ctx, 0); err == nil || !strings.Contains(err.Error(), "highlight_export_policy_missing") {
+	if _, err := s.GetHighlightExportPolicy(ctx, 0); err == nil || !strings.Contains(err.Error(), core.HighlightExportPolicyMissing) {
 		t.Fatalf("missing policy: %v", err)
 	}
-	v1, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "root", 0)
+	created := putExportPolicy(t, s, exportDraft, 0)
+	v1, err := s.GetHighlightExportPolicy(ctx, created)
 	if err != nil || v1.Version != 1 || len(v1.SHA256) != 64 {
 		t.Fatalf("create: %+v %v", v1, err)
 	}
-	if _, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "root", 0); err == nil {
-		t.Fatal("stale base accepted")
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0, core.ConfigTrackV2); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+		t.Fatalf("stale base accepted: %v", err)
 	}
-	boundary := json.RawMessage(`{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":3}}`)
-	v2, err := s.PutHighlightExportPolicy(ctx, boundary, "root", 1)
+	boundary := `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":3}}`
+	updated := putExportPolicy(t, s, boundary, 1)
+	v2, err := s.GetHighlightExportPolicy(ctx, updated)
 	if err != nil || v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("update: %+v %v", v2, err)
 	}
@@ -73,7 +89,7 @@ func TestHighlightExportStore(t *testing.T) {
 	if err != nil || old != v1 {
 		t.Fatalf("history changed: %+v %v", old, err)
 	}
-	history, err := s.HighlightExportPolicyHistory(ctx)
+	history, err := s.ParamsHistory(ctx, core.ConfigTrackV2)
 	if err != nil || len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 {
 		t.Fatalf("history: %+v %v", history, err)
 	}
@@ -84,14 +100,22 @@ func TestHighlightExportStore(t *testing.T) {
 
 func TestHighlightExportInvalidJSON(t *testing.T) {
 	s := testutil.NewServer(t)
-	invalid := []string{`null`, `[]`, `{}`, `{"schema":null,"export_duration_seconds":{"min":3,"max":60,"default":3}}`, `{"schema":1,"export_duration_seconds":null}`, `{"schema":1,"export_duration_seconds":{"min":null,"max":60,"default":60}}`, `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":null}}`, `{"schema":1,"export_duration_seconds":{"min":3,"max":null,"default":60}}`}
+	// 统一 payload 的 null 视为未填(补默认值)，重复键由外层解码折叠，故这两类不再属于非法输入。
+	invalid := []string{`[]`}
 	for _, value := range []string{`0`, `2`, `61`, `3.0`, `3e0`, `9223372036854775808`, `"3"`, `true`, `[]`, `{}`} {
 		invalid = append(invalid, strings.Replace(exportDraft, `"min":3`, `"min":`+value, 1))
 	}
-	invalid = append(invalid, strings.Replace(exportDraft, `"default":60`, `"default":61`, 1), strings.Replace(exportDraft, `"min":3`, `"min":3,"min":4`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":1,"schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"Schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":2`, 1), strings.Replace(exportDraft, `"schema":1`, `"extra":1,"schema":1`, 1), exportDraft+` {}`)
+	invalid = append(invalid,
+		strings.Replace(exportDraft, `"default":60`, `"default":61`, 1),
+		strings.Replace(exportDraft, `"schema":1`, `"Schema":1`, 1),
+		strings.Replace(exportDraft, `"schema":1`, `"schema":2`, 1),
+		strings.Replace(exportDraft, `"schema":1`, `"extra":1,"schema":1`, 1),
+		strings.Replace(exportDraft, `"min":3`, `"min":3,"extra":1`, 1),
+		exportDraft+` {}`,
+	)
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
-			if _, err := s.PutHighlightExportPolicy(context.Background(), json.RawMessage(raw), "root", 0); err == nil {
+			if _, err := s.PutParams(context.Background(), exportPayload(raw), "root", 0, core.ConfigTrackV2); err == nil {
 				t.Fatal("invalid JSON accepted")
 			}
 		})
@@ -104,16 +128,14 @@ func TestHighlightExportInvalidJSON(t *testing.T) {
 func TestHighlightExportConcurrentCAS(t *testing.T) {
 	s := testutil.NewServer(t)
 	ctx := context.Background()
-	if _, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "root", 0); err != nil {
-		t.Fatal(err)
-	}
+	putExportPolicy(t, s, exportDraft, 0)
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	for _, n := range []string{"41", "42"} {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()
-			_, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(strings.Replace(exportDraft, `"default":60`, `"default":`+n, 1)), "root", 1)
+			_, err := s.PutParams(ctx, exportPayload(strings.Replace(exportDraft, `"default":60`, `"default":`+n, 1)), "root", 1, core.ConfigTrackV2)
 			results <- err
 		}(n)
 	}
@@ -139,17 +161,17 @@ func TestHighlightExportAdminAuthAndHistory(t *testing.T) {
 	call := func(method, path, auth string, payload json.RawMessage) core.Resp {
 		return s.HandleRequest(context.Background(), core.Request{Method: method, Path: path, AuthHeader: auth, SourceIP: "10.91.0.1", Body: payload})
 	}
-	if r := call("GET", "/admin/params/highlight-export", "", nil); r.OK || r.Code != core.CodeUnauthorized {
+	if r := call("GET", "/admin/params?track=v2", "", nil); r.OK || r.Code != core.CodeUnauthorized {
 		t.Fatalf("unauthorized: %+v", r)
 	}
-	body := json.RawMessage(`{"base_version":0,"payload":` + exportDraft + `}`)
-	if r := call("PUT", "/admin/params/highlight-export", "Bearer "+token, body); !r.OK || r.ParamVersion != 1 {
+	body := json.RawMessage(`{"base_version":0,"payload":{"highlight":{"export":` + exportDraft + `}}}`)
+	if r := call("PUT", "/admin/params?track=v2", "Bearer "+token, body); !r.OK || r.ParamVersion != 1 {
 		t.Fatalf("save: %+v", r)
 	}
-	if r := call("PUT", "/admin/params/highlight-export", "Bearer "+token, body); r.OK || r.Code != core.CodeConflict {
+	if r := call("PUT", "/admin/params?track=v2", "Bearer "+token, body); r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("stale: %+v", r)
 	}
-	for _, path := range []string{"/admin/params/highlight-export", "/admin/params/highlight-export/history", "/admin/params/highlight-export/history/1"} {
+	for _, path := range []string{"/admin/params?track=v2", "/admin/params/history?track=v2", "/admin/params/history/1?track=v2"} {
 		if r := call("GET", path, "Bearer "+token, nil); !r.OK || !strings.Contains(r.Message, `"version":1`) {
 			t.Fatalf("read: %+v", r)
 		}
@@ -162,9 +184,7 @@ func TestHighlightExportAuthorizedWithoutSecret(t *testing.T) {
 	if _, err := s.ClearHighlightSecret(context.Background(), core.DefaultHighlightConfig().Provider, "root"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutHighlightExportPolicy(context.Background(), json.RawMessage(exportDraft), "root", 0); err != nil {
-		t.Fatal(err)
-	}
+	putExportPolicy(t, s, exportDraft, 1)
 	req := core.HighlightAuthRequest{SignedEnvelope: f.envelope(t, highlightTask("export-task", "", "highlight"), "export-allowed"), SourceIP: "10.90.0.1", Purpose: core.HighlightAuthPurpose("policy-resolve"), TaskID: "export-task"}
 	response := s.AuthorizeHighlight(context.Background(), req)
 	wire, _ := json.Marshal(response)
