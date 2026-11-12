@@ -345,6 +345,8 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	var stableItems []domain.TranscriptItem
 	var lastThrough float64
 	candidateIndex := 0
+	deferVariableReview := r.options.ExportDurationSec == 0 && (r.options.ExportMinDurationSec > 0 || r.options.ExportMaxDurationSec > 0)
+	var pendingReviews []analysis.AudioCandidate
 	submit := func(candidates []analysis.AudioCandidate) error {
 		for _, candidate := range candidates {
 			reviewAudio := episodeAudio
@@ -381,6 +383,13 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		stableItems = append(stableItems, commit.Items...)
 		lastThrough = commit.CommittedThroughSec
 		r.outcome.CommittedThroughSec = lastThrough
+		if deferVariableReview && !commit.Final {
+			pendingReviews = append(pendingReviews, ready...)
+			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中（已转写 %.1f/%.1f 秒）", episodeNumber, lastThrough, episodeAudio.DurationSec), basePercent)
+			return nil
+		}
+		ready = append(pendingReviews, ready...)
+		pendingReviews = nil
 		r.progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", episodeNumber), basePercent)
 		return submit(ready)
 	}
@@ -390,6 +399,12 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		tail, flushErr := builder.Flush()
 		if flushErr != nil {
 			return fail(sanitizeStreamEpisodeError(flushErr))
+		}
+		if deferVariableReview {
+			lastThrough = math.Max(lastThrough, episodeAudio.DurationSec)
+			r.outcome.CommittedThroughSec = lastThrough
+			tail = append(pendingReviews, tail...)
+			pendingReviews = nil
 		}
 		if submitErr := submit(tail); submitErr != nil {
 			if r.isContextStop(submitErr) {
@@ -420,6 +435,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
 			return fail(errors.Join(transcript.ErrStreamWindowUnstable, fallbackErr))
 		}
+		pendingReviews = nil
 		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source)
 		if buildErr != nil {
 			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
