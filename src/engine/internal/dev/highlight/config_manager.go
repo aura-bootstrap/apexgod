@@ -24,6 +24,17 @@ func NewConfigManager(dataRoot string, secrets SecretStore) *ConfigManager {
 	return &ConfigManager{path: filepath.Join(dataRoot, "highlight-config.json"), secrets: secrets}
 }
 
+func configDefaultsForStoredJSON(data []byte) Config {
+	config := legacyConfigDefaults()
+	var identity struct {
+		AnalysisChain string `json:"analysis_chain"`
+	}
+	if json.Unmarshal(data, &identity) == nil && domain.IsAudioTextAnalysis(domain.AnalysisChain(identity.AnalysisChain)) {
+		config.Analysis.MinHighlightsPerEpisode = 1
+	}
+	return config
+}
+
 func (m *ConfigManager) Path() string { return m.path }
 
 // LoadPublic reads route metadata only, without consulting the secret store.
@@ -42,7 +53,7 @@ func (m *ConfigManager) loadPublicLocked() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	c = legacyConfigDefaults()
+	c = configDefaultsForStoredJSON(data)
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
@@ -176,7 +187,7 @@ func (m *ConfigManager) loadStatusLocked(ctx context.Context) (Config, bool, boo
 		return Config{}, false, false, err
 	}
 	if err == nil {
-		config = legacyConfigDefaults()
+		config = configDefaultsForStoredJSON(data)
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&config); err != nil {

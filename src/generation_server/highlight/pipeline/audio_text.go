@@ -203,13 +203,13 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	evaluation := domain.CandidateEvaluation{Highlights: []domain.HighlightSegment{}, Decisions: []domain.EventDecision{}}
 	warn := func(message string) { diagnostics = append(diagnostics, message) }
 	finish := func() candidateResult {
-		if options.ExportDurationSec > 0 {
+		if hasExportDurationPlan(options) {
 			ensureExportRejection(&evaluation, &diagnostics)
 		}
 		return candidateResult{evaluation: evaluation, diagnostics: diagnostics}
 	}
 
-	if options.ExportDurationSec > 0 && (candidate.Segment.StartSec < episodeAudio.Coverage.StartSec || candidate.Segment.EndSec > episodeAudio.Coverage.EndSec) {
+	if hasExportDurationPlan(options) && (candidate.Segment.StartSec < episodeAudio.Coverage.StartSec || candidate.Segment.EndSec > episodeAudio.Coverage.EndSec) {
 		return finish()
 	}
 	if candidate.VisualOnly {
@@ -224,7 +224,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		StartSec: math.Max(0, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec),
 		EndSec:   math.Min(math.Min(duration, episodeAudio.DurationSec), candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec),
 	}
-	if options.ExportDurationSec > 0 {
+	if hasExportDurationPlan(options) {
 		projectionWindow.StartSec = math.Max(projectionWindow.StartSec, episodeAudio.Coverage.StartSec)
 		projectionWindow.EndSec = math.Min(projectionWindow.EndSec, episodeAudio.Coverage.EndSec)
 	}
@@ -341,7 +341,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		start, end, err := analysis.ResolveAudioTextDialogueRange(units, candidate.EligibleUnits, *event.StartUnitID, *event.EndUnitID, &features, duration, options.Analysis)
 		if err == nil {
-			if options.ExportDurationSec == 0 {
+			if !hasExportDurationPlan(options) {
 				start = math.Max(0, math.Max(start, candidate.Segment.StartSec-options.Analysis.MaxContextExpansionSec))
 				end = math.Min(duration, math.Min(end, candidate.Segment.EndSec+options.Analysis.MaxContextExpansionSec))
 			}
@@ -350,7 +350,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 			}
 		}
 		if err != nil {
-			if options.ExportDurationSec > 0 {
+			if hasExportDurationPlan(options) {
 				rejectExportDuration(current, &diagnostics)
 			} else {
 				current.Outcome, current.Reason = "boundary_error", err.Error()
@@ -378,7 +378,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 			warn(current.Reason)
 			continue
 		}
-		if options.ExportDurationSec > 0 {
+		if hasExportDurationPlan(options) {
 			var confirmed bool
 			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, event, features.Window)
 			if !confirmed {

@@ -187,6 +187,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
                 _fields([
                   _numberField('高光质量门槛', 'min_highlight_score', config.minHighlightScore),
                   _numberField('完整度门槛', 'min_completeness_score', config.minCompletenessScore),
+                  _numberField('每集最少高光数', 'min_highlights_per_episode', config.minHighlightsPerEpisode, integer: true),
                   _numberField('每集最多高光数', 'max_highlights_per_episode', config.maxHighlightsPerEpisode, integer: true),
                   _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', config.maxCandidatesPerEpisode, integer: true),
                   _numberField('候选并发（1～4）', 'candidate_workers', config.candidateWorkers, integer: true),

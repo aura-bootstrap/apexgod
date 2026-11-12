@@ -89,6 +89,7 @@ type HighlightConfig struct {
 	MinMeanWordProbability      float64           `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability  float64           `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio       float64           `json:"duplicate_overlap_ratio"`
+	MinHighlightsPerEpisode     int               `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode     int               `json:"max_highlights_per_episode"`
 	MaxCandidatesPerEpisode     int               `json:"max_candidates_per_episode"`
 	CandidateWorkers            int               `json:"candidate_workers"`
@@ -130,7 +131,7 @@ func DefaultHighlightConfig() HighlightConfig {
 		StatementPauseSec: 0.6, MaxContextExpansionSec: 8, MaxEventDurationSec: 136,
 		MaxLeadSec: 0.12, MaxTrailSec: 0.20,
 		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-		DuplicateOverlapRatio: 0.5, MaxHighlightsPerEpisode: 3, MaxCandidatesPerEpisode: 0, CandidateWorkers: 2,
+		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, MaxCandidatesPerEpisode: 0, CandidateWorkers: 2,
 		StreamWindowSec: 30, StreamStepSec: 2, StreamStableRounds: 2,
 		StreamTimestampToleranceSec: 0.20, StreamFinalizeDelaySec: 2,
 		VADNoiseFloorPercentile: 20, VADEnterOffsetDB: 10, VADExitOffsetDB: 6,
@@ -191,8 +192,9 @@ type legacyHighlightConfigWire struct {
 }
 
 type audioTextHighlightConfigWire struct {
-	AnalysisChain      string `json:"analysis_chain"`
-	AudioFeatureSchema string `json:"audio_feature_schema"`
+	AnalysisChain           string `json:"analysis_chain"`
+	AudioFeatureSchema      string `json:"audio_feature_schema"`
+	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode,omitempty"`
 	legacyHighlightConfigWire
 }
 
@@ -224,6 +226,7 @@ func (c HighlightConfig) MarshalJSON() ([]byte, error) {
 	default:
 		return json.Marshal(audioTextHighlightConfigWire{
 			AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema,
+			MinHighlightsPerEpisode:   c.MinHighlightsPerEpisode,
 			legacyHighlightConfigWire: legacy,
 		})
 	}
@@ -295,7 +298,7 @@ func DecodeLegacyHighlightConfig(payload json.RawMessage) (HighlightConfig, erro
 	if err := json.Unmarshal(payload, &fields); err != nil {
 		return HighlightConfig{}, fmt.Errorf("高光配置须为 JSON 对象")
 	}
-	for _, field := range append([]string{"analysis_chain", "audio_feature_schema"}, highlightStreamOnlyFieldNames...) {
+	for _, field := range append([]string{"analysis_chain", "audio_feature_schema", "min_highlights_per_episode"}, highlightStreamOnlyFieldNames...) {
 		if _, present := fields[field]; present {
 			return HighlightConfig{}, fmt.Errorf("legacy 高光配置不得包含 %s", field)
 		}
@@ -340,6 +343,12 @@ func decodeStoredHighlightConfig(payload json.RawMessage, expectedSHA256 string)
 		return HighlightConfig{}, fmt.Errorf("高光配置字段校验失败: %w", err)
 	}
 	var cfg HighlightConfig
+	_, minimumPresent := fields["min_highlights_per_episode"]
+	audioText := identity.AnalysisChain == HighlightAnalysisChainAudioTextV1 || identity.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1
+	if audioText && !minimumPresent {
+		// min_highlights_per_episode 加入前的音频文本快照使用其历史默认值。
+		cfg.MinHighlightsPerEpisode = 1
+	}
 	var err error
 	switch identity.AnalysisChain {
 	case HighlightAnalysisChainAudioTextStreamV1:
@@ -360,6 +369,17 @@ func decodeStoredHighlightConfig(payload json.RawMessage, expectedSHA256 string)
 	}
 	if err != nil {
 		return HighlightConfig{}, err
+	}
+	if audioText && !minimumPresent {
+		// 验证旧快照时按加入该字段前的 canonical bytes 计算哈希；返回值仍带默认值 1。
+		historical := cfg
+		historical.MinHighlightsPerEpisode = 0
+		canonical, marshalErr := json.Marshal(historical)
+		digest := sha256.Sum256(canonical)
+		if marshalErr != nil || hex.EncodeToString(digest[:]) != expectedSHA256 {
+			return HighlightConfig{}, fmt.Errorf("高光配置规范哈希不匹配")
+		}
+		return cfg, nil
 	}
 	_, hash, err := CanonicalHighlightConfig(cfg)
 	if err != nil || hash != expectedSHA256 {
@@ -416,8 +436,14 @@ func (c HighlightConfig) validateAudioText() error {
 	if c.VisionEnabled {
 		return fmt.Errorf("音频文本链不得开启 vision_enabled")
 	}
+	if c.MinHighlightsPerEpisode < 1 || c.MinHighlightsPerEpisode > 9999 {
+		return fmt.Errorf("min_highlights_per_episode 须为 1..9999 的整数")
+	}
 	if err := c.validateCommon(); err != nil {
 		return err
+	}
+	if c.MinHighlightsPerEpisode > c.MaxHighlightsPerEpisode {
+		return fmt.Errorf("min_highlights_per_episode 不得大于 max_highlights_per_episode")
 	}
 	if c.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1 {
 		return c.validateStream()

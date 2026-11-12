@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/generation_server/highlight/domain"
 	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/generation_server/highlight/domain"
 )
 
 func centerExecutionFixture(t *testing.T) FrozenCenterExecution {
@@ -241,7 +241,7 @@ func TestCenterDecoderRejectsUnknownPrivateFieldsAndTrailingJSON(t *testing.T) {
 
 // This exact pre-schema2 wire is the existing audio_text_v1 config/snapshot
 // projection. Keep field order, omitted fields and public hash byte-for-byte.
-const oldUserHighlightGolden = `{"version":3,"local":{"subtitle_enabled":true,"transcript_cache_dir":"highlight-cache","whisper_cli_path":"","whisper_model_path":"","vad_model_path":"","whisper_threads":4,"scene_threshold":0.3},"analysis":{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"max_highlights_per_episode":3,"candidate_workers":2},"scoring":{"provider":"local","base_url":"http://127.0.0.1:11434/v1","model":"qwen2.5:7b","timeout_sec":120,"vision_enabled":false},"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1","model_execution":"local","score_route":"loopback","local_vision":{"enabled":false,"base_url":"http://127.0.0.1:11434/v1","model":"","timeout_sec":120,"secret_revision":""}}`
+const oldUserHighlightGolden = `{"version":3,"local":{"subtitle_enabled":true,"transcript_cache_dir":"highlight-cache","whisper_cli_path":"","whisper_model_path":"","vad_model_path":"","whisper_threads":4,"scene_threshold":0.3},"analysis":{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"min_highlights_per_episode":1,"max_highlights_per_episode":3,"candidate_workers":2},"scoring":{"provider":"local","base_url":"http://127.0.0.1:11434/v1","model":"qwen2.5:7b","timeout_sec":120,"vision_enabled":false},"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1","model_execution":"local","score_route":"loopback","local_vision":{"enabled":false,"base_url":"http://127.0.0.1:11434/v1","model":"","timeout_sec":120,"secret_revision":""}}`
 
 func TestOldUserHighlightBytesHashAndRecoveryGolden(t *testing.T) {
 	old := savedAudioTextV1Config()

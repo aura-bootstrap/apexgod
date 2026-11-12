@@ -42,7 +42,7 @@ class ExportTestApi extends AdminApi {
   Future<void> logout({bool revoke = true}) async {}
 }
 
-HighlightExportPolicySnapshot exportSnapshot({int version = 2, HighlightExportPolicy policy = const HighlightExportPolicy(min: 20, defaultSeconds: 60, max: 120)}) =>
+HighlightExportPolicySnapshot exportSnapshot({int version = 2, HighlightExportPolicy policy = const HighlightExportPolicy(min: 3, defaultSeconds: 60, max: 60)}) =>
     HighlightExportPolicySnapshot(version: version, sha256: 'a' * 64, policy: policy, savedAt: 1000, actor: 'admin');
 
 AdminState exportState(ExportTestApi api) => AdminState()..apiFactory = (_, _) => api;
@@ -60,30 +60,30 @@ void main() {
     expect(await store.save(), isFalse);
     expect(api.puts, isEmpty);
     store.createDraft();
-    expect(store.draft, {'min': '20', 'default': '60', 'max': '120'});
+    expect(store.draft, {'min': '3', 'default': '60', 'max': '60'});
     expect(store.current, isNull);
-    store.edit('default', '75');
+    store.edit('default', '45');
     expect(await store.save(), isTrue);
     expect(api.puts.single.baseVersion, 0);
-    expect(api.puts.single.policy.defaultSeconds, 75);
+    expect(api.puts.single.policy.defaultSeconds, 45);
     expect(store.current!.version, 1);
     expect(store.feedback, contains('已保存'));
     expect(state.highlightConfig.version, 0);
   });
 
-  test('非法原始输入完整保留且阻止写请求，允许1/600边界', () async {
+  test('非法原始输入完整保留且阻止写请求，允许3/60边界', () async {
     final api = ExportTestApi()..current = exportSnapshot();
     final state = exportState(api);
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
-    for (final invalid in ['', '1.5', '-1', '0', '601', 'NaN', '1e2']) {
+    for (final invalid in ['', '1.5', '-1', '0', '2', '61', 'NaN', '1e2']) {
       store.edit('default', invalid);
       expect(await store.save(), isFalse, reason: invalid);
       expect(store.draft['default'], invalid);
     }
     expect(api.puts, isEmpty);
-    store.edit('min', '1'); store.edit('default', '600'); store.edit('max', '600');
+    store.edit('min', '3'); store.edit('default', '60'); store.edit('max', '60');
     expect(await store.save(), isTrue);
   });
 
@@ -93,18 +93,18 @@ void main() {
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
-    store.edit('default', '77');
+    store.edit('default', '47');
     api.saveError = const ApiException(409, 'CONFLICT', '冲突');
     expect(await store.save(), isFalse);
     expect(api.loads, 1);
-    expect(store.draft['default'], '77');
+    expect(store.draft['default'], '47');
     expect(store.conflict, isTrue);
     expect(await store.save(), isFalse);
     expect(api.puts, hasLength(1));
     api.current = exportSnapshot(version: 3);
     await store.refresh();
     expect(store.current!.version, 3);
-    expect(store.draft['default'], '77');
+    expect(store.draft['default'], '47');
     api.saveError = null;
     expect(await store.save(), isTrue);
     expect(api.puts.last.baseVersion, 3);
@@ -115,12 +115,12 @@ void main() {
     final state = exportState(api);
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
-    await store.load(); store.edit('default', '88');
+    await store.load(); store.edit('default', '48');
     await store.loadHistory(); await store.viewHistory(1);
     expect(store.history.single.version, 1);
     expect(store.selectedHistory!.version, 1);
     expect(store.current!.version, 2);
-    expect(store.draft['default'], '88');
+    expect(store.draft['default'], '48');
     expect(api.puts, isEmpty);
   });
 
@@ -151,10 +151,10 @@ void main() {
     final store = HighlightExportStore(state);
     addTearDown(() { store.dispose(); state.dispose(); });
     await store.load();
-    store.edit('default', '90');
+    store.edit('default', '50');
     api.saveError = const ApiException(0, 'NETWORK', '网络不可用');
     expect(await store.save(), isFalse);
-    expect(store.draft['default'], '90');
+    expect(store.draft['default'], '50');
     expect(store.current!.version, 2);
     expect(store.feedback, isEmpty);
     expect(store.error, contains('NETWORK'));

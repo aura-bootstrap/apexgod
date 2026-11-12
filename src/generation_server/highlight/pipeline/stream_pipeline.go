@@ -348,7 +348,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	submit := func(candidates []analysis.AudioCandidate) error {
 		for _, candidate := range candidates {
 			reviewAudio := episodeAudio
-			if r.options.ExportDurationSec > 0 {
+			if hasExportDurationPlan(r.options) {
 				reviewAudio = exportCoveredAudio(episodeAudio, lastThrough)
 			}
 			request := ReviewRequest{

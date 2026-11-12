@@ -30,6 +30,59 @@ func TestPlanTargets(t *testing.T) {
 		})
 	}
 }
+func TestPlanVariableDurationUsesShortestCompleteEventInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		event      Interval
+		wantTarget int
+	}{
+		{name: "minimum", event: span(5, 6), wantTarget: 3},
+		{name: "event span", event: span(5, 12.01), wantTarget: 8},
+		{name: "maximum", event: span(5, 65), wantTarget: 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := request(0)
+			r.MinSeconds, r.MaxSeconds = 3, 60
+			r.Events = []Event{{Interval: tc.event, Verified: true}}
+			plans, err := Plan(r)
+			if err != nil || len(plans) == 0 {
+				t.Fatalf("plans=%+v err=%v", plans, err)
+			}
+			for _, plan := range plans {
+				if plan.TargetSeconds != tc.wantTarget || plan.StartSeconds > tc.event.Start || plan.EndSeconds < tc.event.End {
+					t.Fatalf("not shortest complete interval: %+v", plan)
+				}
+				if math.Abs(plan.EndSeconds-plan.StartSeconds-float64(tc.wantTarget)) > 0.04+1e-10 {
+					t.Fatalf("duration outside frame tolerance: %+v", plan)
+				}
+			}
+		})
+	}
+}
+
+func TestPlanVariableDurationRejectsLongEventsAndInvalidBounds(t *testing.T) {
+	r := request(0)
+	r.MinSeconds, r.MaxSeconds = 3, 60
+	r.Events = []Event{{Interval: span(5, 65.01), Verified: true}}
+	if plans, err := Plan(r); !errors.Is(err, ErrUnachievable) || len(plans) != 0 {
+		t.Fatalf("plans=%+v err=%v", plans, err)
+	}
+	for _, change := range []func(*Request){
+		func(r *Request) { r.TargetSeconds = 3 },
+		func(r *Request) { r.MinSeconds = 0 },
+		func(r *Request) { r.MinSeconds = 2 },
+		func(r *Request) { r.MinSeconds = 61 },
+		func(r *Request) { r.MaxSeconds = 61 },
+	} {
+		r = request(0)
+		r.MinSeconds, r.MaxSeconds = 3, 60
+		change(&r)
+		if plans, err := Plan(r); !errors.Is(err, ErrInvalidInput) || len(plans) != 0 {
+			t.Fatalf("plans=%+v err=%v", plans, err)
+		}
+	}
+}
+
 func stringName(n int) string { return strconv.Itoa(n) }
 
 func TestPlanUnachievable(t *testing.T) {

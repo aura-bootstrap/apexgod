@@ -13,6 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/internal/user/cardkey"
+	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/dedup"
+	"fengshen-slicer/engine/internal/user/engine"
+	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"fengshen-slicer/engine/internal/user/store"
+	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
@@ -24,13 +31,6 @@ import (
 	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/generation_server/highlight/workspace"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/store"
-	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerRunSnapshot(t *testing.T) config.FrozenCenterExecution {
@@ -413,7 +413,7 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 						if scenario == "validation_failure" || scenario == "partial" && seq == 2 {
 							probe.err = media.ErrInvalidExport
 						}
-						validationErr := centerOutputValidator(probe, centerRunSnapshot(t), tk.WorkDir)(context.Background(), engine.SourceVersion{Seq: seq}, output)
+						validationErr := centerOutputValidator(probe, centerRunSnapshot(t), tk.WorkDir)(context.Background(), engine.SourceVersion{Seq: seq, SourceEnd: 60}, output)
 						if validationErr != nil {
 							if err := os.Remove(output); err != nil {
 								t.Fatal(err)
@@ -649,7 +649,7 @@ func TestCenterPipelineProjection(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
 	options := pipeline.Options{CandidateWorkers: 3, MinHighlightScore: .9, MinCompletenessScore: .95}
 	applyCenterPipelineOptions(&options, snapshot)
-	if options.ExportDurationSec != 60 || options.ExportFPS.Num != 30 || options.ExportFPS.Den != 1 || options.RequireLocalVision || options.AnalysisChain != domain.AnalysisChainAudioTextV1 || options.CandidateWorkers != 3 || options.MinHighlightScore != .9 || options.MinCompletenessScore != .95 {
+	if options.ExportDurationSec != 0 || options.ExportMinDurationSec != 3 || options.ExportMaxDurationSec != 60 || options.ExportFPS.Num != 30 || options.ExportFPS.Den != 1 || options.RequireLocalVision || options.AnalysisChain != domain.AnalysisChainAudioTextV1 || options.CandidateWorkers != 3 || options.MinHighlightScore != .9 || options.MinCompletenessScore != .95 {
 		t.Fatalf("projection=%+v", options)
 	}
 	snapshot.VisionEnabled = true
@@ -681,8 +681,8 @@ func TestCenterOutputGatePersistsMeasurements(t *testing.T) {
 				client.err = media.ErrInvalidExport
 			}
 			work := t.TempDir()
-			err := centerOutputValidator(client, snapshot, work)(context.Background(), engine.SourceVersion{Seq: 2}, "output.mp4")
-			if (err == nil) != valid || client.calls != 1 || client.seconds != 60 {
+			err := centerOutputValidator(client, snapshot, work)(context.Background(), engine.SourceVersion{Seq: 2, SourceStart: 5, SourceEnd: 42}, "output.mp4")
+			if (err == nil) != valid || client.calls != 1 || client.seconds != 37 {
 				t.Fatalf("gate=%v calls=%d seconds=%d", err, client.calls, client.seconds)
 			}
 			raw, readErr := os.ReadFile(filepath.Join(work, "highlight_export_0002.json"))
@@ -691,7 +691,7 @@ func TestCenterOutputGatePersistsMeasurements(t *testing.T) {
 				Valid            bool             `json:"valid"`
 				Measurements     media.ExportInfo `json:"measurements"`
 			}
-			if readErr != nil || json.Unmarshal(raw, &evidence) != nil || evidence.Valid != valid || evidence.RequestedSeconds != 60 || evidence.Measurements.VideoDurationSec != 59 {
+			if readErr != nil || json.Unmarshal(raw, &evidence) != nil || evidence.Valid != valid || evidence.RequestedSeconds != 37 || evidence.Measurements.VideoDurationSec != 59 {
 				t.Fatalf("evidence=%s err=%v", raw, readErr)
 			}
 		})
@@ -842,7 +842,7 @@ func TestCenterJournalCatalogResume(t *testing.T) {
 					saved.Center.SnapshotSHA256 = strings.Repeat("e", 64)
 				}
 				if scenario == "export_mismatch" {
-					saved.Center.Export.DurationSec++
+					saved.Center.Export.DurationSec--
 				}
 				_, _, path := centerResumeCatalog(t, work, saved, catalog.StreamStateTargetReached)
 				if scenario == "malformed" {

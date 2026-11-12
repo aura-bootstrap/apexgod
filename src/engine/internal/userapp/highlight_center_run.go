@@ -7,25 +7,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 
+	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/engine"
+	"fengshen-slicer/engine/internal/user/store"
+	"fengshen-slicer/engine/internal/user/timbre"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/highlightclient"
+	"fengshen-slicer/engine/modelclient/mediaclient"
+	"fengshen-slicer/engine/modelclient/safefs"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
 	"fengshen-slicer/generation_server/highlight/duration"
 	"fengshen-slicer/generation_server/highlight/media"
 	"fengshen-slicer/generation_server/highlight/pipeline"
 	"fengshen-slicer/generation_server/highlight/transcript"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/user/timbre"
-	"fengshen-slicer/engine/modelclient/highlightclient"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/mediaclient"
-	"fengshen-slicer/engine/modelclient/safefs"
 )
 
 func runCenterTaskToCompletion(events chan<- engine.Event, run func(chan<- engine.Event) error) error {
@@ -85,7 +86,8 @@ func applyCenterPipelineOptions(options *pipeline.Options, snapshot config.Froze
 	options.AnalysisChain = domain.AnalysisChain(snapshot.AnalysisChain)
 	options.RequireLocalVision = snapshot.VisionEnabled
 	options.LocalVisionAvailable = snapshot.VisionEnabled
-	options.ExportDurationSec = snapshot.Export.DurationSec
+	options.ExportMinDurationSec = snapshot.Export.Policy.ExportDurationSeconds.Min
+	options.ExportMaxDurationSec = snapshot.Export.Policy.ExportDurationSeconds.Max
 	options.ExportFPS = duration.FrameRate{Num: 30, Den: 1}
 }
 
@@ -203,20 +205,25 @@ type centerExportVerifier interface {
 	VerifyExport(context.Context, string, int) (media.ExportInfo, error)
 }
 
+func centerSourceExportDuration(source engine.SourceVersion) int {
+	return int(math.Round(source.SourceEnd - source.SourceStart))
+}
+
 func centerOutputValidator(client highlightTaskMedia, snapshot config.FrozenCenterExecution, workDir string) func(context.Context, engine.SourceVersion, string) error {
 	return func(ctx context.Context, source engine.SourceVersion, output string) error {
 		verifier, ok := client.(centerExportVerifier)
 		if !ok {
 			return media.ErrInvalidExport
 		}
-		info, err := verifier.VerifyExport(ctx, output, snapshot.Export.DurationSec)
+		expectedSeconds := centerSourceExportDuration(source)
+		info, err := verifier.VerifyExport(ctx, output, expectedSeconds)
 		evidence := struct {
 			Seq              int                    `json:"seq"`
 			RequestedSeconds int                    `json:"requested_seconds"`
 			PolicyRef        domain.ExportPolicyRef `json:"policy_ref"`
 			Measurements     media.ExportInfo       `json:"measurements"`
 			Valid            bool                   `json:"valid"`
-		}{source.Seq, snapshot.Export.DurationSec, snapshot.Export.PolicyRef, info, err == nil}
+		}{source.Seq, expectedSeconds, snapshot.Export.PolicyRef, info, err == nil}
 		writeErr := catalog.WriteJSONAtomic(filepath.Join(workDir, fmt.Sprintf("highlight_export_%04d.json", source.Seq)), evidence)
 		return errors.Join(err, writeErr)
 	}

@@ -71,7 +71,7 @@ func exportRun(t *testing.T, o Options, tr domain.Transcript, a audio.AudioAnaly
 	if d.Media == nil {
 		d.Media = &audioTextMedia{duration: a.DurationSec}
 	}
-	if o.ExportDurationSec > 0 {
+	if o.ExportDurationSec > 0 || o.ExportMinDurationSec > 0 || o.ExportMaxDurationSec > 0 {
 		d.Media = exportFrameMedia{Client: d.Media, fps: o.ExportFPS}
 	}
 	return evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1, VideoPath: "E01.mp4"}, t.TempDir(), tr, c, a, a.DurationSec, 0, o, d)
@@ -109,6 +109,33 @@ func TestExportDurationTargetsReconfirmWholeProposal(t *testing.T) {
 			req := s.requests[1]
 			if math.Abs(h.EndSec-h.StartSec-float64(target)) > 1e-9 || h.StartSec > 35 || h.EndSec < 45 || req.StartSec != h.StartSec || req.EndSec != h.EndSec || req.AudioFeatures.Window.StartSec > h.StartSec || req.AudioFeatures.Window.EndSec < h.EndSec || math.Abs(h.StartSec*25-math.Round(h.StartSec*25)) > 1e-9 {
 				t.Fatalf("invalid proposal/reconfirmation: h=%+v request=%+v", h, req)
+			}
+		})
+	}
+}
+
+func TestVariableExportDurationUsesShortestCompleteSingleInterval(t *testing.T) {
+	for _, tc := range []struct {
+		eventSeconds float64
+		wantSeconds  int
+	}{{2, 3}, {10, 10}, {37, 37}, {60, 60}} {
+		t.Run(fmt.Sprint(tc.eventSeconds), func(t *testing.T) {
+			o, tr, a, c := exportFixture(t)
+			o.ExportDurationSec = 0
+			o.ExportMinDurationSec, o.ExportMaxDurationSec = 3, 60
+			c.Segment.EndSec = c.Segment.StartSec + tc.eventSeconds
+			tr.Items[0].EndSec = c.Segment.EndSec
+			tr.Items[0].Words[0].EndSec = c.Segment.EndSec
+			a = audioTextAnalysis(1, 120, tr)
+			c.EligibleUnits = analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
+			s := &audioTextScorer{}
+			r := exportRun(t, o, tr, a, c, Dependencies{Scorer: s})
+			if len(r.evaluation.Highlights) != 1 || len(s.requests) != 2 {
+				t.Fatalf("dynamic proposal failed: %+v requests=%d diagnostics=%v", r.evaluation, len(s.requests), r.diagnostics)
+			}
+			h := r.evaluation.Highlights[0]
+			if math.Abs(h.EndSec-h.StartSec-float64(tc.wantSeconds)) > 1e-9 || h.StartSec > c.Segment.StartSec || h.EndSec < c.Segment.EndSec || h.EpisodeNumber != c.Segment.EpisodeNumber {
+				t.Fatalf("not a shortest same-episode interval: %+v", h)
 			}
 		})
 	}
@@ -480,6 +507,27 @@ func TestExportDurationCandidateFailureContinuesAnalysis(t *testing.T) {
 	}
 	if len(result.Selected) != 1 || result.Selected[0].Highlight.StartSec > 65 || result.Selected[0].Highlight.EndSec < 75 || result.Summary.RejectedEvents["highlight_export_unachievable"] != 1 || result.Summary.Candidates != 2 {
 		t.Fatalf("rejected export stopped other candidates: %+v", result)
+	}
+}
+
+func TestVariableExportOptionsRejectOutsideThreeToSixty(t *testing.T) {
+	for _, tc := range []struct {
+		min, max, fixed int
+		fps             duration.FrameRate
+	}{
+		{min: 0, max: 60, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 2, max: 60, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 3, max: 61, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 4, max: 3, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 3, max: 60, fixed: 20, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 3, max: 60},
+	} {
+		o := audioTextOptions(t, 1)
+		o.ExportMinDurationSec, o.ExportMaxDurationSec = tc.min, tc.max
+		o.ExportDurationSec, o.ExportFPS = tc.fixed, tc.fps
+		if _, err := NormalizeOptions(o); !errors.Is(err, duration.ErrInvalidInput) {
+			t.Fatalf("NormalizeOptions accepted %+v: %v", tc, err)
+		}
 	}
 }
 

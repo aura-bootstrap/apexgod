@@ -111,7 +111,7 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
               )),
           ]),
           const SizedBox(height: 8),
-          Text('整数秒：1 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 600', style: TextStyle(color: t.dim, fontSize: 12)),
+          Text('整数秒：3 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 60；按内容自动选长，每条仅取单集连续区间', style: TextStyle(color: t.dim, fontSize: 12)),
         ],
         if (store.error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(store.error,

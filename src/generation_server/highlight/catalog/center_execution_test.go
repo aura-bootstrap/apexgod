@@ -186,8 +186,8 @@ func TestCenterExecutionRejectsInvalidIdentity(t *testing.T) {
 		{"hash whitespace", func(c *CenterExecutionIdentity) { c.SnapshotSHA256 = " " + strings.Repeat("a", 63) }},
 		{"missing export", func(c *CenterExecutionIdentity) { c.Export = domain.FrozenExport{} }},
 		{"zero duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec = 0 }},
-		{"below min duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec = 19 }},
-		{"above max duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec = 121 }},
+		{"below min duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec = 2 }},
+		{"above max duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec = 61 }},
 		{"policy schema", func(c *CenterExecutionIdentity) { c.Export.Policy.Schema = 2 }},
 		{"policy range", func(c *CenterExecutionIdentity) { c.Export.Policy.ExportDurationSeconds.Min = 61 }},
 		{"missing policy ref", func(c *CenterExecutionIdentity) { c.Export.PolicyRef = domain.ExportPolicyRef{} }},
@@ -399,7 +399,7 @@ func TestCenterIdentityChangesAffectComparisonHashAndResume(t *testing.T) {
 				{"binding version", func(s *centerTestSnapshot) { s.Bindings[1].Version++ }},
 				{"binding semantic hash", func(s *centerTestSnapshot) { s.Bindings[1].SemanticSHA256 = strings.Repeat("d", 64) }},
 				{"component version", func(s *centerTestSnapshot) { s.Bindings[0].ComponentVersion = "2.0.0" }},
-				{"snapshot export duration", func(s *centerTestSnapshot) { s.Export.DurationSec++ }},
+				{"snapshot export duration", func(s *centerTestSnapshot) { s.Export.DurationSec-- }},
 				{"snapshot export version", func(s *centerTestSnapshot) { s.Export.PolicyRef.Version++ }},
 			} {
 				t.Run(test.name, func(t *testing.T) {
@@ -417,10 +417,10 @@ func TestCenterIdentityChangesAffectComparisonHashAndResume(t *testing.T) {
 				mutate func(*CenterExecutionIdentity)
 			}{
 				{"snapshot hash", func(c *CenterExecutionIdentity) { c.SnapshotSHA256 = strings.Repeat("e", 64) }},
-				{"explicit export duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec++ }},
+				{"explicit export duration", func(c *CenterExecutionIdentity) { c.Export.DurationSec-- }},
 				{"explicit export version", func(c *CenterExecutionIdentity) { c.Export.PolicyRef.Version++ }},
 				{"explicit export policy", func(c *CenterExecutionIdentity) {
-					c.Export.Policy.ExportDurationSeconds.Max++
+					c.Export.Policy.ExportDurationSeconds.Default--
 					_, hash, err := domain.CanonicalExportPolicy(c.Export.Policy)
 					if err != nil {
 						t.Fatal(err)

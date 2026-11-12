@@ -44,11 +44,11 @@ type HighlightExportPolicyVersion struct {
 }
 
 func DraftHighlightExportPolicy() HighlightExportPolicy {
-	return HighlightExportPolicy{1, ExportDurationSeconds{20, 120, 60}}
+	return HighlightExportPolicy{1, ExportDurationSeconds{3, 60, 60}}
 }
 func (p HighlightExportPolicy) Validate() error {
 	d := p.ExportDurationSeconds
-	if p.Schema != 1 || d.Min < 1 || d.Min > d.Default || d.Default > d.Max || d.Max > 600 {
+	if p.Schema != 1 || d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
 		return errors.New("highlight_export_duration_invalid")
 	}
 	return nil

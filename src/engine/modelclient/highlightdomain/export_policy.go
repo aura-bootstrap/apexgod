@@ -26,11 +26,11 @@ type ExportPolicyRef struct {
 
 // DraftExportPolicy is only a draft for explicit creation, never a read fallback.
 func DraftExportPolicy() ExportPolicy {
-	return ExportPolicy{Schema: 1, ExportDurationSeconds: ExportDurationSeconds{Min: 20, Max: 120, Default: 60}}
+	return ExportPolicy{Schema: 1, ExportDurationSeconds: ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
 }
 func (p ExportPolicy) Validate() error {
 	d := p.ExportDurationSeconds
-	if p.Schema != 1 || d.Min < 1 || d.Min > d.Default || d.Default > d.Max || d.Max > 600 {
+	if p.Schema != 1 || d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
 		return errors.New("highlight_export_duration_invalid")
 	}
 	return nil

@@ -47,6 +47,8 @@ type Request struct {
 	// SafeCut claims otherwise. Supply full crossing utterances, not clipped ones.
 	Sentences, Words []Interval
 	TargetSeconds    int
+	MinSeconds       int
+	MaxSeconds       int
 	FPS              FrameRate
 }
 
@@ -100,8 +102,17 @@ func (f FrameRate) bounds(t float64) (int64, int64, bool) {
 func Plan(r Request) ([]Candidate, error) {
 	invalid := func(why string) ([]Candidate, error) { return nil, fmt.Errorf("%w: %s", ErrInvalidInput, why) }
 	impossible := func(why string) ([]Candidate, error) { return nil, fmt.Errorf("%w: %s", ErrUnachievable, why) }
-	if r.TargetSeconds < 1 || r.TargetSeconds > 600 || !r.FPS.valid() {
+	variable := r.MinSeconds != 0 || r.MaxSeconds != 0
+	if variable {
+		if r.TargetSeconds != 0 || r.MinSeconds < 3 || r.MinSeconds > r.MaxSeconds || r.MaxSeconds > 60 || !r.FPS.valid() {
+			return invalid("variable duration requires 3..60 integer bounds, no fixed target and positive fps")
+		}
+	} else if r.TargetSeconds < 1 || r.TargetSeconds > 600 || !r.FPS.valid() {
 		return invalid("target must be 1..600 integer seconds and fps positive")
+	}
+	maxSeconds := r.TargetSeconds
+	if variable {
+		maxSeconds = r.MaxSeconds
 	}
 	ep := r.Episode
 	if ep.EpisodeID == "" || !finite(ep.Start) || !finite(ep.End) || ep.Start < 0 || ep.End <= ep.Start {
@@ -136,8 +147,8 @@ func Plan(r Request) ([]Candidate, error) {
 	if len(r.Events) == 0 || !verified {
 		return impossible("verified complete event evidence required")
 	}
-	if eventEnd-eventStart > float64(r.TargetSeconds) {
-		return impossible("complete event span exceeds target")
+	if eventEnd-eventStart > float64(maxSeconds) {
+		return impossible("complete event span exceeds maximum duration")
 	}
 	cuts := make([]frameRange, 0, len(r.SafeCuts))
 	for _, v := range r.SafeCuts {
@@ -179,59 +190,69 @@ func Plan(r Request) ([]Candidate, error) {
 	if len(cuts) == 0 {
 		return impossible("no evidenced legal frame-aligned cuts")
 	}
-	// Include every integer frame count within one frame of target, ordered by
-	// duration error. Exact integer arithmetic also handles 30000/1001 fps.
-	fl, ce, ok := r.FPS.bounds(float64(r.TargetSeconds))
-	if !ok {
-		return invalid("target frame count out of range")
+	targets := []int{r.TargetSeconds}
+	if variable {
+		firstTarget := max(r.MinSeconds, int(math.Ceil(eventEnd-eventStart)))
+		targets = targets[:0]
+		for target := firstTarget; target <= r.MaxSeconds; target++ {
+			targets = append(targets, target)
+		}
 	}
-	lengths := []int64{fl, ce}
-	if fl == ce {
-		lengths = []int64{fl, fl - 1, fl + 1}
-	}
-	sort.SliceStable(lengths, func(i, j int) bool {
-		return math.Abs(r.FPS.seconds(lengths[i])-float64(r.TargetSeconds)) < math.Abs(r.FPS.seconds(lengths[j])-float64(r.TargetSeconds))
-	})
 	first, _, _ := r.FPS.bounds(eventStart)
 	_, last, _ := r.FPS.bounds(eventEnd)
 	result := make([]Candidate, 0, 3)
-	for _, n := range lengths {
-		if n <= 0 {
-			continue
+	for _, target := range targets {
+		// Include every integer frame count within one frame of target, ordered by
+		// duration error. Exact integer arithmetic also handles 30000/1001 fps.
+		fl, ce, ok := r.FPS.bounds(float64(target))
+		if !ok {
+			return invalid("target frame count out of range")
 		}
-		for _, s := range cuts {
-			for _, e := range cuts {
-				lo := max(s.lo, e.lo-n, last-n)
-				hi := min(s.hi, e.hi-n, first)
-				if lo > hi {
-					continue
-				}
-				for _, start := range []int64{lo + (hi-lo)/2, lo, hi} {
-					duplicate := false
-					for _, p := range result {
-						if p.StartFrame == start && p.EndFrame == start+n {
-							duplicate = true
-							break
+		lengths := []int64{fl, ce}
+		if fl == ce {
+			lengths = []int64{fl, fl - 1, fl + 1}
+		}
+		sort.SliceStable(lengths, func(i, j int) bool {
+			return math.Abs(r.FPS.seconds(lengths[i])-float64(target)) < math.Abs(r.FPS.seconds(lengths[j])-float64(target))
+		})
+		for _, n := range lengths {
+			if n <= 0 {
+				continue
+			}
+			for _, s := range cuts {
+				for _, e := range cuts {
+					lo := max(s.lo, e.lo-n, last-n)
+					hi := min(s.hi, e.hi-n, first)
+					if lo > hi {
+						continue
+					}
+					for _, start := range []int64{lo + (hi-lo)/2, lo, hi} {
+						duplicate := false
+						for _, p := range result {
+							if p.StartFrame == start && p.EndFrame == start+n {
+								duplicate = true
+								break
+							}
 						}
-					}
-					if duplicate {
-						continue
-					}
-					a, b := r.FPS.seconds(start), r.FPS.seconds(start+n)
-					// Conservatively ensure representable seconds agree with exact grid checks.
-					if a > eventStart || b < eventEnd || a < ep.Start || b > ep.End {
-						continue
-					}
-					result = append(result, Candidate{EpisodeID: ep.EpisodeID, StartFrame: start, EndFrame: start + n, StartSeconds: a, EndSeconds: b, TargetSeconds: r.TargetSeconds, FPS: r.FPS, RequiresRescore: a < r.ScoredWindow.Start || b > r.ScoredWindow.End, RequiresReconfirmation: true})
-					if len(result) == 3 {
-						return result, nil
+						if duplicate {
+							continue
+						}
+						a, b := r.FPS.seconds(start), r.FPS.seconds(start+n)
+						// Conservatively ensure representable seconds agree with exact grid checks.
+						if a > eventStart || b < eventEnd || a < ep.Start || b > ep.End {
+							continue
+						}
+						result = append(result, Candidate{EpisodeID: ep.EpisodeID, StartFrame: start, EndFrame: start + n, StartSeconds: a, EndSeconds: b, TargetSeconds: target, FPS: r.FPS, RequiresRescore: a < r.ScoredWindow.Start || b > r.ScoredWindow.End, RequiresReconfirmation: true})
+						if len(result) == 3 {
+							return result, nil
+						}
 					}
 				}
 			}
 		}
 	}
 	if len(result) == 0 {
-		return impossible("no same-episode interval preserves events and legal cuts within one output frame of target")
+		return impossible("no same-episode interval preserves events and legal cuts within the duration bounds")
 	}
 	return result, nil
 }

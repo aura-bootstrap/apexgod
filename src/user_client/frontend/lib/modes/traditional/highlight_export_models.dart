@@ -25,7 +25,7 @@ class HighlightExportPolicy {
     final min = _integer(d['min'], 'min');
     final max = _integer(d['max'], 'max');
     final def = _integer(d['default'], 'default');
-    if (min < 1 || min > def || def > max || max > 600) {
+    if (min < 3 || min > def || def > max || max > 60) {
       throw const FormatException('导出策略范围无效');
     }
     return HighlightExportPolicy._(min, max, def);
@@ -39,7 +39,7 @@ class HighlightExportPolicy {
   };
 
   String get sha256Hex => sha256.convert(utf8.encode(jsonEncode(toJson()))).toString();
-  String get rangeLabel => '最小 $minSeconds 秒 · 最大 $maxSeconds 秒 · 默认 $defaultSeconds 秒';
+  String get rangeLabel => '$minSeconds–$maxSeconds 秒/条 · 按内容自动选长 · 单集连续区间';
 }
 
 class HighlightExportPolicyRef {
@@ -95,7 +95,7 @@ class HighlightFrozenExport {
     return HighlightFrozenExport._(seconds, response);
   }
 
-  String get summary => '$durationSec 秒/条 · 策略 v${policyResponse.policyRef.version}'
+  String get summary => '策略 v${policyResponse.policyRef.version}'
       ' · ${policyResponse.policy.rangeLabel}';
 }
 
@@ -115,7 +115,7 @@ void validateHighlightCreateRoute(String taskMode, String modelExecution,
   if (taskMode != 'highlight' || modelExecution != 'center' || ref == null) {
     throw ArgumentError('导出策略仅适用于显式中心高光任务，且需要策略引用');
   }
-  if (seconds != null && (seconds < 1 || seconds > 600)) {
-    throw ArgumentError('导出时长须为 1..600 的整数秒');
+  if (seconds != null && (seconds < 3 || seconds > 60)) {
+    throw ArgumentError('导出时长须为 3..60 的整数秒');
   }
 }

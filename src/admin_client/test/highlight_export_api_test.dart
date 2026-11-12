@@ -10,7 +10,7 @@ Map<String, dynamic> exportSnapshotJson({int version = 3}) => {
   'sha256': 'a' * 64,
   'policy': {
     'schema': 1,
-    'export_duration_seconds': {'min': 20, 'max': 120, 'default': 60},
+    'export_duration_seconds': {'min': 3, 'max': 60, 'default': 60},
   },
   'saved_at': 1000,
   'actor': 'admin',
@@ -37,9 +37,9 @@ void main() {
       }));
     final current = await api.highlightExportPolicy();
     expect(current.version, 3);
-    expect(current.policy.min, 20);
+    expect(current.policy.min, 3);
     expect(current.policy.defaultSeconds, 60);
-    expect(current.policy.max, 120);
+    expect(current.policy.max, 60);
     expect(current.sha256, 'a' * 64);
     expect(current.actor, 'admin');
     expect(current.savedAt, 1000);
@@ -74,18 +74,18 @@ void main() {
   test('策略 DTO 严格拒绝缺字段、非整数、非法范围与无效版本', () {
     for (final value in [null, '20', 20.5, true]) {
       final json = exportSnapshotJson();
-      (json['policy'] as Map)['export_duration_seconds'] = {'min': value, 'max': 120, 'default': 60};
+      (json['policy'] as Map)['export_duration_seconds'] = {'min': value, 'max': 60, 'default': 60};
       expect(() => HighlightExportPolicySnapshot.fromJson(json), throwsFormatException);
     }
     for (final policy in [
-      const HighlightExportPolicy(min: 0, defaultSeconds: 60, max: 120),
-      const HighlightExportPolicy(min: 70, defaultSeconds: 60, max: 120),
-      const HighlightExportPolicy(min: 20, defaultSeconds: 121, max: 120),
-      const HighlightExportPolicy(min: 20, defaultSeconds: 60, max: 601),
+      const HighlightExportPolicy(min: 2, defaultSeconds: 60, max: 60),
+      const HighlightExportPolicy(min: 61, defaultSeconds: 60, max: 60),
+      const HighlightExportPolicy(min: 3, defaultSeconds: 61, max: 60),
+      const HighlightExportPolicy(min: 3, defaultSeconds: 60, max: 61),
     ]) {
       expect(policy.validate(), isNotNull);
     }
-    expect(const HighlightExportPolicy(min: 1, defaultSeconds: 1, max: 600).validate(), isNull);
+    expect(const HighlightExportPolicy(min: 3, defaultSeconds: 3, max: 60).validate(), isNull);
     expect(() => HighlightExportPolicySnapshot.fromJson(exportSnapshotJson(version: 0)), throwsFormatException);
     expect(() => HighlightExportPolicySnapshot.fromJson({}), throwsFormatException);
   });

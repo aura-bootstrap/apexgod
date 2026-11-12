@@ -65,7 +65,7 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	if cfg.AnalysisChain != HighlightAnalysisChainAudioTextV1 ||
 		cfg.AudioFeatureSchema != HighlightAudioFeatureSchemaV1 ||
 		cfg.Provider != HighlightProviderDeepSeek || cfg.BaseURL != "https://api.deepseek.com/v1" ||
-		cfg.Model != "deepseek-chat" || cfg.VisionEnabled || cfg.CandidateWorkers != 2 {
+		cfg.Model != "deepseek-chat" || cfg.VisionEnabled || cfg.CandidateWorkers != 2 || cfg.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("高光音频文本默认值错误: %+v", cfg)
 	}
 	first, hash, err := CanonicalHighlightConfig(cfg)
@@ -82,7 +82,7 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	for _, field := range []string{
 		"candidate_min_sec", "candidate_target_sec", "candidate_max_sec", "long_shot_step_sec",
 		"min_candidate_start_gap_sec", "statement_pause_sec", "max_context_expansion_sec",
-		"max_event_duration_sec", "max_highlights_per_episode", "candidate_workers",
+		"max_event_duration_sec", "min_highlights_per_episode", "max_highlights_per_episode", "candidate_workers",
 	} {
 		if _, present := object[field]; !present {
 			t.Errorf("既有音频候选公开参数 %s 丢失: %s", field, first)
@@ -104,7 +104,7 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacyHash == hash || bytes.Contains(legacyPayload, []byte("analysis_chain")) || bytes.Contains(legacyPayload, []byte("audio_feature_schema")) {
+	if legacyHash == hash || bytes.Contains(legacyPayload, []byte("analysis_chain")) || bytes.Contains(legacyPayload, []byte("audio_feature_schema")) || bytes.Contains(legacyPayload, []byte("min_highlights_per_episode")) {
 		t.Fatalf("新字段必须只影响新版本 canonical SHA/JSON: new=%s legacy=%s", first, legacyPayload)
 	}
 }
@@ -181,6 +181,25 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "candidate_min_sec") {
 		t.Fatalf("候选窗口越界应指出字段: %v", err)
 	}
+	for _, test := range []struct {
+		name  string
+		min   int
+		max   int
+		field string
+	}{
+		{name: "zero minimum", min: 0, max: 3, field: "min_highlights_per_episode"},
+		{name: "minimum above range", min: 10000, max: 10000, field: "min_highlights_per_episode"},
+		{name: "minimum exceeds maximum", min: 4, max: 3, field: "min_highlights_per_episode"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := DefaultHighlightConfig()
+			cfg.MinHighlightsPerEpisode = test.min
+			cfg.MaxHighlightsPerEpisode = test.max
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), test.field) {
+				t.Fatalf("每集保底校验应指出字段 %s: %v", test.field, err)
+			}
+		})
+	}
 }
 
 func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(t *testing.T) {
@@ -225,6 +244,12 @@ func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(t *testing.T) {
 	mixed, _ := json.Marshal(withNewField)
 	if _, err := DecodeLegacyHighlightConfig(mixed); err == nil || !strings.Contains(err.Error(), "analysis_chain") {
 		t.Fatalf("新旧字段混合不得由 legacy 吞入: %v", err)
+	}
+	delete(withNewField, "analysis_chain")
+	withNewField["min_highlights_per_episode"] = 1
+	mixed, _ = json.Marshal(withNewField)
+	if _, err := DecodeLegacyHighlightConfig(mixed); err == nil || !strings.Contains(err.Error(), "min_highlights_per_episode") {
+		t.Fatalf("旧视觉配置不得接受音频文本保底字段: %v", err)
 	}
 
 	legacyDeepSeek := decoded
@@ -388,7 +413,7 @@ func TestStreamHighlightConfigDefaultsAndFieldPresenceMerge(t *testing.T) {
 	if err := json.Unmarshal(canonical, &object); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MinHighlightScore != 0.60 || cfg.MinCompletenessScore != 0.70 || cfg.MaxHighlightsPerEpisode != 5 {
+	if cfg.MinHighlightScore != 0.60 || cfg.MinCompletenessScore != 0.70 || cfg.MinHighlightsPerEpisode != 1 || cfg.MaxHighlightsPerEpisode != 5 {
 		t.Fatalf("管理版流式高光默认门槛不是宽松标准: %+v", cfg)
 	}
 	expected := map[string]float64{
@@ -559,6 +584,52 @@ func TestStreamHighlightConfigHashAndLegacyProjection(t *testing.T) {
 		if bytes.Contains(oldAudioPayload, []byte(`"`+field+`"`)) {
 			t.Errorf("旧 audio_text_v1 wire 增加字段 %s: %s", field, oldAudioPayload)
 		}
+	}
+}
+
+func TestHighlightConfigMinimumJSONRoundTrip(t *testing.T) {
+	for _, analysisChain := range []string{HighlightAnalysisChainAudioTextV1, HighlightAnalysisChainAudioTextStreamV1} {
+		t.Run(analysisChain, func(t *testing.T) {
+			cfg := DefaultHighlightConfig()
+			cfg.AnalysisChain = analysisChain
+			cfg.MinHighlightsPerEpisode = 2
+			payload, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := DecodeHighlightConfig(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.MinHighlightsPerEpisode != 2 {
+				t.Fatalf("MinHighlightsPerEpisode = %d, want 2", decoded.MinHighlightsPerEpisode)
+			}
+		})
+	}
+}
+
+func TestStoredAudioTextConfigWithoutMinimumKeepsHistoricalHashAndDefaultsToOne(t *testing.T) {
+	for _, analysisChain := range []string{HighlightAnalysisChainAudioTextV1, HighlightAnalysisChainAudioTextStreamV1} {
+		t.Run(analysisChain, func(t *testing.T) {
+			cfg := DefaultHighlightConfig()
+			cfg.AnalysisChain = analysisChain
+			cfg.MinHighlightsPerEpisode = 0
+			payload, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatalf("marshal historical config: %v", err)
+			}
+			if strings.Contains(string(payload), "min_highlights_per_episode") {
+				t.Fatalf("historical payload unexpectedly contains minimum: %s", payload)
+			}
+			digest := sha256.Sum256(payload)
+			decoded, err := decodeStoredHighlightConfig(payload, hex.EncodeToString(digest[:]))
+			if err != nil {
+				t.Fatalf("decode historical config: %v", err)
+			}
+			if decoded.MinHighlightsPerEpisode != 1 {
+				t.Fatalf("MinHighlightsPerEpisode = %d, want 1", decoded.MinHighlightsPerEpisode)
+			}
+		})
 	}
 }
 

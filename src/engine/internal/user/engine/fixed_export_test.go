@@ -205,6 +205,29 @@ func TestFixedExportPreparedMasterToleranceAndValidation(t *testing.T) {
 	}
 }
 
+func TestFixedExportDurationForSourceUsesEachInterval(t *testing.T) {
+	for _, target := range []int{3, 37, 60} {
+		t.Run(fmt.Sprint(target), func(t *testing.T) {
+			cfg := fixedExportConflictConfig()
+			ops := newFakeSourceOps()
+			ops.probeDur["raw.mp4"] = float64(target)
+			prepared, stage, err := prepareSourceVersion(context.Background(), cfg, nil, t.TempDir(), SourceVersion{
+				Seq: 1, Path: "raw.mp4", Duration: float64(target),
+			}, SourceOptions{FixedExportDurationForSource: func(source SourceVersion) int {
+				return int(math.Round(source.Duration))
+			}}, ops.sourceVersionOperations, make(chan Event, 128))
+			if err != nil || stage != "" {
+				t.Fatalf("stage=%s err=%v", stage, err)
+			}
+			if prepared.cfg.FixedExportDurationSec != target || prepared.cfg.Clip.Cropping.Mode != "full" ||
+				prepared.cfg.Clip.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) ||
+				prepared.cfg.Clip.Bookends.IntroEnabled || prepared.cfg.Clip.Bookends.OutroEnabled || prepared.cfg.Overlay.TemplateFusion.Enabled {
+				t.Fatalf("per-source config=%+v", prepared.cfg)
+			}
+		})
+	}
+}
+
 func TestFixedExportZeroPreservesLegacyPreparation(t *testing.T) {
 	for _, mode := range []string{"full", "window", "shuffle"} {
 		t.Run(mode, func(t *testing.T) {

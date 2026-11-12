@@ -492,6 +492,7 @@ void main() {
     minMeanWordProbability: 0.51,
     minBoundaryWordProbability: 0.36,
     duplicateOverlapRatio: 0.49,
+    minHighlightsPerEpisode: 2,
     maxHighlightsPerEpisode: 4,
     candidateWorkers: 3,
     provider: HighlightProvider.deepseek,
@@ -518,6 +519,7 @@ void main() {
     'min_mean_word_probability': 0.51,
     'min_boundary_word_probability': 0.36,
     'duplicate_overlap_ratio': 0.49,
+    'min_highlights_per_episode': 2,
     'max_highlights_per_episode': 4,
     'candidate_workers': 3,
     'provider': 'deepseek',
@@ -759,7 +761,7 @@ void main() {
   });
 
   test('高光公开配置逐字段映射并执行服务端同等约束', () {
-    expect(highlightPayload, hasLength(24));
+    expect(highlightPayload, hasLength(25));
     expect(highlightConfig.toJson(), highlightPayload);
     expect(HighlightConfig.fromJson(highlightPayload).toJson(), highlightPayload);
     expect(highlightConfig.validate(), isNull);
@@ -780,6 +782,9 @@ void main() {
       (const HighlightConfig(maxLeadSec: 6), 'max_lead_sec'),
       (const HighlightConfig(maxTrailSec: -1), 'max_trail_sec'),
       (const HighlightConfig(maxHighlightsPerEpisode: 0), 'max_highlights_per_episode'),
+      (highlightConfig.withField('min_highlights_per_episode', 0), 'min_highlights_per_episode'),
+      (highlightConfig.withField('min_highlights_per_episode', 10000), 'min_highlights_per_episode'),
+      (highlightConfig.withField('min_highlights_per_episode', 5), 'min_highlights_per_episode'),
       (const HighlightConfig(candidateWorkers: 5), 'candidate_workers'),
       (const HighlightConfig(timeoutSec: 601), 'timeout_sec'),
       (const HighlightConfig(model: 'bad model'), 'model'),

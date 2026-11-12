@@ -12,6 +12,8 @@ import (
 
 type TargetCoordinatorOptions struct {
 	Target                  int
+	EpisodeCount            int
+	MinHighlightsPerEpisode int
 	MaxHighlightsPerEpisode int
 	Analysis                analysis.Options
 	Summary                 domain.AnalysisSummary
@@ -23,6 +25,8 @@ type TargetCoordinator struct {
 	mu            sync.Mutex
 	store         *catalog.StreamStore
 	target        int
+	episodeCount  int
+	minPerEpisode int
 	maxPerEpisode int
 	analysis      analysis.Options
 	onSelected    func(context.Context, catalog.Selected) error
@@ -36,7 +40,8 @@ type TargetCoordinator struct {
 }
 
 func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorOptions) (*TargetCoordinator, error) {
-	if store == nil || options.Target < 0 || options.MaxHighlightsPerEpisode < 0 {
+	if store == nil || options.Target < 0 || options.EpisodeCount < 0 || options.MinHighlightsPerEpisode < 0 || options.MaxHighlightsPerEpisode < 0 ||
+		options.MaxHighlightsPerEpisode > 0 && options.MinHighlightsPerEpisode > options.MaxHighlightsPerEpisode {
 		return nil, fmt.Errorf("invalid streaming target coordinator")
 	}
 	resolvedAnalysis := options.Analysis.WithDefaults()
@@ -48,7 +53,8 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 		return nil, err
 	}
 	coordinator := &TargetCoordinator{
-		store: store, target: options.Target, maxPerEpisode: options.MaxHighlightsPerEpisode,
+		store: store, target: options.Target, episodeCount: options.EpisodeCount,
+		minPerEpisode: options.MinHighlightsPerEpisode, maxPerEpisode: options.MaxHighlightsPerEpisode,
 		analysis: resolvedAnalysis, onSelected: options.OnSelected, onTarget: options.OnTargetReached,
 		pending: map[uint64]ReviewResult{}, perEpisode: map[int]int{}, summary: options.Summary,
 	}
@@ -69,8 +75,39 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 		coordinator.selected = append(coordinator.selected, highlight)
 		coordinator.perEpisode[item.EpisodeNumber]++
 	}
-	coordinator.reached = coordinator.target > 0 && len(coordinator.selected) >= coordinator.target
+	coordinator.reached = coordinator.targetMetLocked()
 	return coordinator, nil
+}
+
+func (c *TargetCoordinator) targetMetLocked() bool {
+	if c.target <= 0 || len(c.selected) < c.target {
+		return false
+	}
+	for episode := 1; episode <= c.episodeCount; episode++ {
+		if c.perEpisode[episode] < c.minPerEpisode {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *TargetCoordinator) targetSlotUnavailableLocked(episode int) bool {
+	if c.target <= 0 {
+		return false
+	}
+	if len(c.selected) >= c.target {
+		return true
+	}
+	if c.perEpisode[episode] < c.minPerEpisode {
+		return false
+	}
+	reserved := 0
+	for other := 1; other <= c.episodeCount; other++ {
+		if other != episode && c.perEpisode[other] < c.minPerEpisode {
+			reserved += c.minPerEpisode - c.perEpisode[other]
+		}
+	}
+	return len(c.selected)+reserved >= c.target
 }
 
 func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]catalog.Selected, error) {
@@ -124,6 +161,10 @@ func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]
 				c.summary.LimitedEvents++
 				continue
 			}
+			if c.targetSlotUnavailableLocked(highlight.EpisodeNumber) {
+				c.summary.LimitedEvents++
+				continue
+			}
 			item, err := c.store.AppendSelected(catalog.Selected{
 				EpisodeNumber: highlight.EpisodeNumber, SourcePath: current.SourcePath,
 				SourceCut: highlight.SourceCut,
@@ -136,7 +177,7 @@ func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]
 			c.selected = append(c.selected, highlight)
 			c.perEpisode[highlight.EpisodeNumber]++
 			committed = append(committed, item)
-			if c.target > 0 && len(c.selected) >= c.target {
+			if c.targetMetLocked() {
 				c.reached = true
 				if c.onTarget != nil {
 					c.onTarget()
@@ -161,6 +202,18 @@ func (c *TargetCoordinator) SelectedCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.selected)
+}
+
+func (c *TargetCoordinator) EpisodeMinimumShortfalls() map[int]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	shortfalls := map[int]int{}
+	for episode := 1; episode <= c.episodeCount; episode++ {
+		if missing := c.minPerEpisode - c.perEpisode[episode]; missing > 0 {
+			shortfalls[episode] = missing
+		}
+	}
+	return shortfalls
 }
 
 func (c *TargetCoordinator) Summary(exhausted bool) domain.AnalysisSummary {

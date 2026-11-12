@@ -46,7 +46,7 @@ func TestFreshInstallDefaultsToStreamChain(t *testing.T) {
 	if config.Analysis != StreamAnalysisDefaults() {
 		t.Fatalf("流式默认值与公开契约不一致: %+v", config.Analysis)
 	}
-	if config.Analysis.StreamWindowSec != 30 || config.Analysis.StreamStepSec != 2 || config.Analysis.StreamStableRounds != 2 || config.Analysis.StreamTimestampToleranceSec != 0.20 || config.Analysis.StreamFinalizeDelaySec != 2 || config.Analysis.MaxCandidatesPerEpisode != 0 {
+	if config.Analysis.MinHighlightsPerEpisode != 1 || config.Analysis.StreamWindowSec != 30 || config.Analysis.StreamStepSec != 2 || config.Analysis.StreamStableRounds != 2 || config.Analysis.StreamTimestampToleranceSec != 0.20 || config.Analysis.StreamFinalizeDelaySec != 2 || config.Analysis.MaxCandidatesPerEpisode != 0 {
 		t.Fatalf("流式默认值错误: %+v", config.Analysis)
 	}
 	if err := validStreamTestConfig().Validate(); err != nil {
@@ -75,6 +75,11 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 		if strings.Contains(string(data), key) {
 			t.Fatalf("旧 audio_text_v1 序列化不得出现新字段 %s: %s", key, data)
 		}
+	}
+	// 模拟 min_highlights_per_episode 加入前保存的 audio_text_v1 文件。
+	data = []byte(strings.Replace(string(data), `"min_highlights_per_episode":1,`, "", 1))
+	if strings.Contains(string(data), "min_highlights_per_episode") {
+		t.Fatalf("历史 audio_text_v1 fixture 仍包含每集保底字段: %s", data)
 	}
 	if err := os.WriteFile(manager.Path(), data, 0o600); err != nil {
 		t.Fatal(err)
@@ -107,8 +112,10 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != "cloud" || loadedLegacy.ScoreRoute != string(domain.ScoreRouteDirect) {
 		t.Fatalf("legacy 配置被迁移: %+v err=%v", loadedLegacy, err)
 	}
-	if loadedLegacy.Analysis != LegacyAnalysisDefaults() {
-		t.Fatalf("legacy 配置继承了流式默认值: %+v", loadedLegacy.Analysis)
+	legacyAnalysis := LegacyAnalysisDefaults()
+	legacyAnalysis.MinHighlightsPerEpisode = 0
+	if loadedLegacy.Analysis != legacyAnalysis {
+		t.Fatalf("legacy 配置继承了音频文本默认值: %+v", loadedLegacy.Analysis)
 	}
 	if _, err := manager.Snapshot(ctx); err == nil {
 		t.Fatal("legacy 配置不得直接启动新任务")
@@ -150,6 +157,11 @@ func TestStreamConfigHashStabilityAndStreamPathExclusion(t *testing.T) {
 	if windowChanged.Ref().SHA256 == baseline {
 		t.Fatal("流式公开参数未纳入 Ref() 哈希")
 	}
+	minimumChanged := stream
+	minimumChanged.Analysis.MinHighlightsPerEpisode = 2
+	if minimumChanged.Ref().SHA256 == baseline {
+		t.Fatal("每集最少高光数未纳入 Ref() 哈希")
+	}
 	if !stream.Ref().Matches(stream) {
 		t.Fatal("Matches 必须对本机路径与秘密修订不敏感")
 	}
@@ -160,6 +172,7 @@ func TestStreamTaskSnapshotKeepsLocalStreamIdentity(t *testing.T) {
 	// 冻结（供检查点恢复校验流式后端身份），但不进入公开 Ref() 哈希。
 	saved := validStreamTestConfig()
 	saved.Version = 4
+	saved.Analysis.MinHighlightsPerEpisode = 2
 	saved.Local.WhisperStreamCLIPath = `W:\private\whisper-stream-cli.exe`
 	saved.Local.WhisperModelPath = `W:\private\ggml-small.bin`
 	if err := saved.Validate(); err != nil {
@@ -178,6 +191,9 @@ func TestStreamTaskSnapshotKeepsLocalStreamIdentity(t *testing.T) {
 	}
 	if restored.Local.WhisperStreamCLIPath != saved.Local.WhisperStreamCLIPath {
 		t.Fatalf("流式快照身份丢失: %+v", restored.Local)
+	}
+	if restored.Analysis.MinHighlightsPerEpisode != 2 {
+		t.Fatalf("每集最少高光数未通过 JSON 往返: %+v", restored.Analysis)
 	}
 	if err := restored.Validate(); err != nil {
 		t.Fatal(err)
@@ -278,6 +294,9 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 		{"long shot above target", func(a *AnalysisConfig) { a.LongShotStepSec = 61 }, "long_shot_step_sec"},
 		{"candidates negative", func(a *AnalysisConfig) { a.MaxCandidatesPerEpisode = -1 }, "max_candidates_per_episode"},
 		{"candidates above max", func(a *AnalysisConfig) { a.MaxCandidatesPerEpisode = 10000 }, "max_candidates_per_episode"},
+		{"minimum zero", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = 0 }, "min_highlights_per_episode"},
+		{"minimum above max range", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = 10000 }, "min_highlights_per_episode"},
+		{"minimum exceeds maximum", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = a.MaxHighlightsPerEpisode + 1 }, "min_highlights_per_episode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := validStreamTestConfig()
@@ -303,6 +322,7 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 	edge.Analysis.VADEnterFrames = 1000
 	edge.Analysis.VADExitFrames = 1
 	edge.Analysis.MaxCandidatesPerEpisode = 9999
+	edge.Analysis.MinHighlightsPerEpisode = edge.Analysis.MaxHighlightsPerEpisode
 	edge.Analysis.LongShotStepSec = 12
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法流式边界值被拒绝: %v", err)

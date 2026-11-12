@@ -124,6 +124,8 @@ func legacyHighlightConfigDefaults() HighlightConfig {
 	config := DefaultHighlightConfig()
 	core := DefaultHighlightCore()
 	config.Analysis = core.Analysis
+	// 新字段不属于旧视觉协议；零值配合 omitempty 保持其 JSON 与 Ref 哈希不变。
+	config.Analysis.MinHighlightsPerEpisode = 0
 	config.AnalysisChain = ""
 	config.AudioFeatureSchema = ""
 	config.PromptVersion = ""
@@ -182,6 +184,10 @@ func (c HighlightConfig) Validate() error {
 		return FieldError{Field: "local.vad_model_path", Msg: "配置 VAD 前须同时填写 Whisper CLI 与模型路径"}
 	}
 	base := Config{Highlight: HighlightCfg{Local: c.Local, Analysis: c.Analysis}}
+	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) {
+		// 旧视觉配置没有该字段；仅用音频文本默认值复用其余公共校验。
+		base.Highlight.Analysis.MinHighlightsPerEpisode = 1
+	}
 	if errs := base.validateHighlight(); len(errs) > 0 {
 		return errs[0]
 	}
@@ -348,6 +354,8 @@ func (s HighlightExecutionSnapshot) Validate() error {
 			return fmt.Errorf("legacy 高光执行引用缺少服务器秘密修订")
 		}
 		cfg := Config{Highlight: HighlightCfg{Local: s.Local, Analysis: s.Analysis, Scoring: s.Scoring}}
+		// 历史旧视觉快照没有每集保底字段，缺省值不参与其线协议。
+		cfg.Highlight.Analysis.MinHighlightsPerEpisode = 1
 		if errs := cfg.validateHighlight(); len(errs) > 0 {
 			return fmt.Errorf("legacy 高光执行快照校验失败: %v", errs)
 		}

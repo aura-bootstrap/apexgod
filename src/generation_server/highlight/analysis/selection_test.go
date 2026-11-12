@@ -48,6 +48,26 @@ func TestSelectGlobalAppliesTargetWithStableTieBreaks(t *testing.T) {
 	}
 }
 
+func TestSelectGlobalReservesEpisodeMinimumBeforeGlobalScores(t *testing.T) {
+	input := []domain.HighlightSegment{
+		titledHighlight(1, 0, 10, 0.99, "E1 high"),
+		titledHighlight(1, 20, 30, 0.98, "E1 second"),
+		titledHighlight(2, 0, 10, 0.70, "E2 required"),
+	}
+	target := EffectiveTarget(1, 2, 1)
+	if target != 2 {
+		t.Fatalf("effective target = %d, want 2", target)
+	}
+	selected, _, limited := SelectGlobalWithEpisodeMinimum(input, 5, 1, target, Options{})
+	want := []string{"E1 high", "E2 required"}
+	if !reflect.DeepEqual(selectionTitles(selected), want) || limited != 1 {
+		t.Fatalf("selected=%v limited=%d", selectionTitles(selected), limited)
+	}
+	if got := EffectiveTarget(0, 2, 1); got != 0 {
+		t.Fatalf("unlimited target changed to %d", got)
+	}
+}
+
 func TestSelectGlobalZeroAndShortfallTargets(t *testing.T) {
 	input := []domain.HighlightSegment{
 		titledHighlight(2, 0, 20, 0.90, "E2"),

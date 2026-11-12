@@ -10,6 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"fengshen-slicer/engine/internal/user/cardkey"
+	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/dedup"
+	"fengshen-slicer/engine/internal/user/engine"
+	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"fengshen-slicer/engine/internal/user/store"
+	"fengshen-slicer/engine/internal/user/timbre"
 	"fengshen-slicer/generation_server/highlight/analysis"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
@@ -23,13 +30,6 @@ import (
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/generation_server/highlight/workspace"
 	"fengshen-slicer/generation_server/highlightapi"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/user/timbre"
 )
 
 const highlightURLEnv = "FENGSHEN_HIGHLIGHT_API_URL"
@@ -292,6 +292,7 @@ func (s *server) runPreparedHighlight(
 		CandidateWorkers:        execution.Analysis.CandidateWorkers,
 		MinHighlightScore:       execution.Analysis.MinHighlightScore,
 		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode: execution.Analysis.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
 		LocalVisionAvailable:    execution.LocalVision.Enabled,
 		Analysis:                userAnalysisOptions(execution.Analysis),
@@ -396,7 +397,7 @@ func (s *server) runPreparedHighlight(
 	if center != nil {
 		options.RequireCenterModels = true
 		options.TimbreModels = models
-		options.FixedExportDurationSec = center.Export.DurationSec
+		options.FixedExportDurationForSource = centerSourceExportDuration
 		options.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
 	}
 	runErr := runSources(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, sources, options)
@@ -429,6 +430,7 @@ func (s *server) runHighlightStreaming(
 		CandidateWorkers:        execution.Analysis.CandidateWorkers,
 		MinHighlightScore:       execution.Analysis.MinHighlightScore,
 		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode: execution.Analysis.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
 		LocalVisionAvailable:    execution.LocalVision.Enabled,
 		Analysis:                userAnalysisOptions(execution.Analysis),
@@ -490,7 +492,7 @@ func (s *server) runHighlightStreaming(
 			if center != nil {
 				opts.RequireCenterModels = true
 				opts.TimbreModels = models
-				opts.FixedExportDurationSec = center.Export.DurationSec
+				opts.FixedExportDurationForSource = centerSourceExportDuration
 				opts.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
 			}
 			queue, queueErr := engine.NewDynamicSourceQueue(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, opts, capacity)

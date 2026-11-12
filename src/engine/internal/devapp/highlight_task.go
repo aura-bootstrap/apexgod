@@ -9,6 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/engine"
+	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
+	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/generation_server/highlight/analysis"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
@@ -21,11 +26,6 @@ import (
 	"fengshen-slicer/generation_server/highlight/scoring"
 	"fengshen-slicer/generation_server/highlight/transcript"
 	"fengshen-slicer/generation_server/highlight/workspace"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
 )
 
 type highlightTaskMedia interface {
@@ -167,6 +167,7 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			CandidateWorkers:        snapshot.Analysis.CandidateWorkers,
 			MinHighlightScore:       snapshot.Analysis.MinHighlightScore,
 			MinCompletenessScore:    snapshot.Analysis.MinCompletenessScore,
+			MinHighlightsPerEpisode: snapshot.Analysis.MinHighlightsPerEpisode,
 			MaxHighlightsPerEpisode: snapshot.Analysis.MaxHighlightsPerEpisode,
 			Analysis:                developmentAnalysisOptions(snapshot.Analysis),
 			LocalVisionAvailable:    snapshot.LocalVision.Enabled,
@@ -270,6 +271,7 @@ func (s *server) runHighlightStreaming(
 		CandidateWorkers:        snapshot.Analysis.CandidateWorkers,
 		MinHighlightScore:       snapshot.Analysis.MinHighlightScore,
 		MinCompletenessScore:    snapshot.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode: snapshot.Analysis.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: snapshot.Analysis.MaxHighlightsPerEpisode,
 		Analysis:                developmentAnalysisOptions(snapshot.Analysis),
 		LocalVisionAvailable:    snapshot.LocalVision.Enabled,

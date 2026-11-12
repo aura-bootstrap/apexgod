@@ -116,33 +116,17 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _outDir = TextEditingController();
   final _target = TextEditingController();
   String _standardTarget = '', _highlightTarget = '';
-  final _exportDuration = TextEditingController();
   HighlightExportPolicyResponse? _policy;
   bool _policyLoading = false;
-  bool _durationInitialized = false;
   bool _submitting = false;
   String _policyError = '';
   String _submitError = '';
   int _policyGeneration = 0;
 
-  String? get _durationError {
-    if (!_highlight || _policy == null) return null;
-    final text = _exportDuration.text.trim();
-    final seconds = RegExp(r'^[0-9]+$').hasMatch(text) ? int.tryParse(text) : null;
-    final p = _policy!.policy;
-    return seconds != null && p.contains(seconds)
-        ? null : '请输入 ${p.minSeconds}..${p.maxSeconds} 范围内的整数秒（原输入已保留）';
-  }
-
-  bool get _exportOk => !_highlight ||
-      (!_policyLoading && _policy != null && _durationError == null);
+  bool get _exportOk => !_highlight || (!_policyLoading && _policy != null);
 
   void _applyPolicy(HighlightExportPolicyResponse policy) {
     _policy = policy;
-    if (!_durationInitialized) {
-      _exportDuration.text = '${policy.policy.defaultSeconds}';
-      _durationInitialized = true;
-    }
   }
 
   Future<void> _loadPolicy() async {
@@ -185,7 +169,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _outDir.dispose();
     _target.dispose();
     _policyGeneration++;
-    _exportDuration.dispose();
     super.dispose();
   }
 
@@ -336,7 +319,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       target: _targetNum,
       runNow: runNow,
       modelExecution: 'center',
-      exportDurationSec: _highlight ? int.parse(_exportDuration.text.trim()) : null,
       exportPolicyRef: _highlight ? _policy!.policyRef : null,
     );
     if (widget.onSubmit == null) {
@@ -374,7 +356,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     if (error is ApiException) {
       final hint = switch (error.code) {
         'highlight_export_policy_missing' => '服务器导出策略不可用，请重试加载策略',
-        'highlight_export_duration_invalid' => '本次导出时长不合法，请返回填写信息检查整数秒与范围',
+        'highlight_export_duration_invalid' => '服务器导出策略范围不合法，请刷新策略后重试',
         'center_binding_missing' || 'center_binding_stale' => '中心模型绑定缺失或已变化，请在管理版检查本机绑定',
         'center_component_missing' || 'center_protocol_unsupported' => '中心运行组件缺失或协议不支持，请检查组件交付',
         'center_model_incompatible' => '中心模型与组件不兼容，请检查本机绑定',
@@ -732,16 +714,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           icon: const Icon(Icons.refresh, size: 16),
           label: Text(_policy == null ? '重试加载策略' : '刷新策略'),
         ),
-        TextField(
-          controller: _exportDuration,
-          enabled: _policy != null && !_policyLoading,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: '本次每条成片时长（秒）',
-            errorText: _durationError,
-          ),
-          onChanged: (_) => setState(() => _durationInitialized = true),
-        ),
+        Text('每条成片只取同一剧集的一个连续区间，不拼接多个片段。',
+            style: TextStyle(fontSize: 12, color: t.dim)),
       ],
     ]);
   }
@@ -787,7 +761,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           _highlight ? '最多 ${_target.text.trim()} 个高光成片' : '${_target.text.trim()} 版本'),
       if (_highlight) ...[
         _summaryRow(t, '执行位置', '本机模型中心'),
-        _summaryRow(t, '冻结时长', '${_exportDuration.text.trim()} 秒/条'),
+        if (_policy != null)
+          _summaryRow(t, '成片规则', _policy!.policy.rangeLabel),
         if (_policy != null) ...[
           _summaryRow(t, '导出策略', 'v${_policy!.policyRef.version} · ${_policy!.policy.rangeLabel}'),
           _summaryRow(t, '策略摘要', _policy!.policyRef.sha256),

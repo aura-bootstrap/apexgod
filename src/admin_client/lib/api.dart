@@ -244,8 +244,8 @@ class HighlightExportPolicy {
   final int defaultSeconds;
   const HighlightExportPolicy({required this.min, required this.max, required this.defaultSeconds});
 
-  String? validate() => min < 1 || min > defaultSeconds || defaultSeconds > max || max > 600
-      ? '时长必须为整数秒，满足 1 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 600'
+  String? validate() => min < 3 || min > defaultSeconds || defaultSeconds > max || max > 60
+      ? '时长必须为整数秒，满足 3 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 60'
       : null;
 
   Map<String, dynamic> toJson() => {
@@ -509,6 +509,7 @@ class HighlightConfig {
   final double minMeanWordProbability;
   final double minBoundaryWordProbability;
   final double duplicateOverlapRatio;
+  final int minHighlightsPerEpisode;
   final int maxHighlightsPerEpisode;
   final int maxCandidatesPerEpisode;
   final int candidateWorkers;
@@ -559,6 +560,7 @@ class HighlightConfig {
     this.minMeanWordProbability = 0.5,
     this.minBoundaryWordProbability = 0.35,
     this.duplicateOverlapRatio = 0.5,
+    this.minHighlightsPerEpisode = 1,
     this.maxHighlightsPerEpisode = 5,
     this.maxCandidatesPerEpisode = 0,
     this.candidateWorkers = 2,
@@ -645,6 +647,7 @@ class HighlightConfig {
       minMeanWordProbability: number('min_mean_word_probability', defaults.minMeanWordProbability),
       minBoundaryWordProbability: number('min_boundary_word_probability', defaults.minBoundaryWordProbability),
       duplicateOverlapRatio: number('duplicate_overlap_ratio', defaults.duplicateOverlapRatio),
+      minHighlightsPerEpisode: integer('min_highlights_per_episode', defaults.minHighlightsPerEpisode),
       maxHighlightsPerEpisode: integer('max_highlights_per_episode', defaults.maxHighlightsPerEpisode),
       maxCandidatesPerEpisode: integer('max_candidates_per_episode', defaults.maxCandidatesPerEpisode),
       candidateWorkers: integer('candidate_workers', defaults.candidateWorkers),
@@ -701,6 +704,7 @@ class HighlightConfig {
     'min_mean_word_probability': minMeanWordProbability,
     'min_boundary_word_probability': minBoundaryWordProbability,
     'duplicate_overlap_ratio': duplicateOverlapRatio,
+    if (!isLegacy) 'min_highlights_per_episode': minHighlightsPerEpisode,
     'max_highlights_per_episode': maxHighlightsPerEpisode,
     if (isStreaming) ...{
       'max_candidates_per_episode': maxCandidatesPerEpisode,
@@ -809,6 +813,12 @@ class HighlightConfig {
     if (trailError != null) return trailError;
     if (maxHighlightsPerEpisode < 1 || maxHighlightsPerEpisode > 9999) {
       return 'max_highlights_per_episode 须为 1..9999 的整数';
+    }
+    if (!isLegacy && (minHighlightsPerEpisode < 1 || minHighlightsPerEpisode > 9999)) {
+      return 'min_highlights_per_episode 须为 1..9999 的整数';
+    }
+    if (!isLegacy && minHighlightsPerEpisode > maxHighlightsPerEpisode) {
+      return 'min_highlights_per_episode 不得大于 max_highlights_per_episode';
     }
     if (candidateWorkers < 1 || candidateWorkers > 4) {
       return 'candidate_workers 须为 1..4 的整数';

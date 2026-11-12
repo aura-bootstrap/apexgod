@@ -29,6 +29,7 @@ type Options struct {
 	CandidateWorkers        int
 	MinHighlightScore       float64
 	MinCompletenessScore    float64
+	MinHighlightsPerEpisode int
 	MaxHighlightsPerEpisode int
 	MaxCandidatesPerEpisode int
 	Analysis                analysis.Options
@@ -45,8 +46,10 @@ type Options struct {
 	// RequireLocalVision rejects visual review failures instead of retaining text-only events.
 	RequireLocalVision bool
 	// ExportDurationSec opts into fixed-duration planning; zero preserves legacy review.
-	ExportDurationSec int
-	ExportFPS         duration.FrameRate
+	ExportDurationSec    int
+	ExportMinDurationSec int
+	ExportMaxDurationSec int
+	ExportFPS            duration.FrameRate
 }
 
 type ProgressFunc func(message string, percent int)
@@ -283,6 +286,7 @@ func prepareAnalysis(episodes []domain.Episode, options Options, dependencies De
 }
 
 func analyze(ctx context.Context, episodes []domain.Episode, options Options, dependencies Dependencies, initialWarnings []string) (state analysisState, returnErr error) {
+	options.Target = analysis.EffectiveTarget(options.Target, len(episodes), options.MinHighlightsPerEpisode)
 	summary := domain.NewAnalysisSummary(len(episodes), options.MinHighlightScore, options.MinCompletenessScore)
 	summary.Target = options.Target
 	state.result = AnalysisResult{
@@ -403,13 +407,24 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 	if target == 0 {
 		target = len(pending)
 	}
-	selected, duplicates, limited := analysis.SelectGlobalWithOptions(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, target, options.Analysis)
+	selected, duplicates, limited := analysis.SelectGlobalWithEpisodeMinimum(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, options.MinHighlightsPerEpisode, target, options.Analysis)
 	summary.DuplicateEvents += duplicates
 	summary.LimitedEvents += limited
 	summary.SelectedEvents = len(selected)
 	if options.Target > len(selected) {
 		summary.TargetShortfall = options.Target - len(selected)
 		state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", options.Target-len(selected)))
+	}
+	if options.MinHighlightsPerEpisode > 0 {
+		perEpisode := map[int]int{}
+		for _, highlight := range selected {
+			perEpisode[highlight.EpisodeNumber]++
+		}
+		for _, currentEpisode := range episodes {
+			if missing := options.MinHighlightsPerEpisode - perEpisode[currentEpisode.EpisodeNumber]; missing > 0 {
+				state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", currentEpisode.EpisodeNumber, missing))
+			}
+		}
 	}
 	state.result.Selected = associateSources(selected, pending)
 	state.pending = pending
@@ -592,8 +607,9 @@ func normalizeOptions(options Options) (Options, error) {
 	if options.CandidateWorkers == 0 {
 		options.CandidateWorkers = 2
 	}
-	if options.CandidateWorkers < 1 || options.CandidateWorkers > 4 || options.MaxHighlightsPerEpisode < 0 || options.Target < 0 {
-		return Options{}, fmt.Errorf("候选并发必须为 1 到 4，每集限额和目标不得为负数")
+	if options.CandidateWorkers < 1 || options.CandidateWorkers > 4 || options.MinHighlightsPerEpisode < 0 || options.MaxHighlightsPerEpisode < 0 || options.Target < 0 ||
+		options.MaxHighlightsPerEpisode > 0 && options.MinHighlightsPerEpisode > options.MaxHighlightsPerEpisode {
+		return Options{}, fmt.Errorf("候选并发必须为 1 到 4，每集保底、限额和目标必须非负且保底不得大于限额")
 	}
 	if options.AnalysisChain != domain.AnalysisChainAudioTextStreamV1 && options.MinHighlightScore == 0 && options.MinCompletenessScore == 0 {
 		options.MinHighlightScore = analysis.DefaultMinHighlightScore

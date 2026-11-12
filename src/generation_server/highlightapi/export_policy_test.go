@@ -51,7 +51,7 @@ func TestExportPolicyLambdaClientChain(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(string(payload), hash, strings.Repeat("a", 64), 1),
-		strings.Replace(string(payload), `"min":20`, `"min":20,"min":21`, 1),
+		strings.Replace(string(payload), `"min":3`, `"min":3,"min":4`, 1),
 		strings.Replace(string(payload), `"policy":{`, `"policy":null,"extra":{`, 1),
 		strings.Replace(string(payload), `"expires_at":`, `"expires_at":0,"ignored":`, 1),
 	} {

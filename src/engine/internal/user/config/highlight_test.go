@@ -91,8 +91,22 @@ func TestOldCoreProfileHighlightDefaults(t *testing.T) {
 	if err := DecodeStrict(raw, &decoded); err != nil {
 		t.Fatalf("旧 CoreProfile 缺省高光应升级: %v", err)
 	}
-	if decoded.Highlight.Analysis.CandidateWorkers != 2 || decoded.Highlight.Scoring.TimeoutSec != 120 {
+	if decoded.Highlight.Analysis.CandidateWorkers != 2 || decoded.Highlight.Analysis.MinHighlightsPerEpisode != 1 || decoded.Highlight.Scoring.TimeoutSec != 120 {
 		t.Fatalf("高光默认未补齐: %+v", decoded.Highlight)
+	}
+
+	raw, _ = json.Marshal(core)
+	var withHighlight map[string]any
+	_ = json.Unmarshal(raw, &withHighlight)
+	analysis := withHighlight["highlight"].(map[string]any)["analysis"].(map[string]any)
+	delete(analysis, "min_highlights_per_episode")
+	raw, _ = json.Marshal(withHighlight)
+	decoded = CoreProfile{}
+	if err := DecodeStrict(raw, &decoded); err != nil {
+		t.Fatalf("旧 CoreProfile 缺少每集保底字段时应升级: %v", err)
+	}
+	if decoded.Highlight.Analysis.MinHighlightsPerEpisode != 1 {
+		t.Fatalf("每集最少高光数默认未补齐: %+v", decoded.Highlight.Analysis)
 	}
 }
 
@@ -105,6 +119,11 @@ func TestHighlightValidationFieldPaths(t *testing.T) {
 		{"score", func(c *Config) { c.Highlight.Analysis.MinHighlightScore = 1.1 }, "highlight.analysis.min_highlight_score"},
 		{"candidate order", func(c *Config) { c.Highlight.Analysis.CandidateTargetSec = 10 }, "highlight.analysis.candidate_target_sec"},
 		{"workers", func(c *Config) { c.Highlight.Analysis.CandidateWorkers = 5 }, "highlight.analysis.candidate_workers"},
+		{"minimum zero", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = 0 }, "highlight.analysis.min_highlights_per_episode"},
+		{"minimum above range", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = 10000 }, "highlight.analysis.min_highlights_per_episode"},
+		{"minimum exceeds maximum", func(c *Config) {
+			c.Highlight.Analysis.MinHighlightsPerEpisode = c.Highlight.Analysis.MaxHighlightsPerEpisode + 1
+		}, "highlight.analysis.min_highlights_per_episode"},
 		{"provider", func(c *Config) { c.Highlight.Scoring.Provider = "other" }, "highlight.scoring.provider"},
 		{"timeout", func(c *Config) { c.Highlight.Scoring.TimeoutSec = 0 }, "highlight.scoring.timeout_sec"},
 		{"vision", func(c *Config) { c.Highlight.Scoring.Provider = "deepseek"; c.Highlight.Scoring.VisionEnabled = true }, "highlight.scoring.vision_enabled"},
@@ -213,6 +232,9 @@ func TestHighlightExecutionSnapshotAndSecretLeakScan(t *testing.T) {
 	updated, err := WithHighlightExecution(string(params), DefaultHighlightCore(), ref)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(updated, "min_highlights_per_episode") {
+		t.Fatalf("旧视觉执行快照不得包含音频文本保底字段: %s", updated)
 	}
 	execution, err := HighlightExecutionFromTask(updated)
 	if err != nil || execution == nil || execution.ConfigRef != ref || execution.Analysis.CandidateWorkers != 2 {

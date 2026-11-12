@@ -78,6 +78,7 @@ type PublicConfig struct {
 	MinMeanWordProbability      float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability  float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio       float64 `json:"duplicate_overlap_ratio"`
+	MinHighlightsPerEpisode     int     `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode     int     `json:"max_highlights_per_episode"`
 	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode"`
 	CandidateWorkers            int     `json:"candidate_workers"`
@@ -118,7 +119,7 @@ func DefaultPublicConfig() PublicConfig {
 		LongShotStepSec: 30, MinCandidateStartGapSec: 20, StatementPauseSec: 0.6,
 		MaxContextExpansionSec: 8, MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
 		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35, DuplicateOverlapRatio: 0.5,
-		MaxHighlightsPerEpisode: 3, MaxCandidatesPerEpisode: 0, CandidateWorkers: 2,
+		MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, MaxCandidatesPerEpisode: 0, CandidateWorkers: 2,
 		StreamWindowSec: 30, StreamStepSec: 2, StreamStableRounds: 2,
 		StreamTimestampToleranceSec: 0.20, StreamFinalizeDelaySec: 2,
 		VADNoiseFloorPercentile: 20, VADEnterOffsetDB: 10, VADExitOffsetDB: 6,
@@ -184,8 +185,9 @@ type legacyPublicConfigWire struct {
 }
 
 type audioTextPublicConfigWire struct {
-	AnalysisChain      string `json:"analysis_chain"`
-	AudioFeatureSchema string `json:"audio_feature_schema"`
+	AnalysisChain           string `json:"analysis_chain"`
+	AudioFeatureSchema      string `json:"audio_feature_schema"`
+	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode,omitempty"`
 	legacyPublicConfigWire
 }
 
@@ -216,7 +218,8 @@ func (c PublicConfig) MarshalJSON() ([]byte, error) {
 	default:
 		return json.Marshal(audioTextPublicConfigWire{
 			AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema,
-			legacyPublicConfigWire: legacy,
+			MinHighlightsPerEpisode: c.MinHighlightsPerEpisode,
+			legacyPublicConfigWire:  legacy,
 		})
 	}
 }
@@ -240,6 +243,9 @@ func (c *PublicConfig) UnmarshalJSON(data []byte) error {
 		}
 	}
 	if identity.AnalysisChain == "" || identity.AnalysisChain == AnalysisChainLegacyContactSheetV1 {
+		if _, present := fields["min_highlights_per_episode"]; present {
+			return errors.New("legacy highlight config cannot include min_highlights_per_episode")
+		}
 		for _, field := range publicStreamOnlyFieldNames {
 			if _, present := fields[field]; present {
 				return errors.New("legacy highlight config cannot include streaming fields")
@@ -314,6 +320,14 @@ func (c PublicConfig) Validate() error {
 	}
 	if c.MaxHighlightsPerEpisode < 1 || c.MaxHighlightsPerEpisode > 9999 || c.CandidateWorkers < 1 || c.CandidateWorkers > 4 {
 		return errors.New("highlight analysis worker or output limits are invalid")
+	}
+	if c.analysisChain() == domain.AnalysisChainAudioTextV1 || c.analysisChain() == domain.AnalysisChainAudioTextStreamV1 {
+		if c.MinHighlightsPerEpisode < 1 || c.MinHighlightsPerEpisode > 9999 {
+			return errors.New("highlight min_highlights_per_episode is invalid")
+		}
+		if c.MinHighlightsPerEpisode > c.MaxHighlightsPerEpisode {
+			return errors.New("highlight min_highlights_per_episode must not exceed max_highlights_per_episode")
+		}
 	}
 	if c.MaxCandidatesPerEpisode < 0 || c.MaxCandidatesPerEpisode > 9999 {
 		return errors.New("highlight max_candidates_per_episode is invalid")

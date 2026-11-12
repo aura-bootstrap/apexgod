@@ -9,16 +9,16 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/generation_server/highlight/domain"
-	"fengshen-slicer/generation_server/highlight/workspace"
 	"fengshen-slicer/engine/internal/dev/autoconc"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/master"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
 	"fengshen-slicer/engine/internal/dev/timbre"
+	"fengshen-slicer/engine/internal/shared/sysinfo"
+	"fengshen-slicer/generation_server/highlight/domain"
+	"fengshen-slicer/generation_server/highlight/workspace"
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。
@@ -53,10 +53,11 @@ const (
 // OnOutput/OnFailure 可能由不同版本 worker 并发调用，实现须自行同步。
 type SourceOptions struct {
 	// Zero preserves legacy behavior; 1..600 requires a matching whole master.
-	FixedExportDurationSec int
-	RequireCenterModels    bool
-	TimbreModels           timbre.Models
-	BeforeSourceCleanup    func() error
+	FixedExportDurationSec       int
+	FixedExportDurationForSource func(SourceVersion) int
+	RequireCenterModels          bool
+	TimbreModels                 timbre.Models
+	BeforeSourceCleanup          func() error
 
 	PrepareSource  func(context.Context, SourceVersion) (SourceVersion, error)
 	ValidateSource func(context.Context, SourceVersion) error
@@ -146,7 +147,10 @@ type preparedSourceRun struct {
 // queues. target is only descriptive: a dynamic queue does not know its total.
 func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, target any, opts SourceOptions) (run preparedSourceRun, returnErr error) {
 	run.cleanup = func() {}
-	if err := validateFixedExportDuration(opts.FixedExportDurationSec); err != nil {
+	if err := validateFixedExportDuration(opts.FixedExportDurationSec); err != nil || opts.FixedExportDurationSec > 0 && opts.FixedExportDurationForSource != nil {
+		if err == nil {
+			err = fmt.Errorf("fixed export duration and per-source duration are mutually exclusive")
+		}
 		emit(events, Event{Type: EvError, Msg: err.Error()})
 		return run, err
 	}
@@ -166,8 +170,12 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 		*core = config.CoreProfile{}
 		run.cleanup = cfg.ZeroizeCore
 	}
-	if opts.FixedExportDurationSec > 0 {
-		cfg = fixedExportConfig(cfg, opts.FixedExportDurationSec)
+	if opts.FixedExportDurationSec > 0 || opts.FixedExportDurationForSource != nil {
+		seconds := opts.FixedExportDurationSec
+		if seconds == 0 {
+			seconds = 3
+		}
+		cfg = fixedExportConfig(cfg, seconds)
 		if vf != nil {
 			run.cleanup = cfg.ZeroizeCore
 		}
@@ -265,6 +273,16 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	}
 	// 每个母版的音色中间文件隔离，且 fallback=original 只影响本版本配置副本。
 	sourceCfg := *cfg
+	if opts.FixedExportDurationForSource != nil {
+		seconds := opts.FixedExportDurationForSource(prepared.source)
+		if err := validateFixedExportDuration(seconds); err != nil || seconds == 0 {
+			if err == nil {
+				err = fmt.Errorf("per-source fixed export duration must be 1..600 seconds")
+			}
+			return prepared, SourceStagePrepare, err
+		}
+		sourceCfg = *fixedExportConfig(&sourceCfg, seconds)
+	}
 	prepared.cfg = &sourceCfg
 	if sourceCfg.Dedup.AudioTimbre.Enabled {
 		emit(events, Event{Type: EvStage, Msg: "音色处理"})

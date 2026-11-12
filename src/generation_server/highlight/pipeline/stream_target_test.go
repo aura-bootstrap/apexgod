@@ -142,6 +142,50 @@ func TestTargetCoordinatorReachedTargetCancelsOnlyAnalysisAndDropsInflight(t *te
 	}
 }
 
+func TestTargetCoordinatorReservesMinimumForLaterEpisodes(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 2, EpisodeCount: 2, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5,
+	})
+	first := resolvedStreamResult(0, source,
+		streamHighlight(1, 10, 0.99, "第一集保底"),
+		streamHighlight(20, 30, 0.98, "第一集不能占用第二集名额"),
+	)
+	selected, err := coordinator.Commit(context.Background(), first)
+	if err != nil || len(selected) != 1 || coordinator.TargetReached() {
+		t.Fatalf("first episode consumed reserved slots: %+v %v", selected, err)
+	}
+	second := resolvedStreamResult(1, source, domain.HighlightSegment{
+		EpisodeNumber: 2, StartSec: 1, EndSec: 10, FinalScore: 0.7, Title: "第二集保底", Reason: "完整冲突",
+	})
+	second.Order.EpisodeNumber = 2
+	second.Candidate.EpisodeNumber = 2
+	selected, err = coordinator.Commit(context.Background(), second)
+	if err != nil || len(selected) != 1 || !coordinator.TargetReached() {
+		t.Fatalf("later episode minimum did not complete target: %+v %v", selected, err)
+	}
+	summary := coordinator.Summary(true)
+	if summary.SelectedEvents != 2 || summary.TargetShortfall != 0 {
+		t.Fatalf("reserved target summary = %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorReportsEpisodeMinimumShortfall(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 2, EpisodeCount: 2, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5,
+	})
+	if _, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(1, 10, 0.9, "唯一片段"))); err != nil {
+		t.Fatal(err)
+	}
+	summary := coordinator.Summary(true)
+	if summary.TargetShortfall != 1 || coordinator.TargetReached() {
+		t.Fatalf("missing episode claimed target reached: %+v", summary)
+	}
+	shortfalls := coordinator.EpisodeMinimumShortfalls()
+	if len(shortfalls) != 1 || shortfalls[2] != 1 {
+		t.Fatalf("episode shortfalls = %v", shortfalls)
+	}
+}
+
 func TestTargetCoordinatorDeduplicatesBeforePerEpisodeLimit(t *testing.T) {
 	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{MaxHighlightsPerEpisode: 1})
 	for _, result := range []ReviewResult{

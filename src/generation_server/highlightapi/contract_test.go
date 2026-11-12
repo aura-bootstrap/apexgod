@@ -378,7 +378,8 @@ func TestPublicConfigMatchesBillingLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	if config.AnalysisChain != AnalysisChainAudioTextV1 || config.AudioFeatureSchema != AudioFeatureSchemaV1 ||
-		config.Provider != scoring.ProviderDeepSeek || config.Model != "deepseek-chat" || config.VisionEnabled {
+		config.Provider != scoring.ProviderDeepSeek || config.Model != "deepseek-chat" || config.VisionEnabled ||
+		config.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("unexpected audio-text defaults: %+v", config)
 	}
 	legacy := legacyPublicConfig()
@@ -389,5 +390,9 @@ func TestPublicConfigMatchesBillingLimits(t *testing.T) {
 	config.CandidateMaxSec = 121
 	if err := config.Validate(); err != nil {
 		t.Fatalf("billing-compatible candidate max must be accepted: %v", err)
+	}
+	config.MinHighlightsPerEpisode = config.MaxHighlightsPerEpisode
+	if err := config.Validate(); err != nil {
+		t.Fatalf("minimum equal to maximum must be accepted: %v", err)
 	}
 }

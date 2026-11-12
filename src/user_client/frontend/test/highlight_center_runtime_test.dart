@@ -16,7 +16,7 @@ import 'package:fengshen_user_client/modes/traditional/models.dart';
 import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
 import 'package:fengshen_user_client/theme.dart';
 
-Map<String, dynamic> policyJson({int min = 20, int max = 120, int def = 60, int version = 1}) {
+Map<String, dynamic> policyJson({int min = 3, int max = 60, int def = 60, int version = 1}) {
   final policy = <String, dynamic>{'schema': 1, 'export_duration_seconds': <String, dynamic>{'min': min, 'max': max, 'default': def}};
   return {
     'policy': policy,
@@ -105,7 +105,7 @@ void main() {
       'audio_feature_schema': highlightAudioFeatureSchema,
       'prompt_version': highlightAudioTextPrompt,
       'vision_enabled': false,
-      'export': {'duration_sec': 75, ...p},
+      'export': {'duration_sec': 37, ...p},
     };
     TaskInfo task(Map<String, dynamic> params) => TaskInfo.fromJson({
       'task_mode': 'highlight', 'params_json': jsonEncode(params),
@@ -113,18 +113,19 @@ void main() {
     final result = task({'highlight_center_execution': snapshot}).highlightExecution!;
     expect(result.isAmbiguous, isFalse);
     expect(result.modelExecution, 'center');
-    expect(result.frozenExport?.durationSec, 75);
-    expect(result.executionLabel, contains('75 秒/条'));
+    expect(result.frozenExport?.durationSec, 37);
+    expect(result.executionLabel, contains('3–60 秒/条'));
+    expect(result.executionLabel, contains('按内容自动选长'));
     expect(result.executionLabel, contains('策略 v1'));
     expect(task({'highlight_center_execution': snapshot, 'highlight_execution': {}})
         .highlightExecution!.isAmbiguous, isTrue);
-    snapshot['export'] = {'duration_sec': 75.5, ...p};
+    snapshot['export'] = {'duration_sec': 37.5, ...p};
     expect(task({'highlight_center_execution': snapshot}).highlightExecution!.isAmbiguous, isTrue);
   });
   test('policy DTO rejects noninteger fields, invalid refs and mismatched hashes', () {
     expect(HighlightExportPolicyResponse.fromJson(policyJson()).policy.defaultSeconds, 60);
-    expect(HighlightExportPolicyResponse.fromJson(policyJson(min: 1, max: 600, def: 600)).policy.maxSeconds, 600);
-    for (final invalid in [policyJson(min: 0), policyJson(max: 601), policyJson(min: 61), policyJson(max: 59)]) {
+    expect(HighlightExportPolicyResponse.fromJson(policyJson(min: 3, max: 60, def: 60)).policy.maxSeconds, 60);
+    for (final invalid in [policyJson(min: 2), policyJson(max: 61), policyJson(min: 61), policyJson(max: 59)]) {
       expect(() => HighlightExportPolicyResponse.fromJson(invalid), throwsFormatException);
     }
     final schema = policyJson();
@@ -186,7 +187,7 @@ void main() {
       ('unknown', '', null, null), ('unknown', 'center', null, null),
       ('standard', 'unknown', null, null), ('highlight', 'local', null, null),
       ('highlight', 'cloud', null, null), ('highlight', 'center', 60, null),
-      ('highlight', 'center', 0, ref), ('highlight', 'center', 601, ref),
+      ('highlight', 'center', 0, ref), ('highlight', 'center', 61, ref),
       for (final mode in ['', 'standard']) ...[
         (mode, 'center', 60, null), (mode, 'center', null, ref),
         (mode, 'center', 60, ref), (mode, '', 60, null), (mode, '', null, ref),
@@ -207,9 +208,9 @@ void main() {
     addTearDown(f.client.dispose);
     final p = await f.client.highlightExportPolicy();
     await f.client.createTask(taskMode: 'highlight', modelExecution: 'center', srcDir: 's',
-        exportDurationSec: 75, exportPolicyRef: p.policyRef);
+        exportDurationSec: 37, exportPolicyRef: p.policyRef);
     expect(jsonDecode(f.creates.last.body), containsPair('model_execution', 'center'));
-    expect(jsonDecode(f.creates.last.body), containsPair('export_duration_sec', 75));
+    expect(jsonDecode(f.creates.last.body), containsPair('export_duration_sec', 37));
     expect(jsonDecode(f.creates.last.body)['export_policy_ref'], p.policyRef.toJson());
     await f.client.createTask(taskMode: 'highlight', srcDir: 's');
     await f.client.createTask(srcDir: 's');
@@ -221,12 +222,12 @@ void main() {
     }
     await expectLater(f.client.createTask(srcDir: 's', exportDurationSec: 60), throwsArgumentError);
     f.conflict = true;
-    f.policy = policyJson(min: 30, max: 90, def: 45, version: 2);
+    f.policy = policyJson(min: 10, max: 50, def: 45, version: 2);
     await expectLater(f.client.createTask(taskMode: 'highlight', modelExecution: 'center', srcDir: 's',
-        exportDurationSec: 75, exportPolicyRef: p.policyRef),
+        exportDurationSec: 37, exportPolicyRef: p.policyRef),
         throwsA(isA<HighlightExportPolicyChangedException>()
           .having((e) => e.code, 'code', 'highlight_export_policy_changed')
-          .having((e) => e.currentPolicy?.policy.maxSeconds, 'new range', 90)));
+          .having((e) => e.currentPolicy?.policy.maxSeconds, 'new range', 50)));
     expect(f.creates, hasLength(4));
   });
 
@@ -235,22 +236,22 @@ void main() {
     addTearDown(() async { f.state.dispose(); await f.client.dispose(); });
     final p = HighlightExportPolicyResponse.fromJson(f.policy);
     await f.state.createTask(taskMode: 'highlight', modelExecution: 'center', srcDir: 's',
-        exportDurationSec: 75, exportPolicyRef: p.policyRef);
+        exportDurationSec: 37, exportPolicyRef: p.policyRef);
     expect(f.creates, hasLength(1));
     expect(f.requests.any((r) => r.url.path == '/api/highlight-config'), isFalse);
     expect(f.state.selectedTaskId, 7);
-    f.policy = policyJson(min: 80, max: 120, def: 90, version: 2);
+    f.policy = policyJson(min: 40, max: 60, def: 50, version: 2);
     await expectLater(f.state.createTask(taskMode: 'highlight', modelExecution: 'center', name: '复制新建', srcDir: 's',
-        exportDurationSec: 75, exportPolicyRef: p.policyRef), throwsA(isA<HighlightExportPolicyChangedException>()));
+        exportDurationSec: 37, exportPolicyRef: p.policyRef), throwsA(isA<HighlightExportPolicyChangedException>()));
     expect(f.creates, hasLength(1));
     expect(f.state.selectedTaskId, 7);
     final fresh = HighlightExportPolicyResponse.fromJson(f.policy);
     await expectLater(f.state.createTask(taskMode: 'highlight', modelExecution: 'center', srcDir: 's',
-        exportDurationSec: 75, exportPolicyRef: fresh.policyRef), throwsA(isA<ApiException>()));
+        exportDurationSec: 37, exportPolicyRef: fresh.policyRef), throwsA(isA<ApiException>()));
     expect(f.creates, hasLength(1));
   });
 
-  testWidgets('wizard defaults one, preserves invalid refreshed input, retains all fields on conflict and requires click', (t) async {
+  testWidgets('wizard uses dynamic single-episode ranges and retains fields on conflict until another click', (t) async {
     t.view.physicalSize = const Size(1280, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -262,51 +263,33 @@ void main() {
       submitted.add(r);
       if (submitted.length == 1) {
         throw HighlightExportPolicyChangedException('策略已更新',
-            HighlightExportPolicyResponse.fromJson(policyJson(min: 80, max: 120, def: 90, version: 2)));
+            HighlightExportPolicyResponse.fromJson(policyJson(min: 10, max: 50, def: 45, version: 2)));
       }
     });
     await toInfo(t);
     expect(find.widgetWithText(TextField, '1'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '60'), findsOneWidget);
-    expect(find.textContaining('最小 20 秒'), findsOneWidget);
-    for (final invalid in ['0', '-1', '75.5', 'abc', '', '121']) {
-      await t.enterText(find.widgetWithText(TextField, '本次每条成片时长（秒）'), invalid);
-      await t.pump();
-      expect(t.widget<TextField>(find.widgetWithText(TextField, '本次每条成片时长（秒）'))
-          .controller!.text, invalid);
-      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, '下一步')).onPressed, isNull);
-    }
+    expect(find.textContaining('3–60 秒/条'), findsOneWidget);
+    expect(find.textContaining('按内容自动选长'), findsOneWidget);
+    expect(find.textContaining('同一剧集的一个连续区间'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '本次每条成片时长（秒）'), findsNothing);
     await t.enterText(find.widgetWithText(TextField, '项目名字'), '保留名字');
-    await t.enterText(find.widgetWithText(TextField, '本次每条成片时长（秒）'), '75');
-    client.readPolicy = () async => HighlightExportPolicyResponse.fromJson(policyJson(max: 70, def: 50, version: 2));
-    await t.ensureVisible(find.text('刷新策略'));
-    await t.tap(find.text('刷新策略'));
-    await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '75'), findsOneWidget);
-    expect(find.textContaining('请输入 20..70 范围内的整数秒'), findsOneWidget);
-    client.readPolicy = () async => HighlightExportPolicyResponse.fromJson(policyJson());
-    await t.tap(find.text('刷新策略'));
-    await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('75 秒'), findsWidgets);
+    expect(find.textContaining('3–60 秒/条'), findsWidgets);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(submitted, hasLength(1));
     expect(find.textContaining('策略已更新'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '75'), findsOneWidget);
     expect(find.widgetWithText(TextField, '保留名字'), findsOneWidget);
-    expect(find.textContaining('请输入 80..120'), findsOneWidget);
-    await t.enterText(find.widgetWithText(TextField, '本次每条成片时长（秒）'), '95');
-    await t.pump();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    expect(find.textContaining('10–50 秒/条'), findsWidgets);
     expect(submitted, hasLength(1));
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(submitted, hasLength(2));
     expect(submitted.last.modelExecution, 'center');
-    expect(submitted.last.exportDurationSec, 95);
+    expect(submitted.last.exportDurationSec, isNull);
     expect(submitted.last.exportPolicyRef?.version, 2);
     expect(submitted.last.episodeFiles, [r'W:\素材/1.mp4']);
     expect(find.text('创建任务'), findsNothing);
@@ -365,7 +348,7 @@ void main() {
         'analysis_chain': highlightAudioTextChain,
         'audio_feature_schema': highlightAudioFeatureSchema,
         'prompt_version': highlightAudioTextPrompt, 'vision_enabled': false,
-        'export': {'duration_sec': 75, ...policyJson()},
+        'export': {'duration_sec': 37, ...policyJson()},
       }}),
     })];
     f.state.selectedTaskId = 17;
@@ -374,7 +357,8 @@ void main() {
     await t.pumpAndSettle();
     final label = t.widget<Text>(find.byKey(const Key('run-highlight-execution'))).data!;
     expect(label, contains('本机模型中心'));
-    expect(label, contains('75 秒/条'));
+    expect(label, contains('3–60 秒/条'));
+    expect(label, contains('按内容自动选长'));
     expect(label, contains('策略 v1'));
     expect(label, isNot(contains('无法判定')));
   });
@@ -389,11 +373,11 @@ void main() {
     await openWizard(t, state);
     await t.pumpAndSettle();
     await toInfo(t);
-    await t.ensureVisible(find.widgetWithText(TextField, '本次每条成片时长（秒）'));
+    await t.ensureVisible(find.text('刷新策略'));
     expect(t.takeException(), isNull);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('冻结时长'), findsOneWidget);
+    expect(find.text('成片规则'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
@@ -421,7 +405,7 @@ void main() {
     await t.ensureVisible(find.text('重试加载策略'));
     await t.tap(find.text('重试加载策略'));
     await t.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '45'), findsOneWidget);
+    expect(find.textContaining('3–60 秒/条'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

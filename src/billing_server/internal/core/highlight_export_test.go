@@ -14,7 +14,7 @@ import (
 	"github.com/aws/smithy-go/middleware"
 )
 
-const exportDraft = `{"schema":1,"export_duration_seconds":{"min":20,"max":120,"default":60}}`
+const exportDraft = `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":60}}`
 
 func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 	fail := false
@@ -64,7 +64,7 @@ func TestHighlightExportStore(t *testing.T) {
 	if _, err := s.PutHighlightExportPolicy(ctx, json.RawMessage(exportDraft), "root", 0); err == nil {
 		t.Fatal("stale base accepted")
 	}
-	boundary := json.RawMessage(`{"schema":1,"export_duration_seconds":{"min":1,"max":600,"default":600}}`)
+	boundary := json.RawMessage(`{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":3}}`)
 	v2, err := s.PutHighlightExportPolicy(ctx, boundary, "root", 1)
 	if err != nil || v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("update: %+v %v", v2, err)
@@ -84,11 +84,11 @@ func TestHighlightExportStore(t *testing.T) {
 
 func TestHighlightExportInvalidJSON(t *testing.T) {
 	s := testutil.NewServer(t)
-	invalid := []string{`null`, `[]`, `{}`, `{"schema":null,"export_duration_seconds":{"min":1,"max":600,"default":1}}`, `{"schema":1,"export_duration_seconds":null}`, `{"schema":1,"export_duration_seconds":{"min":null,"max":120,"default":60}}`, `{"schema":1,"export_duration_seconds":{"min":1,"max":120,"default":null}}`, `{"schema":1,"export_duration_seconds":{"min":20,"max":null,"default":60}}`}
-	for _, value := range []string{`0`, `-1`, `601`, `20.0`, `2e1`, `9223372036854775808`, `"20"`, `true`, `[]`, `{}`} {
-		invalid = append(invalid, strings.Replace(exportDraft, `"min":20`, `"min":`+value, 1))
+	invalid := []string{`null`, `[]`, `{}`, `{"schema":null,"export_duration_seconds":{"min":3,"max":60,"default":3}}`, `{"schema":1,"export_duration_seconds":null}`, `{"schema":1,"export_duration_seconds":{"min":null,"max":60,"default":60}}`, `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":null}}`, `{"schema":1,"export_duration_seconds":{"min":3,"max":null,"default":60}}`}
+	for _, value := range []string{`0`, `2`, `61`, `3.0`, `3e0`, `9223372036854775808`, `"3"`, `true`, `[]`, `{}`} {
+		invalid = append(invalid, strings.Replace(exportDraft, `"min":3`, `"min":`+value, 1))
 	}
-	invalid = append(invalid, strings.Replace(exportDraft, `"default":60`, `"default":121`, 1), strings.Replace(exportDraft, `"min":20`, `"min":20,"min":21`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":1,"schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"Schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":2`, 1), strings.Replace(exportDraft, `"schema":1`, `"extra":1,"schema":1`, 1), exportDraft+` {}`)
+	invalid = append(invalid, strings.Replace(exportDraft, `"default":60`, `"default":61`, 1), strings.Replace(exportDraft, `"min":3`, `"min":3,"min":4`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":1,"schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"Schema":1`, 1), strings.Replace(exportDraft, `"schema":1`, `"schema":2`, 1), strings.Replace(exportDraft, `"schema":1`, `"extra":1,"schema":1`, 1), exportDraft+` {}`)
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
 			if _, err := s.PutHighlightExportPolicy(context.Background(), json.RawMessage(raw), "root", 0); err == nil {
@@ -109,7 +109,7 @@ func TestHighlightExportConcurrentCAS(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
-	for _, n := range []string{"61", "62"} {
+	for _, n := range []string{"41", "42"} {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()

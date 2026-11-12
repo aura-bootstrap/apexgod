@@ -123,7 +123,8 @@ Map<String, dynamic> _legacyPayload() {
     visionEnabled: true,
   ).toJson()
     ..remove('analysis_chain')
-    ..remove('audio_feature_schema');
+    ..remove('audio_feature_schema')
+    ..remove('min_highlights_per_episode');
   payload['vision_enabled'] = true;
   return payload;
 }
@@ -171,9 +172,14 @@ void main() {
     expect(config.visionEnabled, isFalse);
     expect(config.minHighlightScore, 0.60);
     expect(config.minCompletenessScore, 0.70);
+    expect(config.minHighlightsPerEpisode, 1);
     expect(config.maxHighlightsPerEpisode, 5);
     expect(config.validate(), isNull);
-    expect(config.toJson(), hasLength(47));
+    expect(config.toJson(), hasLength(48));
+    expect(config.toJson(), containsPair('min_highlights_per_episode', 1));
+    final withoutMinimum = Map<String, dynamic>.from(config.toJson())
+      ..remove('min_highlights_per_episode');
+    expect(HighlightConfig.fromJson(withoutMinimum).minHighlightsPerEpisode, 1);
     for (final entry in <String, dynamic>{
       'max_candidates_per_episode': 0,
       'stream_window_sec': 30.0,
@@ -208,7 +214,7 @@ void main() {
       highlightAnalysisChainAudioTextV1,
     );
     expect(batch.validate(), isNull);
-    expect(batch.toJson(), hasLength(24));
+    expect(batch.toJson(), hasLength(25));
     expect(batch.toJson()['analysis_chain'], highlightAnalysisChainAudioTextV1);
     for (final key in highlightExtendedConfigKeys) {
       expect(batch.toJson(), isNot(contains(key)), reason: key);
@@ -223,6 +229,7 @@ void main() {
         .withField('candidate_target_sec', 64)
         .withField('candidate_max_sec', 128)
         .withField('min_candidate_start_gap_sec', 18)
+        .withField('min_highlights_per_episode', 2)
         .withField('max_highlights_per_episode', 5)
         .withField('candidate_workers', 4)
         .withField('max_event_duration_sec', 140);
@@ -230,6 +237,7 @@ void main() {
     expect(edited.toJson(), containsPair('statement_pause_sec', 0.8));
     expect(edited.toJson(), containsPair('long_shot_step_sec', 25));
     expect(edited.toJson(), containsPair('max_context_expansion_sec', 12));
+    expect(edited.toJson(), containsPair('min_highlights_per_episode', 2));
     expect(edited.toJson(), containsPair('candidate_workers', 4));
 
     for (final invalid in [
@@ -240,6 +248,9 @@ void main() {
       config.withField('audio_feature_schema', false),
       config.withField('candidate_workers', 0),
       config.withField('candidate_workers', 5),
+      config.withField('min_highlights_per_episode', 0),
+      config.withField('min_highlights_per_episode', 10000),
+      config.withField('min_highlights_per_episode', 6),
       config.withField('statement_pause_sec', 10.1),
       config.withField('max_context_expansion_sec', 61),
     ]) {
@@ -324,6 +335,8 @@ void main() {
     expect(HighlightConfig.fromJson(zero.toJson()).toJson(), zero.toJson());
 
     const boundaries = HighlightConfig(
+      minHighlightsPerEpisode: 9999,
+      maxHighlightsPerEpisode: 9999,
       maxCandidatesPerEpisode: 9999,
       streamWindowSec: 120,
       streamStepSec: 10,
@@ -383,6 +396,7 @@ void main() {
       }
     }
     for (final key in [
+      'min_highlights_per_episode',
       'max_candidates_per_episode',
       'stream_stable_rounds',
       'vad_enter_frames',
@@ -394,6 +408,12 @@ void main() {
     }
 
     for (final (invalid, field) in <(HighlightConfig, String)>[
+      (const HighlightConfig(minHighlightsPerEpisode: 0), 'min_highlights_per_episode'),
+      (const HighlightConfig(minHighlightsPerEpisode: 10000), 'min_highlights_per_episode'),
+      (
+        const HighlightConfig(minHighlightsPerEpisode: 6, maxHighlightsPerEpisode: 5),
+        'min_highlights_per_episode',
+      ),
       (const HighlightConfig(maxCandidatesPerEpisode: -1), 'max_candidates_per_episode'),
       (const HighlightConfig(maxCandidatesPerEpisode: 10000), 'max_candidates_per_episode'),
       (const HighlightConfig(streamWindowSec: 4.9), 'stream_window_sec'),
@@ -469,6 +489,7 @@ void main() {
     expect(snapshot.config.toJson(), legacyPayload);
     expect(snapshot.config.toJson(), isNot(contains('analysis_chain')));
     expect(snapshot.config.toJson(), isNot(contains('audio_feature_schema')));
+    expect(snapshot.config.toJson(), isNot(contains('min_highlights_per_episode')));
     for (final key in highlightExtendedConfigKeys) {
       expect(snapshot.config.toJson(), isNot(contains(key)), reason: key);
     }
@@ -601,6 +622,18 @@ void main() {
       expect(field.controller!.text, isNotEmpty, reason: key);
       expect(field.enabled, isTrue, reason: key);
     }
+    final minimumPosition = tester.getTopLeft(
+      find.byKey(const Key('highlight-field-min_highlights_per_episode')),
+    );
+    final maximumPosition = tester.getTopLeft(
+      find.byKey(const Key('highlight-field-max_highlights_per_episode')),
+    );
+    expect(
+      minimumPosition.dy < maximumPosition.dy ||
+          (minimumPosition.dy == maximumPosition.dy && minimumPosition.dx < maximumPosition.dx),
+      isTrue,
+      reason: '每集最少高光数必须位于每集最多高光数之前',
+    );
 
     firstLoad.complete(const HighlightConfigSnapshot(
       version: 5,
@@ -613,6 +646,7 @@ void main() {
         maxContextExpansionSec: 11,
         minCandidateStartGapSec: 17,
         maxEventDurationSec: 139,
+        minHighlightsPerEpisode: 2,
         maxHighlightsPerEpisode: 6,
         maxCandidatesPerEpisode: 9,
         candidateWorkers: 3,
@@ -738,6 +772,12 @@ void main() {
       ).enabled,
       isTrue,
     );
+    expect(
+      tester.widget<TextFormField>(
+        find.byKey(const Key('highlight-field-min_highlights_per_episode')),
+      ).enabled,
+      isTrue,
+    );
 
     await tester.tap(find.byKey(const Key('highlight-analysis_chain')));
     await tester.pumpAndSettle();
@@ -789,7 +829,7 @@ void main() {
     expect(saved.maxCandidatesPerEpisode, 0);
     expect(saved.streamTimestampToleranceSec, 0);
     expect(saved.vadMinSpeechDurationSec, 0);
-    expect(saved.toJson(), hasLength(47));
+    expect(saved.toJson(), hasLength(48));
     expect(tester.takeException(), isNull);
   });
 
@@ -982,7 +1022,7 @@ void main() {
     expect(billing.highlightPuts, hasLength(1));
     expect(billing.highlightPuts.single.baseVersion, 0);
     final firstPayload = billing.highlightPuts.single.payload;
-    expect(firstPayload, hasLength(47));
+    expect(firstPayload, hasLength(48));
     expect(firstPayload['analysis_chain'], 'audio_text_stream_v1');
     expect(firstPayload['audio_feature_schema'], 'audio_features_v1');
     final streamDefaults = const HighlightConfig().toJson();

@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/domain"
 	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/generation_server/highlight/domain"
 )
 
 // HighlightLocalCfg 仅包含用户设备上的媒体、字幕、转写与缓存设置。
@@ -53,6 +53,7 @@ type HighlightAnalysisCfg struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
+	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
 
@@ -206,6 +207,10 @@ func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
 }
 
 func MarshalHighlightExecution(snapshot HighlightExecutionSnapshot) ([]byte, error) {
+	if IsLegacyHighlightExecution(snapshot) {
+		// 每集保底是音频文本字段，不得写入旧视觉执行快照。
+		snapshot.Analysis.MinHighlightsPerEpisode = 0
+	}
 	if err := snapshot.Validate(); err != nil {
 		return nil, err
 	}
@@ -243,7 +248,7 @@ func DefaultHighlightCore() HighlightCfg {
 			StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
 			MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
 			MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-			DuplicateOverlapRatio: 0.5, MaxHighlightsPerEpisode: 3,
+			DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3,
 			CandidateWorkers: 2,
 		},
 		Scoring: HighlightScoringCfg{
@@ -311,6 +316,11 @@ func (c *Config) validateHighlight() []FieldError {
 		}
 		if a.MaxHighlightsPerEpisode < 1 || a.MaxHighlightsPerEpisode > 9999 {
 			add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
+		}
+		if a.MinHighlightsPerEpisode < 1 || a.MinHighlightsPerEpisode > 9999 {
+			add("highlight.analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+		} else if a.MinHighlightsPerEpisode > a.MaxHighlightsPerEpisode {
+			add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
 		}
 		if a.MaxCandidatesPerEpisode < 0 || a.MaxCandidatesPerEpisode > 9999 {
 			add("highlight.analysis.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")

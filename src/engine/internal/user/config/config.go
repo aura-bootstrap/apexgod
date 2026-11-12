@@ -577,8 +577,8 @@ var highlightAnalysisShape = map[string]any{
 	"statement_pause_sec": nil, "max_context_expansion_sec": nil,
 	"max_event_duration_sec": nil, "max_lead_sec": nil, "max_trail_sec": nil,
 	"min_mean_word_probability": nil, "min_boundary_word_probability": nil,
-	"duplicate_overlap_ratio": nil, "max_highlights_per_episode": nil,
-	"candidate_workers": nil,
+	"duplicate_overlap_ratio": nil, "min_highlights_per_episode": nil,
+	"max_highlights_per_episode": nil, "candidate_workers": nil,
 }
 var highlightScoringShape = map[string]any{
 	"provider": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "vision_enabled": nil,
@@ -694,6 +694,29 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 		object[item.domain], err = json.Marshal(domain)
 		if err != nil {
 			return nil, err
+		}
+	}
+	if raw, exists := object["highlight"]; exists {
+		var highlight map[string]json.RawMessage
+		if json.Unmarshal(raw, &highlight) == nil && highlight != nil {
+			if rawAnalysis, hasAnalysis := highlight["analysis"]; hasAnalysis {
+				var analysis map[string]json.RawMessage
+				if json.Unmarshal(rawAnalysis, &analysis) == nil && analysis != nil {
+					if _, hasMinimum := analysis["min_highlights_per_episode"]; !hasMinimum {
+						analysis["min_highlights_per_episode"] = json.RawMessage(`1`)
+						analysisValue, err := json.Marshal(analysis)
+						if err != nil {
+							return nil, err
+						}
+						highlight["analysis"] = analysisValue
+						highlightValue, err := json.Marshal(highlight)
+						if err != nil {
+							return nil, err
+						}
+						object["highlight"] = highlightValue
+					}
+				}
+			}
 		}
 	}
 	if _, exists := object["highlight"]; !exists {

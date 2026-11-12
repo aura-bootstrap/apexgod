@@ -12,12 +12,21 @@ import (
 	"fengshen-slicer/generation_server/highlight/scoring"
 )
 
+func hasExportDurationPlan(o Options) bool {
+	return o.ExportDurationSec > 0 || o.ExportMinDurationSec > 0 || o.ExportMaxDurationSec > 0
+}
+
 func validateExportOptions(o Options) error {
-	if o.ExportDurationSec < 0 || o.ExportDurationSec > 600 || (o.ExportDurationSec > 0 && (o.ExportFPS.Num <= 0 || o.ExportFPS.Den <= 0)) {
+	variable := o.ExportMinDurationSec != 0 || o.ExportMaxDurationSec != 0
+	invalidFPS := o.ExportFPS.Num <= 0 || o.ExportFPS.Den <= 0
+	if o.ExportDurationSec < 0 || o.ExportDurationSec > 600 || (o.ExportDurationSec > 0 && invalidFPS) {
 		return fmt.Errorf("%w: fixed export requires 1..600 seconds and positive output fps", duration.ErrInvalidInput)
 	}
-	if o.ExportDurationSec > 0 && !domain.IsAudioTextAnalysis(o.AnalysisChain) {
-		return fmt.Errorf("%w: fixed export requires audio-text evidence", duration.ErrInvalidInput)
+	if variable && (o.ExportDurationSec != 0 || o.ExportMinDurationSec < 3 || o.ExportMinDurationSec > o.ExportMaxDurationSec || o.ExportMaxDurationSec > 60 || invalidFPS) {
+		return fmt.Errorf("%w: variable export requires 3..60 second bounds and positive output fps", duration.ErrInvalidInput)
+	}
+	if (o.ExportDurationSec > 0 || variable) && !domain.IsAudioTextAnalysis(o.AnalysisChain) {
+		return fmt.Errorf("%w: export planning requires audio-text evidence", duration.ErrInvalidInput)
 	}
 	return nil
 }
@@ -42,7 +51,8 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 		return duration.Interval{EpisodeID: id, Start: start, End: end}
 	}
 	request := duration.Request{Episode: interval(0, math.Min(mediaDuration, a.DurationSec)), ScoredWindow: interval(scored.StartSec, scored.EndSec),
-		Events: []duration.Event{{Interval: interval(h.StartSec, h.EndSec), Verified: true}}, TargetSeconds: o.ExportDurationSec, FPS: o.ExportFPS}
+		Events: []duration.Event{{Interval: interval(h.StartSec, h.EndSec), Verified: true}}, TargetSeconds: o.ExportDurationSec,
+		MinSeconds: o.ExportMinDurationSec, MaxSeconds: o.ExportMaxDurationSec, FPS: o.ExportFPS}
 	// Only measured silence/pauses confer cut permission. Never manufacture source edges.
 	for _, group := range [][]domain.AudioInterval{a.Silence, a.Pauses} {
 		for _, cut := range group {
@@ -237,6 +247,6 @@ func ensureExportRejection(evaluation *domain.CandidateEvaluation, diagnostics *
 
 func rejectExportDuration(decision *domain.EventDecision, diagnostics *[]string) {
 	decision.Outcome = "highlight_export_unachievable"
-	decision.Reason = "highlight_export_unachievable: no evidenced fixed-duration proposal passed reconfirmation"
+	decision.Reason = "highlight_export_unachievable: no evidenced duration proposal passed reconfirmation"
 	*diagnostics = append(*diagnostics, decision.Reason)
 }

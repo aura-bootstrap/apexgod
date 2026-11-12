@@ -85,7 +85,7 @@ func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain
 	diagnostics := []string{}
 	evaluation := domain.CandidateEvaluation{Highlights: []domain.HighlightSegment{}, Decisions: []domain.EventDecision{}}
 	finish := func() candidateResult {
-		if options.ExportDurationSec > 0 {
+		if hasExportDurationPlan(options) {
 			ensureExportRejection(&evaluation, &diagnostics)
 		}
 		return candidateResult{evaluation: evaluation, diagnostics: diagnostics}
@@ -165,7 +165,7 @@ func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain
 			diagnostics = append(diagnostics, current.Reason)
 			continue
 		}
-		if options.ExportDurationSec > 0 {
+		if hasExportDurationPlan(options) {
 			var confirmed bool
 			highlight, confirmed = confirmExportDuration(ctx, currentEpisode, episodeDir, currentTranscript, candidate, episodeAudio, episodeAudio.DurationSec, candidateIndex, eventIndex, options, dependencies, highlight, event, domain.AudioInterval{StartSec: candidate.Segment.StartSec, EndSec: candidate.Segment.EndSec})
 			if !confirmed {

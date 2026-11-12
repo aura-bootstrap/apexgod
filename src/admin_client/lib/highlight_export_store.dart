@@ -93,7 +93,7 @@ class HighlightExportStore extends ChangeNotifier {
 
   void createDraft() {
     if (_disposed || busy || !missing || draft.isNotEmpty) return;
-    _setDraft(const HighlightExportPolicy(min: 20, defaultSeconds: 60, max: 120));
+    _setDraft(const HighlightExportPolicy(min: 3, defaultSeconds: 60, max: 60));
     error = feedback = '';
     notifyListeners();
   }
@@ -115,7 +115,7 @@ class HighlightExportStore extends ChangeNotifier {
     final policy = values.contains(null) ? null : HighlightExportPolicy(
         min: values[0]!, defaultSeconds: values[1]!, max: values[2]!);
     if (policy == null || policy.validate() != null || (current == null && !missing)) {
-      error = '时长必须为整数秒，满足 1 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 600；缺策略时请先新建策略';
+      error = '时长必须为整数秒，满足 3 ≤ 最小 ≤ 默认 ≤ 最大 ≤ 60；缺策略时请先新建策略';
       notifyListeners();
       return false;
     }

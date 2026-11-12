@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"fengshen-slicer/generation_server/highlight/analysis"
 	"fengshen-slicer/generation_server/highlight/audio"
 	"fengshen-slicer/generation_server/highlight/catalog"
 	"fengshen-slicer/generation_server/highlight/domain"
@@ -106,6 +107,7 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	if err != nil {
 		return StreamResult{}, err
 	}
+	options.Target = analysis.EffectiveTarget(options.Target, len(episodes), options.MinHighlightsPerEpisode)
 
 	store := catalog.NewStreamStore(request.WorkDir)
 	executionSHA256, err := request.Execution.StreamIdentitySHA256()
@@ -174,9 +176,11 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	defer sequencer.CloseAndWait()
 
 	summarySeed := domain.NewAnalysisSummary(len(episodes), options.MinHighlightScore, options.MinCompletenessScore)
-	summarySeed.Target = request.Target
+	summarySeed.Target = options.Target
 	coordinator, err := pipeline.NewTargetCoordinator(store, pipeline.TargetCoordinatorOptions{
-		Target:                  request.Target,
+		Target:                  options.Target,
+		EpisodeCount:            len(episodes),
+		MinHighlightsPerEpisode: options.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: options.MaxHighlightsPerEpisode,
 		Analysis:                options.Analysis,
 		Summary:                 summarySeed,
@@ -245,6 +249,14 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	}
 	if summary.TargetShortfall > 0 {
 		warnings = append(warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", summary.TargetShortfall))
+	}
+	if outcome.Exhausted {
+		shortfalls := coordinator.EpisodeMinimumShortfalls()
+		for episode := 1; episode <= len(episodes); episode++ {
+			if missing := shortfalls[episode]; missing > 0 {
+				warnings = append(warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", episode, missing))
+			}
+		}
 	}
 
 	state := catalog.StreamAnalysisState{

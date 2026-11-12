@@ -109,7 +109,8 @@ func responseErrorCode(t *testing.T, response *httptest.ResponseRecorder) ErrorC
 func TestAudioTextPublicConfigMatchesBillingAndLegacyWire(t *testing.T) {
 	config := DefaultPublicConfig()
 	if config.AnalysisChain != "audio_text_v1" || config.AudioFeatureSchema != "audio_features_v1" ||
-		config.Provider != scoring.ProviderDeepSeek || config.BaseURL != scoring.DeepSeekBaseURL || config.Model != "deepseek-chat" || config.VisionEnabled {
+		config.Provider != scoring.ProviderDeepSeek || config.BaseURL != scoring.DeepSeekBaseURL || config.Model != "deepseek-chat" || config.VisionEnabled ||
+		config.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("Billing audio-text defaults are not mirrored: %+v", config)
 	}
 	payload, err := json.Marshal(config)
@@ -123,7 +124,7 @@ func TestAudioTextPublicConfigMatchesBillingAndLegacyWire(t *testing.T) {
 	for _, field := range []string{
 		"analysis_chain", "audio_feature_schema", "candidate_min_sec", "candidate_target_sec", "candidate_max_sec",
 		"long_shot_step_sec", "min_candidate_start_gap_sec", "statement_pause_sec", "max_context_expansion_sec",
-		"max_event_duration_sec", "max_highlights_per_episode", "candidate_workers",
+		"max_event_duration_sec", "min_highlights_per_episode", "max_highlights_per_episode", "candidate_workers",
 	} {
 		if _, present := object[field]; !present {
 			t.Errorf("public config lost Billing field %q: %s", field, payload)
@@ -142,15 +143,40 @@ func TestAudioTextPublicConfigMatchesBillingAndLegacyWire(t *testing.T) {
 			t.Errorf("audio-text cloud vision was accepted for %s", provider)
 		}
 	}
+	config.MinHighlightsPerEpisode = 2
+	roundTripPayload, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip PublicConfig
+	if err := decodeOne(bytes.NewReader(roundTripPayload), &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if roundTrip.MinHighlightsPerEpisode != 2 {
+		t.Fatalf("minimum did not survive JSON round trip: %+v", roundTrip)
+	}
+	var merged PublicConfig
+	if err := decodeOne(strings.NewReader(`{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1"}`), &merged); err != nil {
+		t.Fatal(err)
+	}
+	if merged.MinHighlightsPerEpisode != 1 {
+		t.Fatalf("missing minimum did not default to one: %+v", merged)
+	}
 	legacy := legacyPublicConfig()
 	legacyPayload, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"analysis_chain", "audio_feature_schema"} {
+	for _, field := range []string{"analysis_chain", "audio_feature_schema", "min_highlights_per_episode"} {
 		if bytes.Contains(legacyPayload, []byte(field)) {
 			t.Errorf("legacy wire gained %s: %s", field, legacyPayload)
 		}
+	}
+	var rejectedLegacy PublicConfig
+	withMinimum := append([]byte(nil), legacyPayload[:len(legacyPayload)-1]...)
+	withMinimum = append(withMinimum, []byte(`,"min_highlights_per_episode":1}`)...)
+	if err := decodeOne(bytes.NewReader(withMinimum), &rejectedLegacy); err == nil || !strings.Contains(err.Error(), "min_highlights_per_episode") {
+		t.Fatalf("legacy minimum field was accepted: %v", err)
 	}
 	legacy.AnalysisChain = AnalysisChainLegacyContactSheetV1
 	explicitLegacy, err := json.Marshal(legacy)
@@ -689,6 +715,9 @@ func TestDefaultFactoryUsesSharedScoringService(t *testing.T) {
 
 func TestStreamPublicConfigDefaultsMergeAndExplicitZero(t *testing.T) {
 	config := DefaultStreamPublicConfig()
+	if config.MinHighlightsPerEpisode != 1 {
+		t.Fatalf("stream minimum default = %d, want 1", config.MinHighlightsPerEpisode)
+	}
 	payload, err := json.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
@@ -770,6 +799,9 @@ func TestStreamPublicConfigValidationAndLegacyWire(t *testing.T) {
 		{name: "VAD absolute thresholds", mutate: func(config *PublicConfig) { config.VADAbsoluteExitDBFS = config.VADAbsoluteEnterDBFS + 1 }},
 		{name: "pitch bounds", mutate: func(config *PublicConfig) { config.PitchMaxHz = config.PitchMinHz }},
 		{name: "candidate limit", mutate: func(config *PublicConfig) { config.MaxCandidatesPerEpisode = -1 }},
+		{name: "zero minimum", mutate: func(config *PublicConfig) { config.MinHighlightsPerEpisode = 0 }},
+		{name: "minimum above range", mutate: func(config *PublicConfig) { config.MinHighlightsPerEpisode = 10000 }},
+		{name: "minimum exceeds maximum", mutate: func(config *PublicConfig) { config.MinHighlightsPerEpisode = config.MaxHighlightsPerEpisode + 1 }},
 		{name: "non finite", mutate: func(config *PublicConfig) { config.OverlapMinConfidence = math.NaN() }},
 		{name: "infinite", mutate: func(config *PublicConfig) { config.StreamFinalizeDelaySec = math.Inf(1) }},
 	} {
@@ -788,7 +820,7 @@ func TestStreamPublicConfigValidationAndLegacyWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range append([]string{"analysis_chain", "audio_feature_schema"}, publicStreamOnlyFieldNames...) {
+	for _, field := range append([]string{"analysis_chain", "audio_feature_schema", "min_highlights_per_episode"}, publicStreamOnlyFieldNames...) {
 		if bytes.Contains(payload, []byte(`"`+field+`"`)) {
 			t.Errorf("legacy wire 增加字段 %s: %s", field, payload)
 		}
@@ -804,6 +836,7 @@ func TestStreamPublicConfigValidationAndLegacyWire(t *testing.T) {
 
 func TestResolveStreamPublicConfigSnapshotRoundTrip(t *testing.T) {
 	config := DefaultStreamPublicConfig()
+	config.MinHighlightsPerEpisode = 2
 	config.StreamFinalizeDelaySec = 0
 	config.StreamTimestampToleranceSec = 0
 	config.VADEnterOffsetDB = 0

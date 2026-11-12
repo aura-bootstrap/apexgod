@@ -12,8 +12,8 @@ import (
 	"regexp"
 	"strings"
 
-	"fengshen-slicer/generation_server/highlight/domain"
 	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/generation_server/highlight/domain"
 )
 
 const (
@@ -65,6 +65,7 @@ type AnalysisConfig struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
+	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
 
@@ -216,7 +217,7 @@ func LegacyAnalysisDefaults() AnalysisConfig {
 		StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
 		MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
 		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-		DuplicateOverlapRatio: 0.5, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
+		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
 	}
 }
 
@@ -281,6 +282,8 @@ func DefaultConfig() Config {
 func legacyConfigDefaults() Config {
 	config := DefaultConfig()
 	config.Analysis = LegacyAnalysisDefaults()
+	// 新字段不属于旧视觉协议；零值配合 omitempty 保持其 JSON 与 Ref 哈希不变。
+	config.Analysis.MinHighlightsPerEpisode = 0
 	config.AnalysisChain = ""
 	config.AudioFeatureSchema = ""
 	config.PromptVersion = ""
@@ -421,6 +424,14 @@ func (c Config) Validate() error {
 	}
 	if a.MaxHighlightsPerEpisode < 1 || a.MaxHighlightsPerEpisode > 9999 || a.CandidateWorkers < 1 || a.CandidateWorkers > 4 {
 		return fieldError("analysis.candidate_workers", "每集限额须为 1..9999，candidate_workers 须为 1..4")
+	}
+	if domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) {
+		if a.MinHighlightsPerEpisode < 1 || a.MinHighlightsPerEpisode > 9999 {
+			return fieldError("analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+		}
+		if a.MinHighlightsPerEpisode > a.MaxHighlightsPerEpisode {
+			return fieldError("analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
+		}
 	}
 	if a.MaxCandidatesPerEpisode < 0 || a.MaxCandidatesPerEpisode > 9999 {
 		return fieldError("analysis.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")
