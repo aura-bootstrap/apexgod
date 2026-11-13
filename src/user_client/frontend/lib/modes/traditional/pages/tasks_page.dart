@@ -381,11 +381,6 @@ class _TaskCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(foregroundColor: t.danger),
               ),
             ]),
-            if (tk.highlightExecution?.frozenExport != null) ...[
-              const SizedBox(height: 8),
-              Text(tk.highlightExecution!.executionLabel,
-                  style: TextStyle(fontSize: 11, color: t.dim)),
-            ],
             if (tk.customMaster) ...[
               const SizedBox(height: 8),
               Text('母版: ${tk.masterFile}',

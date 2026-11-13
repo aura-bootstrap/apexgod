@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -229,5 +232,36 @@ void main() {
     expect(find.text('出片 0/最多 10 · 失败 1'), findsOneWidget);
     expect(find.text('出片 3/3 · 失败 1'), findsOneWidget);
     expect(state.taskList.last.progress, 1.0);
+  });
+
+  testWidgets('任务页:中心快照卡片不显示执行摘要行', (t) async {
+    final state = makeState();
+    final policy = <String, dynamic>{
+      'schema': 1,
+      'export_duration_seconds': <String, dynamic>{'min': 3, 'max': 60, 'default': 60},
+    };
+    state.taskList = [TaskInfo.fromJson({
+      'id': 17, 'name': '冻结高光', 'task_mode': 'highlight', 'target': 1,
+      'params_json': jsonEncode({'highlight_center_execution': {
+        'schema': 2, 'model_execution': 'center', 'score_route': 'center',
+        'analysis_chain': highlightAudioTextStreamChain,
+        'audio_feature_schema': highlightAudioFeatureSchema,
+        'prompt_version': highlightAudioTextPrompt, 'vision_enabled': false,
+        'export': {
+          'duration_sec': 37,
+          'policy': policy,
+          'policy_ref': {
+            'kind': 'highlight_export', 'version': 1,
+            'sha256': sha256.convert(utf8.encode(jsonEncode(policy))).toString(),
+          },
+        },
+      }}),
+    })];
+    expect(state.taskList.single.highlightExecution?.frozenExport, isNotNull);
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    expect(find.text('#17 冻结高光'), findsOneWidget);
+    expect(find.textContaining('本机模型中心'), findsNothing);
+    expect(find.textContaining('单集连续区间'), findsNothing);
   });
 }
