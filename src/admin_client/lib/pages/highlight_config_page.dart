@@ -67,28 +67,31 @@ class HighlightConfigPage extends StatelessWidget {
               group: HighlightConfigGroup.window,
             ),
           ),
-          ConfigWorkspaceSection(
-            id: 'highlight-stream',
-            title: '流式 ASR 稳定提交',
-            caption: '仅 audio_text_stream_v1 使用；稳定语句满足连续轮数、时间戳容差与后续音频延迟后才提交',
-            icon: Icons.stream,
-            accent: AppAccent.warning,
-            child: HighlightConfigSection(
-              store: store,
-              group: HighlightConfigGroup.stream,
+          if (highlightGroupAvailable(store.data, HighlightConfigGroup.stream))
+            ConfigWorkspaceSection(
+              id: 'highlight-stream',
+              title: '流式 ASR 稳定提交',
+              caption: '仅 audio_text_stream_v1 使用；稳定语句满足连续轮数、时间戳容差与后续音频延迟后才提交',
+              icon: Icons.stream,
+              accent: AppAccent.warning,
+              child: HighlightConfigSection(
+                store: store,
+                group: HighlightConfigGroup.stream,
+              ),
             ),
-          ),
-          ConfigWorkspaceSection(
-            id: 'highlight-local-audio',
-            title: '本地音频检测',
-            caption: 'VAD、音高与重叠说话阈值仅进入公开流式指标，不包含本机路径、原始音频或秘密',
-            icon: Icons.graphic_eq,
-            accent: AppAccent.violet,
-            child: HighlightConfigSection(
-              store: store,
-              group: HighlightConfigGroup.localAudio,
+          if (highlightGroupAvailable(
+              store.data, HighlightConfigGroup.localAudio))
+            ConfigWorkspaceSection(
+              id: 'highlight-local-audio',
+              title: '本地音频检测',
+              caption: 'VAD、音高与重叠说话阈值仅进入公开流式指标，不包含本机路径、原始音频或秘密',
+              icon: Icons.graphic_eq,
+              accent: AppAccent.violet,
+              child: HighlightConfigSection(
+                store: store,
+                group: HighlightConfigGroup.localAudio,
+              ),
             ),
-          ),
         ],
       ),
     );

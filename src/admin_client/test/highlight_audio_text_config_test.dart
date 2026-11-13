@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/highlight_params.dart';
+import 'package:fengshen_admin_client/pages/highlight_config_page.dart';
 import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
@@ -222,7 +223,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('链选择启用完整流式控件，零值可保存且非法值由服务端拒绝', (tester) async {
+  testWidgets('链选择决定流式控件显隐，零值可保存且非法值由服务端拒绝', (tester) async {
     final api = HighlightParamsApi();
     api.values[ConfigTrack.v2] = (
       3,
@@ -243,8 +244,15 @@ void main() {
       ).initialValue,
       highlightAnalysisChainAudioTextV1,
     );
-    expect(_fieldEnabled(tester, 'stream_window_sec'), isFalse);
-    expect(_fieldEnabled(tester, 'max_candidates_per_episode'), isFalse);
+    // 批处理链读不到流式参数：整组隐藏，不留不可编辑的灰框。
+    for (final key in highlightExtendedConfigKeys) {
+      expect(
+        find.byKey(Key('highlight-field-$key')),
+        findsNothing,
+        reason: key,
+      );
+    }
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsOneWidget);
     expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
     expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isTrue);
 
@@ -253,6 +261,7 @@ void main() {
     await tester.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
     await tester.pumpAndSettle();
     expect(highlightIsStreaming(state.paramsV2.data), isTrue);
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     for (final key in highlightExtendedConfigKeys) {
       expect(_fieldEnabled(tester, key), isTrue, reason: key);
     }
@@ -504,6 +513,71 @@ void main() {
       );
     }
     expect(billing.tracks.every((track) => track == 'v2'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('批处理链下整页隐藏流式分组与导航，切链后恢复', (tester) async {
+    final api = HighlightParamsApi();
+    api.values[ConfigTrack.v2] = (
+      2,
+      jsonEncode({
+        'highlight': highlightDomainFixture(
+          chain: highlightAnalysisChainAudioTextV1,
+        ),
+      }),
+    );
+    final state = await highlightLoggedState(api);
+    addTearDown(state.dispose);
+    await state.paramsV2.ensureLoaded();
+    tester.view.physicalSize = const Size(1440, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(body: HighlightConfigPage(store: state.paramsV2)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('config-section-nav-highlight-stream')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('config-section-nav-highlight-local-audio')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('config-section-nav-highlight-quality')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsOneWidget);
+    expect(
+      find.byKey(const Key('highlight-field-max_candidates_per_episode')),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const Key('highlight-analysis_chain')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('config-section-nav-highlight-stream')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('config-section-nav-highlight-local-audio')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('highlight-field-stream_window_sec')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
