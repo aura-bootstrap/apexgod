@@ -41,7 +41,7 @@ const navWorkspace = [
 /// navConfig 全量表保留作页元数据(图标/标签),渲染时按启用集过滤。
 const navConfig = [
   NavItem('master', '前段切片', Icons.link),
-  NavItem('clip', '取段与包装', Icons.content_cut),
+  NavItem('clip', '取段包装', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
