@@ -138,15 +138,15 @@ void main() {
     expect(state.openCLStatusLabel, 'OpenCL 检查中…');
 
     await Future<void>.delayed(const Duration(milliseconds: 1700));
-    expect(toolCalls, 4);
+    expect(toolCalls, greaterThanOrEqualTo(4));
     expect(state.ffmpegStatusLabel, 'FFmpeg 已连接');
     expect(state.openCLStatusLabel, 'OpenCL 可用');
 
     await Future<void>.delayed(const Duration(milliseconds: 600));
-    expect(toolCalls, 4);
+    expect(toolCalls, greaterThanOrEqualTo(4));
   });
 
-  test('resource usage polls only while tasks are running', () async {
+  test('resource usage keeps polling at idle while engine ready', () async {
     var active = true;
     var toolCalls = 0;
     final mock = MockClient((request) async {
@@ -204,13 +204,13 @@ void main() {
 
     active = false;
     await state.refreshRunState();
-    expect(state.ffmpegCpuUsage, 0);
-    expect(state.ffmpegGpuUsage, 0);
-    expect(state.ffmpegMemUsage, 0);
-    expect(state.ffmpegProcessCount, 0);
-    final stoppedCalls = toolCalls;
+    expect(state.ffmpegCpuUsage, 12.5);
+    expect(state.ffmpegGpuUsage, 34.5);
+    expect(state.ffmpegMemUsage, 56.5);
+    expect(state.ffmpegProcessCount, 2);
+    final idleCalls = toolCalls;
     await Future<void>.delayed(const Duration(milliseconds: 1050));
-    expect(toolCalls, stoppedCalls);
+    expect(toolCalls, greaterThan(idleCalls));
   });
 
   test('job SSE event merges its job snapshot into task state', () {

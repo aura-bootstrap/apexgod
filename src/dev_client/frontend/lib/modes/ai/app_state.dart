@@ -149,6 +149,7 @@ class AppState extends ChangeNotifier {
     } finally {
       toolsStatusChecked = true;
       _toolsStatusInFlight = false;
+      _syncResourceUsagePolling();
       notifyListeners();
     }
   }
@@ -160,9 +161,10 @@ class AppState extends ChangeNotifier {
     ffmpegProcessCount = (status['process_count'] as num?)?.toInt() ?? 0;
   }
 
+  // 状态栏=整机资源监控:运行中或引擎就绪即持续采样,空闲不归零。
   void _syncResourceUsagePolling() {
     if (_closing) return;
-    if (running) {
+    if (running || ffmpegReady) {
       if (_resourceUsageTimer != null) return;
       unawaited(_refreshResourceUsage());
       _resourceUsageTimer = Timer.periodic(
@@ -180,7 +182,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _refreshResourceUsage() async {
-    if (_closing || _resourceUsageInFlight || !running) return;
+    if (_closing || _resourceUsageInFlight || !(running || ffmpegReady)) return;
     _resourceUsageInFlight = true;
     try {
       _applyResourceUsage(await client.toolsStatus());

@@ -81,10 +81,9 @@ void main() {
     state.dispose();
   });
 
-  testWidgets('运行时每秒刷新资源占用,空闲后立即归零', (t) async {
+  testWidgets('每秒刷新整机资源占用,空闲后持续采样不归零', (t) async {
     final client = _ResourceClient();
     final state = AppState(client);
-    addTearDown(state.dispose);
 
     await state.refreshRunState();
     await t.pump();
@@ -102,14 +101,16 @@ void main() {
     expect(state.ffmpegProcessCount, 3);
 
     client.isRunning = false;
+    state.ffmpegReady = true;
     await state.refreshRunState();
-    expect(state.ffmpegCpuUsage, 0);
-    expect(state.ffmpegGpuUsage, 0);
-    expect(state.ffmpegMemUsage, 0);
-    expect(state.ffmpegProcessCount, 0);
+    expect(state.ffmpegCpuUsage, 51.2);
+    expect(state.ffmpegGpuUsage, 67.8);
+    expect(state.ffmpegMemUsage, 12.3);
+    expect(state.ffmpegProcessCount, 3);
 
     await t.pump(const Duration(seconds: 1));
-    expect(client.ffmpegCalls, 2);
+    expect(client.ffmpegCalls, 3);
+    state.dispose();
   });
 
   testWidgets('状态栏同时显示动态 CPU、GPU 和 MEM 百分比', (t) async {
@@ -240,7 +241,6 @@ void main() {
       ..ffmpegReady = true
       ..ffmpegPhase = 'ready'
       ..ffmpegInfo = 'ffmpeg 就绪(内置)';
-    addTearDown(state.dispose);
     await state.refreshFFmpeg();
 
     await t.pumpWidget(MaterialApp(
@@ -269,5 +269,6 @@ void main() {
     await t.pump(const Duration(milliseconds: 900));
     expect(find.byKey(const ValueKey('usage-bubble-CPU')), findsNothing);
     expect(t.takeException(), isNull);
+    state.dispose();
   });
 }
