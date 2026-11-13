@@ -192,7 +192,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('clip', '裁剪', '每版取段与首尾包装:裁剪/片头片尾/转场/选段避让(本机可调,随任务快照固化)', [
+  ConfigPage('clip', '取段与包装', '每版取段与首尾包装:裁剪/片头片尾/转场/选段避让(本机可调,随任务快照固化)', [
     FieldGroup('裁剪', '不裁剪 / 窗口 / 乱序重组', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],

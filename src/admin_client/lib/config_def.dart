@@ -236,7 +236,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('clip', '裁剪', '普通切片取段与首尾包装:裁剪/片头片尾/转场/选段避让(服务端参数库下发)', [
+  ConfigPage('clip', '取段与包装', '普通切片取段与首尾包装:裁剪/片头片尾/转场/选段避让(服务端参数库下发)', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef(
         'clip.cropping.mode',

@@ -290,7 +290,7 @@ class _AdminShellState extends State<AdminShell> {
         _NavItem(
           'v2:clip',
           Icons.content_cut,
-          '裁剪',
+          '取段与包装',
           () => ConfigFormPage(
             key: const ValueKey('v2:clip'),
             store: st.paramsV2,
