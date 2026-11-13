@@ -223,20 +223,16 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('资源徽章颜色为固定热力 ramp,与主题无关', () {
-    const teal = Color(0xFF2DD4BF);
-    const green = Color(0xFF34D399);
-    const amber = Color(0xFFFBBF24);
-    const orange = Color(0xFFFB923C);
+  test('资源徽章颜色为固定蓝黄红渐变,与主题无关', () {
+    const blue = Color(0xFF3B82F6);
+    const yellow = Color(0xFFFACC15);
     const red = Color(0xFFEF4444);
-    const redDeep = Color(0xFFDC2626);
-    expect(usageBadgeColor(0), teal);
-    expect(usageBadgeColor(30), green);
-    expect(usageBadgeColor(60), amber);
-    expect(usageBadgeColor(80), orange);
-    expect(usageBadgeColor(92), red);
-    expect(usageBadgeColor(100), redDeep);
-    expect(usageBadgeColor(50), isNot(usageBadgeColor(0)));
+    expect(usageBadgeColor(0), blue);
+    expect(usageBadgeColor(35), blue);
+    expect(usageBadgeColor(60), yellow);
+    expect(usageBadgeColor(85), red);
+    expect(usageBadgeColor(100), red);
+    expect(usageBadgeColor(50), isNot(blue));
     expect(usageBadgeColor(-1), usageBadgeColor(0));
     expect(usageBadgeColor(101), usageBadgeColor(100));
   });
