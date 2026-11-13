@@ -878,14 +878,31 @@ Widget buildFieldControl({
         ),
       );
     case FieldKind.dropdown:
-      return FieldShell(
+      final dropdown = DropdownField(
         def: def,
-        child: DropdownField(
-          def: def,
-          value: value?.toString() ?? '',
-          onChanged: (v) => onChanged(def.key, v),
-        ),
+        value: value?.toString() ?? '',
+        onChanged: (v) => onChanged(def.key, v),
       );
+      if (def.key == 'clip.cropping.mode') {
+        // 开关 off=full;下拉置灰但开关须保持可点,故不走 fieldDisabled 整字段包裹
+        final on = value != null && value.toString() != 'full';
+        return FieldShell(
+          def: def,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            BoolField(
+              def: def,
+              value: on,
+              onChanged: (v) => onChanged(def.key, v ? 'window' : 'full'),
+            ),
+            const SizedBox(height: 9),
+            on
+                ? dropdown
+                : IgnorePointer(
+                    child: Opacity(opacity: 0.45, child: dropdown)),
+          ]),
+        );
+      }
+      return FieldShell(def: def, child: dropdown);
     case FieldKind.multiline:
       return FieldShell(
         def: def,

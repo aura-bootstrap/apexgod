@@ -110,6 +110,10 @@ void main() {
       'window': '连续窗口',
       'shuffle': '随机分段',
     }.entries) {
+      if (getPath(state.config, 'clip.cropping.mode') == 'full') {
+        await t.tap(find.byType(Switch).first);
+        await t.pumpAndSettle();
+      }
       await t.tap(find.byType(DropdownField));
       await t.pumpAndSettle();
       await t.tap(find.text(entry.value).last);
@@ -142,7 +146,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('跟随服务端'), findsNothing);
     expect(find.text('完整视频（不裁剪）'), findsOneWidget);
-    expect(find.text('已关闭'), findsNWidgets(2)); // 片头/片尾拼接开关
+    expect(find.text('已关闭'), findsNWidgets(3)); // 裁剪/片头/片尾开关
     for (final s in t.widgetList<Switch>(find.byType(Switch))) {
       expect(s.value, isFalse);
     }
