@@ -218,11 +218,11 @@ void main() {
         expect(gradient.end, Alignment.bottomRight);
         final tokens = Theme.of(t.element(finder)).extension<AppTokens>()!;
         expect(gradient.colors, [
-          Color.lerp(tokens.surface, tokens.primarySoft, .35)!,
-          Color.lerp(tokens.surface, tokens.primarySoft, .68)!,
-          tokens.primarySoft,
+          Color.lerp(tokens.surface, tokens.primarySoft, .45)!,
+          Color.lerp(tokens.primarySoft, tokens.primary, .14)!,
         ]);
-        expect(gradient.stops, const [0.0, 0.55, 1.0]);
+        final rowInk = Color.lerp(tokens.dim, tokens.ink, .35)!;
+        expect(t.widget<Text>(find.textContaining('机器码 ')).style?.color, rowInk);
         palettes.add(gradient.colors.join('|'));
         expect(t.takeException(), isNull);
       }

@@ -23,6 +23,8 @@ class LicenseCard extends StatelessWidget {
     final t = context.tokens;
     final ck = state.cardkey;
     final hasError = state.cardkeyError.isNotEmpty;
+    // 方案 C 底色渐深,11px 正文用 dim→ink 35% 保住六套主题对比度≥4.5
+    final rowInk = Color.lerp(t.dim, t.ink, .35)!;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -30,11 +32,9 @@ class LicenseCard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.lerp(t.surface, t.primarySoft, .35)!,
-            Color.lerp(t.surface, t.primarySoft, .68)!,
-            t.primarySoft,
+            Color.lerp(t.surface, t.primarySoft, .45)!,
+            Color.lerp(t.primarySoft, t.primary, .14)!,
           ],
-          stops: const [0.0, 0.55, 1.0],
         ),
         border: Border.all(color: t.primary.withValues(alpha: .55), width: 1.4),
         borderRadius: BorderRadius.circular(10),
@@ -88,14 +88,14 @@ class LicenseCard extends StatelessWidget {
         ] else ...[
           if (ck.isActive) ...[
             Text('授权码 ${ck.cardKey}',
-                style: TextStyle(fontSize: 11, color: t.dim),
+                style: TextStyle(fontSize: 11, color: rowInk),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
             // 机器码为前 16 位分组明文 XXXX-XXXX-XXXX-XXXX(不打码,引擎出口已大写,
             // toUpperCase 幂等)。19 字符 @11px ≈ 125px < 208px 内容宽,单行放得下。
             Text('机器码 ${ck.machineHash.toUpperCase()}',
-                style: TextStyle(fontSize: 11, color: t.dim),
+                style: TextStyle(fontSize: 11, color: rowInk),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
@@ -103,7 +103,7 @@ class LicenseCard extends StatelessWidget {
                 ck.expiresLabel.isEmpty
                     ? '有效期 未知'
                     : '有效期 ${ck.expiresLabel} 到期',
-                style: TextStyle(fontSize: 11, color: t.dim),
+                style: TextStyle(fontSize: 11, color: rowInk),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
           ] else ...[
@@ -112,7 +112,7 @@ class LicenseCard extends StatelessWidget {
                 TextSpan(children: [
                   TextSpan(
                       text: '授权码 ',
-                      style: TextStyle(fontSize: 11, color: t.dim)),
+                      style: TextStyle(fontSize: 11, color: rowInk)),
                   TextSpan(
                       text: '待激活',
                       style: TextStyle(
@@ -124,7 +124,7 @@ class LicenseCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
             Text('机器码 ${ck.machineHash.toUpperCase()}',
-                style: TextStyle(fontSize: 11, color: t.dim),
+                style: TextStyle(fontSize: 11, color: rowInk),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
@@ -132,7 +132,7 @@ class LicenseCard extends StatelessWidget {
                 TextSpan(children: [
                   TextSpan(
                       text: '有效期 ',
-                      style: TextStyle(fontSize: 11, color: t.dim)),
+                      style: TextStyle(fontSize: 11, color: rowInk)),
                   TextSpan(
                       text: '激活后显示',
                       style: TextStyle(
