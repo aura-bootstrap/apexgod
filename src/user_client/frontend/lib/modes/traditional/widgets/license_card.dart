@@ -23,16 +23,18 @@ class LicenseCard extends StatelessWidget {
     final t = context.tokens;
     final ck = state.cardkey;
     final hasError = state.cardkeyError.isNotEmpty;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: isDark
-              ? const [Color(0xFF1A2438), Color(0xFF14291F)]
-              : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)],
+          colors: [
+            Color.lerp(t.surface, t.primarySoft, .35)!,
+            Color.lerp(t.surface, t.primarySoft, .68)!,
+            t.primarySoft,
+          ],
+          stops: const [0.0, 0.55, 1.0],
         ),
         border: Border.all(color: t.primary.withValues(alpha: .55), width: 1.4),
         borderRadius: BorderRadius.circular(10),

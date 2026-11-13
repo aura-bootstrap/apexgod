@@ -181,10 +181,11 @@ void main() {
     expect(activeSize, inactiveSize);
   });
 
-  testWidgets('授权卡几何与 r2 渐变冻结，六套主题保持一致', (t) async {
+  testWidgets('授权卡几何冻结，渐变随六套主题派生', (t) async {
     final st = AppState(_FakeClient());
     addTearDown(st.dispose);
     Size? baseline;
+    final palettes = <String>{};
     for (final brightness in Brightness.values) {
       for (final color in ThemeColor.values) {
         await t.pumpWidget(MaterialApp(
@@ -214,11 +215,18 @@ void main() {
         final gradient = decoration.gradient! as LinearGradient;
         expect(gradient.begin, Alignment.topLeft);
         expect(gradient.end, Alignment.bottomRight);
-        expect(gradient.colors, brightness == Brightness.dark
-            ? const [Color(0xFF1A2438), Color(0xFF14291F)]
-            : const [Color(0xFFF2F5FF), Color(0xFFEAF7F0)]);
+        final tokens = Theme.of(t.element(finder)).extension<AppTokens>()!;
+        expect(gradient.colors, [
+          Color.lerp(tokens.surface, tokens.primarySoft, .35)!,
+          Color.lerp(tokens.surface, tokens.primarySoft, .68)!,
+          tokens.primarySoft,
+        ]);
+        expect(gradient.stops, const [0.0, 0.55, 1.0]);
+        palettes.add(gradient.colors.join('|'));
         expect(t.takeException(), isNull);
       }
     }
+    // 写死颜色同样能满足上面的逐主题断言,这里确保六套主题真的各不相同
+    expect(palettes.length, 6);
   });
 }
