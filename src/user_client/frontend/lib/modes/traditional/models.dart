@@ -189,7 +189,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ], serverManaged: true),
-  ConfigPage('clip', '裁剪', '选择裁剪模式与截取时长，修改后保存配置，再新建任务', [
+  ConfigPage('clip', '裁剪', '普通切片取段与首尾包装:裁剪模式/截取时长/片头片尾(保存后新建任务生效)', [
     FieldGroup('裁剪', '完整视频 / 连续窗口 / 随机分段', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
