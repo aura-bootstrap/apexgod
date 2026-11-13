@@ -49,7 +49,7 @@ class AppShell extends StatelessWidget {
     required this.currentNav,
     required this.onNav,
     required this.child,
-    this.themeColor = ThemeColor.purple,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
     required this.workMode,
     required this.onSwitchWorkMode,
@@ -457,7 +457,7 @@ class _StatusBar extends StatelessWidget {
     required this.workMode,
     required this.onSwitchWorkMode,
     this.onCheckDeps,
-    this.themeColor = ThemeColor.purple,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
   });
 

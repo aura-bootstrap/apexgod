@@ -42,7 +42,7 @@ class UiSettings {
   }
 
   static Future<ThemeColor> loadThemeColor() async =>
-      ThemeColor.fromWire((await _readAll())['theme_color'], ThemeColor.purple);
+      ThemeColor.fromWire((await _readAll())['theme_color'], ThemeColor.green);
 
   static Future<void> saveThemeColor(ThemeColor color) =>
       _writeAll({'theme_color': color.wire});

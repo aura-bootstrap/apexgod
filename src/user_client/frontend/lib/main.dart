@@ -46,7 +46,7 @@ class FengshenApp extends StatefulWidget {
   final WorkMode initialWorkMode;
   const FengshenApp({
     super.key,
-    this.initialThemeColor = ThemeColor.purple,
+    this.initialThemeColor = ThemeColor.green,
     required this.initialWorkMode,
   });
 
@@ -98,7 +98,7 @@ class MergedRoot extends StatefulWidget {
   const MergedRoot({
     super.key,
     required this.initialWorkMode,
-    this.themeColor = ThemeColor.purple,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
   });
 

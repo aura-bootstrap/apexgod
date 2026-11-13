@@ -53,7 +53,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.brandB,
   });
 
-  /// 浅色(方案 B:ModelSurge Upstream 紫罗兰控制台)。
+  /// 浅色(方案 B:ModelSurge Upstream 翡翠绿控制台)。
   static const light = AppTokens(
     bg: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
@@ -61,10 +61,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFF191C24),
     dim: Color(0xFF58616F),
     faint: Color(0xFF6A7381),
-    primary: Color(0xFF7C3AED),
-    primaryInk: Color(0xFF5B21B6),
-    primarySoft: Color(0xFFE6E1FB),
-    primaryAction: Color(0xFF6D28D9),
+    primary: Color(0xFF16A249),
+    primaryInk: Color(0xFF147638),
+    primarySoft: Color(0xFFDEF2E2),
+    primaryAction: Color(0xFF157E3C),
     onPrimaryAction: Color(0xFFFFFFFF),
     success: Color(0xFF1E9E62),
     successSoft: Color(0xFFE4F6EC),
@@ -77,8 +77,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     violet: Color(0xFF6D28D9),
     violetSoft: Color(0xFFF0EBFF),
     consoleBg: Color(0xFF101623),
-    brandA: Color(0xFF8B5CF6),
-    brandB: Color(0xFF6D28D9),
+    brandA: Color(0xFF16A249),
+    brandB: Color(0xFF147638),
   );
 
   /// 深色(跟随系统)。
@@ -89,10 +89,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFFE9EDF5),
     dim: Color(0xFFB4BDCC),
     faint: Color(0xFF98A2B6),
-    primary: Color(0xFFA78BFA),
-    primaryInk: Color(0xFFD8CCFA),
-    primarySoft: Color(0xFF2A2347),
-    primaryAction: Color(0xFF9E8CFC),
+    primary: Color(0xFF38C276),
+    primaryInk: Color(0xFFA2E6BB),
+    primarySoft: Color(0xFF173626),
+    primaryAction: Color(0xFF38C276),
     onPrimaryAction: Color(0xFF0E1219),
     success: Color(0xFF3FBF7F),
     successSoft: Color(0xFF15362B),
@@ -105,8 +105,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     violet: Color(0xFF9E8CFC),
     violetSoft: Color(0xFF2B2547),
     consoleBg: Color(0xFF0A0F17),
-    brandA: Color(0xFFA78BFA),
-    brandB: Color(0xFF6D28D9),
+    brandA: Color(0xFF38C276),
+    brandB: Color(0xFF147638),
   );
 
   @override
@@ -266,7 +266,8 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFC9D0DD),
+      // 轨道色随主题色派生(主色向卡面混 70%),总进度/子任务进度条整条跟随主题
+      linearTrackColor: Color.lerp(t.primary, t.surface, 0.7),
     ),
     // 滚动条全局常驻:桌面端 Material 默认 thumbVisibility=null(闲置自动隐藏),
     // 用户感知为「滚动条失效」——无可抓滑块、不知页面可滚;主题级钉常驻,

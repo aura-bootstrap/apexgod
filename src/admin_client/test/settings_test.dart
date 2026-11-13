@@ -31,26 +31,26 @@ void main() {
       await temp.delete(recursive: true);
     });
 
-    test('首启默认管理蓝，旧 dark 被忽略且其他设置键保留', () async {
-      expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
+    test('首启默认绿色，旧 dark 被忽略且其他设置键保留', () async {
+      expect(await UiSettings.loadThemeColor(), ThemeColor.green);
 
       await file.writeAsString('{"theme":"dark","other":"keep"}');
-      await UiSettings.saveThemeColor(ThemeColor.green);
+      await UiSettings.saveThemeColor(ThemeColor.purple);
 
-      expect(await UiSettings.loadThemeColor(), ThemeColor.green);
+      expect(await UiSettings.loadThemeColor(), ThemeColor.purple);
       expect(jsonDecode(await file.readAsString()), {
         'theme': 'dark',
-        'theme_color': 'green',
+        'theme_color': 'purple',
         'other': 'keep',
       });
     });
 
-    test('未知主题色回退管理蓝，损坏文件回退默认值', () async {
+    test('未知主题色回退绿色，损坏文件回退默认值', () async {
       await file.writeAsString('{"theme":"dark","theme_color":"unknown"}');
-      expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
+      expect(await UiSettings.loadThemeColor(), ThemeColor.green);
 
       await file.writeAsString('{broken');
-      expect(await UiSettings.loadThemeColor(), ThemeColor.blue);
+      expect(await UiSettings.loadThemeColor(), ThemeColor.green);
     });
   });
 }

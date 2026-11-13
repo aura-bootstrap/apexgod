@@ -33,7 +33,7 @@ class AiRoot extends StatefulWidget {
     this.bootstrap,
     this.onSwitchWorkMode,
     this.onCheckDeps,
-    this.themeColor = ThemeColor.purple,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
     this.onRegisterTeardown,
     this.engineClient,

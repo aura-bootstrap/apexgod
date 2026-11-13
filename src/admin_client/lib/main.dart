@@ -65,7 +65,7 @@ class EngineUnavailableApp extends StatelessWidget {
     super.key,
     required this.message,
     required this.onRetry,
-    this.themeColor = ThemeColor.blue,
+    this.themeColor = ThemeColor.green,
   });
 
   @override
@@ -110,7 +110,7 @@ class AdminApp extends StatefulWidget {
   const AdminApp({
     super.key,
     required this.state,
-    this.initialThemeColor = ThemeColor.blue,
+    this.initialThemeColor = ThemeColor.green,
   });
 
   @override
@@ -191,7 +191,7 @@ class AdminShell extends StatefulWidget {
   const AdminShell({
     super.key,
     required this.state,
-    this.themeColor = ThemeColor.blue,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
     this.onCheckDeps,
     this.initialConfigVersion = 'v2',
@@ -732,7 +732,7 @@ class _StatusBar extends StatelessWidget {
     required this.currentMode,
     required this.onSwitchWorkMode,
     required this.onCheckDeps,
-    this.themeColor = ThemeColor.blue,
+    this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
   });
 

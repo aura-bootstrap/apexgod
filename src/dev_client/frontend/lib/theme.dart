@@ -266,7 +266,8 @@ ThemeData _build(AppTokens t, Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      linearTrackColor: isDark ? const Color(0xFF263040) : const Color(0xFFC9D0DD),
+      // 轨道色随主题色派生(主色向卡面混 70%),总进度/子任务进度条整条跟随主题
+      linearTrackColor: Color.lerp(t.primary, t.surface, 0.7),
     ),
     // 滚动条全局常驻:桌面端 Material 默认 thumbVisibility=null(闲置自动隐藏),
     // 用户感知为「滚动条失效」——无可抓滑块、不知页面可滚;主题级钉常驻,
