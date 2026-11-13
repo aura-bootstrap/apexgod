@@ -445,26 +445,4 @@ class HighlightTaskSnapshot {
 
   bool get isAmbiguous => kind == HighlightSnapshotKind.ambiguous;
   bool get isAudioText => kind == HighlightSnapshotKind.audioText;
-
-  String get executionLabel {
-    if (isAmbiguous) return '执行快照无法判定';
-    switch (kind) {
-      case HighlightSnapshotKind.center:
-        return '本机模型中心 · $analysisChain · ${frozenExport!.summary}'
-            '${localVision ? ' · 中心视觉补充' : ''}';
-      case HighlightSnapshotKind.pending:
-        return '执行位置将在首次运行前固化';
-      case HighlightSnapshotKind.legacy:
-        return '旧版高光执行快照';
-      case HighlightSnapshotKind.audioText:
-        final base = modelExecution == 'local' ? '本地文本模型' : '云端文本模型';
-        final vision = localVision ? ' · 本地视觉补充' : '';
-        final ref = modelExecution == 'cloud'
-            ? ' · ConfigRef ${configRef.track}/v${configRef.version}'
-            : ' · 配置 v${configRef.version}';
-        return '$base · $analysisChain$ref$vision';
-      case HighlightSnapshotKind.ambiguous:
-        return '执行快照无法判定';
-    }
-  }
 }

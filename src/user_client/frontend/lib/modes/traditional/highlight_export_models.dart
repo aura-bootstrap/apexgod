@@ -94,9 +94,6 @@ class HighlightFrozenExport {
     }
     return HighlightFrozenExport._(seconds, response);
   }
-
-  String get summary => '策略 v${policyResponse.policyRef.version}'
-      ' · ${policyResponse.policy.rangeLabel}';
 }
 
 /// Shared by API and state so export fields cannot leak onto legacy routes.

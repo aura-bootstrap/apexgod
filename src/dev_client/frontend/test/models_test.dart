@@ -291,9 +291,8 @@ void main() {
     });
     expect(local.highlightSnapshot!.ambiguous, isFalse);
     expect(local.highlightSnapshot!.localVisionEnabled, isTrue);
-    expect(local.highlightExecutionLabel, contains('本地模型 · 回环'));
-    expect(local.highlightExecutionLabel, contains('独立本地视觉'));
-    expect(local.highlightExecutionLabel, contains('配置 v12'));
+    expect(local.highlightSnapshot!.modelExecution, 'local');
+    expect(local.highlightSnapshot!.version, 12);
 
     final cloud = TaskInfo.fromJson({
       'id': 2,
@@ -302,8 +301,8 @@ void main() {
         'highlight': snapshot('cloud', 'direct', 'volcano'),
       }),
     });
-    expect(cloud.highlightExecutionLabel, contains('开发云端 · Provider 直连'));
-    expect(cloud.highlightExecutionLabel, isNot(contains('本地视觉')));
+    expect(cloud.highlightSnapshot!.modelExecution, 'cloud');
+    expect(cloud.highlightSnapshot!.localVisionEnabled, isFalse);
 
     final cloudWithLocalVision = TaskInfo.fromJson({
       'id': 4,
@@ -322,8 +321,6 @@ void main() {
       }),
     });
     expect(ambiguous.hasAmbiguousHighlightSnapshot, isTrue);
-    expect(ambiguous.highlightExecutionLabel, contains('快照待确认'));
-    expect(ambiguous.highlightExecutionLabel, contains('不使用当前全局配置'));
     expect(TaskInfo.fromJson(const {'task_mode': 'highlight'})
         .hasAmbiguousHighlightSnapshot, isTrue);
   });
@@ -398,7 +395,8 @@ void main() {
     final resumedLocal = await client.taskDetail(local.id);
     expect(resumedLocal.highlightSnapshot!.modelExecution, 'local');
     expect(resumedLocal.highlightSnapshot!.version, local.highlightSnapshot!.version);
-    expect(resumedLocal.highlightExecutionLabel, local.highlightExecutionLabel);
+    expect(resumedLocal.highlightSnapshot!.modelExecution,
+        local.highlightSnapshot!.modelExecution);
 
     final cloud = await client.createTask(
       name: 'cloud',

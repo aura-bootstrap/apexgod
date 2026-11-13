@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../engine_client.dart';
 import '../highlight_diagnostics.dart';
-import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
@@ -125,10 +124,6 @@ class _RunPageState extends State<RunPage> {
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
             children: [
               _header(context),
-              if (tk?.highlight == true) ...[
-                const SizedBox(height: 10),
-                _highlightBanner(tk!),
-              ],
               const SizedBox(height: 16),
               if (tk == null)
                 _emptySelection()
@@ -150,52 +145,6 @@ class _RunPageState extends State<RunPage> {
         ),
       ]),
     );
-  }
-
-  Widget _highlightBanner(TaskInfo task) {
-    return Builder(builder: (context) {
-      final t = context.tokens;
-      final snapshot = task.highlightExecution ?? HighlightTaskSnapshot.pending;
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.auto_awesome, size: 18, color: t.primaryInk),
-              const SizedBox(width: 8),
-              Text('高光切片',
-                  style: TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w700, color: t.primaryInk)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text('两阶段：高光母版 → 完整传统生成链；目录生成前显示“分析中/最多目标”，生成后按实际计划数统计。',
-                    style: TextStyle(fontSize: 11.5, color: t.dim)),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              Icon(
-                snapshot.isAmbiguous ? Icons.error_outline : Icons.lock_outline,
-                size: 15,
-                color: snapshot.isAmbiguous ? t.danger : t.primary,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  snapshot.executionLabel,
-                  key: const Key('run-highlight-execution'),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: snapshot.isAmbiguous ? t.danger : t.primaryInk,
-                  ),
-                ),
-              ),
-            ]),
-          ]),
-        ),
-      );
-    });
   }
 
   Widget _emptySelection() {

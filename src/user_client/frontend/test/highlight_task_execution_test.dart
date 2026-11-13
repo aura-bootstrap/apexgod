@@ -175,14 +175,11 @@ void main() {
     expect(local.highlightExecution!.modelExecution, 'local');
     expect(local.highlightExecution!.scoreRoute, 'loopback');
     expect(local.highlightExecution!.localVision, isTrue);
-    expect(local.highlightExecution!.executionLabel, contains('本地文本模型'));
-    expect(local.highlightExecution!.executionLabel, contains('本地视觉补充'));
 
     final cloud = _highlightTask(execution: 'cloud', version: 12);
     expect(cloud.highlightExecution!.configRef.version, 12);
     expect(cloud.highlightExecution!.configRef.sha256, _hashB);
-    expect(cloud.highlightExecution!.executionLabel, contains('云端文本模型'));
-    expect(cloud.highlightExecution!.executionLabel, contains('ConfigRef traditional/v12'));
+    expect(cloud.highlightExecution!.configRef.track, 'traditional');
 
     final cloudWithLocalVision =
         _highlightTask(execution: 'cloud', localVision: true, version: 12);
@@ -199,7 +196,6 @@ void main() {
       }),
     });
     expect(ambiguous.highlightExecution!.isAmbiguous, isTrue);
-    expect(ambiguous.highlightExecution!.executionLabel, '执行快照无法判定');
     final incompleteLegacy = TaskInfo.fromJson({
       'task_mode': 'highlight',
       'params_json': jsonEncode({
@@ -255,7 +251,7 @@ void main() {
     expect(client.highlightConfigCalls, 0);
   });
 
-  testWidgets('运行页按任务快照显示本地与视觉，后续全局修改不影响续跑标识', (t) async {
+  testWidgets('运行页不显示高光执行摘要，全局修改也不读取高光配置', (t) async {
     final client = _FakeTaskClient(_highlightTask(status: 'stopped', localVision: true));
     final state = AppState(client);
     addTearDown(state.dispose);
@@ -263,14 +259,13 @@ void main() {
     state.selectedTaskId = client.createdTask.id;
     state.config = {'highlight_execution': 'local'};
     await _pumpRunPage(t, state);
-    final label = find.byKey(const Key('run-highlight-execution'));
-    expect(t.widget<Text>(label).data, contains('本地文本模型'));
-    expect(t.widget<Text>(label).data, contains('本地视觉补充'));
+    expect(find.byKey(const Key('run-highlight-execution')), findsNothing);
+    expect(find.textContaining('本地文本模型'), findsNothing);
+    expect(find.textContaining('两阶段：高光母版'), findsNothing);
 
     state.config = {'highlight_execution': 'cloud', 'model': 'changed-global'};
     state.taskList = [client.createdTask];
     await t.pump();
-    expect(t.widget<Text>(label).data, contains('本地文本模型'));
     expect(find.textContaining('changed-global'), findsNothing);
     expect(client.highlightConfigCalls, 0);
   });
@@ -299,7 +294,7 @@ void main() {
     state.taskList = [task];
     state.selectedTaskId = task.id;
     await _pumpRunPage(t, state);
-    expect(find.text('执行快照无法判定'), findsOneWidget);
+    expect(find.text('执行快照无法判定'), findsNothing);
     await t.tap(find.text('续跑任务'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));

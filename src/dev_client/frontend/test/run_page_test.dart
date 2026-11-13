@@ -95,7 +95,7 @@ void main() {
     expect(find.text('目标 10 版本'), findsNothing);
   });
 
-  testWidgets('运行页从任务快照显示本地/云端执行位置,续跑不读取全局配置', (t) async {
+  testWidgets('运行页不显示执行位置摘要,续跑不读取全局配置', (t) async {
     Map<String, dynamic> taskJson(String execution, String status,
             {bool vision = true}) =>
         {
@@ -133,29 +133,21 @@ void main() {
       'highlight': {'model_execution': 'cloud', 'score_route': 'direct'},
     };
     await pump(t, state);
-    expect(
-      find.text('执行位置：本地模型 · 回环 · 独立本地视觉 · 配置 v9'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('run-highlight-execution')), findsNothing);
+    expect(find.textContaining('执行位置：'), findsNothing);
 
     state.taskList = [TaskInfo.fromJson(taskJson('local', 'stopped'))];
     state.running = false;
     state.runningTaskId = 0;
     await pump(t, state);
-    expect(
-      find.text('执行位置：本地模型 · 回环 · 独立本地视觉 · 配置 v9'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('执行位置：'), findsNothing);
 
     state.taskList = [
       TaskInfo.fromJson(taskJson('cloud', 'stopped', vision: false))
     ];
     state.selectedTaskId = 56;
     await pump(t, state);
-    expect(
-      find.text('执行位置：开发云端 · Provider 直连 · 配置 v9'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('执行位置：'), findsNothing);
   });
 
   test('高光 ambiguous 错误固定脱敏,普通任务错误保持原文', () {

@@ -204,16 +204,6 @@ class _RunPageState extends State<RunPage> {
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w700, color: t.primaryInk)),
           const SizedBox(width: 6),
-          if (badgeTask.isHighlight)
-            Flexible(
-              child: Text(
-                badgeTask.highlightExecutionLabel,
-                key: const Key('run-highlight-execution'),
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: t.primaryInk),
-              ),
-            ),
-          const SizedBox(width: 6),
         ],
         Flexible(
           child: Text(
@@ -236,16 +226,6 @@ class _RunPageState extends State<RunPage> {
               Text(tk.taskModeLabel,
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w700, color: t.dim)),
-              const SizedBox(width: 6),
-              if (tk.isHighlight)
-                Flexible(
-                  child: Text(
-                    tk.highlightExecutionLabel,
-                    key: const Key('run-highlight-execution'),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: t.dim),
-                  ),
-                ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(

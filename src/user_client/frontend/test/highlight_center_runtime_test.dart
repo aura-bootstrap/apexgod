@@ -114,9 +114,6 @@ void main() {
     expect(result.isAmbiguous, isFalse);
     expect(result.modelExecution, 'center');
     expect(result.frozenExport?.durationSec, 37);
-    expect(result.executionLabel, contains('3–60 秒/条'));
-    expect(result.executionLabel, contains('按内容自动选长'));
-    expect(result.executionLabel, contains('策略 v1'));
     expect(task({'highlight_center_execution': snapshot, 'highlight_execution': {}})
         .highlightExecution!.isAmbiguous, isTrue);
     snapshot['export'] = {'duration_sec': 37.5, ...p};
@@ -335,7 +332,7 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('task details show frozen center duration and policy in existing summary', (t) async {
+  testWidgets('run page keeps no highlight execution summary for frozen center snapshot', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -355,12 +352,9 @@ void main() {
     await t.pumpWidget(MaterialApp(theme: buildAppTheme(),
         home: Scaffold(body: RunPage(state: f.state))));
     await t.pumpAndSettle();
-    final label = t.widget<Text>(find.byKey(const Key('run-highlight-execution'))).data!;
-    expect(label, contains('本机模型中心'));
-    expect(label, contains('3–60 秒/条'));
-    expect(label, contains('按内容自动选长'));
-    expect(label, contains('策略 v1'));
-    expect(label, isNot(contains('无法判定')));
+    expect(find.byKey(const Key('run-highlight-execution')), findsNothing);
+    expect(find.textContaining('本机模型中心'), findsNothing);
+    expect(find.textContaining('两阶段：高光母版'), findsNothing);
   });
 
   testWidgets('narrow wizard scrolls policy and confirmation without overflow', (t) async {

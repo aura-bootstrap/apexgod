@@ -734,15 +734,6 @@ class HighlightTaskSnapshot {
       return const HighlightTaskSnapshot();
     }
   }
-
-  String get executionLabel {
-    if (ambiguous) return '高光执行位置：快照待确认（不使用当前全局配置）';
-    final base = modelExecution == 'local'
-        ? '执行位置：本地模型 · 回环'
-        : '执行位置：开发云端 · Provider 直连';
-    final vision = localVisionEnabled ? ' · 独立本地视觉' : '';
-    return '$base$vision · 配置 v$version';
-  }
 }
 
 /// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
@@ -842,10 +833,6 @@ class TaskInfo {
       taskMode == TaskMode.highlight ? '高光切片' : '普通切片';
 
   bool get isHighlight => taskMode == TaskMode.highlight;
-
-  String get highlightExecutionLabel => !isHighlight
-      ? ''
-      : (highlightSnapshot ?? const HighlightTaskSnapshot()).executionLabel;
 
   bool get hasAmbiguousHighlightSnapshot =>
       isHighlight && (highlightSnapshot?.ambiguous ?? true);

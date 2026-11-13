@@ -89,7 +89,7 @@ void main() {
     expect(start.onPressed, isNotNull);
   });
 
-  testWidgets('运行页:高光文字标识、两阶段说明和实际计划数', (t) async {
+  testWidgets('运行页:高光文字标识与实际计划数,不显示两阶段说明', (t) async {
     final state = makeState();
     state.taskList = [
       demoTask(id: 8, status: 'stopped', done: 0, target: 10,
@@ -101,8 +101,8 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('已选任务 #8「捕蟹王」 · 高光切片 · 最多 10 个高光成片 · 断点续跑已开启'),
         findsOneWidget);
-    expect(find.text('高光切片'), findsOneWidget);
-    expect(find.textContaining('两阶段：高光母版'), findsOneWidget);
+    expect(find.textContaining('高光切片'), findsOneWidget);
+    expect(find.textContaining('两阶段：高光母版'), findsNothing);
 
     state.taskList = [
       demoTask(id: 8, status: 'done', done: 3, target: 10,
