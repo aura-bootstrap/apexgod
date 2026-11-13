@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -32,9 +33,9 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if store, storeErr := newFileRememberStore(os.Getenv); storeErr == nil {
-		srv.rememberStore = store
-	}
+	exe, _ := os.Executable()
+	exeDir, _ := filepath.Abs(filepath.Dir(exe))
+	srv.rememberStore = newFileRememberStore(exeDir, os.Getenv)
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

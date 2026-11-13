@@ -59,3 +59,33 @@ func TestFileRememberStoreRejectsInvalidRecords(t *testing.T) {
 		t.Fatalf("empty record = %q, %v", got, err)
 	}
 }
+
+func TestNewFileRememberStoreMigratesLegacyAppData(t *testing.T) {
+	home := t.TempDir()
+	exeDir := t.TempDir()
+	appdata := filepath.Join(home, "AppData", "Roaming")
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", appdata)
+	legacyDir := filepath.Join(appdata, "FengshenCardAdmin")
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "remember.json"), []byte(`{"token":"legacy-prod"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "remember-sandbox.json"), []byte(`{"token":"legacy-sandbox"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := newFileRememberStore(exeDir, func(string) string { return "" })
+	got, err := store.Load()
+	if err != nil || got != "legacy-prod" {
+		t.Fatalf("migrated prod token = %q, %v", got, err)
+	}
+	got, err = fileRememberStoreAt(exeDir, true).Load()
+	if err != nil || got != "legacy-sandbox" {
+		t.Fatalf("migrated sandbox token = %q, %v", got, err)
+	}
+	if _, err := os.Stat(legacyDir); !os.IsNotExist(err) {
+		t.Fatalf("legacy dir should be removed once empty: %v", err)
+	}
+}
