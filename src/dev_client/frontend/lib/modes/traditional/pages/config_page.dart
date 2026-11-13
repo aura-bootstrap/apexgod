@@ -141,6 +141,30 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     return AppAccent.values[index % AppAccent.values.length];
   }
 
+  List<Widget> _navEntries(ConfigPage page) {
+    final out = <Widget>[];
+    var cluster = '';
+    for (final g in page.groups) {
+      if (g.section.isNotEmpty && g.section != cluster) {
+        cluster = g.section;
+        out.add(_NavClusterLabel(
+          key: ValueKey('config-nav-cluster-${page.navId}-$cluster'),
+          label: cluster,
+          first: out.isEmpty,
+        ));
+      }
+      out.add(_NavTile(
+        key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
+        label: g.title,
+        icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
+        active: g.title == _activeGroup,
+        accent: _groupAccent(g.title),
+        onTap: () => _go(g.title),
+      ));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -205,17 +229,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                                   ),
                                 ),
                               ),
-                              for (final g in active.groups)
-                                _NavTile(
-                                  key: ValueKey(
-                                      'config-group-nav-${active.navId}-${g.title}'),
-                                  label: g.title,
-                                  icon: kGroupIcons[g.title] ??
-                                      _navIcon(active.navId),
-                                  active: g.title == _activeGroup,
-                                  accent: _groupAccent(g.title),
-                                  onTap: () => _go(g.title),
-                                ),
+                              ..._navEntries(active),
                             ],
                           ),
                         ),
@@ -249,6 +263,45 @@ class _ConfigPageViewState extends State<ConfigPageView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 导航簇头:把同一页内的分组按语义分簇(如剪辑页的取段/拼接)。
+class _NavClusterLabel extends StatelessWidget {
+  final String label;
+  final bool first;
+  const _NavClusterLabel({
+    super.key,
+    required this.label,
+    required this.first,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, first ? 0 : 12, 4, 6),
+      child: Row(children: [
+        Container(
+          width: 3,
+          height: 10,
+          decoration: BoxDecoration(
+            color: t.primary.withValues(alpha: .55),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1,
+              color: t.faint,
+            )),
+        const SizedBox(width: 8),
+        Expanded(child: Container(height: 1, color: t.border)),
+      ]),
     );
   }
 }

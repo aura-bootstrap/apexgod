@@ -90,7 +90,10 @@ class FieldGroup {
   final String title;
   final String caption;
   final List<FieldDef> fields;
-  const FieldGroup(this.title, this.caption, this.fields);
+
+  /// 导航簇名:相邻同簇分组共用一个簇头,留空则不归簇。
+  final String section;
+  const FieldGroup(this.title, this.caption, this.fields, {this.section = ''});
 }
 
 /// 预植字体(随安装包进引擎 fonts/ 目录)。与 assets/fonts/manifest.json 的 file
@@ -236,7 +239,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('clip', '裁装', '普通切片取段与首尾包装:裁剪/片头片尾/转场/选段避让(服务端参数库下发)', [
+  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场),服务端参数库下发', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef(
         'clip.cropping.mode',
@@ -278,42 +281,7 @@ final configPages = <ConfigPage>[
         hardMax: 4,
         hint: '{1,1}=关闭;仅 window 模式生效,交界处各删 1~5 帧,产物总时长不变',
       ),
-    ]),
-    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频；路径在用户机本地，用户版可本地覆盖', [
-      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
-          hint: '用户机本地视频路径，拼接到正文之前'),
-      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
-          hint: '用户机本地视频路径，拼接到正文之后'),
-    ]),
-    FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
-      FieldDef(
-        'clip.transition.probability',
-        '转场启用概率',
-        FieldKind.slider,
-        hint: '0=关闭;仅 shuffle/微裁多段生效,每个段间交界独立抽选',
-      ),
-      FieldDef(
-        'clip.transition.kind',
-        '转场手法',
-        FieldKind.dropdown,
-        options: ['fade', 'dissolve', 'slide', 'random'],
-        optionLabels: {'fade': '淡入淡出', 'dissolve': '叠化', 'slide': '滑动(随机方向)', 'random': '随机'},
-        hint: 'slide/random 在抽参时解析为具体手法,保证同版本产物稳定',
-      ),
-      FieldDef(
-        'clip.transition.frames',
-        '转场时长(帧)',
-        FieldKind.range,
-        sliderMin: 0,
-        sliderMax: 30,
-        unit: '帧',
-        rangeInteger: true,
-        hardMax: 60,
-        hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变',
-      ),
-    ]),
+    ], section: '取段'),
     FieldGroup('镜头吸附', 'shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
       FieldDef(
         'clip.shuffle_align_shot',
@@ -329,7 +297,7 @@ final configPages = <ConfigPage>[
         sliderMax: 0.95,
         hint: 'scene_score 阈值(0.05~0.95),越小检出边界越多;推荐 0.3',
       ),
-    ]),
+    ], section: '取段'),
     FieldGroup('帧缺陷避开', 'shuffle 选段避开源片黑场/长静帧(不切割母带,只调整选取窗口)', [
       FieldDef(
         'clip.avoid_bad_frames',
@@ -363,7 +331,42 @@ final configPages = <ConfigPage>[
         FieldKind.decimal,
         hint: '单段内容忍的黑帧累计时长(0~30);0=完全不容忍',
       ),
-    ]),
+    ], section: '取段'),
+    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频；路径在用户机本地，用户版可本地覆盖', [
+      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+          hint: '用户机本地视频路径，拼接到正文之前'),
+      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+          hint: '用户机本地视频路径，拼接到正文之后'),
+    ], section: '拼接'),
+    FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
+      FieldDef(
+        'clip.transition.probability',
+        '转场启用概率',
+        FieldKind.slider,
+        hint: '0=关闭;仅 shuffle/微裁多段生效,每个段间交界独立抽选',
+      ),
+      FieldDef(
+        'clip.transition.kind',
+        '转场手法',
+        FieldKind.dropdown,
+        options: ['fade', 'dissolve', 'slide', 'random'],
+        optionLabels: {'fade': '淡入淡出', 'dissolve': '叠化', 'slide': '滑动(随机方向)', 'random': '随机'},
+        hint: 'slide/random 在抽参时解析为具体手法,保证同版本产物稳定',
+      ),
+      FieldDef(
+        'clip.transition.frames',
+        '转场时长(帧)',
+        FieldKind.range,
+        sliderMin: 0,
+        sliderMax: 30,
+        unit: '帧',
+        rangeInteger: true,
+        hardMax: 60,
+        hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变',
+      ),
+    ], section: '拼接'),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
     FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [

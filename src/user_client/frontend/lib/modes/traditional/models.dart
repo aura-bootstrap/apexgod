@@ -73,8 +73,10 @@ class FieldGroup {
   final List<FieldDef> fields;
   // serverManaged=true:该组字段由服务器按任务下发,页内以只读徽章展示,不渲染编辑控件
   final bool serverManaged;
+  /// 导航簇名:相邻同簇分组共用一个簇头,留空则不归簇。
+  final String section;
   const FieldGroup(this.title, this.caption, this.fields,
-      {this.serverManaged = false});
+      {this.serverManaged = false, this.section = ''});
 }
 
 class ConfigPage {
@@ -189,7 +191,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ], serverManaged: true),
-  ConfigPage('clip', '裁装', '普通切片取段与首尾包装:裁剪模式/截取时长/片头片尾(保存后新建任务生效)', [
+  ConfigPage('clip', '剪辑', '取段(裁剪模式/截取时长)与拼接(片头片尾),保存后新建任务生效', [
     FieldGroup('裁剪', '完整视频 / 连续窗口 / 随机分段', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
@@ -203,7 +205,7 @@ final configPages = <ConfigPage>[
           hint: '连续窗口和随机分段使用此区间；完整视频不受此项限制',
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true, hardMax: 86400),
-    ]),
+    ], section: '取段'),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
       FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
@@ -211,7 +213,7 @@ final configPages = <ConfigPage>[
       FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
       FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
           hint: '选择本地视频，拼接到正文之后'),
-    ]),
+    ], section: '拼接'),
   ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [

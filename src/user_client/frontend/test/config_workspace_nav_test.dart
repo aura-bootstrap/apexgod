@@ -218,4 +218,32 @@ void main() {
     expect(t.widget<AnimatedAlign>(secondBody).heightFactor, 0);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('用户版剪辑页导航分取段/拼接两簇', (t) async {
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final state = AppState(_NoNetworkClient());
+    addTearDown(state.dispose);
+    final page = configPages.firstWhere((p) => p.navId == 'clip');
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: ConfigPageView(state: state, page: page)),
+    ));
+    await t.pump();
+
+    expect(find.text('剪辑'), findsOneWidget);
+    expect(page.groups.map((g) => g.section), ['取段', '拼接']);
+    final take = find.byKey(const ValueKey('config-nav-cluster-clip-取段'));
+    final join = find.byKey(const ValueKey('config-nav-cluster-clip-拼接'));
+    expect(take, findsOneWidget);
+    expect(join, findsOneWidget);
+    double top(String title) =>
+        t.getTopLeft(find.byKey(ValueKey('config-group-nav-clip-$title'))).dy;
+    expect(t.getTopLeft(take).dy, lessThan(top('裁剪')));
+    expect(top('裁剪'), lessThan(t.getTopLeft(join).dy));
+    expect(t.getTopLeft(join).dy, lessThan(top('片头片尾拼接')));
+    expect(t.takeException(), isNull);
+  });
 }

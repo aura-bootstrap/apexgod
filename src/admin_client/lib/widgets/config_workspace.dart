@@ -15,6 +15,9 @@ class ConfigWorkspaceSection {
   final Widget child;
   final Widget? action;
 
+  /// 导航簇名:相邻同簇区块共用一个簇头,留空则不归簇。
+  final String navSection;
+
   const ConfigWorkspaceSection({
     required this.id,
     required this.title,
@@ -24,6 +27,7 @@ class ConfigWorkspaceSection {
     this.accent = AppAccent.primary,
     required this.child,
     this.action,
+    this.navSection = '',
   });
 }
 
@@ -146,16 +150,58 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: [
-                  for (final section in widget.sections)
-                    _navItem(section, true),
-                ],
+                children: _navEntries(true),
               )
             else
-              for (final section in widget.sections) _navItem(section, false),
+              ..._navEntries(false),
           ],
         ),
       ),
+    );
+  }
+
+  List<Widget> _navEntries(bool compact) {
+    final out = <Widget>[];
+    var cluster = '';
+    for (final section in widget.sections) {
+      if (section.navSection.isNotEmpty && section.navSection != cluster) {
+        cluster = section.navSection;
+        final label = _navClusterLabel(cluster, out.isEmpty);
+        out.add(compact
+            ? SizedBox(width: double.infinity, child: label)
+            : label);
+      }
+      out.add(_navItem(section, compact));
+    }
+    return out;
+  }
+
+  /// 导航簇头:把同一页内的区块按语义分簇(如剪辑页的取段/拼接)。
+  Widget _navClusterLabel(String label, bool first) {
+    final t = context.tokens;
+    return Padding(
+      key: Key('config-nav-cluster-$label'),
+      padding: EdgeInsets.fromLTRB(4, first ? 0 : 12, 4, 6),
+      child: Row(children: [
+        Container(
+          width: 3,
+          height: 10,
+          decoration: BoxDecoration(
+            color: t.primary.withValues(alpha: .55),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1,
+              color: t.faint,
+            )),
+        const SizedBox(width: 8),
+        Expanded(child: Container(height: 1, color: t.border)),
+      ]),
     );
   }
 

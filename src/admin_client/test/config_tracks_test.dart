@@ -17,6 +17,7 @@ import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/widgets/config_workspace.dart';
 import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 import 'highlight_domain_fixture.dart';
@@ -865,6 +866,77 @@ void main() {
     expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
     await tester.tap(find.byKey(const Key('work-mode-dialog-close')));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('剪辑页导航分取段/拼接两簇,簇内区块按序排在簇头之下', (tester) async {
+    _viewport(tester, const Size(1440, 1000));
+    final api = _TrackApi();
+    final state = await _loggedState(api);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(_app(state, configVersion: 'v2'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('nav-item-v2:clip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:clip')), findsOneWidget);
+
+    final take = find.byKey(const Key('config-nav-cluster-取段'));
+    final join = find.byKey(const Key('config-nav-cluster-拼接'));
+    expect(take, findsOneWidget);
+    expect(join, findsOneWidget);
+    double top(int index) => tester
+        .getTopLeft(find.byKey(Key('config-section-nav-clip-$index')))
+        .dy;
+    expect(tester.getTopLeft(take).dy, lessThan(top(0)));
+    expect(top(0), lessThan(top(1)));
+    expect(top(1), lessThan(top(2)));
+    expect(top(2), lessThan(tester.getTopLeft(join).dy));
+    expect(tester.getTopLeft(join).dy, lessThan(top(3)));
+    expect(top(3), lessThan(top(4)));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏紧凑导航:簇头独占一行,胶囊仍按簇先后排布', (tester) async {
+    _viewport(tester, const Size(520, 900));
+    final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: ConfigWorkspace(
+          icon: Icons.content_cut,
+          title: clip.title,
+          sectionLabel: '用户配置',
+          subtitle: clip.subtitle,
+          sections: [
+            for (final (index, g) in clip.groups.indexed)
+              ConfigWorkspaceSection(
+                id: 'clip-$index',
+                title: g.title,
+                caption: g.caption,
+                icon: Icons.tune,
+                navSection: g.section,
+                child: const SizedBox(height: 40),
+              ),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final navCard =
+        find.ancestor(of: find.text('导航'), matching: find.byType(Card));
+    expect(tester.getSize(navCard.first).width, greaterThan(300));
+    final take = find.byKey(const Key('config-nav-cluster-取段'));
+    final join = find.byKey(const Key('config-nav-cluster-拼接'));
+    expect(take, findsOneWidget);
+    expect(join, findsOneWidget);
+    double top(int index) => tester
+        .getTopLeft(find.byKey(Key('config-section-nav-clip-$index')))
+        .dy;
+    expect(tester.getTopLeft(take).dy, lessThan(top(0)));
+    expect(top(2), lessThan(tester.getTopLeft(join).dy));
+    expect(tester.getTopLeft(join).dy, lessThan(top(3)));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {

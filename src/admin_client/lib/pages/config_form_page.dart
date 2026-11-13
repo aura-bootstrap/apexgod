@@ -115,6 +115,7 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
               caption: g.caption,
               icon: configGroupIcons[g.title] ?? Icons.tune,
               accent: configGroupAccent(index),
+              navSection: g.section,
               child: _GroupFields(
                 group: g,
                 store: store,

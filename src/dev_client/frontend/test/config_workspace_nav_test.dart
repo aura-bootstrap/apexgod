@@ -171,4 +171,38 @@ void main() {
     expect(t.widget<AnimatedAlign>(secondBody).heightFactor, 0);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('剪辑页导航分取段/拼接两簇,簇内分组按序排在簇头之下', (t) async {
+    final page = configPages.singleWhere((p) => p.navId == 'clip');
+    await pumpWide(t, page: page);
+    expect(find.text('剪辑'), findsOneWidget);
+
+    final take = find.byKey(const ValueKey('config-nav-cluster-clip-取段'));
+    final join = find.byKey(const ValueKey('config-nav-cluster-clip-拼接'));
+    expect(take, findsOneWidget);
+    expect(join, findsOneWidget);
+    expect(_clusterLabels(), findsNWidgets(2));
+
+    double top(String title) =>
+        t.getTopLeft(find.byKey(ValueKey('config-group-nav-clip-$title'))).dy;
+    expect(t.getTopLeft(take).dy, lessThan(top('裁剪')));
+    expect(top('裁剪'), lessThan(top('镜头吸附')));
+    expect(top('镜头吸附'), lessThan(top('帧缺陷避开')));
+    expect(top('帧缺陷避开'), lessThan(t.getTopLeft(join).dy));
+    expect(t.getTopLeft(join).dy, lessThan(top('片头片尾拼接')));
+    expect(top('片头片尾拼接'), lessThan(top('段间转场')));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('未声明簇的配置页不渲染簇头', (t) async {
+    await pumpWide(t);
+    expect(configPages.first.groups.every((g) => g.section.isEmpty), isTrue);
+    expect(_clusterLabels(), findsNothing);
+  });
 }
+
+Finder _clusterLabels() => find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> &&
+          key.value.startsWith('config-nav-cluster-');
+    });

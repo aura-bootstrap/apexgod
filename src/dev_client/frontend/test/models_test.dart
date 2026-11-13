@@ -64,19 +64,17 @@ void main() {
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    expect(clip.title, '剪辑');
+    expect(clip.groups.map((g) => g.title),
+        ['裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场']);
+    expect(clip.groups.map((g) => g.section),
+        ['取段', '取段', '取段', '拼接', '拼接']);
     expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
       'clip.cropping.mode',
       'clip.cropping.window_duration_sec',
       'clip.cropping.max_head_trim_sec',
       'clip.cropping.shuffle_segment_count',
       'clip.cropping.micro_segment_count',
-      'clip.bookends.intro_enabled',
-      'clip.bookends.intro_path',
-      'clip.bookends.outro_enabled',
-      'clip.bookends.outro_path',
-      'clip.transition.probability',
-      'clip.transition.kind',
-      'clip.transition.frames',
       'clip.shuffle_align_shot',
       'clip.scene_threshold',
       'clip.avoid_bad_frames',
@@ -84,6 +82,13 @@ void main() {
       'clip.black_pix_th',
       'clip.freeze_min_dur',
       'clip.seg_black_budget',
+      'clip.bookends.intro_enabled',
+      'clip.bookends.intro_path',
+      'clip.bookends.outro_enabled',
+      'clip.bookends.outro_path',
+      'clip.transition.probability',
+      'clip.transition.kind',
+      'clip.transition.frames',
     ]);
     final range = clip.groups
         .expand((g) => g.fields)
