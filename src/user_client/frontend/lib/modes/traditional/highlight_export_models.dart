@@ -39,7 +39,6 @@ class HighlightExportPolicy {
   };
 
   String get sha256Hex => sha256.convert(utf8.encode(jsonEncode(toJson()))).toString();
-  String get rangeLabel => '$minSeconds–$maxSeconds 秒/条 · 按内容自动选长 · 单集连续区间';
 }
 
 class HighlightExportPolicyRef {

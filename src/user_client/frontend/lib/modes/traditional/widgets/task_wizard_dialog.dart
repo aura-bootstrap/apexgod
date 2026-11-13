@@ -734,18 +734,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
       _summaryRow(t, _highlight ? '目标上限' : '总切片数',
           _highlight ? '最多 ${_target.text.trim()} 个高光成片' : '${_target.text.trim()} 版本'),
-      if (_highlight) ...[
-        _summaryRow(t, '执行位置', '本机模型中心'),
-        if (_policy != null)
-          _summaryRow(t, '成片规则', _policy!.policy.rangeLabel),
-        if (_policy != null) ...[
-          _summaryRow(t, '导出策略', 'v${_policy!.policyRef.version} · ${_policy!.policy.rangeLabel}'),
-          _summaryRow(t, '策略摘要', _policy!.policyRef.sha256),
-        ],
-        const SizedBox(height: 6),
-        Text('两阶段：高光母版 → 完整传统生成链；实际成片数以合格高光为准。',
-            style: TextStyle(fontSize: 11.5, color: t.primaryInk)),
-      ],
       const SizedBox(height: 10),
       // 就绪状态由依赖检查统一展示;未就绪时仍提示并阻塞创建
       if (!st.ffmpegReady)
