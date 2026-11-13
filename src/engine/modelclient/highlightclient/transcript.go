@@ -258,19 +258,35 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 // episode's media and result problems stay per-episode failures.
 func streamingBackendFailure(err error) error {
 	var failure *jobFailure
-	if !errors.As(err, &failure) {
+	if errors.As(err, &failure) {
+		switch failure.FailureCode() {
+		case "center_whisper_window_unstable":
+			return errors.Join(transcript.ErrStreamWindowUnstable, err)
+		case "center_model_incompatible",
+			"center_binding_stale",
+			"center_component_missing",
+			"center_protocol_unsupported",
+			"center_whisper_failed",
+			"center_result_invalid":
+			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+		}
 		return err
 	}
-	switch failure.FailureCode() {
-	case "center_whisper_window_unstable":
-		return errors.Join(transcript.ErrStreamWindowUnstable, err)
-	case "center_model_incompatible",
-		"center_binding_stale",
-		"center_component_missing",
-		"center_protocol_unsupported",
-		"center_whisper_failed",
-		"center_result_invalid":
-		return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+	// Submit-time rejections (stale binding, lost session) never reach a
+	// terminal job snapshot. Promote the same fatal classes so the task stops
+	// instead of silently failing every episode against a dead route.
+	var httpFailure *integration.RuntimeHTTPError
+	if errors.As(err, &httpFailure) {
+		switch httpFailure.Code {
+		case "center_model_incompatible",
+			"center_binding_stale",
+			"center_component_missing",
+			"center_protocol_unsupported",
+			"center_session_expired",
+			"center_session_denied",
+			"center_closed":
+			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+		}
 	}
 	return err
 }

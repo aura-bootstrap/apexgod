@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/transcript"
 )
 
@@ -49,5 +50,37 @@ func TestStreamingNonBackendJobFailureStaysPerEpisode(t *testing.T) {
 	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
 	if err == nil || errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
 		t.Fatalf("transient job failure must stay per-episode: %v", err)
+	}
+}
+
+func TestStreamingSubmitRejectionIsFatal(t *testing.T) {
+	for _, code := range []string{
+		"center_binding_stale",
+		"center_component_missing",
+		"center_protocol_unsupported",
+		"center_model_incompatible",
+		"center_session_expired",
+		"center_session_denied",
+		"center_closed",
+	} {
+		t.Run(code, func(t *testing.T) {
+			client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+			episode, audio := prepared(t)
+			runtime.submitErr = &integration.RuntimeHTTPError{Status: 409, Code: code}
+			err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+			if err == nil || !errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+				t.Fatalf("submit rejection %s with err=%v must be a backend-unavailable failure", code, err)
+			}
+		})
+	}
+}
+
+func TestStreamingTransientSubmitRejectionStaysPerEpisode(t *testing.T) {
+	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	episode, audio := prepared(t)
+	runtime.submitErr = &integration.RuntimeHTTPError{Status: 429, Code: "center_runtime_busy"}
+	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if err == nil || errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("transient submit rejection must stay per-episode: %v", err)
 	}
 }
