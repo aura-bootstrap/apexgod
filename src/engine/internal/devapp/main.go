@@ -76,7 +76,8 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	assets, assetsErr := assetclient.LoadDefault()
+	assetclient.MigrateLegacy(exeDir)
+	assets, assetsErr := assetclient.LoadDefault(exeDir)
 	if assetsErr != nil {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)

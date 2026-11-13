@@ -55,8 +55,40 @@ func TestLoadDefaultHonorsEnv(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "assets_root")
 	path := writeManifest(t, root, nil)
 	t.Setenv(ManifestEnv, path)
-	if _, err := LoadDefault(); err != nil {
+	if _, err := LoadDefault(t.TempDir()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDefaultManifestPathBesideExe(t *testing.T) {
+	t.Setenv(ManifestEnv, "")
+	got, err := DefaultManifestPath(`W:\client`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(`W:\client`, "assets_manifest.json"); got != want {
+		t.Fatalf("DefaultManifestPath=%q want=%q", got, want)
+	}
+}
+
+func TestMigrateLegacyMovesManifest(t *testing.T) {
+	home := t.TempDir()
+	exeDir := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv(ManifestEnv, "")
+	legacyDir := filepath.Join(home, ".fengshen")
+	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "assets_manifest.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	MigrateLegacy(exeDir)
+	if _, err := os.Stat(filepath.Join(exeDir, "assets_manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(legacyDir); !os.IsNotExist(err) {
+		t.Fatalf("legacy dir should be removed once empty: %v", err)
 	}
 }
 
@@ -94,7 +126,10 @@ func TestLoadInstalledManifest(t *testing.T) {
 	if os.Getenv("FENGSHEN_ASSETS_LIVE") != "1" {
 		t.Skip("set FENGSHEN_ASSETS_LIVE=1 after installer/setup_assets_root.ps1")
 	}
-	assets, err := LoadDefault()
+	if os.Getenv(ManifestEnv) == "" {
+		t.Skip("set FENGSHEN_ASSETS_MANIFEST to the installed manifest path")
+	}
+	assets, err := LoadDefault("")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,6 @@
 # Installs the repository assets/ tree to a machine-wide root and writes the
-# manifest the clients read at runtime. Mirrors setup of ~/.fengshen/model_manifest.json.
+# manifest into each installed client dir (beside the engine exe), or to the
+# single -Manifest override for sandboxes.
 #
 # Usage: powershell -File installer\setup_assets_root.ps1 [-Root W:\assets_root] [-Manifest <path>]
 [CmdletBinding()]
@@ -15,13 +16,21 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($Source)) { $Source = Join-Path $repo 'assets' }
-if ([string]::IsNullOrEmpty($Manifest)) { $Manifest = Join-Path $env:USERPROFILE '.fengshen\assets_manifest.json' }
 $Source = [IO.Path]::GetFullPath($Source)
 $Root = [IO.Path]::GetFullPath($Root)
-$Manifest = [IO.Path]::GetFullPath($Manifest)
+if ([string]::IsNullOrEmpty($Manifest)) {
+  $manifests = @()
+  foreach ($dir in @('FengshenSlicerV3', 'FengshenSlicerInternal', 'FengshenCardAdmin')) {
+    $client = Join-Path $env:LOCALAPPDATA "Programs\$dir"
+    if (Test-Path -LiteralPath $client -PathType Container) { $manifests += Join-Path $client 'assets_manifest.json' }
+  }
+  if ($manifests.Count -eq 0) { $manifests = @(Join-Path $repo 'bin\assets_manifest.json') }
+} else {
+  $manifests = @([IO.Path]::GetFullPath($Manifest))
+}
 
 $categories = @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')
-New-Item -ItemType Directory -Force -Path $Root, (Split-Path -Parent $Manifest) | Out-Null
+New-Item -ItemType Directory -Force -Path $Root | Out-Null
 
 $entries = @()
 foreach ($category in $categories) {
@@ -53,6 +62,10 @@ $document = [ordered]@{
   root         = $Root
   entries      = @($entries)
 }
-[IO.File]::WriteAllText($Manifest, (ConvertTo-Json -InputObject $document -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
-Write-Output "MANIFEST $Manifest entries=$($entries.Count) root=$Root"
+$json = ConvertTo-Json -InputObject $document -Depth 5
+foreach ($m in $manifests) {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $m) | Out-Null
+  [IO.File]::WriteAllText($m, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Output "MANIFEST $m entries=$($entries.Count) root=$Root"
+}
 Write-Output 'ASSETS_INSTALL_OK'

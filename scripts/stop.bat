@@ -24,7 +24,10 @@ exit /b %ERRORLEVEL%
 
 :stop_one
 set "CHANNEL=%~1"
-set "PIDFILE=%USERPROFILE%\.fengshen\engine-%CHANNEL%.pid"
+set "ROOT=%~dp0.."
+for %%I in ("%ROOT%") do set "ROOT=%%~fI"
+set "PIDFILE=%ROOT%\bin\engine-%CHANNEL%.pid"
+if not exist "%PIDFILE%" set "PIDFILE=%USERPROFILE%\.fengshen\engine-%CHANNEL%.pid"
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"
 if not defined ENGINE_PID (

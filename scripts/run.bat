@@ -25,11 +25,19 @@ if not exist "%ENGINE%" (
     exit /b 1
 )
 
-set "STATE_DIR=%USERPROFILE%\.fengshen"
-if not exist "%STATE_DIR%" mkdir "%STATE_DIR%"
+set "STATE_DIR=%BIN%"
+set "LOGDIR=%BIN%\logs"
+if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 set "PIDFILE=%STATE_DIR%\engine-%CHANNEL%.pid"
-set "OUTLOG=%STATE_DIR%\engine-%CHANNEL%.out.log"
-set "ERRLOG=%STATE_DIR%\engine-%CHANNEL%.err.log"
+set "OUTLOG=%LOGDIR%\engine-%CHANNEL%.out.log"
+set "ERRLOG=%LOGDIR%\engine-%CHANNEL%.err.log"
+
+rem Migrate pre-existing user-profile state for this channel (best-effort).
+set "LEGACY=%USERPROFILE%\.fengshen"
+call :migrate "%LEGACY%\engine-%CHANNEL%.pid" "%PIDFILE%"
+call :migrate "%LEGACY%\engine-%CHANNEL%.out.log" "%OUTLOG%"
+call :migrate "%LEGACY%\engine-%CHANNEL%.err.log" "%ERRLOG%"
+rmdir "%LEGACY%" 2>nul
 
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"
@@ -71,6 +79,11 @@ if errorlevel 1 (
 echo [info] engine started: channel=%CHANNEL% pid=%ENGINE_PID%
 echo [info] logs: %OUTLOG%
 echo [info] stop: scripts\stop.bat %CHANNEL%
+exit /b 0
+
+:migrate
+if not exist "%~1" exit /b 0
+if exist "%~2" (del /q "%~1" >nul 2>nul) else (move /y "%~1" "%~2" >nul 2>nul)
 exit /b 0
 
 :is_running

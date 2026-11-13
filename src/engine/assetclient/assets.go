@@ -1,7 +1,7 @@
 // Package assetclient resolves the machine-wide static assets installed by
-// installer/setup_assets_root.ps1. The manifest sits beside model_manifest.json
-// in the user profile; the payload lives outside the client installation so all
-// channels share one copy.
+// installer/setup_assets_root.ps1. The manifest sits beside the engine exe
+// (client install dir); the payload lives outside the client installation so
+// all channels share one copy.
 package assetclient
 
 import (
@@ -18,7 +18,7 @@ const ManifestEnv = "FENGSHEN_ASSETS_MANIFEST"
 
 var required = []string{"voices", "fonts", "template_fusion_metadata", "template_fusion_assets", "runtime_bins"}
 
-// Entry is one installed file. The shape mirrors ~/.fengshen/model_manifest.json.
+// Entry is one installed file. The shape mirrors model_manifest.json.
 type Entry struct {
 	AssetID string `json:"asset_id"`
 	Role    string `json:"role"`
@@ -44,16 +44,12 @@ type Assets struct {
 	RuntimeBinDir     string
 }
 
-// DefaultManifestPath returns %USERPROFILE%\.fengshen\assets_manifest.json.
-func DefaultManifestPath() (string, error) {
+// DefaultManifestPath returns <exeDir>\assets_manifest.json.
+func DefaultManifestPath(exeDir string) (string, error) {
 	if override := strings.TrimSpace(os.Getenv(ManifestEnv)); override != "" {
 		return filepath.Abs(override)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("assets_manifest: %w", err)
-	}
-	return filepath.Join(home, ".fengshen", "assets_manifest.json"), nil
+	return filepath.Abs(filepath.Join(exeDir, "assets_manifest.json"))
 }
 
 // Load reads and validates a manifest, then confirms every category directory
@@ -108,13 +104,47 @@ func Load(path string) (Assets, error) {
 	return assets, nil
 }
 
-// LoadDefault reads the manifest from the user profile or ManifestEnv.
-func LoadDefault() (Assets, error) {
-	path, err := DefaultManifestPath()
+// LoadDefault reads the manifest beside the engine exe or from ManifestEnv.
+func LoadDefault(exeDir string) (Assets, error) {
+	path, err := DefaultManifestPath(exeDir)
 	if err != nil {
 		return Assets{}, err
 	}
 	return Load(path)
+}
+
+// MigrateLegacy moves a pre-existing user-profile manifest beside the engine
+// exe (best-effort) and removes the legacy dir once empty.
+func MigrateLegacy(exeDir string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	legacyDir := filepath.Join(home, ".fengshen")
+	src := filepath.Join(legacyDir, "assets_manifest.json")
+	dst := filepath.Join(exeDir, "assets_manifest.json")
+	if _, err := os.Stat(src); err == nil {
+		if _, err := os.Stat(dst); err == nil {
+			_ = os.Remove(src)
+		} else {
+			_ = moveFile(src, dst)
+		}
+	}
+	_ = os.Remove(legacyDir)
+}
+
+func moveFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Remove(src)
 }
 
 // Validate confirms every resolved category directory exists.
