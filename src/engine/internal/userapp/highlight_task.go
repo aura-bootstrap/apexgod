@@ -397,8 +397,6 @@ func (s *server) runPreparedHighlight(
 	if center != nil {
 		options.RequireCenterModels = true
 		options.TimbreModels = models
-		options.FixedExportDurationForSource = centerSourceExportDuration
-		options.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
 	}
 	runErr := runSources(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, sources, options)
 	close(sourceEvents)
@@ -492,8 +490,6 @@ func (s *server) runHighlightStreaming(
 			if center != nil {
 				opts.RequireCenterModels = true
 				opts.TimbreModels = models
-				opts.FixedExportDurationForSource = centerSourceExportDuration
-				opts.ValidateOutput = centerOutputValidator(mediaClient, *center, tk.WorkDir)
 			}
 			queue, queueErr := engine.NewDynamicSourceQueue(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, opts, capacity)
 			if queueErr != nil {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +23,6 @@ import (
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/duration"
-	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/highlight/pipeline"
 	"fengshen-slicer/engine/highlight/transcript"
 )
@@ -126,9 +124,6 @@ func (s *server) runCenterHighlightTask(
 		return fmt.Errorf("ffmpeg 尚未就绪")
 	}
 	mediaClient := s.highlightMedia(ffmpegPath, ffprobePath, snapshot.Media.SceneThreshold)
-	if _, ok := mediaClient.(centerExportVerifier); !ok {
-		return media.ErrInvalidExport
-	}
 	episodes, err := userHighlightEpisodes(tk)
 	if err != nil {
 		return err
@@ -201,34 +196,6 @@ func (s *server) runCenterHighlightTask(
 		}
 		return journal.finish()
 	})
-}
-
-type centerExportVerifier interface {
-	VerifyExport(context.Context, string, int) (media.ExportInfo, error)
-}
-
-func centerSourceExportDuration(source engine.SourceVersion) int {
-	return int(math.Round(source.SourceEnd - source.SourceStart))
-}
-
-func centerOutputValidator(client highlightTaskMedia, snapshot config.FrozenCenterExecution, workDir string) func(context.Context, engine.SourceVersion, string) error {
-	return func(ctx context.Context, source engine.SourceVersion, output string) error {
-		verifier, ok := client.(centerExportVerifier)
-		if !ok {
-			return media.ErrInvalidExport
-		}
-		expectedSeconds := centerSourceExportDuration(source)
-		info, err := verifier.VerifyExport(ctx, output, expectedSeconds)
-		evidence := struct {
-			Seq              int                    `json:"seq"`
-			RequestedSeconds int                    `json:"requested_seconds"`
-			PolicyRef        domain.ExportPolicyRef `json:"policy_ref"`
-			Measurements     media.ExportInfo       `json:"measurements"`
-			Valid            bool                   `json:"valid"`
-		}{source.Seq, expectedSeconds, snapshot.Export.PolicyRef, info, err == nil}
-		writeErr := catalog.WriteJSONAtomic(filepath.Join(workDir, fmt.Sprintf("highlight_export_%04d.json", source.Seq)), evidence)
-		return errors.Join(err, writeErr)
-	}
 }
 
 type centerJobJournal struct {

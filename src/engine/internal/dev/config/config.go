@@ -16,9 +16,6 @@ import (
 )
 
 type Config struct {
-	// FixedExportDurationSec is a per-run constraint, never persisted or signed.
-	FixedExportDurationSec int `json:"-"`
-
 	Project            string            `json:"project"`
 	SrcDir             string            `json:"src_dir"`
 	OutDir             string            `json:"out_dir"`

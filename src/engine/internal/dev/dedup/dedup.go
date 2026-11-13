@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/highlight/duration"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/store"
 )
@@ -519,14 +518,6 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		if at.DSPColoring.EQTiltPreset != "off" {
 			p.EQTilt = at.DSPColoring.EQTiltPreset
 		}
-	}
-	if cfg.FixedExportDurationSec > 0 {
-		p.Atempo = 1
-		p.HeadCut = 0
-		p.FullDuration = masterDur
-		p.TargetDuration = cfg.FixedExportDurationSec
-		p.Segments = nil
-		p.Transitions = nil
 	}
 	return p
 }
@@ -1397,22 +1388,14 @@ func (s *Store) ReserveWithScan(v int, masterDur float64, cfg *config.Config, sh
 }
 
 func (s *Store) reserveLocked(v int, masterDur float64, cfg *config.Config, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) (*Params, error) {
-	if cfg.FixedExportDurationSec < 0 || cfg.FixedExportDurationSec > 600 {
-		return nil, fmt.Errorf("fixed export duration must be 0 or 1..600 seconds: %d", cfg.FixedExportDurationSec)
-	}
 	base := time.Now().UnixMilli() % 1000000000
 	key := strconv.Itoa(v)
 	existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11, existingP12 := splitHashVersions(s.params)
 	existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10, existingC11, existingC12 := splitHashVersions(s.content)
-	feasible := false
 	for retry := 0; retry < 100; retry++ {
 		seed := base + int64(v)*12345 + int64(retry)*7919
 		rng := rand.New(rand.NewSource(seed))
 		p := GenParams(rng, cfg, masterDur, shots, bads, logf)
-		if cfg.FixedExportDurationSec > 0 && !fixedExportFeasible(masterDur, cfg.FixedExportDurationSec, cfg.Spec.OutputSpec.AudioSampleRateHz, p.FPS) {
-			continue
-		}
-		feasible = true
 		ph12, ch4 := PHashV12(p), CHashV4(p)
 		if hashesConflict(p, existingP1, existingP2, existingP3, existingP4, existingP5, existingP6, existingP7, existingP8, existingP9, existingP10, existingP11, existingP12, existingC1, existingC2, existingC3, existingC4, existingC5, existingC6, existingC7, existingC8, existingC9, existingC10, existingC11, existingC12) {
 			continue
@@ -1428,9 +1411,6 @@ func (s *Store) reserveLocked(v int, masterDur float64, cfg *config.Config, shot
 			return nil, err
 		}
 		return p, nil
-	}
-	if cfg.FixedExportDurationSec > 0 && !feasible {
-		return nil, fmt.Errorf("%w: version %d: no feasible FPS draw in 100 attempts", duration.ErrUnachievable, v)
 	}
 	return nil, fmt.Errorf("版本 %d: 100 次冲突", v)
 }

@@ -57,39 +57,3 @@ func exportFrameRate(raw string) *big.Rat {
 	}
 	return rate
 }
-
-// fixedExportFeasible is admission only; real output still needs VerifyExport.
-func fixedExportFeasible(masterDur float64, target, sampleRate int, rawFPS string) bool {
-	rate := exportFrameRate(rawFPS)
-	if rate == nil || target < 1 || target > 600 || sampleRate <= 0 || masterDur <= 0 || math.IsNaN(masterDur) || math.IsInf(masterDur, 0) {
-		return false
-	}
-	frame := new(big.Rat).Inv(rate)
-	tolerance := new(big.Rat).Add(frame, big.NewRat(1024, int64(sampleRate)))
-	master := new(big.Rat).SetFloat64(masterDur)
-	want := big.NewRat(int64(target), 1)
-	// Audio may spend one AAC frame after this point. Its source error therefore
-	// gets only one video frame, not the entire final tolerance a second time.
-	if new(big.Rat).Abs(new(big.Rat).Sub(master, want)).Cmp(frame) > 0 {
-		return false
-	}
-	// Bound either direction of final FPS quantization, without assuming the
-	// nearest-frame rounding mode. This also preserves feasible slower draws.
-	count := new(big.Rat).Mul(master, rate)
-	floor, rem := new(big.Int), new(big.Int)
-	floor.QuoRem(count.Num(), count.Denom(), rem)
-	ceil := new(big.Int).Set(floor)
-	if rem.Sign() != 0 {
-		ceil.Add(ceil, big.NewInt(1))
-	}
-	for _, frames := range []*big.Int{floor, ceil} {
-		if frames.Sign() <= 0 {
-			return false
-		}
-		end := new(big.Rat).Mul(new(big.Rat).SetInt(frames), frame)
-		if new(big.Rat).Abs(new(big.Rat).Sub(end, want)).Cmp(tolerance) > 0 {
-			return false
-		}
-	}
-	return true
-}

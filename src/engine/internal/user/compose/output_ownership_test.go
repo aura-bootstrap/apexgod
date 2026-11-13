@@ -60,7 +60,9 @@ func TestVersionOutputOwnership(t *testing.T) {
 	r := ffmpeg.NewRunner(binDir)
 	root := t.TempDir()
 	master := filepath.Join(root, "master.mp4")
-	fixedExportCommand(t, ctx, r.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=1", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-c:a", "aac", master)
+	if out, err := ffmpeg.HiddenCommand(ctx, r.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=1", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-c:a", "aac", master).CombinedOutput(); err != nil {
+		t.Fatalf("master encode failed: %v\n%s", err, out)
+	}
 	client := media.NewClient(r.FFmpeg, r.FFprobe, media.ExecRunner{})
 	for _, exists := range []bool{false, true} {
 		for _, mode := range []string{"success", "encode_failure", "probe_failure"} {
@@ -110,9 +112,13 @@ func TestVersionOutputOwnership(t *testing.T) {
 					return err
 				})
 				out, err := Version(validationCtx, r, p, 1, "", "test", cfg, input, dir, nil, nil, nil)
-				if mode == "success" && !exists {
-					if err != nil || out != target {
-						t.Fatalf("normal output: %s %v", out, err)
+				if mode == "success" {
+					want := target
+					if exists {
+						want = filepath.Join(dir, "movie-001-2.mp4")
+					}
+					if err != nil || out != want {
+						t.Fatalf("published output: %s %v", out, err)
 					}
 				} else if err == nil || out != "" {
 					t.Fatalf("expected failure: %s %v", out, err)

@@ -34,6 +34,20 @@ func sourceTestConfig() *config.Config {
 	return c
 }
 
+// sourceCompletionTestConfig 供完成态用例:恢复合法音色默认(Fallback=dsp)并关闭
+// 自动并发/编码/GPU/融合,使 RunSources 配置校验通过且行为确定。双端逐字一致。
+func sourceCompletionTestConfig() *config.Config {
+	c := sourceTestConfig()
+	c.Dedup.AudioTimbre = config.Default().Dedup.AudioTimbre
+	c.Dedup.AudioTimbre.Enabled = false
+	c.SrcDir = "."
+	c.Concurrency.AutomaticConcurrency.Enabled = false
+	c.Encoding.AutomaticEncoding.Enabled = false
+	c.Encoding.GPUColorPipeline.Enabled = false
+	c.Overlay.TemplateFusion.Enabled = false
+	return c
+}
+
 // fakeSourceStore records every call; Pending filters done/skipped like the real store.
 type fakeSourceStore struct {
 	mu        sync.Mutex
@@ -232,7 +246,7 @@ func takeSourceEvents(events <-chan Event) []Event {
 }
 
 func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
-	for _, scenario := range []string{"empty", "resume-skipped", "all-skip", "success", "fatal", "init-failure", "canceled", "active-canceled", "cleanup-failure"} {
+	for _, scenario := range []string{"empty", "resume-skipped", "all-skip", "success", "fatal", "canceled", "active-canceled", "cleanup-failure"} {
 		for _, mode := range []string{"rejected", "allowed", "nil"} {
 			t.Run(scenario+"/"+mode, func(t *testing.T) {
 				workDir := t.TempDir()
@@ -240,7 +254,7 @@ func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cfg := fixedExportTestConfig()
+				cfg := sourceCompletionTestConfig()
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				events := make(chan Event, 4096)
@@ -294,8 +308,6 @@ func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
 						return source, ctx.Err()
 					}
 					wantMessage = "完成 0/1"
-				case "init-failure":
-					opts.FixedExportDurationSec = -1
 				case "canceled":
 					sources = []SourceVersion{{Seq: 1, Path: "unused.mp4"}}
 					cancel()
@@ -320,7 +332,7 @@ func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
 				if mode == "rejected" && !errors.Is(err, guardErr) {
 					t.Errorf("error=%v want guard rejection", err)
 				}
-				wantError := mode == "rejected" || scenario == "init-failure" || scenario == "cleanup-failure" || scenario == "fatal"
+				wantError := mode == "rejected" || scenario == "cleanup-failure" || scenario == "fatal"
 				if (err != nil) != wantError {
 					t.Errorf("error=%v wantError=%v", err, wantError)
 				}
@@ -353,7 +365,7 @@ func TestRunSourcesCompletionAfterCleanup(t *testing.T) {
 				if allDone != wantDone {
 					t.Errorf("EvAllDone count=%d want=%d", allDone, wantDone)
 				}
-				if (scenario == "init-failure" || scenario == "fatal") && errorEvents != 1 {
+				if scenario == "fatal" && errorEvents != 1 {
 					t.Errorf("initialization error events=%d want=1", errorEvents)
 				}
 				if scenario == "all-skip" && taskDone != 1 {

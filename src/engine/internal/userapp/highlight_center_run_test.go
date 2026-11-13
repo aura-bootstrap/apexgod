@@ -409,11 +409,10 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 						if err := os.WriteFile(output, []byte("offline media fixture"), 0600); err != nil {
 							t.Fatal(err)
 						}
-						probe := &centerProbeFake{}
+						var validationErr error
 						if scenario == "validation_failure" || scenario == "partial" && seq == 2 {
-							probe.err = media.ErrInvalidExport
+							validationErr = media.ErrInvalidExport
 						}
-						validationErr := centerOutputValidator(probe, centerRunSnapshot(t), tk.WorkDir)(context.Background(), engine.SourceVersion{Seq: seq, SourceEnd: 60}, output)
 						if validationErr != nil {
 							if err := os.Remove(output); err != nil {
 								t.Fatal(err)
@@ -483,6 +482,15 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 			})
 		}
 	}
+}
+
+type centerProbeFake struct {
+	highlightTaskMedia
+	err error
+}
+
+func (f *centerProbeFake) Probe(_ context.Context, _ string) (media.Info, error) {
+	return media.Info{}, f.err
 }
 
 func TestCenterBatchOutputFailureCannotForwardQueueAllDone(t *testing.T) {
@@ -656,48 +664,6 @@ func TestCenterPipelineProjection(t *testing.T) {
 	applyCenterPipelineOptions(&options, snapshot)
 	if !options.RequireLocalVision || !options.LocalVisionAvailable {
 		t.Fatal("center enabled vision can degrade silently")
-	}
-}
-
-type centerProbeFake struct {
-	highlightTaskMedia
-	err     error
-	calls   int
-	seconds int
-}
-
-func (f *centerProbeFake) VerifyExport(_ context.Context, _ string, seconds int) (media.ExportInfo, error) {
-	f.calls++
-	f.seconds = seconds
-	return media.ExportInfo{ContainerDurationSec: 59, VideoDurationSec: 59, AudioDurationSec: 59, FPS: 30, SampleRate: 48000}, f.err
-}
-
-func TestCenterOutputGatePersistsMeasurements(t *testing.T) {
-	snapshot := centerRunSnapshot(t)
-	for _, valid := range []bool{false, true} {
-		t.Run(map[bool]string{false: "invalid", true: "valid"}[valid], func(t *testing.T) {
-			client := &centerProbeFake{}
-			if !valid {
-				client.err = media.ErrInvalidExport
-			}
-			work := t.TempDir()
-			err := centerOutputValidator(client, snapshot, work)(context.Background(), engine.SourceVersion{Seq: 2, SourceStart: 5, SourceEnd: 42}, "output.mp4")
-			if (err == nil) != valid || client.calls != 1 || client.seconds != 37 {
-				t.Fatalf("gate=%v calls=%d seconds=%d", err, client.calls, client.seconds)
-			}
-			raw, readErr := os.ReadFile(filepath.Join(work, "highlight_export_0002.json"))
-			var evidence struct {
-				RequestedSeconds int              `json:"requested_seconds"`
-				Valid            bool             `json:"valid"`
-				Measurements     media.ExportInfo `json:"measurements"`
-			}
-			if readErr != nil || json.Unmarshal(raw, &evidence) != nil || evidence.Valid != valid || evidence.RequestedSeconds != 37 || evidence.Measurements.VideoDurationSec != 59 {
-				t.Fatalf("evidence=%s err=%v", raw, readErr)
-			}
-		})
-	}
-	if err := centerOutputValidator(struct{ highlightTaskMedia }{}, snapshot, t.TempDir())(context.Background(), engine.SourceVersion{Seq: 1}, "output.mp4"); !errors.Is(err, media.ErrInvalidExport) {
-		t.Fatal("legacy probe accepted for center output")
 	}
 }
 
