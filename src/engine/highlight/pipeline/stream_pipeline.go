@@ -390,7 +390,9 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		}
 		ready = append(pendingReviews, ready...)
 		pendingReviews = nil
-		r.progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", episodeNumber), basePercent)
+		if len(ready) == 0 {
+			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中（已转写 %.1f/%.1f 秒）", episodeNumber, lastThrough, episodeAudio.DurationSec), basePercent)
+		}
 		return submit(ready)
 	}
 
@@ -451,7 +453,6 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		if pushErr != nil {
 			return fail(errors.Join(transcript.ErrStreamWindowUnstable, pushErr))
 		}
-		r.progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", episodeNumber), basePercent)
 		if submitErr := submit(ready); submitErr != nil {
 			if r.isContextStop(submitErr) {
 				r.savePartialCheckpoint(episodeNumber, streamIdentitySHA256(transcribed.Source), lastThrough, stableItems)

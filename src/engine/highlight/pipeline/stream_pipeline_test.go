@@ -141,12 +141,20 @@ type streamHarness struct {
 	mu              sync.Mutex
 	selected        []catalog.Selected
 	stages          []Stage
+	stageMessages   []string
 }
 
-func (h *streamHarness) recordStage(stage Stage, _ string, _ int) {
+func (h *streamHarness) recordStage(stage Stage, message string, _ int) {
 	h.mu.Lock()
 	h.stages = append(h.stages, stage)
+	h.stageMessages = append(h.stageMessages, message)
 	h.mu.Unlock()
+}
+
+func (h *streamHarness) recordedStageMessages() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string{}, h.stageMessages...)
 }
 
 func (h *streamHarness) recordedStages() []Stage {
@@ -824,10 +832,23 @@ func TestAnalyzeStreamingReportsOnlyExistingStageStrings(t *testing.T) {
 		}
 		seen[stage] = true
 	}
-	for _, required := range []Stage{StagePrepare, StageTranscribe, StageRecall, StageScore, StageSelect} {
+	for _, required := range []Stage{StagePrepare, StageTranscribe, StageScore, StageSelect} {
 		if !seen[required] {
 			t.Fatalf("streaming never reported stage %q", required)
 		}
+	}
+	if seen[StageRecall] {
+		t.Fatal("streaming transcription must not keep reporting recall while decoding")
+	}
+	stableProgress := false
+	for _, message := range h.recordedStageMessages() {
+		if strings.Contains(message, "流式转写中（已转写 ") {
+			stableProgress = true
+			break
+		}
+	}
+	if !stableProgress {
+		t.Fatalf("streaming never exposed stable transcript progress: %v", h.recordedStageMessages())
 	}
 	if StagePrepare != "highlight_prepare" || StageTranscribe != "highlight_transcribe" ||
 		StageRecall != "highlight_recall" || StageScore != "highlight_score" ||

@@ -1217,8 +1217,7 @@ func TestRunStreamingOldStageStringsUnchanged(t *testing.T) {
 		seen[stage] = true
 	}
 	for _, required := range []pipeline.Stage{
-		pipeline.StagePrepare, pipeline.StageTranscribe, pipeline.StageRecall,
-		pipeline.StageScore, pipeline.StageSelect,
+		pipeline.StagePrepare, pipeline.StageTranscribe, pipeline.StageScore, pipeline.StageSelect,
 	} {
 		if !seen[required] {
 			t.Fatalf("streaming never reported stage %q", required)
