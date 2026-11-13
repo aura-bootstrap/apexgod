@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
@@ -604,21 +603,28 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
-Color usageBadgeColor(double value, Color base) {
+Color usageBadgeColor(double value) {
   final v = value.clamp(0, 100).toDouble();
-  const amber = Color(0xFFF59E0B);
-  const red = Color(0xFFEF4444);
-  const redDeep = Color(0xFFDC2626);
-  if (v <= 60) {
-    final ratio = math.pow(math.max(0.0, (v - 35) / 25), 1.2).toDouble();
-    return Color.lerp(base, amber, ratio)!;
+  const pos = [0.0, 30, 60, 80, 92, 100];
+  const col = [
+    Color(0xFF2DD4BF),
+    Color(0xFF34D399),
+    Color(0xFFFBBF24),
+    Color(0xFFFB923C),
+    Color(0xFFEF4444),
+    Color(0xFFDC2626),
+  ];
+  if (v <= pos.first) return col.first;
+  for (var i = 0; i < pos.length - 1; i++) {
+    if (v <= pos[i + 1]) {
+      return Color.lerp(col[i], col[i + 1], (v - pos[i]) / (pos[i + 1] - pos[i]))!;
+    }
   }
-  if (v <= 85) return Color.lerp(amber, red, (v - 60) / 25)!;
-  return Color.lerp(red, redDeep, (v - 85) / 15)!;
+  return col.last;
 }
 
 /// 水银温度计监控(设计方案9):球泡+汞柱,柱长=百分比;
-/// 低载主题色,35-60% 渐入琥珀,60%+ 转红,>=85% 柱末端冒泡。
+/// 固定热力 ramp(与主题无关):青绿→绿→琥珀→橙→红,>=85% 柱末端冒泡。
 class _UsageBadge extends StatefulWidget {
   final String label;
   final double value;
@@ -677,7 +683,7 @@ class _UsageBadgeState extends State<_UsageBadge>
       duration: const Duration(milliseconds: 900),
       curve: Curves.easeOut,
       builder: (context, v, _) {
-        final load = usageBadgeColor(v, t.primary);
+        final load = usageBadgeColor(v);
         final valueInk = Color.lerp(load, t.ink, 0.28)!;
         return Row(
           key: ValueKey('usage-$prefix'),

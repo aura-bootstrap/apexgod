@@ -159,14 +159,13 @@ void main() {
       findsNothing,
     );
 
-    final base = buildAppTheme().extension<AppTokens>()!.primary;
     Color bulb(String prefix) =>
         (t.widget<Container>(find.byKey(ValueKey('usage-bulb-$prefix')))
                 .decoration! as BoxDecoration)
             .color!;
-    expect(bulb('CPU'), usageBadgeColor(27.4, base));
-    expect(bulb('GPU'), usageBadgeColor(63.6, base));
-    expect(bulb('MEM'), usageBadgeColor(18.2, base));
+    expect(bulb('CPU'), usageBadgeColor(27.4));
+    expect(bulb('GPU'), usageBadgeColor(63.6));
+    expect(bulb('MEM'), usageBadgeColor(18.2));
     expect(bulb('CPU'), isNot(bulb('GPU')));
     expect(bulb('MEM'), isNot(bulb('GPU')));
     expect(t.takeException(), isNull);
@@ -215,19 +214,22 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('资源徽章颜色低载取主题色,随负载渐入琥珀与红', () {
-    const base = Color(0xFF7C3AED);
-    const amber = Color(0xFFF59E0B);
+  test('资源徽章颜色为固定热力 ramp,与主题无关', () {
+    const teal = Color(0xFF2DD4BF);
+    const green = Color(0xFF34D399);
+    const amber = Color(0xFFFBBF24);
+    const orange = Color(0xFFFB923C);
     const red = Color(0xFFEF4444);
     const redDeep = Color(0xFFDC2626);
-    expect(usageBadgeColor(0, base), base);
-    expect(usageBadgeColor(35, base), base);
-    expect(usageBadgeColor(60, base), amber);
-    expect(usageBadgeColor(85, base), red);
-    expect(usageBadgeColor(100, base), redDeep);
-    expect(usageBadgeColor(50, base), isNot(base));
-    expect(usageBadgeColor(-1, base), usageBadgeColor(0, base));
-    expect(usageBadgeColor(101, base), usageBadgeColor(100, base));
+    expect(usageBadgeColor(0), teal);
+    expect(usageBadgeColor(30), green);
+    expect(usageBadgeColor(60), amber);
+    expect(usageBadgeColor(80), orange);
+    expect(usageBadgeColor(92), red);
+    expect(usageBadgeColor(100), redDeep);
+    expect(usageBadgeColor(50), isNot(usageBadgeColor(0)));
+    expect(usageBadgeColor(-1), usageBadgeColor(0));
+    expect(usageBadgeColor(101), usageBadgeColor(100));
   });
 
   testWidgets('高载汞柱末端冒泡,回落低载后停止', (t) async {
