@@ -34,7 +34,7 @@ const navWorkspace = [
 /// 配置:参数页 + 版本管理。
 const navConfig = [
   NavItem('master', '前段切片', Icons.link),
-  NavItem('clip', '取段包装', Icons.content_cut),
+  NavItem('clip', '裁装', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
