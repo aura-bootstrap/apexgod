@@ -200,4 +200,26 @@ void main() {
     // 其它任务:引擎忙也可点续跑(入队,不再禁用)
     expect(btnOf(find.text('续跑')).onPressed, isNotNull);
   });
+
+  // 标题 Flexible 与行尾 Spacer 平级会平分余量,标题用不掉的那半按 start 落到行尾,
+  // 时间戳右侧空出一块像"缺了控件"的白。锁时间戳与进度条同右缘防回归
+  testWidgets('任务卡头部:创建时间贴齐内容右缘,短标题与长标题都不留空位', (t) async {
+    final state = makeState();
+    state.taskList = [
+      demoTask(id: 30, name: '一院烟火', status: 'failed', done: 0, target: 1),
+      demoTask(id: 29, name: '一院烟火，岁岁向南' * 8, done: 1, target: 1),
+    ];
+    await pump(t, state);
+    expect(t.takeException(), isNull);
+    for (final id in [30, 29]) {
+      final card = find.ancestor(
+          of: find.textContaining('#$id '),
+          matching: find.byWidgetPredicate((w) => w is Card));
+      double rightOf(Finder f) =>
+          t.getTopRight(find.descendant(of: card, matching: f)).dx;
+      expect(rightOf(find.textContaining('创建于 ')),
+          moreOrLessEquals(rightOf(find.byType(LinearProgressIndicator)),
+              epsilon: 0.5));
+    }
+  });
 }

@@ -316,31 +316,37 @@ class _TaskCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
             Row(children: [
-              Flexible(
-                child: Text('#${tk.id} ${tk.name}',
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
-                    overflow: TextOverflow.ellipsis),
+              // 标题与徽章必须成组占满左侧余量:标题 Flexible 与行尾 Spacer 平级时两者
+              // 平分余量,标题用不掉的那半按 start 对齐落到行尾,时间戳右侧凭空多出空白
+              Expanded(
+                child: Row(children: [
+                  Flexible(
+                    child: Text('#${tk.id} ${tk.name}',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w700, color: t.ink),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: 10),
+                  _badge(tk.taskModeLabel, t.primaryInk, t.primarySoft),
+                  const SizedBox(width: 6),
+                  _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
+                  const SizedBox(width: 6),
+                  _badge(label, color, bg),
+                  // 快照落后于现行配置:创建后配置又有保存。续跑仍按快照出片,徽章提示防误导
+                  if (task.paramVersion > 0 &&
+                      latestConfigVersion > task.paramVersion) ...[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: '任务按创建时的配置快照(v${task.paramVersion})出片;'
+                          '当前配置已保存到 v$latestConfigVersion,续跑仍用快照,要用新配置请重建任务',
+                      child: _badge(
+                          '配置已更新 v${task.paramVersion}→v$latestConfigVersion',
+                          t.warn, t.primarySoft),
+                    ),
+                  ],
+                ]),
               ),
               const SizedBox(width: 10),
-              _badge(tk.taskModeLabel, t.primaryInk, t.primarySoft),
-              const SizedBox(width: 6),
-              _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
-              const SizedBox(width: 6),
-              _badge(label, color, bg),
-              // 快照落后于现行配置:创建后配置又有保存。续跑仍按快照出片,徽章提示防误导
-              if (task.paramVersion > 0 &&
-                  latestConfigVersion > task.paramVersion) ...[
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: '任务按创建时的配置快照(v${task.paramVersion})出片;'
-                      '当前配置已保存到 v$latestConfigVersion,续跑仍用快照,要用新配置请重建任务',
-                  child: _badge(
-                      '配置已更新 v${task.paramVersion}→v$latestConfigVersion',
-                      t.warn, t.primarySoft),
-                ),
-              ],
-              const Spacer(),
               Text('创建于 ${tk.createdLabel}',
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
             ]),
