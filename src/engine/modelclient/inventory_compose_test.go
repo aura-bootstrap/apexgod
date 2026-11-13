@@ -1,0 +1,76 @@
+package modelclient
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+const testInventoryDoc = `{"id":"0123456789abcdef0123456789abcdef","registry_revision":9,"finished_at":"2026-11-13T00:00:00Z","complete":true,"stale":false,"models":[{"id":"whisper-asr","discovery_status":"found","identity_status":"recognized_by_rule","composition_status":"complete","dependency_status":"not_applicable","file_count":1,"size":{"bytes":"466000000","complete":true}},{"id":"whisper-vad","discovery_status":"missing","identity_status":"unknown","composition_status":"unknown","dependency_status":"unknown","file_count":0,"size":{"complete":false}}]}`
+
+func inventoryTestServer(t *testing.T, state, inventory string) *Client {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/components", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"component_id":"whisper-batch","packaging":"native","platform":"matched","files_state":"complete","integrity":"not_checked","inference":"not_tested"}]`))
+	})
+	mux.HandleFunc("/api/state", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(state))
+	})
+	mux.HandleFunc("/api/inventories/0123456789abcdef0123456789abcdef", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(inventory))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDependenciesComposesPersistedInventory(t *testing.T) {
+	c := inventoryTestServer(t, `{"registry":{"revision":9},"last_complete_inventory":"0123456789abcdef0123456789abcdef"}`, testInventoryDoc)
+	snap, err := c.Dependencies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.InventoryID != "0123456789abcdef0123456789abcdef" || snap.RegistryRevision != 9 || snap.InventoryRevision != 9 || !snap.Complete || snap.Stale || snap.FinishedAt.IsZero() {
+		t.Fatalf("%+v", snap)
+	}
+	if len(snap.Components) != 1 || snap.Components[0].ID != "whisper-batch" {
+		t.Fatalf("%+v", snap.Components)
+	}
+	if len(snap.Models) != 2 || !snap.Models[0].NonEmpty || snap.Models[0].Discovery != "found" || snap.Models[1].NonEmpty {
+		t.Fatalf("%+v", snap.Models)
+	}
+}
+
+func TestDependenciesWithoutInventoryStaysUnknown(t *testing.T) {
+	c := inventoryTestServer(t, `{"registry":{"revision":9},"last_complete_inventory":""}`, testInventoryDoc)
+	snap, err := c.Dependencies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.InventoryID != "" || len(snap.Models) != 0 || snap.RegistryRevision != 9 {
+		t.Fatalf("%+v", snap)
+	}
+	if len(snap.Components) != 1 {
+		t.Fatalf("%+v", snap.Components)
+	}
+}
+
+func TestDependenciesInventoryRevisionMismatchSurfaces(t *testing.T) {
+	c := inventoryTestServer(t, `{"registry":{"revision":10},"last_complete_inventory":"0123456789abcdef0123456789abcdef"}`, testInventoryDoc)
+	snap, err := c.Dependencies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.RegistryRevision != 10 || snap.InventoryRevision != 9 {
+		t.Fatalf("%+v", snap)
+	}
+}

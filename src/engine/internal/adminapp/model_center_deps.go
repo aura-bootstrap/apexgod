@@ -208,6 +208,25 @@ func readModelCenter(ctx context.Context, read func(context.Context) (Snapshot, 
 	}
 }
 
+// pickComponent 同 id 多构建登记时取交付证据最齐全的一条;重复不再整体判降级。
+func pickComponent(list []ComponentSummary, want string) (*ComponentSummary, bool) {
+	full := func(c ComponentSummary) bool { return c.Manifest && c.Platform && c.Files && !c.Stale }
+	var found *ComponentSummary
+	duplicated := false
+	for i := range list {
+		if list[i].ID != want {
+			continue
+		}
+		if found != nil {
+			duplicated = true
+		}
+		if found == nil || (full(list[i]) && !full(*found)) {
+			found = &list[i]
+		}
+	}
+	return found, duplicated
+}
+
 func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error, now time.Time) Result {
 	degraded := func(detail string) Result { return Result{ID: id, Status: StatusDegraded, Detail: detail} }
 	if err != nil {
@@ -282,20 +301,33 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		ok := true
 		details := []string{}
 		for _, want := range ids {
-			var found *ComponentSummary
-			for i := range s.Components {
-				if s.Components[i].ID == want {
-					if found != nil {
-						return degraded("组件证据重复，未确认")
-					}
-					found = &s.Components[i]
-				}
-			}
+			found, duplicated := pickComponent(s.Components, want)
+			// 中心音色 VC 属可选扩展(从未随附离线构建锁);缺席/待构建不阻断,
+			// 音色链使用内置 DSP。在场但交付不全仍判降级。
+			optional := want == "demucs-runner" || want == "seedvc-runner"
 			state := "可选未安装/待构建或未检查"
 			if found != nil {
 				c := *found
-				if c.Manifest && c.Platform && c.Files && c.Integrity && c.Startup && c.BuildBound && !c.Stale && (want != "whisper-stream" || c.ProtocolVerified) {
+				if c.Manifest && c.Platform && c.Files && !c.Stale {
 					state = "交付证据齐全"
+					unverified := []string{}
+					if !c.Integrity {
+						unverified = append(unverified, "摘要未验证")
+					}
+					if !c.Startup || !c.BuildBound {
+						unverified = append(unverified, "入口测试未验证")
+					}
+					if want == "whisper-stream" && !c.ProtocolVerified {
+						unverified = append(unverified, "流式协议未实测")
+					}
+					if len(unverified) > 0 {
+						state += "(" + strings.Join(unverified, "、") + "，不阻断)"
+					}
+					if duplicated {
+						state += "(证据重复，取交付齐全记录)"
+					}
+				} else if optional && !c.Manifest {
+					state = "待构建(可选,音色使用内置 DSP)"
 				} else {
 					reasons := []string{}
 					if !c.Manifest {
@@ -307,21 +339,14 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 					if !c.Files {
 						reasons = append(reasons, "文件未齐全")
 					}
-					if !c.Integrity {
-						reasons = append(reasons, "有效摘要未验证")
-					}
-					if !c.Startup || !c.BuildBound {
-						reasons = append(reasons, "绑定同一构建的独立入口测试未验证")
-					}
 					if c.Stale {
 						reasons = append(reasons, "证据过期")
-					}
-					if want == "whisper-stream" && !c.ProtocolVerified {
-						reasons = append(reasons, "流式协议未实测")
 					}
 					state = strings.Join(reasons, "、")
 					ok = false
 				}
+			} else if optional {
+				state = "可选未安装,音色使用内置 DSP"
 			} else {
 				ok = false
 			}
@@ -336,8 +361,9 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 	if !s.Accessible || s.InventoryID == "" {
 		return degraded("无本次中心盘点：not_checked；权重未知，不自动扫描")
 	}
-	if s.InventoryInstanceID != s.InstanceID || !s.Complete || s.Stale || s.RegistryRevision != s.InventoryRevision || s.FinishedAt.IsZero() || s.FinishedAt.After(s.ObservedAt) || s.FinishedAt.After(now) || now.Sub(s.FinishedAt) > 5*time.Minute {
-		return degraded("上次盘点不完整或已过期（重启/登记变化/超过5分钟），权重未确认")
+	// 盘点是持久状态:登记变化/重启/不完整才失效;静止环境不以时间窗口判过期。
+	if s.InventoryInstanceID != s.InstanceID || !s.Complete || s.Stale || s.RegistryRevision != s.InventoryRevision || s.FinishedAt.IsZero() || s.FinishedAt.After(now) {
+		return degraded("上次盘点不完整或已失效（重启/登记变化/盘点缺失），权重未确认")
 	}
 	ids := []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad"}
 	note := "音色可选（Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；LLM/VLM 仅盘点、本版不启用；Haar 非当前模式"

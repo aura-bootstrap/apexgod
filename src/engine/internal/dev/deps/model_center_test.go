@@ -71,13 +71,14 @@ func TestModelCenterEvidenceMapping(t *testing.T) {
 		{"health", IDModelCenter, func(s *Snapshot) { s.Health = "read_only_error" }},
 		{"ui", IDModelCenter, func(s *Snapshot) { s.UIAssetsReady = false }},
 		{"schema", IDModelCenter, func(s *Snapshot) { s.Schema = 2 }},
-		{"unbuilt", IDModelComponents, func(s *Snapshot) { s.Components[0].Manifest = false }},
-		{"hash unverified", IDModelComponents, func(s *Snapshot) { s.Components[0].Integrity = false }},
-		{"startup unverified", IDModelComponents, func(s *Snapshot) { s.Components[0].Startup = false }},
-		{"build unbound", IDModelComponents, func(s *Snapshot) { s.Components[0].BuildBound = false }},
-		{"stream protocol", IDModelComponents, func(s *Snapshot) { s.Components[3].ProtocolVerified = false }},
+		{"unbuilt", IDModelComponents, func(s *Snapshot) { s.Components[2].Manifest = false }},
+		{"platform", IDModelComponents, func(s *Snapshot) { s.Components[2].Platform = false }},
+		{"files", IDModelComponents, func(s *Snapshot) { s.Components[2].Files = false }},
+		{"component stale", IDModelComponents, func(s *Snapshot) { s.Components[2].Stale = true }},
 		{"no inventory", IDModelWeights, func(s *Snapshot) { s.InventoryID = "" }},
-		{"stale", IDModelWeights, func(s *Snapshot) { s.FinishedAt = time.Now().Add(-6 * time.Minute) }},
+		{"inventory stale", IDModelWeights, func(s *Snapshot) { s.Stale = true }},
+		{"inventory time missing", IDModelWeights, func(s *Snapshot) { s.FinishedAt = time.Time{} }},
+		{"inventory time future", IDModelWeights, func(s *Snapshot) { s.FinishedAt = time.Now().Add(time.Hour) }},
 		{"partial", IDModelWeights, func(s *Snapshot) { s.Complete = false }},
 		{"revision", IDModelWeights, func(s *Snapshot) { s.InventoryRevision++ }},
 		{"restart", IDModelWeights, func(s *Snapshot) { s.InventoryInstanceID = "old" }},
@@ -102,6 +103,68 @@ func TestModelCenterEvidenceMapping(t *testing.T) {
 				t.Fatalf("%+v", res)
 			}
 		}
+	}
+}
+
+// 交付门禁只看 Manifest/Platform/Files/!Stale;摘要/入口/协议属未验证注记,不阻断。
+// 同 id 重复登记取交付齐全记录,不再整体判降级。
+func TestModelCenterNonGatingNotes(t *testing.T) {
+	cases := []struct {
+		name, note string
+		change     func(*Snapshot)
+	}{
+		{"hash unverified", "摘要未验证，不阻断", func(s *Snapshot) { s.Components[0].Integrity = false }},
+		{"startup unverified", "入口测试未验证，不阻断", func(s *Snapshot) { s.Components[0].Startup = false }},
+		{"build unbound", "入口测试未验证，不阻断", func(s *Snapshot) { s.Components[0].BuildBound = false }},
+		{"stream protocol", "流式协议未实测，不阻断", func(s *Snapshot) { s.Components[3].ProtocolVerified = false }},
+		{"duplicate full", "证据重复，取交付齐全记录", func(s *Snapshot) { s.Components = append(s.Components, s.Components[0]) }},
+		{"duplicate partial first", "证据重复，取交付齐全记录", func(s *Snapshot) {
+			partial := s.Components[0]
+			partial.Files = false
+			s.Components = append([]ComponentSummary{partial}, s.Components...)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := goodSnapshot()
+			tc.change(&s)
+			got := runCenter(t, Env{Mode: ModeTraditional, Edition: EditionUser, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }})
+			res := got[IDModelComponents]
+			if res.Status != StatusPass || !strings.Contains(res.Detail, tc.note) {
+				t.Fatalf("%+v", res)
+			}
+		})
+	}
+	// 重复且全部交付不全:仍判降级。
+	s := goodSnapshot()
+	s.Components[0].Files = false
+	s.Components = append(s.Components, s.Components[0])
+	got := runCenter(t, Env{Mode: ModeTraditional, Edition: EditionUser, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }})
+	if got[IDModelComponents].Status != StatusDegraded {
+		t.Fatalf("%+v", got[IDModelComponents])
+	}
+}
+
+// demucs/seedvc 属中心音色可选扩展:缺席/待构建不阻断;在场但交付不全仍降级。
+func TestModelCenterOptionalTimbreComponents(t *testing.T) {
+	env := func(s Snapshot) Env {
+		return Env{Mode: ModeTraditional, Edition: EditionUser, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }}
+	}
+	s := goodSnapshot()
+	s.Components = s.Components[2:]
+	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "可选未安装") {
+		t.Fatal(res)
+	}
+	s = goodSnapshot()
+	s.Components[0].Manifest = false
+	s.Components[1].Manifest = false
+	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "待构建(可选") {
+		t.Fatal(res)
+	}
+	s = goodSnapshot()
+	s.Components[0].Files = false
+	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusDegraded {
+		t.Fatal(res)
 	}
 }
 
@@ -132,19 +195,26 @@ func TestModelCenterBoundaryAndIsolation(t *testing.T) {
 	now := time.Now().UTC()
 	s := goodSnapshot()
 	s.ObservedAt = now
-	s.FinishedAt = now.Add(-5 * time.Minute)
+	// 盘点是持久状态:静止环境里陈旧完成时间不判过期。
+	s.FinishedAt = now.Add(-24 * time.Hour)
 	if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now); res.Status != StatusPass {
 		t.Fatal(res)
 	}
-	s.FinishedAt = s.FinishedAt.Add(-time.Nanosecond)
-	if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now); res.Status != StatusDegraded {
-		t.Fatal(res)
+	for _, change := range []func(*Snapshot){
+		func(s *Snapshot) { s.Stale = true },
+		func(s *Snapshot) { s.FinishedAt = time.Time{} },
+		func(s *Snapshot) { s.FinishedAt = now.Add(time.Second) },
+	} {
+		s := goodSnapshot()
+		change(&s)
+		if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now); res.Status != StatusDegraded {
+			t.Fatal(res)
+		}
 	}
 	for _, change := range []func(*Snapshot){
 		func(s *Snapshot) { s.ObservedAt = time.Time{} },
 		func(s *Snapshot) { s.ObservedAt = now.Add(time.Second) },
 		func(s *Snapshot) { s.ComponentStale = true },
-		func(s *Snapshot) { s.Components = append(s.Components, s.Components[0]) },
 		func(s *Snapshot) { s.Components = make([]ComponentSummary, 65) },
 	} {
 		s := goodSnapshot()

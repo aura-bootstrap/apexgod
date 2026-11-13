@@ -71,7 +71,13 @@ func TestAdminModelCenterEvidence(t *testing.T) {
 			t.Fatal(res)
 		}
 	}
-	for _, change := range []func(*Snapshot){func(s *Snapshot) { s.Complete = false }, func(s *Snapshot) { s.InventoryID = "" }, func(s *Snapshot) { s.FinishedAt = now.Add(-6 * time.Minute) }, func(s *Snapshot) { s.InventoryRevision++ }, func(s *Snapshot) { s.InventoryInstanceID = "old" }} {
+	// 盘点是持久状态:陈旧完成时间不判过期;失效标志/缺失/未来时间才降级。
+	old := s
+	old.FinishedAt = now.Add(-24 * time.Hour)
+	if res := projectModelCenter(IDModelWeights, ModeAI, EditionAdmin, old, nil, now); res.Status != StatusPass {
+		t.Fatal(res)
+	}
+	for _, change := range []func(*Snapshot){func(s *Snapshot) { s.Complete = false }, func(s *Snapshot) { s.InventoryID = "" }, func(s *Snapshot) { s.Stale = true }, func(s *Snapshot) { s.FinishedAt = time.Time{} }, func(s *Snapshot) { s.FinishedAt = now.Add(time.Hour) }, func(s *Snapshot) { s.InventoryRevision++ }, func(s *Snapshot) { s.InventoryInstanceID = "old" }} {
 		bad := s
 		change(&bad)
 		if res := projectModelCenter(IDModelWeights, ModeAI, EditionAdmin, bad, nil, now); res.Status != StatusDegraded {
@@ -80,8 +86,24 @@ func TestAdminModelCenterEvidence(t *testing.T) {
 	}
 	bad := s
 	bad.Components = append([]ComponentSummary(nil), s.Components...)
-	bad.Components[0].Startup = false
+	bad.Components[0].Files = false
 	if res := projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now); res.Status != StatusDegraded {
+		t.Fatal(res)
+	}
+	// 入口测试/摘要/协议属未验证注记,不阻断交付门禁。
+	bad = s
+	bad.Components = append([]ComponentSummary(nil), s.Components...)
+	bad.Components[0].Startup = false
+	bad.Components[1].Integrity = false
+	res := projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now)
+	if res.Status != StatusPass || !strings.Contains(res.Detail, "不阻断") {
+		t.Fatal(res)
+	}
+	// demucs/seedvc 属可选扩展:缺席不阻断只读交付盘点。
+	bad = s
+	bad.Components = []ComponentSummary{s.Components[0], s.Components[1], s.Components[2], s.Components[5]}
+	res = projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now)
+	if res.Status != StatusPass || !strings.Contains(res.Detail, "可选未安装") {
 		t.Fatal(res)
 	}
 }

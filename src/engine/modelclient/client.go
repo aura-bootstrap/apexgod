@@ -108,6 +108,29 @@ type centerState struct {
 	Registry     struct {
 		Revision json.Number `json:"revision"`
 	} `json:"registry"`
+	LastCompleteInventory string `json:"last_complete_inventory"`
+}
+
+// inventoryDoc 是持久化盘点文档的读取子集。盘点是持久状态:新鲜度绑定登记版本
+// 与文档自身 stale 标志,不以挂钟时间窗口判过期(静止环境权重不变)。
+type inventoryDoc struct {
+	ID               string    `json:"id"`
+	RegistryRevision uint64    `json:"registry_revision"`
+	FinishedAt       time.Time `json:"finished_at"`
+	Complete         bool      `json:"complete"`
+	Stale            bool      `json:"stale"`
+	Models           []struct {
+		ID                string `json:"id"`
+		DiscoveryStatus   string `json:"discovery_status"`
+		IdentityStatus    string `json:"identity_status"`
+		CompositionStatus string `json:"composition_status"`
+		DependencyStatus  string `json:"dependency_status"`
+		FileCount         int    `json:"file_count"`
+		Size              struct {
+			Bytes    *string `json:"bytes"`
+			Complete bool    `json:"complete"`
+		} `json:"size"`
+	} `json:"models"`
 }
 
 // ComponentRecord is one entry of GET /api/components. It is the center's own
@@ -163,8 +186,8 @@ func (c *Client) inspect(ctx context.Context) (Status, error) {
 	return status, nil
 }
 
-// Dependencies no longer has a center-provided snapshot: the readiness answer is
-// composed from components and bindings, which this client reads directly.
+// Dependencies composes component records with the persisted inventory document
+// from /api/state. It never scans, hashes or starts the center.
 func (c *Client) Dependencies(ctx context.Context) (DependencySnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -172,13 +195,54 @@ func (c *Client) Dependencies(ctx context.Context) (DependencySnapshot, error) {
 	if err != nil {
 		return DependencySnapshot{}, err
 	}
+	descriptor, err := c.connect(ctx)
+	if err != nil {
+		return DependencySnapshot{}, err
+	}
+	var state centerState
+	if err = fetch(ctx, descriptor, StatePath, &state, 3*time.Second); err != nil {
+		return DependencySnapshot{}, err
+	}
 	snapshot := DependencySnapshot{Schema: 1, ObservedAt: time.Now().UTC()}
 	for _, record := range records {
 		snapshot.Components = append(snapshot.Components, record.evidence())
 	}
+	if rev, err := state.Registry.Revision.Int64(); err == nil {
+		snapshot.RegistryRevision = uint64(rev)
+	}
+	var inv inventoryDoc
+	if id := state.LastCompleteInventory; id != "" && safeInventoryID(id) {
+		if err = fetch(ctx, descriptor, InventoriesPath+id, &inv, 3*time.Second); err != nil {
+			return DependencySnapshot{}, err
+		}
+		snapshot.InventoryID = inv.ID
+		snapshot.InventoryRevision = inv.RegistryRevision
+		snapshot.FinishedAt = inv.FinishedAt
+		snapshot.Complete = inv.Complete
+		snapshot.Stale = inv.Stale
+		for _, m := range inv.Models {
+			nonempty := m.DiscoveryStatus == "found" && m.IdentityStatus == "recognized_by_rule" && m.CompositionStatus == "complete" && m.FileCount > 0 && m.Size.Complete
+			if nonempty && m.Size.Bytes != nil {
+				n, err := strconv.ParseInt(*m.Size.Bytes, 10, 64)
+				nonempty = err == nil && n > 0
+			}
+			snapshot.Models = append(snapshot.Models, Evidence{ID: m.ID, Discovery: m.DiscoveryStatus, Composition: m.CompositionStatus, Dependency: m.DependencyStatus, NonEmpty: nonempty, Inference: "not_tested"})
+		}
+	}
 	return snapshot, nil
 }
 
+func safeInventoryID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // BaseURLValue exposes the resolved address for diagnostics.
 func (c *Client) BaseURLValue() string { return c.url }

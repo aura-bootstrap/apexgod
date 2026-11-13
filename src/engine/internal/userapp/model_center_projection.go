@@ -59,7 +59,7 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (deps.Snapshot
 	out.Schema = snapshot.Schema
 	out.ObservedAt = snapshot.ObservedAt
 	out.InventoryID, out.InventoryInstanceID = snapshot.InventoryID, snapshot.InstanceID
-	out.RegistryRevision, out.InventoryRevision = snapshot.RegistryRevision, snapshot.RegistryRevision
+	out.RegistryRevision, out.InventoryRevision = snapshot.RegistryRevision, snapshot.InventoryRevision
 	out.FinishedAt, out.Complete, out.Stale = snapshot.FinishedAt, snapshot.Complete, snapshot.Stale
 	for _, evidence := range snapshot.Components {
 		out.Components = append(out.Components, deps.ComponentSummary{

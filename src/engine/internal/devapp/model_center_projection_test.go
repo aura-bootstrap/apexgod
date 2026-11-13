@@ -29,13 +29,14 @@ func (f *projectionClient) Dependencies(context.Context) (integration.Dependency
 func (f *projectionClient) EnsureRunning(context.Context) (integration.Status, error) {
 	panic("dependency projection must not start or hash the center")
 }
+
 var errProjectionInspect = errors.New("center_unavailable")
 
 func projectionFixture() *projectionClient {
 	now := time.Now().UTC()
 	return &projectionClient{
 		status: integration.Status{Installed: true, ProcessState: "running", IdentityState: "confirmed", HealthState: "ready", UIAssetsReady: true, InstanceID: "instance", Build: "build", Protocol: integration.Protocol, ObservedAt: now.Add(-time.Second)},
-		snapshot: integration.DependencySnapshot{Schema: 1, InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", FinishedAt: now.Add(-time.Minute), RegistryRevision: 7, Complete: true,
+		snapshot: integration.DependencySnapshot{Schema: 1, InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", FinishedAt: now.Add(-time.Minute), RegistryRevision: 7, InventoryRevision: 7, Complete: true,
 			Components: []integration.Evidence{{ID: "whisper-stream", Packaging: "native", Platform: "matched", Files: "complete", Integrity: "matched", StartupTest: "passed", StartupBuildBound: true, ProtocolEvidence: "declared_not_tested", Inference: "not_tested"}},
 			Models:     []integration.Evidence{{ID: "seed-vc", Discovery: "found", Composition: "complete", Dependency: "files_found", NonEmpty: true, Inference: "not_tested"}}},
 	}

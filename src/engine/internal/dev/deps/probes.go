@@ -16,10 +16,10 @@ import (
 
 	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/dev/generationapi"
-	"fengshen-slicer/engine/internal/shared/textimg"
 	"fengshen-slicer/engine/internal/dev/timbre"
+	"fengshen-slicer/engine/internal/shared/fusion"
+	"fengshen-slicer/engine/internal/shared/textimg"
 )
 
 // Env 生产探针接线句柄,由 cmd/engine 从真实子系统字段填充。
@@ -138,10 +138,13 @@ func decodePNGFile(path string) error {
 	return err
 }
 
-// sideModelProbe internal/timbre:定位 sidecar venv python 并真启动一次解释器自检。
-// 失败判 degraded:本地模型属降级项,sidecar 缺失时音色链内部回落 DSP,出片不中断。
+// sideModelProbe internal/timbre:sidecar 自 2026-11-10 起停止分发,缺席属产品形态
+// (内置 DSP),判 pass;在场才真启动一次 venv python 自检,失败判 degraded 回落 DSP。
 func sideModelProbe(exeDir string) Probe {
 	return func(ctx context.Context) Result {
+		if !timbre.SidecarInstalled(exeDir) {
+			return Result{Status: StatusPass, Detail: "sidecar 不再分发,音色处理使用内置 DSP"}
+		}
 		if err := timbre.SidecarSelfCheck(ctx, exeDir); err != nil {
 			return Result{Status: StatusDegraded, Detail: err.Error() + "(音色处理回落 DSP)"}
 		}

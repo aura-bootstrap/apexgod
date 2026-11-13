@@ -37,6 +37,13 @@ func locateSidecar(exeDir string) (*sidecar, error) {
 	return &sidecar{dir: dir, python: py}, nil
 }
 
+// SidecarInstalled 报告 sidecar 负载是否在场。sidecar 自 2026-11-10 起停止分发,
+// 缺席属产品形态(内置 DSP),不是缺陷;在场才需要自检。
+func SidecarInstalled(exeDir string) bool {
+	_, err := locateSidecar(exeDir)
+	return err == nil
+}
+
 // sidecarTimeout 超时推导:基数 120s + 输入时长×系数(CPU 回落也兜得住)。
 func sidecarTimeout(inputDurSec, factor float64) time.Duration {
 	if inputDurSec <= 0 {

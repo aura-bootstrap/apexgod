@@ -23,9 +23,10 @@ const (
 	// Routes served by the externally run center (scripts/run.bat). The
 	// /api/integration/* prefix only exists when the center is launched with
 	// --integration-data, which run.bat does not pass.
-	StatePath      = "/api/state"
-	ComponentsPath = "/api/components"
-	MaxResponse    = 256 * 1024
+	StatePath       = "/api/state"
+	ComponentsPath  = "/api/components"
+	InventoriesPath = "/api/inventories/"
+	MaxResponse     = 256 * 1024
 )
 
 var ErrUnsupported = errors.New("center_platform_unsupported: 当前平台不支持中心集成")
@@ -98,18 +99,19 @@ type Evidence struct {
 	Inference         string `json:"inference"`
 }
 type DependencySnapshot struct {
-	Schema           int        `json:"schema"`
-	InstanceID       string     `json:"instance_id"`
-	Build            string     `json:"build"`
-	ObservedAt       time.Time  `json:"observed_at"`
-	InventoryID      string     `json:"inventory_id,omitempty"`
-	FinishedAt       time.Time  `json:"finished_at"`
-	RegistryRevision uint64     `json:"registry_revision"`
-	Complete         bool       `json:"complete"`
-	Stale            bool       `json:"stale"`
-	Components       []Evidence `json:"components"`
-	Models           []Evidence `json:"models"`
-	Diagnostics      []string   `json:"diagnostics"`
+	Schema            int        `json:"schema"`
+	InstanceID        string     `json:"instance_id"`
+	Build             string     `json:"build"`
+	ObservedAt        time.Time  `json:"observed_at"`
+	InventoryID       string     `json:"inventory_id,omitempty"`
+	FinishedAt        time.Time  `json:"finished_at"`
+	RegistryRevision  uint64     `json:"registry_revision"`
+	InventoryRevision uint64     `json:"inventory_revision"`
+	Complete          bool       `json:"complete"`
+	Stale             bool       `json:"stale"`
+	Components        []Evidence `json:"components"`
+	Models            []Evidence `json:"models"`
+	Diagnostics       []string   `json:"diagnostics"`
 }
 
 func randomID() (string, error) {
