@@ -259,6 +259,8 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
         ),
         child: SizedBox(
           width: 672,
+          // 外框高度只随窗口尺寸定,不随中心内容伸缩:三中心切换时框体稳定,中部列表滚动。
+          height: math.min(720, MediaQuery.sizeOf(context).height - 48),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -292,8 +294,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                   color: t.border,
                 ),
               ),
-              Flexible(
-                fit: FlexFit.loose,
+              Expanded(
                 child: SingleChildScrollView(
                   key: const Key('deps-list'),
                   padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),

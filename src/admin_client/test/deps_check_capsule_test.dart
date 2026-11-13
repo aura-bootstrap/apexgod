@@ -418,6 +418,54 @@ void main() {
     expect(find.text('共 $total 项依赖能力 · 全部就绪'), findsOneWidget);
   });
 
+  testWidgets('三中心切换外框尺寸恒定,中部列表可上下滚动', (tester) async {
+    final fake = _FakeDeps();
+    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await _openDialog(tester);
+    const mode = WorkMode.traditional;
+    final dialogFinder = find.byKey(const Key('deps-check-dialog'));
+    final boxFinder =
+        find.descendant(of: dialogFinder, matching: find.byType(Material)).first;
+    final stable = tester.getRect(boxFinder);
+    expect(stable.height, lessThanOrEqualTo(600 - 48));
+    expect(stable.height, greaterThan(400));
+    for (final center in DepsCenter.values) {
+      await tester.tap(find.byKey(Key('deps-tab-${center.name}')));
+      await tester.pump();
+      expect(tester.getRect(boxFinder), stable);
+    }
+    final groups = depsGroupsFor(mode);
+    final scrollCenter = DepsCenter.values.reduce(
+      (a, b) => groups[a]!.length >= groups[b]!.length ? a : b,
+    );
+    await tester.tap(find.byKey(Key('deps-tab-${scrollCenter.name}')));
+    await tester.pump();
+    final ids = groups[scrollCenter]!;
+    final headerBefore =
+        tester.getRect(find.byKey(const Key('deps-check-header')));
+    final footerBefore =
+        tester.getRect(find.byKey(const Key('deps-check-footer-note')));
+    final firstBefore = tester.getRect(find.byKey(Key('deps-row-${ids.first}')));
+    await tester.drag(find.byKey(const Key('deps-list')), const Offset(0, -150));
+    await tester.pump();
+    expect(
+      tester.getRect(find.byKey(Key('deps-row-${ids.first}'))).top,
+      lessThan(firstBefore.top),
+    );
+    expect(tester.getRect(boxFinder), stable);
+    expect(
+      tester.getRect(find.byKey(const Key('deps-check-header'))),
+      headerBefore,
+    );
+    expect(
+      tester.getRect(find.byKey(const Key('deps-check-footer-note'))),
+      footerBefore,
+    );
+    fake.done();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
   testWidgets('重检取消旧订阅并保留当前工作模式', (tester) async {
     final fake = _FakeDeps();
     await tester.pumpWidget(_harness(WorkMode.traditional, fake));
