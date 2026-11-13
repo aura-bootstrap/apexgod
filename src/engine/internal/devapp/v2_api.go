@@ -29,18 +29,37 @@ import (
 // {prefix} 是协程调试标记(xx/yy/zz),新产出文件名不再携带;
 // 渲染层 RenderOutName 保留 {prefix} 支持,旧任务快照续跑不受影响。
 func migrateOutNamePrefix(cfgPath string) {
-	cfg, err := config.Load(cfgPath)
+	cfg, _, err := config.LoadLocalWithReport(cfgPath)
 	if err != nil || cfg == nil || !strings.Contains(cfg.OutName, "{prefix}") {
 		return
 	}
 	cfg.OutName = strings.ReplaceAll(cfg.OutName, "{prefix}", "")
-	if err := cfg.Save(cfgPath); err == nil {
+	if err := config.SaveLocal(cfgPath, cfg); err == nil {
 		fmt.Println("命名模板已迁移:剥除 {prefix} 占位,产出文件名不再带 xx/yy/zz 前缀:", cfg.OutName)
 	}
 }
 
+// loadConfig 读本地投影:config.json 只存本机可见字段,七域参数在本地参数库。
 func (s *server) loadConfig() (*config.Config, error) {
-	return config.Load(s.cfgPath)
+	cfg, rep, err := config.LoadLocalWithReport(s.cfgPath)
+	if rep.BackupPath != "" {
+		s.logWarn("配置文件无法识别,已备份到 " + rep.BackupPath + ",本次按默认本地配置运行")
+	}
+	return cfg, err
+}
+
+// composedConfig 配置页视图 = 本地投影 + 参数库当前参数(按 MergeCore 本地优先规则合成)。
+// 开发版配置页要就地编辑全部参数,故对外仍是完整七域形状,只是落点分成两处。
+func (s *server) composedConfig() (*config.Config, error) {
+	local, err := s.loadConfig()
+	if err != nil {
+		local = config.DefaultLocal()
+	}
+	params, _, err := s.currentParams()
+	if err != nil {
+		return nil, err
+	}
+	return config.MergeCore(local, coreFromConfig(params)), nil
 }
 
 type diagRequest struct {
@@ -67,9 +86,10 @@ func (s *server) handleDiag(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.loadConfig()
+	cfg, err := s.composedConfig()
 	if err != nil {
-		// Load 失败回退默认配置,与主程序语义一致
+		// 参数库读失败回退内置默认,与主程序语义一致(不阻断配置页)
+		s.logWarn("本地参数库读取失败,配置页按内置默认参数展示: " + err.Error())
 		cfg = config.Default()
 	}
 	writeJSON(w, http.StatusOK, cfg)
@@ -81,9 +101,9 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求体读取失败")
 		return
 	}
-	// 合并语义:以当前磁盘配置为底,请求体只覆盖显式提交的字段;
+	// 合并语义:以「本地投影 + 参数库当前参数」的合成配置为底,请求体只覆盖显式提交的字段;
 	// 读不到当前配置时回退默认(与 GET 一致)
-	cfg, err := s.loadConfig()
+	cfg, err := s.composedConfig()
 	if err != nil {
 		cfg = config.Default()
 	}
@@ -124,18 +144,20 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": msgs})
 		return
 	}
-	if err := cfg.Save(s.cfgPath); err != nil {
-		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
+	// 双落点:先写参数库(七域完整 payload,产生新版本),再写本地投影 config.json。
+	// 顺序不可颠倒——投影领先参数库会让「使用中」版本与实际出片参数对不上。
+	payload, merr := config.MarshalParams(cfg)
+	if merr != nil {
+		writeErr(w, http.StatusInternalServerError, "参数编码失败: "+merr.Error())
 		return
 	}
-	// 配置历史(best-effort):回滚素材,写失败不改变保存结果;
-	// 若进程在此被杀,下次启动由启动对账补记追平(见 config_reconcile.go)
-	if s.taskDB != nil {
-		if pb, merr := configHistoryPayload(cfg); merr == nil {
-			if _, herr := s.taskDB.AddConfigHistory(pb); herr != nil && s.hub.logf != nil {
-				s.hub.logf.Write("error", "配置历史写入失败: "+herr.Error())
-			}
-		}
+	if _, err := s.saveParams(payload); err != nil {
+		writeErr(w, http.StatusInternalServerError, "参数版本保存失败: "+err.Error())
+		return
+	}
+	if err := config.SaveLocal(s.cfgPath, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
 }

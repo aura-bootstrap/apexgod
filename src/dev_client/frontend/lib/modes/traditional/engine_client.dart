@@ -151,6 +151,30 @@ class EngineClient {
   Future<Map<String, dynamic>> configHistoryPayload(int version) async =>
       decodeJsonObject(await _get('/api/config/history/$version'));
 
+  /// 锁定线列表(按客户端版本阈值升序;落点在本机参数库,零远端)。
+  Future<List<ParamLockEntry>> configLocks() async {
+    final list = jsonDecode(await _get('/api/config/locks')) as List;
+    return list
+        .map((e) => ParamLockEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 锁定指定参数版本:阈值由引擎规范化并做规则检查(版本须递增、阈值不得重复)。
+  Future<ParamLockEntry> createConfigLock(int version, String maxClientVersion) async =>
+      ParamLockEntry.fromJson(await _postJson('/api/config/locks', {
+        'version': version,
+        'max_client_version': maxClientVersion,
+      }));
+
+  /// 取单条锁定线详情(含只读 payload 快照)。
+  Future<ParamLockDetail> configLockDetail(int id) async =>
+      ParamLockDetail.fromJson(
+          decodeJsonObject(await _get('/api/config/locks/$id')));
+
+  /// 解锁(删除锁定线);快照本身是不可变历史,删线不影响 config_history。
+  Future<void> deleteConfigLock(int id) async =>
+      _postJson('/api/config/locks/$id/delete');
+
   Future<Map<String, dynamic>> scan() async => _postJson('/api/scan');
 
   /// 智能扫描:识别目录下所有视频的自增命名分组。

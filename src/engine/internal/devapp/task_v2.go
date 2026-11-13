@@ -22,6 +22,7 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
+	"fengshen-slicer/engine/internal/dev/paramlock"
 	"fengshen-slicer/engine/internal/dev/store"
 )
 
@@ -251,7 +252,7 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := s.loadConfig()
 	if err != nil {
-		cfg = config.Default()
+		cfg = config.DefaultLocal()
 	}
 	// 任务字段覆盖快照;空值不覆盖(手动模式无正则时沿用配置里的有效值)
 	cfg.Project = req.Name
@@ -292,8 +293,16 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg.Highlight = &execution
 	}
-	snap, _ := json.Marshal(cfg)
-	// 内部版:快照含全部参数(concat/clip/params 都在面板可调,随任务固化)
+	// 快照只含本地投影(与用户版同构):七域参数运行时从本地参数库取,绝不落快照。
+	// 高光执行策略仍随任务固化(来自 dataRoot highlightManager,不进参数库)。
+	snap, snapErr := config.MarshalLocal(cfg)
+	if snapErr == nil && mode == store.TaskModeHighlight {
+		snap, snapErr = config.WithHighlightExecution(snap, cfg.Highlight)
+	}
+	if snapErr != nil {
+		writeErr(w, http.StatusInternalServerError, "任务快照生成失败: "+snapErr.Error())
+		return
+	}
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
 
 	workRoot := s.taskRoot()
@@ -386,18 +395,33 @@ func (s *server) handleV2TaskRun(w http.ResponseWriter, r *http.Request) {
 }
 
 // cfgFromTask 从任务快照还原运行配置。
+// 旧全量快照(顶层七域齐全)按旧语义直用,不取参数库;新版快照只含本地投影,
+// 七域参数由 startTaskRun 在运行时从本地参数库取回 MergeCore。
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
-	cfg := config.Default()
+	cfg := config.DefaultLocal()
 	if tk.ParamsJSON != "" {
 		raw := []byte(tk.ParamsJSON)
-		if err := config.RequireFullSchema(raw); err != nil {
-			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-		}
-		if err := config.DecodeStrict(raw, cfg); err != nil {
-			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+		if config.LooksLikeLegacyFull(raw) {
+			cfg = config.Default()
+			if err := config.RequireFullSchema(raw); err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+			if err := config.DecodeStrict(raw, cfg); err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+		} else {
+			local, err := config.DecodeLocal(raw)
+			if err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+			exec, err := config.HighlightExecutionFromTask(tk.ParamsJSON)
+			if err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+			local.Highlight = exec
+			cfg = local
 		}
 	}
-	// 开发版:快照即完整七域参数,续跑直接使用且不连接服务器。
 	if tk.OutDir != "" {
 		cfg.OutDir = tk.OutDir
 	}
@@ -459,12 +483,55 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		}
 	}
 
+	// 本地参数库取参数(与用户版同构,只是参数来源在本地):授权闸 → 取参数 → MergeCore
+	// → 校验 → 取并发。旧全量快照自带参数,跳过本段以保持旧任务行为逐字不变。
+	var vf engine.Verifier
+	var taskInfo json.RawMessage
+	legacySnapshot := tk.ParamsJSON != "" && config.LooksLikeLegacyFull([]byte(tk.ParamsJSON))
+	if !legacySnapshot {
+		if err := s.localAuthReady(context.Background()); err != nil {
+			return fmt.Errorf("本地授权校验未通过: %v", err)
+		}
+		// 上报口径与用户版一致:六开关(双色带+四文字层)任一开启即 band=true
+		info := map[string]any{
+			"band": cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled ||
+				cfg.Overlay.Title.TopEnabled || cfg.Overlay.ScrollingText.TopEnabled ||
+				cfg.Overlay.ScrollingText.BottomEnabled || cfg.Overlay.Title.BottomEnabled,
+			"target": tk.Target,
+		}
+		if appVersion != "" {
+			info["ver"] = appVersion
+		}
+		clientVer := paramlock.ClientVersionFrom(info)
+		taskInfo, _ = json.Marshal(info)
+		core, version, err := s.paramsForClient(clientVer)
+		if err != nil {
+			return fmt.Errorf("任务 %d 本地参数下发失败: %v", tk.ID, err)
+		}
+		merged := config.MergeCore(cfg, core)
+		if errs := merged.Validate(); len(errs) > 0 {
+			merged.ZeroizeCore()
+			*core = config.CoreProfile{}
+			return fmt.Errorf("任务 %d 本地参数校验失败: %v", tk.ID, errs)
+		}
+		cfg.Concurrency = merged.Concurrency
+		vf = &localParamsVerifier{check: s.localAuthReady, core: core, version: version}
+		s.logInfo(fmt.Sprintf("本地参数库下发: param_version=%d client=%s", version, clientVer))
+		if mode == store.TaskModeHighlight {
+			// 高光链走 RunSources(vf=nil),就地用合并态运行,结束后由调用方清零
+			cfg = merged
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	taskWorkers := taskWorkerLimit(cfg.Concurrency)
 	s.mu.Lock()
 	if !s.canStartTaskLocked(tk.ID, taskWorkers) {
 		s.mu.Unlock()
 		cancel()
+		if prefetched, ok := vf.(*localParamsVerifier); ok {
+			prefetched.zeroize(cfg)
+		}
 		return errEngineBusy
 	}
 	s.runs[tk.ID] = &taskRunState{
@@ -477,6 +544,9 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		delete(s.runs, tk.ID)
 		s.mu.Unlock()
 		cancel()
+		if prefetched, ok := vf.(*localParamsVerifier); ok {
+			prefetched.zeroize(cfg)
+		}
 		return err
 	}
 
@@ -486,8 +556,13 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		var runErr error
 		if mode == store.TaskModeHighlight {
 			runErr = s.runHighlightTask(ctx, tk, cfg, events)
+			if prefetched, ok := vf.(*localParamsVerifier); ok {
+				prefetched.zeroize(cfg)
+			}
+			// 高光链就地用合并态运行,秘方域在 cfg 自身上,zeroize 只清投影副本
+			cfg.ZeroizeCore()
 		} else {
-			runErr = engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), nil, nil, events)
+			runErr = engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events)
 		}
 		if runErr != nil {
 			events <- engine.Event{Type: engine.EvError, Msg: taskRunErrorMessage(mode, runErr)}

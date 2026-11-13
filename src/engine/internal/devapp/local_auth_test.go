@@ -22,6 +22,21 @@ import (
 
 const localAuthTestKey = "3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk="
 
+// grantLocalAuthForTest 给裸构造的 server 补一张本地许可证。执行链与用户版同构:
+// startTaskRun 取参数前必过本地授权闸,缺许可证会在忙闸之前就拒绝启动。
+func grantLocalAuthForTest(t *testing.T, s *server, dataRoot string) {
+	t.Helper()
+	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", localAuthTestKey)
+	s.developmentKey = localAuthTestKey
+	s.dataRoot = dataRoot
+	if err := os.MkdirAll(dataRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cardkey.ActivateLocalLicense(dataRoot, localAuthTestKey); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newLocalAuthTestServer(t *testing.T, key string) *server {
 	t.Helper()
 	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", key)

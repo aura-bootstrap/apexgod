@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS config_history(
 // v1 旧库迁移到 v2:补 param_version/band 两列(旧行 band 默认 1=带色带);
 // v3:新增 config_history 表(CREATE IF NOT EXISTS 幂等补表,旧库仅 bump 版本);
 // v4:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
-// v5:tasks 补 task_mode 列(旧行默认 standard,不改写其他字段或参数快照)。
+// v5:tasks 补 task_mode 列(旧行默认 standard,不改写其他字段或参数快照);
+// v6:新增 param_locks 表(本地参数库锁定线,只读快照;CREATE IF NOT EXISTS 幂等补表)。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 		db.Close()
 		return nil, fmt.Errorf("读取 schema 版本失败: %v", err)
 	}
-	for _, schema := range []string{taskSchema, kvSchema, configHistSchema} {
+	for _, schema := range []string{taskSchema, kvSchema, configHistSchema, paramLockSchema} {
 		if _, err := db.Exec(schema); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("建表失败: %v", err)
@@ -151,8 +152,8 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			return nil, fmt.Errorf("任务库迁移 →v5 失败: %v", err)
 		}
 	}
-	if ver < 5 {
-		if _, err := db.Exec(`PRAGMA user_version = 5`); err != nil {
+	if ver < 6 {
+		if _, err := db.Exec(`PRAGMA user_version = 6`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}

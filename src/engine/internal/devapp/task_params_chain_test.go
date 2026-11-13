@@ -1,0 +1,276 @@
+package devapp
+
+// 任务执行链与用户版同构的回归:legacy 快照直用不碰参数库、新版快照走本地 Verifier、
+// 授权未就绪拒绝启动、合并校验失败清零、运行结束秘方归零、参数链全程零远端。
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/engine"
+	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"fengshen-slicer/engine/internal/dev/store"
+)
+
+// newChainTestServer 就绪态执行链夹具:ffmpeg ready + 本地授权已绑 + 任务库可用。
+func newChainTestServer(t *testing.T, withAuth bool) (*server, string) {
+	t.Helper()
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{
+		exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub(),
+		runner: ffmpeg.NewRunner(filepath.Join(root, "bin")),
+	}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+	s.ffPhase = ffReady
+	if withAuth {
+		grantLocalAuthForTest(t, s, filepath.Join(root, "v3"))
+	}
+	return s, src
+}
+
+func (s *server) createChainTask(t *testing.T, src string) *store.Task {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(
+		`{"name":"执行链","src_dir":`+jsonq(src)+`,"episode_regex":"^第(\\d+)集\\.mp4$"}`)))
+	if rec.Code != 201 {
+		t.Fatalf("create code=%d body=%s", rec.Code, rec.Body)
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := s.taskDB.GetTask(int64(created["task"].(map[string]any)["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk
+}
+
+func waitChainLog(t *testing.T, events chan engine.Event, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var seen []string
+	for time.Now().Before(deadline) {
+		select {
+		case ev := <-events:
+			if ev.Type == engine.EvLog {
+				seen = append(seen, ev.Msg)
+				if strings.Contains(ev.Msg, want) {
+					return ev.Msg
+				}
+			}
+		default:
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	t.Fatalf("缺少日志 %q,已见: %v", want, seen)
+	return ""
+}
+
+// legacy 快照自带完整参数:直用,不取参数库、不过授权闸(旧任务行为逐字不变)。
+// 夹具故意把参数库写成损坏 payload——若误走新链会立刻报错,以此证明没碰参数库。
+func TestStartTaskRunLegacySnapshotSkipsParamsLibrary(t *testing.T) {
+	s, src := newChainTestServer(t, false) // 不绑授权:legacy 路径不该被授权闸拦
+	if _, err := s.taskDB.AddConfigHistory(`{"master":1}`); err != nil {
+		t.Fatal(err)
+	}
+	legacy := config.Default()
+	legacy.OutName = "旧任务-{seq:03d}.mp4"
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk := s.createChainTask(t, src)
+	tk.ParamsJSON = string(raw)
+	events := subscribeLogs(s)
+
+	if err := s.startTaskRun(tk); err != nil {
+		t.Fatalf("legacy 快照应直用不报错: %v", err)
+	}
+	for _, msg := range drainLogs(events) {
+		if strings.Contains(msg, "本地参数库下发") || strings.Contains(msg, "本地参数下发失败") {
+			t.Fatalf("legacy 快照不应触碰参数库: %s", msg)
+		}
+	}
+	// 参数库仍只有那条损坏历史,没有被 seeding/追加
+	if v, _ := s.taskDB.LatestConfigVersion(); v != 1 {
+		t.Fatalf("legacy 路径不应写参数库: %d", v)
+	}
+	s.stopAllRunsForTest()
+}
+
+// 新版快照:授权闸 → 本地参数库 → MergeCore → 校验 → 预取式 Verifier,并记下发日志。
+func TestStartTaskRunNewSnapshotUsesLocalParams(t *testing.T) {
+	s, src := newChainTestServer(t, true)
+	old := appVersion
+	appVersion = "2.12.16"
+	t.Cleanup(func() { appVersion = old })
+
+	payload, err := config.MarshalParams(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.saveParams(payload)
+	if err != nil || v != 1 {
+		t.Fatalf("seeding 参数: %d %v", v, err)
+	}
+	tk := s.createChainTask(t, src)
+	if config.LooksLikeLegacyFull([]byte(tk.ParamsJSON)) {
+		t.Fatal("新建任务快照应是本地投影,不是旧全量")
+	}
+	events := subscribeLogs(s)
+
+	if err := s.startTaskRun(tk); err != nil {
+		t.Fatalf("新版快照应能启动: %v", err)
+	}
+	msg := waitChainLog(t, events, "本地参数库下发")
+	if !strings.Contains(msg, "param_version=1") || !strings.Contains(msg, "client=2.12.16") {
+		t.Fatalf("下发日志应带参数版本与客户端版本: %s", msg)
+	}
+	s.stopAllRunsForTest()
+}
+
+// 授权未就绪:在取参数之前就拒绝,且不把任务置为 running。
+func TestStartTaskRunRejectsWhenAuthNotReady(t *testing.T) {
+	s, src := newChainTestServer(t, false)
+	tk := s.createChainTask(t, src)
+	err := s.startTaskRun(tk)
+	if err == nil || !strings.Contains(err.Error(), "本地授权校验未通过") {
+		t.Fatalf("应被本地授权闸拒绝: %v", err)
+	}
+	got, _ := s.taskDB.GetTask(tk.ID)
+	if got.Status == string(store.TaskRunning) {
+		t.Fatalf("拒绝启动不应置 running: %s", got.Status)
+	}
+	if v, _ := s.taskDB.LatestConfigVersion(); v != 0 {
+		t.Fatalf("授权闸应在取参数之前,不该写参数库: %d", v)
+	}
+}
+
+// 合并后校验失败:错误含任务 ID,秘方就地清零,任务不置 running。
+func TestStartTaskRunValidationFailureZeroizes(t *testing.T) {
+	s, src := newChainTestServer(t, true)
+	bad := config.Default()
+	bad.Concurrency.TaskScheduling.WorkerCount = 99 // 超出 1..64
+	payload, err := config.MarshalParams(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.saveParams(payload); err != nil {
+		t.Fatal(err)
+	}
+	tk := s.createChainTask(t, src)
+	err = s.startTaskRun(tk)
+	if err == nil {
+		t.Fatal("非法并发档位应拒绝启动")
+	}
+	if !strings.Contains(err.Error(), "本地参数校验失败") || !strings.Contains(err.Error(), "任务 1 ") {
+		t.Fatalf("错误应含任务 ID 与校验失败文案: %v", err)
+	}
+	if !strings.Contains(err.Error(), "concurrency.task_scheduling.worker_count") {
+		t.Fatalf("错误应指出越界字段: %v", err)
+	}
+	got, _ := s.taskDB.GetTask(tk.ID)
+	if got.Status == string(store.TaskRunning) {
+		t.Fatalf("校验失败不应置 running: %s", got.Status)
+	}
+}
+
+// 运行结束秘方归零:预取 core(真正的秘方持有者)被清空,Concurrency 回到零值。
+// 与用户版 prefetchedVerifier.zeroize 逐字同构:传入的是本地投影,秘方只在 core 上。
+func TestLocalParamsVerifierZeroize(t *testing.T) {
+	local := config.DefaultLocal()
+	core := coreFromConfig(config.Default())
+	vf := &localParamsVerifier{core: core, version: 7}
+
+	merged := config.MergeCore(local, core)
+	if merged.CoreEmpty() {
+		t.Fatal("合并态不应是零核心")
+	}
+	vf.zeroize(local)
+
+	if local.Concurrency != (config.ConcurrencyCfg{}) {
+		t.Fatalf("Concurrency 应回到零值: %+v", local.Concurrency)
+	}
+	if vf.core != nil {
+		t.Fatal("预取 core 应被释放")
+	}
+	if !core.IsZero() {
+		t.Fatal("原 core 应被清零(引擎持有的同一份指针)")
+	}
+	// 幂等:再清一次不炸
+	vf.zeroize(local)
+}
+
+// 高光链就地用合并态运行(RunSources 的 vf=nil),秘方域落在 cfg 自身上,
+// 因此除 zeroize 外还须清 cfg 的秘方域——否则运行结束后内存里仍留着完整参数。
+func TestHighlightRunZeroizesInPlaceMergedConfig(t *testing.T) {
+	local := config.DefaultLocal()
+	core := coreFromConfig(config.Default())
+	vf := &localParamsVerifier{core: core, version: 7}
+	merged := config.MergeCore(local, core)
+	merged.Concurrency = core.Concurrency
+
+	vf.zeroize(merged)
+	merged.ZeroizeCore()
+
+	if !merged.CoreEmpty() {
+		t.Fatal("高光合并态运行结束后秘方域应归零")
+	}
+	if merged.Concurrency != (config.ConcurrencyCfg{}) {
+		t.Fatalf("Concurrency 应回到零值: %+v", merged.Concurrency)
+	}
+	if !core.IsZero() {
+		t.Fatal("预取 core 应被清零")
+	}
+}
+
+// Fetch 返回预取结果(引擎在 Run 开头再取一次,拿到同一份 core 与版本号)。
+func TestLocalParamsVerifierFetchReturnsPrefetched(t *testing.T) {
+	core := coreFromConfig(config.Default())
+	vf := &localParamsVerifier{core: core, version: 7}
+	got, v, err := vf.Fetch(nil, json.RawMessage(`{"band":true}`))
+	if err != nil || v != 7 || got != core {
+		t.Fatalf("Fetch 应返回预取 core 与版本: %d %v", v, err)
+	}
+}
+
+// 参数链三个文件不得出现任何远端调用构造(开发版本地化红线)。
+func TestParamsChainHasNoRemoteCalls(t *testing.T) {
+	for _, name := range []string{"params_store.go", "local_verifier.go", "config_migrate.go"} {
+		raw, err := os.ReadFile(filepath.Join(".", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{
+			"net/http", "http.Get", "http.Post", "http.Client", "http.NewRequest",
+			"url.Parse", "GENERATION_URL", "BILLING_URL",
+		} {
+			if strings.Contains(string(raw), forbidden) {
+				t.Fatalf("%s 不得含远端调用构造 %q", name, forbidden)
+			}
+		}
+	}
+}
+
+// stopAllRunsForTest 取消本用例启动的运行,避免 goroutine 泄漏到后续用例。
+func (s *server) stopAllRunsForTest() {
+	s.mu.Lock()
+	for id, run := range s.runs {
+		run.cancel()
+		delete(s.runs, id)
+	}
+	s.mu.Unlock()
+}

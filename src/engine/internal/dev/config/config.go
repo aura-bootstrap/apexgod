@@ -330,6 +330,8 @@ type CoreProfile struct {
 
 func (c *CoreProfile) IsZero() bool { return reflect.ValueOf(*c).IsZero() }
 func (c *Config) ZeroizeCore() {
+	// 切片与 CoreProfile 共享底层数组:只换结构体不会抹掉元素,而开发版 Run 结束后
+	// core 仍被预取式 Verifier 持有,故须就地置零(用户版在 Run 内立即 *core = CoreProfile{})。
 	for i := range c.Dedup.TemporalProcessing.FrameRateCandidatesFPS {
 		c.Dedup.TemporalProcessing.FrameRateCandidatesFPS[i] = ""
 	}
@@ -339,21 +341,45 @@ func (c *Config) ZeroizeCore() {
 	for i := range c.Dedup.EncodingVariation.CRFCandidates {
 		c.Dedup.EncodingVariation.CRFCandidates[i] = 0
 	}
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Env: c.Env}
+	bookends := c.Clip.Bookends
+	mode := c.Clip.Cropping.Mode
+	windowDuration := c.Clip.Cropping.WindowDurationSec
+	overlay := c.Overlay
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
 }
+
+// MergeCore 运行时把本地参数库的 CoreProfile 合并进本地配置(内存态,不落盘)。
+// 字段级优先级与用户版逐条一致 = 本地可见域恒胜 > 参数库秘方域:
+//   - overlay / clip.bookends:纯本地域,恒取本地(参数库 overlay 被丢弃);
+//   - clip.cropping.mode:恒取本地(本地出厂即 shuffle);
+//   - clip.cropping.window_duration_sec:本地 min<=0(无覆盖)时取参数库,否则本地胜;
+//   - master/dedup/encoding/spec/concurrency:秘方域,恒取参数库,且只在内存,
+//     运行结束由调用方 ZeroizeCore 清零,绝不写回 config.json。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
 	out.Master = core.Master
 	out.Clip = core.Clip
+	out.Clip.Bookends = local.Clip.Bookends
+	out.Clip.Cropping.Mode = local.Clip.Cropping.Mode
+	if local.Clip.Cropping.WindowDurationSec.Min > 0 && local.Clip.Cropping.WindowDurationSec.Max >= local.Clip.Cropping.WindowDurationSec.Min {
+		out.Clip.Cropping.WindowDurationSec = local.Clip.Cropping.WindowDurationSec
+	}
 	out.Dedup = core.Dedup
-	out.Overlay = core.Overlay
+	out.Overlay = local.Overlay
 	out.Encoding = core.Encoding
 	out.Spec = core.Spec
 	out.Concurrency = core.Concurrency
 	return &out
 }
 func (c *Config) CoreEmpty() bool {
-	return reflect.ValueOf(CoreProfile{c.Master, c.Clip, c.Dedup, c.Overlay, c.Encoding, c.Spec, c.Concurrency}).IsZero()
+	clip := c.Clip
+	clip.Bookends = BookendsCfg{}
+	clip.Cropping.Mode = ""
+	clip.Cropping.WindowDurationSec = RangeF{}
+	return reflect.ValueOf(CoreProfile{
+		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
+		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+	}).IsZero()
 }
 func DefaultConcurrency() ConcurrencyCfg {
 	return ConcurrencyCfg{AutomaticConcurrency: AutomaticConcurrencyCfg{Enabled: true}, TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
@@ -605,52 +631,14 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
-	for _, item := range []struct {
-		field string
-		value int
-	}{
-		{"concurrency.task_scheduling.worker_count", c.Concurrency.TaskScheduling.WorkerCount},
-		{"concurrency.task_scheduling.versions_per_task", c.Concurrency.TaskScheduling.VersionsPerTask},
-		{"concurrency.ffmpeg_threads.decoder_threads", c.Concurrency.FFmpegThreads.DecoderThreads},
-		{"concurrency.ffmpeg_threads.filter_threads", c.Concurrency.FFmpegThreads.FilterThreads},
-		{"concurrency.ffmpeg_threads.complex_filter_threads", c.Concurrency.FFmpegThreads.ComplexFilterThreads},
-		{"concurrency.ffmpeg_threads.encoder_threads", c.Concurrency.FFmpegThreads.EncoderThreads},
-	} {
-		if item.value < 1 || item.value > 64 {
-			add(item.field, "须为 1..64 的整数")
-		}
-	}
-
-	if c.CoreEmpty() {
-		return es
-	}
-	checkRange := func(field string, r RangeF) {
-		if r.Min > r.Max {
-			add(field, "区间 min 不得大于 max")
-		}
-	}
-	checkProbability := func(field string, value float64) {
-		if value < 0 || value > 1 {
-			add(field, "概率须在 0..1 之间")
-		}
-	}
-	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Clip.Cropping.WindowDurationSec.Max {
-		add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
-	}
-	if c.Clip.Cropping.Mode != "" && c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
-		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle(空值按 full 处理)")
-	}
-	checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
-	checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)
-	checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
-	if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
-		add("clip.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
-	}
 	if requireMediaPaths && c.Clip.Bookends.IntroEnabled && strings.TrimSpace(c.Clip.Bookends.IntroPath) == "" {
 		add("clip.bookends.intro_path", "启用片头拼接时须选择本地视频")
 	}
 	if requireMediaPaths && c.Clip.Bookends.OutroEnabled && strings.TrimSpace(c.Clip.Bookends.OutroPath) == "" {
 		add("clip.bookends.outro_path", "启用片尾拼接时须选择本地视频")
+	}
+	if !validLocalCropMode(c.Clip.Cropping.Mode) {
+		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
 	}
 	fusion := c.Overlay.TemplateFusion
 	if math.IsNaN(fusion.SkipSeconds) || math.IsInf(fusion.SkipSeconds, 0) || fusion.SkipSeconds < 0 {
@@ -661,6 +649,50 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 	}
 	if fusion.Mode != "mode1" && fusion.Mode != "mode2" {
 		add("overlay.template_fusion.mode", "模板融合模式只能是模式一或模式二")
+	}
+	// 本地投影的核心域为零(参数运行时才从本地参数库取),零值不是非法档位。
+	if !reflect.ValueOf(c.Concurrency).IsZero() {
+		for _, item := range []struct {
+			field string
+			value int
+		}{
+			{"concurrency.task_scheduling.worker_count", c.Concurrency.TaskScheduling.WorkerCount},
+			{"concurrency.task_scheduling.versions_per_task", c.Concurrency.TaskScheduling.VersionsPerTask},
+			{"concurrency.ffmpeg_threads.decoder_threads", c.Concurrency.FFmpegThreads.DecoderThreads},
+			{"concurrency.ffmpeg_threads.filter_threads", c.Concurrency.FFmpegThreads.FilterThreads},
+			{"concurrency.ffmpeg_threads.complex_filter_threads", c.Concurrency.FFmpegThreads.ComplexFilterThreads},
+			{"concurrency.ffmpeg_threads.encoder_threads", c.Concurrency.FFmpegThreads.EncoderThreads},
+		} {
+			if item.value < 1 || item.value > 64 {
+				add(item.field, "须为 1..64 的整数")
+			}
+		}
+	}
+
+	checkRange := func(field string, r RangeF) {
+		if r.Min > r.Max {
+			add(field, "区间 min 不得大于 max")
+		}
+	}
+	checkProbability := func(field string, value float64) {
+		if value < 0 || value > 1 {
+			add(field, "概率须在 0..1 之间")
+		}
+	}
+	checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
+	if c.CoreEmpty() {
+		return es
+	}
+	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Clip.Cropping.WindowDurationSec.Max {
+		add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
+	}
+	if c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
+		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+	}
+	checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)
+	checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
+	if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
+		add("clip.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
 	}
 	checkProbability("clip.transition.probability", c.Clip.Transition.Probability)
 	if k := c.Clip.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {

@@ -119,7 +119,7 @@ func TestMigrateV4ToV5PreservesTaskAndModeCRUD(t *testing.T) {
 		t.Fatalf("reopen changed old task:\nbefore=%+v\nafter=%+v\nerr=%v", old, after, err)
 	}
 	var version int
-	if err := reopened.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+	if err := reopened.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 }

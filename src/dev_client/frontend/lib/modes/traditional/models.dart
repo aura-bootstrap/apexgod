@@ -926,3 +926,55 @@ class ConfigHistEntry {
         savedAt: (j['saved_at'] as num).toInt(),
       );
 }
+
+/// 锁定线索引条目(本机 sqlite param_locks;形状与管理版 ParamLockEntry 一致)。
+/// 语义:客户端版本不高于 maxClientVersion 的任务固定读 version 的只读快照。
+class ParamLockEntry {
+  final int id;
+  final String maxClientVersion;
+  final int version; // 快照来源的参数版本号
+  final int createdAt;
+  final String actor;
+  const ParamLockEntry(
+    this.id,
+    this.maxClientVersion,
+    this.version,
+    this.createdAt,
+    this.actor,
+  );
+
+  factory ParamLockEntry.fromJson(Map<String, dynamic> j) => ParamLockEntry(
+        (j['id'] as num?)?.toInt() ?? 0,
+        j['max_client_version'] as String? ?? '',
+        (j['version'] as num?)?.toInt() ?? 0,
+        (j['created_at'] as num?)?.toInt() ?? 0,
+        j['actor'] as String? ?? '',
+      );
+}
+
+/// 单条锁定线详情(含完整 payload;只读查看与拷贝用,不可编辑、不可回滚)。
+class ParamLockDetail {
+  final int id;
+  final String maxClientVersion;
+  final int version;
+  final int createdAt;
+  final String actor;
+  final Map<String, dynamic> payload;
+  const ParamLockDetail(
+    this.id,
+    this.maxClientVersion,
+    this.version,
+    this.createdAt,
+    this.actor,
+    this.payload,
+  );
+
+  factory ParamLockDetail.fromJson(Map<String, dynamic> j) => ParamLockDetail(
+        (j['id'] as num?)?.toInt() ?? 0,
+        j['max_client_version'] as String? ?? '',
+        (j['version'] as num?)?.toInt() ?? 0,
+        (j['created_at'] as num?)?.toInt() ?? 0,
+        j['actor'] as String? ?? '',
+        ((j['payload'] as Map?) ?? const {}).cast<String, dynamic>(),
+      );
+}

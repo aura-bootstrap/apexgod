@@ -20,9 +20,6 @@ func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	cfg.Dedup.DisplayMatrix.ZeroKeyValues = true
 	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "intro.mp4", OutroEnabled: true, OutroPath: "outro.mp4"}
 	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode2", SkipSeconds: 2, Opacity: .8}
-	if err := cfg.Save(s.cfgPath); err != nil {
-		t.Fatal(err)
-	}
 
 	raw, err := json.Marshal(config.Default())
 	if err != nil {
@@ -41,6 +38,18 @@ func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	}
 	version, err := s.taskDB.AddConfigHistory(string(raw))
 	if err != nil {
+		t.Fatal(err)
+	}
+	// 双落点夹具:完整配置 seeding 为当前参数版本(旧快照留在历史里供 GET 取用),
+	// 本机可见字段落 config.json。顺序不可颠倒——当前参数必须是完整配置。
+	payload, err := config.MarshalParams(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.saveParams(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveLocal(s.cfgPath, cfg); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -65,7 +74,7 @@ func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("partial update: %d %s", rec.Code, rec.Body)
 	}
-	got, err := config.Load(s.cfgPath)
+	got, err := s.composedConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +91,7 @@ func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("snapshot restore: %d %s", rec.Code, rec.Body)
 	}
-	got, err = config.Load(s.cfgPath)
+	got, err = s.composedConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +124,13 @@ func TestMediaConfigAutosaveBeforeSelectingPaths(t *testing.T) {
 		for _, full := range []bool{false, true} {
 			t.Run(tc.name+"/full="+strconv.FormatBool(full), func(t *testing.T) {
 				root := t.TempDir()
-				s := &server{cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+				s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+				s.initTaskDB()
+				t.Cleanup(func() { s.taskDB.Close() })
 				put := func(body string) {
 					t.Helper()
 					if full {
-						cfg, err := config.Load(s.cfgPath)
+						cfg, err := s.composedConfig()
 						if err != nil {
 							cfg = config.Default()
 						}
@@ -140,7 +151,7 @@ func TestMediaConfigAutosaveBeforeSelectingPaths(t *testing.T) {
 				}
 				put(tc.enable)
 				put(`{"overlay":{"template_fusion":{"skip_seconds":2,"opacity":0.8}}}`)
-				cfg, err := config.Load(s.cfgPath)
+				cfg, err := s.composedConfig()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -157,7 +168,7 @@ func TestMediaConfigAutosaveBeforeSelectingPaths(t *testing.T) {
 					t.Fatal("subsequent edits did not persist")
 				}
 				put(tc.selectPath)
-				cfg, err = config.Load(s.cfgPath)
+				cfg, err = s.composedConfig()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -188,7 +199,10 @@ func TestMediaConfigAutosaveStillRejectsInvalidValues(t *testing.T) {
 }
 
 func TestBundledModeConfigAutosave(t *testing.T) {
-	s := &server{cfgPath: filepath.Join(t.TempDir(), "config.json"), hub: newEventHub()}
+	root := t.TempDir()
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
 	for _, patch := range []string{
 		`{"overlay":{"template_fusion":{"enabled":true}}}`,
 		`{"overlay":{"template_fusion":{"mode":"mode2"}}}`,
@@ -200,7 +214,7 @@ func TestBundledModeConfigAutosave(t *testing.T) {
 			t.Fatalf("autosave: %d %s", rec.Code, rec.Body)
 		}
 	}
-	cfg, err := config.Load(s.cfgPath)
+	cfg, err := s.composedConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +234,9 @@ func TestBundledModeConfigAutosave(t *testing.T) {
 
 func TestDisplayMatrixAutosave(t *testing.T) {
 	root := t.TempDir()
-	s := &server{cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
 	for _, enabled := range []bool{true, false} {
 		body := `{"dedup":{"display_matrix":{"zero_key_values":` + strconv.FormatBool(enabled) + `}}}`
 		rec := httptest.NewRecorder()
@@ -228,7 +244,7 @@ func TestDisplayMatrixAutosave(t *testing.T) {
 		if rec.Code != 200 {
 			t.Fatalf("save: %d %s", rec.Code, rec.Body)
 		}
-		got, err := config.Load(s.cfgPath)
+		got, err := s.composedConfig()
 		if err != nil || got.Dedup.DisplayMatrix.ZeroKeyValues != enabled {
 			t.Fatalf("saved toggle: %v %v", got, err)
 		}

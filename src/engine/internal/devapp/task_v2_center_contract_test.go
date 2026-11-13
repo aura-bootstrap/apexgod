@@ -169,7 +169,7 @@ func TestDevLegacyCreateSnapshotGolden(t *testing.T) {
 	if first.ParamsJSON != second.ParamsJSON {
 		t.Fatal("historical decoding changed snapshot bytes")
 	}
-	const wantSHA256 = "6fb72544a6e4b1890c43902a565963f7fe55d917cd0085bb8f76461f78e0a266"
+	const wantSHA256 = "782e77b287be762364edd989995a3e627340c408866827a48d8635391c96c995"
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(first.ParamsJSON))); hash != wantSHA256 {
 		t.Fatalf("legacy snapshot hash = %s; want %s", hash, wantSHA256)
 	}

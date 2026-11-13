@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/deps"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/v3"
@@ -117,7 +116,7 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 			FaceDetect:  s.localFaceDetectReady,
 		},
 	}
-	if cfg, err := config.Load(s.cfgPath); err == nil && cfg != nil {
+	if cfg, err := s.loadConfig(); err == nil && cfg != nil {
 		env.FontPath = cfg.Env.Font
 	}
 	if edition == deps.EditionUser && s.v3 != nil {

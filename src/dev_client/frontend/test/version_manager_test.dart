@@ -102,6 +102,10 @@ class _FakeClient extends EngineClient {
   Map<String, dynamic>? lastPut;
   bool failHist = false; // 历史列表失败开关(错误盒 + 重试用例)
   bool failPayload = false; // 历史详情失败开关
+  final List<ParamLockEntry> locks = [];
+  bool failLocks = false; // 锁定线列表失败开关
+  String? lockErr; // 非空则创建锁定线抛 ApiException(规则回显用例)
+  int _lockSeq = 0;
 
   @override
   Future<Map<String, dynamic>> getConfig() async => cfg;
@@ -130,6 +134,47 @@ class _FakeClient extends EngineClient {
     final p = hist[version];
     if (p == null) throw StateError('历史版本不存在');
     return jsonDecode(jsonEncode(p)) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<List<ParamLockEntry>> configLocks() async {
+    if (failLocks) throw StateError('db down');
+    return List.of(locks);
+  }
+
+  @override
+  Future<ParamLockEntry> createConfigLock(
+    int version,
+    String maxClientVersion,
+  ) async {
+    if (lockErr != null) throw ApiException(409, lockErr!);
+    final e = ParamLockEntry(
+      ++_lockSeq,
+      maxClientVersion,
+      version,
+      1759737600,
+      'tester',
+    );
+    locks.add(e);
+    return e;
+  }
+
+  @override
+  Future<ParamLockDetail> configLockDetail(int id) async {
+    final e = locks.firstWhere((l) => l.id == id);
+    return ParamLockDetail(
+      e.id,
+      e.maxClientVersion,
+      e.version,
+      e.createdAt,
+      e.actor,
+      hist[e.version] ?? const {},
+    );
+  }
+
+  @override
+  Future<void> deleteConfigLock(int id) async {
+    locks.removeWhere((l) => l.id == id);
   }
 }
 
@@ -611,5 +656,266 @@ void main() {
     expect(find.text('暂无历史版本'), findsNothing);
     expect(find.text('文本配置'), findsNothing);
     expect(navConfig.last.id, 'versions');
+  });
+
+  // ---- 锁定线(与管理版同构;落点在本机参数库,零远端) ----
+
+  testWidgets('版本管理页:右键菜单四项——未锁定可锁不可解,禁用项置灰', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(
+      find.byKey(const Key('version-item-1')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    for (final k in ['menu-copy', 'menu-rollback', 'menu-lock', 'menu-unlock']) {
+      expect(find.byKey(Key(k)), findsOneWidget);
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('menu-lock')),
+        matching: find.text('锁定版本'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-lock'))).enabled,
+      isTrue,
+    );
+    expect(
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-unlock'))).enabled,
+      isFalse,
+    );
+    // 禁用置灰:图标与文案同用 t.dim
+    final dim = theme.extension<AppTokens>()!.dim;
+    expect(
+      t
+          .widget<Icon>(
+            find.descendant(
+              of: find.byKey(const Key('menu-unlock')),
+              matching: find.byType(Icon),
+            ),
+          )
+          .color,
+      dim,
+    );
+  });
+
+  testWidgets('版本管理页:已锁定版本右键——锁定置灰、解锁可用', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()
+      ..locks.add(const ParamLockEntry(1, '2.12.16', 1, 1759737600, 'tester'));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(
+      find.byKey(const Key('version-item-1')),
+      buttons: kSecondaryMouseButton,
+    );
+    await t.pumpAndSettle();
+    expect(
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-lock'))).enabled,
+      isFalse,
+    );
+    expect(
+      t.widget<VersionMenuItem>(find.byKey(const Key('menu-unlock'))).enabled,
+      isTrue,
+    );
+  });
+
+  testWidgets('版本管理页:四个图标工具——单选未锁定可锁不可解,对比态四工具全禁用', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    bool on(String k) =>
+        t.widget<OutlinedButton>(find.byKey(Key(k))).onPressed != null;
+    // 默认单选最新 v2,未锁定
+    expect(on('copy-btn'), isTrue);
+    expect(on('rollback-btn'), isTrue);
+    expect(on('lock-version-button'), isTrue);
+    expect(on('unlock-version-button'), isFalse);
+
+    // Ctrl+单击 v1 → 两版对比:四工具一律禁用(与管理版同规格)
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    for (final k in [
+      'copy-btn',
+      'rollback-btn',
+      'lock-version-button',
+      'unlock-version-button',
+    ]) {
+      expect(on(k), isFalse);
+    }
+
+    // 退回单选:锁定/解锁互斥恢复
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    expect(on('lock-version-button'), isTrue);
+    expect(on('unlock-version-button'), isFalse);
+  });
+
+  testWidgets('版本管理页:锁定版本——阈值校验文案、成功落库、徽章渲染与工具翻转', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('lock-version-button')));
+    await t.pumpAndSettle();
+    expect(find.text('锁定 v2'), findsOneWidget);
+    expect(
+      find.textContaining('客户端版本不高于所填阈值的请求将固定读取 v2'),
+      findsOneWidget,
+    );
+
+    // 非法阈值:弹框内红字、不关闭、不落库
+    await t.enterText(find.byKey(const Key('lock-max-version-field')), '2.12.x');
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(find.text('阈值须为点分非负整数,如 2.12.16'), findsOneWidget);
+    expect(c.locks, isEmpty);
+
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '2.12.16',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(find.text('已锁定 v2:客户端 ≤ 2.12.16 固定读此快照'), findsOneWidget);
+    expect(c.locks.single.version, 2);
+    expect(c.locks.single.maxClientVersion, '2.12.16');
+    // 行内徽章 + 阈值文案
+    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('lock-chip-2')),
+        matching: find.text('≤ 2.12.16'),
+      ),
+      findsOneWidget,
+    );
+    // 工具翻转:已锁版本不可再锁,可解锁
+    expect(
+      t
+          .widget<OutlinedButton>(find.byKey(const Key('lock-version-button')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      t
+          .widget<OutlinedButton>(find.byKey(const Key('unlock-version-button')))
+          .onPressed,
+      isNotNull,
+    );
+    await t.pump(const Duration(seconds: 3)); // TopToast 关闭定时器到期
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:解锁版本——二次确认取消不动、确认后删线且徽章消失', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()
+      ..locks.add(const ParamLockEntry(1, '2.12.16', 2, 1759737600, 'tester'));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('unlock-version-button')));
+    await t.pumpAndSettle();
+    expect(find.text('解锁 v2'), findsOneWidget);
+    expect(find.textContaining('确认这批客户端已淘汰再解锁'), findsOneWidget);
+    // 取消:锁定线与徽章都还在
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(c.locks, hasLength(1));
+    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('unlock-version-button')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('unlock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(find.text('已解锁 v2'), findsOneWidget);
+    expect(c.locks, isEmpty);
+    expect(find.byKey(const Key('lock-chip-2')), findsNothing);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:锁定线加载失败只降级提示,历史列表照常', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()..failLocks = true;
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(find.textContaining('锁定线加载失败'), findsOneWidget);
+    expect(find.text('v2'), findsOneWidget);
+    expect(find.text('当前版本 2'), findsOneWidget);
+  });
+
+  testWidgets('版本管理页:锁定规则失败回显引擎消息(阈值重复)', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()..lockErr = '阈值不得重复';
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('lock-version-button')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '2.12.16',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(find.text('锁定失败[409]: 阈值不得重复'), findsOneWidget);
+    expect(c.locks, isEmpty);
+    expect(find.byKey(const Key('lock-chip-2')), findsNothing);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('版本管理页:窄屏版本片带锁定图标(未锁版本不带)', (t) async {
+    final theme = await _uiTheme(t);
+    t.view.physicalSize = const Size(600, 900); // < 720 走窄屏版本片
+    final c = _FakeClient()
+      ..locks.add(const ParamLockEntry(1, '2.12.16', 2, 1759737600, 'tester'));
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('version-item-2')),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('version-item-1')),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('版本管理页:336 宽侧栏最坏组合(对比标记+使用中+最长锁定阈值)不溢出', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient()
+      ..locks.add(
+        const ParamLockEntry(1, '2.12.16.9', 2, 1759737600, 'tester'),
+      );
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    // v2 行同时挂:对比 + 标记、使用中徽章、锁定徽章(阈值取最长 4 组点分)
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('version-item-1')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('sign-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('current-version-chip-2')), findsOneWidget);
+    expect(find.byKey(const Key('lock-chip-2')), findsOneWidget);
+    expect(t.takeException(), isNull); // RenderFlex overflow 会在此暴露
   });
 }

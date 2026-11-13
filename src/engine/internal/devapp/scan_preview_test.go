@@ -79,7 +79,7 @@ func TestMigrateOutNamePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	migrateOutNamePrefix(cfgPath)
-	got, err := config.Load(cfgPath)
+	got, _, err := config.LoadLocalWithReport(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}

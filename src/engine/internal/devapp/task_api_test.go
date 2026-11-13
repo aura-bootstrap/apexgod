@@ -182,6 +182,7 @@ func TestTaskQueueAPI(t *testing.T) {
 		t.Fatal("taskMode should be on")
 	}
 	t.Cleanup(func() { s.taskDB.Close() })
+	grantLocalAuthForTest(t, s, filepath.Join(root, "v3"))
 	// 引擎启动时会重置遗留 running/queued(此处无遗留,验证不炸即可)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
@@ -525,7 +526,7 @@ func TestConsumePauseNotFailed(t *testing.T) {
 	}
 }
 
-// 内部版:任务快照含全部参数(concat/clip/params 随任务固化,创建后改面板不影响已建任务);
+// 开发版:任务快照只含本地投影(秘方域运行时从本地参数库取,绝不落快照);
 // band 入参默认 true,显式 false 落库;param_version=0(无配置历史,不参与续跑比对)
 func TestTaskSnapshotNoCore(t *testing.T) {
 	root := t.TempDir()
@@ -558,23 +559,29 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatalf("param_version 初始应为 0: %v", tk["param_version"])
 	}
 	snap := tk["params_json"].(string)
-	// 开发版:快照含完整七域,面板参数随任务固化。
-	for _, k := range []string{`"master"`, `"clip"`, `"dedup"`, `"overlay"`, `"encoding"`, `"spec"`, `"concurrency"`} {
-		if !strings.Contains(snap, k) {
-			t.Fatalf("快照应含参数域 %s: %s", k, snap)
-		}
-	}
 	var snapshotTop map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(snap), &snapshotTop); err != nil {
 		t.Fatal(err)
+	}
+	// 开发版:秘方域绝不落快照,运行时才从本地参数库取。
+	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+		if _, ok := snapshotTop[secret]; ok {
+			t.Fatalf("快照不得含秘方域 %s: %s", secret, snap)
+		}
+	}
+	// 本地投影键齐全(clip/overlay 只带本机可见子域)。
+	for _, local := range []string{"project", "src_dir", "out_dir", "episode_regex", "out_name", "versions_per_process", "clip", "overlay", "env"} {
+		if _, ok := snapshotTop[local]; !ok {
+			t.Fatalf("快照应含本地投影键 %s: %s", local, snap)
+		}
 	}
 	for _, old := range []string{"concat", "params", "colors", "texts", "encode"} {
 		if _, ok := snapshotTop[old]; ok {
 			t.Fatalf("新版快照不得含旧顶层键 %q: %s", old, snap)
 		}
 	}
-	if !strings.Contains(snap, `"target_duration_sec"`) {
-		t.Fatalf("快照应含母版时长参数: %s", snap)
+	if strings.Contains(snap, `"target_duration_sec"`) {
+		t.Fatalf("快照不得含母版时长参数: %s", snap)
 	}
 	// 旧 band 请求字段仅兼容接收,配置 params.band_enable 才是权威值
 	rec = post(`{"name":"配置色带","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","band":false}`)
@@ -609,9 +616,9 @@ func TestTaskSnapshotVersionStamp(t *testing.T) {
 	s.hub.clients[events] = struct{}{}
 	s.hub.mu.Unlock()
 
-	putCfg := func() {
+	putCfg := func(project string) {
 		rec := httptest.NewRecorder()
-		s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"project":"x"}`)))
+		s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(`{"project":"`+project+`"}`)))
 		if rec.Code != 200 {
 			t.Fatalf("put config code=%d body=%s", rec.Code, rec.Body.String())
 		}
@@ -631,12 +638,12 @@ func TestTaskSnapshotVersionStamp(t *testing.T) {
 	if v := createTask("A")["param_version"].(float64); v != 0 {
 		t.Fatalf("无配置历史时 param_version 应为 0: %v", v)
 	}
-	putCfg() // 配置历史 v1
+	putCfg("x") // 配置历史 v1
 	tkB := createTask("B")
 	if v := tkB["param_version"].(float64); v != 1 {
 		t.Fatalf("创建应印记当前配置版本 v1: %v", v)
 	}
-	putCfg() // 配置历史 v2
+	putCfg("y") // 配置历史 v2(参数逐字节相同不追加版本,故这里必须真的改一个字段)
 
 	drain := func() {
 		for {

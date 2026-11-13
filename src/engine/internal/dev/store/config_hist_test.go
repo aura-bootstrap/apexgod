@@ -57,7 +57,7 @@ func TestConfigHistoryPrune(t *testing.T) {
 	}
 }
 
-// v2 旧库打开:幂等补 config_history 表、master_file 与 task_mode 列,bump 到头版本 v5。
+// v2 旧库打开:幂等补 config_history/param_locks 表、master_file 与 task_mode 列,bump 到头版本 v6。
 func TestMigrateV2OldDBBumpsToHead(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tasks.db")
 	db, err := OpenTaskDB(p)
@@ -75,8 +75,8 @@ func TestMigrateV2OldDBBumpsToHead(t *testing.T) {
 	}
 	defer db2.Close()
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 5 {
-		t.Fatalf("v2 库应 bump 到 5: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
+		t.Fatalf("v2 库应 bump 到 6: %d err=%v", ver, err)
 	}
 	if _, err := db2.AddConfigHistory(`{"x":1}`); err != nil {
 		t.Fatalf("补表后应可写历史: %v", err)

@@ -127,11 +127,13 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 	}
 }
 
-func TestValidateAcceptsEmptyCropMode(t *testing.T) {
+// 与用户版同口径:空裁剪模式是「跟随服务端」移除前的遗留值,Validate 拒绝;
+// 本地文件与任务快照解码时由 normalizeLocalCropMode 迁成 full,运行期见不到空值。
+func TestValidateRejectsEmptyCropMode(t *testing.T) {
 	cfg := Default()
 	cfg.Clip.Cropping.Mode = ""
-	if hasField(cfg.Validate(), "clip.cropping.mode") {
-		t.Fatalf("空裁剪模式应放行(本地按 full 处理): %+v", cfg.Validate())
+	if !hasField(cfg.Validate(), "clip.cropping.mode") {
+		t.Fatalf("空裁剪模式应拒绝: %+v", cfg.Validate())
 	}
 }
 

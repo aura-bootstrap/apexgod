@@ -127,6 +127,11 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("PUT /api/config", s.traditionalOnly(s.handlePutConfig))
 	mux.HandleFunc("GET /api/config/history", s.traditionalOnly(s.handleConfigHistory))
 	mux.HandleFunc("GET /api/config/history/{version}", s.traditionalOnly(s.handleConfigHistoryGet))
+	// 锁定线(只读快照):形状对齐管理版 /admin/params/locks,落点在本机参数库
+	mux.HandleFunc("GET /api/config/locks", s.traditionalOnly(s.handleConfigLocks))
+	mux.HandleFunc("POST /api/config/locks", s.traditionalOnly(s.handleConfigLockCreate))
+	mux.HandleFunc("GET /api/config/locks/{id}", s.traditionalOnly(s.handleConfigLockGet))
+	mux.HandleFunc("POST /api/config/locks/{id}/delete", s.traditionalOnly(s.handleConfigLockDelete))
 	mux.HandleFunc("POST /api/diag", s.traditionalOnly(s.handleDiag))
 	mux.HandleFunc("POST /api/scan", s.traditionalOnly(s.handleScan))
 	mux.HandleFunc("POST /api/scan/preview", s.traditionalOnly(s.handleScanPreview))
@@ -196,6 +201,10 @@ func modeLabel(m string) string {
 
 func (s *server) logInfo(msg string) {
 	s.hub.publish(engine.Event{Type: engine.EvLog, Msg: msg})
+}
+
+func (s *server) logWarn(msg string) {
+	s.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelWarn, Msg: msg})
 }
 
 // stopV2Chains 停止传统模式未完结链(取消运行任务 + 清空队列),与 handleStop 同语义。

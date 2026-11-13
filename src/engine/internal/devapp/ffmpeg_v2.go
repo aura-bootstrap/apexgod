@@ -107,7 +107,7 @@ func (s *server) ffSetOpenCL(available bool) {
 // 判定完成补发一次 EvFfmpeg:ffSet(ready) 的广播发生在判定前,UI 拿到的是
 // 未判定快照,不补广播状态条的模式徽章会一直空着(实测时序坑)。
 func (s *server) resolveEncodeMode() {
-	cfg, err := s.loadConfig()
+	cfg, err := s.composedConfig()
 	if err != nil || cfg == nil {
 		return
 	}
@@ -194,7 +194,8 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["ffmpeg"] = ff
 		resp["ffprobe"] = fp
 		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
-		if cfg, err := s.loadConfig(); err == nil && cfg != nil {
+		// 编码器属秘方域,只在本地参数库里,必须取合成视图而非本地投影。
+		if cfg, err := s.composedConfig(); err == nil && cfg != nil {
 			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
 			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
 			resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec

@@ -109,9 +109,10 @@ func Run() {
 	defer srv.close()
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug, Msg: "构建变体: " + build.Flavor})
-	// 传统模式(V2 切片链)启动对账:命名模板迁移 + 配置历史追平(数据根锚定 exeDir)
+	// 传统模式(V2 切片链)启动迁移:旧全量 config.json 拆分 seeding 必须先于命名模板迁移
+	// (后者会改写 config.json,先跑就把秘方域丢了)。数据根锚定 exeDir。
+	srv.migrateLocalConfigAtStartup()
 	migrateOutNamePrefix(srv.cfgPath)
-	srv.reconcileConfigHistoryAtStartup()
 	srv.token, err = localToken()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
