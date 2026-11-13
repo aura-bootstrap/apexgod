@@ -217,11 +217,10 @@ void main() {
         expect(gradient.end, Alignment.bottomRight);
         final tokens = Theme.of(t.element(finder)).extension<AppTokens>()!;
         expect(gradient.colors, [
-          Color.lerp(tokens.surface, tokens.primarySoft, .45)!,
-          Color.lerp(tokens.primarySoft, tokens.primary, .14)!,
+          Color.lerp(tokens.surface, tokens.primarySoft, .60)!,
+          Color.lerp(tokens.surface, tokens.successSoft, .90)!,
         ]);
-        final rowInk = Color.lerp(tokens.dim, tokens.ink, .35)!;
-        expect(t.widget<Text>(find.textContaining('机器码 ')).style?.color, rowInk);
+        expect(t.widget<Text>(find.textContaining('机器码 ')).style?.color, tokens.dim);
         palettes.add(gradient.colors.join('|'));
         expect(t.takeException(), isNull);
       }
