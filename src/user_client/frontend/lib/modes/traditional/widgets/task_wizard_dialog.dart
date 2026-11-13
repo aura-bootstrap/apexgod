@@ -119,7 +119,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   HighlightExportPolicyResponse? _policy;
   bool _policyLoading = false;
   bool _submitting = false;
-  String _policyError = '';
   String _submitError = '';
   int _policyGeneration = 0;
 
@@ -131,17 +130,14 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   Future<void> _loadPolicy() async {
     final generation = ++_policyGeneration;
-    setState(() { _policyLoading = true; _policyError = ''; });
+    setState(() { _policyLoading = true; });
     try {
       final policy = await st.client.highlightExportPolicy();
       if (!mounted || generation != _policyGeneration || !_highlight) return;
       setState(() => _applyPolicy(policy));
     } catch (_) {
       if (!mounted || generation != _policyGeneration || !_highlight) return;
-      setState(() {
-        _policy = null;
-        _policyError = '导出策略加载失败，不能创建高光任务，请重试';
-      });
+      setState(() => _policy = null);
     } finally {
       if (mounted && generation == _policyGeneration && _highlight) {
         setState(() => _policyLoading = false);
@@ -232,7 +228,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _policyGeneration++;
       _policyLoading = false;
       _policy = null;
-      _policyError = '';
       _submitError = '';
       if (_highlight) {
         _highlightTarget = _target.text;
@@ -339,7 +334,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           _applyPolicy(e.currentPolicy!);
         } else {
           _policy = null;
-          _policyError = '新策略不可用，请重试加载策略';
         }
         _step = _infoStep;
       });
@@ -698,25 +692,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           error: targetOk
               ? null
               : (_highlight ? '最多高光成片数至少为 1' : '总切片数至少为 1')),
-      if (_highlight) ...[
-        const SizedBox(height: 14),
-        Text('执行位置：本机模型中心（不自动切换云端）',
-            style: TextStyle(fontSize: 12, color: t.primaryInk)),
-        const SizedBox(height: 8),
-        if (_policyLoading)
-          const Text('正在加载服务器导出策略…')
-        else if (_policyError.isNotEmpty)
-          Text(_policyError, style: TextStyle(color: t.danger))
-        else if (_policy != null)
-          Text(_policy!.policy.rangeLabel, style: TextStyle(fontSize: 12, color: t.dim)),
-        TextButton.icon(
-          onPressed: _policyLoading || _submitting ? null : _loadPolicy,
-          icon: const Icon(Icons.refresh, size: 16),
-          label: Text(_policy == null ? '重试加载策略' : '刷新策略'),
-        ),
-        Text('每条成片只取同一剧集的一个连续区间，不拼接多个片段。',
-            style: TextStyle(fontSize: 12, color: t.dim)),
-      ],
     ]);
   }
 
