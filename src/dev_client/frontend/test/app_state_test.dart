@@ -48,10 +48,10 @@ void main() {
           });
         case 'GET /api/generation/status':
           return json({'connected': true, 'face_detection_available': true});
-        case 'GET /api/tools':
+        case 'GET /api/ffmpeg/status':
           return json({
+            'phase': 'ready',
             'ready': true,
-            'checking': false,
             'opencl': true,
             'opencl_checked': true,
           });
@@ -94,7 +94,7 @@ void main() {
       'GET /api/tasks',
       'GET /api/run/state',
       'GET /api/generation/status',
-      'GET /api/tools',
+      'GET /api/ffmpeg/status',
     ]));
   });
 
@@ -102,12 +102,12 @@ void main() {
     var toolCalls = 0;
     final mock = MockClient((request) async {
       switch (request.url.path) {
-        case '/api/tools':
+        case '/api/ffmpeg/status':
           toolCalls++;
           if (toolCalls < 4) {
-            return json({'ready': false, 'checking': true, 'opencl': false, 'opencl_checked': false});
+            return json({'phase': 'checking', 'ready': false, 'opencl': false, 'opencl_checked': false});
           }
-          return json({'ready': true, 'checking': false, 'opencl': true, 'opencl_checked': true});
+          return json({'phase': 'ready', 'ready': true, 'opencl': true, 'opencl_checked': true});
         case '/api/generation/status':
           return json({'connected': true, 'face_detection_available': true});
         case '/api/templates':
@@ -151,11 +151,11 @@ void main() {
     var toolCalls = 0;
     final mock = MockClient((request) async {
       switch (request.url.path) {
-        case '/api/tools':
+        case '/api/ffmpeg/status':
           toolCalls++;
           return json({
+            'phase': 'ready',
             'ready': true,
-            'checking': false,
             'opencl': true,
             'opencl_checked': true,
             'cpu_usage': 12.5,
@@ -359,5 +359,141 @@ void main() {
       requests.where((route) => route == 'DELETE /api/tasks/task-1'),
       hasLength(1),
     );
+  });
+
+  test('log SSE event maps level to log kind and preserves ts', () {
+    final client = EngineClient(
+      httpClient: MockClient((_) async => json({'error': 'unused'}, 500)),
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+
+    state.handleEvent(EngineEvent.fromJson(
+        {'type': 'log', 'level': 'warn', 'msg': '磁盘空间不足', 'ts': '12:00:01'}));
+    state.handleEvent(EngineEvent.fromJson(
+        {'type': 'log', 'level': 'error', 'msg': '编码失败', 'ts': '12:00:02'}));
+    state.handleEvent(EngineEvent.fromJson(
+        {'type': 'log', 'msg': '普通一行', 'ts': '12:00:03'}));
+
+    expect(state.logs.map((l) => l.kind).toList(),
+        [LogKind.warn, LogKind.err, LogKind.plain]);
+    expect(state.logs.map((l) => l.ts).toList(),
+        ['12:00:01', '12:00:02', '12:00:03']);
+    expect(state.logs.last.text, '普通一行');
+  });
+
+  test('error SSE event logs, toasts and reconciles run state', () async {
+    final requests = <String>[];
+    final client = EngineClient(
+      httpClient: MockClient((request) async {
+        requests.add('${request.method} ${request.url.path}');
+        return json({
+          'running': false,
+          'active_task_ids': <String>[],
+          'queued': 0,
+          'stage': '',
+          'task_id': '',
+        });
+      }),
+      baseUrl: 'http://127.0.0.1:43210',
+      token: 'local',
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+    final toasts = <String>[];
+    state.onErrorToast = toasts.add;
+
+    state.handleEvent(EngineEvent.fromJson(
+        {'type': 'error', 'msg': '生成凭据缺失', 'ts': '12:00:04'}));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(toasts, ['生成凭据缺失']);
+    expect(state.logs.single.kind, LogKind.err);
+    expect(state.logs.single.text, '错误: 生成凭据缺失');
+    expect(requests, contains('GET /api/run/state'));
+  });
+
+  test('job enteredFailure toasts once per status transition', () {
+    final client = EngineClient(
+      httpClient: MockClient((_) async => json({'error': 'unused'}, 500)),
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+    final toasts = <String>[];
+    state.onErrorToast = toasts.add;
+    state.taskList = [v3Task(status: 'running')];
+
+    EngineEvent failed() => EngineEvent.fromJson({
+          'type': 'job',
+          'job_id': 'task-1',
+          'job': v3TaskJson(status: 'failed', runRequested: true),
+        });
+    state.handleEvent(failed());
+    expect(toasts, ['任务失败']);
+    state.handleEvent(failed());
+    expect(toasts, hasLength(1));
+
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'job',
+      'job_id': 'task-1',
+      'job': v3TaskJson(status: 'running', runRequested: true),
+    }));
+    state.handleEvent(failed());
+    expect(toasts, hasLength(2));
+  });
+
+  test('any SSE event marks engine connected', () {
+    final client = EngineClient(
+      httpClient: MockClient((_) async => json({'error': 'unused'}, 500)),
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+    expect(state.engineConnected, isFalse);
+
+    state.handleEvent(EngineEvent.fromJson({'type': 'log', 'msg': 'hi'}));
+    expect(state.engineConnected, isTrue);
+  });
+
+  test('ffmpeg SSE event refreshes phase, error and status label', () async {
+    final client = EngineClient(
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/api/ffmpeg/status');
+        return json({
+          'phase': 'failed',
+          'ready': false,
+          'error': '本地检查失败: 内置与 PATH 均不可用',
+          'opencl': false,
+          'opencl_checked': false,
+        });
+      }),
+      baseUrl: 'http://127.0.0.1:43210',
+      token: 'local',
+    );
+    final state = AppState(client, enablePolling: false);
+    addTearDown(() async {
+      state.dispose();
+      await client.dispose();
+    });
+
+    state.handleEvent(EngineEvent.fromJson({'type': 'ffmpeg'}));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(state.ffmpegPhase, 'failed');
+    expect(state.ffmpegReady, isFalse);
+    expect(state.ffmpegError, '本地检查失败: 内置与 PATH 均不可用');
+    expect(state.ffmpegStatusLabel, 'FFmpeg 未连接');
+    expect(state.ffmpegChecking, isFalse);
   });
 }

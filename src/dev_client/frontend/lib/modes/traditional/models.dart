@@ -593,12 +593,10 @@ final configPages = <ConfigPage>[
       FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
           options: ['h264_nvenc', 'h264_mf', 'libx264']),
       FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
+      FieldDef('encoding.gpu_color_pipeline.enabled', 'GPU 色彩流水线', FieldKind.bool,
+          hint: '前提:本机探测到可用 OpenCL;探测失败自动回退 CPU 滤镜链'),
       FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
           hint: '自动并发/自动编码开启时按版本并发数自动放大'),
-    ]),
-    FieldGroup('GPU 色彩流水线', '把去重的逐像素色彩变换合成单个 OpenCL kernel 在 GPU 上一次算完', [
-      FieldDef('encoding.gpu_color_pipeline.enabled', '启用 GPU 色彩流水线', FieldKind.bool,
-          hint: '前提:本机探测到可用 OpenCL;探测失败自动回退 CPU 滤镜链'),
     ]),
   ]),
   ConfigPage('spec', '规格', '产出码率与体积要求', [

@@ -231,4 +231,46 @@ void main() {
       expect(diagnostic.message, isNot(contains('raw model response')));
     }
   });
+
+  test('公开投影覆盖 41 个分析键,omitempty 零值省略且导出域随快照投影', () {
+    const fresh = HighlightConfig();
+    final projected = fresh.publicReferenceJson();
+    final analysis = projected['analysis'] as Map<String, dynamic>;
+    // 18 个旧键中 min_highlights_per_episode 默认 1 非零保留；
+    // max_candidates_per_episode 默认 0 按 omitempty 省略，其余 22 个扩展键保留。
+    expect(analysis.length, 40);
+    expect(analysis.containsKey('max_candidates_per_episode'), isFalse);
+    expect(analysis['min_highlights_per_episode'], 1);
+    expect(analysis['min_highlight_score'], 0.60);
+    expect(analysis['max_highlights_per_episode'], 5);
+    expect(analysis['stream_window_sec'], 30);
+    expect(analysis['overlap_min_confidence'], 0.60);
+    expect(projected.containsKey('export'), isFalse);
+
+    final withExport = fresh.copyWith(export: const {
+      'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
+    });
+    final exportRef =
+        withExport.publicReferenceJson()['export'] as Map<String, dynamic>;
+    expect(exportRef['export_duration_seconds'],
+        {'min': 5, 'max': 30, 'default': 30});
+    expect(withExport.toJson()['export'], withExport.export);
+    expect(
+      HighlightConfig.fromJson(withExport.toJson()).export,
+      withExport.export,
+    );
+
+    // 显式零值同样省略，与管理版默认表缺项回显互不影响。
+    final zeroed = fresh.copyWith(analysis: const {
+      'min_highlights_per_episode': 0,
+      'stream_window_sec': 0,
+      'max_candidates_per_episode': 4,
+    });
+    final zeroedAnalysis =
+        zeroed.publicReferenceJson()['analysis'] as Map<String, dynamic>;
+    expect(zeroedAnalysis.containsKey('min_highlights_per_episode'), isFalse);
+    expect(zeroedAnalysis.containsKey('stream_window_sec'), isFalse);
+    expect(zeroedAnalysis['max_candidates_per_episode'], 4);
+    expect(zeroedAnalysis.length, 39);
+  });
 }

@@ -247,10 +247,16 @@ func TestLocalParamsVerifierFetchReturnsPrefetched(t *testing.T) {
 	}
 }
 
-// 参数链三个文件不得出现任何远端调用构造(开发版本地化红线)。
+// 参数链与本地配置/策略/授权文件不得出现任何远端调用构造(开发版本地化红线)。
 func TestParamsChainHasNoRemoteCalls(t *testing.T) {
-	for _, name := range []string{"params_store.go", "local_verifier.go", "config_migrate.go"} {
-		raw, err := os.ReadFile(filepath.Join(".", name))
+	for _, name := range []string{
+		"params_store.go", "local_verifier.go", "config_migrate.go",
+		filepath.Join("..", "dev", "config", "local.go"),
+		filepath.Join("..", "dev", "config", "migrate.go"),
+		filepath.Join("..", "dev", "paramlock", "paramlock.go"),
+		filepath.Join("..", "dev", "cardkey", "local_generation_config.go"),
+	} {
+		raw, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,6 +267,35 @@ func TestParamsChainHasNoRemoteCalls(t *testing.T) {
 			if strings.Contains(string(raw), forbidden) {
 				t.Fatalf("%s 不得含远端调用构造 %q", name, forbidden)
 			}
+		}
+	}
+}
+
+// 任务快照只允许本地投影:秘方域不得随快照落盘(参数库才是本地秘方持有者)。
+func TestTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
+	s, src := newChainTestServer(t, true)
+	payload, err := config.MarshalParams(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.saveParams(payload); err != nil {
+		t.Fatal(err)
+	}
+	tk := s.createChainTask(t, src)
+	snap, err := config.DecodeLocal([]byte(tk.ParamsJSON))
+	if err != nil {
+		t.Fatalf("任务快照应是本地投影: %v", err)
+	}
+	if !snap.CoreEmpty() {
+		t.Fatal("任务快照不得含秘方域")
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(tk.ParamsJSON), &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+		if _, ok := top[secret]; ok {
+			t.Fatalf("任务快照不得含秘方域 %s: %s", secret, tk.ParamsJSON)
 		}
 	}
 }

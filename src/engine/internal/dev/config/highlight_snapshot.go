@@ -28,6 +28,38 @@ func WithHighlightExecution(local []byte, exec *highlight.Config) ([]byte, error
 	return json.Marshal(object)
 }
 
+// WithTaskMode 在本地投影快照上固化任务模式,供启动期列/快照交叉校验。
+func WithTaskMode(local []byte, mode string) ([]byte, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(local, &object); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(mode)
+	if err != nil {
+		return nil, err
+	}
+	object["task_mode"] = raw
+	return json.Marshal(object)
+}
+
+// SnapshotTaskMode 读取快照模式;第二返回值表示键是否存在。
+// dev 旧快照不含 task_mode,缺失时跳过交叉校验(user 缺省按 standard 的语义不适用)。
+func SnapshotTaskMode(data []byte) (string, bool, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil {
+		return "", false, err
+	}
+	raw, exists := object["task_mode"]
+	if !exists {
+		return "", false, nil
+	}
+	var mode string
+	if err := json.Unmarshal(raw, &mode); err != nil {
+		return "", false, err
+	}
+	return mode, true, nil
+}
+
 // HighlightExecutionFromTask 从任务快照读回高光执行策略;不存在返回 nil(普通任务)。
 func HighlightExecutionFromTask(paramsJSON string) (*highlight.Config, error) {
 	if paramsJSON == "" {

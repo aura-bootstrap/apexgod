@@ -7,6 +7,7 @@ import '../../../theme.dart';
 import '../../../widgets/model_center_action.dart';
 import '../engine_client.dart';
 import '../models.dart';
+import 'highlight_params_section.dart';
 
 /// 既有生成配置页内的高光评分区。网络模型由管理版维护，历史执行路由保留。
 class HighlightConfigCard extends StatefulWidget {
@@ -96,6 +97,14 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
       ..[key] = value.trim();
     setState(() {
       _config = _config.copyWith(local: local);
+      _error = '';
+      _message = '';
+    });
+  }
+
+  void _updateParams(HighlightConfig config) {
+    setState(() {
+      _config = config;
       _error = '';
       _message = '';
     });
@@ -268,6 +277,11 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
             const Text('本版本暂停接入自定义本地模型；历史配置与秘密引用保留，不自动切云。中心仅提供盘点，尚未接通新任务推理。'),
           const SizedBox(height: 14),
           _whisperFields(),
+          HighlightParamsSection(
+            config: _config,
+            busy: _busy,
+            onChanged: _updateParams,
+          ),
           if (_config.needsRevision) ...[
             const SizedBox(height: 10),
             Text(

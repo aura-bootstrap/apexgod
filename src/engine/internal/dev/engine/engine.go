@@ -67,6 +67,24 @@ type Event struct {
 	// Workers 实际生效的版本 worker 数,仅出片阶段的 EvStage 携带(0=未携带);
 	// 可能小于配置版本并发:续跑剩余版本更少时按剩余数收缩。
 	Workers int
+	// Stat 版本级出片耗时与当时的并发/编码形态,仅 EvTaskDone 携带(可能为 nil)。
+	// 订阅方负责落库(engine 不依赖 store,避免反向依赖)。
+	Stat *VersionStat
+}
+
+// VersionStat 一个版本的出片耗时与当时的运行形态,供并发策略按实测吞吐调参。
+// dev 暂不落库(无 version_stats 表),订阅方忽略;结构与 user 保持同构。
+type VersionStat struct {
+	Seq                  int
+	Codec                string
+	VersionWorkers       int
+	DecoderThreads       int
+	FilterThreads        int
+	FilterComplexThreads int
+	EncoderThreads       int
+	TargetSec            int
+	ElapsedMS            int64
+	OK                   bool
 }
 
 func emit(events chan<- Event, ev Event) {
@@ -179,7 +197,8 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		defer cfg.ZeroizeCore() // 结束(无论成败)清零内存秘方
 	}
 	if errs := cfg.Validate(); len(errs) > 0 {
-		err := fmt.Errorf("运行配置校验失败: %v", errs)
+		msg := "运行配置校验失败: " + errs[0].Field + " " + errs[0].Msg
+		err := fmt.Errorf("%s", msg)
 		emit(events, Event{Type: EvError, Msg: err.Error()})
 		return err
 	}
@@ -203,7 +222,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 		// NVENC 会话余量:消费卡上限被常驻程序挤占,开跑前(引擎空闲)实测,
 		// 本地指派按实时配额收缩版本并发,避免 burst 建会话超限
 		if h.Encoder == autoconc.EncoderNVENC {
+			logEv(events, "NVENC 会话余量探测中(任务启动前,需 1~3 秒)…")
 			h.NVENCSessions = r.ProbeEncodeSessions(ctx, r.ActualCodec(cfg.Encoding.Encoder.Codec), nvencSessionProbeMax, nil)
+			logEv(events, "NVENC 会话余量探测: 当前可用 %d 路", h.NVENCSessions)
 		}
 		c := *cfg
 		conc, plan := autoconc.Assign(h, cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled)
@@ -550,6 +571,7 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
 					continue
 				}
+				started := time.Now()
 				err = ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
 					_, attemptErr := compose.Version(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
 						func(msg string) {
@@ -575,6 +597,20 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				}, func(n int, firstErr error) {
 					logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", v, n, firstErr)
 				})
+				// 出片形态快照:供策略按实测吞吐选并发(中断不记,墙钟不代表真实耗时)
+				stat := func(ok bool) *VersionStat {
+					return &VersionStat{
+						Seq: v, Codec: r.ActualCodec(cfg.Encoding.Encoder.Codec),
+						VersionWorkers:       cfg.Concurrency.TaskScheduling.VersionsPerTask,
+						DecoderThreads:       cfg.Concurrency.FFmpegThreads.DecoderThreads,
+						FilterThreads:        cfg.Concurrency.FFmpegThreads.FilterThreads,
+						FilterComplexThreads: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
+						EncoderThreads:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
+						TargetSec:            int(p.TargetDuration),
+						ElapsedMS:            time.Since(started).Milliseconds(),
+						OK:                   ok,
+					}
+				}
 				if err != nil {
 					if ctx.Err() != nil {
 						logEv(events, "版本 %d 中断:暂停,断点保留可续跑", v)
@@ -582,11 +618,11 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 					} else {
 						logWarn(events, "版本 %d 三次尝试后仍失败: %v", v, err)
 						st.MarkSkipped(v)
-						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error()})
+						emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "失败: " + err.Error(), Stat: stat(false)})
 					}
 				} else {
 					st.MarkDone(v)
-					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功"})
+					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1, Msg: "成功", Stat: stat(true)})
 				}
 				doneMu.Lock()
 				doneCnt++

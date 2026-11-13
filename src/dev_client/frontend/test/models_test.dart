@@ -171,8 +171,8 @@ void main() {
       'encoding.automatic_encoding.enabled',
       'encoding.encoder.codec',
       'encoding.encoder.preset',
-      'encoding.encoder.timeout_sec',
       'encoding.gpu_color_pipeline.enabled',
+      'encoding.encoder.timeout_sec',
     ]);
     final spec = configPages.singleWhere((p) => p.navId == 'spec');
     expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [

@@ -123,10 +123,87 @@ class GenerationConfig {
 }
 
 const highlightAudioTextChain = 'audio_text_v1';
+const highlightAudioTextStreamChain = 'audio_text_stream_v1';
 const highlightLegacyChain = 'legacy_contact_sheet_v1';
 const highlightAudioFeatureSchema = 'audio_features_v1';
 const highlightAudioTextPrompt = 'audio_text_prompt_v1';
 const highlightLocalBaseUrl = 'http://127.0.0.1:11434/v1';
+
+/// 与管理版 highlight_params.dart / 服务端 params_defaults.json 的
+/// highlight.analysis 默认表逐项一致，仅用于缺项回显与公开投影回退。
+const highlightAnalysisDefaults = <String, Object>{
+  'min_highlight_score': 0.60,
+  'min_completeness_score': 0.70,
+  'candidate_min_sec': 10,
+  'candidate_target_sec': 12,
+  'candidate_max_sec': 15,
+  'long_shot_step_sec': 10,
+  'min_candidate_start_gap_sec': 5,
+  'statement_pause_sec': 0.6,
+  'max_context_expansion_sec': 8,
+  'max_event_duration_sec': 136,
+  'max_lead_sec': 0.12,
+  'max_trail_sec': 0.20,
+  'min_mean_word_probability': 0.5,
+  'min_boundary_word_probability': 0.35,
+  'duplicate_overlap_ratio': 0.5,
+  'min_highlights_per_episode': 1,
+  'max_highlights_per_episode': 5,
+  'max_candidates_per_episode': 0,
+  'candidate_workers': 2,
+  'stream_window_sec': 30,
+  'stream_step_sec': 2,
+  'stream_stable_rounds': 2,
+  'stream_timestamp_tolerance_sec': 0.20,
+  'stream_finalize_delay_sec': 2,
+  'vad_noise_floor_percentile': 20,
+  'vad_enter_offset_db': 10,
+  'vad_exit_offset_db': 6,
+  'vad_absolute_enter_dbfs': -50,
+  'vad_absolute_exit_dbfs': -55,
+  'vad_enter_frames': 2,
+  'vad_exit_frames': 3,
+  'vad_min_speech_duration_sec': 0.06,
+  'vad_merge_speech_gap_sec': 0.20,
+  'vad_pause_threshold_sec': 0.35,
+  'pitch_min_hz': 70,
+  'pitch_max_hz': 350,
+  'pitch_min_rms': 0.003,
+  'pitch_min_confidence': 0.55,
+  'pitch_max_zero_crossing_rate': 0.30,
+  'overlap_min_consecutive_frames': 3,
+  'overlap_min_confidence': 0.60,
+};
+
+/// 仅属于完整音频文本配置的扩展键；后端 AnalysisConfig 对这些键与
+/// min_highlights_per_episode 使用 omitempty，零值不进入公开投影。
+const highlightExtendedConfigKeys = <String>[
+  'max_candidates_per_episode',
+  'stream_window_sec',
+  'stream_step_sec',
+  'stream_stable_rounds',
+  'stream_timestamp_tolerance_sec',
+  'stream_finalize_delay_sec',
+  'vad_noise_floor_percentile',
+  'vad_enter_offset_db',
+  'vad_exit_offset_db',
+  'vad_absolute_enter_dbfs',
+  'vad_absolute_exit_dbfs',
+  'vad_enter_frames',
+  'vad_exit_frames',
+  'vad_min_speech_duration_sec',
+  'vad_merge_speech_gap_sec',
+  'vad_pause_threshold_sec',
+  'pitch_min_hz',
+  'pitch_max_hz',
+  'pitch_min_rms',
+  'pitch_min_confidence',
+  'pitch_max_zero_crossing_rate',
+  'overlap_min_consecutive_frames',
+  'overlap_min_confidence',
+];
+
+const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
 
 class HighlightScoringConfig {
   final String provider;
@@ -264,6 +341,7 @@ class HighlightConfig {
   final int version;
   final Map<String, dynamic> local;
   final Map<String, dynamic> analysis;
+  final Map<String, dynamic> export;
   final HighlightScoringConfig scoring;
   final String secretRevision;
   final String analysisChain;
@@ -278,6 +356,7 @@ class HighlightConfig {
     this.version = 0,
     this.local = const {},
     this.analysis = const {},
+    this.export = const {},
     this.scoring = const HighlightScoringConfig(),
     this.secretRevision = '',
     this.analysisChain = highlightAudioTextChain,
@@ -297,6 +376,7 @@ class HighlightConfig {
       version: version,
       local: (j['local'] as Map? ?? const {}).cast<String, dynamic>(),
       analysis: (j['analysis'] as Map? ?? const {}).cast<String, dynamic>(),
+      export: (j['export'] as Map? ?? const {}).cast<String, dynamic>(),
       scoring: HighlightScoringConfig.fromJson(
           (j['scoring'] as Map? ?? const {}).cast<String, dynamic>()),
       secretRevision: j['secret_revision'] as String? ?? '',
@@ -320,6 +400,7 @@ class HighlightConfig {
         'version': version,
         'local': local,
         'analysis': analysis,
+        if (export.isNotEmpty) 'export': export,
         'scoring': scoring.toJson(),
         'secret_revision': secretRevision,
         if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -334,12 +415,15 @@ class HighlightConfig {
   bool get isLocal => modelExecution == 'local';
   bool get isLegacy =>
       analysisChain.isEmpty || analysisChain == highlightLegacyChain;
+  bool get isStreaming => analysisChain == highlightAudioTextStreamChain;
 
   /// 旧链或携带视觉字段的无效音频文本配置都必须经用户显式修订。
   bool get needsRevision => isLegacy || scoring.visionEnabled;
 
   HighlightConfig copyWith({
     Map<String, dynamic>? local,
+    Map<String, dynamic>? analysis,
+    Map<String, dynamic>? export,
     HighlightScoringConfig? scoring,
     String? analysisChain,
     String? audioFeatureSchema,
@@ -353,7 +437,8 @@ class HighlightConfig {
       HighlightConfig(
         version: version,
         local: local ?? this.local,
-        analysis: analysis,
+        analysis: analysis ?? this.analysis,
+        export: export ?? this.export,
         scoring: scoring ?? this.scoring,
         secretRevision: secretRevision ?? this.secretRevision,
         analysisChain: analysisChain ?? this.analysisChain,
@@ -381,34 +466,35 @@ class HighlightConfig {
       'whisper_threads': localValue('whisper_threads', 4),
       'scene_threshold': localValue('scene_threshold', 0.3),
     };
-    final analysisRef = <String, dynamic>{
-      'min_highlight_score': analysisValue('min_highlight_score', 0.70),
-      'min_completeness_score': analysisValue('min_completeness_score', 0.80),
-      'candidate_min_sec': analysisValue('candidate_min_sec', 20),
-      'candidate_target_sec': analysisValue('candidate_target_sec', 60),
-      'candidate_max_sec': analysisValue('candidate_max_sec', 120),
-      'long_shot_step_sec': analysisValue('long_shot_step_sec', 30),
-      'min_candidate_start_gap_sec':
-          analysisValue('min_candidate_start_gap_sec', 20),
-      'statement_pause_sec': analysisValue('statement_pause_sec', 0.6),
-      'max_context_expansion_sec':
-          analysisValue('max_context_expansion_sec', 8),
-      'max_event_duration_sec': analysisValue('max_event_duration_sec', 136),
-      'max_lead_sec': analysisValue('max_lead_sec', 0.12),
-      'max_trail_sec': analysisValue('max_trail_sec', 0.20),
-      'min_mean_word_probability':
-          analysisValue('min_mean_word_probability', 0.5),
-      'min_boundary_word_probability':
-          analysisValue('min_boundary_word_probability', 0.35),
-      'duplicate_overlap_ratio': analysisValue('duplicate_overlap_ratio', 0.5),
-      'max_highlights_per_episode':
-          analysisValue('max_highlights_per_episode', 3),
-      'candidate_workers': analysisValue('candidate_workers', 2),
+    final analysisRef = <String, dynamic>{};
+    // 后端对 min_highlights_per_episode 与全部扩展键使用 omitempty：
+    // 零值不进入 canonical 投影，旧配置（无流式字段）的哈希语义保持不变。
+    final omitZeroKeys = <String>{
+      'min_highlights_per_episode',
+      ...highlightExtendedConfigKeys,
     };
+    for (final entry in highlightAnalysisDefaults.entries) {
+      final value = analysisValue(entry.key, entry.value);
+      if (omitZeroKeys.contains(entry.key) && value is num && value == 0) {
+        continue;
+      }
+      analysisRef[entry.key] = value;
+    }
+    final exportDuration = export['export_duration_seconds'] as Map? ?? const {};
+    Object? exportValue(String key, Object fallback) =>
+        exportDuration.containsKey(key) ? exportDuration[key] : fallback;
     return <String, dynamic>{
       'version': version,
       'local': localRef,
       'analysis': analysisRef,
+      if (export.isNotEmpty)
+        'export': {
+          'export_duration_seconds': {
+            'min': exportValue('min', 3),
+            'max': exportValue('max', 60),
+            'default': exportValue('default', 60),
+          },
+        },
       'scoring': scoring.toJson(),
       'secret_revision': '',
       if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -889,17 +975,31 @@ class RunStateInfo {
 
 class EngineEvent {
   final String type;
+  final String level;
   final String jobId;
   final TaskInfo? task;
   final TaskErrorInfo? error;
+  final String msg;
+  final String ts;
 
-  const EngineEvent({required this.type, this.jobId = '', this.task, this.error});
+  const EngineEvent({
+    required this.type,
+    this.level = '',
+    this.jobId = '',
+    this.task,
+    this.error,
+    this.msg = '',
+    this.ts = '',
+  });
 
   factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
         type: j['type'] as String? ?? 'job',
+        level: j['level'] is String ? j['level'] as String : '',
         jobId: j['job_id'] as String? ?? '',
         task: j['job'] is Map ? TaskInfo.fromJson((j['job'] as Map).cast<String, dynamic>()) : null,
         error: j['error'] is Map ? TaskErrorInfo.fromJson(j['error']) : null,
+        msg: j['msg'] is String ? j['msg'] as String : '',
+        ts: j['ts'] is String ? j['ts'] as String : '',
       );
 }
 

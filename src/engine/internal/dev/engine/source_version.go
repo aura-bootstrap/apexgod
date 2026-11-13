@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/config"
@@ -50,7 +51,7 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	}
 	emit(events, Event{Type: EvTaskStart, TaskID: source.Seq, Msg: fmt.Sprintf("版本 %d 开始", source.Seq)})
 
-	fail := func(failed SourceVersion, stage SourceFailureStage, failure error) bool {
+	fail := func(failed SourceVersion, stage SourceFailureStage, failure error, stat *VersionStat) bool {
 		if ctx.Err() != nil {
 			logEv(events, "版本 %d 中断:暂停,断点保留可续跑", failed.Seq)
 			emit(events, Event{Type: EvTaskDone, TaskID: failed.Seq, Msg: "中断"})
@@ -66,20 +67,21 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 				opts.OnFailure(ctx, failed, SourceStageSave, err)
 			}
 		}
-		emit(events, Event{Type: EvTaskDone, TaskID: failed.Seq, Msg: "失败: " + failure.Error()})
+		emit(events, Event{Type: EvTaskDone, TaskID: failed.Seq, Msg: "失败: " + failure.Error(), Stat: stat})
 		return true
 	}
 
 	prepared, stage, err := prepareSourceVersion(ctx, cfg, r, workDir, source, opts, ops, events)
 	if err != nil {
-		return fail(prepared.source, stage, err), nil
+		return fail(prepared.source, stage, err, nil), nil
 	}
 	source = prepared.source
 	params, err := st.ReserveWithScan(source.Seq, source.Duration, prepared.cfg, prepared.shots, prepared.bads,
 		func(format string, args ...any) { logEv(events, format, args...) })
 	if err != nil {
-		return fail(source, SourceStageReserve, err), nil
+		return fail(source, SourceStageReserve, err, nil), nil
 	}
+	started := time.Now()
 	var outPath string
 	validated := false
 	err = ffmpeg.RunWithMinRetry(ctx, func(attemptCtx context.Context) error {
@@ -109,26 +111,39 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	}, func(n int, firstErr error) {
 		logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", source.Seq, n, firstErr)
 	})
+	stat := func(ok bool) *VersionStat {
+		return &VersionStat{
+			Seq: source.Seq, Codec: r.ActualCodec(prepared.cfg.Encoding.Encoder.Codec),
+			VersionWorkers:       cfg.Concurrency.TaskScheduling.VersionsPerTask,
+			DecoderThreads:       cfg.Concurrency.FFmpegThreads.DecoderThreads,
+			FilterThreads:        cfg.Concurrency.FFmpegThreads.FilterThreads,
+			FilterComplexThreads: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
+			EncoderThreads:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
+			TargetSec:            int(params.TargetDuration),
+			ElapsedMS:            time.Since(started).Milliseconds(),
+			OK:                   ok,
+		}
+	}
 	if err != nil {
 		stage := SourceStageCompose
 		if compose.IsOutputValidationError(err) {
 			stage = SourceStageOutput
 		}
-		return fail(source, stage, err), nil
+		return fail(source, stage, err, stat(false)), nil
 	}
 	if outPath == "" {
-		return fail(source, SourceStageOutput, fmt.Errorf("传统生成未返回成片路径")), nil
+		return fail(source, SourceStageOutput, fmt.Errorf("传统生成未返回成片路径"), stat(false)), nil
 	}
 	// Alternate compose implementations may not support the pre-publication hook.
 	// Their returned paths have no proven ownership and must never be deleted here.
 	if opts.ValidateOutput != nil && !validated {
 		if err := opts.ValidateOutput(ctx, source, outPath); err != nil {
-			return fail(source, SourceStageOutput, err), nil
+			return fail(source, SourceStageOutput, err, stat(false)), nil
 		}
 	}
 	if opts.OnOutput != nil {
 		if err := opts.OnOutput(ctx, source, outPath); err != nil {
-			return fail(source, SourceStageSave, err), nil
+			return fail(source, SourceStageSave, err, stat(false)), nil
 		}
 	}
 	if err := st.MarkDone(source.Seq); err != nil {
@@ -136,9 +151,9 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 		if opts.OnFailure != nil {
 			opts.OnFailure(ctx, source, SourceStageSave, err)
 		}
-		emit(events, Event{Type: EvTaskDone, TaskID: source.Seq, Msg: "失败: " + err.Error()})
+		emit(events, Event{Type: EvTaskDone, TaskID: source.Seq, Msg: "失败: " + err.Error(), Stat: stat(false)})
 		return true, &sourceVersionFatal{err: err, message: "完成状态保存失败,任务中止: " + err.Error()}
 	}
-	emit(events, Event{Type: EvTaskDone, TaskID: source.Seq, Pct: 1, Msg: "成功"})
+	emit(events, Event{Type: EvTaskDone, TaskID: source.Seq, Pct: 1, Msg: "成功", Stat: stat(true)})
 	return true, nil
 }

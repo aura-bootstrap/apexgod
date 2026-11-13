@@ -351,10 +351,20 @@ class EngineClient {
   Future<RunStateInfo> runState() async =>
       RunStateInfo.fromJson(await _send('GET', '/api/run/state'));
 
-  Future<Map<String, dynamic>> toolsStatus() => _send('GET', '/api/tools');
+  Future<Map<String, dynamic>> ffmpegStatus() => _send('GET', '/api/ffmpeg/status');
+
+  Future<void> ffmpegRecheck() async =>
+      _send('POST', '/api/ffmpeg/recheck', body: const {});
 
   Future<Map<String, dynamic>> generationStatus() =>
       _send('GET', '/api/generation/status');
+
+  Future<Map<String, dynamic>> getGenerationConfig() =>
+      _send('GET', '/api/generation-config');
+
+  Future<Map<String, dynamic>> putGenerationConfig(
+          Map<String, dynamic> config) =>
+      _send('PUT', '/api/generation-config', body: {'config': config});
 
   Stream<EngineEvent> events() async* {
     final request = http.Request('GET', _uri('/events'));

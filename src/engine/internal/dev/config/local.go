@@ -73,13 +73,14 @@ func DefaultLocal() *Config {
 }
 
 // stripTaskSnapshotFields 剥除只属于任务快照、不属于本地投影的键。
-// highlight 执行快照含 Provider 凭据引用,只随任务固化,不进 config.json。
+// highlight 执行快照含 Provider 凭据引用,task_mode 是任务列印记,都只随任务固化,不进 config.json。
 func stripTaskSnapshotFields(data []byte) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
 	}
 	delete(object, "highlight")
+	delete(object, "task_mode")
 	return json.Marshal(object)
 }
 

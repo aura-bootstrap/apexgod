@@ -70,6 +70,37 @@ func TestDefaultLocalIsFactoryLocalOnly(t *testing.T) {
 	}
 }
 
+func TestDecodeLocalStripsTaskSnapshotFields(t *testing.T) {
+	raw, err := MarshalLocal(DefaultLocal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err = WithTaskMode(raw, "highlight")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	object["highlight"] = json.RawMessage(`{"version":3}`)
+	raw, err = json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatalf("任务快照形态应可解码: %v", err)
+	}
+	if !got.CoreEmpty() {
+		t.Fatal("解码后秘方域必须为零")
+	}
+	mode, present, err := SnapshotTaskMode(raw)
+	if err != nil || !present || mode != "highlight" {
+		t.Fatalf("快照模式读回: %q present=%v err=%v", mode, present, err)
+	}
+}
+
 func TestMergeCoreLocalPriority(t *testing.T) {
 	core := DefaultCoreProfile()
 	core.Overlay.TopBand.Enabled = false

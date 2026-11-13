@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -75,14 +76,16 @@ void main() {
   }
 
   Future<TaskWizardResult?> Function() openWizard(
-      WidgetTester t, AppState state, List<TaskWizardResult?> box) {
+      WidgetTester t, AppState state, List<TaskWizardResult?> box,
+      {Future<void> Function(TaskWizardResult)? onSubmit}) {
     return () async {
       await t.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
         home: Scaffold(
           body: Builder(
             builder: (c) => FilledButton(
-              onPressed: () async => box.add(await showTaskWizard(c, state)),
+              onPressed: () async =>
+                  box.add(await showTaskWizard(c, state, onSubmit: onSubmit)),
               child: const Text('go'),
             ),
           ),
@@ -484,5 +487,94 @@ void main() {
     await t.pumpAndSettle();
     expect(box, hasLength(1));
     expect(box.single!.runNow, isFalse);
+  });
+
+  Future<void> advanceToConfirm(WidgetTester t) async {
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('向导:onSubmit 失败保留输入与框体内联错误,重试成功才关框', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final submitted = <TaskWizardResult>[];
+    var fail = true;
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      submitted.add(r);
+      if (fail) throw const ApiException(422, '引擎拒绝创建');
+    })();
+    await advanceToConfirm(t);
+
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    // 失败:框不关、不返回结果,内联错误可见,输入保留在第四步
+    expect(find.text('创建任务'), findsOneWidget);
+    expect(find.text('引擎拒绝创建'), findsOneWidget);
+    expect(find.textContaining('第 4 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
+    expect(box, isEmpty);
+    // 失败后按钮复位可重试
+    final create = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNotNull);
+
+    fail = false;
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, hasLength(1));
+    expect(box.single!.name, '素材');
+    expect(submitted, hasLength(2));
+  });
+
+  testWidgets('向导:提交中阻断取消/上一步/提交并显示进度', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final gate = Completer<void>();
+    await openWizard(t, makeState(), box, onSubmit: (r) => gate.future)();
+    await advanceToConfirm(t);
+
+    await t.tap(find.text('立即开始运行'));
+    await t.pump();
+    expect(find.text('正在创建任务，请稍候'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+        t
+            .widget<AbsorbPointer>(find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(AbsorbPointer)))
+            .absorbing,
+        isTrue);
+    final cancel = t.widget<TextButton>(find.ancestor(
+        of: find.text('取消'), matching: find.byType(TextButton)));
+    expect(cancel.onPressed, isNull);
+    final back = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('上一步'), matching: find.byType(OutlinedButton)));
+    expect(back.onPressed, isNull);
+    final create = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNull);
+    final run = t.widget<FilledButton>(find.ancestor(
+        of: find.text('立即开始运行'), matching: find.byType(FilledButton)));
+    expect(run.onPressed, isNull);
+    expect(box, isEmpty);
+
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(box, hasLength(1));
+    expect(box.single!.runNow, isTrue);
   });
 }

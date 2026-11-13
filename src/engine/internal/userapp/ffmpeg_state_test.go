@@ -143,6 +143,34 @@ func TestFFSetOpenCLPublishesUpdatedSnapshot(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("missing ffmpeg event after OpenCL probe")
 	}
+
+	// 状态迁移(重检/失败)必须清空 OpenCL 双标志,避免陈旧探测结果冒充新就绪态
+	s.ffSet(ffChecking, "")
+	if snap := s.ffSnapshot(); snap["opencl"] != false || snap["opencl_checked"] != false {
+		t.Fatalf("reset snapshot=%v", snap)
+	}
+}
+
+func TestFFSnapshotEncodeModeFallbackFromLast(t *testing.T) {
+	s := newFFTestServer(t)
+	s.ffSet(ffReady, "")
+	rec := map[string]any{
+		"phase": ffReady, "encode_mode": "gpu",
+		"encode_codec": "h264_nvenc", "encode_requested_codec": "h264_nvenc",
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskDB.SetKV("ffmpeg_state", string(b)); err != nil {
+		t.Fatal(err)
+	}
+	// AI 模式不读传统配置:编码模式三键应从 last 记忆回退,而非空着
+	s.setMode(modeAI)
+	snap := s.ffSnapshot()
+	if snap["encode_mode"] != "gpu" || snap["encode_codec"] != "h264_nvenc" || snap["encode_requested_codec"] != "h264_nvenc" {
+		t.Fatalf("AI 模式快照应从 last 回退编码模式: %v", snap)
+	}
 }
 
 func TestEncodeModeChangePersistsBeforeEvent(t *testing.T) {

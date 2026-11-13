@@ -146,3 +146,23 @@ func TestActualPlanTotalIndependentFromTarget(t *testing.T) {
 		t.Fatal("negative plan accepted")
 	}
 }
+
+func TestCorruptedTaskModeColumnFailsQueries(t *testing.T) {
+	db := openTestDB(t)
+	id, err := db.CreateTask(&Task{Mode: TaskModeStandard, Target: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateTask(&Task{Mode: TaskMode("ai")}); err == nil {
+		t.Fatal("CreateTask accepted unknown mode")
+	}
+	if _, err := db.db.Exec(`UPDATE tasks SET task_mode='ai' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GetTask(id); err == nil {
+		t.Fatal("GetTask accepted corrupted mode column")
+	}
+	if _, err := db.ListTasks(0); err == nil {
+		t.Fatal("ListTasks accepted corrupted mode column")
+	}
+}

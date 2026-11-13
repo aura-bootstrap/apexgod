@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/contracts"
+	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/v3engine"
 )
 
@@ -108,6 +109,8 @@ func DefaultDevelopmentGenerationConfig() DevelopmentGenerationConfig {
 	}
 }
 
+// Validate 按出片链协议完整允许范围校验（历史修订落盘时的超集判据）。
+// 新修订另经 ValidateWithin 按当前本地生成策略收紧校验。
 func (c DevelopmentGenerationConfig) Validate() error {
 	if !oneOf(c.Resolution, "480p", "768P", "1080p", "2K") {
 		return errors.New("generation resolution must be 480p, 768P, 1080p or 2K")
@@ -123,6 +126,27 @@ func (c DevelopmentGenerationConfig) Validate() error {
 	}
 	if !oneOf(c.OutputResolution, "original", "720P", "1080P", "2K", "4K") {
 		return errors.New("generation output_resolution is unsupported")
+	}
+	return nil
+}
+
+// ValidateWithin 按本地生成策略的允许范围校验模板生成选择，使策略收紧可传导。
+// credit/任务是模板层 dev 增强（策略层为 credit/秒），范围不随策略变化。
+func (c DevelopmentGenerationConfig) ValidateWithin(policy cardkey.LocalGenerationConfig) error {
+	if c.Credits < 1 || c.Credits > 1000000 {
+		return errors.New("generation credits must be between 1 and 1000000")
+	}
+	if !oneOf(c.Resolution, policy.Resolutions...) {
+		return errors.New("generation resolution is not allowed by the local generation policy")
+	}
+	if c.DurationSeconds < policy.DurationSeconds.Min || c.DurationSeconds > policy.DurationSeconds.Max {
+		return fmt.Errorf("generation duration_seconds must be from %d through %d", policy.DurationSeconds.Min, policy.DurationSeconds.Max)
+	}
+	if !oneOf(c.Ratio, policy.AllowedRatios...) {
+		return errors.New("generation ratio is not allowed by the local generation policy")
+	}
+	if !oneOf(c.OutputResolution, policy.AllowedOutputResolutions...) {
+		return errors.New("generation output_resolution is not allowed by the local generation policy")
 	}
 	return nil
 }
@@ -224,6 +248,17 @@ func OpenRepository(path string) (*Repository, error) {
 func OpenLocalRepository(path string) (*Repository, error) { return OpenRepository(path) }
 
 func (r *Repository) Path() string { return r.path }
+
+// generationPolicy 读数据根（repository.json 所在目录）的本地生成策略。
+// 缺失时 LoadLocalGenerationConfig 落默认值；读取/解析失败回退默认完整范围，
+// 保证模板仓库始终可校验（策略文件错误由 generation-config API 单独暴露）。
+func (r *Repository) generationPolicy() cardkey.LocalGenerationConfig {
+	policy, err := cardkey.LoadLocalGenerationConfig(filepath.Dir(r.path))
+	if err != nil {
+		return cardkey.DefaultLocalGenerationConfig()
+	}
+	return policy
+}
 
 func decodeRepositoryValue(data []byte, name string, destination any, keys ...string) error {
 	var top map[string]json.RawMessage
@@ -433,6 +468,9 @@ func (r *Repository) createLocked(input TemplateInput) (TemplateDetail, error) {
 	if idKnown(r.disk, input.ID) {
 		return TemplateDetail{}, fmt.Errorf("%w: %s", ErrTemplateExists, input.ID)
 	}
+	if err := input.Generation.ValidateWithin(r.generationPolicy()); err != nil {
+		return TemplateDetail{}, err
+	}
 	detail := input.withVersion(1)
 	detail.SavedAt = r.now().UTC()
 	if err := validateDetail(detail); err != nil {
@@ -460,6 +498,9 @@ func (r *Repository) updateCurrentLocked(current TemplateDetail, input TemplateI
 	input.ID = current.Template.ID
 	if current.Template.Version == math.MaxInt64 {
 		return TemplateDetail{}, errors.New("template version is exhausted")
+	}
+	if err := input.Generation.ValidateWithin(r.generationPolicy()); err != nil {
+		return TemplateDetail{}, err
 	}
 	detail := input.withVersion(current.Template.Version + 1)
 	detail.SavedAt = r.now().UTC()

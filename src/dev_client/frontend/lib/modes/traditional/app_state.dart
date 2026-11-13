@@ -350,6 +350,7 @@ class AppState extends ChangeNotifier {
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target, actual: tk.actualPlanTotal);
+      await refreshRunState();
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
     }
@@ -391,6 +392,7 @@ class AppState extends ChangeNotifier {
             })
             .catchError((_) {});
       }
+      await refreshRunState();
     } else {
       // 入队:选中它,运行页可见队列位置;计数器仍属于在跑的任务,不清
       selectedTaskId = id;
@@ -546,6 +548,7 @@ class AppState extends ChangeNotifier {
             })
             .catchError((_) {});
       }
+      notifyListeners();
     } catch (_) {
       if (propagateError) rethrow;
     }

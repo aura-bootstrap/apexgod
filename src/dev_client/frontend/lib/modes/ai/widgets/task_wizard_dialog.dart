@@ -360,7 +360,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               borderRadius: BorderRadius.circular(10),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Image.memory(_imageBytes!, fit: BoxFit.contain),
+            child: Image.memory(
+              _imageBytes!,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => Center(
+                child: Text('截图预览失败', style: TextStyle(fontSize: 12, color: t.danger)),
+              ),
+            ),
           ),
           const SizedBox(height: 7),
           Text(_imagePath, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: t.faint)),

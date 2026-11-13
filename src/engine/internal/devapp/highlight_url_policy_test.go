@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -277,7 +278,7 @@ func TestURLPolicyCloudProviderSecretLifecycle(t *testing.T) {
 					t.Fatalf("saved projection: %+v", saved)
 				}
 				current, err := s.highlightManager().LoadPublic()
-				if err != nil || current != saved.Config {
+				if err != nil || !reflect.DeepEqual(current, saved.Config) {
 					t.Fatalf("saved file differs from response: %v", err)
 				}
 				wantKey := "old-cloud-key"
@@ -300,7 +301,7 @@ func TestURLPolicyCloudProviderSecretLifecycle(t *testing.T) {
 				t.Fatalf("save rewrote historical task snapshot: %v", err)
 			}
 			frozen, err := cfgFromTask(taskAfter)
-			if err != nil || frozen.Highlight == nil || *frozen.Highlight != original || frozen.Highlight.Ref() != historyRef {
+			if err != nil || frozen.Highlight == nil || !reflect.DeepEqual(*frozen.Highlight, original) || frozen.Highlight.Ref() != historyRef {
 				t.Fatalf("old task config/ref changed: %v", err)
 			}
 			plain, err := s.highlightManager().ResolveSecret(ctx, *frozen.Highlight)

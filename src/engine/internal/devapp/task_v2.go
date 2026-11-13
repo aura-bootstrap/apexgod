@@ -299,6 +299,9 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	if snapErr == nil && mode == store.TaskModeHighlight {
 		snap, snapErr = config.WithHighlightExecution(snap, cfg.Highlight)
 	}
+	if snapErr == nil {
+		snap, snapErr = config.WithTaskMode(snap, string(mode))
+	}
 	if snapErr != nil {
 		writeErr(w, http.StatusInternalServerError, "任务快照生成失败: "+snapErr.Error())
 		return
@@ -444,6 +447,15 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	mode, err := store.ParseTaskMode(string(tk.Mode))
 	if err != nil {
 		return fmt.Errorf("任务 %d 模式无效: %v", tk.ID, err)
+	}
+	if tk.ParamsJSON != "" {
+		snapshotMode, present, err := config.SnapshotTaskMode([]byte(tk.ParamsJSON))
+		if err != nil {
+			return fmt.Errorf("任务 %d 模式快照损坏: %v", tk.ID, err)
+		}
+		if present && snapshotMode != string(mode) {
+			return fmt.Errorf("任务 %d 模式列与参数快照不一致", tk.ID)
+		}
 	}
 	cfg, err := cfgFromTask(tk)
 	if err != nil {

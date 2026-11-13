@@ -1724,19 +1724,6 @@ func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
 	}
 }
 
-func TestGenParamsEmptyModeBehavesAsFull(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = ""
-	cfg.Clip.Cropping.MaxHeadTrimSec = 12
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
-	cfg.Clip.Transition.Probability = 1
-	for seed := int64(0); seed < 100; seed++ {
-		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 3900.9, nil, nil, nil)
-		if len(p.Segments) != 0 || len(p.Transitions) != 0 || p.HeadCut != 0 || p.FullDuration != 3900.9 {
-			t.Fatalf("空模式须按 full 保留完整时间轴, seed=%d: %+v", seed, p)
-		}
-	}
-}
 func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"

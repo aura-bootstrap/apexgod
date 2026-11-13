@@ -68,42 +68,36 @@ class _TasksPageState extends State<TasksPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final r = await showTaskWizard(context, st);
-      if (r == null || !mounted) return;
-      try {
-        final tk = await st.createTask(
-          name: r.name,
-          srcDir: r.srcDir,
-          episodeRegex: r.episodeRegex,
-          episodeFiles: r.episodeFiles,
-          masterFile: r.masterFile,
-          outDir: r.outDir,
-          target: r.target,
-          runNow: r.runNow,
-          taskMode: r.taskMode,
-        );
-        if (!mounted) return;
-        TopToast.show(
-            context,
-            !r.runNow
-                ? '任务 #${tk.id} 已创建'
-                : tk.status == 'queued'
-                    ? '任务 #${tk.id} 已创建并加入队列(引擎忙)'
-                    : '任务 #${tk.id} 已创建并开始运行');
-        if (r.runNow) st.openTask(tk.id); // 立即运行 → 跳运行页看详情
-      } on ApiException catch (e) {
-        // 创建成功但立即运行失败(如 ffmpeg 未就绪)也会走到这:
-        // 引擎侧建行在前,刷新列表把任务呈现出来
-        await st.refreshTasks();
-        if (!mounted) return;
-        TopToast.show(
+      TaskInfo? created;
+      final r = await showTaskWizard(context, st, onSubmit: (r) async {
+        try {
+          created = await st.createTask(
+            name: r.name,
+            srcDir: r.srcDir,
+            episodeRegex: r.episodeRegex,
+            episodeFiles: r.episodeFiles,
+            masterFile: r.masterFile,
+            outDir: r.outDir,
+            target: r.target,
+            runNow: r.runNow,
+            taskMode: r.taskMode,
+          );
+        } on ApiException {
+          // 立即运行失败时后端可能已建行；只对账，不自动重提。
+          await st.refreshTasks();
+          rethrow;
+        }
+      });
+      if (r == null || !mounted || created == null) return;
+      final tk = created!;
+      TopToast.show(
           context,
-          r.taskMode == TaskMode.highlight
-              ? highlightDiagnostic(e)
-              : e.message,
-          error: true,
-        );
-      }
+          !r.runNow
+              ? '任务 #${tk.id} 已创建'
+              : tk.status == 'queued'
+                  ? '任务 #${tk.id} 已创建并加入队列(引擎忙)'
+                  : '任务 #${tk.id} 已创建并开始运行');
+      if (r.runNow) st.openTask(tk.id); // 立即运行 → 跳运行页看详情
     } finally {
       if (mounted) setState(() => _busy = false);
     }

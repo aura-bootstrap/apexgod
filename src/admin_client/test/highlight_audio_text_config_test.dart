@@ -580,6 +580,63 @@ void main() {
     expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段', () async {
+    // 空 params 回退即原生流式链：新配置默认档与服务端夹具一致。
+    expect(highlightChainOf(<String, dynamic>{}),
+        highlightAnalysisChainAudioTextStreamV1);
+    expect(highlightSchemaOf(<String, dynamic>{}), highlightAudioFeatureSchemaV1);
+    final freshParams = <String, dynamic>{'highlight': highlightDomainFixture()};
+    expect(highlightIsStreaming(freshParams), isTrue);
+    expect(highlightIsLegacy(freshParams), isFalse);
+    expect(
+      (highlightDomainFixture()['scoring'] as Map<String, dynamic>)['vision_enabled'],
+      isFalse,
+    );
+
+    final billing = _FakeBilling();
+    final api = AdminApi(
+      'https://fake-billing.test',
+      '',
+      clientFactory: () => MockClient(billing.handle),
+    );
+    final state = await highlightLoggedState(api);
+    addTearDown(state.dispose);
+    await state.paramsV2.load();
+    final baseVersion = state.paramsV2.version;
+
+    // 本地视觉字段不进管理端 params 域：域根白名单直接拒绝。
+    final withLocalVision = _copy(state.paramsV2.data);
+    (withLocalVision['highlight'] as Map<String, dynamic>)['local_vision'] = {
+      'enabled': true,
+    };
+    await expectLater(
+      api.putParams(withLocalVision,
+          track: ConfigTrack.v2, baseVersion: baseVersion),
+      throwsA(isA<ApiException>()
+          .having((e) => e.status, 'status', 400)
+          .having((e) => e.message, 'message', contains('local_vision'))),
+    );
+
+    // 云端视觉开关为 true 一律拒绝：版本号不前进。
+    final withVision = _copy(state.paramsV2.data);
+    (withVision['highlight']['scoring'] as Map<String, dynamic>)['vision_enabled'] =
+        true;
+    await expectLater(
+      api.putParams(withVision, track: ConfigTrack.v2, baseVersion: baseVersion),
+      throwsA(isA<ApiException>()
+          .having((e) => e.status, 'status', 400)
+          .having((e) => e.message, 'message', contains('vision_enabled'))),
+    );
+    expect(billing.version, baseVersion);
+    expect(state.paramsV2.version, baseVersion);
+
+    // 默认档自身（视觉关、无本地视觉字段）合法可保存。
+    final savedVersion = await api.putParams(_copy(state.paramsV2.data),
+        track: ConfigTrack.v2, baseVersion: baseVersion);
+    expect(savedVersion, baseVersion + 1);
+    expect(billing.version, baseVersion + 1);
+  });
 }
 
 /// 只实现统一 params 路由的 fake Billing：CAS + 高光域严格校验 + 不可变历史。

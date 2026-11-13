@@ -927,6 +927,9 @@ func IsOutputValidationError(err error) bool {
 	return errors.As(err, &target)
 }
 
+// linkOutput 发布硬链接步;测试可替换以注入 ErrExist 竞态。
+var linkOutput = os.Link
+
 // publishOutput atomically exposes a complete file without replacing any target.
 // A hard link fails closed on filesystems that cannot provide this guarantee.
 func publishOutput(ctx context.Context, temporary, target string) error {
@@ -938,7 +941,45 @@ func publishOutput(ctx context.Context, temporary, target string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Link(temporary, target)
+	return linkOutput(temporary, target)
+}
+
+// uniqueOutputTarget appends -2, -3, ... before the extension when the rendered
+// name is already occupied, so a reused output directory never overwrites or
+// reuses another task's file name.
+func uniqueOutputTarget(target string) (string, error) {
+	ext := filepath.Ext(target)
+	base := strings.TrimSuffix(target, ext)
+	for attempt := 1; attempt <= 1000; attempt++ {
+		candidate := target
+		if attempt > 1 {
+			candidate = fmt.Sprintf("%s-%d%s", base, attempt, ext)
+		}
+		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("输出文件名已用尽: %s", target)
+}
+
+// publishUnique 避让重名并原子发布;硬链接 ErrExist 竞态重试,绝不覆盖既有文件。
+func publishUnique(ctx context.Context, temporary, finalOutPath string) (string, error) {
+	for attempt := 0; attempt < 8; attempt++ {
+		target, err := uniqueOutputTarget(finalOutPath)
+		if err != nil {
+			return "", err
+		}
+		if err := publishOutput(ctx, temporary, target); err != nil {
+			if !errors.Is(err, os.ErrExist) {
+				return "", err
+			}
+			continue
+		}
+		return target, nil
+	}
+	return "", fmt.Errorf("输出文件发布冲突: %s", finalOutPath)
 }
 
 // Version 生成一个版本成片。返回已验证且不覆盖既有文件的输出路径。
@@ -1129,11 +1170,12 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			return "", fmt.Errorf("显示矩阵关键值改写失败: %v", err)
 		}
 	}
-	if err := publishOutput(ctx, outPath, finalOutPath); err != nil {
+	published, err := publishUnique(ctx, outPath, finalOutPath)
+	if err != nil {
 		return "", err
 	}
 	if onLog != nil {
-		onLog(fmt.Sprintf("%s done (%.1fMB)", name, sizeMB))
+		onLog(fmt.Sprintf("%s done (%.1fMB)", filepath.Base(published), sizeMB))
 	}
-	return finalOutPath, nil
+	return published, nil
 }

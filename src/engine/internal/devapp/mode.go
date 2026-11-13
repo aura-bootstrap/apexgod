@@ -139,9 +139,10 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("POST /api/scan/smart", s.traditionalOnly(s.handleSmartScan))
 	mux.HandleFunc("POST /api/run", s.traditionalOnly(s.handleRun))
 	mux.HandleFunc("POST /api/stop", s.traditionalOnly(s.handleStop))
-	mux.HandleFunc("GET /api/ffmpeg/status", s.traditionalOnly(s.handleFFStatus))
+	// ffmpeg 就绪状态两模式共用:AI 模式同样需要状态快照与重检(执行前门禁)。
+	mux.HandleFunc("GET /api/ffmpeg/status", s.handleFFStatus)
 	mux.HandleFunc("GET /api/fonts", s.traditionalOnly(s.handleFonts))
-	mux.HandleFunc("POST /api/ffmpeg/recheck", s.traditionalOnly(s.handleFFRecheck))
+	mux.HandleFunc("POST /api/ffmpeg/recheck", s.handleFFRecheck)
 
 	// —— 工作模式控制(单程序双模式切换入口) ——
 	mux.HandleFunc("GET /api/mode", s.handleGetMode)

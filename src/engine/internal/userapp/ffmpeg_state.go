@@ -319,7 +319,7 @@ func (s *server) ffSnapshot() map[string]any {
 			var m map[string]any
 			if json.Unmarshal([]byte(v), &m) == nil {
 				resp["last"] = m
-				if resp["encode_requested_codec"] == "" {
+				if codec, _ := resp["encode_requested_codec"].(string); codec == "" {
 					for _, key := range []string{"encode_mode", "encode_codec", "encode_requested_codec"} {
 						if value, ok := m[key]; ok {
 							resp[key] = value

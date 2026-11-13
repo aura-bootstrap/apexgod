@@ -223,10 +223,10 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 		return nil, err
 	}
 	tk.Band = band != 0
-	// Empty and missing legacy values always resolve to standard. Unknown stored
-	// values are retained so callers can diagnose corruption instead of running
-	// the wrong pipeline.
-	tk.Mode = TaskMode(mode).Normalize()
+	tk.Mode, err = ParseTaskMode(mode)
+	if err != nil {
+		return nil, err
+	}
 	return &tk, nil
 }
 

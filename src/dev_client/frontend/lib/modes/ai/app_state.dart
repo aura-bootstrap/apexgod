@@ -26,7 +26,12 @@ class AppState extends ChangeNotifier {
   bool generationConnected = false;
   bool faceDetectionAvailable = false;
   bool toolsStatusChecked = false;
-  bool ffmpegChecking = true;
+  // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH)
+  String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
+  double ffmpegPct = 0; // downloading 进度 0~1
+  String ffmpegSource = ''; // ready 时的来源(内置/系统 PATH)
+  String ffmpegError = ''; // failed 时的错误细节
+  String ffmpegInfo = 'FFmpeg 检查中…';
   bool ffmpegReady = false;
   bool ffmpegOpenCL = false;
   bool ffmpegOpenCLChecked = false;
@@ -34,6 +39,9 @@ class AppState extends ChangeNotifier {
   double ffmpegGpuUsage = 0;
   double ffmpegMemUsage = 0;
   int ffmpegProcessCount = 0;
+
+  bool get ffmpegChecking =>
+      ffmpegPhase == 'checking' || ffmpegPhase == 'downloading';
 
   String get faceDetectionStatusLabel {
     if (!generationStatusChecked) return 'OpenCV 检查中…';
@@ -43,7 +51,7 @@ class AppState extends ChangeNotifier {
 
   String get ffmpegStatusLabel {
     if (!toolsStatusChecked || ffmpegChecking) return 'FFmpeg 检查中…';
-    return ffmpegReady ? 'FFmpeg 已连接' : 'FFmpeg 未连接';
+    return ffmpegInfo;
   }
 
   String get openCLStatusLabel {
@@ -94,13 +102,13 @@ class AppState extends ChangeNotifier {
   StreamSubscription<EngineEvent>? _events;
   Timer? _pollTimer;
   Timer? _generationStatusTimer;
-  Timer? _toolsStartupReconcile;
+  Timer? _ffmpegStartupReconcile;
   Timer? _resourceUsageTimer;
   Timer? _reconnectTimer;
   var _retrySeconds = 1;
-  var _toolsStartupAttempts = 0;
+  var _ffmpegStartupAttempts = 0;
   bool _generationStatusInFlight = false;
-  bool _toolsStatusInFlight = false;
+  bool _ffmpegStatusInFlight = false;
   bool _resourceUsageInFlight = false;
   var _closing = false;
   Future<void>? _closingFuture;
@@ -111,14 +119,14 @@ class AppState extends ChangeNotifier {
     _connectEvents();
     await Future.wait([
       refreshGenerationStatus(),
-      refreshToolsStatus(),
+      refreshFFmpeg(),
       refreshTemplates(),
       refreshTasks(toLatest: true),
       refreshRunState(),
     ]);
     engineConnected = true;
     notifyListeners();
-    _startToolsStartupReconcile();
+    _startFFmpegStartupReconcile();
     if (enablePolling) {
       _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
         if (_closing) return;
@@ -132,23 +140,33 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshToolsStatus() async {
-    if (_closing || _toolsStatusInFlight) return;
-    _toolsStatusInFlight = true;
+  Future<void> refreshFFmpeg() async {
+    if (_closing || _ffmpegStatusInFlight) return;
+    _ffmpegStatusInFlight = true;
     try {
-      final status = await client.toolsStatus();
-      ffmpegChecking = status['checking'] == true;
-      ffmpegReady = status['ready'] == true;
-      ffmpegOpenCL = status['opencl'] == true;
-      ffmpegOpenCLChecked = status['opencl_checked'] == true;
+      final j = await client.ffmpegStatus();
+      ffmpegPhase = j['phase'] as String? ??
+          ((j['ready'] as bool? ?? false) ? 'ready' : 'failed');
+      ffmpegReady = j['ready'] as bool? ?? ffmpegPhase == 'ready';
+      ffmpegPct = (j['pct'] as num?)?.toDouble() ?? 0;
+      ffmpegSource = j['source'] as String? ?? '';
+      ffmpegError = j['error'] as String? ?? '';
+      ffmpegOpenCL = j['opencl'] as bool? ?? false;
+      ffmpegOpenCLChecked = j['opencl_checked'] as bool? ?? false;
+      _applyResourceUsage(j);
+      ffmpegInfo = switch (ffmpegPhase) {
+        'ready' => ffmpegSource.isEmpty ? 'FFmpeg 已连接' : 'FFmpeg 已连接($ffmpegSource)',
+        'checking' => 'FFmpeg 检查中…',
+        'downloading' => 'FFmpeg 安装中 ${(ffmpegPct * 100).round()}%',
+        _ => 'FFmpeg 未连接',
+      };
     } catch (_) {
-      ffmpegChecking = false;
       ffmpegReady = false;
-      ffmpegOpenCL = false;
       ffmpegOpenCLChecked = false;
+      ffmpegInfo = 'FFmpeg 状态未知';
     } finally {
       toolsStatusChecked = true;
-      _toolsStatusInFlight = false;
+      _ffmpegStatusInFlight = false;
       _syncResourceUsagePolling();
       notifyListeners();
     }
@@ -185,7 +203,7 @@ class AppState extends ChangeNotifier {
     if (_closing || _resourceUsageInFlight || !(running || ffmpegReady)) return;
     _resourceUsageInFlight = true;
     try {
-      _applyResourceUsage(await client.toolsStatus());
+      _applyResourceUsage(await client.ffmpegStatus());
       notifyListeners();
     } catch (_) {
     } finally {
@@ -193,22 +211,24 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _startToolsStartupReconcile() {
-    _toolsStartupReconcile?.cancel();
-    _toolsStartupAttempts = 0;
-    _scheduleToolsStartupReconcile();
+  void _startFFmpegStartupReconcile() {
+    _ffmpegStartupReconcile?.cancel();
+    _ffmpegStartupAttempts = 0;
+    _scheduleFFmpegStartupReconcile();
   }
 
-  void _scheduleToolsStartupReconcile() {
+  void _scheduleFFmpegStartupReconcile() {
     if (_closing ||
-        _toolsStartupAttempts >= 60 ||
-        (!ffmpegChecking && (!ffmpegReady || ffmpegOpenCLChecked))) {
+        _ffmpegStartupAttempts >= 60 ||
+        ffmpegPhase == 'ready' ||
+        ffmpegPhase == 'failed') {
       return;
     }
-    _toolsStartupReconcile = Timer(const Duration(milliseconds: 500), () async {
-      _toolsStartupAttempts++;
-      await refreshToolsStatus();
-      _scheduleToolsStartupReconcile();
+    _ffmpegStartupReconcile = Timer(const Duration(milliseconds: 500), () async {
+      if (_closing || ffmpegPhase == 'ready' || ffmpegPhase == 'failed') return;
+      _ffmpegStartupAttempts++;
+      await refreshFFmpeg();
+      _scheduleFFmpegStartupReconcile();
     });
   }
 
@@ -581,18 +601,44 @@ class AppState extends ChangeNotifier {
   void handleEvent(EngineEvent event) => _onEvent(event);
 
   void _onEvent(EngineEvent event) {
-    final task = event.task;
-    if (task != null) _mergeTaskSnapshot(task);
-    final error = event.error;
-    if (error != null && error.label.isNotEmpty) {
-      _appendLog(
-        formatTaskTime(DateTime.now(), seconds: true),
-        '任务 ${event.jobId}: ${error.label}',
-        LogKind.err,
-      );
-      onErrorToast?.call(error.label);
+    if (_closing) return;
+    _retrySeconds = 1;
+    if (!engineConnected) engineConnected = true;
+    switch (event.type) {
+      case 'job':
+        final task = event.task;
+        if (task != null) {
+          final previous = _mergeTaskSnapshot(task);
+          final enteredFailure =
+              task.status == 'failed' || (task.needsReview && !task.createUnknown);
+          if (enteredFailure && previous?.status != task.status) {
+            final message = task.lastError?.label.isNotEmpty == true
+                ? task.lastError!.label
+                : (task.needsReview ? '任务需要人工核查，已停止自动重试' : '任务失败');
+            onErrorToast?.call(message);
+          }
+        } else if (event.error != null) {
+          final message = event.error!.label;
+          _appendLog(event.ts, '任务 ${event.jobId}: $message', LogKind.err);
+          if (message.isNotEmpty) onErrorToast?.call(message);
+        }
+      case 'log':
+        _appendLog(event.ts, event.msg, switch (event.level) {
+          'debug' => LogKind.debug,
+          'warn' => LogKind.warn,
+          'error' => LogKind.err,
+          _ => LogKind.plain,
+        });
+      case 'error':
+        final message = event.error?.label.isNotEmpty == true
+            ? event.error!.label
+            : event.msg;
+        _appendLog(event.ts, '错误: $message', LogKind.err);
+        if (message.isNotEmpty) onErrorToast?.call(message);
+        unawaited(refreshRunState());
+      case 'ffmpeg':
+        unawaited(refreshFFmpeg());
     }
-    if (event.type == 'ffmpeg') unawaited(refreshToolsStatus());
     notifyListeners();
   }
 
@@ -663,7 +709,7 @@ class AppState extends ChangeNotifier {
     _closing = true;
     _pollTimer?.cancel();
     _generationStatusTimer?.cancel();
-    _toolsStartupReconcile?.cancel();
+    _ffmpegStartupReconcile?.cancel();
     _resourceUsageTimer?.cancel();
     _reconnectTimer?.cancel();
     await _events?.cancel();

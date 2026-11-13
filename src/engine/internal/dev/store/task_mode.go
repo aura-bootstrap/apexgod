@@ -66,7 +66,11 @@ func (t *Task) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
-	decoded.Mode = decoded.Mode.Normalize()
+	parsed, err := ParseTaskMode(string(decoded.Mode))
+	if err != nil {
+		return err
+	}
+	decoded.Mode = parsed
 	*t = Task(decoded)
 	return nil
 }

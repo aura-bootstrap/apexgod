@@ -11,7 +11,6 @@ import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
 import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_dev_client/modes/traditional/pages/json_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
 /// 假引擎:内存 config + putConfig 记录(config-zone-dual-view T9)。
@@ -144,7 +143,7 @@ Widget _app(AppState st, Widget Function() buildPage, ThemeData theme) =>
         animation: st,
         builder: (context, _) => AppShell(
           state: st,
-          currentNav: 'json',
+          currentNav: 'master',
           onNav: (_) {},
           workMode: WorkMode.traditional,
           onSwitchWorkMode: (_) async => null,
@@ -154,21 +153,22 @@ Widget _app(AppState st, Widget Function() buildPage, ThemeData theme) =>
     );
 
 void main() {
-  testWidgets('表单 → JSON:editConfig 反映到编辑器 + 防抖 1s 自动保存 + 状态栏自动保存态', (t) async {
+  testWidgets('表单编辑:configPrettyJson 投影跟随 + 防抖 1s 自动保存 + 状态栏自动保存态', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
     final st = _stateWith(c);
-    await t.pumpWidget(_app(st, () => JsonPageView(state: st), theme));
+    final page = configPages.firstWhere((p) => p.navId == 'master');
+    await t.pumpWidget(
+        _app(st, () => ConfigPageView(state: st, page: page), theme));
     await t.pump();
     // 初始投影 pretty(config)
-    expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(st.configPrettyJson, contains('\n    "master": {'));
     expect(st.configPrettyJson, contains('\n            "target_duration_sec": 900'));
 
-    // 表单侧改动(等价控件 onChanged)→ JSON 文本跟随(lastOrigin=form → 允许重写)
+    // 表单侧改动(等价控件 onChanged)→ JSON 投影跟随(lastOrigin=form)
     st.editConfig('master.assembly.target_duration_sec', 1200);
     await t.pump();
-    expect(find.textContaining('"target_duration_sec": 1200'), findsOneWidget);
+    expect(st.configPrettyJson, contains('"target_duration_sec": 1200'));
 
     // 防抖:中途不发,1s 到点自动保存(FR-8/C-1)
     await t.pump(const Duration(milliseconds: 500));
@@ -210,50 +210,26 @@ void main() {
     expect(c.lastPut!, isNot(contains('workers')));
   });
 
-  testWidgets('JSON 页:非法 JSON 置 jsonError 不写回;拷贝按钮导出最终 JSON', (t) async {
-    // mock Clipboard.setData 捕获拷贝内容(FR-7/FR-9)
-    String? copied;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied = (call.arguments as Map)['text'] as String?;
-      }
-      return null;
-    });
-    addTearDown(() =>
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, null));
-
-    final theme = await _uiTheme(t);
+  test('JSON 写回:非法 JSON 置 jsonError 不写回;合法整体替换', () async {
     final c = _FakeClient();
     final st = _stateWith(c);
-    await t.pumpWidget(_app(st, () => JsonPageView(state: st), theme));
-    await t.pump();
 
-    // 非法 JSON:错误行提示,data 不变、不触发保存(FR-4)
+    // 非法 JSON:错误提示,data 不变、不触发保存(FR-4)
     st.setConfigJson('{broken');
-    await t.pump();
-    expect(find.textContaining('JSON 语法错误'), findsOneWidget);
+    expect(st.jsonError, contains('JSON 语法错误'));
     expect(getPath(st.config, 'master.assembly.target_duration_sec'), 900);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(c.putCalls, 0);
 
-    // 修正 → 错误行消失,data 整体替换
-    st.setConfigJson('{"master":{"assembly":{"target_duration_sec":77}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}');
-    await t.pump();
-    expect(find.textContaining('JSON 语法错误'), findsNothing);
+    // 修正 → 错误清空,data 整体替换
+    st.setConfigJson(
+        '{"master":{"assembly":{"target_duration_sec":77}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}');
+    expect(st.jsonError, isEmpty);
     expect(getPath(st.config, 'master.assembly.target_duration_sec'), 77);
-
-    // 拷贝 → Clipboard 得到 pretty(config)
-    await t.tap(find.text('拷贝'));
-    await t.pump();
-    await t.pump();
-    expect(copied, st.configPrettyJson);
-    expect(copied, contains('"target_duration_sec": 77'));
-    expect(find.text('已拷贝最终 JSON'), findsOneWidget); // Toast
-
-    await t.pump(const Duration(milliseconds: 1200)); // 放完挂起的防抖保存
-    await t.pump(const Duration(seconds: 3)); // Toast 2.4s 定时器触发(pumpAndSettle 不推进纯 Timer)
-    await t.pumpAndSettle(); // 放完 Toast 退场动画
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(c.putCalls, 1);
+    expect(getPath(c.lastPut!, 'master.assembly.target_duration_sec'), 77);
+    st.dispose();
   });
 
   test('AppState 状态机:校验失败(422)→ failed 不落盘;防抖连发合并为一发', () async {

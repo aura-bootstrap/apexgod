@@ -46,7 +46,10 @@ func highlightURLSaveAllowed(old, next highlight.Config, key, visionKey string) 
 	if !leavingLocal && (old.ModelExecution != next.ModelExecution || old.ScoreRoute != next.ScoreRoute) {
 		return false
 	}
-	if !leavingLocal && (old.AnalysisChain != next.AnalysisChain || old.AudioFeatureSchema != next.AudioFeatureSchema || old.PromptVersion != next.PromptVersion) {
+	// 链/特征 schema/提示词版本是本地分析设定：本地→本地允许编辑（管理版同
+	// 语义）；云端配置仍冻结这些受保护字段，防止静默切换执行链。
+	bothLocal := customHighlightRoute(old) && customHighlightRoute(next)
+	if !leavingLocal && !bothLocal && (old.AnalysisChain != next.AnalysisChain || old.AudioFeatureSchema != next.AudioFeatureSchema || old.PromptVersion != next.PromptVersion) {
 		return false
 	}
 	if !leavingLocal && (customHighlightRoute(old) || customHighlightRoute(next)) {

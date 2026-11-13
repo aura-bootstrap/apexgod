@@ -83,16 +83,22 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 	if old.Local != incoming.Local {
 		probe.Local = incoming.Local
 	}
-	if old.Analysis != incoming.Analysis {
+	if old.Analysis != incoming.Analysis || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
 		probe.Analysis = incoming.Analysis
 		probe.AnalysisChain = incoming.AnalysisChain
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
 	}
+	if !exportConfigEqual(old.Export, incoming.Export) {
+		probe.Export = incoming.Export
+	}
 	if err := probe.Validate(); err != nil {
 		return Config{}, err
 	}
 	old.Local, old.Analysis = incoming.Local, incoming.Analysis
+	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
+	old.Export = incoming.Export
+	normalizeExport(&old)
 	if old.Version == int64(^uint64(0)>>1) {
 		return Config{}, fmt.Errorf("高光配置版本已耗尽")
 	}
@@ -121,11 +127,14 @@ func (m *ConfigManager) SaveCloudSettings(incoming Config, apiKey string) (Confi
 	if old.Local != incoming.Local {
 		probe.Local = incoming.Local
 	}
-	if old.Analysis != incoming.Analysis {
+	if old.Analysis != incoming.Analysis || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
 		probe.Analysis = incoming.Analysis
 		probe.AnalysisChain = incoming.AnalysisChain
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
+	}
+	if !exportConfigEqual(old.Export, incoming.Export) {
+		probe.Export = incoming.Export
 	}
 	if err := probe.Validate(); err != nil {
 		return Config{}, err
@@ -136,6 +145,7 @@ func (m *ConfigManager) SaveCloudSettings(incoming Config, apiKey string) (Confi
 	incoming.Version = old.Version + 1
 	incoming.LocalVision = old.LocalVision
 	incoming.SecretRevision = old.SecretRevision
+	normalizeExport(&incoming)
 	plain := []byte(strings.TrimSpace(apiKey))
 	defer clear(plain)
 	// Revisions are immutable and provider-specific: a blank key may retain
@@ -221,6 +231,21 @@ func (m *ConfigManager) loadStatusLocked(ctx context.Context) (Config, bool, boo
 }
 
 func errorsIsEOF(err error) bool { return err == io.EOF }
+
+func exportConfigEqual(a, b *ExportConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// normalizeExport 镜像管理版保存语义：界面不提供默认时长选项，default 恒取
+// 上限（admin highlight_export_section.dart 保存时 default=max）。
+func normalizeExport(c *Config) {
+	if c.Export != nil {
+		c.Export.ExportDurationSeconds.Default = c.Export.ExportDurationSeconds.Max
+	}
+}
 
 // Save validates the complete public configuration before touching the secret
 // store. A blank key retains the old immutable revision; a new key creates a
@@ -318,6 +343,7 @@ func (m *ConfigManager) SaveWithKeys(ctx context.Context, incoming Config, apiKe
 			return Config{}, false, false, fmt.Errorf("本地视觉 API Key 修订不可用")
 		}
 	}
+	normalizeExport(&incoming)
 	if err := writeConfigAtomic(m.path, incoming); err != nil {
 		return Config{}, false, false, err
 	}

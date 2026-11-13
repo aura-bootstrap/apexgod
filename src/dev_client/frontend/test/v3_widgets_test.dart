@@ -291,7 +291,7 @@ void main() {
     harness.state.generationConnected = true;
     harness.state.faceDetectionAvailable = true;
     harness.state.toolsStatusChecked = true;
-    harness.state.ffmpegChecking = false;
+    harness.state.ffmpegPhase = 'ready';
     harness.state.ffmpegReady = true;
     harness.state.ffmpegOpenCLChecked = true;
     harness.state.ffmpegOpenCL = true;
@@ -738,5 +738,39 @@ void main() {
     await tester.tap(find.byKey(const Key('config-navigation-toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('generation-nav-duration')), findsOneWidget);
+  });
+
+  testWidgets('wizard preview degrades to inline hint when image bytes fail to decode', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness(details: [detailWith(version: 3)]);
+    addTearDown(harness.dispose);
+    final broken = _MemoryImage(
+        r'W:\input\broken.png',
+        Uint8List.fromList(
+            [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open-wizard'),
+            onPressed: () async {
+              await showTaskWizard(context, harness.state,
+                  imagePicker: () async => broken);
+            },
+            child: const Text('打开向导'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-wizard')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
+    expect(find.text('截图预览失败'), findsOneWidget);
   });
 }

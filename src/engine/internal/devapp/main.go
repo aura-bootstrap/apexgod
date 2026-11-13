@@ -201,11 +201,12 @@ type server struct {
 	dispatchMu sync.Mutex
 
 	// ffmpeg 就绪状态机(见 ffmpeg_v2.go):启动后后台静默推进,不阻塞 UI
-	ffMu     sync.Mutex
-	ffPhase  string // checking | downloading | ready | failed
-	ffErr    string
-	ffPct    float64
-	ffOpenCL bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+	ffMu            sync.Mutex
+	ffPhase         string // checking | downloading | ready | failed
+	ffErr           string
+	ffPct           float64
+	ffOpenCL        bool // 就绪时一次性探测的 OpenCL(GPU 色彩流水线)可用性
+	ffOpenCLChecked bool // OpenCL 探测是否已完成(未就绪/重检中为 false)
 
 	// 任务体系(V2)
 	taskDB   *store.TaskDB

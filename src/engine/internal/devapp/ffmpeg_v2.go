@@ -44,6 +44,8 @@ func (s *server) ffSet(phase, errStr string) {
 	s.ffMu.Lock()
 	s.ffPhase = phase
 	s.ffErr = errStr
+	s.ffOpenCL = false
+	s.ffOpenCLChecked = false
 	switch phase {
 	case ffReady:
 		s.ffPct = 1
@@ -95,6 +97,7 @@ func (s *server) ffReadyNow() {
 func (s *server) ffSetOpenCL(available bool) {
 	s.ffMu.Lock()
 	s.ffOpenCL = available
+	s.ffOpenCLChecked = true
 	s.ffMu.Unlock()
 	s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 }
@@ -178,10 +181,10 @@ func (s *server) ffPipeline() {
 // ready 兼容字段保持旧前端可用;last 为 sqlite 里的上次连接记忆。
 func (s *server) ffSnapshot() map[string]any {
 	s.ffMu.Lock()
-	phase, errStr, pct, opencl := s.ffPhase, s.ffErr, s.ffPct, s.ffOpenCL
+	phase, errStr, pct, opencl, openclChecked := s.ffPhase, s.ffErr, s.ffPct, s.ffOpenCL, s.ffOpenCLChecked
 	s.ffMu.Unlock()
 
-	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct, "opencl": opencl}
+	resp := map[string]any{"phase": phase, "ready": phase == ffReady, "pct": pct, "opencl": opencl, "opencl_checked": openclChecked}
 	usage := s.runner.ResourceUsage()
 	resp["cpu_usage"] = usage.CPU
 	resp["gpu_usage"] = usage.GPU
@@ -195,10 +198,13 @@ func (s *server) ffSnapshot() map[string]any {
 		resp["ffprobe"] = fp
 		// 编码模式判定结果(启动检查时已记录;空串=判定未跑完)
 		// 编码器属秘方域,只在本地参数库里,必须取合成视图而非本地投影。
-		if cfg, err := s.composedConfig(); err == nil && cfg != nil {
-			resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
-			resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
-			resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec
+		// V2 编码模式只属于传统模式;AI 模式状态不读取传统配置。
+		if !s.aiActive() {
+			if cfg, err := s.composedConfig(); err == nil && cfg != nil {
+				resp["encode_mode"] = s.runner.EncodeMode(cfg.Encoding.Encoder.Codec)
+				resp["encode_codec"] = s.runner.ActualCodec(cfg.Encoding.Encoder.Codec)
+				resp["encode_requested_codec"] = cfg.Encoding.Encoder.Codec
+			}
 		}
 	}
 	if errStr != "" {
@@ -209,6 +215,13 @@ func (s *server) ffSnapshot() map[string]any {
 			var m map[string]any
 			if json.Unmarshal([]byte(v), &m) == nil {
 				resp["last"] = m
+				if codec, _ := resp["encode_requested_codec"].(string); codec == "" {
+					for _, key := range []string{"encode_mode", "encode_codec", "encode_requested_codec"} {
+						if value, ok := m[key]; ok {
+							resp[key] = value
+						}
+					}
+				}
 			}
 		}
 	}

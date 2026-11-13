@@ -1103,3 +1103,41 @@ func TestRunSourcesValidateOutputFailurePreservesUnownedFile(t *testing.T) {
 		t.Fatalf("marked done despite invalid output: %v", st.doneSeqs)
 	}
 }
+
+func TestRunSourcesVersionStatOnDoneEvents(t *testing.T) {
+	cfg := sourceTestConfig()
+	st := newFakeSourceStore(2, nil, nil)
+	ops := newFakeSourceOps()
+	ops.composeFn = func(seq int, _ string, _ *config.Config) (string, error) {
+		if seq == 2 {
+			return "", errors.New("encode boom")
+		}
+		return "out_1.mp4", nil
+	}
+	events := make(chan Event, 4096)
+	sources := []SourceVersion{{Seq: 1, Path: "a"}, {Seq: 2, Path: "b"}}
+	if err := runQueueEventsForTest(context.Background(), t.TempDir(), cfg, sources, SourceOptions{}, st, ops, events); err != nil {
+		t.Fatal(err)
+	}
+	stats := map[int]*VersionStat{}
+	for _, ev := range takeSourceEvents(events) {
+		if ev.Type == EvTaskDone && ev.Stat != nil {
+			stats[ev.Stat.Seq] = ev.Stat
+		}
+	}
+	ok := stats[1]
+	if ok == nil || !ok.OK || ok.Codec != cfg.Encoding.Encoder.Codec || ok.TargetSec <= 0 || ok.ElapsedMS < 0 {
+		t.Fatalf("success stat=%+v", ok)
+	}
+	if ok.VersionWorkers != cfg.Concurrency.TaskScheduling.VersionsPerTask ||
+		ok.DecoderThreads != cfg.Concurrency.FFmpegThreads.DecoderThreads ||
+		ok.FilterThreads != cfg.Concurrency.FFmpegThreads.FilterThreads ||
+		ok.FilterComplexThreads != cfg.Concurrency.FFmpegThreads.ComplexFilterThreads ||
+		ok.EncoderThreads != cfg.Concurrency.FFmpegThreads.EncoderThreads {
+		t.Fatalf("stat shape mismatch: %+v", ok)
+	}
+	bad := stats[2]
+	if bad == nil || bad.OK || bad.Seq != 2 {
+		t.Fatalf("failure stat=%+v", bad)
+	}
+}

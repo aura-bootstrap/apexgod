@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"context"
+	"errors"
 	"math"
 	"math/rand"
 	"os"
@@ -1459,5 +1461,96 @@ func TestSegmentTotalFrames(t *testing.T) {
 	p.FPS = ""
 	if got := segmentTotalFrames(p); got != 0 {
 		t.Fatalf("FPS 空应返回 0, got %d", got)
+	}
+}
+
+func writePrivateMovie(t *testing.T, dir string) string {
+	t.Helper()
+	temporary := filepath.Join(dir, "private.mp4")
+	if err := os.WriteFile(temporary, []byte("movie"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return temporary
+}
+
+func TestPublishUniqueAvoidsOccupiedName(t *testing.T) {
+	dir := t.TempDir()
+	temporary := writePrivateMovie(t, dir)
+	final := filepath.Join(dir, "movie-001.mp4")
+	if err := os.WriteFile(final, []byte("sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := publishUnique(context.Background(), temporary, final)
+	if err != nil || got != filepath.Join(dir, "movie-001-2.mp4") {
+		t.Fatalf("published=%q err=%v", got, err)
+	}
+	if b, _ := os.ReadFile(final); string(b) != "sentinel" {
+		t.Fatalf("sentinel changed: %q", b)
+	}
+	if b, _ := os.ReadFile(got); string(b) != "movie" {
+		t.Fatalf("published bytes=%q", b)
+	}
+}
+
+func TestPublishUniqueRetriesLinkRace(t *testing.T) {
+	dir := t.TempDir()
+	temporary := writePrivateMovie(t, dir)
+	final := filepath.Join(dir, "movie-001.mp4")
+	real := linkOutput
+	calls := 0
+	linkOutput = func(oldname, newname string) error {
+		calls++
+		if calls <= 2 {
+			return os.ErrExist
+		}
+		return real(oldname, newname)
+	}
+	defer func() { linkOutput = real }()
+	got, err := publishUnique(context.Background(), temporary, final)
+	if err != nil || got != final {
+		t.Fatalf("published=%q err=%v", got, err)
+	}
+	if calls != 3 {
+		t.Fatalf("link calls=%d, want 3", calls)
+	}
+}
+
+func TestPublishUniqueConflictFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	temporary := writePrivateMovie(t, dir)
+	final := filepath.Join(dir, "movie-001.mp4")
+	real := linkOutput
+	calls := 0
+	linkOutput = func(string, string) error {
+		calls++
+		return os.ErrExist
+	}
+	defer func() { linkOutput = real }()
+	got, err := publishUnique(context.Background(), temporary, final)
+	if err == nil || !strings.Contains(err.Error(), "输出文件发布冲突") {
+		t.Fatalf("err=%v", err)
+	}
+	if got != "" || calls != 8 {
+		t.Fatalf("published=%q calls=%d", got, calls)
+	}
+	if _, statErr := os.Stat(final); !os.IsNotExist(statErr) {
+		t.Fatal("conflict published a file")
+	}
+}
+
+func TestPublishUniquePropagatesNonConflictError(t *testing.T) {
+	dir := t.TempDir()
+	temporary := writePrivateMovie(t, dir)
+	real := linkOutput
+	calls := 0
+	sentinelErr := errors.New("disk full")
+	linkOutput = func(string, string) error {
+		calls++
+		return sentinelErr
+	}
+	defer func() { linkOutput = real }()
+	got, err := publishUnique(context.Background(), temporary, filepath.Join(dir, "movie-001.mp4"))
+	if !errors.Is(err, sentinelErr) || got != "" || calls != 1 {
+		t.Fatalf("published=%q err=%v calls=%d", got, err, calls)
 	}
 }

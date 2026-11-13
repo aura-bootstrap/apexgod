@@ -1,0 +1,440 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
+
+/// 字段表镜像守护:admin config_def 是语义基准,dev traditional models 是本地超集。
+/// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量、刻意例外与分组归属。
+///
+/// 刻意例外(不得当成漂移去"修"):
+/// - versions_per_process:dev 任务全局字段(runFields),admin 无对应面;
+/// - bookends intro/outro path:admin path(用户机路径文本)/ dev videofile(本机文件选择);
+/// - title/scrolling_text font_file:admin dropdown+预植字体清单 / dev fontfile(本机字体选择);
+/// - hint 文案:admin 服务端语境 vs dev 本机语境,不参与比对。
+void main() {
+  final adminSrc = _readRepoFile('../../admin_client/lib/config_def.dart');
+  final devSrc = _readRepoFile('lib/modes/traditional/models.dart');
+
+  test('admin 键集是 dev 子集,dev 仅多 versions_per_process', () {
+    final admin = _parseAllFields(adminSrc);
+    final dev = _parseAllFields(devSrc);
+    expect(admin.containsKey('master.assembly.target_duration_sec'), isTrue,
+        reason: '解析器须读到 admin 字段表');
+    expect(dev.containsKey('versions_per_process'), isTrue,
+        reason: '解析器须读到 dev runFields');
+    expect(admin.keys.toSet().difference(dev.keys.toSet()), isEmpty,
+        reason: 'admin 键必须全部落在 dev');
+    expect(dev.keys.toSet().difference(admin.keys.toSet()),
+        {'versions_per_process'},
+        reason: 'dev 额外键仅允许任务全局字段');
+  });
+
+  test('共享键 kind/options 逐字一致,刻意例外仅白名单四处', () {
+    final admin = _parseAllFields(adminSrc);
+    final dev = _parseAllFields(devSrc);
+    const kindExceptions = <String, (String, String)>{
+      'clip.bookends.intro_path': ('path', 'videofile'),
+      'clip.bookends.outro_path': ('path', 'videofile'),
+      'overlay.title.font_file': ('dropdown', 'fontfile'),
+      'overlay.scrolling_text.font_file': ('dropdown', 'fontfile'),
+    };
+    const optionsSkipped = {
+      'overlay.title.font_file',
+      'overlay.scrolling_text.font_file',
+    };
+    for (final entry in admin.entries) {
+      final key = entry.key;
+      final a = entry.value;
+      final d = dev[key]!;
+      final exception = kindExceptions[key];
+      if (exception != null) {
+        expect(a.kind, exception.$1, reason: '$key admin kind');
+        expect(d.kind, exception.$2, reason: '$key dev kind');
+      } else {
+        expect(d.kind, a.kind, reason: '$key kind 漂移');
+      }
+      if (!optionsSkipped.contains(key)) {
+        expect(d.options, a.options, reason: '$key options 漂移');
+      }
+      expect(d.label, a.label, reason: '$key label 漂移');
+    }
+  });
+
+  test('共享键页面与分组归属一致,GPU 色彩流水线在编码器组', () {
+    final admin = _parseConfigPages(adminSrc);
+    final dev = _parseConfigPages(devSrc);
+    for (final entry in admin.entries) {
+      final key = entry.key;
+      expect(dev[key]?.page, entry.value.page, reason: '$key 页面漂移');
+      expect(dev[key]?.group, entry.value.group, reason: '$key 分组漂移');
+    }
+    expect(dev['encoding.gpu_color_pipeline.enabled']?.group, '编码器');
+    expect(dev['encoding.gpu_color_pipeline.enabled']?.field.label,
+        'GPU 色彩流水线');
+  });
+
+  test('高光 41 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
+    final src = _readRepoFile('../../admin_client/lib/highlight_params.dart');
+    final adminDefaults = _parseNumMap(src, 'highlightAnalysisDefaults');
+    final adminExtended = _parseStringList(src, 'highlightExtendedConfigKeys');
+    final adminExport = _parseNumMap(src, 'highlightExportDefaults');
+    expect(adminDefaults, hasLength(41));
+    expect(adminExtended, hasLength(23));
+    expect(adminExtended.toSet().difference(adminDefaults.keys.toSet()), isEmpty,
+        reason: '扩展键必须都在分析默认表内');
+
+    expect(ai.highlightAnalysisDefaults.keys.toSet(), adminDefaults.keys.toSet(),
+        reason: 'dev 分析键集漂移');
+    for (final key in adminDefaults.keys) {
+      expect(ai.highlightAnalysisDefaults[key], adminDefaults[key],
+          reason: '$key 默认值漂移');
+    }
+    expect(ai.highlightExtendedConfigKeys, adminExtended);
+    expect(ai.highlightExportDefaults, adminExport);
+
+    final section = _readRepoFile(
+        'lib/modes/ai/widgets/highlight_params_section.dart');
+    for (final key in adminDefaults.keys) {
+      expect(section.contains("'$key'"), isTrue, reason: '编辑面缺 $key');
+    }
+    expect(section.contains("'export:min'"), isTrue);
+    expect(section.contains("'export:max'"), isTrue);
+  });
+
+  test('dev/user 共享 widget 与 diff 段逐字节一致', () {
+    const shared = [
+      'theme.dart',
+      'widgets/top_toast.dart',
+      'widgets/slider_thumb.dart',
+      'modes/traditional/widgets/param_field.dart',
+      'modes/traditional/widgets/color_swatch.dart',
+      'modes/traditional/widgets/episode_picker_dialog.dart',
+      'modes/traditional/widgets/font_file_field.dart',
+      'modes/traditional/widgets/scan_dialog.dart',
+      'modes/traditional/diff.dart',
+      'modes/ai/diff.dart',
+    ];
+    for (final rel in shared) {
+      final devBytes = File('lib/$rel').readAsBytesSync();
+      final userBytes =
+          File('../../user_client/frontend/lib/$rel').readAsBytesSync();
+      expect(devBytes, userBytes, reason: '$rel 共用段漂移(须 cp 同步)');
+    }
+  });
+
+  test('生成策略六键覆盖 admin 四区块策略路径', () {
+    final adminPolicy =
+        _readRepoFile('../../admin_client/lib/pages/v3_generation_config.dart');
+    for (final path in const [
+      'server.allowed_resolutions',
+      'server.duration_seconds',
+      'server.allowed_ratios',
+      'server.allowed_output_resolutions',
+      'server.default_output_resolution',
+      'server.resolution_credits',
+    ]) {
+      expect(
+        adminPolicy.contains("'$path'") || adminPolicy.contains("'$path."),
+        isTrue,
+        reason: 'admin 策略路径缺失 $path',
+      );
+    }
+    final devCard =
+        _readRepoFile('lib/modes/ai/widgets/generation_policy_card.dart');
+    for (final key in const [
+      'resolutions',
+      'resolution_credits',
+      'duration_seconds',
+      'allowed_ratios',
+      'allowed_output_resolutions',
+      'default_output_resolution',
+    ]) {
+      expect(devCard.contains("'$key'"), isTrue, reason: 'dev 策略面缺 $key');
+    }
+  });
+}
+
+/// flutter test 工作目录为包根(src/dev_client/frontend),相对路径直达仓库内文件。
+String _readRepoFile(String relative) {
+  final file = File(relative);
+  if (!file.existsSync()) {
+    throw StateError('镜像源文件不可读: ${file.absolute.path}');
+  }
+  return file.readAsStringSync();
+}
+
+class _ParsedField {
+  final String key;
+  final String label;
+  final String kind;
+  final List<String> options;
+  const _ParsedField(this.key, this.label, this.kind, this.options);
+}
+
+class _FieldLocation {
+  final String page;
+  final String group;
+  final _ParsedField field;
+  const _FieldLocation(this.page, this.group, this.field);
+}
+
+/// 全文 FieldDef 调用(含 runFields);构造器声明(this. 开头)被跳过。
+Map<String, _ParsedField> _parseAllFields(String src) {
+  final out = <String, _ParsedField>{};
+  for (final args in _callArgsList(src, 'FieldDef')) {
+    final field = _parseField(args);
+    out[field.key] = field;
+  }
+  return out;
+}
+
+/// ConfigPage → FieldGroup → FieldDef 三层结构,记录页面与分组归属。
+Map<String, _FieldLocation> _parseConfigPages(String src) {
+  final out = <String, _FieldLocation>{};
+  for (final pageArgs in _callArgsList(src, 'ConfigPage')) {
+    final page = _unquote(_splitArgs(pageArgs)[0]);
+    for (final groupArgs in _callArgsList(pageArgs, 'FieldGroup')) {
+      final group = _unquote(_splitArgs(groupArgs)[0]);
+      for (final fieldArgs in _callArgsList(groupArgs, 'FieldDef')) {
+        final field = _parseField(fieldArgs);
+        out[field.key] = _FieldLocation(page, group, field);
+      }
+    }
+  }
+  return out;
+}
+
+_ParsedField _parseField(String args) {
+  final parts = _splitArgs(args);
+  final key = _unquote(parts[0]);
+  final label = _unquote(parts[1]);
+  final kind = RegExp(r'FieldKind\.(\w+)').firstMatch(parts[2])!.group(1)!;
+  var options = <String>[];
+  for (final part in parts.skip(3)) {
+    final named = RegExp(r'^(\w+)\s*:').firstMatch(part);
+    if (named == null || named.group(1) != 'options') continue;
+    final value = part.substring(named.end).trim();
+    if (value.startsWith('[')) {
+      final end = _matchBracket(value, 0);
+      options = _stringLiterals(value.substring(1, end));
+    }
+  }
+  return _ParsedField(key, label, kind, options);
+}
+
+/// 收集 name( 调用的实参文本;跳过字符串/注释与 this. 构造器声明,嵌套调用可续扫。
+List<String> _callArgsList(String src, String name) {
+  final out = <String>[];
+  var i = 0;
+  while (i < src.length) {
+    final c = src.codeUnitAt(i);
+    if (c == 0x2F && i + 1 < src.length) {
+      final next = src.codeUnitAt(i + 1);
+      if (next == 0x2F) {
+        while (i < src.length && src[i] != '\n') {
+          i++;
+        }
+        continue;
+      }
+      if (next == 0x2A) {
+        i += 2;
+        while (i + 1 < src.length && !(src[i] == '*' && src[i + 1] == '/')) {
+          i++;
+        }
+        i += 2;
+        continue;
+      }
+    }
+    if (c == 0x27 || c == 0x22) {
+      i = _skipString(src, i);
+      continue;
+    }
+    if (_identChar(c)) {
+      var j = i;
+      while (j < src.length && _identChar(src.codeUnitAt(j))) {
+        j++;
+      }
+      if (src.substring(i, j) == name && j < src.length && src[j] == '(') {
+        final end = _matchBracket(src, j);
+        final args = src.substring(j + 1, end);
+        if (!args.trimLeft().startsWith('this.')) out.add(args);
+        i = j + 1;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+/// 顶层逗号切分实参;字符串/注释内的逗号与嵌套括号内的逗号不计。
+List<String> _splitArgs(String args) {
+  final parts = <String>[];
+  var depth = 0;
+  var start = 0;
+  var i = 0;
+  while (i < args.length) {
+    final c = args[i];
+    if (c == '/' && i + 1 < args.length && args[i + 1] == '/') {
+      while (i < args.length && args[i] != '\n') {
+        i++;
+      }
+      continue;
+    }
+    if (c == '/' && i + 1 < args.length && args[i + 1] == '*') {
+      i += 2;
+      while (i + 1 < args.length && !(args[i] == '*' && args[i + 1] == '/')) {
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      i = _skipString(args, i);
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') depth++;
+    if (c == ')' || c == ']' || c == '}') depth--;
+    if (c == ',' && depth == 0) {
+      parts.add(args.substring(start, i));
+      start = i + 1;
+    }
+    i++;
+  }
+  parts.add(args.substring(start));
+  return parts
+      .map((p) => p.trim())
+      .where((p) => p.isNotEmpty)
+      .toList();
+}
+
+/// 从 open 处的括号配平到闭括号,返回闭括号下标;跳过字符串与注释。
+int _matchBracket(String src, int open) {
+  final closer = switch (src[open]) { '(' => ')', '[' => ']', '{' => '}', _ => throw StateError('不是括号: ${src[open]}') };
+  var depth = 0;
+  var i = open;
+  while (i < src.length) {
+    final c = src[i];
+    if (c == '/' && i + 1 < src.length && src[i + 1] == '/') {
+      while (i < src.length && src[i] != '\n') {
+        i++;
+      }
+      continue;
+    }
+    if (c == '/' && i + 1 < src.length && src[i + 1] == '*') {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] == '*' && src[i + 1] == '/')) {
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      i = _skipString(src, i);
+      continue;
+    }
+    if (c == src[open]) depth++;
+    if (c == closer) {
+      depth--;
+      if (depth == 0) return i;
+    }
+    i++;
+  }
+  throw StateError('括号不配平: $open');
+}
+
+/// 跳过字符串字面量(含三引号与转义),返回闭引号后一下标。
+int _skipString(String src, int start) {
+  final quote = src[start];
+  final triple = src.startsWith(quote * 3, start);
+  var i = start + (triple ? 3 : 1);
+  while (i < src.length) {
+    if (src[i] == r'\') {
+      i += 2;
+      continue;
+    }
+    if (triple) {
+      if (src.startsWith(quote * 3, i)) return i + 3;
+      i++;
+      continue;
+    }
+    if (src[i] == quote) return i + 1;
+    i++;
+  }
+  throw StateError('字符串不闭合: $start');
+}
+
+String _unquote(String literal) {
+  final t = literal.trim();
+  final quote = t[0];
+  final triple = t.startsWith(quote * 3);
+  final body = t.substring(triple ? 3 : 1, t.length - (triple ? 3 : 1));
+  final out = StringBuffer();
+  for (var i = 0; i < body.length; i++) {
+    if (body[i] == r'\' && i + 1 < body.length) {
+      final next = body[i + 1];
+      out.write(switch (next) {
+        'n' => '\n',
+        't' => '\t',
+        'r' => '\r',
+        _ => next,
+      });
+      i++;
+      continue;
+    }
+    out.write(body[i]);
+  }
+  return out.toString();
+}
+
+/// 提取片段内全部字符串字面量(展开引用如 ...bundledFontFiles 自然忽略)。
+List<String> _stringLiterals(String src) {
+  final out = <String>[];
+  var i = 0;
+  while (i < src.length) {
+    final c = src[i];
+    if (c == '/' && i + 1 < src.length && src[i + 1] == '/') {
+      while (i < src.length && src[i] != '\n') {
+        i++;
+      }
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      final end = _skipString(src, i);
+      out.add(_unquote(src.substring(i, end)));
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+List<String> _parseStringList(String src, String name) {
+  final marker = RegExp('const $name = <String>\\[').firstMatch(src);
+  if (marker == null) throw StateError('未找到 $name');
+  final end = _matchBracket(src, marker.end - 1);
+  return _stringLiterals(src.substring(marker.end, end));
+}
+
+Map<String, num> _parseNumMap(String src, String name) {
+  final marker = RegExp('const $name = <String, Object>\\{').firstMatch(src);
+  if (marker == null) throw StateError('未找到 $name');
+  final end = _matchBracket(src, marker.end - 1);
+  final out = <String, num>{};
+  for (final part in _splitArgs(src.substring(marker.end, end))) {
+    final colon = part.indexOf(':');
+    out[_unquote(part.substring(0, colon))] =
+        num.parse(part.substring(colon + 1).trim());
+  }
+  return out;
+}
+
+bool _identChar(int c) =>
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x41 && c <= 0x5A) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    c == 0x5F ||
+    c == 0x24;

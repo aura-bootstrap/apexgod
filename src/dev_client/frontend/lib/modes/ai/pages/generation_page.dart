@@ -9,6 +9,7 @@ import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
 import '../../../widgets/primary_action_button.dart';
 import '../widgets/styled_dropdown.dart';
+import '../widgets/generation_policy_card.dart';
 import '../widgets/highlight_config_card.dart';
 import '../../../widgets/top_toast.dart';
 
@@ -193,7 +194,9 @@ class _GenerationPageState extends State<GenerationPage> {
         ];
         final selected = st.selectedTemplateId.isEmpty ? null : st.selectedTemplateId;
         final hasDetail = _detail != null;
-        final section = hasDetail ? _section : 'template';
+        // 本地生成策略是全局配置，不依赖已选模板。
+        final section =
+            hasDetail || _section == 'policy' ? _section : 'template';
         final wide = MediaQuery.sizeOf(context).width >= 900;
         final showNav = _navVisible && wide;
         return Form(
@@ -302,6 +305,8 @@ class _GenerationPageState extends State<GenerationPage> {
                               if (!hasDetail && !_loading && _loadError.isEmpty)
                                 _emptyHint(),
                               if (hasDetail) _editNote(t),
+                            ] else if (section == 'policy') ...[
+                              GenerationPolicyCard(client: st.client),
                             ] else ...[
                               switch (section) {
                                 'resolution' => _resolutionSection(),
@@ -577,6 +582,7 @@ class _SectionDef {
 
 const _kSections = <_SectionDef>[
   _SectionDef('template', '选择模板', Icons.article_outlined),
+  _SectionDef('policy', '本地生成策略', Icons.rule),
   _SectionDef('resolution', '生成分辨率', Icons.hd),
   _SectionDef('duration', '时长与比例', Icons.aspect_ratio),
   _SectionDef('output', '成品分辨率', Icons.photo_size_select_large),

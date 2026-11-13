@@ -8,6 +8,7 @@ import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/templates_page.dart';
 import 'pages/versions_page.dart';
+import 'widgets/ffmpeg_help_dialog.dart';
 import '../../engine_bootstrap.dart';
 import '../../deps_check.dart';
 import '../../theme.dart';
@@ -53,6 +54,9 @@ class _AiRootState extends State<AiRoot> {
   String? bootError;
   bool booting = true;
   bool _tornDown = false;
+  // ffmpeg 引导框:仅在相位「进入 failed」时弹一次;框开着不重复弹
+  String _lastFFPhase = '';
+  bool _ffHelpOpen = false;
 
   @override
   void initState() {
@@ -69,8 +73,22 @@ class _AiRootState extends State<AiRoot> {
     state.onErrorToast = (message) {
       if (mounted) TopToast.show(context, message, error: true);
     };
+    state.addListener(_onFFmpegPhase);
     widget.onRegisterTeardown?.call(_teardown);
     _boot();
+  }
+
+  /// ffmpeg 状态机进入 failed(本地检查最终不成功)→ 屏幕中央弹引导框。
+  /// 框内「已安装」重新检查后仍未就绪:框不消失(由框自身监听维持);
+  /// 用户关掉框后从状态条徽标再重试,再次 failed 会重新弹。
+  void _onFFmpegPhase() {
+    final ph = state.ffmpegPhase;
+    final enteredFailed = ph == 'failed' && _lastFFPhase != 'failed';
+    _lastFFPhase = ph;
+    if (!enteredFailed || _ffHelpOpen || !mounted) return;
+    _ffHelpOpen = true;
+    showFFmpegHelpDialog(context, state)
+        .whenComplete(() => _ffHelpOpen = false);
   }
 
   Future<void> _boot() async {
@@ -110,6 +128,7 @@ class _AiRootState extends State<AiRoot> {
   Future<void> _teardown() async {
     if (_tornDown) return;
     _tornDown = true;
+    state.removeListener(_onFFmpegPhase);
     final subscriptionsClosed = state.close();
     await client.dispose();
     await subscriptionsClosed;
@@ -120,6 +139,7 @@ class _AiRootState extends State<AiRoot> {
   void dispose() {
     if (!_tornDown) {
       _tornDown = true;
+      state.removeListener(_onFFmpegPhase);
       state.dispose();
       client.dispose();
     }

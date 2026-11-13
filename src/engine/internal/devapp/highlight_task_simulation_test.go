@@ -401,6 +401,21 @@ func (s *highlightTaskSimulation) saveConfig(t *testing.T, provider, model, key 
 	return s.saveConfigWith(t, provider, model, key, vision, nil)
 }
 
+// historicalLegacyAnalysis 钉住升级前的 legacy 候选分析值。模拟用例覆盖实施
+// 前的完整 legacy 快照，公开身份须与升级前逐字一致，不随当前默认值对齐管理
+// 版而漂移（新默认值由 dev/highlight 单元测试覆盖）。
+func historicalLegacyAnalysis() localhighlight.AnalysisConfig {
+	return localhighlight.AnalysisConfig{
+		MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
+		CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
+		LongShotStepSec: 30, MinCandidateStartGapSec: 20,
+		StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
+		MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
+		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
+		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
+	}
+}
+
 func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, key string, vision bool, mutate func(*localhighlight.Config)) localhighlight.Config {
 	t.Helper()
 	existing, _, err := s.server.highlightManager().Load(context.Background())
@@ -415,7 +430,7 @@ func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, 
 	cfg.ModelExecution = ""
 	cfg.ScoreRoute = ""
 	// legacy/批处理模拟不得携带流式默认值，保持与升级前完全一致的公开身份。
-	cfg.Analysis = localhighlight.LegacyAnalysisDefaults()
+	cfg.Analysis = historicalLegacyAnalysis()
 	cfg.Scoring.Provider = provider
 	cfg.Scoring.Model = model
 	cfg.Scoring.VisionEnabled = vision

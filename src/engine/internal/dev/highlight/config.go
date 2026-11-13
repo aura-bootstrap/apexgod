@@ -124,11 +124,31 @@ func (c LocalVisionConfig) PublicSHA256() string {
 	return hex.EncodeToString(digest[:])
 }
 
+// ExportConfig 镜像管理版 highlight.export 子域：成片时长上下限（整数秒），
+// default 取上限（管理版界面不提供默认时长选项，保存时取 max）。指针 +
+// omitempty 保证旧配置（无此域）的 canonical 字节与公开 Ref() 哈希不变。
+type ExportConfig struct {
+	ExportDurationSeconds domain.ExportDurationSeconds `json:"export_duration_seconds"`
+}
+
+func DefaultExportConfig() ExportConfig {
+	return ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
+}
+
+func (e ExportConfig) Validate() error {
+	d := e.ExportDurationSeconds
+	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
+		return fieldError("export.export_duration_seconds", "整数秒须满足 3 <= min <= default <= max <= 60")
+	}
+	return nil
+}
+
 // Config is a versioned, non-secret local highlight execution snapshot.
 type Config struct {
 	Version            int64             `json:"version"`
 	Local              LocalConfig       `json:"local"`
 	Analysis           AnalysisConfig    `json:"analysis"`
+	Export             *ExportConfig     `json:"export,omitempty"`
 	Scoring            ScoringConfig     `json:"scoring"`
 	SecretRevision     string            `json:"secret_revision"`
 	AnalysisChain      string            `json:"analysis_chain,omitempty"`
@@ -207,17 +227,18 @@ type ConfigRef struct {
 }
 
 // LegacyAnalysisDefaults 返回 audio_text_v1 与 legacy 链共用的候选分析默认
-// 值；全部流式字段保持为零，因此已保存的 audio_text_v1 配置不会隐式继承流
-// 式默认值，其已存储的公开 Ref() 哈希在升级后仍可校验。
+// 值，逐项对齐管理版/服务端默认表（admin highlight_params.dart、billing
+// params_defaults.json）；全部流式字段保持为零，因此已保存的 audio_text_v1
+// 配置不会隐式继承流式默认值，其已存储的公开 Ref() 哈希在升级后仍可校验。
 func LegacyAnalysisDefaults() AnalysisConfig {
 	return AnalysisConfig{
-		MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
-		CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
-		LongShotStepSec: 30, MinCandidateStartGapSec: 20,
+		MinHighlightScore: 0.60, MinCompletenessScore: 0.70,
+		CandidateMinSec: 10, CandidateTargetSec: 12, CandidateMaxSec: 15,
+		LongShotStepSec: 10, MinCandidateStartGapSec: 5,
 		StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
 		MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
 		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
+		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5, CandidateWorkers: 2,
 	}
 }
 
@@ -258,6 +279,7 @@ func StreamAnalysisDefaults() AnalysisConfig {
 }
 
 func DefaultConfig() Config {
+	export := DefaultExportConfig()
 	return Config{
 		Local: LocalConfig{
 			SubtitleEnabled:    true,
@@ -266,6 +288,7 @@ func DefaultConfig() Config {
 			SceneThreshold:     0.3,
 		},
 		Analysis: StreamAnalysisDefaults(),
+		Export:   &export,
 		Scoring: ScoringConfig{
 			Provider: ProviderLocal, BaseURL: LocalBaseURL,
 			TimeoutSec: DefaultTimeout, VisionEnabled: false,
@@ -284,6 +307,7 @@ func legacyConfigDefaults() Config {
 	config.Analysis = LegacyAnalysisDefaults()
 	// 新字段不属于旧视觉协议；零值配合 omitempty 保持其 JSON 与 Ref 哈希不变。
 	config.Analysis.MinHighlightsPerEpisode = 0
+	config.Export = nil
 	config.AnalysisChain = ""
 	config.AudioFeatureSchema = ""
 	config.PromptVersion = ""
@@ -435,6 +459,11 @@ func (c Config) Validate() error {
 	}
 	if a.MaxCandidatesPerEpisode < 0 || a.MaxCandidatesPerEpisode > 9999 {
 		return fieldError("analysis.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")
+	}
+	if c.Export != nil {
+		if err := c.Export.Validate(); err != nil {
+			return err
+		}
 	}
 	if err := c.Scoring.Validate(); err != nil {
 		return err

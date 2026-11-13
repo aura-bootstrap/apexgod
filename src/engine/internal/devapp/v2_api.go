@@ -365,6 +365,7 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 						} else {
 							s.taskDB.AddCounts(taskID, 0, 1)
 						}
+						// ev.Stat 出片耗时样本:dev 无 version_stats 表,暂不落库(本地 autoconc 不依赖历史样本)。
 					}
 				}
 			case engine.EvError, engine.EvAllDone:
