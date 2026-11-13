@@ -35,10 +35,10 @@ func TestAdminModelCenterDeps(t *testing.T) {
 		close(release)
 		<-done
 		body := w.Body.String()
-		if calls.Load() != 1 || strings.Count(body, "event: dep-result") != 4 || strings.Count(body, "event: done") != 1 {
+		if calls.Load() != 1 || strings.Count(body, "event: dep-result") != 5 || strings.Count(body, "event: done") != 1 {
 			t.Fatalf("calls=%d %s", calls.Load(), body)
 		}
-		for _, id := range []string{"engine", "modelcenter", "modelcomponents", "modelweights"} {
+		for _, id := range []string{"engine", "modelcenter", "modelcomponents", "modelweights", "session"} {
 			if strings.Count(body, `"id":"`+id+`"`) != 1 {
 				t.Fatal(body)
 			}
@@ -94,8 +94,25 @@ func TestAdminModelCenterTimeout(t *testing.T) {
 	if elapsed := time.Since(start); elapsed < 2900*time.Millisecond || elapsed > 4*time.Second {
 		t.Fatal(elapsed)
 	}
-	if strings.Count(w.Body.String(), "event: dep-result") != 4 || strings.Count(w.Body.String(), "event: done") != 1 || !strings.Contains(w.Body.String(), "超时") {
+	if strings.Count(w.Body.String(), "event: dep-result") != 5 || strings.Count(w.Body.String(), "event: done") != 1 || !strings.Contains(w.Body.String(), "超时") {
 		t.Fatal(w.Body.String())
+	}
+}
+
+func TestAdminSessionDeps(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		read func() (bool, string)
+		want string
+	}{
+		{"valid", func() (bool, string) { return true, "管理会话有效" }, StatusPass},
+		{"absent", func() (bool, string) { return false, "无有效管理会话" }, StatusDegraded},
+		{"unwired", nil, StatusDegraded},
+	} {
+		res := sessionResult(tc.read)
+		if res.ID != IDSession || res.Status != tc.want {
+			t.Fatalf("%s: %+v", tc.name, res)
+		}
 	}
 }
 

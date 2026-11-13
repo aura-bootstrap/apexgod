@@ -5,12 +5,15 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
 import '../../deps_check.dart';
+import '../../model_center.dart';
 import '../../theme.dart';
 import '../../widgets/deps_check_capsule.dart';
 import '../../widgets/theme_color_capsule.dart';
 import '../../widgets/themed_logo.dart';
+import '../../widgets/top_toast.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
+import 'widgets/activate_dialog.dart';
 import 'widgets/license_card.dart';
 
 class NavItem {
@@ -519,6 +522,21 @@ class _StatusBar extends StatelessWidget {
             DepsCheckCapsule(
               currentMode: workMode,
               onCheckDeps: onCheckDeps!,
+              onOpenModelCenter: () async {
+                try {
+                  await openModelCenterViaEngine(st.client.openModelCenter);
+                } catch (e) {
+                  if (context.mounted) {
+                    TopToast.show(context, '打开模型中心失败：$e', error: true);
+                  }
+                }
+              },
+              onManageLicense: () async {
+                final ok = await showActivateDialog(context, st);
+                if (ok == true && st.cardkey.isActive && context.mounted) {
+                  TopToast.show(context, '激活成功,核心参数将由服务器按任务下发');
+                }
+              },
             ),
           ],
           const SizedBox(width: 8),

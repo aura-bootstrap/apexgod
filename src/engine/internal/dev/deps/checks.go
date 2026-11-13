@@ -35,26 +35,29 @@ const (
 )
 
 // ChecksFor 返回 (mode, edition) 的依赖检查清单;未知 mode 返回 error(端点据此 400)。
+// 顺序 = 三中心分组展平:资源中心 → 模型中心 → 授权中心(客户端 depsGroupsFor 同源)。
 //
-//	traditional(user) = [ffmpeg opencl mask sidemodel voices fonts cardkey]
-//	traditional(dev)  = [ffmpeg opencl mask sidemodel voices fonts localauth]
-//	ai(user)          = [cardkey generation facedetect ffmpeg]
-//	ai(dev)           = [ffmpeg generation modelconfig facedetect]
+//	traditional(user) = [assets ffmpeg opencl mask voices fonts | modelcenter modelcomponents modelweights sidemodel | cardkey]
+//	traditional(dev)  = 同上,授权中心换 localauth
+//	ai(user)          = [assets ffmpeg | modelcenter modelcomponents modelweights generation facedetect | cardkey]
+//	ai(dev)           = 同上,模型中心加 modelconfig,授权中心 localauth
 func ChecksFor(mode string, edition Edition) ([]string, error) {
 	switch mode {
 	case ModeTraditional:
-		ids := []string{IDFFmpeg, IDOpenCL, IDMask, IDSideModel, IDVoices, IDFonts}
+		ids := []string{IDAssets, IDFFmpeg, IDOpenCL, IDMask, IDVoices, IDFonts,
+			IDModelCenter, IDModelComponents, IDModelWeights, IDSideModel}
 		if edition == EditionUser {
 			ids = append(ids, IDCardKey)
 		} else {
 			ids = append(ids, IDLocalAuth)
 		}
-		return append(ids, IDModelCenter, IDModelComponents, IDModelWeights), nil
+		return ids, nil
 	case ModeAI:
+		ids := []string{IDAssets, IDFFmpeg, IDModelCenter, IDModelComponents, IDModelWeights, IDGeneration}
 		if edition == EditionDev {
-			return []string{IDFFmpeg, IDGeneration, IDModelConfig, IDFaceDetect, IDModelCenter, IDModelComponents, IDModelWeights}, nil
+			return append(ids, IDModelConfig, IDFaceDetect, IDLocalAuth), nil
 		}
-		return []string{IDCardKey, IDGeneration, IDFaceDetect, IDFFmpeg, IDModelCenter, IDModelComponents, IDModelWeights}, nil
+		return append(ids, IDFaceDetect, IDCardKey), nil
 	}
 	return nil, fmt.Errorf("未知工作模式: %q", mode)
 }

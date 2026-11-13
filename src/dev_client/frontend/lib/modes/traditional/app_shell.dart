@@ -5,10 +5,12 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app_state.dart';
 import '../../deps_check.dart';
+import '../../model_center.dart';
 import '../../theme.dart';
 import '../../widgets/deps_check_capsule.dart';
 import '../../widgets/theme_color_capsule.dart';
 import '../../widgets/themed_logo.dart';
+import '../../widgets/top_toast.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
 
@@ -531,6 +533,15 @@ class _StatusBar extends StatelessWidget {
             DepsCheckCapsule(
               currentMode: workMode,
               onCheckDeps: onCheckDeps!,
+              onOpenModelCenter: () async {
+                try {
+                  await openModelCenterViaEngine(st.client.openModelCenter);
+                } catch (e) {
+                  if (context.mounted) {
+                    TopToast.show(context, '打开模型中心失败：$e', error: true);
+                  }
+                }
+              },
             ),
           ],
           const SizedBox(width: 8),

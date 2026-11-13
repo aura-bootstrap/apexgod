@@ -95,6 +95,8 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 		FontsDir:    assetDirOr(s.fontsDir, s.exeDir, "fonts"),
 		Runner:      s.runner,
 		Guard:       s.guard,
+		Assets:      s.assets,
+		AssetsErr:   s.assetsErr,
 	}
 	if cfg, err := config.Load(s.cfgPath); err == nil && cfg != nil {
 		env.FontPath = cfg.Env.Font

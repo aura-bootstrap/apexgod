@@ -15,6 +15,7 @@ const (
 	IDModelCenter     = "modelcenter"
 	IDModelComponents = "modelcomponents"
 	IDModelWeights    = "modelweights"
+	IDSession         = "session"
 )
 
 // Snapshot is a path/secret-free adapter contract. The integration adapter must
@@ -73,10 +74,33 @@ type Env struct {
 	Mode        string
 	Edition     Edition
 	ModelCenter func(context.Context) (Snapshot, error)
+	Session     func() (bool, string) // 只读会话快照;nil 明确 degraded
 }
 
 func (s *server) modelCenterDepsEnv() Env {
-	return Env{Edition: EditionAdmin, ModelCenter: s.readModelCenterDependencies}
+	return Env{Edition: EditionAdmin, ModelCenter: s.readModelCenterDependencies, Session: s.sessionSnapshot}
+}
+
+// sessionSnapshot 授权中心探针输入:当前管理会话在场即 pass,否则 degraded(admin 无 fail)。
+func (s *server) sessionSnapshot() (bool, string) {
+	s.mu.Lock()
+	cur := s.current
+	s.mu.Unlock()
+	if cur == nil || cur.remoteToken() == "" {
+		return false, "无有效管理会话；请在管理端登录"
+	}
+	return true, "管理会话有效"
+}
+
+func sessionResult(read func() (bool, string)) Result {
+	if read == nil {
+		return Result{ID: IDSession, Status: StatusDegraded, Detail: "会话检查未接线"}
+	}
+	valid, detail := read()
+	if !valid {
+		return Result{ID: IDSession, Status: StatusDegraded, Detail: detail}
+	}
+	return Result{ID: IDSession, Status: StatusPass, Detail: detail}
 }
 
 func serveModelCenterDeps(w http.ResponseWriter, r *http.Request, env Env) {
@@ -104,15 +128,19 @@ func serveModelCenterDeps(w http.ResponseWriter, r *http.Request, env Env) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	f.Flush()
-	out := make(chan Result, 4)
+	out := make(chan Result, 5)
 	req := &centerRequest{}
 	var wg sync.WaitGroup
-	for _, id := range []string{"engine", IDModelCenter, IDModelComponents, IDModelWeights} {
+	for _, id := range []string{"engine", IDModelCenter, IDModelComponents, IDModelWeights, IDSession} {
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
 			res := Result{ID: id, Status: StatusPass, Detail: "引擎可用"}
-			if id != "engine" {
+			switch id {
+			case "engine":
+			case IDSession:
+				res = sessionResult(env.Session)
+			default:
 				req.once.Do(func() { req.snapshot, req.err = readModelCenter(ctx, env.ModelCenter) })
 				res = projectModelCenter(id, env.Mode, env.Edition, req.snapshot, req.err, time.Now())
 			}

@@ -101,7 +101,7 @@ func Run() {
 		fmt.Fprintln(os.Stderr, "specify -serve")
 		os.Exit(2)
 	}
-	srv, err := newServerWithAssets(exeDir, dataRoot, injected, assets)
+	srv, err := newServerWithAssets(exeDir, dataRoot, injected, assets, assetsErr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "engine startup failed:", err)
 		os.Exit(1)
@@ -171,6 +171,8 @@ type server struct {
 	exeDir     string
 	dataRoot   string
 	injected   v3.Toolchain
+	assets     assetclient.Assets
+	assetsErr  error
 	repository *v3.Repository
 	hub        *eventHub
 	toolMu     sync.RWMutex
@@ -228,7 +230,7 @@ type server struct {
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
-	return newServerWithAssets(exeDir, dataRoot, injected, assetclient.Fallback(exeDir))
+	return newServerWithAssets(exeDir, dataRoot, injected, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
 }
 
 func assetDirOr(dir, exeDir, sub string) string {
@@ -243,7 +245,7 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets assetclient.Assets) (*server, error) {
+func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets assetclient.Assets, assetsErr error) (*server, error) {
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
 	timbre.SetVoicesRoot(assets.VoicesDir)
@@ -266,6 +268,7 @@ func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets 
 	}
 	s := &server{
 		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
+		assets: assets, assetsErr: assetsErr,
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(assets.RuntimeBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,

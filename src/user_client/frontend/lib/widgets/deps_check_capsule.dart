@@ -7,14 +7,42 @@ import '../deps_check.dart';
 import '../theme.dart';
 import '../work_mode.dart';
 
+Color _centerColor(AppTokens t, DepsCenter center) => switch (center) {
+      DepsCenter.resource => t.info,
+      DepsCenter.model => t.violet,
+      DepsCenter.license => t.primary,
+    };
+
+Color _centerSoft(AppTokens t, DepsCenter center) => switch (center) {
+      DepsCenter.resource => t.infoSoft,
+      DepsCenter.model => t.violetSoft,
+      DepsCenter.license => t.primarySoft,
+    };
+
+IconData _centerIcon(DepsCenter center) => switch (center) {
+      DepsCenter.resource => Icons.inventory_2_outlined,
+      DepsCenter.model => Icons.auto_awesome_outlined,
+      DepsCenter.license => Icons.shield_outlined,
+    };
+
+const Map<DepsCenter, String> _kCenterDescriptions = {
+  DepsCenter.resource: '资源清单 · 媒体工具链 · 蒙版 / 音色 / 字体',
+  DepsCenter.model: '中心连接 · 交付组件 · 权重盘点 · 本地模型环境',
+  DepsCenter.license: '授权凭据 · 设备绑定 · 会话状态',
+};
+
 class DepsCheckCapsule extends StatelessWidget {
   final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
+  final Future<void> Function()? onOpenModelCenter;
+  final VoidCallback? onManageLicense;
 
   const DepsCheckCapsule({
     super.key,
     required this.currentMode,
     required this.onCheckDeps,
+    this.onOpenModelCenter,
+    this.onManageLicense,
   });
 
   @override
@@ -31,6 +59,8 @@ class DepsCheckCapsule extends StatelessWidget {
           context,
           currentMode: currentMode,
           onCheckDeps: onCheckDeps,
+          onOpenModelCenter: onOpenModelCenter,
+          onManageLicense: onManageLicense,
         ),
         customBorder: const StadiumBorder(),
         hoverColor: t.primarySoft.withValues(alpha: .65),
@@ -64,12 +94,16 @@ void showDepsCheckDialog(
   BuildContext context, {
   required WorkMode currentMode,
   required DepsCheckHandler onCheckDeps,
+  Future<void> Function()? onOpenModelCenter,
+  VoidCallback? onManageLicense,
 }) {
   showDialog<void>(
     context: context,
     builder: (_) => _DepsCheckDialog(
       currentMode: currentMode,
       onCheckDeps: onCheckDeps,
+      onOpenModelCenter: onOpenModelCenter,
+      onManageLicense: onManageLicense,
     ),
   );
 }
@@ -77,10 +111,14 @@ void showDepsCheckDialog(
 class _DepsCheckDialog extends StatefulWidget {
   final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
+  final Future<void> Function()? onOpenModelCenter;
+  final VoidCallback? onManageLicense;
 
   const _DepsCheckDialog({
     required this.currentMode,
     required this.onCheckDeps,
+    this.onOpenModelCenter,
+    this.onManageLicense,
   });
 
   @override
@@ -93,6 +131,8 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
   bool _engineDown = false;
   String? _depsError;
   StreamSubscription<DepsFrame>? _sub;
+  DepsCenter _activeCenter = DepsCenter.resource;
+  bool _userPicked = false;
 
   @override
   void initState() {
@@ -115,6 +155,8 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
       _streaming = true;
       _engineDown = false;
       _depsError = null;
+      _activeCenter = DepsCenter.resource;
+      _userPicked = false;
     });
     _sub = widget.onCheckDeps(widget.currentMode).listen(
       (frame) {
@@ -151,6 +193,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
           );
       case DepsFrameKind.done:
         _streaming = false;
+        if (!_userPicked) _activeCenter = _focusCenter();
       case DepsFrameKind.engineDown:
         _engineDown = true;
         _streaming = false;
@@ -158,6 +201,34 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
         _depsError = frame.detail;
         _streaming = false;
     }
+  }
+
+  /// 完成后自动聚焦:首个含 fail 的中心 → 首个含 degraded → 资源中心。
+  DepsCenter _focusCenter() {
+    final groups = depsGroupsFor(widget.currentMode);
+    for (final status in [DepsStatus.fail, DepsStatus.degraded]) {
+      for (final entry in groups.entries) {
+        final hit = entry.value.any(
+          (id) => _rows.any((row) => row.id == id && row.status == status),
+        );
+        if (hit) return entry.key;
+      }
+    }
+    return DepsCenter.resource;
+  }
+
+  void _pickCenter(DepsCenter center) {
+    setState(() {
+      _activeCenter = center;
+      _userPicked = true;
+    });
+  }
+
+  List<DepsRow> _centerRows(DepsCenter center) {
+    final ids = depsGroupsFor(widget.currentMode)[center]!;
+    return [
+      for (final id in ids) _rows.firstWhere((row) => row.id == id),
+    ];
   }
 
   String get _footerNote {
@@ -191,10 +262,27 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _DepsHeader(mode: widget.currentMode),
+              _DepsHeader(mode: widget.currentMode, rows: _rows),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: _DepsCenterTabs(
+                  rowsByCenter: {
+                    for (final center in DepsCenter.values)
+                      center: _centerRows(center),
+                  },
+                  active: _activeCenter,
+                  onPick: _pickCenter,
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-                child: _DepsOverview(rows: _rows, streaming: _streaming),
+                child: _DepsCenterOverview(
+                  center: _activeCenter,
+                  rows: _centerRows(_activeCenter),
+                  streaming: _streaming,
+                  onOpenModelCenter: widget.onOpenModelCenter,
+                  onManageLicense: widget.onManageLicense,
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 16),
@@ -212,11 +300,12 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final row in _rows)
+                      for (final row in _centerRows(_activeCenter))
                         _DepsRowWidget(
                           key: ValueKey(row.id),
                           row: row,
                           depsLoading: _streaming,
+                          centerColor: _centerColor(t, _activeCenter),
                         ),
                     ],
                   ),
@@ -234,11 +323,18 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
 
 class _DepsHeader extends StatelessWidget {
   final WorkMode mode;
-  const _DepsHeader({required this.mode});
+  final List<DepsRow> rows;
+  const _DepsHeader({required this.mode, required this.rows});
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final passed = rows.where((row) => row.status == DepsStatus.pass).length;
+    final degraded = rows.where((row) => row.status == DepsStatus.degraded).length;
+    final failed = rows.where((row) => row.status == DepsStatus.fail).length;
+    final summary = StringBuffer('${mode.label} · $passed/${rows.length} 通过');
+    if (degraded > 0) summary.write(' · $degraded 降级');
+    if (failed > 0) summary.write(' · $failed 缺失');
     return SizedBox(
       key: const Key('deps-check-header'),
       width: double.infinity,
@@ -246,14 +342,27 @@ class _DepsHeader extends StatelessWidget {
       child: Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 64, 16),
-            child: Text(
-              '${mode.label}依赖检查',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: (Theme.of(context).dialogTheme.titleTextStyle ??
-                      Theme.of(context).textTheme.headlineSmall)
-                  ?.copyWith(color: t.ink),
+            padding: const EdgeInsets.fromLTRB(24, 8, 64, 8),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '依赖检查',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: (Theme.of(context).dialogTheme.titleTextStyle ??
+                          Theme.of(context).textTheme.headlineSmall)
+                      ?.copyWith(color: t.ink),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  summary.toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: t.faint),
+                ),
+              ],
             ),
           ),
           Positioned(
@@ -273,25 +382,151 @@ class _DepsHeader extends StatelessWidget {
   }
 }
 
-class _DepsOverview extends StatelessWidget {
+class _DepsCenterTabs extends StatelessWidget {
+  final Map<DepsCenter, List<DepsRow>> rowsByCenter;
+  final DepsCenter active;
+  final ValueChanged<DepsCenter> onPick;
+  const _DepsCenterTabs({
+    required this.rowsByCenter,
+    required this.active,
+    required this.onPick,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      key: const Key('deps-center-tabs'),
+      children: [
+        for (var i = 0; i < DepsCenter.values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: _DepsCenterTab(
+              center: DepsCenter.values[i],
+              rows: rowsByCenter[DepsCenter.values[i]]!,
+              selected: active == DepsCenter.values[i],
+              onTap: () => onPick(DepsCenter.values[i]),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DepsCenterTab extends StatelessWidget {
+  final DepsCenter center;
   final List<DepsRow> rows;
-  final bool streaming;
-  const _DepsOverview({required this.rows, required this.streaming});
+  final bool selected;
+  final VoidCallback onTap;
+  const _DepsCenterTab({
+    required this.center,
+    required this.rows,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final color = _centerColor(t, center);
+    final passed = rows.where((row) => row.status == DepsStatus.pass).length;
+    final degraded = rows.where((row) => row.status == DepsStatus.degraded).length;
+    final failed = rows.where((row) => row.status == DepsStatus.fail).length;
+    final waiting = rows.where((row) => row.status == DepsStatus.checking).length;
+    final badge = failed > 0
+        ? '$failed 缺失'
+        : degraded > 0
+            ? '$degraded 降级'
+            : waiting > 0
+                ? '检查中'
+                : '$passed/${rows.length} 通过';
+    final badgeColor = failed > 0
+        ? t.danger
+        : degraded > 0
+            ? t.warn
+            : waiting > 0
+                ? t.faint
+                : t.success;
+    return Material(
+      key: Key('deps-tab-${center.name}'),
+      color: selected
+          ? _centerSoft(t, center).withValues(alpha: .55)
+          : t.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: selected ? color.withValues(alpha: .60) : t.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: color.withValues(alpha: .06),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Icon(_centerIcon(center), size: 18, color: selected ? color : t.dim),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kDepsCenterLabels[center]!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? color : t.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      badge,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DepsCenterOverview extends StatelessWidget {
+  final DepsCenter center;
+  final List<DepsRow> rows;
+  final bool streaming;
+  final Future<void> Function()? onOpenModelCenter;
+  final VoidCallback? onManageLicense;
+  const _DepsCenterOverview({
+    required this.center,
+    required this.rows,
+    required this.streaming,
+    this.onOpenModelCenter,
+    this.onManageLicense,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final color = _centerColor(t, center);
     final passed = rows.where((row) => row.status == DepsStatus.pass).length;
     final degraded = rows.where((row) => row.status == DepsStatus.degraded).length;
     final failed = rows.where((row) => row.status == DepsStatus.fail).length;
     final waiting = rows.where((row) => row.status == DepsStatus.checking).length;
     final idle = Color.lerp(t.surface, t.faint, .40)!;
-    final title = streaming
-        ? '正在检查依赖环境'
-        : waiting == 0
-            ? '依赖检查已完成'
-            : '检查已暂停';
-    final subtitle = streaming ? '正在逐项检测，结果实时更新' : '无需等待，可先查看各项用途';
     final degradedNames = rows
         .where((row) => row.status == DepsStatus.degraded)
         .map((row) => row.label)
@@ -300,18 +535,33 @@ class _DepsOverview extends StatelessWidget {
         .where((row) => row.status == DepsStatus.fail)
         .map((row) => row.label)
         .join(' · ');
+    final stateTag = failed > 0
+        ? '$failed 缺失'
+        : degraded > 0
+            ? '$degraded 降级'
+            : streaming
+                ? '检查中'
+                : waiting > 0
+                    ? '$waiting 待完成'
+                    : '全部就绪';
+    final stateColor = failed > 0
+        ? t.danger
+        : degraded > 0
+            ? t.warn
+            : streaming || waiting > 0
+                ? t.faint
+                : t.success;
     return Row(
-      key: const Key('deps-overview'),
       children: [
         SizedBox(
-          width: 132,
-          height: 132,
+          width: 88,
+          height: 88,
           child: Stack(
             alignment: Alignment.center,
             children: [
               Positioned.fill(
                 child: CustomPaint(
-                  key: const Key('deps-overview-ring'),
+                  key: Key('deps-ring-${center.name}'),
                   painter: _DepsRingPainter(
                     total: rows.length,
                     passed: passed,
@@ -321,6 +571,7 @@ class _DepsOverview extends StatelessWidget {
                     warnColor: t.warn,
                     failColor: t.danger,
                     idleColor: idle,
+                    stroke: 12,
                   ),
                 ),
               ),
@@ -328,46 +579,102 @@ class _DepsOverview extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '${rows.length}',
-                    key: const Key('deps-overview-total'),
+                    '$passed/${rows.length}',
+                    key: Key('deps-ring-total-${center.name}'),
                     style: TextStyle(
-                      fontSize: 28,
+                      fontSize: 17,
                       height: 1,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: -.6,
+                      letterSpacing: -.4,
                       color: t.ink,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text('项依赖', style: TextStyle(fontSize: 10, color: t.faint)),
+                  const SizedBox(height: 3),
+                  Text('通过', style: TextStyle(fontSize: 9, color: t.faint)),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(width: 22),
+        const SizedBox(width: 18),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: t.ink,
-                ),
+              Row(
+                children: [
+                  Icon(_centerIcon(center), size: 16, color: color),
+                  const SizedBox(width: 6),
+                  Text(
+                    kDepsCenterLabels[center]!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: t.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: stateColor.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      stateTag,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: stateColor,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (center == DepsCenter.model && onOpenModelCenter != null)
+                    TextButton(
+                      key: const Key('deps-open-model-center'),
+                      onPressed: () => onOpenModelCenter!(),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: color,
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: const Text('打开模型中心 ↗'),
+                    ),
+                  if (center == DepsCenter.license && onManageLicense != null)
+                    TextButton(
+                      key: const Key('deps-manage-license'),
+                      onPressed: onManageLicense,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: color,
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: const Text('管理授权'),
+                    ),
+                ],
               ),
               const SizedBox(height: 4),
               Text(
-                subtitle,
+                _kCenterDescriptions[center]!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: t.faint),
+                style: TextStyle(fontSize: 10.5, color: t.faint),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               _DepsLegendRow(
                 key: const Key('deps-legend-pass'),
                 dot: t.success,
@@ -375,7 +682,7 @@ class _DepsOverview extends StatelessWidget {
                 label: '通过',
                 note: '核心能力就绪',
               ),
-              const SizedBox(height: 7),
+              const SizedBox(height: 6),
               _DepsLegendRow(
                 key: const Key('deps-legend-degraded'),
                 dot: t.warn,
@@ -383,7 +690,7 @@ class _DepsOverview extends StatelessWidget {
                 label: '降级可用',
                 note: degradedNames.isEmpty ? '无降级项' : degradedNames,
               ),
-              const SizedBox(height: 7),
+              const SizedBox(height: 6),
               _DepsLegendRow(
                 key: const Key('deps-legend-waiting'),
                 dot: idle,
@@ -392,7 +699,7 @@ class _DepsOverview extends StatelessWidget {
                 note: waiting == 0 ? '无阻塞项' : '等待检查结果',
               ),
               if (failed > 0) ...[
-                const SizedBox(height: 7),
+                const SizedBox(height: 6),
                 _DepsLegendRow(
                   key: const Key('deps-legend-fail'),
                   dot: t.danger,
@@ -467,6 +774,7 @@ class _DepsRingPainter extends CustomPainter {
   final Color warnColor;
   final Color failColor;
   final Color idleColor;
+  final double stroke;
 
   const _DepsRingPainter({
     required this.total,
@@ -477,11 +785,11 @@ class _DepsRingPainter extends CustomPainter {
     required this.warnColor,
     required this.failColor,
     required this.idleColor,
+    this.stroke = 19.0,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 19.0;
     final center = size.center(Offset.zero);
     final rect = Rect.fromCircle(
       center: center,
@@ -527,7 +835,8 @@ class _DepsRingPainter extends CustomPainter {
       old.passColor != passColor ||
       old.warnColor != warnColor ||
       old.failColor != failColor ||
-      old.idleColor != idleColor;
+      old.idleColor != idleColor ||
+      old.stroke != stroke;
 }
 
 class _DepsNotice extends StatelessWidget {
@@ -628,10 +937,12 @@ class _DepsFooter extends StatelessWidget {
 class _DepsRowWidget extends StatefulWidget {
   final DepsRow row;
   final bool depsLoading;
+  final Color centerColor;
   const _DepsRowWidget({
     super.key,
     required this.row,
     required this.depsLoading,
+    required this.centerColor,
   });
 
   @override
@@ -716,10 +1027,14 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
             decoration: BoxDecoration(
               color: status == DepsStatus.checking
                   ? t.faint.withValues(alpha: .08)
-                  : accent.withValues(alpha: .12),
+                  : widget.centerColor.withValues(alpha: .12),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(_dependencyIcon(widget.row.id), size: 19, color: accent),
+            child: Icon(
+              _dependencyIcon(widget.row.id),
+              size: 19,
+              color: status == DepsStatus.checking ? t.faint : widget.centerColor,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -792,6 +1107,7 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
   }
 
   IconData _dependencyIcon(String id) => switch (id) {
+        'assets' => Icons.description_outlined,
         'ffmpeg' => Icons.play_circle_outline,
         'opencl' => Icons.memory_outlined,
         'mask' => Icons.layers_outlined,
@@ -802,6 +1118,10 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
         'generation' => Icons.cloud_outlined,
         'facedetect' => Icons.face_outlined,
         'modelconfig' => Icons.tune,
+        'modelcenter' => Icons.hub_outlined,
+        'modelcomponents' => Icons.extension_outlined,
+        'modelweights' => Icons.storage_outlined,
+        'session' => Icons.badge_outlined,
         'engine' => Icons.dns_outlined,
         _ => Icons.fact_check_outlined,
       };

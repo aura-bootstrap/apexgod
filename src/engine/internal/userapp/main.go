@@ -106,7 +106,7 @@ func Run() {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
 	}
-	srv := newServerWithAssets(exeDir, cfgPath, assets)
+	srv := newServerWithAssets(exeDir, cfgPath, assets, assetsErr)
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
@@ -217,6 +217,8 @@ type server struct {
 	binDir                        string
 	fontsDir                      string
 	voicesDir                     string
+	assets                        assetclient.Assets
+	assetsErr                     error
 	runner                        *ffmpeg.Runner
 	hub                           *eventHub
 
@@ -278,7 +280,7 @@ type server struct {
 }
 
 func newServer(exeDir, cfgPath string) *server {
-	return newServerWithAssets(exeDir, cfgPath, assetclient.Fallback(exeDir))
+	return newServerWithAssets(exeDir, cfgPath, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
 }
 
 func assetDirOr(dir, exeDir, sub string) string {
@@ -288,7 +290,7 @@ func assetDirOr(dir, exeDir, sub string) string {
 	return filepath.Join(exeDir, sub)
 }
 
-func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets) *server {
+func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, assetsErr error) *server {
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
 	timbre.SetVoicesRoot(assets.VoicesDir)
@@ -297,6 +299,7 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets) *ser
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
 		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
+		assets: assets, assetsErr: assetsErr,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),

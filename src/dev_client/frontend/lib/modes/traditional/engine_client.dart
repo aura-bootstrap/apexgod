@@ -136,6 +136,9 @@ class EngineClient {
   Future<Map<String, dynamic>> modelCenterCapabilities() async =>
       decodeJsonObject(await _get('/api/model-center/capabilities'));
 
+  Future<Map<String, dynamic>> openModelCenter() =>
+      _postJson('/api/model-center/open', const {});
+
   /// 配置历史列表(新→旧;侧边栏「版本管理」)。
   Future<List<ConfigHistEntry>> configHistory() async {
     final list = jsonDecode(await _get('/api/config/history')) as List;

@@ -109,6 +109,7 @@ const Map<String, String> kDepsLabels = {
   'modelcenter': '模型管理中心',
   'modelcomponents': '模型交付组件',
   'modelweights': '模型权重与组成',
+  'session': '管理会话',
 };
 
 String depsLabel(String id) => kDepsLabels[id] ?? id;
@@ -118,13 +119,30 @@ const Map<String, String> kDepsDescriptions = {
   'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
   'modelcomponents': '只读组件交付证据，无本地推理必需项',
   'modelweights': '上次盘点的文件组成，不保证兼容、可信或推理可用',
+  'session': '登录态与记住令牌有效性',
 };
 
 String depsDescription(String id) => kDepsDescriptions[id] ?? '依赖运行环境检查';
 
-List<String> depsIdsFor(WorkMode _) => const [
-  'engine', 'modelcenter', 'modelcomponents', 'modelweights',
-];
+/// 三中心分组(方案 B):资源中心 → 模型中心 → 授权中心。
+enum DepsCenter { resource, model, license }
+
+const Map<DepsCenter, String> kDepsCenterLabels = {
+  DepsCenter.resource: '资源中心',
+  DepsCenter.model: '模型中心',
+  DepsCenter.license: '授权中心',
+};
+
+/// 管理版三中心分组,与引擎 adminapp 清单序一致(引擎 → 模型三 → 会话)。
+Map<DepsCenter, List<String>> depsGroupsFor(WorkMode _) => {
+      DepsCenter.resource: ['engine'],
+      DepsCenter.model: ['modelcenter', 'modelcomponents', 'modelweights'],
+      DepsCenter.license: ['session'],
+    };
+
+List<String> depsIdsFor(WorkMode mode) => [
+      for (final ids in depsGroupsFor(mode).values) ...ids,
+    ];
 
 class DepsRow {
   final String id;

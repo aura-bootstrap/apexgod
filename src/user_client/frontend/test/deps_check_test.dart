@@ -139,19 +139,60 @@ void main() {
     test('kDepsEdition = user', () {
       expect(kDepsEdition, DepsEdition.user);
     });
-    test('traditional(user) = ffmpeg opencl mask sidemodel voices fonts cardkey', () {
+    test('traditional(user) = 资源六项 + 模型四项 + cardkey', () {
       expect(
         depsIdsFor(WorkMode.traditional),
-        ['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts', 'cardkey',
-          'modelcenter', 'modelcomponents', 'modelweights'],
+        ['assets', 'ffmpeg', 'opencl', 'mask', 'voices', 'fonts',
+          'modelcenter', 'modelcomponents', 'modelweights', 'sidemodel', 'cardkey'],
       );
     });
-    test('ai(user) = cardkey generation facedetect ffmpeg', () {
+    test('ai(user) = 资源两项 + 模型五项 + cardkey', () {
       expect(
         depsIdsFor(WorkMode.ai),
-        ['cardkey', 'generation', 'facedetect', 'ffmpeg',
-          'modelcenter', 'modelcomponents', 'modelweights'],
+        ['assets', 'ffmpeg',
+          'modelcenter', 'modelcomponents', 'modelweights', 'generation', 'facedetect',
+          'cardkey'],
       );
+    });
+  });
+
+  group('depsGroupsFor(三中心分组,方案 B)', () {
+    test('分组键序固定为 资源 → 模型 → 授权', () {
+      for (final mode in WorkMode.values) {
+        expect(depsGroupsFor(mode).keys, DepsCenter.values);
+      }
+    });
+    test('每 id 恰好出现一次,展平即清单序,无空中心', () {
+      for (final mode in WorkMode.values) {
+        final groups = depsGroupsFor(mode);
+        final flat = [for (final ids in groups.values) ...ids];
+        expect(flat, depsIdsFor(mode));
+        expect(flat.toSet().length, flat.length);
+        for (final ids in groups.values) {
+          expect(ids, isNotEmpty);
+        }
+      }
+    });
+    test('traditional:资源含蒙版音色字体,模型含 sidemodel,授权 cardkey', () {
+      final groups = depsGroupsFor(WorkMode.traditional);
+      expect(groups[DepsCenter.resource],
+          ['assets', 'ffmpeg', 'opencl', 'mask', 'voices', 'fonts']);
+      expect(groups[DepsCenter.model],
+          ['modelcenter', 'modelcomponents', 'modelweights', 'sidemodel']);
+      expect(groups[DepsCenter.license], ['cardkey']);
+    });
+    test('ai:模型含 generation/facedetect 不含 modelconfig,授权 cardkey', () {
+      final groups = depsGroupsFor(WorkMode.ai);
+      expect(groups[DepsCenter.resource], ['assets', 'ffmpeg']);
+      expect(groups[DepsCenter.model],
+          ['modelcenter', 'modelcomponents', 'modelweights', 'generation', 'facedetect']);
+      expect(groups[DepsCenter.license], ['cardkey']);
+    });
+    test('assets 与 cardkey 标签描述齐备', () {
+      expect(depsLabel('assets'), '资源清单');
+      expect(depsDescription('assets'), 'assets_manifest · 五类资源定位');
+      expect(depsLabel('cardkey'), '授权服务');
+      expect(depsDescription('cardkey'), isNotEmpty);
     });
   });
 
@@ -176,7 +217,7 @@ void main() {
       final rows = initialDepsRows(WorkMode.traditional);
       expect(rows.map((r) => r.id), depsIdsFor(WorkMode.traditional));
       expect(rows.every((r) => r.status == DepsStatus.checking), isTrue);
-      expect(rows.first.label, kDepsLabels['ffmpeg']);
+      expect(rows.first.label, kDepsLabels['assets']);
     });
 
     test('isFatal 仅 fail 为真;degraded/checking/pass 非致命', () {

@@ -154,10 +154,11 @@ const Map<String, String> kDepsLabels = {
   'voices': '音色库',
   'fonts': '字体资源',
   'cardkey': '授权服务',
-  'localauth': '本地授权',
   'generation': '生成服务',
   'facedetect': '正脸检测',
   'modelconfig': '模型配置',
+  'assets': '资源清单',
+  'localauth': '本地授权',
 };
 
 String depsLabel(String id) => kDepsLabels[id] ?? id;
@@ -173,10 +174,11 @@ const Map<String, String> kDepsDescriptions = {
   'voices': '配音与音频合成所需的音色资源',
   'fonts': '字幕与文字渲染所需的字体文件',
   'cardkey': '授权验证、设备绑定与额度同步',
-  'localauth': '本地授权文件与使用额度校验',
   'generation': '视频生成任务提交与结果获取',
   'facedetect': '生成服务的正脸检测健康信号，不以本机 Haar 文件替代',
-  'modelconfig': '本地模型提供方与调用参数配置',
+  'modelconfig': '模型提供方与调用参数配置',
+  'assets': 'assets_manifest · 五类资源定位',
+  'localauth': '开发版本地授权凭据与设备绑定',
 };
 
 String depsDescription(String id) => kDepsDescriptions[id] ?? '依赖运行环境检查';
@@ -188,30 +190,45 @@ enum DepsEdition { user, dev }
 /// user_client 镜像副本须把此常量改为 [DepsEdition.user](唯一差异行)。
 const DepsEdition kDepsEdition = DepsEdition.dev;
 
-/// (mode, [kDepsEdition]) 的依赖 id 清单,与引擎 `internal/deps/checks.go` 严格一致:
-///
-///   traditional(dev)  = ffmpeg opencl mask sidemodel voices fonts localauth
-///   traditional(user) = ffmpeg opencl mask sidemodel voices fonts cardkey
-///   ai(dev)           = ffmpeg generation modelconfig facedetect
-///   ai(user)          = cardkey generation facedetect ffmpeg
-///
-/// 客户端据本清单预置完整详单行(先展示「检查中」,需求 3.9);清单外结果不追加,
-/// 确保检查过程中的行数、顺序与布局保持稳定。
-List<String> depsIdsFor(WorkMode mode) {
+/// 三中心分组(方案 B):资源中心 → 模型中心 → 授权中心。
+enum DepsCenter { resource, model, license }
+
+const Map<DepsCenter, String> kDepsCenterLabels = {
+  DepsCenter.resource: '资源中心',
+  DepsCenter.model: '模型中心',
+  DepsCenter.license: '授权中心',
+};
+
+/// (mode, [kDepsEdition]) 的三中心分组,与引擎 `internal/deps/checks.go` 严格一致:
+/// 分组展平序即清单序(资源 → 模型 → 授权)。单一数据源,[depsIdsFor] 由其派生。
+Map<DepsCenter, List<String>> depsGroupsFor(WorkMode mode) {
+  final resource = <String>['assets', 'ffmpeg'];
+  final model = <String>['modelcenter', 'modelcomponents', 'modelweights'];
+  final license = <String>[
+    kDepsEdition == DepsEdition.user ? 'cardkey' : 'localauth',
+  ];
   switch (mode) {
     case WorkMode.traditional:
-      final ids = <String>['ffmpeg', 'opencl', 'mask', 'sidemodel', 'voices', 'fonts'];
-      ids.add(kDepsEdition == DepsEdition.user ? 'cardkey' : 'localauth');
-      return [...ids, 'modelcenter', 'modelcomponents', 'modelweights'];
+      resource.addAll(['opencl', 'mask', 'voices', 'fonts']);
+      model.add('sidemodel');
     case WorkMode.ai:
-      if (kDepsEdition == DepsEdition.dev) {
-        return const <String>['ffmpeg', 'generation', 'modelconfig', 'facedetect',
-          'modelcenter', 'modelcomponents', 'modelweights'];
-      }
-      return const <String>['cardkey', 'generation', 'facedetect', 'ffmpeg',
-        'modelcenter', 'modelcomponents', 'modelweights'];
+      model.add('generation');
+      if (kDepsEdition == DepsEdition.dev) model.add('modelconfig');
+      model.add('facedetect');
   }
+  return {
+    DepsCenter.resource: resource,
+    DepsCenter.model: model,
+    DepsCenter.license: license,
+  };
 }
+
+/// (mode, [kDepsEdition]) 的依赖 id 清单 = 三中心分组展平。
+/// 客户端据本清单预置完整详单行(先展示「检查中」,需求 3.9);清单外结果不追加,
+/// 确保检查过程中的行数、顺序与布局保持稳定。
+List<String> depsIdsFor(WorkMode mode) => [
+      for (final ids in depsGroupsFor(mode).values) ...ids,
+    ];
 
 /// 详单单行视图模型(可变:随 SSE 帧刷新 status/detail)。
 class DepsRow {

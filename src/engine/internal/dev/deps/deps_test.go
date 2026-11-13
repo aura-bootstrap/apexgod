@@ -188,20 +188,19 @@ func TestChecksForModeLists(t *testing.T) {
 		want    []string
 	}{
 		{"traditional user", deps.ModeTraditional, deps.EditionUser,
-			[]string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "cardkey"}},
+			[]string{"assets", "ffmpeg", "opencl", "mask", "voices", "fonts", "modelcenter", "modelcomponents", "modelweights", "sidemodel", "cardkey"}},
 		{"traditional dev", deps.ModeTraditional, deps.EditionDev,
-			[]string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "localauth"}},
+			[]string{"assets", "ffmpeg", "opencl", "mask", "voices", "fonts", "modelcenter", "modelcomponents", "modelweights", "sidemodel", "localauth"}},
 		{"ai user", deps.ModeAI, deps.EditionUser,
-			[]string{"cardkey", "generation", "facedetect", "ffmpeg"}},
+			[]string{"assets", "ffmpeg", "modelcenter", "modelcomponents", "modelweights", "generation", "facedetect", "cardkey"}},
 		{"ai dev", deps.ModeAI, deps.EditionDev,
-			[]string{"ffmpeg", "generation", "modelconfig", "facedetect"}},
+			[]string{"assets", "ffmpeg", "modelcenter", "modelcomponents", "modelweights", "generation", "modelconfig", "facedetect", "localauth"}},
 	}
 	for _, tc := range cases {
 		got, err := deps.ChecksFor(tc.mode, tc.edition)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		tc.want = append(tc.want, "modelcenter", "modelcomponents", "modelweights")
 		if len(got) != len(tc.want) {
 			t.Fatalf("%s: 清单 %v,期望 %v", tc.name, got, tc.want)
 		}

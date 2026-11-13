@@ -108,6 +108,8 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 		VoiceDir:    assetDirOr(s.voicesDir, s.exeDir, "voices"),
 		FontsDir:    assetDirOr(s.fontsDir, s.exeDir, "fonts"),
 		Runner:      s.depsRunner(),
+		Assets:      s.assets,
+		AssetsErr:   s.assetsErr,
 		Local: deps.LocalChecks{
 			Auth:        s.localAuthReady,
 			Generation:  s.localGenerationReady,

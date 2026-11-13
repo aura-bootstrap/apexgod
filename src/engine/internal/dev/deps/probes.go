@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/dev/generationapi"
@@ -33,6 +34,8 @@ type Env struct {
 	Runner      *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
 	GenAPI      *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号
 	Local       LocalChecks           // dev 版本地能力项闭包(不做远端往返)
+	Assets      assetclient.Assets    // 启动期资源清单解析结果;清单缺失时为 Fallback
+	AssetsErr   error                 // 清单不可用原因;nil = 清单就绪
 }
 
 // LocalChecks 开发版本地就绪检查闭包;cmd 侧接真实本地子系统
@@ -49,6 +52,7 @@ type LocalChecks struct {
 func NewProductionRegistry(env Env) *Registry {
 	r := NewRegistry()
 	registerModelCenter(r, env)
+	registerAssets(r, env)
 	r.Register(IDFFmpeg, ffmpegProbe(env.Runner))
 	r.Register(IDOpenCL, openclProbe(env.Runner))
 	r.Register(IDMask, maskProbe(env.ExeDir))

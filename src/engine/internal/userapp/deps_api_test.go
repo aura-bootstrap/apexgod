@@ -6,8 +6,8 @@ package userapp
 //
 // 用户版清单(见 internal/deps.ChecksFor,edition 恒为 user):
 //
-//	traditional(user) = [ffmpeg opencl mask sidemodel voices fonts cardkey]  (7 项)
-//	ai(user)          = [cardkey generation facedetect ffmpeg]               (4 项)
+//	traditional(user) = [assets ffmpeg opencl mask voices fonts modelcenter modelcomponents modelweights sidemodel cardkey]  (11 项)
+//	ai(user)          = [assets ffmpeg modelcenter modelcomponents modelweights generation facedetect cardkey]               (8 项)
 
 import (
 	"bufio"
@@ -56,12 +56,13 @@ func readSSE(t *testing.T, body io.Reader, start time.Time, limit int) []sseFram
 	return frames
 }
 
-// fakeDepsRegistry 注入全部 10 个 id 的假探针(用户版两清单的并集 + modelconfig)。
+// fakeDepsRegistry 注入全部 id 的假探针(用户版两清单的并集 + modelconfig)。
 // cardkey 必须注册:用户版 traditional/ai 清单都含它,未注册会被 Registry.Run 归为 fail。
 func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *deps.Registry {
 	t.Helper()
 	reg := deps.NewRegistry()
 	status := map[string]string{
+		"assets": deps.StatusPass,
 		"ffmpeg": deps.StatusPass, "opencl": deps.StatusDegraded, "mask": deps.StatusPass,
 		"sidemodel": deps.StatusDegraded, "voices": deps.StatusPass, "fonts": deps.StatusPass,
 		"cardkey": deps.StatusPass, "generation": deps.StatusDegraded, "facedetect": deps.StatusFail,
@@ -132,13 +133,13 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 		t.Fatalf("Content-Type 应为 text/event-stream,实为 %q", ct)
 	}
 
-	// 用户版 AI 清单 = cardkey/generation/facedetect/ffmpeg ⇒ 4 帧 dep-result + 1 帧 done。
-	frames := readSSE(t, resp.Body, start, 8)
-	if len(frames) != 8 {
-		t.Fatalf("应收到 5 帧,实得 %d: %+v", len(frames), frames)
+	// 用户版 AI 清单 8 项 ⇒ 8 帧 dep-result + 1 帧 done。
+	frames := readSSE(t, resp.Body, start, 9)
+	if len(frames) != 9 {
+		t.Fatalf("应收到 9 帧,实得 %d: %+v", len(frames), frames)
 	}
 	seen := map[string]deps.Result{}
-	for i, f := range frames[:7] {
+	for i, f := range frames[:8] {
 		if f.Event != "dep-result" {
 			t.Fatalf("第 %d 帧应为 dep-result,实为 %q", i, f.Event)
 		}
@@ -158,7 +159,7 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 			t.Fatalf("快探针 %s 到达过晚(%v),结果未增量回传", res.ID, f.At)
 		}
 	}
-	for _, want := range []string{"cardkey", "generation", "facedetect", "ffmpeg", "modelcenter", "modelcomponents", "modelweights"} {
+	for _, want := range []string{"assets", "cardkey", "generation", "facedetect", "ffmpeg", "modelcenter", "modelcomponents", "modelweights"} {
 		if _, ok := seen[want]; !ok {
 			t.Fatalf("缺少 %s 的 dep-result(实收 %v)", want, keysOf(seen))
 		}
@@ -169,7 +170,7 @@ func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {
 	if seen["facedetect"].Status != deps.StatusFail {
 		t.Fatalf("fail 状态应透传: %+v", seen["facedetect"])
 	}
-	last := frames[7]
+	last := frames[8]
 	if last.Event != "done" {
 		t.Fatalf("终止帧应为 done,实为 %q", last.Event)
 	}
@@ -194,20 +195,20 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 		return resp
 	}
 
-	// 传统模式进程内可达(路由未包 traditionalOnly):user 版传统清单 7 项、含 cardkey。
+	// 传统模式进程内可达(路由未包 traditionalOnly):user 版传统清单 11 项、含 cardkey。
 	srv.setMode(modeTraditional)
 	resp := post("traditional")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("传统模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
 	start := time.Now()
-	frames := readSSE(t, resp.Body, start, 11)
+	frames := readSSE(t, resp.Body, start, 12)
 	resp.Body.Close()
-	if len(frames) != 11 {
-		t.Fatalf("传统清单应回 7 dep-result + done,实得 %d", len(frames))
+	if len(frames) != 12 {
+		t.Fatalf("传统清单应回 11 dep-result + done,实得 %d", len(frames))
 	}
 	ids := map[string]bool{}
-	for _, f := range frames[:10] {
+	for _, f := range frames[:11] {
 		var res deps.Result
 		if err := json.Unmarshal([]byte(f.Data), &res); err != nil {
 			t.Fatal(err)
@@ -217,25 +218,25 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 			t.Fatalf("opencl degraded 应透传: %+v", res)
 		}
 	}
-	for _, want := range []string{"ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "cardkey", "modelcenter", "modelcomponents", "modelweights"} {
+	for _, want := range []string{"assets", "ffmpeg", "opencl", "mask", "sidemodel", "voices", "fonts", "cardkey", "modelcenter", "modelcomponents", "modelweights"} {
 		if !ids[want] {
 			t.Fatalf("传统清单缺 %s(实收 %v)", want, ids)
 		}
 	}
-	if frames[10].Event != "done" {
-		t.Fatalf("终止帧应为 done,实为 %q", frames[10].Event)
+	if frames[11].Event != "done" {
+		t.Fatalf("终止帧应为 done,实为 %q", frames[11].Event)
 	}
 
-	// AI 模式同样可达(user 版 4 项)。
+	// AI 模式同样可达(user 版 8 项)。
 	srv.setMode(modeAI)
 	resp = post("ai")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("AI 模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
-	frames = readSSE(t, resp.Body, start, 8)
+	frames = readSSE(t, resp.Body, start, 9)
 	resp.Body.Close()
-	if len(frames) != 8 || frames[7].Event != "done" {
-		t.Fatalf("AI 清单应回 4 dep-result + done,实得 %+v", frames)
+	if len(frames) != 9 || frames[8].Event != "done" {
+		t.Fatalf("AI 清单应回 8 dep-result + done,实得 %+v", frames)
 	}
 
 	// 未知模式 400(JSON 错误,不是 SSE)。
