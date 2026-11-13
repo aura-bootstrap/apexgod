@@ -46,7 +46,7 @@ class FengshenApp extends StatefulWidget {
   final WorkMode initialWorkMode;
   const FengshenApp({
     super.key,
-    this.initialThemeColor = ThemeColor.green,
+    this.initialThemeColor = ThemeColor.blue,
     required this.initialWorkMode,
   });
 

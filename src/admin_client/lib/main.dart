@@ -110,7 +110,7 @@ class AdminApp extends StatefulWidget {
   const AdminApp({
     super.key,
     required this.state,
-    this.initialThemeColor = ThemeColor.green,
+    this.initialThemeColor = ThemeColor.blue,
   });
 
   @override
