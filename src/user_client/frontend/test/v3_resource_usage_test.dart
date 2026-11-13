@@ -228,11 +228,11 @@ void main() {
     const yellow = Color(0xFFFACC15);
     const red = Color(0xFFEF4444);
     expect(usageBadgeColor(0), blue);
-    expect(usageBadgeColor(35), blue);
-    expect(usageBadgeColor(60), yellow);
+    expect(usageBadgeColor(49), blue);
+    expect(usageBadgeColor(50), yellow);
     expect(usageBadgeColor(85), red);
     expect(usageBadgeColor(100), red);
-    expect(usageBadgeColor(50), isNot(blue));
+    expect(usageBadgeColor(70), isNot(blue));
     expect(usageBadgeColor(-1), usageBadgeColor(0));
     expect(usageBadgeColor(101), usageBadgeColor(100));
   });

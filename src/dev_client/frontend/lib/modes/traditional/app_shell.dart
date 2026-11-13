@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -560,16 +558,13 @@ Color usageBadgeColor(double value) {
   const blue = Color(0xFF3B82F6);
   const yellow = Color(0xFFFACC15);
   const red = Color(0xFFEF4444);
-  if (v <= 60) {
-    final ratio = math.pow(math.max(0.0, (v - 35) / 25), 1.2).toDouble();
-    return Color.lerp(blue, yellow, ratio)!;
-  }
-  if (v <= 85) return Color.lerp(yellow, red, (v - 60) / 25)!;
+  if (v < 50) return blue;
+  if (v <= 85) return Color.lerp(yellow, red, (v - 50) / 35)!;
   return red;
 }
 
 /// 水银温度计监控(设计方案9):球泡+汞柱,柱长=百分比;
-/// 固定蓝→黄→红渐变(与主题无关):<=35% 蓝,60% 黄,85%+ 红,>=85% 柱末端冒泡。
+/// 固定蓝→黄→红(与主题无关):<50% 蓝,50% 起黄→红,85%+ 红,>=85% 柱末端冒泡。
 class _UsageBadge extends StatefulWidget {
   final String label;
   final double value;
