@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'settings.dart';
+
 /// release 下 build 抛异常的默认表现是无字灰盒(RenderErrorBox:无界约束下高度取
 /// 10 万 px,会把整页撑爆),且不留任何线索供事后追因。这里统一接管:异常+堆栈
-/// 追加写 exeDir/logs/ui_error_widget.log(写不进退系统临时目录),灰盒换有界
+/// 追加写 配置根/logs/ui_error_widget.log(写不进退系统临时目录),灰盒换有界
 /// 占位块,页面其余部分保持可用。
 /// 本文件为三端(管理/开发/用户)同文副本,改动须三端同步。
 void installErrorWidgetCapture() {
@@ -41,8 +43,10 @@ void _append(FlutterErrorDetails details) {
         (details.stack?.toString() ?? '').split('\n').take(30).join('\n');
     final line = '[$ts] ${details.exception}\n$stack\n\n';
     debugPrint(line);
+    final logsRoot =
+        '${UiSettings.configRootForExecutable(Platform.resolvedExecutable)}${Platform.pathSeparator}logs';
     for (final dir in [
-      Directory('${_exeDir()}${Platform.pathSeparator}logs'),
+      Directory(logsRoot),
       Directory.systemTemp,
     ]) {
       try {
@@ -55,10 +59,4 @@ void _append(FlutterErrorDetails details) {
       }
     }
   } catch (_) {/* 吞掉 */}
-}
-
-String _exeDir() {
-  final p = Platform.resolvedExecutable;
-  final i = p.lastIndexOf(Platform.pathSeparator);
-  return i <= 0 ? p : p.substring(0, i);
 }

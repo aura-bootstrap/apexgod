@@ -45,8 +45,11 @@ Name: "chinesesimplified"; MessagesFile: "installer\admin_client\ChineseSimplifi
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
-; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落应用私有目录，不存密码
-Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落用户目录 ~/.fengshen/slicer/admin，不存密码。
+; 排除运行期残留(记住令牌/UI 偏好/资产索引/日志),避免本机凭据打进安装包污染全体用户。
+; 配置/凭据/日志在用户目录而非 {app},卸载自动保留=重装继承。
+Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+  Excludes: "app.lock,config.json,ui_settings.json,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,logs\*,*.log,.git,*\.git\*"
 
 ; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
 ; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。

@@ -27,7 +27,7 @@ const generationURLEnv = "FENGSHEN_GENERATION_URL"
 // (delivery/engine 多处),换端点会数据竞争;生成参数经 LocalV3Guard 每次 FetchV3 重读即时生效,
 // 端点改向则需重启引擎(spec 需求 5「开发版全本地」/ T4.10)。
 func (s *server) resolveGenerationEndpoint() string {
-	if config, err := cardkey.LoadLocalGenerationConfig(s.dataRoot); err == nil {
+	if config, err := cardkey.LoadLocalGenerationConfig(s.cfgRoot()); err == nil {
 		if endpoint := strings.TrimSpace(config.Provider.Endpoint); endpoint != "" {
 			return endpoint
 		}

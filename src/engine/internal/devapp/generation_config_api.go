@@ -32,7 +32,7 @@ func maskGenerationConfig(config cardkey.LocalGenerationConfig) generationConfig
 // handleGetGenerationConfig GET /api/generation-config —— 读本地生成配置(api_key 掩码)。
 // 文件缺失时 LoadLocalGenerationConfig 落一份默认值并返回,故首启即有可读配置。
 func (s *server) handleGetGenerationConfig(w http.ResponseWriter, _ *http.Request) {
-	config, err := cardkey.LoadLocalGenerationConfig(s.dataRoot)
+	config, err := cardkey.LoadLocalGenerationConfig(s.cfgRoot())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "本地生成配置读取失败: "+err.Error())
 		return
@@ -48,7 +48,7 @@ func (s *server) handlePutGenerationConfig(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "配置解析失败: "+err.Error())
 		return
 	}
-	existing, err := cardkey.LoadLocalGenerationConfig(s.dataRoot)
+	existing, err := cardkey.LoadLocalGenerationConfig(s.cfgRoot())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "本地生成配置读取失败: "+err.Error())
 		return
@@ -58,7 +58,7 @@ func (s *server) handlePutGenerationConfig(w http.ResponseWriter, r *http.Reques
 		incoming.Provider.APIKey = existing.Provider.APIKey
 	}
 	incoming.Version = existing.Version + 1
-	if err := cardkey.SaveLocalGenerationConfig(s.dataRoot, incoming); err != nil {
+	if err := cardkey.SaveLocalGenerationConfig(s.cfgRoot(), incoming); err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, "配置保存失败: "+err.Error())
 		return
 	}

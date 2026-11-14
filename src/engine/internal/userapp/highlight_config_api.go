@@ -25,10 +25,7 @@ func (s *server) highlightManager() *config.HighlightConfigManager {
 	if s.highlightConfig != nil {
 		return s.highlightConfig
 	}
-	root := s.exeDir
-	if root == "" {
-		root = filepath.Dir(s.cfgPath)
-	}
+	root := s.cfgRoot()
 	if s.highlightSecrets == nil {
 		s.highlightSecrets = secret.NewSecretStore(filepath.Join(root, "highlight-secrets"))
 	}

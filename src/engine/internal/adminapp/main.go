@@ -12,6 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"fengshen-slicer/engine/internal/channel"
+	"fengshen-slicer/engine/internal/shared/dataroot"
 )
 
 func Run() {
@@ -35,7 +38,14 @@ func Run() {
 	}
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
-	srv.rememberStore = newFileRememberStore(exeDir, os.Getenv)
+	// 配置根=~/.fengshen/slicer/admin(FENGSHEN_DATA_DIR 可覆盖);remember 凭据落此。
+	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Admin)
+	if cfgRootErr != nil {
+		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)
+		configRoot = exeDir
+	}
+	dataroot.Migrate(channel.Admin, exeDir, "")
+	srv.rememberStore = newFileRememberStore(configRoot, os.Getenv)
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

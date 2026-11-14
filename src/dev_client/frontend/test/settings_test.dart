@@ -7,13 +7,24 @@ import 'package:fengshen_dev_client/work_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('UI 设置写入 exe 旁独立文件', () {
-    final file = UiSettings.fileForExecutable(
-      r'C:\Users\test\Programs\FengshenSlicerDev\fengshen-dev-ui.exe',
+  test('UI 设置写入用户目录配置根', () {
+    const exe = r'C:\Users\test\Programs\FengshenSlicerDev\fengshen-dev-ui.exe';
+    // 配置根约定:USERPROFILE + .fengshen/slicer/dev;FENGSHEN_DATA_DIR 优先。
+    expect(
+      UiSettings.configRootFromEnv({'USERPROFILE': r'C:\Users\test'}, exe),
+      r'C:\Users\test\.fengshen\slicer\dev',
     );
     expect(
-      file.path,
-      r'C:\Users\test\Programs\FengshenSlicerDev\ui_settings.json',
+      UiSettings.configRootFromEnv(
+        {'FENGSHEN_DATA_DIR': r'D:\sandbox\cfg', 'USERPROFILE': r'C:\Users\test'},
+        exe,
+      ),
+      r'D:\sandbox\cfg',
+    );
+    // ui_settings.json 挂在配置根下(随当前环境解析)。
+    expect(
+      UiSettings.fileForExecutable(exe).path,
+      '${UiSettings.configRootForExecutable(exe)}\\ui_settings.json',
     );
   });
 

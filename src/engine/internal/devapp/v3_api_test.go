@@ -297,7 +297,7 @@ func TestLocalEndpointDrivesConnectedEngineAndFaceDetect(t *testing.T) {
 	}
 	config := cardkey.DefaultLocalGenerationConfig()
 	config.Provider.Endpoint = fake.URL
-	if err := cardkey.SaveLocalGenerationConfig(dataRoot, config); err != nil {
+	if err := cardkey.SaveLocalGenerationConfig(root, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -518,7 +518,7 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	if loopback == 0 || forbidden != 0 {
 		t.Fatalf("unexpected network requests: loopback=%d forbidden=%d (%v)", loopback, forbidden, guard.forbidden)
 	}
-	repositoryData, err := os.ReadFile(v3.RepositoryDataPath(filepath.Join(root, "v3")))
+	repositoryData, err := os.ReadFile(v3.RepositoryDataPath(srv.cfgRoot()))
 	if err != nil {
 		t.Fatal(err)
 	}

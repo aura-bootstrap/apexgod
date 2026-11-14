@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/assetclient"
+	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/build"
+	"fengshen-slicer/engine/internal/shared/dataroot"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/deps"
@@ -76,8 +78,14 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	assetclient.MigrateLegacy(exeDir)
-	assets, assetsErr := assetclient.LoadDefault(exeDir)
+	// 配置/凭据/日志根=~/.fengshen/slicer/dev(FENGSHEN_DATA_DIR 可覆盖);不回落 exeDir。
+	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Dev)
+	if cfgRootErr != nil {
+		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)
+		configRoot = exeDir
+	}
+	dataroot.Migrate(channel.Dev, exeDir, dataRoot)
+	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
@@ -101,7 +109,7 @@ func Run() {
 		fmt.Fprintln(os.Stderr, "specify -serve")
 		os.Exit(2)
 	}
-	srv, err := newServerWithAssets(exeDir, dataRoot, injected, assets, assetsErr)
+	srv, err := newServerWithAssets(exeDir, dataRoot, configRoot, injected, assets, assetsErr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "engine startup failed:", err)
 		os.Exit(1)
@@ -171,6 +179,7 @@ type server struct {
 	modelCenterErr error
 	exeDir     string
 	dataRoot   string
+	configRoot string
 	injected   v3.Toolchain
 	assets     assetclient.Assets
 	assetsErr  error
@@ -232,7 +241,20 @@ type server struct {
 }
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
-	return newServerWithAssets(exeDir, dataRoot, injected, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
+	// 测试入口:配置根回落 exeDir(t.TempDir),与生产 home 根隔离。
+	return newServerWithAssets(exeDir, dataRoot, exeDir, injected, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
+}
+
+// cfgRoot 配置/凭据/日志根。生产由 newServerWithAssets 显式传入(恒非空);
+// 结构体字面量测试未设 configRoot 时回落 exeDir→dataRoot(t.TempDir),保持测试隔离。
+func (s *server) cfgRoot() string {
+	if s.configRoot != "" {
+		return s.configRoot
+	}
+	if s.exeDir != "" {
+		return s.exeDir
+	}
+	return s.dataRoot
 }
 
 func assetDirOr(dir, exeDir, sub string) string {
@@ -247,7 +269,7 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets assetclient.Assets, assetsErr error) (*server, error) {
+func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolchain, assets assetclient.Assets, assetsErr error) (*server, error) {
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
 	timbre.SetVoicesRoot(assets.VoicesDir)
@@ -258,7 +280,7 @@ func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets 
 	if err != nil {
 		return nil, fmt.Errorf("another V3 development sidecar is already running: %w", err)
 	}
-	repository, err := v3.OpenRepository(v3.RepositoryDataPath(dataRoot))
+	repository, err := v3.OpenRepository(v3.RepositoryDataPath(configRoot))
 	if err != nil {
 		unlock()
 		return nil, err
@@ -269,25 +291,25 @@ func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets 
 		return nil, err
 	}
 	s := &server{
-		exeDir: exeDir, dataRoot: dataRoot, injected: injected, repository: repository,
+		exeDir: exeDir, dataRoot: dataRoot, configRoot: configRoot, injected: injected, repository: repository,
 		assets: assets, assetsErr: assetsErr,
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(assets.RuntimeBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
-		// 传统模式(V2 切片链)底座:数据根锚定 exeDir,首启模式由 -mode 旗标决定
-		cfgPath: filepath.Join(exeDir, "config.json"), binDir: assets.RuntimeBinDir,
+		// 传统模式(V2 切片链)底座:配置根=~/.fengshen/slicer/dev,首启模式由 -mode 旗标决定
+		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.RuntimeBinDir,
 		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
-	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(dataRoot, "highlight-secrets"))
-	s.highlightConfig = highlight.NewConfigManager(dataRoot, s.highlightSecrets)
-	developmentKey := loadDevelopmentKey(exeDir)
+	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(configRoot, "highlight-secrets"))
+	s.highlightConfig = highlight.NewConfigManager(configRoot, s.highlightSecrets)
+	developmentKey := loadDevelopmentKey(configRoot, exeDir)
 	// 开发版本地授权:凭据落在 server 上供就绪校验,并就地自绑本机设备身份(T4.04,零远端)。
 	s.developmentKey = developmentKey
 	s.ensureLocalAuth()
 	// 开发版全本地授权面:FetchV3 直读本地 generation-config.json,GenerationEnvelope 走本地
 	// HMAC 开发凭证签名,均无远端往返。
-	localGuard, err := cardkey.NewLocalV3Guard(dataRoot, developmentKey)
+	localGuard, err := cardkey.NewLocalV3Guard(configRoot, developmentKey)
 	if err != nil {
 		_ = store.Close()
 		unlock()
@@ -303,7 +325,7 @@ func newServerWithAssets(exeDir, dataRoot string, injected v3.Toolchain, assets 
 	// 开发版全本地生成:端点启动时一次性解析(本地 generation-config.json provider.endpoint >
 	// FENGSHEN_GENERATION_URL 沙盒注入 > 空),连本地 devlocal 生成服务(见 resolveGenerationEndpoint)。
 	s.v3.API, s.v3Err = newGenerationClient(s.resolveGenerationEndpoint())
-	if logger, err := logfile.Open(dataRoot); err == nil {
+	if logger, err := logfile.Open(configRoot); err == nil {
 		s.hub.logf = logger
 	}
 	// 传统模式(V2 切片链)底座:硬编模式变化回调同步记忆 + 打开任务库(失败降级无任务模式)

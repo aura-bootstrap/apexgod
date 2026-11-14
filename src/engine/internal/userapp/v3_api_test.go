@@ -642,15 +642,16 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	}
 }
 
-func TestNewServerDualModeSharesGuardAtExeDirAndIsolatesV3Store(t *testing.T) {
+func TestNewServerDualModeSharesGuardAtConfigRootAndIsolatesV3Store(t *testing.T) {
 	fake := newLocalGeneration(t)
 	exeDir := t.TempDir()
+	configRoot := t.TempDir()
 	t.Setenv(v3DataRootEnv, "")
 	t.Setenv(v3DatabaseFileEnv, "")
 	t.Setenv(generationURLEnv, fake.server.URL)
 	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
 
-	s := newServer(exeDir, filepath.Join(exeDir, "config.json"))
+	s := newServer(exeDir, filepath.Join(configRoot, "config.json"))
 	defer s.v3Store.Close()
 	defer s.taskDB.Close()
 	if s.hub.logf == nil {
@@ -676,12 +677,12 @@ func TestNewServerDualModeSharesGuardAtExeDirAndIsolatesV3Store(t *testing.T) {
 		t.Fatalf("V3 store not isolated at %q: root=%q store=%q db=%q work=%q",
 			root, s.v3DataRoot, s.v3Store.Root(), s.v3Store.DBPath(), s.v3Store.WorkRoot())
 	}
-	// guard 与日志共享于 exeDir(cardkey 一机一密、双轨共列),不随 V3 数据根隔离。
-	if s.guard.ExeDir != exeDir {
-		t.Fatalf("shared guard must live at exeDir %q, got %q", exeDir, s.guard.ExeDir)
+	// guard 与日志共享于配置根(cardkey 一机一密、双轨共列),不随 V3 数据根隔离,也不锚 exeDir。
+	if s.guard.ExeDir != configRoot {
+		t.Fatalf("shared guard must live at configRoot %q, got %q", configRoot, s.guard.ExeDir)
 	}
-	if _, err := os.Stat(filepath.Join(exeDir, "logs", "app.log")); err != nil {
-		t.Fatalf("shared log not opened at exeDir/logs: %v", err)
+	if _, err := os.Stat(filepath.Join(configRoot, "logs", "app.log")); err != nil {
+		t.Fatalf("shared log not opened at configRoot/logs: %v", err)
 	}
 	// 模式切换是进程内翻转,不重建 server:切到传统后冲突路由分发到 V2,V3 子系统仍在线。
 	// 预置 ffmpeg 就绪,避免 ensureModeReady 在单测里触发后台下载。

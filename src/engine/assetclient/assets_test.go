@@ -71,27 +71,6 @@ func TestDefaultManifestPathBesideExe(t *testing.T) {
 	}
 }
 
-func TestMigrateLegacyMovesManifest(t *testing.T) {
-	home := t.TempDir()
-	exeDir := t.TempDir()
-	t.Setenv("USERPROFILE", home)
-	t.Setenv(ManifestEnv, "")
-	legacyDir := filepath.Join(home, ".fengshen")
-	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(legacyDir, "assets_manifest.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	MigrateLegacy(exeDir)
-	if _, err := os.Stat(filepath.Join(exeDir, "assets_manifest.json")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(legacyDir); !os.IsNotExist(err) {
-		t.Fatalf("legacy dir should be removed once empty: %v", err)
-	}
-}
-
 func TestLoadRejectsInvalidManifests(t *testing.T) {
 	for name, mutate := range map[string]func(*Manifest){
 		"schema":         func(m *Manifest) { m.Schema = 2 },

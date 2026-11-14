@@ -23,9 +23,12 @@ $script:InstallerCompilerCandidates = @(
 # reach an installer even if the exclude list drifts.
 $script:InstallerResidueFiles = @(
   'app.lock', 'config.json', 'ui_settings.json',
-  'cardkey.json', 'device_identity.json', 'license.json'
+  'cardkey.json', 'device_identity.json', 'license.json',
+  'generation-config.json', 'repository.json', 'development.key',
+  'remember.json', 'remember-sandbox.json', 'assets_manifest.json',
+  'highlight-config.json'
 )
-$script:InstallerResidueDirectories = @('logs', 'workspace', 'output', 'v3-data')
+$script:InstallerResidueDirectories = @('logs', 'workspace', 'output', 'v3-data', 'v3', 'highlight-secrets')
 $script:InstallerFontExtensions = @('.ttf', '.otf', '.ttc')
 
 function Get-InstallerResidueFiles { return @($script:InstallerResidueFiles) }

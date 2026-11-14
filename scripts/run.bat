@@ -32,12 +32,14 @@ set "PIDFILE=%STATE_DIR%\engine-%CHANNEL%.pid"
 set "OUTLOG=%LOGDIR%\engine-%CHANNEL%.out.log"
 set "ERRLOG=%LOGDIR%\engine-%CHANNEL%.err.log"
 
-rem Migrate pre-existing user-profile state for this channel (best-effort).
+rem Migrate pre-existing user-profile runtime state (pid/stdout/stderr) back to exeDir.
+rem ~/.fengshen is now the config-root parent (~/.fengshen/slicer/<channel>): only move
+rem the legacy launcher files, NEVER remove the parent dir. Config/logs themselves are
+rem resolved by the engine; FENGSHEN_DATA_DIR is inherited for per-instance sandbox isolation.
 set "LEGACY=%USERPROFILE%\.fengshen"
 call :migrate "%LEGACY%\engine-%CHANNEL%.pid" "%PIDFILE%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.out.log" "%OUTLOG%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.err.log" "%ERRLOG%"
-rmdir "%LEGACY%" 2>nul
 
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"

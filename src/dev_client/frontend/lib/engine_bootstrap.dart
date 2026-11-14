@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 
 import 'deps_check.dart';
+import 'settings.dart';
 
 /// 单一引擎进程引导(需求 1.2:模式切换不重启、不更换引擎)。
 ///
@@ -34,6 +35,8 @@ class EngineBootstrap {
       args,
       mode: ProcessStartMode.normal,
       workingDirectory: File(engineExe).parent.absolute.path,
+      // 把 UI 解析的配置根钉给引擎,消除 Dart/Go 双实现漂移(UI 在握手前已读 UiSettings)。
+      environment: {'FENGSHEN_DATA_DIR': UiSettings.configRootForExecutable(engineExe)},
     );
     final completer = Completer<void>();
     var port = '';

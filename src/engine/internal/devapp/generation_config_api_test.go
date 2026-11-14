@@ -56,7 +56,7 @@ func TestGenerationConfigGETReturnsMaskedDefault(t *testing.T) {
 	if env.Config.Provider.APIKey != "" {
 		t.Fatalf("GET must never echo api_key, got %q", env.Config.Provider.APIKey)
 	}
-	if _, err := os.Stat(cardkey.LocalGenerationConfigPath(srv.dataRoot)); err != nil {
+	if _, err := os.Stat(cardkey.LocalGenerationConfigPath(srv.cfgRoot())); err != nil {
 		t.Fatalf("first GET should materialize default config file: %v", err)
 	}
 }
@@ -86,7 +86,7 @@ func TestGenerationConfigPUTRoundTripMasksKeyButStoresVerbatim(t *testing.T) {
 		t.Fatalf("PUT should bump version to 2, got %d", put.Config.Version)
 	}
 	// 磁盘存明文(开发者可就地手编),掩码只发生在 HTTP 回显层。
-	disk, err := cardkey.LoadLocalGenerationConfig(srv.dataRoot)
+	disk, err := cardkey.LoadLocalGenerationConfig(srv.cfgRoot())
 	if err != nil {
 		t.Fatalf("reload disk config: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestGenerationConfigPUTEmptyKeyPreservesExisting(t *testing.T) {
 	if rec := generationConfigPUT(t, srv, update); rec.Code != http.StatusOK {
 		t.Fatalf("update PUT status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	disk, err := cardkey.LoadLocalGenerationConfig(srv.dataRoot)
+	disk, err := cardkey.LoadLocalGenerationConfig(srv.cfgRoot())
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestGenerationConfigPUTRejectsInvalidWithoutTouchingDisk(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid config want 422 got %d body=%s", rec.Code, rec.Body.String())
 	}
-	disk, err := cardkey.LoadLocalGenerationConfig(srv.dataRoot)
+	disk, err := cardkey.LoadLocalGenerationConfig(srv.cfgRoot())
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

@@ -41,42 +41,8 @@ type fileRememberStore struct {
 	path string
 }
 
-func newFileRememberStore(exeDir string, getenv func(string) string) *fileRememberStore {
-	migrateLegacyRemember(exeDir)
-	return fileRememberStoreAt(exeDir, strings.EqualFold(strings.TrimSpace(getenv("FENGSHEN_SLICER_RUNTIME")), "test"))
-}
-
-// migrateLegacyRemember moves pre-existing APPDATA remember records beside the
-// engine exe (best-effort) and removes the legacy dir once empty.
-func migrateLegacyRemember(exeDir string) {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return
-	}
-	legacyDir := filepath.Join(base, "FengshenCardAdmin")
-	for _, name := range []string{"remember.json", "remember-sandbox.json"} {
-		src := filepath.Join(legacyDir, name)
-		dst := filepath.Join(exeDir, name)
-		if _, err := os.Stat(src); err != nil {
-			continue
-		}
-		if _, err := os.Stat(dst); err == nil {
-			_ = os.Remove(src)
-			continue
-		}
-		if err := os.Rename(src, dst); err == nil {
-			continue
-		}
-		raw, err := os.ReadFile(src)
-		if err != nil {
-			continue
-		}
-		if err := os.WriteFile(dst, raw, 0o600); err != nil {
-			continue
-		}
-		_ = os.Remove(src)
-	}
-	_ = os.Remove(legacyDir)
+func newFileRememberStore(root string, getenv func(string) string) *fileRememberStore {
+	return fileRememberStoreAt(root, strings.EqualFold(strings.TrimSpace(getenv("FENGSHEN_SLICER_RUNTIME")), "test"))
 }
 
 func fileRememberStoreAt(dir string, testRuntime bool) *fileRememberStore {

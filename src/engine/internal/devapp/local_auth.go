@@ -23,7 +23,7 @@ func (s *server) ensureLocalAuth() {
 	if s.developmentKey == "" {
 		return
 	}
-	if _, err := cardkey.ActivateLocalLicense(s.dataRoot, s.developmentKey); err != nil {
+	if _, err := cardkey.ActivateLocalLicense(s.cfgRoot(), s.developmentKey); err != nil {
 		fmt.Fprintln(os.Stderr, "本地授权绑定失败(开发版仍可运行,授权就绪检查将报未就绪):", err)
 	}
 }
@@ -35,6 +35,6 @@ func (s *server) localAuthReady(_ context.Context) error {
 	if s.developmentKey == "" {
 		return fmt.Errorf("%w: 开发渠道缺少 development.key（或 %s），本地授权不可用", cardkey.ErrLocalAuthNoKey, developmentKeyEnv)
 	}
-	_, err := cardkey.ValidateLocalLicense(s.dataRoot, s.developmentKey)
+	_, err := cardkey.ValidateLocalLicense(s.cfgRoot(), s.developmentKey)
 	return err
 }

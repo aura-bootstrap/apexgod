@@ -155,7 +155,7 @@ func (s *server) localGenerationReady(_ context.Context) error {
 // (Load 内含 Validate→ToV3Config 投影校验),并要求已配置本地生成端点(provider.endpoint)。
 // 端点为空即报未就绪,不回退远端(spec 需求 5「开发版全本地」)。
 func (s *server) localModelConfigReady(_ context.Context) error {
-	config, err := cardkey.LoadLocalGenerationConfig(s.dataRoot)
+	config, err := cardkey.LoadLocalGenerationConfig(s.cfgRoot())
 	if err != nil {
 		return fmt.Errorf("本地模型/Provider 配置非法: %w", err)
 	}

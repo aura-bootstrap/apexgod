@@ -6,18 +6,35 @@ import 'package:flutter/material.dart';
 import 'theme.dart';
 import 'work_mode.dart';
 
-/// UI 本地偏好(主题模式 / 工作模式),存 V3 独立数据目录 ui_settings.json。
+/// UI 本地偏好(主题模式 / 工作模式),存用户目录配置根 ui_settings.json
+/// (~/.fengshen/slicer/user,FENGSHEN_DATA_DIR 可覆盖),与引擎 dataroot.ConfigRoot 同约定。
 ///
 /// 单一文件多键,读-改-写合并,互不覆盖(主题模式、工作模式,及后续主题色)。
 class UiSettings {
   @visibleForTesting
   static File? debugFile;
 
+  /// 配置根纯函数: FENGSHEN_DATA_DIR > USERPROFILE/HOME + .fengshen/slicer/user。
+  /// home 缺失时回落 exe 旁(与引擎解析失败回落 exeDir 一致);env 可注入便于测试。
   @visibleForTesting
-  static File fileForExecutable(String executablePath) {
-    final exeDir = File(executablePath).parent;
-    return File('${exeDir.path}\\v3-data\\ui_settings.json');
+  static String configRootFromEnv(Map<String, String> env, String executablePath) {
+    final override = env['FENGSHEN_DATA_DIR'];
+    if (override != null && override.trim().isNotEmpty) {
+      return Directory(override.trim()).absolute.path;
+    }
+    final home = env['USERPROFILE'] ?? env['HOME'];
+    if (home == null || home.trim().isEmpty) {
+      return File(executablePath).parent.path;
+    }
+    return '$home\\.fengshen\\slicer\\user';
   }
+
+  static String configRootForExecutable(String executablePath) =>
+      configRootFromEnv(Platform.environment, executablePath);
+
+  @visibleForTesting
+  static File fileForExecutable(String executablePath) =>
+      File('${configRootForExecutable(executablePath)}\\ui_settings.json');
 
   static File _file() => debugFile ?? fileForExecutable(Platform.resolvedExecutable);
 

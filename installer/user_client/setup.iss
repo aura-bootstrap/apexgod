@@ -53,7 +53,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; Inno 的 Excludes 裸文件名与 dir\* 模式匹配任意深度,故通配项只放运行期产物。
 ; 音色 sidecar 已不再随客户端分发(权重与运行时候归外部模型中心),sidecar 项只作防御:发布目录若残留也不进包。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,workspace\*,output\*,logs\*,v3-data\*,*.log,.git,*\.git\*,sidecar,sidecar\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*"
 
 ; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
 ; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
@@ -77,7 +77,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
-; 卸载清理 V3 数据根与 V2 根锁,不删除配置或授权数据
+; 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.fengshen/slicer/user,
+; 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。
 [UninstallDelete]
 Type: files; Name: "{app}\v3-data\app.lock"
 Type: files; Name: "{app}\app.lock"

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'settings.dart';
+
 class AdminEngineBootstrap {
   Process? _process;
   String _baseUrl = '';
@@ -21,6 +23,8 @@ class AdminEngineBootstrap {
       engineExe,
       const ['-serve', '-port', '0', '-channel', 'admin'],
       workingDirectory: exeDir.path,
+      // 把 UI 解析的配置根钉给引擎,消除 Dart/Go 双实现漂移(UI 在握手前已读 UiSettings)。
+      environment: {'FENGSHEN_DATA_DIR': UiSettings.configRootForExecutable(engineExe)},
     );
     _process = process;
     final completer = Completer<void>();

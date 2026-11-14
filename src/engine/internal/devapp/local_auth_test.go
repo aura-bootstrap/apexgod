@@ -29,10 +29,12 @@ func grantLocalAuthForTest(t *testing.T, s *server, dataRoot string) {
 	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", localAuthTestKey)
 	s.developmentKey = localAuthTestKey
 	s.dataRoot = dataRoot
-	if err := os.MkdirAll(dataRoot, 0o755); err != nil {
+	// 许可证/身份属配置根(cfgRoot),与 ValidateLocalLicense 读取落点一致;任务库仍锚 exeDir。
+	configRoot := s.cfgRoot()
+	if err := os.MkdirAll(configRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cardkey.ActivateLocalLicense(dataRoot, localAuthTestKey); err != nil {
+	if _, err := cardkey.ActivateLocalLicense(configRoot, localAuthTestKey); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -54,10 +56,10 @@ func TestLocalAuthReadyAfterStartupBind(t *testing.T) {
 	if err := srv.localAuthReady(context.Background()); err != nil {
 		t.Fatalf("internal 构建启动后本地授权应就绪: %v", err)
 	}
-	if _, err := os.Stat(cardkey.LocalLicensePath(srv.dataRoot)); err != nil {
+	if _, err := os.Stat(cardkey.LocalLicensePath(srv.cfgRoot())); err != nil {
 		t.Fatalf("启动自绑应落 license.json: %v", err)
 	}
-	if _, err := os.Stat(cardkey.IdentityPath(srv.dataRoot)); err != nil {
+	if _, err := os.Stat(cardkey.IdentityPath(srv.cfgRoot())); err != nil {
 		t.Fatalf("启动自绑应落 device_identity.json: %v", err)
 	}
 }
@@ -67,7 +69,7 @@ func TestLocalAuthReadyWithoutKeyIsNoKey(t *testing.T) {
 	if err := srv.localAuthReady(context.Background()); !errors.Is(err, cardkey.ErrLocalAuthNoKey) {
 		t.Fatalf("非 internal 构建应报 ErrLocalAuthNoKey got %v", err)
 	}
-	if _, err := os.Stat(cardkey.LocalLicensePath(srv.dataRoot)); !os.IsNotExist(err) {
+	if _, err := os.Stat(cardkey.LocalLicensePath(srv.cfgRoot())); !os.IsNotExist(err) {
 		t.Fatalf("无密钥不应写 license.json: %v", err)
 	}
 }
@@ -77,7 +79,7 @@ func TestLocalAuthReadyAfterClearIsNotActivated(t *testing.T) {
 	if err := srv.localAuthReady(context.Background()); err != nil {
 		t.Fatalf("precondition ready: %v", err)
 	}
-	if err := cardkey.ClearLocalLicense(srv.dataRoot); err != nil {
+	if err := cardkey.ClearLocalLicense(srv.cfgRoot()); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
 	if err := srv.localAuthReady(context.Background()); !errors.Is(err, cardkey.ErrLocalAuthNotActivated) {
@@ -152,15 +154,15 @@ func TestDevelopmentPersistentStateStaysUnderLocalDataRoots(t *testing.T) {
 	if _, err := srv.repository.Create(templateInput("offline-data-root")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := srv.repository.Path(), v3.RepositoryDataPath(srv.dataRoot); got != want {
+	if got, want := srv.repository.Path(), v3.RepositoryDataPath(srv.cfgRoot()); got != want {
 		t.Fatalf("repository path = %q, want %q", got, want)
 	}
 	if got, want := srv.v3Store.DBPath(), filepath.Join(srv.dataRoot, "v3_jobs.db"); got != want {
 		t.Fatalf("V3 database path = %q, want %q", got, want)
 	}
 	for _, path := range []string{
-		cardkey.LocalLicensePath(srv.dataRoot), cardkey.IdentityPath(srv.dataRoot),
-		cardkey.LocalGenerationConfigPath(srv.dataRoot), srv.repository.Path(), srv.v3Store.DBPath(),
+		cardkey.LocalLicensePath(srv.cfgRoot()), cardkey.IdentityPath(srv.cfgRoot()),
+		cardkey.LocalGenerationConfigPath(srv.cfgRoot()), srv.repository.Path(), srv.v3Store.DBPath(),
 		filepath.Join(srv.exeDir, "tasks.db"),
 	} {
 		info, err := os.Stat(path)

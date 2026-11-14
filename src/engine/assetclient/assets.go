@@ -1,7 +1,7 @@
 // Package assetclient resolves the machine-wide static assets installed by
-// installer/setup_assets_root.ps1. The manifest sits beside the engine exe
-// (client install dir); the payload lives outside the client installation so
-// all channels share one copy.
+// installer/setup_assets_root.ps1. The manifest sits in the user-dir config root
+// (~/.fengshen/slicer/<channel>); the payload lives outside the client installation
+// so all channels share one copy.
 package assetclient
 
 import (
@@ -44,12 +44,12 @@ type Assets struct {
 	RuntimeBinDir     string
 }
 
-// DefaultManifestPath returns <exeDir>\assets_manifest.json.
-func DefaultManifestPath(exeDir string) (string, error) {
+// DefaultManifestPath returns <root>\assets_manifest.json (root=配置根).
+func DefaultManifestPath(root string) (string, error) {
 	if override := strings.TrimSpace(os.Getenv(ManifestEnv)); override != "" {
 		return filepath.Abs(override)
 	}
-	return filepath.Abs(filepath.Join(exeDir, "assets_manifest.json"))
+	return filepath.Abs(filepath.Join(root, "assets_manifest.json"))
 }
 
 // Load reads and validates a manifest, then confirms every category directory
@@ -104,47 +104,13 @@ func Load(path string) (Assets, error) {
 	return assets, nil
 }
 
-// LoadDefault reads the manifest beside the engine exe or from ManifestEnv.
-func LoadDefault(exeDir string) (Assets, error) {
-	path, err := DefaultManifestPath(exeDir)
+// LoadDefault reads the manifest from the config root or from ManifestEnv.
+func LoadDefault(root string) (Assets, error) {
+	path, err := DefaultManifestPath(root)
 	if err != nil {
 		return Assets{}, err
 	}
 	return Load(path)
-}
-
-// MigrateLegacy moves a pre-existing user-profile manifest beside the engine
-// exe (best-effort) and removes the legacy dir once empty.
-func MigrateLegacy(exeDir string) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	legacyDir := filepath.Join(home, ".fengshen")
-	src := filepath.Join(legacyDir, "assets_manifest.json")
-	dst := filepath.Join(exeDir, "assets_manifest.json")
-	if _, err := os.Stat(src); err == nil {
-		if _, err := os.Stat(dst); err == nil {
-			_ = os.Remove(src)
-		} else {
-			_ = moveFile(src, dst)
-		}
-	}
-	_ = os.Remove(legacyDir)
-}
-
-func moveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	raw, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(dst, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Remove(src)
 }
 
 // Validate confirms every resolved category directory exists.

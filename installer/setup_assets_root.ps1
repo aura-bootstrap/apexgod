@@ -1,6 +1,6 @@
 # Installs the repository assets/ tree to a machine-wide root and writes the
-# manifest into each installed client dir (beside the engine exe), or to the
-# single -Manifest override for sandboxes.
+# manifest into each installed client's user-dir config root (~/.fengshen/slicer/<channel>,
+# matching the engine's dataroot.ConfigRoot), or to the single -Manifest override for sandboxes.
 #
 # Usage: powershell -File installer\setup_assets_root.ps1 [-Root W:\assets_root] [-Manifest <path>]
 [CmdletBinding()]
@@ -19,12 +19,28 @@ if ([string]::IsNullOrEmpty($Source)) { $Source = Join-Path $repo 'assets' }
 $Source = [IO.Path]::GetFullPath($Source)
 $Root = [IO.Path]::GetFullPath($Root)
 if ([string]::IsNullOrEmpty($Manifest)) {
-  $manifests = @()
-  foreach ($dir in @('FengshenSlicerV3', 'FengshenSlicerInternal', 'FengshenCardAdmin')) {
-    $client = Join-Path $env:LOCALAPPDATA "Programs\$dir"
-    if (Test-Path -LiteralPath $client -PathType Container) { $manifests += Join-Path $client 'assets_manifest.json' }
+  # The asset index is config: write it to the user-dir config root ~/.fengshen/slicer/<channel>
+  # (matching the engine's dataroot.ConfigRoot), not beside the engine exe.
+  $channelByClient = [ordered]@{
+    'FengshenSlicerV3'       = 'user'
+    'FengshenSlicerInternal' = 'dev'
+    'FengshenCardAdmin'      = 'admin'
   }
-  if ($manifests.Count -eq 0) { $manifests = @(Join-Path $repo 'bin\assets_manifest.json') }
+  $manifests = @()
+  foreach ($dir in $channelByClient.Keys) {
+    $client = Join-Path $env:LOCALAPPDATA "Programs\$dir"
+    if (Test-Path -LiteralPath $client -PathType Container) {
+      $configRoot = Join-Path $env:USERPROFILE ".fengshen\slicer\$($channelByClient[$dir])"
+      $manifests += Join-Path $configRoot 'assets_manifest.json'
+    }
+  }
+  if ($manifests.Count -eq 0) {
+    if (-not [string]::IsNullOrEmpty($env:FENGSHEN_DATA_DIR)) {
+      $manifests = @(Join-Path $env:FENGSHEN_DATA_DIR 'assets_manifest.json')
+    } else {
+      $manifests = @(Join-Path $env:USERPROFILE '.fengshen\slicer\user\assets_manifest.json')
+    }
+  }
 } else {
   $manifests = @([IO.Path]::GetFullPath($Manifest))
 }

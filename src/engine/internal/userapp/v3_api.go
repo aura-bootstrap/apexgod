@@ -67,8 +67,8 @@ func (s *server) initProductionV3() {
 		return
 	}
 	s.v3Store = store
-	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(root, "config.json"))
-	s.v3Templates = cardkey.OpenV3TemplateCache(s.guard, filepath.Join(root, "templates.json"))
+	s.v3Config = cardkey.OpenV3ConfigCache(s.guard, filepath.Join(s.cfgRoot(), "v3", "config.json"))
+	s.v3Templates = cardkey.OpenV3TemplateCache(s.guard, filepath.Join(s.cfgRoot(), "v3", "templates.json"))
 	var api *generationapi.Client
 	endpoint := strings.TrimSpace(os.Getenv(generationURLEnv))
 	api, err = generationapi.NewClient(endpoint)

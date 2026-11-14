@@ -28,7 +28,9 @@ import (
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/secret"
 	"fengshen-slicer/engine/highlight/transcript"
+	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/build"
+	"fengshen-slicer/engine/internal/shared/dataroot"
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/user/cardkey"
@@ -75,8 +77,14 @@ func Run() {
 
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
-	os.Chdir(exeDir) // 相对路径锚定 exe 旁,便携语义同主程序
-	cfgPath := filepath.Join(exeDir, "config.json")
+	os.Chdir(exeDir) // 相对路径锚定 exe 旁(只读资源/任务/工作区),便携语义同主程序
+	// 配置/凭据/日志根=~/.fengshen/slicer/user(FENGSHEN_DATA_DIR 可覆盖);不回落 exeDir。
+	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.User)
+	if cfgRootErr != nil {
+		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)
+		configRoot = exeDir
+	}
+	cfgPath := filepath.Join(configRoot, "config.json")
 
 	if *headless {
 		fmt.Fprintln(os.Stderr, "V3 引擎不运行 V2 headless 流水线；请使用 -serve 与通用 V3 任务 API")
@@ -100,8 +108,8 @@ func Run() {
 	}
 	defer unlock()
 
-	assetclient.MigrateLegacy(exeDir)
-	assets, assetsErr := assetclient.LoadDefault(exeDir)
+	dataroot.Migrate(channel.User, exeDir, dataRoot)
+	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
@@ -214,6 +222,7 @@ type server struct {
 	modelCenterErr                error
 	exeDir                        string
 	cfgPath                       string
+	configRoot                    string
 	binDir                        string
 	fontsDir                      string
 	voicesDir                     string
@@ -283,6 +292,15 @@ func newServer(exeDir, cfgPath string) *server {
 	return newServerWithAssets(exeDir, cfgPath, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
 }
 
+// cfgRoot 配置/凭据/日志根。生产由 newServerWithAssets 从 cfgPath 派生(恒非空);
+// 结构体字面量测试未设 configRoot 时回落 exeDir(t.TempDir),保持测试隔离。
+func (s *server) cfgRoot() string {
+	if s.configRoot != "" {
+		return s.configRoot
+	}
+	return s.exeDir
+}
+
 func assetDirOr(dir, exeDir, sub string) string {
 	if strings.TrimSpace(dir) != "" {
 		return dir
@@ -296,20 +314,21 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	timbre.SetVoicesRoot(assets.VoicesDir)
 	binDir := assets.RuntimeBinDir
 	dataRoot := resolveV3DataRoot(exeDir)
+	configRoot := filepath.Dir(cfgPath)
 	s := &server{
-		exeDir: exeDir, cfgPath: cfgPath, binDir: binDir,
+		exeDir: exeDir, cfgPath: cfgPath, configRoot: configRoot, binDir: binDir,
 		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
 		assets: assets, assetsErr: assetsErr,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
 		v3Runs:  make(map[string]context.CancelFunc),
-		guard:   cardkey.NewGuard(exeDir), // 共享激活:一机一密、双轨共列(cardkey 落 exeDir)
+		guard:   cardkey.NewGuard(configRoot), // 共享激活:一机一密、双轨共列(cardkey 落配置根)
 		ffPhase: ffChecking, v3DataRoot: dataRoot,
 		mode: initialMode,
 	}
-	// 本地脱敏滚动日志(共享于 exeDir/logs);打开失败静默降级,不影响服务
-	if lf, err := logfile.Open(exeDir); err == nil {
+	// 本地脱敏滚动日志(配置根/logs);打开失败静默降级,不影响服务
+	if lf, err := logfile.Open(configRoot); err == nil {
 		s.hub.logf = lf
 	}
 	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章
@@ -767,7 +786,7 @@ func (s *server) handleRunState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleLicense(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, license.Load(s.exeDir))
+	writeJSON(w, http.StatusOK, license.Load(s.cfgRoot()))
 }
 
 // ---- SSE 事件中心 ----
