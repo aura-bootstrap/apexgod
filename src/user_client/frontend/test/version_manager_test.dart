@@ -543,7 +543,7 @@ void main() {
       await t.pumpWidget(_app(st, theme));
       await t.pump();
       expect(find.text('版本管理'), findsNothing);
-      expect(navConfigVisible.map((i) => i.id), ['clip', 'highlight', 'overlay']);
+      expect(navConfigVisible.map((i) => i.id), ['highlight', 'clip', 'overlay']);
       // 环境变量开启时入口落在配置组末项;秘方域页永不在侧栏(服务端托管,不可见)
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.id, 'versions');
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
