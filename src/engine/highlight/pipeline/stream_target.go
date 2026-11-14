@@ -261,6 +261,49 @@ func (c *TargetCoordinator) TopUpEpisodeFromCandidates(ctx context.Context, epis
 	return committed, nil
 }
 
+// AdmitAllCandidates admits every candidate window as an unscored direct-cut
+// highlight when scoring selection is disabled. It deliberately bypasses dedup,
+// the per-episode cap and the global target — the user asked for all candidates
+// to be output — and never trips the target-reached stop. Validation and
+// catalog/output persistence still apply. The caller holds no lock.
+func (c *TargetCoordinator) AdmitAllCandidates(ctx context.Context, episode int, sourcePath string, candidates []domain.CandidateSegment) ([]catalog.Selected, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	committed := []catalog.Selected{}
+	for _, candidate := range candidates {
+		if err := ctx.Err(); err != nil {
+			return committed, err
+		}
+		if candidate.EpisodeNumber != episode {
+			continue
+		}
+		highlight := candidateFallbackHighlight(candidate)
+		if err := highlight.Validate(); err != nil || highlight.EpisodeNumber != episode {
+			c.summary.RejectedEvents["invalid_event"]++
+			continue
+		}
+		item, err := c.store.AppendSelected(catalog.Selected{
+			EpisodeNumber: highlight.EpisodeNumber, SourcePath: sourcePath,
+			SourceCut: highlight.SourceCut, CandidateFallback: highlight.CandidateFallback,
+			StartSec: highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
+			Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
+		})
+		if err != nil {
+			return committed, err
+		}
+		c.selected = append(c.selected, highlight)
+		c.perEpisode[episode]++
+		c.summary.CandidateFallbackEvents++
+		committed = append(committed, item)
+		if c.onSelected != nil {
+			if err := c.onSelected(ctx, item); err != nil {
+				return committed, err
+			}
+		}
+	}
+	return committed, nil
+}
+
 func (c *TargetCoordinator) TargetReached() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

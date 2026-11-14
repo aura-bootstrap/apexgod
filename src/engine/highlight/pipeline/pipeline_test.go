@@ -323,6 +323,45 @@ func TestAnalyzeSelectsSourcesWithoutExportOrSave(t *testing.T) {
 	}
 }
 
+func TestAnalyzeScoringSelectionDisabledAdmitsAllCandidatesWithoutScoring(t *testing.T) {
+	mediaClient := &fakeMedia{duration: 150}
+	scorer := &orderedScorer{workers: 1, barrier: &sync.WaitGroup{}}
+	result, err := Analyze(context.Background(), []domain.Episode{{EpisodeNumber: 1, VideoPath: "E01.mp4"}}, Options{
+		SourceFolder: t.TempDir(), OutputFolder: t.TempDir(), CandidateWorkers: 1,
+		ScoringSelectionDisabled: true, Target: 1, MaxHighlightsPerEpisode: 1, MinHighlightsPerEpisode: 1,
+	}, Dependencies{
+		Scorer: scorer, Media: mediaClient,
+		Transcriber: &fakeTranscriber{result: domain.Transcript{Source: "sidecar:test", Items: []domain.TranscriptItem{
+			{StartSec: 5, EndSec: 15, Text: "第一句。"}, {StartSec: 35, EndSec: 45, Text: "第二句。"},
+			{StartSec: 65, EndSec: 75, Text: "第三句。"}, {StartSec: 95, EndSec: 105, Text: "第四句。"},
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scorer.calls != 0 {
+		t.Fatalf("关闭评分选择仍调用了评分器: calls=%d", scorer.calls)
+	}
+	if mediaClient.exports != 0 {
+		t.Fatalf("纯分析不应出片: exports=%d", mediaClient.exports)
+	}
+	if len(result.Selected) <= 1 {
+		t.Fatalf("关闭评分选择未忽略目标/每集上限全量直裁候选: %+v", result.Selected)
+	}
+	for _, selected := range result.Selected {
+		if !selected.Highlight.CandidateFallback || selected.Highlight.SourceCut != nil || selected.Highlight.Title != "保底候选" {
+			t.Fatalf("直裁候选标记/证据错误: %+v", selected.Highlight)
+		}
+	}
+	summary := result.Summary
+	if summary.SelectedEvents != len(result.Selected) || summary.CandidateFallbackEvents != len(result.Selected) {
+		t.Fatalf("直裁候选汇总错误: %+v", summary)
+	}
+	if summary.TargetShortfall != 0 || summary.DuplicateEvents != 0 || summary.LimitedEvents != 0 {
+		t.Fatalf("关闭评分选择不应报缺口/去重/上限: %+v", summary)
+	}
+}
+
 func TestAnalyzePropagatesAnalysisOptions(t *testing.T) {
 	analysisOptions := analysis.DefaultOptions()
 	analysisOptions.CandidateMinSec = 50

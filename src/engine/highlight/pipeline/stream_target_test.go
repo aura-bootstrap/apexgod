@@ -649,6 +649,116 @@ func TestTopUpEpisodeFromCandidatesStopsAtGlobalTarget(t *testing.T) {
 	}
 }
 
+func TestAdmitAllCandidatesIgnoresTargetCapAndDedup(t *testing.T) {
+	var outputCalls atomic.Int32
+	var store *catalog.StreamStore
+	coordinator, persistedStore, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 2, EpisodeCount: 1, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 1,
+		OnSelected: func(_ context.Context, item catalog.Selected) error {
+			outputCalls.Add(1)
+			persisted, err := store.Load()
+			if err != nil {
+				return err
+			}
+			if len(persisted.Selected) != item.Seq {
+				return errors.New("output started before catalog append")
+			}
+			return nil
+		},
+	})
+	store = persistedStore
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 1, StartSec: 12, EndSec: 22},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.AdmitAllCandidates(context.Background(), 1, source, candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 4 || outputCalls.Load() != 4 {
+		t.Fatalf("关闭评分选择未按候选全量出片(忽略目标/上限/去重): %+v calls=%d", selected, outputCalls.Load())
+	}
+	for index, item := range selected {
+		if !item.CandidateFallback || item.SourceCut != nil || item.Title != "保底候选" {
+			t.Fatalf("直裁候选标记/证据错误: %+v", item)
+		}
+		if item.Seq != index+1 {
+			t.Fatalf("直裁候选序号不连续: %+v", selected)
+		}
+	}
+	if coordinator.TargetReached() {
+		t.Fatal("关闭评分选择不应触发目标达成停止")
+	}
+	persisted, err := store.Load()
+	if err != nil || len(persisted.Selected) != 4 {
+		t.Fatalf("直裁候选目录持久化错误: %+v %v", persisted, err)
+	}
+	summary := coordinator.Summary(true)
+	if summary.CandidateFallbackEvents != 4 || summary.SelectedEvents != 4 || summary.DuplicateEvents != 0 || summary.LimitedEvents != 0 {
+		t.Fatalf("直裁候选汇总错误(去重/上限不应生效): %+v", summary)
+	}
+}
+
+func TestAdmitAllCandidatesNeverTripsTargetReached(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 1, EpisodeCount: 1, MaxHighlightsPerEpisode: 1})
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.AdmitAllCandidates(context.Background(), 1, source, candidates)
+	if err != nil || len(selected) != 3 {
+		t.Fatalf("关闭评分选择未越过目标/上限全量出片: %+v %v", selected, err)
+	}
+	if coordinator.TargetReached() {
+		t.Fatal("直裁候选数超过目标却触发了目标达成停止")
+	}
+	if summary := coordinator.Summary(false); summary.SelectedEvents != 3 || summary.TargetShortfall != 0 {
+		t.Fatalf("直裁候选汇总错误: %+v", summary)
+	}
+}
+
+func TestAdmitAllCandidatesFiltersOtherEpisodes(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{EpisodeCount: 2})
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 2, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.AdmitAllCandidates(context.Background(), 1, source, candidates)
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("直裁候选未按集过滤: %+v %v", selected, err)
+	}
+	for _, item := range selected {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("直裁候选混入其他集: %+v", item)
+		}
+	}
+}
+
+func TestAdmitAllCandidatesOutputFailureKeepsPersisted(t *testing.T) {
+	coordinator, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		EpisodeCount: 1,
+		OnSelected: func(context.Context, catalog.Selected) error {
+			return errors.New("output failed")
+		},
+	})
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+	}
+	selected, err := coordinator.AdmitAllCandidates(context.Background(), 1, source, candidates)
+	if err == nil || len(selected) != 1 {
+		t.Fatalf("直裁候选出片失败未停止并保留已持久化项: %+v %v", selected, err)
+	}
+	persisted, loadErr := store.Load()
+	if loadErr != nil || len(persisted.Selected) != 1 {
+		t.Fatalf("直裁候选出片失败后目录预留丢失: %+v %v", persisted, loadErr)
+	}
+}
+
 func TestTopUpEpisodeMinimumFallsBackToCandidateWindows(t *testing.T) {
 	options := Options{MinHighlightsPerEpisode: 2, Analysis: analysis.DefaultOptions()}
 	accepted := []domain.HighlightSegment{streamHighlight(10, 20, 0.9, "合格")}

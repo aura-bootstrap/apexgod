@@ -393,6 +393,40 @@ func TestAnalyzeStreamingFirstHighlightSelectedBeforeTranscriptionCompletes(t *t
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestAnalyzeStreamingScoringSelectionDisabledAdmitsAllCandidates(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, workers: 1, target: 2})
+	h.options.ScoringSelectionDisabled = true
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
+		outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
+		t.Fatalf("unexpected disabled outcome: %+v", outcome)
+	}
+	selected := h.selectedItems()
+	if len(selected) != 4 {
+		t.Fatalf("关闭评分选择未全量直裁候选(忽略目标2): %+v", selected)
+	}
+	for index, item := range selected {
+		if item.Seq != index+1 || item.EpisodeNumber != 1 || !item.CandidateFallback || item.SourceCut != nil || item.Title != "保底候选" {
+			t.Fatalf("直裁候选标记/序号错误: %+v", item)
+		}
+	}
+	if requests := len(h.scorer.orderedRequests()); requests != 0 {
+		t.Fatalf("关闭评分选择仍提交了评分: %d", requests)
+	}
+	if h.targetFlag.Load() || h.coordinator.TargetReached() {
+		t.Fatal("关闭评分选择不应触发目标达成停止")
+	}
+	summary := h.coordinator.Summary(true)
+	if summary.CandidateFallbackEvents != 4 || summary.SelectedEvents != 4 || summary.TargetShortfall != 0 {
+		t.Fatalf("直裁候选汇总错误: %+v", summary)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
 func TestAnalyzeStreamingBackpressureIsBoundedAndCancellable(t *testing.T) {
 	for _, workers := range []int{1, 2, 4} {
 		t.Run(fmt.Sprintf("workers_%d", workers), func(t *testing.T) {

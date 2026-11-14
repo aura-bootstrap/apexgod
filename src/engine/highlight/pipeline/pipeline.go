@@ -33,7 +33,12 @@ type Options struct {
 	MinHighlightsPerEpisode int
 	MaxHighlightsPerEpisode int
 	MaxCandidatesPerEpisode int
-	Analysis                analysis.Options
+	// ScoringSelectionDisabled skips llama scoring and admits every candidate
+	// window as an unscored direct-cut highlight, ignoring the global target and
+	// the per-episode cap. Transcription still runs to generate candidates. The
+	// zero value keeps the normal scoring-selection route.
+	ScoringSelectionDisabled bool
+	Analysis                 analysis.Options
 	// Stream tunes stable-prefix publication for audio_text_stream_v1 only.
 	// The zero value selects transcript.DefaultStreamOptions via WithDefaults.
 	Stream transcript.StreamOptions
@@ -295,7 +300,7 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 	}
 	state.progress = &progressTracker{callback: dependencies.Progress, stageCallback: dependencies.StageProgress}
 	state.progress.report(StagePrepare, "高光分析准备", 0)
-	if dependencies.Scorer == nil {
+	if dependencies.Scorer == nil && !options.ScoringSelectionDisabled {
 		summary.PreparationFailure = "ai_unavailable"
 		summary.UnprocessedEpisodes = len(episodes)
 		state.result.Warnings = append(state.result.Warnings, "AI 未配置：未启动转写，也未导出未经审核的候选")
@@ -367,64 +372,84 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		if len(candidates) == 0 {
 			continue
 		}
-		completed := 0
-		var completedMu sync.Mutex
-		onCandidateComplete := func() {
-			completedMu.Lock()
-			completed++
-			current := completed
-			completedMu.Unlock()
-			percent := basePercent + 1
-			if totalEpisodes > 0 {
-				percent = (episodeIndex*95 + current*95/len(candidates)) / totalEpisodes
-			}
-			state.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d/%d 审核完成", currentEpisode.EpisodeNumber, current, len(candidates)), percent)
-		}
-		var evaluations []candidateResult
-		if options.AnalysisChain == domain.AnalysisChainAudioTextV1 {
-			evaluations = evaluateAudioTextCandidates(ctx, currentEpisode, episodeDir, currentTranscript, audioCandidates, episodeAudio, duration, options, dependencies, onCandidateComplete)
-		} else {
-			evaluations = evaluateCandidates(ctx, currentEpisode, currentTranscript, candidates, duration, episodeDir, options, dependencies, onCandidateComplete)
-		}
-		if err := ctx.Err(); err != nil {
-			return analysisState{}, err
-		}
 		episodeHighlights := make([]domain.HighlightSegment, 0)
-		for index, candidate := range candidates {
-			current := evaluations[index]
-			summary.Record(currentEpisode.EpisodeNumber, index, candidate, current.evaluation)
-			for _, diagnostic := range current.diagnostics {
-				state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集候选 %d：%s", currentEpisode.EpisodeNumber, index+1, diagnostic))
+		if options.ScoringSelectionDisabled {
+			// Scoring selection is off: every candidate window becomes an unscored
+			// direct-cut highlight. No review, no safe-cut planning, no floor logic.
+			for _, candidate := range candidates {
+				episodeHighlights = append(episodeHighlights, candidateFallbackHighlight(candidate))
 			}
-			episodeHighlights = append(episodeHighlights, current.evaluation.Highlights...)
+			summary.CandidateFallbackEvents += len(episodeHighlights)
+		} else {
+			completed := 0
+			var completedMu sync.Mutex
+			onCandidateComplete := func() {
+				completedMu.Lock()
+				completed++
+				current := completed
+				completedMu.Unlock()
+				percent := basePercent + 1
+				if totalEpisodes > 0 {
+					percent = (episodeIndex*95 + current*95/len(candidates)) / totalEpisodes
+				}
+				state.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d/%d 审核完成", currentEpisode.EpisodeNumber, current, len(candidates)), percent)
+			}
+			var evaluations []candidateResult
+			if options.AnalysisChain == domain.AnalysisChainAudioTextV1 {
+				evaluations = evaluateAudioTextCandidates(ctx, currentEpisode, episodeDir, currentTranscript, audioCandidates, episodeAudio, duration, options, dependencies, onCandidateComplete)
+			} else {
+				evaluations = evaluateCandidates(ctx, currentEpisode, currentTranscript, candidates, duration, episodeDir, options, dependencies, onCandidateComplete)
+			}
+			if err := ctx.Err(); err != nil {
+				return analysisState{}, err
+			}
+			for index, candidate := range candidates {
+				current := evaluations[index]
+				summary.Record(currentEpisode.EpisodeNumber, index, candidate, current.evaluation)
+				for _, diagnostic := range current.diagnostics {
+					state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集候选 %d：%s", currentEpisode.EpisodeNumber, index+1, diagnostic))
+				}
+				episodeHighlights = append(episodeHighlights, current.evaluation.Highlights...)
+			}
+			var candidateFallbacks int
+			episodeHighlights, candidateFallbacks = topUpEpisodeMinimum(episodeHighlights, evaluations, candidates, options)
+			summary.CandidateFallbackEvents += candidateFallbacks
 		}
-		episodeHighlights, candidateFallbacks := topUpEpisodeMinimum(episodeHighlights, evaluations, candidates, options)
-		summary.CandidateFallbackEvents += candidateFallbacks
 		for _, currentHighlight := range episodeHighlights {
 			pending = append(pending, pendingExport{highlight: currentHighlight, sourcePath: currentEpisode.VideoPath})
 		}
 	}
 
-	target := options.Target
-	if target == 0 {
-		target = len(pending)
-	}
-	selected, duplicates, limited := analysis.SelectGlobalWithEpisodeMinimum(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, options.MinHighlightsPerEpisode, target, options.Analysis)
-	summary.DuplicateEvents += duplicates
-	summary.LimitedEvents += limited
-	summary.SelectedEvents = len(selected)
-	if options.Target > len(selected) {
-		summary.TargetShortfall = options.Target - len(selected)
-		state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", options.Target-len(selected)))
-	}
-	if options.MinHighlightsPerEpisode > 0 {
-		perEpisode := map[int]int{}
-		for _, highlight := range selected {
-			perEpisode[highlight.EpisodeNumber]++
+	var selected []domain.HighlightSegment
+	if options.ScoringSelectionDisabled {
+		// All candidates are admitted verbatim; the global target and per-episode
+		// cap deliberately do not apply when scoring selection is disabled.
+		selected = highlightsFromPending(pending)
+	} else {
+		target := options.Target
+		if target == 0 {
+			target = len(pending)
 		}
-		for _, currentEpisode := range episodes {
-			if missing := options.MinHighlightsPerEpisode - perEpisode[currentEpisode.EpisodeNumber]; missing > 0 {
-				state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", currentEpisode.EpisodeNumber, missing))
+		var duplicates, limited int
+		selected, duplicates, limited = analysis.SelectGlobalWithEpisodeMinimum(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, options.MinHighlightsPerEpisode, target, options.Analysis)
+		summary.DuplicateEvents += duplicates
+		summary.LimitedEvents += limited
+	}
+	summary.SelectedEvents = len(selected)
+	if !options.ScoringSelectionDisabled {
+		if options.Target > len(selected) {
+			summary.TargetShortfall = options.Target - len(selected)
+			state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", options.Target-len(selected)))
+		}
+		if options.MinHighlightsPerEpisode > 0 {
+			perEpisode := map[int]int{}
+			for _, highlight := range selected {
+				perEpisode[highlight.EpisodeNumber]++
+			}
+			for _, currentEpisode := range episodes {
+				if missing := options.MinHighlightsPerEpisode - perEpisode[currentEpisode.EpisodeNumber]; missing > 0 {
+					state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", currentEpisode.EpisodeNumber, missing))
+				}
 			}
 		}
 	}

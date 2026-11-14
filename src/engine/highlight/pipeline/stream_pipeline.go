@@ -84,7 +84,7 @@ func AnalyzeStreaming(
 	options = normalized
 	outcome.Warnings = []string{}
 	outcome.EpisodeErrors = []string{}
-	if dependencies.Scorer == nil {
+	if dependencies.Scorer == nil && !options.ScoringSelectionDisabled {
 		outcome.PreparationFailure = "ai_unavailable"
 		outcome.UnprocessedEpisodes = len(episodes)
 		outcome.Warnings = append(outcome.Warnings, "AI 未配置：未启动转写，也未导出未经审核的候选")
@@ -224,20 +224,32 @@ func AnalyzeStreaming(
 		}
 		// Settle this episode's resolved reviews, then fill its minimum guarantee
 		// from raw candidate windows when scoring left it short. The fallback cuts
-		// candidate windows directly (no scoring, no safe-cut planning).
+		// candidate windows directly (no scoring, no safe-cut planning). When
+		// scoring selection is disabled nothing was submitted, so admit every
+		// candidate window directly, ignoring the target and per-episode cap.
 		if result.status == streamEpisodeProcessed && !loopStopped {
-			for drained.Load() < runner.submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
-				select {
-				case <-drainProgress:
-				case <-analysisCtx.Done():
-				case <-taskCtx.Done():
+			if options.ScoringSelectionDisabled {
+				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
+					if _, admitErr := coordinator.AdmitAllCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); admitErr != nil {
+						analysisCancel()
+						outcome.UnprocessedEpisodes = total - index
+						return outcome, admitErr
+					}
 				}
-			}
-			if analysisCtx.Err() == nil && taskCtx.Err() == nil {
-				if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); topErr != nil {
-					analysisCancel()
-					outcome.UnprocessedEpisodes = total - index
-					return outcome, topErr
+			} else {
+				for drained.Load() < runner.submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+					select {
+					case <-drainProgress:
+					case <-analysisCtx.Done():
+					case <-taskCtx.Done():
+					}
+				}
+				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
+					if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); topErr != nil {
+						analysisCancel()
+						outcome.UnprocessedEpisodes = total - index
+						return outcome, topErr
+					}
 				}
 			}
 		}
@@ -360,6 +372,14 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	var pendingReviews []analysis.AudioCandidate
 	submit := func(candidates []analysis.AudioCandidate) error {
 		for _, candidate := range candidates {
+			if r.options.ScoringSelectionDisabled {
+				// Scoring selection is off: keep the candidate window for direct
+				// cutting at episode end, but never submit it for llama review.
+				candidateIndex++
+				r.candidates = append(r.candidates, candidate.Segment)
+				r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 直裁待出片", episodeNumber, candidateIndex), basePercent)
+				continue
+			}
 			reviewAudio := episodeAudio
 			if hasExportDurationPlan(r.options) {
 				reviewAudio = exportCoveredAudio(episodeAudio, lastThrough)

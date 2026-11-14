@@ -68,6 +68,10 @@ type AnalysisConfig struct {
 	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
+	// ScoringSelectionDisabled 是本机执行模式开关：true 时跳过 llama 评分，把所有
+	// 候选窗口直裁当高光（忽略目标数与每集上限）。反向 bool + omitempty 保证旧配置
+	// （零值=开启评分选择）的 canonical 字节与公开 Ref() 哈希不变。
+	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 
 	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode,omitempty"`
 	StreamWindowSec             float64 `json:"stream_window_sec,omitempty"`

@@ -31,6 +31,8 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
   bool _loaded = false;
   bool _durationEdited = false;
   bool _minPerEdited = false;
+  bool _scoringEnabled = true;
+  bool _scoringEdited = false;
   String _error = '';
   String _message = '';
   Timer? _debounce;
@@ -62,8 +64,11 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     _minPer.text =
         ((_config.analysis['min_highlights_per_episode'] as num?)?.toInt() ?? 1)
             .toString();
+    _scoringEnabled =
+        !(_config.analysis['scoring_selection_disabled'] as bool? ?? false);
     _durationEdited = false;
     _minPerEdited = false;
+    _scoringEdited = false;
     _loaded = true;
   }
 
@@ -99,6 +104,13 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     _editPath(value);
   }
 
+  void _editScoring(bool value) {
+    setState(() { _scoringEnabled = value; _scoringEdited = true; });
+    _debounce?.cancel();
+    setState(() { _error = ''; _message = '配置将在停止输入 1 秒后自动保存'; });
+    _debounce = Timer(const Duration(seconds: 1), () => unawaited(_save()));
+  }
+
   Future<void> _save() async {
     if (_busy || _loading || !_loaded) return;
     final cli = _cli.text.trim();
@@ -130,11 +142,15 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
       'whisper_model_path': model,
       'vad_model_path': vad,
     });
-    if (_minPerEdited) {
-      submitted = submitted.copyWith(
-        analysis: Map<String, dynamic>.from(_config.analysis)
-          ..['min_highlights_per_episode'] = minPer,
-      );
+    if (_minPerEdited || _scoringEdited) {
+      final analysis = Map<String, dynamic>.from(_config.analysis);
+      if (_minPerEdited) {
+        analysis['min_highlights_per_episode'] = minPer;
+      }
+      if (_scoringEdited) {
+        analysis['scoring_selection_disabled'] = !_scoringEnabled;
+      }
+      submitted = submitted.copyWith(analysis: analysis);
     }
     // 时长覆盖仅在用户编辑过时长字段后提交，避免把服务器策略误改成本机默认值。
     if (_durationEdited) {
@@ -223,6 +239,24 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
             _numberField('highlight-duration-max', '时长上限（秒）', _maxDur, _editDuration),
             _numberField('highlight-min-per-episode', '每集保底数', _minPer, _editMinPer),
           ]),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Switch(
+                key: const Key('highlight-scoring-selection'),
+                value: _scoringEnabled,
+                onChanged: (_loaded && !_busy && !_loading) ? _editScoring : null,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '开启评分选择：关闭后跳过评分，所有候选窗口直接直裁出片，忽略目标数与每集上限（本机执行模式，不由服务器下发）。',
+                  style: TextStyle(color: t.ink),
+                ),
+              ),
+            ],
+          ),
           if (_error.isNotEmpty)
             Text(_error, key: const Key('highlight-config-error'), style: TextStyle(color: t.danger)),
           if (_message.isNotEmpty)

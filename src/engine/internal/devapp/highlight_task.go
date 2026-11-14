@@ -164,13 +164,14 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		TaskID: fmt.Sprint(tk.ID), WorkDir: tk.WorkDir, SourceFolder: tk.SrcDir, Target: tk.Target,
 		Execution: execution, Episodes: episodes,
 		Options: pipeline.Options{
-			CandidateWorkers:        snapshot.Analysis.CandidateWorkers,
-			MinHighlightScore:       snapshot.Analysis.MinHighlightScore,
-			MinCompletenessScore:    snapshot.Analysis.MinCompletenessScore,
-			MinHighlightsPerEpisode: snapshot.Analysis.MinHighlightsPerEpisode,
-			MaxHighlightsPerEpisode: snapshot.Analysis.MaxHighlightsPerEpisode,
-			Analysis:                developmentAnalysisOptions(snapshot.Analysis),
-			LocalVisionAvailable:    snapshot.LocalVision.Enabled,
+			CandidateWorkers:         snapshot.Analysis.CandidateWorkers,
+			MinHighlightScore:        snapshot.Analysis.MinHighlightScore,
+			MinCompletenessScore:     snapshot.Analysis.MinCompletenessScore,
+			MinHighlightsPerEpisode:  snapshot.Analysis.MinHighlightsPerEpisode,
+			MaxHighlightsPerEpisode:  snapshot.Analysis.MaxHighlightsPerEpisode,
+			Analysis:                 developmentAnalysisOptions(snapshot.Analysis),
+			LocalVisionAvailable:     snapshot.LocalVision.Enabled,
+			ScoringSelectionDisabled: snapshot.Analysis.ScoringSelectionDisabled,
 		},
 		Dependencies: dependencies,
 		HasOutputState: func(context.Context) (bool, error) {
@@ -269,15 +270,16 @@ func (s *server) runHighlightStreaming(
 		return streamer
 	}
 	options := pipeline.Options{
-		CandidateWorkers:        snapshot.Analysis.CandidateWorkers,
-		MinHighlightScore:       snapshot.Analysis.MinHighlightScore,
-		MinCompletenessScore:    snapshot.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode: snapshot.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode: snapshot.Analysis.MaxHighlightsPerEpisode,
-		Analysis:                developmentAnalysisOptions(snapshot.Analysis),
-		LocalVisionAvailable:    snapshot.LocalVision.Enabled,
-		Stream:                  developmentStreamOptions(snapshot.Analysis),
-		AudioAnalysis:           developmentAudioAnalysisOptions(snapshot.Analysis),
+		CandidateWorkers:         snapshot.Analysis.CandidateWorkers,
+		MinHighlightScore:        snapshot.Analysis.MinHighlightScore,
+		MinCompletenessScore:     snapshot.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode:  snapshot.Analysis.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  snapshot.Analysis.MaxHighlightsPerEpisode,
+		Analysis:                 developmentAnalysisOptions(snapshot.Analysis),
+		LocalVisionAvailable:     snapshot.LocalVision.Enabled,
+		ScoringSelectionDisabled: snapshot.Analysis.ScoringSelectionDisabled,
+		Stream:                   developmentStreamOptions(snapshot.Analysis),
+		AudioAnalysis:            developmentAudioAnalysisOptions(snapshot.Analysis),
 	}
 	sourceEvents := make(chan engine.Event, 256)
 	forwarded := make(chan struct{})

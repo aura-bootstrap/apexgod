@@ -400,3 +400,48 @@ func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
 		}
 	}
 }
+
+func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
+	base := validUserLocalHighlightConfig()
+	if base.Analysis.ScoringSelectionDisabled {
+		t.Fatal("默认配置应开启评分选择(反向开关零值)")
+	}
+	baseHash := base.Ref().SHA256
+	baseBytes, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baseBytes), "scoring_selection_disabled") {
+		t.Fatalf("零值反向开关不应进入线协议: %s", baseBytes)
+	}
+
+	explicit := base
+	explicit.Analysis.ScoringSelectionDisabled = false
+	explicitBytes, err := json.Marshal(explicit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(explicitBytes) != string(baseBytes) {
+		t.Fatal("显式 false 改写了 canonical 线协议字节")
+	}
+	if explicit.Ref().SHA256 != baseHash {
+		t.Fatal("评分选择零值改写了旧公开执行身份哈希")
+	}
+
+	disabled := base
+	disabled.Analysis.ScoringSelectionDisabled = true
+	if disabled.Ref().SHA256 == baseHash {
+		t.Fatal("关闭评分选择未改变公开执行身份哈希")
+	}
+	disabledBytes, err := json.Marshal(disabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(disabledBytes), `"scoring_selection_disabled":true`) {
+		t.Fatalf("true 开关未进入线协议: %s", disabledBytes)
+	}
+	var decoded HighlightConfig
+	if err := json.Unmarshal(disabledBytes, &decoded); err != nil || !decoded.Analysis.ScoringSelectionDisabled {
+		t.Fatalf("评分选择开关 JSON 往返丢失: %+v err=%v", decoded.Analysis, err)
+	}
+}

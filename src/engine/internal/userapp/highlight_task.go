@@ -289,13 +289,14 @@ func (s *server) runPreparedHighlight(
 	}
 
 	analysisOptions := pipeline.Options{
-		CandidateWorkers:        execution.Analysis.CandidateWorkers,
-		MinHighlightScore:       execution.Analysis.MinHighlightScore,
-		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode: execution.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
-		LocalVisionAvailable:    execution.LocalVision.Enabled,
-		Analysis:                userAnalysisOptions(execution.Analysis),
+		CandidateWorkers:         execution.Analysis.CandidateWorkers,
+		MinHighlightScore:        execution.Analysis.MinHighlightScore,
+		MinCompletenessScore:     execution.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode:  execution.Analysis.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  execution.Analysis.MaxHighlightsPerEpisode,
+		LocalVisionAvailable:     execution.LocalVision.Enabled,
+		Analysis:                 userAnalysisOptions(execution.Analysis),
+		ScoringSelectionDisabled: execution.Analysis.ScoringSelectionDisabled,
 	}
 	if center != nil {
 		applyCenterPipelineOptions(&analysisOptions, *center)
@@ -426,15 +427,16 @@ func (s *server) runHighlightStreaming(
 		}
 	}
 	options := pipeline.Options{
-		CandidateWorkers:        execution.Analysis.CandidateWorkers,
-		MinHighlightScore:       execution.Analysis.MinHighlightScore,
-		MinCompletenessScore:    execution.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode: execution.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode: execution.Analysis.MaxHighlightsPerEpisode,
-		LocalVisionAvailable:    execution.LocalVision.Enabled,
-		Analysis:                userAnalysisOptions(execution.Analysis),
-		Stream:                  userStreamOptions(execution.Analysis),
-		AudioAnalysis:           userAudioAnalysisOptions(execution.Analysis),
+		CandidateWorkers:         execution.Analysis.CandidateWorkers,
+		MinHighlightScore:        execution.Analysis.MinHighlightScore,
+		MinCompletenessScore:     execution.Analysis.MinCompletenessScore,
+		MinHighlightsPerEpisode:  execution.Analysis.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  execution.Analysis.MaxHighlightsPerEpisode,
+		LocalVisionAvailable:     execution.LocalVision.Enabled,
+		Analysis:                 userAnalysisOptions(execution.Analysis),
+		ScoringSelectionDisabled: execution.Analysis.ScoringSelectionDisabled,
+		Stream:                   userStreamOptions(execution.Analysis),
+		AudioAnalysis:            userAudioAnalysisOptions(execution.Analysis),
 	}
 	if center != nil {
 		applyCenterPipelineOptions(&options, *center)
