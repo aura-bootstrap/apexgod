@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fengshen-slicer/engine/internal/shared/sysusage"
 )
 
 const requiredMajorVersion = "8"
@@ -31,7 +33,7 @@ type Runner struct {
 	resolvedCodec map[string]string
 	failCooldown  time.Duration // NewRunner 给默认值;测试可改小
 	usageMu       sync.Mutex
-	usage         *resourceSampler
+	usage         *sysusage.Sampler
 	// gpuSlots NVENC 并发会话槽位(出片前按实测余量定容;nil=不限)。
 	// 消费卡会话硬上限会被桌面合成/Overlay 挤占,超出余量的版本在此排队,
 	// 而不是同毫秒抢会话撞 incompatible client key 后降级软编拖慢整轮。

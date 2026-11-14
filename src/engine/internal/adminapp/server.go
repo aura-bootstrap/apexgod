@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fengshen-slicer/engine/internal/shared/sysusage"
 )
 
 const (
@@ -57,6 +59,9 @@ type server struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	current  *session
+
+	usageMu sync.Mutex
+	usage   *sysusage.Sampler
 }
 
 func resolveUpstream(getenv func(string) string) (string, error) {
@@ -103,6 +108,7 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerModelCenterRoutes(mux)
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/resource-usage", s.handleResourceUsage)
 	mux.HandleFunc("POST /api/deps/check", s.depsCheck)
 	mux.HandleFunc("/admin/", s.admin)
 	return s.authenticate(mux)

@@ -24,6 +24,13 @@ class AdminState extends ChangeNotifier {
 
   bool booting = true;
 
+  /// 状态栏整机资源占用(与用户版/开发版同口径,引擎 /api/resource-usage 每秒采样)。
+  double cpuUsage = 0;
+  double gpuUsage = 0;
+  double memUsage = 0;
+  Timer? _usageTimer;
+  bool _usageInFlight = false;
+
   late final ConfigStore paramsV2 = ConfigStore(
     this,
     track: ConfigTrack.v2,
@@ -168,8 +175,43 @@ class AdminState extends ChangeNotifier {
     }
   }
 
+  /// 进入主壳(已登录)即开始每秒采样整机占用;退出主壳停止并归零。
+  void startUsagePolling() {
+    if (_usageTimer != null) return;
+    _tickUsage();
+    _usageTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tickUsage());
+  }
+
+  void stopUsagePolling() {
+    _usageTimer?.cancel();
+    _usageTimer = null;
+    cpuUsage = 0;
+    gpuUsage = 0;
+    memUsage = 0;
+  }
+
+  Future<void> _tickUsage() async {
+    if (_usageInFlight || !loggedIn) return;
+    _usageInFlight = true;
+    try {
+      final j = await api.resourceUsage();
+      cpuUsage =
+          ((j['cpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+      gpuUsage =
+          ((j['gpu_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+      memUsage =
+          ((j['mem_usage'] as num?)?.toDouble() ?? 0).clamp(0, 100).toDouble();
+      notifyListeners();
+    } catch (_) {
+      // 保留上一份采样,下一秒继续对账。
+    } finally {
+      _usageInFlight = false;
+    }
+  }
+
   @override
   void dispose() {
+    _usageTimer?.cancel();
     paramsV2.dispose();
     paramsV3.dispose();
     super.dispose();

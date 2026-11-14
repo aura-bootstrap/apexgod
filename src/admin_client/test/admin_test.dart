@@ -165,6 +165,16 @@ class _FakeApi extends AdminApi {
     return Session('tok-$u', username, role, loginRemember);
   }
 
+  // ---- 状态栏整机资源占用 ----
+  Map<String, dynamic> usageValue = {
+    'cpu_usage': 13.0,
+    'gpu_usage': 6.0,
+    'mem_usage': 68.0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> resourceUsage() async => usageValue;
+
   // ---- 记住令牌换发(T8/T11)----
   String loginRemember = ''; // login 返回的记住令牌(空=不触发持久化,兼容既有测试)
   Object? renewError = const ApiException(401, 'UNAUTHORIZED', '无记住会话');
@@ -727,6 +737,39 @@ void main() {
     expect(find.text('峰神引擎-挂载生成器'), findsOneWidget);
     expect(find.text('管理版 v$kAppVersion'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('状态栏接整机真值:CPU/GPU/MEM 文本与球泡色随每秒采样', (t) async {
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    // initState 启动每秒采样:首帧后 _tickUsage 落值并 notifyListeners 重建。
+    await t.pump();
+    await t.pump();
+    // 汞柱/球泡走 900ms 补间,推进到终值再断言颜色。
+    await t.pump(const Duration(milliseconds: 900));
+    await t.pump();
+
+    expect(find.text('CPU 13%'), findsOneWidget);
+    expect(find.text('GPU 6%'), findsOneWidget);
+    expect(find.text('MEM 68%'), findsOneWidget);
+
+    Color bulb(String prefix) =>
+        (t.widget<Container>(find.byKey(ValueKey('usage-bulb-$prefix')).first)
+                .decoration! as BoxDecoration)
+            .color!;
+    expect(bulb('CPU'), usageBadgeColor(13));
+    expect(bulb('GPU'), usageBadgeColor(6));
+    expect(bulb('MEM'), usageBadgeColor(68));
+    expect(t.takeException(), isNull);
+
+    st.stopUsagePolling();
+    st.dispose();
   });
 
   testWidgets('窄屏 Drawer:同款品牌侧栏可打开、导航并自动收起', (t) async {

@@ -328,6 +328,26 @@ class AdminApi {
   Future<Map<String, dynamic>> openModelCenter() =>
       _modelCenterRequest('POST', 'open');
 
+  /// 整机资源占用(CPU/GPU/MEM),状态栏每秒轮询;原始 JSON,非 admin 信封。
+  Future<Map<String, dynamic>> resourceUsage() async {
+    final client = (clientFactory ?? http.Client.new)();
+    try {
+      final request = http.Request('GET', _u('/api/resource-usage'));
+      request.followRedirects = false;
+      request.headers['X-Fengshen-Token'] = localToken;
+      final response = await http.Response.fromStream(await client.send(request))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+            response.statusCode, 'resource_usage_failed', '资源占用读取失败');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      return decoded is Map<String, dynamic> ? decoded : const {};
+    } finally {
+      client.close();
+    }
+  }
+
   // Local integration returns raw JSON, not the admin envelope.
   Future<Map<String, dynamic>> _modelCenterRequest(String method, String action) async {
     final client = (clientFactory ?? http.Client.new)();

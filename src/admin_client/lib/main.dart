@@ -224,6 +224,7 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     _configVersion = widget.initialConfigVersion;
+    st.startUsagePolling();
     // 参数状态机的 Toast 通道(冲突接管提示等,FR-5)。
     st.paramsV2.onToast = (m) {
       if (mounted) TopToast.show(context, m);
@@ -235,6 +236,7 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   void dispose() {
+    st.stopUsagePolling();
     st.paramsV2.onToast = null;
     st.paramsV3.onToast = null;
     super.dispose();
@@ -567,6 +569,9 @@ class _AdminShellState extends State<AdminShell> {
         body: body,
         bottomNavigationBar: _StatusBar(
           currentMode: _workMode,
+          cpuUsage: st.cpuUsage,
+          gpuUsage: st.gpuUsage,
+          memUsage: st.memUsage,
           onSwitchWorkMode: _switchWorkMode,
           onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
           themeColor: widget.themeColor,
@@ -594,6 +599,9 @@ class _AdminShellState extends State<AdminShell> {
       ),
       bottomNavigationBar: _StatusBar(
         currentMode: _workMode,
+        cpuUsage: st.cpuUsage,
+        gpuUsage: st.gpuUsage,
+        memUsage: st.memUsage,
         onSwitchWorkMode: _switchWorkMode,
         onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
         themeColor: widget.themeColor,
@@ -751,6 +759,9 @@ class _StatusBar extends StatelessWidget {
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   final Future<void> Function()? onOpenModelCenter;
   final VoidCallback? onManageLicense;
+  final double cpuUsage;
+  final double gpuUsage;
+  final double memUsage;
   const _StatusBar({
     required this.currentMode,
     required this.onSwitchWorkMode,
@@ -759,6 +770,9 @@ class _StatusBar extends StatelessWidget {
     this.onThemeColorChanged,
     this.onOpenModelCenter,
     this.onManageLicense,
+    this.cpuUsage = 0,
+    this.gpuUsage = 0,
+    this.memUsage = 0,
   });
 
   @override
@@ -774,11 +788,11 @@ class _StatusBar extends StatelessWidget {
       padding: const EdgeInsets.only(left: 8, right: 20),
       child: Row(
         children: [
-          _usageBadge('CPU 0%', 0, t),
+          _usageBadge('CPU ${cpuUsage.round()}%', cpuUsage, t),
           const SizedBox(width: 5),
-          _usageBadge('GPU 0%', 0, t),
+          _usageBadge('GPU ${gpuUsage.round()}%', gpuUsage, t),
           const SizedBox(width: 5),
-          _usageBadge('MEM 0%', 0, t),
+          _usageBadge('MEM ${memUsage.round()}%', memUsage, t),
           const Spacer(),
           ThemeColorCapsule(
             currentColor: themeColor,
