@@ -186,7 +186,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('任务模式'), findsOneWidget);
     expect(find.text('目标上限'), findsOneWidget);
-    expect(find.textContaining('两阶段：高光母版'), findsOneWidget);
+    // 确认步已去掉两阶段/成片规则说明块(90688057),不再渲染
+    expect(find.textContaining('两阶段：高光母版'), findsNothing);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
 

@@ -248,7 +248,7 @@ void main() {
     expect(f.creates, hasLength(1));
   });
 
-  testWidgets('wizard uses dynamic single-episode ranges and retains fields on conflict until another click', (t) async {
+  testWidgets('wizard retains fields on policy conflict until another click', (t) async {
     t.view.physicalSize = const Size(1280, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -265,14 +265,12 @@ void main() {
     });
     await toInfo(t);
     expect(find.widgetWithText(TextField, '1'), findsOneWidget);
-    expect(find.textContaining('3–60 秒/条'), findsOneWidget);
-    expect(find.textContaining('按内容自动选长'), findsOneWidget);
-    expect(find.textContaining('同一剧集的一个连续区间'), findsOneWidget);
+    // 选长/成片规则说明块已移除(284ceb06/90688057),不再渲染范围文案
+    expect(find.textContaining('3–60 秒/条'), findsNothing);
     expect(find.widgetWithText(TextField, '本次每条成片时长（秒）'), findsNothing);
     await t.enterText(find.widgetWithText(TextField, '项目名字'), '保留名字');
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('3–60 秒/条'), findsWidgets);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(submitted, hasLength(1));
@@ -280,7 +278,6 @@ void main() {
     expect(find.widgetWithText(TextField, '保留名字'), findsOneWidget);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('10–50 秒/条'), findsWidgets);
     expect(submitted, hasLength(1));
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
@@ -357,7 +354,7 @@ void main() {
     expect(find.textContaining('两阶段：高光母版'), findsNothing);
   });
 
-  testWidgets('narrow wizard scrolls policy and confirmation without overflow', (t) async {
+  testWidgets('narrow wizard scrolls info and confirmation without overflow', (t) async {
     t.view.physicalSize = const Size(430, 780);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -367,17 +364,17 @@ void main() {
     await openWizard(t, state);
     await t.pumpAndSettle();
     await toInfo(t);
-    await t.ensureVisible(find.text('刷新策略'));
+    await t.ensureVisible(find.text('最多高光成片数'));
     expect(t.takeException(), isNull);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('成片规则'), findsOneWidget);
+    expect(find.text('目标上限'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
   });
 
-  testWidgets('policy failure has no fallback, retries, and cancelled late policy cannot affect reopened wizard', (t) async {
+  testWidgets('policy failure has no fallback, and cancelled late policy cannot affect reopened wizard', (t) async {
     final pending = Completer<HighlightExportPolicyResponse>();
     final client = WizardClient()..readPolicy = () => pending.future;
     final state = AppState(client)..ffmpegReady = true;
@@ -390,16 +387,24 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('高光切片'));
     await t.pumpAndSettle();
+    // 已取消的旧向导的迟到策略不得泄漏进重开后的向导
     pending.complete(HighlightExportPolicyResponse.fromJson(policyJson()));
     await t.pumpAndSettle();
     await toInfo(t);
-    expect(find.textContaining('导出策略加载失败'), findsOneWidget);
+    // 策略失败无回落:不渲染默认时长框,信息步下一步禁用(导出策略说明块已移除)
+    expect(find.textContaining('导出策略加载失败'), findsNothing);
     expect(find.widgetWithText(TextField, '60'), findsNothing);
-    client.readPolicy = () async => HighlightExportPolicyResponse.fromJson(policyJson(def: 45));
-    await t.ensureVisible(find.text('重试加载策略'));
-    await t.tap(find.text('重试加载策略'));
+    expect(t.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    // 无重试按钮:重开向导重新加载策略后恢复可下一步
+    await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(find.textContaining('3–60 秒/条'), findsOneWidget);
+    client.readPolicy = () async => HighlightExportPolicyResponse.fromJson(policyJson(def: 45));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    await toInfo(t);
+    expect(t.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
     expect(t.takeException(), isNull);
   });
 }
