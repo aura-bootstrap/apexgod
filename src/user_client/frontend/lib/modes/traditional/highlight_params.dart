@@ -20,9 +20,6 @@ const highlightAnalysisDefaults = <String, Object>{
   'min_completeness_score': 0.70,
   'min_highlights_per_episode': 1,
   'max_highlights_per_episode': 5,
-  'candidate_min_sec': 10,
-  'candidate_target_sec': 12,
-  'candidate_max_sec': 15,
 };
 
 const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};

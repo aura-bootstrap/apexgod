@@ -51,19 +51,24 @@ func TestIncrementalAudioCandidatesPendingAndExactSilentReadiness(t *testing.T) 
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("candidate escaped pending at statement end: %+v, %v", candidates, err)
 	}
-	candidates, err = builder.Push(incrementalTestCommit(2, 7.999))
+	// 尾部窗口达到目标长度后边界才确定；此刻前缀尚未覆盖上下文与尾余量。
+	candidates, err = builder.Push(incrementalTestCommit(2, 10, incrementalTestItem(5, 10, "补满目标窗口")))
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("candidate finalized before context+trail readiness: %+v, %v", candidates, err)
 	}
-	candidates, err = builder.Push(incrementalTestCommit(3, 8))
-	if err != nil || len(candidates) != 1 || candidates[0].Segment.StartSec != 0 || candidates[0].Segment.EndSec != 5 {
+	candidates, err = builder.Push(incrementalTestCommit(3, 12.999))
+	if err != nil || len(candidates) != 0 {
+		t.Fatalf("tail candidate finalized before the exact readiness boundary: %+v, %v", candidates, err)
+	}
+	candidates, err = builder.Push(incrementalTestCommit(4, 13))
+	if err != nil || len(candidates) != 1 || candidates[0].Segment.StartSec != 0 || candidates[0].Segment.EndSec != 10 {
 		t.Fatalf("silent commit did not finalize at exact readiness boundary: %+v, %v", candidates, err)
 	}
 
 	// Returned candidates and their nested probability pointers are snapshots.
 	candidates[0].Segment.SourceSignals[0] = "caller_mutation"
 	*candidates[0].EligibleUnits[0].Words[0].Probability = 0.1
-	candidates, err = builder.Push(incrementalTestCommit(4, 9))
+	candidates, err = builder.Push(incrementalTestCommit(5, 14))
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("caller mutation changed finalized history: %+v, %v", candidates, err)
 	}
@@ -82,8 +87,12 @@ func TestIncrementalAudioCandidatesCombineStatementsAcrossCommits(t *testing.T) 
 		t.Fatalf("cross-commit candidate escaped pending: %+v, %v", candidates, err)
 	}
 	candidates, err = builder.Push(incrementalTestCommit(3, 12))
+	if err != nil || len(candidates) != 0 {
+		t.Fatalf("partial tail finalized before reaching target: %+v, %v", candidates, err)
+	}
+	candidates, err = builder.Flush()
 	if err != nil || len(candidates) != 1 {
-		t.Fatalf("cross-commit candidate did not finalize: %+v, %v", candidates, err)
+		t.Fatalf("cross-commit candidate did not finalize at EOF: %+v, %v", candidates, err)
 	}
 	if candidates[0].Segment.StartSec != 0 || candidates[0].Segment.EndSec != 9 || len(candidates[0].EligibleUnits) != 2 {
 		t.Fatalf("statements were not combined deterministically: %+v", candidates[0])
@@ -226,13 +235,13 @@ func TestIncrementalAudioCandidatesReusesOverlapGuardAndSafeUnits(t *testing.T) 
 
 func TestIncrementalAudioCandidatesRejectsFinalizedHistoryRewrite(t *testing.T) {
 	builder := newIncrementalTestBuilder(t, 30, incrementalTestOptions())
-	first := incrementalTestItem(0, 5, "已经固化")
-	candidates, err := builder.Push(incrementalTestCommit(1, 8, first))
+	first := incrementalTestItem(0, 10, "已经固化")
+	candidates, err := builder.Push(incrementalTestCommit(1, 13, first))
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("initial finalized candidate = %+v, %v", candidates, err)
 	}
-	second := incrementalTestItem(5.1, 9, "试图合并历史")
-	candidates, err = builder.Push(incrementalTestCommit(2, 9, second))
+	second := incrementalTestItem(10.1, 12, "试图合并历史")
+	candidates, err = builder.Push(incrementalTestCommit(2, 14, second))
 	if err == nil || len(candidates) != 0 {
 		t.Fatalf("later statement rewrote finalized candidate: %+v, %v", candidates, err)
 	}

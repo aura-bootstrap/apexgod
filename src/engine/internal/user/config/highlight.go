@@ -58,7 +58,7 @@ type HighlightAnalysisCfg struct {
 	CandidateWorkers           int     `json:"candidate_workers"`
 	// ScoringSelectionDisabled 由管理版 highlight.analysis 下发，本地覆盖层可再开启：
 	// true 时跳过 llama 评分，把所有候选窗口直裁当高光（忽略目标数与每集上限）；
-	// 设置了导出时长上下限时，上下限接管候选窗口上下限（直裁成片即候选窗口）。
+	// 候选窗口上下限统一由导出时长区间推算。
 	// 反向 bool + omitempty 保证旧配置（零值=开启评分选择）的 canonical 字节与
 	// Ref() 哈希不变。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`

@@ -50,7 +50,6 @@ const Map<String, IconData> kGroupIcons = {
   '编码': Icons.memory,
   '导出时长策略': Icons.timer_outlined,
   '质量与选取': Icons.tune,
-  '音频候选窗口与安全边界': Icons.straighten,
 };
 
 /// 通用配置工作区:页头(标题/副标题/导航开关)+ 页内导航卡 + 分组卡片。
@@ -143,11 +142,10 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 
   AppAccent _groupAccent(String title) {
-    // 高光分区沿用管理版配色(导出=info/质量=primary/窗口=info),其余按序轮转。
+    // 高光分区沿用管理版配色(导出=info/质量=primary),其余按序轮转。
     const highlightAccents = <String, AppAccent>{
       '导出时长策略': AppAccent.info,
       '质量与选取': AppAccent.primary,
-      '音频候选窗口与安全边界': AppAccent.info,
     };
     if (highlightAccents.containsKey(title)) return highlightAccents[title]!;
     final index = widget.page.groups.indexWhere((group) => group.title == title);
@@ -158,8 +156,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget? _highlightBody(String title, AppState st) {
     return switch (title) {
       '导出时长策略' => HighlightExportSection(state: st),
-      '质量与选取' => HighlightConfigSection(state: st, group: HighlightConfigGroup.quality),
-      '音频候选窗口与安全边界' => HighlightConfigSection(state: st, group: HighlightConfigGroup.window),
+      '质量与选取' => HighlightConfigSection(state: st),
       _ => null,
     };
   }

@@ -195,7 +195,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(state.paramsV2.version, 5);
-    expect(_fieldText(tester, 'candidate_target_sec'), '63');
+    expect(_fieldText(tester, 'long_shot_step_sec'), '27');
     expect(_fieldText(tester, 'statement_pause_sec'), '0.75');
     expect(_fieldText(tester, 'candidate_workers'), '3');
     expect(_fieldText(tester, 'stream_timestamp_tolerance_sec'), '0.0');
@@ -221,7 +221,6 @@ void main() {
     );
     await state.paramsV2.load();
     await tester.pumpAndSettle();
-    expect(_fieldText(tester, 'candidate_target_sec'), '66');
     expect(_fieldText(tester, 'statement_pause_sec'), '0.95');
     expect(_fieldText(tester, 'candidate_workers'), '4');
     expect(find.textContaining('本地视觉'), findsNothing);
@@ -368,9 +367,6 @@ void main() {
       'statement_pause_sec': '0.85',
       'long_shot_step_sec': '25',
       'max_context_expansion_sec': '12',
-      'candidate_min_sec': '24',
-      'candidate_target_sec': '64',
-      'candidate_max_sec': '128',
       'max_event_duration_sec': '140',
       'min_candidate_start_gap_sec': '18',
       'max_highlights_per_episode': '5',
@@ -392,9 +388,6 @@ void main() {
     }
     expect(analysis['statement_pause_sec'], 0.85);
     expect(analysis['long_shot_step_sec'], 25.0);
-    expect(analysis['candidate_min_sec'], 24.0);
-    expect(analysis['candidate_target_sec'], 64.0);
-    expect(analysis['candidate_max_sec'], 128.0);
     expect(analysis['max_event_duration_sec'], 140.0);
     expect(analysis['min_candidate_start_gap_sec'], 18.0);
     expect(analysis['max_highlights_per_episode'], 5);

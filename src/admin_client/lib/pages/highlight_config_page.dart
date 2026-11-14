@@ -29,7 +29,7 @@ class HighlightConfigPage extends StatelessWidget {
           ConfigWorkspaceSection(
             id: 'highlight-export',
             title: '导出时长策略',
-            caption: '服务器共享策略 · 约束最终成片时长上下限；直裁模式下同时接管候选窗口上下限',
+            caption: '服务器共享策略 · 成片时长区间同时决定候选窗口上下限',
             icon: Icons.timer_outlined,
             accent: AppAccent.info,
             child: HighlightExportSection(store: store),
@@ -48,7 +48,7 @@ class HighlightConfigPage extends StatelessWidget {
           ConfigWorkspaceSection(
             id: 'highlight-window',
             title: '音频候选窗口与安全边界',
-            caption: '候选时长、停顿切分与上下文外扩边界',
+            caption: '停顿切分、上下文外扩与安全边界；候选窗口上下限由导出区间推算',
             icon: Icons.straighten,
             accent: AppAccent.info,
             child: HighlightConfigSection(

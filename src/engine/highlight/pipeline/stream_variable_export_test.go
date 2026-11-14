@@ -56,8 +56,8 @@ func TestAnalyzeStreamingVariableExportReviewsWithCompleteEpisodePrefix(t *testi
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(observations) != 4 {
-		t.Fatalf("review count=%d, want 4", len(observations))
+	if len(observations) != 2 {
+		t.Fatalf("review count=%d, want 2", len(observations))
 	}
 	for _, got := range observations {
 		if got.transcriptItems != 4 || got.coverageEnd != 150 {

@@ -9,10 +9,10 @@ import 'package:fengshen_user_client/modes/traditional/models.dart';
 import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 
-/// 高光页 = 管理版高光配置 UI 的可编辑子集:三个分区(导出时长策略/质量与选取/
-/// 音频候选窗口与安全边界)经通用 config 工作区渲染,分区控件与管理版逐字同构。
-/// 本机环境(Whisper/VAD 路径)与模型中心不属管理版配置 UI,已从本页移除;
-/// 编辑只写 config.json 本地覆盖域,不再触碰 highlight-config 档案。
+/// 高光页 = 管理版高光配置 UI 的可编辑子集:两个分区(导出时长策略/质量与选取)
+/// 经通用 config 工作区渲染,分区控件与管理版逐字同构。候选窗口上下限由成片
+/// 时长区间推算,不再单列配置;本机环境(Whisper/VAD 路径)与模型中心不属管理版
+/// 配置 UI,已从本页移除;编辑只写 config.json 本地覆盖域,不再触碰 highlight-config 档案。
 class _HighlightPageClient extends EngineClient {
   int configWrites = 0;
   Map<String, dynamic>? lastConfig;
@@ -28,7 +28,7 @@ class _HighlightPageClient extends EngineClient {
 }
 
 void main() {
-  testWidgets('高光页渲染管理版同款三分区,移除本机环境与模型卡片', (t) async {
+  testWidgets('高光页渲染管理版同款两分区,移除本机环境与模型卡片', (t) async {
     t.view.physicalSize = const Size(1400, 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -43,9 +43,9 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    // 通用配置工作区(非独立卡片页)渲染三个管理版同名分区。
+    // 通用配置工作区(非独立卡片页)渲染两个管理版同名分区。
     expect(find.byKey(const ValueKey('config-body-highlight')), findsOneWidget);
-    for (final title in ['导出时长策略', '质量与选取', '音频候选窗口与安全边界']) {
+    for (final title in ['导出时长策略', '质量与选取']) {
       expect(find.byKey(Key('config-group-toggle-$title')), findsOneWidget,
           reason: title);
     }
@@ -55,7 +55,6 @@ void main() {
     for (final label in [
       '成片时长区间',
       '高光质量门槛', '完整度门槛', '每集最少高光数', '每集最多高光数',
-      '候选最短秒数', '候选目标秒数', '候选最长秒数',
       '跳过评分（全部候选出片）',
     ]) {
       expect(find.textContaining(label, findRichText: true), findsWidgets,
@@ -64,7 +63,6 @@ void main() {
     // 与管理版同形态:缺项以默认表回显(全彩滑杆+数值),不淡化/不留空/不挂"沿用服务器"。
     expect(find.text('沿用服务器'), findsNothing);
     expect(find.text('0.6'), findsOneWidget);
-    expect(find.text('10'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('60'), findsOneWidget);
     // 本机环境与模型卡片已移除:Whisper/VAD 路径标签、旧卡片与旧编辑控件均不在。

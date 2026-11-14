@@ -34,9 +34,6 @@ const _qualityKeys = <String>[
 ];
 
 const _windowKeys = <String>[
-  'candidate_min_sec',
-  'candidate_target_sec',
-  'candidate_max_sec',
   'long_shot_step_sec',
   'min_candidate_start_gap_sec',
   'statement_pause_sec',
@@ -92,12 +89,6 @@ const highlightFieldDefs = <String, FieldDef>{
       sliderMin: 0, sliderMax: 50, hardMin: 0, hardMax: 1000, rangeInteger: true, hint: '0=不限'),
   'candidate_workers': FieldDef('candidate_workers', '候选并发', FieldKind.slider,
       sliderMin: 1, sliderMax: 4, hardMin: 1, hardMax: 4, rangeInteger: true),
-  'candidate_min_sec': FieldDef('candidate_min_sec', '候选最短秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
-  'candidate_target_sec': FieldDef('candidate_target_sec', '候选目标秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
-  'candidate_max_sec': FieldDef('candidate_max_sec', '候选最长秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 120, hardMin: 0, hardMax: 1200, unit: '秒'),
   'long_shot_step_sec': FieldDef('long_shot_step_sec', '长语音窗口步长', FieldKind.slider,
       sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
   'min_candidate_start_gap_sec': FieldDef('min_candidate_start_gap_sec', '候选起点最小间隔', FieldKind.slider,
@@ -315,7 +306,7 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
         ]),
         const SizedBox(height: 6),
         Text(
-          '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限；成片时长区间同时接管候选窗口上下限。',
+          '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限。',
           style: TextStyle(fontSize: 12, color: t.faint),
         ),
       ]),

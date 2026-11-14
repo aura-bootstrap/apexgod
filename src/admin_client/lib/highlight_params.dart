@@ -46,9 +46,6 @@ const highlightExtendedConfigKeys = <String>[
 const highlightAnalysisDefaults = <String, Object>{
   'min_highlight_score': 0.60,
   'min_completeness_score': 0.70,
-  'candidate_min_sec': 10,
-  'candidate_target_sec': 12,
-  'candidate_max_sec': 15,
   'long_shot_step_sec': 10,
   'min_candidate_start_gap_sec': 5,
   'statement_pause_sec': 0.6,

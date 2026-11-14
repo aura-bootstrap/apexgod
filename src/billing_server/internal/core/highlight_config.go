@@ -121,7 +121,7 @@ type HighlightConfig struct {
 	TimeoutSec                  int               `json:"timeout_sec"`
 	VisionEnabled               bool              `json:"vision_enabled"`
 	// ScoringSelectionDisabled 开启后跳过评分，把每个候选窗口直裁当高光，忽略总目标
-	// 与每集上限；引擎侧设置了导出时长上下限时，上下限接管候选窗口上下限。
+	// 与每集上限。候选窗口上下限由引擎按导出时长区间统一推算。
 	// 反向 bool + omitempty：关闭时不出现在 wire 上，历史哈希与旧客户端
 	// 的严格解码均不受影响，只有显式开启才下发。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`

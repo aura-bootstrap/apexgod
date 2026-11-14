@@ -118,7 +118,7 @@ void main() {
     expect(exportText(t, 'max'), '60');
   });
 
-  testWidgets('流式链显示全部 41 个滑杆数值字段 + 1 个时长区间', (t) async {
+  testWidgets('流式链显示全部 38 个滑杆数值字段 + 1 个时长区间', (t) async {
     await _pumpSection(t, chain: highlightAudioTextStreamChain);
     expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     expect(find.byKey(const Key('highlight-field-max_candidates_per_episode')),
@@ -127,7 +127,7 @@ void main() {
         findsOneWidget);
     expect(find.byKey(const Key('highlight-field-overlap_min_confidence')),
         findsOneWidget);
-    expect(find.byType(SliderNumberField), findsNWidgets(41));
+    expect(find.byType(SliderNumberField), findsNWidgets(38));
     expect(find.byType(RangeField), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
   });

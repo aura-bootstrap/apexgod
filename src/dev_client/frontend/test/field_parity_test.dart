@@ -73,12 +73,12 @@ void main() {
         'GPU 色彩流水线');
   });
 
-  test('高光 41 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
+  test('高光 38 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
     final src = _readRepoFile('../../admin_client/lib/highlight_params.dart');
     final adminDefaults = _parseNumMap(src, 'highlightAnalysisDefaults');
     final adminExtended = _parseStringList(src, 'highlightExtendedConfigKeys');
     final adminExport = _parseNumMap(src, 'highlightExportDefaults');
-    expect(adminDefaults, hasLength(41));
+    expect(adminDefaults, hasLength(38));
     expect(adminExtended, hasLength(23));
     expect(adminExtended.toSet().difference(adminDefaults.keys.toSet()), isEmpty,
         reason: '扩展键必须都在分析默认表内');

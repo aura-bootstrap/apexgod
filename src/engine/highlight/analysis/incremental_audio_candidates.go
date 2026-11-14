@@ -116,9 +116,17 @@ func (b *IncrementalAudioCandidates) finalizeReady() ([]AudioCandidate, error) {
 	newCandidates := make([]AudioCandidate, 0)
 	for index := len(b.finalized); index < len(all); index++ {
 		candidate := all[index]
-		if !b.final && b.committedThrough+1e-9 < candidate.Segment.EndSec+
-			b.options.Analysis.MaxContextExpansionSec+b.options.Analysis.MaxTrailSec {
-			break
+		if !b.final {
+			if b.committedThrough+1e-9 < candidate.Segment.EndSec+
+				b.options.Analysis.MaxContextExpansionSec+b.options.Analysis.MaxTrailSec {
+				break
+			}
+			// 已公布候选不得再变：只有达到目标长度的尾部窗口边界才确定（合并按目标
+			// 封口，长块定窗满窗后不再延伸）。不足目标的尾窗仍可能被后续语句延长，
+			// 只能留到最终 Flush 公布；非尾部候选由既有输入决定，保持原边界。
+			if index == len(all)-1 && candidate.Segment.EndSec-candidate.Segment.StartSec+1e-9 < b.options.Analysis.CandidateTargetSec {
+				break
+			}
 		}
 		b.finalized = append(b.finalized, cloneIncrementalAudioCandidate(candidate))
 		newCandidates = append(newCandidates, cloneIncrementalAudioCandidate(candidate))

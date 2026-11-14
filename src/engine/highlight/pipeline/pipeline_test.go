@@ -362,13 +362,15 @@ func TestAnalyzeScoringSelectionDisabledAdmitsAllCandidatesWithoutScoring(t *tes
 	}
 }
 
-func TestNormalizeOptionsDirectCutExportBoundsTakeOverCandidateWindow(t *testing.T) {
+func TestNormalizeOptionsDerivesCandidateWindowFromExportBounds(t *testing.T) {
 	streamLike := analysis.DefaultOptions()
 	streamLike.CandidateMinSec = 10
 	streamLike.CandidateTargetSec = 12
 	streamLike.CandidateMaxSec = 15
 	streamLike.LongShotStepSec = 10
 	streamLike.MinCandidateStartGapSec = 5
+	shortEvent := analysis.DefaultOptions()
+	shortEvent.MaxEventDurationSec = 30
 	cases := []struct {
 		name                         string
 		analysis                     analysis.Options
@@ -376,14 +378,14 @@ func TestNormalizeOptionsDirectCutExportBoundsTakeOverCandidateWindow(t *testing
 		min, max                     int
 		wantMin, wantTarget, wantMax float64
 		wantStep, wantGap            float64
+		wantEvent                    float64
 	}{
-		{name: "直裁钳高目标", analysis: streamLike, disabled: true, min: 20, max: 40, wantMin: 20, wantTarget: 20, wantMax: 40, wantStep: 10, wantGap: 5},
-		{name: "直裁钳低目标", analysis: streamLike, disabled: true, min: 3, max: 10, wantMin: 3, wantTarget: 10, wantMax: 10, wantStep: 10, wantGap: 5},
-		{name: "直裁窄区间连带钳步长", analysis: streamLike, disabled: true, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 5},
-		{name: "直裁宽区间保留目标", analysis: streamLike, disabled: true, min: 3, max: 60, wantMin: 3, wantTarget: 12, wantMax: 60, wantStep: 10, wantGap: 5},
-		{name: "默认分析参数窄区间钳步长与间隔", analysis: analysis.DefaultOptions(), disabled: true, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 8},
-		{name: "评分路径不接管", analysis: streamLike, disabled: false, min: 3, max: 60, wantMin: 10, wantTarget: 12, wantMax: 15, wantStep: 10, wantGap: 5},
-		{name: "直裁无导出区间不接管", analysis: streamLike, disabled: true, min: 0, max: 0, wantMin: 10, wantTarget: 12, wantMax: 15, wantStep: 10, wantGap: 5},
+		{name: "评分路径按导出区间推算", analysis: streamLike, disabled: false, min: 3, max: 60, wantMin: 3, wantTarget: 60, wantMax: 60, wantStep: 10, wantGap: 5, wantEvent: 136},
+		{name: "直裁路径同规则", analysis: streamLike, disabled: true, min: 20, max: 40, wantMin: 20, wantTarget: 40, wantMax: 40, wantStep: 10, wantGap: 5, wantEvent: 136},
+		{name: "窄区间连带钳步长", analysis: streamLike, disabled: false, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 5, wantEvent: 136},
+		{name: "默认分析参数窄区间钳步长与间隔", analysis: analysis.DefaultOptions(), disabled: false, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 8, wantEvent: 136},
+		{name: "事件上限抬到导出上限", analysis: shortEvent, disabled: false, min: 3, max: 60, wantMin: 3, wantTarget: 60, wantMax: 60, wantStep: 30, wantGap: 20, wantEvent: 60},
+		{name: "无导出区间保持配置值", analysis: streamLike, disabled: false, min: 0, max: 0, wantMin: 10, wantTarget: 12, wantMax: 15, wantStep: 10, wantGap: 5, wantEvent: 136},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -399,12 +401,12 @@ func TestNormalizeOptionsDirectCutExportBoundsTakeOverCandidateWindow(t *testing
 			}
 			got := normalized.Analysis
 			if got.CandidateMinSec != tc.wantMin || got.CandidateTargetSec != tc.wantTarget || got.CandidateMaxSec != tc.wantMax ||
-				got.LongShotStepSec != tc.wantStep || got.MinCandidateStartGapSec != tc.wantGap {
-				t.Fatalf("候选窗口接管结果错误: min=%g target=%g max=%g step=%g gap=%g", got.CandidateMinSec, got.CandidateTargetSec, got.CandidateMaxSec, got.LongShotStepSec, got.MinCandidateStartGapSec)
+				got.LongShotStepSec != tc.wantStep || got.MinCandidateStartGapSec != tc.wantGap || got.MaxEventDurationSec != tc.wantEvent {
+				t.Fatalf("候选窗口推算结果错误: min=%g target=%g max=%g step=%g gap=%g event=%g", got.CandidateMinSec, got.CandidateTargetSec, got.CandidateMaxSec, got.LongShotStepSec, got.MinCandidateStartGapSec, got.MaxEventDurationSec)
 			}
 			again, err := NormalizeOptions(normalized)
 			if err != nil || !reflect.DeepEqual(again, normalized) {
-				t.Fatalf("接管后归一化不再幂等: err=%v", err)
+				t.Fatalf("推算后归一化不再幂等: err=%v", err)
 			}
 		})
 	}

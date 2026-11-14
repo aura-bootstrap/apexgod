@@ -7,11 +7,11 @@ import '../../../theme.dart';
 import 'param_field.dart';
 
 /// 高光配置子块(管理版 HighlightConfigSection 的用户版子集副本):仅暴露用户可
-/// 本地覆盖的 quality/window 两组,字段控件/排版与管理版逐字同构(滑杆+数值框);
-/// 流式 ASR 与本地音频检测属服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
+/// 本地覆盖的 quality 组,字段控件/排版与管理版逐字同构(滑杆+数值框);
+/// 候选窗口上下限由成片时长区间推算,用户版不呈现;流式 ASR 与本地音频检测属
+/// 服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
 /// 稀疏覆盖语义保留:缺项=沿用服务器,界面以默认表回显(与管理版同形态,不淡化不留空);
 /// 一旦拖动/输入即产生本地覆盖,右上角"恢复沿用"可清回缺项。
-enum HighlightConfigGroup { quality, window }
 
 /// 高光数值指标的滑杆定义:管理版 highlight_config_section.highlightFieldDefs 的
 /// 用户版子集,条目逐字一致。sliderMin/Max 是推荐行程,hardMin/Max 放宽到物理极限。
@@ -24,22 +24,11 @@ const highlightFieldDefs = <String, FieldDef>{
       sliderMin: 0, sliderMax: 10, hardMin: 0, hardMax: 100, rangeInteger: true),
   'max_highlights_per_episode': FieldDef('max_highlights_per_episode', '每集最多高光数', FieldKind.slider,
       sliderMin: 0, sliderMax: 20, hardMin: 0, hardMax: 200, rangeInteger: true),
-  'candidate_min_sec': FieldDef('candidate_min_sec', '候选最短秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
-  'candidate_target_sec': FieldDef('candidate_target_sec', '候选目标秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
-  'candidate_max_sec': FieldDef('candidate_max_sec', '候选最长秒数', FieldKind.slider,
-      sliderMin: 1, sliderMax: 120, hardMin: 0, hardMax: 1200, unit: '秒'),
 };
 
 class HighlightConfigSection extends StatefulWidget {
   final AppState state;
-  final HighlightConfigGroup group;
-  const HighlightConfigSection({
-    super.key,
-    required this.state,
-    required this.group,
-  });
+  const HighlightConfigSection({super.key, required this.state});
 
   @override
   State<HighlightConfigSection> createState() => _HighlightConfigSectionState();
@@ -76,14 +65,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   @override
   Widget build(BuildContext context) {
-    return switch (widget.group) {
-      HighlightConfigGroup.quality => _qualityGroup(),
-      HighlightConfigGroup.window => _fields([
-          _numberField('candidate_min_sec'),
-          _numberField('candidate_target_sec'),
-          _numberField('candidate_max_sec'),
-        ]),
-    };
+    return _qualityGroup();
   }
 
   Widget _qualityGroup() {

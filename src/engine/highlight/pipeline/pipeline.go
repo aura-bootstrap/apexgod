@@ -36,10 +36,8 @@ type Options struct {
 	MaxCandidatesPerEpisode int
 	// ScoringSelectionDisabled skips llama scoring and admits every candidate
 	// window as an unscored direct-cut highlight, ignoring the global target and
-	// the per-episode cap. Transcription still runs to generate candidates. When
-	// variable export bounds are set, they take over the candidate window bounds
-	// because the direct-cut clip is the candidate window itself. The zero value
-	// keeps the normal scoring-selection route.
+	// the per-episode cap. Transcription still runs to generate candidates. The
+	// zero value keeps the normal scoring-selection route.
 	ScoringSelectionDisabled bool
 	Analysis                 analysis.Options
 	// Stream tunes stable-prefix publication for audio_text_stream_v1 only.
@@ -696,15 +694,17 @@ func normalizeOptions(options Options) (Options, error) {
 		return Options{}, fmt.Errorf("评分门槛无效")
 	}
 	options.Analysis = options.Analysis.WithDefaults()
-	if options.ScoringSelectionDisabled && options.ExportMinDurationSec > 0 && options.ExportMaxDurationSec > 0 {
-		// 直裁成片即候选窗口本身：导出上下限接管候选上下限，目标秒数钳入区间，
-		// 保证未经规划器裁剪的成片也落在导出策略内。步长与起点间隔随之钳制，
-		// 否则收窄后的窗口会违反 long_shot_step_sec<=target、gap<=max 的校验。
+	if options.ExportMinDurationSec > 0 && options.ExportMaxDurationSec > 0 {
+		// 候选窗口不再单独配置：上下限直接取成片时长区间，目标取上限，
+		// 保证区间内的完整事件都能被候选窗口容纳（直裁时窗口即成的片）。
+		// 步长、起点间隔与事件上限随区间钳制，否则收窄后的窗口会违反
+		// long_shot_step_sec<=target、gap<=max、max_event_duration_sec>=max 的校验。
 		options.Analysis.CandidateMinSec = float64(options.ExportMinDurationSec)
 		options.Analysis.CandidateMaxSec = float64(options.ExportMaxDurationSec)
-		options.Analysis.CandidateTargetSec = math.Min(math.Max(options.Analysis.CandidateTargetSec, options.Analysis.CandidateMinSec), options.Analysis.CandidateMaxSec)
+		options.Analysis.CandidateTargetSec = options.Analysis.CandidateMaxSec
 		options.Analysis.LongShotStepSec = math.Min(options.Analysis.LongShotStepSec, options.Analysis.CandidateTargetSec)
 		options.Analysis.MinCandidateStartGapSec = math.Min(options.Analysis.MinCandidateStartGapSec, options.Analysis.CandidateMaxSec)
+		options.Analysis.MaxEventDurationSec = math.Max(options.Analysis.MaxEventDurationSec, options.Analysis.CandidateMaxSec)
 	}
 	if err := options.Analysis.Validate(); err != nil {
 		return Options{}, fmt.Errorf("高光分析参数无效: %w", err)

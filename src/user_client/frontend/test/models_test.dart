@@ -172,7 +172,7 @@ void main() {
     expect(page.serverManaged, isFalse);
     // 分区标题与管理版高光配置页逐字一致(用户版仅取可本地覆盖的三块)。
     expect(page.groups.map((g) => g.title),
-        ['导出时长策略', '质量与选取', '音频候选窗口与安全边界']);
+        ['导出时长策略', '质量与选取']);
     // 分组字段留空:实际控件由 config_page 注入管理版同款分区组件
     // (HighlightExportSection / HighlightConfigSection),不再用 FieldDef 渲染。
     expect(page.groups.expand((g) => g.fields), isEmpty);
