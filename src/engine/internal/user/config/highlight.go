@@ -325,6 +325,29 @@ func DefaultHighlightCore() HighlightCfg {
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
 
+// validateHighlightLocalPaths 校验本机 Whisper 路径配对。prefix 区分两个入口的
+// 字段命名：config.json 用 highlight.local.，高光档案用 local.。
+func validateHighlightLocalPaths(local HighlightLocalCfg, prefix string) []FieldError {
+	cli := strings.TrimSpace(local.WhisperCLIPath)
+	stream := strings.TrimSpace(local.WhisperStreamCLIPath)
+	model := strings.TrimSpace(local.WhisperModelPath)
+	var errs []FieldError
+	add := func(field, msg string) { errs = append(errs, FieldError{Field: prefix + field, Msg: msg}) }
+	if cli != "" && model == "" {
+		add("whisper_cli_path", "Whisper CLI 与模型路径须同时填写")
+	}
+	if stream != "" && model == "" {
+		add("whisper_stream_cli_path", "流式 Whisper CLI 需要同时填写 whisper_model_path")
+	}
+	if model != "" && cli == "" && stream == "" {
+		add("whisper_model_path", "Whisper 模型路径须搭配批处理或流式 Whisper CLI")
+	}
+	if strings.TrimSpace(local.VADModelPath) != "" && cli == "" && stream == "" {
+		add("vad_model_path", "配置 VAD 前须同时填写 Whisper CLI 与模型路径")
+	}
+	return errs
+}
+
 func (c *Config) validateHighlight() []FieldError {
 	var errs []FieldError
 	add := func(field, msg string) { errs = append(errs, FieldError{Field: field, Msg: msg}) }
@@ -336,6 +359,7 @@ func (c *Config) validateHighlight() []FieldError {
 		if !finite(local.SceneThreshold) || local.SceneThreshold < 0.05 || local.SceneThreshold > 0.95 {
 			add("highlight.local.scene_threshold", "镜头阈值须为 0.05..0.95 的有限数")
 		}
+		errs = append(errs, validateHighlightLocalPaths(local, "highlight.local.")...)
 	}
 
 	a := c.Highlight.Analysis

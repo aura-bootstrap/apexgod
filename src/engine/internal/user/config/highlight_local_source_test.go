@@ -1,0 +1,237 @@
+package config
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"fengshen-slicer/engine/highlight/domain"
+)
+
+func writeHighlightArchive(t *testing.T, root string, archived HighlightConfig) {
+	t.Helper()
+	raw, err := json.Marshal(archived)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "highlight-config.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func highlightLocalEnvFixture() HighlightLocalCfg {
+	return HighlightLocalCfg{
+		SubtitleEnabled: false, TranscriptCacheDir: "custom-cache",
+		WhisperCLIPath: `W:\bin\whisper-cli.exe`, WhisperModelPath: `W:\models\ggml.bin`,
+		WhisperThreads: 9, SceneThreshold: 0.42,
+	}
+}
+
+// 本机环境与成片时长覆盖只允许有一个真值源：config.json。档案里的历史副本既不
+// 参与运行时取值，也不再写盘——否则同一字段又会有两个来源。
+func TestHighlightLocalEnvReadsConfigJSONNotArchive(t *testing.T) {
+	root := t.TempDir()
+	local := DefaultLocal()
+	local.Highlight.Local = highlightLocalEnvFixture()
+	override := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 40}}
+	local.HighlightExportOverride = &override
+	if err := local.Save(filepath.Join(root, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	archived := validStreamHighlightConfig()
+	archived.Local = DefaultHighlightLocal()
+	stale := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
+	archived.Export = &stale
+	writeHighlightArchive(t, root, archived)
+
+	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
+	loaded, err := manager.LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Local != local.Highlight.Local {
+		t.Fatalf("本机环境未取 config.json: %+v", loaded.Local)
+	}
+	if loaded.Export == nil || *loaded.Export != override {
+		t.Fatalf("成片时长覆盖未取 config.json: %+v", loaded.Export)
+	}
+
+	saved, _, err := manager.Save(context.Background(), loaded, "")
+	if err != nil {
+		t.Fatalf("读穿值回存失败: %v", err)
+	}
+	if saved.Local != local.Highlight.Local || saved.Export == nil || *saved.Export != override {
+		t.Fatalf("保存响应丢失读穿值: %+v %+v", saved.Local, saved.Export)
+	}
+	raw, err := os.ReadFile(manager.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"local":`, `"export":`} {
+		if strings.Contains(string(raw), key) {
+			t.Fatalf("档案仍持久化 %s: %s", key, raw)
+		}
+	}
+}
+
+// 历史档案的本机环境一次性搬进 config.json；搬完用户再编辑，档案不得回写覆盖。
+func TestHighlightArchiveMigratesLocalEnvIntoConfigJSONOnce(t *testing.T) {
+	root := t.TempDir()
+	if err := DefaultLocal().Save(filepath.Join(root, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	archived := validStreamHighlightConfig()
+	archived.Local = highlightLocalEnvFixture()
+	archived.Local.TranscriptCacheDir = "legacy-cache"
+	migrated := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 4, Max: 30, Default: 30}}
+	archived.Export = &migrated
+	writeHighlightArchive(t, root, archived)
+
+	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
+	if _, err := manager.LoadPublic(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(filepath.Join(root, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Highlight.Local != archived.Local {
+		t.Fatalf("历史本机环境未迁入 config.json: %+v", cfg.Highlight.Local)
+	}
+	if cfg.HighlightExportOverride == nil || *cfg.HighlightExportOverride != migrated {
+		t.Fatalf("历史成片时长未迁入 config.json: %+v", cfg.HighlightExportOverride)
+	}
+
+	cfg.Highlight.Local.WhisperThreads = 11
+	if err := cfg.Save(filepath.Join(root, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	again, err := manager.LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Local.WhisperThreads != 11 {
+		t.Fatalf("档案回写覆盖了用户显式编辑: %+v", again.Local)
+	}
+}
+
+// config.json 已被用户编辑时，历史档案的值不得覆盖它——迁移只补空，不抢真值。
+func TestHighlightArchiveMigrationKeepsExplicitConfigJSON(t *testing.T) {
+	root := t.TempDir()
+	local := DefaultLocal()
+	local.Highlight.Local.WhisperThreads = 12
+	explicit := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 6, Max: 20, Default: 20}}
+	local.HighlightExportOverride = &explicit
+	if err := local.Save(filepath.Join(root, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	archived := validStreamHighlightConfig()
+	archived.Local = highlightLocalEnvFixture()
+	stale := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
+	archived.Export = &stale
+	writeHighlightArchive(t, root, archived)
+
+	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
+	loaded, err := manager.LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Local.WhisperThreads != 12 || loaded.Local.TranscriptCacheDir != "highlight-cache" {
+		t.Fatalf("档案覆盖了已编辑的 config.json: %+v", loaded.Local)
+	}
+	if loaded.Export == nil || *loaded.Export != explicit {
+		t.Fatalf("档案覆盖了已编辑的成片时长: %+v", loaded.Export)
+	}
+}
+
+// 档案缺失(全新安装)时本机环境同样取 config.json，而不是结构体零值。
+func TestHighlightLocalEnvWithoutArchive(t *testing.T) {
+	root := t.TempDir()
+	local := DefaultLocal()
+	local.Highlight.Local = highlightLocalEnvFixture()
+	if err := local.Save(filepath.Join(root, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
+	loaded, _, _, err := manager.LoadStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Local != local.Highlight.Local {
+		t.Fatalf("无档案时本机环境未取 config.json: %+v", loaded.Local)
+	}
+	if loaded.Export != nil {
+		t.Fatalf("无覆盖时不得凭空产生成片时长: %+v", loaded.Export)
+	}
+}
+
+// 流式 CLI 路径与批处理路径同属本机环境：config.json 必须无损往返，
+// 历史档案里的流式路径也要能迁进来(omitempty 不得让它在投影里被丢弃)。
+func TestHighlightStreamCLIPathRoundTripsConfigJSON(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "config.json")
+	local := DefaultLocal()
+	local.Highlight.Local = highlightLocalEnvFixture()
+	local.Highlight.Local.WhisperStreamCLIPath = `W:\bin\whisper-stream-cli.exe`
+	if err := local.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Highlight.Local != local.Highlight.Local {
+		t.Fatalf("流式 CLI 路径未无损往返: %+v", reloaded.Highlight.Local)
+	}
+
+	archived := validStreamHighlightConfig()
+	archived.Local = local.Highlight.Local
+	fresh := t.TempDir()
+	if err := DefaultLocal().Save(filepath.Join(fresh, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	writeHighlightArchive(t, fresh, archived)
+	manager := NewHighlightConfigManager(fresh, newCountingHighlightSecretStore())
+	if _, err := manager.LoadPublic(); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := Load(filepath.Join(fresh, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if migrated.Highlight.Local.WhisperStreamCLIPath != archived.Local.WhisperStreamCLIPath {
+		t.Fatalf("历史流式 CLI 路径未迁入 config.json: %+v", migrated.Highlight.Local)
+	}
+}
+
+// 本机 Whisper 路径配对由 config.json 入口把关：单独填 CLI 或 VAD 必须被拒，
+// 字段名带 highlight.local. 前缀供配置页定位。
+func TestHighlightLocalPathPairingValidatedOnConfigSave(t *testing.T) {
+	cfg := DefaultLocal()
+	cfg.Highlight.Local.WhisperCLIPath = `W:\bin\whisper-cli.exe`
+	errs := cfg.ValidateForSave()
+	if len(errs) == 0 {
+		t.Fatal("单独 CLI 路径未被 config.json 校验拒绝")
+	}
+	if errs[0].Field != "highlight.local.whisper_cli_path" || !strings.Contains(errs[0].Msg, "须同时填写") {
+		t.Fatalf("配对错误字段或文案不符: %+v", errs[0])
+	}
+	cfg.Highlight.Local.WhisperModelPath = `W:\models\ggml.bin`
+	cfg.Highlight.Local.VADModelPath = `W:\models\silero.bin`
+	for _, e := range cfg.ValidateForSave() {
+		if strings.HasPrefix(e.Field, "highlight.local.") {
+			t.Fatalf("完整路径不应被拒: %+v", e)
+		}
+	}
+	cfg.Highlight.Local.WhisperCLIPath = ""
+	cfg.Highlight.Local.WhisperStreamCLIPath = `W:\bin\whisper-stream-cli.exe`
+	for _, e := range cfg.ValidateForSave() {
+		if strings.HasPrefix(e.Field, "highlight.local.") {
+			t.Fatalf("流式 CLI 搭配模型应合法: %+v", e)
+		}
+	}
+}

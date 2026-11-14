@@ -24,7 +24,7 @@ void main() {
     expect(stored.isLegacy, isTrue);
   });
   for (final cloud in [false, true]) {
-    testWidgets('${cloud ? '云端' : '本地'}隐藏接入且 Whisper 保存保留历史与秘密引用', (t) async {
+    testWidgets('${cloud ? '云端' : '本地'}卡片只读:隐藏接入控件且不写档案', (t) async {
       t.view.physicalSize = const Size(1400, 1200);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
@@ -78,6 +78,8 @@ void main() {
         'highlight-provider', 'highlight-new-cloud', 'highlight-key-visibility',
         'highlight-cloud-base-url', 'highlight-cloud-model',
         'highlight-cloud-timeout', 'highlight-cloud-readonly-note',
+        'highlight-whisper-cli-path', 'highlight-whisper-model-path',
+        'highlight-vad-model-path', 'highlight-config-save-state',
       ]) {
         expect(find.byKey(Key(key)), findsNothing, reason: key);
       }
@@ -88,28 +90,14 @@ void main() {
       if (!cloud) {
         expect(find.textContaining('本版本暂停接入'), findsOneWidget);
       }
-      await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
-      await t.pump(const Duration(seconds: 1));
-      await t.pumpAndSettle();
-      expect(puts, isEmpty);
-      expect(find.text('Whisper CLI 与模型路径须同时填写'), findsOneWidget);
-      await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
-      await t.pump(const Duration(seconds: 1));
-      await t.pumpAndSettle();
-      expect(puts, hasLength(1));
-      final saved = puts.single['config'] as Map;
-      for (final key in ['scoring', 'model_execution', 'score_route', 'secret_revision', 'local_vision', 'analysis']) {
-        expect(saved[key], original.toJson()[key], reason: key);
-      }
-      expect(saved['local']['whisper_threads'], 4);
-      expect(saved['local']['whisper_cli_path'], r'W:\whisper.exe');
-      expect(puts.single['api_key'], '');
-      expect(puts.single['local_vision_api_key'], '');
-      expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+      // 版本号属档案簿记(乐观锁),不进配置界面;卡片也不再有任何写入口。
+      expect(find.textContaining('配置 v'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(t.takeException(), isNull);
     });
   }
 
-  testWidgets('高光成片子集已移出卡片(并入剪辑页 FieldDef 本地覆盖域)', (t) async {
+  testWidgets('高光成片子集与 Whisper 路径均已移出卡片(并入配置页 FieldDef 覆盖域)', (t) async {
     t.view.physicalSize = const Size(1400, 1200);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -142,24 +130,20 @@ void main() {
       home: Scaffold(body: ListView(children: [HighlightConfigCard(client: client)])),
     ));
     await t.pumpAndSettle();
-    // 时长/每集保底/评分开关不再由卡片编辑(改由配置页 FieldDef 分组管理)。
+    // 时长/每集保底/评分开关与 Whisper 路径都不再由卡片编辑:
+    // 全部并入配置页 FieldDef 的 config.json 本地覆盖域。
     for (final key in [
       'highlight-duration-min', 'highlight-duration-max',
       'highlight-min-per-episode', 'highlight-scoring-selection',
+      'highlight-whisper-cli-path', 'highlight-whisper-model-path',
+      'highlight-vad-model-path',
     ]) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
     expect(find.textContaining('高光成片（本地覆盖）'), findsNothing);
-    // Whisper 路径仍可编辑;仅提交 local 分组,analysis/export 字节不动。
-    await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
-    await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
-    await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle();
-    expect(puts, hasLength(1));
-    final saved = puts.single['config'] as Map;
-    expect(saved['analysis'], original.toJson()['analysis']);
-    expect(saved.containsKey('export'), isFalse);
-    expect(saved['local']['whisper_cli_path'], r'W:\whisper.exe');
+    expect(find.text('本地 Whisper 转写'), findsNothing);
+    expect(puts, isEmpty);
+    expect(stored, original.toJson());
   });
 
   test('历史解码与回环验证仍可用于旧快照，不改变默认路由', () {

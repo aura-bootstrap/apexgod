@@ -34,9 +34,10 @@ import (
 )
 
 const (
-	highlightSimRawMediaMarker = "PRIVATE-RAW-EPISODE-MEDIA-MARKER"
-	highlightSimWhisperMarker  = "PRIVATE-WHISPER-MODEL-MARKER"
-	highlightSimRotatedKey     = "highlightmock-rotated-test-credential"
+	highlightSimRawMediaMarker   = "PRIVATE-RAW-EPISODE-MEDIA-MARKER"
+	highlightSimWhisperMarker    = "PRIVATE-WHISPER-MODEL-MARKER"
+	highlightSimWhisperCLIMarker = "PRIVATE-WHISPER-CLI-MARKER"
+	highlightSimRotatedKey       = "highlightmock-rotated-test-credential"
 )
 
 type highlightSimOptions struct {
@@ -604,6 +605,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	if options.whisperModel {
 		local := config.DefaultLocal()
 		local.Highlight.Local.WhisperModelPath = highlightSimWhisperMarker
+		local.Highlight.Local.WhisperCLIPath = highlightSimWhisperCLIMarker
 		encoded, marshalErr := config.MarshalLocal(local)
 		if marshalErr != nil {
 			t.Fatal(marshalErr)
@@ -927,8 +929,10 @@ func assertHighlightSimSecurity(t *testing.T, fixture *highlightSimFixture, task
 		}
 	}
 	for _, request := range fixture.capture.bodies(true) {
-		if strings.Contains(request, highlightSimWhisperMarker) {
-			t.Fatal("评分请求泄漏了 Whisper 模型路径")
+		for _, marker := range []string{highlightSimWhisperMarker, highlightSimWhisperCLIMarker} {
+			if strings.Contains(request, marker) {
+				t.Fatalf("评分请求泄漏了本机 Whisper 路径: %s", marker)
+			}
 		}
 	}
 	for _, audit := range fixture.auth.snapshotAudits() {

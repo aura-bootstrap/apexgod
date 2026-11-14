@@ -178,7 +178,8 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 高光页(highlight)走剪辑页同款本地覆盖机制:可编辑子集(质量门槛/候选窗口/
 /// 成片时长/评分开关)落 config.json 本地投影(highlight.analysis/export),
 /// 执行时本地值恒胜服务器下发(见后端 config.MergeCore / ApplyHighlightLocalOverride);
-/// Whisper 模型路径仍由独立 highlight-config API 管理(见 HighlightConfigCard)。
+/// 本机 Whisper 路径同属 config.json(highlight.local),与调参项共用同一覆盖层,
+/// 不再经独立 highlight-config API 写入(该档案只保留凭据指针与历史身份)。
 const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
@@ -220,6 +221,16 @@ final configPages = <ConfigPage>[
     ], section: '拼接'),
   ]),
   ConfigPage('highlight', '高光', '管理版高光配置的可编辑子集,本地覆盖服务器下发(仅对新建高光任务生效)', [
+    FieldGroup('本地 Whisper 转写', '转写在本机执行;CLI 与模型同时填写或同时留空,路径不进入云端请求', [
+      FieldDef('highlight.local.whisper_cli_path', 'Whisper CLI 路径', FieldKind.text,
+          hint: '批处理转写后端;与模型路径同时填写或同时留空'),
+      FieldDef('highlight.local.whisper_stream_cli_path', '流式 Whisper CLI 路径', FieldKind.text,
+          hint: '流式转写后端;填写后须同时给出模型路径'),
+      FieldDef('highlight.local.whisper_model_path', 'Whisper 模型路径', FieldKind.text,
+          hint: '须搭配批处理或流式 Whisper CLI'),
+      FieldDef('highlight.local.vad_model_path', 'VAD 模型路径（可选）', FieldKind.text,
+          hint: '配置 VAD 前须同时填写 Whisper CLI 与模型路径'),
+    ]),
     FieldGroup('高光质量门槛', '评分门槛与每集选取数量;本地非空值恒胜服务器下发', [
       FieldDef('highlight.analysis.min_highlight_score', '高光质量门槛', FieldKind.decimal,
           hint: '0～1,越高越严格;留空沿用服务器'),

@@ -575,7 +575,8 @@ var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "sp
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
 	"subtitle_enabled": nil, "transcript_cache_dir": nil,
-	"whisper_cli_path": nil, "whisper_model_path": nil, "vad_model_path": nil,
+	"whisper_cli_path": nil, "whisper_stream_cli_path": nil,
+	"whisper_model_path": nil, "vad_model_path": nil,
 	"whisper_threads": nil, "scene_threshold": nil,
 }
 var highlightAnalysisShape = map[string]any{
@@ -807,6 +808,11 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 	defaults, _ := json.Marshal(DefaultHighlightLocal())
 	var merged map[string]json.RawMessage
 	_ = json.Unmarshal(defaults, &merged)
+	// 流式 CLI 路径带 omitempty(保旧档 canonical 字节),投影里恒补空串占位,
+	// 使本地形状键集完整。
+	if _, ok := merged["whisper_stream_cli_path"]; !ok {
+		merged["whisper_stream_cli_path"] = json.RawMessage(`""`)
+	}
 	if localRaw, ok := highlight["local"]; ok {
 		var local map[string]json.RawMessage
 		if err := json.Unmarshal(localRaw, &local); err == nil && local != nil {

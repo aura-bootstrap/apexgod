@@ -192,20 +192,8 @@ func (c HighlightConfig) Validate() error {
 	if c.Version < 0 {
 		return FieldError{Field: "version", Msg: "不能为负数"}
 	}
-	cliPath := strings.TrimSpace(c.Local.WhisperCLIPath)
-	streamCLIPath := strings.TrimSpace(c.Local.WhisperStreamCLIPath)
-	modelPath := strings.TrimSpace(c.Local.WhisperModelPath)
-	if cliPath != "" && modelPath == "" {
-		return FieldError{Field: "local.whisper_cli_path", Msg: "Whisper CLI 与模型路径须同时填写"}
-	}
-	if streamCLIPath != "" && modelPath == "" {
-		return FieldError{Field: "local.whisper_stream_cli_path", Msg: "流式 Whisper CLI 需要同时填写 whisper_model_path"}
-	}
-	if modelPath != "" && cliPath == "" && streamCLIPath == "" {
-		return FieldError{Field: "local.whisper_model_path", Msg: "Whisper 模型路径须搭配批处理或流式 Whisper CLI"}
-	}
-	if strings.TrimSpace(c.Local.VADModelPath) != "" && cliPath == "" && streamCLIPath == "" {
-		return FieldError{Field: "local.vad_model_path", Msg: "配置 VAD 前须同时填写 Whisper CLI 与模型路径"}
+	if pathErrs := validateHighlightLocalPaths(c.Local, "local."); len(pathErrs) > 0 {
+		return pathErrs[0]
 	}
 	base := Config{Highlight: HighlightCfg{Local: c.Local, Analysis: c.Analysis}}
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) {
