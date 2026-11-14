@@ -138,8 +138,12 @@ func TestDevCenterStartRejectsBeforeSecretManager(t *testing.T) {
 		"schema2 wrapper":  {CenterExecution: &highlight.FrozenCenterExecution{}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			snapshotRaw, marshalErr := json.Marshal(snapshot)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
 			s := &server{}
-			err := s.validateHighlightTaskStart(&config.Config{Highlight: &snapshot})
+			err := s.validateHighlightTaskStart(&config.Config{Highlight: snapshotRaw})
 			if !errors.Is(err, highlight.ErrCenterExecutionNotIntegrated) {
 				t.Errorf("got %v; want explicit not-integrated error", err)
 			}

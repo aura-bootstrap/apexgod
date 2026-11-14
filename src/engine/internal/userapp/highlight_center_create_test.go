@@ -28,10 +28,7 @@ func centerCreateFixture(t *testing.T) (*server, highlightapi.ExportPolicyResolv
 	public.AudioFeatureSchema = domain.AudioFeatureSchemaV1
 	public.PromptVersion = domain.AudioTextPromptV1
 	public.Analysis = config.DefaultHighlightCore().Analysis
-	raw, _ := json.Marshal(public)
-	if err := os.WriteFile(s.highlightManager().Path(), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), public)
 	policy := domain.DraftExportPolicy()
 	_, hash, _ := domain.CanonicalExportPolicy(policy)
 	resolved := highlightapi.ExportPolicyResolveResponse{Policy: policy, PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 1, SHA256: hash}}

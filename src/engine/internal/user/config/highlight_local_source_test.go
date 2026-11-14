@@ -67,14 +67,26 @@ func TestHighlightLocalEnvReadsConfigJSONNotArchive(t *testing.T) {
 	if saved.Local != local.Highlight.Local || saved.Export == nil || *saved.Export != override {
 		t.Fatalf("保存响应丢失读穿值: %+v %+v", saved.Local, saved.Export)
 	}
-	raw, err := os.ReadFile(manager.Path())
+	// 档案已被一次性迁移删除;本机环境/成片时长的唯一真值源是 config.json 的
+	// highlight.local / highlight.export,模型子域不得再携带它们的影子副本。
+	if _, err := os.Stat(filepath.Join(root, "highlight-config.json")); !os.IsNotExist(err) {
+		t.Fatalf("历史档案未被删除: %v", err)
+	}
+	stored, err := Load(manager.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"local":`, `"export":`} {
-		if strings.Contains(string(raw), key) {
-			t.Fatalf("档案仍持久化 %s: %s", key, raw)
-		}
+	if stored.HighlightModel == nil {
+		t.Fatal("迁移后 config.json 缺少 highlight.model")
+	}
+	if stored.HighlightModel.Local != (HighlightLocalCfg{}) || stored.HighlightModel.Export != nil {
+		t.Fatalf("模型子域仍携带本机环境/成片时长影子副本: %+v", stored.HighlightModel)
+	}
+	if stored.Highlight.Local != local.Highlight.Local {
+		t.Fatalf("本机环境真值源被改写: %+v", stored.Highlight.Local)
+	}
+	if stored.HighlightExportOverride == nil || *stored.HighlightExportOverride != override {
+		t.Fatalf("成片时长真值源被改写: %+v", stored.HighlightExportOverride)
 	}
 }
 

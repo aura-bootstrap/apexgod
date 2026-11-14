@@ -55,9 +55,7 @@ func writeHistoricalHighlightArchive(t *testing.T, s *server, public highlight.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.highlightManager().Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightConfigJSON(t, s, raw)
 	return public
 }
 
@@ -198,8 +196,12 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 		t.Fatalf("unsafe/incomplete snapshot: %s", task.ParamsJSON)
 	}
 	fromSnapshot, err := cfgFromTask(task)
-	if err != nil || fromSnapshot.Highlight == nil || fromSnapshot.Highlight.Version != saved.Version {
+	if err != nil || len(fromSnapshot.Highlight) == 0 {
 		t.Fatalf("snapshot restore: %+v err=%v", fromSnapshot.Highlight, err)
+	}
+	frozenExec := snapshotHighlightConfig(t, fromSnapshot)
+	if frozenExec.Version != saved.Version {
+		t.Fatalf("snapshot restore version: %+v", frozenExec)
 	}
 
 	updated := saved
@@ -211,8 +213,9 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fromSnapshot.Highlight.Scoring.Model != "ep-test-model" || fromSnapshot.Highlight.SecretRevision != saved.SecretRevision {
-		t.Fatalf("global edit changed task: %+v", fromSnapshot.Highlight)
+	frozenExec = snapshotHighlightConfig(t, fromSnapshot)
+	if frozenExec.Scoring.Model != "ep-test-model" || frozenExec.SecretRevision != saved.SecretRevision {
+		t.Fatalf("global edit changed task: %+v", frozenExec)
 	}
 	if err := s.validateHighlightTaskStart(fromSnapshot); err != nil {
 		t.Fatalf("fixed old revision should remain usable: %v", err)

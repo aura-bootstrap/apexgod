@@ -81,9 +81,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	if strings.Contains(string(data), "min_highlights_per_episode") {
 		t.Fatalf("历史 audio_text_v1 fixture 仍包含每集保底字段: %s", data)
 	}
-	if err := os.WriteFile(manager.Path(), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, data)
 	loaded, _, err := manager.Load(ctx)
 	if err != nil {
 		t.Fatalf("已保存 audio_text_v1 配置加载失败: %v", err)
@@ -105,9 +103,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	legacy.Version = 7
 	legacy.Scoring.Model = "ep-existing-cloud"
 	legacyData, _ := json.Marshal(legacy)
-	if err := os.WriteFile(manager.Path(), legacyData, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, legacyData)
 	loadedLegacy, _, err := manager.Load(ctx)
 	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != "cloud" || loadedLegacy.ScoreRoute != string(domain.ScoreRouteDirect) {
 		t.Fatalf("legacy 配置被迁移: %+v err=%v", loadedLegacy, err)

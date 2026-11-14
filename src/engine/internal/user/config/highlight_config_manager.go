@@ -15,18 +15,24 @@ import (
 	"fengshen-slicer/engine/highlight/secret"
 )
 
-// HighlightConfigManager 只保存执行身份与本机凭据指针，不再是调参项的配置源。
-// 本机环境(local)与成片时长覆盖(export)的唯一真值源是同目录 config.json；
-// 明文密钥只存在于 Store。
+// HighlightConfigManager 管理版本化高光执行档:唯一落点是同目录 config.json 的
+// highlight.model 子域(执行身份/调参/本机凭据指针)。本机环境(local)与成片时长
+// 覆盖(export)的唯一真值源是 config.json 的 highlight.local / highlight.export,
+// 模型子域落盘时恒剥离这两组,读取时统一读穿叠加。明文密钥只存在于 Store。
+// 旧 highlight-config.json 档案只在首次读取时一次性并入并删除,此后不再读写。
 type HighlightConfigManager struct {
-	path             string
-	secrets          secret.Store
-	localEnvMigrated bool
-	mu               sync.Mutex
+	path        string
+	archivePath string
+	secrets     secret.Store
+	mu          sync.Mutex
 }
 
 func NewHighlightConfigManager(dataRoot string, secrets secret.Store) *HighlightConfigManager {
-	return &HighlightConfigManager{path: filepath.Join(dataRoot, "highlight-config.json"), secrets: secrets}
+	return &HighlightConfigManager{
+		path:        filepath.Join(dataRoot, "config.json"),
+		archivePath: filepath.Join(dataRoot, "highlight-config.json"),
+		secrets:     secrets,
+	}
 }
 
 func highlightConfigDefaultsForStoredJSON(data []byte) HighlightConfig {
@@ -42,64 +48,84 @@ func highlightConfigDefaultsForStoredJSON(data []byte) HighlightConfig {
 
 func (m *HighlightConfigManager) Path() string { return m.path }
 
-func (m *HighlightConfigManager) configJSONPath() string {
-	return filepath.Join(filepath.Dir(m.path), "config.json")
-}
-
 // localEnv 读取 config.json 的本机高光环境与成片时长覆盖。读取失败回落代码默认，
-// 绝不回落档案里的历史副本——否则同一字段又会有两个真值源。
+// 绝不回落模型里的历史副本——否则同一字段又会有两个真值源。
 func (m *HighlightConfigManager) localEnv() (HighlightLocalCfg, *HighlightExportCfg) {
-	cfg, err := Load(m.configJSONPath())
+	cfg, err := Load(m.path)
 	if err != nil {
 		return DefaultHighlightLocal(), nil
 	}
 	return cfg.Highlight.Local, cfg.HighlightExportOverride
 }
 
-// migrateLocalEnvOnce 一次性把历史档案的本机环境与成片时长覆盖搬进 config.json。
-// 只在 config.json 该组仍为出厂默认(用户从未编辑)时搬运，避免覆盖显式设置；
-// 搬完条件不再成立，天然幂等。
-func (m *HighlightConfigManager) migrateLocalEnvOnce(archived HighlightConfig) {
-	if m.localEnvMigrated {
-		return
-	}
-	m.localEnvMigrated = true
-	cfg, err := Load(m.configJSONPath())
-	if err != nil {
-		return
-	}
-	localUntouched := cfg.Highlight.Local == DefaultHighlightLocal()
-	exportUntouched := cfg.HighlightExportOverride == nil
-	changed := false
-	if localUntouched && archived.Local != (HighlightLocalCfg{}) && archived.Local != DefaultHighlightLocal() {
+// foldArchiveLocalEnv 把历史档案的本机环境与成片时长覆盖搬进 config.json。
+// 只在 config.json 该组仍为出厂默认(用户从未编辑)时搬运，避免覆盖显式设置。
+func foldArchiveLocalEnv(cfg *Config, archived HighlightConfig) {
+	if cfg.Highlight.Local == DefaultHighlightLocal() && archived.Local != (HighlightLocalCfg{}) && archived.Local != DefaultHighlightLocal() {
 		cfg.Highlight.Local = archived.Local
-		changed = true
 	}
-	if exportUntouched && archived.Export != nil {
+	if cfg.HighlightExportOverride == nil && archived.Export != nil {
 		override := *archived.Export
 		cfg.HighlightExportOverride = &override
-		changed = true
-	}
-	if changed {
-		_ = cfg.Save(m.configJSONPath())
 	}
 }
 
-// highlightArchiveWithoutLocalEnv 去掉档案里的本机环境与成片时长覆盖：它们的
-// 唯一真值源是 config.json。结构体字段仅为历史档解码与 Ref() 的 canonical 形状
-// 保留，落盘时一律剔除，避免又形成一份影子副本。
-func highlightArchiveWithoutLocalEnv(config HighlightConfig) ([]byte, error) {
-	raw, err := json.Marshal(config)
+// loadModelLocked 从 config.json highlight.model 读取执行档(存储形态:Local 零值、
+// Export 为 nil,调用方统一叠加 localEnv)。模型缺失时尝试一次性迁移旧档案:
+// 严格解码 → 搬运本机环境 → 并入 config.json → 删除档案;迁移失败保留档案如实报错。
+func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
+	cfg, err := Load(m.path)
 	if err != nil {
-		return nil, err
+		return HighlightConfig{}, err
 	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &object); err != nil {
-		return nil, err
+	if cfg.HighlightModel != nil {
+		// 迁移已完成;残留档案(如备份还原)不再被读取,直接清除。
+		_ = os.Remove(m.archivePath)
+		return *cfg.HighlightModel, nil
 	}
-	delete(object, "local")
-	delete(object, "export")
-	return json.Marshal(object)
+	data, err := os.ReadFile(m.archivePath)
+	if os.IsNotExist(err) {
+		return DefaultHighlightConfig(), nil
+	}
+	if err != nil {
+		return HighlightConfig{}, err
+	}
+	archived := highlightConfigDefaultsForStoredJSON(data)
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&archived); err != nil {
+		return HighlightConfig{}, err
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return HighlightConfig{}, fmt.Errorf("高光配置包含多个 JSON 值")
+	}
+	foldArchiveLocalEnv(cfg, archived)
+	stored := archived
+	stored.Local = HighlightLocalCfg{}
+	stored.Export = nil
+	cfg.HighlightModel = &stored
+	if err := cfg.Save(m.path); err != nil {
+		return HighlightConfig{}, err
+	}
+	if err := os.Remove(m.archivePath); err != nil {
+		return HighlightConfig{}, err
+	}
+	return stored, nil
+}
+
+// saveModelLocked 把执行档写回 config.json highlight.model:剥离本机环境与
+// 成片时长覆盖(它们的唯一真值源是 highlight.local / highlight.export)。
+func (m *HighlightConfigManager) saveModelLocked(model HighlightConfig) error {
+	cfg, err := Load(m.path)
+	if err != nil {
+		return err
+	}
+	stored := model
+	stored.Local = HighlightLocalCfg{}
+	stored.Export = nil
+	cfg.HighlightModel = &stored
+	return cfg.Save(m.path)
 }
 
 // LoadPublic reads route metadata only, without consulting the secret store.
@@ -110,26 +136,10 @@ func (m *HighlightConfigManager) LoadPublic() (HighlightConfig, error) {
 }
 
 func (m *HighlightConfigManager) loadPublicLocked() (HighlightConfig, error) {
-	c := DefaultHighlightConfig()
-	data, err := os.ReadFile(m.path)
-	if os.IsNotExist(err) {
-		c.Local, c.Export = m.localEnv()
-		return c, nil
-	}
+	c, err := m.loadModelLocked()
 	if err != nil {
 		return HighlightConfig{}, err
 	}
-	c = highlightConfigDefaultsForStoredJSON(data)
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&c); err != nil {
-		return HighlightConfig{}, err
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return HighlightConfig{}, fmt.Errorf("高光配置包含多个 JSON 值")
-	}
-	m.migrateLocalEnvOnce(c)
 	c.Local, c.Export = m.localEnv()
 	return c, nil
 }
@@ -171,14 +181,14 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
 	}
 	old.Version++
-	if err := writeHighlightConfigAtomic(m.path, old); err != nil {
+	if err := m.saveModelLocked(old); err != nil {
 		return HighlightConfig{}, err
 	}
 	return old, nil
 }
 
-// Load returns public configuration plus local key status. Only a missing file
-// selects the new-install local default; an existing file retains its cloud choice.
+// Load returns public configuration plus local key status. Only a missing model
+// selects the new-install local default; an existing model retains its cloud choice.
 func (m *HighlightConfigManager) Load(ctx context.Context) (HighlightConfig, bool, error) {
 	config, set, _, err := m.LoadStatus(ctx)
 	return config, set, err
@@ -190,29 +200,10 @@ func (m *HighlightConfigManager) LoadStatus(ctx context.Context) (HighlightConfi
 	return m.loadStatusLocked(ctx)
 }
 
-func (m *HighlightConfigManager) loadLocked(ctx context.Context) (HighlightConfig, bool, error) {
-	config, set, _, err := m.loadStatusLocked(ctx)
-	return config, set, err
-}
-
 func (m *HighlightConfigManager) loadStatusLocked(ctx context.Context) (HighlightConfig, bool, bool, error) {
-	config := DefaultHighlightConfig()
-	data, err := os.ReadFile(m.path)
-	if err != nil && !os.IsNotExist(err) {
+	config, err := m.loadModelLocked()
+	if err != nil {
 		return HighlightConfig{}, false, false, err
-	}
-	if err == nil {
-		config = highlightConfigDefaultsForStoredJSON(data)
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return HighlightConfig{}, false, false, fmt.Errorf("高光配置解析失败: %w", err)
-		}
-		var extra any
-		if err := decoder.Decode(&extra); err != io.EOF {
-			return HighlightConfig{}, false, false, fmt.Errorf("高光配置包含多个 JSON 值")
-		}
-		m.migrateLocalEnvOnce(config)
 	}
 	config.Local, config.Export = m.localEnv()
 	if config.ModelExecution == string(domain.ModelExecutionCloud) && (config.SecretRevision != "" || config.LocalVision.SecretRevision != "") {
@@ -340,7 +331,7 @@ func (m *HighlightConfigManager) SaveWithKeys(ctx context.Context, incoming High
 			return HighlightConfig{}, false, false, fmt.Errorf("本地视觉 API Key 修订不可用")
 		}
 	}
-	if err := writeHighlightConfigAtomic(m.path, incoming); err != nil {
+	if err := m.saveModelLocked(incoming); err != nil {
 		return HighlightConfig{}, false, false, err
 	}
 	return incoming, set, visionSet, nil
@@ -419,36 +410,4 @@ func (m *HighlightConfigManager) ResolveLocalVisionSecret(ctx context.Context, s
 		return nil, fmt.Errorf("任务固定本地视觉秘密修订 %s 不可用: %w", snapshot.LocalVision.SecretRevision, err)
 	}
 	return plaintext, nil
-}
-
-func writeHighlightConfigAtomic(path string, config HighlightConfig) error {
-	data, err := highlightArchiveWithoutLocalEnv(config)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".highlight-config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := file.Name()
-	defer os.Remove(tmp)
-	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return replaceHighlightConfigFile(tmp, path)
 }

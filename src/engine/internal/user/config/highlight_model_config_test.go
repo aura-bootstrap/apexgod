@@ -74,10 +74,7 @@ func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *test
 	legacy := legacyHighlightConfigDefaults()
 	legacy.Version = 7
 	legacy.Scoring.Model = "legacy-cloud-model"
-	data, _ := json.Marshal(legacy)
-	if err := os.WriteFile(manager.Path(), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeHighlightArchive(t, root, legacy)
 	loaded, set, err := manager.Load(ctx)
 	if err != nil || set || loaded.Version != 7 || loaded.ModelExecution != string(domain.ModelExecutionCloud) || loaded.Scoring.Model != "legacy-cloud-model" || loaded.Scoring.Provider != HighlightProviderVolcano {
 		t.Fatalf("已有 cloud 被迁移或丢失: %+v set=%t err=%v", loaded, set, err)
@@ -191,17 +188,12 @@ func TestHighlightConfigLocalKeyLifecycleCanonicalVersionAndFixedSnapshot(t *tes
 func TestHighlightConfigCloudSaveUsesNoDeviceSecretAndSnapshotFreezesServerRef(t *testing.T) {
 	ctx := context.Background()
 	secrets := newCountingHighlightSecretStore()
-	manager := NewHighlightConfigManager(t.TempDir(), secrets)
+	root := t.TempDir()
+	manager := NewHighlightConfigManager(root, secrets)
 	cloud := validUserCloudHighlightConfig()
 	// 云端档只以历史档案形式存在:落盘构造,保存入口已收敛本地身份。
 	cloud.Version = 1
-	raw, err := json.Marshal(cloud)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeHighlightArchive(t, root, cloud)
 	saved, err := manager.LoadPublic()
 	if err != nil || saved.Version != 1 || saved.SecretRevision != "" {
 		t.Fatalf("云端历史档读取失败: %+v err=%v", saved, err)

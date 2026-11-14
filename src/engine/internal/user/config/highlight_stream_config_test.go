@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,7 +68,8 @@ func TestFreshInstallDefaultsToStreamChain(t *testing.T) {
 
 func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	ctx := context.Background()
-	manager := NewHighlightConfigManager(t.TempDir(), newCountingHighlightSecretStore())
+	root := t.TempDir()
+	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
 	saved := savedAudioTextV1Config()
 	data, err := json.Marshal(saved)
 	if err != nil {
@@ -83,7 +85,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	if strings.Contains(string(data), "min_highlights_per_episode") {
 		t.Fatalf("历史 audio_text_v1 fixture 仍包含每集保底字段: %s", data)
 	}
-	if err := os.WriteFile(manager.Path(), data, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "highlight-config.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	loaded, _, err := manager.Load(ctx)
@@ -107,10 +109,14 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	legacy.Version = 7
 	legacy.Scoring.Model = "legacy-cloud-model"
 	legacyData, _ := json.Marshal(legacy)
-	if err := os.WriteFile(manager.Path(), legacyData, 0o600); err != nil {
+	// 另一份历史档案用独立根目录:迁移会把模型固化进 config.json,
+	// 同根再投档案会被当作残留清除而非重新读取。
+	legacyRoot := t.TempDir()
+	legacyManager := NewHighlightConfigManager(legacyRoot, newCountingHighlightSecretStore())
+	if err := os.WriteFile(filepath.Join(legacyRoot, "highlight-config.json"), legacyData, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loadedLegacy, _, err := manager.Load(ctx)
+	loadedLegacy, _, err := legacyManager.Load(ctx)
 	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != string(domain.ModelExecutionCloud) {
 		t.Fatalf("legacy 配置被迁移: %+v err=%v", loadedLegacy, err)
 	}
@@ -119,7 +125,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	if loadedLegacy.Analysis != legacyAnalysis {
 		t.Fatalf("legacy 配置继承了音频文本默认值: %+v", loadedLegacy.Analysis)
 	}
-	if _, err := manager.Snapshot(ctx); err == nil {
+	if _, err := legacyManager.Snapshot(ctx); err == nil {
 		t.Fatal("legacy 配置不得直接启动新任务")
 	}
 }

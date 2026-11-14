@@ -38,6 +38,9 @@ type Config struct {
 	// json:"-" 保证不进入完整配方/服务器 schema,也不改变既有配置字节与哈希。
 	HighlightOverride       HighlightLocalOverrideCfg `json:"-"`
 	HighlightExportOverride *HighlightExportCfg       `json:"-"`
+	// HighlightModel 是版本化高光执行档(凭据指针/历史身份/分析调参),唯一落点
+	// config.json highlight.model;任务快照另行冻结 highlight_execution,不携带它。
+	HighlightModel *HighlightConfig `json:"-"`
 }
 type RangeF struct {
 	Min float64 `json:"min"`
@@ -342,7 +345,8 @@ func (c *Config) ZeroizeCore() {
 	highlightLocal := c.Highlight.Local
 	highlightOverride := c.HighlightOverride
 	highlightExportOverride := c.HighlightExportOverride
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride}
+	highlightModel := c.HighlightModel
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride, HighlightModel: highlightModel}
 }
 
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -604,6 +608,42 @@ var highlightLocalOverrideShape = map[string]any{
 var highlightExportShape = map[string]any{
 	"export_duration_seconds": map[string]any{"min": nil, "max": nil, "default": nil},
 }
+
+// highlightModelShape 是版本化高光执行档(config.json highlight.model)的键集。
+// 旧档由一次性迁移并入;流式/本地音频指标与身份字段带 omitempty,故全部子域
+// 按可选宽松形状放行,未知键与类型由随后的严格解码拒绝。
+var highlightModelShape = optionalShape(map[string]any{
+	"version": nil, "secret_revision": nil,
+	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
+	"model_execution": nil, "score_route": nil,
+	"local":        optionalShape(highlightLocalShape),
+	"analysis":     optionalShape(highlightModelAnalysisShape),
+	"scoring":      optionalShape(highlightScoringShape),
+	"local_vision": optionalShape(map[string]any{"enabled": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "secret_revision": nil}),
+	"export":       optionalShape(highlightExportShape),
+})
+
+// highlightModelAnalysisShape = 公开 analysis 子集 + 流式/本地音频指标键。
+var highlightModelAnalysisShape = func() map[string]any {
+	shape := map[string]any{}
+	for key, child := range highlightAnalysisShape {
+		shape[key] = child
+	}
+	for _, key := range []string{
+		"max_candidates_per_episode",
+		"stream_window_sec", "stream_step_sec", "stream_stable_rounds",
+		"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
+		"vad_noise_floor_percentile", "vad_enter_offset_db", "vad_exit_offset_db",
+		"vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs",
+		"vad_enter_frames", "vad_exit_frames",
+		"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
+		"pitch_min_hz", "pitch_max_hz", "pitch_min_rms", "pitch_min_confidence", "pitch_max_zero_crossing_rate",
+		"overlap_min_consecutive_frames", "overlap_min_confidence",
+	} {
+		shape[key] = nil
+	}
+	return shape
+}()
 var coreShape = map[string]any{
 	"master": map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
@@ -856,6 +896,10 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 	if exportRaw, ok := highlight["export"]; ok {
 		result["export"] = exportRaw
 	}
+	// 版本化高光执行档原样透传:键集/类型由 localShape 与严格解码把关。
+	if modelRaw, ok := highlight["model"]; ok {
+		result["model"] = modelRaw
+	}
 	value, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -929,7 +973,7 @@ var localShape = map[string]any{
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay":   coreShape["overlay"],
-	"highlight": map[string]any{"local": highlightLocalShape, "analysis": optionalShape(highlightLocalOverrideShape), "export": optionalShape(highlightExportShape)},
+	"highlight": map[string]any{"local": highlightLocalShape, "analysis": optionalShape(highlightLocalOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
 	"env":       map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
 }
 
@@ -954,6 +998,7 @@ type localProjection struct {
 		Local    HighlightLocalCfg          `json:"local"`
 		Analysis *HighlightLocalOverrideCfg `json:"analysis,omitempty"`
 		Export   *HighlightExportCfg        `json:"export,omitempty"`
+		Model    *HighlightConfig           `json:"model,omitempty"`
 	} `json:"highlight"`
 	Env EnvCfg `json:"env"`
 }
@@ -969,6 +1014,7 @@ func makeLocalProjection(c *Config) localProjection {
 		p.Highlight.Analysis = &override
 	}
 	p.Highlight.Export = c.HighlightExportOverride
+	p.Highlight.Model = c.HighlightModel
 	return p
 }
 
@@ -1012,6 +1058,7 @@ func DecodeLocal(data []byte) (*Config, error) {
 		c.HighlightOverride = *p.Highlight.Analysis
 	}
 	c.HighlightExportOverride = p.Highlight.Export
+	c.HighlightModel = p.Highlight.Model
 	c.Env = p.Env
 	c.ZeroizeCore()
 	return c, nil

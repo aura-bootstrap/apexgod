@@ -22,10 +22,8 @@ func TestURLPolicySaveProtection(t *testing.T) {
 	original.Version = 8
 	original.Scoring.BaseURL = "http://127.0.0.1:12345/noncanonical/"
 	original.SecretRevision = "missing-secret"
-	raw, _ := json.Marshal(original)
-	if err := os.WriteFile(s.highlightManager().Path(), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), original)
+	before, _ := os.ReadFile(s.highlightManager().Path())
 	for _, patch := range []string{
 		`{"config":{"scoring":{"model":"new"}}}`,
 		`{"config":{"scoring":{"base_url":"http://127.0.0.1:5555/v1"}}}`,
@@ -43,7 +41,7 @@ func TestURLPolicySaveProtection(t *testing.T) {
 			t.Fatalf("%s: %d %s", patch, w.Code, w.Body.String())
 		}
 		after, _ := os.ReadFile(s.highlightManager().Path())
-		if string(after) != string(raw) {
+		if string(after) != string(before) {
 			t.Fatal("rejected save changed public config")
 		}
 	}
@@ -100,10 +98,8 @@ func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testi
 	original.Scoring.BaseURL = "https://historical.invalid/custom/"
 	// 隐藏的畸形视觉组既不得阻断读取,也不得被读取归一化。
 	original.LocalVision.BaseURL, original.LocalVision.TimeoutSec = "historical-invalid", 0
-	raw, _ := json.Marshal(original)
-	if err := os.WriteFile(s.highlightManager().Path(), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), original)
+	before, _ := os.ReadFile(s.highlightManager().Path())
 	for _, patch := range []string{
 		`{"config":{"scoring":{"model":"ep-updated","timeout_sec":37}}}`,
 		`{"config":{"scoring":{"base_url":"https://arbitrary.invalid/v1"}}}`,
@@ -118,7 +114,7 @@ func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testi
 			t.Fatalf("%s: %d %s", patch, w.Code, w.Body.String())
 		}
 		after, _ := os.ReadFile(s.highlightManager().Path())
-		if string(after) != string(raw) {
+		if string(after) != string(before) {
 			t.Fatal("拒绝保存改写了历史云端档")
 		}
 	}
@@ -151,10 +147,8 @@ func TestURLPolicyCopyCannotSupplySnapshot(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
 	public := config.DefaultHighlightConfig()
 	public.SecretRevision, public.LocalVision.SecretRevision = "unavailable-secret", "unavailable-vision"
-	raw, _ := json.Marshal(public)
-	if err := os.WriteFile(s.highlightManager().Path(), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), public)
+	before, _ := os.ReadFile(s.highlightManager().Path())
 	for _, runNow := range []bool{false, true} {
 		body, _ := json.Marshal(map[string]any{"task_mode": "highlight", "src_dir": "episodes", "target": 1, "run_now": runNow, "params_json": `{"model_execution":"cloud"}`, "highlight_execution": map[string]string{"model_execution": "cloud"}})
 		w := httptest.NewRecorder()
@@ -167,7 +161,7 @@ func TestURLPolicyCopyCannotSupplySnapshot(t *testing.T) {
 		t.Fatal("copy created task")
 	}
 	after, _ := os.ReadFile(s.highlightManager().Path())
-	if string(after) != string(raw) {
+	if string(after) != string(before) {
 		t.Fatal("gate migrated public config")
 	}
 	cap := CurrentModelCapabilities()
@@ -202,10 +196,8 @@ func TestURLPolicyCloudSecretsStayServerManaged(t *testing.T) {
 			old.Version = 4
 			old.ModelExecution, old.ScoreRoute = "cloud", "highlight_api"
 			old.Scoring = config.HighlightScoringCfg{Provider: "volcano", BaseURL: "https://historical.invalid/custom/", Model: "ep-existing", TimeoutSec: 120}
-			before, _ := json.Marshal(old)
-			if err := os.WriteFile(s.highlightManager().Path(), before, 0600); err != nil {
-				t.Fatal(err)
-			}
+			seedHighlightModel(t, s.highlightManager(), old)
+			before, _ := os.ReadFile(s.highlightManager().Path())
 			next := old
 			next.Local.SubtitleEnabled = !old.Local.SubtitleEnabled
 			next.SecretRevision = tc.nextRevision

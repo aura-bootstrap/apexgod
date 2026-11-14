@@ -31,10 +31,7 @@ func newHighlightTaskTestServer(t *testing.T) *server {
 
 func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
-	cloudBytes, _ := json.Marshal(engineCloudHighlightConfig())
-	if err := os.WriteFile(s.highlightManager().Path(), cloudBytes, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), engineCloudHighlightConfig())
 
 	src := filepath.Join(s.exeDir, "episodes")
 	post := func(body string) *httptest.ResponseRecorder {
@@ -89,10 +86,7 @@ func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 
 func TestHighlightTaskCreateDirectoryOnlyScansSupportedVideos(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
-	cloudBytes, _ := json.Marshal(engineCloudHighlightConfig())
-	if err := os.WriteFile(s.highlightManager().Path(), cloudBytes, 0600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightModel(t, s.highlightManager(), engineCloudHighlightConfig())
 
 	src := filepath.Join(s.exeDir, "directory-only")
 	if err := os.MkdirAll(src, 0o700); err != nil {

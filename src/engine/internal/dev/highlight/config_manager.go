@@ -12,16 +12,25 @@ import (
 	"sync"
 
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/dev/config"
 )
 
+// ConfigManager 管理版本化高光执行档:唯一落点是同目录 config.json 的 highlight
+// 域(完整执行档,含本机环境 local 与成片时长 export)。明文密钥只存在于 SecretStore。
+// 旧 highlight-config.json 档案只在首次读取时一次性并入并删除,此后不再读写。
 type ConfigManager struct {
-	path    string
-	secrets SecretStore
-	mu      sync.Mutex
+	path        string
+	archivePath string
+	secrets     SecretStore
+	mu          sync.Mutex
 }
 
 func NewConfigManager(dataRoot string, secrets SecretStore) *ConfigManager {
-	return &ConfigManager{path: filepath.Join(dataRoot, "highlight-config.json"), secrets: secrets}
+	return &ConfigManager{
+		path:        filepath.Join(dataRoot, "config.json"),
+		archivePath: filepath.Join(dataRoot, "highlight-config.json"),
+		secrets:     secrets,
+	}
 }
 
 func configDefaultsForStoredJSON(data []byte) Config {
@@ -37,23 +46,9 @@ func configDefaultsForStoredJSON(data []byte) Config {
 
 func (m *ConfigManager) Path() string { return m.path }
 
-// LoadPublic reads route metadata only, without consulting the secret store.
-func (m *ConfigManager) LoadPublic() (Config, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.loadPublicLocked()
-}
-
-func (m *ConfigManager) loadPublicLocked() (Config, error) {
-	c := DefaultConfig()
-	data, err := os.ReadFile(m.path)
-	if os.IsNotExist(err) {
-		return c, nil
-	}
-	if err != nil {
-		return Config{}, err
-	}
-	c = configDefaultsForStoredJSON(data)
+// decodeStored 严格解码一份执行档 JSON:历史默认值 + DisallowUnknownFields + 单值校验。
+func decodeStored(data []byte) (Config, error) {
+	c := configDefaultsForStoredJSON(data)
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
@@ -64,6 +59,68 @@ func (m *ConfigManager) loadPublicLocked() (Config, error) {
 		return Config{}, fmt.Errorf("高光配置包含多个 JSON 值")
 	}
 	return c, nil
+}
+
+// loadModelLocked 从 config.json highlight 域读取完整执行档。域缺失时尝试一次性
+// 迁移旧档案:严格解码 → 并入 config.json → 删除档案;迁移失败保留档案如实报错。
+func (m *ConfigManager) loadModelLocked() (Config, error) {
+	cfg, _, err := config.LoadLocalWithReport(m.path)
+	if err != nil {
+		return Config{}, err
+	}
+	if len(cfg.Highlight) > 0 {
+		// 迁移已完成;残留档案(如备份还原)不再被读取,直接清除。
+		_ = os.Remove(m.archivePath)
+		return decodeStored(cfg.Highlight)
+	}
+	data, err := os.ReadFile(m.archivePath)
+	if os.IsNotExist(err) {
+		return DefaultConfig(), nil
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	archived, err := decodeStored(data)
+	if err != nil {
+		return Config{}, err
+	}
+	raw, err := json.Marshal(archived)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Highlight = raw
+	if err := config.SaveLocal(m.path, cfg); err != nil {
+		return Config{}, err
+	}
+	if err := os.Remove(m.archivePath); err != nil {
+		return Config{}, err
+	}
+	return archived, nil
+}
+
+// saveModelLocked 把完整执行档写回 config.json highlight 域(唯一本地文件)。
+func (m *ConfigManager) saveModelLocked(model Config) error {
+	cfg, _, err := config.LoadLocalWithReport(m.path)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(model)
+	if err != nil {
+		return err
+	}
+	cfg.Highlight = raw
+	return config.SaveLocal(m.path, cfg)
+}
+
+// LoadPublic reads route metadata only, without consulting the secret store.
+func (m *ConfigManager) LoadPublic() (Config, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadPublicLocked()
+}
+
+func (m *ConfigManager) loadPublicLocked() (Config, error) {
+	return m.loadModelLocked()
 }
 
 // SaveIndependentSettings is an explicit allowlist for non-route settings.
@@ -110,7 +167,7 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 		return Config{}, fmt.Errorf("高光配置版本已耗尽")
 	}
 	old.Version++
-	if err := writeConfigAtomic(m.path, old); err != nil {
+	if err := m.saveModelLocked(old); err != nil {
 		return Config{}, err
 	}
 	return old, nil
@@ -135,22 +192,9 @@ func (m *ConfigManager) loadLocked(ctx context.Context) (Config, bool, error) {
 }
 
 func (m *ConfigManager) loadStatusLocked(ctx context.Context) (Config, bool, bool, error) {
-	config := DefaultConfig()
-	data, err := os.ReadFile(m.path)
-	if err != nil && !os.IsNotExist(err) {
+	config, err := m.loadModelLocked()
+	if err != nil {
 		return Config{}, false, false, err
-	}
-	if err == nil {
-		config = configDefaultsForStoredJSON(data)
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return Config{}, false, false, fmt.Errorf("高光配置解析失败: %w", err)
-		}
-		var extra any
-		if err := decoder.Decode(&extra); !errorsIsEOF(err) {
-			return Config{}, false, false, fmt.Errorf("高光配置包含多个 JSON 值")
-		}
 	}
 	set, visionSet := false, false
 	if config.SecretRevision != "" {
@@ -173,8 +217,6 @@ func (m *ConfigManager) loadStatusLocked(ctx context.Context) (Config, bool, boo
 	}
 	return config, set, visionSet, nil
 }
-
-func errorsIsEOF(err error) bool { return err == io.EOF }
 
 func exportConfigEqual(a, b *ExportConfig) bool {
 	if a == nil || b == nil {
@@ -293,7 +335,7 @@ func (m *ConfigManager) SaveWithKeys(ctx context.Context, incoming Config, apiKe
 		}
 	}
 	normalizeExport(&incoming)
-	if err := writeConfigAtomic(m.path, incoming); err != nil {
+	if err := m.saveModelLocked(incoming); err != nil {
 		return Config{}, false, false, err
 	}
 	return incoming, set, visionSet, nil
@@ -375,36 +417,4 @@ func (m *ConfigManager) ResolveLocalVisionSecret(ctx context.Context, snapshot C
 		return nil, fmt.Errorf("任务固定本地视觉秘密修订 %s 不可用: %w", snapshot.LocalVision.SecretRevision, err)
 	}
 	return plaintext, nil
-}
-
-func writeConfigAtomic(path string, config Config) error {
-	data, err := json.Marshal(config)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".highlight-config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := file.Name()
-	defer os.Remove(tmp)
-	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return atomicReplace(tmp, path)
 }

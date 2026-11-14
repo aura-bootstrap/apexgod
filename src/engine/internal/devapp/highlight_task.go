@@ -80,10 +80,14 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 	}()
 	progress := engine.NewHighlightProgressEmitter(events)
 	progress.Analysis(string(pipeline.StagePrepare), "高光准备", 0)
-	snapshot := cfg.Highlight
-	if snapshot == nil {
+	if len(cfg.Highlight) == 0 {
 		return fmt.Errorf("任务 %d 缺少高光执行快照", tk.ID)
 	}
+	var execCfg localhighlight.Config
+	if err := json.Unmarshal(cfg.Highlight, &execCfg); err != nil {
+		return fmt.Errorf("任务 %d 高光执行快照无效: %w", tk.ID, err)
+	}
+	snapshot := &execCfg
 	if err := snapshot.Validate(); err != nil {
 		return err
 	}

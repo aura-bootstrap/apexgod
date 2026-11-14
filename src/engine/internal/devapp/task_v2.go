@@ -285,19 +285,28 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
 	}
+	// 快照只含本地投影(与用户版同构):七域参数运行时从本地参数库取,绝不落快照。
+	// 高光执行策略仅高光任务固化(来自 dataRoot highlightManager,不进参数库);
+	// 标准任务不得携带全局 config.json 的 highlight 域,先清空再按需固化。
+	var executionRaw json.RawMessage
 	if mode == store.TaskModeHighlight {
 		execution, snapshotErr := s.highlightManager().Snapshot(r.Context())
 		if snapshotErr != nil {
 			writeHighlightConfigError(w, snapshotErr)
 			return
 		}
-		cfg.Highlight = &execution
+		raw, marshalErr := json.Marshal(execution)
+		if marshalErr != nil {
+			writeErr(w, http.StatusInternalServerError, "高光执行快照序列化失败: "+marshalErr.Error())
+			return
+		}
+		executionRaw = raw
 	}
-	// 快照只含本地投影(与用户版同构):七域参数运行时从本地参数库取,绝不落快照。
-	// 高光执行策略仍随任务固化(来自 dataRoot highlightManager,不进参数库)。
-	snap, snapErr := config.MarshalLocal(cfg)
+	snapshotCfg := *cfg
+	snapshotCfg.Highlight = nil
+	snap, snapErr := config.MarshalLocal(&snapshotCfg)
 	if snapErr == nil && mode == store.TaskModeHighlight {
-		snap, snapErr = config.WithHighlightExecution(snap, cfg.Highlight)
+		snap, snapErr = config.WithHighlightExecution(snap, executionRaw)
 	}
 	if snapErr == nil {
 		snap, snapErr = config.WithTaskMode(snap, string(mode))

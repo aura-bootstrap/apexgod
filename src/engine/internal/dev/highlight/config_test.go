@@ -140,9 +140,7 @@ func TestConfigManagerLoadDefaultsMissingLocalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, raw)
 	loaded, _, err := manager.Load(context.Background())
 	if err != nil {
 		t.Fatalf("缺少本地字段的旧配置无法加载: %v", err)
@@ -222,10 +220,7 @@ func TestConfigManagerFailureDoesNotPartiallyUpdate(t *testing.T) {
 	if _, _, err := manager.Save(ctx, localTestConfig(), "sk-old"); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(manager.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := readManagerConfig(t, manager)
 	invalid := validTestConfig()
 	invalid.Scoring.Provider = ProviderDeepSeek
 	invalid.Scoring.BaseURL = DeepSeekBaseURL
@@ -234,9 +229,9 @@ func TestConfigManagerFailureDoesNotPartiallyUpdate(t *testing.T) {
 	if _, _, err := manager.Save(ctx, invalid, "sk-new"); err == nil {
 		t.Fatal("invalid provider/vision saved")
 	}
-	after, err := os.ReadFile(manager.Path())
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("public config partially changed: %v", err)
+	after := readManagerConfig(t, manager)
+	if string(after) != string(before) {
+		t.Fatal("public config partially changed")
 	}
 }
 

@@ -232,8 +232,14 @@ func newFakeTraditionalRunner() *fakeTraditionalRunner {
 func (r *fakeTraditionalRunner) run(ctx context.Context, cfg *config.Config, _ *ffmpeg.Runner, _, batch string, _ engine.Verifier, _ json.RawMessage, events chan<- engine.Event, sources []engine.SourceVersion, options engine.SourceOptions) error {
 	r.mu.Lock()
 	version, revision := int64(0), ""
-	if cfg.Highlight != nil {
-		version, revision = cfg.Highlight.Version, cfg.Highlight.SecretRevision
+	if len(cfg.Highlight) > 0 {
+		var exec struct {
+			Version        int64  `json:"version"`
+			SecretRevision string `json:"secret_revision"`
+		}
+		if json.Unmarshal(cfg.Highlight, &exec) == nil {
+			version, revision = exec.Version, exec.SecretRevision
+		}
 	}
 	r.invocations = append(r.invocations, fakeTraditionalInvocation{
 		batch: batch, mode: cfg.Clip.Cropping.Mode, sourceCount: len(sources),
@@ -458,9 +464,7 @@ func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.server.highlightManager().Path(), body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightConfigJSON(t, s.server, body)
 	s.legacyConfig = &cfg
 	s.keys = append(s.keys, key)
 	get := httptest.NewRecorder()
@@ -514,6 +518,11 @@ func (s *highlightTaskSimulation) createTaskWith(t *testing.T, name, mode string
 	if mutate != nil {
 		mutate(cfg)
 	}
+	// config.json 现承载 highlight 域;搭建七域全局配置时保留已登记的高光配置,
+	// 否则后续 saveConfig 读到的版本会被清零(配置轮换断言依赖它存活)。
+	if existing, _, loadErr := config.LoadLocalWithReport(s.server.cfgPath); loadErr == nil {
+		cfg.Highlight = existing.Highlight
+	}
 	if err := cfg.Save(s.server.cfgPath); err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +538,11 @@ func (s *highlightTaskSimulation) createTaskWith(t *testing.T, name, mode string
 	cfg.OutName = config.OutNameFromProject(name)
 	cfg.VersionsPerProcess = target
 	execution := *s.legacyConfig
-	cfg.Highlight = &execution
+	executionRaw, err := json.Marshal(execution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Highlight = executionRaw
 	if errs := cfg.Validate(); len(errs) > 0 {
 		t.Fatalf("legacy snapshot config: %v", errs)
 	}
@@ -1221,7 +1234,16 @@ func TestHighlightTaskInvalidLocalSnapshotStopsBeforeSecretsAndModel(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Highlight.Local.SceneThreshold = 0
+	var exec localhighlight.Config
+	if err := json.Unmarshal(cfg.Highlight, &exec); err != nil {
+		t.Fatal(err)
+	}
+	exec.Local.SceneThreshold = 0
+	corrupted, err := json.Marshal(exec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Highlight = corrupted
 	snapshot, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)

@@ -584,7 +584,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	modelPublic.Local = config.DefaultHighlightLocal()
 	if !options.vision {
 		modelPublic.Version = 1
-		writeHistoricalHighlightArchive(t, s.highlightConfig, modelPublic)
+		seedHighlightModel(t, s.highlightConfig, modelPublic)
 	}
 	s.runner.Source = "highlight-simulation"
 	mediaFake := &highlightSimMedia{duration: options.duration, boundaries: options.boundaries}
@@ -602,7 +602,11 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	traditional := &highlightSimTraditional{composeStarted: make(chan struct{})}
 	s.highlightRunSources = traditional.run
 	if options.whisperModel {
-		local := config.DefaultLocal()
+		// 保留已固化的 highlight.model,只补本机 Whisper 路径真值源。
+		local, loadErr := config.Load(s.cfgPath)
+		if loadErr != nil {
+			t.Fatal(loadErr)
+		}
 		local.Highlight.Local.WhisperModelPath = highlightSimWhisperMarker
 		local.Highlight.Local.WhisperCLIPath = highlightSimWhisperCLIMarker
 		encoded, marshalErr := config.MarshalLocal(local)

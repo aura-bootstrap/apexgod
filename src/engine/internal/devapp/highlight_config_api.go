@@ -2,6 +2,7 @@ package devapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -76,18 +77,32 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 }
 
 func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
-	if cfg.Highlight == nil {
+	if len(cfg.Highlight) == 0 {
 		return fmt.Errorf("高光任务缺少固定的本地执行配置")
 	}
-	if cfg.Highlight.CenterExecution != nil || cfg.Highlight.ModelExecution == "center" || cfg.Highlight.ScoreRoute == "center" {
+	// 先做宽松探针:center_execution 的严格 UnmarshalJSON 会对空壳报
+	// highlight_center_execution_invalid,会盖掉「中心执行未集成」这一明确拒绝点。
+	var probe struct {
+		ModelExecution  string          `json:"model_execution"`
+		ScoreRoute      string          `json:"score_route"`
+		CenterExecution json.RawMessage `json:"center_execution"`
+	}
+	if err := json.Unmarshal(cfg.Highlight, &probe); err != nil {
+		return fmt.Errorf("高光执行快照无效: %w", err)
+	}
+	if len(probe.CenterExecution) > 0 || probe.ModelExecution == "center" || probe.ScoreRoute == "center" {
 		return highlight.ErrCenterExecutionNotIntegrated
 	}
-	plaintext, err := s.highlightManager().ResolveSecret(context.Background(), *cfg.Highlight)
+	var execution highlight.Config
+	if err := json.Unmarshal(cfg.Highlight, &execution); err != nil {
+		return fmt.Errorf("高光执行快照无效: %w", err)
+	}
+	plaintext, err := s.highlightManager().ResolveSecret(context.Background(), execution)
 	if err != nil {
 		return err
 	}
 	clear(plaintext)
-	visionPlaintext, err := s.highlightManager().ResolveLocalVisionSecret(context.Background(), *cfg.Highlight)
+	visionPlaintext, err := s.highlightManager().ResolveLocalVisionSecret(context.Background(), execution)
 	if err != nil {
 		return err
 	}

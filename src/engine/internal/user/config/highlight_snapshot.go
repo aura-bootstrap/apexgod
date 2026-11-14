@@ -10,8 +10,12 @@ import (
 
 // MarshalTaskSnapshot 保持普通任务旧投影不变；高光任务额外固化模式、目标
 // 以及本地高光媒体/转写配置。服务器公开配置只能在 resolve 后另行原子写入。
+// highlight.model 是本机执行档,只落 config.json,绝不进任务快照——执行身份
+// 由 highlight_execution / highlight_center_execution 另行冻结。
 func MarshalTaskSnapshot(c *Config, mode store.TaskMode, target int) ([]byte, error) {
-	local, err := MarshalLocal(c)
+	snapshot := *c
+	snapshot.HighlightModel = nil
+	local, err := MarshalLocal(&snapshot)
 	if err != nil {
 		return nil, err
 	}

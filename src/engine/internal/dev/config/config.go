@@ -11,28 +11,29 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/store"
 )
 
 type Config struct {
-	Project            string            `json:"project"`
-	SrcDir             string            `json:"src_dir"`
-	OutDir             string            `json:"out_dir"`
-	EpisodeRegex       string            `json:"episode_regex"`
-	EpisodeFiles       []string          `json:"episode_files"`
-	MasterFile         string            `json:"master_file"`
-	OutName            string            `json:"out_name"`
-	VersionsPerProcess int               `json:"versions_per_process"`
-	Master             MasterCfg         `json:"master"`
-	Clip               ClipCfg           `json:"clip"`
-	Dedup              DedupCfg          `json:"dedup"`
-	Overlay            OverlayCfg        `json:"overlay"`
-	Encoding           EncodingCfg       `json:"encoding"`
-	Spec               SpecCfg           `json:"spec"`
-	Concurrency        ConcurrencyCfg    `json:"concurrency"`
-	Env                EnvCfg            `json:"env"`
-	Highlight          *highlight.Config `json:"highlight,omitempty"`
+	Project            string         `json:"project"`
+	SrcDir             string         `json:"src_dir"`
+	OutDir             string         `json:"out_dir"`
+	EpisodeRegex       string         `json:"episode_regex"`
+	EpisodeFiles       []string       `json:"episode_files"`
+	MasterFile         string         `json:"master_file"`
+	OutName            string         `json:"out_name"`
+	VersionsPerProcess int            `json:"versions_per_process"`
+	Master             MasterCfg      `json:"master"`
+	Clip               ClipCfg        `json:"clip"`
+	Dedup              DedupCfg       `json:"dedup"`
+	Overlay            OverlayCfg     `json:"overlay"`
+	Encoding           EncodingCfg    `json:"encoding"`
+	Spec               SpecCfg        `json:"spec"`
+	Concurrency        ConcurrencyCfg `json:"concurrency"`
+	Env                EnvCfg         `json:"env"`
+	// Highlight 是版本化高光执行档的原始 JSON(config.json highlight 域),由
+	// dev/highlight 管理器严格解码与改写;此处用 RawMessage 避免配置↔高光包循环 import。
+	Highlight json.RawMessage `json:"highlight,omitempty"`
 }
 type RangeF struct {
 	Min float64 `json:"min"`
@@ -342,7 +343,8 @@ func (c *Config) ZeroizeCore() {
 	mode := c.Clip.Cropping.Mode
 	windowDuration := c.Clip.Cropping.WindowDurationSec
 	overlay := c.Overlay
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env}
+	highlightRaw := c.Highlight
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
 }
 
 // MergeCore 运行时把本地参数库的 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -466,21 +468,39 @@ var coreShape = map[string]any{
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
 }
 
+// optionalShape 标记一个「可选 + 宽松」子域:键可缺省(零值=未覆盖),出现的键
+// 必须落在形状内(拒绝未知键),但不要求键集完整。用于开发版本地高光执行档。
+type optionalShape map[string]any
+
 func validateShape(raw json.RawMessage, shape map[string]any, path string) error {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
 		return fmt.Errorf("%s 须为对象", path)
 	}
-	if len(object) != len(shape) {
+	required := 0
+	for _, child := range shape {
+		if _, ok := child.(optionalShape); !ok {
+			required++
+		}
+	}
+	if len(object) < required || len(object) > len(shape) {
 		return fmt.Errorf("%s 字段不完整或包含旧字段", path)
 	}
 	for key, child := range shape {
 		value, ok := object[key]
 		if !ok {
+			if _, isOptional := child.(optionalShape); isOptional {
+				continue
+			}
 			return fmt.Errorf("缺少配置字段 %s.%s", path, key)
 		}
-		if childShape, ok := child.(map[string]any); ok {
+		switch childShape := child.(type) {
+		case map[string]any:
 			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
+		case optionalShape:
+			if err := validateLooseShape(value, map[string]any(childShape), path+"."+key); err != nil {
 				return err
 			}
 		}
@@ -488,6 +508,27 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	for key := range object {
 		if _, ok := shape[key]; !ok {
 			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
+		}
+	}
+	return nil
+}
+
+// validateLooseShape 校验可选子域:键可缺省,出现的键须在形状内且类型合法。
+// 嵌套严格校验由 dev/highlight 管理器的 DisallowUnknownFields 解码负责。
+func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) error {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+		return fmt.Errorf("%s 须为对象", path)
+	}
+	for key, value := range object {
+		child, ok := shape[key]
+		if !ok {
+			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
+		}
+		if childShape, ok := child.(map[string]any); ok {
+			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"fengshen-slicer/engine/internal/dev/highlight"
 )
 
 // legacyFullBody 造一份旧开发版磁盘配置:完整七域 + 任务级标量 + 已下线的 env.ffmpeg_url。
@@ -122,7 +120,7 @@ func TestSplitLegacyFullRejectsBrokenShape(t *testing.T) {
 
 func TestMarshalParamsDropsHighlight(t *testing.T) {
 	c := Default()
-	c.Highlight = &highlight.Config{}
+	c.Highlight = json.RawMessage(`{}`)
 	raw, err := MarshalParams(c)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +132,7 @@ func TestMarshalParamsDropsHighlight(t *testing.T) {
 	if _, ok := object["highlight"]; ok {
 		t.Fatal("参数库 payload 不得携带 highlight 执行快照")
 	}
-	if c.Highlight == nil {
+	if len(c.Highlight) == 0 {
 		t.Fatal("MarshalParams 不得改写调用方配置")
 	}
 }

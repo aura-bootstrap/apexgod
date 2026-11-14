@@ -2,29 +2,22 @@ package config
 
 // 高光任务快照:执行策略仍来自 dataRoot 的 highlightManager(不进本地参数库),
 // 但七域切片参数与普通任务一样取自参数库。键名沿用旧全量快照的 "highlight",
-// 使新旧快照的高光读回路径一致。
+// 使新旧快照的高光读回路径一致。执行档以原始 JSON 传递,严格解码在 dev/highlight。
 
 import (
 	"encoding/json"
-	"fmt"
-
-	"fengshen-slicer/engine/internal/dev/highlight"
 )
 
 // WithHighlightExecution 把高光执行快照挂到本地投影上。
-func WithHighlightExecution(local []byte, exec *highlight.Config) ([]byte, error) {
-	if exec == nil {
+func WithHighlightExecution(local []byte, exec json.RawMessage) ([]byte, error) {
+	if len(exec) == 0 {
 		return local, nil
 	}
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(local, &object); err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(exec)
-	if err != nil {
-		return nil, err
-	}
-	object["highlight"] = raw
+	object["highlight"] = exec
 	return json.Marshal(object)
 }
 
@@ -60,8 +53,8 @@ func SnapshotTaskMode(data []byte) (string, bool, error) {
 	return mode, true, nil
 }
 
-// HighlightExecutionFromTask 从任务快照读回高光执行策略;不存在返回 nil(普通任务)。
-func HighlightExecutionFromTask(paramsJSON string) (*highlight.Config, error) {
+// HighlightExecutionFromTask 从任务快照读回高光执行策略原始 JSON;不存在返回 nil(普通任务)。
+func HighlightExecutionFromTask(paramsJSON string) (json.RawMessage, error) {
 	if paramsJSON == "" {
 		return nil, nil
 	}
@@ -73,9 +66,5 @@ func HighlightExecutionFromTask(paramsJSON string) (*highlight.Config, error) {
 	if !exists {
 		return nil, nil
 	}
-	var exec highlight.Config
-	if err := json.Unmarshal(raw, &exec); err != nil {
-		return nil, fmt.Errorf("高光执行快照无效: %w", err)
-	}
-	return &exec, nil
+	return raw, nil
 }

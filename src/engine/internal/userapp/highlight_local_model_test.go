@@ -56,15 +56,26 @@ func engineCloudHighlightConfig() config.HighlightConfig {
 	return public
 }
 
-// writeHistoricalHighlightArchive 直接落盘历史档案。执行身份收敛后保存入口只
-// 产出渠道常量档,历史批处理/云端档的回归改为构造快照,不再经保存入口。
-func writeHistoricalHighlightArchive(t *testing.T, manager *config.HighlightConfigManager, public config.HighlightConfig) config.HighlightConfig {
+// seedHighlightModel 把执行档直接固化进 config.json 的 highlight.model(历史档案
+// 已废除)。本机环境/成片时长剥离到 highlight.local / highlight.export 真值源,
+// 与一次性迁移的落盘形态一致;返回公开档供断言。
+func seedHighlightModel(t *testing.T, manager *config.HighlightConfigManager, public config.HighlightConfig) config.HighlightConfig {
 	t.Helper()
-	raw, err := json.Marshal(public)
+	cfg, err := config.Load(manager.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
+	if public.Local != (config.HighlightLocalCfg{}) {
+		cfg.Highlight.Local = public.Local
+	}
+	if public.Export != nil {
+		cfg.HighlightExportOverride = public.Export
+	}
+	stored := public
+	stored.Local = config.HighlightLocalCfg{}
+	stored.Export = nil
+	cfg.HighlightModel = &stored
+	if err := cfg.Save(manager.Path()); err != nil {
 		t.Fatal(err)
 	}
 	return public
@@ -191,7 +202,7 @@ func TestHighlightLocalTaskSkipsHighlightAPIAndResumeUsesFixedRevision(t *testin
 	if err := secrets.Put(context.Background(), local.SecretRevision, []byte(scoringtest.TestAPIKey)); err != nil {
 		t.Fatal(err)
 	}
-	saved := writeHistoricalHighlightArchive(t, fixture.server.highlightConfig, local)
+	saved := seedHighlightModel(t, fixture.server.highlightConfig, local)
 	// 即使 Highlight API 环境完全不可用，本地任务也不得构造其客户端。
 	t.Setenv(highlightURLEnv, "://invalid-highlight-endpoint")
 	task := fixture.createTask(t, 1)
@@ -261,7 +272,7 @@ func TestHighlightLocalVisionTaskUsesFixedLoopbackSecretsAndNoCloud(t *testing.T
 	if err := secrets.Put(context.Background(), local.LocalVision.SecretRevision, []byte("highlightmock-fixed-vision-credential")); err != nil {
 		t.Fatal(err)
 	}
-	saved := writeHistoricalHighlightArchive(t, fixture.server.highlightConfig, local)
+	saved := seedHighlightModel(t, fixture.server.highlightConfig, local)
 	t.Setenv(highlightURLEnv, "://invalid-highlight-endpoint")
 	task := fixture.createTask(t, 1)
 	if err := fixture.runTask(t, task, fixture.configForTask(t, task, "full")); err != nil {

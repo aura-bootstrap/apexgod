@@ -3,7 +3,6 @@ package highlight
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -117,9 +116,7 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, raw)
 	loaded, _, err = manager.Load(ctx)
 	if err != nil || loaded.Scoring.Provider != ProviderVolcano || !loaded.Scoring.VisionEnabled || loaded.ModelExecution != "cloud" || loaded.ScoreRoute != "direct" {
 		t.Fatalf("legacy cloud selection was migrated: %+v err=%v", loaded, err)
@@ -138,9 +135,7 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, raw)
 	saved, _, err := manager.Load(ctx)
 	if err != nil || saved.ModelExecution != "cloud" || saved.ScoreRoute != "direct" || saved.Scoring.VisionEnabled {
 		t.Fatalf("explicit cloud audio-text archive: %+v err=%v", saved, err)
@@ -162,9 +157,7 @@ func TestProviderSwitchDoesNotReuseSecretAcrossDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedManagerConfig(t, manager, raw)
 	local, set, err := manager.Save(ctx, localTestConfig(), "")
 	if err != nil || set || local.SecretRevision != "" {
 		t.Fatalf("cloud secret reused for loopback: %+v set=%v err=%v", local, set, err)

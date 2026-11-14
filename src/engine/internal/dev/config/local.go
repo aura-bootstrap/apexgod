@@ -1,9 +1,10 @@
 package config
 
 // 开发版本地投影层:与用户版 internal/user/config 的 localShape/MarshalLocal/DecodeLocal
-// 同构,差异仅在于不含 highlight.local(开发版高光配置在 dataRoot/highlight-config.json)。
+// 同构。高光执行档以 highlight 域原始 JSON 随投影落 config.json(唯一本地文件),
+// 严格解码与改写由 dev/highlight 管理器负责;旧 highlight-config.json 档案一次性并入后删除。
 //
-// 分工:config.json 只存本机可见字段(任务级标量 + env + clip 局部 + overlay 整组);
+// 分工:config.json 只存本机可见字段(任务级标量 + env + clip 局部 + overlay 整组 + highlight);
 // 完整七域参数存本地参数库(tasks.db config_history),运行时经 Verifier 取回 MergeCore。
 // 秘方域(master/dedup/encoding/spec/concurrency)绝不落 config.json 与任务快照。
 
@@ -31,6 +32,20 @@ var localShape = map[string]any{
 	},
 	"overlay": coreShape["overlay"],
 	"env":     map[string]any{"font": nil, "proxy": nil},
+	// highlight 是可选执行档:非高光任务缺省,高光任务由 dev/highlight 管理器写入。
+	// 嵌套字段含 omitempty,键集不固定,故用宽松形状;严格解码由管理器负责。
+	"highlight": optionalShape(devHighlightShape),
+}
+
+// devHighlightShape 是开发版高光执行档(config.json highlight 域)的顶层键门。
+// 与 dev/highlight.Config 的 JSON 键一一对应;嵌套内容的严格校验由管理器的
+// DisallowUnknownFields 解码承担,这里只拒绝未知顶层键。
+var devHighlightShape = map[string]any{
+	"version": nil, "local": nil, "analysis": nil, "export": nil,
+	"scoring": nil, "secret_revision": nil,
+	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
+	"model_execution": nil, "score_route": nil,
+	"local_vision": nil, "center_execution": nil,
 }
 
 type localProjection struct {
@@ -51,6 +66,8 @@ type localProjection struct {
 	} `json:"clip"`
 	Overlay OverlayCfg `json:"overlay"`
 	Env     EnvCfg     `json:"env"`
+	// Highlight 是可选高光执行档原始 JSON,由 dev/highlight 管理器严格解码与改写。
+	Highlight json.RawMessage `json:"highlight,omitempty"`
 }
 
 func makeLocalProjection(c *Config) localProjection {
@@ -58,6 +75,7 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Clip.Bookends = c.Clip.Bookends
 	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
 	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
+	p.Highlight = c.Highlight
 	return p
 }
 
@@ -73,13 +91,13 @@ func DefaultLocal() *Config {
 }
 
 // stripTaskSnapshotFields 剥除只属于任务快照、不属于本地投影的键。
-// highlight 执行快照含 Provider 凭据引用,task_mode 是任务列印记,都只随任务固化,不进 config.json。
+// task_mode 是任务列印记,只随任务固化,不进 config.json。highlight 执行档现在
+// 是本地投影的合法可选域(唯一落点 config.json),不再剥除。
 func stripTaskSnapshotFields(data []byte) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
 	}
-	delete(object, "highlight")
 	delete(object, "task_mode")
 	return json.Marshal(object)
 }
@@ -114,6 +132,7 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
 	c.Env = p.Env
+	c.Highlight = p.Highlight
 	c.ZeroizeCore()
 	return c, nil
 }
