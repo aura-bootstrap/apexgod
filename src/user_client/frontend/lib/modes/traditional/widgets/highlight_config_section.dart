@@ -9,7 +9,7 @@ import 'param_field.dart';
 /// 高光配置子块(管理版 HighlightConfigSection 的用户版子集副本):仅暴露用户可
 /// 本地覆盖的 quality/window 两组,字段控件/排版与管理版逐字同构(滑杆+数值框);
 /// 流式 ASR 与本地音频检测属服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
-/// 稀疏覆盖语义保留:数值框留空=沿用服务器,滑杆 resting 在行程左端并淡化;
+/// 稀疏覆盖语义保留:缺项=沿用服务器,界面以默认表回显(与管理版同形态,不淡化不留空);
 /// 一旦拖动/输入即产生本地覆盖,右上角"恢复沿用"可清回缺项。
 enum HighlightConfigGroup { quality, window }
 
@@ -144,16 +144,14 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget _numberField(String key) {
     final def = highlightFieldDefs[key]!;
     final disabled = highlightIsLegacy(state.config);
-    final override = asDouble(highlightAnalysisValue(state.config, key));
-    final inherit = override == null;
+    final override = asDouble(highlightAnalysisOverride(state.config, key));
+    final value =
+        asDouble(highlightAnalysisValue(state.config, key)) ?? def.sliderMin;
     final control = FieldShell(
       def: def,
-      trailing: inherit
-          ? Text('沿用服务器',
-              style: TextStyle(
-                  fontSize: 11.5,
-                  color: context.tokens.faint,
-                  fontFamily: AppConst.fontFamily))
+      // 与管理版同形态:无覆盖不挂 trailing;有覆盖才露"恢复沿用"以便清回缺项。
+      trailing: override == null
+          ? null
           : IconButton(
               icon: Icon(Icons.undo, size: 16, color: context.tokens.dim),
               tooltip: '恢复沿用服务器',
@@ -167,8 +165,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
       child: SliderNumberField(
         key: ValueKey('hl-user-$key'),
         def: def,
-        value: override ?? def.sliderMin,
-        inherit: inherit,
+        value: value,
         onChanged: (v) => state.editConfig(
           highlightAnalysisPath(key),
           def.rangeInteger ? v.round() : v,

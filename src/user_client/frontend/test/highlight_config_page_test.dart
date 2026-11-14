@@ -53,7 +53,7 @@ void main() {
     expect(find.byKey(const Key('highlight-export-section')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     for (final label in [
-      '最小成片时长（秒）', '最大成片时长（秒）',
+      '成片时长区间',
       '高光质量门槛', '完整度门槛', '每集最少高光数', '每集最多高光数',
       '候选最短秒数', '候选目标秒数', '候选最长秒数',
       '跳过评分（全部候选出片）',
@@ -61,6 +61,12 @@ void main() {
       expect(find.textContaining(label, findRichText: true), findsWidgets,
           reason: label);
     }
+    // 与管理版同形态:缺项以默认表回显(全彩滑杆+数值),不淡化/不留空/不挂"沿用服务器"。
+    expect(find.text('沿用服务器'), findsNothing);
+    expect(find.text('0.6'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('60'), findsOneWidget);
     // 本机环境与模型卡片已移除:Whisper/VAD 路径标签、旧卡片与旧编辑控件均不在。
     for (final label in [
       'Whisper CLI 路径', '流式 Whisper CLI 路径', 'Whisper 模型路径', 'VAD 模型路径',
@@ -116,8 +122,8 @@ void main() {
     // 质量门槛 + 成片时长上下限:编辑只改显式项。
     await t.enterText(
         find.byKey(const Key('highlight-field-min_highlight_score')), '0.8');
-    await t.enterText(find.byKey(const Key('highlight-export-min')), '5');
-    await t.enterText(find.byKey(const Key('highlight-export-max')), '20');
+    await t.enterText(find.byKey(const Key('range-highlight-export-min')), '5');
+    await t.enterText(find.byKey(const Key('range-highlight-export-max')), '20');
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
 

@@ -137,11 +137,8 @@ class SliderNumberField extends StatefulWidget {
   final FieldDef def;
   final double value;
   final ValueChanged<double> onChanged;
-  // 用户版稀疏覆盖:inherit=true 表示"留空=沿用服务器",数值框留空、滑杆 resting 在
-  // 行程左端;一旦编辑即产生本地覆盖,由调用方翻回 false。传统/管理/开发恒 false。
-  final bool inherit;
   const SliderNumberField({super.key, required this.def, required this.value,
-      required this.onChanged, this.inherit = false});
+      required this.onChanged});
 
   @override
   State<SliderNumberField> createState() => _SliderNumberFieldState();
@@ -167,7 +164,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   void initState() {
     super.initState();
     _v = widget.value;
-    _c = TextEditingController(text: widget.inherit ? '' : _fmt(widget.value));
+    _c = TextEditingController(text: _fmt(widget.value));
     _focus = FocusNode()..addListener(() {
       if (!_focus.hasFocus) _commit();
     });
@@ -177,10 +174,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   void didUpdateWidget(SliderNumberField old) {
     super.didUpdateWidget(old);
     // 文本输入期间不回写,避免吃掉小数中间态("0."→"0")与光标
-    if (widget.inherit != old.inherit) {
-      _v = widget.value;
-      _c.text = widget.inherit ? '' : _fmt(widget.value);
-    } else if (!_dragging && !_focus.hasFocus && old.value != widget.value) {
+    if (!_dragging && !_focus.hasFocus && old.value != widget.value) {
       _v = widget.value;
       _c.text = _fmt(widget.value);
     }
@@ -197,7 +191,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   void _commit() {
     final parsed = double.tryParse(_c.text);
     if (parsed == null) {
-      _c.text = widget.inherit ? '' : _fmt(_v);
+      _c.text = _fmt(_v);
       return;
     }
     final v = _norm(parsed.clamp(_hardLo, _hardHi));
@@ -215,9 +209,8 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     final t = context.tokens;
     final span = d.sliderMax - d.sliderMin;
     final slider = Slider(
-      // 滑块显示钳在滑杆行程内(超程顶到端点),输入保护用极限区间;
-      // inherit(沿用服务器)时 resting 在行程左端并淡化,编辑即产生覆盖
-      value: (widget.inherit ? d.sliderMin : _v).clamp(d.sliderMin, d.sliderMax),
+      // 滑块显示钳在滑杆行程内(超程顶到端点),输入保护用极限区间
+      value: _v.clamp(d.sliderMin, d.sliderMax),
       min: d.sliderMin,
       max: d.sliderMax,
       divisions: _integer && span > 0 ? span.round() : null,
@@ -232,10 +225,8 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
       },
       onChangeEnd: (_) => _dragging = false,
     );
-    final track =
-        widget.inherit ? Opacity(opacity: 0.5, child: slider) : slider;
     return Row(children: [
-      Expanded(child: track),
+      Expanded(child: slider),
       SizedBox(
         width: 92,
         child: TextField(
