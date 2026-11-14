@@ -97,6 +97,72 @@ void main() {
     });
   }
 
+  testWidgets('本地覆盖三项高光配置仅提交被编辑分组', (t) async {
+    t.view.physicalSize = const Size(1400, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final original = HighlightConfig(
+      version: 4,
+      local: const {'subtitle_enabled': true, 'whisper_threads': 4},
+      analysis: const {
+        'candidate_workers': 2,
+        'min_highlights_per_episode': 1,
+        'max_highlights_per_episode': 3,
+      },
+      scoring: const HighlightScoringConfig(provider: 'local', model: 'qwen2.5:7b'),
+      modelExecution: 'local',
+      scoreRoute: 'loopback',
+    );
+    var stored = original.toJson();
+    final puts = <Map<String, dynamic>>[];
+    final client = EngineClient(httpClient: MockClient((request) async {
+      if (request.method == 'PUT') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        puts.add(body);
+        stored = (body['config'] as Map).cast<String, dynamic>();
+        stored['version'] = (stored['version'] as int) + 1;
+      }
+      return http.Response(jsonEncode({'config': stored, 'api_key_set': true}), 200);
+    }));
+    client.attach('http://127.0.0.1:1', 'token');
+    addTearDown(client.dispose);
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: ListView(children: [HighlightConfigCard(client: client)])),
+    ));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(find.byKey(const Key('highlight-duration-min'))).controller!.text, '3');
+    expect(t.widget<TextField>(find.byKey(const Key('highlight-duration-max'))).controller!.text, '60');
+    expect(t.widget<TextField>(find.byKey(const Key('highlight-min-per-episode'))).controller!.text, '1');
+
+    // 仅编辑每集保底数：不引入 export 覆盖，服务器策略保持不动。
+    await t.enterText(find.byKey(const Key('highlight-min-per-episode')), '2');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(puts, hasLength(1));
+    var saved = puts.last['config'] as Map;
+    expect(saved['analysis']['min_highlights_per_episode'], 2);
+    expect(saved.containsKey('export'), isFalse);
+
+    // 编辑时长上下限：提交 export 覆盖，default 取上限。
+    await t.enterText(find.byKey(const Key('highlight-duration-min')), '3');
+    await t.enterText(find.byKey(const Key('highlight-duration-max')), '15');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(puts, hasLength(2));
+    saved = puts.last['config'] as Map;
+    expect(saved['export']['export_duration_seconds'], {'min': 3, 'max': 15, 'default': 15});
+    expect(saved['analysis']['min_highlights_per_episode'], 2);
+
+    // 非法时长被客户端拒绝，不发起保存。
+    await t.enterText(find.byKey(const Key('highlight-duration-max')), '99');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(puts, hasLength(2));
+    expect(find.text('成片时长须为整数秒，且 3 ≤ 下限 ≤ 上限 ≤ 60'), findsOneWidget);
+  });
+
   test('历史解码与回环验证仍可用于旧快照，不改变默认路由', () {
     final fresh = HighlightConfig.fromJson(const {'version': 0, 'scoring': {}});
     expect(fresh.modelExecution, 'local');

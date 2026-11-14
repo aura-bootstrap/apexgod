@@ -176,6 +176,10 @@ func (s *server) readCenterCapabilities(ctx context.Context) (integration.Runtim
 func freezeCenterHighlight(public config.HighlightConfig, policy highlightapi.ExportPolicyResolveResponse, seconds int, caps integration.RuntimeCapabilities, timbre domain.CenterTimbreConfig) (config.FrozenCenterExecution, string) {
 	frozen := config.FrozenCenterExecution{Schema: 2, AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion, ModelExecution: "center", ScoreRoute: "center", Analysis: public.Analysis, Media: config.CenterMediaConfig{SubtitleEnabled: public.Local.SubtitleEnabled, SceneThreshold: public.Local.SceneThreshold}, VisionEnabled: public.LocalVision.Enabled, Export: domain.FrozenExport{DurationSec: seconds, Policy: policy.Policy, PolicyRef: policy.PolicyRef}}
 	frozen.Timbre = timbre
+	if public.Export != nil {
+		override := public.Export.ExportDurationSeconds
+		frozen.ExportOverride = &override
+	}
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(public.AnalysisChain)) || domain.ValidateAnalysisVersions(domain.AnalysisChain(public.AnalysisChain), public.AudioFeatureSchema, public.PromptVersion) != nil {
 		return frozen, "center_protocol_unsupported"
 	}

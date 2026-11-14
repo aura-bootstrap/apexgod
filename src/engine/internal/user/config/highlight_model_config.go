@@ -39,6 +39,25 @@ func DefaultHighlightLocalVision() HighlightLocalVisionCfg {
 	return HighlightLocalVisionCfg{BaseURL: HighlightLocalBaseURL, TimeoutSec: 120}
 }
 
+// HighlightExportCfg 镜像开发版/管理版 highlight.export 子域：本机成片时长
+// 上下限（整数秒）。它覆盖服务器下发策略的对应上下限，但绝不改写哈希锁定的
+// 服务器 Export.Policy；冻结为快照 ExportOverride 后仅供运行时变长导出使用。
+type HighlightExportCfg struct {
+	ExportDurationSeconds domain.ExportDurationSeconds `json:"export_duration_seconds"`
+}
+
+func DefaultHighlightExport() HighlightExportCfg {
+	return HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
+}
+
+func (e HighlightExportCfg) Validate() error {
+	d := e.ExportDurationSeconds
+	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
+		return FieldError{Field: "export.export_duration_seconds", Msg: "整数秒须满足 3 <= min <= default <= max <= 60"}
+	}
+	return nil
+}
+
 func (c HighlightLocalVisionCfg) PublicSHA256() string {
 	canonical := c
 	canonical.SecretRevision = ""
@@ -59,6 +78,7 @@ type HighlightConfig struct {
 	ModelExecution     string                  `json:"model_execution,omitempty"`
 	ScoreRoute         string                  `json:"score_route,omitempty"`
 	LocalVision        HighlightLocalVisionCfg `json:"local_vision"`
+	Export             *HighlightExportCfg     `json:"export,omitempty"`
 }
 
 func DefaultHighlightConfig() HighlightConfig {
@@ -126,6 +146,7 @@ func legacyHighlightConfigDefaults() HighlightConfig {
 	config.Analysis = core.Analysis
 	// 新字段不属于旧视觉协议；零值配合 omitempty 保持其 JSON 与 Ref 哈希不变。
 	config.Analysis.MinHighlightsPerEpisode = 0
+	config.Export = nil
 	config.AnalysisChain = ""
 	config.AudioFeatureSchema = ""
 	config.PromptVersion = ""
@@ -148,6 +169,9 @@ func (c HighlightConfig) Ref() HighlightConfigRef {
 	canonical.Local.WhisperStreamCLIPath = ""
 	canonical.Local.WhisperModelPath = ""
 	canonical.Local.VADModelPath = ""
+	// Export 是中心任务本地覆盖，单独冻结进 FrozenCenterExecution.ExportOverride，
+	// 不属于旧 audio_text 公开执行身份；排除后旧快照 Ref 哈希与线协议保持不变。
+	canonical.Export = nil
 	encoded, _ := json.Marshal(canonical)
 	digest := sha256.Sum256(encoded)
 	return HighlightConfigRef{
@@ -196,6 +220,11 @@ func (c HighlightConfig) Validate() error {
 	}
 	if err := c.LocalVision.Validate(); err != nil {
 		return err
+	}
+	if c.Export != nil {
+		if err := c.Export.Validate(); err != nil {
+			return err
+		}
 	}
 	if c.SecretRevision != "" && !highlightRevisionPattern.MatchString(c.SecretRevision) {
 		return FieldError{Field: "secret_revision", Msg: "本机秘密修订非法"}

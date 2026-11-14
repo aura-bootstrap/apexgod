@@ -667,6 +667,54 @@ func TestCenterPipelineProjection(t *testing.T) {
 	}
 }
 
+func TestCenterExportOverrideFreezeAndProjection(t *testing.T) {
+	s, policy, caps := centerCreateFixture(t)
+	public, err := s.highlightManager().LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, code := freezeCenterHighlight(public, policy, 60, caps, domain.CenterTimbreConfig{})
+	if code != "" {
+		t.Fatal(code)
+	}
+	if base.ExportOverride != nil {
+		t.Fatal("default config must not freeze a local override")
+	}
+	var options pipeline.Options
+	applyCenterPipelineOptions(&options, base)
+	if options.ExportMinDurationSec != policy.Policy.ExportDurationSeconds.Min || options.ExportMaxDurationSec != policy.Policy.ExportDurationSeconds.Max {
+		t.Fatalf("server policy bounds not applied: %+v", options)
+	}
+	export := config.DefaultHighlightExport()
+	export.ExportDurationSeconds = domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}
+	public.Export = &export
+	overridden, code := freezeCenterHighlight(public, policy, 60, caps, domain.CenterTimbreConfig{})
+	if code != "" {
+		t.Fatal(code)
+	}
+	if overridden.ExportOverride == nil || *overridden.ExportOverride != export.ExportDurationSeconds {
+		t.Fatalf("local override not frozen: %+v", overridden.ExportOverride)
+	}
+	if overridden.Export.PolicyRef != base.Export.PolicyRef || overridden.Export.Policy != base.Export.Policy {
+		t.Fatal("local override mutated the hash-locked server policy")
+	}
+	applyCenterPipelineOptions(&options, overridden)
+	if options.ExportMinDurationSec != 3 || options.ExportMaxDurationSec != 15 || options.ExportDurationSec != 0 {
+		t.Fatalf("local override not applied to variable export: %+v", options)
+	}
+	baseID, err := centerCatalogExecution(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overID, err := centerCatalogExecution(overridden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseID.Center.SnapshotSHA256 == overID.Center.SnapshotSHA256 {
+		t.Fatal("export override omitted from snapshot resume identity")
+	}
+}
+
 func TestCenterJournalBlocksUnresolvedReplay(t *testing.T) {
 	work := t.TempDir()
 	identity, err := centerCatalogExecution(centerRunSnapshot(t))

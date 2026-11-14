@@ -40,6 +40,13 @@ func highlightConfigDefaultsForStoredJSON(data []byte) HighlightConfig {
 
 func (m *HighlightConfigManager) Path() string { return m.path }
 
+func highlightExportEqual(a, b *HighlightExportCfg) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // LoadPublic reads route metadata only, without consulting the secret store.
 func (m *HighlightConfigManager) LoadPublic() (HighlightConfig, error) {
 	m.mu.Lock()
@@ -92,10 +99,13 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
 	}
+	if !highlightExportEqual(old.Export, incoming.Export) {
+		probe.Export = incoming.Export
+	}
 	if err := probe.Validate(); err != nil {
 		return HighlightConfig{}, err
 	}
-	old.Local, old.Analysis = incoming.Local, incoming.Analysis
+	old.Local, old.Analysis, old.Export = incoming.Local, incoming.Analysis, incoming.Export
 	if old.Version == int64(^uint64(0)>>1) {
 		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
 	}
@@ -136,6 +146,9 @@ func (m *HighlightConfigManager) SaveCloudSettings(incoming HighlightConfig, api
 		probe.AnalysisChain = incoming.AnalysisChain
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
+	}
+	if !highlightExportEqual(old.Export, incoming.Export) {
+		probe.Export = incoming.Export
 	}
 	if err := probe.Validate(); err != nil {
 		return HighlightConfig{}, err

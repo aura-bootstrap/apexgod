@@ -86,8 +86,12 @@ func applyCenterPipelineOptions(options *pipeline.Options, snapshot config.Froze
 	options.LocalVisionAvailable = snapshot.VisionEnabled
 	// The center executes one heavy model job at a time; parallel reviews expire in its queue.
 	options.CandidateWorkers = 1
-	options.ExportMinDurationSec = snapshot.Export.Policy.ExportDurationSeconds.Min
-	options.ExportMaxDurationSec = snapshot.Export.Policy.ExportDurationSeconds.Max
+	limits := snapshot.Export.Policy.ExportDurationSeconds
+	if snapshot.ExportOverride != nil {
+		limits = *snapshot.ExportOverride
+	}
+	options.ExportMinDurationSec = limits.Min
+	options.ExportMaxDurationSec = limits.Max
 	options.ExportFPS = duration.FrameRate{Num: 30, Den: 1}
 }
 

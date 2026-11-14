@@ -76,6 +76,10 @@ type FrozenCenterExecution[A any, B any] struct {
 	Timbre             CenterTimbreConfig `json:"timbre,omitzero"`
 	Bindings           []B                `json:"bindings"`
 	Export             FrozenExport       `json:"export"`
+	// ExportOverride 是客户端本地成片时长上下限覆盖，独立于哈希锁定的服务器
+	// Export.Policy。nil 表示沿用服务器策略；omitempty 保证旧快照 JSON 与
+	// PublicConfigSHA256 不变。仅 Min/Max 参与运行时变长导出，Default 不参与。
+	ExportOverride *ExportDurationSeconds `json:"export_override,omitempty"`
 }
 
 // Validate checks the frozen contract, not availability, authorization or actual
@@ -95,6 +99,12 @@ func (s FrozenCenterExecution[A, B]) Validate(analysis func(A) error, binding fu
 	}
 	if err := s.Export.Validate(); err != nil {
 		return err
+	}
+	if s.ExportOverride != nil {
+		d := *s.ExportOverride
+		if d.Min < 3 || d.Min > d.Max || d.Max > 60 {
+			return ErrCenterExecutionInvalid
+		}
 	}
 	if s.Timbre.Convert && !s.Timbre.Separate {
 		return ErrCenterExecutionInvalid

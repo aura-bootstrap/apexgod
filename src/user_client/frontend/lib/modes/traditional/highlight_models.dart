@@ -144,6 +144,7 @@ class HighlightConfig {
   final int version;
   final Map<String, dynamic> local;
   final Map<String, dynamic> analysis;
+  final Map<String, dynamic> export;
   final HighlightScoringConfig scoring;
   final String secretRevision;
   final String analysisChain;
@@ -158,6 +159,7 @@ class HighlightConfig {
     this.version = 0,
     this.local = const {},
     this.analysis = const {},
+    this.export = const {},
     this.scoring = const HighlightScoringConfig(),
     this.secretRevision = '',
     this.analysisChain = highlightAudioTextChain,
@@ -177,6 +179,7 @@ class HighlightConfig {
       version: version,
       local: _stringMap(j['local']),
       analysis: _stringMap(j['analysis']),
+      export: _stringMap(j['export']),
       scoring: HighlightScoringConfig.fromJson(_stringMap(j['scoring'])),
       secretRevision: j['secret_revision'] as String? ?? '',
       analysisChain:
@@ -204,6 +207,7 @@ class HighlightConfig {
         'version': version,
         'local': local,
         'analysis': analysis,
+        if (export.isNotEmpty) 'export': export,
         'scoring': scoring.toJson(),
         if (secretRevision.isNotEmpty) 'secret_revision': secretRevision,
         if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -223,6 +227,7 @@ class HighlightConfig {
     int? version,
     Map<String, dynamic>? local,
     Map<String, dynamic>? analysis,
+    Map<String, dynamic>? export,
     HighlightScoringConfig? scoring,
     String? secretRevision,
     String? analysisChain,
@@ -237,6 +242,7 @@ class HighlightConfig {
         version: version ?? this.version,
         local: local ?? this.local,
         analysis: analysis ?? this.analysis,
+        export: export ?? this.export,
         scoring: scoring ?? this.scoring,
         secretRevision: secretRevision ?? this.secretRevision,
         analysisChain: analysisChain ?? this.analysisChain,

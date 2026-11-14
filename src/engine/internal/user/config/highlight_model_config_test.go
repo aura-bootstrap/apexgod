@@ -351,3 +351,52 @@ func TestHighlightWhisperPathsMustBeComplete(t *testing.T) {
 		t.Fatalf("无 Whisper 的 VAD 路径未被拒绝: %v", err)
 	}
 }
+
+func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
+	base := validUserLocalHighlightConfig()
+	if base.Export != nil {
+		t.Fatal("默认配置不应携带本地导出覆盖")
+	}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("默认配置校验失败: %v", err)
+	}
+	baseHash := base.Ref().SHA256
+	baseBytes, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baseBytes), `"export"`) {
+		t.Fatalf("nil 覆盖不应进入线协议: %s", baseBytes)
+	}
+
+	override := base
+	override.Export = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}}
+	if err := override.Validate(); err != nil {
+		t.Fatalf("合法本地覆盖被拒绝: %v", err)
+	}
+	if override.Ref().SHA256 != baseHash {
+		t.Fatal("本地导出覆盖改写了旧公开执行身份哈希")
+	}
+	encoded, err := json.Marshal(override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded HighlightConfig
+	if err := json.Unmarshal(encoded, &decoded); err != nil || decoded.Export == nil || decoded.Export.ExportDurationSeconds != override.Export.ExportDurationSeconds {
+		t.Fatalf("导出覆盖 JSON 往返丢失: %+v err=%v", decoded.Export, err)
+	}
+
+	for _, bad := range []domain.ExportDurationSeconds{
+		{Min: 2, Max: 15, Default: 15},
+		{Min: 3, Max: 15, Default: 2},
+		{Min: 3, Max: 15, Default: 16},
+		{Min: 3, Max: 61, Default: 15},
+		{Min: 20, Max: 15, Default: 15},
+	} {
+		invalid := base
+		invalid.Export = &HighlightExportCfg{ExportDurationSeconds: bad}
+		if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "export.export_duration_seconds") {
+			t.Fatalf("越界覆盖未被拒绝: %+v err=%v", bad, err)
+		}
+	}
+}
