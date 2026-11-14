@@ -244,9 +244,9 @@ final configPages = <ConfigPage>[
           hardMin: 3, hardMax: 60,
           hint: '3 ≤ 下限 ≤ 上限 ≤ 60;按内容自动选长,每条仅取单集连续区间'),
     ]),
-    FieldGroup('评分选择', '本机执行模式,不由服务器下发', [
+    FieldGroup('评分选择', '管理版可下发;本地开启恒胜,本地关闭不撤销管理版已开启', [
       FieldDef('highlight.analysis.scoring_selection_disabled', '跳过评分(全部候选出片)', FieldKind.bool,
-          hint: '开启后跳过评分,所有候选窗口直接直裁出片,忽略目标数与每集上限'),
+          hint: '开启后跳过评分,所有候选窗口直接直裁出片,忽略目标数与每集上限;管理版已开启时本地关闭不生效'),
     ]),
   ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [

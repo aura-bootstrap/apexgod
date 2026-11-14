@@ -299,3 +299,27 @@ func TestTaskRunErrorMessagePreservesUnknownAndStandardErrors(t *testing.T) {
 		t.Fatalf("高光任务边界未使用中文诊断: %q", localized)
 	}
 }
+
+// 管理版经 resolve 下发的跳过评分开关必须落进执行分析配置，且本地覆盖层不得把它丢掉。
+func TestPublicHighlightConfigCarriesScoringSelectionDisabled(t *testing.T) {
+	public := highlightapi.DefaultStreamPublicConfig()
+	public.ScoringSelectionDisabled = true
+	resolved, err := publicHighlightConfig(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resolved.Analysis.ScoringSelectionDisabled {
+		t.Fatalf("resolve 开关未进入执行分析配置: %+v", resolved.Analysis)
+	}
+	s := newHighlightTaskTestServer(t)
+	if overlaid := s.applyLocalHighlightOverlay(resolved); !overlaid.Analysis.ScoringSelectionDisabled {
+		t.Fatalf("本地覆盖层丢掉了服务器下发的开关: %+v", overlaid.Analysis)
+	}
+	off, err := publicHighlightConfig(highlightapi.DefaultStreamPublicConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Analysis.ScoringSelectionDisabled {
+		t.Fatal("关闭态被误读为开启")
+	}
+}

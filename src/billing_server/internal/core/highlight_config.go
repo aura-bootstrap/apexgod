@@ -120,6 +120,10 @@ type HighlightConfig struct {
 	Model                       string            `json:"model"`
 	TimeoutSec                  int               `json:"timeout_sec"`
 	VisionEnabled               bool              `json:"vision_enabled"`
+	// ScoringSelectionDisabled 开启后跳过评分，把每个候选窗口直裁当高光，忽略总目标
+	// 与每集上限。反向 bool + omitempty：关闭时不出现在 wire 上，历史哈希与旧客户端
+	// 的严格解码均不受影响，只有显式开启才下发。
+	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 }
 
 func DefaultHighlightConfig() HighlightConfig {

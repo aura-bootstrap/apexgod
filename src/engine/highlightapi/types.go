@@ -109,6 +109,10 @@ type PublicConfig struct {
 	Model                       string  `json:"model"`
 	TimeoutSec                  int     `json:"timeout_sec"`
 	VisionEnabled               bool    `json:"vision_enabled"`
+	// ScoringSelectionDisabled 由管理版下发：开启后跳过评分，把每个候选窗口直裁当
+	// 高光。omitempty 保证关闭态不出现在 resolve wire 上，旧客户端的严格解码与历史
+	// 快照哈希不受影响。
+	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 }
 
 func DefaultPublicConfig() PublicConfig {

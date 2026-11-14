@@ -56,9 +56,10 @@ type HighlightAnalysisCfg struct {
 	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
-	// ScoringSelectionDisabled 是本机执行模式开关，不由服务器下发：true 时跳过
-	// llama 评分，把所有候选窗口直裁当高光（忽略目标数与每集上限）。反向 bool +
-	// omitempty 保证旧配置（零值=开启评分选择）的 canonical 字节与 Ref() 哈希不变。
+	// ScoringSelectionDisabled 由管理版 highlight.analysis 下发，本地覆盖层可再开启：
+	// true 时跳过 llama 评分，把所有候选窗口直裁当高光（忽略目标数与每集上限）。
+	// 反向 bool + omitempty 保证旧配置（零值=开启评分选择）的 canonical 字节与
+	// Ref() 哈希不变。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 
 	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode,omitempty"`
@@ -103,7 +104,7 @@ type HighlightCfg struct {
 }
 
 // HighlightLocalOverrideCfg 是用户版本地高光覆盖层,取管理版 analysis 的子集
-// (质量与选取 + 音频候选窗口)外加本机评分选择开关。与剪辑页同款层级叠加:
+// (质量与选取 + 音频候选窗口)外加评分选择开关。与剪辑页同款层级叠加:
 // 运行时以服务器/base 高光配置为底,本地非零字段恒胜同名字段(见 MergeCore /
 // ApplyHighlightLocalOverride);零值表示未覆盖,沿用底值。omitempty 保证未编辑
 // 时不落盘、不改变既有配置字节。成片时长上下限另由 HighlightExportCfg 承载。
@@ -121,7 +122,8 @@ type HighlightLocalOverrideCfg struct {
 func (o HighlightLocalOverrideCfg) IsZero() bool { return o == HighlightLocalOverrideCfg{} }
 
 // ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅非零本地字段
-// 恒胜,其余沿用底值(宽松覆盖)。评分开关为 bool,显式 true 才覆盖。
+// 恒胜,其余沿用底值(宽松覆盖)。评分开关取或:本地 true 恒胜,本地 false 不撤销
+// 管理版已开启的直裁。
 func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOverrideCfg) HighlightAnalysisCfg {
 	if o.MinHighlightScore != 0 {
 		base.MinHighlightScore = o.MinHighlightScore

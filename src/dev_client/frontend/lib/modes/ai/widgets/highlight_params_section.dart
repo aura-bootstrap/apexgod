@@ -215,6 +215,12 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
     widget.onChanged(widget.config.copyWith(analysis: analysis));
   }
 
+  void _editScoringSelection(bool value) {
+    final analysis = Map<String, dynamic>.from(widget.config.analysis)
+      ..['scoring_selection_disabled'] = value;
+    widget.onChanged(widget.config.copyWith(analysis: analysis));
+  }
+
   void _editExport(String field, String raw) {
     final text = {
       for (final key in ['min', 'max'])
@@ -255,6 +261,7 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
           ),
         _groupHeader('高光质量门槛'),
         _fields([for (final key in _qualityKeys) _numberField(key)]),
+        _scoringSelectionToggle(legacy: legacy),
         _groupHeader('候选窗口'),
         _fields([for (final key in _windowKeys) _numberField(key)]),
         _groupHeader('流式 ASR'),
@@ -297,6 +304,41 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
           onChanged: (raw) => _editAnalysis(key, raw),
         ),
       );
+
+  /// 与管理版同一开关：不在 41 项分析指标默认表内，关闭态由后端 omitempty 省略。
+  Widget _scoringSelectionToggle({required bool legacy}) {
+    final t = context.tokens;
+    final value =
+        widget.config.analysis['scoring_selection_disabled'] == true;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('跳过评分（全部候选出片）',
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
+        const SizedBox(height: 9),
+        Row(children: [
+          Switch(
+            key: const Key('highlight-field-scoring_selection_disabled'),
+            value: value,
+            onChanged:
+                !legacy && !widget.busy ? _editScoringSelection : null,
+          ),
+          const SizedBox(width: 4),
+          Text(value ? '已开启' : '已关闭',
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: t.dim)),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+          '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限。',
+          style: TextStyle(fontSize: 12, color: t.faint),
+        ),
+      ]),
+    );
+  }
 
   Widget _exportGroup({required bool legacy}) {
     final t = context.tokens;

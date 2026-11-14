@@ -751,3 +751,66 @@ func TestNormalizeHighlightIdentityDoesNotMutateSourceDomain(t *testing.T) {
 		t.Fatal("规范化结果未写回 payload")
 	}
 }
+
+// 跳过评分开关只在显式开启时下发：关闭态不得出现在任何 wire 上，历史哈希与旧快照
+// 解码保持不变；开启后归 analysis 子域并可往返。
+func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
+	off := DefaultStreamHighlightConfig()
+	offPayload, offHash, err := CanonicalHighlightConfig(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(offPayload, []byte("scoring_selection_disabled")) {
+		t.Fatalf("关闭态不得进入 canonical JSON: %s", offPayload)
+	}
+	if _, err := decodeStoredHighlightConfig(offPayload, offHash); err != nil {
+		t.Fatalf("不含该键的流式快照解码失败: %v", err)
+	}
+	on := off
+	on.ScoringSelectionDisabled = true
+	onPayload, onHash, err := CanonicalHighlightConfig(on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(onPayload, []byte(`"scoring_selection_disabled":true`)) || onHash == offHash {
+		t.Fatalf("开启态未进入 canonical JSON 或哈希未变: %s", onPayload)
+	}
+	decoded, err := DecodeHighlightConfig(onPayload)
+	if err != nil || !decoded.ScoringSelectionDisabled {
+		t.Fatalf("开启态往返丢失: %+v %v", decoded, err)
+	}
+	domain, err := HighlightParamsDomain(on, DraftHighlightExportPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis, _ := domain["analysis"].(map[string]any)
+	scoring, _ := domain["scoring"].(map[string]any)
+	if analysis["scoring_selection_disabled"] != true {
+		t.Fatalf("开关未落 analysis 子域: %v", domain)
+	}
+	if _, present := scoring["scoring_selection_disabled"]; present {
+		t.Fatalf("开关不得落 scoring 子域: %v", scoring)
+	}
+	for _, value := range []string{"true", "false"} {
+		payload := `{"highlight":{"analysis":{"scoring_selection_disabled":` + value + `}}}`
+		analysis, _ := completedHighlightDomain(t, payload, "")["analysis"].(map[string]any)
+		if got, ok := analysis["scoring_selection_disabled"].(bool); !ok || got != (value == "true") {
+			t.Fatalf("统一 params 写入未保留开关 %s: %v", value, analysis)
+		}
+	}
+	// legacy 与批处理 wire 已冻结，开关只随内置流式档下发。
+	for _, chain := range []string{HighlightAnalysisChainLegacyContactSheetV1, HighlightAnalysisChainAudioTextV1} {
+		frozen := on
+		frozen.AnalysisChain = chain
+		if chain == HighlightAnalysisChainLegacyContactSheetV1 {
+			frozen.AudioFeatureSchema = ""
+		}
+		wire, err := json.Marshal(frozen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(wire, []byte("scoring_selection_disabled")) {
+			t.Fatalf("历史 wire 被新字段污染: %s", wire)
+		}
+	}
+}

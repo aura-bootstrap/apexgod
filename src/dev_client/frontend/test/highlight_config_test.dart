@@ -60,11 +60,13 @@ void main() {
         expect(find.textContaining('本版本暂停接入'), findsOneWidget);
       }
       await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
+      await t.ensureVisible(find.byKey(const Key('save-highlight-config')));
       await t.tap(find.byKey(const Key('save-highlight-config')));
       await t.pumpAndSettle();
       expect(puts, isEmpty);
       expect(find.text('Whisper CLI 与模型路径须同时填写'), findsOneWidget);
       await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
+      await t.ensureVisible(find.byKey(const Key('save-highlight-config')));
       await t.tap(find.byKey(const Key('save-highlight-config')));
       await t.pumpAndSettle();
       final saved = puts.single['config'] as Map;
@@ -142,5 +144,85 @@ void main() {
       expect(analysis[key], highlightAnalysisDefaults[key], reason: key);
     }
     expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+  });
+
+  testWidgets('评分选择开关随高光配置保存，其余分析指标不受污染', (t) async {
+    t.view.physicalSize = const Size(1400, 3200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    var config = <String, dynamic>{
+      'version': 2, 'model_execution': 'local', 'score_route': 'loopback',
+      'analysis_chain': 'audio_text_stream_v1',
+      'audio_feature_schema': 'audio_features_v1',
+      'prompt_version': 'audio_text_prompt_v1',
+      'local': {'whisper_threads': 4},
+      'analysis': {'candidate_workers': 2},
+      'scoring': {'provider': 'local', 'base_url': '', 'model': '',
+        'timeout_sec': 0, 'vision_enabled': false},
+      'secret_revision': 'text-r2',
+    };
+    final puts = <Map<String, dynamic>>[];
+    final client = EngineClient(baseUrl: 'http://127.0.0.1:1', token: 'token',
+      httpClient: MockClient((request) async {
+        if (request.method == 'PUT') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          puts.add(body);
+          config = (body['config'] as Map).cast<String, dynamic>();
+        }
+        return http.Response(jsonEncode({'config': config,
+          'api_key_set': true}), 200);
+      }));
+    addTearDown(client.dispose);
+    await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
+      body: SingleChildScrollView(child: HighlightConfigCard(client: client)))));
+    await t.pumpAndSettle();
+
+    const switchKey = Key('highlight-field-scoring_selection_disabled');
+    Switch scoringSwitch() => t.widget<Switch>(find.byKey(switchKey));
+    // 缺项即关闭，且不在 41 项分析指标默认表内。
+    expect(highlightAnalysisDefaults.containsKey('scoring_selection_disabled'),
+        isFalse);
+    expect(scoringSwitch().value, isFalse);
+    expect(scoringSwitch().onChanged, isNotNull);
+
+    await t.ensureVisible(find.byKey(switchKey));
+    await t.tap(find.byKey(switchKey));
+    await t.pumpAndSettle();
+    expect(scoringSwitch().value, isTrue);
+    expect(find.text('已开启'), findsOneWidget);
+
+    await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
+    await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
+    final save = find.byKey(const Key('save-highlight-config'));
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await t.pumpAndSettle();
+    final analysis =
+        (puts.single['config']['analysis'] as Map).cast<String, dynamic>();
+    expect(analysis['scoring_selection_disabled'], isTrue);
+    expect(analysis['candidate_workers'], 2);
+    expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+  });
+
+  test('评分选择开关只在开启时进入公开 canonical 投影', () {
+    const off = HighlightConfig(analysis: {'candidate_workers': 2});
+    expect(off.publicReferenceJson()['analysis'],
+        isNot(contains('scoring_selection_disabled')));
+    final on = off.copyWith(analysis: {
+      'candidate_workers': 2,
+      'scoring_selection_disabled': true,
+    });
+    expect(
+      (on.publicReferenceJson()['analysis'] as Map)['scoring_selection_disabled'],
+      isTrue,
+    );
+    expect(on.publicSHA256, isNot(off.publicSHA256));
+    // 显式 false 与缺项等价：都不进投影，旧配置哈希不变。
+    final explicitOff = off.copyWith(analysis: {
+      'candidate_workers': 2,
+      'scoring_selection_disabled': false,
+    });
+    expect(explicitOff.publicSHA256, off.publicSHA256);
   });
 }

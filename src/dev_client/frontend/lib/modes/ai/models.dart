@@ -484,6 +484,10 @@ class HighlightConfig {
       }
       analysisRef[entry.key] = value;
     }
+    // 评分选择开关同属 analysis 域：反向 bool + omitempty，关闭态不进 canonical 投影。
+    if (analysis['scoring_selection_disabled'] == true) {
+      analysisRef['scoring_selection_disabled'] = true;
+    }
     final exportDuration = export['export_duration_seconds'] as Map? ?? const {};
     Object? exportValue(String key, Object fallback) =>
         exportDuration.containsKey(key) ? exportDuration[key] : fallback;

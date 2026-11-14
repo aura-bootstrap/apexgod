@@ -62,6 +62,35 @@ func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	}
 }
 
+// 跳过评分开关由管理版下发，本地覆盖取或：服务器开启后本地关闭不撤销直裁，
+// 服务器关闭时本地开启仍恒胜；本地未覆盖不得把服务器值写进本地投影。
+func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {
+	for _, c := range []struct{ server, local, want bool }{
+		{false, false, false},
+		{true, false, true},
+		{false, true, true},
+		{true, true, true},
+	} {
+		core := DefaultCoreProfile()
+		core.Highlight.Analysis.ScoringSelectionDisabled = c.server
+		local := DefaultLocal()
+		local.HighlightOverride.ScoringSelectionDisabled = c.local
+		merged := MergeCore(local, core)
+		if merged.Highlight.Analysis.ScoringSelectionDisabled != c.want {
+			t.Fatalf("server=%v local=%v 应得 %v: %+v", c.server, c.local, c.want, merged.Highlight.Analysis)
+		}
+		if !c.local {
+			raw, err := MarshalLocal(merged)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), "scoring_selection_disabled") {
+				t.Fatalf("服务器下发值泄漏到本地投影: %s", raw)
+			}
+		}
+	}
+}
+
 func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 	defaults := DefaultLocal()
 	if defaults.Highlight.Local.TranscriptCacheDir != "highlight-cache" {

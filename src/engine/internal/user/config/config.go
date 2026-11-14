@@ -587,6 +587,7 @@ var highlightAnalysisShape = map[string]any{
 	"min_mean_word_probability": nil, "min_boundary_word_probability": nil,
 	"duplicate_overlap_ratio": nil, "min_highlights_per_episode": nil,
 	"max_highlights_per_episode": nil, "candidate_workers": nil,
+	"scoring_selection_disabled": nil,
 }
 var highlightScoringShape = map[string]any{
 	"provider": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "vision_enabled": nil,

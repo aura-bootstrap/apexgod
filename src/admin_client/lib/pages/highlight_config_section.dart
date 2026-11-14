@@ -4,6 +4,7 @@ import '../config_def.dart';
 import '../highlight_params.dart';
 import '../params_store.dart';
 import '../theme.dart';
+import '../widgets/param_field.dart';
 
 /// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
 enum HighlightConfigGroup { quality, window, stream, localAudio }
@@ -180,14 +181,21 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   }
 
   Widget _qualityGroup() {
-    final fields = _fields([
-      _numberField('高光质量门槛', 'min_highlight_score'),
-      _numberField('完整度门槛', 'min_completeness_score'),
-      _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
-      _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
-      _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
-      _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
-    ], key: const Key('highlight-config-section'));
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _fields([
+          _numberField('高光质量门槛', 'min_highlight_score'),
+          _numberField('完整度门槛', 'min_completeness_score'),
+          _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
+          _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
+          _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
+          _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
+        ], key: const Key('highlight-config-section')),
+        const SizedBox(height: 16),
+        _scoringSelectionToggle(),
+      ],
+    );
     if (!highlightIsLegacy(store.data)) return fields;
     // legacy 档保存会被服务端拒绝，迁移入口是它唯一的出路，不能随分析链卡一起消失。
     return Column(
@@ -228,6 +236,38 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         highlightScoringPath('model'):
             provider == 'volcano' ? 'doubao-pro-32k' : 'deepseek-chat',
     });
+  }
+
+  /// 评分选择开关：不在 41 项分析指标默认表内，服务端关闭态直接省略该键，
+  /// 因此这里只认显式 true，缺项即关闭。
+  Widget _scoringSelectionToggle() {
+    const path = 'highlight.analysis.scoring_selection_disabled';
+    final enabled = !highlightIsLegacy(store.data);
+    final value = getPath(store.data, path) == true;
+    return FieldShell(
+      def: const FieldDef(
+        'scoring_selection_disabled',
+        '跳过评分（全部候选出片）',
+        FieldKind.bool,
+        hint: '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限。'
+            '用户版本地开关只能再强制开启，不能撤销此处开启。',
+      ),
+      child: Row(children: [
+        Switch(
+          key: const Key('highlight-field-scoring_selection_disabled'),
+          value: value,
+          onChanged: enabled
+              ? (next) => store.editFromForm(path, next)
+              : null,
+        ),
+        const SizedBox(width: 4),
+        Text(value ? '已开启' : '已关闭',
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: context.tokens.dim)),
+      ]),
+    );
   }
 
   Widget _fields(List<Widget> fields, {Key? key}) => Wrap(

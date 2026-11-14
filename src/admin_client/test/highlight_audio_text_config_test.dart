@@ -117,6 +117,9 @@ String _fieldText(WidgetTester tester, String key) => tester
 bool _fieldEnabled(WidgetTester tester, String key) =>
     tester.widget<TextFormField>(find.byKey(Key('highlight-field-$key'))).enabled;
 
+Switch _scoringSwitch(WidgetTester tester) => tester.widget<Switch>(
+    find.byKey(const Key('highlight-field-scoring_selection_disabled')));
+
 Object? _savedAnalysis(Map<String, dynamic> payload, String key) =>
     getPath(payload, highlightAnalysisPath(key));
 
@@ -312,6 +315,7 @@ void main() {
     expect(find.byKey(const Key('highlight-audio_feature_schema')), findsNothing);
     expect(_fieldEnabled(tester, 'candidate_workers'), isFalse);
     expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isFalse);
+    expect(_scoringSwitch(tester).onChanged, isNull);
     expect(highlightIsLegacy(state.paramsV2.data), isTrue);
     expect(find.byKey(const Key('highlight-legacy-readonly')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-save')), findsNothing);
@@ -323,6 +327,7 @@ void main() {
     expect(state.paramsV2.version, 7);
     expect(highlightIsLegacy(state.paramsV2.data), isFalse);
     expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
+    expect(_scoringSwitch(tester).onChanged, isNotNull);
     expect(
       getPath(state.paramsV2.data, highlightScoringPath('vision_enabled')),
       isFalse,
@@ -589,6 +594,77 @@ void main() {
     expect(savedVersion, baseVersion + 1);
     expect(billing.version, baseVersion + 1);
   });
+
+  testWidgets('评分选择开关：缺项即关闭，开启随统一自动保存下发', (tester) async {
+    const switchKey = Key('highlight-field-scoring_selection_disabled');
+    final api = HighlightParamsApi();
+    api.values[ConfigTrack.v2] = (
+      4,
+      jsonEncode({'highlight': highlightDomainFixture()}),
+    );
+    final state = await highlightLoggedState(api);
+    addTearDown(state.dispose);
+    await _pumpSection(tester, state.paramsV2);
+    await tester.pumpAndSettle();
+
+    // 服务端关闭态省略该键：界面回显关闭，且不在 41 项分析指标默认表内。
+    expect(highlightAnalysisDefaults.containsKey('scoring_selection_disabled'),
+        isFalse);
+    expect(
+      getPath(state.paramsV2.data,
+          highlightAnalysisPath('scoring_selection_disabled')),
+      isNull,
+    );
+    expect(_scoringSwitch(tester).value, isFalse);
+    expect(_scoringSwitch(tester).onChanged, isNotNull);
+    expect(find.text('已关闭'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(switchKey));
+    await tester.tap(find.byKey(switchKey));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(_scoringSwitch(tester).value, isTrue);
+    expect(find.text('已开启'), findsOneWidget);
+    expect(api.putRequests, hasLength(1));
+    expect(api.putRequests.single.baseVersion, 4);
+    expect(
+      _savedAnalysis(api.putRequests.single.payload, 'scoring_selection_disabled'),
+      isTrue,
+    );
+    // 开关不得污染其余分析指标，身份字段仍原样上行。
+    expect(
+      _savedAnalysis(api.putRequests.single.payload, 'candidate_workers'),
+      highlightAnalysisDefaults['candidate_workers'],
+    );
+    expect(getPath(api.putRequests.single.payload, highlightChainPath),
+        highlightAnalysisChainAudioTextStreamV1);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+
+    // 远端接管回读 true 后开关跟着亮。
+    api.values[ConfigTrack.v2] = (
+      6,
+      jsonEncode({
+        'highlight': highlightDomainFixture(
+            analysis: {'scoring_selection_disabled': true}),
+      }),
+    );
+    await state.paramsV2.load();
+    await tester.pumpAndSettle();
+    expect(_scoringSwitch(tester).value, isTrue);
+
+    // 再关一次：客户端显式提交 false，由服务端 omitempty 决定不上 wire。
+    await tester.ensureVisible(find.byKey(switchKey));
+    await tester.tap(find.byKey(switchKey));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(_scoringSwitch(tester).value, isFalse);
+    expect(api.putRequests, hasLength(2));
+    expect(
+      _savedAnalysis(api.putRequests.last.payload, 'scoring_selection_disabled'),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// 只实现统一 params 路由的 fake Billing：CAS + 高光域严格校验 + 不可变历史。
@@ -677,6 +753,10 @@ class _FakeBilling {
     final analysis = raw['analysis'];
     if (analysis is! Map<String, dynamic>) return 'highlight.analysis 须为对象';
     for (final key in analysis.keys) {
+      if (key == 'scoring_selection_disabled') {
+        if (analysis[key] is! bool) return 'scoring_selection_disabled 须为布尔';
+        continue;
+      }
       if (!highlightAnalysisDefaults.containsKey(key)) {
         return 'highlight.analysis 含未知字段 $key';
       }

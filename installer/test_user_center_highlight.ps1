@@ -182,7 +182,13 @@ function HC-Snapshot([string]$ParamsJSON) {
     }
     # 分析域只允许当前 Go DTO 中的数字字段；未知字符串、URL、路径或秘密不能落证据。
     $allowed = @('min_highlight_score','min_completeness_score','candidate_min_sec','candidate_target_sec','candidate_max_sec','long_shot_step_sec','min_candidate_start_gap_sec','statement_pause_sec','max_context_expansion_sec','max_event_duration_sec','max_lead_sec','max_trail_sec','min_mean_word_probability','min_boundary_word_probability','duplicate_overlap_ratio','max_highlights_per_episode','candidate_workers','max_candidates_per_episode','stream_window_sec','stream_step_sec','stream_stable_rounds','stream_timestamp_tolerance_sec','stream_finalize_delay_sec','vad_noise_floor_percentile','vad_enter_offset_db','vad_exit_offset_db','vad_absolute_enter_dbfs','vad_absolute_exit_dbfs','vad_enter_frames','vad_exit_frames','vad_min_speech_duration_sec','vad_merge_speech_gap_sec','vad_pause_threshold_sec','pitch_min_hz','pitch_max_hz','pitch_min_rms','pitch_min_confidence','pitch_max_zero_crossing_rate','overlap_min_consecutive_frames','overlap_min_confidence')
+    # 评分选择开关是分析域唯一的布尔字段：管理版下发，只有显式开启才落快照。
+    $allowedBool = @('scoring_selection_disabled')
     foreach ($p in $s.analysis.PSObject.Properties) {
+        if ($allowedBool -ccontains $p.Name) {
+            if ($p.Value -isnot [bool]) { throw 'snapshot_analysis_invalid' }
+            continue
+        }
         if ($allowed -cnotcontains $p.Name -or $p.Value -is [string] -or $p.Value -is [bool] -or $null -eq $p.Value) { throw 'snapshot_analysis_invalid' }
         $null = HC-Decimal $p.Value $false $true
     }
