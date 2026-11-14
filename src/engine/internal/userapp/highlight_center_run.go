@@ -84,8 +84,11 @@ func applyCenterPipelineOptions(options *pipeline.Options, snapshot config.Froze
 	options.AnalysisChain = domain.AnalysisChain(snapshot.AnalysisChain)
 	options.RequireLocalVision = snapshot.VisionEnabled
 	options.LocalVisionAvailable = snapshot.VisionEnabled
-	// The center executes one heavy model job at a time; parallel reviews expire in its queue.
-	options.CandidateWorkers = 1
+	// The center shares one persistent llama-server across concurrent score jobs
+	// (--parallel N, reference-counted session); review up to N candidates at once.
+	// The stop-rule still commits in strict order and discards in-flight results
+	// once the target is reached, so parallelism only speeds selection up.
+	options.CandidateWorkers = 4
 	limits := snapshot.Export.Policy.ExportDurationSeconds
 	if snapshot.ExportOverride != nil {
 		limits = *snapshot.ExportOverride
