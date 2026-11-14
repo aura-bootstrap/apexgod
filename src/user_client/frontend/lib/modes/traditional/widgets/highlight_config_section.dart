@@ -15,11 +15,8 @@ import 'param_field.dart';
 
 /// 高光数值指标的滑杆定义:管理版 highlight_config_section.highlightFieldDefs 的
 /// 用户版子集,条目逐字一致。sliderMin/Max 是推荐行程,hardMin/Max 放宽到物理极限。
+/// 质量/完整度门槛不下放用户版:恒用服务器(管理版)值,本地不可覆盖。
 const highlightFieldDefs = <String, FieldDef>{
-  'min_highlight_score': FieldDef('min_highlight_score', '高光质量门槛', FieldKind.slider,
-      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
-  'min_completeness_score': FieldDef('min_completeness_score', '完整度门槛', FieldKind.slider,
-      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
   'min_highlights_per_episode': FieldDef('min_highlights_per_episode', '每集最少高光数', FieldKind.slider,
       sliderMin: 0, sliderMax: 10, hardMin: 0, hardMax: 100, rangeInteger: true),
   'max_highlights_per_episode': FieldDef('max_highlights_per_episode', '每集最多高光数', FieldKind.slider,
@@ -73,8 +70,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _fields([
-          _numberField('min_highlight_score'),
-          _numberField('min_completeness_score'),
           _numberField('min_highlights_per_episode'),
           _numberField('max_highlights_per_episode'),
         ], key: const Key('highlight-config-section')),
@@ -93,10 +88,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',
-        '跳过评分（全部候选出片）',
+        '跳过评分（更快出片）',
         FieldKind.bool,
-        hint: '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限；'
-            '成片时长区间同时接管候选窗口上下限。管理版已开启时本地关闭不生效。',
       ),
       child: Row(children: [
         Switch(

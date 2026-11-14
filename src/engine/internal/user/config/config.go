@@ -599,8 +599,8 @@ var highlightScoringShape = map[string]any{
 }
 
 // highlightLocalOverrideShape 用户版本地高光覆盖层(管理版 analysis 子集 + 评分开关)。
+// 质量/完整度门槛不下放用户版,不在键集内:旧配置残留值由 normalizeLocalHighlight 丢弃。
 var highlightLocalOverrideShape = map[string]any{
-	"min_highlight_score": nil, "min_completeness_score": nil,
 	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
 	"min_highlights_per_episode": nil, "max_highlights_per_episode": nil,
 	"scoring_selection_disabled": nil,

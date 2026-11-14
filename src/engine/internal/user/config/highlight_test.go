@@ -62,6 +62,50 @@ func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	}
 }
 
+// 质量/完整度门槛不下放用户版:旧配置残留的本地覆盖值在解码时被丢弃,
+// 运行时恒用服务器底值(管理版值),且不再落盘。
+func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
+	base, err := MarshalLocal(DefaultLocal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(base, &obj); err != nil {
+		t.Fatal(err)
+	}
+	hl := obj["highlight"].(map[string]any)
+	hl["analysis"] = map[string]any{
+		"min_highlight_score":       0.1,
+		"min_completeness_score":    0.2,
+		"min_highlights_per_episode": 2,
+	}
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatalf("含残留门槛覆盖的旧配置应可解码: %v", err)
+	}
+	if decoded.HighlightOverride.MinHighlightsPerEpisode != 2 {
+		t.Fatalf("合法覆盖项丢失: %+v", decoded.HighlightOverride)
+	}
+	core := DefaultCoreProfile()
+	core.Highlight.Analysis.MinHighlightScore = 0.7
+	core.Highlight.Analysis.MinCompletenessScore = 0.8
+	merged := MergeCore(decoded, core)
+	if merged.Highlight.Analysis.MinHighlightScore != 0.7 || merged.Highlight.Analysis.MinCompletenessScore != 0.8 {
+		t.Fatalf("门槛须恒用服务器值: %+v", merged.Highlight.Analysis)
+	}
+	out, err := MarshalLocal(merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "min_highlight_score") || strings.Contains(string(out), "min_completeness_score") {
+		t.Fatalf("门槛不得落盘本地覆盖: %s", out)
+	}
+}
+
 // 跳过评分开关由管理版下发，本地覆盖取或：服务器开启后本地关闭不撤销直裁，
 // 服务器关闭时本地开启仍恒胜；本地未覆盖不得把服务器值写进本地投影。
 func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {

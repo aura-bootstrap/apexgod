@@ -54,15 +54,25 @@ void main() {
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     for (final label in [
       '成片时长区间',
-      '高光质量门槛', '完整度门槛', '每集最少高光数', '每集最多高光数',
-      '跳过评分（全部候选出片）',
+      '每集最少高光数', '每集最多高光数',
+      '跳过评分（更快出片）',
     ]) {
       expect(find.textContaining(label, findRichText: true), findsWidgets,
           reason: label);
     }
+    // 质量/完整度门槛不下放用户版:标签与控件均不在,恒用服务器值。
+    for (final label in ['高光质量门槛', '完整度门槛']) {
+      expect(find.textContaining(label, findRichText: true), findsNothing,
+          reason: label);
+    }
+    for (final key in [
+      'highlight-field-min_highlight_score',
+      'highlight-field-min_completeness_score',
+    ]) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
     // 与管理版同形态:缺项以默认表回显(全彩滑杆+数值),不淡化/不留空/不挂"沿用服务器"。
     expect(find.text('沿用服务器'), findsNothing);
-    expect(find.text('0.6'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('60'), findsOneWidget);
     // 本机环境与模型卡片已移除:Whisper/VAD 路径标签、旧卡片与旧编辑控件均不在。
@@ -102,7 +112,7 @@ void main() {
           'whisper_threads': 4,
           'scene_threshold': 0.3,
         },
-        'analysis': {'min_completeness_score': 0.7},
+        'analysis': {'max_highlights_per_episode': 5},
       },
     }));
     final page = configPages.firstWhere((p) => p.navId == 'highlight');
@@ -117,9 +127,9 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    // 质量门槛 + 成片时长上下限:编辑只改显式项。
+    // 每集最少高光数 + 成片时长上下限:编辑只改显式项。
     await t.enterText(
-        find.byKey(const Key('highlight-field-min_highlight_score')), '0.8');
+        find.byKey(const Key('highlight-field-min_highlights_per_episode')), '2');
     await t.enterText(find.byKey(const Key('range-highlight-export-min')), '5');
     await t.enterText(find.byKey(const Key('range-highlight-export-max')), '20');
     await t.pump(const Duration(seconds: 2));
@@ -127,11 +137,11 @@ void main() {
 
     expect(client.configWrites, greaterThan(0));
     final cfg = client.lastConfig!;
-    expect(getPath(cfg, 'highlight.analysis.min_highlight_score'), 0.8);
+    expect(getPath(cfg, 'highlight.analysis.min_highlights_per_episode'), 2);
     expect(getPath(cfg, 'highlight.export.export_duration_seconds'),
         {'min': 5, 'max': 20, 'default': 20});
     // 同域未编辑项与本机 local 字段字节不动(稀疏覆盖只改显式编辑项)。
-    expect(getPath(cfg, 'highlight.analysis.min_completeness_score'), 0.7);
+    expect(getPath(cfg, 'highlight.analysis.max_highlights_per_episode'), 5);
     expect(getPath(cfg, 'highlight.local.whisper_threads'), 4);
     expect(getPath(cfg, 'highlight.local.scene_threshold'), 0.3);
     expect(getPath(cfg, 'highlight.local.subtitle_enabled'), true);

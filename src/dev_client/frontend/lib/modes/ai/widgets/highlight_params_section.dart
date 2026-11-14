@@ -286,7 +286,7 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('跳过评分（全部候选出片）',
+        Text('跳过评分（更快出片）',
             style: TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
         const SizedBox(height: 9),

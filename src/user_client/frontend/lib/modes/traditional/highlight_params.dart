@@ -16,8 +16,6 @@ String highlightExportPath(String field) => '$highlightExportDurationPath.$field
 /// 缺项回显默认表:管理版 highlight_params.highlightAnalysisDefaults 的用户版子集,
 /// 条目逐字一致。仅用于界面回显(与管理版缺项回显同语义),不写入 config.json。
 const highlightAnalysisDefaults = <String, Object>{
-  'min_highlight_score': 0.60,
-  'min_completeness_score': 0.70,
   'min_highlights_per_episode': 1,
   'max_highlights_per_episode': 5,
 };
