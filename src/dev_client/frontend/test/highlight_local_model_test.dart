@@ -232,13 +232,13 @@ void main() {
     }
   });
 
-  test('公开投影覆盖 41 个分析键,omitempty 零值省略且导出域随快照投影', () {
+  test('公开投影覆盖 38 个分析键,omitempty 零值省略且导出域随快照投影', () {
     const fresh = HighlightConfig();
     final projected = fresh.publicReferenceJson();
     final analysis = projected['analysis'] as Map<String, dynamic>;
-    // 18 个旧键中 min_highlights_per_episode 默认 1 非零保留；
-    // max_candidates_per_episode 默认 0 按 omitempty 省略，其余 22 个扩展键保留。
-    expect(analysis.length, 40);
+    // 候选 min/target/max 三键已随导出区间接管移除;余 38 键中
+    // max_candidates_per_episode 默认 0 按 omitempty 省略,min_highlights_per_episode 默认 1 保留。
+    expect(analysis.length, 37);
     expect(analysis.containsKey('max_candidates_per_episode'), isFalse);
     expect(analysis['min_highlights_per_episode'], 1);
     expect(analysis['min_highlight_score'], 0.60);
@@ -271,6 +271,6 @@ void main() {
     expect(zeroedAnalysis.containsKey('min_highlights_per_episode'), isFalse);
     expect(zeroedAnalysis.containsKey('stream_window_sec'), isFalse);
     expect(zeroedAnalysis['max_candidates_per_episode'], 4);
-    expect(zeroedAnalysis.length, 39);
+    expect(zeroedAnalysis.length, 36);
   });
 }
