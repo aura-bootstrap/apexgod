@@ -42,6 +42,25 @@ func saveHighlightTestConfig(t *testing.T, s *server, key string) highlight.Conf
 	return saved
 }
 
+// writeHistoricalHighlightArchive 直接落盘历史档案并登记凭据。执行身份收敛后保存
+// 入口只产出渠道常量档,历史云端档的回归改为构造快照,不再经保存入口。
+func writeHistoricalHighlightArchive(t *testing.T, s *server, public highlight.Config, key string) highlight.Config {
+	t.Helper()
+	if key != "" {
+		if err := s.highlightSecrets.Put(context.Background(), public.SecretRevision, []byte(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.highlightManager().Path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return public
+}
+
 func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	s := &server{dataRoot: t.TempDir(), hub: newEventHub(), highlightSecrets: highlight.NewMemorySecretStore()}
 	s.highlightConfig = highlight.NewConfigManager(s.dataRoot, s.highlightSecrets)
@@ -147,12 +166,11 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 	}
 
 	cloud := highlight.DefaultConfig()
+	cloud.Version = 1
 	cloud.ModelExecution, cloud.ScoreRoute = "cloud", "direct"
 	cloud.Scoring.Provider, cloud.Scoring.BaseURL, cloud.Scoring.Model = highlight.ProviderVolcano, highlight.VolcanoBaseURL, "ep-test-model"
-	saved, _, err := s.highlightManager().Save(context.Background(), cloud, "sk-task-old-secret")
-	if err != nil {
-		t.Fatal(err)
-	}
+	cloud.SecretRevision = "historical-task-revision"
+	saved := writeHistoricalHighlightArchive(t, s, cloud, "sk-task-old-secret")
 	src := filepath.Join(s.exeDir, "episodes")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
@@ -185,10 +203,10 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 	}
 
 	updated := saved
+	updated.Version++
 	updated.Scoring.Model = "ep-global-new"
-	if _, _, err := s.highlightManager().Save(context.Background(), updated, "sk-global-new-secret"); err != nil {
-		t.Fatal(err)
-	}
+	updated.SecretRevision = "historical-global-revision"
+	writeHistoricalHighlightArchive(t, s, updated, "sk-global-new-secret")
 	fromSnapshot, err = cfgFromTask(task)
 	if err != nil {
 		t.Fatal(err)

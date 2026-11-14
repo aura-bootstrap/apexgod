@@ -32,26 +32,18 @@ func highlightURLSaveAllowed(old, next config.HighlightConfig, key, visionKey st
 	if old.LocalVision != next.LocalVision || strings.TrimSpace(visionKey) != "" || old.SecretRevision != next.SecretRevision {
 		return false
 	}
-	leavingLocal := customHighlightRoute(old) && !customHighlightRoute(next) && next.ModelExecution == "cloud" && old.SecretRevision == "" && !old.LocalVision.Enabled && old.LocalVision.SecretRevision == ""
-	if !leavingLocal && (old.ModelExecution != next.ModelExecution || old.ScoreRoute != next.ScoreRoute) {
+	if strings.TrimSpace(key) != "" {
 		return false
 	}
-	if !leavingLocal && (old.AnalysisChain != next.AnalysisChain || old.AudioFeatureSchema != next.AudioFeatureSchema || old.PromptVersion != next.PromptVersion) {
+	// 执行身份是渠道代码常量。唯一允许的改写是历史档显式翻到完整内置常量,
+	// 此时 scoring 与视觉开关由管理器重置为渠道默认,请求不得自带新值。
+	if !config.HighlightIdentityRevisionAllowed(old, next) {
 		return false
 	}
-	if !leavingLocal && (customHighlightRoute(old) || customHighlightRoute(next)) {
-		return customHighlightRoute(old) && old.Scoring == next.Scoring && strings.TrimSpace(key) == ""
+	if config.HighlightIdentityRevised(old, next) {
+		return true
 	}
-	if next.Scoring.Provider != "volcano" && next.Scoring.Provider != "deepseek" {
-		return false
-	}
-	// An unchanged historical endpoint is retained byte-for-byte. Only an explicit
-	// provider change to its built-in endpoint may introduce a different address.
-	if next.Scoring.BaseURL != old.Scoring.BaseURL {
-		canonical := map[string]string{"volcano": "https://ark.cn-beijing.volces.com/api/v3", "deepseek": "https://api.deepseek.com/v1"}
-		return old.Scoring.Provider != next.Scoring.Provider && next.Scoring.BaseURL == canonical[next.Scoring.Provider]
-	}
-	return true
+	return old.Scoring == next.Scoring && customHighlightRoute(old)
 }
 
 // handleModelCapabilities must be registered behind the engine's existing auth.

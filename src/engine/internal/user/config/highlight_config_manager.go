@@ -159,6 +159,14 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		return HighlightConfig{}, err
 	}
 	old.Analysis = incoming.Analysis
+	if HighlightIdentityRevisionAllowed(old, incoming) {
+		if HighlightIdentityRevised(old, incoming) {
+			resetHighlightExecutionForRevision(old, &old)
+		}
+		old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
+		old.ModelExecution, old.ScoreRoute = incoming.ModelExecution, incoming.ScoreRoute
+	}
+	convergeHighlightIdentity(&old)
 	if old.Version == int64(^uint64(0)>>1) {
 		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
 	}
@@ -167,50 +175,6 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		return HighlightConfig{}, err
 	}
 	return old, nil
-}
-
-// SaveCloudSettings updates supported cloud settings without normalizing hidden history.
-func (m *HighlightConfigManager) SaveCloudSettings(incoming HighlightConfig, apiKey string) (HighlightConfig, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	old, err := m.loadPublicLocked()
-	if err != nil {
-		return HighlightConfig{}, err
-	}
-	if incoming.Version != old.Version {
-		return HighlightConfig{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
-	}
-	if strings.TrimSpace(apiKey) != "" {
-		return HighlightConfig{}, fmt.Errorf("云端高光模型密钥仅由服务器管理")
-	}
-	// Historical local references may be retained by independent-setting saves,
-	// but must not be carried into a changed cloud provider configuration.
-	if old.SecretRevision != "" {
-		return HighlightConfig{}, fmt.Errorf("云端高光配置不得引用本机秘密修订")
-	}
-	probe := DefaultHighlightConfig()
-	probe.ModelExecution, probe.ScoreRoute = "cloud", "highlight_api"
-	probe.Scoring = incoming.Scoring
-	probe.Local, probe.Export = old.Local, old.Export
-	if old.Analysis != incoming.Analysis {
-		probe.Analysis = incoming.Analysis
-		probe.AnalysisChain = incoming.AnalysisChain
-		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
-		probe.PromptVersion = incoming.PromptVersion
-	}
-	if err := probe.Validate(); err != nil {
-		return HighlightConfig{}, err
-	}
-	if old.Version == int64(^uint64(0)>>1) {
-		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
-	}
-	incoming.Version = old.Version + 1
-	incoming.LocalVision, incoming.SecretRevision = old.LocalVision, old.SecretRevision
-	incoming.Local, incoming.Export = old.Local, old.Export
-	if err := writeHighlightConfigAtomic(m.path, incoming); err != nil {
-		return HighlightConfig{}, err
-	}
-	return incoming, nil
 }
 
 // Load returns public configuration plus local key status. Only a missing file
@@ -309,6 +273,10 @@ func (m *HighlightConfigManager) SaveWithKeys(ctx context.Context, incoming High
 	}
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(incoming.AnalysisChain)) {
 		return HighlightConfig{}, false, false, fmt.Errorf("新任务必须显式保存 audio_text_v1 或 audio_text_stream_v1 配置")
+	}
+	convergeHighlightIdentity(&incoming)
+	if HighlightIdentityRevised(existing, incoming) {
+		resetHighlightExecutionForRevision(existing, &incoming)
 	}
 	if err := incoming.Validate(); err != nil {
 		return HighlightConfig{}, false, false, err

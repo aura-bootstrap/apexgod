@@ -146,6 +146,64 @@ void main() {
     expect(find.byKey(const Key('highlight-config-error')), findsNothing);
   });
 
+  testWidgets('历史云端流式档经显式修订翻到内置本地执行身份', (t) async {
+    t.view.physicalSize = const Size(1400, 3200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    var config = <String, dynamic>{
+      'version': 6, 'model_execution': 'cloud', 'score_route': 'direct',
+      'analysis_chain': 'audio_text_stream_v1',
+      'audio_feature_schema': 'audio_features_v1',
+      'prompt_version': 'audio_text_prompt_v1',
+      'local': {'whisper_threads': 4},
+      'analysis': {'candidate_workers': 2},
+      'scoring': {'provider': 'volcano', 'base_url': 'https://historic.invalid/v1',
+        'model': 'ep-historic', 'timeout_sec': 120, 'vision_enabled': false},
+      'secret_revision': 'cloud-r6',
+    };
+    final historicScoring = jsonDecode(jsonEncode(config['scoring']));
+    final puts = <Map<String, dynamic>>[];
+    final client = EngineClient(baseUrl: 'http://127.0.0.1:1', token: 'token',
+      httpClient: MockClient((request) async {
+        if (request.method == 'PUT') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          puts.add(body);
+          config = (body['config'] as Map).cast<String, dynamic>();
+        }
+        return http.Response(jsonEncode({'config': config,
+          'api_key_set': true}), 200);
+      }));
+    addTearDown(client.dispose);
+    await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
+      body: SingleChildScrollView(child: HighlightConfigCard(client: client)))));
+    await t.pumpAndSettle();
+
+    // 链已是内置流式,只有历史云端路由触发修订；视觉开关死链已移除。
+    final revise = find.byKey(const Key('highlight-revise-legacy'));
+    expect(revise, findsOneWidget);
+    expect(find.byKey(const Key('highlight-vision')), findsNothing);
+    await t.ensureVisible(revise);
+    await t.tap(revise);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('highlight-revise-legacy')), findsNothing);
+
+    await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
+    await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
+    final save = find.byKey(const Key('save-highlight-config'));
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await t.pumpAndSettle();
+    final saved = puts.single['config'] as Map;
+    expect(saved['model_execution'], 'local');
+    expect(saved['score_route'], 'loopback');
+    expect(saved['analysis_chain'], 'audio_text_stream_v1');
+    // scoring 端点身份由引擎重置,请求原样携带历史值不得自带新值。
+    expect(saved['scoring'], historicScoring);
+    expect(saved['secret_revision'], 'cloud-r6');
+    expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+  });
+
   testWidgets('评分选择开关随高光配置保存，其余分析指标不受污染', (t) async {
     t.view.physicalSize = const Size(1400, 3200);
     t.view.devicePixelRatio = 1;

@@ -91,7 +91,7 @@ func TestHighlightLocalValidationBoundaries(t *testing.T) {
 		{"infinite scene threshold", 4, math.Inf(1), "local.scene_threshold"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			candidate := validTestConfig()
+			candidate := localTestConfig()
 			candidate.Local.WhisperThreads = test.threads
 			candidate.Local.SceneThreshold = test.threshold
 			err := candidate.Validate()
@@ -159,7 +159,7 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 	secrets := NewMemorySecretStore()
 	manager := NewConfigManager(root, secrets)
 
-	first, set, err := manager.Save(ctx, validTestConfig(), "sk-first-secret")
+	first, set, err := manager.Save(ctx, localTestConfig(), "sk-first-secret")
 	if err != nil || !set {
 		t.Fatalf("first save: set=%v err=%v", set, err)
 	}
@@ -167,7 +167,7 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 	if first.Version != 1 || firstRevision == "" {
 		t.Fatalf("first version/revision: %+v", first)
 	}
-	updated := validTestConfig()
+	updated := localTestConfig()
 	updated.Scoring.Model = "ep-new-model"
 	second, set, err := manager.Save(ctx, updated, "")
 	if err != nil || !set || second.Version != 2 || second.SecretRevision != firstRevision {
@@ -219,7 +219,7 @@ func TestConfigManagerFailureDoesNotPartiallyUpdate(t *testing.T) {
 	if _, _, err := manager.Save(ctx, validTestConfig(), ""); err == nil {
 		t.Fatal("initial save without key accepted")
 	}
-	if _, _, err := manager.Save(ctx, validTestConfig(), "sk-old"); err != nil {
+	if _, _, err := manager.Save(ctx, localTestConfig(), "sk-old"); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(manager.Path())
@@ -321,7 +321,8 @@ func TestLocalVisionSecretLifecycleAndNoCloudWrites(t *testing.T) {
 	}
 	cloud.LocalVision.Enabled = true
 	cloud.LocalVision.Model = "qwen2.5vl:7b"
-	if _, _, _, err := manager.SaveWithKeys(ctx, cloud, "sk-cloud-text", ""); err == nil {
+	// 云端身份不再可保存,回归改为结构体校验:云端执行不得启用本地视觉。
+	if err := cloud.Validate(); err == nil {
 		t.Fatal("云端启用本地视觉未被拒绝")
 	}
 	if secrets.puts != beforePuts {

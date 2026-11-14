@@ -29,42 +29,21 @@ func customHighlightRoute(c highlight.Config) bool {
 }
 
 func highlightURLSaveAllowed(old, next highlight.Config, key, visionKey string) bool {
-	if old.LocalVision != next.LocalVision || strings.TrimSpace(visionKey) != "" {
+	if old.LocalVision != next.LocalVision || strings.TrimSpace(visionKey) != "" || old.SecretRevision != next.SecretRevision {
 		return false
 	}
-	// Older UI payloads clear this server-owned reference on a cloud provider
-	// switch. Accept only that empty value, never a caller-selected revision.
-	// SaveCloudSettings requires a new key before changing providers.
-	cloudProviderSwitch := !customHighlightRoute(old) && !customHighlightRoute(next) &&
-		(old.Scoring.Provider == "volcano" || old.Scoring.Provider == "deepseek") &&
-		(next.Scoring.Provider == "volcano" || next.Scoring.Provider == "deepseek") &&
-		old.Scoring.Provider != next.Scoring.Provider
-	if old.SecretRevision != next.SecretRevision && !(cloudProviderSwitch && next.SecretRevision == "") {
+	if strings.TrimSpace(key) != "" {
 		return false
 	}
-	leavingLocal := customHighlightRoute(old) && !customHighlightRoute(next) && next.ModelExecution == "cloud" && old.SecretRevision == "" && !old.LocalVision.Enabled && old.LocalVision.SecretRevision == ""
-	if !leavingLocal && (old.ModelExecution != next.ModelExecution || old.ScoreRoute != next.ScoreRoute) {
+	// 执行身份是渠道代码常量。唯一允许的改写是历史档显式翻到完整内置常量,
+	// 此时 scoring 与视觉开关由管理器重置为渠道默认,请求不得自带新值。
+	if !highlight.HighlightIdentityRevisionAllowed(old, next) {
 		return false
 	}
-	// 链/特征 schema/提示词版本是本地分析设定：本地→本地允许编辑（管理版同
-	// 语义）；云端配置仍冻结这些受保护字段，防止静默切换执行链。
-	bothLocal := customHighlightRoute(old) && customHighlightRoute(next)
-	if !leavingLocal && !bothLocal && (old.AnalysisChain != next.AnalysisChain || old.AudioFeatureSchema != next.AudioFeatureSchema || old.PromptVersion != next.PromptVersion) {
-		return false
+	if highlight.HighlightIdentityRevised(old, next) {
+		return true
 	}
-	if !leavingLocal && (customHighlightRoute(old) || customHighlightRoute(next)) {
-		return customHighlightRoute(old) && old.Scoring == next.Scoring && strings.TrimSpace(key) == ""
-	}
-	if next.Scoring.Provider != "volcano" && next.Scoring.Provider != "deepseek" {
-		return false
-	}
-	// An unchanged historical endpoint is retained byte-for-byte. Only an explicit
-	// provider change to its built-in endpoint may introduce a different address.
-	if next.Scoring.BaseURL != old.Scoring.BaseURL {
-		canonical := map[string]string{"volcano": highlight.VolcanoBaseURL, "deepseek": highlight.DeepSeekBaseURL}
-		return old.Scoring.Provider != next.Scoring.Provider && next.Scoring.BaseURL == canonical[next.Scoring.Provider]
-	}
-	return true
+	return old.Scoring == next.Scoring && customHighlightRoute(old)
 }
 
 // handleModelCapabilities must be registered behind the engine's existing auth.

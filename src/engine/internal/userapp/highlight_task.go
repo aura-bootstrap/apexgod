@@ -163,16 +163,27 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		}
 		return frozen, nil
 	}
-	// Local first-run execution is frozen entirely from the saved public local
-	// version. This branch deliberately precedes Highlight API client construction.
+	baseTaskInfo := map[string]any{}
+	if err := json.Unmarshal(taskInfo, &baseTaskInfo); err != nil || baseTaskInfo == nil {
+		return fmt.Errorf("高光授权 task_info 无效")
+	}
+	baseTaskInfo["task_id"] = fmt.Sprint(tk.ID)
+	// Local first-run execution freezes identity and credentials from the saved
+	// archive, but analysis tunables come from the server/code base plus the
+	// config.json override — the archive is no longer a tuning source.
 	var current config.HighlightConfig
 	if execution == nil {
 		current, err = s.highlightManager().Snapshot(ctx)
 		if err != nil {
 			return err
 		}
-		current = s.applyLocalHighlightOverlay(current)
+		baseInfo, err := json.Marshal(baseTaskInfo)
+		if err != nil {
+			return err
+		}
 		if current.ModelExecution == string(domain.ModelExecutionLocal) {
+			current.Analysis = s.highlightAnalysisBase(ctx, fmt.Sprint(tk.ID), baseInfo)
+			current = s.applyLocalHighlightOverlay(current)
 			updated, err := config.WithLocalHighlightExecution(tk.ParamsJSON, current)
 			if err != nil {
 				return err
@@ -190,11 +201,6 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 			return err
 		}
 	}
-	baseTaskInfo := map[string]any{}
-	if err := json.Unmarshal(taskInfo, &baseTaskInfo); err != nil || baseTaskInfo == nil {
-		return fmt.Errorf("高光授权 task_info 无效")
-	}
-	baseTaskInfo["task_id"] = fmt.Sprint(tk.ID)
 	envelopeFor := func(ctx context.Context, requestID string) (json.RawMessage, error) {
 		info := make(map[string]any, len(baseTaskInfo)+1)
 		for key, value := range baseTaskInfo {
@@ -729,6 +735,34 @@ func publicHighlightConfig(public highlightapi.PublicConfig) (config.HighlightCo
 		PromptVersion: promptVersion, ModelExecution: string(domain.ModelExecutionCloud),
 		ScoreRoute: string(domain.ScoreRouteHighlightAPI),
 	}, nil
+}
+
+// highlightAnalysisBase 取高光调参项的唯一 base：服务器下发优先，离线或解析失败
+// 回落代码默认流式档。档案不再作为调参源；执行身份与 scoring 由渠道代码常量决定。
+// 服务器若仍下发批处理档分析值，只取其共享调参项并补齐流式指标。
+func (s *server) highlightAnalysisBase(ctx context.Context, taskID string, info json.RawMessage) config.HighlightAnalysisCfg {
+	base := config.DefaultHighlightConfig().Analysis
+	if s.guard == nil {
+		return base
+	}
+	client, err := newHighlightAPIClient()
+	if err != nil {
+		return base
+	}
+	resolved, err := client.Resolve(ctx, taskID, appVersion, nil, func(ctx context.Context) (json.RawMessage, error) {
+		return s.guard.HighlightEnvelope(ctx, info)
+	})
+	if err != nil {
+		return base
+	}
+	public, err := publicHighlightConfig(resolved.Config)
+	if err != nil {
+		return base
+	}
+	if domain.AnalysisChain(public.AnalysisChain) != domain.AnalysisChainAudioTextStreamV1 {
+		return config.DefaultHighlightStreamAnalysis(public.Analysis)
+	}
+	return public.Analysis
 }
 
 func userTranscriber(local config.HighlightLocalCfg, ffmpegPath, workDir string) transcript.Transcriber {

@@ -96,7 +96,14 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 		return Config{}, err
 	}
 	old.Local, old.Analysis = incoming.Local, incoming.Analysis
-	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
+	if HighlightIdentityRevisionAllowed(old, incoming) {
+		if HighlightIdentityRevised(old, incoming) {
+			resetHighlightExecutionForRevision(old, &old)
+		}
+		old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
+		old.ModelExecution, old.ScoreRoute = incoming.ModelExecution, incoming.ScoreRoute
+	}
+	convergeHighlightIdentity(&old)
 	old.Export = incoming.Export
 	normalizeExport(&old)
 	if old.Version == int64(^uint64(0)>>1) {
@@ -107,69 +114,6 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 		return Config{}, err
 	}
 	return old, nil
-}
-
-// SaveCloudSettings preserves hidden history, including noncanonical endpoints.
-// The handler has already compared protected fields against LoadPublic.
-func (m *ConfigManager) SaveCloudSettings(incoming Config, apiKey string) (Config, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	old, err := m.loadPublicLocked()
-	if err != nil {
-		return Config{}, err
-	}
-	if incoming.Version != old.Version {
-		return Config{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
-	}
-	probe := DefaultConfig()
-	probe.ModelExecution, probe.ScoreRoute = "cloud", "direct"
-	probe.Scoring = incoming.Scoring
-	if old.Local != incoming.Local {
-		probe.Local = incoming.Local
-	}
-	if old.Analysis != incoming.Analysis || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
-		probe.Analysis = incoming.Analysis
-		probe.AnalysisChain = incoming.AnalysisChain
-		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
-		probe.PromptVersion = incoming.PromptVersion
-	}
-	if !exportConfigEqual(old.Export, incoming.Export) {
-		probe.Export = incoming.Export
-	}
-	if err := probe.Validate(); err != nil {
-		return Config{}, err
-	}
-	if old.Version == int64(^uint64(0)>>1) {
-		return Config{}, fmt.Errorf("高光配置版本已耗尽")
-	}
-	incoming.Version = old.Version + 1
-	incoming.LocalVision = old.LocalVision
-	incoming.SecretRevision = old.SecretRevision
-	normalizeExport(&incoming)
-	plain := []byte(strings.TrimSpace(apiKey))
-	defer clear(plain)
-	// Revisions are immutable and provider-specific: a blank key may retain
-	// only this provider's existing reference, never another provider's key.
-	if old.Scoring.Provider != incoming.Scoring.Provider && len(plain) == 0 {
-		return Config{}, fieldError("api_key", "切换云端 Provider 须重新输入 API Key")
-	}
-	if len(plain) > 0 {
-		if m.secrets == nil {
-			return Config{}, ErrSecretUnavailable
-		}
-		rev, err := NewSecretRevision()
-		if err != nil {
-			return Config{}, err
-		}
-		if err := m.secrets.Put(context.Background(), rev, plain); err != nil {
-			return Config{}, err
-		}
-		incoming.SecretRevision = rev
-	}
-	if err := writeConfigAtomic(m.path, incoming); err != nil {
-		return Config{}, err
-	}
-	return incoming, nil
 }
 
 // Load returns the public configuration and current secret status. A missing
@@ -270,7 +214,8 @@ func (m *ConfigManager) SaveWithKeys(ctx context.Context, incoming Config, apiKe
 	incoming.LocalVision.BaseURL = strings.TrimRight(strings.TrimSpace(incoming.LocalVision.BaseURL), "/")
 	incoming.LocalVision.Model = strings.TrimSpace(incoming.LocalVision.Model)
 	incoming.LocalVision.SecretRevision = ""
-	if incoming.ModelExecution == string(domain.ModelExecutionLocal) && existing.ModelExecution == string(domain.ModelExecutionLocal) {
+	if incoming.ModelExecution == string(domain.ModelExecutionLocal) &&
+		(existing.ModelExecution == string(domain.ModelExecutionLocal) || !domain.IsAudioTextAnalysis(domain.AnalysisChain(existing.AnalysisChain))) {
 		incoming.LocalVision.SecretRevision = existing.LocalVision.SecretRevision
 	}
 	if existing.Scoring.Provider != incoming.Scoring.Provider {
@@ -278,6 +223,10 @@ func (m *ConfigManager) SaveWithKeys(ctx context.Context, incoming Config, apiKe
 	}
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(incoming.AnalysisChain)) {
 		return Config{}, false, false, fmt.Errorf("新任务必须显式保存 audio_text_v1 或 audio_text_stream_v1 配置")
+	}
+	convergeHighlightIdentity(&incoming)
+	if HighlightIdentityRevised(existing, incoming) {
+		resetHighlightExecutionForRevision(existing, &incoming)
 	}
 	if err := incoming.Validate(); err != nil {
 		return Config{}, false, false, err

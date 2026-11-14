@@ -1,7 +1,6 @@
 package userapp
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -49,49 +48,10 @@ func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, maskHighlightConfig(public, set, localVisionSet))
 }
 
-func (s *server) resolveHighlightCloudProjection(ctx context.Context) (config.HighlightConfig, config.HighlightConfigRef, error) {
-	if s.guard == nil {
-		return config.HighlightConfig{}, config.HighlightConfigRef{}, errors.New("云端高光配置需要有效的设备授权")
-	}
-	client, err := newHighlightAPIClient()
-	if err != nil {
-		return config.HighlightConfig{}, config.HighlightConfigRef{}, err
-	}
-	const taskID = "highlight-config-preview"
-	taskInfo, err := json.Marshal(map[string]any{
-		"band": true, "target": 1, "task_mode": "highlight", "task_id": taskID, "ver": appVersion,
-	})
-	if err != nil {
-		return config.HighlightConfig{}, config.HighlightConfigRef{}, err
-	}
-	resolved, err := client.Resolve(ctx, taskID, appVersion, nil, func(ctx context.Context) (json.RawMessage, error) {
-		return s.guard.HighlightEnvelope(ctx, taskInfo)
-	})
-	if err != nil {
-		return config.HighlightConfig{}, config.HighlightConfigRef{}, err
-	}
-	public, err := publicHighlightConfig(resolved.Config)
-	if err != nil {
-		return config.HighlightConfig{}, config.HighlightConfigRef{}, err
-	}
-	return public, config.HighlightConfigRef(resolved.ConfigRef), nil
-}
-
-func (s *server) handleResolveHighlightCloudConfig(w http.ResponseWriter, r *http.Request) {
-	resolver := s.highlightCloudProjection
-	if resolver == nil {
-		resolver = s.resolveHighlightCloudProjection
-	}
-	public, ref, err := resolver(r.Context())
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "云端高光公开配置读取失败: "+highlightErrorMessage(err))
-		return
-	}
-	writeJSON(w, http.StatusOK, highlightConfigEnvelope{Config: public, ConfigRef: &ref})
-}
-
-// handlePutHighlightConfig saves a new public version. Empty local api_key
-// retains the previous revision; cloud configurations never accept a local key.
+// handlePutHighlightConfig saves a new public version of the editable local
+// subset. Execution identity is converged to channel code constants by the
+// manager; cloud provider editing no longer exists and historical cloud
+// archives stay read-only.
 func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request) {
 	manager := s.highlightManager()
 	existing, err := manager.LoadPublic()
@@ -115,16 +75,7 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeModelCapabilityError(w, "custom_model_url_disabled")
 		return
 	}
-	if customHighlightRoute(request.Config) || (existing.Scoring == request.Config.Scoring && request.APIKey == "") {
-		saved, err := manager.SaveIndependentSettings(request.Config)
-		if err != nil {
-			writeHighlightConfigError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
-		return
-	}
-	saved, err := manager.SaveCloudSettings(request.Config, request.APIKey)
+	saved, err := manager.SaveIndependentSettings(request.Config)
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return

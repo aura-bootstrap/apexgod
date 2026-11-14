@@ -128,6 +128,8 @@ const highlightLegacyChain = 'legacy_contact_sheet_v1';
 const highlightAudioFeatureSchema = 'audio_features_v1';
 const highlightAudioTextPrompt = 'audio_text_prompt_v1';
 const highlightLocalBaseUrl = 'http://127.0.0.1:11434/v1';
+const highlightLocalExecution = 'local';
+const highlightLoopbackRoute = 'loopback';
 
 /// 与管理版 highlight_params.dart / 服务端 params_defaults.json 的
 /// highlight.analysis 默认表逐项一致，仅用于缺项回显与公开投影回退。
@@ -236,21 +238,6 @@ class HighlightScoringConfig {
         'timeout_sec': timeoutSec,
         'vision_enabled': visionEnabled,
       };
-
-  HighlightScoringConfig copyWith({
-    String? provider,
-    String? baseUrl,
-    String? model,
-    int? timeoutSec,
-    bool? visionEnabled,
-  }) =>
-      HighlightScoringConfig(
-        provider: provider ?? this.provider,
-        baseUrl: baseUrl ?? this.baseUrl,
-        model: model ?? this.model,
-        timeoutSec: timeoutSec ?? this.timeoutSec,
-        visionEnabled: visionEnabled ?? this.visionEnabled,
-      );
 }
 
 /// 可选本地视觉的公开 UI 投影。当前引擎未返回此字段时只用于编辑与门禁，
@@ -417,11 +404,14 @@ class HighlightConfig {
       analysisChain.isEmpty || analysisChain == highlightLegacyChain;
   bool get isStreaming => analysisChain == highlightAudioTextStreamChain;
 
-  /// 旧链、批处理链或携带视觉字段的配置都必须经用户显式修订：界面已不提供换链入口，
-  /// 而引擎刻意不静默迁移已存链(保旧 Ref 哈希)，修订按钮是唯一出路。
+  /// 旧链、批处理链、非本地执行路由或携带视觉字段的配置都必须经用户显式修订：
+  /// 界面已不提供换链/换路由入口，而引擎刻意不静默迁移已存链(保旧 Ref 哈希)，
+  /// 修订按钮是唯一出路。
   bool get needsRevision =>
       isLegacy ||
       analysisChain == highlightAudioTextChain ||
+      modelExecution != highlightLocalExecution ||
+      scoreRoute != highlightLoopbackRoute ||
       scoring.visionEnabled;
 
   HighlightConfig copyWith({

@@ -193,15 +193,27 @@ func TestHighlightConfigCloudSaveUsesNoDeviceSecretAndSnapshotFreezesServerRef(t
 	secrets := newCountingHighlightSecretStore()
 	manager := NewHighlightConfigManager(t.TempDir(), secrets)
 	cloud := validUserCloudHighlightConfig()
-	saved, set, err := manager.Save(ctx, cloud, "")
-	if err != nil || set || saved.Version != 1 || saved.SecretRevision != "" {
-		t.Fatalf("云端保存失败: %+v set=%t err=%v", saved, set, err)
+	// 云端档只以历史档案形式存在:落盘构造,保存入口已收敛本地身份。
+	cloud.Version = 1
+	raw, err := json.Marshal(cloud)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := manager.Save(ctx, cloud, "sk-must-not-store"); err == nil {
-		t.Fatal("云端配置不得接受本机 Provider Key")
+	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := manager.LoadPublic()
+	if err != nil || saved.Version != 1 || saved.SecretRevision != "" {
+		t.Fatalf("云端历史档读取失败: %+v err=%v", saved, err)
 	}
 	if secrets.puts != 0 || secrets.gets != 0 || secrets.status != 0 {
-		t.Fatalf("云端保存读取或写入本机秘密: puts=%d gets=%d status=%d", secrets.puts, secrets.gets, secrets.status)
+		t.Fatalf("云端历史档读取触碰本机秘密: puts=%d gets=%d status=%d", secrets.puts, secrets.gets, secrets.status)
+	}
+	// 保存入口把历史云端档收敛为内置本地身份,此后本机 Provider Key 合法;
+	// 云端档只以历史档案形式存在,不再经保存入口产生。
+	converged, set, err := manager.Save(ctx, cloud, "sk-local-after-revision")
+	if err != nil || !set || converged.ModelExecution != string(domain.ModelExecutionLocal) || converged.ScoreRoute != string(domain.ScoreRouteLoopback) {
+		t.Fatalf("历史云端档保存未收敛本地身份: %+v set=%t err=%v", converged, set, err)
 	}
 
 	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)

@@ -583,9 +583,8 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	}
 	modelPublic.Local = config.DefaultHighlightLocal()
 	if !options.vision {
-		if _, _, err := s.highlightConfig.Save(context.Background(), modelPublic, ""); err != nil {
-			t.Fatal(err)
-		}
+		modelPublic.Version = 1
+		writeHistoricalHighlightArchive(t, s.highlightConfig, modelPublic)
 	}
 	s.runner.Source = "highlight-simulation"
 	mediaFake := &highlightSimMedia{duration: options.duration, boundaries: options.boundaries}

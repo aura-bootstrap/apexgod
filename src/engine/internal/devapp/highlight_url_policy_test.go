@@ -90,40 +90,59 @@ func saveHistoricalHighlightForTest(t *testing.T, s *server, w *httptest.Respons
 	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, set, visionSet))
 }
 
-func TestURLPolicySupportedCloudAndHistoricalEndpoint(t *testing.T) {
+func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testing.T) {
 	s := newHighlightTestServer(t)
 	original := highlight.DefaultConfig()
 	original.Version = 9
 	original.ModelExecution, original.ScoreRoute = "cloud", "direct"
 	original.Scoring.Provider, original.Scoring.Model = "volcano", "ep-existing"
-	original.Scoring.BaseURL = "https://historical.invalid/custom/"
-	// A hidden malformed vision group must neither block nor be normalized by a cloud save.
+	original.Scoring.BaseURL = "https://historical.invalid/custom"
+	// 隐藏的畸形视觉组既不得阻断读取,也不得被读取归一化。
 	original.LocalVision.BaseURL, original.LocalVision.TimeoutSec = "historical-invalid", 0
 	raw, _ := json.Marshal(original)
 	if err := os.WriteFile(s.highlightManager().Path(), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	patch := `{"config":{"scoring":{"model":"ep-updated","timeout_sec":37}}}`
-	w := httptest.NewRecorder()
-	s.handlePutHighlightConfig(w, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(patch)))
-	if w.Code != 200 {
-		t.Fatalf("cloud update: %d %s", w.Code, w.Body.String())
-	}
-	current, err := s.highlightManager().LoadPublic()
-	if err != nil || current.Scoring.Model != "ep-updated" || current.Scoring.TimeoutSec != 37 || current.Scoring.BaseURL != original.Scoring.BaseURL || current.LocalVision != original.LocalVision {
-		t.Fatalf("cloud history changed: %+v %v", current, err)
-	}
-	before, _ := os.ReadFile(s.highlightManager().Path())
-	for _, patch := range []string{`{"config":{"scoring":{"base_url":"https://arbitrary.invalid/v1"}}}`, `{"config":{"model_execution":"local","score_route":"loopback","scoring":{"provider":"local"}}}`, `{"config":{"local_vision":{"model":"new"}}}`, `{"local_vision_api_key":"new-secret"}`} {
-		w = httptest.NewRecorder()
+	for _, patch := range []string{
+		`{"config":{"scoring":{"model":"ep-updated","timeout_sec":37}}}`,
+		`{"config":{"scoring":{"base_url":"https://arbitrary.invalid/v1"}}}`,
+		`{"config":{"local_vision":{"model":"new"}}}`,
+		`{"config":{"analysis_chain":"audio_text_v1"}}`,
+		`{"api_key":"new-cloud-key"}`,
+		`{"local_vision_api_key":"new-secret"}`,
+	} {
+		w := httptest.NewRecorder()
 		s.handlePutHighlightConfig(w, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(patch)))
 		if w.Code != 422 || !strings.Contains(w.Body.String(), "custom_model_url_disabled") {
-			t.Fatalf("cloud protection: %d %s", w.Code, w.Body.String())
+			t.Fatalf("%s: %d %s", patch, w.Code, w.Body.String())
 		}
 		after, _ := os.ReadFile(s.highlightManager().Path())
-		if string(after) != string(before) {
-			t.Fatal("rejection changed config")
+		if string(after) != string(raw) {
+			t.Fatal("拒绝保存改写了历史云端档")
 		}
+	}
+	current, err := s.highlightManager().LoadPublic()
+	if err != nil || current.Scoring != original.Scoring || current.LocalVision != original.LocalVision || current.ModelExecution != "cloud" || current.ScoreRoute != "direct" {
+		t.Fatalf("历史云端档被读取改写: %+v %v", current, err)
+	}
+	// 显式修订是唯一出路:身份翻到内置常量,scoring 与视觉开关回到代码默认。
+	w := httptest.NewRecorder()
+	s.handlePutHighlightConfig(w, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(`{"config":{"model_execution":"local","score_route":"loopback"}}`)))
+	if w.Code != 200 {
+		t.Fatalf("显式修订: %d %s", w.Code, w.Body.String())
+	}
+	var saved highlightConfigEnvelope
+	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	defaults := highlight.DefaultConfig()
+	// 端点身份与视觉开关回到渠道默认,云端秘密修订被丢弃;模型名是调参项,保留。
+	if saved.Config.Version != original.Version+1 || saved.Config.ModelExecution != "local" || saved.Config.ScoreRoute != "loopback" ||
+		saved.Config.AnalysisChain != defaults.AnalysisChain || saved.Config.LocalVision != defaults.LocalVision ||
+		saved.Config.Scoring.Provider != defaults.Scoring.Provider || saved.Config.Scoring.BaseURL != defaults.Scoring.BaseURL ||
+		saved.Config.Scoring.VisionEnabled || saved.Config.SecretRevision != "" ||
+		saved.Config.Scoring.Model != original.Scoring.Model {
+		t.Fatalf("显式修订未收敛到渠道常量: %+v", saved.Config)
 	}
 }
 
@@ -159,13 +178,17 @@ func TestURLPolicyCopyCannotSupplySnapshot(t *testing.T) {
 func TestURLPolicyCloudNewKeyCannotChangeProtectedFields(t *testing.T) {
 	s := newHighlightTestServer(t)
 	old := highlight.DefaultConfig()
+	old.Version = 1
 	old.ModelExecution, old.ScoreRoute = "cloud", "direct"
 	old.Scoring = highlight.ScoringConfig{Provider: "volcano", BaseURL: highlight.VolcanoBaseURL, Model: "ep-existing", TimeoutSec: 120}
-	old, _, err := s.highlightManager().Save(context.Background(), old, "old-cloud-key")
-	if err != nil {
+	old.SecretRevision = "historical-cloud-revision"
+	if err := s.highlightSecrets.Put(context.Background(), old.SecretRevision, []byte("old-cloud-key")); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(s.highlightManager().Path())
+	before, _ := json.Marshal(old)
+	if err := os.WriteFile(s.highlightManager().Path(), before, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for name, mutate := range map[string]func(*highlight.Config){
 		"vision enabled":  func(c *highlight.Config) { c.LocalVision.Enabled = true },
 		"vision endpoint": func(c *highlight.Config) { c.LocalVision.BaseURL = "http://127.0.0.1:5555/v1" },
@@ -198,19 +221,18 @@ func TestURLPolicyCloudNewKeyCannotChangeProtectedFields(t *testing.T) {
 func TestURLPolicyCloudProviderSecretLifecycle(t *testing.T) {
 	for _, tc := range []struct {
 		name, provider, endpoint, key, revision string
-		want                                    int
 	}{
-		{"UI cleared revision", "deepseek", "historical", "new-cloud-key", "", 200},
-		{"retained revision", "deepseek", "historical", "new-cloud-key", "old", 200},
-		{"canonical endpoint", "deepseek", highlight.DeepSeekBaseURL, "new-cloud-key", "", 200},
-		{"switch without key", "deepseek", "historical", "", "", 422},
-		{"switch cannot reuse old key", "deepseek", "historical", "", "old", 422},
-		{"whitespace is not new key", "deepseek", "historical", " \t ", "", 422},
-		{"same provider retains key", "volcano", "historical", "", "old", 200},
-		{"same provider rotates key", "volcano", "historical", "new-cloud-key", "old", 200},
-		{"injected stored revision", "deepseek", "historical", "new-cloud-key", "another-secret", 422},
-		{"injected missing revision", "deepseek", "historical", "new-cloud-key", "unknown-secret", 422},
-		{"same provider cannot clear revision", "volcano", "historical", "new-cloud-key", "", 422},
+		{"UI cleared revision", "deepseek", "historical", "new-cloud-key", ""},
+		{"retained revision", "deepseek", "historical", "new-cloud-key", "old"},
+		{"canonical endpoint", "deepseek", highlight.DeepSeekBaseURL, "new-cloud-key", ""},
+		{"switch without key", "deepseek", "historical", "", ""},
+		{"switch cannot reuse old key", "deepseek", "historical", "", "old"},
+		{"whitespace is not new key", "deepseek", "historical", " \t ", ""},
+		{"same provider retains key", "volcano", "historical", "", "old"},
+		{"same provider rotates key", "volcano", "historical", "new-cloud-key", "old"},
+		{"injected stored revision", "deepseek", "historical", "new-cloud-key", "another-secret"},
+		{"injected missing revision", "deepseek", "historical", "new-cloud-key", "unknown-secret"},
+		{"same provider cannot clear revision", "volcano", "historical", "new-cloud-key", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newHighlightTestServer(t)
@@ -222,17 +244,21 @@ func TestURLPolicyCloudProviderSecretLifecycle(t *testing.T) {
 			}
 			ctx := context.Background()
 			original := highlight.DefaultConfig()
+			original.Version = 1
 			original.ModelExecution, original.ScoreRoute = "cloud", "direct"
-			original.Scoring = highlight.ScoringConfig{Provider: "volcano", BaseURL: "https://historical.invalid/custom/", Model: "ep-existing", TimeoutSec: 120}
-			original, _, err := s.highlightManager().Save(ctx, original, "old-cloud-key")
-			if err != nil {
+			original.Scoring = highlight.ScoringConfig{Provider: "volcano", BaseURL: "https://historical.invalid/custom", Model: "ep-existing", TimeoutSec: 120}
+			original.SecretRevision = "historical-cloud-revision"
+			if err := s.highlightSecrets.Put(ctx, original.SecretRevision, []byte("old-cloud-key")); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.highlightSecrets.Put(ctx, "another-secret", []byte("unrelated-key")); err != nil {
 				t.Fatal(err)
 			}
-			before, err := os.ReadFile(s.highlightManager().Path())
+			before, err := json.Marshal(original)
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(s.highlightManager().Path(), before, 0600); err != nil {
 				t.Fatal(err)
 			}
 			historyRef := original.Ref()
@@ -258,43 +284,12 @@ func TestURLPolicyCloudProviderSecretLifecycle(t *testing.T) {
 			body, _ := json.Marshal(highlightConfigEnvelope{Config: next, APIKey: tc.key})
 			w := httptest.NewRecorder()
 			s.routes().ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/highlight-config", bytes.NewReader(body)))
-			if w.Code != tc.want {
+			if w.Code != 422 || !strings.Contains(w.Body.String(), "custom_model_url_disabled") {
 				t.Fatalf("save: %d %s", w.Code, w.Body.String())
 			}
 			after, err := os.ReadFile(s.highlightManager().Path())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.want != 200 {
-				if !bytes.Equal(before, after) {
-					t.Fatal("rejected save changed public file")
-				}
-			} else {
-				var saved highlightConfigEnvelope
-				if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
-					t.Fatal(err)
-				}
-				if saved.Config.Version != original.Version+1 || saved.Config.Scoring != next.Scoring || saved.Config.LocalVision != original.LocalVision || !saved.APIKeySet || saved.APIKey != "" {
-					t.Fatalf("saved projection: %+v", saved)
-				}
-				current, err := s.highlightManager().LoadPublic()
-				if err != nil || !reflect.DeepEqual(current, saved.Config) {
-					t.Fatalf("saved file differs from response: %v", err)
-				}
-				wantKey := "old-cloud-key"
-				if tc.key != "" {
-					wantKey = tc.key
-					if current.SecretRevision == original.SecretRevision || current.SecretRevision == "another-secret" {
-						t.Fatal("new key did not get a server-generated revision")
-					}
-				} else if current.SecretRevision != original.SecretRevision {
-					t.Fatal("same-provider blank key lost immutable revision")
-				}
-				plain, err := s.highlightManager().ResolveSecret(ctx, current)
-				if err != nil || string(plain) != wantKey {
-					t.Fatalf("saved key did not resolve: %v", err)
-				}
-				clear(plain)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("rejected save changed public file: %v", err)
 			}
 			taskAfter, err := s.taskDB.GetTask(1)
 			if err != nil || taskAfter.ParamsJSON != historicalTask.ParamsJSON {

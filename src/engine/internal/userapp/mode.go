@@ -116,7 +116,6 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("POST /api/scan/smart", s.traditionalOnly(s.handleSmartScan))
 	mux.HandleFunc("/api/highlight-export-policy", s.traditionalOnly(s.handleHighlightExportPolicy))
 	mux.HandleFunc("GET /api/highlight-config", s.traditionalOnly(s.handleGetHighlightConfig))
-	mux.HandleFunc("POST /api/highlight-config/cloud", s.traditionalOnly(s.handleResolveHighlightCloudConfig))
 	mux.HandleFunc("PUT /api/highlight-config", s.traditionalOnly(s.handlePutHighlightConfig))
 
 	// —— V3 专属端点(AI 模式语义；传统模式调用亦安全落到 V3 子系统) ——

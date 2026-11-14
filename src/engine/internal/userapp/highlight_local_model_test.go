@@ -56,6 +56,20 @@ func engineCloudHighlightConfig() config.HighlightConfig {
 	return public
 }
 
+// writeHistoricalHighlightArchive 直接落盘历史档案。执行身份收敛后保存入口只
+// 产出渠道常量档,历史批处理/云端档的回归改为构造快照,不再经保存入口。
+func writeHistoricalHighlightArchive(t *testing.T, manager *config.HighlightConfigManager, public config.HighlightConfig) config.HighlightConfig {
+	t.Helper()
+	raw, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return public
+}
+
 func TestHighlightConfigAPIDefaultLocalAndKeyMasking(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
 	secrets := newEngineHighlightSecretStore()
@@ -97,51 +111,6 @@ func TestHighlightConfigAPIDefaultLocalAndKeyMasking(t *testing.T) {
 	ordinary, err := config.MarshalLocal(config.DefaultLocal())
 	if err != nil || strings.Contains(string(ordinary), "model_execution") || strings.Contains(string(ordinary), "secret_revision") || strings.Contains(string(ordinary), `"analysis"`) || strings.Contains(string(ordinary), `"scoring"`) {
 		t.Fatalf("普通任务旧 JSON 投影被高光模型字段污染: %s err=%v", ordinary, err)
-	}
-}
-
-func TestHighlightCloudProjectionLoadsOnlyOnExplicitSelection(t *testing.T) {
-	s := newHighlightTaskTestServer(t)
-	s.highlightSecrets = newEngineHighlightSecretStore()
-	s.highlightConfig = config.NewHighlightConfigManager(s.exeDir, s.highlightSecrets)
-	calls := 0
-	ref := config.HighlightConfigRef{Track: "traditional", Version: 7, SHA256: strings.Repeat("cd", 32), SecretRevision: "server-revision"}
-	s.highlightCloudProjection = func(context.Context) (config.HighlightConfig, config.HighlightConfigRef, error) {
-		calls++
-		return engineCloudHighlightConfig(), ref, nil
-	}
-
-	get := httptest.NewRecorder()
-	s.routes().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/highlight-config", nil))
-	if get.Code != http.StatusOK || calls != 0 {
-		t.Fatalf("本地读取不得隐式解析云端配置: code=%d calls=%d body=%s", get.Code, calls, get.Body.String())
-	}
-	resolved := httptest.NewRecorder()
-	s.routes().ServeHTTP(resolved, httptest.NewRequest(http.MethodPost, "/api/highlight-config/cloud", strings.NewReader("{}")))
-	if resolved.Code != http.StatusOK || calls != 1 {
-		t.Fatalf("显式云端公开投影读取失败: %d calls=%d %s", resolved.Code, calls, resolved.Body.String())
-	}
-	var projection highlightConfigEnvelope
-	if err := json.Unmarshal(resolved.Body.Bytes(), &projection); err != nil {
-		t.Fatal(err)
-	}
-	if projection.Config.ModelExecution != string(domain.ModelExecutionCloud) || projection.Config.Scoring.BaseURL != "https://api.deepseek.com/v1" || projection.Config.Scoring.Model != "deepseek-chat" || projection.ConfigRef == nil || *projection.ConfigRef != ref || projection.APIKey != "" || projection.LocalVisionAPIKey != "" {
-		t.Fatalf("云端公开投影错误: %+v", projection)
-	}
-	body, _ := json.Marshal(highlightConfigEnvelope{Config: projection.Config})
-	put := httptest.NewRecorder()
-	s.routes().ServeHTTP(put, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(body))))
-	if put.Code != http.StatusOK {
-		t.Fatalf("保存显式云端选择失败: %d %s", put.Code, put.Body.String())
-	}
-	reloaded := httptest.NewRecorder()
-	s.routes().ServeHTTP(reloaded, httptest.NewRequest(http.MethodGet, "/api/highlight-config", nil))
-	var saved highlightConfigEnvelope
-	if err := json.Unmarshal(reloaded.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Code != http.StatusOK || saved.Config.Version != 1 || saved.Config.ModelExecution != string(domain.ModelExecutionCloud) || saved.Config.Scoring.Model != "deepseek-chat" || calls != 1 {
-		t.Fatalf("显式云端选择未保留: code=%d calls=%d saved=%+v", reloaded.Code, calls, saved)
 	}
 }
 
@@ -218,10 +187,11 @@ func TestHighlightLocalTaskSkipsHighlightAPIAndResumeUsesFixedRevision(t *testin
 	local.Scoring.BaseURL = fixture.mock.URL() + "/api/v3"
 	local.Scoring.Model = "highlight-sim-model-v1"
 	local.Scoring.TimeoutSec = 5
-	saved, _, err := fixture.server.highlightConfig.Save(context.Background(), local, scoringtest.TestAPIKey)
-	if err != nil {
+	local.Version, local.SecretRevision = 1, "highlight-sim-fixed-text"
+	if err := secrets.Put(context.Background(), local.SecretRevision, []byte(scoringtest.TestAPIKey)); err != nil {
 		t.Fatal(err)
 	}
+	saved := writeHistoricalHighlightArchive(t, fixture.server.highlightConfig, local)
 	// 即使 Highlight API 环境完全不可用，本地任务也不得构造其客户端。
 	t.Setenv(highlightURLEnv, "://invalid-highlight-endpoint")
 	task := fixture.createTask(t, 1)
@@ -283,10 +253,15 @@ func TestHighlightLocalVisionTaskUsesFixedLoopbackSecretsAndNoCloud(t *testing.T
 	local.LocalVision.Enabled = true
 	local.LocalVision.BaseURL = visionServer.URL + "/api/v3"
 	local.LocalVision.Model = "highlight-sim-vision-model-v1"
-	saved, textSet, visionSet, err := fixture.server.highlightConfig.SaveWithKeys(context.Background(), local, scoringtest.TestAPIKey, "highlightmock-fixed-vision-credential")
-	if err != nil || !textSet || !visionSet {
-		t.Fatalf("保存本地双模型配置失败: text=%t vision=%t err=%v", textSet, visionSet, err)
+	local.Version, local.SecretRevision = 1, "highlight-sim-fixed-text"
+	local.LocalVision.SecretRevision = "highlight-sim-fixed-vision"
+	if err := secrets.Put(context.Background(), local.SecretRevision, []byte(scoringtest.TestAPIKey)); err != nil {
+		t.Fatal(err)
 	}
+	if err := secrets.Put(context.Background(), local.LocalVision.SecretRevision, []byte("highlightmock-fixed-vision-credential")); err != nil {
+		t.Fatal(err)
+	}
+	saved := writeHistoricalHighlightArchive(t, fixture.server.highlightConfig, local)
 	t.Setenv(highlightURLEnv, "://invalid-highlight-endpoint")
 	task := fixture.createTask(t, 1)
 	if err := fixture.runTask(t, task, fixture.configForTask(t, task, "full")); err != nil {

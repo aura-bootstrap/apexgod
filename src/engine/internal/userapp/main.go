@@ -276,9 +276,8 @@ type server struct {
 	depsOverride *deps.Registry
 
 	// 高光模型配置独立于普通 config.json；生产使用 DPAPI，测试注入内存实现。
-	highlightSecrets         secret.Store
-	highlightConfig          *config.HighlightConfigManager
-	highlightCloudProjection func(context.Context) (config.HighlightConfig, config.HighlightConfigRef, error)
+	highlightSecrets secret.Store
+	highlightConfig  *config.HighlightConfigManager
 
 	// 高光完整模拟的私有边界测试缝；nil 始终保持生产 FFmpeg、字幕/Whisper 和传统引擎实现。
 	highlightMediaFactory       func(string, string, float64) highlightTaskMedia

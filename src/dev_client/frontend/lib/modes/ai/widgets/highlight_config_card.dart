@@ -84,14 +84,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     }
   }
 
-  void _updateScoring(HighlightScoringConfig scoring) {
-    setState(() {
-      _config = _config.copyWith(scoring: scoring);
-      _error = '';
-      _message = '';
-    });
-  }
-
   void _updateLocalPath(String key, String value) {
     final local = Map<String, dynamic>.from(_config.local)
       ..[key] = value.trim();
@@ -117,12 +109,13 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
         analysisChain: highlightAudioTextStreamChain,
         audioFeatureSchema: highlightAudioFeatureSchema,
         promptVersion: highlightAudioTextPrompt,
+        modelExecution: highlightLocalExecution,
+        scoreRoute: highlightLoopbackRoute,
         // 旧链不带流式指标，翻链前须补齐，否则保存被流式校验拒。
         analysis: {...highlightAnalysisDefaults, ..._config.analysis},
-        scoring: _config.scoring.copyWith(visionEnabled: false),
       );
       _error = '';
-      _message = '已显式修订为 audio_text_stream_v1；保存后生效。';
+      _message = '已显式修订为内置原生流式本地档；保存后生效。';
     });
   }
 
@@ -240,7 +233,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final scoring = _config.scoring;
     return Card(
       key: const Key('highlight-config-card'),
       child: Padding(
@@ -287,7 +279,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
           if (_config.needsRevision) ...[
             const SizedBox(height: 10),
             Text(
-              '当前配置不是内置原生流式档（旧 Contact Sheet / 整集批处理，或仍开启视觉输入）。必须显式修订，且不会自动切换到本地。',
+              '当前配置不是内置原生流式本地档（旧 Contact Sheet / 整集批处理 / 历史云端路由，或仍开启视觉输入）。必须显式修订，读取时不会自动切换。',
               style: TextStyle(fontSize: 12, color: t.danger),
             ),
             const SizedBox(height: 6),
@@ -297,15 +289,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
               icon: const Icon(Icons.edit_note, size: 17),
               label: const Text('修订为原生流式链'),
             ),
-            if (_config.isLegacy || scoring.visionEnabled)
-              SwitchListTile(
-                key: const Key('highlight-vision'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('旧配置视觉输入（仅历史语义）'),
-                subtitle: const Text('仅用于识别旧配置；新任务保存前必须显式修订并关闭视觉。'),
-                value: scoring.visionEnabled,
-                onChanged: _busy ? null : (value) => _updateScoring(scoring.copyWith(visionEnabled: value)),
-              ),
           ] else
             Padding(
               padding: const EdgeInsets.only(top: 8),

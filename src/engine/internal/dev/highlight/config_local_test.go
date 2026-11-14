@@ -130,19 +130,39 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	if _, _, err := manager.Save(ctx, loaded, "sk-cloud"); err == nil {
 		t.Fatal("legacy config was silently saved as a new task")
 	}
+	// 云端音频文本档只以历史档案形式存在:直接落盘构造,保存入口已收敛本地。
 	explicit := validTestConfig()
+	explicit.Version = 8
 	explicit.Scoring.Model = "ep-existing-cloud"
-	saved, _, err := manager.Save(ctx, explicit, "sk-cloud")
+	raw, err = json.Marshal(explicit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved, _, err := manager.Load(ctx)
 	if err != nil || saved.ModelExecution != "cloud" || saved.ScoreRoute != "direct" || saved.Scoring.VisionEnabled {
-		t.Fatalf("explicit cloud audio-text save: %+v err=%v", saved, err)
+		t.Fatalf("explicit cloud audio-text archive: %+v err=%v", saved, err)
 	}
 }
 
 func TestProviderSwitchDoesNotReuseSecretAcrossDestinations(t *testing.T) {
 	ctx := context.Background()
-	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
-	cloud, _, err := manager.Save(ctx, validTestConfig(), "sk-cloud-destination")
-	if err != nil || cloud.SecretRevision == "" {
+	secrets := NewMemorySecretStore()
+	manager := NewConfigManager(t.TempDir(), secrets)
+	// 云端档由历史落盘构造:保存入口不再接受云端 Provider。
+	cloud := validTestConfig()
+	cloud.Version = 1
+	cloud.SecretRevision = "rev-cloud-destination"
+	if err := secrets.Put(ctx, cloud.SecretRevision, []byte("sk-cloud-destination")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.Path(), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	local, set, err := manager.Save(ctx, localTestConfig(), "")

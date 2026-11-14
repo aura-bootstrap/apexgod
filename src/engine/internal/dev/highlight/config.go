@@ -108,6 +108,9 @@ type ScoringConfig struct {
 	VisionEnabled bool   `json:"vision_enabled"`
 }
 
+// LocalVisionConfig 是历史独立本地视觉档：代码默认关闭,字段只为解码旧快照保留,
+// 界面与 API 均不接受改写。SecretRevision 只是本机 DPAPI 凭据指针,不是配置值,
+// 也绝不指向服务器秘密。
 type LocalVisionConfig struct {
 	Enabled        bool   `json:"enabled"`
 	BaseURL        string `json:"base_url"`
@@ -250,7 +253,11 @@ func LegacyAnalysisDefaults() AnalysisConfig {
 // 默认值，逐项对齐 highlightapi.DefaultStreamPublicConfig。仅用于构建新的
 // audio_text_stream_v1 配置；已保存的旧链配置不被补写或迁移。
 func StreamAnalysisDefaults() AnalysisConfig {
-	a := LegacyAnalysisDefaults()
+	return streamAnalysisDefaults(LegacyAnalysisDefaults())
+}
+
+func streamAnalysisDefaults(base AnalysisConfig) AnalysisConfig {
+	a := base
 	a.CandidateMinSec = 10
 	a.CandidateTargetSec = 12
 	a.CandidateMaxSec = 15
@@ -322,6 +329,75 @@ func legacyConfigDefaults() Config {
 		TimeoutSec: DefaultTimeout, VisionEnabled: true,
 	}
 	return config
+}
+
+// convergeHighlightIdentity 把音频文本档的执行身份收敛为渠道代码常量：本地回环
+// 执行 + 内置流式链与 prompt。界面与 API 不再提供换路由/换链入口，保存时统一
+// 改写；legacy 视觉档保持原样只读保留，仍被新任务校验拒绝，迫使旧配置走显式
+// 修订。读取历史档时不调用本函数，云端身份不得被静默切换。
+func convergeHighlightIdentity(c *Config) {
+	chain := domain.AnalysisChain(c.AnalysisChain)
+	if !domain.IsAudioTextAnalysis(chain) {
+		return
+	}
+	if chain != domain.AnalysisChainAudioTextStreamV1 {
+		// 批处理档翻流式时保留已调共享项,只补齐流式/本地音频指标。
+		c.Analysis = streamAnalysisDefaults(c.Analysis)
+	}
+	c.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
+	c.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	c.PromptVersion = domain.AudioTextPromptV1
+	c.ModelExecution = string(domain.ModelExecutionLocal)
+	c.ScoreRoute = string(domain.ScoreRouteLoopback)
+}
+
+// highlightIdentity 是渠道内置执行身份：原生流式音频文本链 + 本地回环执行。
+// 它由代码写死,既不接受请求改写,也不随服务器下发变化。
+type highlightIdentity struct {
+	AnalysisChain, AudioFeatureSchema, PromptVersion, ModelExecution, ScoreRoute string
+}
+
+func identityOf(c Config) highlightIdentity {
+	return highlightIdentity{c.AnalysisChain, c.AudioFeatureSchema, c.PromptVersion, c.ModelExecution, c.ScoreRoute}
+}
+
+func builtinHighlightIdentity() highlightIdentity {
+	return highlightIdentity{
+		AnalysisChain:      string(domain.AnalysisChainAudioTextStreamV1),
+		AudioFeatureSchema: domain.AudioFeatureSchemaV1,
+		PromptVersion:      domain.AudioTextPromptV1,
+		ModelExecution:     string(domain.ModelExecutionLocal),
+		ScoreRoute:         string(domain.ScoreRouteLoopback),
+	}
+}
+
+// HighlightIdentityRevisionAllowed 判定一次保存是否允许改写执行身份：身份不变
+// 恒允许；否则只接受请求显式携带完整内置常量——这是历史云端/legacy/批处理档的
+// 唯一出路,读取时永不静默迁移。
+func HighlightIdentityRevisionAllowed(old, next Config) bool {
+	return identityOf(old) == identityOf(next) || identityOf(next) == builtinHighlightIdentity()
+}
+
+// HighlightIdentityRevised 报告一次被允许的身份改写是否真的翻档。
+func HighlightIdentityRevised(old, next Config) bool {
+	return identityOf(old) != identityOf(next)
+}
+
+// resetHighlightExecutionForRevision 在历史档显式翻到内置常量时,把 scoring 端点
+// 身份与视觉开关重置为渠道代码默认；本机凭据指针保留,不被翻档 orphan。本地批处理
+// 翻流式同属本地音频文本档,保留既有本地评分端点。
+func resetHighlightExecutionForRevision(old Config, target *Config) {
+	if domain.IsAudioTextAnalysis(domain.AnalysisChain(old.AnalysisChain)) && old.ModelExecution == string(domain.ModelExecutionLocal) {
+		return
+	}
+	revision := target.LocalVision.SecretRevision
+	// 模型名是调参项而非云端端点/凭据：渠道默认不带模型,清空会让翻档后的本地档
+	// 过不了 scoring.model 校验,故保留请求显式携带的模型名。
+	model := target.Scoring.Model
+	target.Scoring = DefaultConfig().Scoring
+	target.Scoring.Model = model
+	target.LocalVision = DefaultLocalVisionConfig()
+	target.LocalVision.SecretRevision = revision
 }
 
 // Ref 返回 canonical 公开版本身份。本机路径（含流式专用的

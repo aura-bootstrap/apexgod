@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/dev/highlight"
 )
 
 func putHighlightConfigForTest(t *testing.T, s *server, patch string) *httptest.ResponseRecorder {
@@ -31,60 +32,35 @@ func getHighlightConfigForTest(t *testing.T, s *server) highlightConfigEnvelope 
 	return envelope
 }
 
-// TestHighlightPutChainAndSchemaEnumValidation 守护 PUT 对 analysis_chain /
-// audio_feature_schema 的枚举值域校验（选项同管理版）：仅改链（分析数值不变）
-// 也必须经过校验，非法链/特征 schema 被 422 拒绝。
-func TestHighlightPutChainAndSchemaEnumValidation(t *testing.T) {
+// TestHighlightPutIdentityIsChannelConstant 守护执行身份是渠道代码常量：链、
+// 特征 schema、提示词版本、执行位置与路由都不接受请求改写——非法枚举与合法的
+// 批处理链一样被拒；历史档的唯一出路是显式携带完整内置常量。
+func TestHighlightPutIdentityIsChannelConstant(t *testing.T) {
 	s := newHighlightTestServer(t)
 	saveHighlightTestConfig(t, s, "sk-enum-test")
-	for _, tc := range []struct {
-		name  string
-		patch string
-		field string
-	}{
-		{"unknown chain", `{"config":{"analysis_chain":"unknown_chain"}}`, "analysis_chain"},
-		{"uppercase chain", `{"config":{"analysis_chain":"AUDIO_TEXT_V1"}}`, "analysis_chain"},
-		{"unknown schema", `{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v2"}}`, "analysis_chain"},
-		{"empty schema on audio text", `{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":""}}`, "analysis_chain"},
+	for _, patch := range []string{
+		`{"config":{"analysis_chain":"unknown_chain"}}`,
+		`{"config":{"analysis_chain":"AUDIO_TEXT_V1"}}`,
+		`{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v2"}}`,
+		`{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":""}}`,
+		`{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1"}}`,
+		`{"config":{"prompt_version":"audio_text_prompt_v2"}}`,
+		`{"config":{"model_execution":"cloud","score_route":"direct"}}`,
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := putHighlightConfigForTest(t, s, tc.patch)
-			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), tc.field) {
-				t.Fatalf("invalid enum admitted: %d %s", w.Code, w.Body.String())
-			}
-		})
-	}
-	// 合法链 + 特征 schema 通过（批处理链切换）。
-	w := putHighlightConfigForTest(t, s, `{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1"}}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("valid chain rejected: %d %s", w.Code, w.Body.String())
-	}
-}
-
-// TestHighlightPutLocalChainEditPersists 验证本地→本地链编辑落盘（管理版同
-// 语义）：云端配置仍冻结链字段，本地配置可编辑并持久化。
-func TestHighlightPutLocalChainEditPersists(t *testing.T) {
-	s := newHighlightTestServer(t)
-	saveHighlightTestConfig(t, s, "sk-chain-edit")
-	w := putHighlightConfigForTest(t, s, `{"config":{"analysis_chain":"audio_text_v1"}}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("local chain edit: %d %s", w.Code, w.Body.String())
-	}
-	current := getHighlightConfigForTest(t, s)
-	if current.Config.AnalysisChain != string(domain.AnalysisChainAudioTextV1) {
-		t.Fatalf("链编辑未持久化: %+v", current.Config.AnalysisChain)
+		w := putHighlightConfigForTest(t, s, patch)
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "custom_model_url_disabled") {
+			t.Fatalf("%s: %d %s", patch, w.Code, w.Body.String())
+		}
 	}
 	loaded, err := s.highlightManager().LoadPublic()
-	if err != nil || loaded.AnalysisChain != string(domain.AnalysisChainAudioTextV1) {
-		t.Fatalf("磁盘链身份不符: %+v %v", loaded.AnalysisChain, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 切回流式链同样落盘。
-	w = putHighlightConfigForTest(t, s, `{"config":{"analysis_chain":"audio_text_stream_v1"}}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("stream chain edit: %d %s", w.Code, w.Body.String())
-	}
-	if got := getHighlightConfigForTest(t, s).Config.AnalysisChain; got != string(domain.AnalysisChainAudioTextStreamV1) {
-		t.Fatalf("流式链编辑未持久化: %s", got)
+	for _, c := range []highlight.Config{getHighlightConfigForTest(t, s).Config, loaded} {
+		if c.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || c.AudioFeatureSchema != domain.AudioFeatureSchemaV1 ||
+			c.PromptVersion != domain.AudioTextPromptV1 || c.ModelExecution != string(domain.ModelExecutionLocal) || c.ScoreRoute != string(domain.ScoreRouteLoopback) {
+			t.Fatalf("执行身份被请求改写: %+v", c)
+		}
 	}
 }
 
