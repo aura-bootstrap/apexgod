@@ -29,7 +29,7 @@ class HighlightConfigPage extends StatelessWidget {
           ConfigWorkspaceSection(
             id: 'highlight-export',
             title: '导出时长策略',
-            caption: '服务器共享策略 · 只约束最终成片时长上下限，不影响候选窗口',
+            caption: '服务器共享策略 · 约束最终成片时长上下限；直裁模式下同时接管候选窗口上下限',
             icon: Icons.timer_outlined,
             accent: AppAccent.info,
             child: HighlightExportSection(store: store),

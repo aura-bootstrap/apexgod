@@ -270,8 +270,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         'scoring_selection_disabled',
         '跳过评分（全部候选出片）',
         FieldKind.bool,
-        hint: '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限。'
-            '用户版本地开关只能再强制开启，不能撤销此处开启。',
+        hint: '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限；'
+            '成片时长区间同时接管候选窗口上下限。用户版本地开关只能再强制开启，不能撤销此处开启。',
       ),
       child: Row(children: [
         Switch(

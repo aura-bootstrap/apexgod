@@ -427,6 +427,51 @@ func TestAnalyzeStreamingScoringSelectionDisabledAdmitsAllCandidates(t *testing.
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestAnalyzeStreamingScoringSelectionDisabledExportBoundsConstrainDirectCuts(t *testing.T) {
+	// 夹具语句各 10 秒、彼此隔离：宽区间全量直裁，下限高于语句长或上限低于
+	// 语句长时召回归零（直裁成片即候选窗口，不得超出导出上下限）。
+	cases := []struct {
+		name         string
+		min, max     int
+		wantSelected int
+	}{
+		{name: "宽区间保留全量", min: 3, max: 15, wantSelected: 4},
+		{name: "下限拒绝短语句", min: 12, max: 20, wantSelected: 0},
+		{name: "上限拒绝长语句", min: 3, max: 8, wantSelected: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			baseline := runtime.NumGoroutine()
+			h := newStreamHarness(t, streamHarnessConfig{episodes: 1, workers: 1, target: 2})
+			h.options.ScoringSelectionDisabled = true
+			h.options.ExportMinDurationSec, h.options.ExportMaxDurationSec = tc.min, tc.max
+			h.options.ExportFPS.Num, h.options.ExportFPS.Den = 30, 1
+			outcome, err := h.run()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
+				outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
+				t.Fatalf("unexpected outcome: %+v", outcome)
+			}
+			selected := h.selectedItems()
+			if len(selected) != tc.wantSelected {
+				t.Fatalf("直裁候选数=%d, want %d: %+v", len(selected), tc.wantSelected, selected)
+			}
+			for _, item := range selected {
+				duration := item.EndSec - item.StartSec
+				if duration < float64(tc.min) || duration > float64(tc.max) || !item.CandidateFallback {
+					t.Fatalf("直裁成片超出导出上下限 [%d,%d]: %+v", tc.min, tc.max, item)
+				}
+			}
+			if requests := len(h.scorer.orderedRequests()); requests != 0 {
+				t.Fatalf("关闭评分选择仍提交了评分: %d", requests)
+			}
+			assertNoStreamGoroutineLeak(t, baseline)
+		})
+	}
+}
+
 func TestAnalyzeStreamingBackpressureIsBoundedAndCancellable(t *testing.T) {
 	for _, workers := range []int{1, 2, 4} {
 		t.Run(fmt.Sprintf("workers_%d", workers), func(t *testing.T) {

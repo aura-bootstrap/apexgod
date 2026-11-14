@@ -258,6 +258,42 @@ func TestAudioTextPipelineUsesSharedAudioInputWithoutVisualCalls(t *testing.T) {
 	}
 }
 
+func TestAudioTextScoringSelectionDisabledExportBoundsConstrainDirectCuts(t *testing.T) {
+	fixture := audioTextTranscript(5, 35, 65, 95)
+	options := audioTextOptions(t, 1)
+	// 原候选窗口 50 秒：不接管时 10 秒语句全部低于最短候选被拒；接管后
+	// 上下限改为导出策略 [5,20]，四条语句各自直裁成 10 秒成片。
+	options.Analysis.CandidateMinSec = 50
+	options.Analysis.CandidateTargetSec = 50
+	options.Analysis.CandidateMaxSec = 50
+	options.Analysis.LongShotStepSec = 50
+	options.Analysis.MinCandidateStartGapSec = 50
+	options.ScoringSelectionDisabled = true
+	options.ExportMinDurationSec, options.ExportMaxDurationSec = 5, 20
+	options.ExportFPS.Num, options.ExportFPS.Den = 30, 1
+	scorer := &audioTextScorer{}
+	result, err := Analyze(context.Background(), []domain.Episode{{EpisodeNumber: 1, VideoPath: "E01.mp4"}}, options, Dependencies{
+		Scorer: scorer, Media: &audioTextMedia{duration: 150}, AudioPreparer: &fakePipelineAudioPreparer{},
+		AudioAnalyzer: &audioTextAnalyzer{analysis: map[int]audio.AudioAnalysis{1: audioTextAnalysis(1, 150, fixture)}},
+		Transcriber:   &fakePreparedTranscriber{transcript: fixture},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests := len(scorer.orderedRequests()); requests != 0 {
+		t.Fatalf("直裁仍提交了评分: %d", requests)
+	}
+	if len(result.Selected) != 4 {
+		t.Fatalf("导出上下限接管后直裁候选数错误: %+v", result.Selected)
+	}
+	for _, selected := range result.Selected {
+		duration := selected.Highlight.EndSec - selected.Highlight.StartSec
+		if duration < 5 || duration > 20 || !selected.Highlight.CandidateFallback {
+			t.Fatalf("直裁成片超出导出上下限 [5,20] 或标记错误: %+v", selected.Highlight)
+		}
+	}
+}
+
 func TestAudioTextPipelineIsolatesScoringFailureAndKeepsStableSelection(t *testing.T) {
 	run := func(workers int) AnalysisResult {
 		transcript := audioTextTranscript(5, 35, 65, 95)

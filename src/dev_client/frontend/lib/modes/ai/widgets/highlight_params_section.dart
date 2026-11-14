@@ -315,7 +315,7 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
         ]),
         const SizedBox(height: 6),
         Text(
-          '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限。',
+          '开启后每个候选窗口直裁当高光，跳过质量门槛、去重、总目标与每集上限；成片时长区间同时接管候选窗口上下限。',
           style: TextStyle(fontSize: 12, color: t.faint),
         ),
       ]),

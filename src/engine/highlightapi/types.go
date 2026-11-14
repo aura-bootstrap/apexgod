@@ -110,7 +110,8 @@ type PublicConfig struct {
 	TimeoutSec                  int     `json:"timeout_sec"`
 	VisionEnabled               bool    `json:"vision_enabled"`
 	// ScoringSelectionDisabled 由管理版下发：开启后跳过评分，把每个候选窗口直裁当
-	// 高光。omitempty 保证关闭态不出现在 resolve wire 上，旧客户端的严格解码与历史
+	// 高光；设置了导出时长上下限时，上下限接管候选窗口上下限（直裁成片即候选窗口）。
+	// omitempty 保证关闭态不出现在 resolve wire 上，旧客户端的严格解码与历史
 	// 快照哈希不受影响。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 }
