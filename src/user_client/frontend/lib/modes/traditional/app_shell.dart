@@ -42,6 +42,7 @@ const navWorkspace = [
 const navConfig = [
   NavItem('master', '前段切片', Icons.link),
   NavItem('clip', '剪辑', Icons.content_cut),
+  NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
@@ -56,9 +57,12 @@ const kVersionsNavEnv = 'FENGSHEN_VERSIONS_PAGE';
 
 bool versionsNavVisible(Map<String, String> env) => env[kVersionsNavEnv] == '1';
 
-/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 版本管理(环境变量开启时)。
+/// 侧栏「配置」区实际可见项:界面开启的配置页(= kEnabledConfigNavIds)+ 高光页 + 版本管理(环境变量开启时)。
+/// 高光页走独立 highlight-config API(非通用 config.json 覆盖域),故不在 kEnabledConfigNavIds,
+/// 但侧栏常显;顺序仍按 navConfig 全量表。
 List<NavItem> visibleConfigNav(Map<String, String> env) => [
-  ...navConfig.where((i) => kEnabledConfigNavIds.contains(i.id)),
+  for (final i in navConfig)
+    if (kEnabledConfigNavIds.contains(i.id) || i.id == 'highlight') i,
   if (versionsNavVisible(env)) navVersions,
 ];
 

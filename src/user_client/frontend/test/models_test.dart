@@ -68,7 +68,7 @@ void main() {
     expect(total, 53);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['master', 'clip', 'overlay', 'encoding', 'spec']);
+        ['master', 'clip', 'highlight', 'overlay', 'encoding', 'spec']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
         ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
@@ -153,15 +153,16 @@ void main() {
   });
 
   test('版本管理入口与可见配置域白名单', () {
-    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay);版本管理入口默认隐藏,环境变量置 1 才显示
-    expect(navConfigVisible.map((i) => i.id), ['clip', 'overlay']);
+    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay)+ 高光页(独立 API,常显);
+    // 版本管理入口默认隐藏,环境变量置 1 才显示
+    expect(navConfigVisible.map((i) => i.id), ['clip', 'highlight', 'overlay']);
     expect(versionsNavVisible(const {}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-        ['clip', 'overlay', 'versions']);
+        ['clip', 'highlight', 'overlay', 'versions']);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
-    // 可见配置域白名单必须与界面开启集一致(防漂移)
+    // 可见配置域白名单必须与界面开启集一致(防漂移);高光走独立 API,不入通用覆盖域
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
     expect(visibleConfigTopKeys, {'clip', 'overlay'});
   });

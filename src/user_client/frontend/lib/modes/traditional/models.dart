@@ -175,6 +175,8 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
 /// 当前开放裁剪模式、截取区间、首尾拼接和「蒙版」配置;
 /// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
+/// 注意:高光页(highlight)走独立 highlight-config API,不属于通用 config.json
+/// 本地覆盖域,故不在本集合(=visibleConfigTopKeys),仅在侧栏可见(见 app_shell)。
 const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
 
 final configPages = <ConfigPage>[
@@ -215,6 +217,7 @@ final configPages = <ConfigPage>[
           hint: '选择本地视频，拼接到正文之后'),
     ], section: '拼接'),
   ]),
+  ConfigPage('highlight', '高光', '高光成片时长上下限与每集保底数,本地覆盖服务器下发(仅对新建高光任务生效)', []),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
       FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
