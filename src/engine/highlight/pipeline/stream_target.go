@@ -210,6 +210,55 @@ func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain
 	return item, true, nil
 }
 
+// candidateFallbackHighlight turns a raw candidate window into a guarantee clip.
+// SourceCut stays nil so the executor cuts the window directly without scoring
+// or safe-cut planning; this relaxation applies only to the per-episode floor.
+func candidateFallbackHighlight(candidate domain.CandidateSegment) domain.HighlightSegment {
+	return domain.HighlightSegment{
+		EpisodeNumber: candidate.EpisodeNumber,
+		StartSec:      candidate.StartSec,
+		EndSec:        candidate.EndSec,
+		Title:         "保底候选",
+		FinalScore:    0,
+		Reason:        "每集保底：直接截取候选窗口（未评分）",
+		Tags:          []string{"保底"},
+	}
+}
+
+// TopUpEpisodeFromCandidates fills an episode's minimum guarantee from raw
+// candidate windows after scoring has finished for that episode. Accepted and
+// threshold-rejected highlights keep priority; these unscored windows are the
+// last resort and never displace them or exceed the floor. The caller holds no
+// lock; considerLocked applies validation, dedup and the per-episode/global caps.
+func (c *TargetCoordinator) TopUpEpisodeFromCandidates(ctx context.Context, episode int, sourcePath string, candidates []domain.CandidateSegment) ([]catalog.Selected, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	committed := []catalog.Selected{}
+	if c.reached || c.minPerEpisode <= 0 {
+		return committed, nil
+	}
+	for _, candidate := range candidates {
+		if c.reached || c.perEpisode[episode] >= c.minPerEpisode {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return committed, err
+		}
+		if candidate.EpisodeNumber != episode {
+			continue
+		}
+		item, appended, err := c.considerLocked(ctx, candidateFallbackHighlight(candidate), sourcePath, episode)
+		if appended {
+			committed = append(committed, item)
+			c.summary.CandidateFallbackEvents++
+		}
+		if err != nil {
+			return committed, err
+		}
+	}
+	return committed, nil
+}
+
 func (c *TargetCoordinator) TargetReached() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

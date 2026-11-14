@@ -222,13 +222,22 @@ func AnalyzeStreaming(
 			outcome.UnprocessedEpisodes = total - index
 			return outcome, result.err
 		}
-		// Settle prior-episode selections before spending work on the next episode.
-		if !loopStopped && options.Target > 0 && index+1 < total {
+		// Settle this episode's resolved reviews, then fill its minimum guarantee
+		// from raw candidate windows when scoring left it short. The fallback cuts
+		// candidate windows directly (no scoring, no safe-cut planning).
+		if result.status == streamEpisodeProcessed && !loopStopped {
 			for drained.Load() < runner.submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
 				select {
 				case <-drainProgress:
 				case <-analysisCtx.Done():
 				case <-taskCtx.Done():
+				}
+			}
+			if analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); topErr != nil {
+					analysisCancel()
+					outcome.UnprocessedEpisodes = total - index
+					return outcome, topErr
 				}
 			}
 		}
@@ -293,6 +302,7 @@ type streamEpisodeRunner struct {
 	executionSHA256 string
 	sequencer       *ReviewSequencer
 	submitted       uint64
+	candidates      []domain.CandidateSegment
 	progress        *progressTracker
 	outcome         *StreamOutcome
 }
@@ -302,6 +312,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		return streamEpisodeResult{status: streamEpisodeFailed, err: err}
 	}
 	episodeNumber := currentEpisode.EpisodeNumber
+	r.candidates = nil
 	duration, err := r.dependencies.Media.Duration(r.analysisCtx, currentEpisode.VideoPath)
 	if err != nil || !domain.Finite(duration) || duration <= 0 {
 		if err == nil {
@@ -367,6 +378,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 				return submitErr
 			}
 			r.submitted++
+			r.candidates = append(r.candidates, candidate.Segment)
 			r.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", episodeNumber, candidateIndex), basePercent)
 		}
 		return nil

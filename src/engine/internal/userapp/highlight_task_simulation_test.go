@@ -1085,6 +1085,7 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 		}
 	})
 
+	// 模型零事件时仍按每集保底直接截取候选窗口（不评分、不走安全切点规划），固定保底出内容。
 	t.Run(scoringtest.PresetZeroOutput, func(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: scoringtest.Scenario{Preset: scoringtest.PresetZeroOutput}})
 		task := fixture.createTask(t, 2)
@@ -1093,34 +1094,21 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 		stored := fixture.storedTask(t, task.ID)
-		if stored.Status != store.TaskDone || stored.Done != 0 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 0 {
-			t.Fatalf("零产出任务状态错误: %+v", stored)
+		value, _ := readHighlightSimCatalog(t, stored)
+		if stored.Status != store.TaskDone || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
+			t.Fatalf("候选保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 		}
-		if _, err := os.Stat(stored.OutDir); !os.IsNotExist(err) {
-			t.Fatalf("零产出创建了空成片目录: %v", err)
+		if value.Selected[0].SourceCut != nil {
+			t.Fatalf("候选保底不应携带安全切点证据: %+v", value.Selected[0])
 		}
-		if len(fixture.traditional.snapshotCalls()) != 0 {
-			t.Fatal("零产出仍启动传统生成")
+		if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 || summary.CandidateFallbackEvents != 1 {
+			t.Fatalf("候选保底诊断错误: %+v", summary)
 		}
-		data, err := os.ReadFile(filepath.Join(stored.WorkDir, "analysis_summary.json"))
-		if err != nil {
-			t.Fatal(err)
+		if len(fixture.traditional.snapshotCalls()) != 1 {
+			t.Fatalf("候选保底传统生成次数错误: %+v", fixture.traditional.snapshotCalls())
 		}
-		var summary domain.AnalysisSummary
-		if err := json.Unmarshal(data, &summary); err != nil {
-			t.Fatal(err)
-		}
-		if !summary.ZeroOutput || summary.SelectedEvents != 0 || summary.TargetShortfall != 2 {
-			t.Fatalf("零产出诊断错误: %+v", summary)
-		}
-		found := false
-		for _, event := range run.snapshotEvents() {
-			if event.Type == engine.EvAllDone && strings.Contains(event.Msg, "0/0") {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatal("零产出未发出完成 0/0")
+		if _, err := os.Stat(stored.OutDir); err != nil {
+			t.Fatalf("候选保底未创建成片目录: %v", err)
 		}
 	})
 

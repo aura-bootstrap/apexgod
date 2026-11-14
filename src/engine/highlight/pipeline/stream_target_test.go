@@ -535,7 +535,7 @@ func TestTopUpEpisodeMinimumRanksDedupsAndStopsAtFloor(t *testing.T) {
 		streamHighlight(12, 22, 0.8, "重复低分"),
 		streamHighlight(50, 60, 0.7, "低分A"),
 	}}}}
-	got := topUpEpisodeMinimum(accepted, evaluations, options)
+	got, _ := topUpEpisodeMinimum(accepted, evaluations, nil, options)
 	titles := []string{}
 	for _, highlight := range got {
 		titles = append(titles, highlight.Title)
@@ -549,8 +549,111 @@ func TestTopUpEpisodeMinimumNoopWhenFloorMet(t *testing.T) {
 	options := Options{MinHighlightsPerEpisode: 1, Analysis: analysis.DefaultOptions()}
 	accepted := []domain.HighlightSegment{streamHighlight(10, 20, 0.9, "合格")}
 	evaluations := []candidateResult{{evaluation: domain.CandidateEvaluation{FallbackHighlights: []domain.HighlightSegment{streamHighlight(30, 40, 0.6, "低分")}}}}
-	got := topUpEpisodeMinimum(accepted, evaluations, options)
+	got, _ := topUpEpisodeMinimum(accepted, evaluations, nil, options)
 	if len(got) != 1 || got[0].Title != "合格" {
 		t.Fatalf("保底已满足仍补足: %+v", got)
+	}
+}
+
+func TestTopUpEpisodeFromCandidatesFillsFloorWithoutScoring(t *testing.T) {
+	coordinator, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 2})
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.TopUpEpisodeFromCandidates(context.Background(), 1, source, candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 2 {
+		t.Fatalf("候选保底未停在每集保底数: %+v", selected)
+	}
+	for _, item := range selected {
+		if item.SourceCut != nil {
+			t.Fatalf("候选保底不应携带安全切点证据: %+v", item)
+		}
+		if item.Title != "保底候选" {
+			t.Fatalf("候选保底标题错误: %+v", item)
+		}
+	}
+	if selected[0].StartSec != 10 || selected[0].EndSec != 20 || selected[1].StartSec != 30 || selected[1].EndSec != 40 {
+		t.Fatalf("候选保底未直接截取候选窗口: %+v", selected)
+	}
+	persisted, err := store.Load()
+	if err != nil || len(persisted.Selected) != 2 {
+		t.Fatalf("候选保底目录持久化错误: %+v %v", persisted, err)
+	}
+	if summary := coordinator.Summary(true); summary.CandidateFallbackEvents != 2 || summary.SelectedEvents != 2 {
+		t.Fatalf("候选保底汇总错误: %+v", summary)
+	}
+}
+
+func TestTopUpEpisodeFromCandidatesNoopWhenFloorMet(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 1})
+	if _, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(10, 20, 0.9, "合格"))); err != nil {
+		t.Fatal(err)
+	}
+	selected, err := coordinator.TopUpEpisodeFromCandidates(context.Background(), 1, source, []domain.CandidateSegment{{EpisodeNumber: 1, StartSec: 30, EndSec: 40}})
+	if err != nil || len(selected) != 0 {
+		t.Fatalf("保底已满足仍截取候选: %+v %v", selected, err)
+	}
+	if summary := coordinator.Summary(true); summary.CandidateFallbackEvents != 0 {
+		t.Fatalf("候选保底计数错误: %+v", summary)
+	}
+}
+
+func TestTopUpEpisodeFromCandidatesSkipsDuplicatesAndStopsAtFloor(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 2})
+	if _, err := coordinator.Commit(context.Background(), resolvedStreamResult(0, source, streamHighlight(10, 20, 0.9, "合格"))); err != nil {
+		t.Fatal(err)
+	}
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 12, EndSec: 22},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.TopUpEpisodeFromCandidates(context.Background(), 1, source, candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 1 || selected[0].StartSec != 30 {
+		t.Fatalf("候选保底未跳过重复并停在保底数: %+v", selected)
+	}
+	if summary := coordinator.Summary(true); summary.DuplicateEvents != 1 || summary.CandidateFallbackEvents != 1 || summary.SelectedEvents != 2 {
+		t.Fatalf("候选保底去重/汇总错误: %+v", summary)
+	}
+}
+
+func TestTopUpEpisodeFromCandidatesStopsAtGlobalTarget(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 2, EpisodeCount: 1, MinHighlightsPerEpisode: 3})
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	selected, err := coordinator.TopUpEpisodeFromCandidates(context.Background(), 1, source, candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 2 || !coordinator.TargetReached() {
+		t.Fatalf("候选保底越过全局目标上限: %+v reached=%v", selected, coordinator.TargetReached())
+	}
+}
+
+func TestTopUpEpisodeMinimumFallsBackToCandidateWindows(t *testing.T) {
+	options := Options{MinHighlightsPerEpisode: 2, Analysis: analysis.DefaultOptions()}
+	accepted := []domain.HighlightSegment{streamHighlight(10, 20, 0.9, "合格")}
+	candidates := []domain.CandidateSegment{
+		{EpisodeNumber: 1, StartSec: 12, EndSec: 22},
+		{EpisodeNumber: 1, StartSec: 30, EndSec: 40},
+		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
+	}
+	got, count := topUpEpisodeMinimum(accepted, nil, candidates, options)
+	if count != 1 || len(got) != 2 {
+		t.Fatalf("批量候选保底计数/保底数错误: count=%d %+v", count, got)
+	}
+	if got[1].Title != "保底候选" || got[1].SourceCut != nil || got[1].StartSec != 30 {
+		t.Fatalf("批量候选保底未直接截取独立候选窗口: %+v", got[1])
 	}
 }

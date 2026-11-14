@@ -398,7 +398,8 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 			}
 			episodeHighlights = append(episodeHighlights, current.evaluation.Highlights...)
 		}
-		episodeHighlights = topUpEpisodeMinimum(episodeHighlights, evaluations, options)
+		episodeHighlights, candidateFallbacks := topUpEpisodeMinimum(episodeHighlights, evaluations, candidates, options)
+		summary.CandidateFallbackEvents += candidateFallbacks
 		for _, currentHighlight := range episodeHighlights {
 			pending = append(pending, pendingExport{highlight: currentHighlight, sourcePath: currentEpisode.VideoPath})
 		}
@@ -442,9 +443,11 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 // topUpEpisodeMinimum appends threshold-rejected but safely resolved fallback
 // highlights until the episode reaches its configured minimum guarantee.
 // Accepted highlights keep priority; fallbacks are score-ordered and deduped.
-func topUpEpisodeMinimum(accepted []domain.HighlightSegment, evaluations []candidateResult, options Options) []domain.HighlightSegment {
+// When those are exhausted it falls back to raw candidate windows cut directly
+// without scoring or safe-cut planning, returning how many such windows it added.
+func topUpEpisodeMinimum(accepted []domain.HighlightSegment, evaluations []candidateResult, candidates []domain.CandidateSegment, options Options) ([]domain.HighlightSegment, int) {
 	if options.MinHighlightsPerEpisode <= 0 || len(accepted) >= options.MinHighlightsPerEpisode {
-		return accepted
+		return accepted, 0
 	}
 	fallbacks := make([]domain.HighlightSegment, 0)
 	for _, current := range evaluations {
@@ -455,19 +458,33 @@ func topUpEpisodeMinimum(accepted []domain.HighlightSegment, evaluations []candi
 		if len(accepted) >= options.MinHighlightsPerEpisode {
 			break
 		}
-		duplicate := false
-		for _, previous := range accepted {
-			if analysis.SameEpisodeDuplicateWithRatio(fallback, previous, options.Analysis.DuplicateOverlapRatio) {
-				duplicate = true
-				break
-			}
-		}
-		if duplicate {
+		if duplicateAgainst(accepted, fallback, options.Analysis.DuplicateOverlapRatio) {
 			continue
 		}
 		accepted = append(accepted, fallback)
 	}
-	return accepted
+	candidateFallbacks := 0
+	for _, candidate := range candidates {
+		if len(accepted) >= options.MinHighlightsPerEpisode {
+			break
+		}
+		fallback := candidateFallbackHighlight(candidate)
+		if duplicateAgainst(accepted, fallback, options.Analysis.DuplicateOverlapRatio) {
+			continue
+		}
+		accepted = append(accepted, fallback)
+		candidateFallbacks++
+	}
+	return accepted, candidateFallbacks
+}
+
+func duplicateAgainst(accepted []domain.HighlightSegment, candidate domain.HighlightSegment, overlapRatio float64) bool {
+	for _, previous := range accepted {
+		if analysis.SameEpisodeDuplicateWithRatio(candidate, previous, overlapRatio) {
+			return true
+		}
+	}
+	return false
 }
 
 func associateSources(selected []domain.HighlightSegment, pending []pendingExport) []SelectedSource {

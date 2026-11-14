@@ -1130,16 +1130,17 @@ func TestHighlightTaskVisualFallbackZeroOutputAndCancellation(t *testing.T) {
 		if _, err := sim.run(context.Background(), task); err != nil {
 			t.Fatal(err)
 		}
-		assertActualPlan(t, sim, task, 4, 0)
-		summary := readHighlightSummary(t, task, 0)
-		if !summary.ZeroOutput || summary.TargetShortfall != 4 || summary.SelectedEvents != 0 {
-			t.Fatalf("zero-output summary: %+v", summary)
+		// 模型零事件时仍按每集保底直接截取候选窗口（不评分、不走安全切点规划），固定保底出内容。
+		assertActualPlan(t, sim, task, 4, 1)
+		summary := readHighlightSummary(t, task, 1)
+		if summary.ZeroOutput || summary.TargetShortfall != 3 || summary.SelectedEvents != 1 || summary.CandidateFallbackEvents != 1 {
+			t.Fatalf("candidate-guarantee summary: %+v", summary)
 		}
-		if sim.traditional.invocationCount() != 0 {
-			t.Fatal("zero output entered traditional generation")
+		if sim.traditional.invocationCount() == 0 {
+			t.Fatal("candidate guarantee did not enter traditional generation")
 		}
-		if _, err := os.Stat(task.OutDir); !os.IsNotExist(err) {
-			t.Fatalf("zero output created empty output directory: %v", err)
+		if _, err := os.Stat(task.OutDir); err != nil {
+			t.Fatalf("candidate guarantee created no output directory: %v", err)
 		}
 		assertNoHighlightSecrets(t, sim)
 	})

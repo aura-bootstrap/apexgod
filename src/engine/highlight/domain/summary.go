@@ -62,6 +62,7 @@ type AnalysisSummary struct {
 	CandidatesWithoutEvents int              `json:"candidates_without_events"`
 	DuplicateEvents         int              `json:"duplicate_events"`
 	LimitedEvents           int              `json:"limited_events"`
+	CandidateFallbackEvents int              `json:"candidate_fallback_events,omitempty"`
 	ExportFailedEvents      int              `json:"export_failed_events"`
 	SaveFailedEvents        int              `json:"save_failed_events"`
 	SavedEvents             int              `json:"saved_events"`
